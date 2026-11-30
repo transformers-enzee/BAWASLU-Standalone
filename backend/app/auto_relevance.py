@@ -338,7 +338,9 @@ def _assess_pending_campaign_locked(campaign_id, requested_limit=None, target_re
                 if pilot_selected(os.environ,campaign.id,item.id,target_result_id,
                                   reanalysis,target_result_ids):
                     from .intelligence_assessment_v13 import Evidence
-                    provenance='BOOLEAN_SEARCH' if getattr(campaign,'search_mode','')=='BOOLEAN' else 'KEYWORD_SEARCH'
+                    from .project_boolean import decode_project_query
+                    mode=decode_project_query(campaign.primary_keywords_json)['search_mode']
+                    provenance='BOOLEAN_SEARCH' if mode=='BOOLEAN' else 'KEYWORD_SEARCH'
                     def send_v13(model_name,messages):
                         reply=httpx.post(url,headers={'Authorization':'Bearer '+os.environ['OPENAI_API_KEY']},
                             json={'model':model_name,'temperature':0,'max_tokens':1500,
@@ -348,6 +350,7 @@ def _assess_pending_campaign_locked(campaign_id, requested_limit=None, target_re
                         return reply.json()
                     from .candidate_registry import resolver_for_pilot
                     candidate_resolver, channel=resolver_for_pilot(db,campaign,item)
+                    if channel:provenance='BOTH'
                     shadow=run_shadow(Evidence(str(item.id),payload['source']['text'],provenance),
                         model=model,reserve=lambda:reserve_automatic_ai_request(db,campaign.id),
                         send=send_v13,request_capacity=max(0,limit-used),

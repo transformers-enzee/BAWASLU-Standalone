@@ -6,6 +6,7 @@ import json
 from dataclasses import dataclass
 from typing import Callable, Mapping
 from .candidate_identity_v13 import CandidateResolver, clean_references
+from .incident_context_v13 import clean_context, resolve_context
 
 CONTRACT = "BAWASLU_INTELLIGENCE_V1_3"
 OPERATIONS = "ELECTORAL_OPERATIONS"
@@ -26,6 +27,14 @@ risk (LOW, MEDIUM or HIGH), evidence_quote (exact source quote or null), fields 
  SUBJECT_OF_ALLEGATION, ALLEGATION_SOURCE or SUBJECT_OF_CRITICISM. Keep generic or indirect references literal.
  Never infer identity from ballot number, title, proximity or account alone. Return [] if absent.
  Candidate absence must not change violation screening.
+ Also return locations (mention, quote, role, province or empty), role one of INCIDENT, ACTIVITY,
+ PUBLISHER, ORGANIZATION, MENTION_ONLY. Never use publisher or account geography as incident location.
+ Return activities (mention, quote, activity_type, activity_quote); mention and activity_quote must be literal
+ within quote, describe explicit participation rather than mere mention or account ownership.
+ activity_type: CAMPAIGN_EVENT, COMMUNITY_ENGAGEMENT, PUBLIC_APPEARANCE, PUBLIC_STATEMENT,
+ OFFICIAL_DUTY, MEETING, OTHER. Return [] when unsupported. Return incident_date and event_anchor
+ as top-level null or {value, quote}; date must be literal explicit calendar date in source, not publication date.
+ Event anchor must be a distinctive reported event identifier or specific venue/event wording, not generic topic.
 Each field is null or an object with value and quote (exact quote from the original source).
 Fields: violation_type, candidate, candidate_relationship, incident_location, incident_date,
 election_context, activity_type, activity_summary, legal_reference.
@@ -97,7 +106,9 @@ def _normalized(raw, evidence):
             continue
         fields[name] = {"value": item["value"].strip()[:500], "quote": item["quote"].strip()}
     refs, rejected = clean_references(raw.get("candidate_references", []), evidence.text)
+    context = clean_context(raw, evidence.text)
     return {"candidate_references": refs, "rejected_candidate_references": rejected,
+            "incident_context_raw": context,
             "categories": categories, "screening": screening, "risk": risk,
             "evidence_quote": quote.strip() if supported else None, "fields": fields,
             "unsupported_fields": unresolved, "malformed": bool(malformed)}
@@ -143,6 +154,9 @@ def assess(evidence: Evidence, *, model: str, provider: Provider, sample_percent
         election_context=election_context, channel=channel)
     mandatory = mandatory or bool(primary["candidate_references"] or primary["rejected_candidate_references"]
                                   or primary_identity["status"] not in ("NO_CANDIDATE","NOT_APPLICABLE"))
+    contextual = primary["incident_context_raw"]
+    mandatory = mandatory or bool(contextual["locations"] or contextual["activities"]
+                                  or contextual["incident_date"] or contextual["event_anchor"] or contextual["rejected"])
     sampled = _sample(evidence, sample_percent)
     verifier, verifier_error = None, None
     # Do not repeat requests during a provider failure; retain the failed/held result.
@@ -184,11 +198,17 @@ def assess(evidence: Evidence, *, model: str, provider: Provider, sample_percent
         not_applicable=final_screening == NA)
     if candidate_identity["requires_identity_review"]:
         reasons.append("CANDIDATE_ATTRIBUTION_REVIEW")
+    incident_context = resolve_context(primary["incident_context_raw"],
+        verifier["incident_context_raw"] if verifier is not None and not verifier_error else None,
+        candidate_identity)
+    if final_screening == POTENTIAL and (incident_context["location_disagreement"] or incident_context["rejected_count"]):
+        reasons.append("INCIDENT_CONTEXT_REVIEW")
     # Do not promote disputed fields. Source-reported context stays advisory.
     fields = {name: (primary["fields"][name] if name not in differences else None) for name in FIELDS}
     return {"contract": CONTRACT, "source_id": evidence.source_id, "provenance": evidence.provenance,
             "source_digest": hashlib.sha256(evidence.text.encode()).hexdigest(),
-            "model": model, "prompt_version": "v13-a2-b2", "primary": primary, "verifier": verifier,
+            "model": model, "prompt_version": "v13-a3-b3", "primary": primary, "verifier": verifier,
+            "incident_context": incident_context,
             "candidate_identity": candidate_identity,
             "verification_status": ("ERROR" if primary_error or verifier_error else
                                     "COMPLETE" if verifier is not None else "NOT_SELECTED"),

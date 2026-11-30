@@ -37,7 +37,7 @@ jobs:
       - name: Verify assessment core without provider or database calls
         working-directory: backend
         run: |
-          python -m py_compile app/intelligence_assessment_v13.py app/assessment_v13_pilot.py app/auto_relevance.py app/candidate_identity_v13.py app/candidate_registry.py
+          python -m py_compile app/intelligence_assessment_v13.py app/assessment_v13_pilot.py app/auto_relevance.py app/candidate_identity_v13.py app/candidate_registry.py app/incident_context_v13.py app/incident_correlation_v13.py app/candidate_evidence_v13.py
           python -m unittest discover -s tests -p 'test_intelligence_assessment_v13*.py' -v
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3

@@ -16,6 +16,7 @@ from .officer_sentiment import OfficerSentimentCorrection
 from .socialcrawl import _result_in_scope
 from .inbox_gate_real_qa_v1867 import projection,reviewed_state,QA_ID
 from .inbox_gate1_attention_v1882 import attention_reasons
+from .intelligence_assessment_v11 import project_assessment
 from .inbox_gate_integrity import (
     GATE1_AUDIT_SUBJECT, STATUS_FILTERS, review_projection,
     review_status_matches, saved_relevance_basis,
@@ -122,6 +123,8 @@ def _classified_batch(db, officer, campaign_id, links):
             "published_at": sources[sid].published_at or "",
             "requires_human_attention": bool(attention),
             "attention_reasons": attention,
+            "assessment_v11": project_assessment(assessment, sources[sid].text_content,
+                                                  effective_relevance=label["relevance"]),
             **label,
         }
     return results

@@ -6,6 +6,7 @@ audit sample require officer attention; all other eligible records remain
 inspectable through All Information. This module never modifies source data.
 """
 import hashlib
+from .intelligence_assessment_v11 import project_assessment
 
 
 def _confidence(raw):
@@ -61,6 +62,21 @@ def attention_reasons(label, state, source, assessment, campaign_id):
             add("LOW_CONFIDENCE_EXCLUSION", "Low-confidence exclusion: check for missed election context")
         elif _sampled_exclusion(campaign_id, getattr(source, "id", 0)):
             add("EXCLUDED_QUALITY_SAMPLE", "Sampled excluded post for false-negative quality check", "SAMPLE")
+    # V1.1: a saved potential violation cannot bypass the review queue solely
+    # because its relevance is high-confidence. Existing current officer review
+    # resolves this queue item, but never establishes a legal violation.
+    projection = project_assessment(
+        assessment, getattr(source, "text_content", ""), effective_relevance=relevance)
+    if status != "OFFICER_VERIFIED" or state.get("information_review_stale"):
+        descriptions = {
+            "POTENTIAL_VIOLATION_REVIEW_REQUIRED": "Potential violation: verify the evidence, type, actors and incident location",
+            "UNSUPPORTED_SAVED_SIGNAL": "Saved violation signal lacks usable source evidence or a recognized type",
+            "SIGNAL_RELEVANCE_CONFLICT": "Potential violation conflicts with the saved relevance decision",
+            "CATEGORY_UNDETERMINED": "Relevant information has no supported intelligence category",
+            "SCREENING_DATA_UNAVAILABLE": "Saved violation screening data is incomplete or unreadable",
+        }
+        for code in projection["review_reasons"]:
+            add(code, descriptions[code])
     # A confident, relevant and sufficiently evidenced post is not a task
     # just because its legacy status happens to be NEEDS_REVIEW.
     return reasons

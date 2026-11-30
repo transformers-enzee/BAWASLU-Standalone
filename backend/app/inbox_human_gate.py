@@ -17,6 +17,7 @@ from .officer_sentiment import OfficerSentimentCorrection
 from .governance_persistence import _grant, _campaign, _source
 from .governance_information_qa import information_qa_sample, classify_information
 from .inbox_human_queue import paginated_review_queue
+from .intelligence_assessment_v11 import project_assessment
 from .inbox_gate_real_qa_v1867 import (is_qa_campaign,isolated_source,projection)
 
 router=APIRouter(prefix="/api/inbox/human-review",tags=["inbox-human-review"])
@@ -141,6 +142,8 @@ def review_source(campaign_id:int,result_id:int,user:User=Depends(current_user),
         ),
         "legacy_correction_path":True,
         "gate1_correction_audit_available":True,
+        "assessment_v11":project_assessment(assessment, original_text,
+            effective_relevance=qa["effective_relevance"] if is_qa_campaign(campaign) else classification["relevance"]),
         "original_source_preserved":True,
         "official_insight_approval_required":True,
         "paid_provider_called":False,

@@ -3,6 +3,7 @@ import {base44} from '@/api/base44Client';
 import Gate1FullWorkbench from './Gate1FullWorkbench';
 import Gate1OfficerValuesV1880 from './Gate1OfficerValuesV1880';
 import {useLanguage} from '@/lib/LanguageContext';
+import {captureReviewScope,readScopedReview} from './reviewRequestScope.mjs';
 
 const copy=(data)=>String(data||'');
 const originalLink=(value)=>{try{const u=new URL(value);return ['https:','http:'].includes(u.protocol)?u.href:null}catch{return null}};
@@ -32,6 +33,8 @@ export default function InboxHumanReview(){
   const currentCategory=useRef('all');
   const currentReviewStatus=useRef('all');
   const currentFocus=useRef('attention');
+  const reviewGeneration=useRef(0);
+  const reviewScope=()=>captureReviewScope(currentCampaign.current,currentSelectedId.current,reviewGeneration.current);
   currentCampaign.current=campaignId;
   currentSelectedId.current=selectedId;
   currentCategory.current=category;
@@ -121,7 +124,10 @@ export default function InboxHumanReview(){
     setFocus(next);setCategory('all');setReviewStatus('all');
   }
   function selectSource(id){
+    if(String(id)===currentSelectedId.current)return;
+    reviewGeneration.current+=1;
     currentSelectedId.current=String(id);
+    setDetail(null);setError('');setTriageReason('');
     setSelectedId(String(id));
     setSuccess('');setRationale('');setHistory(null);setHandoff(null);setFeedback(null);
     const q=new URLSearchParams(window.location.search);
@@ -136,6 +142,9 @@ export default function InboxHumanReview(){
     return true;
   }
   function chooseCampaign(id){
+    if(String(id)===currentCampaign.current)return;
+    reviewGeneration.current+=1;
+    setError('');setTriageReason('');
     currentCampaign.current=String(id);currentSelectedId.current='';
     setCampaignId(String(id));setSelectedId('');setDetail(null);setSuccess('');setRationale('');setHistory(null);
     setPilotStatus(null);setPilotError('');setFeedbackQueue(null);setHandoff(null);setFeedback(null);
@@ -157,7 +166,7 @@ export default function InboxHumanReview(){
         expected_source_digest:detail.source_integrity_digest,reason:rationale.trim()
       });
       setSuccess(T('Correction saved. Earlier versions remain available.','Koreksi tersimpan. Versi sebelumnya tetap tersedia.'));
-      setRationale('');setHistory(null);setHandoff(null);setFeedback(null);setFeedbackQueue(null);setVersion(v=>v+1);
+      setRationale('');setHistory(null);setHandoff(null);setFeedback(null);setFeedbackQueue(null);reviewGeneration.current+=1;setHistory(null);setHandoff(null);setFeedback(null);setVersion(v=>v+1);
     }catch(e){setError(e.message||'Unable to save correction')}
     finally{setActionBusy(false)}
   }
@@ -175,16 +184,19 @@ export default function InboxHumanReview(){
         reason:rationale.trim()
       });
       setSuccess(T('Information review decision recorded.','Keputusan tinjauan informasi tercatat.'));
-      setRationale('');setHistory(null);setVersion(v=>v+1);
+      setRationale('');setHistory(null);reviewGeneration.current+=1;setHistory(null);setHandoff(null);setFeedback(null);setVersion(v=>v+1);
     }catch(e){setError(e.message||'Unable to save review decision')}
     finally{setActionBusy(false)}
   }
   async function openHistory(){
     if(!campaignId||!selectedId||historyBusy)return;
     setHistoryBusy(true);setError('');
-    try{setHistory(await base44.inboxHumanReview.history(campaignId,selectedId))}
-    catch(e){setError(e.message||'Review history unavailable')}
-    finally{setHistoryBusy(false)}
+    const scope=reviewScope();
+    try{
+      await readScopedReview({scope,current:reviewScope,
+        request:()=>base44.inboxHumanReview.history(scope.campaignId,scope.resultId),
+        onSuccess:setHistory,onError:e=>setError(e.message||'Review history unavailable')});
+    }finally{setHistoryBusy(false)}
   }
   async function restore(field,targetRevision){
     if(!detail?.can_correct_relevance||actionBusy||rationale.trim().length<10)return;
@@ -199,7 +211,7 @@ export default function InboxHumanReview(){
         reason:rationale.trim()
       });
       setSuccess(T('Historical value restored as a new revision.','Nilai lama dikembalikan sebagai revisi baru.'));
-      setRationale('');setHistory(null);setVersion(v=>v+1);
+      setRationale('');setHistory(null);reviewGeneration.current+=1;setHistory(null);setHandoff(null);setFeedback(null);setVersion(v=>v+1);
     }catch(e){setError(e.message||'Could not restore historical value')}
     finally{setActionBusy(false)}
   }
@@ -220,23 +232,25 @@ export default function InboxHumanReview(){
   const realQaSelected=String(campaignId)==='9'&&selectedCampaign?.name==='Politik Uang';
   async function openGate2Readiness(){
     if(!campaignId||!detail||handoffBusy)return;
-    const key=String(detail.result_id), campaign=String(campaignId);
+    const scope=reviewScope();
+    if(scope.resultId!==String(detail.result_id))return;
     setHandoffBusy(true);setHandoff(null);setError('');
     try{
-      const packet=await base44.inboxHumanReview.gate2Readiness(campaign,key);
-      if(campaign===currentCampaign.current&&currentSelectedId.current===key)setHandoff(packet);
-    }catch(e){setError(e.message||T('Handoff readiness unavailable','Kesiapan alih tahap tidak tersedia'))}
-    finally{setHandoffBusy(false)}
+      await readScopedReview({scope,current:reviewScope,
+        request:()=>base44.inboxHumanReview.gate2Readiness(scope.campaignId,scope.resultId),
+        onSuccess:setHandoff,onError:e=>setError(e.message||T('Handoff readiness unavailable','Kesiapan alih tahap tidak tersedia'))});
+    }finally{setHandoffBusy(false)}
   }
   async function openFeedback(){
     if(!campaignId||!detail||feedbackBusy)return;
-    const key=String(detail.result_id), campaign=String(campaignId);
+    const scope=reviewScope();
+    if(scope.resultId!==String(detail.result_id))return;
     setFeedbackBusy(true);setFeedback(null);setError('');
     try{
-      const response=await base44.inboxHumanReview.sourceFeedback(campaign,key);
-      if(campaign===currentCampaign.current&&currentSelectedId.current===key)setFeedback(response);
-    }catch(e){setError(e.message||T('Feedback history unavailable','Riwayat umpan balik tidak tersedia'))}
-    finally{setFeedbackBusy(false)}
+      await readScopedReview({scope,current:reviewScope,
+        request:()=>base44.inboxHumanReview.sourceFeedback(scope.campaignId,scope.resultId),
+        onSuccess:setFeedback,onError:e=>setError(e.message||T('Feedback history unavailable','Riwayat umpan balik tidak tersedia'))});
+    }finally{setFeedbackBusy(false)}
   }
   async function triageFeedback(event){
     if(!feedback?.can_triage||actionBusy||triageReason.trim().length<10||!detail)return;
@@ -251,7 +265,7 @@ export default function InboxHumanReview(){
       });
       setSuccess(T('Offline feedback triage saved. Model training remains disabled.','Triase umpan balik offline tersimpan. Pelatihan model tetap nonaktif.'));
       setTriageReason('');setFeedback(null);setFeedbackQueue(null);setHandoff(null);
-      setVersion(v=>v+1);
+      reviewGeneration.current+=1;setHistory(null);setHandoff(null);setFeedback(null);setVersion(v=>v+1);
     }catch(e){setError(e.message||T('Feedback decision rejected; refresh and try again','Keputusan ditolak; segarkan dan coba lagi'))}
     finally{setActionBusy(false)}
   }
@@ -458,9 +472,9 @@ export default function InboxHumanReview(){
           </div>:<p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">{detail.reason_if_not_actionable||T('Read-only. Officer corrections are not enabled.','Hanya-baca. Koreksi belum diaktifkan.')}</p>)}
           {(String(campaignId)==='9'&&detail.qa_audit_only)?
             <Gate1OfficerValuesV1880 campaignId={campaignId} detail={detail}
-              onNext={nextReviewSource} onSaved={()=>{setHandoff(null);setFeedback(null);setFeedbackQueue(null);setHistory(null);setVersion(v=>v+1)}}/>:
+              onNext={nextReviewSource} onSaved={()=>{setHandoff(null);setFeedback(null);setFeedbackQueue(null);setHistory(null);reviewGeneration.current+=1;setHistory(null);setHandoff(null);setFeedback(null);setVersion(v=>v+1)}}/>:
             <Gate1FullWorkbench campaignId={campaignId} detail={detail}
-              onNext={nextReviewSource} onSaved={()=>{setHandoff(null);setFeedback(null);setFeedbackQueue(null);setHistory(null);setVersion(v=>v+1)}}/>}
+              onNext={nextReviewSource} onSaved={()=>{setHandoff(null);setFeedback(null);setFeedbackQueue(null);setHistory(null);reviewGeneration.current+=1;setHistory(null);setHandoff(null);setFeedback(null);setVersion(v=>v+1)}}/>}
           {!realQaSelected&&<div data-testid="gate1-internal-qa-tools" className="border-t pt-3 space-y-2">
             <p className="text-xs font-semibold text-slate-500">{T('Internal QA diagnostics','Diagnostik QA internal')}</p>
           <details className="border-t pt-3 space-y-2" data-testid="gate1-gate2-readiness" open={!realQaSelected}>

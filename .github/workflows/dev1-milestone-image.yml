@@ -1,0 +1,74 @@
+name: Developer 1 milestone Docker image
+on:
+  push:
+    branches: [feat/dev1-intelligence-engine]
+    paths:
+      - .github/dev1-build-request.txt
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: bawaslu-dev1-image
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/feat/dev1-intelligence-engine'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate requested milestone
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < .github/dev1-build-request.txt)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+$ ]]
+          subject="$(git log -1 --format=%s)"
+          [[ "$subject" == "dev1-$version | "* ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify assessment core without provider or database calls
+        working-directory: backend
+        run: |
+          python -m py_compile app/intelligence_assessment_v13.py
+          python -m unittest discover -s tests -p test_intelligence_assessment_v13.py -v
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and publish Developer 1 image only
+        id: image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/transformers-enzee/bawaslu-standalone:dev1-${{ steps.version.outputs.version }}
+            ghcr.io/transformers-enzee/bawaslu-standalone:dev1-sha-${{ github.sha }}
+          build-args: |
+            BAWASLU_BUILD_VERSION=${{ steps.version.outputs.version }}
+            BAWASLU_BUILD_COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=bawaslu-dev1
+          cache-to: type=gha,mode=max,scope=bawaslu-dev1,ignore-error=true
+          provenance: true
+      - name: Record verified publication
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          [[ "$DIGEST" == sha256:* ]]
+          echo "Developer 1 image: ghcr.io/transformers-enzee/bawaslu-standalone:dev1-$VERSION" >> "$GITHUB_STEP_SUMMARY"
+          echo "Commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "Digest: $DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          echo "No Render deployment initiated. No staging image changed." >> "$GITHUB_STEP_SUMMARY"

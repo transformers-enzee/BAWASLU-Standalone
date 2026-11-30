@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 concurrency:
   group: bawaslu-dev2-image-\${{ github.ref }}
@@ -16,6 +17,8 @@ concurrency:
 
 jobs:
   targeted-qa:
+    permissions:
+      contents: read
     if: github.ref == 'refs/heads/feat/dev2-operational-intelligence'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -76,9 +79,6 @@ jobs:
     needs: targeted-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    permissions:
-      contents: read
-      packages: write
     steps:
       - uses: actions/checkout@v4
         with:

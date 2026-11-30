@@ -4,6 +4,7 @@ import Gate1FullWorkbench from './Gate1FullWorkbench';
 import Gate1OfficerValuesV1880 from './Gate1OfficerValuesV1880';
 import {useLanguage} from '@/lib/LanguageContext';
 import {captureReviewScope,readScopedReview} from './reviewRequestScope.mjs';
+import AssessmentReviewProjection from './AssessmentReviewProjection';
 
 const copy=(data)=>String(data||'');
 const originalLink=(value)=>{try{const u=new URL(value);return ['https:','http:'].includes(u.protocol)?u.href:null}catch{return null}};
@@ -411,6 +412,7 @@ export default function InboxHumanReview(){
             <span className="block text-slate-600">{actionLabels[item.action]||item.action}</span>}
           <span className="block text-xs text-slate-500">{T('Current relevance','Relevansi saat ini')}: {item.relevance} ({item.relevance_basis||'SAVED_ASSESSMENT'})</span>
           {item.information_review_status&&<span className="block text-xs text-slate-500">{T('Information QA','QA informasi')}: {item.information_review_status}</span>}
+          <AssessmentReviewProjection record={item} language={language} compact/>
         </button>)}
         {!sampleLoading&&sample&&sample.items?.length===0&&!hasMore&&<p className="text-sm text-slate-500">{focus==='attention'?T('No material exceptions found in the searched records. Use All Information to inspect any eligible post.',
   'Tidak ada masalah penting pada data yang telah dicari. Pilih Semua Informasi untuk memeriksa unggahan.'):
@@ -428,6 +430,7 @@ export default function InboxHumanReview(){
           <p className="whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 text-sm">{detail.text_content||T('No text saved.','Tidak ada teks tersimpan.')}</p>
           {detail.content_truncated&&<p className="text-xs text-amber-800">{T('Text truncated. Check the original source.','Teks terpotong. Periksa sumber asli.')}</p>}
           {originalLink(detail.canonical_url)&&<a target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-[#801b24] underline" href={originalLink(detail.canonical_url)}>{T('Open original source','Buka sumber asli')}</a>}
+          <AssessmentReviewProjection record={detail} language={language}/>
           <details className="rounded-lg border border-slate-200 p-3 text-sm space-y-2"
             open={!realQaSelected} data-testid="gate1-extended-assessment-details">
             <summary className="font-medium text-xs cursor-pointer">{T('Original AI assessment & technical review status',

@@ -1,0 +1,80 @@
+name: BAWASLU Dev3 AI Knowledge - GHCR image
+
+on:
+  push:
+    branches:
+      - feat/dev3-ai-knowledge
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: bawaslu-dev3-ai-knowledge-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-publish:
+    if: github.ref == 'refs/heads/feat/dev3-ai-knowledge'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout exact Dev3 source revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Docker build inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f Dockerfile
+          test -f backend/requirements.txt
+          test -f frontend/package.json
+          grep -q '^FROM backend-base AS runtime$' Dockerfile
+      - name: Configure Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Authenticate to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and publish Dev3 image
+        id: publish
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          target: runtime
+          platforms: linux/amd64
+          push: true
+          build-args: |
+            BAWASLU_BUILD_VERSION=189.0
+            BAWASLU_BUILD_COMMIT=${{ github.sha }}
+          tags: |
+            ghcr.io/transformers-enzee/bawaslu-standalone:dev3-ai-knowledge
+            ghcr.io/transformers-enzee/bawaslu-standalone:dev3-ai-knowledge-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/transformers-enzee/BAWASLU-Standalone
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.title=BAWASLU Dev3 AI Knowledge
+          cache-from: type=gha,scope=bawaslu-dev3-ai-knowledge
+          cache-to: type=gha,mode=max,scope=bawaslu-dev3-ai-knowledge,ignore-error=true
+          provenance: false
+      - name: Record immutable Render image reference
+        shell: bash
+        env:
+          IMAGE_DIGEST: ${{ steps.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          case "$IMAGE_DIGEST" in sha256:*) ;; *) echo "Missing image digest"; exit 1 ;; esac
+          {
+            echo "## Dev3 AI Knowledge image published"
+            echo ""
+            echo "Commit: \`${GITHUB_SHA}\`"
+            echo "Render image: \`ghcr.io/transformers-enzee/bawaslu-standalone@${IMAGE_DIGEST}\`"
+            echo "Branch alias: \`ghcr.io/transformers-enzee/bawaslu-standalone:dev3-ai-knowledge\`"
+            echo ""
+            echo "This workflow does not trigger a Render deployment."
+          } >> "$GITHUB_STEP_SUMMARY"

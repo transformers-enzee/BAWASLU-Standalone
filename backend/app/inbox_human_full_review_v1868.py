@@ -22,6 +22,7 @@ from .inbox_gate_real_qa_v1867 import QA_ID, is_qa_campaign
 from .models import AuditEvent, EvidenceAssessment, SocialListeningResult, User
 from .inbox_gate1_quality_hints_v1871 import quality_hints, KNOWN_PLATFORMS
 from .inbox_gate1_review_plan_v1875 import missing_tasks, review_framework
+from .gate1_secondary_integrity import independent_reviewer, validated_secondary_state
 
 router = APIRouter(prefix="/api/inbox/human-review", tags=["inbox-human-review"])
 
@@ -217,7 +218,7 @@ def _recent(db,campaign_id,result_id):
     return (db.query(AuditEvent)
             .filter_by(subject_type=GATE1_AUDIT_SUBJECT,subject_id=f"{campaign_id}:{result_id}",
                        action=FULL_ACTION)
-            .order_by(AuditEvent.id.desc()).limit(MAX_AUDIT_EVENTS).all())
+            .order_by(AuditEvent.id.desc()).limit(MAX_AUDIT_EVENTS + 1).all())
 
 
 def second_review_state(db,campaign_id,result_id,revision):
@@ -248,6 +249,12 @@ def full_projection(db,campaign_id,result_id,assessment,source):
     rows=_recent(db,campaign_id,result_id)
     if not rows:return out
     out["revision"]=rows[0].id
+    # A truncated ledger cannot establish complete maker-checker independence.
+    # Keep the bounded read, but require reconciliation before further review.
+    if len(rows)>MAX_AUDIT_EVENTS:
+        out["stale"]=True
+        out["history_truncated"]=True
+        rows=rows[:MAX_AUDIT_EVENTS]
     digest=source_integrity_digest(source)
     seen=set()
     for event in rows:
@@ -279,7 +286,9 @@ def full_projection(db,campaign_id,result_id,assessment,source):
         for entry in row["fields"] if isinstance(entry,dict)
     )
     if out["secondary_review_required"]:
-        out["secondary_review"]=second_review_state(db,campaign_id,result_id,out["revision"])
+        out["secondary_review"]=validated_secondary_state(
+            second_review_state(db,campaign_id,result_id,out["revision"]),
+            out["history"],SENSITIVE)
     return out
 
 
@@ -309,8 +318,7 @@ def full_review(campaign_id:int,result_id:int,user:User=Depends(current_user),db
     can_write=can_edit_gate1(officer,campaign)
     from .inbox_gate_real_qa_v1867 import isolated_source
     from .access import has
-    latest=_recent(db,campaign_id,result_id)
-    distinct_reviewer=bool(latest and str(latest[0].actor_id)!=str(user.id))
+    distinct_reviewer=independent_reviewer(p["history"],SENSITIVE,user.id)
     review_values={**p["fields"],
                    "relevance":{"effective":str(getattr(a,"relevance_label","") or "")},
                    "sentiment":{"effective":str(getattr(a,"sentiment","") or "")}}
@@ -318,6 +326,7 @@ def full_review(campaign_id:int,result_id:int,user:User=Depends(current_user),db
          relevance=getattr(a,"relevance_label","") if a else "",
          sentiment=getattr(a,"sentiment","") if a else "")
     secondary_allowed=bool(p["secondary_review_required"]
+                           and not p["stale"]
                            and distinct_reviewer
                            and has(officer,"administration")
                            and has(officer,"human_validation")
@@ -367,8 +376,12 @@ def save_full_review(campaign_id:int,result_id:int,body:FullReviewBatch,
     old=full_projection(db,campaign_id,result_id,a,source)
     if old["stale"] or old["revision"]!=body.expected_revision:
         raise HTTPException(409,"Field changes conflict with another review; refresh")
+    if len(body.reason.strip())<10:
+        raise HTTPException(422,"Review reason must contain at least 10 non-padding characters")
     patches=[];seen=set()
     for entry in body.fields:
+        if len(entry.field_reason.strip())<10:
+            raise HTTPException(422,"Field reason must contain at least 10 non-padding characters")
         field=entry.field.strip()
         if field not in FIELDS or field in seen:
             raise HTTPException(422,"Unsupported or repeated field")
@@ -417,7 +430,7 @@ def save_full_review(campaign_id:int,result_id:int,body:FullReviewBatch,
         occurred_at=datetime.now(timezone.utc).isoformat())
     db.add(event);db.commit()
     return {"saved":True,"revision":event.id,"fields_saved":len(patches),
-            "secondary_review_required":any(p["high_impact"] for p in patches),
+            "secondary_review_required":old["secondary_review_required"] or any(p["high_impact"] for p in patches),
             "qa_audit_only":True,"original_source_preserved":True,
             "canonical_assessment_preserved":True,"automatic_publication":False,
             "automatic_training":False}
@@ -480,9 +493,10 @@ def secondary_review(campaign_id:int,result_id:int,body:SecondReviewIn,
         raise HTTPException(409,"Review snapshot changed; refresh")
     if not p["secondary_review_required"]:
         raise HTTPException(422,"No secondary review required")
-    latest=_recent(db,campaign_id,result_id)
-    if latest and str(latest[0].actor_id)==str(user.id):
-        raise HTTPException(403,"A second officer must independently review these changes")
+    if not independent_reviewer(p["history"],SENSITIVE,user.id):
+        raise HTTPException(403,"A second officer independent of the latest batch and sensitive corrections must review these changes")
+    if len(body.reason.strip())<10:
+        raise HTTPException(422,"Review reason must contain at least 10 non-padding characters")
     if body.status not in ("APPROVED","REJECTED"):
         raise HTTPException(422,"Invalid secondary review decision")
     event=AuditEvent(

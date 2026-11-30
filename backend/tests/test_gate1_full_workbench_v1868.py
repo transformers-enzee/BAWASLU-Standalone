@@ -162,6 +162,43 @@ def test_full_field_workbench_and_manual_intake(monkeypatch):
         assert packet["readiness"]=="BLOCKED"
         assert "QA_CAMPAIGN_NOT_ELIGIBLE_FOR_PUBLICATION" in packet["review_blockers"]
         assert packet["command_centre_published"] is False
+        # A later routine edit by B must not let A approve A's earlier sensitive edit.
+        third=User(email="third-gate1-reviewer@example.invalid",
+                   full_name="Third CI reviewer",password_hash=hash_password("Third-CI-only-reviewer-1893!"))
+        db.add(third);db.flush()
+        db.add(AccessGrant(user_id=third.id,access_role="National Administrator",
+                           geographic_scope="Nationwide",permissions_json=admin_grant.permissions_json,
+                           status="Active"))
+        db.commit()
+        with pytest.raises(HTTPException) as padded_reason:
+            save_full_review(9,sid,FullReviewBatch(
+                fields=[FieldPatch(field="officer_notes",value="Fictional routine note",
+                                   field_reason="Valid fictional note reason")],
+                expected_revision=result["revision"],expected_assessment_id=aid,
+                expected_source_digest=detail["source_integrity_digest"],
+                reason="          "),reviewer,db)
+        assert padded_reason.value.status_code==422
+        routine=save_full_review(9,sid,FullReviewBatch(
+            fields=[FieldPatch(field="officer_notes",value="Fictional routine note",
+                               field_reason="Valid fictional note reason")],
+            expected_revision=result["revision"],expected_assessment_id=aid,
+            expected_source_digest=detail["source_integrity_digest"],
+            reason="Routine QA note added independently"),reviewer,db)
+        assert routine["secondary_review_required"] is True
+        assert full_review(9,sid,admin,db)["can_secondary_review"] is False
+        assert full_review(9,sid,reviewer,db)["can_secondary_review"] is False
+        assert full_review(9,sid,third,db)["can_secondary_review"] is True
+        assert review_source(9,sid,admin,db)["information_review_status"]=="REVALIDATION_REQUIRED"
+        independent=SecondReviewIn(expected_revision=routine["revision"],
+            expected_assessment_id=aid,expected_source_digest=detail["source_integrity_digest"],
+            status="APPROVED",reason="Independent review of all current corrections")
+        for maker in (admin,reviewer):
+            with pytest.raises(HTTPException) as conflict:
+                secondary_review(9,sid,independent,maker,db)
+            assert conflict.value.status_code==403
+        assert secondary_review(9,sid,independent,third,db)["saved"]
+        assert full_review(9,sid,third,db)["secondary_review"]["status"]=="APPROVED"
+        assert gate2_handoff_preview(9,sid,third,db)["readiness"]=="BLOCKED"
         manual=manual_intake_create(9,ManualEvidenceIn(
             platform="youtube",title="API missed a fictional post",
             text_content="Fictional manually sourced missing post for QA only.",
@@ -191,7 +228,7 @@ def test_full_field_workbench_and_manual_intake(monkeypatch):
         assert db.scalar(select(func.count()).select_from(SocialListeningResult))==before_source
         assert db.scalar(select(func.count()).select_from(EvidenceAssessment))==before_ai
         assert db.scalar(select(func.count()).select_from(AuditEvent).where(
-            AuditEvent.action=="GATE1_QA_FULL_RECORD_ENRICHED"))==1
+            AuditEvent.action=="GATE1_QA_FULL_RECORD_ENRICHED"))==2
 
 
 def test_ui_and_server_safety_contract():

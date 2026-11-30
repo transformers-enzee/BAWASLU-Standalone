@@ -7,6 +7,8 @@ on:
       - backend/app/intelligence_assessment_v13.py
       - backend/app/assessment_v13_pilot.py
       - backend/app/auto_relevance.py
+      - backend/app/candidate_identity_v13.py
+      - backend/app/candidate_registry.py
       - backend/tests/test_intelligence_assessment_v13*.py
       - .github/workflows/dev1-v13-assessment-core.yml
   workflow_dispatch:
@@ -27,5 +29,5 @@ jobs:
       - name: Offline assessment tests
         working-directory: backend
         run: |
-          python -m py_compile app/intelligence_assessment_v13.py app/assessment_v13_pilot.py app/auto_relevance.py
+          python -m py_compile app/intelligence_assessment_v13.py app/assessment_v13_pilot.py app/auto_relevance.py app/candidate_identity_v13.py app/candidate_registry.py
           python -m unittest discover -s tests -p 'test_intelligence_assessment_v13*.py' -v

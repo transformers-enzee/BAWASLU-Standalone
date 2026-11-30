@@ -346,9 +346,12 @@ def _assess_pending_campaign_locked(campaign_id, requested_limit=None, target_re
                             timeout=httpx.Timeout(65.0,connect=8.0))
                         reply.raise_for_status()
                         return reply.json()
+                    from .candidate_registry import resolver_for_pilot
+                    candidate_resolver, channel=resolver_for_pilot(db,campaign,item)
                     shadow=run_shadow(Evidence(str(item.id),payload['source']['text'],provenance),
                         model=model,reserve=lambda:reserve_automatic_ai_request(db,campaign.id),
-                        send=send_v13,request_capacity=max(0,limit-used))
+                        send=send_v13,request_capacity=max(0,limit-used),
+                        candidate_resolver=candidate_resolver,channel=channel)
                     used+=shadow['attempted_requests']
                     attention={**attention,'v13_shadow':shadow}
                     usage=combined_usage(usage,shadow['requests'])

@@ -5,6 +5,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from typing import Callable, Mapping
+from .candidate_identity_v13 import CandidateResolver, clean_references
 
 CONTRACT = "BAWASLU_INTELLIGENCE_V1_3"
 OPERATIONS = "ELECTORAL_OPERATIONS"
@@ -18,7 +19,13 @@ FIELDS = ("violation_type", "candidate", "candidate_relationship", "incident_loc
           "incident_date", "election_context", "activity_type", "activity_summary", "legal_reference")
 SCHEMA = """Return one JSON object: categories (array of ELECTORAL_OPERATIONS and/or BAWASLU_REPUTATION),
 screening (POTENTIAL_VIOLATION, NO_POTENTIAL_VIOLATION_IDENTIFIED, UNDETERMINED or NOT_APPLICABLE),
-risk (LOW, MEDIUM or HIGH), evidence_quote (exact source quote or null), fields (object).
+risk (LOW, MEDIUM or HIGH), evidence_quote (exact source quote or null), fields (object),
+ candidate_references (array of objects with mention, quote, relationship).
+ Return every distinct candidate reference; mention must occur verbatim inside an exact source quote.
+ Relationship: MENTIONED, ACTIVITY_PARTICIPANT, ALLEGED_ACTOR, ASSOCIATED_CANDIDATE,
+ SUBJECT_OF_ALLEGATION, ALLEGATION_SOURCE or SUBJECT_OF_CRITICISM. Keep generic or indirect references literal.
+ Never infer identity from ballot number, title, proximity or account alone. Return [] if absent.
+ Candidate absence must not change violation screening.
 Each field is null or an object with value and quote (exact quote from the original source).
 Fields: violation_type, candidate, candidate_relationship, incident_location, incident_date,
 election_context, activity_type, activity_summary, legal_reference.
@@ -89,7 +96,9 @@ def _normalized(raw, evidence):
             unresolved.append(name)
             continue
         fields[name] = {"value": item["value"].strip()[:500], "quote": item["quote"].strip()}
-    return {"categories": categories, "screening": screening, "risk": risk,
+    refs, rejected = clean_references(raw.get("candidate_references", []), evidence.text)
+    return {"candidate_references": refs, "rejected_candidate_references": rejected,
+            "categories": categories, "screening": screening, "risk": risk,
             "evidence_quote": quote.strip() if supported else None, "fields": fields,
             "unsupported_fields": unresolved, "malformed": bool(malformed)}
 
@@ -109,7 +118,8 @@ def _sample(evidence, percentage):
     return int.from_bytes(digest[:8], "big") % 100 < percentage
 
 
-def assess(evidence: Evidence, *, model: str, provider: Provider, sample_percent: int = 4):
+def assess(evidence: Evidence, *, model: str, provider: Provider, sample_percent: int = 4,
+           candidate_resolver=None, election_context=None, channel=None):
     """Return an advisory assessment; never grant publication or legal confirmation.
 
     A caller supplies a stateless, quota-aware provider and must persist versioned
@@ -128,6 +138,11 @@ def assess(evidence: Evidence, *, model: str, provider: Provider, sample_percent
     mandatory = (primary["screening"] in (POTENTIAL, UNKNOWN) or primary["risk"] == "HIGH"
                  or primary["malformed"] or bool(primary["unsupported_fields"])
                  or REPUTATION in primary["categories"])
+    resolver = candidate_resolver if candidate_resolver is not None else CandidateResolver()
+    primary_identity = resolver.resolve(evidence.text, primary["candidate_references"],
+        election_context=election_context, channel=channel)
+    mandatory = mandatory or bool(primary["candidate_references"] or primary["rejected_candidate_references"]
+                                  or primary_identity["status"] not in ("NO_CANDIDATE","NOT_APPLICABLE"))
     sampled = _sample(evidence, sample_percent)
     verifier, verifier_error = None, None
     # Do not repeat requests during a provider failure; retain the failed/held result.
@@ -161,11 +176,20 @@ def assess(evidence: Evidence, *, model: str, provider: Provider, sample_percent
     final_screening = (POTENTIAL if "POTENTIAL_VIOLATION" in reasons else
                        UNKNOWN if "UNRESOLVED_SCREENING" in reasons or "screening" in differences else
                        primary["screening"])
+    candidate_identity = resolver.resolve(evidence.text, primary["candidate_references"],
+        verifier["candidate_references"] if verifier is not None and not verifier_error else None,
+        election_context=election_context, channel=channel,
+        potential_violation=final_screening == POTENTIAL,
+        rejected=sum(r["rejected_candidate_references"] for r in results),
+        not_applicable=final_screening == NA)
+    if candidate_identity["requires_identity_review"]:
+        reasons.append("CANDIDATE_ATTRIBUTION_REVIEW")
     # Do not promote disputed fields. Source-reported context stays advisory.
     fields = {name: (primary["fields"][name] if name not in differences else None) for name in FIELDS}
     return {"contract": CONTRACT, "source_id": evidence.source_id, "provenance": evidence.provenance,
             "source_digest": hashlib.sha256(evidence.text.encode()).hexdigest(),
-            "model": model, "prompt_version": "v13-a1-b1", "primary": primary, "verifier": verifier,
+            "model": model, "prompt_version": "v13-a2-b2", "primary": primary, "verifier": verifier,
+            "candidate_identity": candidate_identity,
             "verification_status": ("ERROR" if primary_error or verifier_error else
                                     "COMPLETE" if verifier is not None else "NOT_SELECTED"),
             "categories": sorted({c for r in results for c in r["categories"]}),

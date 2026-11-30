@@ -18,7 +18,8 @@ def pilot_selected(env, campaign_id, result_id, target_result_id, reanalysis, ta
     )
 
 
-def run_shadow(evidence, *, model, reserve, send, request_capacity):
+def run_shadow(evidence, *, model, reserve, send, request_capacity,
+               candidate_resolver=None, channel=None, election_context=None):
     requests = []
     attempted = 0
 
@@ -48,7 +49,9 @@ def run_shadow(evidence, *, model, reserve, send, request_capacity):
         except Exception:
             entry['status'] = 'RESPONSE_ERROR'
             raise
-    assessment = assess(evidence, model=model, provider=provider)
+    assessment = assess(evidence, model=model, provider=provider,
+                        candidate_resolver=candidate_resolver, channel=channel,
+                        election_context=election_context)
     return {'mode':'SHADOW_ONLY','assessment':assessment,'requests':requests,
             'attempted_requests':attempted,'publication_authorized':False,
             'source_text_scope':'LEGACY_SCREENING_EXCERPT'}

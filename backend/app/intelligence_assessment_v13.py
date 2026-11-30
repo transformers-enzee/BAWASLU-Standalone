@@ -119,7 +119,7 @@ def assess(evidence: Evidence, *, model: str, provider: Provider, sample_percent
         raise ValueError("Source identity and original text are required")
     if not model or type(sample_percent) is not int or not 0 <= sample_percent <= 100:
         raise ValueError("Model and valid sample percentage required")
-    if evidence.provenance not in ("BOOLEAN_SEARCH", "CANDIDATE_TRACKING", "BOTH"):
+    if evidence.provenance not in ("BOOLEAN_SEARCH", "KEYWORD_SEARCH", "CANDIDATE_TRACKING", "BOTH"):
         raise ValueError("Unsupported collection provenance")
     payload = json.dumps({"source_id": evidence.source_id, "source_text": evidence.text,
                           "provenance": evidence.provenance,

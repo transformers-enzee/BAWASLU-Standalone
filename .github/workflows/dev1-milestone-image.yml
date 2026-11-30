@@ -45,14 +45,15 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and publish Developer 1 image only
+      - name: Build Developer 1 diagnostic runtime locally
         id: image
         uses: docker/build-push-action@v6
         with:
           context: .
-          target: runtime
+          target: dev1-runtime
           platforms: linux/amd64
-          push: true
+          push: false
+          load: true
           tags: |
             ghcr.io/transformers-enzee/bawaslu-standalone:dev1-${{ steps.version.outputs.version }}
             ghcr.io/transformers-enzee/bawaslu-standalone:dev1-sha-${{ github.sha }}
@@ -61,10 +62,27 @@ jobs:
             BAWASLU_BUILD_COMMIT=${{ github.sha }}
           cache-from: type=gha,scope=bawaslu-dev1
           cache-to: type=gha,mode=max,scope=bawaslu-dev1,ignore-error=true
-          provenance: true
+          provenance: false
+      - name: Verify actual container startup before publication
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: bash .github/scripts/dev1-runtime-smoke.sh
+      - name: Publish smoke-tested image only
+        id: publish
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=ghcr.io/transformers-enzee/bawaslu-standalone
+          docker push "$repo:dev1-sha-$GITHUB_SHA"
+          docker push "$repo:dev1-$VERSION" | tee /tmp/dev1-push.log
+          digest=$(grep -oE 'digest: sha256:[0-9a-f]{64}' /tmp/dev1-push.log | tail -1 | awk '{print $2}')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Record verified publication
         env:
-          DIGEST: ${{ steps.image.outputs.digest }}
+          DIGEST: ${{ steps.publish.outputs.digest }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           [[ "$DIGEST" == sha256:* ]]

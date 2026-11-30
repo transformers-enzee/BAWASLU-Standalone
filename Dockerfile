@@ -58,6 +58,11 @@ EXPOSE 8000
 ENV BAWASLU_STARTUP_READ_ONLY=1
 CMD ["sh","-c","if [ \"${BAWASLU_GATE1_QA_BOOTSTRAP:-}\" = \"YES\" ]; then python -m scripts.seed_gate1_render_qa_v1866 || exit 1; elif [ \"${BAWASLU_STARTUP_READ_ONLY:-1}\" != \"1\" ]; then alembic upgrade head || exit 1; fi; exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
 
+# Developer-only startup instrumentation. Shared runtime and default target are unchanged.
+FROM runtime AS dev1-runtime
+ENV PYTHONUNBUFFERED=1
+CMD ["python","-u","-m","app.dev1_startup"]
+
 # Default target remains verified for manual/fallback Docker builds.
 FROM runtime AS verified
 COPY --from=backend-qa /tmp/bawaslu-backend-qa-passed /tmp/bawaslu-backend-qa-passed

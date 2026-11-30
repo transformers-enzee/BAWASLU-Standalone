@@ -32,6 +32,17 @@ jobs:
           test -f backend/requirements.txt
           test -f frontend/package.json
           grep -q '^FROM backend-base AS runtime$' Dockerfile
+      - name: Read Developer 3 build version
+        id: dev3_version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(cat backend/app/ai6/BUILD_VERSION)"
+          [[ "$version" =~ ^[1-9][0-9]*\.(0|[1-9])$ ]] || { echo "Invalid Dev3 build version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Run isolated AI6 offline tests
+        working-directory: backend
+        run: python3 -m unittest discover -s tests -p 'test_ai6_*.py' -v
       - name: Configure Docker Buildx
         uses: docker/setup-buildx-action@v3
       - name: Authenticate to GitHub Container Registry
@@ -50,7 +61,7 @@ jobs:
           platforms: linux/amd64
           push: true
           build-args: |
-            BAWASLU_BUILD_VERSION=189.0
+            BAWASLU_BUILD_VERSION=${{ steps.dev3_version.outputs.version }}
             BAWASLU_BUILD_COMMIT=${{ github.sha }}
           tags: |
             ghcr.io/transformers-enzee/bawaslu-standalone:dev3-ai-knowledge
@@ -66,12 +77,14 @@ jobs:
         shell: bash
         env:
           IMAGE_DIGEST: ${{ steps.publish.outputs.digest }}
+          DEV3_VERSION: ${{ steps.dev3_version.outputs.version }}
         run: |
           set -euo pipefail
           case "$IMAGE_DIGEST" in sha256:*) ;; *) echo "Missing image digest"; exit 1 ;; esac
           {
             echo "## Dev3 AI Knowledge image published"
             echo ""
+            echo "Build version: ${DEV3_VERSION}"
             echo "Commit: \`${GITHUB_SHA}\`"
             echo "Render image: \`ghcr.io/transformers-enzee/bawaslu-standalone@${IMAGE_DIGEST}\`"
             echo "Branch alias: \`ghcr.io/transformers-enzee/bawaslu-standalone:dev3-ai-knowledge\`"

@@ -9,6 +9,7 @@ from .candidate_identity_v13 import CandidateResolver, clean_references
 from .incident_context_v13 import clean_context, resolve_context
 
 CONTRACT = "BAWASLU_INTELLIGENCE_V1_3"
+PROMPT_VERSION = "v13-a3-b3"
 OPERATIONS = "ELECTORAL_OPERATIONS"
 REPUTATION = "BAWASLU_REPUTATION"
 POTENTIAL = "POTENTIAL_VIOLATION"
@@ -207,7 +208,7 @@ def assess(evidence: Evidence, *, model: str, provider: Provider, sample_percent
     fields = {name: (primary["fields"][name] if name not in differences else None) for name in FIELDS}
     return {"contract": CONTRACT, "source_id": evidence.source_id, "provenance": evidence.provenance,
             "source_digest": hashlib.sha256(evidence.text.encode()).hexdigest(),
-            "model": model, "prompt_version": "v13-a3-b3", "primary": primary, "verifier": verifier,
+            "model": model, "prompt_version": PROMPT_VERSION, "primary": primary, "verifier": verifier,
             "incident_context": incident_context,
             "candidate_identity": candidate_identity,
             "verification_status": ("ERROR" if primary_error or verifier_error else

@@ -1,0 +1,131 @@
+# DEV2-only image pipeline. Does not deploy Render or update shared staging.
+name: BAWASLU DEV2 development image
+
+on:
+  push:
+    branches:
+      - feat/dev2-operational-intelligence
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bawaslu-dev2-image-\${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  targeted-qa:
+    if: github.ref == 'refs/heads/feat/dev2-operational-intelligence'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: bawaslu_gate1_isolated_qa_db
+          POSTGRES_USER: bawaslu_gate1_isolated_qa_db_user
+          POSTGRES_PASSWORD: qa-ci-ephemeral-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U bawaslu_gate1_isolated_qa_db_user -d bawaslu_gate1_isolated_qa_db"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: DEV2 frontend regression checks
+        run: |
+          node frontend/scripts/test-dev2-review-request-scope.mjs
+          node frontend/scripts/test-dev2-assessment-projection.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend test dependencies
+        run: pip install -r backend/requirements.txt
+      - name: Compile backend
+        run: python -m compileall -q backend
+      - name: DEV2 independent reviewer unit tests
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s tests -p test_gate1_secondary_integrity_dev2.py
+      - name: Isolated full-field governance regression
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+          DATABASE_URL: postgresql+psycopg://bawaslu_gate1_isolated_qa_db_user:qa-ci-ephemeral-only@127.0.0.1:5432/bawaslu_gate1_isolated_qa_db
+          BAWASLU_ALLOW_ISOLATED_DB_TEST: 'YES'
+          BAWASLU_GATE1_QA_BOOTSTRAP: 'YES'
+          BAWASLU_GATE1_QA_ISOLATED: 'YES'
+          BAWASLU_STARTUP_READ_ONLY: '1'
+          BAWASLU_GATE1_QA_ADMIN_PASSWORD: CI-Only-Dummy-Admin-Pass-1868!
+          BAWASLU_GATE1_QA_VIEWER_PASSWORD: CI-Only-Dummy-Viewer-Pass-1868!
+          OPENAI_API_KEY: ''
+          SOCIALCRAWL_API_KEY: ''
+        run: pytest -q tests/test_gate1_full_workbench_v1868.py
+
+  publish:
+    if: github.ref == 'refs/heads/feat/dev2-operational-intelligence'
+    needs: targeted-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve developer label from exact commit
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          subject="$(git log -1 --format=%s)"
+          if [[ ! "$subject" =~ ^(dev2-[0-9]+\.[0-9]+)[[:space:]] ]]; then
+            echo 'Commit must start with a DEV2 version label'; exit 1
+          fi
+          echo "label=\${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: \${{ github.actor }}
+          password: \${{ secrets.GITHUB_TOKEN }}
+      - name: Build and publish DEV2 runtime after QA
+        id: image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/transformers-enzee/bawaslu-standalone:\${{ steps.version.outputs.label }}-\${{ github.sha }}
+          build-args: |
+            BAWASLU_BUILD_VERSION=\${{ steps.version.outputs.label }}
+            BAWASLU_BUILD_COMMIT=\${{ github.sha }}
+          cache-from: type=gha,scope=bawaslu-dev2
+          cache-to: type=gha,mode=max,scope=bawaslu-dev2,ignore-error=true
+          provenance: true
+      - name: Record exact image reference (no deployment)
+        env:
+          DIGEST: \${{ steps.image.outputs.digest }}
+          LABEL: \${{ steps.version.outputs.label }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          {
+            echo "## DEV2 image published"
+            echo "Commit: $GITHUB_SHA"
+            echo "Version: $LABEL"
+            echo "Tag: ghcr.io/transformers-enzee/bawaslu-standalone:$LABEL-$GITHUB_SHA"
+            echo "Digest reference: ghcr.io/transformers-enzee/bawaslu-standalone@$DIGEST"
+            echo "No Render deployment initiated. This is a DEV2 QA image, not a staging release."
+          } >> "$GITHUB_STEP_SUMMARY"

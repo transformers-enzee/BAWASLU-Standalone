@@ -1,0 +1,29 @@
+name: Developer 1 V1.3 assessment core QA
+
+on:
+  push:
+    branches: [feat/dev1-intelligence-engine]
+    paths:
+      - backend/app/intelligence_assessment_v13.py
+      - backend/tests/test_intelligence_assessment_v13.py
+      - .github/workflows/dev1-v13-assessment-core.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  assessment-core:
+    if: github.ref == 'refs/heads/feat/dev1-intelligence-engine'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Offline assessment tests
+        working-directory: backend
+        run: |
+          python -m py_compile app/intelligence_assessment_v13.py
+          python -m unittest discover -s tests -p test_intelligence_assessment_v13.py -v

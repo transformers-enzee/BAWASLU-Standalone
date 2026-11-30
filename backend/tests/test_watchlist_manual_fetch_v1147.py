@@ -140,3 +140,67 @@ def test_one_time_bootstrap_never_bypasses_budget_or_missing_provider(monkeypatc
     assert watchlist_auto.initial_collection_once(account.id,campaign.id)['status']=='BLOCKED'
     assert db.query(SocialListeningRun).count()==0
     db.close()
+
+
+def test_profile_url_inference_fails_closed():
+    from types import SimpleNamespace
+    from app.watchlist_auto import identity
+    for url in ('https://notinstagram.com/candidate',
+                'https://instagram.com/p/post-id',
+                'https://instagram.com/candidate/reels',
+                'https://instagram.com/explore'):
+        assert identity(SimpleNamespace(platform='instagram',url=url,handle=''))==('instagram','')
+    assert identity(SimpleNamespace(platform='instagram',
+        url='https://www.instagram.com/Candidate/',handle=''))==('instagram','candidate')
+    assert identity(SimpleNamespace(platform='tiktok',
+        url='https://www.tiktok.com/candidate',handle=''))==('tiktok','')
+    assert identity(SimpleNamespace(platform='x',url='',handle='@bad/handle'))==('x','')
+
+
+def test_full_returned_page_is_persisted_without_keyword_matching(monkeypatch):
+    monkeypatch.setenv('SOCIALCRAWL_API_KEY','offline-test-only')
+    monkeypatch.setenv('BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET','2')
+    db=SessionLocal();actor,watch,campaign,account=setup(db)
+    response=envelope()
+    items=response['data']['results'][0]['posts']['items']
+    original=items[0]['post']
+    items[:]=[{'post':{**original,'id':f'feed-{i}',
+        'url':f'https://www.instagram.com/p/qa-{i}/'}} for i in range(25)]
+    result=sync_account(account.id,client=lambda _:response,campaign_id=campaign.id,manual=True)
+    assert result['status']=='COMPLETED',result
+    assert result['new_posts']==25
+    assert db.query(WatchlistAccountEvidence).count()==25
+    assert db.query(CampaignEvidence).count()==25
+    assert db.get(WatchlistAccountSync,account.id).last_post_id=='feed-0'
+    db.close()
+
+
+def test_malformed_feed_is_error_not_empty_success(monkeypatch):
+    monkeypatch.setenv('SOCIALCRAWL_API_KEY','offline-test-only')
+    monkeypatch.setenv('BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET','2')
+    db=SessionLocal();actor,watch,campaign,account=setup(db)
+    response=envelope()
+    response['data']['results'][0]['posts']={'status':'ok','items':{}}
+    result=sync_account(account.id,client=lambda _:response,campaign_id=campaign.id,manual=True)
+    assert result['status']=='ERROR',result
+    assert db.query(WatchlistAccountEvidence).count()==0
+    assert db.get(WatchlistAccountSync,account.id).state=='ERROR'
+    db.close()
+
+
+def test_scheduler_recovers_stale_claim_but_not_live_claim(monkeypatch):
+    from datetime import datetime,timedelta
+    from app import watchlist_auto
+    db=SessionLocal();actor,watch,campaign,account=setup(db)
+    state=db.get(WatchlistAccountSync,account.id)
+    state.state='RUNNING';state.started_at=datetime.utcnow()-timedelta(minutes=12)
+    live=SourceAccount(watchlist_id=watch.id,platform='instagram',
+        url='https://instagram.com/other_qa',handle='@other_qa')
+    db.add(live);db.flush()
+    db.add(WatchlistAccountSync(account_id=live.id,state='RUNNING',started_at=datetime.utcnow()))
+    db.commit()
+    calls=[]
+    monkeypatch.setattr(watchlist_auto,'sync_account',lambda account_id: calls.append(account_id))
+    watchlist_auto.run_due_cycle()
+    assert calls==[account.id]
+    db.close()

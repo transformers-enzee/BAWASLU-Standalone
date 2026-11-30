@@ -8,10 +8,11 @@ import hashlib
 import json
 import logging
 import os
+import re
 from datetime import datetime, timedelta
 from urllib.parse import urlparse
 import httpx
-from sqlalchemy import func, or_, text
+from sqlalchemy import and_, func, or_, text
 from .db import SessionLocal
 from .models import (SourceAccount, WatchlistItem, WatchlistAccountSync,
                      WatchlistAccountEvidence, SocialListeningResult,
@@ -23,6 +24,12 @@ SUPPORTED={'instagram','tiktok','youtube','facebook','x','threads','reddit'}
 # LinkedIn profiles are 5 credits before post pages. Deliberately excluded
 # from the two-credit first-page collector.
 RESERVED_CREDITS=2
+PROFILE_HOSTS={
+    'instagram':('instagram.com',), 'tiktok':('tiktok.com',),
+    'youtube':('youtube.com',), 'facebook':('facebook.com','fb.com','fb.me'),
+    'x':('x.com','twitter.com'), 'threads':('threads.net','threads.com'),
+    'reddit':('reddit.com',),
+}
 
 def _integer_env(name,default=0):
     try:return max(0,int(os.getenv(name,str(default))))
@@ -54,13 +61,22 @@ def identity(account):
     if not handle:
         parsed=urlparse(account.url or '')
         host=(parsed.hostname or '').lower()
+        if parsed.scheme not in ('http','https') or not any(
+                host==domain or host.endswith('.'+domain) for domain in PROFILE_HOSTS[platform]):
+            return platform,''
         path=(parsed.path or '').strip('/').split('/')
         if platform=='youtube':
             if path and path[0].startswith('@'):handle=path[0].lstrip('@')
         elif platform in ('instagram','tiktok','x','threads','facebook'):
-            handle=path[0].lstrip('@') if path and path[0].lower() not in ('p','reel','reels','video','watch','status','posts','groups','profile.php') else ''
+            if len(path)!=1 or (platform=='tiktok' and not path[0].startswith('@')):
+                return platform,''
+            handle=path[0].lstrip('@') if path and path[0].lower() not in (
+                'p','reel','reels','video','watch','status','posts','groups','profile.php',
+                'story.php','share','search','explore','stories','home','i','intent') else ''
         elif platform=='reddit':
             handle=path[1] if len(path)>1 and path[0].lower() in ('user','u') else ''
+    if not handle or len(handle)>255 or not re.fullmatch(r'[\w.\-]+',handle):
+        return platform,''
     return platform,handle.casefold()
 
 def ensure_rows(db):
@@ -167,19 +183,21 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False):
                         json=payload)
                 response.raise_for_status()
                 env=response.json()
-            if env.get('success') is False:raise ValueError('SocialCrawl returned an unsuccessful result')
+            if not isinstance(env,dict):raise ValueError('Invalid SocialCrawl response envelope')
             credits=max(0,int(env.get('credits_used') or 0))
+            if env.get('success') is False:raise ValueError('SocialCrawl returned an unsuccessful result')
             rows=((env.get('data') or {}).get('results') or [])
             first=rows[0] if rows else {}
             if first.get('status')!='ok':
                 message=(first.get('error') or {}).get('message') or first.get('status') or 'No public profile found'
                 if credits:LOG.warning('Watchlist provider charged %s credits despite row status %s',credits,first.get('status'))
                 raise ValueError(str(message)[:255])
-            post_block=first.get('posts') or {}
-            if post_block.get('status') in ('failed','deferred','unsupported'):
-                raise ValueError('Account profile found, but the posts endpoint returned '+str(post_block.get('status')))
-            items=post_block.get('items') or []
-            if not isinstance(items,list):items=[]
+            post_block=first.get('posts')
+            if not isinstance(post_block,dict) or post_block.get('status')!='ok':
+                status=post_block.get('status') if isinstance(post_block,dict) else 'missing'
+                raise ValueError('Account profile found, but the posts endpoint returned '+str(status))
+            items=post_block.get('items')
+            if not isinstance(items,list):raise ValueError('Invalid or missing account feed items')
             from .socialcrawl import _map_result
             from .models import CampaignEvidence
             profile_author=(first.get('data') or {}).get('author') or {}
@@ -187,11 +205,16 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False):
             if profile_handle and profile_handle!=handle:
                 raise ValueError('Provider profile identity does not match the registered account handle')
             new_count=0;linked=0;last_post='';skipped_attribution=0
-            for raw in items[:20]:
+            # Process every item returned by the already-paid feed page; never
+            # discard rows just because the provider changed its page size.
+            for raw in items:
                 if not isinstance(raw,dict):continue
                 normalized={'platform':platform,**raw}
                 mapped=_map_result(db,normalized,default_platform=platform)
                 mapped['platform']=platform
+                if any(kind in str(mapped['content_type'] or '').casefold() for kind in ('comment','reply')):
+                    skipped_attribution+=1
+                    continue
                 # An Instagram post permalink is not a profile identifier.
                 # Resolve source authorship from the provider's POST AUTHOR
                 # before any URL-derived or display-name heuristics.
@@ -243,7 +266,9 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False):
                     db.add(CampaignEvidence(campaign_id=campaign_id,
                         result_id=row.id,match_method='WATCHLIST_ACCOUNT'))
                     db.flush()
-                if not last_post:last_post=mapped['provider_result_id'] or url
+                # stop_at_id is a provider post ID, never a permalink.
+                if not last_post and mapped['provider_result_id']:
+                    last_post=mapped['provider_result_id']
             run.status='COMPLETED';run.credits_used=credits
             run.credits_remaining=int(env.get('credits_remaining') or 0)
             run.provider_request_id=str(env.get('request_id') or '')
@@ -324,11 +349,16 @@ def run_due_cycle():
     try:
         ensure_rows(db)
         now=datetime.utcnow()
-        due=[row[0] for row in db.query(WatchlistAccountSync.account_id).filter(
-            or_(WatchlistAccountSync.next_check_at.is_(None),
-                WatchlistAccountSync.next_check_at<=now),
-            WatchlistAccountSync.state.in_(['PENDING','WAITING','ERROR','BUDGET_PAUSED'])).order_by(
-            WatchlistAccountSync.next_check_at).limit(50).all()]
+        due=[row[0] for row in db.query(WatchlistAccountSync.account_id)
+            .join(SourceAccount,SourceAccount.id==WatchlistAccountSync.account_id)
+            .join(WatchlistItem,WatchlistItem.id==SourceAccount.watchlist_id).filter(
+            WatchlistItem.status=='Active',
+            or_(and_(WatchlistAccountSync.state.in_(['PENDING','WAITING','ERROR','BUDGET_PAUSED']),
+                     or_(WatchlistAccountSync.next_check_at.is_(None),WatchlistAccountSync.next_check_at<=now)),
+                and_(WatchlistAccountSync.state=='RUNNING',
+                     or_(WatchlistAccountSync.started_at.is_(None),
+                         WatchlistAccountSync.started_at<=now-timedelta(minutes=10))))).order_by(
+            WatchlistAccountSync.next_check_at,WatchlistAccountSync.account_id).limit(50).all()]
     finally:db.close()
     for account_id in due:
         try:sync_account(account_id)

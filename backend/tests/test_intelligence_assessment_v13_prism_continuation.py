@@ -1,5 +1,6 @@
 import unittest
-from app.prism_continuation_v13 import continuation_plan,signature,reset_export
+from app.prism_continuation_v13 import (continuation_plan,signature,reset_export,
+    queue_continuation,begin_continuation,confirm_continuation,abandon_unsubmitted,require_run_identity)
 
 class ContinuationTests(unittest.TestCase):
     def payload(self,state='completed',kind='more'):
@@ -27,3 +28,33 @@ class ContinuationTests(unittest.TestCase):
         self.assertEqual(m['collection_diagnostics']['raw_provider_items'],0)
         self.assertFalse(m['full_export_complete'])
         self.assertIsNone(m['full_export_cursor'])
+
+    def test_checkpoint_retained_until_acknowledged(self):
+        plan=continuation_plan('run_test',self.payload(),20)
+        m={'full_export_complete':True,'full_export_cursor_history':['old'],
+           'full_export_screened_ids':[1,2],'assessment_result_ids':[2]}
+        queue_continuation(m,plan,'COMPLETED')
+        self.assertTrue(m['full_export_complete'])
+        self.assertEqual(abandon_unsubmitted(m),'COMPLETED')
+        self.assertEqual(m['full_export_cursor_history'],['old'])
+        queue_continuation(m,plan,'COMPLETED')
+        begin_continuation(m,plan)
+        self.assertTrue(m['continuation_uncertain'])
+        self.assertTrue(m['full_export_complete'])
+        self.assertIsNone(abandon_unsubmitted(m))
+        with self.assertRaises(ValueError):begin_continuation(m,plan)
+        with self.assertRaises(ValueError):confirm_continuation(m,plan,{'run':{'run_id':'run_other'}})
+        self.assertTrue(m['continuation_uncertain'])
+        self.assertTrue(m['full_export_complete'])
+        confirm_continuation(m,plan,self.payload())
+        self.assertFalse(m['continuation_uncertain'])
+        self.assertFalse(m['full_export_complete'])
+        self.assertEqual(m['full_export_cursor_history'],[])
+        self.assertEqual(m['assessment_result_ids'],[2])
+        self.assertEqual(m['full_export_screened_ids'],[1,2])
+        self.assertNotIn('pending_continuation',m)
+
+    def test_known_run_identity_cannot_be_replaced(self):
+        require_run_identity('run_test',{'run_id':'run_test'})
+        for status in ({},{'run_id':'run_other'}):
+            with self.assertRaises(ValueError):require_run_identity('run_test',status)

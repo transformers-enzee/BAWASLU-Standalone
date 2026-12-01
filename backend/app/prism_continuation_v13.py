@@ -40,3 +40,42 @@ def reset_export(meta):
     for k in ('raw_provider_items','considered_items','candidate_occurrences','duplicate_candidate_occurrences'):diag[k]=0
     meta['collection_diagnostics']=diag
     return meta
+
+
+def queue_continuation(meta,plan,previous_status):
+    """Keep the last verified export intact until the paid operation is acknowledged."""
+    meta['continuation_plan']=plan
+    meta['continuation_previous_status']=previous_status
+    return meta
+
+def begin_continuation(meta,plan):
+    """Persist this fence before the provider POST; never automatically replay it."""
+    if meta.get('continuation_plan')!=plan or meta.get('continuation_uncertain'):
+        raise ValueError('Continuation dispatch is no longer eligible')
+    meta.pop('continuation_plan',None)
+    meta['continuation_uncertain']=True
+    meta['pending_continuation']=plan
+    return meta
+
+def confirm_continuation(meta,plan,data):
+    if not meta.get('continuation_uncertain') or meta.get('pending_continuation')!=plan:
+        raise ValueError('Continuation dispatch fence missing')
+    require_run_identity(plan['provider_id'],data.get('run') or {})
+    reset_export(meta)
+    meta['continuation_uncertain']=False
+    meta.pop('pending_continuation',None)
+    meta.pop('continuation_previous_status',None)
+    meta['provider_exhausted']=bool((data.get('more') or {}).get('nothing_more'))
+    meta['last_continuation']={'kind':plan['kind'],'approved_total_credits':plan['body']['max_credits']}
+    return meta
+
+def abandon_unsubmitted(meta):
+    """A changed preview or failed pre-dispatch GET is not a new paid run."""
+    if not meta.get('continuation_plan') or meta.get('continuation_uncertain'):
+        return None
+    meta.pop('continuation_plan',None)
+    return meta.pop('continuation_previous_status',None)
+
+def require_run_identity(expected,status):
+    if status.get('run_id')!=expected:
+        raise ValueError('Provider status did not confirm the original run identity')

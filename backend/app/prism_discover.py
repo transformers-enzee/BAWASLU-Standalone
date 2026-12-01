@@ -243,7 +243,7 @@ def reuse_collection(db,p,c,params,payload):
 def delivery_coverage(status,meta):
     """Delivery completeness is distinct from provider search coverage."""
     if status in ('QUEUED','RUNNING'):return 'IN_PROGRESS'
-    if meta.get('submission_uncertain'):return 'SUBMISSION_UNCERTAIN'
+    if meta.get('submission_uncertain') or meta.get('continuation_uncertain'):return 'SUBMISSION_UNCERTAIN'
     if meta.get('full_export_complete'):
         if status!='COMPLETED':return 'PROVIDER_PARTIAL'
         if meta.get('provider_limit_reached') or meta.get('provider_stop_reason')=='max_credits':return 'PROVIDER_LIMIT_POSSIBLE'
@@ -280,7 +280,7 @@ def latest_collection_outcome(db,c,params=None):
         'recovery_available':can_recover(run,meta,c),
         'recovery_only':bool(meta.get('recovery_only')),
         'worker_stale':heartbeat_stale(run,meta),
-        'submission_uncertain':bool(meta.get('submission_uncertain')) or (heartbeat_stale(run,meta) and not str(run.provider_request_id or '').startswith('run_')),
+        'submission_uncertain':bool(meta.get('submission_uncertain') or meta.get('continuation_uncertain')) or (heartbeat_stale(run,meta) and not str(run.provider_request_id or '').startswith('run_')),
         'provider_spent_total':meta.get('provider_spent_total'),
         'shared_provider_run':bool(run.cached),
         'local_reuse':bool(meta.get('local_reuse')),
@@ -415,7 +415,7 @@ def action(db,p,verb,data,cid):
             db.commit()
             return {'quarantined':True,'run_id':run.id,'paid_provider_called':False}
         if (data or {}).get('continuation') in ('preview','start'):
-            from .prism_continuation_v13 import continuation_plan,signature,reset_export
+            from .prism_continuation_v13 import continuation_plan,signature,queue_continuation
             if not meta.get('full_collection') or run.status not in ('COMPLETED','PARTIAL','FAILED') or meta.get('query_revision')!=snapshot_signature(search_snapshot(c)):
                 raise ValueError('Continuation requires a settled production run and unchanged project configuration')
             if meta.get('continuation_uncertain') or meta.get('provider_exhausted') or meta.get('export_incomplete'):
@@ -430,14 +430,15 @@ def action(db,p,verb,data,cid):
             if data.get('confirm_cost') is not True or data.get('signature')!=sig:raise ValueError('Review and confirm the current continuation allowance first')
             collection_budget.lock(db)
             collection_budget.assert_capacity(db,(meta.get('body') or {}).get('limit',PRODUCTION_DELIVERY_SIZE),exclude_run_id=run.id)
-            meta=reset_export(meta)
-            meta['continuation_plan']=plan;meta['recovery_only']=True;meta['worker_token']='';meta['worker_heartbeat_at']=datetime.now(timezone.utc).isoformat()
+            meta=queue_continuation(meta,plan,run.status)
+            meta['recovery_only']=True;meta['worker_token']='';meta['worker_heartbeat_at']=datetime.now(timezone.utc).isoformat()
             run.query_json=json.dumps(meta,ensure_ascii=False);run.status='QUEUED';run.error_text='';db.commit()
             return {'started':True,'run_id':run.id,'status':'QUEUED','paid_provider_called':False}
         if not can_recover(run,meta,c):
             raise ValueError('Recovery requires a failed provider run ID and the unchanged collection configuration')
         meta['recovery_only']=True
-        meta.pop('continuation_plan',None)
+        from .prism_continuation_v13 import abandon_unsubmitted
+        abandon_unsubmitted(meta)
         if run.status in ('COMPLETED','PARTIAL'):meta['full_collection']=True
         meta['worker_token']='';meta['worker_heartbeat_at']=datetime.now(timezone.utc).isoformat()
         run.query_json=json.dumps(meta,ensure_ascii=False)
@@ -817,6 +818,9 @@ def execute(run_id):
         if not row or row.status!='RUNNING' or current.get('worker_token')!=token:
             raise RuntimeError('Collection worker claim superseded')
         current['worker_heartbeat_at']=datetime.now(timezone.utc).isoformat()
+        if status is not None and str(row.provider_request_id or '').startswith('run_'):
+            from .prism_continuation_v13 import require_run_identity
+            require_run_identity(row.provider_request_id,status)
         if provider_id:row.provider_request_id=str(provider_id)[:255]
         if status is not None:
             stop=status.get('stopped_because')
@@ -851,25 +855,27 @@ def execute(run_id):
         scan_cap=candidate_limit(meta)
         plan=meta.get('continuation_plan')
         if plan:
-            from .prism_continuation_v13 import continuation_plan
+            from .prism_continuation_v13 import continuation_plan,begin_continuation,confirm_continuation
             current,_=call('GET',BASE+'/prism/discover/runs/'+run.provider_request_id,timeout=45)
             verified=continuation_plan(run.provider_request_id,current,plan['additional_credits'])
             if verified!=plan:raise ValueError('Provider continuation changed; review a new preview')
             # Persist dispatch fence before sending paid continuation; never replay on ambiguous failure.
-            meta.pop('continuation_plan',None);meta['continuation_uncertain']=True
+            run,meta=checkpoint(persist=False)
+            begin_continuation(meta,plan)
             run.query_json=json.dumps(meta,ensure_ascii=False);db.commit()
             data,env=call('POST',plan['url'],plan['body'],60)
-            if (data.get('run') or {}).get('run_id')!=run.provider_request_id:
-                raise ValueError('Continuation response did not confirm the original run')
-            run,meta=checkpoint()
-            meta['continuation_uncertain']=False
-            meta['provider_exhausted']=bool((data.get('more') or {}).get('nothing_more'))
-            meta['last_continuation']={'kind':plan['kind'],'approved_total_credits':plan['body']['max_credits']}
+            run,meta=checkpoint(data.get('run') or {},persist=False)
+            confirm_continuation(meta,plan,data)
             run.query_json=json.dumps(meta,ensure_ascii=False);db.commit()
         elif recovery:
             if not re.fullmatch(r'run_[A-Za-z0-9_-]+',str(run.provider_request_id or '')):
                 raise ValueError('Recovery cannot submit a new collection')
             data,env=call('GET',BASE+'/prism/discover/runs/'+run.provider_request_id,timeout=45)
+            if meta.get('continuation_uncertain'):
+                # The free status read can reconcile observed spend, but cannot prove
+                # that the ambiguous paid request was accepted. Preserve the export.
+                run,meta=checkpoint(data.get('run') or {})
+                raise ValueError('Continuation outcome uncertain; provider status and spend checked. Administrator reconciliation required before exporting or spending again.')
         else:
             submitted=True
             data,env=call('POST',BASE+'/prism/discover',meta['body'],60)
@@ -957,9 +963,12 @@ def execute(run_id):
             current=json.loads(run.query_json or '{}')
             if current.get('worker_token')!=token:return
             # Preserve a successfully collected run if the independent AI stage failed.
-            if run.status not in ('COMPLETED','PARTIAL'):run.status='FAILED'
+            from .prism_continuation_v13 import abandon_unsubmitted
+            previous=abandon_unsubmitted(current)
+            if previous in ('COMPLETED','PARTIAL','FAILED'):run.status=previous
+            elif run.status not in ('COMPLETED','PARTIAL'):run.status='FAILED'
             if submitted and not str(run.provider_request_id or '').startswith('run_'):
                 current['submission_uncertain']=True
-                run.query_json=json.dumps(current,ensure_ascii=False)
+            run.query_json=json.dumps(current,ensure_ascii=False)
             run.error_text=str(exc)[:500];db.commit()
     finally:db.close()

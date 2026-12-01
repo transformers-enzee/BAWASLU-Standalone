@@ -29,3 +29,39 @@ test('Dev1: independent workspaces and direct or guided Boolean search',async({p
  await expect(page.getByRole('form').getByLabel(/choose monitoring project/i)).toHaveCount(0);
  await page.getByRole('button',{name:'Cancel',exact:true}).click();
 });
+
+
+test('Dev1: development cap preview must match the selected budget before activation',async({page})=>{
+ const requests=[];
+ let mismatch=true;
+ await page.route('**/api/functions/socialListening',async route=>{
+  const payload=route.request().postDataJSON();
+  if(payload.action==='listCampaigns')return route.fulfill({json:{campaigns:[{id:90001,name:'QA budget fixture',description:'Synthetic',status:'DRAFT',search_mode:'KEYWORDS',primary_keywords:['pemilu'],platforms:['instagram'],evidence_count:0}]}});
+  if(payload.action==='campaignDiscoverPreview'){
+   requests.push(payload.data);
+   const cap=payload.data.development_credit_cap;
+   if(cap!=null&&mismatch){mismatch=false;return route.fulfill({json:{production_collection:true,development_credit_options:true,credit_cap:2294,search_pages:10,signature:'old'}});}
+   return route.fulfill({json:{production_collection:true,development_credit_options:true,development_budget_mode:payload.data.development_budget_mode??null,development_credit_cap:cap??null,credit_cap:cap??2294,search_pages:payload.data.search_pages??10,signature:cap?'capped':'full'}});
+  }
+  if(payload.action==='campaignDiscoverStart')throw new Error('No paid collection allowed in preview regression');
+  return route.continue();
+ });
+ await page.goto('/social-listening');
+ await page.getByRole('button',{name:'Start Monitoring',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Activation and AI assessment progress'});
+ await expect(dialog.getByText(/2,294 credits/)).toBeVisible();
+ const activate=dialog.getByRole('button',{name:'Activate',exact:true});
+ await expect(activate).toBeDisabled();
+ await dialog.getByLabel('Development SocialCrawl credit cap').fill('100');
+ await dialog.getByLabel('Development search depth').selectOption('1');
+ await dialog.getByRole('button',{name:'Apply and preview (free)'}).click();
+ await expect(dialog.getByText(/Preview rejected:/)).toBeVisible();
+ await expect(activate).toBeDisabled();
+ await dialog.getByRole('button',{name:'Apply and preview (free)'}).click();
+ await expect(dialog.getByText('Preview confirmed: 100 credits · 1 page(s).')).toBeVisible();
+ await expect(activate).toBeEnabled();
+ expect(requests.at(-1)).toMatchObject({development_budget_mode:'CAPPED',development_credit_cap:100,search_pages:1});
+ await dialog.getByLabel('Development SocialCrawl credit cap').fill('50');
+ await expect(activate).toBeDisabled();
+ await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+});

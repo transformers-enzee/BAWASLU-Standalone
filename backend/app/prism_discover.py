@@ -487,6 +487,11 @@ def action(db,p,verb,data,cid):
     search=decode_project_query(c.primary_keywords_json)
     production=(data or {}).get('production_collection') is True
     dev_cap=validate_development_cap((data or {}).get('development_credit_cap'),production)
+    dev_mode=(data or {}).get('development_budget_mode')
+    if dev_mode is not None and (not production or not development_credit_options() or dev_mode not in ('FULL','CAPPED') or (dev_mode=='CAPPED')!=(dev_cap is not None)):
+        raise ValueError('Invalid development budget selection')
+    if verb=='campaignDiscoverStart' and production and development_credit_options() and dev_cap is None and dev_mode!='FULL':
+        raise ValueError('Explicitly preview and confirm the full development allowance before starting')
     params,sig=body_for(db,c,(data or {}).get('max_credits'),(data or {}).get('platform_mode'),(data or {}).get('retrieval_strategy'),production,(data or {}).get('search_pages'),dev_cap)
     last=latest_collection_outcome(db,c,params)
     from .legacy_collection_guard import view as legacy_view
@@ -517,6 +522,7 @@ def action(db,p,verb,data,cid):
             'search_pages':params.get('pages_per_platform',1),
             'development_credit_options':production and development_credit_options(),
             'development_credit_cap':dev_cap,
+            'development_budget_mode':dev_mode,
             'zero_yield_ack_required':False,
             'keywords_total':len(search['retrieval_terms']),
             'search_mode':search['search_mode'],

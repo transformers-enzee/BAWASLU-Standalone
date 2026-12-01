@@ -438,3 +438,24 @@ def test_dev_cap_refused_below_provider_minimum(monkeypatch):
         prism_discover.action(db,{},'campaignDiscoverPreview',{'production_collection':True,'development_credit_cap':20,'search_pages':1},c.id)
     assert db.query(SocialListeningRun).count()==0
     db.close()
+
+
+def test_dev_full_budget_requires_explicit_choice(monkeypatch):
+    db=SessionLocal();c=new_campaign(db)
+    monkeypatch.setattr(prism_discover,'campaign',lambda db,p,cid,write=False:c)
+    monkeypatch.setattr(prism_discover,'allowed',lambda p,c:True)
+    monkeypatch.setenv('BAWASLU_DEV1_QA_CREDIT_OPTIONS','1')
+    calls=[]
+    def provider(method,url,body=None,timeout=50):
+        assert body['dry_run'];calls.append(body)
+        return {'valid':True,'suggested_max_credits':2294},{}
+    monkeypatch.setattr(prism_discover,'call',provider)
+    preview=prism_discover.action(db,{},'campaignDiscoverPreview',{'production_collection':True},c.id)
+    data={'production_collection':True,'signature':preview['signature'],'confirm_cost':True,'confirmed_credit_estimate':2294}
+    with pytest.raises(ValueError,match='Explicitly preview'):
+        prism_discover.action(db,{},'campaignDiscoverStart',data,c.id)
+    assert len(calls)==1 and db.query(SocialListeningRun).count()==0
+    confirmed=prism_discover.action(db,{},'campaignDiscoverPreview',{'production_collection':True,'development_budget_mode':'FULL'},c.id)
+    assert confirmed['development_budget_mode']=='FULL'
+    assert prism_discover.action(db,{},'campaignDiscoverStart',{**data,'signature':confirmed['signature'],'development_budget_mode':'FULL'},c.id)['started']
+    db.close()

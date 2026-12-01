@@ -184,3 +184,34 @@ class IndependentDatabaseTests(unittest.TestCase):
         self.assertFalse(posts[str(hint)]['account_evidence_link_verified'])
         self.assertEqual(feed['canonical_candidate_id'],'candidate:'+str(self.w.id))
         self.assertFalse(feed['paid_provider_called'])
+
+    def test_related_schedule_plans_due_without_provider(self):
+        from datetime import datetime,timedelta
+        from app.watchlist_related_schedule_v13 import schedule_status,parse_policies
+        import os
+        config=json.dumps({str(self.w.id):{'interval_minutes':120,'lookback_days':7,'aliases':['Example Person','Example']}})
+        with patch.dict(os.environ,{'BAWASLU_WATCHLIST_RELATED_POLICIES':config}),patch('app.socialcrawl.execute_search') as provider:
+            initial=self.action('watchlistRelatedSchedule')
+            self.assertEqual([x['state'] for x in initial['items']],['DUE','DUE'])
+            self.assertFalse(initial['automatic_dispatch'])
+            row=SocialListeningRun(query_json=json.dumps({'province':'Jawa Barat','independent_watchlist':{'watchlist_id':str(self.w.id),'alias':'Example Person'},'legacy_collection':{'submission_uncertain':False}}),status='COMPLETED',executed_at=datetime.utcnow()-timedelta(minutes=30))
+            self.db.add(row);self.db.commit()
+            self.assertEqual(self.action('watchlistRelatedSchedule')['items'][0]['state'],'WAITING')
+            row.status='FAILED';row.query_json=json.dumps({'province':'Jawa Barat','independent_watchlist':{'watchlist_id':str(self.w.id),'alias':'Example Person'},'legacy_collection':{'submission_uncertain':True}});self.db.commit()
+            result=self.action('watchlistRelatedSchedule')
+            self.assertEqual(result['items'][0]['state'],'RECONCILIATION_REQUIRED')
+            preview=self.action('previewWatchlistRelatedSearch',{'alias':'Example Person'})
+            self.assertTrue(preview['collection_blocked'])
+            with self.assertRaises(ValueError):
+                self.action('runWatchlistRelatedSearch',{'alias':'Example Person','confirmed':True,'preview_key':preview['preview_key']})
+            provider.assert_not_called()
+        for invalid in ({'interval_minutes':True,'lookback_days':7,'aliases':['Example']},{'interval_minutes':60,'lookback_days':0,'aliases':['Example']}):
+            with self.assertRaises(ValueError):parse_policies(json.dumps({str(self.w.id):invalid}))
+
+    def test_related_policy_rejects_removed_alias(self):
+        import os
+        config=json.dumps({str(self.w.id):{'interval_minutes':60,'lookback_days':7,'aliases':['Removed alias']}})
+        with patch.dict(os.environ,{'BAWASLU_WATCHLIST_RELATED_POLICIES':config}):
+            self.assertEqual(self.action('watchlistRelatedSchedule')['state'],'ALIAS_REVIEW_REQUIRED')
+        with self.assertRaises(PermissionError):
+            self.action('watchlistRelatedSchedule',id=self.other.id)

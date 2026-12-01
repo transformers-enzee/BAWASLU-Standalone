@@ -130,14 +130,18 @@ def related_search(db,p,id,data,execute=False):
     filters['query']='"'+alias.replace('"','').replace('\\','')+'"'
     if w.province:filters['province']=w.province
     if w.regency_city:filters['regency_city']=w.regency_city
+    from .watchlist_related_schedule_v13 import related_fence
+    fence=related_fence(db,p,w,alias)
     estimate=search_preflight(db,p,filters)
     token=preview_key(w.id,{'actor_id':str(p['id']),'filters':estimate['filters'],'estimated_credits':estimate['estimated_credits']})
     if not execute:
         return {'contract':CONTRACT,'alias':alias,'lookback_days':days,'requested_result_limit':estimate['filters'].get('limit',200),'estimated_credits':estimate['estimated_credits'],
                 'preview_key':token,'duplicate_recent':bool(estimate.get('duplicate_recent')),
+                'collection_blocked':bool(fence),'collection_block_reason':fence,
                 'paid_provider_called':False}
     if data.get('confirmed') is not True or data.get('preview_key')!=token:
         raise ValueError('Confirm the current related-post search estimate')
+    if fence:raise ValueError('A previous related-post request needs reconciliation before retrying')
     if estimate.get('duplicate_recent'):
         raise ValueError('A matching recent search already completed; refresh the saved feed')
     response=execute_search(db,p,filters,confirmed_cost=True,watchlist_context={'watchlist_id':str(w.id),'alias':alias})

@@ -155,6 +155,11 @@ def registry_action(db:Session,p,action,data,id=None):
         if action=='independentWatchlistFeed':return profile_feed(db,p,id,payload)
         return related_search(db,p,id,payload,execute=action=='runWatchlistRelatedSearch')
 
+    if action=='watchlistRelatedSchedule':
+        from .watchlist_independent import authorized_candidate
+        from .watchlist_related_schedule_v13 import schedule_status
+        watch=authorized_candidate(db,p,id)
+        return schedule_status(db,p,watch)
     if action=='watchlistSyncStatus':
         from .watchlist_auto import status_for
         watch=_require_watchlist(db,p,id)

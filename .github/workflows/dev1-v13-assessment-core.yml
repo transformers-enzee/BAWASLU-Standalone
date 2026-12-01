@@ -43,7 +43,7 @@ jobs:
           DATABASE_URL: 'sqlite:///:memory:'
         working-directory: backend
         run: |
-          python -m py_compile app/intelligence_assessment_v13.py app/assessment_v13_pilot.py app/auto_relevance.py app/candidate_identity_v13.py app/candidate_registry.py app/incident_context_v13.py app/incident_correlation_v13.py app/candidate_evidence_v13.py app/assessment_lifecycle_v13.py app/candidate_assessment_runner_v13.py app/watchlist_auto.py app/watchlist_coverage_v13.py app/assessment_benchmark_v13.py app/watchlist_independent.py app/watchlist_independent_contract.py app/registry.py app/socialcrawl.py
+          python -m py_compile app/intelligence_assessment_v13.py app/assessment_v13_pilot.py app/auto_relevance.py app/candidate_identity_v13.py app/candidate_registry.py app/incident_context_v13.py app/incident_correlation_v13.py app/candidate_evidence_v13.py app/assessment_lifecycle_v13.py app/candidate_assessment_runner_v13.py app/watchlist_auto.py app/watchlist_coverage_v13.py app/assessment_benchmark_v13.py app/relevance_v13.py app/assessment_dimensions_v13.py app/assessment_eval_cli_v13.py app/watchlist_independent.py app/watchlist_independent_contract.py app/registry.py app/socialcrawl.py
           python -m unittest discover -s tests -p 'test_intelligence_assessment_v13*.py' -v
       - name: Verify independent Watchlist navigation contract
         run: |

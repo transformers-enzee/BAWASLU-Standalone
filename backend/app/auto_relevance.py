@@ -339,7 +339,11 @@ def _assess_pending_campaign_locked(campaign_id, requested_limit=None, target_re
                                   reanalysis,target_result_ids):
                     from .intelligence_assessment_v13 import Evidence
                     from .project_boolean import decode_project_query
-                    mode=decode_project_query(campaign.primary_keywords_json)['search_mode']
+                    decoded=decode_project_query(campaign.primary_keywords_json)
+                    mode=decoded['search_mode']
+                    monitoring_context={'kind':'PROJECT','name':campaign.name,'objective':campaign.description or '',
+                        'main_keywords':decoded['retrieval_terms'],'boolean_query':decoded['boolean_query'],
+                        'secondary_keywords':_arr(campaign.secondary_keywords_json),'excluded_keywords':_arr(campaign.excluded_keywords_json)}
                     provenance='BOOLEAN_SEARCH' if mode=='BOOLEAN' else 'KEYWORD_SEARCH'
                     def send_v13(model_name,messages):
                         reply=httpx.post(url,headers={'Authorization':'Bearer '+os.environ['OPENAI_API_KEY']},
@@ -351,7 +355,7 @@ def _assess_pending_campaign_locked(campaign_id, requested_limit=None, target_re
                     from .candidate_registry import resolver_for_pilot
                     candidate_resolver, channel=resolver_for_pilot(db,campaign,item)
                     if channel:provenance='BOTH'
-                    shadow=run_shadow(Evidence(str(item.id),payload['source']['text'],provenance),
+                    shadow=run_shadow(Evidence(str(item.id),payload['source']['text'],provenance,monitoring_context=monitoring_context),
                         model=model,reserve=lambda:reserve_automatic_ai_request(db,campaign.id),
                         send=send_v13,request_capacity=max(0,limit-used),
                         candidate_resolver=candidate_resolver,channel=channel)

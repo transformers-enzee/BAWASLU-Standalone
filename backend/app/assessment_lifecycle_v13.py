@@ -21,7 +21,7 @@ def canonical_json(value):
 
 def input_key(evidence,model,prompt_version,registry_snapshot,channel):
     payload={'source_id':evidence.source_id,'source_digest':hashlib.sha256(evidence.text.encode()).hexdigest(),
-             'provenance':evidence.provenance,'model':model,'prompt_version':prompt_version,
+             'provenance':evidence.provenance,'monitoring_context':evidence.monitoring_context,'model':model,'prompt_version':prompt_version,
              'registry':registry_snapshot,'channel':channel}
     return hashlib.sha256(canonical_json(payload).encode()).hexdigest()
 

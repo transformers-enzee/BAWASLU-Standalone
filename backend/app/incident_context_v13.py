@@ -112,9 +112,13 @@ def resolve_context(primary,verifier,identity):
         if data is None:continue
         for loc in data['locations']:
             options=loc['options']
-            key=(norm(loc['mention']),loc['role'],tuple((x['province_code'],x['regency_city_code']) for x in options))
-            entry=locations.setdefault(key,{**loc,'assessors':[]})
+            # Equivalent administrative IDs can agree even when assessors quote different aliases.
+            keys=tuple((x['province_code'],x['regency_city_code']) for x in options)
+            key=(None if len(keys)==1 else norm(loc['mention']),loc['role'],keys)
+            entry=locations.setdefault(key,{**loc,'assessors':[],'source_quotes':[]})
             if label not in entry['assessors']:entry['assessors'].append(label)
+            ref={'assessor':label,'mention':loc['mention'],'quote':loc['quote']}
+            if ref not in entry['source_quotes']:entry['source_quotes'].append(ref)
     locs=list(locations.values())
     for loc in locs:
         loc['status']='AI_AGREEMENT_UNVERIFIED' if len(loc['assessors'])==2 else 'SINGLE_ASSESSOR_UNVERIFIED'
@@ -124,7 +128,13 @@ def resolve_context(primary,verifier,identity):
     matched={ (l['options'][0]['province_code'],l['options'][0]['regency_city_code'])
               for l in incidents if l['resolution']=='MATCHED' and l['status']=='AI_AGREEMENT_UNVERIFIED'}
     conflicting=any(l['status']!='AI_AGREEMENT_UNVERIFIED' or l['resolution']!='MATCHED' for l in incidents)
-    incident=next((l['options'][0] for l in incidents if len(l['options'])==1),None) if len(matched)==1 and not conflicting else None
+    # An agreed province plus an agreed city within it is compatible, not two competing incidents.
+    specific={k for k in matched if k[1] is not None}
+    province_only={k[0] for k in matched if k[1] is None}
+    compatible=(len(specific)==1 and province_only<={next(iter(specific))[0]}) or (not specific and len(matched)==1)
+    chosen=next(iter(specific or matched)) if compatible else None
+    incident=next((l['options'][0] for l in incidents if len(l['options'])==1 and
+        (l['options'][0]['province_code'],l['options'][0]['regency_city_code'])==chosen),None) if chosen and not conflicting else None
     # Preserve disagreement even if the same place appears with a different role.
     if incident and any(l['role']!='INCIDENT' and l['status']!='AI_AGREEMENT_UNVERIFIED'
                         and any((x['province_code'],x['regency_city_code']) in matched for x in l['options']) for l in locs):
@@ -150,6 +160,6 @@ def resolve_context(primary,verifier,identity):
     return {'contract':CONTRACT,'locations':locs,'incident_location_proposal':incident,
             'incident_date_proposal':agreed('incident_date'),'event_anchor_proposal':agreed('event_anchor'),
             'activities':list(activities.values()),'location_status':'PROPOSED' if incident else 'UNRESOLVED' if incidents else 'NO_INCIDENT_LOCATION',
-            'requires_location_review':bool(incidents),'location_disagreement':conflicting or len(matched)>1,
+            'requires_location_review':bool(incidents),'location_disagreement':conflicting or bool(matched and not compatible),
             'rejected_count':p['rejected']+(v['rejected'] if v else 0),
             'jurisdiction_verified':False,'publication_authorized':False}

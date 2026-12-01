@@ -1,0 +1,104 @@
+"""Database-backed Watchlist boundary tests. No live database or provider."""
+import json
+import unittest
+from unittest.mock import patch
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from app.db import Base
+from app.models import WatchlistItem,SourceAccount,SocialListeningRun,SocialListeningResult
+from app.registry import registry_action
+
+def actor(id='1',province='Jawa Barat',manage=True):
+    return {'id':id,'name':'Fixture','status':'Active','role':'Provincial Administrator',
+            'geographic_scope':'Province','province':province,
+            'permissions':{'view_intelligence':True,'manage_watchlist':manage}}
+
+class IndependentDatabaseTests(unittest.TestCase):
+    def setUp(self):
+        self.engine=create_engine('sqlite:///:memory:')
+        Base.metadata.create_all(self.engine)
+        self.db=Session(self.engine)
+        self.actor=actor()
+        self.w=WatchlistItem(name='Example Person',type='Candidate',province='Jawa Barat',
+                            candidate_aliases_json='["Example"]',status='Active')
+        self.other=WatchlistItem(name='Other Person',type='Candidate',province='Jawa Timur',status='Active')
+        self.db.add_all([self.w,self.other]);self.db.flush()
+        self.a=SourceAccount(watchlist_id=self.w.id,platform='instagram',handle='example',
+                       url='https://instagram.com/example',province='Jawa Barat')
+        self.hidden=SourceAccount(watchlist_id=self.w.id,platform='instagram',handle='other',
+                       url='https://instagram.com/other',province='Jawa Timur')
+        self.db.add_all([self.a,self.hidden]);self.db.commit()
+    def tearDown(self):
+        self.db.close();self.engine.dispose()
+    def action(self,name,data=None,id=None,p=None):
+        return registry_action(self.db,p or self.actor,name,data or {},str(id or self.w.id))
+    def source(self,province,text,handle,url):
+        run=SocialListeningRun(query_json=json.dumps({'province':province}),status='COMPLETED')
+        self.db.add(run);self.db.flush()
+        row=SocialListeningResult(run_id=run.id,platform='instagram',content_type='post',
+              text_content=text,observed_handle=handle,canonical_url=url)
+        self.db.add(row);self.db.commit()
+        return row.id
+    def test_registry_and_status_do_not_leak_out_of_scope_accounts(self):
+        for data in ({},{'view':'candidate_watchlist'}):
+            listing=self.action('list',data)
+            self.assertEqual([x['id'] for x in listing['accounts']],[str(self.a.id)])
+        result=self.action('watchlistSyncStatus')
+        self.assertEqual([x['account_id'] for x in result['accounts']],[str(self.a.id)])
+        for action in ('updateAccount','removeAccount'):
+            with self.assertRaises(PermissionError):self.action(action,id=self.hidden.id)
+        with self.assertRaises(ValueError):
+            self.action('requestAccountFetch',{'account_id':str(self.hidden.id)})
+    def test_feed_independent_of_project_and_deduplicated(self):
+        own=self.source('Jawa Barat','Public update','example','https://instagram.com/p/1')
+        self.source('Jawa Barat','Public update','example','https://instagram.com/p/1')
+        related=self.source('Jawa Barat','Media mentions Example Person','news','https://instagram.com/p/2')
+        self.source('Jawa Timur','Example Person','example','https://instagram.com/p/3')
+        self.source('Jawa Barat','Examples only','news','https://instagram.com/p/4')
+        self.source('Jawa Barat','Unrelated','other','https://instagram.com/p/5')
+        result=self.action('independentWatchlistFeed')
+        self.assertEqual((result['own_posts'],result['related_posts'],result['total']),(1,1,2))
+        self.assertFalse(result['paid_provider_called'])
+        self.assertFalse(result['publication_authorized'])
+        self.assertEqual(self.action('independentWatchlistFeed',{'relation':'THIRD_PARTY_MENTION'})['posts'][0]['id'],str(related))
+        self.assertEqual(self.action('independentWatchlistFeed',{'relation':'OWN_POST'})['total'],1)
+        with self.assertRaises(PermissionError):self.action('independentWatchlistFeed',id=self.other.id)
+    def test_cost_confirmation_and_actor_binding(self):
+        with patch('app.socialcrawl.execute_search') as provider:
+            preview=self.action('previewWatchlistRelatedSearch',{'alias':'Example'})
+            provider.assert_not_called()
+            with self.assertRaises(PermissionError):
+                self.action('previewWatchlistRelatedSearch',{'alias':'Example'},p=actor(manage=False))
+            with self.assertRaises(ValueError):
+                self.action('runWatchlistRelatedSearch',{'alias':'Unapproved','confirmed':True,'preview_key':preview['preview_key']})
+            with self.assertRaises(ValueError):
+                self.action('runWatchlistRelatedSearch',{'alias':'Example','confirmed':True,'preview_key':preview['preview_key']},p=actor(id='2'))
+            with self.assertRaises(ValueError):
+                self.action('runWatchlistRelatedSearch',{'alias':'Example','preview_key':preview['preview_key']})
+            provider.assert_not_called()
+            provider.return_value={'run':{'id':'fixture','credits_used':2},'results':[]}
+            result=self.action('runWatchlistRelatedSearch',{'alias':'Example','confirmed':True,'preview_key':preview['preview_key']})
+            self.assertEqual(result['credits_used'],2)
+            provider.assert_called_once()
+            self.assertNotIn('campaign_id',provider.call_args.args[2])
+
+    def test_independent_assessment_adapter_has_no_campaign_dependency(self):
+        from app.candidate_evidence_v13 import load_independent_watchlist_evidence
+        from app.models import WatchlistAccountEvidence
+        actor={**self.actor,'permissions':{**self.actor['permissions'],'review_ai_suggestions':True}}
+        own=self.source('Jawa Barat','Public update','example','https://instagram.com/p/1')
+        evidence,resolver,channel=load_independent_watchlist_evidence(self.db,actor,self.w.id,own)
+        self.assertEqual(evidence.monitoring_context['kind'],'WATCHLIST')
+        self.assertIsNone(channel)
+        self.db.add(WatchlistAccountEvidence(account_id=self.a.id,result_id=own));self.db.commit()
+        evidence,resolver,channel=load_independent_watchlist_evidence(self.db,actor,self.w.id,own)
+        self.assertEqual(channel['account_id'],str(self.a.id))
+        related=self.source('Jawa Barat','Example Person spoke','news','https://instagram.com/p/2')
+        self.assertIsNone(load_independent_watchlist_evidence(self.db,actor,self.w.id,related)[2])
+        hidden=self.source('Jawa Timur','Example Person spoke','example','https://instagram.com/p/3')
+        unrelated=self.source('Jawa Barat','No match','news','https://instagram.com/p/4')
+        for source_id in (hidden,unrelated):
+            with self.assertRaises(PermissionError):
+                load_independent_watchlist_evidence(self.db,actor,self.w.id,source_id)
+        with self.assertRaises(PermissionError):
+            load_independent_watchlist_evidence(self.db,self.actor,self.w.id,own)

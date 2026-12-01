@@ -100,8 +100,7 @@ def test_literal_boundaries_and_whitespace():
     ]:
         tree,_=parse_boolean(expression)
         assert evaluate_boolean(tree,text)==expected
-    with pytest.raises(ValueError,match='five'):
-        encode_boolean_project_query('a OR b OR c OR d OR e OR f')
+    assert encode_boolean_project_query('a OR b OR c OR d OR e OR f')
 
 
 def test_boolean_trace_distinguishes_required_and_negated_terms():

@@ -119,7 +119,7 @@ def registry_action(db:Session,p,action,data,id=None):
         if candidate_only:query=query.filter(WatchlistItem.type=='Candidate')
         items=[x for x in query.order_by(WatchlistItem.created_at.desc()).all() if allowed(p,x)]
         ids={x.id for x in items}
-        accounts=db.query(SourceAccount).filter(SourceAccount.watchlist_id.in_(ids)).all() if ids else []
+        accounts=[a for a in db.query(SourceAccount).filter(SourceAccount.watchlist_id.in_(ids)).all() if allowed(p,a)] if ids else []
         if candidate_only:
             return {'items':[watchlist(x) for x in items],
                     'accounts':[source_account(x) for x in accounts]}
@@ -128,10 +128,17 @@ def registry_action(db:Session,p,action,data,id=None):
         cats=db.query(IssueCategory).order_by(IssueCategory.sort_order,IssueCategory.name).all()
         return {'items':[watchlist(x) for x in items],'accounts':[source_account(x) for x in accounts],'relationships':[relationship(x) for x in rels],'sources':[{'id':str(x.id),'name':x.name,'source_type':x.source_type,'description':x.description,'status':x.status,'province':x.province,'regency_city':x.regency_city} for x in sources],'categories':[{'id':str(x.id),'name':x.name,'active':x.active,'sort_order':x.sort_order,'phrases':_category_phrases(db,x.id)} for x in cats]}
 
+    if action in ('createIndependentWatchlist','independentWatchlistFeed','previewWatchlistRelatedSearch','runWatchlistRelatedSearch'):
+        from .watchlist_independent import create_independent,profile_feed,related_search
+        payload=data if isinstance(data,dict) else {}
+        if action=='createIndependentWatchlist':return create_independent(db,p,payload)
+        if action=='independentWatchlistFeed':return profile_feed(db,p,id,payload)
+        return related_search(db,p,id,payload,execute=action=='runWatchlistRelatedSearch')
+
     if action=='watchlistSyncStatus':
         from .watchlist_auto import status_for
         watch=_require_watchlist(db,p,id)
-        return status_for(db,watch.id)
+        return status_for(db,watch.id,actor=p)
 
     if action=='requestAccountFetch':
         if not has(p,'manage_watchlist'):raise PermissionError('Not permitted')
@@ -140,8 +147,8 @@ def registry_action(db:Session,p,action,data,id=None):
         account_id=str(payload.get('account_id') or '').strip()
         if not account_id.isdigit():raise ValueError('Select a registered account')
         account=db.get(SourceAccount,int(account_id))
-        if not account or account.watchlist_id!=w.id:
-            raise ValueError('Account does not belong to this candidate')
+        if not account or account.watchlist_id!=w.id or not allowed(p,account):
+            raise ValueError('Account does not belong to this candidate or is unavailable')
         if w.status!='Active':raise ValueError('Activate candidate tracking first')
         campaign_id=str(payload.get('campaign_id') or '').strip()
         if campaign_id:
@@ -173,7 +180,7 @@ def registry_action(db:Session,p,action,data,id=None):
         from .socialcrawl import _result_in_scope
         from .campaigns import _captured_post_metrics
         w=_require_watchlist(db,p,id)
-        accounts=db.query(SourceAccount).filter(SourceAccount.watchlist_id==w.id).order_by(SourceAccount.id).all()
+        accounts=[a for a in db.query(SourceAccount).filter(SourceAccount.watchlist_id==w.id).order_by(SourceAccount.id).all() if allowed(p,a)]
         payload=data if isinstance(data,dict) else {}
         try:
             page=max(1,min(10000,int(payload.get('page') or 1)))
@@ -430,6 +437,7 @@ def registry_action(db:Session,p,action,data,id=None):
         a=db.get(SourceAccount,int(id)) if str(id or '').isdigit() else None
         if not a: raise ValueError('Public account unavailable')
         w=_require_watchlist(db,p,a.watchlist_id)
+        if not allowed(p,a):raise PermissionError('Public account unavailable')
         url=_normalize_url(data.get('url',a.url)); platform=clean(data.get('platform',a.platform) or 'Web',100); handle=_normalize_handle(data.get('handle',a.handle))
         _validate_account_domain(platform,url)
         if _account_duplicate(db,w.id,url,platform,handle,a.id): raise ValueError('This public account / URL is already registered for this watchlist item')
@@ -445,7 +453,9 @@ def registry_action(db:Session,p,action,data,id=None):
         if not has(p,'manage_watchlist'): raise PermissionError('Not permitted')
         a=db.get(SourceAccount,int(id)) if str(id or '').isdigit() else None
         if not a: raise ValueError('Public account unavailable')
-        w=_require_watchlist(db,p,a.watchlist_id); previous=source_account(a)
+        w=_require_watchlist(db,p,a.watchlist_id)
+        if not allowed(p,a):raise PermissionError('Public account unavailable')
+        previous=source_account(a)
         from .models import WatchlistAccountSync, WatchlistAccountEvidence
         db.query(WatchlistAccountEvidence).filter(
             WatchlistAccountEvidence.account_id==a.id).delete(synchronize_session=False)

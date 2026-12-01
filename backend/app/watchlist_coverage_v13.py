@@ -1,0 +1,44 @@
+"""Conservative account feed coverage and recurring project binding helpers."""
+import json
+from .candidate_identity_v13 import normalize_name
+
+def page_coverage(posts):
+    """Only explicit provider metadata establishes a completed walk."""
+    if not isinstance(posts,dict):return 'UNKNOWN'
+    meta=posts.get('pagination')
+    if not isinstance(meta,dict):return 'UNKNOWN'
+    if meta.get('has_more') is True or meta.get('next_cursor'):return 'PARTIAL'
+    if meta.get('has_more') is False and meta.get('stopped_at') in ('known_id','since','end',None):
+        return 'COMPLETE'
+    return 'UNKNOWN'
+
+def checkpoint(previous,newest,coverage):
+    # Do not cross a gap. A partial or unknown walk needs backfill first.
+    return newest if newest and coverage=='COMPLETE' else previous
+
+def scope_key(record):
+    return (normalize_name(getattr(record,'province','')),
+            normalize_name(getattr(record,'regency_city','')))
+
+def same_collection_scope(account,watch,campaign):
+    return (campaign is not None and getattr(campaign,'status',None)!='DELETED'
+            and scope_key(account)==scope_key(watch)==scope_key(campaign))
+
+def recurring_bindings(raw):
+    """Explicit administrator binding, not inferred from historical search links.
+
+    Mapping is account ID -> campaign ID. Invalid configuration fails closed.
+    This parser alone does not authorize collection or alter a campaign.
+    """
+    if not raw:return {}
+    try:values=json.loads(raw)
+    except (TypeError,ValueError):raise ValueError('Invalid recurring campaign bindings') from None
+    if not isinstance(values,dict):raise ValueError('Recurring bindings must be an object')
+    out={}
+    for account,campaign in values.items():
+        if not isinstance(account,str) or not account.isascii() or not account.isdigit() or int(account)<1:
+            raise ValueError('Invalid recurring account ID')
+        if type(campaign) is not int or campaign<1:raise ValueError('Invalid recurring campaign ID')
+        if int(account) in out:raise ValueError('Duplicate recurring account ID')
+        out[int(account)]=campaign
+    return out

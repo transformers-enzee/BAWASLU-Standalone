@@ -20,7 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils &
 COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 # Version metadata must not invalidate system or Python dependencies.
-ARG BAWASLU_BUILD_VERSION=189.0
+ARG BAWASLU_BUILD_VERSION=189.1
 ARG BAWASLU_BUILD_COMMIT=unknown
 ENV BAWASLU_BUILD_VERSION=${BAWASLU_BUILD_VERSION} BAWASLU_BUILD_COMMIT=${BAWASLU_BUILD_COMMIT}
 COPY backend ./backend
@@ -57,6 +57,13 @@ EXPOSE 8000
 # Shared Supabase protection: no automatic schema or record mutations on image startup.
 ENV BAWASLU_STARTUP_READ_ONLY=1
 CMD ["sh","-c","if [ \"${BAWASLU_GATE1_QA_BOOTSTRAP:-}\" = \"YES\" ]; then python -m scripts.seed_gate1_render_qa_v1866 || exit 1; elif [ \"${BAWASLU_STARTUP_READ_ONLY:-1}\" != \"1\" ]; then alembic upgrade head || exit 1; fi; exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+
+# Developer-only startup instrumentation. Shared runtime and default target are unchanged.
+FROM runtime AS dev1-runtime
+ENV PYTHONUNBUFFERED=1 PORT=10000 PGCONNECT_TIMEOUT=10
+EXPOSE 10000
+# Disable import profiling before Python starts, including a stale Render env override.
+CMD ["env","-u","PYTHONPROFILEIMPORTTIME","python","-u","-m","app.dev1_startup"]
 
 # Default target remains verified for manual/fallback Docker builds.
 FROM runtime AS verified

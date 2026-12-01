@@ -13,8 +13,8 @@ assert.ok(ui.includes("const fields=['name','description','search_mode','boolean
 assert.ok(ui.includes('data-testid="project-boolean-expression"'));
 assert.ok(ui.includes('Project name *'));
 assert.ok(ui.includes('Create a monitoring project'));
-assert.ok(ui.includes('Keyword Search (Standard)'));
-assert.ok(ui.includes('Boolean Search'));
+assert.ok(ui.includes('Simple Search (Keywords)'));
+assert.ok(ui.includes('Advanced Search (Boolean)'));
 assert.ok(ui.includes('projectSearchSummary'));
 assert.ok(!ui.includes('data-testid="social-listening-module-modes"'));
 assert.ok(!ui.includes('data-testid="social-listening-boolean-workspace"'));

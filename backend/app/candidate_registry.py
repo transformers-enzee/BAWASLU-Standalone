@@ -6,12 +6,13 @@ import json
 import re
 from .models import WatchlistItem
 from .access import allowed
+from .candidate_identity_v13 import normalize_name, valid_alias, CandidateResolver, platform, handle
 
 BLOCKED_ALIASES={'pemilu','pilkada','caleg','calon','presiden','bawaslu','kpu','warga'}
 MAX_ALIASES=30
 
 def normalized(value):
-    return ' '.join(str(value or '').casefold().split())
+    return normalize_name(value)
 
 def validate_aliases(value,canonical=''):
     if not isinstance(value,list) or len(value)>MAX_ALIASES:
@@ -23,7 +24,7 @@ def validate_aliases(value,canonical=''):
             raise ValueError('Every candidate alias must be text')
         name=' '.join(item.split())
         key=normalized(name)
-        if len(name)<3 or len(name)>120 or key in BLOCKED_ALIASES or not any(c.isalpha() for c in name):
+        if len(name)<3 or len(name)>120 or key in BLOCKED_ALIASES or not valid_alias(name):
             raise ValueError('A candidate alias is too short, generic or invalid')
         if key in names or key==normalized(canonical):continue
         names.add(key)
@@ -40,12 +41,16 @@ def aliases_for(row):
 def ensure_aliases_available(db, candidate_id, canonical_name, aliases):
     """Fail closed on collisions, including existing canonical registry names."""
     from .processing_hints import normalize_candidate_signals
+    # Serialize PostgreSQL identity checks through the existing write transaction.
+    if db.bind.dialect.name=='postgresql':
+        from sqlalchemy import text
+        db.execute(text('SELECT pg_advisory_xact_lock(8700876)'))
     # Known aliases and abbreviated names must resolve to a single existing
     # canonical identity before any new candidate is persisted.
     def identity_keys(names):
         keys={normalized(n) for n in names if normalized(n)}
         for name in names:
-            canonical=normalize_candidate_signals([name])
+            canonical=normalize_candidate_signals([normalized(name)])
             if canonical: keys.add(normalized(canonical[0]))
         return keys
     requested=identity_keys([canonical_name,*aliases])
@@ -162,3 +167,36 @@ def attach_candidate_ids(db,p,rows):
             'registry_candidates_in_scope':len({t[0] for v in idx.values() for t in v}),
             'identity_is_legally_verified':False,
             'paid_provider_called':False}
+
+
+def resolver_for_pilot(db,campaign,item):
+    """Snapshot authorized existing candidates in the campaign's exact scope."""
+    from .access import profile, has
+    from .models import User, SourceAccount, WatchlistAccountEvidence
+    from .processing_hints import CANDIDATE_ALIASES, normalize_candidate_signals
+    creator=str(campaign.created_by or '')
+    user=db.get(User,int(creator)) if creator.isdigit() else None
+    if not user:return CandidateResolver(),None
+    actor=profile(db,user)
+    if not has(actor,'view_intelligence') or not allowed(actor,campaign):
+        return CandidateResolver(),None
+    def geo(record):
+        return (normalized(getattr(record,'province','')),normalized(getattr(record,'regency_city','')))
+    rows=[];account_matches=[]
+    for w in db.query(WatchlistItem).filter(WatchlistItem.type=='Candidate').all():
+        if w.status=='Inactive' or geo(w)!=geo(campaign) or not allowed(actor,w):continue
+        aliases=list(aliases_for(w))
+        canonical=normalize_candidate_signals([normalized(w.name)])
+        if canonical:aliases.extend(CANDIDATE_ALIASES.get(canonical[0],()))
+        channels=[]
+        for a in db.query(SourceAccount).filter(SourceAccount.watchlist_id==w.id).all():
+            if not allowed(actor,a) or geo(a)!=geo(campaign):continue
+            h=handle(a.handle)
+            if not h:continue
+            channels.append({'account_id':str(a.id),'platform':a.platform,'handle':h,'registered':True})
+            if (platform(a.platform)==platform(item.platform) and h==handle(item.observed_handle)
+                and db.get(WatchlistAccountEvidence,{'account_id':a.id,'result_id':item.id})):
+                account_matches.append({'account_id':str(a.id),'platform':a.platform,
+                    'handle':h,'evidence_link_verified':True})
+        rows.append({'id':'candidate:'+str(w.id),'name':w.name,'aliases':aliases,'channels':channels})
+    return CandidateResolver(rows),account_matches[0] if len(account_matches)==1 else None

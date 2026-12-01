@@ -17,7 +17,7 @@ def test_unchanged_legacy_keyword_lists_are_preserved():
 def test_changed_overlimit_keyword_lists_remain_rejected():
     original=['keyword '+str(n) for n in range(191)]
     changed=original+['another new keyword']
-    with pytest.raises(ValueError, match='exceeds 30'):
+    with pytest.raises(ValueError, match='exceeds 120'):
         _campaign_edit_keywords(changed,'Main keywords',True,json.dumps(original))
 
 def mock_campaign_db(c,active=False):

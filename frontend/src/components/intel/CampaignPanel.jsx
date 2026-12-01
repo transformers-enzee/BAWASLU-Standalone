@@ -1,6 +1,10 @@
 import {monitoringCampaignSummary} from '@/lib/monitoringCampaignSummary';
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import MonitoringTabs from './MonitoringTabs';
+import MonitoringGuide from './MonitoringGuide';
+import BooleanQueryGuide from './BooleanQueryGuide';
+import {topicSuggestion} from '@/lib/projectSearchGuide.mjs';
 import {Trash2,  ExternalLink, ImageOff, Smile, Meh, Frown, CircleHelp } from 'lucide-react';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
 import { base44 } from '@/api/base44Client';
@@ -156,11 +160,12 @@ export default function CampaignPanel({campaignId=null}){
   return ()=>{active=false;clearInterval(timer)};
  },[discoverRun?.run_id,discoverRun?.stage,discoverCampaign?.id]);
 
- async function checkDiscover(c){
-   setDiscoverCampaign(c);setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');setDiscoverPreviewBusy(true);
-   try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverPreview',id:c.id,data:{production_collection:true}});
+ async function checkDiscover(c,options=null){
+   setDiscoverCampaign(c);if(options===null)setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');setDiscoverPreviewBusy(true);
+   try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverPreview',id:c.id,data:{production_collection:true,...(options||{})}});
      if(r.data.active_run_id){setDiscoverRun({run_id:r.data.active_run_id,status:'RUNNING',stage:'COLLECTING'});return}
-     setDiscoverPreview(r.data)}
+     if(options&&(!r.data.signature||r.data.development_budget_mode!==options.development_budget_mode||(r.data.development_credit_cap??null)!==(options.development_credit_cap??null)||(options.development_credit_cap!=null&&(r.data.credit_cap!==options.development_credit_cap||r.data.search_pages!==options.search_pages))))throw new Error('Provider preview did not confirm the requested budget. No paid collection started.');
+     setDiscoverPreview(r.data);if(r.data.preview_error)setDiscoverError(r.data.preview_error)}
    catch(e){setDiscoverError(e.response?.data?.detail||e.message||'Project readiness check failed')}
    finally{setDiscoverPreviewBusy(false)}
  }
@@ -174,12 +179,14 @@ export default function CampaignPanel({campaignId=null}){
    }catch(e){setDiscoverError(e.response?.data?.detail||e.message||'Saved collection reuse unavailable')}
    finally{setDiscoverBusy(false)}
  }
- async function launchDiscover(){
-   if(!discoverCampaign||!discoverPreview||discoverBusy||discoverPreviewBusy)return;
+ async function launchDiscover(options=null){
+   if(!discoverCampaign||!discoverPreview||discoverBusy||discoverPreviewBusy||discoverError)return;
+   if(discoverPreview.development_credit_options&&(!options||options.development_budget_mode!==discoverPreview.development_budget_mode||(options.development_credit_cap??null)!==(discoverPreview.development_credit_cap??null)||(options.development_credit_cap!=null&&(options.search_pages!==discoverPreview.search_pages||options.development_credit_cap!==discoverPreview.credit_cap)))){setDiscoverError('Apply and confirm the development budget first. No paid collection started.');return;}
+   if(options?.development_budget_mode==='FULL'&&!window.confirm('Start the full-depth collection with an allowance of '+discoverPreview.credit_cap+' SocialCrawl credits?'))return;
    if(discoverPreview.prior_collection_ack_required&&!window.confirm('A previous collection can be recovered or its charge is uncertain. Check the project dashboard first. Starting a new collection can incur additional charges. Continue?'))return;
    setDiscoverBusy(true);setDiscoverError('');
    try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverStart',id:discoverCampaign.id,
-      data:{confirm_cost:true,signature:discoverPreview.signature,production_collection:true,confirmed_credit_estimate:discoverPreview.credit_cap,acknowledge_prior_collection:!!discoverPreview.prior_collection_ack_required}});setDiscoverRun({...r.data,stage:'COLLECTING'});
+      data:{confirm_cost:true,signature:discoverPreview.signature,production_collection:true,confirmed_credit_estimate:discoverPreview.credit_cap,acknowledge_prior_collection:!!discoverPreview.prior_collection_ack_required,...(options||{}),...(discoverPreview.development_credit_cap!=null?{development_credit_cap:discoverPreview.development_credit_cap,search_pages:discoverPreview.search_pages}:{})}});setDiscoverRun({...r.data,stage:'COLLECTING'});
       const saved={run_id:r.data.run_id,campaign_id:discoverCampaign.id};
       window.localStorage.setItem('bawaslu-active-discover-run',JSON.stringify(saved));
       setActivationSaved(saved)}
@@ -252,6 +259,29 @@ export default function CampaignPanel({campaignId=null}){
   setRecoveryBusy(true);setRecoveryMessage('');
   try{const r=await base44.functions.invoke('socialListening',{action:'campaignAssessmentAllStatus',id:selected.id,data:{run_id:latestPrismCollection.run_id}});setAllCampaign(selected);setAllRun(r.data);setAllError('');setAllOpen(true)}
   catch(e){setRecoveryMessage(e.response?.data?.detail||e.message||'Assessment status unavailable')}finally{setRecoveryBusy(false)}
+ }
+ async function continueCollection(){
+  if(!selected||!latestPrismCollection||recoveryBusy)return;
+  const suggested=latestPrismCollection.continuation_budget_suggestion;
+  const amount=window.prompt('Additional credits you authorize for this existing provider run (not a guaranteed cost or post count):',suggested?.additional!=null?String(suggested.additional):'');
+  if(amount===null)return;
+  const credits=Number(amount);
+  if(!Number.isSafeInteger(credits)||credits<1){setRecoveryMessage('Enter a positive whole-number credit allowance.');return;}
+  const rawPages=window.prompt('Additional pages per search (1–10). Applies to completed runs only:',latestPrismCollection.development_credit_cap!=null?'1':'10');
+  if(rawPages===null)return;
+  const pages=Number(rawPages);
+  if(!Number.isSafeInteger(pages)||pages<1||pages>10){setRecoveryMessage('Enter 1–10 additional pages.');return;}
+  setRecoveryBusy(true);setRecoveryMessage('');
+  try{
+   const data={run_id:latestPrismCollection.run_id,additional_credits:credits,continuation_pages:pages};
+   const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverRecover',id:selected.id,data:{...data,continuation:'preview'}});
+   const plan=r.data.plan;
+   if(!window.confirm('Continue the existing provider run? Already spent: '+plan.spent+' credits. Additional authorized allowance: '+credits+'. Total provider cap: '+plan.body.max_credits+'. '+(plan.kind==='more'?'Additional pages: '+plan.body.pages+'. ':'Resume retained plan. ')+'Actual spend may be lower.'))return;
+   await base44.functions.invoke('socialListening',{action:'campaignDiscoverRecover',id:selected.id,data:{...data,continuation:'start',signature:r.data.signature,confirm_cost:true}});
+   setRecoveryMessage('Continuation requested on the original run. Refresh collection status to retrieve progress.');
+   const next=await base44.functions.invoke('socialListening',{action:'campaignDiscoverLastRunDiagnostics',id:selected.id,data:{}});setLatestPrismCollection(next.data.last_run);
+  }catch(e){setRecoveryMessage(e.response?.data?.detail||e.message||'Continuation unavailable');}
+  finally{setRecoveryBusy(false)}
  }
  async function recoverCollection(start){
   if(!selected||!latestPrismCollection||recoveryBusy)return;
@@ -363,7 +393,7 @@ export default function CampaignPanel({campaignId=null}){
   return dateOk&&sourceOk&&textOk&&(capturedSentimentFilter==='ALL'||(capturedSentimentFilter==='UNCLASSIFIED'?!['POSITIVE','NEUTRAL','NEGATIVE'].includes(label):label===capturedSentimentFilter));
  }).sort((a,b)=>capturedSentimentSort==='CLASSIFIED_FIRST'?(Number(['POSITIVE','NEUTRAL','NEGATIVE'].includes(String(b.sentiment||'').toUpperCase()))-Number(['POSITIVE','NEUTRAL','NEGATIVE'].includes(String(a.sentiment||'').toUpperCase()))):0);
  async function viewEvidence(c){
-  setCampaignSection(['watchlist','posts'].includes(new URLSearchParams(window.location.search).get('tab'))?new URLSearchParams(window.location.search).get('tab'):'overview');
+  setCampaignSection((window.__BAWASLU_DEMO_REPLICA__?['watchlist','posts']:['posts']).includes(new URLSearchParams(window.location.search).get('tab'))?new URLSearchParams(window.location.search).get('tab'):'overview');
   setCapturedSentimentFilter('ALL');setCapturedSentimentSort('HOTTEST');setCapturedSourceFilter('ALL');setCapturedTextFilter('');resetKeywordPreview();setManualPreview(null);setManualDuplicate(false);setManualNotice('');setSelected(c);setExternalFile(null);setExternalPreview(null);setHumanVerifiedFile(null);setHumanVerifiedPreview(null);setHumanVerifiedResult(null);setHumanVerifiedError('');setExternalRun(null);setExternalImportError('');setExternalError('');setPostLookup('');setLookupPost(null);setLookupError('');setEvidence([]);setChartDay(null);setDashboard(null);setDashboardError('');setLatestPrismCollection(null);setLegacyBatch(null);setLegacyError('');setAggregateAudit(null);setSearchAudit(null);setSearchAuditError('');setRecoveryMessage('');setAnalyticsFrom('');setAnalyticsTo('');setAnalyticsKeyword('');setAppliedKeyword('');setEvidenceError('');setEvidenceLoading(true);
   try{
    const results=await Promise.allSettled([
@@ -588,7 +618,7 @@ export default function CampaignPanel({campaignId=null}){
  }
  useEffect(()=>{if(campaignId)return;let active=true;base44.functions.invoke('registry',{action:'list',data:{}}).then(r=>{if(active)setTrackedCount((r.data.items||[]).filter(x=>String(x.type||'').toLowerCase()==='candidate'&&x.status==='Active').length)}).catch(()=>{if(active)setTrackedCount(null)});return ()=>{active=false}},[campaignId]);
  useEffect(()=>{if(!campaignId){refresh();return}let active=true;setLoading(true);base44.functions.invoke('socialListening',{action:'getCampaign',id:campaignId,data:{}}).then(r=>{if(active)viewEvidence(r.data.campaign)}).catch(e=>{if(active)setError(e.response?.data?.detail||e.response?.data?.error||e.message)}).finally(()=>{if(active)setLoading(false)});return ()=>{active=false}},[campaignId]);
- function newCampaign(){resetKeywordPreview();clearEstimate();setForm({...initial,platforms:[...campaignPlatforms]});setEditing(null);setCreating(true);setSelected(null);setError('');setNotice('')}
+ function newCampaign(mode='KEYWORDS'){resetKeywordPreview();clearEstimate();setForm({...initial,search_mode:mode==='BOOLEAN'?'BOOLEAN':'KEYWORDS',platforms:[...campaignPlatforms]});setEditing(null);setCreating(true);setSelected(null);setError('');setNotice('')}
  function editCampaign(c){
   resetKeywordPreview();clearEstimate();setForm({name:c.name,description:c.description||'',
    search_mode:c.search_mode||'KEYWORDS',boolean_query:c.boolean_query||'',
@@ -654,9 +684,11 @@ export default function CampaignPanel({campaignId=null}){
   <header className="flex flex-wrap items-start justify-between gap-4">
     <div><p className="text-[11px] font-extrabold uppercase tracking-[.13em] text-[#6d8994]">Monitoring &amp; Collection</p>
     <h1 className="mt-1 text-[27px] font-bold tracking-tight text-[#152c47]">Social Listening</h1>
-    <p className="mt-1 text-sm text-[#60768c]">Discover broad conversations. Track selected candidates.</p></div>
+    <p className="mt-1 text-sm text-[#60768c]">Monitor companies, organizations, issues and public conversations.</p></div>
     {!campaignId&&<button type="button" className="rounded-xl border border-[#a52a2f] bg-[#a52a2f] px-5 py-3 text-sm font-semibold text-white hover:bg-[#801b24]" onClick={newCampaign}>＋ Create project</button>}
   </header>
+  <MonitoringTabs active="projects"/>
+  {!campaignId&&!creating&&!window.__BAWASLU_DEMO_REPLICA__&&<MonitoringGuide onCreateProject={()=>newCampaign()}/> }
   <nav className="flex flex-wrap items-center gap-x-3 gap-y-2 py-1" aria-label="Monitoring workflow steps">
    {['Set up monitoring','Monitoring Home','Project Dashboard'].map((label,i)=><span key={label} className={'inline-flex items-center gap-2 text-xs '+((creating?i===0:campaignId?i===2:i===1)?'font-bold text-[#9f3033]':'text-[#708394]')}>
     <span className={'grid h-6 w-6 place-items-center rounded-full '+((creating?i===0:campaignId?i===2:i===1)?'bg-[#9f3033] text-white':'bg-[#e3eaee] text-[#708394]')}>{i+1}</span>{label}{i<2&&<span className="ml-2 text-[#a0b1bb]">→</span>}
@@ -668,44 +700,49 @@ export default function CampaignPanel({campaignId=null}){
    <div className="w-full">
     <form className="p-5 sm:p-7 space-y-4" onSubmit={save} aria-label="Project editor">
    <div className="flex items-center justify-between gap-4">
-    <div><h2 id="campaign-modal-title" className="text-xl font-semibold text-[#152c47]">{editing?'Edit monitoring project':'Create a monitoring project'}</h2><p className="text-sm text-[#60768c]">Choose a search type and configure monitoring, then save your project to open its dashboard.</p></div>
+    <div><h2 id="campaign-modal-title" className="text-xl font-semibold text-[#152c47]">{editing?'Edit monitoring project':'Create a monitoring project'}</h2><p className="text-sm text-[#60768c]">Set up what to monitor, choose how to find posts, then review and save. Saving a draft does not start a paid search.</p></div>
     <button type="button" aria-label="Close project editor" className="intel-ghost" disabled={saving} onClick={()=>setCreating(false)}>✕</button>
    </div>
    <div className="grid gap-3 md:grid-cols-2">
-    <label className="text-sm md:col-span-2">Project name *<input className="intel-input mt-1" value={form.name} maxLength={255} required onChange={e=>set('name',e.target.value)}/></label>
+    <div className="md:col-span-2 space-y-1"><h3 className="font-semibold">1. What do you want to monitor?</h3><label className="block text-sm">Project name *<input className="intel-input mt-1 w-full" placeholder="e.g. Politik Uang, Apple or BAWASLU" value={form.name} maxLength={255} required onChange={e=>set('name',e.target.value)}/></label><p className="text-xs text-slate-500">Give this topic a recognizable name so you can find it again later.</p></div>
     <div className="md:col-span-2 space-y-2" data-testid="project-creation-search-modes">
-     <p className="text-sm font-medium">Monitoring search type</p>
+     <h3 className="font-semibold">2. How would you like to search?</h3><p className="text-sm text-slate-600">Choose simple keywords or write your own Boolean expression.</p>
      <div className="flex flex-wrap gap-2" role="group" aria-label="Project search type">
-      <button type="button" aria-pressed={form.search_mode==='KEYWORDS'} onClick={()=>set('search_mode','KEYWORDS')} className={form.search_mode==='KEYWORDS'?'intel-button text-sm':'intel-ghost text-sm'}>Keyword Search (Standard)</button>
-      <button type="button" aria-pressed={form.search_mode==='BOOLEAN'} onClick={()=>set('search_mode','BOOLEAN')} className={form.search_mode==='BOOLEAN'?'intel-button text-sm':'intel-ghost text-sm'}>Boolean Search</button>
+      <button type="button" aria-pressed={form.search_mode==='KEYWORDS'} onClick={()=>set('search_mode','KEYWORDS')} className={form.search_mode==='KEYWORDS'?'intel-button text-sm':'intel-ghost text-sm'}>Simple Search (Keywords)</button>
+      <button type="button" aria-pressed={form.search_mode==='BOOLEAN'} onClick={()=>set('search_mode','BOOLEAN')} className={form.search_mode==='BOOLEAN'?'intel-button text-sm':'intel-ghost text-sm'}>Advanced Search (Boolean)</button>
      </div>
+     <p className="text-xs text-slate-600">{form.search_mode==='KEYWORDS'?'Recommended if you are new: add the words or phrases you want to find.':'Use AND, OR and NOT to refine the search. Write an expression directly or use the optional builder.'}</p>
     </div>
     {form.search_mode==='BOOLEAN'
-     ?<div className="md:col-span-2 space-y-1">
+     ?<div className="md:col-span-2 space-y-3">
+       <BooleanQueryGuide onApply={value=>set('boolean_query',value)} currentExpression={form.boolean_query}/>
        <label className="block text-sm font-medium">Boolean expression *<textarea data-testid="project-boolean-expression" rows={3} className="intel-input mt-1 w-full font-mono text-sm" maxLength={512} required value={form.boolean_query} onChange={e=>set('boolean_query',e.target.value)} placeholder={'Gibran AND (ijazah OR pendidikan) AND NOT hoaks'}/></label>
        <p className="text-xs text-slate-500">Use AND, OR, NOT, exact phrases in quotation marks, and parentheses. The expression is saved with the project and filters retrieved posts. Provider coverage may vary; collection requires confirmation.</p>
        {booleanFormError&&<p role="alert" className="text-xs text-red-700">{booleanFormError}</p>}
       </div>
      :<>
-      <KeywordTags label="Main keywords" required items={form.primary_keywords} onChange={tags=>set('primary_keywords',tags)} />
+      <div className="md:col-span-2 space-y-2"><p className="text-xs text-slate-600">Main keywords define the topic. Secondary keywords broaden or refine the search according to the existing matching rules; excluded keywords filter unwanted content.</p>{topicSuggestion(form.name,form.primary_keywords)&&<button type="button" className="intel-ghost text-xs" disabled={form.primary_keywords.length>=120} onClick={()=>set('primary_keywords',[...form.primary_keywords,topicSuggestion(form.name,form.primary_keywords)])}>Use project name as a keyword: {form.name.trim()}</button>}</div>
+      <KeywordTags label="Main keywords" maxTags={120} required items={form.primary_keywords} onChange={tags=>set('primary_keywords',tags)} />
       <KeywordTags label="Secondary keywords" items={form.secondary_keywords} onChange={tags=>set('secondary_keywords',tags)} />
       <KeywordTags label="Excluded keywords" items={form.excluded_keywords} onChange={tags=>set('excluded_keywords',tags)}/>
      </>}
+    <div className="md:col-span-2"><h3 className="font-semibold">3. When should monitoring begin?</h3><p className="text-xs text-slate-500">Set a start date if needed. Review available collection options before starting a paid search.</p></div>
     <label className="text-sm">Start date<input className="intel-input mt-1" type="date" value={form.date_from} onChange={e=>set('date_from',e.target.value)}/></label>
    </div>
    <label className="block text-sm">Description<textarea rows={2} className="intel-input mt-1 w-full" value={form.description} onChange={e=>set('description',e.target.value)}/></label>
-   {editing&&form.search_mode==='KEYWORDS'&&(form.primary_keywords.length>30||form.secondary_keywords.length>30||form.excluded_keywords.length>30)&&<p className="text-xs text-amber-800">Legacy imported keywords are preserved when unchanged. You can save the project description without deleting them; newly modified keyword lists must meet the 30-keyword limit.</p>}
+   {editing&&form.search_mode==='KEYWORDS'&&(form.primary_keywords.length>120||form.secondary_keywords.length>30||form.excluded_keywords.length>30)&&<p className="text-xs text-amber-800">Legacy imported keywords are preserved when unchanged. You can save the project description without deleting them; new edits support 120 main keywords and 30 secondary or excluded keywords.</p>}
    {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
+   <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1"><h3 className="font-semibold">4. Review and save</h3><p className="text-sm text-slate-600">{form.name.trim()||'Untitled project'} · {form.search_mode==='BOOLEAN'?'Advanced Search':'Simple Search'}</p><p className="text-xs break-words text-slate-600">{form.search_mode==='BOOLEAN'?form.boolean_query:form.primary_keywords.join(', ')||'No main keywords added yet'}</p><p className="text-xs text-slate-500">Save your draft first. You can then review the collection scope and estimated credits before starting.</p></div>
    <div className="flex gap-2"><button className="intel-button" disabled={saving||(form.search_mode==='BOOLEAN'?(!form.boolean_query.trim()||Boolean(booleanFormError)):!form.primary_keywords.length)}>{saving?'Saving…':'Save Draft'}</button>
     <button type="button" className="intel-ghost" disabled={saving} onClick={()=>setCreating(false)}>Cancel</button></div>
     </form>
    </div>
   </section>}
   {!campaignId&&!creating&&<section className="space-y-4">
-   <div className="flex flex-wrap items-center justify-between gap-3 pt-1"><div><h2 className="text-xl font-semibold text-[#152c47]">Your monitoring projects</h2><p className="text-sm text-[#60768c]">Open a project to see the dashboard, captured posts and candidate tracking.</p></div>
-   {campaigns.length>0&&<button type="button" className="rounded-xl bg-[#a52a2f] px-4 py-3 text-sm font-semibold text-white" onClick={()=>navigate('/social-listening/campaigns/'+campaigns[0].id+'?tab=watchlist')}>◎ Candidate Watchlist</button>}</div>
+   <div className="flex flex-wrap items-center justify-between gap-3 pt-1"><div><h2 className="text-xl font-semibold text-[#152c47]">Your monitoring projects</h2><p className="text-sm text-[#60768c]">Open a project to see its dashboard and captured posts.</p></div>
+   </div>
    {window.__BAWASLU_DEMO_REPLICA__?<DemoSocialListeningStats/>:<div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-    {[[summaryStats.campaigns,'Monitoring projects'],[summaryStats.posts,'Project-linked source posts'],[summaryStats.platforms??'—','Configured source platforms'],[summaryStats.candidates??'—','Actively tracked candidates']].map(([value,label])=><div key={label} className="rounded-xl border border-[#dce5ed] bg-white px-4 py-5" data-campaign-summary={label}><strong data-i18n-exempt="true" aria-live="polite" className="block text-[26px] font-bold tabular-nums text-[#152c47]">{loading?'—':typeof value==='number'?value.toLocaleString():value}</strong><span className="text-[11px] text-[#60768c]">{label}</span></div>)}
+    {[[summaryStats.campaigns,'Monitoring projects'],[summaryStats.posts,'Project-linked source posts'],[summaryStats.platforms??'—','Configured source platforms']].map(([value,label])=><div key={label} className="rounded-xl border border-[#dce5ed] bg-white px-4 py-5" data-campaign-summary={label}><strong data-i18n-exempt="true" aria-live="polite" className="block text-[26px] font-bold tabular-nums text-[#152c47]">{loading?'—':typeof value==='number'?value.toLocaleString():value}</strong><span className="text-[11px] text-[#60768c]">{label}</span></div>)}
    </div>}
    <section className="rounded-[13px] border border-[#dce5ed] bg-white p-5" aria-label="Project list">
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h3 className="font-semibold text-[#19324a]">Monitoring projects</h3><input type="search" className="w-full max-w-[320px] rounded-lg border border-[#ccdae3] bg-white px-3 py-3 text-sm text-[#1a2d46]" placeholder="Search projects" aria-label="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/></div>
@@ -722,12 +759,13 @@ export default function CampaignPanel({campaignId=null}){
         if(activationSaved&&String(activationSaved.campaign_id)===String(c.id)){
          setDiscoverCampaign(c);setDiscoverPreview(null);setDiscoverRun({run_id:activationSaved.run_id,status:'RUNNING',stage:'COLLECTING'});setDiscoverError('');
         }else checkDiscover(c)
-       }}>Activate</button><button type="button" className="intel-ghost" onClick={()=>editCampaign(c)}>Edit</button><button type="button" className="intel-ghost border-red-200 text-red-700 hover:bg-red-50" aria-label={"Remove project "+c.name} title={"Remove project "+c.name} disabled={saving} onClick={()=>removeCampaign(c)}><Trash2 size={16}/></button>{c.status==='DRAFT'&&<button type="button" className="intel-ghost" disabled={saving} onClick={()=>pause(c)}>Pause</button>}{c.status==='PAUSED'&&<button type="button" className="intel-ghost" disabled={saving} onClick={()=>resumeProject(c)}>Resume project</button>}</div>
+       }}>Start Monitoring</button><button type="button" className="intel-ghost" onClick={()=>editCampaign(c)}>Edit</button><button type="button" className="intel-ghost border-red-200 text-red-700 hover:bg-red-50" aria-label={"Remove project "+c.name} title={"Remove project "+c.name} disabled={saving} onClick={()=>removeCampaign(c)}><Trash2 size={16}/></button>{c.status==='DRAFT'&&<button type="button" className="intel-ghost" disabled={saving} onClick={()=>pause(c)}>Pause</button>}{c.status==='PAUSED'&&<button type="button" className="intel-ghost" disabled={saving} onClick={()=>resumeProject(c)}>Resume project</button>}</div>
      </article>)}{discoverCampaign&&<AssessmentProgressDialog
   title={'Activate · '+discoverCampaign.name}
   preview={discoverPreview} run={discoverRun} error={discoverError} loading={discoverBusy} previewLoading={discoverPreviewBusy}
 
   onConfirm={discoverPreview?.paid_collection_blocked?null:launchDiscover} onReuse={reuseDiscover} onRefresh={()=>refreshDiscover()}
+  onCollectionOptions={options=>checkDiscover(discoverCampaign,options)}
   onResume={()=>resumeAssessment(discoverRun,discoverCampaign)}
   onClose={()=>{
     if(['COMPLETED','NO_NEW_POSTS','FAILED'].includes(discoverRun?.stage)){
@@ -736,9 +774,9 @@ export default function CampaignPanel({campaignId=null}){
     setDiscoverCampaign(null);setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');
   }}
   booleanExpression={discoverCampaign.search_mode==='BOOLEAN'?discoverCampaign.boolean_query:''}
- />}{!visible.length&&<p className="rounded-xl border border-dashed border-[#bcd0d5] p-8 text-center text-sm text-[#60768c]">No projects match your search.</p>}</div>}
+ />}{!visible.length&&<p className="rounded-xl border border-dashed border-[#bcd0d5] p-8 text-center text-sm text-[#60768c]">{campaigns.length?'No projects match your search. Try a different name.':'No projects yet. Create a project to start discovering public conversations.'}</p>}</div>}
    </section>
-   <section className="rounded-xl border border-[#c7e5dc] bg-[#fcf5f4] p-5"><div className="flex flex-wrap items-center justify-between gap-4"><div><h3 className="font-semibold text-[#19324a]">New here? Start with a project.</h3><p className="mt-2 text-xs text-[#60768c]">Create a project using keywords or Boolean Search, then open its dashboard to explore saved posts.</p></div><button type="button" className="rounded-lg bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white" onClick={newCampaign}>＋ Create a project</button></div></section>
+   {window.__BAWASLU_DEMO_REPLICA__&&<section className="rounded-xl border border-[#c7e5dc] bg-[#fcf5f4] p-5"><div className="flex flex-wrap items-center justify-between gap-4"><div><h3 className="font-semibold text-[#19324a]">New here? Start with a project.</h3><p className="mt-2 text-xs text-[#60768c]">Create a project using keywords or Boolean Search, then open its dashboard to explore saved posts.</p></div><button type="button" className="rounded-lg bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white" onClick={newCampaign}>＋ Create a project</button></div></section>}
   </section>}
   {campaignId&&selected&&!creating&&<div className="v10-detail space-y-4">
    <button type="button" className="intel-ghost" onClick={()=>navigate("/social-listening?tab=campaigns")}>← Back to projects</button>
@@ -765,10 +803,14 @@ export default function CampaignPanel({campaignId=null}){
    {latestPrismCollection&&<section className="rounded-lg border border-amber-200 bg-amber-50/50 p-4 text-sm space-y-2" aria-label="Latest SocialCrawl collection outcome" data-testid="prism-latest-collection-outcome">
     <strong>Latest SocialCrawl collection · Run #{latestPrismCollection.run_id} · {latestPrismCollection.status}</strong>
     <div className="flex flex-wrap gap-4 text-xs">
-     <span><strong>{latestPrismCollection.provider_candidate_rows??latestPrismCollection.newly_saved_source_rows??'Unknown'}</strong> {latestPrismCollection.counts_basis==='legacy_new_source_rows_only'?'new source rows saved':'unique provider candidates'}</span>
+     <span><strong>{latestPrismCollection.provider_candidate_rows??latestPrismCollection.newly_saved_source_rows??'Unknown'}</strong> {latestPrismCollection.counts_basis==='legacy_new_source_rows_only'?'new source rows saved':latestPrismCollection.unique_candidates_exact===true?'unique provider candidates':'screened candidate occurrences'}</span>
      <span><strong>{latestPrismCollection.matched}</strong> accepted into project</span>
+     {latestPrismCollection.provider_returned_rows!=null&&<span><strong>{latestPrismCollection.provider_returned_rows}</strong> rows downloaded in current export</span>}
      <span><strong>{latestPrismCollection.credits_used}</strong> SocialCrawl credits charged</span>
     </div>
+    {latestPrismCollection.development_credit_cap!=null&&<p className="text-xs text-amber-900">Development QA run — initial SocialCrawl allowance: {latestPrismCollection.development_credit_cap} credits. Coverage is not a production baseline.</p>}
+    {latestPrismCollection.search_pages!=null&&<p className="text-xs">Search depth: up to {latestPrismCollection.search_pages} pages per platform and search term. {latestPrismCollection.provider_stop_reason?`Provider stopped: ${latestPrismCollection.provider_stop_reason}.`:''}</p>}
+    {latestPrismCollection.duplicate_candidate_occurrences>0&&<p className="text-xs">Repeated source occurrences: {latestPrismCollection.duplicate_candidate_occurrences}; excluded from unique counts for newly tracked exports.</p>}
     {latestPrismCollection.provider_diagnostics&&<details className="text-xs"><summary>Collection diagnostics</summary><p>Provider collected {latestPrismCollection.provider_diagnostics.collected??'Unknown'}; retained {latestPrismCollection.provider_diagnostics.kept??'Unknown'} before delivery.</p></details>}
     {latestPrismCollection.provider_candidate_rows!=null&&<p className="text-xs">Filtered by search rules: {latestPrismCollection.excluded_by_search??latestPrismCollection.excluded_by_boolean??0}. Provider candidates are not guaranteed to cover all relevant posts.</p>}
     {latestPrismCollection.excluded_by_publication_date>0&&<p className="text-xs text-amber-900">{latestPrismCollection.excluded_by_publication_date} candidates lacked a verified publication date within the requested range.</p>}
@@ -778,12 +820,19 @@ export default function CampaignPanel({campaignId=null}){
     {latestPrismCollection.submission_uncertain&&<p className="text-xs text-amber-900">Original provider submission or charge is uncertain. Review before starting another collection.</p>}
     {latestPrismCollection.shared_provider_run&&<p className="text-xs">Provider run reused. Credits shown are attributed to this local run; the upstream total may include earlier usage.</p>}
     {latestPrismCollection.scope_incompatible_reused_rows>0&&<p className="text-xs text-amber-900">{latestPrismCollection.scope_incompatible_reused_rows} existing source candidates skipped because their original collection scope differs.</p>}
-    {latestPrismCollection.recovery_available&&<button type="button" className="intel-ghost text-xs" disabled={recoveryBusy} onClick={()=>recoverCollection(true)}>{latestPrismCollection.candidate_limit_reached||latestPrismCollection.matched_over_target?'Retrieve remaining paid results':'Recover existing collection'}</button>}
-    {['COMPLETED','PARTIAL'].includes(latestPrismCollection.status)&&<button type="button" className="intel-ghost text-xs" disabled={recoveryBusy} onClick={openSavedAssessment}>View saved assessment progress</button>}
+    {latestPrismCollection.continuation_available&&<button type="button" className="intel-ghost text-xs" disabled={recoveryBusy} onClick={continueCollection}>Continue available collection</button>}
+    {latestPrismCollection.provider_exhausted&&<p className="text-xs">Provider reports no additional pages for this run.</p>}
+    {latestPrismCollection.continuation_budget_suggestion&&<p className="text-xs text-amber-900">Provider suggested cumulative allowance: {latestPrismCollection.continuation_budget_suggestion.total} credits; suggested additional allowance: {latestPrismCollection.continuation_budget_suggestion.additional} credits. Review before authorizing.</p>}
+    {latestPrismCollection.last_continuation&&<p className="text-xs">Last continuation: {({NO_MORE_RESULTS:'Provider confirmed no more results; prior export preserved',ACKNOWLEDGED_EXPORT_PENDING:'Acknowledged; export verification pending',EXPORT_SAVED:'Additional export saved',PARTIAL_EXPORT_SAVED:'Partial additional export saved',REJECTED_NO_EXTRA_SPEND:'Rejected; original spend unchanged'})[latestPrismCollection.last_continuation.outcome]||'Acknowledged historically; exact outcome not recorded'}. Approved cumulative cap: {latestPrismCollection.last_continuation.approved_total_credits} credits.</p>}
+    {latestPrismCollection.continuation_uncertain&&<p role="alert" className="text-xs text-amber-900">Continuation outcome uncertain. Check the original provider status and reconcile charges before requesting more results.</p>}
+    {latestPrismCollection.recovery_available&&<button type="button" className="intel-ghost text-xs" disabled={recoveryBusy} onClick={()=>recoverCollection(true)}>{latestPrismCollection.candidate_limit_reached||latestPrismCollection.matched_over_target?'Retrieve remaining paid results':latestPrismCollection.continuation_uncertain?'Check original provider status':'Recover existing collection'}</button>}
+    {(latestPrismCollection.saved_assessment_available||['COMPLETED','PARTIAL'].includes(latestPrismCollection.status))&&<button type="button" className="intel-ghost text-xs" disabled={recoveryBusy} onClick={openSavedAssessment}>View saved assessment progress</button>}
+    {latestPrismCollection.continuation_status_observation&&<p className="text-xs">Original provider status: {latestPrismCollection.continuation_status_observation.status} · Observed cumulative spend: {latestPrismCollection.continuation_status_observation.spent??'Unknown'} credits. Observation is not proof of continuation acceptance.</p>}
     {latestPrismCollection.upstream_candidates_not_screened>0&&<p className="text-xs text-amber-900">{latestPrismCollection.upstream_candidates_not_screened} upstream kept candidates were not screened. Coverage is incomplete; avoid automatically repeating a paid crawl.</p>}
     <button type="button" className="intel-ghost text-xs" disabled={recoveryBusy} onClick={()=>recoverCollection(false)}>Refresh collection status</button>
     {latestPrismCollection.error&&<p className="text-xs text-red-800">{latestPrismCollection.error}</p>}
     {recoveryMessage&&<p role="status" className="text-xs text-slate-600">{recoveryMessage}</p>}
+    {latestPrismCollection.delivery_coverage&&<p className="text-xs text-slate-600" data-testid="collection-delivery-coverage">Delivery status: {({IN_PROGRESS:'Collecting or downloading provider results',SUBMISSION_UNCERTAIN:'Provider submission uncertain',PROVIDER_PARTIAL:'Provider run partial — delivered results saved; more collection may require confirmation',PROVIDER_LIMIT_POSSIBLE:'Export downloaded; provider coverage may be limited',DELIVERED_EXPORT_COMPLETE:'All delivered rows downloaded and screened; this does not guarantee all relevant public posts were found',EXPORT_INCOMPLETE:'Export incomplete — recover the existing collection',FAILED:'Collection failed',LEGACY_COVERAGE_UNVERIFIED:'Historical delivery completeness not verified'})[latestPrismCollection.delivery_coverage]||'Unknown'}. {latestPrismCollection.export_pages_committed>0?`${latestPrismCollection.export_pages_committed} export pages saved.`:''}</p>}
     {latestPrismCollection.provider_limit_reached&&<p className="text-xs text-amber-900">All delivered results were screened, but the provider retrieval limit may have been reached. Coverage is not confirmed exhaustive.</p>}
     {latestPrismCollection.candidate_limit_reached&&<p className="text-xs text-amber-900">Candidate limit reached; this is not exhaustive coverage.</p>}
     {latestPrismCollection.zero_yield_paid_run&&<p className="text-xs text-amber-900">No posts matched this collection. Review the monitoring expression or date range before trying again.</p>}
@@ -819,11 +868,12 @@ export default function CampaignPanel({campaignId=null}){
     {humanVerifiedResult&&<p className="mt-2 font-semibold text-teal-900" role="status">Imported: {humanVerifiedResult.inserted} new sources, {humanVerifiedResult.already_present} already present; {humanVerifiedResult.saved_human_assessments} human assessments saved. {humanVerifiedResult.relevant} Relevant / {humanVerifiedResult.irrelevant} Irrelevant.</p>}
     {humanVerifiedError&&<p role="alert" className="mt-2 text-red-700">{humanVerifiedError}</p>}
    </details>
-   <nav className="flex flex-wrap border-b border-[#dce5ed] gap-2 mt-3" aria-label="Selected project sections">{[['overview','Overview'],['posts','Captured Posts'],['watchlist','Candidate Watchlist']].map(([id,label])=><button type="button" key={id} className={'px-4 py-3 border-b-[3px] text-sm font-semibold '+(campaignSection===id?'text-[#087564] border-[#0d8a73] bg-[#f0faf6]':'text-[#627b8a] border-transparent')} onClick={()=>setCampaignSection(id)}>{label}</button>)}</nav>
+   <nav className="flex flex-wrap border-b border-[#dce5ed] gap-2 mt-3" aria-label="Selected project sections">{[['overview','Overview'],['posts','Collected Posts'],...(window.__BAWASLU_DEMO_REPLICA__?[['watchlist','Candidate Tracking']]:[])].map(([id,label])=><button type="button" key={id} className={'px-4 py-3 border-b-[3px] text-sm font-semibold '+(campaignSection===id?'text-[#087564] border-[#0d8a73] bg-[#f0faf6]':'text-[#627b8a] border-transparent')} onClick={()=>setCampaignSection(id)}>{label}</button>)}</nav>
     {campaignSection==='posts'&&<CapturedPostList key={selected.id} campaignId={selected.id} initialSearchMode={selected.search_mode==='BOOLEAN'?'boolean':'standard'} showModeTabs={true} refreshKey={authorRefreshKey}
       onSentimentCorrected={()=>refreshSentimentViews().catch(e=>
        setDashboardError(e.response?.data?.detail||e.message||'Sentiment was saved but dashboard refresh failed'))}/>}
-   {campaignSection==='watchlist'&&<iframe title="Candidate Watchlist within selected project" scrolling="no" onLoad={event=>{
+   {new URLSearchParams(window.location.search).get('tab')==='watchlist'&&!window.__BAWASLU_DEMO_REPLICA__&&<p className="text-sm">Candidate tracking has moved to the independent <Link to="/watchlist" className="font-semibold underline">Watchlist workspace</Link>.</p>}
+   {window.__BAWASLU_DEMO_REPLICA__&&campaignSection==='watchlist'&&<iframe title="Candidate Watchlist within selected project" scrolling="no" onLoad={event=>{
     const frame=event.currentTarget;
     frame.__watchlistResizeObserver?.disconnect();
     const doc=frame.contentDocument;
@@ -846,16 +896,16 @@ export default function CampaignPanel({campaignId=null}){
    {!evidenceLoading&&!dashboard&&<div className="intel-card p-4 flex flex-wrap items-center gap-3" role="status"><span className="text-sm text-amber-800">Dashboard analytics could not load. Project data is still available.</span><button type="button" className="intel-button text-xs" onClick={async()=>{setDashboardError('');setEvidenceLoading(true);try{const response=await base44.functions.invoke('socialListening',{action:'campaignDashboard',id:selected.id,data:{date_from:analyticsFrom,date_to:analyticsTo,keyword:appliedKeyword}});setDashboard(response.data)}catch(e){setDashboardError(e.response?.data?.detail||e.message||'Dashboard request failed')}finally{setEvidenceLoading(false)}}}>Retry dashboard</button></div>}
 
    {campaignSection==='overview'&&dashboard&&<section aria-label="Project monitoring dashboard" data-active-campaign-tab={campaignSection} className="rounded-[13px] border border-[#dce5ed] bg-white p-5 space-y-4">
-    <h4 className="text-lg font-semibold text-[#19324a]">Monitoring dashboard</h4><p className="text-sm text-[#60768c]">Review the overall conversation here. Open Captured Posts to inspect original evidence, or Candidate Watchlist to monitor selected people.</p>
+    <h4 className="text-lg font-semibold text-[#19324a]">Monitoring dashboard</h4><p className="text-sm text-[#60768c]">See how much conversation has been collected, how people are reacting and which topics are emerging. Open Collected Posts to inspect the original evidence.</p>
     {String(selected?.id)==='1'&&<div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 p-3"><button type="button" className="intel-button" disabled={allBusy} onClick={()=>launchAssessAll(true)}>{allBusy?'Preparing…':'Assess imported ZocialEye posts with AI'}</button><span className="text-xs text-slate-600">434 imported records · reviewable AI classifications · token charges may apply · daily budget limits enforced</span></div>}
     {allError&&<p role="alert" className="text-sm text-red-700">{allError}</p>}
 {appliedKeyword&&<p className="text-xs font-medium text-teal-700">Showing results containing: “{appliedKeyword}”</p>}
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <section className="rounded-lg border p-4 space-y-2" aria-label="Social Listening statistics"><h5 className="font-semibold text-teal-700">Statistics</h5><div className="grid grid-cols-2 xl:grid-cols-4 gap-2">{[['Messages',dashboard.statistics?.messages],['Engagements',dashboard.statistics?.engagement],['Accounts',dashboard.statistics?.accounts],['Views',dashboard.statistics?.views]].map(([label,value])=><div key={label} className="min-w-0 rounded-lg border px-2 py-3 text-center"><strong className="block text-lg font-semibold tabular-nums">{Number(value||0).toLocaleString()}</strong><p className="break-words text-[10px] leading-tight text-slate-500">{label}</p></div>)}</div><SentimentBar values={dashboard.sentiment}/></section>
+      <section className="rounded-lg border p-4 space-y-2" aria-label="Social Listening statistics"><h5 className="font-semibold text-teal-700">Statistics</h5><p className="text-xs text-slate-600">Understand the volume, reach and reactions of collected content. Sentiment is an assessment, not a verified fact.</p><div className="grid grid-cols-2 xl:grid-cols-4 gap-2">{[['Messages',dashboard.statistics?.messages],['Engagements',dashboard.statistics?.engagement],['Accounts',dashboard.statistics?.accounts],['Views',dashboard.statistics?.views]].map(([label,value])=><div key={label} className="min-w-0 rounded-lg border px-2 py-3 text-center"><strong className="block text-lg font-semibold tabular-nums">{Number(value||0).toLocaleString()}</strong><p className="break-words text-[10px] leading-tight text-slate-500">{label}</p></div>)}</div><SentimentBar values={dashboard.sentiment}/></section>
 
-      <section className="rounded-lg border p-4 space-y-2" aria-label="Channel distribution"><h5 className="font-semibold">Channel distribution</h5><ChannelDonut values={dashboard.platforms}/></section>
+      <section className="rounded-lg border p-4 space-y-2" aria-label="Channel distribution"><h5 className="font-semibold">Channel distribution</h5><p className="text-xs text-slate-600">See which sources contribute the most collected posts.</p><ChannelDonut values={dashboard.platforms}/></section>
       <section className="min-w-0 rounded-lg border p-4 space-y-3 lg:col-span-2" aria-label="Project trend by platform">
-<div className="flex flex-wrap items-center justify-between gap-2"><h5 className="font-semibold">Social Listening by platform</h5><div className="flex flex-wrap gap-1" role="group" aria-label="Trend date range">{[['7','7D'],['30','30D'],['90','90D'],['all','All']].map(([days,label])=><button key={days} type="button" aria-pressed={trendDays===days} className={trendDays===days?'intel-button text-xs':'intel-ghost text-xs'} onClick={()=>setTrendDays(days)}>{label}</button>)}</div></div>
+<div className="flex flex-wrap items-center justify-between gap-2"><h5 className="font-semibold">Conversation activity by platform</h5><div className="flex flex-wrap gap-1" role="group" aria-label="Trend date range">{[['7','7D'],['30','30D'],['90','90D'],['all','All']].map(([days,label])=><button key={days} type="button" aria-pressed={trendDays===days} className={trendDays===days?'intel-button text-xs':'intel-ghost text-xs'} onClick={()=>setTrendDays(days)}>{label}</button>)}</div></div>
 <div className="flex gap-2" role="group" aria-label="Trend metric">{['posts','engagement','views'].map(k=><button key={k} type="button" aria-pressed={trendMetric===k} className={trendMetric===k?'intel-button':'intel-ghost'} onClick={()=>setTrendMetric(k)}>{k==='posts'?'Posts':k==='engagement'?'Engagement':'Views'}</button>)}</div>
 {trendChartData.length?<div className="h-80 w-full min-w-0 lg:h-96" role="img" aria-label={trendMetric+' trend by platform'}><ResponsiveContainer width="100%" height="100%">
 <LineChart data={trendChartData} onClick={point=>{if(point?.activeLabel)openChartDate(String(point.activeLabel))}} margin={{top:12,right:14,left:-18,bottom:12}}>

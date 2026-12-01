@@ -9,8 +9,13 @@ for(const field of ["discover_boolean_plan(search['boolean_query'],strategy=","'
 assert.ok(!service.includes("params['contains']=plan['contains']"));
 assert.ok(!service.includes("group['exclude_terms']=plan['exclude_terms']"));
 assert.ok(planner.includes('POSITIVE_COMPOUND_SEARCH_WITH_LOCAL_BOOLEAN_GATE'));
-assert.ok(dialog.includes('onClick={onConfirm}>Activate</button>'));
-assert.ok(dialog.includes('disabled={loading||previewLoading||!preview}'));
+assert.ok(dialog.includes('onClick={confirmActivation}>Activate</button>'));
+assert.ok(dialog.includes('readQaOptions()'));
+assert.ok(project.includes('Provider preview did not confirm the requested budget'));
+assert.ok(dialog.includes('disabled={loading||previewLoading||!preview||qaDirty||!capValid'));
+assert.ok(dialog.includes('preview?.development_credit_options&&onCollectionOptions'));
+assert.ok(dialog.includes('Apply and preview (free)'));
+assert.ok(project.includes('development_credit_cap:discoverPreview.development_credit_cap'));
 for(const field of ['Maximum SocialCrawl credits','Provider source scope','zeroYieldAcknowledged'])assert.ok(!dialog.includes(field),field);
 assert.ok(project.includes('signature:discoverPreview.signature'));
 assert.ok(project.includes('booleanExpression={'));

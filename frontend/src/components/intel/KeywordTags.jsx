@@ -1,13 +1,13 @@
 import { useState } from 'react';
 
-export default function KeywordTags({label,items,onChange,required=false,placeholder='Type a keyword and press Enter'}){
+export default function KeywordTags({label,items,onChange,required=false,maxTags=30,placeholder='Type a keyword and press Enter'}){
  const [draft,setDraft]=useState('');
  const tags=Array.isArray(items)?items:[];
  function add(){
   const candidate=draft.trim();
   if(!candidate)return;
   if(candidate.length>120)return;
-  if(tags.length>=30)return;
+  if(tags.length>=maxTags)return;
   if(!tags.some(x=>x.toLocaleLowerCase()===candidate.toLocaleLowerCase()))onChange([...tags,candidate]);
   setDraft('');
  }
@@ -24,9 +24,9 @@ export default function KeywordTags({label,items,onChange,required=false,placeho
      maxLength={120} placeholder={tags.length?'Add another keyword':placeholder}
      onChange={e=>setDraft(e.target.value)}
      onKeyDown={e=>{if(e.key==='Enter'||e.key===','){e.preventDefault();add()}else if(e.key==='Backspace'&&!draft&&tags.length)remove(tags.length-1)}}/>
-    <button type="button" className="intel-ghost" onClick={add} disabled={!draft.trim()||tags.length>=30}>Add</button>
+    <button type="button" className="intel-ghost" onClick={add} disabled={!draft.trim()||tags.length>=maxTags}>Add</button>
    </div>
   </div>
-  <p className="text-xs text-slate-500 mt-1">{tags.length}/30 keywords · Press Enter or Add · Click × to remove</p>
+  <p className="text-xs text-slate-500 mt-1">{tags.length}/{maxTags} keywords · Press Enter or Add · Click × to remove</p>
  </div>
 }

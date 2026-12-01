@@ -1,0 +1,191 @@
+name: Developer 1 bulk release QA and Docker
+
+on:
+  push:
+    branches: [feat/dev1-intelligence-engine]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  assessment-core:
+    if: github.ref == 'refs/heads/feat/dev1-intelligence-engine'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Validate sequential developer build version
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          subject="$(git log -1 --format=%s)"
+          [[ "$subject" =~ ^dev1-([0-9]+\.[0-9]+)\ \|\ .+ ]] || { echo "Expected dev1-VERSION | description"; exit 1; }
+          version="${BASH_REMATCH[1]}"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Developer build: dev1-$version" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install minimal isolated-storage test dependency
+        run: python -m pip install 'SQLAlchemy>=2.0,<3' 'httpx>=0.27,<1'
+      - name: Offline assessment and isolated database tests
+        env:
+          DATABASE_URL: 'sqlite:///:memory:'
+        working-directory: backend
+        run: |
+          python -m py_compile app/intelligence_assessment_v13.py app/assessment_v13_pilot.py app/auto_relevance.py app/candidate_identity_v13.py app/candidate_registry.py app/incident_context_v13.py app/incident_correlation_v13.py app/candidate_evidence_v13.py app/assessment_lifecycle_v13.py app/candidate_assessment_runner_v13.py app/watchlist_auto.py app/watchlist_coverage_v13.py app/assessment_benchmark_v13.py app/relevance_v13.py app/assessment_dimensions_v13.py app/assessment_eval_cli_v13.py app/assessment_run_v13.py app/assessment_prepare_v13.py app/watchlist_independent.py app/watchlist_independent_contract.py app/registry.py app/socialcrawl.py app/prism_full_export.py app/prism_discover.py app/collection_identity_v13.py app/campaigns.py
+          python -m unittest discover -s tests -p 'test_intelligence_assessment_v13*.py' -v
+      - name: Verify independent Watchlist navigation contract
+        run: |
+          node frontend/scripts/test-independent-watchlist-v1901.mjs
+          node frontend/scripts/test-social-listening-guide-v1904.mjs
+          node frontend/scripts/test-social-listening-modes-v17580.mjs
+          node frontend/scripts/test-project-boolean-creation-v17581.mjs
+
+  playwright:
+    if: github.ref == 'refs/heads/feat/dev1-intelligence-engine'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OPENAI_API_KEY: ""
+      SOCIALCRAWL_API_KEY: ""
+      BAWASLU_AUTO_AI_SCREENING_ENABLED: "false"
+      BAWASLU_AI_WORKER_ENABLED: "false"
+      BAWASLU_WATCHLIST_AUTO_FETCH_ENABLED: "false"
+      BAWASLU_WATCHLIST_INITIAL_FETCH_ENABLED: "false"
+      BAWASLU_STARTUP_READ_ONLY: "0"
+      BAWASLU_GATE1_QA_BOOTSTRAP: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-dev1-node22-${{ hashFiles('frontend/package.json') }}
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm install --prefer-offline --no-audit --no-fund
+      - name: Resolve browser version
+        id: pw
+        working-directory: frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("@playwright/test/package.json").version')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: browser-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-ubuntu24-${{ runner.arch }}-${{ steps.pw.outputs.version }}
+      - name: Restore Chromium
+        if: steps.browser-cache.outputs.cache-hit != 'true'
+        working-directory: frontend
+        run: npx playwright install --only-shell chromium
+      - name: Verify browser dependencies
+        working-directory: frontend
+        run: |
+          smoke() { node --input-type=module -e 'import {chromium} from "@playwright/test";const b=await chromium.launch();await b.close();'; }
+          if ! smoke; then
+            npx playwright install --only-shell chromium
+            npx playwright install-deps chromium
+            smoke
+          fi
+      - name: Isolated project collection regression
+        working-directory: backend
+        env:
+          DATABASE_URL: 'sqlite:///:memory:'
+          MEDIA_THUMBNAIL_CACHE_ENABLED: 'false'
+        run: python -m pytest -q tests/test_prism_discover_idempotency.py tests/test_campaign_keyword_semantics.py tests/test_campaigns_v2.py tests/test_prism_boolean_cost_guard_v17582.py
+      - name: Targeted Developer 1 browser regression
+        working-directory: frontend
+        run: npx playwright test e2e/dev1-independent-monitoring.spec.js --project=chromium --retries=0 --reporter=line,html
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: dev1-browser-failures
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 3
+          if-no-files-found: ignore
+
+  milestone-image:
+    if: github.ref == 'refs/heads/feat/dev1-intelligence-engine'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/dev1-milestone-image.yml
+
+  publish:
+    needs: [assessment-core, playwright, milestone-image]
+    if: github.ref == 'refs/heads/feat/dev1-intelligence-engine' && needs.assessment-core.result == 'success' && needs.playwright.result == 'success' && needs.milestone-image.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: bawaslu-dev1-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve exact version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          subject="$(git log -1 --format=%s)"
+          [[ "$subject" =~ ^dev1-([0-9]+\.[0-9]+)\ \|\ .+ ]]
+          echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/download-artifact@v4
+        with:
+          name: dev1-image-${{ github.sha }}
+          path: /tmp/dev1-image
+      - name: Verify and load exact tested image
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd /tmp/dev1-image
+          sha256sum -c image.sha256
+          gzip -dc image.tar.gz | docker load
+          repo=ghcr.io/transformers-enzee/bawaslu-standalone
+          test "$(docker image inspect --format '{{.Id}}' "$repo:dev1-$VERSION")" = "$(cat image.id)"
+          test "$(docker image inspect --format '{{.Id}}' "$repo:dev1-sha-$GITHUB_SHA")" = "$(cat image.id)"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish only after browser, assessment and runtime QA pass
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          repo=ghcr.io/transformers-enzee/bawaslu-standalone
+          docker push "$repo:dev1-sha-$GITHUB_SHA"
+          docker push "$repo:dev1-$VERSION" | tee /tmp/dev1-push.log
+          digest=$(grep -oE 'digest: sha256:[0-9a-f]{64}' /tmp/dev1-push.log | tail -1 | awk '{print $2}')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "Developer 1 image: $repo:dev1-$VERSION" >> "$GITHUB_STEP_SUMMARY"
+          echo "Commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "Digest: $digest" >> "$GITHUB_STEP_SUMMARY"
+          echo "No Render deployment initiated. No staging image changed." >> "$GITHUB_STEP_SUMMARY"

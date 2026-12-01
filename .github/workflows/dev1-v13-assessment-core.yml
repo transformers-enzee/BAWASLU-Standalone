@@ -37,8 +37,10 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install minimal isolated-storage test dependency
-        run: python -m pip install 'SQLAlchemy>=2.0,<3'
-      - name: Offline assessment tests
+        run: python -m pip install 'SQLAlchemy>=2.0,<3' 'httpx>=0.27,<1'
+      - name: Offline assessment and isolated database tests
+        env:
+          DATABASE_URL: 'sqlite:///:memory:'
         working-directory: backend
         run: |
           python -m py_compile app/intelligence_assessment_v13.py app/assessment_v13_pilot.py app/auto_relevance.py app/candidate_identity_v13.py app/candidate_registry.py app/incident_context_v13.py app/incident_correlation_v13.py app/candidate_evidence_v13.py app/assessment_lifecycle_v13.py app/candidate_assessment_runner_v13.py app/watchlist_auto.py app/watchlist_coverage_v13.py app/assessment_benchmark_v13.py app/watchlist_independent.py app/watchlist_independent_contract.py app/registry.py app/socialcrawl.py

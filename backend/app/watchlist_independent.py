@@ -53,7 +53,7 @@ def profile_feed(db,p,id,data):
             key=identity(a)
             if all(key):accounts[key]=a
     try:
-        page=max(1,int(data.get('page',1)));size=max(1,min(50,int(data.get('page_size',20))))
+        page=max(1,min(10000,int(data.get('page',1))));size=max(1,min(50,int(data.get('page_size',20))))
     except (TypeError,ValueError):raise ValueError('Invalid pagination')
     mode=data.get('relation','ALL')
     if mode not in ('ALL','OWN_POST','THIRD_PARTY_MENTION'):raise ValueError('Invalid relation')
@@ -66,11 +66,16 @@ def profile_feed(db,p,id,data):
         conditions.append(and_(func.lower(SocialListeningResult.platform).in_(names_platform),
             func.lower(func.trim(SocialListeningResult.observed_handle)).in_([h,'@'+h])))
     counts={'OWN_POST':0,'THIRD_PARTY_MENTION':0};seen=set();selected=[];total=0
+    # Each run's original scope is immutable during this read. Memoize decisions
+    # within this request only; never share authorization across actors.
+    run_scope={}
     if conditions:
         query=db.query(SocialListeningResult).filter(or_(*conditions)).order_by(
             SocialListeningResult.published_at.desc(),SocialListeningResult.id.desc())
         for row in query.yield_per(200):
-            if not scoped_source(db,p,w,row):continue
+            if row.run_id not in run_scope:
+                run_scope[row.run_id]=scoped_source(db,p,w,row)
+            if not run_scope[row.run_id]:continue
             role=relation(row,accounts,names)
             if not role:continue
             key=source_key(row)
@@ -110,7 +115,7 @@ def related_search(db,p,id,data,execute=False):
     if w.province:filters['province']=w.province
     if w.regency_city:filters['regency_city']=w.regency_city
     estimate=search_preflight(db,p,filters)
-    token=preview_key(w.id,estimate['filters'])
+    token=preview_key(w.id,{'actor_id':str(p['id']),'filters':estimate['filters'],'estimated_credits':estimate['estimated_credits']})
     if not execute:
         return {'contract':CONTRACT,'alias':alias,'estimated_credits':estimate['estimated_credits'],
                 'preview_key':token,'duplicate_recent':bool(estimate.get('duplicate_recent')),

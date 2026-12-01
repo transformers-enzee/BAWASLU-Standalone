@@ -87,8 +87,11 @@ def ensure_rows(db):
                                          next_check_at=datetime.utcnow()))
     db.commit()
 
-def status_for(db,watchlist_id):
+def status_for(db,watchlist_id,actor=None):
     accounts=db.query(SourceAccount).filter(SourceAccount.watchlist_id==watchlist_id).all()
+    if actor is not None:
+        from .access import allowed
+        accounts=[a for a in accounts if allowed(actor,a)]
     rows={a.account_id:a for a in db.query(WatchlistAccountSync).filter(
         WatchlistAccountSync.account_id.in_([x.id for x in accounts])).all()} if accounts else {}
     return {**readiness(),'accounts':[{
@@ -159,10 +162,11 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False):
         now=datetime.utcnow()
         from .models import MonitoringCampaign
         campaign=db.get(MonitoringCampaign,int(campaign_id)) if campaign_id is not None else None
-        if campaign_id is not None and not same_collection_scope(account,watch,campaign):
+        from .watchlist_coverage_v13 import scope_key
+        if scope_key(account)!=scope_key(watch) or (campaign_id is not None and not same_collection_scope(account,watch,campaign)):
             state=db.get(WatchlistAccountSync,account_id)
             state.state='ERROR';state.started_at=None;state.next_check_at=now+timedelta(minutes=30)
-            state.last_error='Candidate account and project scope do not match.'
+            state.last_error='Candidate account, profile or project scope does not match.'
             db.commit();return {'status':'BLOCKED','reason':'Collection scope mismatch','credits_used':0}
         query={'watchlist_id':watch.id,'account_id':account.id,'platform':platform,
                'handle':handle,'province':account.province or '','regency_city':account.regency_city or '',

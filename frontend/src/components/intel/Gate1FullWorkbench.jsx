@@ -179,7 +179,7 @@ export default function Gate1FullWorkbench({campaignId,detail,onSaved,onNext}){
   const choice=effectiveValue(field);
   const original=originalValue(field);
   const issueHints=useMemo(()=>[...(view?.quality_hints||[]).map(h=>({...h,message:h.message+(h.suggested_value?' Suggested: '+h.suggested_value+' (verify before use).':'')})),...savedIssues(detail,view)].slice(0,5),[detail,view]);
-  const reasonLabels={SOURCE_MISMATCH:'Source differs from saved value',WRONG_ATTRIBUTION:'Incorrect identity or location attribution',MISSING_CONTEXT:'Missing or incomplete source context',OTHER:'Other — officer explanation'};
+  const reasonLabels={SOURCE_MISMATCH:'Source differs from saved value',WRONG_ATTRIBUTION:'Incorrect identity or location attribution',MISSING_CONTEXT:'Missing or incomplete source context',CONTEXT_ERROR:'Incorrect contextual interpretation',OUTSIDE_SCOPE:'Possibly outside electoral supervision scope',FICTION_SATIRE:'Fictional or satirical context',INSUFFICIENT_EVIDENCE:'Insufficient supporting evidence',OTHER:'Other — officer explanation'};
   const correctionReason=important?(sensitiveReason==='OTHER'?note.trim():reasonLabels[sensitiveReason]+(note.trim()?' — '+note.trim():'')):note.trim();
   const isLegacy=field==='relevance'||field==='sentiment';
   const changed=field&&(noValue?
@@ -473,13 +473,16 @@ export default function Gate1FullWorkbench({campaignId,detail,onSaved,onNext}){
                 'Perubahan identitas, lokasi atau informasi penting perlu penjelasan singkat dan persetujuan petugas lain.')}</p>
               <label className="text-xs block font-semibold">{T('Correction basis','Dasar koreksi')}
                 <select data-testid="gate1-sensitive-reason" className={INPUT} value={sensitiveReason} onChange={e=>setSensitiveReason(e.target.value)}>
-                  {Object.entries(reasonLabels).map(([key,label])=><option value={key} key={key}>{label}</option>)}
+                  {Object.entries(reasonLabels).filter(([key])=>needsJustification||!['CONTEXT_ERROR','OUTSIDE_SCOPE','FICTION_SATIRE','INSUFFICIENT_EVIDENCE'].includes(key)).map(([key,label])=><option value={key} key={key}>{label}</option>)
                 </select>
               </label>
-              {(needsJustification||sensitiveReason==='OTHER')&&<label className="text-xs block font-semibold">{T('Short explanation','Penjelasan singkat')}
+              {(needsJustification||sensitiveReason==='OTHER')&&<> 
+                <label className="text-xs block font-semibold">{T('Officer justification (10+ characters)','Alasan petugas (10+ karakter)')}
                 <textarea className={INPUT} rows={2} value={note} onChange={e=>setNote(e.target.value)}
                   placeholder={T('Explain the different value','Jelaskan perbedaan nilai')}/>
-              </label>}
+                </label>
+                {needsJustification&&<p id="gate1-full-justification-help" className="text-[11px] text-slate-500">{T('Enter at least 10 characters to enable saving.','Masukkan minimal 10 karakter agar dapat menyimpan.')}</p>}
+              </>}
               <label className="text-xs block font-semibold">{T('Evidence link (when available)','Tautan bukti (jika tersedia)')}
                 <input className={INPUT} type="url" value={support} onChange={e=>setSupport(e.target.value)} placeholder="https://..."/>
               </label>
@@ -502,10 +505,10 @@ export default function Gate1FullWorkbench({campaignId,detail,onSaved,onNext}){
               </div>}
             </details>}
             <div className="flex flex-wrap gap-2">
-              <button type="button" className="intel-ghost text-xs" onClick={()=>saveCorrections(false)}
+              <button type="button" className="intel-ghost text-xs disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:hover:bg-transparent" onClick={()=>saveCorrections(false)}
                 disabled={!canSubmit||view.stale||Boolean(pending.length&&isLegacy)}
                 data-testid="gate1-save-quick-correction">{T('Save correction','Simpan koreksi')}</button>
-              <button type="button" className="intel-ghost text-xs" onClick={()=>saveCorrections(true)}
+              <button type="button" className="intel-ghost text-xs disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:hover:bg-transparent" onClick={()=>saveCorrections(true)}
                 disabled={!canSubmit||view.stale||Boolean(pending.length&&isLegacy)}
                 data-testid="gate1-save-and-next">{T('Save & Next','Simpan & Berikutnya')}</button>
               {!isLegacy&&reviewLane==='assessment'&&<details className="text-xs">
@@ -719,11 +722,11 @@ export default function Gate1FullWorkbench({campaignId,detail,onSaved,onNext}){
                   {T('I verified against this source','Saya sudah memeriksa sumber ini')}</label>}
               </details>
               <div className="flex flex-wrap gap-2">
-                <button type="button" className="intel-ghost text-xs" data-testid="gate1-save-missing-evidence"
+                <button type="button" className="intel-ghost text-xs disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:hover:bg-transparent" data-testid="gate1-save-missing-evidence"
                   onClick={()=>saveCorrections(false)} disabled={!canSubmit||view.stale}>
                   {T('Save missing value','Simpan nilai yang hilang')}
                 </button>
-                <button type="button" className="intel-ghost text-xs" onClick={()=>saveCorrections(true)}
+                <button type="button" className="intel-ghost text-xs disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:hover:bg-transparent" onClick={()=>saveCorrections(true)}
                   disabled={!canSubmit||view.stale}>{T('Save & Next','Simpan & Berikutnya')}</button>
               </div>
               <p className="text-xs text-slate-500">{T('Officer-supplied values are audited; original source data is retained. Significant changes may need independent review.',

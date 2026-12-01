@@ -7,3 +7,7 @@ assert.ok(i.includes('labelHistory={history} historyBusy={historyBusy} onLoadHis
 assert.ok(f.includes('(!needsJustification||note.trim().length>=10)'));
 assert.ok(o.includes('expected_source_digest:detail.source_integrity_digest'));
 console.log('PASS correction quality: 15 source wiring assertions (not browser tests)');
+
+for(const s of ['disabled:opacity-60','disabled:cursor-not-allowed','disabled:bg-slate-100','gate1-officer-justification-help','Enter at least 10 characters to enable saving.','CONTEXT_ERROR','OUTSIDE_SCOPE','FICTION_SATIRE','INSUFFICIENT_EVIDENCE'])assert.ok(o.includes(s),`OfficerValues missing ${s}`);
+for(const s of ['disabled:opacity-60','disabled:cursor-not-allowed','gate1-full-justification-help','CONTEXT_ERROR','OUTSIDE_SCOPE','FICTION_SATIRE','INSUFFICIENT_EVIDENCE'])assert.ok(f.includes(s),`FullWorkbench missing ${s}`);
+console.log('PASS D2.1 correction usability: disabled-state feedback, accessible justification guidance, and consistent contextual reason options');

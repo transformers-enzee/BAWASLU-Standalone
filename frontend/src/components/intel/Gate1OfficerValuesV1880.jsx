@@ -382,9 +382,12 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
             {REASONS.filter(([id])=>needsJustification||!['CONTEXT_ERROR','OUTSIDE_SCOPE','FICTION_SATIRE','INSUFFICIENT_EVIDENCE'].includes(id)).map(([id,label])=><option key={id} value={id}>{label}</option>)}
           </select>
         </label>}
-        {(needsJustification||(highImpact&&basis==='OTHER'))&&<label className="block text-xs font-semibold">{T('Officer justification (10+ characters)','Alasan petugas (10+ karakter)')}<textarea rows={2} className={INPUT} data-testid="gate1-officer-justification"
+        {(needsJustification||(highImpact&&basis==='OTHER'))&&<> 
+          <label className="block text-xs font-semibold">{T('Officer justification (10+ characters)','Alasan petugas (10+ karakter)')}<textarea rows={2} className={INPUT} data-testid="gate1-officer-justification" aria-describedby={needsJustification?'gate1-officer-justification-help':undefined}
           value={explanation} onChange={e=>setExplanation(e.target.value)}
-          placeholder={T('Short reason (10+ characters)','Alasan singkat (10+ karakter)')}/></label>}
+          placeholder={T('Short reason (10+ characters)','Alasan singkat (10+ karakter)')}/></label>
+          {needsJustification&&<p id="gate1-officer-justification-help" className="text-[11px] text-slate-500">{T('Enter at least 10 characters to enable saving.','Masukkan minimal 10 karakter agar dapat menyimpan.')}</p>}
+        </>}
         <details className="text-xs">
           <summary className="cursor-pointer">{T('Supporting reference (optional)','Referensi pendukung (opsional)')}</summary>
           <input type="url" className={INPUT} value={evidence} onChange={e=>setEvidence(e.target.value)}
@@ -396,11 +399,11 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
           </label>}
         </details>
         <div className="flex gap-2 flex-wrap">
-          <button type="button" className="intel-ghost text-xs"
-            disabled={!canSave} data-testid="gate1-inline-save" onClick={()=>save(false)}>
+          <button type="button" className="intel-ghost text-xs disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:hover:bg-transparent"
+            disabled={!canSave} aria-describedby={needsJustification?'gate1-officer-justification-help':undefined} data-testid="gate1-inline-save" onClick={()=>save(false)}>
             {busy?T('Saving…','Menyimpan…'):T('Save value','Simpan nilai')}</button>
-          {onNext&&<button type="button" className="intel-ghost text-xs"
-            disabled={!canSave} onClick={()=>save(true)}>{T('Save & Next','Simpan & Berikutnya')}</button>}
+          {onNext&&<button type="button" className="intel-ghost text-xs disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:hover:bg-transparent"
+            disabled={!canSave} aria-describedby={needsJustification?'gate1-officer-justification-help':undefined} onClick={()=>save(true)}>{T('Save & Next','Simpan & Berikutnya')}</button>}
           <button type="button" className="intel-ghost text-xs" disabled={busy} onClick={cancel}>
             {T('Cancel','Batal')}</button>
         </div>

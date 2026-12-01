@@ -1,0 +1,42 @@
+"""Plan authorized continuation of the original Prism run; no provider calls."""
+from urllib.parse import urlsplit
+import hashlib,json,re
+
+def continuation_plan(provider_id,data,additional_credits):
+    if not re.fullmatch(r'run_[A-Za-z0-9_-]+',str(provider_id or '')):
+        raise ValueError('Known provider run required')
+    status=data.get('run') or {};nxt=data.get('next') or {}
+    if status.get('run_id')!=provider_id:raise ValueError('Provider run identity mismatch')
+    state=status.get('status')
+    if state=='completed':
+        kind='more';url=nxt.get('more_url');body={'pages':10}
+        if (data.get('more') or {}).get('nothing_more'):raise ValueError('Provider reports no further pages')
+    elif state in ('paused','partial','failed','cancelled'):
+        kind='resume';url=nxt.get('resume_url')
+        offered=nxt.get('resume_body')
+        if not isinstance(offered,dict) or set(offered)-{'max_credits','retry_failed'}:raise ValueError('Provider did not offer a supported resume plan')
+        body=dict(offered)
+    else:raise ValueError('Wait for the current provider run to settle')
+    u=urlsplit(str(url or ''))
+    if u.scheme!='https' or u.hostname not in ('socialcrawl.dev','www.socialcrawl.dev') or u.username or u.password or u.port not in (None,443) or u.query or u.fragment or u.path!='/v1/prism/discover/runs/'+provider_id+'/'+kind:
+        raise ValueError('Provider did not offer a trusted continuation URL')
+    spent=(status.get('credits') or {}).get('spent')
+    if type(spent) is not int or spent<0:raise ValueError('Provider spend unavailable')
+    if type(additional_credits) is not int or additional_credits<1:raise ValueError('Authorize a positive additional credit allowance')
+    minimum=body.get('max_credits',0)
+    if type(minimum) is not int or minimum<0:raise ValueError('Invalid provider suggested allowance')
+    total=spent+additional_credits
+    if total<minimum:raise ValueError('Provider recommends total cap '+str(minimum)+'; authorize at least '+str(minimum-spent)+' additional credits')
+    body['max_credits']=total
+    return {'kind':kind,'url':url,'body':body,'spent':spent,'additional_credits':additional_credits,'provider_id':provider_id,'version':status.get('version'),'status':state}
+
+def signature(plan,actor_id,local_run_id,revision):
+    return hashlib.sha256(json.dumps([plan,str(actor_id),local_run_id,revision],sort_keys=True).encode()).hexdigest()
+
+def reset_export(meta):
+    meta.update(full_collection=True,full_export_complete=False,export_incomplete=True,
+                full_export_cursor=None,full_export_cursor_history=[],watermark=None,provider_stop_reason=None)
+    diag=meta.get('collection_diagnostics') or {}
+    for k in ('raw_provider_items','considered_items','candidate_occurrences','duplicate_candidate_occurrences'):diag[k]=0
+    meta['collection_diagnostics']=diag
+    return meta

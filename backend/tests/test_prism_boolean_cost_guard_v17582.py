@@ -341,9 +341,9 @@ def test_production_reservation_uses_requested_delivery_size(monkeypatch):
 def test_production_search_depth_bound_to_confirmed_plan():
     db=SessionLocal();c=new_campaign(db)
     default,sig=prism_discover.body_for(db,c,production=True)
-    assert default['pages_per_platform']==3 and default['depth']=='deep' and 'max_credits' not in default
-    maximum,sig2=prism_discover.body_for(db,c,production=True,search_pages=10)
-    assert maximum['pages_per_platform']==10 and sig!=sig2
+    assert default['pages_per_platform']==10 and default['depth']=='deep' and 'max_credits' not in default
+    maximum,sig2=prism_discover.body_for(db,c,production=True,search_pages=5)
+    assert maximum['pages_per_platform']==5 and sig!=sig2
     assert maximum['groups']==default['groups']
     for v in (0,11,True,'3'):
         with pytest.raises(ValueError):prism_discover.body_for(db,c,production=True,search_pages=v)
@@ -372,4 +372,17 @@ def test_production_depth_preview_and_confirmation_guard(monkeypatch):
     run=db.query(SocialListeningRun).one()
     assert json.loads(run.query_json)['body']['pages_per_platform']==5
     assert all(x['dry_run'] for x in calls)
+    db.close()
+
+
+def test_production_groups_preserve_all_keywords_and_boolean_alternatives():
+    db=SessionLocal();c=new_campaign(db)
+    words=['topic'+str(i) for i in range(95)]
+    c.primary_keywords_json=json.dumps(words)
+    params,_=prism_discover.body_for(db,c,production=True)
+    assert [w for group in params['groups'] for w in group['keywords']]==words
+    assert len(params['groups'])==4 and params['pages_per_platform']==10
+    c.primary_keywords_json=encode_boolean_project_query('a OR b OR c OR d OR e OR f')
+    params,_=prism_discover.body_for(db,c,production=True)
+    assert set(params['groups'][0]['keywords'])==set('abcdef')
     db.close()

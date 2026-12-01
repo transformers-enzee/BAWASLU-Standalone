@@ -80,7 +80,7 @@ def test_update_and_pause_are_persistent_and_activation_is_blocked():
     {'interval_minutes':59}, {'interval_minutes':True},
     {'date_from':'2026-10-24','date_to':'2026-10-01'},
     {'date_from':'not-a-date'}, {'language':'xx'},
-    {'secondary_keywords':'one,two'}, {'primary_keywords':['k']*31}
+    {'secondary_keywords':'one,two'}, {'primary_keywords':['k']*121}
 ])
 def test_invalid_campaign_payloads_rejected(change):
     db=SessionLocal();p=actor(db,'admin','National Administrator')

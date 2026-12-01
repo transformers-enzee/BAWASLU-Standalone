@@ -81,6 +81,7 @@ def _rank_captured_posts(rows):
     return sorted(rows,key=key)
 
 MAX_KEYWORDS=30
+MAX_PRIMARY_KEYWORDS=120
 MAX_CAMPAIGNS_PER_LIST=200
 MAX_NAME=255
 WORD_CLOUD_STOPWORDS=set("""dan yang untuk dengan dari pada dalam adalah atau ini itu serta agar karena oleh kepada
@@ -112,8 +113,9 @@ def _cloud_terms(text,counts):
 def _keywords(value,label,mandatory=False):
     if not isinstance(value,list):
         raise ValueError(label+' must be a list of keywords')
-    if len(value)>MAX_KEYWORDS:
-        raise ValueError(label+' exceeds '+str(MAX_KEYWORDS)+' keywords')
+    maximum=MAX_PRIMARY_KEYWORDS if label=='Main keywords' else MAX_KEYWORDS
+    if len(value)>maximum:
+        raise ValueError(label+' exceeds '+str(maximum)+' keywords')
     found={}
     for entry in value:
         if not isinstance(entry,str):
@@ -197,7 +199,7 @@ def _view(db,c,principal=None):
     prism_plan=None
     prism_plan_error=''
     if search['search_mode']=='BOOLEAN':
-        try:prism_plan=discover_boolean_plan(search['boolean_query'])
+        try:prism_plan=discover_boolean_plan(search['boolean_query'],max_keywords=30)
         except ValueError as exc:prism_plan_error=str(exc)  # Listing a saved project must never fail because its paid plan is unsupported.
     counts=db.query(CampaignRun).filter(CampaignRun.campaign_id==c.id).count()
     evidence_query=db.query(CampaignEvidence).filter(CampaignEvidence.campaign_id==c.id,

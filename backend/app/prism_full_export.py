@@ -18,7 +18,7 @@ def export_url(value,cursor=None):
 def parse_export_page(body):
     """The final nonblank line is exactly one continuation/completion marker."""
     items=[];next_cursor=None;complete=False;terminal=False
-    for line in body.splitlines():
+    for line in body.split('\n'):
         if not line.strip():continue
         if terminal:raise ValueError('Provider export contains data after terminal marker')
         obj=json.loads(line)

@@ -18,7 +18,7 @@ CANDIDATE_CAP=300
 # Provider documents up to 5,000 kept rows per group in background requests;
 # all kept posts remain readable even beyond the requested delivery size.
 PRODUCTION_DELIVERY_SIZE=5000
-PRODUCTION_SEARCH_PAGES=3
+PRODUCTION_SEARCH_PAGES=10
 
 def production_search_pages(value=None):
     if value is None:
@@ -77,10 +77,10 @@ def body_for(db,c,max_credits=None,platform_mode=None,retrieval_strategy=None,pr
     strategy=retrieval_strategy or 'BALANCED'
     if strategy not in ('BALANCED','FOCUSED') or (not boolean_mode and strategy!='BALANCED'):
         raise ValueError('Invalid retrieval strategy for this project')
-    plan=discover_boolean_plan(search['boolean_query'],strategy=strategy) if boolean_mode else None
+    plan=discover_boolean_plan(search['boolean_query'],strategy=strategy,max_keywords=30 if production else 5) if boolean_mode else None
     words=plan['keywords'] if plan else list(dict.fromkeys(str(x).strip() for x in search['retrieval_terms'] if str(x).strip()))
     if not words:raise ValueError('Configure positive search terms first')
-    if len(words)>30:raise ValueError('This project has more than 30 retrieval terms; split it into smaller monitoring projects. No search terms were silently omitted.')
+    if not production and len(words)>30:raise ValueError('This legacy collection has more than 30 retrieval terms; use production Discover. No search terms were silently omitted.')
     configured=json.loads(c.platforms_json or '[]')
     unsupported=[p for p in configured if p not in MAPPING]
     if unsupported:raise ValueError('Prism does not support configured sources: '+', '.join(unsupported))
@@ -99,7 +99,10 @@ def body_for(db,c,max_credits=None,platform_mode=None,retrieval_strategy=None,pr
     group_key=snapshot_signature({'keywords':words,'context':context,'province':getattr(c,'province','') or '',
                                  'regency_city':getattr(c,'regency_city','') or ''})[:24]
     group={'id':'query-'+group_key,'keywords':words,'context':context}
-    params={'groups':[group],
+    groups=[group]
+    if production and len(words)>30:
+        groups=[{**group,'id':group['id']+'-'+str(i//30+1),'keywords':words[i:i+30]} for i in range(0,len(words),30)]
+    params={'groups':groups,
             'platforms':platforms,'country':['ID'],'period':'30d','label':['stance'],
             'limit':CANDIDATE_CAP,'retention_days':7,'max_credits':cap,'relevance':'score'}
     if getattr(c,'language',''):params['languages']=[c.language]
@@ -267,7 +270,7 @@ def latest_collection_outcome(db,c,params=None):
     newly_saved=db.query(SocialListeningResult.id).filter(SocialListeningResult.run_id==run.id).count()
     previous_body=meta.get('body') or {}
     plan_changed=(bool(params) and
-                  (previous_body.get('groups') or [{}])[0].get('keywords') != params['groups'][0]['keywords'] or
+                  [w for group in (previous_body.get('groups') or []) for w in group.get('keywords',[])] != [w for group in params['groups'] for w in group['keywords']] or
                   bool(params) and previous_body.get('contains','') != params.get('contains','') or
                   bool(params) and (previous_body.get('groups') or [{}])[0].get('exclude_terms',[]) != params['groups'][0].get('exclude_terms',[]) or
                   bool(params) and previous_body.get('platforms',[]) != params.get('platforms',[]))
@@ -290,6 +293,9 @@ def latest_collection_outcome(db,c,params=None):
         'export_pages_committed':len(meta.get('full_export_cursor_history') or []),
         'search_pages':previous_body.get('pages_per_platform',1),
         'provider_stop_reason':meta.get('provider_stop_reason'),
+        'continuation_available':bool(meta.get('full_collection') and run.status in ('COMPLETED','PARTIAL','FAILED') and str(run.provider_request_id or '').startswith('run_') and meta.get('query_revision')==snapshot_signature(search_snapshot(c)) and not meta.get('continuation_uncertain') and not meta.get('provider_exhausted') and not meta.get('export_incomplete')),
+        'continuation_uncertain':bool(meta.get('continuation_uncertain')),
+        'provider_exhausted':bool(meta.get('provider_exhausted')),
         'candidate_occurrences':diag.get('candidate_occurrences'),
         'duplicate_candidate_occurrences':diag.get('duplicate_candidate_occurrences'),
         'unique_candidates_exact':diag.get('unique_candidates_exact'),
@@ -408,9 +414,30 @@ def action(db,p,verb,data,cid):
             run.error_text='Stale collection quarantined; provider submission and charge could not be verified. No retry was sent.'
             db.commit()
             return {'quarantined':True,'run_id':run.id,'paid_provider_called':False}
+        if (data or {}).get('continuation') in ('preview','start'):
+            from .prism_continuation_v13 import continuation_plan,signature,reset_export
+            if not meta.get('full_collection') or run.status not in ('COMPLETED','PARTIAL','FAILED') or meta.get('query_revision')!=snapshot_signature(search_snapshot(c)):
+                raise ValueError('Continuation requires a settled production run and unchanged project configuration')
+            if meta.get('continuation_uncertain') or meta.get('provider_exhausted') or meta.get('export_incomplete'):
+                raise ValueError('Resolve existing export or uncertain continuation before requesting additional searches')
+            if not re.fullmatch(r'run_[A-Za-z0-9_-]+',str(run.provider_request_id or '')):raise ValueError('Known provider run required')
+            if db.query(SocialListeningRun.id).filter(SocialListeningRun.provider=='SOCIALCRAWL_PRISM',SocialListeningRun.provider_request_id==run.provider_request_id,SocialListeningRun.id!=run.id).first():
+                raise ValueError('Shared provider run requires administrator reconciliation before continuation')
+            provider,_=call('GET',BASE+'/prism/discover/runs/'+run.provider_request_id,timeout=45)
+            plan=continuation_plan(run.provider_request_id,provider,(data or {}).get('additional_credits'))
+            sig=signature(plan,p.get('id'),run.id,meta['query_revision'])
+            if data['continuation']=='preview':return {'started':False,'plan':plan,'signature':sig,'paid_provider_called':False}
+            if data.get('confirm_cost') is not True or data.get('signature')!=sig:raise ValueError('Review and confirm the current continuation allowance first')
+            collection_budget.lock(db)
+            collection_budget.assert_capacity(db,(meta.get('body') or {}).get('limit',PRODUCTION_DELIVERY_SIZE),exclude_run_id=run.id)
+            meta=reset_export(meta)
+            meta['continuation_plan']=plan;meta['recovery_only']=True;meta['worker_token']='';meta['worker_heartbeat_at']=datetime.now(timezone.utc).isoformat()
+            run.query_json=json.dumps(meta,ensure_ascii=False);run.status='QUEUED';run.error_text='';db.commit()
+            return {'started':True,'run_id':run.id,'status':'QUEUED','paid_provider_called':False}
         if not can_recover(run,meta,c):
             raise ValueError('Recovery requires a failed provider run ID and the unchanged collection configuration')
         meta['recovery_only']=True
+        meta.pop('continuation_plan',None)
         if run.status in ('COMPLETED','PARTIAL'):meta['full_collection']=True
         meta['worker_token']='';meta['worker_heartbeat_at']=datetime.now(timezone.utc).isoformat()
         run.query_json=json.dumps(meta,ensure_ascii=False)
@@ -430,7 +457,7 @@ def action(db,p,verb,data,cid):
     from .legacy_collection_guard import view as legacy_view
     legacy_batch=legacy_view(db,c)
     prior_uncertain=bool(legacy_batch and legacy_batch['uncertain'])
-    plan=(discover_boolean_plan(search['boolean_query'],strategy=(data or {}).get('retrieval_strategy') or 'BALANCED') if search['search_mode']=='BOOLEAN' else None)
+    plan=(discover_boolean_plan(search['boolean_query'],strategy=(data or {}).get('retrieval_strategy') or 'BALANCED',max_keywords=30 if production else 5) if search['search_mode']=='BOOLEAN' else None)
     if verb=='campaignDiscoverReuse':
         if (data or {}).get('signature')!=sig:raise ValueError('Refresh the collection preview first')
         return reuse_collection(db,p,c,params,data or {})
@@ -448,7 +475,7 @@ def action(db,p,verb,data,cid):
         info,meta=({}, {}) if blocked else call('POST',BASE+'/prism/discover',{**params,'dry_run':True})
         allowance=estimated_credit_allowance(info) if production and not blocked else params.get('max_credits')
         return {'signature':sig,'estimate':info.get('estimate') or info.get('plan') or info,
-            'production_collection':production,'post_limit':None if production else CAP,'candidate_limit':None if production else params['limit'],'credit_cap':allowance,'keywords_used':params['groups'][0]['keywords'],
+            'production_collection':production,'post_limit':None if production else CAP,'candidate_limit':None if production else params['limit'],'credit_cap':allowance,'keywords_used':[w for group in params['groups'] for w in group['keywords']],
             'provider_contains':params.get('contains',''),
             'provider_exclude_terms':params['groups'][0].get('exclude_terms',[]),
             'provider_plan':plan,'last_run':last,
@@ -794,6 +821,7 @@ def execute(run_id):
         if status is not None:
             stop=status.get('stopped_because')
             if isinstance(stop,str) and stop:current['provider_stop_reason']=stop[:120]
+            elif status.get('status')=='completed':current['provider_stop_reason']=None
             spent=max(0,int((status.get('credits') or {}).get('spent') or 0))
             current['provider_spent_total']=max(spent,int(current.get('provider_spent_total') or 0))
             # A deduplicated provider run reports cumulative credits. Attribute
@@ -821,7 +849,24 @@ def execute(run_id):
         if c.status!='DRAFT':raise ValueError('Campaign no longer available for collection')
         recovery=bool(meta.get('recovery_only'))
         scan_cap=candidate_limit(meta)
-        if recovery:
+        plan=meta.get('continuation_plan')
+        if plan:
+            from .prism_continuation_v13 import continuation_plan
+            current,_=call('GET',BASE+'/prism/discover/runs/'+run.provider_request_id,timeout=45)
+            verified=continuation_plan(run.provider_request_id,current,plan['additional_credits'])
+            if verified!=plan:raise ValueError('Provider continuation changed; review a new preview')
+            # Persist dispatch fence before sending paid continuation; never replay on ambiguous failure.
+            meta.pop('continuation_plan',None);meta['continuation_uncertain']=True
+            run.query_json=json.dumps(meta,ensure_ascii=False);db.commit()
+            data,env=call('POST',plan['url'],plan['body'],60)
+            if (data.get('run') or {}).get('run_id')!=run.provider_request_id:
+                raise ValueError('Continuation response did not confirm the original run')
+            run,meta=checkpoint()
+            meta['continuation_uncertain']=False
+            meta['provider_exhausted']=bool((data.get('more') or {}).get('nothing_more'))
+            meta['last_continuation']={'kind':plan['kind'],'approved_total_credits':plan['body']['max_credits']}
+            run.query_json=json.dumps(meta,ensure_ascii=False);db.commit()
+        elif recovery:
             if not re.fullmatch(r'run_[A-Za-z0-9_-]+',str(run.provider_request_id or '')):
                 raise ValueError('Recovery cannot submit a new collection')
             data,env=call('GET',BASE+'/prism/discover/runs/'+run.provider_request_id,timeout=45)
@@ -839,7 +884,7 @@ def execute(run_id):
             run,meta=checkpoint(status,status.get('run_id'))
             nxt=data.get('next') or nxt
         if status.get('status') in ('queued','running'):raise ValueError('Provider run not yet settled')
-        if status.get('status') not in ('completed','partial','paused'):
+        if status.get('status') not in ('completed','partial','paused','cancelled'):
             raise ValueError('Provider status: '+str(status.get('status')))
         upstream=provider_diagnostics(data)
         run,meta=checkpoint()

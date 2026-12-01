@@ -93,3 +93,6 @@ Project UI already uses production Discover. Preserve confirmed provider estimat
 
 ### dev1-191.9 regression alignment
 191.8 assessment-core failed with a stale expected-exception assertion for six valid Boolean alternatives. Update frontend regression to assert all six anchors and preserve rejection above 30, plus align historical main-keyword edit limit assertion with 120. No feature changes or QA bypass. No manual QA required for these corrections; live maximum-coverage/continuation checks still required. Verify all parallel gates and GHCR publication before deploying.
+
+### dev1-192.0 — Remaining guided Boolean regression alignment
+191.9 run 46572542717: 80 backend assessment tests, 83 collection tests, one Playwright browser test, Docker build and runtime passed. Static guided-query test still expected six alternatives to fail; corrected to verify six anchors and retain rejection above 30. No production code changes or QA removal. No manual QA required for correction; maximum-depth and continuation live checks remain pending. Verify publication before deploy.

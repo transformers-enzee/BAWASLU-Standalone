@@ -14,7 +14,8 @@ assert.equal(buildProjectExpression({alternatives:'Apple, apple, NVIDIA'}),'("Ap
 assert.equal(buildProjectExpression({required:'AND'}),'"AND"');
 assert.equal(compileBooleanProjectSearch(buildProjectExpression({required:'a "quote"'}))({text_content:'a "quote"'}),true);
 assert.throws(()=>buildProjectExpression({excluded:'iklan'}));
-assert.throws(()=>buildProjectExpression({alternatives:'a,b,c,d,e,f'}));
+assert.deepEqual(compileBooleanProjectSearch(buildProjectExpression({alternatives:'a,b,c,d,e,f'})).retrievalTerms,['a','b','c','d','e','f']);
+assert.throws(()=>buildProjectExpression({alternatives:Array.from({length:31},(_,i)=>'t'+i).join(',')}));
 assert.throws(()=>buildProjectExpression({required:'x'.repeat(121)}));
 assert.deepEqual(cleanTerms('a, A,\nb'),['a','b']);
 assert.equal(topicSuggestion(' Apple ',[]),'Apple');

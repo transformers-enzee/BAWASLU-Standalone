@@ -2,14 +2,15 @@
 from urllib.parse import urlsplit
 import hashlib,json,re
 
-def continuation_plan(provider_id,data,additional_credits):
+def continuation_plan(provider_id,data,additional_credits,pages=10):
+    if type(pages) is not int or not 1<=pages<=10:raise ValueError('Additional pages must be 1–10')
     if not re.fullmatch(r'run_[A-Za-z0-9_-]+',str(provider_id or '')):
         raise ValueError('Known provider run required')
     status=data.get('run') or {};nxt=data.get('next') or {}
     if status.get('run_id')!=provider_id:raise ValueError('Provider run identity mismatch')
     state=status.get('status')
     if state=='completed':
-        kind='more';url=nxt.get('more_url');body={'pages':10}
+        kind='more';url=nxt.get('more_url');body={'pages':pages}
         if (data.get('more') or {}).get('nothing_more'):raise ValueError('Provider reports no further pages')
     elif state in ('paused','partial','failed','cancelled'):
         kind='resume';url=nxt.get('resume_url')
@@ -83,3 +84,33 @@ def abandon_unsubmitted(meta):
 def require_run_identity(expected,status):
     if status.get('run_id')!=expected:
         raise ValueError('Provider status did not confirm the original run identity')
+
+def status_observation(status):
+    spent=(status.get('credits') or {}).get('spent')
+    version=status.get('version')
+    state=status.get('status')
+    return {'spent':spent if type(spent) is int and spent>=0 else None,
+            'version':version if type(version) is int else None,
+            'status':state if state in ('completed','paused','partial','failed','cancelled','running','queued') else 'unknown'}
+
+
+def free_budget_refusal(http_status,error):
+    details=error.get('details') or {}
+    if not isinstance(details,dict):details={}
+    return http_status==400 and ('max_credits_below_estimate' in
+        (error.get('type'),error.get('code'),details.get('reason'),details.get('code')))
+
+
+def reject_continuation(meta,plan,status):
+    require_run_identity(plan['provider_id'],status)
+    observation=status_observation(status)
+    meta['continuation_status_observation']=observation
+    # An explicit free refusal plus unchanged version, spend and state can
+    # restore eligibility; otherwise keep the durable fence and old evidence.
+    if (type(plan.get('version')) is not int or observation['version']!=plan['version']
+        or observation['spent']!=plan['spent'] or observation['status']!=plan['status']):
+        return None
+    previous=meta.pop('continuation_previous_status',None)
+    meta['continuation_uncertain']=False
+    meta.pop('pending_continuation',None)
+    return previous

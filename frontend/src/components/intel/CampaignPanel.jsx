@@ -165,7 +165,7 @@ export default function CampaignPanel({campaignId=null}){
    try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverPreview',id:c.id,data:{production_collection:true,...(options||{})}});
      if(r.data.active_run_id){setDiscoverRun({run_id:r.data.active_run_id,status:'RUNNING',stage:'COLLECTING'});return}
      if(options&&(!r.data.signature||r.data.development_budget_mode!==options.development_budget_mode||(r.data.development_credit_cap??null)!==(options.development_credit_cap??null)||(options.development_credit_cap!=null&&(r.data.credit_cap!==options.development_credit_cap||r.data.search_pages!==options.search_pages))))throw new Error('Provider preview did not confirm the requested budget. No paid collection started.');
-     setDiscoverPreview(r.data)}
+     setDiscoverPreview(r.data);if(r.data.preview_error)setDiscoverError(r.data.preview_error)}
    catch(e){setDiscoverError(e.response?.data?.detail||e.message||'Project readiness check failed')}
    finally{setDiscoverPreviewBusy(false)}
  }
@@ -266,12 +266,16 @@ export default function CampaignPanel({campaignId=null}){
   if(amount===null)return;
   const credits=Number(amount);
   if(!Number.isSafeInteger(credits)||credits<1){setRecoveryMessage('Enter a positive whole-number credit allowance.');return;}
+  const rawPages=window.prompt('Additional pages per search (1–10). Applies to completed runs only:',latestPrismCollection.development_credit_cap!=null?'1':'10');
+  if(rawPages===null)return;
+  const pages=Number(rawPages);
+  if(!Number.isSafeInteger(pages)||pages<1||pages>10){setRecoveryMessage('Enter 1–10 additional pages.');return;}
   setRecoveryBusy(true);setRecoveryMessage('');
   try{
-   const data={run_id:latestPrismCollection.run_id,additional_credits:credits};
+   const data={run_id:latestPrismCollection.run_id,additional_credits:credits,continuation_pages:pages};
    const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverRecover',id:selected.id,data:{...data,continuation:'preview'}});
    const plan=r.data.plan;
-   if(!window.confirm('Continue the existing provider run? Already spent: '+plan.spent+' credits. Additional authorized allowance: '+credits+'. Total provider cap: '+plan.body.max_credits+'. Actual spend may be lower.'))return;
+   if(!window.confirm('Continue the existing provider run? Already spent: '+plan.spent+' credits. Additional authorized allowance: '+credits+'. Total provider cap: '+plan.body.max_credits+'. '+(plan.kind==='more'?'Additional pages: '+plan.body.pages+'. ':'Resume retained plan. ')+'Actual spend may be lower.'))return;
    await base44.functions.invoke('socialListening',{action:'campaignDiscoverRecover',id:selected.id,data:{...data,continuation:'start',signature:r.data.signature,confirm_cost:true}});
    setRecoveryMessage('Continuation requested on the original run. Refresh collection status to retrieve progress.');
    const next=await base44.functions.invoke('socialListening',{action:'campaignDiscoverLastRunDiagnostics',id:selected.id,data:{}});setLatestPrismCollection(next.data.last_run);
@@ -819,7 +823,8 @@ export default function CampaignPanel({campaignId=null}){
     {latestPrismCollection.provider_exhausted&&<p className="text-xs">Provider reports no additional pages for this run.</p>}
     {latestPrismCollection.continuation_uncertain&&<p role="alert" className="text-xs text-amber-900">Continuation outcome uncertain. Check the original provider status and reconcile charges before requesting more results.</p>}
     {latestPrismCollection.recovery_available&&<button type="button" className="intel-ghost text-xs" disabled={recoveryBusy} onClick={()=>recoverCollection(true)}>{latestPrismCollection.candidate_limit_reached||latestPrismCollection.matched_over_target?'Retrieve remaining paid results':latestPrismCollection.continuation_uncertain?'Check original provider status':'Recover existing collection'}</button>}
-    {['COMPLETED','PARTIAL'].includes(latestPrismCollection.status)&&<button type="button" className="intel-ghost text-xs" disabled={recoveryBusy} onClick={openSavedAssessment}>View saved assessment progress</button>}
+    {(latestPrismCollection.saved_assessment_available||['COMPLETED','PARTIAL'].includes(latestPrismCollection.status))&&<button type="button" className="intel-ghost text-xs" disabled={recoveryBusy} onClick={openSavedAssessment}>View saved assessment progress</button>}
+    {latestPrismCollection.continuation_status_observation&&<p className="text-xs">Original provider status: {latestPrismCollection.continuation_status_observation.status} · Observed cumulative spend: {latestPrismCollection.continuation_status_observation.spent??'Unknown'} credits. Observation is not proof of continuation acceptance.</p>}
     {latestPrismCollection.upstream_candidates_not_screened>0&&<p className="text-xs text-amber-900">{latestPrismCollection.upstream_candidates_not_screened} upstream kept candidates were not screened. Coverage is incomplete; avoid automatically repeating a paid crawl.</p>}
     <button type="button" className="intel-ghost text-xs" disabled={recoveryBusy} onClick={()=>recoverCollection(false)}>Refresh collection status</button>
     {latestPrismCollection.error&&<p className="text-xs text-red-800">{latestPrismCollection.error}</p>}

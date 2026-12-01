@@ -459,3 +459,19 @@ def test_dev_full_budget_requires_explicit_choice(monkeypatch):
     assert confirmed['development_budget_mode']=='FULL'
     assert prism_discover.action(db,{},'campaignDiscoverStart',{**data,'signature':confirmed['signature'],'development_budget_mode':'FULL'},c.id)['started']
     db.close()
+
+
+def test_failed_full_preview_preserves_development_controls_without_signature(monkeypatch):
+    db=SessionLocal();c=new_campaign(db)
+    monkeypatch.setattr(prism_discover,'campaign',lambda db,p,cid,write=False:c)
+    monkeypatch.setenv('BAWASLU_DEV1_QA_CREDIT_OPTIONS','1')
+    def provider(method,url,body=None,timeout=50):
+        assert body['dry_run'] is True
+        return {'valid':False,'refusal':{'type':'invalid_request','details':{'field':'pages_per_platform','suggested_max_credits':500}}},{}
+    monkeypatch.setattr(prism_discover,'call',provider)
+    preview=prism_discover.action(db,{},'campaignDiscoverPreview',{'production_collection':True},c.id)
+    assert preview['development_credit_options'] and preview['paid_collection_blocked']
+    assert preview['signature'] is None and preview['credit_cap'] is None
+    assert 'pages_per_platform' in preview['preview_error']
+    assert db.query(SocialListeningRun).count()==0
+    db.close()

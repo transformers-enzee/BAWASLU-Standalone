@@ -1,6 +1,7 @@
 import unittest
 from app.prism_continuation_v13 import (continuation_plan,signature,reset_export,
-    queue_continuation,begin_continuation,confirm_continuation,abandon_unsubmitted,require_run_identity)
+    queue_continuation,begin_continuation,confirm_continuation,abandon_unsubmitted,require_run_identity,
+    reject_continuation,free_budget_refusal)
 
 class ContinuationTests(unittest.TestCase):
     def payload(self,state='completed',kind='more'):
@@ -58,3 +59,19 @@ class ContinuationTests(unittest.TestCase):
         require_run_identity('run_test',{'run_id':'run_test'})
         for status in ({},{'run_id':'run_other'}):
             with self.assertRaises(ValueError):require_run_identity('run_test',status)
+
+    def test_explicit_page_count_and_confirmed_free_refusal(self):
+        plan=continuation_plan('run_test',self.payload(),20,1)
+        self.assertEqual(plan['body'],{'pages':1,'max_credits':50})
+        with self.assertRaises(ValueError):continuation_plan('run_test',self.payload(),20,0)
+        self.assertTrue(free_budget_refusal(400,{'details':{'reason':'max_credits_below_estimate'}}))
+        self.assertFalse(free_budget_refusal(400,{}))
+        meta={'full_export_complete':True,'assessment_result_ids':[1]}
+        queue_continuation(meta,plan,'COMPLETED');begin_continuation(meta,plan)
+        changed=dict(self.payload()['run'],version=5)
+        self.assertIsNone(reject_continuation(meta,plan,changed))
+        self.assertTrue(meta['continuation_uncertain'])
+        self.assertEqual(reject_continuation(meta,plan,self.payload()['run']),'COMPLETED')
+        self.assertFalse(meta['continuation_uncertain'])
+        self.assertTrue(meta['full_export_complete'])
+        self.assertEqual(meta['assessment_result_ids'],[1])

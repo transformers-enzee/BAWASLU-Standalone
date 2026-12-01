@@ -89,7 +89,7 @@ def development_allowance(info,cap):
         suggested=details.get('suggested_max_credits')
         hint=minimum if type(minimum) is int and minimum>cap else suggested
         raise ValueError('Provider rejected this development budget. Reduce search depth or review a higher cap'+
-                         (' (provider suggests '+str(hint)+' credits)' if type(hint) is int else '')+'. No paid collection started.')
+                         (' (provider suggests '+str(hint)+' credits)' if type(hint) is int else '')+'. '+provider_refusal_message(refusal))
     if info.get('valid') is not True and not estimate and not info.get('suggested_max_credits'):
         raise ValueError('Provider did not validate the capped plan; no paid collection started')
     return cap
@@ -162,9 +162,31 @@ def body_for(db,c,max_credits=None,platform_mode=None,retrieval_strategy=None,pr
             params['since_watermark']=meta['watermark'];break
     return params,snapshot_signature({'plan_signature':signature,'watermark':params.get('since_watermark')})
 
+def provider_refusal_message(refusal, fallback='Provider rejected the collection plan'):
+    refusal=refusal if isinstance(refusal,dict) else {}
+    details=refusal.get('details') or {}
+    if not isinstance(details,dict):details={}
+    parts=[fallback]
+    for label,key,value in [('code','type',refusal.get('type') or refusal.get('code') or details.get('reason')),
+                            ('field','field',details.get('field'))]:
+        if isinstance(value,str) and re.fullmatch(r'[A-Za-z0-9_.:-]{1,100}',value):
+            parts.append(label+': '+value)
+    for key in ('suggested_max_credits','min_max_credits','suggested_value','max_keywords','max_groups','max_pages'):
+        value=details.get(key)
+        if type(value) is int and value>=0:parts.append(key+': '+str(value))
+    return ' · '.join(parts)+'. Review the plan; no paid retry was sent.'
+
+
+class ProviderRejection(ValueError):
+    def __init__(self,status,error):
+        self.status=status
+        self.error=error if isinstance(error,dict) else {}
+        super().__init__(provider_refusal_message(self.error,'SocialCrawl HTTP '+str(status)))
+
+
 def estimated_credit_allowance(info):
     if info.get('valid') is False or info.get('refusal'):
-        raise ValueError('Provider rejected the collection plan; review search configuration before retrying')
+        raise ValueError(provider_refusal_message(info.get('refusal')))
     value=info.get('suggested_max_credits') or ((info.get('estimate') or {}).get('credits') or {}).get('max')
     if type(value) is not int or value<1:raise ValueError('Provider did not supply a full-run credit estimate; no paid request was submitted')
     return value
@@ -189,7 +211,7 @@ def can_recover(run,meta,c):
     diag=meta.get('collection_diagnostics') or {}
     upstream=meta.get('provider_diagnostics') or {}
     unscreened=type(upstream.get('kept')) is int and type(diag.get('considered_items')) is int and upstream['kept']>diag['considered_items']
-    return bool((run.status=='FAILED' or (run.status=='PARTIAL' and meta.get('export_incomplete')) or (run.status=='COMPLETED' and not meta.get('full_export_complete') and bool((meta.get('collection_diagnostics') or {}).get('candidate_limit_reached') or (meta.get('collection_diagnostics') or {}).get('matched_over_target') or unscreened)) or heartbeat_stale(run,meta)) and c.status=='DRAFT'
+    return bool(((meta.get('continuation_uncertain') and run.status in ('COMPLETED','PARTIAL','FAILED')) or run.status=='FAILED' or (run.status=='PARTIAL' and meta.get('export_incomplete')) or (run.status=='COMPLETED' and not meta.get('full_export_complete') and bool((meta.get('collection_diagnostics') or {}).get('candidate_limit_reached') or (meta.get('collection_diagnostics') or {}).get('matched_over_target') or unscreened)) or heartbeat_stale(run,meta)) and c.status=='DRAFT'
         and re.fullmatch(r'run_[A-Za-z0-9_-]+',str(run.provider_request_id or ''))
         and meta.get('search_snapshot')
         and meta.get('query_revision')==snapshot_signature(search_snapshot(c)))
@@ -328,6 +350,8 @@ def latest_collection_outcome(db,c,params=None):
         'provider_stop_reason':meta.get('provider_stop_reason'),
         'continuation_available':bool(meta.get('full_collection') and meta.get('full_export_complete') and not run.cached and run.status in ('COMPLETED','PARTIAL','FAILED') and str(run.provider_request_id or '').startswith('run_') and meta.get('query_revision')==snapshot_signature(search_snapshot(c)) and not meta.get('continuation_uncertain') and not meta.get('provider_exhausted') and not meta.get('export_incomplete')),
         'continuation_uncertain':bool(meta.get('continuation_uncertain')),
+        'continuation_status_observation':meta.get('continuation_status_observation'),
+        'saved_assessment_available':bool(meta.get('assessment_result_ids')),
         'provider_exhausted':bool(meta.get('provider_exhausted')),
         'candidate_occurrences':diag.get('candidate_occurrences'),
         'duplicate_candidate_occurrences':diag.get('duplicate_candidate_occurrences'),
@@ -370,11 +394,15 @@ def call(method,url,body=None,timeout=50):
     if not key:raise ValueError('SOCIALCRAWL_API_KEY is not configured')
     with httpx.Client(timeout=timeout,follow_redirects=False) as client:
         r=client.request(method,safe_url(url),headers={'x-api-key':key},json=body)
+    if r.status_code in (400,409,422):
+        try:value=r.json()
+        except ValueError:value={}
+        error=value.get('error') if isinstance(value,dict) else {}
+        raise ProviderRejection(r.status_code,error)
     r.raise_for_status()
     value=r.json()
     if value.get('success') is False:
-        raise ValueError('SocialCrawl error '+str((value.get('error') or {}).get('type'))+
-                         ' · request '+str(value.get('request_id') or 'unknown'))
+        raise ProviderRejection(r.status_code,value.get('error'))
     return value.get('data') or {},value
 
 def action(db,p,verb,data,cid):
@@ -457,7 +485,9 @@ def action(db,p,verb,data,cid):
             if db.query(SocialListeningRun.id).filter(SocialListeningRun.provider=='SOCIALCRAWL_PRISM',SocialListeningRun.provider_request_id==run.provider_request_id,SocialListeningRun.id!=run.id).first():
                 raise ValueError('Shared provider run requires administrator reconciliation before continuation')
             provider,_=call('GET',BASE+'/prism/discover/runs/'+run.provider_request_id,timeout=45)
-            plan=continuation_plan(run.provider_request_id,provider,(data or {}).get('additional_credits'))
+            pages=(data or {}).get('continuation_pages')
+            if pages is None:pages=1 if meta.get('development_credit_cap') is not None else 10
+            plan=continuation_plan(run.provider_request_id,provider,(data or {}).get('additional_credits'),pages)
             sig=signature(plan,p.get('id'),run.id,meta['query_revision'])
             if data['continuation']=='preview':return {'started':False,'plan':plan,'signature':sig,'paid_provider_called':False}
             if data.get('confirm_cost') is not True or data.get('signature')!=sig:raise ValueError('Review and confirm the current continuation allowance first')
@@ -512,14 +542,26 @@ def action(db,p,verb,data,cid):
         budget=collection_budget.snapshot(db)
         blocked=any(v is not None and params['limit']>v for v in (budget['monthly_remaining'],budget['storage_remaining']))
         if blocked and not offer:collection_budget.assert_capacity(db,params['limit'])
-        info,meta=({}, {}) if blocked else call('POST',BASE+'/prism/discover',{**params,'dry_run':True})
-        allowance=(development_allowance(info,dev_cap) if dev_cap is not None else estimated_credit_allowance(info)) if production and not blocked else params.get('max_credits')
-        return {'signature':sig,'estimate':info.get('estimate') or info.get('plan') or info,
+        preview_error=None
+        info,meta={},{}
+        try:
+            if not blocked:info,meta=call('POST',BASE+'/prism/discover',{**params,'dry_run':True})
+            allowance=(development_allowance(info,dev_cap) if dev_cap is not None else estimated_credit_allowance(info)) if production and not blocked else params.get('max_credits')
+        except ValueError as exc:
+            # Keep the development controls available even if the initial
+            # full-depth free preview was refused. No usable signature.
+            if not (production and development_credit_options() and dev_mode is None and dev_cap is None):raise
+            preview_error=str(exc)[:500]
+            blocked=True
+            allowance=None
+        return {'signature':None if preview_error else sig,'preview_error':preview_error,'estimate':info.get('estimate') or info.get('plan') or info,
             'production_collection':production,'post_limit':None if production else CAP,'candidate_limit':None if production else params['limit'],'credit_cap':allowance,'keywords_used':[w for group in params['groups'] for w in group['keywords']],
             'provider_contains':params.get('contains',''),
             'provider_exclude_terms':params['groups'][0].get('exclude_terms',[]),
             'provider_plan':plan,'last_run':last,
             'search_pages':params.get('pages_per_platform',1),
+            'provider_keyword_count':sum(len(g['keywords']) for g in params['groups']),
+            'provider_group_sizes':[len(g['keywords']) for g in params['groups']],
             'development_credit_options':production and development_credit_options(),
             'development_credit_cap':dev_cap,
             'development_budget_mode':dev_mode,
@@ -930,13 +972,26 @@ def execute(run_id):
         if plan:
             from .prism_continuation_v13 import continuation_plan,begin_continuation,confirm_continuation
             current,_=call('GET',BASE+'/prism/discover/runs/'+run.provider_request_id,timeout=45)
-            verified=continuation_plan(run.provider_request_id,current,plan['additional_credits'])
+            verified=continuation_plan(run.provider_request_id,current,plan['additional_credits'],plan['body'].get('pages',10))
             if verified!=plan:raise ValueError('Provider continuation changed; review a new preview')
             # Persist dispatch fence before sending paid continuation; never replay on ambiguous failure.
             run,meta=checkpoint(persist=False)
             begin_continuation(meta,plan)
             run.query_json=json.dumps(meta,ensure_ascii=False);db.commit()
-            data,env=call('POST',plan['url'],plan['body'],60)
+            try:data,env=call('POST',plan['url'],plan['body'],60)
+            except ProviderRejection as exc:
+                # Only a documented explicit free validation rejection can be
+                # reconciled as rejected, and only after original run verification.
+                from .prism_continuation_v13 import reject_continuation,free_budget_refusal
+                if free_budget_refusal(exc.status,exc.error):
+                    observed,_=call('GET',BASE+'/prism/discover/runs/'+run.provider_request_id,timeout=45)
+                    run,meta=checkpoint(observed.get('run') or {},persist=False)
+                    previous=reject_continuation(meta,plan,observed.get('run') or {})
+                    run.query_json=json.dumps(meta,ensure_ascii=False)
+                    run.status=previous or meta.get('continuation_previous_status') or 'FAILED'
+                    run.error_text=str(exc)[:500];db.commit()
+                    return
+                raise
             run,meta=checkpoint(data.get('run') or {},persist=False)
             confirm_continuation(meta,plan,data)
             run.query_json=json.dumps(meta,ensure_ascii=False);db.commit()
@@ -947,8 +1002,16 @@ def execute(run_id):
             if meta.get('continuation_uncertain'):
                 # The free status read can reconcile observed spend, but cannot prove
                 # that the ambiguous paid request was accepted. Preserve the export.
-                run,meta=checkpoint(data.get('run') or {})
-                raise ValueError('Continuation outcome uncertain; provider status and spend checked. Administrator reconciliation required before exporting or spending again.')
+                observed=data.get('run') or {}
+                run,meta=checkpoint(observed,persist=False)
+                from .prism_continuation_v13 import status_observation
+                meta['continuation_status_observation']=status_observation(observed)
+                previous=meta.get('continuation_previous_status')
+                if previous in ('COMPLETED','PARTIAL','FAILED'):run.status=previous
+                else:run.status='FAILED'
+                run.query_json=json.dumps(meta,ensure_ascii=False)
+                run.error_text='Original provider status checked without a paid request. Continuation remains uncertain; administrator reconciliation required before spending again.'
+                db.commit();return
         else:
             # Record the uncertainty before dispatch, not only in the exception
             # handler: process death after POST must not look like a safe retry.
@@ -1051,6 +1114,7 @@ def execute(run_id):
             from .prism_continuation_v13 import abandon_unsubmitted
             previous=abandon_unsubmitted(current)
             if previous in ('COMPLETED','PARTIAL','FAILED'):run.status=previous
+            elif current.get('continuation_uncertain') and current.get('continuation_previous_status') in ('COMPLETED','PARTIAL','FAILED'):run.status=current['continuation_previous_status']
             elif run.status not in ('COMPLETED','PARTIAL'):run.status='FAILED'
             if submitted and not str(run.provider_request_id or '').startswith('run_'):
                 current['submission_uncertain']=True

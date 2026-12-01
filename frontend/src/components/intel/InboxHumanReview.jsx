@@ -5,7 +5,6 @@ import Gate1OfficerValuesV1880 from './Gate1OfficerValuesV1880';
 import {useLanguage} from '@/lib/LanguageContext';
 import {captureReviewScope,readScopedReview} from './reviewRequestScope.mjs';
 import AssessmentReviewProjection from './AssessmentReviewProjection';
-import {reviewLabel,attentionLabel} from './reviewLocale.mjs';
 
 const copy=(data)=>String(data||'');
 const originalLink=(value)=>{try{const u=new URL(value);return ['https:','http:'].includes(u.protocol)?u.href:null}catch{return null}};
@@ -20,7 +19,6 @@ const actionLabels={
 export default function InboxHumanReview(){
   const {language}=useLanguage();
   const T=(en,id)=>language==='id'?id:en;
-  const L=(code,fallback=code)=>reviewLabel(language,code,fallback);
   const params=new URLSearchParams(window.location.search);
   const initialCampaign=params.get('campaign_id')||'';
   const initialSource=params.get('result_id')||'';
@@ -291,7 +289,7 @@ export default function InboxHumanReview(){
   const loaded=sample?.items||[];
   const counts=loaded.reduce((acc,item)=>({...acc,[item.category]:(acc[item.category]||0)+1}),{});
   const statusCounts=loaded.reduce((acc,item)=>({...acc,[item.information_review_status||'NEEDS_REVIEW']:(acc[item.information_review_status||'NEEDS_REVIEW']||0)+1}),{});
-  return <div key={language} lang={language} className="space-y-4" data-testid="inbox-human-gate1" data-i18n-exempt="">
+  return <div className="space-y-4" data-testid="inbox-human-gate1">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="text-xl font-bold text-slate-900">{T('Human Review · Gate 1','Tinjauan Petugas · Gate 1')}</h2>
         <p className="text-sm text-slate-600">{T('Review saved election information, including posts excluded from the standard Inbox. Not a legal violation finding.','Periksa informasi pemilu tersimpan, termasuk unggahan yang dikecualikan dari Inbox biasa. Bukan temuan pelanggaran hukum.')}</p>
@@ -391,7 +389,7 @@ export default function InboxHumanReview(){
           {(feedbackQueue.items||[]).map(item=><button type="button" key={item.correction_event_id}
             onClick={()=>selectSource(item.result_id)} className="w-full rounded-lg border border-slate-200 bg-white p-2 text-left text-xs">
             <strong>#{item.result_id} · {item.field}</strong> · {item.previous_effective_value} → {item.officer_value}
-            <span className="block text-slate-600">{L(item.triage_decision)} · {item.correction_current?T('Current','Berlaku'):T('Superseded','Diganti')}</span>
+            <span className="block text-slate-600">{item.triage_decision} · {item.correction_current?T('Current','Berlaku'):T('Superseded','Diganti')}</span>
           </button>)}
           {feedbackQueue.items?.length===0&&<p className="text-xs text-slate-500">{T('No audited officer corrections found for authorized evidence.','Belum ada koreksi petugas yang diaudit untuk bukti berizin.')}</p>}
           {feedbackQueue.has_more&&<button className="intel-ghost text-xs" type="button" disabled={feedbackQueueBusy} onClick={()=>openFeedbackQueue(true)}>{T('Load more feedback','Muat umpan balik lagi')}</button>}
@@ -410,10 +408,10 @@ export default function InboxHumanReview(){
           className={'block w-full rounded-lg border p-3 text-left text-sm hover:bg-slate-50 '+(String(selectedId)===String(item.result_id)?'border-[#801b24] bg-red-50':'border-slate-200')}>
           <span className="font-semibold">{item.platform||'Social'} · #{item.result_id}</span>
           {focus==='attention'&&item.attention_reasons?.length>0?
-            <span className="block text-slate-700">{item.attention_reasons.map(x=>attentionLabel(language,x)).join(' · ')}</span>:
-            <span className="block text-slate-600">{L(item.action,actionLabels[item.action]||item.action)}</span>}
-          <span className="block text-xs text-slate-500">{T('Current relevance','Relevansi saat ini')}: {L(item.relevance)} ({L(item.relevance_basis||'SAVED_ASSESSMENT')})</span>
-          {item.information_review_status&&<span className="block text-xs text-slate-500">{T('Information QA','QA informasi')}: {L(item.information_review_status)}</span>}
+            <span className="block text-slate-700">{item.attention_reasons.map(x=>x.label).join(' · ')}</span>:
+            <span className="block text-slate-600">{actionLabels[item.action]||item.action}</span>}
+          <span className="block text-xs text-slate-500">{T('Current relevance','Relevansi saat ini')}: {item.relevance} ({item.relevance_basis||'SAVED_ASSESSMENT'})</span>
+          {item.information_review_status&&<span className="block text-xs text-slate-500">{T('Information QA','QA informasi')}: {item.information_review_status}</span>}
           <AssessmentReviewProjection record={item} language={language} compact/>
         </button>)}
         {!sampleLoading&&sample&&sample.items?.length===0&&!hasMore&&<p className="text-sm text-slate-500">{focus==='attention'?T('No material exceptions found in the searched records. Use All Information to inspect any eligible post.',
@@ -438,13 +436,13 @@ export default function InboxHumanReview(){
             <summary className="font-medium text-xs cursor-pointer">{T('Original AI assessment & technical review status',
               'Penilaian AI asli & status tinjauan teknis')}</summary>
           <div className="space-y-1 pt-2">
-            <p><strong>{T('Original AI relevance','Relevansi AI asli')}:</strong> {L(detail.original_ai_relevance||T('Not assessed','Belum dinilai'))}</p>
-            <p><strong>{T('Effective relevance','Relevansi efektif')}:</strong> {L(detail.effective_relevance)} ({L(detail.relevance_basis)})</p>
-            <p><strong>{T('AI sentiment','Sentimen AI')}:</strong> {L(detail.ai_sentiment)}</p>
-            <p><strong>{T('Effective sentiment','Sentimen efektif')}:</strong> {L(detail.effective_sentiment)} ({L(detail.sentiment_basis)})</p>
+            <p><strong>{T('Original AI relevance','Relevansi AI asli')}:</strong> {detail.original_ai_relevance||T('Not assessed','Belum dinilai')}</p>
+            <p><strong>{T('Effective relevance','Relevansi efektif')}:</strong> {detail.effective_relevance} ({detail.relevance_basis})</p>
+            <p><strong>{T('AI sentiment','Sentimen AI')}:</strong> {detail.ai_sentiment}</p>
+            <p><strong>{T('Effective sentiment','Sentimen efektif')}:</strong> {detail.effective_sentiment} ({detail.sentiment_basis})</p>
             <p><strong>{T('Assessment version','Versi penilaian')}:</strong> {detail.assessment_version??T('Not assessed','Belum dinilai')}</p>
             <p><strong>{T('Last officer review','Tinjauan petugas terakhir')}:</strong> {detail.officer_review_decision||T('Not recorded','Belum tercatat')}</p>
-            <p data-testid="gate1-information-status"><strong>{T('Information QA status','Status QA informasi')}:</strong> {L(detail.information_review_status)} {detail.information_review_stale?'· '+T('Requires revalidation','Perlu validasi ulang'):''}</p>
+            <p data-testid="gate1-information-status"><strong>{T('Information QA status','Status QA informasi')}:</strong> {detail.information_review_status} {detail.information_review_stale?'· '+T('Requires revalidation','Perlu validasi ulang'):''}</p>
             {detail.information_review_reviewer_id&&<p className="text-xs text-slate-600">{T('Reviewer','Pemeriksa')}: {detail.information_review_reviewer_id} · {detail.information_review_at}</p>}
             {detail.relevance_explanation&&<p className="text-xs text-slate-600">{detail.relevance_explanation}</p>}
           </div>
@@ -463,14 +461,14 @@ export default function InboxHumanReview(){
               </label>
               <label className="text-xs font-semibold">{T('New value','Nilai baru')}
                 <select className="intel-input w-full mt-1" value={correctionValue} onChange={e=>setCorrectionValue(e.target.value)}>
-                  {(correctionField==='relevance'?['RELEVANT','HIGHLY_RELEVANT','IRRELEVANT','UNCERTAIN']:['POSITIVE','NEUTRAL','NEGATIVE']).map(v=><option value={v} key={v}>{L(v)}</option>)}
+                  {(correctionField==='relevance'?['RELEVANT','HIGHLY_RELEVANT','IRRELEVANT','UNCERTAIN']:['POSITIVE','NEUTRAL','NEGATIVE']).map(v=><option value={v} key={v}>{v}</option>)}
                 </select>
               </label>
               <button type="button" data-testid="gate1-save-field-correction" className="intel-ghost text-xs" onClick={correct} disabled={actionBusy||rationale.trim().length<10}>{T('Save audited field correction','Simpan koreksi yang diaudit')}</button>
             </div>}
             <label className="text-xs font-semibold">{T('Information review decision','Keputusan tinjauan informasi')}
               <select data-testid="gate1-review-decision" className="intel-input w-full mt-1" value={reviewDecision} onChange={e=>setReviewDecision(e.target.value)}>
-                {['NEEDS_REVIEW','OFFICER_VERIFIED','HELD','EXCLUDED'].map(v=><option value={v} key={v}>{L(v)}</option>)}
+                {['NEEDS_REVIEW','OFFICER_VERIFIED','HELD','EXCLUDED'].map(v=><option value={v} key={v}>{v}</option>)}
               </select>
             </label>
             <button type="button" className="intel-ghost text-xs" data-testid="gate1-save-review-decision" disabled={actionBusy||rationale.trim().length<10} onClick={decide}>{T('Record information QA decision','Catat keputusan QA informasi')}</button>
@@ -488,7 +486,7 @@ export default function InboxHumanReview(){
             <p className="text-xs text-slate-600">{T('Information is not an insight. This preview never creates, approves, or publishes an insight.','Informasi bukan insight. Pratinjau ini tidak membuat, menyetujui, atau menerbitkan insight.')}</p>
             <button className="intel-ghost text-xs" type="button" disabled={handoffBusy} onClick={openGate2Readiness}>{handoffBusy?T('Checking…','Memeriksa…'):T('Check insight-draft readiness','Periksa kesiapan draf insight')}</button>
             {handoff&&<div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-2 text-xs" data-testid="gate1-gate2-packet">
-              <p><strong>{T('Status','Status')}:</strong> {L(handoff.readiness)}</p>
+              <p><strong>{T('Status','Status')}:</strong> {handoff.readiness}</p>
               <p><strong>{T('Source ID','ID sumber')}:</strong> #{handoff.result_id} · {T('Assessment','Penilaian')} v{handoff.assessment_version??'-'}</p>
               {handoff.review_blockers?.length>0&&<p><strong>{T('Blockers','Hambatan')}:</strong> {handoff.review_blockers.join(' · ')}</p>}
               <p className="text-slate-600">{T('Preliminary only. Independent Gate 2 approval is always required. No Command Centre publication.','Hanya pendahuluan. Persetujuan Human Gate 2 secara independen selalu diperlukan. Tidak ada publikasi ke Command Centre.')}</p>
@@ -503,8 +501,8 @@ export default function InboxHumanReview(){
               {(feedback.items||[]).map(item=><div key={item.correction_event_id} className="rounded-lg border border-slate-200 p-3 space-y-2 text-xs" data-testid="gate1-feedback-item">
                 <p><strong>{item.field}</strong>: {item.previous_effective_value} → {item.officer_value}</p>
                 <p>{T('Reviewer','Pemeriksa')}: {item.officer_id} · {T('Correction','Koreksi')} #{item.correction_event_id}</p>
-                <p>{T('Information QA','QA informasi')}: {L(item.information_review_status)}</p>
-                <p>{T('Offline disposition','Keputusan offline')}: <strong>{L(item.triage_decision)}</strong> {item.correction_current?'':'· '+T('Superseded','Diganti')}</p>
+                <p>{T('Information QA','QA informasi')}: {item.information_review_status}</p>
+                <p>{T('Offline disposition','Keputusan offline')}: <strong>{item.triage_decision}</strong> {item.correction_current?'':'· '+T('Superseded','Diganti')}</p>
                 {feedback.can_triage&&<div className="space-y-2" data-testid="gate1-feedback-triage">
                   <label className="block">{T('Evaluation disposition','Keputusan evaluasi')}
                     <select className="intel-input w-full mt-1" value={triageChoice} onChange={e=>setTriageChoice(e.target.value)}>
@@ -528,14 +526,14 @@ export default function InboxHumanReview(){
               <p className="text-slate-600">{T('Original records are retained. Restoring creates a new revision; enter a reason above first.','Catatan asli disimpan. Pemulihan membuat revisi baru; masukkan alasan di atas dahulu.')}</p>
               <h5 className="font-semibold">{T('Relevance versions','Versi relevansi')}</h5>
               {(history.relevance_history||[]).map(x=><div className="flex items-center justify-between gap-2" key={'relevance'+x.revision}>
-                <span>v{x.revision} · {L(x.value)} · {x.model_version}</span>
+                <span>v{x.revision} · {x.value} · {x.model_version}</span>
                 {detail.can_correct_relevance&&x.revision!==detail.relevance_revision&&<button className="intel-ghost text-xs" type="button" disabled={actionBusy||rationale.trim().length<10} onClick={()=>restore('relevance',x.revision)}>{T('Restore','Pulihkan')}</button>}
               </div>)}
               <h5 className="font-semibold">{T('Sentiment corrections','Koreksi sentimen')}</h5>
               {detail.can_correct_sentiment&&detail.sentiment_revision>0&&
                 <button className="intel-ghost text-xs" type="button" disabled={actionBusy||rationale.trim().length<10} onClick={()=>restore('sentiment',0)}>{T('Restore saved AI sentiment as new revision','Pulihkan sentimen AI tersimpan sebagai revisi baru')}</button>}
               {(history.sentiment_history||[]).map(x=><div className="flex items-center justify-between gap-2" key={'sentiment'+x.revision}>
-                <span>#{x.revision} · {L(x.value)} · {T('Officer','Petugas')} {x.reviewer_id}</span>
+                <span>#{x.revision} · {x.value} · {T('Officer','Petugas')} {x.reviewer_id}</span>
                 {detail.can_correct_sentiment&&x.revision!==detail.sentiment_revision&&<button className="intel-ghost text-xs" type="button" disabled={actionBusy||rationale.trim().length<10} onClick={()=>restore('sentiment',x.revision)}>{T('Restore','Pulihkan')}</button>}
               </div>)}
               <h5 className="font-semibold">{T('Audit trail','Jejak audit')}</h5>

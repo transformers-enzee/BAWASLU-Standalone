@@ -1,3 +1,0 @@
-# DEV2-189.10 — scoped localization retry
-
-Use verified 189.8 tree as baseline; retain only Human Review queue and officer values display translations, plus the localization regression test and its DEV2-only CI step. Restore full workbench and all other files to baseline. On EN/ID change, key the Human Review DOM subtree by language so cached DOM nodes cannot restore the previous language; the owning React component retains its state. Expanded native details and focus may reset. Existing shared translation bridge and navigation remain untouched. This is a targeted hypothesis, not a proven runtime fix. Verify EN-ID-EN on Render after hard refresh. No write QA on operational evidence. Unknown backend messages remain original. CI source assertions are not browser tests.

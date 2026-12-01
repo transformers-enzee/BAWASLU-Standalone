@@ -20,3 +20,44 @@ def load_candidate_only_evidence(db,actor,campaign_id,result_id):
     if not channel or len(resolver._channel(channel))!=1:raise ValueError('Unresolved candidate account evidence')
     if not (item.text_content or '').strip():raise ValueError('Source text unavailable')
     return Evidence(str(item.id),item.text_content[:5000],'CANDIDATE_TRACKING'),resolver,channel
+
+def load_independent_watchlist_evidence(db,actor,watchlist_id,result_id):
+    """Read authorized evidence; no campaign dependency, provider or DB writes.
+
+    A matching public handle is not a verified account/evidence association.
+    Only an existing stored link can supply the channel hint to the assessor.
+    """
+    from .access import allowed,has
+    from .models import WatchlistItem,SourceAccount,SocialListeningResult,WatchlistAccountEvidence
+    from .candidate_identity_v13 import CandidateResolver
+    from .watchlist_independent import authorized_candidate,scoped_source,names_for
+    from .watchlist_independent_contract import relation
+    from .watchlist_auto import identity
+    from .watchlist_coverage_v13 import scope_key
+    from .intelligence_assessment_v13 import Evidence
+    if not has(actor,'review_ai_suggestions'):raise PermissionError('Assessment permission required')
+    watch=authorized_candidate(db,actor,watchlist_id)
+    if watch.status!='Active':raise ValueError('Activate candidate tracking first')
+    item=db.get(SocialListeningResult,int(result_id)) if str(result_id or '').isdigit() else None
+    if not item or not scoped_source(db,actor,watch,item):raise PermissionError('Evidence unavailable')
+    rows=[];selected_accounts={};links=[]
+    for w in db.query(WatchlistItem).filter_by(type='Candidate').all():
+        if w.status=='Inactive' or not allowed(actor,w) or scope_key(w)!=scope_key(watch):continue
+        channels=[]
+        for a in db.query(SourceAccount).filter_by(watchlist_id=w.id).all():
+            if not allowed(actor,a) or scope_key(a)!=scope_key(w):continue
+            key=identity(a)
+            if not all(key):continue
+            channels.append({'account_id':str(a.id),'platform':key[0],'handle':key[1],'registered':True})
+            if w.id==watch.id:selected_accounts[key]=a
+            if db.get(WatchlistAccountEvidence,{'account_id':a.id,'result_id':item.id}):
+                if relation(item,{key:a},[])=='OWN_POST':
+                    links.append({'account_id':str(a.id),'platform':key[0],'handle':key[1],'evidence_link_verified':True})
+        rows.append({'id':'candidate:'+str(w.id),'name':w.name,'aliases':names_for(w),'channels':channels})
+    role=relation(item,selected_accounts,names_for(watch))
+    if not role:raise PermissionError('Evidence is not associated with this profile')
+    if not (item.text_content or '').strip():raise ValueError('Source text unavailable')
+    resolver=CandidateResolver(rows)
+    channel=links[0] if len(links)==1 and len(resolver._channel(links[0]))==1 else None
+    scope={'kind':'WATCHLIST','name':watch.name,'aliases':names_for(watch)}
+    return Evidence(str(item.id),item.text_content[:5000],'CANDIDATE_TRACKING',monitoring_context=scope),resolver,channel

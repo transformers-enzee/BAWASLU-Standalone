@@ -81,3 +81,24 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.assertEqual(result['credits_used'],2)
             provider.assert_called_once()
             self.assertNotIn('campaign_id',provider.call_args.args[2])
+
+    def test_independent_assessment_adapter_has_no_campaign_dependency(self):
+        from app.candidate_evidence_v13 import load_independent_watchlist_evidence
+        from app.models import WatchlistAccountEvidence
+        actor={**self.actor,'permissions':{**self.actor['permissions'],'review_ai_suggestions':True}}
+        own=self.source('Jawa Barat','Public update','example','https://instagram.com/p/1')
+        evidence,resolver,channel=load_independent_watchlist_evidence(self.db,actor,self.w.id,own)
+        self.assertEqual(evidence.monitoring_context['kind'],'WATCHLIST')
+        self.assertIsNone(channel)
+        self.db.add(WatchlistAccountEvidence(account_id=self.a.id,result_id=own));self.db.commit()
+        evidence,resolver,channel=load_independent_watchlist_evidence(self.db,actor,self.w.id,own)
+        self.assertEqual(channel['account_id'],str(self.a.id))
+        related=self.source('Jawa Barat','Example Person spoke','news','https://instagram.com/p/2')
+        self.assertIsNone(load_independent_watchlist_evidence(self.db,actor,self.w.id,related)[2])
+        hidden=self.source('Jawa Timur','Example Person spoke','example','https://instagram.com/p/3')
+        unrelated=self.source('Jawa Barat','No match','news','https://instagram.com/p/4')
+        for source_id in (hidden,unrelated):
+            with self.assertRaises(PermissionError):
+                load_independent_watchlist_evidence(self.db,actor,self.w.id,source_id)
+        with self.assertRaises(PermissionError):
+            load_independent_watchlist_evidence(self.db,self.actor,self.w.id,own)

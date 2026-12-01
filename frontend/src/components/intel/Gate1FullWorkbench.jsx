@@ -473,7 +473,7 @@ export default function Gate1FullWorkbench({campaignId,detail,onSaved,onNext}){
                 'Perubahan identitas, lokasi atau informasi penting perlu penjelasan singkat dan persetujuan petugas lain.')}</p>
               <label className="text-xs block font-semibold">{T('Correction basis','Dasar koreksi')}
                 <select data-testid="gate1-sensitive-reason" className={INPUT} value={sensitiveReason} onChange={e=>setSensitiveReason(e.target.value)}>
-                  {Object.entries(reasonLabels).filter(([key])=>needsJustification||!['CONTEXT_ERROR','OUTSIDE_SCOPE','FICTION_SATIRE','INSUFFICIENT_EVIDENCE'].includes(key)).map(([key,label])=><option value={key} key={key}>{label}</option>)
+                  {Object.entries(reasonLabels).filter(([key])=>needsJustification||!['CONTEXT_ERROR','OUTSIDE_SCOPE','FICTION_SATIRE','INSUFFICIENT_EVIDENCE'].includes(key)).map(([key,label])=><option value={key} key={key}>{label}</option>))}
                 </select>
               </label>
               {(needsJustification||sensitiveReason==='OTHER')&&<> 

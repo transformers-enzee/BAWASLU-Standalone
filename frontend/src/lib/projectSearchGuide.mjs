@@ -2,7 +2,8 @@ import {compileBooleanProjectSearch} from './booleanPostSearch.mjs';
 
 export function cleanTerms(value){
  const terms=String(value??'').split(/[\n,]+/u).map(x=>x.trim()).filter(Boolean);
- return [...new Map(terms.map(x=>[x.toLocaleLowerCase('id-ID'),x])).values()];
+ const seen=new Set();
+ return terms.filter(term=>{const key=term.toLocaleLowerCase('id-ID');if(seen.has(key))return false;seen.add(key);return true});
 }
 const quote=term=>'"'+term.replace(/\\/gu,'\\\\').replace(/"/gu,'\\"')+'"';
 

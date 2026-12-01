@@ -53,6 +53,20 @@ def read_export_page(url,cursor,safe_url):
     return parse_export_page(response.text)
 
 def ingest_full_export(db,c,run,meta,data,nxt,status,checkpoint,store,safe_url):
+    # A cursor belongs to a specific retained-result snapshot. If the provider
+    # explicitly reports a changed version, restart the already-paid GET export.
+    # Cumulative screened IDs and evidence links are retained to prevent replay.
+    version=status.get('version')
+    old_version=meta.get('full_export_provider_version')
+    if version is not None and old_version is not None and version!=old_version:
+        from .prism_continuation_v13 import reset_export
+        run,meta=checkpoint(status,status.get('run_id'),persist=False)
+        stop=meta.get('provider_stop_reason')
+        reset_export(meta)
+        meta['provider_stop_reason']=stop
+        meta['full_export_provider_version']=version
+        run.query_json=json.dumps(meta,ensure_ascii=False)
+        db.commit()
     cursor=meta.get('full_export_cursor')
     seen=set(meta.get('full_export_cursor_history') or [])
     def persist(items,next_cursor,complete):
@@ -74,6 +88,7 @@ def ingest_full_export(db,c,run,meta,data,nxt,status,checkpoint,store,safe_url):
         requested=(meta.get('body') or {}).get('limit')
         meta['provider_limit_reached']=bool(type(requested) is int and requested>0 and
             (scanned>=requested or (type(kept) is int and kept>=requested)))
+        if version is not None:meta['full_export_provider_version']=version
         meta['full_export_cursor_history']=sorted(seen)
         meta['full_export_cursor']=next_cursor
         meta['full_export_complete']=complete
@@ -81,6 +96,11 @@ def ingest_full_export(db,c,run,meta,data,nxt,status,checkpoint,store,safe_url):
         meta['submission_uncertain']=False
         meta['watermark']=None
         if complete:
+            # Repair only the run's own previously accepted ordinary project links.
+            # This is database-only and shares the final export transaction.
+            from .prism_discover import reconcile_collection_jobs
+            db.flush()
+            reconcile_collection_jobs(db,c.id,meta.get('assessment_result_ids') or [])
             run.status='COMPLETED' if status.get('status')=='completed' else 'PARTIAL'
             if run.status=='COMPLETED':
                 if not meta.get('provider_limit_reached') and meta.get('provider_stop_reason') not in ('max_credits','service_unavailable'):

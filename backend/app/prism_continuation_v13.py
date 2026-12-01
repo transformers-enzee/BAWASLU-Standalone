@@ -36,6 +36,7 @@ def signature(plan,actor_id,local_run_id,revision):
 def reset_export(meta):
     meta.update(full_collection=True,full_export_complete=False,export_incomplete=True,
                 full_export_cursor=None,full_export_cursor_history=[],watermark=None,provider_stop_reason=None)
+    meta.pop('full_export_provider_version',None)
     diag=meta.get('collection_diagnostics') or {}
     for k in ('raw_provider_items','considered_items','candidate_occurrences','duplicate_candidate_occurrences'):diag[k]=0
     meta['collection_diagnostics']=diag

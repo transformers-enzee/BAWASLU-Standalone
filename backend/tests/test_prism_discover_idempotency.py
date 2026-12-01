@@ -657,3 +657,55 @@ def test_legacy_reuses_prism_exact_post_url(monkeypatch):
     assert result['diagnostics']['reused_rows']==1
     assert db.query(SocialListeningResult).count()==1
     db.close()
+
+
+def test_export_snapshot_change_restarts_only_free_export_and_reconciles_jobs(monkeypatch):
+    import pytest
+    from app import prism_full_export
+    from app.models import AIAssessmentJob
+    db=SessionLocal();c,run=seed(db)
+    run.status='RUNNING';run.query_json=json.dumps({'campaign_id':c.id,'body':{'limit':5000},'full_collection':True})
+    db.commit()
+    one=post('snapshot-a','https://instagram.com/p/snapshot-a')
+    two=post('snapshot-b','https://instagram.com/p/snapshot-b')
+    def checkpoint(*args,**kwargs):return run,json.loads(run.query_json)
+    def interrupted(url,cursor,safe):
+        if cursor is None:return [one],'old-cursor',False
+        raise RuntimeError('interrupted')
+    monkeypatch.setattr(prism_full_export,'read_export_page',interrupted)
+    tail=({'results_url':'https://www.socialcrawl.dev/v1/prism/discover/runs/run_test'},)
+    with pytest.raises(RuntimeError,match='interrupted'):
+        prism_full_export.ingest_full_export(db,c,run,json.loads(run.query_json),{},*tail,
+            {'status':'completed','version':1},checkpoint,prism_discover.store,lambda x:x)
+    meta=json.loads(run.query_json)
+    assert meta['full_export_provider_version']==1 and meta['full_export_cursor']=='old-cursor'
+    # Simulate an absent historical queue row; final reconciliation must repair it.
+    db.query(AIAssessmentJob).delete();db.commit()
+    def refreshed(url,cursor,safe):
+        assert cursor is None
+        return [one,two],None,True
+    monkeypatch.setattr(prism_full_export,'read_export_page',refreshed)
+    prism_full_export.ingest_full_export(db,c,run,meta,{},*tail,
+        {'status':'completed','version':2},checkpoint,prism_discover.store,lambda x:x)
+    meta=json.loads(run.query_json)
+    assert meta['full_export_provider_version']==2 and meta['full_export_complete']
+    assert run.result_count==2 and db.query(CampaignEvidence).count()==2
+    assert db.query(AIAssessmentJob).count()==2
+    assert meta['collection_diagnostics']['raw_provider_items']==2
+    assert meta['collection_diagnostics']['unique_candidates']==2
+    db.close()
+
+
+def test_collection_job_reconciliation_keeps_existing_state_and_ignores_unlinked():
+    from app.models import AIAssessmentJob
+    db=SessionLocal();c,run=seed(db)
+    run.query_json=json.dumps({'campaign_id':c.id,'body':{'limit':5000},'full_collection':True})
+    db.commit()
+    prism_discover.store(db,run,c,[post('job','https://instagram.com/p/job')],full_assessment=True)
+    job=db.query(AIAssessmentJob).one();rid=job.result_id
+    job.state='FAILED';job.attempts=3;db.commit()
+    prism_discover.reconcile_collection_jobs(db,c.id,[rid,999999])
+    db.commit();db.refresh(job)
+    assert db.query(AIAssessmentJob).count()==1
+    assert job.state=='FAILED' and job.attempts==3
+    db.close()

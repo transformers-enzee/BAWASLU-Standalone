@@ -600,6 +600,38 @@ def enrich(db,c,entries):
             record.explanation='AI suggestion only; original source remains unverified.'
         db.commit()
 
+def reconcile_collection_jobs(db,campaign_id,result_ids):
+    """Register missing jobs only for accepted ordinary evidence, atomically.
+
+    No provider calls, no commit here, no retry or rewrite of existing jobs.
+    Use the database uniqueness constraint to tolerate concurrent job enqueue.
+    """
+    from .models import AIAssessmentJob
+    if db.bind.dialect.name=='postgresql':
+        from sqlalchemy.dialects.postgresql import insert
+    elif db.bind.dialect.name=='sqlite':
+        from sqlalchemy.dialects.sqlite import insert
+    else:raise RuntimeError('Conflict-safe database required')
+    ids=list(dict.fromkeys(result_ids))
+    for offset in range(0,len(ids),200):
+        chunk=ids[offset:offset+200]
+        rows=(db.query(CampaignEvidence.result_id)
+            .filter(CampaignEvidence.campaign_id==campaign_id,
+                    CampaignEvidence.result_id.in_(chunk),
+                    CampaignEvidence.match_method!='WATCHLIST_ACCOUNT').all())
+        if not rows:continue
+        existing={rid for rid, in db.query(AIAssessmentJob.result_id)
+            .filter(AIAssessmentJob.campaign_id==campaign_id,
+                    AIAssessmentJob.result_id.in_(chunk)).all()}
+        now=datetime.now(timezone.utc).replace(tzinfo=None)
+        values=[dict(campaign_id=campaign_id,result_id=rid,state='PENDING',
+                     attempts=0,last_error='',created_at=now,updated_at=now)
+                for rid, in rows if rid not in existing]
+        if values:
+            db.execute(insert(AIAssessmentJob).values(values).on_conflict_do_nothing(
+                index_elements=['campaign_id','result_id']))
+
+
 def store(db,run,c,items,full_assessment=False,commit=True):
     run_meta=json.loads(run.query_json or '{}')
     full_collection=bool(run_meta.get('full_collection'))
@@ -737,12 +769,9 @@ def store(db,run,c,items,full_assessment=False,commit=True):
     prior_ids=meta.get('assessment_result_ids') or []
     meta['assessment_result_ids']=list(dict.fromkeys(prior_ids+accepted_ids)) if full_collection else accepted_ids
     if full_collection:
-        from .models import AIAssessmentJob
-        # Reconcile jobs for every accepted ID, including a historical link with a missing job.
-        pending=accepted_ids
-        existing_jobs={j.result_id for j in db.query(AIAssessmentJob).filter(AIAssessmentJob.campaign_id==c.id,AIAssessmentJob.result_id.in_(pending)).all()} if pending else set()
-        for rid in pending:
-            if rid not in existing_jobs:db.add(AIAssessmentJob(campaign_id=c.id,result_id=rid,state='PENDING',attempts=0))
+        # Flush newly accepted links before the scoped, conflict-safe insert.
+        db.flush()
+        reconcile_collection_jobs(db,c.id,accepted_ids)
     previous=meta.get('collection_diagnostics') or {}
     from collections import Counter as _Counter
     meta['collection_diagnostics']={

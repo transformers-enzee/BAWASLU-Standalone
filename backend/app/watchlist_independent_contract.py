@@ -1,7 +1,7 @@
 """Independent watchlist scope, alias and read-dedup contracts; no network."""
 import hashlib
 import json
-from .candidate_identity_v13 import normalize_name, valid_alias, _source_spans, platform, handle
+from .candidate_identity_v13 import normalize_name, valid_alias, platform, handle
 
 CONTRACT='BAWASLU_INDEPENDENT_WATCHLIST_V1'
 
@@ -13,8 +13,8 @@ def approved_names(name,aliases):
     return list(out.values())
 
 def name_match(text,names):
-    return any(next(_source_spans(str(text or ''),normalize_name(name)),None) is not None
-               for name in names if valid_alias(name))
+    normalized=' '+normalize_name(str(text or ''))+' '
+    return any(' '+normalize_name(name)+' ' in normalized for name in names if valid_alias(name))
 
 def relation(row,accounts,names):
     kind=str(getattr(row,'content_type','') or '').casefold()

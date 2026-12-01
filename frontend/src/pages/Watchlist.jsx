@@ -21,7 +21,7 @@ export default function Watchlist(){
  return <main className="mx-auto max-w-[1460px] text-[#1a2d46] space-y-5">
   <header><p className="text-[11px] font-extrabold uppercase tracking-wider text-[#6d8994]">Monitoring &amp; Collection</p><h1 className="text-[27px] font-bold text-[#152c47]">Social Listening</h1><p className="text-sm text-[#60768c]">Monitor registered public profiles and related conversations.</p></header>
   <MonitoringTabs active="watchlist"/>
-  {loading?<p role="status">Loading tracked individuals…</p>:error?<p role="alert" className="text-red-700">{error}</p>:id&&!person?<p role="alert">Profile unavailable. <Link to="/watchlist" className="underline">Return to Watchlist</Link></p>:person?
+  {loading&&!items.length?<p role="status">Loading tracked individuals…</p>:error?<p role="alert" className="text-red-700">{error}</p>:id&&!person?<p role="alert">Profile unavailable. <Link to="/watchlist" className="underline">Return to Watchlist</Link></p>:person?
     <Profile key={id} person={person} accounts={accounts.filter(a=>String(a.watchlist_id)===id)} canManage={canManage} refresh={refresh} back={()=>setParams({})}/>:
     <>
      <div className="flex flex-wrap justify-between items-center gap-3"><div><h2 className="text-xl font-semibold">Tracked individuals</h2><p className="text-sm text-[#60768c]">Independent of monitoring projects.</p></div>{canManage&&<button type="button" className="intel-button" onClick={()=>setCreating(v=>!v)}>+ Add to Watchlist</button>}</div>

@@ -63,6 +63,9 @@ def confirm_continuation(meta,plan,data):
         raise ValueError('Continuation dispatch fence missing')
     require_run_identity(plan['provider_id'],data.get('run') or {})
     reset_export(meta)
+    # The old summary remains a usage-accounting floor, not evidence that
+    # the newly extended result set has been delivered.
+    meta['provider_diagnostics_current']=False
     meta['continuation_uncertain']=False
     meta.pop('pending_continuation',None)
     meta.pop('continuation_previous_status',None)

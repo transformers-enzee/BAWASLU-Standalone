@@ -709,3 +709,84 @@ def test_collection_job_reconciliation_keeps_existing_state_and_ignores_unlinked
     assert db.query(AIAssessmentJob).count()==1
     assert job.state=='FAILED' and job.attempts==3
     db.close()
+
+
+def test_initial_dispatch_fence_exists_before_paid_call(monkeypatch):
+    db=SessionLocal();c,run=seed(db)
+    run.query_json=json.dumps({'campaign_id':c.id,'body':{'limit':5000},'full_collection':True})
+    db.commit()
+    calls=[]
+    def fake(method,url,body=None,timeout=50):
+        calls.append(method)
+        other=SessionLocal()
+        try:
+            meta=json.loads(other.get(SocialListeningRun,run.id).query_json)
+            assert meta['submission_uncertain'] and meta['export_incomplete']
+        finally:other.close()
+        raise RuntimeError('simulated ambiguous submission')
+    monkeypatch.setattr(prism_discover,'call',fake)
+    prism_discover.execute(run.id);prism_discover.execute(run.id)
+    db.expire_all()
+    saved=db.get(SocialListeningRun,run.id)
+    assert calls==['POST'] and saved.status=='FAILED'
+    assert json.loads(saved.query_json)['submission_uncertain']
+    db.close()
+
+
+def test_service_unavailable_export_does_not_advance_checkpoint(monkeypatch):
+    from app import prism_full_export
+    db=SessionLocal();c,run=seed(db)
+    run.status='RUNNING';run.query_json=json.dumps({'campaign_id':c.id,'body':{'limit':5000},
+        'full_collection':True,'provider_diagnostics':{'kept':1},'provider_stop_reason':'service_unavailable'})
+    db.commit()
+    old_success=c.last_success_at
+    def checkpoint(*args,**kwargs):return run,json.loads(run.query_json)
+    prism_full_export.ingest_full_export(db,c,run,json.loads(run.query_json),
+        {'items':[post('limited','https://instagram.com/p/limited')]},{'watermark':'not-safe'},
+        {'status':'completed'},checkpoint,prism_discover.store,lambda x:x)
+    meta=json.loads(run.query_json)
+    assert meta['full_export_complete'] and meta['watermark'] is None
+    assert c.last_success_at==old_success
+    assert prism_discover.delivery_coverage(run.status,meta)=='PROVIDER_LIMIT_POSSIBLE'
+    db.close()
+
+
+def test_stale_summary_not_used_to_claim_complete_inline_export():
+    import pytest
+    from app import prism_full_export
+    db=SessionLocal();c,run=seed(db)
+    run.status='RUNNING';run.query_json=json.dumps({'campaign_id':c.id,'body':{'limit':5000},
+        'full_collection':True,'provider_diagnostics':{'kept':1},'provider_diagnostics_current':False,
+        'export_incomplete':True})
+    db.commit()
+    def checkpoint(*args,**kwargs):return run,json.loads(run.query_json)
+    with pytest.raises(ValueError,match='completeness cannot be verified'):
+        prism_full_export.ingest_full_export(db,c,run,json.loads(run.query_json),
+            {'items':[post('old','https://instagram.com/p/old')]},{},{'status':'completed'},
+            checkpoint,prism_discover.store,lambda x:x)
+    assert db.query(CampaignEvidence).count()==0
+    db.close()
+
+
+def test_failed_provider_with_confirmed_empty_export_is_recoverable_by_continuation(monkeypatch):
+    from app import activation_assessment
+    db=SessionLocal();c,run=seed(db)
+    snapshot=prism_discover.search_snapshot(c)
+    run.status='QUEUED';run.provider_request_id='run_failed'
+    run.query_json=json.dumps({'campaign_id':c.id,'body':{'limit':5000},'full_collection':True,
+        'search_snapshot':snapshot,'query_revision':prism_discover.snapshot_signature(snapshot),
+        'recovery_only':True,'export_incomplete':True})
+    db.commit()
+    calls=[]
+    def read(method,url,body=None,timeout=50):
+        calls.append(method)
+        return {'run':{'run_id':'run_failed','status':'failed','credits':{'spent':3}},
+                'summary':{'rows':{'kept':0}},'items':[]},{}
+    monkeypatch.setattr(prism_discover,'call',read)
+    monkeypatch.setattr(activation_assessment,'execute_run',lambda *a: (_ for _ in ()).throw(AssertionError('No AI')))
+    prism_discover.execute(run.id);db.expire_all()
+    saved=db.get(SocialListeningRun,run.id)
+    assert calls==['GET'] and saved.status=='PARTIAL'
+    assert json.loads(saved.query_json)['full_export_complete']
+    assert prism_discover.latest_collection_outcome(db,c)['continuation_available']
+    db.close()

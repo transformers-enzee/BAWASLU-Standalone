@@ -796,6 +796,7 @@ export default function CampaignPanel({campaignId=null}){
     <div className="flex flex-wrap gap-4 text-xs">
      <span><strong>{latestPrismCollection.provider_candidate_rows??latestPrismCollection.newly_saved_source_rows??'Unknown'}</strong> {latestPrismCollection.counts_basis==='legacy_new_source_rows_only'?'new source rows saved':latestPrismCollection.unique_candidates_exact===true?'unique provider candidates':'screened candidate occurrences'}</span>
      <span><strong>{latestPrismCollection.matched}</strong> accepted into project</span>
+     {latestPrismCollection.provider_returned_rows!=null&&<span><strong>{latestPrismCollection.provider_returned_rows}</strong> rows downloaded in current export</span>}
      <span><strong>{latestPrismCollection.credits_used}</strong> SocialCrawl credits charged</span>
     </div>
     {latestPrismCollection.search_pages!=null&&<p className="text-xs">Search depth: up to {latestPrismCollection.search_pages} pages per platform and search term. {latestPrismCollection.provider_stop_reason?`Provider stopped: ${latestPrismCollection.provider_stop_reason}.`:''}</p>}
@@ -811,8 +812,8 @@ export default function CampaignPanel({campaignId=null}){
     {latestPrismCollection.scope_incompatible_reused_rows>0&&<p className="text-xs text-amber-900">{latestPrismCollection.scope_incompatible_reused_rows} existing source candidates skipped because their original collection scope differs.</p>}
     {latestPrismCollection.continuation_available&&<button type="button" className="intel-ghost text-xs" disabled={recoveryBusy} onClick={continueCollection}>Continue available collection</button>}
     {latestPrismCollection.provider_exhausted&&<p className="text-xs">Provider reports no additional pages for this run.</p>}
-    {latestPrismCollection.continuation_uncertain&&<p role="alert" className="text-xs text-amber-900">Continuation outcome uncertain. Recover existing results and reconcile provider charges before any new request.</p>}
-    {latestPrismCollection.recovery_available&&<button type="button" className="intel-ghost text-xs" disabled={recoveryBusy} onClick={()=>recoverCollection(true)}>{latestPrismCollection.candidate_limit_reached||latestPrismCollection.matched_over_target?'Retrieve remaining paid results':'Recover existing collection'}</button>}
+    {latestPrismCollection.continuation_uncertain&&<p role="alert" className="text-xs text-amber-900">Continuation outcome uncertain. Check the original provider status and reconcile charges before requesting more results.</p>}
+    {latestPrismCollection.recovery_available&&<button type="button" className="intel-ghost text-xs" disabled={recoveryBusy} onClick={()=>recoverCollection(true)}>{latestPrismCollection.candidate_limit_reached||latestPrismCollection.matched_over_target?'Retrieve remaining paid results':latestPrismCollection.continuation_uncertain?'Check original provider status':'Recover existing collection'}</button>}
     {['COMPLETED','PARTIAL'].includes(latestPrismCollection.status)&&<button type="button" className="intel-ghost text-xs" disabled={recoveryBusy} onClick={openSavedAssessment}>View saved assessment progress</button>}
     {latestPrismCollection.upstream_candidates_not_screened>0&&<p className="text-xs text-amber-900">{latestPrismCollection.upstream_candidates_not_screened} upstream kept candidates were not screened. Coverage is incomplete; avoid automatically repeating a paid crawl.</p>}
     <button type="button" className="intel-ghost text-xs" disabled={recoveryBusy} onClick={()=>recoverCollection(false)}>Refresh collection status</button>

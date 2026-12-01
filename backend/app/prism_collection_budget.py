@@ -62,14 +62,14 @@ def snapshot(db,now=None,exclude_run_id=None):
         # Actual upstream collection may exceed the delivery size and is counted when reported.
         reservation=max(100,requested) if meta.get('full_collection') else min(300,max(100,requested))
         active=run.status in ('QUEUED','RUNNING')
-        uncertain=bool(meta.get('submission_uncertain'))
+        uncertain=bool(meta.get('submission_uncertain') or meta.get('continuation_uncertain'))
         if run.executed_at and run.executed_at>=month:
             key=run.provider_request_id if str(run.provider_request_id or '').startswith('run_') else 'local:'+str(run.id)
             grouped[key]=max(grouped.get(key,0),actual)
             if not known:unknown+=1
             if active or uncertain:reserved+=max(0,reservation-actual)
         if active and (not run.executed_at or run.executed_at<month):reserved+=reservation
-        if active:storage_reserved+=reservation
+        if active or uncertain:storage_reserved+=reservation
     # New legacy runs reserve capacity before dispatch and preserve provider
     # receipt counts even when mapping/storage fails. Existing usage rows retain
     # their historical delivered-result semantics.

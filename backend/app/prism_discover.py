@@ -246,7 +246,7 @@ def delivery_coverage(status,meta):
     if meta.get('submission_uncertain') or meta.get('continuation_uncertain'):return 'SUBMISSION_UNCERTAIN'
     if meta.get('full_export_complete'):
         if status!='COMPLETED':return 'PROVIDER_PARTIAL'
-        if meta.get('provider_limit_reached') or meta.get('provider_stop_reason')=='max_credits':return 'PROVIDER_LIMIT_POSSIBLE'
+        if meta.get('provider_limit_reached') or meta.get('provider_stop_reason') in ('max_credits','service_unavailable'):return 'PROVIDER_LIMIT_POSSIBLE'
         return 'DELIVERED_EXPORT_COMPLETE'
     if meta.get('export_incomplete') or meta.get('full_export_cursor') or status=='PARTIAL':
         return 'EXPORT_INCOMPLETE'
@@ -293,7 +293,7 @@ def latest_collection_outcome(db,c,params=None):
         'export_pages_committed':len(meta.get('full_export_cursor_history') or []),
         'search_pages':previous_body.get('pages_per_platform',1),
         'provider_stop_reason':meta.get('provider_stop_reason'),
-        'continuation_available':bool(meta.get('full_collection') and run.status in ('COMPLETED','PARTIAL','FAILED') and str(run.provider_request_id or '').startswith('run_') and meta.get('query_revision')==snapshot_signature(search_snapshot(c)) and not meta.get('continuation_uncertain') and not meta.get('provider_exhausted') and not meta.get('export_incomplete')),
+        'continuation_available':bool(meta.get('full_collection') and meta.get('full_export_complete') and not run.cached and run.status in ('COMPLETED','PARTIAL','FAILED') and str(run.provider_request_id or '').startswith('run_') and meta.get('query_revision')==snapshot_signature(search_snapshot(c)) and not meta.get('continuation_uncertain') and not meta.get('provider_exhausted') and not meta.get('export_incomplete')),
         'continuation_uncertain':bool(meta.get('continuation_uncertain')),
         'provider_exhausted':bool(meta.get('provider_exhausted')),
         'candidate_occurrences':diag.get('candidate_occurrences'),
@@ -316,8 +316,8 @@ def latest_collection_outcome(db,c,params=None):
         'provider_limit_reached':bool(meta.get('provider_limit_reached')),
         'plan_changed':bool(plan_changed),
         'zero_yield_paid_run':bool(run.credits_used and not run.result_count),
-        'provider_diagnostics':meta.get('provider_diagnostics'),
-        'upstream_candidates_not_screened':max(0,int((meta.get('provider_diagnostics') or {}).get('kept') or 0)-int(diag.get('considered_items') or 0)) if diag.get('considered_items') is not None else None,
+        'provider_diagnostics':meta.get('provider_diagnostics') if meta.get('provider_diagnostics_current') is not False else None,
+        'upstream_candidates_not_screened':max(0,meta['provider_diagnostics']['kept']-diag['considered_items']) if meta.get('provider_diagnostics_current') is not False and type((meta.get('provider_diagnostics') or {}).get('kept')) is int and type(diag.get('considered_items')) is int else None,
         'assessment_worker_exit_reason':meta.get('assessment_worker_exit_reason'),
         'counts_basis':'provider_item_diagnostics' if diag else 'legacy_new_source_rows_only',
     }
@@ -328,7 +328,7 @@ def safe_url(path):
     if value.startswith('/'):value='https://www.socialcrawl.dev'+value
     if not value.startswith('https://'):value=urljoin(BASE+'/',value)
     u=urlsplit(value)
-    if u.scheme!='https' or u.hostname not in ('socialcrawl.dev','www.socialcrawl.dev'):
+    if u.scheme!='https' or u.hostname not in ('socialcrawl.dev','www.socialcrawl.dev') or u.username or u.password or u.port not in (None,443):
         raise ValueError('Untrusted provider URL')
     return value
 
@@ -418,7 +418,7 @@ def action(db,p,verb,data,cid):
             from .prism_continuation_v13 import continuation_plan,signature,queue_continuation
             if not meta.get('full_collection') or run.status not in ('COMPLETED','PARTIAL','FAILED') or meta.get('query_revision')!=snapshot_signature(search_snapshot(c)):
                 raise ValueError('Continuation requires a settled production run and unchanged project configuration')
-            if meta.get('continuation_uncertain') or meta.get('provider_exhausted') or meta.get('export_incomplete'):
+            if not meta.get('full_export_complete') or meta.get('submission_uncertain') or meta.get('continuation_uncertain') or meta.get('provider_exhausted') or meta.get('export_incomplete'):
                 raise ValueError('Resolve existing export or uncertain continuation before requesting additional searches')
             if not re.fullmatch(r'run_[A-Za-z0-9_-]+',str(run.provider_request_id or '')):raise ValueError('Known provider run required')
             if db.query(SocialListeningRun.id).filter(SocialListeningRun.provider=='SOCIALCRAWL_PRISM',SocialListeningRun.provider_request_id==run.provider_request_id,SocialListeningRun.id!=run.id).first():
@@ -850,7 +850,9 @@ def execute(run_id):
         if status is not None and str(row.provider_request_id or '').startswith('run_'):
             from .prism_continuation_v13 import require_run_identity
             require_run_identity(row.provider_request_id,status)
-        if provider_id:row.provider_request_id=str(provider_id)[:255]
+        if provider_id:
+            row.provider_request_id=str(provider_id)[:255]
+            if str(provider_id).startswith('run_'):current['submission_uncertain']=False
         if status is not None:
             stop=status.get('stopped_because')
             if isinstance(stop,str) and stop:current['provider_stop_reason']=stop[:120]
@@ -906,6 +908,12 @@ def execute(run_id):
                 run,meta=checkpoint(data.get('run') or {})
                 raise ValueError('Continuation outcome uncertain; provider status and spend checked. Administrator reconciliation required before exporting or spending again.')
         else:
+            # Record the uncertainty before dispatch, not only in the exception
+            # handler: process death after POST must not look like a safe retry.
+            run,meta=checkpoint(persist=False)
+            meta['submission_uncertain']=True
+            if meta.get('full_collection'):meta['export_incomplete']=True
+            run.query_json=json.dumps(meta,ensure_ascii=False);db.commit()
             submitted=True
             data,env=call('POST',BASE+'/prism/discover',meta['body'],60)
         status=data.get('run') or {}
@@ -919,11 +927,17 @@ def execute(run_id):
             run,meta=checkpoint(status,status.get('run_id'))
             nxt=data.get('next') or nxt
         if status.get('status') in ('queued','running'):raise ValueError('Provider run not yet settled')
-        if status.get('status') not in ('completed','partial','paused','cancelled'):
+        # A failed production run can still expose retained rows, or explicitly
+        # confirm an empty export. Save that delivery before offering resume.
+        if status.get('status') not in ('completed','partial','paused','cancelled') and not (status.get('status')=='failed' and meta.get('full_collection')):
             raise ValueError('Provider status: '+str(status.get('status')))
         upstream=provider_diagnostics(data)
         run,meta=checkpoint()
-        if upstream is not None:meta['provider_diagnostics']=upstream
+        if upstream is not None:
+            meta['provider_diagnostics']=upstream
+            meta['provider_diagnostics_current']=True
+        elif status.get('version') is not None and meta.get('full_export_provider_version') is not None and status['version']!=meta['full_export_provider_version']:
+            meta['provider_diagnostics_current']=False
         run.query_json=json.dumps(meta,ensure_ascii=False)
         db.commit()
         if meta.get('full_collection'):

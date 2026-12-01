@@ -81,7 +81,7 @@ def ingest_full_export(db,c,run,meta,data,nxt,status,checkpoint,store,safe_url):
             db.flush()
         meta=json.loads(run.query_json or '{}')
         diag=meta.get('collection_diagnostics') or {}
-        kept=(meta.get('provider_diagnostics') or {}).get('kept')
+        kept=(meta.get('provider_diagnostics') or {}).get('kept') if meta.get('provider_diagnostics_current') is not False else None
         scanned=int(diag.get('raw_provider_items') or 0)
         if complete and type(kept) is int and kept>scanned:
             raise ValueError('Provider reports additional retained rows; export completeness cannot be verified')
@@ -105,7 +105,7 @@ def ingest_full_export(db,c,run,meta,data,nxt,status,checkpoint,store,safe_url):
             if run.status=='COMPLETED':
                 if not meta.get('provider_limit_reached') and meta.get('provider_stop_reason') not in ('max_credits','service_unavailable'):
                     meta['watermark']=nxt.get('watermark')
-                c.last_success_at=datetime.now(timezone.utc).replace(tzinfo=None)
+                    c.last_success_at=datetime.now(timezone.utc).replace(tzinfo=None)
         run.query_json=json.dumps(meta,ensure_ascii=False)
         db.commit()
     if meta.get('full_export_complete'):
@@ -113,7 +113,7 @@ def ingest_full_export(db,c,run,meta,data,nxt,status,checkpoint,store,safe_url):
     results_url=nxt.get('results_url')
     if not results_url:
         items=list(data.get('items') or [])
-        kept=(meta.get('provider_diagnostics') or {}).get('kept')
+        kept=(meta.get('provider_diagnostics') or {}).get('kept') if meta.get('provider_diagnostics_current') is not False else None
         if cursor is not None or (data.get('pagination') or {}).get('next_cursor') or type(kept) is not int or kept!=len(items):
             raise ValueError('Provider export completeness cannot be verified; recover stored run')
         persist(items,None,True);return

@@ -24,6 +24,8 @@ class D11CollectionTests(unittest.TestCase):
         self.assertEqual(delivery_coverage('FAILED',{'export_incomplete':True}),'EXPORT_INCOMPLETE')
         self.assertEqual(delivery_coverage('COMPLETED',{}),'LEGACY_COVERAGE_UNVERIFIED')
         self.assertEqual(delivery_coverage('COMPLETED',{'full_export_complete':True,'provider_limit_reached':True}),'PROVIDER_LIMIT_POSSIBLE')
+        self.assertEqual(delivery_coverage('COMPLETED',{'full_export_complete':True,'provider_stop_reason':'service_unavailable'}),'PROVIDER_LIMIT_POSSIBLE')
+        self.assertEqual(delivery_coverage('FAILED',{'full_export_complete':True,'continuation_uncertain':True}),'SUBMISSION_UNCERTAIN')
     def test_no_default_manual_credit_cap_and_explicit_guard(self):
         from types import SimpleNamespace
         campaign=SimpleNamespace(primary_keywords_json='["pemilu"]',platforms_json='["instagram"]')

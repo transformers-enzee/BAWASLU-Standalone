@@ -10,7 +10,7 @@ from app.db import engine
 from app.models import (AccessGrant,AuditEvent,CampaignEvidence,EvidenceAssessment,
                         MonitoringCampaign,SocialListeningResult,SocialListeningRun,User)
 from app.inbox_human_gate import review_source
-from app.inbox_human_corrections import decide_information,DecisionIn
+from app.inbox_human_corrections import decide_information,DecisionIn,correct_field,FieldCorrectionIn,correction_history
 from app.inbox_human_full_review_v1868 import (
     FieldPatch, FullReviewBatch, SecondReviewIn, ManualEvidenceIn,
     FIELD_GROUPS,full_review,save_full_review,secondary_review,
@@ -105,6 +105,13 @@ def test_full_field_workbench_and_manual_intake(monkeypatch):
                     reason='Check invalid incident date rejection'),admin,db)
             assert invalid.value.status_code==422
             assert full_review(9,sid,admin,db)['revision']==0
+        for bad_reason in (' '*12,'Automatic Gate 1 audit note: officer adjusted effective relevance'):
+            with pytest.raises(HTTPException) as missing_reason:
+                correct_field(9,sid,FieldCorrectionIn(field='relevance',value='UNCERTAIN',
+                    expected_revision=detail['relevance_revision'],expected_assessment_id=aid,
+                    expected_source_digest=detail['source_integrity_digest'],reason=bad_reason),admin,db)
+            assert missing_reason.value.status_code==422
+        assert review_source(9,sid,admin,db)['effective_relevance']=='RELEVANT'
         patches=[
             FieldPatch(field="author_name",value="Officer supplied author",
                        verification="SOURCE_CONFIRMED",evidence_url="https://example.invalid/author",

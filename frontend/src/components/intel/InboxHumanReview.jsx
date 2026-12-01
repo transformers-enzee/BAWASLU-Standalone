@@ -483,7 +483,7 @@ export default function InboxHumanReview(){
             <button type="button" className="intel-ghost text-xs" data-testid="gate1-save-review-decision" disabled={actionBusy||rationale.trim().length<10} onClick={decide}>{T('Record information QA decision','Catat keputusan QA informasi')}</button>
           </div>:<p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">{detail.reason_if_not_actionable||T('Read-only. Officer corrections are not enabled.','Hanya-baca. Koreksi belum diaktifkan.')}</p>)}
           {(String(campaignId)==='9'&&detail.qa_audit_only)?
-            <Gate1OfficerValuesV1880 campaignId={campaignId} detail={detail}
+            <Gate1OfficerValuesV1880 campaignId={campaignId} detail={detail} labelHistory={history} historyBusy={historyBusy} onLoadHistory={openHistory}
               onNext={nextReviewSource} onSaved={onWorkbenchSaved}/>:
             <Gate1FullWorkbench campaignId={campaignId} detail={detail}
               onNext={nextReviewSource} onSaved={onWorkbenchSaved}/>}

@@ -174,7 +174,8 @@ export default function Gate1FullWorkbench({campaignId,detail,onSaved,onNext}){
   })[state]||'';
 
   const reportValue=errorField?String(fields[errorField]?.effective??''):'';
-  const important=HIGH_IMPACT.has(field)||reviewLane==='source'||field==='incident_jurisdiction'||field==='incident_chronology';
+  const needsJustification=field==='relevance'||field==='sentiment';
+  const important=needsJustification||HIGH_IMPACT.has(field)||reviewLane==='source'||field==='incident_jurisdiction'||field==='incident_chronology';
   const choice=effectiveValue(field);
   const original=originalValue(field);
   const issueHints=useMemo(()=>[...(view?.quality_hints||[]).map(h=>({...h,message:h.message+(h.suggested_value?' Suggested: '+h.suggested_value+' (verify before use).':'')})),...savedIssues(detail,view)].slice(0,5),[detail,view]);
@@ -191,7 +192,7 @@ export default function Gate1FullWorkbench({campaignId,detail,onSaved,onNext}){
       ASSESSMENT_FIELDS.includes(field);
   const canSubmit=view?.can_edit&&allowedField&&detail?.can_review_information&&changed&&!busy&&
     (!isLegacy||Boolean(detail?.assessment_id))&&
-    (!important||correctionReason.length>=10)&&
+    (!important||correctionReason.length>=10)&&(!needsJustification||note.trim().length>=10)&&
     (!sourceConfirmed||validUrl(support))&&
     (!support.trim()||validUrl(support));
   const needsReview=view?.secondary_review_required&&view?.secondary_review?.status!=='APPROVED';
@@ -475,7 +476,7 @@ export default function Gate1FullWorkbench({campaignId,detail,onSaved,onNext}){
                   {Object.entries(reasonLabels).map(([key,label])=><option value={key} key={key}>{label}</option>)}
                 </select>
               </label>
-              {sensitiveReason==='OTHER'&&<label className="text-xs block font-semibold">{T('Short explanation','Penjelasan singkat')}
+              {(needsJustification||sensitiveReason==='OTHER')&&<label className="text-xs block font-semibold">{T('Short explanation','Penjelasan singkat')}
                 <textarea className={INPUT} rows={2} value={note} onChange={e=>setNote(e.target.value)}
                   placeholder={T('Explain the different value','Jelaskan perbedaan nilai')}/>
               </label>}

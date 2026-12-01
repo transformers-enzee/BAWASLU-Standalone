@@ -90,6 +90,9 @@ def save(db,user,officer,campaign_id,source,assessment,sentiment,field,value,
          expected_revision,expected_assessment_id,expected_source_digest,reason,restored_from=None):
     if campaign_id!=QA_ID or field not in VALUES or value not in VALUES[field]:
         raise HTTPException(422,"Invalid QA correction")
+    reason=reason.strip()
+    if len(reason)<10 or reason.lower().startswith(('automatic gate 1 audit note:', 'automatically generated audit note:')):
+        raise HTTPException(422,"Officer correction justification required (at least 10 characters)")
     if source_integrity_digest(source)!=expected_source_digest:
         raise HTTPException(409,"Source changed; refresh")
     if assessment is None or assessment.id!=expected_assessment_id:
@@ -123,7 +126,7 @@ def history(db,campaign_id,result_id):
     relevance=[];sentiment=[]
     for e in events(db,campaign_id,result_id):
         p=audit_payload(e)
-        row={"revision":e.id,"value":p.get("new_effective_value"),
+        row={"revision":e.id,"value":p.get("new_effective_value"),"previous_value":p.get("old_effective_value"),
              "model_version":"QA_AUDIT_ONLY","reviewer_id":e.actor_id,
              "reason":p.get("reason"),"created_at":e.occurred_at}
         (relevance if p.get("field_name")=="relevance" else sentiment).append(row)

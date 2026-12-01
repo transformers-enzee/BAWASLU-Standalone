@@ -51,6 +51,10 @@ const REASONS=[
   ['SOURCE_MISMATCH','Source differs from saved value'],
   ['WRONG_ATTRIBUTION','Incorrect identity or jurisdiction'],
   ['MISSING_CONTEXT','Missing or incomplete information'],
+  ['CONTEXT_ERROR','Incorrect contextual interpretation'],
+  ['OUTSIDE_SCOPE','Possibly outside electoral supervision scope'],
+  ['FICTION_SATIRE','Fictional or satirical context'],
+  ['INSUFFICIENT_EVIDENCE','Insufficient supporting evidence'],
   ['OTHER','Other (explain)'],
 ];
 const TITLE=(key)=>LABELS[key]||String(key).replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
@@ -104,7 +108,7 @@ const formatGeo=(raw)=>{
 };
 
 
-export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNext}){
+export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNext,labelHistory,historyBusy,onLoadHistory}){
   const {language}=useLanguage();
   const T=(en,id)=>language==='id'?id:en;
   const [view,setView]=useState(null);
@@ -165,7 +169,8 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
 
   const taskKeys=new Set((view?.missing_review_tasks||[]).map(x=>x.field));
   const hintedKeys=new Set((view?.quality_hints||[]).map(x=>x.field));
-  const canEditBase=!!(view?.can_edit&&detail?.can_review_information&&!view?.stale);
+  const snapshotMismatch=!!view&&(String(view.result_id)!==String(detail?.result_id)||String(view.campaign_id)!==String(campaignId)||Number(view.revision)!==Number(detail?.full_field_revision||0));
+  const canEditBase=!!(!snapshotMismatch&&view?.can_edit&&detail?.can_review_information&&!view?.stale);
   const canCompleteImportantSource=(key)=>!!(view?.can_complete_missing&&taskKeys.has(key)&&
     (view?.completable_fields||[]).includes(key)&&
     !present(original(key))&&!present(current(key)));
@@ -182,6 +187,8 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
   };
   const selectedCurrent=field?current(field):'';
   const highImpact=SENSITIVE.has(field);
+  const needsJustification=field==='relevance'||field==='sentiment';
+  const needsBasis=highImpact||needsJustification;
   const baseText=basis==='OTHER'?explanation.trim():
     (REASONS.find(x=>x[0]===basis)?.[1]||'Corrected saved value')+
     (explanation.trim()?' — '+explanation.trim():'');
@@ -191,7 +198,7 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
   const canSave=!!(field&&canEdit(field)&&!busy&&view&&!view.stale&&(
     unavailable?(field!=='relevance'&&field!=='sentiment'&&data[field]?.mode!=='UNAVAILABLE'):
       (proposed.length>0&&!unchanged))&&
-    (!highImpact||baseText.length>=10)&&urlOkay(evidence)&&
+    (!needsBasis||baseText.length>=10)&&(!needsJustification||explanation.trim().length>=10)&&urlOkay(evidence)&&
     (!sourceVerified||evidence.trim().length>0));
 
   function begin(key){
@@ -214,7 +221,7 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
     if(!canSave)return;
     const key=field;
     const text=unavailable?'':proposed;
-    const reason=highImpact?baseText:auditReason(key);
+    const reason=needsBasis?baseText:auditReason(key);
     setBusy(true);setError('');setNotice('');
     try{
       if(key==='relevance'||key==='sentiment'){
@@ -241,7 +248,6 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
         });
       }
       cancel();
-      await reload();
       setNotice(T('Value saved to audit history. Original source is protected.',
         'Nilai disimpan dalam riwayat audit. Sumber asli tetap terlindungi.'));
       onSaved?.(next);
@@ -314,10 +320,12 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
           <p className={'text-sm leading-5 break-words '+(effective?'text-slate-900':'text-slate-400')}
             data-testid={'gate1-effective-'+key}
             title={effective||emptyLabel}>{effective?compact(effective,150):emptyLabel}</p>
-          {data[key]?.basis==='QA_OFFICER_ENRICHMENT'&&<span className="text-[10px] text-slate-500">
-            {T('Officer-adjusted','Disesuaikan petugas')}</span>}
+          {(data[key]?.basis==='QA_OFFICER_ENRICHMENT'||(key==='relevance'&&detail.relevance_basis==='QA_OFFICER_OVERRIDE')||(key==='sentiment'&&detail.sentiment_basis==='QA_OFFICER_OVERRIDE'))&&<div className="text-[10px] text-slate-500">
+            {T('Officer-adjusted','Disesuaikan petugas')} · {data[key]?.verification||T('QA override','Koreksi QA')}
+            <p>{T('Original value','Nilai asli')}: {compact(display(key,original(key)),150)||T('Not provided','Tidak tersedia')}</p></div>}
+          {key==='potential_issue_categories'&&effective&&<p className="text-xs text-amber-900">{data[key]?.basis==='QA_OFFICER_ENRICHMENT'?T('Officer description — not a standardized issue category or legal finding.','Deskripsi petugas — bukan kategori baku atau temuan hukum.'):T('Preliminary signal — requires human verification; not a legal finding.','Sinyal awal — perlu verifikasi manusia; bukan temuan hukum.')}</p>}
           {key==='information_type'&&!effective&&infoSuggestion&&<span className="block text-[11px] text-slate-500">
-            {T('Suggested from saved context','Saran dari konteks tersimpan')}: {infoLabel(infoSuggestion)}
+            {T('Suggested from saved context','Saran dari konteks tersimpan')}: {infoLabel(infoSuggestion)}. {T('Preliminary; verify against original evidence before selecting.','Awal; periksa bukti asli sebelum memilih.')}
           </span>}
         </div>
         {editable&&<button type="button" className="intel-ghost text-xs shrink-0"
@@ -369,14 +377,14 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
             {T('Mark effective value unavailable','Tandai nilai tidak tersedia')}
           </label>
         </details>}
-        {highImpact&&<label className="block text-xs font-semibold">{T('Correction basis','Dasar koreksi')}
+        {needsBasis&&<label className="block text-xs font-semibold">{T('Correction basis','Dasar koreksi')}
           <select value={basis} onChange={e=>setBasis(e.target.value)} className={INPUT}>
-            {REASONS.map(([id,label])=><option key={id} value={id}>{label}</option>)}
+            {REASONS.filter(([id])=>needsJustification||!['CONTEXT_ERROR','OUTSIDE_SCOPE','FICTION_SATIRE','INSUFFICIENT_EVIDENCE'].includes(id)).map(([id,label])=><option key={id} value={id}>{label}</option>)}
           </select>
         </label>}
-        {highImpact&&basis==='OTHER'&&<textarea rows={2} className={INPUT}
+        {(needsJustification||(highImpact&&basis==='OTHER'))&&<label className="block text-xs font-semibold">{T('Officer justification (10+ characters)','Alasan petugas (10+ karakter)')}<textarea rows={2} className={INPUT} data-testid="gate1-officer-justification"
           value={explanation} onChange={e=>setExplanation(e.target.value)}
-          placeholder={T('Short reason (10+ characters)','Alasan singkat (10+ karakter)')}/>}
+          placeholder={T('Short reason (10+ characters)','Alasan singkat (10+ karakter)')}/></label>}
         <details className="text-xs">
           <summary className="cursor-pointer">{T('Supporting reference (optional)','Referensi pendukung (opsional)')}</summary>
           <input type="url" className={INPUT} value={evidence} onChange={e=>setEvidence(e.target.value)}
@@ -439,7 +447,7 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
     </div>
     {error&&<p className="text-xs rounded bg-red-50 border border-red-200 p-2" role="alert">{error}</p>}
     {notice&&<p className="text-xs rounded bg-slate-50 border p-2" role="status">{notice}</p>}
-    {!view?<p className="text-xs border rounded p-3" role="status">{T('Loading current values…','Memuat nilai…')}</p>:<>
+    {!view?<p className="text-xs border rounded p-3" role="status">{error?T('Current values unavailable. Refresh to retry.','Nilai saat ini tidak tersedia. Muat ulang.'):T('Loading current values…','Memuat nilai…')}</p>:snapshotMismatch?<p role="alert" data-testid="gate1-snapshot-mismatch" className="text-xs border rounded p-3">{T('Review snapshot changed. Refresh the page before editing.','Cuplikan tinjauan berubah. Muat ulang halaman sebelum mengubah.')}</p>:<>
       {view.stale&&<p className="text-xs rounded border border-amber-200 bg-amber-50 p-2">{T('The source changed; refresh before editing.','Sumber berubah; muat ulang sebelum mengubah.')}</p>}
       {(view?.missing_review_tasks||[]).length>0&&<p className="text-xs text-amber-800" data-testid="gate1-contextual-hints">
         {T('Some source values may need checking. Empty fields do not automatically require completion.','Beberapa nilai mungkin perlu diperiksa. Bidang kosong tidak selalu wajib dilengkapi.')}</p>}
@@ -497,10 +505,10 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
       {view.secondary_review_required&&view.secondary_review?.status==='PENDING'&&
         <details className="rounded-lg border border-amber-200 p-3" data-testid="gate1-secondary-review">
           <summary className="cursor-pointer text-sm font-medium">
-            {T('One change awaits independent review','Satu perubahan menunggu pemeriksaan independen')}
+            {T('Independent review required','Pemeriksaan independen diperlukan')}
           </summary>
           <p className="text-xs text-slate-600 mt-2">
-            {T('An authorized second officer must review the significant change. Original data remains protected.',
+            {T('An authorized second officer must review the current set of significant changes. Original data remains protected.',
               'Petugas kedua yang berwenang perlu meninjau perubahan penting. Data asli terlindungi.')}
           </p>
           {view.can_secondary_review&&<div className="space-y-2 pt-2">
@@ -537,6 +545,17 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
             {h.reason&&<p className="text-slate-500">{T('Basis','Dasar')}: {h.reason}</p>}
           </div>)}
           {!(view.history||[]).length&&<p>{T('No field changes yet','Belum ada perubahan bidang')}</p>}
+          <div className="border-t pt-2 space-y-2" data-testid="gate1-label-audit-history">
+            <h5 className="font-semibold">{T('Election relevance & sentiment corrections','Koreksi relevansi pemilu & sentimen')}</h5>
+            <button type="button" className="intel-ghost text-xs" disabled={historyBusy} onClick={onLoadHistory}>{historyBusy?T('Loading history…','Memuat riwayat…'):T('Load label correction history','Muat riwayat koreksi label')}</button>
+            {labelHistory&&<>
+              {['relevance','sentiment'].map(key=><div key={key} className="space-y-1"><strong>{TITLE(key)}</strong>
+                {(labelHistory[key+'_history']||[]).filter(x=>x.model_version==='QA_AUDIT_ONLY').map(x=><p key={x.revision} className="break-words">#{x.revision} · {x.previous_value??'—'} → {x.value} · {T('Officer','Petugas')} {x.reviewer_id} · {x.created_at} · {x.reason||''}</p>)}
+                {!(labelHistory[key+'_history']||[]).some(x=>x.model_version==='QA_AUDIT_ONLY')&&<p>{T('No QA label corrections returned','Tidak ada koreksi label QA')}</p>}
+              </div>)}
+              <p>{T('History is limited; original AI versions are retained separately.','Riwayat terbatas; versi AI asli disimpan terpisah.')}</p>
+            </>}
+          </div>
         </div>
       </details>
       {!canEditBase&&<p className="text-xs text-slate-600">{detail?.reason_if_not_actionable||

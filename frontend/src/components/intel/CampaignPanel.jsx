@@ -2,6 +2,9 @@ import {monitoringCampaignSummary} from '@/lib/monitoringCampaignSummary';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import MonitoringTabs from './MonitoringTabs';
+import MonitoringGuide from './MonitoringGuide';
+import BooleanQueryGuide from './BooleanQueryGuide';
+import {topicSuggestion} from '@/lib/projectSearchGuide.mjs';
 import {Trash2,  ExternalLink, ImageOff, Smile, Meh, Frown, CircleHelp } from 'lucide-react';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
 import { base44 } from '@/api/base44Client';
@@ -659,6 +662,7 @@ export default function CampaignPanel({campaignId=null}){
     {!campaignId&&<button type="button" className="rounded-xl border border-[#a52a2f] bg-[#a52a2f] px-5 py-3 text-sm font-semibold text-white hover:bg-[#801b24]" onClick={newCampaign}>＋ Create project</button>}
   </header>
   <MonitoringTabs active="projects"/>
+  {!campaignId&&!creating&&!window.__BAWASLU_DEMO_REPLICA__&&<MonitoringGuide onCreateProject={()=>newCampaign()}/> }
   <nav className="flex flex-wrap items-center gap-x-3 gap-y-2 py-1" aria-label="Monitoring workflow steps">
    {['Set up monitoring','Monitoring Home','Project Dashboard'].map((label,i)=><span key={label} className={'inline-flex items-center gap-2 text-xs '+((creating?i===0:campaignId?i===2:i===1)?'font-bold text-[#9f3033]':'text-[#708394]')}>
     <span className={'grid h-6 w-6 place-items-center rounded-full '+((creating?i===0:campaignId?i===2:i===1)?'bg-[#9f3033] text-white':'bg-[#e3eaee] text-[#708394]')}>{i+1}</span>{label}{i<2&&<span className="ml-2 text-[#a0b1bb]">→</span>}
@@ -670,34 +674,39 @@ export default function CampaignPanel({campaignId=null}){
    <div className="w-full">
     <form className="p-5 sm:p-7 space-y-4" onSubmit={save} aria-label="Project editor">
    <div className="flex items-center justify-between gap-4">
-    <div><h2 id="campaign-modal-title" className="text-xl font-semibold text-[#152c47]">{editing?'Edit monitoring project':'Create a monitoring project'}</h2><p className="text-sm text-[#60768c]">Choose a search type and configure monitoring, then save your project to open its dashboard.</p></div>
+    <div><h2 id="campaign-modal-title" className="text-xl font-semibold text-[#152c47]">{editing?'Edit monitoring project':'Create a monitoring project'}</h2><p className="text-sm text-[#60768c]">Set up what to monitor, choose how to find posts, then review and save. Saving a draft does not start a paid search.</p></div>
     <button type="button" aria-label="Close project editor" className="intel-ghost" disabled={saving} onClick={()=>setCreating(false)}>✕</button>
    </div>
    <div className="grid gap-3 md:grid-cols-2">
-    <label className="text-sm md:col-span-2">Project name *<input className="intel-input mt-1" value={form.name} maxLength={255} required onChange={e=>set('name',e.target.value)}/></label>
+    <div className="md:col-span-2 space-y-1"><h3 className="font-semibold">1. What do you want to monitor?</h3><label className="block text-sm">Project name *<input className="intel-input mt-1 w-full" placeholder="e.g. Politik Uang, Apple or BAWASLU" value={form.name} maxLength={255} required onChange={e=>set('name',e.target.value)}/></label><p className="text-xs text-slate-500">Give this topic a recognizable name so you can find it again later.</p></div>
     <div className="md:col-span-2 space-y-2" data-testid="project-creation-search-modes">
-     <p className="text-sm font-medium">Monitoring search type</p>
+     <h3 className="font-semibold">2. How would you like to search?</h3><p className="text-sm text-slate-600">Choose simple keywords or write your own Boolean expression.</p>
      <div className="flex flex-wrap gap-2" role="group" aria-label="Project search type">
-      <button type="button" aria-pressed={form.search_mode==='KEYWORDS'} onClick={()=>set('search_mode','KEYWORDS')} className={form.search_mode==='KEYWORDS'?'intel-button text-sm':'intel-ghost text-sm'}>Keyword Search (Standard)</button>
-      <button type="button" aria-pressed={form.search_mode==='BOOLEAN'} onClick={()=>set('search_mode','BOOLEAN')} className={form.search_mode==='BOOLEAN'?'intel-button text-sm':'intel-ghost text-sm'}>Boolean Search</button>
+      <button type="button" aria-pressed={form.search_mode==='KEYWORDS'} onClick={()=>set('search_mode','KEYWORDS')} className={form.search_mode==='KEYWORDS'?'intel-button text-sm':'intel-ghost text-sm'}>Simple Search (Keywords)</button>
+      <button type="button" aria-pressed={form.search_mode==='BOOLEAN'} onClick={()=>set('search_mode','BOOLEAN')} className={form.search_mode==='BOOLEAN'?'intel-button text-sm':'intel-ghost text-sm'}>Advanced Search (Boolean)</button>
      </div>
+     <p className="text-xs text-slate-600">{form.search_mode==='KEYWORDS'?'Recommended if you are new: add the words or phrases you want to find.':'Use AND, OR and NOT to refine the search. Write an expression directly or use the optional builder.'}</p>
     </div>
     {form.search_mode==='BOOLEAN'
-     ?<div className="md:col-span-2 space-y-1">
+     ?<div className="md:col-span-2 space-y-3">
+       <BooleanQueryGuide onApply={value=>set('boolean_query',value)} currentExpression={form.boolean_query}/>
        <label className="block text-sm font-medium">Boolean expression *<textarea data-testid="project-boolean-expression" rows={3} className="intel-input mt-1 w-full font-mono text-sm" maxLength={512} required value={form.boolean_query} onChange={e=>set('boolean_query',e.target.value)} placeholder={'Gibran AND (ijazah OR pendidikan) AND NOT hoaks'}/></label>
        <p className="text-xs text-slate-500">Use AND, OR, NOT, exact phrases in quotation marks, and parentheses. The expression is saved with the project and filters retrieved posts. Provider coverage may vary; collection requires confirmation.</p>
        {booleanFormError&&<p role="alert" className="text-xs text-red-700">{booleanFormError}</p>}
       </div>
      :<>
+      <div className="md:col-span-2 space-y-2"><p className="text-xs text-slate-600">Main keywords define the topic. Secondary keywords broaden or refine the search according to the existing matching rules; excluded keywords filter unwanted content.</p>{topicSuggestion(form.name,form.primary_keywords)&&<button type="button" className="intel-ghost text-xs" disabled={form.primary_keywords.length>=30} onClick={()=>set('primary_keywords',[...form.primary_keywords,topicSuggestion(form.name,form.primary_keywords)])}>Use project name as a keyword: {form.name.trim()}</button>}</div>
       <KeywordTags label="Main keywords" required items={form.primary_keywords} onChange={tags=>set('primary_keywords',tags)} />
       <KeywordTags label="Secondary keywords" items={form.secondary_keywords} onChange={tags=>set('secondary_keywords',tags)} />
       <KeywordTags label="Excluded keywords" items={form.excluded_keywords} onChange={tags=>set('excluded_keywords',tags)}/>
      </>}
+    <div className="md:col-span-2"><h3 className="font-semibold">3. When should monitoring begin?</h3><p className="text-xs text-slate-500">Set a start date if needed. Review available collection options before starting a paid search.</p></div>
     <label className="text-sm">Start date<input className="intel-input mt-1" type="date" value={form.date_from} onChange={e=>set('date_from',e.target.value)}/></label>
    </div>
    <label className="block text-sm">Description<textarea rows={2} className="intel-input mt-1 w-full" value={form.description} onChange={e=>set('description',e.target.value)}/></label>
    {editing&&form.search_mode==='KEYWORDS'&&(form.primary_keywords.length>30||form.secondary_keywords.length>30||form.excluded_keywords.length>30)&&<p className="text-xs text-amber-800">Legacy imported keywords are preserved when unchanged. You can save the project description without deleting them; newly modified keyword lists must meet the 30-keyword limit.</p>}
    {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
+   <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1"><h3 className="font-semibold">4. Review and save</h3><p className="text-sm text-slate-600">{form.name.trim()||'Untitled project'} · {form.search_mode==='BOOLEAN'?'Advanced Search':'Simple Search'}</p><p className="text-xs break-words text-slate-600">{form.search_mode==='BOOLEAN'?form.boolean_query:form.primary_keywords.join(', ')||'No main keywords added yet'}</p><p className="text-xs text-slate-500">Save your draft first. You can then review the collection scope and estimated credits before starting.</p></div>
    <div className="flex gap-2"><button className="intel-button" disabled={saving||(form.search_mode==='BOOLEAN'?(!form.boolean_query.trim()||Boolean(booleanFormError)):!form.primary_keywords.length)}>{saving?'Saving…':'Save Draft'}</button>
     <button type="button" className="intel-ghost" disabled={saving} onClick={()=>setCreating(false)}>Cancel</button></div>
     </form>
@@ -724,7 +733,7 @@ export default function CampaignPanel({campaignId=null}){
         if(activationSaved&&String(activationSaved.campaign_id)===String(c.id)){
          setDiscoverCampaign(c);setDiscoverPreview(null);setDiscoverRun({run_id:activationSaved.run_id,status:'RUNNING',stage:'COLLECTING'});setDiscoverError('');
         }else checkDiscover(c)
-       }}>Activate</button><button type="button" className="intel-ghost" onClick={()=>editCampaign(c)}>Edit</button><button type="button" className="intel-ghost border-red-200 text-red-700 hover:bg-red-50" aria-label={"Remove project "+c.name} title={"Remove project "+c.name} disabled={saving} onClick={()=>removeCampaign(c)}><Trash2 size={16}/></button>{c.status==='DRAFT'&&<button type="button" className="intel-ghost" disabled={saving} onClick={()=>pause(c)}>Pause</button>}{c.status==='PAUSED'&&<button type="button" className="intel-ghost" disabled={saving} onClick={()=>resumeProject(c)}>Resume project</button>}</div>
+       }}>Start Monitoring</button><button type="button" className="intel-ghost" onClick={()=>editCampaign(c)}>Edit</button><button type="button" className="intel-ghost border-red-200 text-red-700 hover:bg-red-50" aria-label={"Remove project "+c.name} title={"Remove project "+c.name} disabled={saving} onClick={()=>removeCampaign(c)}><Trash2 size={16}/></button>{c.status==='DRAFT'&&<button type="button" className="intel-ghost" disabled={saving} onClick={()=>pause(c)}>Pause</button>}{c.status==='PAUSED'&&<button type="button" className="intel-ghost" disabled={saving} onClick={()=>resumeProject(c)}>Resume project</button>}</div>
      </article>)}{discoverCampaign&&<AssessmentProgressDialog
   title={'Activate · '+discoverCampaign.name}
   preview={discoverPreview} run={discoverRun} error={discoverError} loading={discoverBusy} previewLoading={discoverPreviewBusy}
@@ -738,9 +747,9 @@ export default function CampaignPanel({campaignId=null}){
     setDiscoverCampaign(null);setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');
   }}
   booleanExpression={discoverCampaign.search_mode==='BOOLEAN'?discoverCampaign.boolean_query:''}
- />}{!visible.length&&<p className="rounded-xl border border-dashed border-[#bcd0d5] p-8 text-center text-sm text-[#60768c]">No projects match your search.</p>}</div>}
+ />}{!visible.length&&<p className="rounded-xl border border-dashed border-[#bcd0d5] p-8 text-center text-sm text-[#60768c]">{campaigns.length?'No projects match your search. Try a different name.':'No projects yet. Create a project to start discovering public conversations.'}</p>}</div>}
    </section>
-   <section className="rounded-xl border border-[#c7e5dc] bg-[#fcf5f4] p-5"><div className="flex flex-wrap items-center justify-between gap-4"><div><h3 className="font-semibold text-[#19324a]">New here? Start with a project.</h3><p className="mt-2 text-xs text-[#60768c]">Create a project using keywords or Boolean Search, then open its dashboard to explore saved posts.</p></div><button type="button" className="rounded-lg bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white" onClick={newCampaign}>＋ Create a project</button></div></section>
+   {window.__BAWASLU_DEMO_REPLICA__&&<section className="rounded-xl border border-[#c7e5dc] bg-[#fcf5f4] p-5"><div className="flex flex-wrap items-center justify-between gap-4"><div><h3 className="font-semibold text-[#19324a]">New here? Start with a project.</h3><p className="mt-2 text-xs text-[#60768c]">Create a project using keywords or Boolean Search, then open its dashboard to explore saved posts.</p></div><button type="button" className="rounded-lg bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white" onClick={newCampaign}>＋ Create a project</button></div></section>}
   </section>}
   {campaignId&&selected&&!creating&&<div className="v10-detail space-y-4">
    <button type="button" className="intel-ghost" onClick={()=>navigate("/social-listening?tab=campaigns")}>← Back to projects</button>
@@ -821,7 +830,7 @@ export default function CampaignPanel({campaignId=null}){
     {humanVerifiedResult&&<p className="mt-2 font-semibold text-teal-900" role="status">Imported: {humanVerifiedResult.inserted} new sources, {humanVerifiedResult.already_present} already present; {humanVerifiedResult.saved_human_assessments} human assessments saved. {humanVerifiedResult.relevant} Relevant / {humanVerifiedResult.irrelevant} Irrelevant.</p>}
     {humanVerifiedError&&<p role="alert" className="mt-2 text-red-700">{humanVerifiedError}</p>}
    </details>
-   <nav className="flex flex-wrap border-b border-[#dce5ed] gap-2 mt-3" aria-label="Selected project sections">{[['overview','Overview'],['posts','Captured Posts'],...(window.__BAWASLU_DEMO_REPLICA__?[['watchlist','Candidate Tracking']]:[])].map(([id,label])=><button type="button" key={id} className={'px-4 py-3 border-b-[3px] text-sm font-semibold '+(campaignSection===id?'text-[#087564] border-[#0d8a73] bg-[#f0faf6]':'text-[#627b8a] border-transparent')} onClick={()=>setCampaignSection(id)}>{label}</button>)}</nav>
+   <nav className="flex flex-wrap border-b border-[#dce5ed] gap-2 mt-3" aria-label="Selected project sections">{[['overview','Overview'],['posts','Collected Posts'],...(window.__BAWASLU_DEMO_REPLICA__?[['watchlist','Candidate Tracking']]:[])].map(([id,label])=><button type="button" key={id} className={'px-4 py-3 border-b-[3px] text-sm font-semibold '+(campaignSection===id?'text-[#087564] border-[#0d8a73] bg-[#f0faf6]':'text-[#627b8a] border-transparent')} onClick={()=>setCampaignSection(id)}>{label}</button>)}</nav>
     {campaignSection==='posts'&&<CapturedPostList key={selected.id} campaignId={selected.id} initialSearchMode={selected.search_mode==='BOOLEAN'?'boolean':'standard'} showModeTabs={true} refreshKey={authorRefreshKey}
       onSentimentCorrected={()=>refreshSentimentViews().catch(e=>
        setDashboardError(e.response?.data?.detail||e.message||'Sentiment was saved but dashboard refresh failed'))}/>}
@@ -849,16 +858,16 @@ export default function CampaignPanel({campaignId=null}){
    {!evidenceLoading&&!dashboard&&<div className="intel-card p-4 flex flex-wrap items-center gap-3" role="status"><span className="text-sm text-amber-800">Dashboard analytics could not load. Project data is still available.</span><button type="button" className="intel-button text-xs" onClick={async()=>{setDashboardError('');setEvidenceLoading(true);try{const response=await base44.functions.invoke('socialListening',{action:'campaignDashboard',id:selected.id,data:{date_from:analyticsFrom,date_to:analyticsTo,keyword:appliedKeyword}});setDashboard(response.data)}catch(e){setDashboardError(e.response?.data?.detail||e.message||'Dashboard request failed')}finally{setEvidenceLoading(false)}}}>Retry dashboard</button></div>}
 
    {campaignSection==='overview'&&dashboard&&<section aria-label="Project monitoring dashboard" data-active-campaign-tab={campaignSection} className="rounded-[13px] border border-[#dce5ed] bg-white p-5 space-y-4">
-    <h4 className="text-lg font-semibold text-[#19324a]">Monitoring dashboard</h4><p className="text-sm text-[#60768c]">Review the overall conversation here. Open Captured Posts to inspect original evidence.</p>
+    <h4 className="text-lg font-semibold text-[#19324a]">Monitoring dashboard</h4><p className="text-sm text-[#60768c]">See how much conversation has been collected, how people are reacting and which topics are emerging. Open Collected Posts to inspect the original evidence.</p>
     {String(selected?.id)==='1'&&<div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 p-3"><button type="button" className="intel-button" disabled={allBusy} onClick={()=>launchAssessAll(true)}>{allBusy?'Preparing…':'Assess imported ZocialEye posts with AI'}</button><span className="text-xs text-slate-600">434 imported records · reviewable AI classifications · token charges may apply · daily budget limits enforced</span></div>}
     {allError&&<p role="alert" className="text-sm text-red-700">{allError}</p>}
 {appliedKeyword&&<p className="text-xs font-medium text-teal-700">Showing results containing: “{appliedKeyword}”</p>}
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <section className="rounded-lg border p-4 space-y-2" aria-label="Social Listening statistics"><h5 className="font-semibold text-teal-700">Statistics</h5><div className="grid grid-cols-2 xl:grid-cols-4 gap-2">{[['Messages',dashboard.statistics?.messages],['Engagements',dashboard.statistics?.engagement],['Accounts',dashboard.statistics?.accounts],['Views',dashboard.statistics?.views]].map(([label,value])=><div key={label} className="min-w-0 rounded-lg border px-2 py-3 text-center"><strong className="block text-lg font-semibold tabular-nums">{Number(value||0).toLocaleString()}</strong><p className="break-words text-[10px] leading-tight text-slate-500">{label}</p></div>)}</div><SentimentBar values={dashboard.sentiment}/></section>
+      <section className="rounded-lg border p-4 space-y-2" aria-label="Social Listening statistics"><h5 className="font-semibold text-teal-700">Statistics</h5><p className="text-xs text-slate-600">Understand the volume, reach and reactions of collected content. Sentiment is an assessment, not a verified fact.</p><div className="grid grid-cols-2 xl:grid-cols-4 gap-2">{[['Messages',dashboard.statistics?.messages],['Engagements',dashboard.statistics?.engagement],['Accounts',dashboard.statistics?.accounts],['Views',dashboard.statistics?.views]].map(([label,value])=><div key={label} className="min-w-0 rounded-lg border px-2 py-3 text-center"><strong className="block text-lg font-semibold tabular-nums">{Number(value||0).toLocaleString()}</strong><p className="break-words text-[10px] leading-tight text-slate-500">{label}</p></div>)}</div><SentimentBar values={dashboard.sentiment}/></section>
 
-      <section className="rounded-lg border p-4 space-y-2" aria-label="Channel distribution"><h5 className="font-semibold">Channel distribution</h5><ChannelDonut values={dashboard.platforms}/></section>
+      <section className="rounded-lg border p-4 space-y-2" aria-label="Channel distribution"><h5 className="font-semibold">Channel distribution</h5><p className="text-xs text-slate-600">See which sources contribute the most collected posts.</p><ChannelDonut values={dashboard.platforms}/></section>
       <section className="min-w-0 rounded-lg border p-4 space-y-3 lg:col-span-2" aria-label="Project trend by platform">
-<div className="flex flex-wrap items-center justify-between gap-2"><h5 className="font-semibold">Social Listening by platform</h5><div className="flex flex-wrap gap-1" role="group" aria-label="Trend date range">{[['7','7D'],['30','30D'],['90','90D'],['all','All']].map(([days,label])=><button key={days} type="button" aria-pressed={trendDays===days} className={trendDays===days?'intel-button text-xs':'intel-ghost text-xs'} onClick={()=>setTrendDays(days)}>{label}</button>)}</div></div>
+<div className="flex flex-wrap items-center justify-between gap-2"><h5 className="font-semibold">Conversation activity by platform</h5><div className="flex flex-wrap gap-1" role="group" aria-label="Trend date range">{[['7','7D'],['30','30D'],['90','90D'],['all','All']].map(([days,label])=><button key={days} type="button" aria-pressed={trendDays===days} className={trendDays===days?'intel-button text-xs':'intel-ghost text-xs'} onClick={()=>setTrendDays(days)}>{label}</button>)}</div></div>
 <div className="flex gap-2" role="group" aria-label="Trend metric">{['posts','engagement','views'].map(k=><button key={k} type="button" aria-pressed={trendMetric===k} className={trendMetric===k?'intel-button':'intel-ghost'} onClick={()=>setTrendMetric(k)}>{k==='posts'?'Posts':k==='engagement'?'Engagement':'Views'}</button>)}</div>
 {trendChartData.length?<div className="h-80 w-full min-w-0 lg:h-96" role="img" aria-label={trendMetric+' trend by platform'}><ResponsiveContainer width="100%" height="100%">
 <LineChart data={trendChartData} onClick={point=>{if(point?.activeLabel)openChartDate(String(point.activeLabel))}} margin={{top:12,right:14,left:-18,bottom:12}}>

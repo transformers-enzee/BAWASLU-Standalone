@@ -336,3 +336,40 @@ def test_production_reservation_uses_requested_delivery_size(monkeypatch):
     assert state['monthly_reserved']==5000 and state['storage_reserved']==5000
     assert state['monthly_remaining']==5000
     db.close()
+
+
+def test_production_search_depth_bound_to_confirmed_plan():
+    db=SessionLocal();c=new_campaign(db)
+    default,sig=prism_discover.body_for(db,c,production=True)
+    assert default['pages_per_platform']==3 and default['depth']=='deep' and 'max_credits' not in default
+    maximum,sig2=prism_discover.body_for(db,c,production=True,search_pages=10)
+    assert maximum['pages_per_platform']==10 and sig!=sig2
+    assert maximum['groups']==default['groups']
+    for v in (0,11,True,'3'):
+        with pytest.raises(ValueError):prism_discover.body_for(db,c,production=True,search_pages=v)
+    db.close()
+
+
+def test_production_depth_preview_and_confirmation_guard(monkeypatch):
+    db=SessionLocal();c=new_campaign(db)
+    monkeypatch.setattr(prism_discover,'campaign',lambda db,p,cid,write=False:c)
+    monkeypatch.setattr(prism_discover,'allowed',lambda p,c:True)
+    calls=[]
+    def provider(method,url,body=None,timeout=50):
+        assert body.get('dry_run') is True
+        calls.append(body)
+        return {'valid':True,'suggested_max_credits':123},{}
+    monkeypatch.setattr(prism_discover,'call',provider)
+    preview=prism_discover.action(db,{},'campaignDiscoverPreview',{'production_collection':True,'search_pages':5},c.id)
+    assert preview['search_pages']==5 and preview['credit_cap']==123
+    data={'production_collection':True,'search_pages':5,'signature':preview['signature'],
+          'confirm_cost':True,'confirmed_credit_estimate':123}
+    with pytest.raises(ValueError,match='free credit preview'):
+        prism_discover.action(db,{},'campaignDiscoverStart',{**data,'search_pages':10},c.id)
+    with pytest.raises(ValueError,match='credit estimate changed'):
+        prism_discover.action(db,{},'campaignDiscoverStart',{**data,'confirmed_credit_estimate':122},c.id)
+    assert prism_discover.action(db,{},'campaignDiscoverStart',data,c.id)['started']
+    run=db.query(SocialListeningRun).one()
+    assert json.loads(run.query_json)['body']['pages_per_platform']==5
+    assert all(x['dry_run'] for x in calls)
+    db.close()

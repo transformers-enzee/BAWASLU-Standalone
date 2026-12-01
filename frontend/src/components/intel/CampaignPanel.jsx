@@ -160,9 +160,9 @@ export default function CampaignPanel({campaignId=null}){
   return ()=>{active=false;clearInterval(timer)};
  },[discoverRun?.run_id,discoverRun?.stage,discoverCampaign?.id]);
 
- async function checkDiscover(c){
+ async function checkDiscover(c,searchPages=3){
    setDiscoverCampaign(c);setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');setDiscoverPreviewBusy(true);
-   try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverPreview',id:c.id,data:{production_collection:true}});
+   try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverPreview',id:c.id,data:{production_collection:true,search_pages:searchPages}});
      if(r.data.active_run_id){setDiscoverRun({run_id:r.data.active_run_id,status:'RUNNING',stage:'COLLECTING'});return}
      setDiscoverPreview(r.data)}
    catch(e){setDiscoverError(e.response?.data?.detail||e.message||'Project readiness check failed')}
@@ -183,7 +183,7 @@ export default function CampaignPanel({campaignId=null}){
    if(discoverPreview.prior_collection_ack_required&&!window.confirm('A previous collection can be recovered or its charge is uncertain. Check the project dashboard first. Starting a new collection can incur additional charges. Continue?'))return;
    setDiscoverBusy(true);setDiscoverError('');
    try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverStart',id:discoverCampaign.id,
-      data:{confirm_cost:true,signature:discoverPreview.signature,production_collection:true,confirmed_credit_estimate:discoverPreview.credit_cap,acknowledge_prior_collection:!!discoverPreview.prior_collection_ack_required}});setDiscoverRun({...r.data,stage:'COLLECTING'});
+      data:{confirm_cost:true,signature:discoverPreview.signature,production_collection:true,search_pages:discoverPreview.search_pages,confirmed_credit_estimate:discoverPreview.credit_cap,acknowledge_prior_collection:!!discoverPreview.prior_collection_ack_required}});setDiscoverRun({...r.data,stage:'COLLECTING'});
       const saved={run_id:r.data.run_id,campaign_id:discoverCampaign.id};
       window.localStorage.setItem('bawaslu-active-discover-run',JSON.stringify(saved));
       setActivationSaved(saved)}
@@ -739,6 +739,7 @@ export default function CampaignPanel({campaignId=null}){
   preview={discoverPreview} run={discoverRun} error={discoverError} loading={discoverBusy} previewLoading={discoverPreviewBusy}
 
   onConfirm={discoverPreview?.paid_collection_blocked?null:launchDiscover} onReuse={reuseDiscover} onRefresh={()=>refreshDiscover()}
+  onSearchPages={pages=>checkDiscover(discoverCampaign,pages)}
   onResume={()=>resumeAssessment(discoverRun,discoverCampaign)}
   onClose={()=>{
     if(['COMPLETED','NO_NEW_POSTS','FAILED'].includes(discoverRun?.stage)){
@@ -776,10 +777,12 @@ export default function CampaignPanel({campaignId=null}){
    {latestPrismCollection&&<section className="rounded-lg border border-amber-200 bg-amber-50/50 p-4 text-sm space-y-2" aria-label="Latest SocialCrawl collection outcome" data-testid="prism-latest-collection-outcome">
     <strong>Latest SocialCrawl collection · Run #{latestPrismCollection.run_id} · {latestPrismCollection.status}</strong>
     <div className="flex flex-wrap gap-4 text-xs">
-     <span><strong>{latestPrismCollection.provider_candidate_rows??latestPrismCollection.newly_saved_source_rows??'Unknown'}</strong> {latestPrismCollection.counts_basis==='legacy_new_source_rows_only'?'new source rows saved':'unique provider candidates'}</span>
+     <span><strong>{latestPrismCollection.provider_candidate_rows??latestPrismCollection.newly_saved_source_rows??'Unknown'}</strong> {latestPrismCollection.counts_basis==='legacy_new_source_rows_only'?'new source rows saved':latestPrismCollection.unique_candidates_exact===true?'unique provider candidates':'screened candidate occurrences'}</span>
      <span><strong>{latestPrismCollection.matched}</strong> accepted into project</span>
      <span><strong>{latestPrismCollection.credits_used}</strong> SocialCrawl credits charged</span>
     </div>
+    {latestPrismCollection.search_pages!=null&&<p className="text-xs">Search depth: up to {latestPrismCollection.search_pages} pages per platform and search term. {latestPrismCollection.provider_stop_reason?`Provider stopped: ${latestPrismCollection.provider_stop_reason}.`:''}</p>}
+    {latestPrismCollection.duplicate_candidate_occurrences>0&&<p className="text-xs">Repeated source occurrences: {latestPrismCollection.duplicate_candidate_occurrences}; excluded from unique counts for newly tracked exports.</p>}
     {latestPrismCollection.provider_diagnostics&&<details className="text-xs"><summary>Collection diagnostics</summary><p>Provider collected {latestPrismCollection.provider_diagnostics.collected??'Unknown'}; retained {latestPrismCollection.provider_diagnostics.kept??'Unknown'} before delivery.</p></details>}
     {latestPrismCollection.provider_candidate_rows!=null&&<p className="text-xs">Filtered by search rules: {latestPrismCollection.excluded_by_search??latestPrismCollection.excluded_by_boolean??0}. Provider candidates are not guaranteed to cover all relevant posts.</p>}
     {latestPrismCollection.excluded_by_publication_date>0&&<p className="text-xs text-amber-900">{latestPrismCollection.excluded_by_publication_date} candidates lacked a verified publication date within the requested range.</p>}

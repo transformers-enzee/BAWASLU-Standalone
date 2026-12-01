@@ -18,6 +18,14 @@ CANDIDATE_CAP=300
 # Provider documents up to 5,000 kept rows per group in background requests;
 # all kept posts remain readable even beyond the requested delivery size.
 PRODUCTION_DELIVERY_SIZE=5000
+PRODUCTION_SEARCH_PAGES=3
+
+def production_search_pages(value=None):
+    if value is None:
+        value=PRODUCTION_SEARCH_PAGES
+    if type(value) is not int or not 1<=value<=10:
+        raise ValueError('Search depth must be 1–10 pages per platform and keyword')
+    return value
 MAPPING={'twitter-ai-search':'twitter','online_news':'news','instagram':'instagram',
          'twitter':'twitter','facebook':'facebook','youtube':'youtube','tiktok':'tiktok',
          'threads':'threads','reddit':'reddit'}
@@ -59,7 +67,7 @@ def ensure_no_active_collection(db,cid,exclude_run_id=None):
     if active:raise ValueError('Discover or legacy collection run already active; review its status before changing this project')
 
 
-def body_for(db,c,max_credits=None,platform_mode=None,retrieval_strategy=None,production=False):
+def body_for(db,c,max_credits=None,platform_mode=None,retrieval_strategy=None,production=False,search_pages=None):
     search=decode_project_query(c.primary_keywords_json)
     boolean_mode=search['search_mode']=='BOOLEAN'
     default_cap=100
@@ -106,7 +114,7 @@ def body_for(db,c,max_credits=None,platform_mode=None,retrieval_strategy=None,pr
         params.update(since=since.isoformat(),until=until.isoformat())
     if production:
         params.pop('max_credits',None)
-        params.update(limit=PRODUCTION_DELIVERY_SIZE,depth='deep')
+        params.update(limit=PRODUCTION_DELIVERY_SIZE,depth='deep',pages_per_platform=production_search_pages(search_pages))
     signature=snapshot_signature({'body':params,'configuration':search_snapshot(c)})
     prior=(db.query(SocialListeningRun).join(CampaignRun,CampaignRun.social_listening_run_id==SocialListeningRun.id)
         .filter(CampaignRun.campaign_id==c.id,SocialListeningRun.provider=='SOCIALCRAWL_PRISM',
@@ -120,6 +128,8 @@ def body_for(db,c,max_credits=None,platform_mode=None,retrieval_strategy=None,pr
     return params,snapshot_signature({'plan_signature':signature,'watermark':params.get('since_watermark')})
 
 def estimated_credit_allowance(info):
+    if info.get('valid') is False or info.get('refusal'):
+        raise ValueError('Provider rejected the collection plan; review search configuration before retrying')
     value=info.get('suggested_max_credits') or ((info.get('estimate') or {}).get('credits') or {}).get('max')
     if type(value) is not int or value<1:raise ValueError('Provider did not supply a full-run credit estimate; no paid request was submitted')
     return value
@@ -233,7 +243,7 @@ def delivery_coverage(status,meta):
     if meta.get('submission_uncertain'):return 'SUBMISSION_UNCERTAIN'
     if meta.get('full_export_complete'):
         if status!='COMPLETED':return 'PROVIDER_PARTIAL'
-        if meta.get('provider_limit_reached'):return 'PROVIDER_LIMIT_POSSIBLE'
+        if meta.get('provider_limit_reached') or meta.get('provider_stop_reason')=='max_credits':return 'PROVIDER_LIMIT_POSSIBLE'
         return 'DELIVERED_EXPORT_COMPLETE'
     if meta.get('export_incomplete') or meta.get('full_export_cursor') or status=='PARTIAL':
         return 'EXPORT_INCOMPLETE'
@@ -278,6 +288,11 @@ def latest_collection_outcome(db,c,params=None):
         'provider_candidate_rows':diag.get('unique_candidates'),
         'provider_returned_rows':diag.get('raw_provider_items'),
         'export_pages_committed':len(meta.get('full_export_cursor_history') or []),
+        'search_pages':previous_body.get('pages_per_platform',1),
+        'provider_stop_reason':meta.get('provider_stop_reason'),
+        'candidate_occurrences':diag.get('candidate_occurrences'),
+        'duplicate_candidate_occurrences':diag.get('duplicate_candidate_occurrences'),
+        'unique_candidates_exact':diag.get('unique_candidates_exact'),
         'newly_saved_source_rows':newly_saved,
         'excluded_by_boolean':diag.get('excluded_by_boolean'),
         'excluded_by_search':diag.get('excluded_by_search',diag.get('excluded_by_boolean')),
@@ -410,7 +425,7 @@ def action(db,p,verb,data,cid):
         ensure_no_active_collection(db,c.id)
     search=decode_project_query(c.primary_keywords_json)
     production=(data or {}).get('production_collection') is True
-    params,sig=body_for(db,c,(data or {}).get('max_credits'),(data or {}).get('platform_mode'),(data or {}).get('retrieval_strategy'),production)
+    params,sig=body_for(db,c,(data or {}).get('max_credits'),(data or {}).get('platform_mode'),(data or {}).get('retrieval_strategy'),production,(data or {}).get('search_pages'))
     last=latest_collection_outcome(db,c,params)
     from .legacy_collection_guard import view as legacy_view
     legacy_batch=legacy_view(db,c)
@@ -437,6 +452,7 @@ def action(db,p,verb,data,cid):
             'provider_contains':params.get('contains',''),
             'provider_exclude_terms':params['groups'][0].get('exclude_terms',[]),
             'provider_plan':plan,'last_run':last,
+            'search_pages':params.get('pages_per_platform',1),
             'zero_yield_ack_required':False,
             'keywords_total':len(search['retrieval_terms']),
             'search_mode':search['search_mode'],
@@ -572,13 +588,13 @@ def store(db,run,c,items,full_assessment=False,commit=True):
     # SessionLocal uses autoflush=False. Deduplicate the provider's results
     # before inserting assessments; a query inside the loop cannot see pending
     # EvidenceAssessment rows and used to violate uq_evidence_assessment_version.
-    def kind(value):
-        value=str(value or 'post').casefold()
-        return 'comment' if 'comment' in value or 'reply' in value else 'post'
-    by_id={(str(x.platform).casefold(),kind(x.content_type),str(x.provider_result_id)):x for x in existing}
-    by_url={(str(x.platform).casefold(),str(x.canonical_url)):x for x in existing if x.canonical_url and kind(x.content_type)=='post'}
+    from .collection_identity_v13 import source_keys,index_rows,pick
+    identity_index=index_rows(existing)
     pairs=[]
     seen_result_ids=set()
+    prior_screened=set(run_meta.get('full_export_screened_ids') or []) if full_collection else set()
+    exact_unique=not full_collection or not run_meta.get('full_export_started') or 'full_export_screened_ids' in run_meta and (run_meta.get('collection_diagnostics') or {}).get('unique_candidates_exact') is True
+    duplicate_occurrences=0
     scope_skipped=0
     from .socialcrawl import _result_in_scope
     province=getattr(c,'province','') or '';regency=getattr(c,'regency_city','') or ''
@@ -587,10 +603,8 @@ def store(db,run,c,items,full_assessment=False,commit=True):
     for raw in kept:
         source_id=str(raw['id'])[:255];platform=str(raw['platform'])[:100]
         url=str(raw.get('url') or '')[:2000]
-        row_kind=kind(raw.get('media_type') or raw.get('record_type'))
-        id_key=(platform.casefold(),row_kind,source_id)
-        url_key=(platform.casefold(),url)
-        row=by_id.get(id_key) or (by_url.get(url_key) if url and row_kind=='post' else None)
+        keys=source_keys('SOCIALCRAWL_PRISM',platform,raw.get('media_type') or raw.get('record_type'),source_id,url)
+        row=pick(identity_index,keys)
         if row is not None and province and row.run_id!=run.id:
             if row.run_id not in scope_cache:scope_cache[row.run_id]=_result_in_scope(db,scope_principal,row)
             if not scope_cache[row.run_id]:
@@ -620,11 +634,12 @@ def store(db,run,c,items,full_assessment=False,commit=True):
                        'matched_keywords':raw.get('matched_keywords')})[:3000],
                 content_fingerprint=hashlib.sha256((platform+'|'+url+'|'+txt).encode()).hexdigest())
             db.add(row);db.flush()
-        by_id[id_key]=row
-        if url and row_kind=='post':by_url[url_key]=row
-        if row.id not in seen_result_ids:
-            pairs.append((row,raw))
-            seen_result_ids.add(row.id)
+        for key in keys:identity_index.setdefault(key,row)
+        if row.id in seen_result_ids or row.id in prior_screened:
+            duplicate_occurrences+=1
+            continue
+        pairs.append((row,raw))
+        seen_result_ids.add(row.id)
     result_ids=[r.id for r,_ in pairs]
     links={x[0] for x in db.query(CampaignEvidence.result_id).filter(
         CampaignEvidence.campaign_id==c.id,
@@ -695,8 +710,8 @@ def store(db,run,c,items,full_assessment=False,commit=True):
     meta['assessment_result_ids']=list(dict.fromkeys(prior_ids+accepted_ids)) if full_collection else accepted_ids
     if full_collection:
         from .models import AIAssessmentJob
-        prior_set=set(prior_ids)
-        pending=[rid for rid in accepted_ids if rid not in prior_set]
+        # Reconcile jobs for every accepted ID, including a historical link with a missing job.
+        pending=accepted_ids
         existing_jobs={j.result_id for j in db.query(AIAssessmentJob).filter(AIAssessmentJob.campaign_id==c.id,AIAssessmentJob.result_id.in_(pending)).all()} if pending else set()
         for rid in pending:
             if rid not in existing_jobs:db.add(AIAssessmentJob(campaign_id=c.id,result_id=rid,state='PENDING',attempts=0))
@@ -706,6 +721,9 @@ def store(db,run,c,items,full_assessment=False,commit=True):
         'raw_provider_items':len(items),
         'considered_items':len(kept),
         'unique_candidates':len(pairs),
+        'unique_candidates_exact':exact_unique,
+        'candidate_occurrences':len(pairs)+duplicate_occurrences,
+        'duplicate_candidate_occurrences':duplicate_occurrences,
         'accepted_boolean_matches':len(accepted_ids),
         'excluded_by_boolean':rejected if boolean_mode else 0,
         'excluded_by_search':rejected,
@@ -725,13 +743,14 @@ def store(db,run,c,items,full_assessment=False,commit=True):
     if full_collection:
         diag=meta['collection_diagnostics']
         if meta.get('full_export_started'):
-            for key in ('raw_provider_items','considered_items','unique_candidates','excluded_by_boolean','excluded_by_search','excluded_by_publication_date','scope_incompatible_reused_rows','new_evidence_links'):
+            for key in ('raw_provider_items','considered_items','unique_candidates','candidate_occurrences','duplicate_candidate_occurrences','excluded_by_boolean','excluded_by_search','excluded_by_publication_date','scope_incompatible_reused_rows','new_evidence_links'):
                 diag[key]+=int(previous.get(key) or 0)
             diag['candidate_platforms']=dict(_Counter(previous.get('candidate_platforms') or {})+_Counter(diag['candidate_platforms']))
         else:diag['new_evidence_links']+=int(previous.get('new_evidence_links') or 0)
         diag['accepted_boolean_matches']=len(meta['assessment_result_ids'])
         diag['already_linked_matches']=max(0,diag['accepted_boolean_matches']-diag['new_evidence_links'])
         diag['counts_basis']='full_export_screened_rows'
+        meta['full_export_screened_ids']=sorted(prior_screened|seen_result_ids)
         meta['full_export_started']=True
     run.query_json=json.dumps(meta,ensure_ascii=False)
     if commit:db.commit()
@@ -773,6 +792,8 @@ def execute(run_id):
         current['worker_heartbeat_at']=datetime.now(timezone.utc).isoformat()
         if provider_id:row.provider_request_id=str(provider_id)[:255]
         if status is not None:
+            stop=status.get('stopped_because')
+            if isinstance(stop,str) and stop:current['provider_stop_reason']=stop[:120]
             spent=max(0,int((status.get('credits') or {}).get('spent') or 0))
             current['provider_spent_total']=max(spent,int(current.get('provider_spent_total') or 0))
             # A deduplicated provider run reports cumulative credits. Attribute

@@ -663,6 +663,9 @@ def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confir
         diagnostics={'provider_items':len(items),'mapped_items':0,'filtered_items':0,'duplicate_items':0,'empty_items':0,'sample_item_keys':sample_keys,'sample_nested_keys':nested_keys}
         default_platform='online_news' if wants_news and not social_sources else ''
         seen_fingerprints=set()
+        seen_result_ids=set()
+        from sqlalchemy import or_
+        from .collection_identity_v13 import source_keys,index_rows,pick
         new_rows=0
         reused_rows=0
         for raw in items:
@@ -685,7 +688,14 @@ def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confir
                 diagnostics['duplicate_items']+=1
                 continue
             seen_fingerprints.add(m['content_fingerprint'])
-            existing=db.query(SocialListeningResult).filter(SocialListeningResult.content_fingerprint==m['content_fingerprint']).first()
+            keys=source_keys('SOCIALCRAWL',m['platform'],m['content_type'],m['provider_result_id'],m['canonical_url'])
+            exact_filters=[]
+            if m['provider_result_id']:exact_filters.append(SocialListeningResult.provider_result_id==m['provider_result_id'])
+            if m['canonical_url']:exact_filters.append(SocialListeningResult.canonical_url==m['canonical_url'])
+            matches=db.query(SocialListeningResult).filter(or_(*exact_filters)).all() if exact_filters else []
+            existing=pick(index_rows(matches),keys)
+            if existing is None:
+                existing=db.query(SocialListeningResult).filter(SocialListeningResult.content_fingerprint==m['content_fingerprint']).order_by(SocialListeningResult.id).first()
             if existing:
                 diagnostics['duplicate_items']+=1
                 # A shared fingerprint is not permission to read evidence from another scope.
@@ -694,10 +704,12 @@ def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confir
                 if not _result_in_scope(db,p,existing) or (f.get('province') and not _result_in_scope(db,geography,existing)):
                     diagnostics['scope_incompatible_reused_rows']=diagnostics.get('scope_incompatible_reused_rows',0)+1
                     continue
+                if existing.id in seen_result_ids:continue
+                seen_result_ids.add(existing.id)
                 reused_rows+=1
                 mapped.append(serialize_result(existing))
                 continue
-            row=SocialListeningResult(run_id=run.id,provider_result_id=m['provider_result_id'],platform=m['platform'],content_type=m['content_type'],canonical_url=m['canonical_url'],author_name=m['author_name'],observed_handle=m['observed_handle'],published_at=m['published_at'],text_content=m['text_content'],language=m['language'],relevance_score=m['relevance_score'],engagement_json=_json(m['engagement']),geography_json=_json(m['geography']),source_identity_json=_json(m['source_identity']),watchlist_matches_json='[]',review_state='DISCOVERED',raw_payload_json=_json(m['raw']),content_fingerprint=m['content_fingerprint']); db.add(row); db.flush(); mapped.append(serialize_result(row)); new_rows+=1
+            row=SocialListeningResult(run_id=run.id,provider_result_id=m['provider_result_id'],platform=m['platform'],content_type=m['content_type'],canonical_url=m['canonical_url'],author_name=m['author_name'],observed_handle=m['observed_handle'],published_at=m['published_at'],text_content=m['text_content'],language=m['language'],relevance_score=m['relevance_score'],engagement_json=_json(m['engagement']),geography_json=_json(m['geography']),source_identity_json=_json(m['source_identity']),watchlist_matches_json='[]',review_state='DISCOVERED',raw_payload_json=_json(m['raw']),content_fingerprint=m['content_fingerprint']); db.add(row); db.flush(); seen_result_ids.add(row.id); mapped.append(serialize_result(row)); new_rows+=1
             if len(mapped)<=12 and os.getenv('MEDIA_THUMBNAIL_CACHE_ENABLED','true').lower()=='true':
                 from .campaigns import _existing_thumbnail
                 from .thumbnail_cache import cache_thumbnail

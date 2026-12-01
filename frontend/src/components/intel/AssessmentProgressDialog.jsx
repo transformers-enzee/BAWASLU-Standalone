@@ -6,7 +6,7 @@ const since=value=>{if(!value)return 'No successful AI activity recorded';const 
 const labels={COLLECTING:'Collecting SocialCrawl posts',ASSESSING:'AI assessment in progress',
  COMPLETED:'Assessment complete',NEEDS_ATTENTION:'Paused — action required',
  FAILED:'Run failed',NO_NEW_POSTS:'No new posts captured'};
-export default function AssessmentProgressDialog({title,run,onRefresh,onResume,onClose,loading=false,previewLoading=false,error='',showCost=false,onConfirm=null,onReuse=null,preview=null,booleanExpression='',creditCap=20,retrievalStrategy='BALANCED',onCollectionOptions=null}){
+export default function AssessmentProgressDialog({title,run,onRefresh,onResume,onClose,loading=false,previewLoading=false,error='',showCost=false,onConfirm=null,onReuse=null,preview=null,booleanExpression='',creditCap=20,retrievalStrategy='BALANCED',onCollectionOptions=null,onSearchPages=null}){
  const stage=run?.stage||(run?.status==='QUEUED'||run?.status==='RUNNING'?'COLLECTING':'ASSESSING');
  const count=Number(run?.total||0),done=Number(run?.completed||0);
  // Collection percentage is unknown until results are saved.
@@ -24,6 +24,7 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
     {!run&&<div className="space-y-3">
      <p className="text-sm text-slate-700">Activate this project to collect posts and assess the saved results?</p>
      <p className="text-xs text-slate-500">This starts a one-time collection; scheduled monitoring is currently disabled.</p>
+     {preview?.production_collection&&onSearchPages&&<label className="block text-sm font-medium">Search coverage<select className="intel-input mt-1 w-full" value={preview.search_pages??3} disabled={loading||previewLoading} onChange={e=>onSearchPages(Number(e.target.value))}>{[[1,'Quick — 1 page'],[3,'Broader — 3 pages'],[5,'Extended — 5 pages'],[10,'Maximum supported — 10 pages']].map(([n,label])=><option key={n} value={n}>{label}</option>)}</select><span className="block mt-1 text-xs font-normal text-slate-500">Pages per platform and search term, subject to availability. Changing coverage refreshes the free credit estimate; no collection starts automatically.</span></label>}
      {preview?.production_collection&&<p className="text-xs text-slate-600">Collection will screen all available stored provider results. No fixed accepted-post ceiling. Deep background collection uses the provider’s estimated credit allowance: {Number(preview.credit_cap||0).toLocaleString()} credits. The actual charge may be lower. No paid request starts until you activate.</p>}
      {preview?.collection_budget&&<p className="text-xs text-slate-500">Monthly collection allowance remaining: {preview.collection_budget.monthly_remaining==null?'No configured quota':Number(preview.collection_budget.monthly_remaining).toLocaleString()} · Source storage available: {preview.collection_budget.storage_remaining==null?'No configured quota':Number(preview.collection_budget.storage_remaining).toLocaleString()}. Provider collection counts can exceed the local candidate limit.</p>}
      {booleanExpression&&<div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"><p className="text-xs text-slate-500">Boolean expression</p><p className="mt-1 break-words font-mono">{booleanExpression}</p></div>}
@@ -58,7 +59,7 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
      </div>
      {run.collection_diagnostics&&<div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs" data-testid="prism-collected-versus-matched">
        <strong>Collection outcome</strong>
-       <p className="mt-1">{run.collection_diagnostics.unique_candidates??run.collection_diagnostics.newly_saved_source_rows??'Unknown'} {run.collection_diagnostics.counts_basis==='legacy_new_source_rows_only'?'newly saved source rows':'unique provider candidates'} → {run.collection_diagnostics.accepted_boolean_matches??run.posts_saved??0} accepted → {run.collection_diagnostics.new_evidence_links??'Unknown'} new project links</p>
+       <p className="mt-1">{run.collection_diagnostics.unique_candidates??run.collection_diagnostics.newly_saved_source_rows??'Unknown'} {run.collection_diagnostics.counts_basis==='legacy_new_source_rows_only'?'newly saved source rows':run.collection_diagnostics.unique_candidates_exact===true?'unique provider candidates':'screened candidate occurrences'} → {run.collection_diagnostics.accepted_boolean_matches??run.posts_saved??0} accepted → {run.collection_diagnostics.new_evidence_links??'Unknown'} new project links</p>
        <p className="mt-1">SocialCrawl credits spent: {run.credits_used??0}</p>
       </div>}
       <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">

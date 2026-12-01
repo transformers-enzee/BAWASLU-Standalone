@@ -611,3 +611,49 @@ def test_comment_parent_permalink_does_not_merge_distinct_evidence(monkeypatch):
     assert db.query(SocialListeningResult).count()==3
     assert db.query(CampaignEvidence).count()==3
     db.close()
+
+
+def test_full_export_cross_page_duplicates_count_once_and_keep_jobs():
+    from app.models import AIAssessmentJob
+    db=SessionLocal();c,run=seed(db)
+    run.query_json=json.dumps({'campaign_id':c.id,'body':{'limit':5000},'full_collection':True})
+    db.commit()
+    a=post('a','https://instagram.com/p/a')
+    b=post('b','https://instagram.com/p/b')
+    assert prism_discover.store(db,run,c,[a],full_assessment=True)==1
+    assert prism_discover.store(db,run,c,[a,b],full_assessment=True)==2
+    diag=json.loads(run.query_json)['collection_diagnostics']
+    assert diag['raw_provider_items']==3 and diag['unique_candidates']==2
+    assert diag['duplicate_candidate_occurrences']==1 and diag['unique_candidates_exact']
+    assert db.query(CampaignEvidence).count()==2 and db.query(AIAssessmentJob).count()==2
+    db.close()
+
+
+def test_prism_reuses_exact_legacy_news_url_without_rewriting_history():
+    db=SessionLocal();c,run=seed(db)
+    original=SocialListeningResult(run_id=run.id,provider='SOCIALCRAWL',provider_result_id='legacy-a',
+        platform='online_news',content_type='post',canonical_url='https://example.com/article',
+        text_content='Gibran election news')
+    db.add(original);db.commit()
+    raw=post('different-id',original.canonical_url,platform='news')
+    assert prism_discover.store(db,run,c,[raw],full_assessment=True)==1
+    assert db.query(SocialListeningResult).count()==1
+    assert db.query(CampaignEvidence).one().result_id==original.id
+    assert original.provider_result_id=='legacy-a' and original.platform=='online_news'
+    db.close()
+
+
+def test_legacy_reuses_prism_exact_post_url(monkeypatch):
+    from app import socialcrawl
+    db=SessionLocal();c,run=seed(db)
+    raw=post('prism-a','https://instagram.com/p/exact')
+    assert prism_discover.store(db,run,c,[raw],full_assessment=True)==1
+    principal={'id':'qa','status':'Active','role':'National Administrator','geographic_scope':'Nationwide',
+               'permissions':{'view_intelligence':True}}
+    monkeypatch.setenv('MEDIA_THUMBNAIL_CACHE_ENABLED','false')
+    result=socialcrawl.execute_search(db,principal,{'query':'Gibran','platforms':['instagram'],'limit':2},
+        provider_client=lambda f:{'success':True,'request_id':'fixture','credits_used':1,'data':{'items':[
+            {'id':'legacy-different','platform':'instagram','text':raw['text'],'url':raw['url']}]}})
+    assert result['diagnostics']['reused_rows']==1
+    assert db.query(SocialListeningResult).count()==1
+    db.close()

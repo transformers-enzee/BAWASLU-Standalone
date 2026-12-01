@@ -32,3 +32,39 @@ def run_authorized_candidate_pilot(db,actor,store,env,*,campaign_id,result_id,re
     shadow['source_text_scope']='CANDIDATE_CHANNEL_EXCERPT'
     done=store.finish(scope,evidence.source_id,revision,row['run_id'],shadow)
     return {'run_id':done['run_id'],'state':done['state'],'replayed':False}
+
+
+def run_independent_watchlist_fixture(db,actor,store,*,watchlist_id,result_id,revision,
+                                      model,send,previous_run_id=None):
+    """Offline D1.2 integration contract; not a production dispatch route.
+
+    Both source and assessment stores must be distinct in-memory SQLite engines.
+    The injected fixture responder is used by offline tests only. Production
+    execution requires independently approved storage and quota reservation.
+    """
+    from .candidate_evidence_v13 import load_independent_watchlist_evidence
+    from .assessment_lifecycle_v13 import AssessmentStore
+    source_engine=db.get_bind()
+    if not isinstance(store,AssessmentStore):
+        raise PermissionError('Explicit isolated fixture assessment store required')
+    engines=(source_engine,store.engine)
+    if source_engine is store.engine or any(
+        engine.dialect.name!='sqlite' or engine.url.database!=':memory:' for engine in engines):
+        raise PermissionError('Distinct in-memory fixture databases required')
+    if not callable(send) or not model:raise ValueError('Fixture model and responder required')
+    evidence,resolver,channel=load_independent_watchlist_evidence(db,actor,watchlist_id,result_id)
+    scope=f"watchlist:{int(watchlist_id)}:actor:{actor['id']}"
+    key=input_key(evidence,model,PROMPT_VERSION,resolver.rows,channel)
+    row,claimed=store.claim(scope,evidence.source_id,revision,key,previous_run_id)
+    if not claimed:
+        return {'run_id':row['run_id'],'state':row['state'],'attempted_requests':0,
+                'replayed':False,'publication_authorized':False}
+    # The offline fixture has a maximum of two injected responses: one primary
+    # and one independent verifier. Never call the legacy campaign quota/queue.
+    shadow=run_shadow(evidence,model=model,reserve=lambda:True,
+        send=send,request_capacity=2,candidate_resolver=resolver,channel=channel)
+    shadow['source_text_scope']='INDEPENDENT_WATCHLIST_EXCERPT'
+    done=store.finish(scope,evidence.source_id,revision,row['run_id'],shadow)
+    return {'run_id':done['run_id'],'state':done['state'],
+            'attempted_requests':shadow['attempted_requests'],'replayed':False,
+            'publication_authorized':False}

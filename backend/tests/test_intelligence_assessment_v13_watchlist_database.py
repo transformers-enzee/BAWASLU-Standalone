@@ -215,3 +215,53 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.assertEqual(self.action('watchlistRelatedSchedule')['state'],'ALIAS_REVIEW_REQUIRED')
         with self.assertRaises(PermissionError):
             self.action('watchlistRelatedSchedule',id=self.other.id)
+
+    def test_watchlist_to_central_assessment_fixture_without_campaign_or_replay(self):
+        from pathlib import Path
+        from sqlalchemy import text
+        from app.assessment_lifecycle_v13 import AssessmentStore
+        from app.candidate_assessment_runner_v13 import run_independent_watchlist_fixture
+        from app.models import WatchlistAccountEvidence,MonitoringCampaign
+        principal={**self.actor,'permissions':{**self.actor['permissions'],'review_ai_suggestions':True}}
+        body='Public community update from the registered channel.'
+        source=self.source('Jawa Barat',body,'example','https://instagram.com/p/fixture')
+        self.db.add(WatchlistAccountEvidence(account_id=self.a.id,result_id=source));self.db.commit()
+        assessment_engine=create_engine('sqlite:///:memory:')
+        try:
+            ddl=Path(__file__).resolve().parents[2]/'docs/architecture/PROPOSED-V13-ASSESSMENT-STORE.sql'
+            with assessment_engine.begin() as connection:
+                for statement in ddl.read_text().split(';'):
+                    if statement.strip():connection.execute(text(statement))
+            store=AssessmentStore(assessment_engine);calls=[]
+            def fixture(model,messages):
+                calls.append(messages)
+                payload=json.loads(messages[1]['content'])
+                self.assertEqual(payload['monitoring_context']['kind'],'WATCHLIST')
+                self.assertEqual(payload['source_text'],body)
+                self.assertIsNone(payload['candidate_id'])
+                return {'choices':[{'message':{'content':json.dumps({
+                    'categories':['ELECTORAL_OPERATIONS'],
+                    'screening':'NO_POTENTIAL_VIOLATION_IDENTIFIED','risk':'LOW','fields':{},
+                    'relevance':{'label':'RELEVANT','quote':body,'reason':'Registered account fixture'}
+                })}}]}
+            args={'watchlist_id':self.w.id,'result_id':source,'revision':1,'model':'fixture','send':fixture}
+            with self.assertRaises(PermissionError):
+                run_independent_watchlist_fixture(self.db,self.actor,store,**args)
+            with self.assertRaises(PermissionError):
+                run_independent_watchlist_fixture(self.db,principal,AssessmentStore(self.engine),**args)
+            self.assertEqual(calls,[])
+            result=run_independent_watchlist_fixture(self.db,principal,store,**args)
+            self.assertEqual(result['state'],'COMPLETE')
+            self.assertEqual(result['attempted_requests'],2)
+            scope=f"watchlist:{self.w.id}:actor:{principal['id']}"
+            row=store.get(scope,str(source),1)
+            assessment=json.loads(row['result_json'])['shadow']['assessment']
+            self.assertEqual(assessment['candidate_identity']['canonical_candidate_ids'],['candidate:'+str(self.w.id)])
+            self.assertFalse(assessment['publication_authorized'])
+            self.assertEqual(self.db.query(MonitoringCampaign).count(),0)
+            again=run_independent_watchlist_fixture(self.db,principal,store,**args)
+            self.assertEqual(again['run_id'],result['run_id'])
+            self.assertEqual(again['attempted_requests'],0)
+            self.assertEqual(len(calls),2)
+            self.assertIsNone(store.get('other-scope',str(source),1))
+        finally:assessment_engine.dispose()

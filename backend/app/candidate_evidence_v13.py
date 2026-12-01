@@ -43,10 +43,10 @@ def load_independent_watchlist_evidence(db,actor,watchlist_id,result_id):
     from .candidate_references_v13 import configured_participations, participations_for
     official=configured_participations()
     rows=[];selected_accounts={};links=[]
-    for w in db.query(WatchlistItem).filter_by(type='Candidate').all():
+    for w in db.query(WatchlistItem).filter_by(type='Candidate').order_by(WatchlistItem.id).all():
         if w.status=='Inactive' or not allowed(actor,w) or scope_key(w)!=scope_key(watch):continue
         channels=[]
-        for a in db.query(SourceAccount).filter_by(watchlist_id=w.id).all():
+        for a in db.query(SourceAccount).filter_by(watchlist_id=w.id).order_by(SourceAccount.id).all():
             if not allowed(actor,a) or scope_key(a)!=scope_key(w):continue
             key=identity(a)
             if not all(key):continue

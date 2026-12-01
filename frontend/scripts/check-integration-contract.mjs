@@ -37,7 +37,19 @@ assert.match(monitoringTabs,/'Projects','\/social-listening'/);
 assert.match(monitoringTabs,/'Watchlist','\/watchlist'/);
 assert.match(watchRoute,/independentWatchlistFeed/);
 assert.match(watchRoute,/previewWatchlistRelatedSearch/);
-assert.match(watchRoute,/runWatchlistRelatedSearch.*preview_key:preview.preview_key,confirmed:true/);
+assert.match(watchRoute,/for\(const alias of selected\)plans\.push\(await registry\('previewWatchlistRelatedSearch',\{alias,lookback_days:lookback\},id\)\)/,
+  'Each selected registered alias must receive its own free cost preview');
+assert.match(watchRoute,/if\(!preview\|\|preview\.key!==searchKey\|\|preview\.plans\.some\(p=>p\.collection_blocked\|\|p\.duplicate_recent\)\)throw new Error/,
+  'Reject stale, blocked and duplicate collection plans before paid dispatch');
+assert.match(watchRoute,/const plans=preview\.plans;setPreview\(null\)/);
+assert.match(watchRoute,/for\(const p of plans\)\{[\s\S]*?await registry\('runWatchlistRelatedSearch',\{alias:p\.alias,lookback_days:lookback,preview_key:p\.preview_key,confirmed:true\},id\)/,
+  'Each paid alias request must use its own confirmed preview token');
+assert.match(watchRoute,/onClick=\{execute\} disabled=\{busy\|\|currentPreview\.plans\.some\(p=>p\.duplicate_recent\|\|p\.collection_blocked\)\}/,
+  'Paid dispatch must remain disabled for blocked or duplicate previews');
+assert.match(watchRoute,/preview\?\.key===searchKey\?preview:null/);
+assert.match(watchRoute,/feed\?\.key===feedKey\?feed\.data:null/);
+assert.match(watchRoute,/p\.relation!==requestedRelation/,
+  'Reject mixed own-account and third-party feed responses');
 assert.doesNotMatch(watchRoute,/campaign_id:String/);
 assert.match(social,/CampaignPanel/);
 assert.doesNotMatch(social,/Discover sources|Review queue|Saved searches/);

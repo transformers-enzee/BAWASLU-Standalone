@@ -96,6 +96,26 @@ def _account_duplicate(db,watchlist_id,url,platform,handle,exclude_id=None):
         if handle and _norm(row.platform)==_norm(platform) and _norm(row.handle)==_norm(handle): return row
     return None
 
+def _validate_candidate_profile(db,w,platform,url,handle,exclude_id=None):
+    """Do not create conflicting account identities or reassign stored evidence."""
+    from types import SimpleNamespace
+    from .watchlist_auto import identity,SUPPORTED
+    from .models import WatchlistAccountEvidence
+    p,h=identity(SimpleNamespace(platform=platform,url=url,handle=handle))
+    if w.type!='Candidate' or p not in SUPPORTED:return handle
+    if not h:raise ValueError('Enter the public profile URL and matching handle, not a post URL')
+    if db.bind.dialect.name=='postgresql':
+        from sqlalchemy import text
+        db.execute(text('SELECT pg_advisory_xact_lock(8700876)'))
+    for account in db.query(SourceAccount).all():
+        if account.id==exclude_id:
+            if identity(account)!=(p,h) and db.query(WatchlistAccountEvidence.result_id).filter_by(account_id=account.id).first():
+                raise ValueError('This profile has saved evidence; register a new profile instead of reassigning it')
+            continue
+        if identity(account)==(p,h):
+            raise ValueError('This public profile is already registered; ask an authorized officer to review the existing identity')
+    return '@'+h
+
 def registry_action(db:Session,p,action,data,id=None):
     if p.get('status')!='Active': raise PermissionError('BAWASLU account access is inactive')
     if action=='myAccess': return {'access':p}
@@ -422,6 +442,7 @@ def registry_action(db:Session,p,action,data,id=None):
         w=_require_watchlist(db,p,id)
         url=_normalize_url(data.get('url')); platform=clean(data.get('platform') or 'Web',100); handle=_normalize_handle(data.get('handle'))
         _validate_account_domain(platform,url)
+        handle=_validate_candidate_profile(db,w,platform,url,handle)
         if _account_duplicate(db,w.id,url,platform,handle): raise ValueError('This public account / URL is already registered for this watchlist item')
         a=SourceAccount(watchlist_id=w.id,platform=platform,url=url,handle=handle,province=w.province,regency_city=w.regency_city)
         # The account, pending sync state and audit event are one transaction.
@@ -440,6 +461,7 @@ def registry_action(db:Session,p,action,data,id=None):
         if not allowed(p,a):raise PermissionError('Public account unavailable')
         url=_normalize_url(data.get('url',a.url)); platform=clean(data.get('platform',a.platform) or 'Web',100); handle=_normalize_handle(data.get('handle',a.handle))
         _validate_account_domain(platform,url)
+        handle=_validate_candidate_profile(db,w,platform,url,handle,a.id)
         if _account_duplicate(db,w.id,url,platform,handle,a.id): raise ValueError('This public account / URL is already registered for this watchlist item')
         previous=source_account(a)
         a.url=url; a.platform=platform; a.handle=handle; a.province=w.province; a.regency_city=w.regency_city

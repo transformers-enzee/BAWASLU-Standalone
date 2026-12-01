@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 import httpx
 from sqlalchemy import and_, func, or_, text
 from .db import SessionLocal
-from .watchlist_coverage_v13 import page_coverage, checkpoint, same_collection_scope, recurring_bindings
+from .watchlist_coverage_v13 import page_coverage, checkpoint, same_collection_scope, recurring_bindings, interval_for_candidate, scope_key
 from .models import (SourceAccount, WatchlistItem, WatchlistAccountSync,
                      WatchlistAccountEvidence, SocialListeningResult,
                      SocialListeningRun, SocialListeningProviderUsage)
@@ -45,6 +45,10 @@ def daily_budget():
 def interval_minutes():
     return max(15,min(1440,_integer_env('BAWASLU_WATCHLIST_SYNC_INTERVAL_MINUTES',60)))
 
+def candidate_interval(candidate_id):
+    try:return interval_for_candidate(os.getenv('BAWASLU_WATCHLIST_CANDIDATE_INTERVALS'),candidate_id,interval_minutes())
+    except ValueError:return None
+
 def readiness():
     return {'enabled':auto_enabled() and daily_budget()>=RESERVED_CREDITS and bool(os.getenv('SOCIALCRAWL_API_KEY')),
             'feature_enabled':auto_enabled(),
@@ -55,30 +59,35 @@ def readiness():
             'note':'New posts are checked periodically while the worker is running. This is not real-time push delivery.'}
 
 def identity(account):
+    """Validate the registered URL and supplied handle together; no network.
+    A handle cannot turn a post permalink or a different profile into an account.
+    """
     platform=str(account.platform or '').strip().casefold()
     if platform in ('twitter','twitter-ai-search'):platform='x'
     if platform not in SUPPORTED:return platform,''
-    handle=str(account.handle or '').strip().lstrip('@')
-    if not handle:
+    try:
         parsed=urlparse(account.url or '')
         host=(parsed.hostname or '').lower()
-        if parsed.scheme not in ('http','https') or not any(
+        if parsed.scheme not in ('http','https') or parsed.username or parsed.password or not any(
                 host==domain or host.endswith('.'+domain) for domain in PROFILE_HOSTS[platform]):
             return platform,''
-        path=(parsed.path or '').strip('/').split('/')
-        if platform=='youtube':
-            if path and path[0].startswith('@'):handle=path[0].lstrip('@')
-        elif platform in ('instagram','tiktok','x','threads','facebook'):
-            if len(path)!=1 or (platform=='tiktok' and not path[0].startswith('@')):
-                return platform,''
-            handle=path[0].lstrip('@') if path and path[0].lower() not in (
-                'p','reel','reels','video','watch','status','posts','groups','profile.php',
-                'story.php','share','search','explore','stories','home','i','intent') else ''
-        elif platform=='reddit':
-            handle=path[1] if len(path)>1 and path[0].lower() in ('user','u') else ''
-    if not handle or len(handle)>255 or not re.fullmatch(r'[\w.\-]+',handle):
+        path=parsed.path.strip('/').split('/')
+    except (TypeError,ValueError):return platform,''
+    forbidden={'p','reel','reels','video','watch','status','posts','groups','profile.php',
+               'story.php','share','search','explore','stories','home','i','intent','channel','shorts','login'}
+    url_handle=''
+    if platform=='youtube':
+        if len(path)==1 and path[0].startswith('@'):url_handle=path[0][1:]
+    elif platform=='reddit':
+        if len(path)==2 and path[0].lower() in ('user','u'):url_handle=path[1]
+    elif len(path)==1 and path[0].lstrip('@').casefold() not in forbidden:
+        if platform not in ('tiktok','threads') or path[0].startswith('@'):
+            url_handle=path[0].lstrip('@')
+    if not url_handle or len(url_handle)>255 or not re.fullmatch(r'[\w.\-]+',url_handle):
         return platform,''
-    return platform,handle.casefold()
+    supplied=str(account.handle or '').strip().lstrip('@')
+    if supplied and supplied.casefold()!=url_handle.casefold():return platform,''
+    return platform,url_handle.casefold()
 
 def ensure_rows(db):
     for account in db.query(SourceAccount).all():
@@ -94,8 +103,13 @@ def status_for(db,watchlist_id,actor=None):
         accounts=[a for a in accounts if allowed(actor,a)]
     rows={a.account_id:a for a in db.query(WatchlistAccountSync).filter(
         WatchlistAccountSync.account_id.in_([x.id for x in accounts])).all()} if accounts else {}
-    return {**readiness(),'accounts':[{
+    interval=candidate_interval(watchlist_id)
+    return {**readiness(),'candidate_interval_minutes':interval,
+        'candidate_recurring_enabled':bool(readiness()['enabled'] and interval is not None),
+        'schedule_source':'ADMINISTRATOR_PER_PERSON' if os.getenv('BAWASLU_WATCHLIST_CANDIDATE_INTERVALS') else 'ADMINISTRATOR_GLOBAL',
+        'accounts':[{
         'account_id':str(a.id),'platform':a.platform,'handle':a.handle,
+        'identity_status':'REGISTERED_PROFILE_URL_MATCH' if all(identity(a)) else 'PROFILE_URL_HANDLE_MISMATCH_OR_UNSUPPORTED',
         'state':rows[a.id].state if a.id in rows else 'PENDING',
         'last_checked_at':rows[a.id].last_checked_at.isoformat() if a.id in rows and rows[a.id].last_checked_at else None,
         'next_check_at':rows[a.id].next_check_at.isoformat() if a.id in rows and rows[a.id].next_check_at else None,
@@ -125,6 +139,10 @@ def _claim(db,account_id,manual=False):
     account=db.get(SourceAccount,account_id)
     watch=db.get(WatchlistItem,account.watchlist_id) if account else None
     if not row or not account or not watch or watch.status!='Active':db.rollback();return False
+    interval=candidate_interval(watch.id)
+    if not manual and interval is None:db.rollback();return False
+    if not manual and row.last_checked_at and row.last_checked_at+timedelta(minutes=interval)>now:
+        db.rollback();return False
     if row.state=='RUNNING' and row.started_at and row.started_at>now-timedelta(minutes=10):
         db.rollback();return False
     if row.state in ('UNSUPPORTED','NEEDS_HANDLE'):
@@ -250,13 +268,24 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False):
                 url=mapped['canonical_url']
                 if not url and not mapped['provider_result_id']:continue
                 # Reuse stored evidence instead of rewriting other collection sources.
-                row=(db.query(SocialListeningResult).filter(
-                    func.lower(SocialListeningResult.platform)==platform,
-                    SocialListeningResult.canonical_url==url).first() if url else None)
-                if not row and mapped['provider_result_id']:
-                    row=db.query(SocialListeningResult).filter(
-                        func.lower(SocialListeningResult.platform)==platform,
-                        SocialListeningResult.provider_result_id==mapped['provider_result_id']).first()
+                from .watchlist_independent import candidate_scope
+                from .socialcrawl import _result_in_scope
+                def reusable(existing):
+                    if not existing or str(existing.observed_handle or '').strip().lstrip('@').casefold()!=handle:
+                        return False
+                    if any(k in str(existing.content_type or '').casefold() for k in ('comment','reply')):return False
+                    original=db.get(SocialListeningRun,existing.run_id)
+                    try:original_scope=json.loads(original.query_json or '{}') if original else None
+                    except (TypeError,ValueError):return False
+                    if not isinstance(original_scope,dict):return False
+                    from types import SimpleNamespace
+                    return scope_key(SimpleNamespace(**{k:original_scope.get(k,'') for k in ('province','regency_city')}))==scope_key(watch) and _result_in_scope(db,candidate_scope(watch),existing)
+                conditions=[]
+                if url:conditions.append(SocialListeningResult.canonical_url==url)
+                if mapped['provider_result_id']:
+                    conditions.append(and_(SocialListeningResult.provider.in_(['SOCIALCRAWL','SOCIALCRAWL_PRISM']),SocialListeningResult.provider_result_id==mapped['provider_result_id']))
+                row=next((x for x in db.query(SocialListeningResult).filter(
+                    func.lower(SocialListeningResult.platform)==platform,or_(*conditions)).order_by(SocialListeningResult.id).yield_per(100) if reusable(x)),None)
                 if not row:
                     digest=hashlib.sha256((platform+'|'+(url or mapped['provider_result_id'])).encode()).hexdigest()
                     row=SocialListeningResult(run_id=run.id,provider='SOCIALCRAWL',
@@ -297,7 +326,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False):
                 result_count=linked,user_id='watchlist-auto'))
             state=db.get(WatchlistAccountSync,account_id)
             state.state='WAITING';state.last_checked_at=now
-            state.next_check_at=now+timedelta(minutes=interval_minutes())
+            state.next_check_at=now+timedelta(minutes=candidate_interval(watch.id) or interval_minutes())
             state.started_at=None
             state.last_error=('Feed coverage '+coverage.lower()+'; checkpoint retained, further collection needed.'
                 if coverage!='COMPLETE' else 'SocialCrawl returned no attributable public posts for this account.'
@@ -368,7 +397,7 @@ def run_due_cycle():
     try:
         ensure_rows(db)
         now=datetime.utcnow()
-        due=[row[0] for row in db.query(WatchlistAccountSync.account_id)
+        due=[row[0] for row in db.query(WatchlistAccountSync.account_id,WatchlistItem.id,WatchlistAccountSync.last_checked_at)
             .join(SourceAccount,SourceAccount.id==WatchlistAccountSync.account_id)
             .join(WatchlistItem,WatchlistItem.id==SourceAccount.watchlist_id).filter(
             WatchlistItem.status=='Active',
@@ -377,7 +406,8 @@ def run_due_cycle():
                 and_(WatchlistAccountSync.state=='RUNNING',
                      or_(WatchlistAccountSync.started_at.is_(None),
                          WatchlistAccountSync.started_at<=now-timedelta(minutes=10))))).order_by(
-            WatchlistAccountSync.next_check_at,WatchlistAccountSync.account_id).limit(50).all()]
+            WatchlistAccountSync.next_check_at,WatchlistAccountSync.account_id).yield_per(100)
+            if candidate_interval(row[1]) is not None and (row[2] is None or row[2]+timedelta(minutes=candidate_interval(row[1]))<=now)][:50]
     finally:db.close()
     for account_id in due:
         try:

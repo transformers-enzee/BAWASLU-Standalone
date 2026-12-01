@@ -59,6 +59,9 @@ def profile_feed(db,p,id,data):
     if mode not in ('ALL','OWN_POST','THIRD_PARTY_MENTION'):raise ValueError('Invalid relation')
     conditions=[]
     for alias in names:
+        # SQL prefilter on the longest normalized token; exact whole-name
+        # predicate below accepts punctuation-separated variants without broadening identity.
+        alias=max(normalize_name(alias).split(),key=len)
         escaped=alias.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')
         conditions.append(SocialListeningResult.text_content.ilike('%'+escaped+'%',escape='\\'))
     for (pkey,h) in accounts:
@@ -104,8 +107,10 @@ def related_search(db,p,id,data,execute=False):
     wanted=normalize_name(data.get('alias'))
     alias=next((n for n in names if normalize_name(n)==wanted),None)
     if not alias:raise ValueError('Select a registered candidate name or approved alias')
+    days=data.get('lookback_days',7)
+    if type(days) is not int or not 1<=days<=365:raise ValueError('Choose a lookback of 1–365 days')
     filters={'exact_phrase':alias,'query':alias,'platforms':['search_everywhere'],
-             'lookback_days':7,'limit':50,'watchlist_ids':[str(w.id)]}
+             'lookback_days':days,'limit':200,'watchlist_ids':[str(w.id)]}
     # Universal search uses query; avoid repeating the same phrase.
     filters.pop('query')
     # Existing everywhere validator requires query. Use a quoted literal, never
@@ -117,7 +122,7 @@ def related_search(db,p,id,data,execute=False):
     estimate=search_preflight(db,p,filters)
     token=preview_key(w.id,{'actor_id':str(p['id']),'filters':estimate['filters'],'estimated_credits':estimate['estimated_credits']})
     if not execute:
-        return {'contract':CONTRACT,'alias':alias,'estimated_credits':estimate['estimated_credits'],
+        return {'contract':CONTRACT,'alias':alias,'lookback_days':days,'requested_result_limit':estimate['filters'].get('limit',200),'estimated_credits':estimate['estimated_credits'],
                 'preview_key':token,'duplicate_recent':bool(estimate.get('duplicate_recent')),
                 'paid_provider_called':False}
     if data.get('confirmed') is not True or data.get('preview_key')!=token:

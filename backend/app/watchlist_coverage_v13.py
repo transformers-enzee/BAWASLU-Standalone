@@ -42,3 +42,27 @@ def recurring_bindings(raw):
         if int(account) in out:raise ValueError('Duplicate recurring account ID')
         out[int(account)]=campaign
     return out
+
+
+def candidate_intervals(raw):
+    """Explicit administrator per-person intervals; null means manual only.
+    An empty object opts every profile out. Unset retains legacy global policy.
+    Invalid configuration must never fall back to paid collection.
+    """
+    if raw is None or raw=='':return None
+    try:values=json.loads(raw)
+    except (TypeError,ValueError):raise ValueError('Invalid candidate monitoring intervals') from None
+    if not isinstance(values,dict):raise ValueError('Candidate intervals must be an object')
+    result={}
+    for key,value in values.items():
+        if not isinstance(key,str) or not key.isascii() or not key.isdigit() or int(key)<1 or str(int(key))!=key:
+            raise ValueError('Invalid candidate ID')
+        if value is not None and (type(value) is not int or not 15<=value<=1440):
+            raise ValueError('Candidate interval must be 15–1440 minutes or null')
+        result[int(key)]=value
+    return result
+
+
+def interval_for_candidate(raw,candidate_id,default):
+    values=candidate_intervals(raw)
+    return default if values is None else values.get(int(candidate_id))

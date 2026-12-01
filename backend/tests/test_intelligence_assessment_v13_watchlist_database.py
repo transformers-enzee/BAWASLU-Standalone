@@ -102,3 +102,45 @@ class IndependentDatabaseTests(unittest.TestCase):
                 load_independent_watchlist_evidence(self.db,actor,self.w.id,source_id)
         with self.assertRaises(PermissionError):
             load_independent_watchlist_evidence(self.db,self.actor,self.w.id,own)
+
+    def test_strict_profile_registration_and_identity_conflict(self):
+        with self.assertRaises(ValueError):
+            self.action('addAccount',{'platform':'instagram','url':'https://instagram.com/p/post1','handle':'example'})
+        with self.assertRaises(ValueError):
+            self.action('addAccount',{'platform':'instagram','url':'https://instagram.com/newperson','handle':'wrong'})
+        saved=self.action('addAccount',{'platform':'instagram','url':'https://instagram.com/newperson'})['account']
+        self.assertEqual(saved['handle'],'@newperson')
+        with self.assertRaises(ValueError):
+            self.action('addAccount',{'platform':'instagram','url':'https://www.instagram.com/newperson/'})
+        from app.models import WatchlistAccountEvidence
+        source=self.source('Jawa Barat','Public update','newperson','https://instagram.com/p/real')
+        self.db.add(WatchlistAccountEvidence(account_id=int(saved['id']),result_id=source));self.db.commit()
+        with self.assertRaises(ValueError):
+            self.action('updateAccount',{'platform':'instagram','url':'https://instagram.com/different','handle':'different'},id=int(saved['id']))
+
+    def test_related_period_is_bound_to_preview(self):
+        with patch('app.socialcrawl.execute_search') as provider:
+            preview=self.action('previewWatchlistRelatedSearch',{'alias':'Example','lookback_days':30})
+            self.assertEqual(preview['lookback_days'],30)
+            self.assertEqual(preview['requested_result_limit'],200)
+            with self.assertRaises(ValueError):
+                self.action('runWatchlistRelatedSearch',{'alias':'Example','lookback_days':7,'confirmed':True,'preview_key':preview['preview_key']})
+            with self.assertRaises(ValueError):
+                self.action('previewWatchlistRelatedSearch',{'alias':'Example','lookback_days':366})
+            provider.assert_not_called()
+
+    def test_per_candidate_schedule_is_explicit_and_fail_closed(self):
+        from app.watchlist_coverage_v13 import interval_for_candidate
+        from app.watchlist_auto import candidate_interval
+        from unittest.mock import patch
+        import os
+        self.assertEqual(interval_for_candidate(None,self.w.id,60),60)
+        self.assertIsNone(interval_for_candidate('{}',self.w.id,60))
+        config=json.dumps({str(self.w.id):120,str(self.other.id):None})
+        with patch.dict(os.environ,{'BAWASLU_WATCHLIST_CANDIDATE_INTERVALS':config}):
+            self.assertEqual(candidate_interval(self.w.id),120)
+            self.assertIsNone(candidate_interval(self.other.id))
+            self.assertEqual(self.action('watchlistSyncStatus')['candidate_interval_minutes'],120)
+        with patch.dict(os.environ,{'BAWASLU_WATCHLIST_CANDIDATE_INTERVALS':'{bad'}):
+            self.assertIsNone(candidate_interval(self.w.id))
+            self.assertFalse(self.action('watchlistSyncStatus')['candidate_recurring_enabled'])

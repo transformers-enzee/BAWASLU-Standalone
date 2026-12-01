@@ -1,8 +1,10 @@
-name: Developer 1 QA and gated milestone release
+name: Developer 1 bulk release QA and Docker
 
 on:
   push:
     branches: [feat/dev1-intelligence-engine]
+    paths:
+      - .github/dev1-build-request.txt
   workflow_dispatch:
 
 permissions:
@@ -13,8 +15,6 @@ jobs:
     if: github.ref == 'refs/heads/feat/dev1-intelligence-engine'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    outputs:
-      release_requested: ${{ steps.release.outputs.requested }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,14 +25,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          requested=false
           version="$(tr -d '\r\n' < .github/dev1-build-request.txt)"
           subject="$(git log -1 --format=%s)"
-          if [[ "$version" =~ ^[0-9]+\.[0-9]+$ && "$subject" == "dev1-$version | "* ]] && git diff-tree --no-commit-id --name-only -r HEAD | grep -Fxq '.github/dev1-build-request.txt'; then
-            requested=true
-          fi
-          echo "requested=$requested" >> "$GITHUB_OUTPUT"
-          echo "Explicit milestone image requested: $requested" >> "$GITHUB_STEP_SUMMARY"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+$ && "$subject" == "dev1-$version | "* ]] || { echo "Release marker and commit subject must match"; exit 1; }
+          git diff-tree --no-commit-id --name-only -r HEAD | grep -Fxq '.github/dev1-build-request.txt' || { echo "Explicit release marker change required"; exit 1; }
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Explicit milestone release: dev1-$version" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -54,7 +52,7 @@ jobs:
 
   milestone-image:
     needs: assessment-core
-    if: needs.assessment-core.result == 'success' && needs.assessment-core.outputs.release_requested == 'true'
+    if: needs.assessment-core.result == 'success'
     permissions:
       contents: read
       packages: write

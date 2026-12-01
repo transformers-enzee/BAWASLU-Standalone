@@ -3,7 +3,6 @@ on:
   workflow_call:
 permissions:
   contents: read
-  packages: write
 concurrency:
   group: bawaslu-dev1-image
   cancel-in-progress: false
@@ -27,11 +26,6 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build Developer 1 diagnostic runtime locally
         id: image
         uses: docker/build-push-action@v6
@@ -54,26 +48,21 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: bash .github/scripts/dev1-runtime-smoke.sh
-      - name: Publish smoke-tested image only
-        id: publish
+      - name: Save smoke-tested image for gated publication
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        shell: bash
         run: |
           set -euo pipefail
+          mkdir -p /tmp/dev1-image
+          cd /tmp/dev1-image
           repo=ghcr.io/transformers-enzee/bawaslu-standalone
-          docker push "$repo:dev1-sha-$GITHUB_SHA"
-          docker push "$repo:dev1-$VERSION" | tee /tmp/dev1-push.log
-          digest=$(grep -oE 'digest: sha256:[0-9a-f]{64}' /tmp/dev1-push.log | tail -1 | awk '{print $2}')
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - name: Record verified publication
-        env:
-          DIGEST: ${{ steps.publish.outputs.digest }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          [[ "$DIGEST" == sha256:* ]]
-          echo "Developer 1 image: ghcr.io/transformers-enzee/bawaslu-standalone:dev1-$VERSION" >> "$GITHUB_STEP_SUMMARY"
-          echo "Commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
-          echo "Digest: $DIGEST" >> "$GITHUB_STEP_SUMMARY"
-          echo "No Render deployment initiated. No staging image changed." >> "$GITHUB_STEP_SUMMARY"
+          docker image inspect --format '{{.Id}}' "$repo:dev1-$VERSION" > image.id
+          docker save "$repo:dev1-$VERSION" "$repo:dev1-sha-$GITHUB_SHA" | gzip -1 > image.tar.gz
+          sha256sum image.tar.gz > image.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dev1-image-${{ github.sha }}
+          path: /tmp/dev1-image/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error

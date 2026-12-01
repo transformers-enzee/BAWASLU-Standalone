@@ -1,4 +1,4 @@
-> Superseded by dev1-191.2: every versioned Developer 1 push runs one combined QA + GHCR image workflow automatically. No explicit release marker or standalone QA-only workflow. See [DEV1-LOCKED-HANDOVER.md](DEV1-LOCKED-HANDOVER.md).
+> Superseded by dev1-191.3: every versioned push launches targeted Playwright, assessment QA and Docker runtime build concurrently in one run. GHCR publication requires all gates. See [DEV1-LOCKED-HANDOVER.md](DEV1-LOCKED-HANDOVER.md).
 
 # Developer 1 sequential QA and milestone image workflow (dev1-190.7)
 

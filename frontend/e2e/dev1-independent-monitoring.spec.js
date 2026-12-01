@@ -1,0 +1,31 @@
+import {test,expect} from './fixtures/local-admin.js';
+
+test('Dev1: independent workspaces and direct or guided Boolean search',async({page})=>{
+ await page.goto('/social-listening');
+ await expect(page.getByRole('heading',{name:'Social Listening',exact:true})).toBeVisible();
+ const tabs=page.getByRole('navigation',{name:'Social Listening workspaces'});
+ await expect(tabs.getByRole('link',{name:'Projects',exact:true})).toHaveAttribute('aria-current','page');
+ await page.getByRole('button',{name:/create project/i}).first().click();
+ const editor=page.getByRole('form',{name:'Project editor'});
+ await expect(editor.getByRole('button',{name:'Simple Search (Keywords)'})).toBeVisible();
+ await editor.getByRole('button',{name:'Advanced Search (Boolean)'}).click();
+ const expression=editor.getByTestId('project-boolean-expression');
+ await expression.fill('"pemilu" AND "Bandung"');
+ await expect(expression).toHaveValue('"pemilu" AND "Bandung"');
+ await editor.getByText('Help me build a Boolean expression (optional)',{exact:true}).click();
+ await editor.getByLabel('Must contain all (AND)').fill('politik uang');
+ await editor.getByLabel('Must contain at least one (OR)').fill('Bandung, Jawa Barat');
+ page.once('dialog',d=>d.accept());
+ await editor.getByRole('button',{name:'Use this expression'}).click();
+ await expect(expression).toHaveValue('"politik uang" AND ("Bandung" OR "Jawa Barat")');
+ await editor.getByRole('button',{name:'Cancel',exact:true}).click();
+ await tabs.getByRole('link',{name:'Watchlist',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Tracked individuals'})).toBeVisible();
+ await expect(page.getByRole('navigation',{name:'Social Listening workspaces'}).getByRole('link',{name:'Watchlist',exact:true})).toHaveAttribute('aria-current','page');
+ await page.getByRole('button',{name:/^\+ Add to Watchlist$/}).click();
+ await expect(page.getByLabel('Full name',{exact:true})).toBeVisible();
+ await expect(page.getByText('Posts from their accounts',{exact:true})).toBeVisible();
+ await expect(page.getByText('Posts about them',{exact:true})).toBeVisible();
+ await expect(page.getByRole('form').getByLabel(/choose monitoring project/i)).toHaveCount(0);
+ await page.getByRole('button',{name:'Cancel',exact:true}).click();
+});

@@ -106,7 +106,7 @@ def profile_feed(db,p,id,data):
             'identity_status':'REGISTERED_HANDLE_MATCH_NOT_PERSONAL_AUTHORSHIP' if role=='OWN_POST' else 'NAME_MATCH_UNVERIFIED',
             'saved_assessments':saved.get(row.id,[]),**_captured_post_metrics(row.engagement_json)})
     return {'contract':CONTRACT,'watchlist_id':str(w.id),'posts':posts,'page':page,'page_size':size,
-            'total':total,'own_posts':counts['OWN_POST'],'related_posts':counts['THIRD_PARTY_MENTION'],
+            'relation':mode,'total':total,'own_posts':counts['OWN_POST'],'related_posts':counts['THIRD_PARTY_MENTION'],
             'approved_names':names,'canonical_candidate_id':'candidate:'+str(w.id),
             'paid_provider_called':False,'publication_authorized':False}
 

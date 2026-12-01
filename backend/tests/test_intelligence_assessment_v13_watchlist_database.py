@@ -265,3 +265,17 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.assertEqual(len(calls),2)
             self.assertIsNone(store.get('other-scope',str(source),1))
         finally:assessment_engine.dispose()
+
+    def test_feed_echo_and_multi_alias_dedup(self):
+        self.action('updateWatchlist',{'candidate_aliases':['Example','Example Friend','example friend']})
+        source=self.source('Jawa Barat','Example Person also known as Example Friend','news','https://instagram.com/p/multiple')
+        self.source('Jawa Barat','Example Friend appeared in a report','news','https://instagram.com/p/multiple')
+        own=self.source('Jawa Barat','No name needed','example','https://instagram.com/p/own')
+        related=self.action('independentWatchlistFeed',{'relation':'THIRD_PARTY_MENTION'})
+        self.assertEqual(related['relation'],'THIRD_PARTY_MENTION')
+        self.assertEqual(related['total'],1)
+        self.assertTrue(all(p['relation']=='THIRD_PARTY_MENTION' for p in related['posts']))
+        account=self.action('independentWatchlistFeed',{'relation':'OWN_POST'})
+        self.assertEqual(account['relation'],'OWN_POST')
+        self.assertEqual([p['id'] for p in account['posts']],[str(own)])
+        self.assertEqual(related['canonical_candidate_id'],account['canonical_candidate_id'])

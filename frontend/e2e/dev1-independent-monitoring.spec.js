@@ -91,3 +91,45 @@ test('Dev1: refused full preview keeps capped preview available',async({page})=>
  await expect(dialog.getByText(/Full-depth estimate/)).toHaveCount(0);
  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
 });
+
+
+test('Dev1: multiple approved aliases, free preview and stale feed isolation',async({page})=>{
+ const person={id:90101,name:'Fixture Candidate',type:'Candidate',status:'Active',priority:'Medium',candidate_aliases:['Fixture Nickname','Fixture Other']};
+ const previewCalls=[];let releaseRelated;
+ const pendingRelated=new Promise(resolve=>{releaseRelated=resolve});
+ await page.route('**/api/functions/registry',async route=>{
+  const req=route.request().postDataJSON();
+  if(req.action==='list')return route.fulfill({json:{items:[person],accounts:[],relationships:[],sources:[],categories:[]}});
+  if(req.action==='watchlistSyncStatus')return route.fulfill({json:{accounts:[],manual_fetch_available:false}});
+  if(req.action==='watchlistRelatedSchedule')return route.fulfill({json:{state:'MANUAL_ONLY',items:[]}});
+  if(req.action==='independentWatchlistFeed'){
+   const rel=req.data.relation;
+   if(rel==='THIRD_PARTY_MENTION')await pendingRelated;
+   const posts=rel==='OWN_POST'?[{id:'own',relation:rel,text:'Fixture own post'}]:rel==='THIRD_PARTY_MENTION'?[{id:'related',relation:rel,text:'Fixture third party post'}]:[];
+   try{return await route.fulfill({json:{watchlist_id:String(person.id),page:req.data.page,relation:rel,total:posts.length,own_posts:1,related_posts:1,posts}})}catch{return}
+  }
+  if(req.action==='previewWatchlistRelatedSearch'){
+   previewCalls.push(req.data.alias);
+   return route.fulfill({json:{alias:req.data.alias,estimated_credits:20,preview_key:req.data.alias,lookback_days:7}})
+  }
+  if(req.action==='runWatchlistRelatedSearch')throw new Error('No paid search permitted in UI regression');
+  return route.continue()
+ });
+ await page.goto('/watchlist?person=90101');
+ await expect(page.getByRole('heading',{name:'Fixture Candidate'})).toBeVisible();
+ await page.getByRole('button',{name:'Monitoring Settings',exact:true}).click();
+ await page.getByLabel('Other names or nicknames').fill('New nickname');
+ await page.getByRole('button',{name:'Add nickname',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Remove nickname New nickname'})).toBeVisible();
+ await page.getByRole('button',{name:'Posts about them',exact:true}).click();
+ await page.getByRole('button',{name:'Select all names'}).click();
+ await page.getByRole('button',{name:'Review collection cost'}).click();
+ await expect(page.getByText('Estimated provider credits: 60 · 3 separate search(es) · 7 days.')).toBeVisible();
+ expect(previewCalls).toEqual(['Fixture Candidate','Fixture Nickname','Fixture Other']);
+ await page.getByRole('button',{name:'Cancel preview'}).click();
+ await expect(page.getByRole('button',{name:'Confirm paid search'})).toHaveCount(0);
+ await page.getByRole('button',{name:'Posts from their accounts',exact:true}).click();
+ await expect(page.getByText('Fixture own post')).toBeVisible();
+ releaseRelated();
+ await expect(page.getByText('Fixture third party post')).toHaveCount(0);
+});

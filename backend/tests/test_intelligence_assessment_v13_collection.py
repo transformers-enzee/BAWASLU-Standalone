@@ -38,3 +38,15 @@ class CollectionTests(unittest.TestCase):
         self.assertTrue(blocked_collection_reason('RECOVERY_REQUIRED'))
         self.assertTrue(blocked_collection_reason('OUTCOME_UNCERTAIN'))
         self.assertIsNone(blocked_collection_reason('WAITING'))
+
+    def test_flat_provider_pagination_and_cursor_cycle(self):
+        from app.watchlist_coverage_v13 import coverage_record,continuation_plan
+        p=coverage_record({'endpoint':'/v1/instagram/profile/posts','has_more':True,'next_cursor':'sc.fixture'},'old','new')
+        q={'account_id':1,'platform':'instagram','handle':'example','province':'','regency_city':'','campaign_id':None,'watchlist_collection_progress':p}
+        self.assertEqual(p['coverage_status'],'PARTIAL')
+        plan=continuation_plan(q,1,'instagram','example','','','old')
+        self.assertEqual(plan['params'],{'handle':'example','cursor':'sc.fixture','stop_at_id':'old'})
+        self.assertIsNone(continuation_plan(q,1,'instagram','other','','','old'))
+        p['seen_cursors']=['sc.fixture']
+        self.assertIsNone(continuation_plan(q,1,'instagram','example','','','old'))
+        self.assertEqual(page_coverage({'has_more':False,'stopped_at':'end'}),'COMPLETE')

@@ -282,7 +282,7 @@ def registry(body:FunctionIn,background_tasks:BackgroundTasks,user:User=Depends(
         if body.action=='requestAccountFetch' and result.get('status')=='QUEUED':
             from .watchlist_auto import sync_account
             background_tasks.add_task(sync_account,int(result['account_id']),
-                                      None,result.get('campaign_id'),True)
+                                      None,result.get('campaign_id'),True,result.get('recovery_run_id'))
         return result
     except PermissionError as e: raise HTTPException(403,str(e))
     except ValueError as e: raise HTTPException(400,str(e))

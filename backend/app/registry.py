@@ -184,6 +184,14 @@ def registry_action(db:Session,p,action,data,id=None):
         from .models import WatchlistAccountSync
         sync=db.get(WatchlistAccountSync,account.id)
         from .watchlist_coverage_v13 import blocked_collection_reason
+        recovery_id=payload.get('recovery_run_id')
+        if recovery_id is not None:
+            from .watchlist_auto import continuation_for
+            plan=continuation_for(db,account,sync,int(campaign_id) if campaign_id else None)
+            if payload.get('confirmed') is not True or not plan or str(plan['run_id'])!=str(recovery_id):
+                raise ValueError('Confirm the current supported continuation; the saved checkpoint may have changed')
+            return {'status':'QUEUED','account_id':str(account.id),'campaign_id':int(campaign_id) if campaign_id else None,
+                    'recovery_run_id':str(plan['run_id']),'max_credits_estimate':1,'paid_provider_called':False}
         if sync and blocked_collection_reason(sync.state):
             return {'status':'BLOCKED','account_id':str(account.id),'reason':blocked_collection_reason(sync.state),'paid_provider_called':False}
         if sync and sync.state=='RUNNING':

@@ -88,7 +88,7 @@ def test_mismatched_author_never_saved_as_candidate_post(monkeypatch):
     db=SessionLocal();actor,watch,campaign,account=setup(db)
     result=sync_account(account.id,client=lambda _:envelope('ntvnews.id'),
         campaign_id=campaign.id,manual=True)
-    assert result['status']=='COMPLETED',result
+    assert result['status']=='PARTIAL',result
     assert db.query(WatchlistAccountEvidence).count()==0
     assert db.query(CampaignEvidence).count()==0
     assert db.query(SocialListeningResult).count()==0
@@ -230,4 +230,39 @@ def test_collection_scope_mismatch_never_calls_provider(monkeypatch):
                         campaign_id=campaign.id,manual=True)
     assert result['status']=='BLOCKED'
     assert db.query(SocialListeningRun).count()==0
+    db.close()
+
+
+def test_documented_instagram_continuation_uses_saved_cursor(monkeypatch):
+    from app.watchlist_auto import continuation_for
+    monkeypatch.setenv('SOCIALCRAWL_API_KEY','offline-test-only')
+    monkeypatch.setenv('BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET','10')
+    db=SessionLocal();actor,watch,campaign,account=setup(db)
+    response=envelope()
+    post=response['data']['results'][0]['posts']
+    post.pop('pagination');post.update(endpoint='/v1/instagram/profile/posts',has_more=True,next_cursor='sc.fixture')
+    first=sync_account(account.id,client=lambda _:response,manual=True)
+    assert first['status']=='PARTIAL',first
+    db.expire_all()
+    state=db.get(WatchlistAccountSync,account.id)
+    plan=continuation_for(db,account,state)
+    assert plan and plan['params']['cursor']=='sc.fixture'
+    try:registry_action(db,actor,'requestAccountFetch',{'account_id':str(account.id),'recovery_run_id':str(plan['run_id'])},str(watch.id))
+    except ValueError:pass
+    else:assert False,'Explicit consent required'
+    requested=registry_action(db,actor,'requestAccountFetch',{'account_id':str(account.id),'recovery_run_id':str(plan['run_id']),'confirmed':True},str(watch.id))
+    assert requested['status']=='QUEUED'
+    row=post['items'][0]['post']
+    calls=[]
+    def next_page(params):
+        calls.append(params)
+        return {'success':True,'endpoint':'/v1/instagram/profile/posts','credits_used':1,'credits_remaining':7,'request_id':'fixture-page2','data':{'items':[{'post':{**row,'id':'older-id','url':'https://instagram.com/p/older-fixture/'}}]},'pagination':{'has_more':False,'stopped_at':'end'}}
+    second=sync_account(account.id,client=next_page,manual=True,recovery_run_id=plan['run_id'])
+    assert second['status']=='COMPLETED',second
+    assert calls==[{'handle':'gibran_rakabuming','cursor':'sc.fixture'}]
+    db.expire_all()
+    assert db.get(WatchlistAccountSync,account.id).last_post_id=='instagram-501'
+    assert db.query(WatchlistAccountEvidence).count()==2
+    assert sync_account(account.id,client=next_page,manual=True,recovery_run_id=plan['run_id'])['status']=='SKIPPED'
+    assert len(calls)==1
     db.close()

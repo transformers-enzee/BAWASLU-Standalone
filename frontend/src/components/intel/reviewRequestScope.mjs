@@ -14,3 +14,10 @@ export async function readScopedReview({request,scope,current,onSuccess,onError}
     if(sameReviewScope(scope,current()))onError(error);
   }
 }
+
+// An already-authorized write may finish after navigation; only its current
+// evidence generation may trigger refresh or Save & Next in the parent.
+export function completeScopedReview({scope,current,onComplete}){
+  if(!sameReviewScope(scope,current()))return false;
+  onComplete();return true;
+}

@@ -14,7 +14,7 @@ from app.inbox_human_corrections import decide_information,DecisionIn
 from app.inbox_human_full_review_v1868 import (
     FieldPatch, FullReviewBatch, SecondReviewIn, ManualEvidenceIn,
     FIELD_GROUPS,full_review,save_full_review,secondary_review,
-    manual_intake_create,manual_intake_list, report_source_error, SourceErrorIn, _safe_url,
+    manual_intake_create,manual_intake_list, report_source_error, SourceErrorIn, _safe_url, _value,
 )
 from app.inbox_human_handoff import gate2_handoff_preview,source_feedback
 from scripts.seed_gate1_render_qa_v1866 import ADMIN_EMAIL,VIEWER_EMAIL,bootstrap
@@ -94,6 +94,17 @@ def test_full_field_workbench_and_manual_intake(monkeypatch):
         assert viewer_report.value.status_code==403
         assert db.get(SocialListeningResult,sid).platform=="youtube"
         assert db.get(EvidenceAssessment,aid).sentiment=="NEUTRAL"
+        # Invalid incident dates must not enter the audit ledger or change revisions.
+        for invalid_date in ('2026-02-30','2026-13-01','2026-12-01T25:00'):
+            with pytest.raises(HTTPException) as invalid:
+                save_full_review(9,sid,FullReviewBatch(
+                    fields=[FieldPatch(field='incident_date',value=invalid_date,
+                        field_reason='Verify the reported incident date')],
+                    expected_revision=0,expected_assessment_id=aid,
+                    expected_source_digest=detail['source_integrity_digest'],
+                    reason='Check invalid incident date rejection'),admin,db)
+            assert invalid.value.status_code==422
+            assert full_review(9,sid,admin,db)['revision']==0
         patches=[
             FieldPatch(field="author_name",value="Officer supplied author",
                        verification="SOURCE_CONFIRMED",evidence_url="https://example.invalid/author",
@@ -244,3 +255,15 @@ def test_ui_and_server_safety_contract():
     backend=(root/"backend/app/inbox_human_full_review_v1868.py").read_text()
     assert "official_intelligence_published" in backend
     assert "original_source_preserved" in backend
+
+
+@pytest.mark.parametrize('value',['2024-02-29','2026-12-01','2026-12-01T12:30:00Z','2026-12-01T12:30+08:00'])
+def test_dev2_valid_calendar_dates(value):
+    assert _value('incident_date',value)==value
+
+
+@pytest.mark.parametrize('value',['2026-02-29','2026-04-31','2026-00-01','2026-12-01T12:99','2026-12-01T12:30+99:00'])
+def test_dev2_invalid_calendar_dates(value):
+    with pytest.raises(HTTPException) as invalid:
+        _value('incident_date',value)
+    assert invalid.value.status_code==422

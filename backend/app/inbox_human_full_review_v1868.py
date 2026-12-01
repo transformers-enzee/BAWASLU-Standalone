@@ -170,6 +170,10 @@ def _value(field, raw):
     elif field in DATES and v:
         if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}([T ][0-9:.-]{5,24}(Z|[+-][0-9:]{5})?)?", v):
             raise HTTPException(422, "Date/time must use ISO-like format")
+        try:
+            datetime.fromisoformat(v.replace("Z", "+00:00"))
+        except ValueError:
+            raise HTTPException(422, "Date/time must be a valid calendar date and time")
     elif field == "information_type" and v not in INFORMATION_TYPES:
         raise HTTPException(422, "Unsupported information type")
     elif field == "evidence_quality" and v not in QUALITY_VALUES:

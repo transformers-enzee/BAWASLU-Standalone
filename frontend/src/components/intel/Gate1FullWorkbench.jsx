@@ -298,8 +298,7 @@ export default function Gate1FullWorkbench({campaignId,detail,onSaved,onNext}){
       setPending([]);selectField('');setSelectedGroup('');setSelectedMissing('');setReviewLane('assessment');
       setNotice(T('Saved in QA history. Original provider and AI values remain unchanged.',
         'Disimpan dalam riwayat QA. Data sumber dan AI asli tidak berubah.'));
-      onSaved?.();
-      if(next)onNext?.();
+      onSaved?.(next);
     }catch(e){setError(e.message||T('Unable to save correction. Refresh and retry.','Gagal menyimpan koreksi. Muat ulang dan coba lagi.'))}
     finally{setBusy(false)}
   }
@@ -325,7 +324,7 @@ export default function Gate1FullWorkbench({campaignId,detail,onSaved,onNext}){
       });
       setNotice(T('Review recorded. This does not verify legal allegations or publish intelligence.',
         'Tinjauan dicatat. Tidak memverifikasi tuduhan hukum atau menerbitkan intelijen.'));
-      onSaved?.();if(next)onNext?.();
+      onSaved?.(next);
     }catch(e){setError(e.message||T('Unable to record review decision.','Gagal menyimpan keputusan tinjauan.'))}
     finally{setBusy(false)}
   }

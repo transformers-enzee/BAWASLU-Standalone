@@ -3,7 +3,7 @@ import {base44} from '@/api/base44Client';
 import Gate1FullWorkbench from './Gate1FullWorkbench';
 import Gate1OfficerValuesV1880 from './Gate1OfficerValuesV1880';
 import {useLanguage} from '@/lib/LanguageContext';
-import {captureReviewScope,readScopedReview} from './reviewRequestScope.mjs';
+import {captureReviewScope,readScopedReview,completeScopedReview} from './reviewRequestScope.mjs';
 import AssessmentReviewProjection from './AssessmentReviewProjection';
 
 const copy=(data)=>String(data||'');
@@ -285,6 +285,15 @@ export default function InboxHumanReview(){
     }catch(e){setError(e.message||T('Cannot load correction feedback','Tidak dapat memuat umpan balik koreksi'))}
     finally{setFeedbackQueueBusy(false)}
   }
+  // Capture the rendered evidence generation, not the selection at response time.
+  const workbenchScope=reviewScope();
+  const onWorkbenchSaved=(next=false)=>completeScopedReview({
+    scope:workbenchScope,current:reviewScope,onComplete:()=>{
+      if(next)nextReviewSource();
+      reviewGeneration.current+=1;
+      setHandoff(null);setFeedback(null);setFeedbackQueue(null);setHistory(null);setVersion(v=>v+1);
+    }
+  });
   // Indicators refer only to currently loaded, authorized review items.
   const loaded=sample?.items||[];
   const counts=loaded.reduce((acc,item)=>({...acc,[item.category]:(acc[item.category]||0)+1}),{});
@@ -475,9 +484,9 @@ export default function InboxHumanReview(){
           </div>:<p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">{detail.reason_if_not_actionable||T('Read-only. Officer corrections are not enabled.','Hanya-baca. Koreksi belum diaktifkan.')}</p>)}
           {(String(campaignId)==='9'&&detail.qa_audit_only)?
             <Gate1OfficerValuesV1880 campaignId={campaignId} detail={detail}
-              onNext={nextReviewSource} onSaved={()=>{setHandoff(null);setFeedback(null);setFeedbackQueue(null);setHistory(null);reviewGeneration.current+=1;setHistory(null);setHandoff(null);setFeedback(null);setVersion(v=>v+1)}}/>:
+              onNext={nextReviewSource} onSaved={onWorkbenchSaved}/>:
             <Gate1FullWorkbench campaignId={campaignId} detail={detail}
-              onNext={nextReviewSource} onSaved={()=>{setHandoff(null);setFeedback(null);setFeedbackQueue(null);setHistory(null);reviewGeneration.current+=1;setHistory(null);setHandoff(null);setFeedback(null);setVersion(v=>v+1)}}/>}
+              onNext={nextReviewSource} onSaved={onWorkbenchSaved}/>}
           {!realQaSelected&&<div data-testid="gate1-internal-qa-tools" className="border-t pt-3 space-y-2">
             <p className="text-xs font-semibold text-slate-500">{T('Internal QA diagnostics','Diagnostik QA internal')}</p>
           <details className="border-t pt-3 space-y-2" data-testid="gate1-gate2-readiness" open={!realQaSelected}>

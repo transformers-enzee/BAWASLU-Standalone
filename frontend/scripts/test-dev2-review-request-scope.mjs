@@ -1,4 +1,4 @@
-import {captureReviewScope,sameReviewScope,readScopedReview} from '../src/components/intel/reviewRequestScope.mjs';
+import {captureReviewScope,sameReviewScope,readScopedReview,completeScopedReview} from '../src/components/intel/reviewRequestScope.mjs';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 
@@ -26,6 +26,12 @@ async function regression(captureReviewScope,sameReviewScope,readScopedReview){
   check((await run(captureReviewScope(2,11,2),true)).length===0,'Old campaign error ignored');
   check((await run(captureReviewScope(2,11,4))).length===0,'A-B-A navigation response ignored');
   check((await run(captureReviewScope(2,11,5),true)).length===0,'Post-save stale error ignored');
+  let completed=0;
+  const complete=old=>completeScopedReview({scope:old,current:()=>current,onComplete:()=>{completed++;}});
+  check(complete(current)&&completed===1,'Current correction completion delivered once');
+  check(!complete(captureReviewScope(2,11,4))&&completed===1,'Old generation cannot refresh or navigate');
+  check(!complete(captureReviewScope(2,99,5))&&completed===1,'Other evidence cannot refresh or navigate');
+  check(!complete(captureReviewScope(9,11,5))&&completed===1,'Other campaign cannot refresh or navigate');
   return passed;
 }
 
@@ -36,3 +42,12 @@ for(const method of ['history','gate2Readiness','sourceFeedback'])assert.ok(sour
 assert.ok(source.includes('reviewGeneration.current+=1'));
 assert.ok(source.includes('expected_source_digest:detail.source_integrity_digest'));
 console.log(`PASS DEV2 review request scope: ${passed} behavior checks and 6 wiring checks`);
+
+assert.ok(source.includes('const workbenchScope=reviewScope()'));
+assert.equal((source.match(/onSaved=\{onWorkbenchSaved\}/g)||[]).length,2);
+for(const name of ['Gate1OfficerValuesV1880.jsx','Gate1FullWorkbench.jsx']){
+ const child=readFileSync(new URL('../src/components/intel/'+name,import.meta.url),'utf8');
+ assert.ok(child.includes('onSaved?.(next)'));
+ assert.ok(!child.includes('onNext?.()'));
+}
+console.log('PASS scoped correction completion wiring');

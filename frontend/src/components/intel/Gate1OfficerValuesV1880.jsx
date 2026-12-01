@@ -244,8 +244,7 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
       await reload();
       setNotice(T('Value saved to audit history. Original source is protected.',
         'Nilai disimpan dalam riwayat audit. Sumber asli tetap terlindungi.'));
-      onSaved?.();
-      if(next)onNext?.();
+      onSaved?.(next);
     }catch(e){
       setError(e.message||T('Could not save; refresh the record and try again.',
         'Gagal menyimpan; muat ulang catatan dan coba lagi.'));

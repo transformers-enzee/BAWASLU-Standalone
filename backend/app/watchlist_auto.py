@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 import httpx
 from sqlalchemy import and_, func, or_, text
 from .db import SessionLocal
-from .watchlist_coverage_v13 import page_coverage, checkpoint, same_collection_scope, recurring_bindings, interval_for_candidate, scope_key
+from .watchlist_coverage_v13 import page_coverage, checkpoint, same_collection_scope, recurring_bindings, interval_for_candidate, scope_key, coverage_record, blocked_collection_reason
 from .models import (SourceAccount, WatchlistItem, WatchlistAccountSync,
                      WatchlistAccountEvidence, SocialListeningResult,
                      SocialListeningRun, SocialListeningProviderUsage)
@@ -143,8 +143,13 @@ def _claim(db,account_id,manual=False):
     if not manual and interval is None:db.rollback();return False
     if not manual and row.last_checked_at and row.last_checked_at+timedelta(minutes=interval)>now:
         db.rollback();return False
-    if row.state=='RUNNING' and row.started_at and row.started_at>now-timedelta(minutes=10):
-        db.rollback();return False
+    if row.state=='RUNNING':
+        if row.started_at and row.started_at>now-timedelta(minutes=10):
+            db.rollback();return False
+        # A worker crash may follow an accepted billable request. Do not replay.
+        row.state='OUTCOME_UNCERTAIN';row.started_at=None;row.next_check_at=None
+        row.last_error=blocked_collection_reason(row.state);db.commit();return False
+    if blocked_collection_reason(row.state):db.rollback();return False
     if row.state in ('UNSUPPORTED','NEEDS_HANDLE'):
         db.rollback();return False
     if row.next_check_at and row.next_check_at>now and not manual:
@@ -192,7 +197,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False):
         run=SocialListeningRun(query_json=json.dumps(query),executed_by='watchlist-auto',
                                status='RUNNING')
         db.add(run);db.commit();db.refresh(run)
-        credits=0
+        credits=0;provider_attempted=False;response_received=False
         try:
             api_key=os.getenv('SOCIALCRAWL_API_KEY','')
             if not api_key and client is None:raise RuntimeError('SocialCrawl API key is not configured')
@@ -203,6 +208,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False):
             # Idempotency for the same reserved worker attempt; retries never
             # repeat a billable request within the provider's 24-hour window.
             request_key='watchlist-'+str(account_id)+'-'+now.strftime('%Y%m%d%H')+'-'+str(now.minute//15)
+            provider_attempted=True
             if client:
                 env=client(payload)
             else:
@@ -213,6 +219,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False):
                         json=payload)
                 response.raise_for_status()
                 env=response.json()
+            response_received=True
             if not isinstance(env,dict):raise ValueError('Invalid SocialCrawl response envelope')
             credits=max(0,int(env.get('credits_used') or 0))
             if env.get('success') is False:raise ValueError('SocialCrawl returned an unsuccessful result')
@@ -312,7 +319,10 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False):
                 flags=post_data.get('flags') or {}
                 if not last_post and mapped['provider_result_id'] and not (isinstance(flags,dict) and flags.get('pinned') is True):
                     last_post=mapped['provider_result_id']
-            run.status='COMPLETED';run.credits_used=credits
+            # Persist recovery metadata alongside the original scoped run.
+            progress=coverage_record(post_block,last_known,last_post)
+            run.query_json=json.dumps({**query,'watchlist_collection_progress':progress})
+            run.status='COMPLETED' if coverage=='COMPLETE' else 'PARTIAL';run.credits_used=credits
             run.credits_remaining=int(env.get('credits_remaining') or 0)
             run.provider_request_id=str(env.get('request_id') or '')
             run.result_count=linked
@@ -325,8 +335,8 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False):
                 credits_remaining=run.credits_remaining,cached=False,
                 result_count=linked,user_id='watchlist-auto'))
             state=db.get(WatchlistAccountSync,account_id)
-            state.state='WAITING';state.last_checked_at=now
-            state.next_check_at=now+timedelta(minutes=candidate_interval(watch.id) or interval_minutes())
+            state.state='WAITING' if coverage=='COMPLETE' else 'RECOVERY_REQUIRED';state.last_checked_at=now
+            state.next_check_at=(now+timedelta(minutes=candidate_interval(watch.id) or interval_minutes())) if coverage=='COMPLETE' else None
             state.started_at=None
             state.last_error=('Feed coverage '+coverage.lower()+'; checkpoint retained, further collection needed.'
                 if coverage!='COMPLETE' else 'SocialCrawl returned no attributable public posts for this account.'
@@ -335,23 +345,26 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False):
             state.last_new_posts=linked;state.total_posts=(state.total_posts or 0)+linked
             state.last_post_id=checkpoint(last_known,last_post,coverage)
             db.commit()
-            return {'status':'COMPLETED','new_posts':linked,'credits_used':credits,'coverage_status':coverage,
+            return {'status':'COMPLETED' if coverage=='COMPLETE' else 'PARTIAL','new_posts':linked,'credits_used':credits,'coverage_status':coverage,
                     'checkpoint_advanced':state.last_post_id!=last_known}
         except Exception as exc:
             db.rollback()
             row=db.get(WatchlistAccountSync,account_id)
             if row:
                 fatal='unsupported' in str(exc).lower()
-                row.state='UNSUPPORTED' if fatal else 'ERROR'
+                uncertain=provider_attempted and not response_received
+                row.state='OUTCOME_UNCERTAIN' if uncertain else ('UNSUPPORTED' if fatal else 'ERROR')
                 row.started_at=None
                 row.last_checked_at=now
-                row.next_check_at=None if fatal else now+timedelta(minutes=30)
+                row.next_check_at=None if fatal or uncertain else now+timedelta(minutes=30)
                 row.last_error=str(exc)[:350]
             db.add(SocialListeningProviderUsage(provider='SOCIALCRAWL',
                 endpoint='/v1/prism/profiles?include=posts',credits_used=credits,
                 result_count=0,user_id='watchlist-auto'))
             failed=db.get(SocialListeningRun,run.id)
-            if failed:failed.status='FAILED';failed.error_text=str(exc)[:350];failed.credits_used=credits
+            if failed:
+                failed.status='FAILED';failed.error_text=str(exc)[:350];failed.credits_used=credits
+                failed.query_json=json.dumps({**query,'watchlist_collection_progress':{'coverage_status':'UNKNOWN','provider_outcome_uncertain':bool(provider_attempted and not response_received),'requires_recovery':bool(provider_attempted and not response_received)}})
             db.commit()
             LOG.exception('Watchlist account sync failed for account id %s',account_id)
             return {'status':'ERROR','error':str(exc)[:350]}

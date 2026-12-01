@@ -144,3 +144,31 @@ class IndependentDatabaseTests(unittest.TestCase):
         with patch.dict(os.environ,{'BAWASLU_WATCHLIST_CANDIDATE_INTERVALS':'{bad'}):
             self.assertIsNone(candidate_interval(self.w.id))
             self.assertFalse(self.action('watchlistSyncStatus')['candidate_recurring_enabled'])
+
+    def test_recovery_fence_blocks_manual_collection(self):
+        import os
+        from app.models import WatchlistAccountSync
+        self.db.add(WatchlistAccountSync(account_id=self.a.id,state='RECOVERY_REQUIRED'))
+        self.db.commit()
+        with patch.dict(os.environ,{'SOCIALCRAWL_API_KEY':'offline','BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET':'100'}):
+            response=self.action('requestAccountFetch',{'account_id':str(self.a.id)})
+            self.assertEqual(response['status'],'BLOCKED')
+            self.assertFalse(response['paid_provider_called'])
+
+    def test_reviewed_references_scoped_to_existing_identity(self):
+        from app.candidate_references_v13 import load_participations,participations_for
+        from app.candidate_identity_v13 import CandidateResolver
+        candidate='candidate:'+str(self.w.id)
+        record={'candidate_id':candidate,'canonical_name':self.w.name,'election_year':2024,
+                'election_type':'Pilkada','position':'Governor','constituency':'Example region',
+                'ballot_number':2,'source_url':'https://example.kpu.go.id/fixture-document',
+                'reference_id':'SYNTHETIC-QA-ONLY','verified':True}
+        references=load_participations(json.dumps([record]))
+        self.assertEqual(participations_for(references,candidate,'Wrong Person'),[])
+        resolver=CandidateResolver([{'id':candidate,'name':self.w.name,'participations':participations_for(references,candidate,self.w.name)}])
+        context={key:record[key] for key in ('election_year','election_type','position','constituency','verified')}
+        self.assertEqual(resolver.resolve('Paslon nomor 2',election_context=context)['canonical_candidate_ids'],[candidate])
+        self.assertEqual(resolver.resolve('Paslon nomor 2',election_context={**context,'election_year':2025})['canonical_candidate_ids'],[])
+        self.assertEqual(resolver.resolve('Paslon nomor 2',election_context={**context,'verified':False})['canonical_candidate_ids'],[])
+        for change in ({'verified':False},{'source_url':'https://kpu.go.id.example.com/doc'},{'reference_id':''}):
+            with self.assertRaises(ValueError):load_participations(json.dumps([{**record,**change}]))

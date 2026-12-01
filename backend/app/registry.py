@@ -183,6 +183,9 @@ def registry_action(db:Session,p,action,data,id=None):
                     'paid_provider_called':False}
         from .models import WatchlistAccountSync
         sync=db.get(WatchlistAccountSync,account.id)
+        from .watchlist_coverage_v13 import blocked_collection_reason
+        if sync and blocked_collection_reason(sync.state):
+            return {'status':'BLOCKED','account_id':str(account.id),'reason':blocked_collection_reason(sync.state),'paid_provider_called':False}
         if sync and sync.state=='RUNNING':
             return {'status':'RUNNING','account_id':str(account.id),'paid_provider_called':False}
         if sync and sync.last_checked_at and sync.last_checked_at>datetime.utcnow()-timedelta(minutes=15):

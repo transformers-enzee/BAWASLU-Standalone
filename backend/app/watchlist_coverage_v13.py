@@ -66,3 +66,22 @@ def candidate_intervals(raw):
 def interval_for_candidate(raw,candidate_id,default):
     values=candidate_intervals(raw)
     return default if values is None else values.get(int(candidate_id))
+
+
+def coverage_record(posts,previous,newest):
+    """Retain recovery metadata without exposing opaque provider cursors to UI."""
+    status=page_coverage(posts)
+    meta=posts.get('pagination') if isinstance(posts,dict) else None
+    meta=meta if isinstance(meta,dict) else {}
+    cursor=meta.get('next_cursor')
+    return {'coverage_status':status,'previous_checkpoint':previous or '',
+            'newest_observed':newest or '',
+            'next_cursor':cursor if isinstance(cursor,str) and cursor.strip() else None,
+            'stopped_at':meta.get('stopped_at') if isinstance(meta.get('stopped_at'),str) else None,
+            'requires_recovery':status!='COMPLETE'}
+
+
+def blocked_collection_reason(state):
+    if state=='RECOVERY_REQUIRED':return 'A previous collection is incomplete; reconcile its stored provider checkpoint before further collection.'
+    if state=='OUTCOME_UNCERTAIN':return 'A previous provider request has an uncertain outcome; reconcile it before retrying to avoid duplicate charges.'
+    return None

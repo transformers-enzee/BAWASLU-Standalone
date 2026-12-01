@@ -40,6 +40,8 @@ def load_independent_watchlist_evidence(db,actor,watchlist_id,result_id):
     if watch.status!='Active':raise ValueError('Activate candidate tracking first')
     item=db.get(SocialListeningResult,int(result_id)) if str(result_id or '').isdigit() else None
     if not item or not scoped_source(db,actor,watch,item):raise PermissionError('Evidence unavailable')
+    from .candidate_references_v13 import configured_participations, participations_for
+    official=configured_participations()
     rows=[];selected_accounts={};links=[]
     for w in db.query(WatchlistItem).filter_by(type='Candidate').all():
         if w.status=='Inactive' or not allowed(actor,w) or scope_key(w)!=scope_key(watch):continue
@@ -53,7 +55,9 @@ def load_independent_watchlist_evidence(db,actor,watchlist_id,result_id):
             if db.get(WatchlistAccountEvidence,{'account_id':a.id,'result_id':item.id}):
                 if relation(item,{key:a},[])=='OWN_POST':
                     links.append({'account_id':str(a.id),'platform':key[0],'handle':key[1],'evidence_link_verified':True})
-        rows.append({'id':'candidate:'+str(w.id),'name':w.name,'aliases':names_for(w),'channels':channels})
+        cid='candidate:'+str(w.id)
+        rows.append({'id':cid,'name':w.name,'aliases':names_for(w),'channels':channels,
+                     'participations':participations_for(official,cid,w.name)})
     role=relation(item,selected_accounts,names_for(watch))
     if not role:raise PermissionError('Evidence is not associated with this profile')
     if not (item.text_content or '').strip():raise ValueError('Source text unavailable')

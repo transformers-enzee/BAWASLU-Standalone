@@ -28,3 +28,13 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(result['recall_including_abstentions'],0.5)
         self.assertEqual(result['decision_coverage'],0.75)
         self.assertFalse(result['production_accuracy_measured'])
+
+    def test_coverage_recovery_records_cursor_without_advancing(self):
+        from app.watchlist_coverage_v13 import coverage_record,blocked_collection_reason
+        value=coverage_record({'pagination':{'has_more':True,'next_cursor':'opaque'}},'old','new')
+        self.assertTrue(value['requires_recovery'])
+        self.assertEqual(value['next_cursor'],'opaque')
+        self.assertEqual(value['previous_checkpoint'],'old')
+        self.assertTrue(blocked_collection_reason('RECOVERY_REQUIRED'))
+        self.assertTrue(blocked_collection_reason('OUTCOME_UNCERTAIN'))
+        self.assertIsNone(blocked_collection_reason('WAITING'))

@@ -173,6 +173,8 @@ def resolver_for_pilot(db,campaign,item):
     """Snapshot authorized existing candidates in the campaign's exact scope."""
     from .access import profile, has
     from .models import User, SourceAccount, WatchlistAccountEvidence
+    from .watchlist_auto import identity
+    from .candidate_references_v13 import configured_participations, participations_for
     from .processing_hints import CANDIDATE_ALIASES, normalize_candidate_signals
     creator=str(campaign.created_by or '')
     user=db.get(User,int(creator)) if creator.isdigit() else None
@@ -182,7 +184,7 @@ def resolver_for_pilot(db,campaign,item):
         return CandidateResolver(),None
     def geo(record):
         return (normalized(getattr(record,'province','')),normalized(getattr(record,'regency_city','')))
-    rows=[];account_matches=[]
+    rows=[];account_matches=[];official=configured_participations()
     for w in db.query(WatchlistItem).filter(WatchlistItem.type=='Candidate').all():
         if w.status=='Inactive' or geo(w)!=geo(campaign) or not allowed(actor,w):continue
         aliases=list(aliases_for(w))
@@ -191,12 +193,15 @@ def resolver_for_pilot(db,campaign,item):
         channels=[]
         for a in db.query(SourceAccount).filter(SourceAccount.watchlist_id==w.id).all():
             if not allowed(actor,a) or geo(a)!=geo(campaign):continue
-            h=handle(a.handle)
+            pkey,h=identity(a)
             if not h:continue
-            channels.append({'account_id':str(a.id),'platform':a.platform,'handle':h,'registered':True})
-            if (platform(a.platform)==platform(item.platform) and h==handle(item.observed_handle)
+            channels.append({'account_id':str(a.id),'platform':pkey,'handle':h,'registered':True})
+            if (pkey==platform(item.platform) and h==handle(item.observed_handle)
+                and not any(k in str(item.content_type or '').casefold() for k in ('comment','reply'))
                 and db.get(WatchlistAccountEvidence,{'account_id':a.id,'result_id':item.id})):
                 account_matches.append({'account_id':str(a.id),'platform':a.platform,
                     'handle':h,'evidence_link_verified':True})
-        rows.append({'id':'candidate:'+str(w.id),'name':w.name,'aliases':aliases,'channels':channels})
+        cid='candidate:'+str(w.id)
+        rows.append({'id':cid,'name':w.name,'aliases':aliases,'channels':channels,
+                     'participations':participations_for(official,cid,w.name)})
     return CandidateResolver(rows),account_matches[0] if len(account_matches)==1 else None

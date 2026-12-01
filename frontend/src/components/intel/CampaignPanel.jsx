@@ -262,7 +262,8 @@ export default function CampaignPanel({campaignId=null}){
  }
  async function continueCollection(){
   if(!selected||!latestPrismCollection||recoveryBusy)return;
-  const amount=window.prompt('Additional credits you authorize for this existing provider run (not a guaranteed cost or post count):');
+  const suggested=latestPrismCollection.continuation_budget_suggestion;
+  const amount=window.prompt('Additional credits you authorize for this existing provider run (not a guaranteed cost or post count):',suggested?.additional!=null?String(suggested.additional):'');
   if(amount===null)return;
   const credits=Number(amount);
   if(!Number.isSafeInteger(credits)||credits<1){setRecoveryMessage('Enter a positive whole-number credit allowance.');return;}
@@ -821,6 +822,8 @@ export default function CampaignPanel({campaignId=null}){
     {latestPrismCollection.scope_incompatible_reused_rows>0&&<p className="text-xs text-amber-900">{latestPrismCollection.scope_incompatible_reused_rows} existing source candidates skipped because their original collection scope differs.</p>}
     {latestPrismCollection.continuation_available&&<button type="button" className="intel-ghost text-xs" disabled={recoveryBusy} onClick={continueCollection}>Continue available collection</button>}
     {latestPrismCollection.provider_exhausted&&<p className="text-xs">Provider reports no additional pages for this run.</p>}
+    {latestPrismCollection.continuation_budget_suggestion&&<p className="text-xs text-amber-900">Provider suggested cumulative allowance: {latestPrismCollection.continuation_budget_suggestion.total} credits; suggested additional allowance: {latestPrismCollection.continuation_budget_suggestion.additional} credits. Review before authorizing.</p>}
+    {latestPrismCollection.last_continuation&&<p className="text-xs">Last continuation: {({NO_MORE_RESULTS:'Provider confirmed no more results; prior export preserved',ACKNOWLEDGED_EXPORT_PENDING:'Acknowledged; export verification pending',EXPORT_SAVED:'Additional export saved',PARTIAL_EXPORT_SAVED:'Partial additional export saved',REJECTED_NO_EXTRA_SPEND:'Rejected; original spend unchanged'})[latestPrismCollection.last_continuation.outcome]||'Acknowledged historically; exact outcome not recorded'}. Approved cumulative cap: {latestPrismCollection.last_continuation.approved_total_credits} credits.</p>}
     {latestPrismCollection.continuation_uncertain&&<p role="alert" className="text-xs text-amber-900">Continuation outcome uncertain. Check the original provider status and reconcile charges before requesting more results.</p>}
     {latestPrismCollection.recovery_available&&<button type="button" className="intel-ghost text-xs" disabled={recoveryBusy} onClick={()=>recoverCollection(true)}>{latestPrismCollection.candidate_limit_reached||latestPrismCollection.matched_over_target?'Retrieve remaining paid results':latestPrismCollection.continuation_uncertain?'Check original provider status':'Recover existing collection'}</button>}
     {(latestPrismCollection.saved_assessment_available||['COMPLETED','PARTIAL'].includes(latestPrismCollection.status))&&<button type="button" className="intel-ghost text-xs" disabled={recoveryBusy} onClick={openSavedAssessment}>View saved assessment progress</button>}

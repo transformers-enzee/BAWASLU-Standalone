@@ -351,6 +351,8 @@ def latest_collection_outcome(db,c,params=None):
         'continuation_available':bool(meta.get('full_collection') and meta.get('full_export_complete') and not run.cached and run.status in ('COMPLETED','PARTIAL','FAILED') and str(run.provider_request_id or '').startswith('run_') and meta.get('query_revision')==snapshot_signature(search_snapshot(c)) and not meta.get('continuation_uncertain') and not meta.get('provider_exhausted') and not meta.get('export_incomplete')),
         'continuation_uncertain':bool(meta.get('continuation_uncertain')),
         'continuation_status_observation':meta.get('continuation_status_observation'),
+        'last_continuation':meta.get('last_continuation'),
+        'continuation_budget_suggestion':meta.get('continuation_budget_suggestion'),
         'saved_assessment_available':bool(meta.get('assessment_result_ids')),
         'provider_exhausted':bool(meta.get('provider_exhausted')),
         'candidate_occurrences':diag.get('candidate_occurrences'),
@@ -982,11 +984,12 @@ def execute(run_id):
             except ProviderRejection as exc:
                 # Only a documented explicit free validation rejection can be
                 # reconciled as rejected, and only after original run verification.
-                from .prism_continuation_v13 import reject_continuation,free_budget_refusal
+                from .prism_continuation_v13 import reject_continuation,free_budget_refusal,continuation_budget_suggestion
                 if free_budget_refusal(exc.status,exc.error):
                     observed,_=call('GET',BASE+'/prism/discover/runs/'+run.provider_request_id,timeout=45)
                     run,meta=checkpoint(observed.get('run') or {},persist=False)
                     previous=reject_continuation(meta,plan,observed.get('run') or {})
+                    if previous:meta['continuation_budget_suggestion']=continuation_budget_suggestion(exc.error,plan)
                     run.query_json=json.dumps(meta,ensure_ascii=False)
                     run.status=previous or meta.get('continuation_previous_status') or 'FAILED'
                     run.error_text=str(exc)[:500];db.commit()
@@ -994,6 +997,9 @@ def execute(run_id):
                 raise
             run,meta=checkpoint(data.get('run') or {},persist=False)
             confirm_continuation(meta,plan,data)
+            if meta['last_continuation']['outcome']=='NO_MORE_RESULTS':
+                run.status='COMPLETED';run.error_text=''
+                run.query_json=json.dumps(meta,ensure_ascii=False);db.commit();return
             run.query_json=json.dumps(meta,ensure_ascii=False);db.commit()
         elif recovery:
             if not re.fullmatch(r'run_[A-Za-z0-9_-]+',str(run.provider_request_id or '')):

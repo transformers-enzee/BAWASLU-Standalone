@@ -62,16 +62,23 @@ def begin_continuation(meta,plan):
 def confirm_continuation(meta,plan,data):
     if not meta.get('continuation_uncertain') or meta.get('pending_continuation')!=plan:
         raise ValueError('Continuation dispatch fence missing')
-    require_run_identity(plan['provider_id'],data.get('run') or {})
-    reset_export(meta)
+    observed=data.get('run') or {}
+    require_run_identity(plan['provider_id'],observed)
+    no_more=plan['kind']=='more' and bool((data.get('more') or {}).get('nothing_more'))
+    unchanged=(type(plan.get('version')) is int and observed.get('version')==plan['version'] and status_observation(observed)['spent']==plan['spent'] and observed.get('status')==plan['status'])
+    if not (no_more and unchanged and meta.get('full_export_complete')):reset_export(meta)
     # The old summary remains a usage-accounting floor, not evidence that
     # the newly extended result set has been delivered.
-    meta['provider_diagnostics_current']=False
+    if not (no_more and unchanged and meta.get('full_export_complete')):meta['provider_diagnostics_current']=False
     meta['continuation_uncertain']=False
     meta.pop('pending_continuation',None)
     meta.pop('continuation_previous_status',None)
-    meta['provider_exhausted']=bool((data.get('more') or {}).get('nothing_more'))
-    meta['last_continuation']={'kind':plan['kind'],'approved_total_credits':plan['body']['max_credits']}
+    meta['provider_exhausted']=no_more
+    meta.pop('continuation_status_observation',None)
+    meta.pop('continuation_budget_suggestion',None)
+    meta['last_continuation']={'kind':plan['kind'],'approved_total_credits':plan['body']['max_credits'],
+        'spent_before':plan['spent'],'pages':plan['body'].get('pages'),
+        'outcome':'NO_MORE_RESULTS' if no_more and unchanged and meta.get('full_export_complete') else 'ACKNOWLEDGED_EXPORT_PENDING'}
     return meta
 
 def abandon_unsubmitted(meta):
@@ -112,5 +119,13 @@ def reject_continuation(meta,plan,status):
         return None
     previous=meta.pop('continuation_previous_status',None)
     meta['continuation_uncertain']=False
+    meta['last_continuation']={'kind':plan['kind'],'approved_total_credits':plan['body']['max_credits'],'spent_before':plan['spent'],'pages':plan['body'].get('pages'),'outcome':'REJECTED_NO_EXTRA_SPEND'}
     meta.pop('pending_continuation',None)
     return previous
+
+def continuation_budget_suggestion(error,plan):
+    details=error.get('details') or {}
+    if not isinstance(details,dict):return None
+    suggested=details.get('suggested_max_credits')
+    if type(suggested) is not int or suggested<=plan['spent']:return None
+    return {'total':suggested,'additional':suggested-plan['spent'],'pages':plan['body'].get('pages')}

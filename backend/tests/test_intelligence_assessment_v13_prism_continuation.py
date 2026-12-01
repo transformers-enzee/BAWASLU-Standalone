@@ -75,3 +75,20 @@ class ContinuationTests(unittest.TestCase):
         self.assertFalse(meta['continuation_uncertain'])
         self.assertTrue(meta['full_export_complete'])
         self.assertEqual(meta['assessment_result_ids'],[1])
+
+
+    def test_explicit_no_more_preserves_verified_export(self):
+        plan=continuation_plan('run_test',self.payload(),20,1)
+        meta={'full_export_complete':True,'full_export_cursor_history':['saved'],'assessment_result_ids':[1]}
+        queue_continuation(meta,plan,'COMPLETED');begin_continuation(meta,plan)
+        confirm_continuation(meta,plan,{**self.payload(),'more':{'nothing_more':True}})
+        self.assertTrue(meta['full_export_complete'])
+        self.assertEqual(meta['full_export_cursor_history'],['saved'])
+        self.assertEqual(meta['last_continuation']['outcome'],'NO_MORE_RESULTS')
+        self.assertTrue(meta['provider_exhausted'])
+
+    def test_budget_suggestion_is_additional_not_new_total(self):
+        from app.prism_continuation_v13 import continuation_budget_suggestion
+        plan=continuation_plan('run_test',self.payload(),20,1)
+        self.assertEqual(continuation_budget_suggestion({'details':{'suggested_max_credits':60}},plan),
+                         {'total':60,'additional':30,'pages':1})

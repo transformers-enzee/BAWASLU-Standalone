@@ -41,7 +41,7 @@ test('Dev1: development cap preview must match the selected budget before activa
    requests.push(payload.data);
    const cap=payload.data.development_credit_cap;
    if(cap!=null&&mismatch){mismatch=false;return route.fulfill({json:{production_collection:true,development_credit_options:true,credit_cap:2294,search_pages:10,signature:'old'}});}
-   return route.fulfill({json:{production_collection:true,development_credit_options:true,development_budget_mode:payload.data.development_budget_mode??null,development_credit_cap:cap??null,credit_cap:cap??2294,search_pages:payload.data.search_pages??10,signature:cap?'capped':'full'}});
+   return route.fulfill({json:{production_collection:true,development_credit_options:true,development_budget_mode:payload.data.development_budget_mode??null,development_credit_cap:cap??null,credit_cap:cap??2294,search_pages:payload.data.search_pages??10,provider_keyword_count:3,provider_group_sizes:[3],signature:cap?'capped':'full'}});
   }
   if(payload.action==='campaignDiscoverStart')throw new Error('No paid collection allowed in preview regression');
   return route.continue();
@@ -59,6 +59,8 @@ test('Dev1: development cap preview must match the selected budget before activa
  await expect(activate).toBeDisabled();
  await dialog.getByRole('button',{name:'Apply and preview (free)'}).click();
  await expect(dialog.getByText('Preview confirmed: 100 credits · 1 page(s).')).toBeVisible();
+ await expect(dialog.getByText('Provider plan: 3 retrieval terms · groups of 3.',{exact:true})).toBeVisible();
+ await expect(dialog.getByText(/10 pages per platform and term/)).toHaveCount(0);
  await expect(activate).toBeEnabled();
  expect(requests.at(-1)).toMatchObject({development_budget_mode:'CAPPED',development_credit_cap:100,search_pages:1});
  await dialog.getByLabel('Development SocialCrawl credit cap').fill('50');

@@ -102,6 +102,10 @@ def ingest_full_export(db,c,run,meta,data,nxt,status,checkpoint,store,safe_url):
             db.flush()
             reconcile_collection_jobs(db,c.id,meta.get('assessment_result_ids') or [])
             run.status='COMPLETED' if status.get('status')=='completed' else 'PARTIAL'
+            last=meta.get('last_continuation') or {}
+            if last.get('outcome')=='ACKNOWLEDGED_EXPORT_PENDING':
+                last['outcome']='EXPORT_SAVED' if run.status=='COMPLETED' else 'PARTIAL_EXPORT_SAVED'
+                last['spent_after']=meta.get('provider_spent_total')
             if run.status=='COMPLETED':
                 if meta.get('development_credit_cap') is None and not meta.get('provider_limit_reached') and meta.get('provider_stop_reason') not in ('max_credits','service_unavailable'):
                     meta['watermark']=nxt.get('watermark')

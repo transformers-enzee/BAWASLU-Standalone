@@ -50,3 +50,20 @@ class CollectionTests(unittest.TestCase):
         p['seen_cursors']=['sc.fixture']
         self.assertIsNone(continuation_plan(q,1,'instagram','example','','','old'))
         self.assertEqual(page_coverage({'has_more':False,'stopped_at':'end'}),'COMPLETE')
+
+    def test_native_continuation_allowlist(self):
+        from app.watchlist_coverage_v13 import FEED_ENDPOINTS,continuation_plan,coverage_record
+        for platform,endpoint in FEED_ENDPOINTS.items():
+            with self.subTest(platform=platform):
+                progress=coverage_record({'endpoint':endpoint,'has_more':True,'next_cursor':'sc.fixture'},'old','new')
+                progress['attribution_gap']=True
+                query={'account_id':1,'platform':platform,'handle':'example','province':'','regency_city':'','campaign_id':None,'watchlist_collection_progress':progress}
+                plan=continuation_plan(query,1,platform,'example','','','old',profile_url='https://facebook.com/example')
+                self.assertEqual(plan['endpoint'],endpoint)
+                self.assertEqual(plan['params']['cursor'],'sc.fixture')
+                self.assertEqual(plan['params']['stop_at_id'],'old')
+                self.assertTrue(plan['attribution_gap'])
+                self.assertEqual(plan['params'].get('url' if platform=='facebook' else 'handle'),'https://facebook.com/example' if platform=='facebook' else 'example')
+                progress['endpoint']='/v1/instagram/profile/posts/full'
+                self.assertIsNone(continuation_plan(query,1,platform,'example','','','old',profile_url='https://facebook.com/example'))
+        self.assertNotIn('reddit',FEED_ENDPOINTS)

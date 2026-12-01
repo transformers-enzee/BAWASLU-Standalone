@@ -172,3 +172,15 @@ class IndependentDatabaseTests(unittest.TestCase):
         self.assertEqual(resolver.resolve('Paslon nomor 2',election_context={**context,'verified':False})['canonical_candidate_ids'],[])
         for change in ({'verified':False},{'source_url':'https://kpu.go.id.example.com/doc'},{'reference_id':''}):
             with self.assertRaises(ValueError):load_participations(json.dumps([{**record,**change}]))
+
+    def test_watchlist_feed_distinguishes_linked_and_handle_only_evidence(self):
+        from app.models import WatchlistAccountEvidence
+        own=self.source('Jawa Barat','Public update','example','https://instagram.com/p/linked')
+        hint=self.source('Jawa Barat','Different update','example','https://instagram.com/p/hint')
+        self.db.add(WatchlistAccountEvidence(account_id=self.a.id,result_id=own));self.db.commit()
+        feed=self.action('independentWatchlistFeed',{'relation':'OWN_POST'})
+        posts={x['id']:x for x in feed['posts']}
+        self.assertTrue(posts[str(own)]['account_evidence_link_verified'])
+        self.assertFalse(posts[str(hint)]['account_evidence_link_verified'])
+        self.assertEqual(feed['canonical_candidate_id'],'candidate:'+str(self.w.id))
+        self.assertFalse(feed['paid_provider_called'])

@@ -92,8 +92,18 @@ def blocked_collection_reason(state):
     return None
 
 
-def continuation_plan(query,account_id,platform,handle,province,city,checkpoint_id,campaign_id=None):
-    """One documented Instagram page. Never trust client-supplied endpoints or cursors."""
+# Exact native GET route for the saved provider cursor. Never use enriched variants.
+FEED_ENDPOINTS={
+    'instagram':'/v1/instagram/profile/posts',
+    'tiktok':'/v1/tiktok/profile/videos',
+    'youtube':'/v1/youtube/channel/videos',
+    'x':'/v1/twitter/user/tweets',
+    'threads':'/v1/threads/user/posts',
+    'facebook':'/v1/facebook/profile/posts',
+}
+
+def continuation_plan(query,account_id,platform,handle,province,city,checkpoint_id,campaign_id=None,profile_url=None):
+    """One documented native page. Never trust client-supplied endpoints or cursors."""
     if not isinstance(query,dict):return None
     if (str(query.get('account_id'))!=str(account_id) or query.get('platform')!=platform
         or query.get('handle')!=handle or query.get('province','')!=(province or '')
@@ -102,14 +112,20 @@ def continuation_plan(query,account_id,platform,handle,province,city,checkpoint_
     progress=query.get('watchlist_collection_progress')
     if not isinstance(progress,dict):return None
     cursor=progress.get('next_cursor')
-    if (platform!='instagram' or progress.get('endpoint')!='/v1/instagram/profile/posts'
+    endpoint=FEED_ENDPOINTS.get(platform)
+    if (not endpoint or progress.get('endpoint')!=endpoint
         or progress.get('coverage_status')!='PARTIAL' or not isinstance(cursor,str) or not cursor.strip()
         or progress.get('previous_checkpoint','')!=(checkpoint_id or '')):
         return None
     seen=progress.get('seen_cursors',[])
     if not isinstance(seen,list) or cursor in seen:return None
-    params={'handle':handle,'cursor':cursor}
+    if platform=='facebook':
+        # Caller supplies the persisted, validated registered account URL.
+        if not profile_url:return None
+        params={'url':profile_url,'cursor':cursor}
+    else:params={'handle':handle,'cursor':cursor}
     if checkpoint_id:params['stop_at_id']=checkpoint_id
-    return {'endpoint':'/v1/instagram/profile/posts','params':params,
+    return {'endpoint':endpoint,'params':params,
             'newest_observed':progress.get('newest_observed') or '',
+            'attribution_gap':bool(progress.get('attribution_gap')),
             'seen_cursors':[*seen,cursor]}

@@ -40,7 +40,8 @@ def create_independent(db,p,data):
 
 def profile_feed(db,p,id,data):
     from sqlalchemy import func,or_,and_
-    from .models import SourceAccount,SocialListeningResult
+    from .models import SourceAccount,SocialListeningResult,WatchlistAccountEvidence
+    from .watchlist_coverage_v13 import scope_key
     from .access import allowed
     from .watchlist_auto import identity
     from .saved_assessment_views import saved_classifications_for_posts
@@ -49,7 +50,7 @@ def profile_feed(db,p,id,data):
     names=names_for(w)
     accounts={}
     for a in db.query(SourceAccount).filter_by(watchlist_id=w.id).all():
-        if allowed(p,a):
+        if allowed(p,a) and scope_key(a)==scope_key(w):
             key=identity(a)
             if all(key):accounts[key]=a
     try:
@@ -88,16 +89,26 @@ def profile_feed(db,p,id,data):
             if (page-1)*size<=total<page*size:selected.append((row,role))
             total+=1
     saved=saved_classifications_for_posts(db,p,[row for row,_ in selected])
+    # A handle match alone remains a hint, not a verified account evidence link.
+    links=set()
+    if accounts and selected:
+        links={(x.account_id,x.result_id) for x in db.query(WatchlistAccountEvidence).filter(
+            WatchlistAccountEvidence.account_id.in_([a.id for a in accounts.values()]),
+            WatchlistAccountEvidence.result_id.in_([row.id for row,_ in selected])).all()}
     posts=[]
     for row,role in selected:
+        account=accounts.get((platform(row.platform),handle(row.observed_handle))) if role=='OWN_POST' else None
+        linked=bool(account and (account.id,row.id) in links)
         posts.append({'id':str(row.id),'canonical_source_id':'social:'+str(row.id),
+            'canonical_candidate_id':'candidate:'+str(w.id),'account_evidence_link_verified':linked,
             'relation':role,'text':(row.text_content or '')[:5000],'url':row.canonical_url,
             'platform':row.platform,'author_name':row.author_name,'published_at':row.published_at,
             'identity_status':'REGISTERED_HANDLE_MATCH_NOT_PERSONAL_AUTHORSHIP' if role=='OWN_POST' else 'NAME_MATCH_UNVERIFIED',
             'saved_assessments':saved.get(row.id,[]),**_captured_post_metrics(row.engagement_json)})
     return {'contract':CONTRACT,'watchlist_id':str(w.id),'posts':posts,'page':page,'page_size':size,
             'total':total,'own_posts':counts['OWN_POST'],'related_posts':counts['THIRD_PARTY_MENTION'],
-            'approved_names':names,'paid_provider_called':False,'publication_authorized':False}
+            'approved_names':names,'canonical_candidate_id':'candidate:'+str(w.id),
+            'paid_provider_called':False,'publication_authorized':False}
 
 def related_search(db,p,id,data,execute=False):
     from .socialcrawl import search_preflight,execute_search

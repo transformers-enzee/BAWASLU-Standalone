@@ -109,7 +109,7 @@ def continuation_for(db,account,state,campaign_id=None):
     except (TypeError,ValueError):return None
     if not isinstance(query,dict) or str(query.get('watchlist_id'))!=str(account.watchlist_id):return None
     plan=continuation_plan(query,account.id,p,h,account.province,account.regency_city,
-                           state.last_post_id,campaign_id)
+                           state.last_post_id,campaign_id,profile_url=account.url)
     return {**plan,'run_id':run.id} if plan else None
 
 def status_for(db,watchlist_id,actor=None):
@@ -126,6 +126,7 @@ def status_for(db,watchlist_id,actor=None):
         'accounts':[{
         'account_id':str(a.id),'platform':a.platform,'handle':a.handle,
         'continuation_run_id':str(plan['run_id']) if (plan:=continuation_for(db,a,rows.get(a.id))) else None,
+        'continuation_estimated_credits':1 if plan else None,
         'identity_status':'REGISTERED_PROFILE_URL_MATCH' if all(identity(a)) else 'PROFILE_URL_HANDLE_MISMATCH_OR_UNSUPPORTED',
         'state':rows[a.id].state if a.id in rows else 'PENDING',
         'last_checked_at':rows[a.id].last_checked_at.isoformat() if a.id in rows and rows[a.id].last_checked_at else None,
@@ -245,6 +246,8 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
                     with httpx.Client(timeout=65) as http:
                         response=http.get(PROVIDER_BASE+recovery['endpoint'],params=recovery['params'],headers={'x-api-key':api_key,'Accept':'application/json','Idempotency-Key':request_key})
                     response.raise_for_status();raw_env=response.json()
+                # Capture reported spend before validating the returned envelope.
+                if isinstance(raw_env,dict):credits=max(0,int(raw_env.get('credits_used') or 0))
                 # Adapt the documented single-list envelope into the same persistence path.
                 if not isinstance(raw_env,dict) or raw_env.get('success') is not True or raw_env.get('endpoint')!=recovery['endpoint']:
                     raise ValueError('Invalid continuation response')
@@ -288,7 +291,8 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             # Process every item returned by the already-paid feed page; never
             # discard rows just because the provider changed its page size.
             for raw in items:
-                if not isinstance(raw,dict):continue
+                if not isinstance(raw,dict):
+                    skipped_attribution+=1;continue
                 normalized={'platform':platform,**raw}
                 mapped=_map_result(db,normalized,default_platform=platform)
                 mapped['platform']=platform
@@ -315,7 +319,8 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
                 mapped['observed_handle']='@'+handle
                 mapped['author_name']=mapped['author_name'] or profile_handle or handle
                 url=mapped['canonical_url']
-                if not url and not mapped['provider_result_id']:continue
+                if not url and not mapped['provider_result_id']:
+                    skipped_attribution+=1;continue
                 # Reuse stored evidence instead of rewriting other collection sources.
                 from .watchlist_independent import candidate_scope
                 from .socialcrawl import _result_in_scope
@@ -362,9 +367,10 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
                 if not last_post and mapped['provider_result_id'] and not (isinstance(flags,dict) and flags.get('pinned') is True):
                     last_post=mapped['provider_result_id']
             # Persist recovery metadata alongside the original scoped run.
-            if skipped_attribution and coverage=='COMPLETE':coverage='UNKNOWN'
+            attribution_gap=bool(skipped_attribution or (recovery and recovery.get('attribution_gap')))
+            if attribution_gap and coverage=='COMPLETE':coverage='UNKNOWN'
             progress=coverage_record(post_block,last_known,last_post)
-            progress.update(coverage_status=coverage,requires_recovery=coverage!='COMPLETE',seen_cursors=recovery['seen_cursors'] if recovery else [])
+            progress.update(coverage_status=coverage,requires_recovery=coverage!='COMPLETE',attribution_gap=attribution_gap,seen_cursors=recovery['seen_cursors'] if recovery else [])
             run.query_json=json.dumps({**query,'request_key':request_key,'watchlist_collection_progress':progress})
             run.status='COMPLETED' if coverage=='COMPLETE' else 'PARTIAL';run.credits_used=credits
             run.credits_remaining=int(env.get('credits_remaining') or 0)
@@ -374,7 +380,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
                 LOG.warning('Skipped %s returned posts with unverified authorship for account %s',
                             skipped_attribution,account_id)
             db.add(SocialListeningProviderUsage(provider='SOCIALCRAWL',
-                endpoint='/v1/prism/profiles?include=posts',
+                endpoint=recovery['endpoint'] if recovery else '/v1/prism/profiles?include=posts',
                 provider_request_id=run.provider_request_id,credits_used=credits,
                 credits_remaining=run.credits_remaining,cached=False,
                 result_count=linked,user_id='watchlist-auto'))
@@ -403,12 +409,12 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
                 row.next_check_at=None if fatal or uncertain or recovery else now+timedelta(minutes=30)
                 row.last_error=str(exc)[:350]
             db.add(SocialListeningProviderUsage(provider='SOCIALCRAWL',
-                endpoint='/v1/prism/profiles?include=posts',credits_used=credits,
+                endpoint=recovery['endpoint'] if recovery else '/v1/prism/profiles?include=posts',credits_used=credits,
                 result_count=0,user_id='watchlist-auto'))
             failed=db.get(SocialListeningRun,run.id)
             if failed:
                 failed.status='FAILED';failed.error_text=str(exc)[:350];failed.credits_used=credits
-                failed.query_json=json.dumps({**query,'watchlist_collection_progress':{'coverage_status':'UNKNOWN','provider_outcome_uncertain':bool(provider_attempted and not response_received),'requires_recovery':bool(recovery or (provider_attempted and not response_received))}})
+                failed.query_json=json.dumps({**query,'request_key':request_key if provider_attempted else None,'watchlist_collection_progress':{'coverage_status':'UNKNOWN','provider_outcome_uncertain':bool(provider_attempted and not response_received),'requires_recovery':bool(recovery or (provider_attempted and not response_received))}})
             db.commit()
             LOG.exception('Watchlist account sync failed for account id %s',account_id)
             return {'status':'ERROR','error':str(exc)[:350]}

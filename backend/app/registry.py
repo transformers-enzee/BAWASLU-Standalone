@@ -176,7 +176,9 @@ def registry_action(db:Session,p,action,data,id=None):
             campaign=db.get(MonitoringCampaign,int(campaign_id)) if campaign_id.isdigit() else None
             if not campaign or not allowed(p,campaign):
                 raise ValueError('Campaign unavailable or inaccessible')
-        from .watchlist_auto import readiness
+        from .watchlist_auto import readiness,identity
+        if not all(identity(account)):
+            return {'status':'BLOCKED','reason':'Register a supported public profile URL with a matching handle first.','paid_provider_called':False}
         config=readiness()
         if not config['manual_fetch_available']:
             return {'status':'BLOCKED','reason':'Manual fetching requires SOCIALCRAWL_API_KEY and BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET of at least 2. Automatic collection may remain disabled.',

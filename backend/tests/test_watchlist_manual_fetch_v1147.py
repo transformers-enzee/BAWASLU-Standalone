@@ -266,3 +266,22 @@ def test_documented_instagram_continuation_uses_saved_cursor(monkeypatch):
     assert sync_account(account.id,client=next_page,manual=True,recovery_run_id=plan['run_id'])['status']=='SKIPPED'
     assert len(calls)==1
     db.close()
+
+
+def test_continuation_does_not_erase_earlier_attribution_gap(monkeypatch):
+    from app.watchlist_auto import continuation_for
+    monkeypatch.setenv('SOCIALCRAWL_API_KEY','offline-test-only')
+    monkeypatch.setenv('BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET','10')
+    db=SessionLocal();actor,watch,campaign,account=setup(db)
+    response=envelope('wrong_author')
+    post=response['data']['results'][0]['posts'];post.pop('pagination')
+    post.update(endpoint='/v1/instagram/profile/posts',has_more=True,next_cursor='sc.gap')
+    assert sync_account(account.id,client=lambda _:response,manual=True)['status']=='PARTIAL'
+    db.expire_all();state=db.get(WatchlistAccountSync,account.id)
+    plan=continuation_for(db,account,state);assert plan['attribution_gap'] is True
+    next_row=envelope()['data']['results'][0]['posts']['items'][0]
+    outcome=sync_account(account.id,client=lambda _: {'success':True,'endpoint':'/v1/instagram/profile/posts','credits_used':1,'data':{'items':[next_row]},'pagination':{'has_more':False,'stopped_at':'end'}},manual=True,recovery_run_id=plan['run_id'])
+    assert outcome['coverage_status']=='UNKNOWN',outcome
+    assert not outcome['checkpoint_advanced']
+    db.expire_all();assert db.get(WatchlistAccountSync,account.id).state=='RECOVERY_REQUIRED'
+    db.close()

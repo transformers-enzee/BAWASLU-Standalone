@@ -130,6 +130,17 @@ test('Dev1: multiple approved aliases, free preview and stale feed isolation',as
  await expect(page.getByRole('button',{name:'Confirm paid search'})).toHaveCount(0);
  await page.getByRole('button',{name:'Posts from their accounts',exact:true}).click();
  await expect(page.getByText('Fixture own post')).toBeVisible();
+ const feed=page.getByTestId('watchlist-post-feed');
+ await expect(feed.getByRole('heading',{name:'Posts from their accounts',exact:true})).toBeVisible();
  releaseRelated();
  await expect(page.getByText('Fixture third party post')).toHaveCount(0);
+ await page.getByRole('button',{name:'Posts about them',exact:true}).click();
+ await expect(feed.getByRole('heading',{name:'Posts about them',exact:true})).toBeVisible();
+ await expect(feed.getByText('Fixture third party post')).toBeVisible();
+ await expect(feed.getByRole('heading',{name:'Posts from their accounts',exact:true})).toHaveCount(0);
+ await expect(feed.getByText('Fixture own post')).toHaveCount(0);
+ await page.getByRole('button',{name:'Posts from their accounts',exact:true}).click();
+ await expect(feed.getByRole('heading',{name:'Posts from their accounts',exact:true})).toBeVisible();
+ await expect(feed.getByText('Fixture own post')).toBeVisible();
+ await expect(feed.getByText('Fixture third party post')).toHaveCount(0);
 });

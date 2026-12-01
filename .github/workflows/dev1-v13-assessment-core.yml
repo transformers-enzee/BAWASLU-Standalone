@@ -3,8 +3,6 @@ name: Developer 1 bulk release QA and Docker
 on:
   push:
     branches: [feat/dev1-intelligence-engine]
-    paths:
-      - .github/dev1-build-request.txt
   workflow_dispatch:
 
 permissions:
@@ -20,17 +18,16 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - name: Determine explicit release request for this commit
+      - name: Validate sequential developer build version
         id: release
         shell: bash
         run: |
           set -euo pipefail
-          version="$(tr -d '\r\n' < .github/dev1-build-request.txt)"
           subject="$(git log -1 --format=%s)"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+$ && "$subject" == "dev1-$version | "* ]] || { echo "Release marker and commit subject must match"; exit 1; }
-          git diff-tree --no-commit-id --name-only -r HEAD | grep -Fxq '.github/dev1-build-request.txt' || { echo "Explicit release marker change required"; exit 1; }
+          [[ "$subject" =~ ^dev1-([0-9]+\.[0-9]+)\ \|\ .+ ]] || { echo "Expected dev1-VERSION | description"; exit 1; }
+          version="${BASH_REMATCH[1]}"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          echo "Explicit milestone release: dev1-$version" >> "$GITHUB_STEP_SUMMARY"
+          echo "Developer build: dev1-$version" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

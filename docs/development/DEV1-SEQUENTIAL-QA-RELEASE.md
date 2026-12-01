@@ -1,4 +1,4 @@
-> Superseded by dev1-191.1: QA now runs only with an explicitly requested bulk image release, not on every push. See [DEV1-LOCKED-HANDOVER.md](DEV1-LOCKED-HANDOVER.md).
+> Superseded by dev1-191.2: every versioned Developer 1 push runs one combined QA + GHCR image workflow automatically. No explicit release marker or standalone QA-only workflow. See [DEV1-LOCKED-HANDOVER.md](DEV1-LOCKED-HANDOVER.md).
 
 # Developer 1 sequential QA and milestone image workflow (dev1-190.7)
 

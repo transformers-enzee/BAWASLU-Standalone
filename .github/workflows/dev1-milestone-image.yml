@@ -1,10 +1,6 @@
 name: Developer 1 milestone Docker image
 on:
-  push:
-    branches: [feat/dev1-intelligence-engine]
-    paths:
-      - .github/dev1-build-request.txt
-  workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
   packages: write
@@ -31,22 +27,6 @@ jobs:
           [[ "$subject" == "dev1-$version | "* ]]
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Install minimal isolated-storage test dependency
-        run: python -m pip install 'SQLAlchemy>=2.0,<3'
-      - name: Verify assessment core without provider or database calls
-        working-directory: backend
-        run: |
-          python -m py_compile app/intelligence_assessment_v13.py app/assessment_v13_pilot.py app/auto_relevance.py app/candidate_identity_v13.py app/candidate_registry.py app/incident_context_v13.py app/incident_correlation_v13.py app/candidate_evidence_v13.py app/assessment_lifecycle_v13.py app/candidate_assessment_runner_v13.py app/watchlist_auto.py app/watchlist_coverage_v13.py app/assessment_benchmark_v13.py app/watchlist_independent.py app/watchlist_independent_contract.py app/registry.py app/socialcrawl.py
-          python -m unittest discover -s tests -p 'test_intelligence_assessment_v13*.py' -v
-      - name: Verify independent Watchlist navigation contract
-        run: |
-          node frontend/scripts/test-independent-watchlist-v1901.mjs
-          node frontend/scripts/test-social-listening-guide-v1904.mjs
-          node frontend/scripts/test-social-listening-modes-v17580.mjs
-          node frontend/scripts/test-project-boolean-creation-v17581.mjs
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:

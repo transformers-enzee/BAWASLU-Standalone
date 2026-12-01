@@ -1,4 +1,4 @@
-"""SocialCrawl Prism Discover: separate, manually confirmed 100-post workflow."""
+"""SocialCrawl Prism Discover: confirmed project collection with persistent production export."""
 import os,json,hashlib,re,uuid
 from collections import Counter
 from datetime import datetime,timezone,timedelta,date
@@ -227,6 +227,19 @@ def reuse_collection(db,p,c,params,payload):
             'credits_used':0,'paid_provider_called':False,'paid_ai_executed':False}
 
 
+def delivery_coverage(status,meta):
+    """Delivery completeness is distinct from provider search coverage."""
+    if status in ('QUEUED','RUNNING'):return 'IN_PROGRESS'
+    if meta.get('submission_uncertain'):return 'SUBMISSION_UNCERTAIN'
+    if meta.get('full_export_complete'):
+        if status!='COMPLETED':return 'PROVIDER_PARTIAL'
+        if meta.get('provider_limit_reached'):return 'PROVIDER_LIMIT_POSSIBLE'
+        return 'DELIVERED_EXPORT_COMPLETE'
+    if meta.get('export_incomplete') or meta.get('full_export_cursor') or status=='PARTIAL':
+        return 'EXPORT_INCOMPLETE'
+    if status=='FAILED':return 'FAILED'
+    return 'LEGACY_COVERAGE_UNVERIFIED'
+
 def latest_collection_outcome(db,c,params=None):
     """Read-only aggregate of latest Prism run; never spends provider credits."""
     run=(db.query(SocialListeningRun).join(CampaignRun,CampaignRun.social_listening_run_id==SocialListeningRun.id)
@@ -264,6 +277,7 @@ def latest_collection_outcome(db,c,params=None):
         'matched':int(run.result_count or 0),
         'provider_candidate_rows':diag.get('unique_candidates'),
         'provider_returned_rows':diag.get('raw_provider_items'),
+        'export_pages_committed':len(meta.get('full_export_cursor_history') or []),
         'newly_saved_source_rows':newly_saved,
         'excluded_by_boolean':diag.get('excluded_by_boolean'),
         'excluded_by_search':diag.get('excluded_by_search',diag.get('excluded_by_boolean')),
@@ -276,6 +290,8 @@ def latest_collection_outcome(db,c,params=None):
         'candidate_limit':None if meta.get('full_collection') else candidate_limit(meta),
         'accepted_target':None if meta.get('full_collection') else CAP,
         'full_export_complete':bool(meta.get('full_export_complete')),
+        'export_incomplete':bool(meta.get('export_incomplete')),
+        'delivery_coverage':delivery_coverage(run.status,meta),
         'provider_limit_reached':bool(meta.get('provider_limit_reached')),
         'plan_changed':bool(plan_changed),
         'zero_yield_paid_run':bool(run.credits_used and not run.result_count),
@@ -380,7 +396,7 @@ def action(db,p,verb,data,cid):
         if not can_recover(run,meta,c):
             raise ValueError('Recovery requires a failed provider run ID and the unchanged collection configuration')
         meta['recovery_only']=True
-        if run.status=='COMPLETED':meta['full_collection']=True
+        if run.status in ('COMPLETED','PARTIAL'):meta['full_collection']=True
         meta['worker_token']='';meta['worker_heartbeat_at']=datetime.now(timezone.utc).isoformat()
         run.query_json=json.dumps(meta,ensure_ascii=False)
         run.status='QUEUED';run.error_text=''
@@ -556,8 +572,11 @@ def store(db,run,c,items,full_assessment=False,commit=True):
     # SessionLocal uses autoflush=False. Deduplicate the provider's results
     # before inserting assessments; a query inside the loop cannot see pending
     # EvidenceAssessment rows and used to violate uq_evidence_assessment_version.
-    by_id={(str(x.platform).casefold(),str(x.provider_result_id)):x for x in existing}
-    by_url={str(x.canonical_url):x for x in existing if x.canonical_url}
+    def kind(value):
+        value=str(value or 'post').casefold()
+        return 'comment' if 'comment' in value or 'reply' in value else 'post'
+    by_id={(str(x.platform).casefold(),kind(x.content_type),str(x.provider_result_id)):x for x in existing}
+    by_url={(str(x.platform).casefold(),str(x.canonical_url)):x for x in existing if x.canonical_url and kind(x.content_type)=='post'}
     pairs=[]
     seen_result_ids=set()
     scope_skipped=0
@@ -568,7 +587,10 @@ def store(db,run,c,items,full_assessment=False,commit=True):
     for raw in kept:
         source_id=str(raw['id'])[:255];platform=str(raw['platform'])[:100]
         url=str(raw.get('url') or '')[:2000]
-        row=by_id.get((platform.casefold(),source_id)) or (by_url.get(url) if url else None)
+        row_kind=kind(raw.get('media_type') or raw.get('record_type'))
+        id_key=(platform.casefold(),row_kind,source_id)
+        url_key=(platform.casefold(),url)
+        row=by_id.get(id_key) or (by_url.get(url_key) if url and row_kind=='post' else None)
         if row is not None and province and row.run_id!=run.id:
             if row.run_id not in scope_cache:scope_cache[row.run_id]=_result_in_scope(db,scope_principal,row)
             if not scope_cache[row.run_id]:
@@ -598,8 +620,8 @@ def store(db,run,c,items,full_assessment=False,commit=True):
                        'matched_keywords':raw.get('matched_keywords')})[:3000],
                 content_fingerprint=hashlib.sha256((platform+'|'+url+'|'+txt).encode()).hexdigest())
             db.add(row);db.flush()
-        by_id[(platform.casefold(),source_id)]=row
-        if url:by_url[url]=row
+        by_id[id_key]=row
+        if url and row_kind=='post':by_url[url_key]=row
         if row.id not in seen_result_ids:
             pairs.append((row,raw))
             seen_result_ids.add(row.id)

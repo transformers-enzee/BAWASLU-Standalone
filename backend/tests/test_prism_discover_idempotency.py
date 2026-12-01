@@ -572,3 +572,42 @@ def test_legacy_completed_export_can_recover_previously_unscreened_retained_rows
     meta['full_export_complete']=True
     assert not prism_discover.can_recover(run,meta,c)
     db.close()
+
+
+def test_export_cycle_detected_after_interruption(monkeypatch):
+    import pytest
+    from app import prism_full_export
+    db=SessionLocal();c,run=seed(db)
+    run.status='RUNNING';run.query_json=json.dumps({'campaign_id':c.id,'body':{'limit':300},'full_collection':True})
+    db.commit()
+    one=post('cycle-first','https://instagram.com/p/cycle-first')
+    two=post('cycle-second','https://instagram.com/p/cycle-second')
+    def checkpoint(*args,**kwargs):return run,json.loads(run.query_json)
+    def first(url,cursor,safe):
+        if cursor is None:return [one],'page2',False
+        if cursor=='page2':return [two],'page3',False
+        raise RuntimeError('interrupted')
+    args=(db,c,run)
+    tail=({}, {'results_url':'https://www.socialcrawl.dev/v1/prism/discover/runs/run_test'}, {'status':'completed'},checkpoint,prism_discover.store,lambda x:x)
+    monkeypatch.setattr(prism_full_export,'read_export_page',first)
+    with pytest.raises(RuntimeError,match='interrupted'):
+        prism_full_export.ingest_full_export(*args,json.loads(run.query_json),*tail)
+    assert json.loads(run.query_json)['full_export_cursor']=='page3'
+    monkeypatch.setattr(prism_full_export,'read_export_page',lambda *a:([one],'page2',False))
+    with pytest.raises(ValueError,match='cursor repeated'):
+        prism_full_export.ingest_full_export(*args,json.loads(run.query_json),*tail)
+    assert db.query(CampaignEvidence).count()==2
+    assert not json.loads(run.query_json)['full_export_complete']
+    db.close()
+
+
+def test_comment_parent_permalink_does_not_merge_distinct_evidence(monkeypatch):
+    db=SessionLocal();c,run=seed(db)
+    url='https://instagram.com/p/parent'
+    parent=post('parent',url)
+    a={**post('comment-a',url),'record_type':'comment'}
+    b={**post('comment-b',url),'record_type':'comment'}
+    assert prism_discover.store(db,run,c,[parent,a,b,a],full_assessment=True)==3
+    assert db.query(SocialListeningResult).count()==3
+    assert db.query(CampaignEvidence).count()==3
+    db.close()

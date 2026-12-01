@@ -238,7 +238,10 @@ def _editable(p,c):
     if p.get('role')=='National Administrator' and has(p,'administration'): return True
     return c.created_by==p.get('id') and has(p,'add_intelligence')
 
-MANUAL_CRAWL_ESTIMATED_CREDIT_LIMIT=5
+def manual_credit_limit():
+    # No default application credit cap. Explicit administrator settings still apply.
+    from .prism_collection_budget import cap
+    return cap('BAWASLU_MANUAL_CRAWL_CREDIT_LIMIT',None)
 
 def _keyword_search_plan(db,p,c):
     from .campaign_scheduler import campaign_query
@@ -274,14 +277,16 @@ def _manual_preflight(db,p,c,everywhere_query=''):
                 'query_warning':'One provider query, not guaranteed to retrieve every campaign keyword or every social post.'}
     searches=_keyword_search_plan(db,p,c)
     cost=sum(s['credits'] for s in searches)
+    limit=manual_credit_limit()
     return {'estimated_credits':cost,'components':[
                 {'label':s['keyword']+': '+part['label'],'credits':part['credits']}
                 for s in searches for part in s['components']],
             'duplicate_recent':next((s['duplicate_recent'] for s in searches if s['duplicate_recent']),None),
             'keyword_searches':[{'keyword':s['keyword'],'estimated_credits':s['credits'],
                                  'duplicate_recent':s['duplicate_recent']} for s in searches],
-            'credit_limit':MANUAL_CRAWL_ESTIMATED_CREDIT_LIMIT,
-            'can_run':bool(cost>0 and cost<=MANUAL_CRAWL_ESTIMATED_CREDIT_LIMIT),
+            'credit_limit':limit,
+            'can_run':bool(cost>0 and (limit is None or cost<=limit)),
+            'blocked_reason':('No valid collection estimate' if cost<=0 else 'Estimated crawl exceeds administrator-configured credit limit' if limit is not None and cost>limit else None),
             'manual_only':True,'paid_provider_called':False,
             'retrieval_mode':'BOOLEAN_RETRIEVAL_SEEDS' if search['search_mode']=='BOOLEAN' else 'PER_KEYWORD_OR',
             'search_mode':search['search_mode'],
@@ -1571,7 +1576,7 @@ def campaign_action(db:Session,p,action,data,id=None):
         if action=='campaignManualPreflight': return preview
         if prior_uncertain and (data or {}).get('acknowledge_prior_collection') is not True:
             raise ValueError('Review the prior uncertain collection and explicitly acknowledge potential additional charges')
-        if not preview['can_run']: raise ValueError(preview.get('blocked_reason') or 'Estimated crawl exceeds the 5-credit manual limit')
+        if not preview['can_run']: raise ValueError(preview.get('blocked_reason') or 'Collection preview is not eligible')
         if (data or {}).get('confirm_cost') is not True: raise ValueError('Explicit credit confirmation required')
         if int((data or {}).get('confirmed_credits',-1))!=preview['estimated_credits']:
             raise ValueError('Credit estimate changed; request a new preview')

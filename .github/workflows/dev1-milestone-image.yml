@@ -45,6 +45,8 @@ jobs:
         run: |
           node frontend/scripts/test-independent-watchlist-v1901.mjs
           node frontend/scripts/test-social-listening-guide-v1904.mjs
+          node frontend/scripts/test-social-listening-modes-v17580.mjs
+          node frontend/scripts/test-project-boolean-creation-v17581.mjs
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:

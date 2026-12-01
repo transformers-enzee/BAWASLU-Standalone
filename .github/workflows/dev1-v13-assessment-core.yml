@@ -24,6 +24,8 @@ on:
       - frontend/src/components/intel/BooleanQueryGuide.jsx
       - frontend/src/lib/projectSearchGuide.mjs
       - frontend/scripts/test-social-listening-guide-v1904.mjs
+      - frontend/scripts/test-social-listening-modes-v17580.mjs
+      - frontend/scripts/test-project-boolean-creation-v17581.mjs
       - frontend/src/pages/Watchlist.jsx
       - frontend/scripts/test-independent-watchlist-v1901.mjs
       - backend/app/watchlist_independent.py
@@ -59,3 +61,5 @@ jobs:
         run: |
           node frontend/scripts/test-independent-watchlist-v1901.mjs
           node frontend/scripts/test-social-listening-guide-v1904.mjs
+          node frontend/scripts/test-social-listening-modes-v17580.mjs
+          node frontend/scripts/test-project-boolean-creation-v17581.mjs

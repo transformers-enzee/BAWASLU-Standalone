@@ -588,7 +588,7 @@ export default function CampaignPanel({campaignId=null}){
  }
  useEffect(()=>{if(campaignId)return;let active=true;base44.functions.invoke('registry',{action:'list',data:{}}).then(r=>{if(active)setTrackedCount((r.data.items||[]).filter(x=>String(x.type||'').toLowerCase()==='candidate'&&x.status==='Active').length)}).catch(()=>{if(active)setTrackedCount(null)});return ()=>{active=false}},[campaignId]);
  useEffect(()=>{if(!campaignId){refresh();return}let active=true;setLoading(true);base44.functions.invoke('socialListening',{action:'getCampaign',id:campaignId,data:{}}).then(r=>{if(active)viewEvidence(r.data.campaign)}).catch(e=>{if(active)setError(e.response?.data?.detail||e.response?.data?.error||e.message)}).finally(()=>{if(active)setLoading(false)});return ()=>{active=false}},[campaignId]);
- function newCampaign(){resetKeywordPreview();clearEstimate();setForm({...initial,platforms:[...campaignPlatforms]});setEditing(null);setCreating(true);setSelected(null);setError('');setNotice('')}
+ function newCampaign(mode='KEYWORDS'){resetKeywordPreview();clearEstimate();setForm({...initial,search_mode:mode==='BOOLEAN'?'BOOLEAN':'KEYWORDS',platforms:[...campaignPlatforms]});setEditing(null);setCreating(true);setSelected(null);setError('');setNotice('')}
  function editCampaign(c){
   resetKeywordPreview();clearEstimate();setForm({name:c.name,description:c.description||'',
    search_mode:c.search_mode||'KEYWORDS',boolean_query:c.boolean_query||'',
@@ -703,7 +703,12 @@ export default function CampaignPanel({campaignId=null}){
   </section>}
   {!campaignId&&!creating&&<section className="space-y-4">
    <div className="flex flex-wrap items-center justify-between gap-3 pt-1"><div><h2 className="text-xl font-semibold text-[#152c47]">Your monitoring projects</h2><p className="text-sm text-[#60768c]">Open a project to see the dashboard, captured posts and candidate tracking.</p></div>
-   {campaigns.length>0&&<button type="button" className="rounded-xl bg-[#a52a2f] px-4 py-3 text-sm font-semibold text-white" onClick={()=>navigate('/social-listening/campaigns/'+campaigns[0].id+'?tab=watchlist')}>◎ Candidate Watchlist</button>}</div>
+   </div>
+   <div className="grid gap-3 md:grid-cols-3" aria-label="Collection methods">
+    <section className="rounded-xl border border-[#dce5ed] bg-white p-4"><h3 className="font-semibold">Boolean Search</h3><p className="my-2 text-sm text-[#60768c]">Find public conversations with AND, OR, NOT and phrases.</p><button type="button" className="intel-button" onClick={()=>newCampaign('BOOLEAN')}>Create Boolean project</button></section>
+    <section className="rounded-xl border border-[#dce5ed] bg-white p-4"><h3 className="font-semibold">Standard Search</h3><p className="my-2 text-sm text-[#60768c]">Collect posts using configured keywords.</p><button type="button" className="intel-ghost" onClick={()=>newCampaign('KEYWORDS')}>Create keyword project</button></section>
+    <section className="rounded-xl border border-[#dce5ed] bg-white p-4"><h3 className="font-semibold">Candidate Tracking</h3><p className="my-2 text-sm text-[#60768c]">Monitor registered public channels independently of search keywords.</p><label className="block text-xs font-medium">Choose monitoring project<select className="intel-input mt-1 w-full" aria-label="Candidate tracking project" value="" onChange={e=>{if(e.target.value)navigate('/social-listening/campaigns/'+encodeURIComponent(e.target.value)+'?tab=watchlist')}}><option value="">{campaigns.length?'Select a project':'Create a project first'}</option>{campaigns.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label></section>
+   </div>
    {window.__BAWASLU_DEMO_REPLICA__?<DemoSocialListeningStats/>:<div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
     {[[summaryStats.campaigns,'Monitoring projects'],[summaryStats.posts,'Project-linked source posts'],[summaryStats.platforms??'—','Configured source platforms'],[summaryStats.candidates??'—','Actively tracked candidates']].map(([value,label])=><div key={label} className="rounded-xl border border-[#dce5ed] bg-white px-4 py-5" data-campaign-summary={label}><strong data-i18n-exempt="true" aria-live="polite" className="block text-[26px] font-bold tabular-nums text-[#152c47]">{loading?'—':typeof value==='number'?value.toLocaleString():value}</strong><span className="text-[11px] text-[#60768c]">{label}</span></div>)}
    </div>}
@@ -819,7 +824,7 @@ export default function CampaignPanel({campaignId=null}){
     {humanVerifiedResult&&<p className="mt-2 font-semibold text-teal-900" role="status">Imported: {humanVerifiedResult.inserted} new sources, {humanVerifiedResult.already_present} already present; {humanVerifiedResult.saved_human_assessments} human assessments saved. {humanVerifiedResult.relevant} Relevant / {humanVerifiedResult.irrelevant} Irrelevant.</p>}
     {humanVerifiedError&&<p role="alert" className="mt-2 text-red-700">{humanVerifiedError}</p>}
    </details>
-   <nav className="flex flex-wrap border-b border-[#dce5ed] gap-2 mt-3" aria-label="Selected project sections">{[['overview','Overview'],['posts','Captured Posts'],['watchlist','Candidate Watchlist']].map(([id,label])=><button type="button" key={id} className={'px-4 py-3 border-b-[3px] text-sm font-semibold '+(campaignSection===id?'text-[#087564] border-[#0d8a73] bg-[#f0faf6]':'text-[#627b8a] border-transparent')} onClick={()=>setCampaignSection(id)}>{label}</button>)}</nav>
+   <nav className="flex flex-wrap border-b border-[#dce5ed] gap-2 mt-3" aria-label="Selected project sections">{[['overview','Overview'],['posts','Captured Posts'],['watchlist','Candidate Tracking']].map(([id,label])=><button type="button" key={id} className={'px-4 py-3 border-b-[3px] text-sm font-semibold '+(campaignSection===id?'text-[#087564] border-[#0d8a73] bg-[#f0faf6]':'text-[#627b8a] border-transparent')} onClick={()=>setCampaignSection(id)}>{label}</button>)}</nav>
     {campaignSection==='posts'&&<CapturedPostList key={selected.id} campaignId={selected.id} initialSearchMode={selected.search_mode==='BOOLEAN'?'boolean':'standard'} showModeTabs={true} refreshKey={authorRefreshKey}
       onSentimentCorrected={()=>refreshSentimentViews().catch(e=>
        setDashboardError(e.response?.data?.detail||e.message||'Sentiment was saved but dashboard refresh failed'))}/>}

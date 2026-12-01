@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 import httpx
 from sqlalchemy import and_, func, or_, text
 from .db import SessionLocal
+from .watchlist_coverage_v13 import page_coverage, checkpoint, same_collection_scope, recurring_bindings
 from .models import (SourceAccount, WatchlistItem, WatchlistAccountSync,
                      WatchlistAccountEvidence, SocialListeningResult,
                      SocialListeningRun, SocialListeningProviderUsage)
@@ -156,8 +157,15 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False):
         watch=db.get(WatchlistItem,account.watchlist_id)
         platform,handle=identity(account)
         now=datetime.utcnow()
+        from .models import MonitoringCampaign
+        campaign=db.get(MonitoringCampaign,int(campaign_id)) if campaign_id is not None else None
+        if campaign_id is not None and not same_collection_scope(account,watch,campaign):
+            state=db.get(WatchlistAccountSync,account_id)
+            state.state='ERROR';state.started_at=None;state.next_check_at=now+timedelta(minutes=30)
+            state.last_error='Candidate account and project scope do not match.'
+            db.commit();return {'status':'BLOCKED','reason':'Collection scope mismatch','credits_used':0}
         query={'watchlist_id':watch.id,'account_id':account.id,'platform':platform,
-               'handle':handle,'province':'','regency_city':'',
+               'handle':handle,'province':account.province or '','regency_city':account.regency_city or '',
                'campaign_id':campaign_id,'manual':bool(manual)}
         run=SocialListeningRun(query_json=json.dumps(query),executed_by='watchlist-auto',
                                status='RUNNING')
@@ -198,6 +206,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False):
                 raise ValueError('Account profile found, but the posts endpoint returned '+str(status))
             items=post_block.get('items')
             if not isinstance(items,list):raise ValueError('Invalid or missing account feed items')
+            coverage=page_coverage(post_block)
             from .socialcrawl import _map_result
             from .models import CampaignEvidence
             profile_author=(first.get('data') or {}).get('author') or {}
@@ -267,7 +276,8 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False):
                         result_id=row.id,match_method='WATCHLIST_ACCOUNT'))
                     db.flush()
                 # stop_at_id is a provider post ID, never a permalink.
-                if not last_post and mapped['provider_result_id']:
+                flags=post_data.get('flags') or {}
+                if not last_post and mapped['provider_result_id'] and not (isinstance(flags,dict) and flags.get('pinned') is True):
                     last_post=mapped['provider_result_id']
             run.status='COMPLETED';run.credits_used=credits
             run.credits_remaining=int(env.get('credits_remaining') or 0)
@@ -285,13 +295,15 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False):
             state.state='WAITING';state.last_checked_at=now
             state.next_check_at=now+timedelta(minutes=interval_minutes())
             state.started_at=None
-            state.last_error=('SocialCrawl returned no attributable public posts for this account.'
+            state.last_error=('Feed coverage '+coverage.lower()+'; checkpoint retained, further collection needed.'
+                if coverage!='COMPLETE' else 'SocialCrawl returned no attributable public posts for this account.'
                 if not linked and not new_count else '')
             state.last_credits=credits
             state.last_new_posts=linked;state.total_posts=(state.total_posts or 0)+linked
-            if last_post:state.last_post_id=last_post
+            state.last_post_id=checkpoint(last_known,last_post,coverage)
             db.commit()
-            return {'status':'COMPLETED','new_posts':linked,'credits_used':credits}
+            return {'status':'COMPLETED','new_posts':linked,'credits_used':credits,'coverage_status':coverage,
+                    'checkpoint_advanced':state.last_post_id!=last_known}
         except Exception as exc:
             db.rollback()
             row=db.get(WatchlistAccountSync,account_id)
@@ -345,6 +357,9 @@ def initial_collection_once(account_id,campaign_id):
     return sync_account(int(account_id),campaign_id=int(campaign_id),manual=True)
 
 def run_due_cycle():
+    try:bindings=recurring_bindings(os.getenv('BAWASLU_WATCHLIST_RECURRING_CAMPAIGNS',''))
+    except ValueError:
+        LOG.error('Invalid recurring candidate project bindings; collection cycle skipped');return
     db=SessionLocal()
     try:
         ensure_rows(db)
@@ -361,5 +376,7 @@ def run_due_cycle():
             WatchlistAccountSync.next_check_at,WatchlistAccountSync.account_id).limit(50).all()]
     finally:db.close()
     for account_id in due:
-        try:sync_account(account_id)
+        try:
+            if account_id in bindings:sync_account(account_id,campaign_id=bindings[account_id])
+            else:sync_account(account_id)
         except Exception:LOG.exception('Uncaught watchlist sync failure')

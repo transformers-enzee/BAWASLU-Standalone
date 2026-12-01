@@ -14,6 +14,11 @@ on:
       - backend/app/candidate_evidence_v13.py
       - backend/app/assessment_lifecycle_v13.py
       - backend/app/candidate_assessment_runner_v13.py
+      - backend/app/watchlist_auto.py
+      - backend/app/watchlist_coverage_v13.py
+      - backend/app/assessment_benchmark_v13.py
+      - backend/tests/test_watchlist_manual_fetch_v1147.py
+      - frontend/src/components/intel/CampaignPanel.jsx
       - docs/architecture/PROPOSED-V13-ASSESSMENT-STORE.sql
       - backend/tests/test_intelligence_assessment_v13*.py
       - .github/workflows/dev1-v13-assessment-core.yml
@@ -37,5 +42,5 @@ jobs:
       - name: Offline assessment tests
         working-directory: backend
         run: |
-          python -m py_compile app/intelligence_assessment_v13.py app/assessment_v13_pilot.py app/auto_relevance.py app/candidate_identity_v13.py app/candidate_registry.py app/incident_context_v13.py app/incident_correlation_v13.py app/candidate_evidence_v13.py app/assessment_lifecycle_v13.py app/candidate_assessment_runner_v13.py
+          python -m py_compile app/intelligence_assessment_v13.py app/assessment_v13_pilot.py app/auto_relevance.py app/candidate_identity_v13.py app/candidate_registry.py app/incident_context_v13.py app/incident_correlation_v13.py app/candidate_evidence_v13.py app/assessment_lifecycle_v13.py app/candidate_assessment_runner_v13.py app/watchlist_auto.py app/watchlist_coverage_v13.py app/assessment_benchmark_v13.py
           python -m unittest discover -s tests -p 'test_intelligence_assessment_v13*.py' -v

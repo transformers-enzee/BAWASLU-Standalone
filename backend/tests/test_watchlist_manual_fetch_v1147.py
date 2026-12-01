@@ -37,7 +37,7 @@ def envelope(author='gibran_rakabuming'):
     return {'success':True,'data':{'results':[{
         'status':'ok',
         'data':{'author':{'username':'gibran_rakabuming'}},
-        'posts':{'status':'ok','items':[{'post':{
+        'posts':{'status':'ok','pagination':{'has_more':False},'items':[{'post':{
             'id':'instagram-501',
             'url':'https://www.instagram.com/p/qa01/',
             'author':{'username':author,'display_name':'Publisher'},
@@ -203,4 +203,31 @@ def test_scheduler_recovers_stale_claim_but_not_live_claim(monkeypatch):
     monkeypatch.setattr(watchlist_auto,'sync_account',lambda account_id: calls.append(account_id))
     watchlist_auto.run_due_cycle()
     assert calls==[account.id]
+    db.close()
+
+
+def test_partial_walk_retains_checkpoint(monkeypatch):
+    monkeypatch.setenv('SOCIALCRAWL_API_KEY','offline-test-only')
+    monkeypatch.setenv('BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET','2')
+    db=SessionLocal();actor,watch,campaign,account=setup(db)
+    state=db.get(WatchlistAccountSync,account.id)
+    state.last_post_id='previous-post';db.commit()
+    response=envelope()
+    response['data']['results'][0]['posts']['pagination']={'has_more':True,'next_cursor':'opaque'}
+    result=sync_account(account.id,client=lambda _:response,campaign_id=campaign.id,manual=True)
+    assert result['coverage_status']=='PARTIAL'
+    assert result['checkpoint_advanced'] is False
+    assert db.get(WatchlistAccountSync,account.id).last_post_id=='previous-post'
+    assert db.query(WatchlistAccountEvidence).count()==1
+    db.close()
+
+def test_collection_scope_mismatch_never_calls_provider(monkeypatch):
+    monkeypatch.setenv('SOCIALCRAWL_API_KEY','offline-test-only')
+    monkeypatch.setenv('BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET','2')
+    db=SessionLocal();actor,watch,campaign,account=setup(db)
+    campaign.province='Jawa Barat';db.commit()
+    result=sync_account(account.id,client=lambda _: (_ for _ in ()).throw(AssertionError('provider called')),
+                        campaign_id=campaign.id,manual=True)
+    assert result['status']=='BLOCKED'
+    assert db.query(SocialListeningRun).count()==0
     db.close()

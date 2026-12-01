@@ -62,6 +62,8 @@ def respond(question, *, as_of, key, model, base, public_clearance="UNCLASSIFIED
                and str(s.get("type", "")).startswith("PUBLIC_")
                and s.get("read_status") == "READ" and not s.get("duplicate_of")
                and isinstance(s.get("excerpt"), str) and s["excerpt"].strip()]
+    # The provider packet is bounded to the same maximum as the AI5 model.
+    sources = list({s["id"]: s for s in reversed(sources)}.values())[::-1][:34]
     cfg = {"question": question, "today": as_of,
            "mode": "BAWASLU_ACTION" if action_mode else "GENERAL_RESEARCH",
            "action_mode": action_mode or "OPERATIONAL", "source_mode": "WEB_ONLY",
@@ -73,6 +75,8 @@ def respond(question, *, as_of, key, model, base, public_clearance="UNCLASSIFIED
     if public_clearance != "PUBLIC":
         # No external synthesis call either until the data is cleared.
         answer, status = None, "PRIVATE_CONTEXT_NOT_SUPPORTED"
+    elif research["status"] in ("PUBLIC_QUERY_BLOCKED", "INVALID_PUBLIC_QUERY"):
+        answer, status = None, "PUBLIC_QUERY_BLOCKED"
     elif cfg["recent"] and not sources:
         answer, status = None, "CURRENT_EVIDENCE_UNAVAILABLE"
     else:
@@ -89,5 +93,8 @@ def respond(question, *, as_of, key, model, base, public_clearance="UNCLASSIFIED
     return {"assistant": "AI-6", "answer": answer, "synthesis_status": status,
             "research_status": research["status"], "research_plan": plan,
             "read_public_count": len(sources),
+            "sources": [{k: row.get(k) for k in ("id", "title", "type", "url",
+                         "resolved_url", "published_at", "consulted_at", "read_status")}
+                        for row in sources],
             "knowledge_status": "NOT_CONNECTED", "internal_status": "NOT_CONNECTED",
             "actions_executed": False}

@@ -279,3 +279,25 @@ class IndependentDatabaseTests(unittest.TestCase):
         self.assertEqual(account['relation'],'OWN_POST')
         self.assertEqual([p['id'] for p in account['posts']],[str(own)])
         self.assertEqual(related['canonical_candidate_id'],account['canonical_candidate_id'])
+
+    def test_normalized_nickname_is_discovery_not_confirmed_identity(self):
+        from app.candidate_evidence_v13 import load_independent_watchlist_evidence
+        self.action('updateWatchlist',{'candidate_aliases':['Pak Wowo','Mas Bowo']})
+        weak=self.source('Jawa Barat','Wowo spoke about an election.','news','https://instagram.com/p/weak')
+        literal=self.source('Jawa Barat','Pak Wowo attended.','news','https://instagram.com/p/literal')
+        unrelated=self.source('Jawa Barat','My cat is called Wowo.','news','https://instagram.com/p/cat')
+        self.source('Jawa Barat','Wowowowo is a word.','news','https://instagram.com/p/substring')
+        feed=self.action('independentWatchlistFeed',{'relation':'THIRD_PARTY_MENTION'})
+        posts={p['id']:p for p in feed['posts']}
+        self.assertEqual(set(posts),{str(weak),str(literal),str(unrelated)})
+        self.assertEqual(posts[str(weak)]['match_method'],'NORMALIZED_ALIAS')
+        self.assertEqual(posts[str(weak)]['alias_matches'][0]['observed_reference'],'Wowo')
+        self.assertEqual(posts[str(weak)]['alias_matches'][0]['registered_alias'],'Pak Wowo')
+        self.assertEqual(posts[str(literal)]['match_method'],'EXACT_REGISTERED_ALIAS')
+        self.assertFalse(any(p['candidate_identity_confirmed'] for p in posts.values()))
+        self.assertTrue(all(p['candidate_attribution_status']=='CONTEXT_ASSESSMENT_PENDING' for p in posts.values()))
+        principal={**self.actor,'permissions':{**self.actor['permissions'],'review_ai_suggestions':True}}
+        evidence,resolver,channel=load_independent_watchlist_evidence(self.db,principal,self.w.id,weak)
+        self.assertIsNone(channel)
+        self.assertEqual(resolver.resolve(evidence.text)['canonical_candidate_ids'],[])
+        self.assertIn('discovery hint',evidence.monitoring_context['objective'])

@@ -61,7 +61,8 @@ def load_independent_watchlist_evidence(db,actor,watchlist_id,result_id):
     role=relation(item,selected_accounts,names_for(watch))
     if not role:raise PermissionError('Evidence is not associated with this profile')
     if not (item.text_content or '').strip():raise ValueError('Source text unavailable')
-    resolver=CandidateResolver(rows)
+    resolver=CandidateResolver(rows,require_literal_alias=True)
     channel=links[0] if len(links)==1 and len(resolver._channel(links[0]))==1 else None
-    scope={'kind':'WATCHLIST','name':watch.name,'aliases':names_for(watch)}
+    scope={'kind':'WATCHLIST','name':watch.name,'aliases':names_for(watch),
+           'objective':'Determine whether the source actually refers to the tracked individual. A normalized nickname alone is a discovery hint; distinguish other people, unrelated uses and insufficient context. Do not presume identity or involvement.'}
     return Evidence(str(item.id),item.text_content[:5000],'CANDIDATE_TRACKING',monitoring_context=scope),resolver,channel

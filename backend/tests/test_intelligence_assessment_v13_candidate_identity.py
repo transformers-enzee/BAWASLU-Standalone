@@ -115,3 +115,17 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(result['screening'],POTENTIAL)
         self.assertEqual(result['candidate_identity']['status'],'NO_CANDIDATE')
         self.assertTrue(result['requires_human_review'])
+
+    def test_literal_watchlist_guard_retains_normalized_discovery_without_identity(self):
+        r=CandidateResolver([{'id':'candidate:1','name':'Example Person','aliases':['Pak Wowo']}],require_literal_alias=True)
+        text='Wowo attended a meeting.'
+        out=r.resolve(text,potential_violation=True)
+        self.assertEqual(out['canonical_candidate_ids'],[])
+        self.assertEqual(out['status'],'INFERRED')
+        self.assertEqual(out['candidates'][0]['possible_candidate_ids'],['candidate:1'])
+        self.assertTrue(out['requires_identity_review'])
+        refs=[{'mention':'Wowo','quote':text,'relationship':'MENTIONED'}]
+        self.assertEqual(r.resolve(text,refs,refs)['canonical_candidate_ids'],[])
+        self.assertEqual(r.resolve('Pak Wowo attended.')['canonical_candidate_ids'],['candidate:1'])
+        self.assertEqual(r.resolve('Example Person attended.')['canonical_candidate_ids'],['candidate:1'])
+        self.assertEqual(r.resolve('Wowowowo attended.')['canonical_candidate_ids'],[])

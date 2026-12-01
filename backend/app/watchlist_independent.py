@@ -2,7 +2,7 @@
 No schema change, no background collection or automatic assessment.
 """
 from types import SimpleNamespace
-from .watchlist_independent_contract import (CONTRACT,approved_names,name_match,relation,source_key,preview_key)
+from .watchlist_independent_contract import (CONTRACT,approved_names,name_match,alias_matches,relation,source_key,preview_key)
 from .candidate_identity_v13 import platform,handle,normalize_name
 
 def names_for(w):
@@ -99,11 +99,18 @@ def profile_feed(db,p,id,data):
     for row,role in selected:
         account=accounts.get((platform(row.platform),handle(row.observed_handle))) if role=='OWN_POST' else None
         linked=bool(account and (account.id,row.id) in links)
+        matches=alias_matches((row.text_content or '')[:5000],names) if role=='THIRD_PARTY_MENTION' else []
+        match_method=('REGISTERED_ACCOUNT_EVIDENCE_LINK' if linked else 'REGISTERED_HANDLE_MATCH') if role=='OWN_POST' else (
+            'EXACT_REGISTERED_ALIAS' if any(m['match_method']=='EXACT_REGISTERED_ALIAS' for m in matches) else
+            'NORMALIZED_ALIAS' if matches else 'REFERENCE_OUTSIDE_DISPLAY_EXCERPT')
         posts.append({'id':str(row.id),'canonical_source_id':'social:'+str(row.id),
             'canonical_candidate_id':'candidate:'+str(w.id),'account_evidence_link_verified':linked,
             'relation':role,'text':(row.text_content or '')[:5000],'url':row.canonical_url,
             'platform':row.platform,'author_name':row.author_name,'published_at':row.published_at,
             'identity_status':'REGISTERED_HANDLE_MATCH_NOT_PERSONAL_AUTHORSHIP' if role=='OWN_POST' else 'NAME_MATCH_UNVERIFIED',
+            'match_method':match_method,'alias_matches':matches,
+            'candidate_attribution_status':'ACCOUNT_ASSOCIATION_ONLY' if role=='OWN_POST' else 'CONTEXT_ASSESSMENT_PENDING',
+            'candidate_identity_confirmed':False,
             'saved_assessments':saved.get(row.id,[]),**_captured_post_metrics(row.engagement_json)})
     return {'contract':CONTRACT,'watchlist_id':str(w.id),'posts':posts,'page':page,'page_size':size,
             'relation':mode,'total':total,'own_posts':counts['OWN_POST'],'related_posts':counts['THIRD_PARTY_MENTION'],

@@ -9,10 +9,16 @@ from app.models import (User, AccessGrant, MonitoringCampaign, CampaignRun,
 from app.auth import hash_password
 from app.access import default_permissions, profile
 from app.socialcrawl import social_listening_action
+# The dashboard reads officer corrections. Register the separately declared
+# ORM model before building the isolated schema, as application startup does.
+from app.officer_sentiment import OfficerSentimentCorrection
+from sqlalchemy import inspect
 
 def setup_function():
+    assert engine.url.get_backend_name() == 'sqlite' and engine.url.database == ':memory:', 'Tests require isolated in-memory SQLite'
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
+    assert inspect(engine).has_table(OfficerSentimentCorrection.__tablename__)
 
 def actor(db, name, role, scope='Nationwide', province='',city=''):
     user=User(email=name+'@campaign-qa.local',full_name=name,password_hash=hash_password('test'))

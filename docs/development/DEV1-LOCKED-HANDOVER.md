@@ -117,3 +117,6 @@ Failed production provider runs can be offered resume only after retained delive
 
 ### dev1-192.5 — QA budget preview fails closed
 User screenshot on live 192.4 shows 100 entered but original 2,294 allowance persists. Exact cause unconfirmed (HTTP 200 logs do not show payload). Fix explicit budget selection, native input read at apply/confirm, server echo check of cap/depth/mode, visible validation state and rejection, activation disabled until matching preview, parent guard, development full-plan confirmation and server rejection of accidental uncapped start. Ordinary production unchanged. Add browser regression with mismatched response and matching retry, plus backend full-mode guard. No paid calls or schema changes. Manual QA: confirm 100/1 preview or refusal; no activation while original estimate persists.
+
+### dev1-192.6 — Align localization build gate with guarded activation
+192.5 Playwright and assessment-core passed; Docker frontend build failed at test-localization-coverage.mjs:96 because it expected the old direct onConfirm handler. Update the assertion to require confirmActivation while retaining the exact Activate label and all budget guards. No runtime changes, no manual QA repetition. Await same-commit automated gates and publication before deploying.

@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useState} from 'react';
 import {base44} from '@/api/base44Client';
 import {useLanguage} from '@/lib/LanguageContext';
+import {reviewLabel} from './reviewLocale.mjs';
 
 // Officer workbench has seven primary information areas. Technical fields stay stored
 // but do not appear as routine tasks. Merged areas still edit their original keys.
@@ -107,6 +108,7 @@ const formatGeo=(raw)=>{
 export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNext}){
   const {language}=useLanguage();
   const T=(en,id)=>language==='id'?id:en;
+  const L=(code,fallback=code)=>reviewLabel(language,code,fallback);
   const [view,setView]=useState(null);
   const [field,setField]=useState('');
   const [draft,setDraft]=useState('');
@@ -283,7 +285,8 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
   }
   const display=(key,raw)=>{
     if(!present(raw))return '';
-    if(key==='information_type')return infoLabel(String(raw).trim());
+    if(key==='information_type')return L(String(raw).trim(),infoLabel(String(raw).trim()));
+    if(['relevance','sentiment','evidence_quality','provider_fetch_status'].includes(key))return L(String(raw).trim(),pretty(raw));
     if(key==='published_at'||key==='incident_date')return formatDate(raw);
     if(['country','province','city'].includes(key)){
       const geo=formatGeo(raw);
@@ -308,7 +311,7 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
       <div className="flex gap-2 items-center justify-between min-w-0">
         <div className="min-w-0 flex-1">
           <div className="flex gap-2 items-center flex-wrap">
-            <p className="text-xs text-slate-500">{TITLE(key)}</p>
+            <p className="text-xs text-slate-500">{L(key,TITLE(key))}</p>
             {flagged&&<span className="text-[10px] rounded bg-amber-50 text-amber-900 px-1.5 py-0.5">
               {T('Check','Periksa')}</span>}
           </div>
@@ -318,7 +321,7 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
           {data[key]?.basis==='QA_OFFICER_ENRICHMENT'&&<span className="text-[10px] text-slate-500">
             {T('Officer-adjusted','Disesuaikan petugas')}</span>}
           {key==='information_type'&&!effective&&infoSuggestion&&<span className="block text-[11px] text-slate-500">
-            {T('Suggested from saved context','Saran dari konteks tersimpan')}: {infoLabel(infoSuggestion)}
+            {T('Suggested from saved context','Saran dari konteks tersimpan')}: {L(infoSuggestion,infoLabel(infoSuggestion))}
           </span>}
         </div>
         {editable&&<button type="button" className="intel-ghost text-xs shrink-0"
@@ -338,7 +341,7 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
             className={INPUT} data-testid="gate1-inline-value">
             <option value="">{T('Choose value','Pilih nilai')}</option>
             {OPTIONS[key].map(v=><option key={v} value={v}>
-              {key==='information_type'?infoLabel(v):v.replaceAll('_',' ')}
+              {L(v,key==='information_type'?infoLabel(v):v.replaceAll('_',' '))}
             </option>)}
           </select>
         </label>:key==='incident_date'?
@@ -372,7 +375,7 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
         </details>}
         {highImpact&&<label className="block text-xs font-semibold">{T('Correction basis','Dasar koreksi')}
           <select value={basis} onChange={e=>setBasis(e.target.value)} className={INPUT}>
-            {REASONS.map(([id,label])=><option key={id} value={id}>{label}</option>)}
+            {REASONS.map(([id,label])=><option key={id} value={id}>{L(id,label)}</option>)}
           </select>
         </label>}
         {highImpact&&basis==='OTHER'&&<textarea rows={2} className={INPUT}
@@ -436,7 +439,7 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
         <h3 className="font-semibold text-base">{T('Intelligence Values','Nilai Intelijen')}</h3>
         <p className="text-xs text-slate-500">{T('Current values. Edit only when needed.','Nilai yang tersimpan. Ubah hanya jika diperlukan.')}</p>
       </div>
-      <span className="text-[10px] rounded border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900">QA only</span>
+      <span className="text-[10px] rounded border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900">{T('QA only','Khusus QA')}</span>
     </div>
     {error&&<p className="text-xs rounded bg-red-50 border border-red-200 p-2" role="alert">{error}</p>}
     {notice&&<p className="text-xs rounded bg-slate-50 border p-2" role="status">{notice}</p>}
@@ -485,7 +488,7 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
               <select className={INPUT} value={reportField} onChange={e=>setReportField(e.target.value)}>
                 <option value="">{T('Choose field','Pilih bidang')}</option>
                 {[...(view.source_exception_fields||[]),...(view.technical_read_only_fields||[])].map(k=>
-                  <option key={k} value={k}>{TITLE(k)}</option>)}
+                  <option key={k} value={k}>{L(k,TITLE(k))}</option>)}
               </select>
             </label>
             <textarea className={INPUT} rows={2} value={reportNote} onChange={e=>setReportNote(e.target.value)}
@@ -523,14 +526,14 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
           <p>{T('Original provider and AI data are retained. These corrections are QA-only effective values.',
             'Data asli penyedia dan AI tetap tersimpan. Koreksi ini hanya untuk nilai efektif QA.')}</p>
           {view.secondary_review_required&&<p>
-            {T('Independent check','Pemeriksaan independen')}: <strong>{view.secondary_review?.status||'PENDING'}</strong>
+            {T('Independent check','Pemeriksaan independen')}: <strong>{L(view.secondary_review?.status||'PENDING')}</strong>
             {view.secondary_review?.reviewer_id?' · '+T('Reviewer','Pemeriksa')+' '+view.secondary_review.reviewer_id:''}
           </p>}
           {(view.history||[]).slice(0,20).map(h=><div key={h.revision} className="border-t pt-2 space-y-1 break-words">
             <p><strong>#{h.revision}</strong> · {T('Officer','Petugas')} {h.actor_id} · {h.at}
               {h.stale?' · '+T('Older source version','Versi sumber lama'):''}</p>
             {(h.fields||[]).map((x,i)=><div key={i}>
-              <strong>{TITLE(x.field)}</strong>
+              <strong>{L(x.field,TITLE(x.field))}</strong>
               <p className="text-slate-600">{T('Previous','Sebelumnya')}: {compact(display(x.field,x.previous||''),180)||'—'}</p>
               <p>{T('New value','Nilai baru')}: {compact(display(x.field,x.value||''),180)||T('Unavailable','Tidak tersedia')}</p>
               {x.verification&&<span className="text-slate-500">{x.verification}</span>}

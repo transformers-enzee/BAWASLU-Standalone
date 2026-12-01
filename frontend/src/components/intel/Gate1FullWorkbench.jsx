@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {base44} from '@/api/base44Client';
 import {useLanguage} from '@/lib/LanguageContext';
+import {reviewLabel} from './reviewLocale.mjs';
 
 // Keep all source/technical data available for inspection, not routine modification.
 const ASSESSMENT_GROUPS=[
@@ -128,6 +129,7 @@ function savedIssues(detail,view){
 export default function Gate1FullWorkbench({campaignId,detail,onSaved,onNext}){
   const {language}=useLanguage();
   const T=(en,id)=>language==='id'?id:en;
+  const L=(code,fallback=code)=>reviewLabel(language,code,fallback);
   const [mode,setMode]=useState('review');
   const [view,setView]=useState(null);
   const [field,setField]=useState('');
@@ -417,7 +419,7 @@ export default function Gate1FullWorkbench({campaignId,detail,onSaved,onNext}){
             {selectedGroup&&<label className="text-xs font-semibold block">{T('Selected assessment field','Bidang penilaian yang dipilih')}
               <select className={INPUT} data-testid="gate1-quick-field-select"
                 value={field} onChange={e=>selectField(e.target.value)}>
-                {availableGroup(selectedGroup)?.fields.map(key=><option key={key} value={key}>{pretty(key)}</option>)}
+                {availableGroup(selectedGroup)?.fields.map(key=><option key={key} value={key}>{L(key,pretty(key))}</option>)}
               </select>
             </label>}
           </>}
@@ -450,7 +452,7 @@ export default function Gate1FullWorkbench({campaignId,detail,onSaved,onNext}){
               {CLASSIFICATIONS[field]?<select className={INPUT} value={value} onChange={e=>setValue(e.target.value)}
                 data-testid="gate1-quick-value">
                 <option value="">{T('Select corrected value','Pilih nilai koreksi')}</option>
-                {CLASSIFICATIONS[field].map(x=><option key={x} value={x}>{pretty(x)}</option>)}
+                {CLASSIFICATIONS[field].map(x=><option key={x} value={x}>{L(x,pretty(x))}</option>)}
               </select>:
               (field==='published_at'||field==='incident_date')?
               <input type="date" className={INPUT} value={value} data-testid="gate1-quick-value"
@@ -473,7 +475,7 @@ export default function Gate1FullWorkbench({campaignId,detail,onSaved,onNext}){
                 'Perubahan identitas, lokasi atau informasi penting perlu penjelasan singkat dan persetujuan petugas lain.')}</p>
               <label className="text-xs block font-semibold">{T('Correction basis','Dasar koreksi')}
                 <select data-testid="gate1-sensitive-reason" className={INPUT} value={sensitiveReason} onChange={e=>setSensitiveReason(e.target.value)}>
-                  {Object.entries(reasonLabels).map(([key,label])=><option value={key} key={key}>{label}</option>)}
+                  {Object.entries(reasonLabels).map(([key,label])=><option value={key} key={key}>{L(key,label)}</option>)}
                 </select>
               </label>
               {sensitiveReason==='OTHER'&&<label className="text-xs block font-semibold">{T('Short explanation','Penjelasan singkat')}
@@ -550,10 +552,10 @@ export default function Gate1FullWorkbench({campaignId,detail,onSaved,onNext}){
                 onChange={e=>setErrorField(e.target.value)}>
                 <option value="">{T('Choose field to report','Pilih bidang yang dilaporkan')}</option>
                 <optgroup label={T('Source information','Informasi sumber')}>
-                  {SOURCE_EXCEPTION_FIELDS.map(key=><option key={key} value={key}>{pretty(key)}</option>)}
+                  {SOURCE_EXCEPTION_FIELDS.map(key=><option key={key} value={key}>{L(key,pretty(key))}</option>)}
                 </optgroup>
                 <optgroup label={T('Technical metadata (report only)','Metadata teknis (laporan saja)')}>
-                  {TECHNICAL_READ_ONLY_FIELDS.map(key=><option key={key} value={key}>{pretty(key)}</option>)}
+                  {TECHNICAL_READ_ONLY_FIELDS.map(key=><option key={key} value={key}>{L(key,pretty(key))}</option>)}
                 </optgroup>
               </select>
             </label>
@@ -584,7 +586,7 @@ export default function Gate1FullWorkbench({campaignId,detail,onSaved,onNext}){
           {!!view.source_error_reports?.length&&<details className="text-xs">
             <summary className="cursor-pointer text-slate-600">{T('Reported source issues','Masalah sumber yang dilaporkan')} ({view.source_error_reports.length})</summary>
             {(view.source_error_reports||[]).map(report=><p key={report.id} className="mt-2 border-t pt-2 break-words">
-              #{report.id} · {pretty(report.field)} · {report.status} · {report.note}
+              #{report.id} · {L(report.field,pretty(report.field))} · {report.status} · {report.note}
             </p>)}
           </details>}
           </div>
@@ -635,19 +637,19 @@ export default function Gate1FullWorkbench({campaignId,detail,onSaved,onNext}){
             <details data-testid="gate1-readonly-source">
               <summary className="cursor-pointer font-medium">{T('Source evidence — read-only','Bukti sumber — hanya baca')}</summary>
               {SOURCE_EXCEPTION_FIELDS.map(key=><div key={key} className="border-t py-2 break-words">
-                <span className="font-semibold">{pretty(key)}</span> · {String(fields[key]?.effective??'').trim()||T('Not available','Tidak tersedia')}
+                <span className="font-semibold">{L(key,pretty(key))}</span> · {String(fields[key]?.effective??'').trim()||T('Not available','Tidak tersedia')}
               </div>)}
             </details>
             <details data-testid="gate1-readonly-technical">
               <summary className="cursor-pointer font-medium">{T('Technical metadata — read-only','Metadata teknis — hanya baca')}</summary>
               {TECHNICAL_READ_ONLY_FIELDS.map(key=><div key={key} className="border-t py-2 break-words">
-                <span className="font-semibold">{pretty(key)}</span> · {String(fields[key]?.effective??'').trim()||T('Not available','Tidak tersedia')}
+                <span className="font-semibold">{L(key,pretty(key))}</span> · {String(fields[key]?.effective??'').trim()||T('Not available','Tidak tersedia')}
               </div>)}
             </details>
             <details>
               <summary>{T('Assessment correction history','Riwayat koreksi penilaian')}</summary>
               {Object.entries(fields).filter(([,x])=>x.basis==='QA_OFFICER_ENRICHMENT').map(([key,x])=><div key={key} className="border-t pt-1 break-words">
-                <strong>{pretty(key)}</strong>: {String(x.effective||'UNAVAILABLE').slice(0,300)} ({x.verification})
+                <strong>{L(key,pretty(key))}</strong>: {String(x.effective||'UNAVAILABLE').slice(0,300)} ({x.verification})
               </div>)}
               {view.history?.slice(0,15).map(h=><div className="border-t pt-1" key={h.revision}>
                 #{h.revision} · {T('Officer','Petugas')} {h.actor_id} · {h.at} · {h.fields?.map(f=>pretty(f.field)).join(', ')} · {h.reason}
@@ -688,7 +690,7 @@ export default function Gate1FullWorkbench({campaignId,detail,onSaved,onNext}){
                 {CLASSIFICATIONS[field]?<select className={INPUT} data-testid="gate1-missing-value"
                   value={value} onChange={e=>{setValue(e.target.value);setNoValue(false)}}>
                   <option value="">{T('Choose value','Pilih nilai')}</option>
-                  {CLASSIFICATIONS[field].map(x=><option key={x} value={x}>{pretty(x)}</option>)}
+                  {CLASSIFICATIONS[field].map(x=><option key={x} value={x}>{L(x,pretty(x))}</option>)}
                 </select>:(field==='published_at'||field==='incident_date')?
                 <input type="date" data-testid="gate1-missing-value" className={INPUT}
                   value={value} disabled={noValue} onChange={e=>{setValue(e.target.value);setNoValue(false)}}/>:

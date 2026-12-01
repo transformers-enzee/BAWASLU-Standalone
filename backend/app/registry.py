@@ -128,6 +128,13 @@ def registry_action(db:Session,p,action,data,id=None):
         cats=db.query(IssueCategory).order_by(IssueCategory.sort_order,IssueCategory.name).all()
         return {'items':[watchlist(x) for x in items],'accounts':[source_account(x) for x in accounts],'relationships':[relationship(x) for x in rels],'sources':[{'id':str(x.id),'name':x.name,'source_type':x.source_type,'description':x.description,'status':x.status,'province':x.province,'regency_city':x.regency_city} for x in sources],'categories':[{'id':str(x.id),'name':x.name,'active':x.active,'sort_order':x.sort_order,'phrases':_category_phrases(db,x.id)} for x in cats]}
 
+    if action in ('createIndependentWatchlist','independentWatchlistFeed','previewWatchlistRelatedSearch','runWatchlistRelatedSearch'):
+        from .watchlist_independent import create_independent,profile_feed,related_search
+        payload=data if isinstance(data,dict) else {}
+        if action=='createIndependentWatchlist':return create_independent(db,p,payload)
+        if action=='independentWatchlistFeed':return profile_feed(db,p,id,payload)
+        return related_search(db,p,id,payload,execute=action=='runWatchlistRelatedSearch')
+
     if action=='watchlistSyncStatus':
         from .watchlist_auto import status_for
         watch=_require_watchlist(db,p,id)
@@ -140,8 +147,8 @@ def registry_action(db:Session,p,action,data,id=None):
         account_id=str(payload.get('account_id') or '').strip()
         if not account_id.isdigit():raise ValueError('Select a registered account')
         account=db.get(SourceAccount,int(account_id))
-        if not account or account.watchlist_id!=w.id:
-            raise ValueError('Account does not belong to this candidate')
+        if not account or account.watchlist_id!=w.id or not allowed(p,account):
+            raise ValueError('Account does not belong to this candidate or is unavailable')
         if w.status!='Active':raise ValueError('Activate candidate tracking first')
         campaign_id=str(payload.get('campaign_id') or '').strip()
         if campaign_id:

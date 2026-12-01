@@ -1,0 +1,125 @@
+"""Authenticated independent watchlist views and opt-in search.
+No schema change, no background collection or automatic assessment.
+"""
+from types import SimpleNamespace
+from .watchlist_independent_contract import (CONTRACT,approved_names,name_match,relation,source_key,preview_key)
+from .candidate_identity_v13 import platform,handle,normalize_name
+
+def names_for(w):
+    from .candidate_registry import aliases_for
+    return approved_names(w.name,aliases_for(w))
+
+def candidate_scope(w):
+    return {'geographic_scope':'Regency/City' if w.regency_city else 'Province' if w.province else 'Nationwide',
+            'province':w.province,'regency_city':w.regency_city}
+
+def scoped_source(db,p,w,row):
+    from .socialcrawl import _result_in_scope
+    return _result_in_scope(db,p,row) and _result_in_scope(db,candidate_scope(w),row)
+
+def authorized_candidate(db,p,id,manage=False):
+    from .access import allowed,has
+    from .models import WatchlistItem
+    if not has(p,'view_intelligence') or (manage and not has(p,'manage_watchlist')):
+        raise PermissionError('Not permitted')
+    w=db.get(WatchlistItem,int(id)) if str(id or '').isdigit() else None
+    if not w or w.type!='Candidate' or not allowed(p,w):
+        raise PermissionError('Candidate unavailable')
+    return w
+
+def create_independent(db,p,data):
+    from .access import allowed,has
+    from .registry import registry_action
+    if not has(p,'manage_watchlist'):raise PermissionError('Not permitted')
+    payload={k:data[k] for k in ('name','candidate_aliases','description','priority') if k in data}
+    payload.update(type='Candidate',status='Active',
+                   province=p.get('province','') if p.get('geographic_scope')!='Nationwide' else '',
+                   regency_city=p.get('regency_city','') if p.get('geographic_scope')=='Regency/City' else '')
+    if not allowed(p,SimpleNamespace(**payload)):raise PermissionError('Candidate scope unavailable')
+    return registry_action(db,p,'createWatchlist',payload)
+
+def profile_feed(db,p,id,data):
+    from sqlalchemy import func,or_,and_
+    from .models import SourceAccount,SocialListeningResult
+    from .access import allowed
+    from .watchlist_auto import identity
+    from .saved_assessment_views import saved_classifications_for_posts
+    from .campaigns import _captured_post_metrics
+    w=authorized_candidate(db,p,id)
+    names=names_for(w)
+    accounts={}
+    for a in db.query(SourceAccount).filter_by(watchlist_id=w.id).all():
+        if allowed(p,a):
+            key=identity(a)
+            if all(key):accounts[key]=a
+    try:
+        page=max(1,int(data.get('page',1)));size=max(1,min(50,int(data.get('page_size',20))))
+    except (TypeError,ValueError):raise ValueError('Invalid pagination')
+    mode=data.get('relation','ALL')
+    if mode not in ('ALL','OWN_POST','THIRD_PARTY_MENTION'):raise ValueError('Invalid relation')
+    conditions=[]
+    for alias in names:
+        escaped=alias.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')
+        conditions.append(SocialListeningResult.text_content.ilike('%'+escaped+'%',escape='\\'))
+    for (pkey,h) in accounts:
+        names_platform=['x','twitter','twitter-ai-search'] if pkey=='x' else [pkey]
+        conditions.append(and_(func.lower(SocialListeningResult.platform).in_(names_platform),
+            func.lower(func.trim(SocialListeningResult.observed_handle)).in_([h,'@'+h])))
+    counts={'OWN_POST':0,'THIRD_PARTY_MENTION':0};seen=set();selected=[];total=0
+    if conditions:
+        query=db.query(SocialListeningResult).filter(or_(*conditions)).order_by(
+            SocialListeningResult.published_at.desc(),SocialListeningResult.id.desc())
+        for row in query.yield_per(200):
+            if not scoped_source(db,p,w,row):continue
+            role=relation(row,accounts,names)
+            if not role:continue
+            key=source_key(row)
+            if key in seen:continue
+            seen.add(key);counts[role]+=1
+            if mode!='ALL' and mode!=role:continue
+            if (page-1)*size<=total<page*size:selected.append((row,role))
+            total+=1
+    saved=saved_classifications_for_posts(db,p,[row for row,_ in selected])
+    posts=[]
+    for row,role in selected:
+        posts.append({'id':str(row.id),'canonical_source_id':'social:'+str(row.id),
+            'relation':role,'text':(row.text_content or '')[:5000],'url':row.canonical_url,
+            'platform':row.platform,'author_name':row.author_name,'published_at':row.published_at,
+            'identity_status':'REGISTERED_HANDLE_MATCH_NOT_PERSONAL_AUTHORSHIP' if role=='OWN_POST' else 'NAME_MATCH_UNVERIFIED',
+            'saved_assessments':saved.get(row.id,[]),**_captured_post_metrics(row.engagement_json)})
+    return {'contract':CONTRACT,'watchlist_id':str(w.id),'posts':posts,'page':page,'page_size':size,
+            'total':total,'own_posts':counts['OWN_POST'],'related_posts':counts['THIRD_PARTY_MENTION'],
+            'approved_names':names,'paid_provider_called':False,'publication_authorized':False}
+
+def related_search(db,p,id,data,execute=False):
+    from .socialcrawl import search_preflight,execute_search
+    w=authorized_candidate(db,p,id,manage=True)
+    if w.status!='Active':raise ValueError('Activate candidate tracking first')
+    names=names_for(w)
+    wanted=normalize_name(data.get('alias'))
+    alias=next((n for n in names if normalize_name(n)==wanted),None)
+    if not alias:raise ValueError('Select a registered candidate name or approved alias')
+    filters={'exact_phrase':alias,'query':alias,'platforms':['search_everywhere'],
+             'lookback_days':7,'limit':50,'watchlist_ids':[str(w.id)]}
+    # Universal search uses query; avoid repeating the same phrase.
+    filters.pop('query')
+    # Existing everywhere validator requires query. Use a quoted literal, never
+    # untrusted Boolean syntax, and server-registered aliases only.
+    filters.pop('exact_phrase')
+    filters['query']='"'+alias.replace('"','').replace('\\','')+'"'
+    if w.province:filters['province']=w.province
+    if w.regency_city:filters['regency_city']=w.regency_city
+    estimate=search_preflight(db,p,filters)
+    token=preview_key(w.id,estimate['filters'])
+    if not execute:
+        return {'contract':CONTRACT,'alias':alias,'estimated_credits':estimate['estimated_credits'],
+                'preview_key':token,'duplicate_recent':bool(estimate.get('duplicate_recent')),
+                'paid_provider_called':False}
+    if data.get('confirmed') is not True or data.get('preview_key')!=token:
+        raise ValueError('Confirm the current related-post search estimate')
+    if estimate.get('duplicate_recent'):
+        raise ValueError('A matching recent search already completed; refresh the saved feed')
+    response=execute_search(db,p,filters,confirmed_cost=True,watchlist_context={'watchlist_id':str(w.id),'alias':alias})
+    return {'contract':CONTRACT,'run_id':response['run']['id'],'credits_used':response['run']['credits_used'],
+            'collected_results':len(response['results']),'paid_provider_called':True,
+            'publication_authorized':False}

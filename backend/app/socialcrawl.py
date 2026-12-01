@@ -544,7 +544,7 @@ def ensure_result_id_sequence_ready(db):
             raise ValueError('Social Listening database ID sequence repair verification failed')
     db.commit()
 
-def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confirmed_cost=False,legacy_batch_id=None):
+def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confirmed_cost=False,legacy_batch_id=None,watchlist_context=None):
     if not has(p,'view_intelligence'): raise PermissionError('Not permitted')
     f=_scope_filters(p,filters)
     everywhere=f.get('platforms')==['search_everywhere']
@@ -561,6 +561,8 @@ def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confir
     collection_budget.assert_capacity(db,requested)
     receipt={'reserved_posts':requested,'observed_rows':0,'ledger_mapped':0,'submission_uncertain':False}
     stored_filters={**f,'legacy_collection':receipt}
+    if watchlist_context is not None:
+        stored_filters['independent_watchlist']={**watchlist_context,'source_ids':[]}
     if legacy_batch_id is not None:
         from .legacy_collection_guard import checkpoint
         parent,parent_meta=checkpoint(db,legacy_batch_id,persist=False)
@@ -706,6 +708,10 @@ def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confir
         diagnostics['provider_page_only']=True
         run.provider_request_id=str(envelope.get('request_id') or ''); run.credits_used=int(envelope.get('credits_used') or 0); run.credits_remaining=int(envelope.get('credits_remaining') or 0); run.cached=bool(envelope.get('cached')); run.result_count=len(mapped); run.status='COMPLETED'
         receipt['ledger_mapped']=len(mapped)
+        if watchlist_context is not None:
+            from .watchlist_independent_contract import collection_association,name_match
+            ids=[r['id'] for r in mapped if name_match(r.get('text_content'),[watchlist_context['alias']])]
+            stored_filters['independent_watchlist']={**watchlist_context,**collection_association(watchlist_context['watchlist_id'],ids)}
         run.query_json=_json(stored_filters)
         ledger=db.get(SocialListeningProviderUsage,ledger_id) if ledger_id is not None else None
         if ledger is None:

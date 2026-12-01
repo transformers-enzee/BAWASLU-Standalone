@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const home=read('src/components/intel/CampaignPanel.jsx'), tabs=read('src/components/intel/MonitoringTabs.jsx'), watch=read('src/pages/Watchlist.jsx');
+assert.ok(tabs.includes("'Projects','/social-listening'")&&tabs.includes("'Watchlist','/watchlist'"));
+assert.ok(!home.includes('aria-label="Collection methods"'));
+assert.ok(home.includes('project-creation-search-modes'));
+assert.ok(watch.includes('independentWatchlistFeed'));
+assert.ok(watch.includes("'Own Posts','Related Posts'"));
+assert.ok(!watch.includes('campaign_id:String'));
+assert.ok(watch.includes('previewWatchlistRelatedSearch')&&watch.includes('confirmed:true'));
+assert.ok(watch.includes('candidate_aliases')&&watch.includes('requestAccountFetch'));
+console.log('PASS independent Watchlist navigation and consent contract');

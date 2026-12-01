@@ -67,7 +67,36 @@ def ensure_no_active_collection(db,cid,exclude_run_id=None):
     if active:raise ValueError('Discover or legacy collection run already active; review its status before changing this project')
 
 
-def body_for(db,c,max_credits=None,platform_mode=None,retrieval_strategy=None,production=False,search_pages=None):
+def development_credit_options():
+    return os.getenv('BAWASLU_DEV1_QA_CREDIT_OPTIONS','').strip()=='1'
+
+
+def validate_development_cap(value,production):
+    if value is None:return None
+    if not production or not development_credit_options():
+        raise ValueError('Development credit controls are disabled')
+    if type(value) is not int or not 1<=value<=9007199254740991:
+        raise ValueError('Enter a positive whole-number development credit allowance')
+    return value
+
+
+def development_allowance(info,cap):
+    refusal=info.get('refusal') or {}
+    estimate=info.get('estimate') or {}
+    minimum=estimate.get('min_max_credits')
+    if info.get('valid') is False or refusal or (type(minimum) is int and minimum>cap):
+        details=(refusal.get('details') or {}) if isinstance(refusal,dict) else {}
+        suggested=details.get('suggested_max_credits')
+        hint=minimum if type(minimum) is int and minimum>cap else suggested
+        raise ValueError('Provider rejected this development budget. Reduce search depth or review a higher cap'+
+                         (' (provider suggests '+str(hint)+' credits)' if type(hint) is int else '')+'. No paid collection started.')
+    if info.get('valid') is not True and not estimate and not info.get('suggested_max_credits'):
+        raise ValueError('Provider did not validate the capped plan; no paid collection started')
+    return cap
+
+
+def body_for(db,c,max_credits=None,platform_mode=None,retrieval_strategy=None,production=False,search_pages=None,development_credit_cap=None):
+    development_credit_cap=validate_development_cap(development_credit_cap,production)
     search=decode_project_query(c.primary_keywords_json)
     boolean_mode=search['search_mode']=='BOOLEAN'
     default_cap=100
@@ -118,7 +147,10 @@ def body_for(db,c,max_credits=None,platform_mode=None,retrieval_strategy=None,pr
     if production:
         params.pop('max_credits',None)
         params.update(limit=PRODUCTION_DELIVERY_SIZE,depth='deep',pages_per_platform=production_search_pages(search_pages))
+        if development_credit_cap is not None:params['max_credits']=development_credit_cap
     signature=snapshot_signature({'body':params,'configuration':search_snapshot(c)})
+    if development_credit_cap is not None:
+        return params,snapshot_signature({'plan_signature':signature,'watermark':None})
     prior=(db.query(SocialListeningRun).join(CampaignRun,CampaignRun.social_listening_run_id==SocialListeningRun.id)
         .filter(CampaignRun.campaign_id==c.id,SocialListeningRun.provider=='SOCIALCRAWL_PRISM',
                 SocialListeningRun.status=='COMPLETED')
@@ -292,6 +324,7 @@ def latest_collection_outcome(db,c,params=None):
         'provider_returned_rows':diag.get('raw_provider_items'),
         'export_pages_committed':len(meta.get('full_export_cursor_history') or []),
         'search_pages':previous_body.get('pages_per_platform',1),
+        'development_credit_cap':meta.get('development_credit_cap'),
         'provider_stop_reason':meta.get('provider_stop_reason'),
         'continuation_available':bool(meta.get('full_collection') and meta.get('full_export_complete') and not run.cached and run.status in ('COMPLETED','PARTIAL','FAILED') and str(run.provider_request_id or '').startswith('run_') and meta.get('query_revision')==snapshot_signature(search_snapshot(c)) and not meta.get('continuation_uncertain') and not meta.get('provider_exhausted') and not meta.get('export_incomplete')),
         'continuation_uncertain':bool(meta.get('continuation_uncertain')),
@@ -453,7 +486,8 @@ def action(db,p,verb,data,cid):
         ensure_no_active_collection(db,c.id)
     search=decode_project_query(c.primary_keywords_json)
     production=(data or {}).get('production_collection') is True
-    params,sig=body_for(db,c,(data or {}).get('max_credits'),(data or {}).get('platform_mode'),(data or {}).get('retrieval_strategy'),production,(data or {}).get('search_pages'))
+    dev_cap=validate_development_cap((data or {}).get('development_credit_cap'),production)
+    params,sig=body_for(db,c,(data or {}).get('max_credits'),(data or {}).get('platform_mode'),(data or {}).get('retrieval_strategy'),production,(data or {}).get('search_pages'),dev_cap)
     last=latest_collection_outcome(db,c,params)
     from .legacy_collection_guard import view as legacy_view
     legacy_batch=legacy_view(db,c)
@@ -474,13 +508,15 @@ def action(db,p,verb,data,cid):
         blocked=any(v is not None and params['limit']>v for v in (budget['monthly_remaining'],budget['storage_remaining']))
         if blocked and not offer:collection_budget.assert_capacity(db,params['limit'])
         info,meta=({}, {}) if blocked else call('POST',BASE+'/prism/discover',{**params,'dry_run':True})
-        allowance=estimated_credit_allowance(info) if production and not blocked else params.get('max_credits')
+        allowance=(development_allowance(info,dev_cap) if dev_cap is not None else estimated_credit_allowance(info)) if production and not blocked else params.get('max_credits')
         return {'signature':sig,'estimate':info.get('estimate') or info.get('plan') or info,
             'production_collection':production,'post_limit':None if production else CAP,'candidate_limit':None if production else params['limit'],'credit_cap':allowance,'keywords_used':[w for group in params['groups'] for w in group['keywords']],
             'provider_contains':params.get('contains',''),
             'provider_exclude_terms':params['groups'][0].get('exclude_terms',[]),
             'provider_plan':plan,'last_run':last,
             'search_pages':params.get('pages_per_platform',1),
+            'development_credit_options':production and development_credit_options(),
+            'development_credit_cap':dev_cap,
             'zero_yield_ack_required':False,
             'keywords_total':len(search['retrieval_terms']),
             'search_mode':search['search_mode'],
@@ -500,21 +536,21 @@ def action(db,p,verb,data,cid):
         raise ValueError('Review the previous recoverable or uncertain collection and explicitly acknowledge the risk of additional charges before starting a new crawl')
     if production:
         info,_=call('POST',BASE+'/prism/discover',{**params,'dry_run':True})
-        allowance=estimated_credit_allowance(info)
+        allowance=development_allowance(info,dev_cap) if dev_cap is not None else estimated_credit_allowance(info)
         confirmed=(data or {}).get('confirmed_credit_estimate')
-        if type(confirmed) is not int or confirmed<allowance:
+        if type(confirmed) is not int or confirmed<allowance or (dev_cap is not None and confirmed!=allowance):
             raise ValueError('Provider credit estimate changed or was not confirmed; refresh the free preview before starting')
         params['max_credits']=allowance
     collection_budget.lock(db)
     collection_budget.assert_capacity(db,params['limit'])
     snapshot=search_snapshot(c)
     # Preview and stored plan identity must agree even when credit estimates change.
-    plan_body={k:v for k,v in params.items() if k!='since_watermark' and not (production and k=='max_credits')}
+    plan_body={k:v for k,v in params.items() if k!='since_watermark' and not (production and k=='max_credits' and dev_cap is None)}
     plan_signature=snapshot_signature({'body':plan_body,'configuration':snapshot})
     run=SocialListeningRun(provider='SOCIALCRAWL_PRISM',executed_by=str(p.get('id') or ''),
             query_json=json.dumps({'body':params,'signature':sig,'plan_signature':plan_signature,
                                   'search_snapshot':snapshot,'query_revision':snapshot_signature(snapshot),'campaign_id':c.id,
-                                  'full_collection':production,
+                                  'full_collection':production,'development_credit_cap':dev_cap,
                                   'worker_heartbeat_at':datetime.now(timezone.utc).isoformat(),
                                   'prior_collection_acknowledged':bool((data or {}).get('acknowledge_prior_collection')),
                                   'province':c.province,'regency_city':c.regency_city}),

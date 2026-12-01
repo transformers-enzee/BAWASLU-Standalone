@@ -160,9 +160,9 @@ export default function CampaignPanel({campaignId=null}){
   return ()=>{active=false;clearInterval(timer)};
  },[discoverRun?.run_id,discoverRun?.stage,discoverCampaign?.id]);
 
- async function checkDiscover(c){
-   setDiscoverCampaign(c);setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');setDiscoverPreviewBusy(true);
-   try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverPreview',id:c.id,data:{production_collection:true}});
+ async function checkDiscover(c,options=null){
+   setDiscoverCampaign(c);if(options===null)setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');setDiscoverPreviewBusy(true);
+   try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverPreview',id:c.id,data:{production_collection:true,...(options||{})}});
      if(r.data.active_run_id){setDiscoverRun({run_id:r.data.active_run_id,status:'RUNNING',stage:'COLLECTING'});return}
      setDiscoverPreview(r.data)}
    catch(e){setDiscoverError(e.response?.data?.detail||e.message||'Project readiness check failed')}
@@ -183,7 +183,7 @@ export default function CampaignPanel({campaignId=null}){
    if(discoverPreview.prior_collection_ack_required&&!window.confirm('A previous collection can be recovered or its charge is uncertain. Check the project dashboard first. Starting a new collection can incur additional charges. Continue?'))return;
    setDiscoverBusy(true);setDiscoverError('');
    try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverStart',id:discoverCampaign.id,
-      data:{confirm_cost:true,signature:discoverPreview.signature,production_collection:true,confirmed_credit_estimate:discoverPreview.credit_cap,acknowledge_prior_collection:!!discoverPreview.prior_collection_ack_required}});setDiscoverRun({...r.data,stage:'COLLECTING'});
+      data:{confirm_cost:true,signature:discoverPreview.signature,production_collection:true,confirmed_credit_estimate:discoverPreview.credit_cap,acknowledge_prior_collection:!!discoverPreview.prior_collection_ack_required,...(discoverPreview.development_credit_cap!=null?{development_credit_cap:discoverPreview.development_credit_cap,search_pages:discoverPreview.search_pages}:{})}});setDiscoverRun({...r.data,stage:'COLLECTING'});
       const saved={run_id:r.data.run_id,campaign_id:discoverCampaign.id};
       window.localStorage.setItem('bawaslu-active-discover-run',JSON.stringify(saved));
       setActivationSaved(saved)}
@@ -757,6 +757,7 @@ export default function CampaignPanel({campaignId=null}){
   preview={discoverPreview} run={discoverRun} error={discoverError} loading={discoverBusy} previewLoading={discoverPreviewBusy}
 
   onConfirm={discoverPreview?.paid_collection_blocked?null:launchDiscover} onReuse={reuseDiscover} onRefresh={()=>refreshDiscover()}
+  onCollectionOptions={options=>checkDiscover(discoverCampaign,options)}
   onResume={()=>resumeAssessment(discoverRun,discoverCampaign)}
   onClose={()=>{
     if(['COMPLETED','NO_NEW_POSTS','FAILED'].includes(discoverRun?.stage)){
@@ -799,6 +800,7 @@ export default function CampaignPanel({campaignId=null}){
      {latestPrismCollection.provider_returned_rows!=null&&<span><strong>{latestPrismCollection.provider_returned_rows}</strong> rows downloaded in current export</span>}
      <span><strong>{latestPrismCollection.credits_used}</strong> SocialCrawl credits charged</span>
     </div>
+    {latestPrismCollection.development_credit_cap!=null&&<p className="text-xs text-amber-900">Development QA run — initial SocialCrawl allowance: {latestPrismCollection.development_credit_cap} credits. Coverage is not a production baseline.</p>}
     {latestPrismCollection.search_pages!=null&&<p className="text-xs">Search depth: up to {latestPrismCollection.search_pages} pages per platform and search term. {latestPrismCollection.provider_stop_reason?`Provider stopped: ${latestPrismCollection.provider_stop_reason}.`:''}</p>}
     {latestPrismCollection.duplicate_candidate_occurrences>0&&<p className="text-xs">Repeated source occurrences: {latestPrismCollection.duplicate_candidate_occurrences}; excluded from unique counts for newly tracked exports.</p>}
     {latestPrismCollection.provider_diagnostics&&<details className="text-xs"><summary>Collection diagnostics</summary><p>Provider collected {latestPrismCollection.provider_diagnostics.collected??'Unknown'}; retained {latestPrismCollection.provider_diagnostics.kept??'Unknown'} before delivery.</p></details>}

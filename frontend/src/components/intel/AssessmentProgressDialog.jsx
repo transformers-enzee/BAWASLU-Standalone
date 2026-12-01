@@ -7,6 +7,12 @@ const labels={COLLECTING:'Collecting SocialCrawl posts',ASSESSING:'AI assessment
  COMPLETED:'Assessment complete',NEEDS_ATTENTION:'Paused — action required',
  FAILED:'Run failed',NO_NEW_POSTS:'No new posts captured'};
 export default function AssessmentProgressDialog({title,run,onRefresh,onResume,onClose,loading=false,previewLoading=false,error='',showCost=false,onConfirm=null,onReuse=null,preview=null,booleanExpression='',creditCap=20,retrievalStrategy='BALANCED',onCollectionOptions=null}){
+ const [qaCap,setQaCap]=useState('');
+ const [qaDepth,setQaDepth]=useState(1);
+ const qaEnabled=Boolean(preview?.development_credit_options&&onCollectionOptions);
+ const capValue=qaCap.trim()===''?null:Number(qaCap);
+ const capValid=capValue===null||(Number.isSafeInteger(capValue)&&capValue>0);
+ const qaDirty=qaEnabled&&(capValue!==(preview.development_credit_cap??null)||(capValue!==null&&qaDepth!==preview.search_pages));
  const stage=run?.stage||(run?.status==='QUEUED'||run?.status==='RUNNING'?'COLLECTING':'ASSESSING');
  const count=Number(run?.total||0),done=Number(run?.completed||0);
  // Collection percentage is unknown until results are saved.
@@ -24,7 +30,8 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
     {!run&&<div className="space-y-3">
      <p className="text-sm text-slate-700">Activate this project to collect posts and assess the saved results?</p>
      <p className="text-xs text-slate-500">This starts a one-time collection; scheduled monitoring is currently disabled.</p>
-     {preview?.production_collection&&<p className="text-xs text-slate-600">Collection uses maximum initial provider search depth automatically and screens all available stored provider results. No fixed accepted-post ceiling. Deep background collection uses the provider’s estimated credit allowance: {Number(preview.credit_cap||0).toLocaleString()} credits. The actual charge may be lower. No paid request starts until you activate.</p>}
+     {preview?.production_collection&&<p className="text-xs text-slate-600">{preview.development_credit_cap!=null?'Development QA: capped collection, '+preview.search_pages+' page(s) per platform and search term.':'Collection uses maximum initial provider search depth automatically and screens all available stored provider results.'} No fixed accepted-post ceiling. {preview.development_credit_cap!=null?'Confirmed SocialCrawl allowance:':'Deep background collection uses the provider’s estimated credit allowance:'} {Number(preview.credit_cap||0).toLocaleString()} credits. The actual charge may be lower. No paid request starts until you activate.</p>}
+     {qaEnabled&&<div className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2 text-xs" data-testid="development-credit-options"><strong>Development QA only (optional)</strong><p>Leave blank for the normal maximum-coverage plan. A capped test may return fewer posts. Provider minimum budget checks still apply. AI assessment charges are separate.</p><label className="block">SocialCrawl credit cap<input aria-label="Development SocialCrawl credit cap" type="number" min="1" step="1" className="intel-input mt-1 w-full" placeholder="e.g. 100" value={qaCap} disabled={loading||previewLoading} onChange={e=>setQaCap(e.target.value)}/></label>{capValue!==null&&<label className="block">QA pages per platform and term<select aria-label="Development search depth" className="intel-input mt-1 w-full" value={qaDepth} disabled={loading||previewLoading} onChange={e=>setQaDepth(Number(e.target.value))}>{[1,2,3,5,10].map(n=><option key={n} value={n}>{n}</option>)}</select></label>}<button type="button" className="intel-ghost" disabled={loading||previewLoading||!capValid} onClick={()=>onCollectionOptions(capValue===null?{}:{development_credit_cap:capValue,search_pages:qaDepth})}>Apply and preview (free)</button>{qaDirty&&<p role="status">Apply the changed budget before activating.</p>}</div>}
      {preview?.collection_budget&&<p className="text-xs text-slate-500">Monthly collection allowance remaining: {preview.collection_budget.monthly_remaining==null?'No configured quota':Number(preview.collection_budget.monthly_remaining).toLocaleString()} · Source storage available: {preview.collection_budget.storage_remaining==null?'No configured quota':Number(preview.collection_budget.storage_remaining).toLocaleString()}. Provider collection counts can exceed the local candidate limit.</p>}
      {booleanExpression&&<div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"><p className="text-xs text-slate-500">Boolean expression</p><p className="mt-1 break-words font-mono">{booleanExpression}</p></div>}
      {preview?.prior_collection_ack_required&&<p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Previous collection may be recoverable or its charge is uncertain. Review the project dashboard before requesting another paid collection.</p>}
@@ -32,7 +39,7 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
      {previewLoading&&<p role="status" className="text-xs text-slate-500">Checking project readiness…</p>}
      <div className="flex flex-wrap gap-2">
       <button type="button" className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold" disabled={loading} onClick={onClose}>Cancel</button>
-      {onConfirm&&<button type="button" className="rounded-lg bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={loading||previewLoading||!preview} onClick={onConfirm}>Activate</button>}
+      {onConfirm&&<button type="button" className="rounded-lg bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={loading||previewLoading||!preview||qaDirty||!capValid||(qaEnabled&&Boolean(error))} onClick={onConfirm}>Activate</button>}
      </div>
      {loading&&<p role="status" className="text-xs text-slate-500">Submitting activation request…</p>}
     </div>}

@@ -9,6 +9,8 @@ def main():
         print(f"[dev1-startup] {time.monotonic()-started:.2f}s {message}",flush=True)
     mark("Python entrypoint reached")
     os.environ.setdefault("PGCONNECT_TIMEOUT","10")
+    # Only the personal Dev1 entrypoint enables the optional QA budget controls.
+    os.environ.setdefault("BAWASLU_DEV1_QA_CREDIT_OPTIONS","1")
     db_url=os.getenv("DATABASE_URL","")
     mark("Database dialect: "+("PostgreSQL" if db_url.startswith("postgresql") else "SQLite" if db_url.startswith("sqlite") or not db_url else "other"))
     if os.getenv("BAWASLU_STARTUP_READ_ONLY","1").strip().lower() not in ("1","true","yes"):

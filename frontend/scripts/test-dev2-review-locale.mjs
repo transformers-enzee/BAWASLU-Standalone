@@ -21,4 +21,5 @@ assert.ok(officer.includes('value={id}>{L(id,label)}'));
 assert.ok(officer.includes('String(campaignId)!==\'9\''));
 assert.ok(projection.includes("language==='id'?id:en"));
 assert.ok(projection.includes('Proyeksi intelijen tersimpan (V1.1)'));
-console.log('PASS DEV2 localization: 17 assertions');
+assert.ok(inbox.includes('key={language} lang={language}'));
+console.log('PASS DEV2 localization: 18 assertions');

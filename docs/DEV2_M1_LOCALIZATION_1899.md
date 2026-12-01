@@ -1,3 +1,0 @@
-# DEV2-189.9
-
-Opt the React-owned Human Review subtree out of shared DOM translation caches. Translate known status codes, attention reasons, officer field labels and option labels at presentation time. Keep original evidence and submitted values unchanged. Existing projection bilingual strings are preserved. Unknown codes and free-form backend messages retain original text; complete localization of all legacy diagnostics is not claimed. Existing review permissions and publication restrictions unchanged. CI includes localization assertions and prior regression tests. Live EN-ID-EN acceptance required.

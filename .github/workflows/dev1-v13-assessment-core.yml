@@ -42,6 +42,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_intelligence_assessment_v13*.py' -v
       - name: Verify independent Watchlist navigation contract
         run: |
+          node frontend/scripts/check-integration-contract.mjs
           node frontend/scripts/test-independent-watchlist-v1901.mjs
           node frontend/scripts/test-social-listening-guide-v1904.mjs
           node frontend/scripts/test-social-listening-modes-v17580.mjs
@@ -114,7 +115,7 @@ jobs:
         run: python -m pytest -q tests/test_prism_discover_idempotency.py tests/test_campaign_keyword_semantics.py tests/test_campaigns_v2.py tests/test_prism_boolean_cost_guard_v17582.py
       - name: Targeted Developer 1 browser regression
         working-directory: frontend
-        run: npx playwright test e2e/dev1-independent-monitoring.spec.js --project=chromium --retries=0 --reporter=line,html
+        run: npx playwright test e2e/dev1-independent-monitoring.spec.js e2e/social-listening-rules.spec.js e2e/assessment-pilot.spec.js --project=chromium --retries=0 --reporter=line,html
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

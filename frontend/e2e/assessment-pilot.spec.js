@@ -41,7 +41,10 @@ test('50-post assessment pilot preview reads campaign captures without paid prov
   expect(detail.ok(), 'Newly created project must be readable by its authorized officer').toBeTruthy();
   await page.goto('/social-listening/campaigns/'+campaign.id);
   await expect(page.getByRole('navigation',{name:'Selected project sections'})).toBeVisible();
-  await expect(page.getByRole('button',{name:'Captured Posts'})).toBeVisible();
-  await expect(page.getByRole('button',{name:'Candidate Watchlist'})).toBeVisible();
+  const sections=page.getByRole('navigation',{name:'Selected project sections'});
+  await sections.getByRole('button',{name:'Collected Posts',exact:true}).click();
+  await expect(page.getByRole('region',{name:'Captured posts list',exact:true})).toBeVisible();
+  await expect(sections.getByRole('button',{name:/Candidate Watchlist|Candidate Tracking/i})).toHaveCount(0);
+  await expect(page.getByRole('navigation',{name:'Social Listening workspaces'}).getByRole('link',{name:'Watchlist',exact:true})).toBeVisible();
   expect(paid).toEqual([]);
 });

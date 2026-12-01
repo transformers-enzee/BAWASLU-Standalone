@@ -8,6 +8,9 @@ def main():
     def mark(message):
         print(f"[dev1-startup] {time.monotonic()-started:.2f}s {message}",flush=True)
     mark("Python entrypoint reached")
+    os.environ.setdefault("PGCONNECT_TIMEOUT","10")
+    db_url=os.getenv("DATABASE_URL","")
+    mark("Database dialect: "+("PostgreSQL" if db_url.startswith("postgresql") else "SQLite" if db_url.startswith("sqlite") or not db_url else "other"))
     if os.getenv("BAWASLU_STARTUP_READ_ONLY","1").strip().lower() not in ("1","true","yes"):
         raise SystemExit("Developer image requires read-only startup; initialize isolated DB separately")
     if os.getenv("BAWASLU_GATE1_QA_BOOTSTRAP","").strip().upper()=="YES":
@@ -28,6 +31,24 @@ def main():
         faulthandler.cancel_dump_traceback_later()
     # Keep the existing full ASGI application; health must come from its real route.
     # A slow import is diagnosed, not hidden behind an artificial healthy proxy.
+    # Local diagnostics only. These do not manufacture a health response or
+    # establish database readiness; the actual ASGI route must respond.
+    import http.client
+    import threading
+    def probe():
+        for delay in (5,15,30,60):
+            time.sleep(delay)
+            conn=http.client.HTTPConnection("127.0.0.1",port,timeout=3)
+            try:
+                conn.request("GET","/api/health")
+                response=conn.getresponse()
+                response.read()
+                mark(f"Local HTTP health probe: {response.status}")
+            except Exception as exc:
+                mark(f"Local HTTP health probe failed: {type(exc).__name__}")
+            finally:
+                conn.close()
+    threading.Thread(target=probe,name="dev1-local-health-diagnostic",daemon=True).start()
     uvicorn.run(app,host="0.0.0.0",port=port,workers=1)
 
 if __name__=="__main__":

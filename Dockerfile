@@ -60,8 +60,10 @@ CMD ["sh","-c","if [ \"${BAWASLU_GATE1_QA_BOOTSTRAP:-}\" = \"YES\" ]; then pytho
 
 # Developer-only startup instrumentation. Shared runtime and default target are unchanged.
 FROM runtime AS dev1-runtime
-ENV PYTHONUNBUFFERED=1
-CMD ["python","-u","-m","app.dev1_startup"]
+ENV PYTHONUNBUFFERED=1 PORT=10000 PGCONNECT_TIMEOUT=10
+EXPOSE 10000
+# Disable import profiling before Python starts, including a stale Render env override.
+CMD ["env","-u","PYTHONPROFILEIMPORTTIME","python","-u","-m","app.dev1_startup"]
 
 # Default target remains verified for manual/fallback Docker builds.
 FROM runtime AS verified

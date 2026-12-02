@@ -844,10 +844,10 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
             T('No unsaved field changes.','Tidak ada perubahan bidang yang belum disimpan.')}
         </div>
         <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className="intel-ghost text-xs disabled:opacity-50"
+          <button type="button" className="intel-ghost text-xs disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200"
             disabled={!pendingCount||savingDraft||!canEditBase} onClick={()=>saveStaged(false)}
             data-testid="gate1-save-draft">{savingDraft?T('Saving…','Menyimpan…'):T('Save Draft','Simpan Draf')}</button>
-          <button type="button" className="rounded-lg bg-[#801b24] px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+          <button type="button" className="rounded-lg bg-[#801b24] px-4 py-2 text-xs font-semibold text-white disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200"
             disabled={!pendingCount||savingDraft||!canEditBase} onClick={()=>saveStaged(true)}
             data-testid="gate1-save-and-next">{T('Save & Next','Simpan & Berikutnya')}</button>
         </div>

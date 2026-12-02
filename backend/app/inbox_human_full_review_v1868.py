@@ -349,7 +349,7 @@ def full_review(campaign_id:int,result_id:int,user:User=Depends(current_user),db
     review_values={**p["fields"],
                    "sentiment":{"effective":str(getattr(a,"sentiment","") or "")}}
     tasks=missing_tasks(review_values,
-         relevance=getattr(a,"relevance_label","") if a else "",
+         relevance=(review_values.get("relevance") or {}).get("effective",""),
          sentiment=getattr(a,"sentiment","") if a else "")
     secondary_allowed=bool(p["secondary_review_required"]
                            and not p["stale"]

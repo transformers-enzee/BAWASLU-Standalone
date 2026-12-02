@@ -123,6 +123,8 @@ def _requires_private_scope(turn):
 
 def _assert_current_scope(row,grant):
     stored=json.loads(row.turns_json or "[]")
+    if any(t.get("conversation_id") and t["conversation_id"]!=row.conversation_id for t in stored):
+        raise HTTPException(409,"Saved DANIA turn belongs to another conversation")
     if any(_requires_private_scope(t) for t in stored):
         if row.scope_fingerprint!=state.fingerprint(grant):
             raise HTTPException(403,"Your access changed. This saved chat contains restricted evidence; ask an administrator to review permissions.")
@@ -132,6 +134,8 @@ def _assert_current_scope(row,grant):
 
 def _durable_turn(source,conversation_id):
     """Persist answers/citations, not uploaded document text or file bytes."""
+    if source.get("conversation_id") and source["conversation_id"]!=conversation_id:
+        raise HTTPException(409,"DANIA turn belongs to another conversation")
     t=copy.deepcopy(source)
     t["conversation_id"]=conversation_id
     for src in t.get("sources",[]):
@@ -185,7 +189,7 @@ def _view(row,include=False,grant=None):
     if include:
         turns=_assert_current_scope(row,grant)
         drafts=json.loads(row.draft_revisions_json or "{}")
-        obj["messages"]=_messages(turns,drafts)
+        obj["messages"]=_messages([dict(t,conversation_id=row.conversation_id) for t in turns],drafts)
         obj["message_count"]=len(turns)*2
         obj["attachments_note"]="Previously uploaded files are not retained. Reattach them before referencing or exporting attachment-backed answers."
     return obj

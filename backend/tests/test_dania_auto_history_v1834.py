@@ -180,3 +180,39 @@ def test_api_chat_persists_first_answer_and_reports_saved_chat_id(db,people,monk
     assert next_response["saved_chat_id"]==response["saved_chat_id"]
     assert p.open_saved(db,owner,profile(db,owner),
                         response["saved_chat_id"])["message_count"]==4
+
+
+def test_dania_two_saved_conversations_keep_own_questions_answers_and_suggestions(db,people):
+    owner=people[0];grant=profile(db,owner)
+    c1,c2=str(uuid.uuid4()),str(uuid.uuid4())
+    first=sample("Preventive question","Prevention")
+    second=sample("Document question","Document uncertainty")
+    first["answer"]["body"]="Preventive answer"
+    first["answer"]["follow_up_suggestions"]=["How can prevention be improved?"]
+    second["answer"]["body"]="Document answer"
+    second["answer"]["follow_up_suggestions"]=["Which document limitations matter?"]
+    x=p.auto_append(db,owner,grant,c1,first)
+    y=p.auto_append(db,owner,grant,c2,second)
+    for cid,record,expected in [(c1,x,first),(c2,y,second),(c1,x,first)]:
+        opened=p.open_saved(db,owner,grant,record["saved_chat_id"])
+        assert opened["conversation_id"]==cid
+        assert opened["messages"][0]["text"]==expected["question"]
+        assert opened["messages"][1]["data"]["conversation_id"]==cid
+        assert opened["messages"][1]["data"]["answer"]==expected["answer"]
+        assert state.turns(owner,cid,grant)[-1]["turn_id"]==expected["turn_id"]
+    with pytest.raises(Exception) as error:
+        p.auto_append(db,owner,grant,c2,dict(first,conversation_id=c1))
+    assert error.value.status_code==409
+
+
+def test_dania_missing_document_cannot_reuse_unrelated_previous_answer(db,people,monkeypatch):
+    owner=people[0];grant=profile(db,owner);cid=str(uuid.uuid4())
+    state.add_turn(owner,cid,grant,sample("Preventive question","Prevention"))
+    def unexpected(*args,**kwargs):
+        pytest.fail("Missing document should not call the model or web")
+    monkeypatch.setattr(api.engine,"generate",unexpected)
+    monkeypatch.setattr(api.web,"research",unexpected)
+    with pytest.raises(Exception) as error:
+        api.chat({"question":"Summarise my attached document and identify its main uncertainties.","conversationId":cid,"sourceMode":"WEB_ONLY","mode":"GENERAL_RESEARCH"},owner,db)
+    assert error.value.status_code==422
+    assert len(state.turns(owner,cid,grant))==1

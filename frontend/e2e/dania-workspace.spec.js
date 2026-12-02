@@ -9,6 +9,9 @@ async function mock(page,requests){
   const reply=data=>route.fulfill({json:data});
   if(p==='/api/dania-ai/saved'&&method==='GET')return reply({saved_chats:saved});
   if(p==='/api/dania-ai/shared')return reply({shares:[]});
+  if(p==='/api/dania-ai/saved/1')return reply({id:'1',conversation_id:'first-conversation',messages:[{role:'user',text:'Preventive measures question'},{role:'assistant',data:{...answer({conversationId:'first-conversation',mode:'GENERAL_RESEARCH',actionMode:'MANAGEMENT',sourceMode:'WEB_ONLY'}),answer:{body:'Preventive measures answer',follow_up_suggestions:['How can prevention be improved?']}}}]});
+  if(p==='/api/dania-ai/saved/2')return reply({id:'2',conversation_id:'second-conversation',messages:[{role:'user',text:'Summarise my document'},{role:'assistant',data:{...answer({conversationId:'second-conversation',mode:'GENERAL_RESEARCH',actionMode:'MANAGEMENT',sourceMode:'WEB_ONLY'}),answer:{body:'Document uncertainty answer',follow_up_suggestions:['Which document limitations matter?']}}}]});
+  if(p==='/api/dania-ai/saved/3')return reply({id:'3',conversation_id:'legacy-conversation',messages:[{role:'user',text:'Legacy question'},{role:'assistant',data:{...answer({conversationId:'legacy-conversation',mode:'GENERAL_RESEARCH',actionMode:'MANAGEMENT',sourceMode:'WEB_ONLY'}),answer:{body:'Legacy answer'}}}]});
   if(p==='/api/dania-ai/saved/4')return reply({id:'4',conversation_id:'saved-conversation',messages:[{role:'user',text:'Archived question'},{role:'assistant',data:answer({conversationId:'saved-conversation',mode:'GENERAL_RESEARCH',actionMode:'MANAGEMENT',sourceMode:'WEB_ONLY'})}]});
   if(p==='/api/dania-ai/chat'){const body=route.request().postDataJSON();requests.push(body);return reply(answer(body));}
   if(p==='/api/dania-ai/upload')return reply({attachment:{id:'a1',title:'analysis.txt',kind:'DOCUMENT',status:'READY'}});
@@ -81,4 +84,27 @@ test('contextual suggestions populate composer without automatic submission and 
  expect(requests[1].referenceTurnId).toBe(turn);
  expect(requests[1].conversationId).toBe(requests[0].conversationId);
  expect(requests[1].sourceMode).toBe(requests[0].sourceMode);
+});
+
+test('history switches answer and composer suggestions together; legacy and new chats clear old suggestions',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});await mock(page,[]);await page.goto(fixture);
+ await page.getByRole('button',{name:'Open saved chat First research'}).click();
+ await expect(page.getByTestId('dania-active-chat')).toHaveText('First research');
+ await expect(page.getByTestId('dania-answer')).toContainText('Preventive measures answer');
+ await expect(page.getByTestId('dania-follow-up-suggestions')).toContainText('How can prevention be improved?');
+ await page.getByRole('button',{name:'How can prevention be improved?'}).click();
+ await page.getByRole('button',{name:'Open saved chat Second research'}).click();
+ await expect(page.getByTestId('dania-active-chat')).toHaveText('Second research');
+ await expect(page.getByTestId('dania-answer')).toContainText('Document uncertainty answer');
+ await expect(page.getByTestId('dania-answer')).not.toContainText('Preventive measures answer');
+ await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue('');
+ await expect(page.getByTestId('dania-composer').getByTestId('dania-follow-up-suggestions')).toContainText('Which document limitations matter?');
+ await expect(page.getByRole('button',{name:'How can prevention be improved?'})).toHaveCount(0);
+ expect(await page.evaluate(()=>document.querySelector('[data-testid=dania-follow-up-suggestions]').compareDocumentPosition(document.querySelector('textarea[aria-label="Ask DANIA AI"]'))&Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
+ await page.getByRole('button',{name:'Open saved chat Third research'}).click();
+ await expect(page.getByTestId('dania-suggestions-empty')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Which document limitations matter?'})).toHaveCount(0);
+ await page.getByTestId('dania-new-chat-header').click();
+ await expect(page.getByTestId('dania-follow-up-suggestions')).toHaveCount(0);
+ await expect(page.getByTestId('dania-welcome')).toBeVisible();
 });

@@ -9,10 +9,16 @@ import {ArrowRight,Paperclip,Link2,Trash2,Plus,BriefcaseBusiness,Download,FileTe
 const MODES=[['WEB_ONLY','Web only','Public research; no saved SmartRadar records'],
  ['WEB_SMARTRADAR','Web + SmartRadar','Read public and authorised saved sources'],
  ['SMARTRADAR_ONLY','SmartRadar only','Authorised saved sources; no new public search']];
-const makeId=()=>window.crypto?.randomUUID?.()||'00000000-0000-4000-8000-000000000001';
+const makeId=()=>{
+ if(window.crypto?.randomUUID)return window.crypto.randomUUID();
+ const bytes=window.crypto.getRandomValues(new Uint8Array(16));
+ bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+ const h=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+ return [h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20)].join('-');
+};
 const headers=()=>({Authorization:'Bearer '+(window.localStorage.getItem('bawaslu_access_token')||'')});
 async function request(url,options={}){
- const res=await fetch(url,{...options,headers:{...headers(),...(options.headers||{})}});
+ const res=await fetch(url,{cache:'no-store',...options,headers:{...headers(),...(options.headers||{})}});
  const data=await res.json().catch(()=>({}));
  if(!res.ok)throw Error(typeof data.detail==='string'?data.detail:'Request failed ('+res.status+')');
  return data;
@@ -100,7 +106,7 @@ function Trail({result}){
   </div>
  </details>;
 }
-function Response({item,conversationId,sourceMode,onFollowUp,onShare,onDraftChange,onDraftSave,suggestionsDisabled}){
+function Response({item,conversationId,sourceMode,onFollowUp,onShare,onDraftChange,onDraftSave}){
  const a=item.answer||{},t=item.research_trail||{},table=a.table||{};
  const [draft,setDraft]=useState(a.draft||'');
  const [includeTrail,setIncludeTrail]=useState(false);
@@ -167,11 +173,6 @@ function Response({item,conversationId,sourceMode,onFollowUp,onShare,onDraftChan
   {working&&<p role="status" className="text-xs text-slate-600">{working}</p>}
   {error&&<p role="alert" className="text-xs text-red-800">{error}</p>}
   <Trail result={item}/>
-  {Array.isArray(a.follow_up_suggestions)&&a.follow_up_suggestions.length>0&&<section data-testid="dania-follow-up-suggestions" aria-label="Suggested follow-up questions" className="space-y-2 border-t border-slate-200 pt-3">
-   <h3 className="flex items-center gap-2 text-sm font-semibold text-[#173950]"><Sparkles size={15}/> Explore further</h3>
-   <p className="text-xs text-slate-500">Select a question to review or edit before sending. Your current source settings still apply.</p>
-   <div className="grid gap-2 sm:grid-cols-2">{a.follow_up_suggestions.slice(0,4).filter(q=>typeof q==="string").map((q,i)=><button key={i} type="button" disabled={suggestionsDisabled} onClick={()=>onFollowUp(q,item.turn_id,a.draft?draft:"")} className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-left text-sm text-[#173950] hover:border-slate-500">{q}</button>)}</div>
-  </section>}
   <p className="text-[11px] text-slate-500">Exports are authenticated. DANIA AI has not sent any messages or official actions.</p>
  </article>;
 }
@@ -341,6 +342,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
  const [sourceMode,setSourceMode]=useState('WEB_ONLY');
  const [question,setQuestion]=useState(new URLSearchParams(window.location.search).get('q')||'');
  const [messages,setMessages]=useState([]);
+ const [openingChat,setOpeningChat]=useState(null);
  const [attachments,setAttachments]=useState([]);
  const [busy,setBusy]=useState(false);
  const [processing,setProcessing]=useState(false);
@@ -367,6 +369,13 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
  const composerInput=useRef(null);
  const threadRef=useRef(null);
  const lastUserRef=useRef(null);
+ const activeConversation=useRef(conversationId);
+ const openLock=useRef(false);
+ const latestAnswer=[...messages].reverse().find(m=>m.role==='assistant')?.data;
+ const activeTitle=savedChats.find(c=>c.id===currentSavedId)?.title||latestAnswer?.answer?.title||'New conversation';
+ const suggestions=latestAnswer?.conversation_id===conversationId&&Array.isArray(latestAnswer.answer?.follow_up_suggestions)?latestAnswer.answer.follow_up_suggestions.filter(q=>typeof q==='string'&&q.trim()).slice(0,4):[];
+ const missingAttachment=!!latestAnswer?.research_trail?.sources?.some(s=>String(s.type||'').startsWith('ATTACHMENT_'))&&!!reopenNote;
+ useEffect(()=>{if(threadRef.current)threadRef.current.scrollTop=0;},[conversationId]);
  useEffect(()=>{if(busy&&lastUserRef.current)lastUserRef.current.scrollIntoView({block:'start'});},[busy]);
  useEffect(()=>{
   if(shareToken)return;
@@ -411,21 +420,24 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
   }catch(e){setSaveStatus('Couldn’t save');setError(e.message)}
  }
  async function reopen(id){
-  if(busy)return;
-  setProcessing(true);setError('');
+  if(busy||processing||openLock.current)return;
+  if(saveStatus==='Couldn’t save'&&!window.confirm('This conversation has unsaved answers. Open another chat anyway?'))return;
+  openLock.current=true;setOpeningChat(id);setProcessing(true);setError('');
   try{
    const r=await request('/api/dania-ai/saved/'+encodeURIComponent(id));
-   setConversationId(r.conversation_id);setMessages(r.messages||[]);
+   if(r.id!==id||!r.conversation_id||!Array.isArray(r.messages)||r.messages.some(m=>m.role==='assistant'&&m.data?.conversation_id!==r.conversation_id))throw Error('Conversation identity mismatch. Please retry opening this chat.');
+   activeConversation.current=r.conversation_id;
+   setConversationId(r.conversation_id);setMessages(r.messages);
    setAttachments([]);setCurrentSavedId(r.id);setSaveStatus('Saved');
    const last=[...(r.messages||[])].reverse().find(m=>m.role==='assistant')?.data;
    if(last){setMode(last.mode||'GENERAL_RESEARCH');setSourceMode(last.source_mode||'WEB_ONLY');
     setActionMode(last.action_mode||'OPERATIONAL')}
-   setQuestion('');setRefTurn(null);setEditedRefDraft('');
-   setDraftRevisions({});setShowSaved(false);setReopenNote(r.attachments_note||'');
+   setQuestion('');setRefTurn(null);setEditedRefDraft('');setLinkOpen(false);setLinkValue('');setShareDialog(null);
+   setDraftRevisions({});setReopenNote(r.attachments_note||'');
     if(!window.matchMedia('(min-width: 1200px)').matches)setHistoryOpen(false);
     if(threadRef.current)threadRef.current.scrollTop=0;
-  }catch(e){setError(e.message);setSaveStatus('Couldn’t reopen')}
-  finally{setProcessing(false)}
+  }catch(e){setError(e.message)}
+  finally{openLock.current=false;setOpeningChat(null);setProcessing(false)}
  }
  async function renameChat(item){
   const title=window.prompt('Rename saved chat',item.title);if(title===null)return;
@@ -443,12 +455,13 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
  }
  async function saveDraft(turnId,draft){
   if(!currentSavedId)return;
+  const target=conversationId;
   setSaveStatus('Saving…');
   try{await request('/api/dania-ai/saved/'+encodeURIComponent(currentSavedId)+'/draft',{
    method:'PATCH',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({turnId,editedDraft:draft})});
-   setSaveStatus('Saved');
-  }catch(e){setSaveStatus('Couldn’t save');setError(e.message)}
+   if(activeConversation.current===target)setSaveStatus('Saved');
+  }catch(e){if(activeConversation.current===target){setSaveStatus('Couldn’t save');setError(e.message)}}
  }
  async function revokeShare(id){
   if(!window.confirm('Revoke this link? Colleagues will immediately lose access.'))return;
@@ -463,7 +476,8 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
  }
  function reset(){
   fetch('/api/dania-ai/conversation/'+conversationId,{method:'DELETE',headers:headers()}).catch(()=>{});
-  setConversationId(makeId());setMessages([]);setAttachments([]);setQuestion('');
+  const nextId=makeId();activeConversation.current=nextId;
+  setConversationId(nextId);setMessages([]);setAttachments([]);setQuestion('');setLinkOpen(false);setLinkValue('');setShareDialog(null);
   setMode('GENERAL_RESEARCH');setSourceMode('WEB_ONLY');setRefTurn(null);setEditedRefDraft('');setError('');
   setCurrentSavedId(null);setSaveStatus('');setDraftRevisions({});setReopenNote('');
  }
@@ -491,7 +505,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
  }
  async function submit(){
   const q=question.trim();if(!q||busy||processing)return;
-  const old=messages,previousSaveStatus=saveStatus;
+  const old=messages,previousSaveStatus=saveStatus,target=conversationId;
   setMessages([...old,{role:'user',text:q}]);setBusy(true);
   setSaveStatus('Saving…');setQuestion('');setError('');
   try{
@@ -499,6 +513,8 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({question:q,mode,actionMode,sourceMode,conversationId,
       referenceTurnId:refTurn,editedDraft:editedRefDraft})});
+   if(activeConversation.current!==target)return;
+   if(r.conversation_id!==target)throw Error('Answer belongs to a different conversation. Please retry.');
    setMessages([...old,{role:'user',text:q},{role:'assistant',data:r}]);
    setRefTurn(null);setEditedRefDraft('');
    if(r.save_status==='SAVED'&&r.saved_chat_id){
@@ -510,7 +526,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
     setError(r.save_error||'The answer is available, but it could not be saved. Retry before leaving.');
    }
   }catch(e){
-   setMessages(old);setQuestion(q);setSaveStatus(previousSaveStatus);setError(e.message);
+   if(activeConversation.current===target){setMessages(old);setQuestion(q);setSaveStatus(previousSaveStatus);setError(e.message);}
   }finally{setBusy(false)}
  }
  function followup(value,id,draft=''){if(busy||processing)return;setQuestion(value);setRefTurn(id);setEditedRefDraft(draft);composerInput.current?.focus();}
@@ -594,7 +610,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
        aria-label={'Open saved chat '+item.title}>
        <MessagesSquare size={17} className="shrink-0 text-slate-500"/>
        <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold text-[#173950]">{item.title}</span>
+        <span className="block break-words text-sm font-semibold text-[#173950]">{item.title}</span>
         <span className="block text-xs text-slate-500">{currentSavedId===item.id?'Current chat · ':''}
          Updated {new Date(item.updated_at).toLocaleString()}</span>
        </span>
@@ -624,12 +640,13 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
   </section>}
   </aside>
   <section className="dania-conversation-panel" aria-label="DANIA conversation workspace">
+  <div className="flex min-w-0 items-center justify-between gap-2 text-xs text-slate-600"><strong data-testid="dania-active-chat" className="truncate text-sm text-[#173950]" title={activeTitle}>{activeTitle}</strong>{openingChat&&<span role="status">Opening conversation…</span>}</div>
   {!!reopenNote&&<p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{reopenNote}</p>}
   <section className="dania-research-controls rounded-xl border border-slate-200 bg-white p-3">
    <div>
     <h2 className="mb-2 text-xs font-bold uppercase tracking-wide">Conversation mode</h2>
     <div data-testid="dania-modes" role="group" aria-label="DANIA AI conversation mode" className="grid gap-2 sm:grid-cols-2">
-     <button type="button" disabled={busy} aria-pressed={mode==='GENERAL_RESEARCH'} onClick={()=>setMode('GENERAL_RESEARCH')}
+     <button type="button" disabled={busy||processing} aria-pressed={mode==='GENERAL_RESEARCH'} onClick={()=>setMode('GENERAL_RESEARCH')}
       className={'rounded-lg border px-2.5 py-2 text-left '+(mode==='GENERAL_RESEARCH'?'border-blue-700 bg-sky-50':'border-slate-200 bg-slate-50')}>
       <strong className="flex items-center gap-2 text-sm"><Globe2 size={17}/> General Research</strong>
       <span className="sr-only">Any topic or angle, no BAWASLU framing by default</span>
@@ -664,12 +681,12 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
     <p className="mt-2 text-[11px] text-slate-500">{MODES.find(([value])=>value===sourceMode)?.[2]}. Web only excludes saved SmartRadar records, including earlier mixed-source evidence.</p>
    </div>
   </section>
-  <div className="dania-thread" ref={threadRef} aria-label="Conversation messages">
+  <div className="dania-thread" ref={threadRef} aria-label="Conversation messages" aria-busy={!!openingChat}>
   {!messages.length&&<WelcomeScreen disabled={busy||processing} onChoose={q=>{setQuestion(q);composerInput.current?.focus()}}/>}
   <div className="space-y-4">{messages.map((m,i)=>m.role==='user'?
    <div key={i} ref={i===messages.length-1?lastUserRef:null} className="ml-auto max-w-[88%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-[#e9eff5] px-4 py-3 text-sm text-slate-900">{m.text}</div>:
    <Response key={conversationId+":"+i+":"+(m.data.turn_id||i)} item={m.data} conversationId={conversationId}
-    sourceMode={m.data.source_mode||sourceMode} onFollowUp={followup} suggestionsDisabled={busy||processing}
+    sourceMode={m.data.source_mode||sourceMode} onFollowUp={followup}
     onShare={id=>setShareDialog({scope:'ANSWER',turnId:id})}
     onDraftChange={(id,text)=>setDraftRevisions(v=>({...v,[id]:text}))}
     onDraftSave={saveDraft}/>)}</div>
@@ -707,6 +724,11 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
       Retry save
      </button>}
     </div>}
+   {!!latestAnswer&&!busy&&!openingChat&&<section data-testid="dania-follow-up-suggestions" aria-label="Suggested follow-up questions" className="mb-2 border-b border-slate-200 pb-2">
+    <h3 className="mb-1 flex items-center gap-2 text-xs font-semibold text-[#173950]"><Sparkles size={14}/> Explore further</h3>
+    {missingAttachment?<p className="text-xs text-slate-600">This answer used a previously uploaded file. Reattach the document and ask a fresh question to continue.</p>:suggestions.length?<div className="grid gap-1 sm:grid-cols-2">{suggestions.map((q,i)=><button key={latestAnswer.turn_id+":"+i} type="button" disabled={processing||sourceMode!==latestAnswer.source_mode} onClick={()=>followup(q,latestAnswer.turn_id,draftRevisions[latestAnswer.turn_id]??latestAnswer.answer?.draft??"")} className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-left text-xs leading-4 text-[#173950] hover:border-slate-500">{q}</button>)}</div>:<p data-testid="dania-suggestions-empty" className="text-xs text-slate-600">No follow-up suggestions were saved for this answer. Ask a new question to generate relevant suggestions.</p>}
+    {suggestions.length>0&&!missingAttachment&&sourceMode!==latestAnswer.source_mode&&<p className="mt-1 text-xs text-slate-600">Return to the answer’s source mode to use these suggestions.</p>}
+   </section>}
    <form className="space-y-2" onSubmit={e=>{e.preventDefault();submit()}}>
     <textarea ref={composerInput} rows={3} maxLength={3200} aria-label="Ask DANIA AI" value={question}
      onChange={e=>setQuestion(e.target.value)}

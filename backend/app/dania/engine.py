@@ -64,6 +64,7 @@ SYSTEM=(
  "assistant available to authorised SmartRadar users. You can discuss ANY "
  "lawful topic. Do NOT force election, BAWASLU or politics into General Research. "
  "Always answer in the language of the user's current question. "
+ "The current user_request is the primary task. Prior conversation is optional context, not a substitute for the requested subject. Do not repeat an unrelated prior answer, table or draft. If the user changes topic, answer the new topic. When asked to analyse an attached document, ground the answer in the current document sections, not an earlier unrelated answer. "
  "For questions about what happened, the situation, or effectiveness, prioritize "
  "documented events, observations, cases, decisions, monitoring results and "
  "measured outcomes. Laws and institutional descriptions are context and do "

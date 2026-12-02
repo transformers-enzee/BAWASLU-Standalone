@@ -234,6 +234,8 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     before=state.turns(user,conversation_id,grant)
     attached=state.attachments_for(user,conversation_id,grant)
     attached_ids={s["id"] for s in attached}
+    if ATTACHMENT_ONLY.search(cfg["question"]) and re.match(r"^\s*(?:please\s+)?(?:summari[sz]e|analyse|analyze|review|read|compare|extract|ringkas(?:kan|lah)?|analisis|bandingkan|telaah)\b",cfg["question"],re.I) and not any(s.get("type") in ("ATTACHMENT_PDF","ATTACHMENT_DOCX","ATTACHMENT_TXT") for s in attached):
+        raise HTTPException(422,"Upload or reattach the requested document in this conversation before asking DANIA to analyse it.")
     last=state.latest_relevant(before,cfg["source_mode"],attached_ids)
     if cfg["reference_turn_id"]:
         selected=next((t for t in before if t["turn_id"]==cfg["reference_turn_id"]),None)

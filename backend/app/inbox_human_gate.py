@@ -115,8 +115,10 @@ def review_source(campaign_id:int,result_id:int,user:User=Depends(current_user),
         "model_version":assessment.model_version if assessment else None,
         "assessment_version":assessment.assessment_version if assessment else None,
         "original_ai_relevance":ai_baseline.relevance_label if ai_baseline else None,
-        "effective_relevance":qa["effective_relevance"],
-        "relevance_basis":qa["relevance_basis"] if is_qa_campaign(campaign) else saved_relevance_basis(assessment),
+        "effective_relevance":(enrichment["fields"].get("relevance",{}).get("effective",qa["effective_relevance"])
+            if enrichment else qa["effective_relevance"]),
+        "relevance_basis":(enrichment["fields"].get("relevance",{}).get("basis",qa["relevance_basis"])
+            if enrichment and is_qa_campaign(campaign) else qa["relevance_basis"] if is_qa_campaign(campaign) else saved_relevance_basis(assessment)),
         "relevance_explanation":assessment.explanation if assessment else "",
         "sentiment_explanation":assessment.sentiment_explanation if assessment else "",
         **classification,

@@ -417,7 +417,9 @@ class IndependentDatabaseTests(unittest.TestCase):
                   'source_digest':digest,'status':'PENDING_OFFICER_REVIEW','automatic_registration':False,
                   'evidence':[{'assessor':'PRIMARY','quote':body}]}
         result={'shadow':{'assessment':{'source_id':str(source),'source_digest':digest,
-             'publication_authorized':False,'verification_status':'COMPLETE','alias_review_proposals':[proposal]}}}
+             'publication_authorized':False,'verification_status':'COMPLETE','alias_review_proposals':[
+                 proposal,{**proposal,'evidence':[{'assessor':'VERIFIER','quote':body}]},
+                 {**proposal,'evidence':None},{**proposal,'alias':None}]}}}
         self.db.execute(text("""INSERT INTO dev1_v13_assessment_runs
            (run_id,scope_id,source_id,revision,input_key,state,result_json,created_at)
            VALUES ('run-fixture',:scope,:source,1,:key,'COMPLETE',:result,'2026-12-02')"""),
@@ -426,6 +428,8 @@ class IndependentDatabaseTests(unittest.TestCase):
         with patch.dict(os.environ,{'BAWASLU_DEV1_ALIAS_REVIEW_ENABLED':'true'}),patch('app.socialcrawl.execute_search') as provider:
             rows=self.action('watchlistAliasReview',p=principal)['items']
             self.assertEqual(len(rows),1)
+            self.assertTrue(rows[0]['assessor_agreement'])
+            self.assertEqual(len(rows[0]['evidence']),2)
             args={k:rows[0][k] for k in ('run_id','alias_key','review_token')}
             with self.assertRaises(ValueError):self.action('decideWatchlistAlias',{**args,'decision':'APPROVE'},p=principal)
             other={**principal,'id':'2'}

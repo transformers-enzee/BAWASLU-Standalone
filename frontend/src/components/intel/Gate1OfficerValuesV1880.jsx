@@ -369,7 +369,7 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
   function beginPanel(panel){
     if(!canEditBase||!PANEL_FIELDS[panel])return;
     const fields=PANEL_FIELDS[panel];
-    const first=fields.map(key=>pendingDraft[key]||data[key]).find(Boolean)||{};
+    const first=fields.map(key=>pendingDraft[key]).find(Boolean)||fields.map(key=>data[key]).find(Boolean)||{};
     const latestPatch=(key)=>view?.history?.find(event=>(event.fields||[]).some(patch=>patch.field===key))
       ?.fields?.find(patch=>patch.field===key)||{};
     const concern=concernState(current('public_concerns'));
@@ -534,7 +534,9 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
       Object.prototype.hasOwnProperty.call(finalValues,key)&&
       comparable(finalValues[key])===comparable(rawSaved(key)));
     if(!patches.length&&!removesStaged){
-      setError(T('No new changes to stage.','Tidak ada perubahan baru untuk disiapkan.'));return;
+      setDrawerPanel('');setDrawerDraft(null);setDrawerInitial('');setError('');
+      onPendingChange?.(Object.keys(pendingDraft).length>0);
+      return;
     }
     const next={...pendingDraft};
     for(const key of fields){

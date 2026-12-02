@@ -42,3 +42,29 @@ D12-08 now has explicit read-only exact-input readiness for the latest authorize
 
 ## 196.0 — operational storage proof
 195.9 all four release jobs passed. 195.8 live user screenshots show separate Projects/Watchlist, Candidate Listening correctly placed, 135/299 last-seven-day mentions, four own posts, and existing Project dashboard. Five of seven manual checks supported, one partial, one unverified; paid candidate collection remains gated. New parallel PostgreSQL activation job is a mandatory publish gate, testing proposed persistent tables, candidate workflow, concurrent assessment claim and direct role grants/RLS. Result pending. No shared activation or live acceptance implied.
+
+## 196.1 — evidence-backed 18-item operational ledger (2 December 2026)
+The 18-item reporting breakdown is a finer-grained crosswalk of D12-01–15, not an additional scope expansion. Use acceptance evidence by item, not a frozen aggregate. Verified deployed 195.8 SHA 420cd9b, release 46805253720 (137 isolated tests passed, browser and image published), and user screenshots. 196.0 assessment-core passed 137 tests; PostgreSQL job failed before test execution on a semicolon inside a SQL comment. Execute complete repository SQL scripts instead; new run pending. No shared DDL or provider call.
+
+| # | Requirement | Acceptance | Evidence / remaining gate |
+|---|---|---|---|
+| 1 | Independent Watchlist workspace | DONE | 195.8 screenshots show distinct workspace navigation and candidate list |
+| 2 | Canonical candidate registry | DONE | 195.8 six active profiles, candidate-specific profile, passing registry/scope and normalization tests; D12-06 explicitly allows isolated automated tests |
+| 3 | Multiple nickname management | DONE | 195.8 profile shows multiple approved aliases and related evidence match; literal alias persistence and collision tests passed |
+| 4 | Candidate attribution safeguards | PARTIAL | Discovery labels live and resolver tests passed; actual contextual assessment remains pending |
+| 5 | Saved-only related-post intelligence | DONE | Previously accepted, 195.8 reconfirmed saved 299 and seven-day 135; automated old paid routes blocked; refresh receipt not independently verified |
+| 6 | Direct account collection | PARTIAL | Four saved account posts live; fresh collection and coverage not verified |
+| 7 | Persistent monitoring frequency | BLOCKED | Storage and approved policy activation |
+| 8 | Recurring direct account monitoring | BLOCKED | Approved worker and spending policy |
+| 9 | Dedicated Candidate Listening | BLOCKED | Activate and run authorized provider smoke |
+| 10 | Candidate-to-Project association | BLOCKED | Shared writer coordination and storage |
+| 11 | Registry-driven keyword synchronization | BLOCKED | Activated plan and lifecycle proof |
+| 12 | Candidate Project lifecycle management | BLOCKED | Activated plan and lifecycle proof |
+| 13 | Cross-project collection cost optimization | PARTIAL | Exact reuse tests passed; operational and partial overlap coverage outstanding |
+| 14 | Official account authenticity verification | PENDING | Reviewed account evidence |
+| 15 | Official election reference integration | BLOCKED | Reviewed official contest records |
+| 16 | AI-suggested nickname review | BLOCKED | Approved storage and real assessment |
+| 17 | Central AI assessment integration | PARTIAL | Fixture and readiness passed; no production dispatch |
+| 18 | Consolidated D1.2 acceptance | PENDING | Remaining items and live checks |
+
+Total 4/18 DONE (previous 2/18 stale, +2 reconciled based on deployed registry/aliases and applicable automated acceptance evidence); 4 partial, 8 blocked, 2 pending. No paid or activation item is counted DONE. AI benchmark remains D1.7. Scope/criteria not waived.

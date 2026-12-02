@@ -39,8 +39,10 @@ class PostgreSQLActivationProof(unittest.TestCase):
         Base.metadata.create_all(cls.engine)
         with cls.engine.begin() as c:
             for filename in ('PROPOSED-V13-ASSESSMENT-STORE.sql','PROPOSED-DEV1-WATCHLIST-REVIEW.sql','PROPOSED-DEV1-CANDIDATE-PROJECTS.sql','PROPOSED-DEV1-STORAGE-SECURITY.sql'):
-                for statement in (ARCH/filename).read_text().split(';'):
-                    if statement.strip():c.execute(text(statement))
+                # Proposal files contain ordinary SQL plus full-line comments.
+                # Execute each complete trusted repository script with psycopg,
+                # rather than splitting on semicolons inside comments/literals.
+                c.exec_driver_sql((ARCH/filename).read_text(encoding='utf-8'))
     @classmethod
     def tearDownClass(cls):
         cls.engine.dispose()

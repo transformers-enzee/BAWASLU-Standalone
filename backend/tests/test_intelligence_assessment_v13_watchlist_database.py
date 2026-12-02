@@ -593,3 +593,36 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.assertEqual(result['state'],'COORDINATED_ACTIVATION_REQUIRED')
             self.assertFalse(result['paid_provider_called'])
             with self.assertRaises(PermissionError):self.action('watchlistCorrelationPreview',{'result_ids':[1]},id=self.other.id,p=reviewer)
+
+
+    def test_account_schedule_preview_is_exact_and_non_dispatching(self):
+        from app.models import User,AccessGrant
+        from app.access import profile
+        self.provision_review_fixture()
+        user=User(email='schedule-preview@example.invalid',password_hash='fixture')
+        self.db.add(user);self.db.flush()
+        self.db.add(AccessGrant(user_id=user.id,geographic_scope='Province',province='Jawa Barat',
+            permissions_json=json.dumps({'view_intelligence':True,'manage_watchlist':True}),status='Active'))
+        self.db.commit()
+        p=profile(self.db,user)
+        with patch.dict(os.environ,{'BAWASLU_DEV1_WATCHLIST_POLICY_ENABLED':'true',
+                'BAWASLU_DEV1_WATCHLIST_APPROVED_POLICIES':'{}','BAWASLU_DEV1_APPROVED_ACCOUNT_WORKER_ENABLED':'false'}),patch('app.socialcrawl.execute_search') as provider:
+            self.action('saveWatchlistPolicyDraft',{'enabled':True,'own_interval_minutes':60,'expected_revision':0},p=p)
+            r=self.action('watchlistAccountSchedulePreview',{'account_ids':[str(self.a.id)]},p=p)
+            self.assertEqual(r['state'],'ADMINISTRATOR_REVIEW_REQUIRED')
+            self.assertEqual(r['approval_request'],{str(self.w.id):{'revision':1,'accounts':{str(self.a.id):'instagram:example'}}})
+            self.assertFalse(r['spending_authorized'])
+            self.assertFalse(r['automatic_dispatch'])
+            self.assertFalse(r['worker_configured'])
+            with self.assertRaises(ValueError):self.action('watchlistAccountSchedulePreview',{'account_ids':[str(self.hidden.id)]},p=p)
+            self.assertFalse(self.action('watchlistSyncStatus',p=p)['candidate_recurring_enabled'])
+            provider.assert_not_called()
+
+    def test_alias_read_only_gate_does_not_authorize_decision(self):
+        self.provision_review_fixture()
+        p={**self.actor,'permissions':{**self.actor['permissions'],'review_ai_suggestions':True}}
+        with patch.dict(os.environ,{'BAWASLU_DEV1_WATCHLIST_ASSESSMENT_READ_ENABLED':'true','BAWASLU_DEV1_ALIAS_REVIEW_ENABLED':'false'}):
+            r=self.action('watchlistAliasReview',p=p)
+            self.assertTrue(r['available'])
+            self.assertFalse(r['decision_writes_enabled'])
+            with self.assertRaises(ValueError):self.action('decideWatchlistAlias',{'confirmed':True,'decision':'APPROVE'},p=p)

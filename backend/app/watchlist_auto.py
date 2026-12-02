@@ -181,8 +181,11 @@ def status_for(db,watchlist_id,actor=None):
     policy=effective_policy(db,watch) if watch else {'interval':None,'source':'UNAVAILABLE','account_ids':[]}
     interval=policy['interval']
     authorized_ids=policy['account_ids']
-    return {**readiness(),'candidate_interval_minutes':interval,
-        'candidate_recurring_enabled':bool(readiness()['enabled'] and interval is not None and watch and watch.status=='Active' and any(authorized_ids is None or str(a.id) in authorized_ids for a in accounts)),
+    # In persisted policy mode the legacy global readiness flag does not mean
+    # the separate approved worker is actually configured.
+    configured_worker=approved_worker_configured() if os.getenv('BAWASLU_DEV1_WATCHLIST_APPROVED_POLICIES') is not None else readiness()['enabled']
+    return {**readiness(),'candidate_interval_minutes':interval,'worker_configuration_ready':bool(configured_worker),
+        'candidate_recurring_enabled':bool(configured_worker and interval is not None and watch and watch.status=='Active' and any(authorized_ids is None or str(a.id) in authorized_ids for a in accounts)),
         'schedule_source':policy['source'],
         'accounts':[{
         'account_id':str(a.id),'platform':a.platform,'handle':a.handle,

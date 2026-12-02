@@ -80,6 +80,47 @@ def policy_view(db,actor,id,data=None,save=False):
     return {'available':True,'revision':revision,'policy':payload,'state':'DRAFT_ONLY',
             'automatic_dispatch':False,'spending_authorized':False,'related_source':'AUTHORIZED_SAVED_EVIDENCE_ONLY'}
 
+def account_schedule_preview(db,actor,id,data=None):
+    """Prepare exact policy/account approval for an administrator; no dispatch."""
+    w=authorized_candidate(db,actor,id,manage=True)
+    from .models import User,SourceAccount
+    from .access import profile
+    from .watchlist_auto import identity,readiness,approved_worker_configured
+    result={'available':False,'state':'POLICY_UNAVAILABLE','approval_request':None,
+            'paid_provider_called':False,'automatic_dispatch':False,'spending_authorized':False,
+            'shared_writer_compatibility_verified':False,'official_account_authenticity_verified':False}
+    if not ready(db,'BAWASLU_DEV1_WATCHLIST_POLICY_ENABLED',[POLICY]):return result
+    row=policy_latest(db,w)
+    if not row or row['scope_snapshot']!=scope(w) or w.status!='Active':
+        return {**result,'state':'CURRENT_ACTIVE_POLICY_REQUIRED'}
+    policy=json.loads(row['policy_json'])
+    principal=db.get(User,int(row['actor_id'])) if str(row['actor_id']).isdigit() else None
+    owner=profile(db,principal) if principal else None
+    result.update(available=True,revision=row['revision'],policy=policy,
+                  state='DRAFT_ONLY',accounts=[],worker_configured=approved_worker_configured(),
+                  manual_collection_available=readiness()['manual_fetch_available'])
+    # Both the requester and the saved policy principal must retain access.
+    if not owner or not has(owner,'manage_watchlist') or not has(owner,'view_intelligence') or not allowed(owner,w):
+        return {**result,'state':'POLICY_PRINCIPAL_REVIEW_REQUIRED'}
+    bindings={}
+    for a in db.query(SourceAccount).filter_by(watchlist_id=w.id).all():
+        if not allowed(actor,a) or not allowed(owner,a) or scope_key(a)!=scope_key(w):continue
+        platform,handle=identity(a)
+        if handle:bindings[str(a.id)]=platform+':'+handle
+        result['accounts'].append({'account_id':str(a.id),'platform':platform,'handle':handle,
+                                   'eligible_for_approval':bool(handle),'official_account_verified':False})
+    selected=(data or {}).get('account_ids',[]) if isinstance(data,dict) else []
+    if not isinstance(selected,list) or any(not isinstance(x,str) or x not in bindings for x in selected) or len(set(selected))!=len(selected):
+        raise ValueError('Select distinct authorized registered accounts')
+    if policy.get('enabled') is not True or type(policy.get('own_interval_minutes')) is not int or not 15<=policy['own_interval_minutes']<=1440:
+        return {**result,'state':'RECURRING_PREFERENCE_REQUIRED'}
+    if not selected:return {**result,'state':'SELECT_ACCOUNTS'}
+    exact={str(w.id):{'revision':row['revision'],'accounts':{key:bindings[key] for key in selected}}}
+    # A copied request is not permission. Existing worker and exact environment
+    # gates, live permission checks and credit claims still apply.
+    return {**result,'state':'ADMINISTRATOR_REVIEW_REQUIRED','approval_request':exact,
+            'estimated_max_credits_per_check_per_account':readiness()['estimated_max_credits_per_check']}
+
 def approved_account_policy(db,w,account=None):
     """Explicit administrator approval of one saved revision and account set.
     Never turn a draft or newly added account into spend authorization.
@@ -143,7 +184,9 @@ def proposals(db,actor,w,row):
     except (KeyError,TypeError,ValueError,PermissionError):return []
     digest=hashlib.sha256(evidence.text.encode()).hexdigest()
     if (assessment.get('source_id')!=evidence.source_id or assessment.get('source_digest')!=digest
-        or assessment.get('publication_authorized') is not False or assessment.get('verification_status')=='ERROR'):return []
+        or assessment.get('publication_authorized') is not False or assessment.get('verification_status')=='ERROR'
+        or assessment.get('output_quality')=='FORMAT_REVIEW_REQUIRED'
+        or any(isinstance(assessment.get(stage),dict) and assessment[stage].get('malformed') is True for stage in ('primary','verifier'))):return []
     cid='candidate:'+str(w.id)
     existing={literal_name(x) for x in names_for(w)}
     out=[]
@@ -171,12 +214,13 @@ def proposals(db,actor,w,row):
 def alias_review(db,actor,id,data=None,decide=False):
     w=authorized_candidate(db,actor,id,manage=True)
     if not has(actor,'review_ai_suggestions'):raise PermissionError('Assessment review permission required')
-    if not ready(db,'BAWASLU_DEV1_ALIAS_REVIEW_ENABLED',[ASSESSMENT,REVIEW]):
-        if decide:raise ValueError('Alias review storage is not enabled or provisioned')
-        return {'available':False,'items':[],'automatic_registration':False}
+    write_enabled=ready(db,'BAWASLU_DEV1_ALIAS_REVIEW_ENABLED',[ASSESSMENT,REVIEW])
+    read_enabled=write_enabled or ready(db,'BAWASLU_DEV1_WATCHLIST_ASSESSMENT_READ_ENABLED',[ASSESSMENT,REVIEW])
+    if decide and not write_enabled:raise ValueError('Alias decision writes await coordinated activation')
+    if not read_enabled:return {'available':False,'items':[],'automatic_registration':False,'decision_writes_enabled':False}
     if not decide:
         items=[item for row in latest_assessments(db,w,actor) for item in proposals(db,actor,w,row)]
-        return {'available':True,'items':items,'automatic_registration':False,'recent_run_limit':50}
+        return {'available':True,'items':items,'automatic_registration':False,'decision_writes_enabled':write_enabled,'recent_run_limit':50}
     if not isinstance(data,dict) or data.get('decision') not in ('APPROVE','REJECT') or data.get('confirmed') is not True:
         raise ValueError('Explicit approval or rejection required')
     lock_candidate_alias_writes(db)

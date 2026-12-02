@@ -72,7 +72,20 @@ def load_independent_watchlist_evidence(db,actor,watchlist_id,result_id):
     # Missing metadata is not an implicit nationwide grant. Include the original
     # recorded scope (or explicit unknown marker) in assessment compatibility.
     original_scope={k:metadata[k] if isinstance(metadata.get(k),str) else None for k in ('province','regency_city')}
+    # Compatibility is exact to the stored capture, not only its first 5000
+    # characters. Keep the digest internal to the input contract; the prompt
+    # still receives only the bounded excerpt.
+    import hashlib
+    from .assessment_lifecycle_v13 import canonical_json
+    snapshot={'source_id':str(item.id),'run_id':str(item.run_id),
+              'provider':item.provider,'provider_result_id':item.provider_result_id,
+              'platform':item.platform,'content_type':item.content_type,
+              'canonical_url':item.canonical_url,'observed_handle':item.observed_handle,
+              'published_at':item.published_at,'text_content':item.text_content}
+    capture_digest=hashlib.sha256(canonical_json(snapshot).encode()).hexdigest()
     scope={'kind':'WATCHLIST','name':watch.name,'aliases':names_for(watch),
+           'capture_snapshot_digest':capture_digest,'capture_text_truncated':len(item.text_content)>5000,
+           'capture_relation':role,
            'candidate_scope':list(scope_key(watch)),'original_collection_scope':original_scope,
            'objective':'Determine whether the source actually refers to the tracked individual. A normalized nickname alone is a discovery hint; distinguish other people, unrelated uses and insufficient context. Do not presume identity or involvement.'}
     return Evidence(str(item.id),item.text_content[:5000],'CANDIDATE_TRACKING',monitoring_context=scope),resolver,channel

@@ -256,6 +256,12 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.assertTrue(status['reuse_available'])
             self.assertFalse(status['dispatch_authorized'])
             self.assertEqual(preflight('different-model')['state'],'INPUT_CHANGED')
+            # A changed source snapshot invalidates the saved result even when
+            # the assessed text excerpt is unchanged.
+            capture=self.db.get(SocialListeningResult,source)
+            capture.published_at='2026-11-29T12:00:00Z';self.db.commit()
+            self.assertEqual(preflight()['state'],'INPUT_CHANGED')
+            capture.published_at='';self.db.commit()
             self.assertEqual(len(calls),2)
             with self.assertRaises(PermissionError):
                 prepare_independent_watchlist_assessment(self.db,self.actor,store,watchlist_id=self.w.id,result_id=source,model='fixture')
@@ -491,3 +497,42 @@ class IndependentDatabaseTests(unittest.TestCase):
         self.assertTrue(all('RELATION_CONFLICT' in p['source_group']['reasons'] for p in result['posts']))
         self.assertNotIn('Restricted',json.dumps(result))
         self.assertTrue(all(p['source_group']['record_count']==1 for p in result['posts']))
+
+    def test_batch_assessment_readiness_scope_validation_and_no_dispatch(self):
+        from pathlib import Path
+        from sqlalchemy import text
+        from app.models import SocialListeningRun
+        from app.candidate_evidence_v13 import load_independent_watchlist_evidence
+        from app.assessment_lifecycle_v13 import input_key
+        from app.intelligence_assessment_v13 import PROMPT_VERSION
+        principal={**self.actor,'permissions':{**self.actor['permissions'],'review_ai_suggestions':True}}
+        first=self.source('Jawa Barat','Example Person '+('a'*5000)+'original','news','https://instagram.com/p/full')
+        second=self.source('Jawa Barat','Example Person in a report','news','https://instagram.com/p/second')
+        restricted=self.source('Jawa Timur','Example Person restricted','news','https://instagram.com/p/restricted')
+        def snapshot():
+            e,r,c=load_independent_watchlist_evidence(self.db,principal,self.w.id,first)
+            return e.text,input_key(e,'fixture',PROMPT_VERSION,r.rows,c)
+        prefix,key=snapshot()
+        self.db.get(SocialListeningResult,first).text_content='Example Person '+('a'*5000)+'changed'
+        self.db.commit()
+        after,new_key=snapshot()
+        self.assertEqual(prefix,after);self.assertNotEqual(key,new_key)
+        action=lambda ids,p=principal:self.action('watchlistAssessmentBatchStatus',{'result_ids':ids},p=p)
+        with patch.dict(os.environ,{'BAWASLU_DEV1_WATCHLIST_ASSESSMENT_READ_ENABLED':'true','BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL':'fixture'}):
+            self.assertFalse(action([first])['available'])
+            ddl=Path(__file__).resolve().parents[2]/'docs/architecture/PROPOSED-V13-ASSESSMENT-STORE.sql'
+            with self.engine.begin() as conn:
+                for statement in ddl.read_text().split(';'):
+                    if statement.strip():conn.execute(text(statement))
+            result=action([first,second])
+            self.assertEqual(result['counts'],{'NOT_ASSESSED':2})
+            self.assertEqual([x['result_id'] for x in result['items']],[str(first),str(second)])
+            self.assertTrue(result['items'][0]['capture_text_truncated'])
+            self.assertFalse(result['paid_provider_called'])
+            self.assertFalse(result['dispatch_authorized'])
+            self.assertFalse(result['publication_authorized'])
+            with self.assertRaises(PermissionError):action([first,restricted])
+            with self.assertRaises(PermissionError):action([first],self.actor)
+            for invalid in ([first,str(first)],[],[True],[0],['bad'],list(range(1,22))):
+                with self.assertRaises(ValueError):action(invalid)
+            self.assertEqual(self.db.execute(text('SELECT count(*) FROM dev1_v13_assessment_runs')).scalar(),0)

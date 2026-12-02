@@ -90,7 +90,8 @@ def prepare_independent_watchlist_assessment(db,actor,store,*,watchlist_id,resul
     row=store.latest(scope,evidence.source_id)
     result={'state':'NOT_ASSESSED','reuse_available':False,'next_revision':1,
             'previous_run_id':None,'paid_provider_called':False,
-            'publication_authorized':False,'dispatch_authorized':False}
+            'publication_authorized':False,'dispatch_authorized':False,
+            'capture_text_truncated':bool(evidence.monitoring_context.get('capture_text_truncated'))}
     if not row:return result
     result.update(next_revision=None,previous_run_id=row['run_id'])
     if row['state']!='COMPLETE':
@@ -130,3 +131,40 @@ def independent_assessment_status(db,actor,watchlist_id,data):
     result=prepare_independent_watchlist_assessment(db,actor,AssessmentStore(db.get_bind()),
         watchlist_id=watchlist_id,result_id=data['result_id'],model=model)
     return {'available':True,**result}
+
+
+def independent_assessment_batch_status(db,actor,watchlist_id,data):
+    """Explicitly selected saved captures, read-only; no claim or provider dispatch."""
+    import os
+    from .access import has
+    from .watchlist_independent import authorized_candidate
+    from .watchlist_review_v13 import ready,ASSESSMENT
+    from .assessment_lifecycle_v13 import AssessmentStore
+    if not has(actor,'review_ai_suggestions'):raise PermissionError('Assessment permission required')
+    authorized_candidate(db,actor,watchlist_id)
+    ids=data.get('result_ids') if isinstance(data,dict) else None
+    if not isinstance(ids,list) or not 1<=len(ids)<=20:
+        raise ValueError('Select 1–20 saved captures')
+    normalized=[]
+    for value in ids:
+        if isinstance(value,bool) or not isinstance(value,(int,str)) or not str(value).isascii() or not str(value).isdigit() or not 1<=int(value)<=2147483647:
+            raise ValueError('Invalid saved capture ID')
+        key=str(int(value))
+        if key in normalized:raise ValueError('Duplicate selected capture')
+        normalized.append(key)
+    model=os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL','').strip()
+    if not model or not ready(db,'BAWASLU_DEV1_WATCHLIST_ASSESSMENT_READ_ENABLED',[ASSESSMENT]):
+        return {'available':False,'state':'COORDINATED_ACTIVATION_REQUIRED','items':[],
+                'paid_provider_called':False,'dispatch_authorized':False,'publication_authorized':False}
+    store=AssessmentStore(db.get_bind())
+    items=[]
+    for source in normalized:
+        # Fail closed for the entire selection if any source is unauthorized;
+        # no cross-actor or cross-candidate readiness information is returned.
+        status=prepare_independent_watchlist_assessment(db,actor,store,
+            watchlist_id=watchlist_id,result_id=source,model=model)
+        items.append({'result_id':source,**status})
+    counts={}
+    for item in items:counts[item['state']]=counts.get(item['state'],0)+1
+    return {'available':True,'state':'READ_ONLY_PREVIEW','items':items,'counts':counts,
+            'paid_provider_called':False,'dispatch_authorized':False,'publication_authorized':False}

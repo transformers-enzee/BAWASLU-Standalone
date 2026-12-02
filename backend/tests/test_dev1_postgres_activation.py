@@ -381,6 +381,7 @@ class PostgreSQLActivationProof(unittest.TestCase):
         from app.access import profile
         from app.project_boolean import encode_boolean_project_query
         from app.project_assessment_v13 import current_project_status,run_approved_project_assessment,project_scope
+        from app.project_assessment_batch_v13 import project_coverage,current_project_advisory,run_approved_project_batch
         from app.models import AIAssessmentJob,AIBudgetReservation
         from app.auto_relevance import assess_pending_campaign
         body='Fixture election meeting in Kota Bandung, Jawa Barat.'
@@ -400,6 +401,9 @@ class PostgreSQLActivationProof(unittest.TestCase):
                 run=SocialListeningRun(query_json=json.dumps({'province':'Jawa Barat','regency_city':''}),status='COMPLETED')
                 db.add_all([run,*projects]);db.flush()
                 source=SocialListeningResult(run_id=run.id,platform='instagram',text_content=body);db.add(source);db.flush()
+                extra=SocialListeningResult(run_id=run.id,platform='instagram',text_content=body+' Second capture.');db.add(extra);db.flush()
+                db.add(CampaignEvidence(campaign_id=projects[0].id,result_id=extra.id,match_method='KEYWORD'))
+                extra_id=extra.id
                 for project in projects:db.add(CampaignEvidence(campaign_id=project.id,result_id=source.id,match_method='KEYWORD'))
                 human=EvidenceAssessment(campaign_id=projects[0].id,result_id=source.id,model_version='HUMAN_OVERRIDE',sentiment='NEUTRAL',relevance_label='RELEVANT')
                 db.add(human);db.commit()
@@ -450,12 +454,33 @@ class PostgreSQLActivationProof(unittest.TestCase):
             self.assertEqual(calls[2]['monitoring_context']['boolean_query'],'election AND meeting')
             with Session(self.engine) as db:
                 actor=profile(db,db.get(User,aid))
+                coverage=project_coverage(db,actor,store,campaign_id=cids[0],result_ids=[sid,extra_id],model='fixture')
+                self.assertEqual((coverage['compatible_count'],coverage['unresolved_count']),(1,1))
+                advisory=current_project_advisory(db,actor,store,campaign_id=cids[0],result_ids=[sid,extra_id],model='fixture')
+                self.assertEqual([x['available'] for x in advisory['items']],[True,False])
+                self.assertFalse(advisory['publication_authorized'])
+                grant_list=[{'actor_id':str(aid),'campaign_id':str(cids[0]),'result_id':str(result_id),'model':'fixture',
+                    'revision':1,'input_key':status['input_key'],'previous_run_id':None} for result_id,status in zip([sid,extra_id],coverage['items'])]
+            os.environ['BAWASLU_DEV1_PROJECT_ASSESSMENT_APPROVAL']=json.dumps(grant_list)
+            os.environ['BAWASLU_AI_DAILY_REQUEST_LIMIT_PER_CAMPAIGN']='4'
+            os.environ['BAWASLU_AI_LIFETIME_REQUEST_LIMIT_PER_CAMPAIGN']='4'
+            batch_args={'actor_id':aid,'campaign_id':cids[0],'grants':grant_list,'confirmed':True,'send':send}
+            with self.assertRaises(PermissionError):run_approved_project_batch(self.engine,store,max_requests=1,**batch_args)
+            self.assertEqual(len(calls),4)
+            result=run_approved_project_batch(self.engine,store,max_requests=2,**batch_args)
+            self.assertEqual(result['processed_count'],2)
+            self.assertEqual(result['attempted_requests'],2)
+            self.assertEqual(result['exit_reason'],'SELECTION_PROCESSED')
+            self.assertEqual(run_approved_project_batch(self.engine,store,max_requests=0,**batch_args)['attempted_requests'],0)
+            self.assertEqual(len(calls),6)
+            with Session(self.engine) as db:
+                actor=profile(db,db.get(User,aid))
                 self.assertEqual(current_project_status(db,actor,store,campaign_id=cids[0],result_id=sid,model='fixture')['state'],'COMPATIBLE_SAVED_ASSESSMENT')
                 db.get(MonitoringCampaign,cids[0]).description='Changed monitoring objective';db.commit()
                 self.assertEqual(current_project_status(db,actor,store,campaign_id=cids[0],result_id=sid,model='fixture')['state'],'INPUT_CHANGED')
                 self.assertEqual(current_project_status(db,actor,store,campaign_id=cids[1],result_id=sid,model='fixture')['state'],'COMPATIBLE_SAVED_ASSESSMENT')
                 saved=db.get(EvidenceAssessment,human_id)
                 self.assertEqual((saved.model_version,saved.sentiment,saved.relevance_label),('HUMAN_OVERRIDE','NEUTRAL','RELEVANT'))
-                self.assertEqual(len(calls),4)
+                self.assertEqual(len(calls),6)
 
 if __name__=='__main__':unittest.main()

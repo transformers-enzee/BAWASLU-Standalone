@@ -136,7 +136,7 @@ def run_approved_project_assessment(source_engine,store,*,actor_id,campaign_id,r
         if os.getenv(EXECUTION_ENV,'').lower()!='true' or not model or os.getenv(MODEL_ENV,'').strip()!=model or type(revision) is not int or revision<1:return False
         try:grant=json.loads(os.getenv(APPROVAL_ENV,''))
         except (ValueError,TypeError):return False
-        return isinstance(grant,dict) and type(grant.get('revision')) is int and grant==expected
+        return project_grant_approved(grant,expected)
     if not approved():raise PermissionError('Exact administrator-approved project assessment required')
     from .project_assessment_routing_v13 import require_project_transition
     from .models import AIAssessmentJob
@@ -203,3 +203,22 @@ def run_approved_project_assessment(source_engine,store,*,actor_id,campaign_id,r
     return {'run_id':done['run_id'],'state':done['state'],'revision':done['revision'],
             'attempted_requests':shadow['attempted_requests'],'reused':False,'replayed':False,
             'publication_authorized':False}
+
+
+def project_grant_approved(grant,expected):
+    """One exact grant or a bounded, distinct same-project batch of grants."""
+    grants=[grant] if isinstance(grant,dict) else grant
+    if not isinstance(grants,list) or not 1<=len(grants)<=20:return False
+    keys={'actor_id','campaign_id','result_id','model','revision','input_key','previous_run_id'}
+    seen=set()
+    for g in grants:
+        if not isinstance(g,dict) or set(g)!=keys or type(g['revision']) is not int or g['revision']<1:return False
+        if any(not isinstance(g[k],str) or not g[k] for k in ('actor_id','campaign_id','result_id','model','input_key')):return False
+        try:
+            if any(str(identifier(g[k]))!=g[k] for k in ('actor_id','campaign_id','result_id')):return False
+        except ValueError:return False
+        if len(g['input_key'])!=64 or any(c not in '0123456789abcdef' for c in g['input_key']):return False
+        if g['previous_run_id'] is not None and not isinstance(g['previous_run_id'],str):return False
+        if any(g[k]!=expected[k] for k in ('actor_id','campaign_id','model')) or g['result_id'] in seen:return False
+        seen.add(g['result_id'])
+    return sum(g==expected for g in grants)==1

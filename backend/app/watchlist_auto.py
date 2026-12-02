@@ -49,6 +49,14 @@ def candidate_interval(candidate_id):
     try:return interval_for_candidate(os.getenv('BAWASLU_WATCHLIST_CANDIDATE_INTERVALS'),candidate_id,interval_minutes())
     except ValueError:return None
 
+def effective_policy(db,watch,account=None):
+    from .watchlist_review_v13 import approved_account_policy
+    approved=approved_account_policy(db,watch,account)
+    if approved is not None:return approved
+    return {'interval':candidate_interval(watch.id),
+            'source':'ADMINISTRATOR_PER_PERSON' if os.getenv('BAWASLU_WATCHLIST_CANDIDATE_INTERVALS') else 'ADMINISTRATOR_GLOBAL',
+            'account_ids':None}
+
 def readiness():
     return {'enabled':auto_enabled() and daily_budget()>=RESERVED_CREDITS and bool(os.getenv('SOCIALCRAWL_API_KEY')),
             'feature_enabled':auto_enabled(),
@@ -119,12 +127,17 @@ def status_for(db,watchlist_id,actor=None):
         accounts=[a for a in accounts if allowed(actor,a)]
     rows={a.account_id:a for a in db.query(WatchlistAccountSync).filter(
         WatchlistAccountSync.account_id.in_([x.id for x in accounts])).all()} if accounts else {}
-    interval=candidate_interval(watchlist_id)
+    watch=db.get(WatchlistItem,watchlist_id)
+    policy=effective_policy(db,watch) if watch else {'interval':None,'source':'UNAVAILABLE','account_ids':[]}
+    interval=policy['interval']
+    authorized_ids=policy['account_ids']
     return {**readiness(),'candidate_interval_minutes':interval,
-        'candidate_recurring_enabled':bool(readiness()['enabled'] and interval is not None),
-        'schedule_source':'ADMINISTRATOR_PER_PERSON' if os.getenv('BAWASLU_WATCHLIST_CANDIDATE_INTERVALS') else 'ADMINISTRATOR_GLOBAL',
+        'candidate_recurring_enabled':bool(readiness()['enabled'] and interval is not None and watch and watch.status=='Active' and any(authorized_ids is None or str(a.id) in authorized_ids for a in accounts)),
+        'schedule_source':policy['source'],
         'accounts':[{
         'account_id':str(a.id),'platform':a.platform,'handle':a.handle,
+        'recurring_authorized':bool(interval is not None and (authorized_ids is None or str(a.id) in authorized_ids)),
+        'official_account_verified':False,
         'continuation_run_id':str(plan['run_id']) if (plan:=continuation_for(db,a,rows.get(a.id))) else None,
         'continuation_estimated_credits':1 if plan else None,
         'identity_status':'REGISTERED_PROFILE_URL_MATCH' if all(identity(a)) else 'PROFILE_URL_HANDLE_MISMATCH_OR_UNSUPPORTED',
@@ -158,16 +171,16 @@ def _claim(db,account_id,manual=False,recovery_run_id=None,campaign_id=None):
     account=db.get(SourceAccount,account_id)
     watch=db.get(WatchlistItem,account.watchlist_id) if account else None
     if not row or not account or not watch or watch.status!='Active':db.rollback();return False
-    interval=candidate_interval(watch.id)
-    if not manual and interval is None:db.rollback();return False
-    if not manual and row.last_checked_at and row.last_checked_at+timedelta(minutes=interval)>now:
-        db.rollback();return False
+    interval=effective_policy(db,watch,account)['interval']
     if row.state=='RUNNING':
         if row.started_at and row.started_at>now-timedelta(minutes=10):
             db.rollback();return False
         # A worker crash may follow an accepted billable request. Do not replay.
         row.state='OUTCOME_UNCERTAIN';row.started_at=None;row.next_check_at=None
         row.last_error=blocked_collection_reason(row.state);db.commit();return False
+    if not manual and interval is None:db.rollback();return False
+    if not manual and row.last_checked_at and row.last_checked_at+timedelta(minutes=interval)>now:
+        db.rollback();return False
     if recovery_run_id is not None:
         plan=continuation_for(db,account,row,campaign_id)
         if not manual or not plan or str(plan['run_id'])!=str(recovery_run_id):db.rollback();return False
@@ -185,9 +198,11 @@ def _claim(db,account_id,manual=False,recovery_run_id=None,campaign_id=None):
         db.commit();return False
     used=db.query(func.sum(SocialListeningProviderUsage.credits_used)).filter(
         SocialListeningProviderUsage.created_at>=now-timedelta(hours=24)).scalar() or 0
+    # Count unresolved submissions conservatively until independently reconciled.
+    # A recorded charge may overlap this reservation; never release unknown spend
+    # just because the 24-hour reporting window elapsed.
     reserved=db.query(func.count(WatchlistAccountSync.account_id)).filter(
-        WatchlistAccountSync.state=='RUNNING',
-        WatchlistAccountSync.started_at>=now-timedelta(minutes=10)).scalar() or 0
+        WatchlistAccountSync.state.in_(['RUNNING','OUTCOME_UNCERTAIN'])).scalar() or 0
     if int(used)+int(reserved)*RESERVED_CREDITS+RESERVED_CREDITS>daily_budget():
         row.state='RECOVERY_REQUIRED' if recovery_run_id is not None else 'BUDGET_PAUSED'
         row.next_check_at=None if recovery_run_id is not None else now+timedelta(hours=1)
@@ -225,7 +240,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
         run=SocialListeningRun(query_json=json.dumps(query),executed_by='watchlist-auto',
                                status='RUNNING')
         db.add(run);db.commit();db.refresh(run)
-        credits=0;provider_attempted=False;response_received=False
+        credits=0;provider_attempted=False;response_received=False;request_key=None
         try:
             api_key=os.getenv('SOCIALCRAWL_API_KEY','')
             if not api_key and client is None:raise RuntimeError('SocialCrawl API key is not configured')
@@ -239,6 +254,12 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             # Durable request identity, without credentials, before dispatch.
             run.query_json=json.dumps({**query,'request_key':request_key,'request_payload':recovery['params'] if recovery else payload})
             db.commit()
+            # Recheck current account policy after committing the durable claim.
+            # A changed or revoked policy must not trigger a billable submission.
+            if not manual:
+                db.refresh(watch);db.refresh(account)
+                if effective_policy(db,watch,account)['interval'] is None or watch.status!='Active':
+                    raise PermissionError('Recurring account authorization changed before submission')
             provider_attempted=True
             if recovery:
                 if client:raw_env=client(recovery['params'])
@@ -386,7 +407,8 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
                 result_count=linked,user_id='watchlist-auto'))
             state=db.get(WatchlistAccountSync,account_id)
             state.state='WAITING' if coverage=='COMPLETE' else 'RECOVERY_REQUIRED';state.last_checked_at=now
-            state.next_check_at=(now+timedelta(minutes=candidate_interval(watch.id) or interval_minutes())) if coverage=='COMPLETE' else None
+            interval=effective_policy(db,watch,account)['interval']
+            state.next_check_at=(now+timedelta(minutes=interval or interval_minutes())) if coverage=='COMPLETE' else None
             state.started_at=None
             state.last_error=('Feed coverage '+coverage.lower()+'; checkpoint retained, further collection needed.'
                 if coverage!='COMPLETE' else 'SocialCrawl returned no attributable public posts for this account.'
@@ -402,7 +424,9 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             row=db.get(WatchlistAccountSync,account_id)
             if row:
                 fatal='unsupported' in str(exc).lower()
-                uncertain=provider_attempted and not response_received
+                # A received but invalid response, mapping failure or failed commit
+                # may already have consumed credits. Hold instead of retrying.
+                uncertain=provider_attempted
                 row.state='OUTCOME_UNCERTAIN' if uncertain or recovery else ('UNSUPPORTED' if fatal else 'ERROR')
                 row.started_at=None
                 row.last_checked_at=now
@@ -414,7 +438,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             failed=db.get(SocialListeningRun,run.id)
             if failed:
                 failed.status='FAILED';failed.error_text=str(exc)[:350];failed.credits_used=credits
-                failed.query_json=json.dumps({**query,'request_key':request_key if provider_attempted else None,'watchlist_collection_progress':{'coverage_status':'UNKNOWN','provider_outcome_uncertain':bool(provider_attempted and not response_received),'requires_recovery':bool(recovery or (provider_attempted and not response_received))}})
+                failed.query_json=json.dumps({**query,'request_key':request_key if provider_attempted else None,'watchlist_collection_progress':{'coverage_status':'UNKNOWN','provider_outcome_uncertain':bool(provider_attempted),'response_received':response_received,'requires_recovery':bool(recovery or provider_attempted)}})
             db.commit()
             LOG.exception('Watchlist account sync failed for account id %s',account_id)
             return {'status':'ERROR','error':str(exc)[:350]}
@@ -460,7 +484,8 @@ def run_due_cycle():
     try:
         ensure_rows(db)
         now=datetime.utcnow()
-        due=[row[0] for row in db.query(WatchlistAccountSync.account_id,WatchlistItem.id,WatchlistAccountSync.last_checked_at)
+        due=[]
+        rows=db.query(WatchlistAccountSync.account_id,WatchlistItem.id,WatchlistAccountSync.last_checked_at,WatchlistAccountSync.state)
             .join(SourceAccount,SourceAccount.id==WatchlistAccountSync.account_id)
             .join(WatchlistItem,WatchlistItem.id==SourceAccount.watchlist_id).filter(
             WatchlistItem.status=='Active',
@@ -470,7 +495,17 @@ def run_due_cycle():
                      or_(WatchlistAccountSync.started_at.is_(None),
                          WatchlistAccountSync.started_at<=now-timedelta(minutes=10))))).order_by(
             WatchlistAccountSync.next_check_at,WatchlistAccountSync.account_id).yield_per(100)
-            if candidate_interval(row[1]) is not None and (row[2] is None or row[2]+timedelta(minutes=candidate_interval(row[1]))<=now)][:50]
+        # Reuse policy decisions per candidate within this cycle; claim checks again.
+        policies={}
+        for account_id,candidate_id,checked,state in rows:
+            if state=='RUNNING':due.append(account_id)
+            else:
+                if candidate_id not in policies:
+                    policies[candidate_id]=effective_policy(db,db.get(WatchlistItem,candidate_id))
+                policy=policies[candidate_id];interval=policy['interval']
+                if interval is None or (policy['account_ids'] is not None and str(account_id) not in policy['account_ids']):continue
+                if checked is None or checked+timedelta(minutes=interval)<=now:due.append(account_id)
+            if len(due)>=50:break
     finally:db.close()
     for account_id in due:
         try:

@@ -80,6 +80,47 @@ def policy_view(db,actor,id,data=None,save=False):
     return {'available':True,'revision':revision,'policy':payload,'state':'DRAFT_ONLY',
             'automatic_dispatch':False,'spending_authorized':False,'related_source':'AUTHORIZED_SAVED_EVIDENCE_ONLY'}
 
+def approved_account_policy(db,w,account=None):
+    """Explicit administrator approval of one saved revision and account set.
+    Never turn a draft or newly added account into spend authorization.
+    The caller must also enforce existing worker readiness and credit claims.
+    None means persistent activation mode is not configured (legacy policy).
+    """
+    raw=os.getenv('BAWASLU_DEV1_WATCHLIST_APPROVED_POLICIES')
+    if raw is None:return None
+    blocked={'interval':None,'source':'PERSISTED_POLICY_BLOCKED','account_ids':[]}
+    if not w or w.type!='Candidate' or w.status!='Active':return blocked
+    try:
+        approvals=json.loads(raw)
+        if not isinstance(approvals,dict):return blocked
+        entry=approvals.get(str(w.id))
+        if not isinstance(entry,dict) or set(entry)!={'revision','accounts'}:return blocked
+        revision=entry['revision'];accounts=entry['accounts']
+        if type(revision) is not int or revision<1 or not isinstance(accounts,dict) or not accounts:return blocked
+        if any(not isinstance(k,str) or not k.isascii() or not k.isdigit() or int(k)<1
+               or not isinstance(v,str) or not v for k,v in accounts.items()):return blocked
+        if not ready(db,'BAWASLU_DEV1_WATCHLIST_POLICY_ENABLED',[POLICY]):return blocked
+        row=policy_latest(db,w)
+        if not row or row['revision']!=revision or row['scope_snapshot']!=scope(w):return blocked
+        payload=json.loads(row['policy_json'])
+        interval=payload.get('own_interval_minutes')
+        if payload.get('enabled') is not True or type(interval) is not int or not 15<=interval<=1440:return blocked
+        from .models import User,SourceAccount
+        from .access import profile
+        from .watchlist_auto import identity
+        user=db.get(User,int(row['actor_id'])) if str(row['actor_id']).isdigit() else None
+        if not user:return blocked
+        actor=profile(db,user)
+        if not has(actor,'manage_watchlist') or not has(actor,'view_intelligence') or not allowed(actor,w):return blocked
+        def approved(a):
+            platform,handle=identity(a)
+            return (a.watchlist_id==w.id and scope_key(a)==scope_key(w) and allowed(actor,a)
+                    and bool(handle) and accounts.get(str(a.id))==platform+':'+handle)
+        eligible=[str(a.id) for a in db.query(SourceAccount).filter_by(watchlist_id=w.id).all() if approved(a)]
+        if not eligible or (account is not None and str(account.id) not in eligible):return blocked
+        return {'interval':interval,'source':'APPROVED_PERSISTED_POLICY','account_ids':eligible}
+    except (ValueError,TypeError,KeyError,AttributeError):return blocked
+
 def assessment_scope(w,actor):return f"watchlist:{w.id}:actor:{actor['id']}"
 
 def latest_assessments(db,w,actor,run_id=None):

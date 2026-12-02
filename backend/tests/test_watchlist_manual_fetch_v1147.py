@@ -184,7 +184,9 @@ def test_malformed_feed_is_error_not_empty_success(monkeypatch):
     result=sync_account(account.id,client=lambda _:response,campaign_id=campaign.id,manual=True)
     assert result['status']=='ERROR',result
     assert db.query(WatchlistAccountEvidence).count()==0
-    assert db.get(WatchlistAccountSync,account.id).state=='ERROR'
+    db.expire_all()
+    assert db.get(WatchlistAccountSync,account.id).state=='OUTCOME_UNCERTAIN'
+    assert sync_account(account.id,client=lambda _: (_ for _ in ()).throw(AssertionError('must not replay')),manual=True)['status']=='SKIPPED'
     db.close()
 
 

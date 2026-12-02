@@ -108,7 +108,7 @@ test('Dev1: multiple approved aliases, saved-only related feed and stale feed is
    const rel=req.data.relation;
    if(rel==='THIRD_PARTY_MENTION')await pendingRelated;
    const posts=rel==='OWN_POST'?[{id:'own',relation:rel,text:'Fixture own post'}]:rel==='THIRD_PARTY_MENTION'?[{id:'related',relation:rel,text:'Fixture third party post'}]:[];
-   try{return await route.fulfill({json:{watchlist_id:String(person.id),page:req.data.page,relation:rel,related_lookback_days:req.data.related_lookback_days,total:posts.length,own_posts:1,related_posts:1,posts}})}catch{return}
+   try{return await route.fulfill({json:{watchlist_id:String(person.id),page:req.data.page,relation:rel,related_lookback_days:req.data.related_lookback_days,total:posts.length,own_posts:1,related_posts:3,posts}})}catch{return}
   }
   return route.continue()
  });
@@ -133,6 +133,7 @@ test('Dev1: multiple approved aliases, saved-only related feed and stale feed is
  await page.getByRole('button',{name:'Posts about them',exact:true}).click();
  await expect(feed.getByRole('heading',{name:'Posts about them',exact:true})).toBeVisible();
  await expect(feed.getByText('Fixture third party post')).toBeVisible();
+ await expect(feed.getByTestId('related-result-count')).toHaveText('1 of 3 related posts');
  await expect(feed.getByRole('heading',{name:'Posts from their accounts',exact:true})).toHaveCount(0);
  await expect(feed.getByText('Fixture own post')).toHaveCount(0);
  await page.getByRole('button',{name:'Posts from their accounts',exact:true}).click();

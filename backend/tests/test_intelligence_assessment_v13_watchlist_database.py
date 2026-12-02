@@ -390,3 +390,31 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.assertEqual(self.db.query(AuditEvent).filter_by(action='ALIAS_PROPOSAL_APPROVE').count(),1)
             with self.assertRaises(ValueError):self.action('decideWatchlistAlias',{**args,'decision':'APPROVE','confirmed':True},p=principal)
             provider.assert_not_called()
+
+    def test_persisted_account_policy_requires_revision_actor_and_exact_account(self):
+        import os
+        from app.models import User,AccessGrant
+        from app.access import profile
+        from app.watchlist_auto import effective_policy
+        self.provision_review_fixture()
+        user=User(email='policy-qa@example.invalid',password_hash='fixture')
+        self.db.add(user);self.db.flush()
+        grant=AccessGrant(user_id=user.id,geographic_scope='Province',province='Jawa Barat',
+            permissions_json=json.dumps({'view_intelligence':True,'manage_watchlist':True}),status='Active')
+        self.db.add(grant);self.db.commit()
+        principal=profile(self.db,user)
+        payload={'enabled':True,'own_interval_minutes':60,'expected_revision':0}
+        approvals=json.dumps({str(self.w.id):{'revision':1,'accounts':{str(self.a.id):'instagram:example'}}})
+        with patch.dict(os.environ,{'BAWASLU_DEV1_WATCHLIST_POLICY_ENABLED':'true','BAWASLU_DEV1_WATCHLIST_APPROVED_POLICIES':approvals}):
+            self.assertIsNone(effective_policy(self.db,self.w,self.a)['interval'])
+            self.action('saveWatchlistPolicyDraft',payload,p=principal)
+            self.assertEqual(effective_policy(self.db,self.w,self.a)['interval'],60)
+            self.assertIsNone(effective_policy(self.db,self.w,self.hidden)['interval'])
+            self.a.handle='changed';self.db.commit()
+            self.assertIsNone(effective_policy(self.db,self.w,self.a)['interval'])
+            self.a.handle='example';self.db.commit()
+            grant.status='Inactive';self.db.commit()
+            self.assertIsNone(effective_policy(self.db,self.w,self.a)['interval'])
+            grant.status='Active';self.db.commit()
+            self.action('saveWatchlistPolicyDraft',{**payload,'expected_revision':1},p=principal)
+            self.assertIsNone(effective_policy(self.db,self.w,self.a)['interval'])

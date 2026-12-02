@@ -197,3 +197,17 @@ class ContradictoryIdentityTests(unittest.TestCase):
             self.assertIsNone(pick(index,keys));self.assertTrue(ambiguous(index,keys))
         keys=source_keys('SOCIALCRAWL_PRISM','instagram','post','b','https://example.org/p/a')
         self.assertIs(pick(index,keys),row);self.assertFalse(ambiguous(index,keys))
+
+
+class AlternateProviderIdentityTests(unittest.TestCase):
+    def test_exact_permalink_and_complete_unchanged_snapshot_required(self):
+        from types import SimpleNamespace
+        from app.collection_identity_v13 import source_keys,index_rows,pick,ambiguous
+        row=SimpleNamespace(id=1,provider='SOCIALCRAWL',platform='instagram',content_type='post',provider_result_id='a',canonical_url='https://example.org/p/a',text_content='Original text',observed_handle='@fixture',published_at='2026-11-01T00:00:00Z')
+        index=index_rows([row]);keys=source_keys('SOCIALCRAWL','instagram','post','b',row.canonical_url)
+        snapshot={'text_content':row.text_content,'observed_handle':'fixture','published_at':row.published_at}
+        self.assertIs(pick(index,keys,snapshot),row);self.assertFalse(ambiguous(index,keys,snapshot))
+        for changed in ({'text_content':'Edited text'},{'observed_handle':'other'},{'published_at':''}):
+            self.assertIsNone(pick(index,keys,{**snapshot,**changed}))
+        self.assertIsNone(pick(index,source_keys('SOCIALCRAWL','instagram','post','a','https://example.org/p/b'),snapshot))
+        self.assertIsNone(pick(index,source_keys('SOCIALCRAWL','instagram','comment','b',row.canonical_url),snapshot))

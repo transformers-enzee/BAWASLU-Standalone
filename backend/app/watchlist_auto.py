@@ -368,8 +368,8 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
                 keys=source_keys('SOCIALCRAWL',platform,mapped['content_type'],mapped['provider_result_id'],url)
                 candidates=db.query(SocialListeningResult).filter(or_(*conditions)).all()
                 identity_index=index_rows(candidates)
-                if ambiguous(identity_index,keys):identity_conflicts+=1
-                row=pick(identity_index,keys)
+                if ambiguous(identity_index,keys,mapped):identity_conflicts+=1
+                row=pick(identity_index,keys,mapped)
                 if row is not None and not reusable(row):row=None
                 if not row:
                     digest=hashlib.sha256((platform+'|'+(url or mapped['provider_result_id'])).encode()).hexdigest()

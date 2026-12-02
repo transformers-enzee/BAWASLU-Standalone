@@ -817,20 +817,22 @@ def store(db,run,c,items,full_assessment=False,commit=True):
         source_id=str(raw['id'])[:255];platform=str(raw['platform'])[:100]
         url=str(raw.get('url') or '')[:2000]
         keys=source_keys('SOCIALCRAWL_PRISM',platform,raw.get('media_type') or raw.get('record_type'),source_id,url)
-        if ambiguous(identity_index,keys):identity_conflicts+=1
-        row=pick(identity_index,keys)
+        author=raw.get('author') if isinstance(raw.get('author'),dict) else {}
+        from .author_recovery import source_candidate
+        source_name,source_handle,source_method=source_candidate(
+            platform,raw.get('media_type') or raw.get('record_type') or 'post',
+            raw,{'author':author},'',url)
+        txt=str(raw.get('text') or '')[:8000]
+        snapshot={'text_content':txt,'observed_handle':source_handle[:255],
+                  'published_at':str(raw.get('published_at') or '')[:64]}
+        if ambiguous(identity_index,keys,snapshot):identity_conflicts+=1
+        row=pick(identity_index,keys,snapshot)
         if row is not None and province and row.run_id!=run.id:
             if row.run_id not in scope_cache:scope_cache[row.run_id]=_result_in_scope(db,scope_principal,row)
             if not scope_cache[row.run_id]:
                 scope_skipped+=1
                 continue
         if row is None:
-            author=raw.get('author') if isinstance(raw.get('author'),dict) else {}
-            from .author_recovery import source_candidate
-            source_name,source_handle,source_method=source_candidate(
-                platform,raw.get('media_type') or raw.get('record_type') or 'post',
-                raw,{'author':author},'',url)
-            txt=str(raw.get('text') or '')[:8000]
             row=SocialListeningResult(run_id=run.id,provider='SOCIALCRAWL_PRISM',
                 provider_result_id=source_id,platform=platform,canonical_url=url,
                 content_type=str(raw.get('media_type') or raw.get('record_type') or 'post')[:100],

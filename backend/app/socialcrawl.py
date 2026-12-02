@@ -689,11 +689,11 @@ def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confir
             if m['canonical_url']:exact_filters.append(SocialListeningResult.canonical_url==m['canonical_url'])
             matches=db.query(SocialListeningResult).filter(or_(*exact_filters)).all() if exact_filters else []
             identity_index=index_rows(matches)
-            if ambiguous(identity_index,keys):
+            if ambiguous(identity_index,keys,m):
                 diagnostics['identity_conflict_occurrences']=diagnostics.get('identity_conflict_occurrences',0)+1
             # Fingerprints are useful diagnostics, not proof of source identity.
             # Preserve a separate source record when no exact unambiguous key exists.
-            existing=pick(identity_index,keys)
+            existing=pick(identity_index,keys,m)
             if existing:
                 diagnostics['duplicate_items']+=1
                 # A shared fingerprint is not permission to read evidence from another scope.

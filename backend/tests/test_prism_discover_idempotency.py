@@ -790,3 +790,14 @@ def test_failed_provider_with_confirmed_empty_export_is_recoverable_by_continuat
     assert json.loads(saved.query_json)['full_export_complete']
     assert prism_discover.latest_collection_outcome(db,c)['continuation_available']
     db.close()
+
+
+def test_alternate_provider_id_changed_text_preserves_conflict(monkeypatch):
+    monkeypatch.delenv('OPENAI_API_KEY', raising=False)
+    db=SessionLocal();campaign,run=seed(db)
+    first=post('post-1','https://instagram.com/p/source-1')
+    edited=post('post-2','https://instagram.com/p/source-1');edited['text']+=' Updated statement.'
+    assert prism_discover.store(db,run,campaign,[first,edited])==2
+    assert db.query(SocialListeningResult).count()==2
+    assert json.loads(run.query_json)['collection_diagnostics']['identity_conflict_occurrences']==1
+    db.close()

@@ -48,14 +48,28 @@ def contradictory_keys(left,right):
     a={k[:-1]:k[-1] for k in left};b={k[:-1]:k[-1] for k in right}
     return any(a[k]!=b[k] for k in a.keys() & b.keys())
 
-def pick(index,keys):
+def unchanged_permalink(keys,row,snapshot):
+    """An alternate provider ID can identify the same unchanged public post.
+
+    Require one shared exact permalink, complete matching source snapshot,
+    and no competing row. Do not grant scope or change stored source data.
+    """
+    if not snapshot or not set(k for k in keys if k[0]=='url').intersection(row_keys(row)):
+        return False
+    def observed(value):
+        return str(value or '').strip().lstrip('@').casefold()
+    incoming=(snapshot.get('text_content'),observed(snapshot.get('observed_handle')),snapshot.get('published_at'))
+    stored=(getattr(row,'text_content',None),observed(getattr(row,'observed_handle',None)),getattr(row,'published_at',None))
+    return all(isinstance(v,str) and v.strip() for v in incoming) and incoming==stored
+
+def pick(index,keys,snapshot=None):
     """Conflicting exact identities are not safe to merge automatically."""
     matches=matches_for(index,keys)
     if len(matches)==1:
         row=next(iter(matches.values()))
-        if not contradictory_keys(keys,row_keys(row)):return row
+        if not contradictory_keys(keys,row_keys(row)) or unchanged_permalink(keys,row,snapshot):return row
     return None
 
-def ambiguous(index,keys):
+def ambiguous(index,keys,snapshot=None):
     matches=matches_for(index,keys)
-    return len(matches)>1 or (len(matches)==1 and contradictory_keys(keys,row_keys(next(iter(matches.values())))))
+    return bool(matches) and pick(index,keys,snapshot) is None

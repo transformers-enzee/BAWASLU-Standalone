@@ -11,7 +11,9 @@ from .relevance_v13 import normalize_scope, normalize_relevance, relevance_decis
 from .candidate_alias_review_v13 import clean_alias_proposals, review_alias_proposals
 
 CONTRACT = "BAWASLU_INTELLIGENCE_V1_3"
-PROMPT_VERSION = "v13-a6-b7-output-contract1"
+from .issue_taxonomy_v13 import ISSUES, LEGAL, prompt_reference, normalize_issue_proposals, resolve_issue_proposals
+
+PROMPT_VERSION = "v13-a7-b8-taxonomy-geo1"
 OPERATIONS = "ELECTORAL_OPERATIONS"
 REPUTATION = "BAWASLU_REPUTATION"
 POTENTIAL = "POTENTIAL_VIOLATION"
@@ -82,6 +84,8 @@ def assessment_response_schema():
         'activities':array(obj({'mention':s,'quote':s,'activity_type':enum([
             'CAMPAIGN_EVENT','COMMUNITY_ENGAGEMENT','PUBLIC_APPEARANCE','PUBLIC_STATEMENT','OFFICIAL_DUTY','MEETING','OTHER']),'activity_quote':s})),
         'incident_date':q,'event_anchor':q,
+        'issue_proposals':array(obj({'code':enum(ISSUES),'priority':enum(['PRIMARY','SECONDARY']),'quote':s})),
+        'legal_category_proposal':nullable(obj({'code':enum(LEGAL),'regime':enum(['PEMILU','PILKADA']),'quote':s})),
         'relevance':obj({'label':enum(['RELEVANT','IRRELEVANT','UNDETERMINED']),'quote':nullable(s),'reason':s}),
         'sentiment':obj({'label':enum(['POSITIVE','NEUTRAL','NEGATIVE','UNDETERMINED']),'quote':nullable(s)})
     })
@@ -98,12 +102,17 @@ Example for a non-electoral registered-account update (illustrative only, never 
     'candidate_references':[],'alias_proposals':[],
     'locations':[{'mention':'Balai Kota','quote':'Menerima para tamu di Balai Kota.','role':'ACTIVITY','province':''}],
     'activities':[],'incident_date':None,'event_anchor':None,
+    'issue_proposals':[],'legal_category_proposal':None,
     'relevance':{'label':'RELEVANT','quote':'Menerima para tamu di Balai Kota.','reason':'Activity reported by the linked account.'},
     'sentiment':{'label':'UNDETERMINED','quote':None}
 },ensure_ascii=False) + """
 For REGISTERED_ACCOUNT_ACTIVITY, a stored registered-account link establishes monitoring relevance even when the account post omits the individual's name. It does not establish personal authorship or personal participation. Describe source-reported activity in fields.activity_summary and fields.activity_type with a literal quote; use locations role ACTIVITY for stated venues, not INCIDENT. Only put a person into activities/candidate_references if explicit source text supports the mention and role. Do not invent event dates from publication metadata.
 For ordinary non-electoral activity, categories=[] and screening=NOT_APPLICABLE is valid. For electoral discussion with no actual allegation or indicator use ELECTORAL_OPERATIONS and NO_POTENTIAL_VIOLATION_IDENTIFIED. A call to prevent misconduct is not by itself an allegation that misconduct occurred. Use UNDETERMINED only for genuine material uncertainty, never because a candidate name is absent.
 Third-party sentiment is the expressed attitude toward the subject; factual reporting can be NEUTRAL with a source quote, unclear sentiment may be UNDETERMINED. Account posts are never public sentiment. Extract available supported fields regardless of screening; use null for genuinely absent information.
+"""
+SCHEMA += "\nMonitoring taxonomy (user-supplied Human Verification workbook, v1.0):\n" + prompt_reference() + """
+Select issue_proposals only for specific described alleged conduct or supported risk indicators, not a mere keyword, prevention message, neutral discussion or ordinary activity. Use at most one PRIMARY and additional SECONDARY proposals only when supported by exact original quotes. For normal/negative screening or NOT_APPLICABLE, return []. Never infer an incident from these codes alone. Do not copy sensitive identifiers when reporting DATA_PRIV; the server retains only the original source reference. Do not infer a legal category from a monitoring issue. legal_category_proposal is null unless an actual potential violation is described and the source explicitly names both the applicable PEMILU/PILKADA regime and a proposed legal category. All legal classification remains provisional.
+GEOGRAPHIC SCOPE LOCK: structured administrative geography ends at Province and Kabupaten/Kota. Extract literal locations at these levels where supported, separately for ACTIVITY and INCIDENT. Preserve venue or village names as reported context only; do not return structured Kecamatan/Desa/Kelurahan fields or guess the parent jurisdiction. When text names Jakarta and a specific venue, preserve both as distinct mentions; do not infer Jakarta Pusat without a verified geographic reference. Do not use publisher or organisation location as incident jurisdiction. When uncertain, keep alternatives or unresolved location.
 """
 PROMPT_A = "Primary assessor: independently screen for possible electoral misconduct with high recall. " + SCHEMA
 PROMPT_B = "Independent verifier: assess the original evidence from scratch; challenge plausible alternative interpretations, missing criteria and unsupported attribution. Do not presume misconduct or dismiss uncertain indications. " + SCHEMA
@@ -185,8 +194,10 @@ def _normalized(raw, evidence):
     else:sentiment={"label":sentiment["label"],"quote":sentiment["quote"]}
     refs, rejected = clean_references(raw.get("candidate_references", []), evidence.text)
     context = clean_context(raw, evidence.text)
+    issue_context=normalize_issue_proposals(raw,evidence.text,screening)
     return {"candidate_references": refs, "rejected_candidate_references": rejected,
             "alias_proposals": clean_alias_proposals(raw.get("alias_proposals", []), evidence.text),
+            "issue_context_raw":issue_context,
             "incident_context_raw": context, "relevance": normalize_relevance(raw, evidence.text),"sentiment":sentiment,
             "categories": categories, "screening": screening, "risk": risk,
             "evidence_quote": quote.strip() if supported else None, "fields": fields,
@@ -279,6 +290,7 @@ def assess(evidence: Evidence, *, model: str, provider: Provider, sample_percent
         mandatory = mandatory or bool(contextual["locations"] or contextual["activities"]
                                       or contextual["incident_date"] or contextual["event_anchor"] or contextual["rejected"])
         mandatory = mandatory or (scope is not None and primary["relevance"]["label"] != "RELEVANT")
+    mandatory=mandatory or bool(primary["issue_context_raw"]["issues"] or primary["issue_context_raw"]["rejected"])
     cues = negative_verification_cues(evidence.text) if primary["screening"] in (NEGATIVE, NA) else []
     mandatory = mandatory or bool(cues)
     sampled = _sample(evidence, sample_percent)
@@ -337,6 +349,8 @@ def assess(evidence: Evidence, *, model: str, provider: Provider, sample_percent
         if any(x.endswith('_context') for x in differences):
             if "ASSESSOR_DISAGREEMENT" not in reasons:reasons.append("ASSESSOR_DISAGREEMENT")
             if "INCIDENT_CONTEXT_REVIEW" not in reasons:reasons.append("INCIDENT_CONTEXT_REVIEW")
+    issue_classification=resolve_issue_proposals(primary["issue_context_raw"],verifier["issue_context_raw"] if verifier is not None and not verifier_error else None,final_screening)
+    if issue_classification["review_required"]:reasons.append("ISSUE_CLASSIFICATION_REVIEW")
     relevance = relevance_decision(primary["relevance"],
         verifier["relevance"] if verifier is not None and not verifier_error else None,
         scope=scope, screening=final_screening, categories={c for r in results for c in r["categories"]},
@@ -366,6 +380,7 @@ def assess(evidence: Evidence, *, model: str, provider: Provider, sample_percent
             "output_quality":"FORMAT_REVIEW_REQUIRED" if any(r["malformed"] for r in results) else "FORMAT_VALID",
             "format_diagnostics":{label:r["format_diagnostics"] for label,r in zip(("PRIMARY","VERIFIER"),results)},
             "incident_context": incident_context, "relevance": relevance,
+            "issue_classification":issue_classification,"structured_geographic_scope":"PROVINCE_KABUPATEN_KOTA",
             "candidate_identity": candidate_identity,
             "alias_review_proposals": alias_review,
             "verification_status": ("ERROR" if primary_error or verifier_error else

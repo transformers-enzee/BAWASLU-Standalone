@@ -194,3 +194,40 @@ class OutputContractTests(unittest.TestCase):
         self.assertEqual(out['output_quality'],'FORMAT_VALID')
         self.assertEqual(out['fields']['activity_summary']['quote'],body)
         self.assertFalse(out['legal_violation_confirmed'])
+
+
+class IssueTaxonomyTests(unittest.TestCase):
+    def test_taxonomy_and_legal_classification_are_distinct(self):
+        from app.issue_taxonomy_v13 import ISSUES,LEGAL,EXTENSIONS,normalize_issue_proposals,resolve_issue_proposals
+        self.assertEqual(len(ISSUES),19)
+        self.assertEqual(len(EXTENSIONS),5)
+        self.assertEqual(len(LEGAL),4)
+        body='Warga melaporkan dugaan pemberian uang kepada pemilih.'
+        raw={'issue_proposals':[{'code':'MONEY','priority':'PRIMARY','quote':body}]}
+        a=normalize_issue_proposals(raw,body,POTENTIAL)
+        out=resolve_issue_proposals(a,a,POTENTIAL)
+        self.assertEqual(out['issues'][0]['code'],'MONEY')
+        self.assertEqual(out['issues'][0]['status'],'AI_AGREEMENT_UNVERIFIED')
+        self.assertEqual(out['legal_category_status'],'UNRESOLVED')
+        self.assertFalse(out['legal_violation_confirmed'])
+        self.assertEqual(normalize_issue_proposals(raw,body,NEGATIVE)['issues'],[])
+        self.assertEqual(normalize_issue_proposals(raw,body,NA)['issues'],[])
+        wrong=normalize_issue_proposals({'issue_proposals':[{'code':'UNKNOWN_CODE','priority':'PRIMARY','quote':body}]},body,POTENTIAL)
+        self.assertEqual(wrong['rejected'],1)
+        self.assertEqual(wrong['issues'],[])
+        self.assertTrue(resolve_issue_proposals(a,wrong,POTENTIAL)['disagreement'])
+    def test_prevention_message_not_automatically_an_issue(self):
+        from app.issue_taxonomy_v13 import normalize_issue_proposals
+        body='Pemilihan harus bebas politik uang.'
+        a=normalize_issue_proposals({'issue_proposals':[{'code':'MONEY','priority':'PRIMARY','quote':body}]},body,NEGATIVE)
+        self.assertEqual(a['issues'],[])
+    def test_privacy_and_geographic_scope(self):
+        from app.issue_taxonomy_v13 import normalize_issue_proposals
+        from app.intelligence_assessment_v13 import assessment_response_schema
+        body='Laporan dugaan kebocoran data pemilih.'
+        a=normalize_issue_proposals({'issue_proposals':[{'code':'DATA_PRIV','priority':'PRIMARY','quote':body}]},body,POTENTIAL)
+        self.assertIsNone(a['issues'][0]['quote'])
+        self.assertTrue(a['issues'][0]['source_reference_only'])
+        schema=assessment_response_schema()
+        self.assertEqual(set(schema['properties']['locations']['items']['properties']),{'mention','quote','role','province'})
+        self.assertIn('issue_proposals',schema['required'])

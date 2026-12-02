@@ -287,7 +287,7 @@ def current_watchlist_handoff(db,actor,store,*,watchlist_id,result_id,model):
     a=saved['shadow']['assessment'];handoff=saved['handoff']
     fields=('source_id','source_digest','provenance','model','prompt_version','verification_status',
             'categories','screening','fields','relevance','candidate_identity','incident_context',
-            'differences','review_reasons','requires_human_review','verification_selection','assessment_profile','sentiment')
+            'differences','review_reasons','requires_human_review','verification_selection','assessment_profile','sentiment','issue_classification','structured_geographic_scope')
     return {'contract':'BAWASLU_DEV1_ADVISORY_PROJECTION_V1','state':'ADVISORY_ONLY','available':True,
             'run_id':row['run_id'],'revision':row['revision'],'watchlist_id':str(int(watchlist_id)),
             'assessment':{k:a.get(k) for k in fields},'handoff':handoff,

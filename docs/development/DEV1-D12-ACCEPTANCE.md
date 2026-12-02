@@ -36,3 +36,6 @@ No free smoke test requires creation of live records. If existing authorized tes
 
 ## 195.5 — historical reconciliation readiness
 195.4 backend and browser passed at check time. Add offline same-scope source reconciliation proposals and conflict diagnostics; block saved-plan reuse on recorded identity conflicts. No historical changes, provider calls or shared storage activation. Manual QA after consolidated deploy only for new conflict messaging if existing diagnostics available. CI pending.
+
+## 195.9 — assessment integration checkpoint
+D12-08 now has explicit read-only exact-input readiness for the latest authorized Watchlist assessment with a versioned source/candidate scope snapshot. Stale inputs and HELD/CLAIMED revisions are not reused or retried. This is not production assessment dispatch or acceptance. New CI pending. 195.8 full release passed; perform cumulative personal Render free QA before any paid smoke test. Shared storage/worker activation remains blocked on coordination.

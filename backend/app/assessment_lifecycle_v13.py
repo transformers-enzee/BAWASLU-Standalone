@@ -76,6 +76,12 @@ class AssessmentStore:
             row=self._row(c,scope,source,revision)
             return dict(row) if row else None
 
+    def latest(self,scope,source):
+        """Internal read only; caller must authorize the precise source and scope."""
+        with self.engine.connect() as c:
+            row=self._latest(c,scope,source)
+            return dict(row) if row else None
+
     def claim(self,scope,source,revision,key,previous_run_id=None):
         if not isinstance(scope,str) or not scope or not isinstance(source,str) or not source:
             raise ValueError('Scope and source required')

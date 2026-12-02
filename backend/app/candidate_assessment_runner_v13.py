@@ -71,3 +71,62 @@ def run_independent_watchlist_fixture(db,actor,store,*,watchlist_id,result_id,re
     return {'run_id':done['run_id'],'state':done['state'],'revision':done['revision'],
             'attempted_requests':shadow['attempted_requests'],'reused':False,'replayed':False,
             'publication_authorized':False}
+
+
+def prepare_independent_watchlist_assessment(db,actor,store,*,watchlist_id,result_id,model):
+    """Read-only exact-input readiness; no claim, quota reservation or dispatch.
+
+    Same actor, candidate, evidence, source scope, registry, model and prompt
+    are required. A pending/held latest row must be reconciled, not replayed.
+    Returns no raw source, private resolver, model response or other actor data.
+    """
+    import hashlib,json
+    from .candidate_evidence_v13 import load_independent_watchlist_evidence
+    if not isinstance(model,str) or not model.strip():
+        raise ValueError('Configured assessment model required')
+    evidence,resolver,channel=load_independent_watchlist_evidence(db,actor,watchlist_id,result_id)
+    scope=f"watchlist:{int(watchlist_id)}:actor:{actor['id']}"
+    key=input_key(evidence,model,PROMPT_VERSION,resolver.rows,channel)
+    row=store.latest(scope,evidence.source_id)
+    result={'state':'NOT_ASSESSED','reuse_available':False,'next_revision':1,
+            'previous_run_id':None,'paid_provider_called':False,
+            'publication_authorized':False,'dispatch_authorized':False}
+    if not row:return result
+    result.update(next_revision=None,previous_run_id=row['run_id'])
+    if row['state']!='COMPLETE':
+        return {**result,'state':'RECONCILIATION_REQUIRED'}
+    if row['input_key']!=key:
+        return {**result,'state':'INPUT_CHANGED','next_revision':row['revision']+1}
+    try:
+        saved=json.loads(row['result_json'])
+        assessment=saved['shadow']['assessment']
+        handoff=saved['handoff']
+        valid=(assessment['source_id']==evidence.source_id and
+               assessment['source_digest']==hashlib.sha256(evidence.text.encode()).hexdigest() and
+               assessment['model']==model and assessment['prompt_version']==PROMPT_VERSION and
+               assessment['publication_authorized'] is False and
+               handoff['publication_authorized'] is False and
+               assessment.get('verification_status')!='ERROR' and handoff.get('status')=='ADVISORY_ONLY')
+    except (TypeError,ValueError,KeyError,AttributeError):valid=False
+    if not valid:return {**result,'state':'RECONCILIATION_REQUIRED'}
+    return {**result,'state':'COMPATIBLE_SAVED_ASSESSMENT','reuse_available':True,'revision':row['revision']}
+
+
+def independent_assessment_status(db,actor,watchlist_id,data):
+    """Gated read-only API; model is controlled by deployment configuration."""
+    import os
+    from .access import has
+    from .watchlist_independent import authorized_candidate
+    from .watchlist_review_v13 import ready,ASSESSMENT
+    from .assessment_lifecycle_v13 import AssessmentStore
+    if not has(actor,'review_ai_suggestions'):raise PermissionError('Assessment permission required')
+    authorized_candidate(db,actor,watchlist_id)
+    model=os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL','').strip()
+    if not model or not ready(db,'BAWASLU_DEV1_WATCHLIST_ASSESSMENT_READ_ENABLED',[ASSESSMENT]):
+        return {'available':False,'state':'COORDINATED_ACTIVATION_REQUIRED',
+                'paid_provider_called':False,'dispatch_authorized':False,'publication_authorized':False}
+    if not isinstance(data,dict) or not str(data.get('result_id') or '').isdigit():
+        raise ValueError('Select saved candidate evidence')
+    result=prepare_independent_watchlist_assessment(db,actor,AssessmentStore(db.get_bind()),
+        watchlist_id=watchlist_id,result_id=data['result_id'],model=model)
+    return {'available':True,**result}

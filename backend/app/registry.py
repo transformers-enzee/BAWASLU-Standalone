@@ -161,6 +161,9 @@ def registry_action(db:Session,p,action,data,id=None):
     if action in ('watchlistPolicyDraft','saveWatchlistPolicyDraft'):
         from .watchlist_review_v13 import policy_view
         return policy_view(db,p,id,data,save=action=='saveWatchlistPolicyDraft')
+    if action=='watchlistAssessmentStatus':
+        from .candidate_assessment_runner_v13 import independent_assessment_status
+        return independent_assessment_status(db,p,id,data)
     if action in ('watchlistAliasReview','decideWatchlistAlias'):
         from .watchlist_review_v13 import alias_review
         return alias_review(db,p,id,data,decide=action=='decideWatchlistAlias')

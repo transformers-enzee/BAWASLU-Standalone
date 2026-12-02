@@ -198,7 +198,7 @@ class IndependentDatabaseTests(unittest.TestCase):
         from pathlib import Path
         from sqlalchemy import text
         from app.assessment_lifecycle_v13 import AssessmentStore
-        from app.candidate_assessment_runner_v13 import run_independent_watchlist_fixture
+        from app.candidate_assessment_runner_v13 import run_independent_watchlist_fixture,prepare_independent_watchlist_assessment
         from app.models import WatchlistAccountEvidence,MonitoringCampaign
         principal={**self.actor,'permissions':{**self.actor['permissions'],'review_ai_suggestions':True}}
         body='Public community update from the registered channel.'
@@ -228,6 +228,9 @@ class IndependentDatabaseTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 run_independent_watchlist_fixture(self.db,principal,AssessmentStore(self.engine),**args)
             self.assertEqual(calls,[])
+            preflight=lambda model='fixture':prepare_independent_watchlist_assessment(self.db,principal,store,watchlist_id=self.w.id,result_id=source,model=model)
+            self.assertEqual(preflight()['state'],'NOT_ASSESSED')
+            self.assertEqual(calls,[])
             result=run_independent_watchlist_fixture(self.db,principal,store,**args)
             self.assertEqual(result['state'],'COMPLETE')
             self.assertEqual(result['attempted_requests'],2)
@@ -248,6 +251,21 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.assertEqual(len(calls),2)
             self.assertIsNone(store.get(scope,str(source),2))
             self.assertIsNone(store.get('other-scope',str(source),1))
+            status=preflight()
+            self.assertEqual(status['state'],'COMPATIBLE_SAVED_ASSESSMENT')
+            self.assertTrue(status['reuse_available'])
+            self.assertFalse(status['dispatch_authorized'])
+            self.assertEqual(preflight('different-model')['state'],'INPUT_CHANGED')
+            self.assertEqual(len(calls),2)
+            with self.assertRaises(PermissionError):
+                prepare_independent_watchlist_assessment(self.db,self.actor,store,watchlist_id=self.w.id,result_id=source,model='fixture')
+            self.action('updateWatchlist',{'candidate_aliases':['New Alias']})
+            self.assertEqual(preflight()['state'],'INPUT_CHANGED')
+            self.assertEqual(len(calls),2)
+            with assessment_engine.begin() as connection:
+                connection.execute(text("UPDATE dev1_v13_assessment_runs SET state='HELD' WHERE run_id=:id"),{'id':result['run_id']})
+            self.assertEqual(preflight()['state'],'RECONCILIATION_REQUIRED')
+            self.assertEqual(len(calls),2)
         finally:assessment_engine.dispose()
 
     def test_feed_echo_and_multi_alias_dedup(self):

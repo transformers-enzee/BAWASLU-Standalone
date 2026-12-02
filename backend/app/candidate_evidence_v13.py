@@ -28,7 +28,7 @@ def load_independent_watchlist_evidence(db,actor,watchlist_id,result_id):
     Only an existing stored link can supply the channel hint to the assessor.
     """
     from .access import allowed,has
-    from .models import WatchlistItem,SourceAccount,SocialListeningResult,WatchlistAccountEvidence
+    from .models import WatchlistItem,SourceAccount,SocialListeningResult,WatchlistAccountEvidence,SocialListeningRun
     from .candidate_identity_v13 import CandidateResolver
     from .watchlist_independent import authorized_candidate,scoped_source,names_for,saved_candidate_leads
     from .watchlist_independent_contract import relation
@@ -64,6 +64,15 @@ def load_independent_watchlist_evidence(db,actor,watchlist_id,result_id):
     if not (item.text_content or '').strip():raise ValueError('Source text unavailable')
     resolver=CandidateResolver(rows,require_literal_alias=True)
     channel=links[0] if len(links)==1 and len(resolver._channel(links[0]))==1 else None
+    import json
+    original=db.get(SocialListeningRun,item.run_id)
+    try:metadata=json.loads(original.query_json or '{}') if original else {}
+    except (ValueError,TypeError):metadata={}
+    if not isinstance(metadata,dict):metadata={}
+    # Missing metadata is not an implicit nationwide grant. Include the original
+    # recorded scope (or explicit unknown marker) in assessment compatibility.
+    original_scope={k:metadata[k] if isinstance(metadata.get(k),str) else None for k in ('province','regency_city')}
     scope={'kind':'WATCHLIST','name':watch.name,'aliases':names_for(watch),
+           'candidate_scope':list(scope_key(watch)),'original_collection_scope':original_scope,
            'objective':'Determine whether the source actually refers to the tracked individual. A normalized nickname alone is a discovery hint; distinguish other people, unrelated uses and insufficient context. Do not presume identity or involvement.'}
     return Evidence(str(item.id),item.text_content[:5000],'CANDIDATE_TRACKING',monitoring_context=scope),resolver,channel

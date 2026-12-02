@@ -16,7 +16,7 @@ def load_participations(raw):
     try:rows=json.loads(raw)
     except (TypeError,ValueError):raise ValueError('Invalid official candidate reference JSON') from None
     if not isinstance(rows,list):raise ValueError('Official candidate references must be a list')
-    output={}
+    output={};candidate_contests={};contest_numbers={}
     for row in rows:
         if not isinstance(row,dict) or row.get('verified') is not True:
             raise ValueError('Only explicitly reviewed official reference rows are permitted')
@@ -39,6 +39,12 @@ def load_participations(raw):
         if not isinstance(row.get('reference_id'),str) or not row['reference_id'].strip():
             raise ValueError('Official document reference ID required')
         record={key:row[key] for key in (*CONTEST_KEYS,'ballot_number','source_url','reference_id','verified')}
+        contest=(year,*(normalize_name(row[k]) for k in CONTEST_KEYS[1:]))
+        identity=(normalize_name(name),number)
+        if candidate_contests.setdefault((cid,contest),identity)!=identity:
+            raise ValueError('Conflicting candidate participation references for one contest')
+        if contest_numbers.setdefault((contest,number),cid)!=cid:
+            raise ValueError('Conflicting candidate IDs for the same position and ballot number')
         entry={'canonical_name':normalize_name(name),'participation':record}
         existing=output.setdefault(cid,[])
         if entry not in existing:existing.append(entry)

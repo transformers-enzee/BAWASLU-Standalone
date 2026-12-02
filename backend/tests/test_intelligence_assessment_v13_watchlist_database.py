@@ -301,3 +301,16 @@ class IndependentDatabaseTests(unittest.TestCase):
         self.assertIsNone(channel)
         self.assertEqual(resolver.resolve(evidence.text)['canonical_candidate_ids'],[])
         self.assertIn('discovery hint',evidence.monitoring_context['objective'])
+
+    def test_reference_conflicts_fail_closed(self):
+        from app.candidate_references_v13 import load_participations
+        base={'candidate_id':'candidate:1','canonical_name':'Example Person','election_year':2024,
+              'election_type':'PEMILU','position':'PRESIDENT','constituency':'NATIONAL',
+              'ballot_number':2,'source_url':'https://jdih.kpu.go.id/example','reference_id':'fixture','verified':True}
+        for duplicate in ({**base,'ballot_number':3},
+                          {**base,'candidate_id':'candidate:2','canonical_name':'Other Person'},
+                          {**base,'canonical_name':'Different Name'}):
+            with self.assertRaises(ValueError):load_participations(json.dumps([base,duplicate]))
+        # The same slate number for two distinct offices is legitimate.
+        other={**base,'candidate_id':'candidate:2','canonical_name':'Other Person','position':'VICE_PRESIDENT'}
+        self.assertEqual(len(load_participations(json.dumps([base,other]))),2)

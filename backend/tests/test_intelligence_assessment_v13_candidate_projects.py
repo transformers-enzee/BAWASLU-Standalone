@@ -205,3 +205,14 @@ class CandidateProjectsTests(unittest.TestCase):
         campaign_action(self.db,self.p,'updateCampaign',{'status':'PAUSED'},str(c.id))
         self.assertEqual(c.status,'PAUSED')
         self.assertEqual(self.db.execute(text('SELECT count(*) FROM dev1_candidate_projects')).scalar(),0)
+
+
+    def test_preview_canonicalizes_legacy_x_alias_without_collection(self):
+        with patch.dict(os.environ,{'BAWASLU_DEV1_CANDIDATE_PROJECTS_ENABLED':'false'}),patch('app.prism_discover.call') as provider:
+            result=self.action('candidateProjectSetupPreview',{'platforms':['twitter','instagram','twitter-ai-search','facebook']})
+            self.assertEqual(result['platforms'],['twitter-ai-search','instagram','facebook'])
+            self.assertNotIn('twitter',result['supported_platforms'])
+            self.assertEqual(result['supported_platforms'].count('twitter-ai-search'),1)
+            self.assertEqual(result['plan_fingerprint'],self.action('candidateProjectSetupPreview',{'platforms':['twitter-ai-search','instagram','facebook']})['plan_fingerprint'])
+            self.assertEqual(self.db.query(MonitoringCampaign).count(),0)
+            provider.assert_not_called()

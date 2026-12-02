@@ -140,6 +140,14 @@ def retire(db,c,p):
     db.execute(text('UPDATE dev1_candidate_projects SET retired_at=:t, revision=revision+1 WHERE campaign_id=:id AND retired_at IS NULL'),
                {'t':datetime.now(timezone.utc).isoformat(),'id':c.id})
 
+def candidate_platforms(values):
+    """Expose one X option; accept the old storage alias for compatibility."""
+    from .prism_discover import MAPPING
+    if not isinstance(values,list) or any(not isinstance(x,str) or x not in MAPPING for x in values):
+        raise ValueError('Choose supported Prism Discover platforms')
+    return list(dict.fromkeys('twitter-ai-search' if x=='twitter' else x for x in values))
+
+
 def project_setup_preview(db,p,id,data):
     """Free, read-only plan inspection; never turns a flag or draft into permission."""
     w=authorized_candidate(db,p,id)
@@ -148,9 +156,7 @@ def project_setup_preview(db,p,id,data):
     from .prism_discover import MAPPING
     can_manage=has(p,'manage_watchlist') and has(p,'add_intelligence')
     supplied=data.get('platforms',[]) if isinstance(data,dict) else []
-    if not isinstance(supplied,list) or any(not isinstance(x,str) or x not in MAPPING for x in supplied):
-        raise ValueError('Choose supported Prism Discover platforms')
-    platforms=list(dict.fromkeys(supplied))
+    platforms=candidate_platforms(supplied)
     available=provisioned(db)
     link=current_link(db,w.id) if available else None
     project=db.get(MonitoringCampaign,link['campaign_id']) if link else None
@@ -165,7 +171,7 @@ def project_setup_preview(db,p,id,data):
             'activation_authorized_by_preview':False,'writer_compatibility_verified':False,
             'can_manage':can_manage and w.status=='Active','candidate_active':w.status=='Active',
             'approved_keywords':terms,'query_mode':'KEYWORDS_OR','platforms':platforms,
-            'supported_platforms':list(MAPPING),'scope':{'province':w.province or '', 'regency_city':w.regency_city or ''},
+            'supported_platforms':candidate_platforms(list(MAPPING)),'scope':{'province':w.province or '', 'regency_city':w.regency_city or ''},
             'plan_fingerprint':fingerprint,'equivalent_projects':equivalents,
             'linked_project':{'id':str(project.id),'name':project.name,'revision':link['revision']} if project and allowed(p,project) else None,
             'association_review_required':bool(link and (not project or not allowed(p,project))),
@@ -203,9 +209,9 @@ def action(db,p,verb,id,data):
                 'state':state(c,w,link) if link else 'NOT_LINKED',
                 'project':{'id':str(c.id),'name':c.name,'status':c.status,'revision':link['revision'],
                     'keywords':decode_project_query(c.primary_keywords_json)['retrieval_terms'],
-                    'platforms':json.loads(c.platforms_json or '[]'),'language':c.language or '',
+                    'platforms':candidate_platforms(json.loads(c.platforms_json or '[]')),'language':c.language or '',
                     'date_from':c.date_from or '', 'date_to':c.date_to or ''} if c else None,
-                'supported_platforms':list(MAPPING),
+                'supported_platforms':candidate_platforms(list(MAPPING)),
                 'approved_keywords':terms,'equivalent_projects':equivalents,'paid_provider_called':False}
     if not isinstance(data,dict):raise ValueError('Invalid candidate Project request')
     if verb in ('pauseCandidateProject','resumeCandidateProject','retireCandidateProject'):
@@ -269,6 +275,7 @@ def action(db,p,verb,id,data):
     else:
         if equivalent:raise ValueError('Equivalent Project already exists. Link it or ask an authorized Project owner.')
         config={k:data[k] for k in ('platforms','language','date_from','date_to','interval_minutes') if k in data}
+        if 'platforms' in config:config['platforms']=candidate_platforms(config['platforms'])
         values=_normalize(db,p,{**config,'name':('Candidate Monitoring — '+w.name)[:255],
             'description':context_for(w),'search_mode':'KEYWORDS','primary_keywords':terms,
             'province':w.province,'regency_city':w.regency_city})

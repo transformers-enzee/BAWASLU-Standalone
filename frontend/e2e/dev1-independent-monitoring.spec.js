@@ -178,3 +178,34 @@ test('Dev1: Candidate Listening uses explicit shared collection preview within W
  expect(calls.some(x=>x.action==='campaignDiscoverStart')).toBe(false);
  await expect(page).toHaveURL(/watchlist\?person=90102/);
 });
+
+
+test('Dev1: disabled Candidate Listening preview confirms actual selected platforms',async({page})=>{
+ const person={id:90109,name:'Preview Fixture',type:'Candidate',status:'Active',priority:'Medium',candidate_aliases:['Fixture Alias']};
+ const calls=[];
+ await page.route('**/api/functions/registry',async route=>{
+  const req=route.request().postDataJSON();
+  if(req.action==='list')return route.fulfill({json:{items:[person],accounts:[],relationships:[],sources:[],categories:[]}});
+  if(req.action==='watchlistSyncStatus')return route.fulfill({json:{accounts:[],manual_fetch_available:false}});
+  if(req.action==='candidateProjectStatus')return route.fulfill({json:{available:false}});
+  if(req.action==='candidateProjectSetupPreview'){
+   calls.push(req.data.platforms);
+   return route.fulfill({json:{available:true,platforms:req.data.platforms,supported_platforms:['twitter-ai-search','twitter','instagram','facebook'],scope:{},equivalent_projects:[]}});
+  }
+  if(req.action==='independentWatchlistFeed')return route.fulfill({json:{watchlist_id:String(person.id),page:req.data.page,relation:req.data.relation,total:0,own_posts:0,related_posts:0,posts:[]}});
+  if(['watchlistPolicyDraft','watchlistAliasReview'].includes(req.action))return route.fulfill({json:{available:false}});
+  if(['createCandidateProject','linkCandidateProject','runWatchlistRelatedSearch'].includes(req.action))throw new Error('Preview must not write or collect');
+  return route.continue();
+ });
+ await page.goto('/watchlist?person=90109');
+ await page.getByRole('button',{name:'Open Candidate Listening',exact:true}).click();
+ const panel=page.getByRole('region',{name:'Candidate Listening'});
+ await panel.getByRole('button',{name:'Preview candidate listening setup (no collection)'}).click();
+ await expect(panel.getByRole('checkbox',{name:'X',exact:true})).toHaveCount(1);
+ await panel.getByRole('checkbox',{name:'X',exact:true}).check();
+ await panel.getByRole('checkbox',{name:'Instagram',exact:true}).check();
+ await expect(panel.getByText('Selection not yet confirmed by server.')).toBeVisible();
+ await panel.getByRole('button',{name:'Refresh plan preview'}).click();
+ await expect(panel.getByText('Preview confirmed: X, Instagram')).toBeVisible();
+ expect(calls.at(-1)).toEqual(['twitter-ai-search','instagram']);
+});

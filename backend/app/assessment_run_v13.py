@@ -6,6 +6,7 @@ explicit request budget. Expected labels never enter the assessment prompt.
 import hashlib
 import copy
 from .assessment_dimensions_v13 import validate_dataset,evaluate_dimensions
+from .assessment_error_analysis_v13 import analyze_benchmark_errors
 from .intelligence_assessment_v13 import Evidence,PROMPT_VERSION
 from .candidate_identity_v13 import CandidateResolver
 from .relevance_v13 import normalize_scope
@@ -86,4 +87,6 @@ def run_benchmark(cases,sources,*,model,send,max_requests,split='refine',sample_
             'simulated_requests_avoided':max(0,attempted-sum(routed_counts.values())),
             'provider_error_cases':sum(a['verification_status']=='ERROR' for a in routed_outputs.values()),
             'metrics':routed_report,'production_accuracy_measured':False}
+    report['error_analysis']=analyze_benchmark_errors(cases,outputs,split=split,
+        routed_outputs=routed_outputs if sample_percent==100 else None)
     return {'report':report,'predictions':outputs,'request_receipts':receipts}

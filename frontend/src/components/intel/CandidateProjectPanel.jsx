@@ -6,7 +6,7 @@ import {base44} from '@/api/base44Client';
 import CampaignPanel from '@/components/intel/CampaignPanel';
 
 const message=e=>e?.response?.data?.detail||e?.response?.data?.error||e.message||'Request failed';
-const canonicalPlatforms=values=>[...new Set((values||[]).map(x=>x==='twitter'?'twitter-ai-search':x))];
+const canonicalPlatforms=values=>[...new Set((Array.isArray(values)?values:[]).map(x=>x==='twitter'?'twitter-ai-search':x))];
 const samePlatforms=(a,b)=>JSON.stringify(canonicalPlatforms(a).sort())===JSON.stringify(canonicalPlatforms(b).sort());
 const platformNames={'twitter-ai-search':'X',twitter:'X',online_news:'Online news',instagram:'Instagram',facebook:'Facebook',youtube:'YouTube',tiktok:'TikTok',threads:'Threads',reddit:'Reddit'};
 function CoverageForm({project,supported,onSave,onCancel,busy}){
@@ -23,22 +23,23 @@ function CoverageForm({project,supported,onSave,onCancel,busy}){
 const stateLabels={NOT_LINKED:'Not set up',READY:'Ready to collect',PAUSED:'Paused',KEYWORDS_STALE:'Keywords need synchronization',CANDIDATE_INACTIVE:'Candidate inactive',ASSOCIATION_REVIEW_REQUIRED:'Association needs review'};
 export default function CandidateProjectPanel({person,canManage,refreshKey,onCollected}){
  const id=String(person.id),[view,setView]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- const [choice,setChoice]=useState(''),[editingCoverage,setEditingCoverage]=useState(false),[preview,setPreview]=useState(null),[previewPlatforms,setPreviewPlatforms]=useState([]);
- useEffect(()=>{let active=true;setView(null);setError('');setChoice('');setEditingCoverage(false);setPreview(null);setPreviewPlatforms([]);
+ const [choice,setChoice]=useState(''),[editingCoverage,setEditingCoverage]=useState(false),[preview,setPreview]=useState(null),[previewPlatforms,setPreviewPlatforms]=useState([]),[confirmedPlatforms,setConfirmedPlatforms]=useState(null);
+ useEffect(()=>{let active=true;setView(null);setError('');setChoice('');setEditingCoverage(false);setPreview(null);setPreviewPlatforms([]);setConfirmedPlatforms(null);
   registry('candidateProjectStatus',{},id).then(r=>{if(active)setView(r)}).catch(e=>{if(active)setError(message(e))});
   return()=>{active=false}
  },[id,refreshKey,person.name,person.status,JSON.stringify(person.candidate_aliases||[])]);
  async function run(action,data){
   setBusy(true);setError('');
-  try{const next=await registry(action,data,id);setView(next);setChoice('');if(action==='createCandidateProject'||action==='linkCandidateProject'){setPreview(null);setPreviewPlatforms([])}}catch(e){setError(message(e))}finally{setBusy(false)}
+  try{const next=await registry(action,data,id);setView(next);setChoice('');if(action==='createCandidateProject'||action==='linkCandidateProject'){setPreview(null);setPreviewPlatforms([]);setConfirmedPlatforms(null)}}catch(e){setError(message(e))}finally{setBusy(false)}
  }
  async function previewSetup(platforms=[]){
   const requested=canonicalPlatforms(platforms);
-  setBusy(true);setError('');
+  setBusy(true);setError('');setConfirmedPlatforms(null);
   try{
    const next=await registry('candidateProjectSetupPreview',{platforms:requested},id);
    setPreview(next);
-   if(!samePlatforms(requested,next.platforms))throw new Error('Server preview did not confirm your selected platforms. No collection was started.');
+   if(!Array.isArray(next.platforms)||!samePlatforms(requested,next.platforms))throw new Error('Server preview did not confirm your selected platforms. No collection was started.');
+   setConfirmedPlatforms(canonicalPlatforms(next.platforms));
   }catch(e){setError(message(e))}finally{setBusy(false)}
  }
  async function lifecycle(action,data){
@@ -51,14 +52,19 @@ export default function CandidateProjectPanel({person,canManage,refreshKey,onCol
  const keywords=view?.approved_keywords||[person.name,...(person.candidate_aliases||[])];
  const manage=canManage&&view?.can_manage;
  const setupNew=view?.available&&state==='NOT_LINKED'&&manage&&!(view.equivalent_projects||[]).length;
- const previewConfirmed=Boolean(preview?.plan_fingerprint&&previewPlatforms.length&&samePlatforms(previewPlatforms,preview.platforms));
+ const selectionConfirmed=Boolean(confirmedPlatforms&&previewPlatforms.length&&samePlatforms(previewPlatforms,confirmedPlatforms));
+ const previewConfirmed=Boolean(preview?.plan_fingerprint&&selectionConfirmed);
+ function selectPreviewPlatform(platform,checked){
+  setConfirmedPlatforms(null);
+  setPreviewPlatforms(previous=>checked?canonicalPlatforms([...previous,platform]):previous.filter(x=>x!==platform));
+ }
  return <section className="rounded-xl border-2 border-[#e1b9ba] bg-white p-4 sm:p-5 space-y-4" aria-label="Candidate Listening">
   <div className="flex items-start gap-3"><span className="rounded-lg bg-[#faebea] p-3 text-[#a52a2f]"><Radio size={23} aria-hidden="true"/></span><div className="flex-1"><h3 className="text-lg font-bold text-[#152c47]">Candidate Listening</h3><p className="text-sm text-slate-600">Find new public conversations about this candidate using approved names and nicknames, including ordinary activities. Review the collection cost before starting.</p></div></div>
   <div className="rounded-lg bg-slate-50 p-3"><p className="text-sm font-semibold">Approved collection keywords (OR)</p><div className="flex flex-wrap gap-1 mt-2">{keywords.filter(Boolean).map(x=><span key={x} data-i18n-exempt className="rounded border bg-white px-2 py-1 text-xs">{x}</span>)}</div><p className="mt-2 text-xs text-slate-600">Managed in Monitoring Settings. Opening this page and saving names never starts a paid search.</p></div>
   {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
   {!view&&!error&&<p role="status" className="text-xs">Loading monitoring status…</p>}
   {view?.available===false&&<div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><strong>New collection not yet enabled</strong><p className="mt-1">Candidate Listening is awaiting administrator activation. You can still browse all saved related posts below at no additional collection cost.</p><button type="button" className="intel-ghost mt-2" disabled={busy} onClick={()=>previewSetup(previewPlatforms)}>Preview candidate listening setup (no collection)</button></div>}
-  {(view?.available===false||setupNew)&&preview&&<div className="space-y-2 rounded-lg border p-3 text-sm"><strong>{setupNew?'Review collection plan':'Read-only collection plan'}</strong><p>Existing Prism Discover engine · OR across approved names · no collection or project created.</p><p>Scope: {[preview.scope?.province,preview.scope?.regency_city].filter(Boolean).join(' / ')||'Nationwide'}</p><fieldset><legend>Preview platforms</legend><div className="flex flex-wrap gap-2">{canonicalPlatforms(preview.supported_platforms).map(x=><label key={x} className="flex items-center gap-1"><input type="checkbox" checked={previewPlatforms.includes(x)} disabled={busy} onChange={e=>setPreviewPlatforms(v=>e.target.checked?[...v,x]:v.filter(y=>y!==x))}/>{platformNames[x]||x}</label>)}</div></fieldset><p>Selected platforms: {previewPlatforms.map(x=>platformNames[x]||x).join(', ')||'None'}</p><button className="intel-ghost" disabled={busy||!previewPlatforms.length} type="button" onClick={e=>{e.preventDefault();e.stopPropagation();previewSetup([...previewPlatforms])}}>{busy?'Refreshing preview…':'Refresh plan preview'}</button><p role="status">{busy?'Checking selected platforms…':samePlatforms(previewPlatforms,preview.platforms)&&previewPlatforms.length?'Preview confirmed: '+canonicalPlatforms(preview.platforms).map(x=>platformNames[x]||x).join(', '):'Selection not yet confirmed by server.'}</p>{preview.equivalent_projects?.length>0&&<div><strong>Existing equivalent Projects</strong>{preview.equivalent_projects.map(x=><p key={x.id}>{x.name}{x.can_link?' (eligible for later linking)':' (owner approval needed)'}</p>)}</div>}<p className="text-xs text-slate-600">{setupNew?'Creating a draft does not authorize or schedule collection.':'Activation requires coordinated writer compatibility. Preview does not authorize or schedule collection.'}</p>{setupNew&&<button type="button" className="intel-button" disabled={busy||!previewConfirmed} onClick={()=>{if(window.confirm('Create the reviewed Candidate Listening draft? No collection will run.'))run('createCandidateProject',{confirmed:true,platforms:canonicalPlatforms(previewPlatforms),plan_fingerprint:preview.plan_fingerprint})}}>Create reviewed listening plan</button>}</div>}
+  {(view?.available===false||setupNew)&&preview&&<div className="space-y-2 rounded-lg border p-3 text-sm"><strong>{setupNew?'Review collection plan':'Read-only collection plan'}</strong><p>Existing Prism Discover engine · OR across approved names · no collection or project created.</p><p>Scope: {[preview.scope?.province,preview.scope?.regency_city].filter(Boolean).join(' / ')||'Nationwide'}</p><fieldset><legend>Preview platforms</legend><div className="flex flex-wrap gap-2">{canonicalPlatforms(preview.supported_platforms).map(x=><label key={x} className="flex items-center gap-1"><input type="checkbox" checked={previewPlatforms.includes(x)} disabled={busy} onChange={e=>selectPreviewPlatform(x,e.currentTarget.checked)}/>{platformNames[x]||x}</label>)}</div></fieldset><p>Selected platforms: {previewPlatforms.map(x=>platformNames[x]||x).join(', ')||'None'}</p><button className="intel-ghost" disabled={busy||!previewPlatforms.length} type="button" onClick={e=>{e.preventDefault();e.stopPropagation();previewSetup([...previewPlatforms])}}>{busy?'Refreshing preview…':'Refresh plan preview'}</button><p role="status" data-testid="candidate-plan-confirmation" data-confirmed={selectionConfirmed?'true':'false'} data-i18n-exempt>{busy?'Checking selected platforms…':selectionConfirmed?'Preview confirmed: '+confirmedPlatforms.map(x=>platformNames[x]||x).join(', '):'Selection not yet confirmed by server.'}</p>{preview.equivalent_projects?.length>0&&<div><strong>Existing equivalent Projects</strong>{preview.equivalent_projects.map(x=><p key={x.id}>{x.name}{x.can_link?' (eligible for later linking)':' (owner approval needed)'}</p>)}</div>}<p className="text-xs text-slate-600">{setupNew?'Creating a draft does not authorize or schedule collection.':'Activation requires coordinated writer compatibility. Preview does not authorize or schedule collection.'}</p>{setupNew&&<button type="button" className="intel-button" disabled={busy||!previewConfirmed} onClick={()=>{if(window.confirm('Create the reviewed Candidate Listening draft? No collection will run.'))run('createCandidateProject',{confirmed:true,platforms:canonicalPlatforms(previewPlatforms),plan_fingerprint:preview.plan_fingerprint})}}>Create reviewed listening plan</button>}</div>}
   {view?.available&&<>
    <p className="text-sm">Status: <strong>{stateLabels[state]||state?.replaceAll('_',' ').toLowerCase()}</strong></p>
    {project?<div className="space-y-3"><p className="text-xs text-slate-600">Linked collection plan: <span data-i18n-exempt>{project.name}</span></p>

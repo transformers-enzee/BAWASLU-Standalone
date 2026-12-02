@@ -205,9 +205,13 @@ test('Dev1: disabled Candidate Listening preview confirms actual selected platfo
  await panel.getByRole('checkbox',{name:'X',exact:true}).check();
  await panel.getByRole('checkbox',{name:'Instagram',exact:true}).check();
  await expect(panel.getByText('Selection not yet confirmed by server.')).toBeVisible();
+ await expect(panel.getByRole('checkbox',{name:'X',exact:true})).toBeChecked();
+ await expect(panel.getByRole('checkbox',{name:'Instagram',exact:true})).toBeChecked();
+ await expect(panel.getByText('Selected platforms: X, Instagram',{exact:true})).toBeVisible();
  await panel.getByRole('button',{name:'Refresh plan preview'}).click();
- await expect(panel.getByText('Preview confirmed: X, Instagram')).toBeVisible();
- expect(calls.at(-1)).toEqual(['twitter-ai-search','instagram']);
+ await expect.poll(()=>calls.at(-1),{message:'Refresh must submit both selected platform identifiers'}).toEqual(['twitter-ai-search','instagram']);
+ await expect(panel.getByTestId('candidate-plan-confirmation')).toHaveAttribute('data-confirmed','true');
+ await expect(panel.getByTestId('candidate-plan-confirmation')).toHaveText('Preview confirmed: X, Instagram');
 });
 
 

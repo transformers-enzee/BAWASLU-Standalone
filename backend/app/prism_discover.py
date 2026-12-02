@@ -539,8 +539,9 @@ def action(db,p,verb,data,cid):
             db.commit()
             return {'quarantined':True,'run_id':run.id,'paid_provider_called':False}
         if (data or {}).get('continuation') in ('preview','start'):
-            from .candidate_projects_v13 import guard_collection
+            from .candidate_projects_v13 import guard_collection,require_collection_binding
             guard_collection(db,c,p)
+            require_collection_binding(db,c,meta)
             from .prism_continuation_v13 import continuation_plan,signature,queue_continuation
             if not meta.get('full_collection') or run.status not in ('COMPLETED','PARTIAL','FAILED') or meta.get('query_revision')!=snapshot_signature(search_snapshot(c)):
                 raise ValueError('Continuation requires a settled production run and unchanged project configuration')
@@ -579,8 +580,9 @@ def action(db,p,verb,data,cid):
         if not c or not allowed(p,c) or c.status!='DRAFT':
             raise ValueError('Campaign unavailable for collection')
         ensure_no_active_collection(db,c.id)
-    from .candidate_projects_v13 import guard_collection
+    from .candidate_projects_v13 import guard_collection,collection_binding
     guard_collection(db,c,p)
+    binding=collection_binding(db,c)
     search=decode_project_query(c.primary_keywords_json)
     production=(data or {}).get('production_collection') is True
     dev_cap=validate_development_cap((data or {}).get('development_credit_cap'),production)
@@ -590,6 +592,7 @@ def action(db,p,verb,data,cid):
     if verb=='campaignDiscoverStart' and production and development_credit_options() and dev_cap is None and dev_mode!='FULL':
         raise ValueError('Explicitly preview and confirm the full development allowance before starting')
     params,sig=body_for(db,c,(data or {}).get('max_credits'),(data or {}).get('platform_mode'),(data or {}).get('retrieval_strategy'),production,(data or {}).get('search_pages'),dev_cap)
+    if binding is not None:sig=snapshot_signature({'collection_signature':sig,'candidate_collection_binding':binding})
     last=latest_collection_outcome(db,c,params)
     from .legacy_collection_guard import view as legacy_view
     legacy_batch=legacy_view(db,c)
@@ -666,6 +669,7 @@ def action(db,p,verb,data,cid):
     run=SocialListeningRun(provider='SOCIALCRAWL_PRISM',executed_by=str(p.get('id') or ''),
             query_json=json.dumps({'body':params,'signature':sig,'plan_signature':plan_signature,
                                   'search_snapshot':snapshot,'query_revision':snapshot_signature(snapshot),'campaign_id':c.id,
+                                  **({'candidate_collection_binding':binding} if binding is not None else {}),
                                   'full_collection':production,'development_credit_cap':dev_cap,
                                   'worker_heartbeat_at':datetime.now(timezone.utc).isoformat(),
                                   'prior_collection_acknowledged':bool((data or {}).get('acknowledge_prior_collection')),

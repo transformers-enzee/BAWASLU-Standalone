@@ -198,6 +198,33 @@ class CandidateProjectsTests(unittest.TestCase):
             self.assertEqual(result['project']['revision'],5)
             provider.assert_not_called()
 
+    def test_collection_binding_invalidated_by_lifecycle_revision(self):
+        from app.candidate_projects_v13 import collection_binding,require_collection_binding
+        initial=self.create()
+        c=self.db.get(MonitoringCampaign,int(initial['project']['id']))
+        binding=collection_binding(self.db,c)
+        self.assertEqual(binding,{'watchlist_id':str(self.w.id),'revision':1})
+        meta={'candidate_collection_binding':binding}
+        self.assertEqual(require_collection_binding(self.db,c,meta),binding)
+        with self.assertRaises(ValueError):require_collection_binding(self.db,c,{})
+        self.action('pauseCandidateProject',{'confirmed':True,'expected_revision':1})
+        self.action('resumeCandidateProject',{'confirmed':True,'expected_revision':2})
+        with self.assertRaises(ValueError):require_collection_binding(self.db,c,meta)
+        fresh=collection_binding(self.db,c)
+        self.assertEqual(fresh['revision'],3)
+        require_collection_binding(self.db,c,{'candidate_collection_binding':fresh})
+
+    def test_malformed_linked_configuration_remains_visible_and_blocks_collection(self):
+        initial=self.create()
+        c=self.db.get(MonitoringCampaign,int(initial['project']['id']))
+        c.platforms_json='invalid json';self.db.commit()
+        status=self.action('candidateProjectStatus')
+        self.assertEqual(status['state'],'PLATFORM_REVIEW_REQUIRED')
+        self.assertEqual(status['project']['platforms'],[])
+        with self.assertRaises(ValueError):guard_collection(self.db,c,self.p)
+        campaign_action(self.db,self.p,'updateCampaign',{'platforms':['youtube']},str(c.id))
+        self.assertEqual(self.action('candidateProjectStatus')['state'],'READY')
+
     def test_ordinary_project_update_does_not_create_candidate_association(self):
         c=MonitoringCampaign(name='Ordinary monitoring',created_by='1',province='Jawa Barat',
             status='DRAFT',primary_keywords_json='["Topic"]',platforms_json='["instagram"]')

@@ -58,10 +58,12 @@ def state(c,w,link):
     try:
         if not compatible_keywords(c,terms_for(w)) or c.description!=context_for(w):
             return 'KEYWORDS_STALE'
+    except (ValueError,TypeError):return 'KEYWORDS_STALE'
+    try:
         from .prism_discover import MAPPING
         platforms=json.loads(c.platforms_json or '[]')
         if not isinstance(platforms,list) or not platforms or any(not isinstance(x,str) or x not in MAPPING for x in platforms):return 'PLATFORM_REVIEW_REQUIRED'
-    except (ValueError,TypeError):return 'KEYWORDS_STALE'
+    except (ValueError,TypeError):return 'PLATFORM_REVIEW_REQUIRED'
     return 'PAUSED' if c.status=='PAUSED' else 'READY' if c.status=='DRAFT' else 'STATE_REVIEW_REQUIRED'
 
 def campaign_projection(db,c,p=None):
@@ -88,14 +90,31 @@ def guard_collection(db,c,p=None,*,legacy=False):
             raise PermissionError('Candidate monitoring authorization required')
     if legacy:raise ValueError('Use the existing Prism Discover workflow for Candidate Monitoring Projects')
 
+def collection_binding(db,c):
+    """Exact association revision for paid dispatch; ordinary projects unchanged."""
+    link=association(db,c.id)
+    if not link:return None
+    return {'watchlist_id':str(link['watchlist_id']),'revision':int(link['revision'])}
+
+
+def require_collection_binding(db,c,meta):
+    binding=collection_binding(db,c)
+    if meta.get('candidate_collection_binding')!=binding:
+        raise ValueError('Candidate association changed or collection predates revision tracking; review a new collection plan')
+    return binding
+
+
 def guard_worker(db,c,run,meta):
-    if not association(db,c.id):return
+    if not association(db,c.id):
+        require_collection_binding(db,c,meta)
+        return
     from .models import User
     from .access import profile
     from .prism_discover import search_snapshot,snapshot_signature
     user=db.get(User,int(run.executed_by)) if str(run.executed_by).isdigit() else None
     if not user:raise PermissionError('Collection principal unavailable')
     guard_collection(db,c,profile(db,user))
+    require_collection_binding(db,c,meta)
     if meta.get('query_revision')!=snapshot_signature(search_snapshot(c)):
         raise ValueError('Candidate Project configuration changed; review a new collection preview')
 
@@ -205,11 +224,19 @@ def action(db,p,verb,id,data):
                     equivalents.append({'id':str(candidate.id),'name':candidate.name,'can_link':_editable(p,candidate)})
         if link and (not c or not allowed(p,c)):
             return {'available':True,'state':'ASSOCIATION_REVIEW_REQUIRED','can_manage':False,'paid_provider_called':False}
+        # Keep historical malformed configuration inspectable so an officer
+        # can repair it without the entire status endpoint failing.
+        keywords=[];platforms=[]
+        if c:
+            try:keywords=decode_project_query(c.primary_keywords_json)['retrieval_terms']
+            except (ValueError,TypeError):pass
+            try:platforms=candidate_platforms(json.loads(c.platforms_json or '[]'))
+            except (ValueError,TypeError):pass
         return {'available':True,'can_manage':can_manage and w.status=='Active' and (not c or _editable(p,c)),
                 'state':state(c,w,link) if link else 'NOT_LINKED',
                 'project':{'id':str(c.id),'name':c.name,'status':c.status,'revision':link['revision'],
-                    'keywords':decode_project_query(c.primary_keywords_json)['retrieval_terms'],
-                    'platforms':candidate_platforms(json.loads(c.platforms_json or '[]')),'language':c.language or '',
+                    'keywords':keywords,
+                    'platforms':platforms,'language':c.language or '',
                     'date_from':c.date_from or '', 'date_to':c.date_to or ''} if c else None,
                 'supported_platforms':candidate_platforms(list(MAPPING)),
                 'approved_keywords':terms,'equivalent_projects':equivalents,'paid_provider_called':False}

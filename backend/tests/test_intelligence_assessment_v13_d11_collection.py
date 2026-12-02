@@ -37,3 +37,55 @@ class D11CollectionTests(unittest.TestCase):
                 self.assertIsNone(result['credit_limit'])
             with patch.dict('os.environ',{'BAWASLU_MANUAL_CRAWL_CREDIT_LIMIT':'5'}):
                 self.assertFalse(_manual_preflight(None,{},campaign)['can_run'])
+
+
+class EquivalentDispatchTests(unittest.TestCase):
+    def setUp(self):
+        import json
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import Session
+        from app.db import Base
+        from app.models import MonitoringCampaign, CampaignRun, SocialListeningRun
+        from app.prism_discover import search_snapshot
+        self.engine=create_engine('sqlite:///:memory:')
+        Base.metadata.create_all(self.engine)
+        self.db=Session(self.engine)
+        self.a=MonitoringCampaign(name='Fixture A',created_by='1',status='DRAFT',province='Jawa Barat')
+        self.b=MonitoringCampaign(name='Fixture B',created_by='1',status='DRAFT',province='Jawa Barat')
+        self.db.add_all([self.a,self.b]);self.db.flush()
+        self.body={'groups':[{'id':'fixture','keywords':['sample topic'],'context':'fixture'}],
+                   'platforms':['instagram'],'period':'30d','limit':5000,'max_credits':60}
+        self.meta={'body':self.body,'search_snapshot':search_snapshot(self.a),'full_collection':True}
+        self.run=SocialListeningRun(provider='SOCIALCRAWL_PRISM',status='QUEUED',query_json=json.dumps(self.meta))
+        self.db.add(self.run);self.db.flush()
+        self.db.add(CampaignRun(campaign_id=self.a.id,social_listening_run_id=self.run.id,triggered_by='PRISM_DISCOVER'))
+        self.db.commit()
+    def tearDown(self):
+        self.db.close();self.engine.dispose()
+    def check(self,body=None,production=True,cap=None):
+        from app.prism_discover import assert_no_equivalent_active_collection
+        return assert_no_equivalent_active_collection(self.db,self.b,body or self.body,production,cap)
+    def test_same_plan_blocks_without_provider(self):
+        with patch('app.prism_discover.call') as provider:
+            with self.assertRaisesRegex(ValueError,'equivalent collection'):
+                self.check({**self.body,'max_credits':80})
+            self.run.status='RUNNING';self.db.flush()
+            with self.assertRaises(ValueError):self.check()
+            self.run.status='COMPLETED';self.db.flush()
+            self.check()
+            provider.assert_not_called()
+    def test_different_coverage_or_scope_is_not_equivalence(self):
+        self.check({**self.body,'platforms':['youtube']})
+        self.check({**self.body,'since_watermark':'different'})
+        self.check({**self.body,'period':'7d'})
+        self.check({**self.body,'groups':[{'id':'fixture','keywords':['sample topic','another topic'],'context':'fixture'}]})
+        self.check(production=False,cap=None)
+        self.check(cap=60)
+        self.b.province='Jawa Timur';self.db.flush()
+        self.check()
+    def test_explicit_cap_is_preserved(self):
+        import json
+        self.meta['development_credit_cap']=60
+        self.run.query_json=json.dumps(self.meta);self.db.flush()
+        with self.assertRaises(ValueError):self.check(cap=60)
+        self.check({**self.body,'max_credits':80},cap=60)

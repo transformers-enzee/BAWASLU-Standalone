@@ -67,6 +67,45 @@ def ensure_no_active_collection(db,cid,exclude_run_id=None):
     if active:raise ValueError('Discover or legacy collection run already active; review its status before changing this project')
 
 
+def equivalent_dispatch_body(body,production,development_cap):
+    """Compare the actual provider plan, not a shared keyword alone."""
+    if not isinstance(body,dict) or not body.get('groups') or not body.get('platforms'):
+        return None
+    result=dict(body)
+    # For uncapped production only, the stored maximum is a refreshed
+    # provider estimate, not an officer-selected collection constraint.
+    if production and development_cap is None:
+        result.pop('max_credits',None)
+    return result
+
+
+def assert_no_equivalent_active_collection(db,c,params,production,development_cap):
+    """Fence exact concurrent dispatch across Projects under the budget lock.
+
+    No evidence is copied and no other Project identifiers are disclosed.
+    Partial keyword/date overlap is deliberately not treated as equivalence.
+    """
+    requested=equivalent_dispatch_body(params,production,development_cap)
+    if requested is None:return
+    snapshot=search_snapshot(c)
+    q=(db.query(SocialListeningRun).join(CampaignRun,
+        CampaignRun.social_listening_run_id==SocialListeningRun.id)
+        .filter(CampaignRun.campaign_id!=c.id,
+                SocialListeningRun.provider=='SOCIALCRAWL_PRISM',
+                SocialListeningRun.status.in_(['QUEUED','RUNNING'])))
+    for run in q.yield_per(100):
+        meta=collection_budget.meta_for(run)
+        previous=meta.get('search_snapshot')
+        if not isinstance(previous,dict) or meta.get('local_reuse') or meta.get('recovery_only'):
+            continue
+        if any((previous.get(k) or '')!=(snapshot.get(k) or '') for k in ('province','regency_city')):
+            continue
+        if bool(meta.get('full_collection'))!=production or meta.get('development_credit_cap')!=development_cap:
+            continue
+        if equivalent_dispatch_body(meta.get('body'),production,development_cap)==requested:
+            raise ValueError('An equivalent collection is already in progress in this monitoring scope. Review its outcome before starting another paid collection.')
+
+
 def development_credit_options():
     return os.getenv('BAWASLU_DEV1_QA_CREDIT_OPTIONS','').strip()=='1'
 
@@ -596,6 +635,7 @@ def action(db,p,verb,data,cid):
             raise ValueError('Provider credit estimate changed or was not confirmed; refresh the free preview before starting')
         params['max_credits']=allowance
     collection_budget.lock(db)
+    assert_no_equivalent_active_collection(db,c,params,production,dev_cap)
     collection_budget.assert_capacity(db,params['limit'])
     snapshot=search_snapshot(c)
     # Preview and stored plan identity must agree even when credit estimates change.

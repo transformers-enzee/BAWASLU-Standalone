@@ -818,6 +818,8 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
               <strong>{TITLE(x.field)}</strong>
               <p className="text-slate-600">{T('Previous','Sebelumnya')}: {compact(display(x.field,x.previous||''),180)||'—'}</p>
               <p>{T('New value','Nilai baru')}: {compact(display(x.field,x.value||''),180)||T('Unavailable','Tidak tersedia')}</p>
+              {x.correction_basis&&<p className="text-slate-500">{T('Correction basis','Dasar koreksi')}: {basisLabel(x.correction_basis)}</p>}
+              {x.field_reason&&<p className="text-slate-500">{T('Officer note','Catatan petugas')}: {x.field_reason}</p>}
               {x.verification&&<span className="text-slate-500">{x.verification}</span>}
             </div>)}
             {h.reason&&<p className="text-slate-500">{T('Basis','Dasar')}: {h.reason}</p>}

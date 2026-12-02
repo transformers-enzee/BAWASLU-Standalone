@@ -54,27 +54,9 @@ def run_fence(run,meta):
     return None
 
 def schedule_status(db,actor,watch,*,now=None):
-    from .watchlist_independent import names_for
-    now=now or datetime.utcnow()
-    try:policy=parse_policies(os.getenv('BAWASLU_WATCHLIST_RELATED_POLICIES')).get(watch.id)
-    except ValueError:return {'state':'INVALID_ADMIN_POLICY','items':[],'automatic_dispatch':False}
-    if not policy:return {'state':'MANUAL_ONLY','items':[],'automatic_dispatch':False}
-    names={literal_name(n):n for n in names_for(watch)}
-    if any(key not in names for key in policy['aliases']):
-        return {'state':'ALIAS_REVIEW_REQUIRED','items':[],'automatic_dispatch':False}
-    history=latest_related_runs(db,watch,actor)
-    rows=[]
-    for key in policy['aliases']:
-        previous=history.get(key)
-        due=previous[0].executed_at+timedelta(minutes=policy['interval_minutes']) if previous else now
-        fence=next((reason for variant,prior in history.items()
-                    if normalize_name(variant)==normalize_name(key)
-                    and (reason:=run_fence(*prior))),None)
-        state='INACTIVE' if watch.status!='Active' else fence or ('DUE' if due<=now else 'WAITING')
-        rows.append({'alias':names[key],'state':state,'lookback_days':policy['lookback_days'],
-                     'next_due_at':due.isoformat() if not fence else None})
-    return {'state':'PLANNED_MANUAL_CONFIRMATION','interval_minutes':policy['interval_minutes'],
-            'items':rows,'automatic_dispatch':False}
+    # Compatibility response for old clients; never use the historical plan.
+    return {'state':'SAVED_EVIDENCE_ONLY','items':[],'automatic_dispatch':False,
+            'paid_provider_called':False,'additional_collection_credits':0}
 
 def related_fence(db,actor,watch,alias):
     history=latest_related_runs(db,watch,actor)

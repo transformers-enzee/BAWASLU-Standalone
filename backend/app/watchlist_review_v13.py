@@ -34,20 +34,13 @@ def policy_latest(db,w):
 
 def policy_payload(w,data):
     if not isinstance(data,dict):raise ValueError('Invalid policy')
-    own=data.get('own_interval_minutes');related=data.get('related_interval_minutes');days=data.get('related_lookback_days')
-    aliases=data.get('aliases');enabled=data.get('enabled')
+    own=data.get('own_interval_minutes');enabled=data.get('enabled')
     if type(enabled) is not bool:raise ValueError('Explicit monitoring preference required')
     if own is not None and (type(own) is not int or not 15<=own<=1440):raise ValueError('Account interval must be 15–1440 minutes or manual only')
-    if related is not None and (type(related) is not int or not 60<=related<=10080):raise ValueError('Related interval must be 60–10080 minutes or manual only')
-    if type(days) is not int or not 1<=days<=365:raise ValueError('Lookback must be 1–365 days')
-    if not isinstance(aliases,list) or len(aliases)>31 or any(not valid_alias(x) for x in aliases):raise ValueError('Select registered names')
-    registered={literal_name(x):x for x in names_for(w)}
-    keys=list(dict.fromkeys(literal_name(x) for x in aliases))
-    if not set(keys)<=registered.keys():raise ValueError('Selected name is no longer registered')
-    if related is not None and not keys:raise ValueError('Select at least one name for related monitoring')
-    if enabled and own is None and related is None:raise ValueError('Select a monitoring interval')
-    return {'enabled':enabled,'own_interval_minutes':own,'related_interval_minutes':related,
-            'related_lookback_days':days,'aliases':[registered[key] for key in keys]}
+    if data.get('related_interval_minutes') is not None or data.get('aliases'):
+        raise ValueError('Related posts use saved evidence only; paid related scheduling is disabled')
+    if enabled and own is None:raise ValueError('Select an account monitoring interval')
+    return {'enabled':enabled,'own_interval_minutes':own}
 
 def policy_view(db,actor,id,data=None,save=False):
     w=authorized_candidate(db,actor,id,manage=save)
@@ -79,12 +72,13 @@ def policy_view(db,actor,id,data=None,save=False):
         if inserted!=1:raise ValueError('Monitoring policy changed; reload before saving')
         db.commit()
         revision+=1
-    else:payload=json.loads(row['policy_json']) if row else {'enabled':False,'own_interval_minutes':None,
-            'related_interval_minutes':None,'related_lookback_days':7,'aliases':[]}
-    current={literal_name(x) for x in names_for(w)}
-    stale=any(literal_name(x) not in current for x in payload['aliases'])
-    return {'available':True,'revision':revision,'policy':payload,'state':'ALIAS_REVIEW_REQUIRED' if stale else 'DRAFT_ONLY',
-            'automatic_dispatch':False,'spending_authorized':False}
+    else:
+        old=json.loads(row['policy_json']) if row else {}
+        own=old.get('own_interval_minutes')
+        # Historical policy drafts are preserved, never activate a related schedule.
+        payload={'enabled':old.get('enabled') is True and own is not None,'own_interval_minutes':own}
+    return {'available':True,'revision':revision,'policy':payload,'state':'DRAFT_ONLY',
+            'automatic_dispatch':False,'spending_authorized':False,'related_source':'AUTHORIZED_SAVED_EVIDENCE_ONLY'}
 
 def assessment_scope(w,actor):return f"watchlist:{w.id}:actor:{actor['id']}"
 

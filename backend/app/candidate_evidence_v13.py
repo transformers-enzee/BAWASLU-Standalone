@@ -30,7 +30,7 @@ def load_independent_watchlist_evidence(db,actor,watchlist_id,result_id):
     from .access import allowed,has
     from .models import WatchlistItem,SourceAccount,SocialListeningResult,WatchlistAccountEvidence
     from .candidate_identity_v13 import CandidateResolver
-    from .watchlist_independent import authorized_candidate,scoped_source,names_for
+    from .watchlist_independent import authorized_candidate,scoped_source,names_for,saved_candidate_leads
     from .watchlist_independent_contract import relation
     from .watchlist_auto import identity
     from .watchlist_coverage_v13 import scope_key
@@ -59,6 +59,7 @@ def load_independent_watchlist_evidence(db,actor,watchlist_id,result_id):
         rows.append({'id':cid,'name':w.name,'aliases':names_for(w),'channels':channels,
                      'participations':participations_for(official,cid,w.name)})
     role=relation(item,selected_accounts,names_for(watch))
+    if not role and item.id in saved_candidate_leads(db,actor,watch,names_for(watch),item.id):role='THIRD_PARTY_MENTION'
     if not role:raise PermissionError('Evidence is not associated with this profile')
     if not (item.text_content or '').strip():raise ValueError('Source text unavailable')
     resolver=CandidateResolver(rows,require_literal_alias=True)

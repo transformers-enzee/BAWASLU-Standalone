@@ -93,26 +93,23 @@ test('Dev1: refused full preview keeps capped preview available',async({page})=>
 });
 
 
-test('Dev1: multiple approved aliases, free preview and stale feed isolation',async({page})=>{
+test('Dev1: multiple approved aliases, saved-only related feed and stale feed isolation',async({page})=>{
  const person={id:90101,name:'Fixture Candidate',type:'Candidate',status:'Active',priority:'Medium',candidate_aliases:['Fixture Nickname','Fixture Other']};
- const previewCalls=[];let releaseRelated;
+ const calls=[];let releaseRelated;
  const pendingRelated=new Promise(resolve=>{releaseRelated=resolve});
  await page.route('**/api/functions/registry',async route=>{
   const req=route.request().postDataJSON();
   if(req.action==='list')return route.fulfill({json:{items:[person],accounts:[],relationships:[],sources:[],categories:[]}});
   if(req.action==='watchlistSyncStatus')return route.fulfill({json:{accounts:[],manual_fetch_available:false}});
-  if(req.action==='watchlistRelatedSchedule')return route.fulfill({json:{state:'MANUAL_ONLY',items:[]}});
+  calls.push(req);
+  if(['watchlistPolicyDraft','watchlistAliasReview'].includes(req.action))return route.fulfill({json:{available:false}});
+  if(['previewWatchlistRelatedSearch','runWatchlistRelatedSearch','watchlistRelatedSchedule'].includes(req.action))throw new Error('Related-post provider operations prohibited');
   if(req.action==='independentWatchlistFeed'){
    const rel=req.data.relation;
    if(rel==='THIRD_PARTY_MENTION')await pendingRelated;
    const posts=rel==='OWN_POST'?[{id:'own',relation:rel,text:'Fixture own post'}]:rel==='THIRD_PARTY_MENTION'?[{id:'related',relation:rel,text:'Fixture third party post'}]:[];
-   try{return await route.fulfill({json:{watchlist_id:String(person.id),page:req.data.page,relation:rel,total:posts.length,own_posts:1,related_posts:1,posts}})}catch{return}
+   try{return await route.fulfill({json:{watchlist_id:String(person.id),page:req.data.page,relation:rel,related_lookback_days:req.data.related_lookback_days,total:posts.length,own_posts:1,related_posts:1,posts}})}catch{return}
   }
-  if(req.action==='previewWatchlistRelatedSearch'){
-   previewCalls.push(req.data.alias);
-   return route.fulfill({json:{alias:req.data.alias,estimated_credits:20,preview_key:req.data.alias,lookback_days:7}})
-  }
-  if(req.action==='runWatchlistRelatedSearch')throw new Error('No paid search permitted in UI regression');
   return route.continue()
  });
  await page.goto('/watchlist?person=90101');
@@ -122,12 +119,11 @@ test('Dev1: multiple approved aliases, free preview and stale feed isolation',as
  await page.getByRole('button',{name:'Add nickname',exact:true}).click();
  await expect(page.getByRole('button',{name:'Remove nickname New nickname'})).toBeVisible();
  await page.getByRole('button',{name:'Posts about them',exact:true}).click();
- await page.getByRole('button',{name:'Select all names'}).click();
- await page.getByRole('button',{name:'Review collection cost'}).click();
- await expect(page.getByText('Estimated provider credits: 60 · 3 separate search(es) · 7 days.')).toBeVisible();
- expect(previewCalls).toEqual(['Fixture Candidate','Fixture Nickname','Fixture Other']);
- await page.getByRole('button',{name:'Cancel preview'}).click();
+ await expect(page.getByText(/No additional Social Listening API credits are used/)).toBeVisible();
+ await expect(page.getByRole('button',{name:'Review collection cost'})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Confirm paid search'})).toHaveCount(0);
+ await page.getByLabel('Publication date').selectOption('7');
+ await expect.poll(()=>calls.some(x=>x.action==='independentWatchlistFeed'&&x.data.related_lookback_days===7)).toBe(true);
  await page.getByRole('button',{name:'Posts from their accounts',exact:true}).click();
  await expect(page.getByText('Fixture own post')).toBeVisible();
  const feed=page.getByTestId('watchlist-post-feed');
@@ -143,4 +139,5 @@ test('Dev1: multiple approved aliases, free preview and stale feed isolation',as
  await expect(feed.getByRole('heading',{name:'Posts from their accounts',exact:true})).toBeVisible();
  await expect(feed.getByText('Fixture own post')).toBeVisible();
  await expect(feed.getByText('Fixture third party post')).toHaveCount(0);
+ expect(calls.some(x=>['previewWatchlistRelatedSearch','runWatchlistRelatedSearch','watchlistRelatedSchedule'].includes(x.action))).toBe(false);
 });

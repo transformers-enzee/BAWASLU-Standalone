@@ -63,24 +63,14 @@ class IndependentDatabaseTests(unittest.TestCase):
         self.assertEqual(self.action('independentWatchlistFeed',{'relation':'THIRD_PARTY_MENTION'})['posts'][0]['id'],str(related))
         self.assertEqual(self.action('independentWatchlistFeed',{'relation':'OWN_POST'})['total'],1)
         with self.assertRaises(PermissionError):self.action('independentWatchlistFeed',id=self.other.id)
-    def test_cost_confirmation_and_actor_binding(self):
-        with patch('app.socialcrawl.execute_search') as provider:
-            preview=self.action('previewWatchlistRelatedSearch',{'alias':'Example'})
+    def test_related_paid_routes_blocked_even_with_old_confirmation(self):
+        with patch('app.socialcrawl.search_preflight') as preview,patch('app.socialcrawl.execute_search') as provider:
+            for action in ('previewWatchlistRelatedSearch','runWatchlistRelatedSearch'):
+                with self.assertRaisesRegex(ValueError,'disabled'):
+                    self.action(action,{'alias':'Example','confirmed':True,'preview_key':'old'})
+                with self.assertRaises(PermissionError):self.action(action,id=self.other.id)
+            preview.assert_not_called()
             provider.assert_not_called()
-            with self.assertRaises(PermissionError):
-                self.action('previewWatchlistRelatedSearch',{'alias':'Example'},p=actor(manage=False))
-            with self.assertRaises(ValueError):
-                self.action('runWatchlistRelatedSearch',{'alias':'Unapproved','confirmed':True,'preview_key':preview['preview_key']})
-            with self.assertRaises(ValueError):
-                self.action('runWatchlistRelatedSearch',{'alias':'Example','confirmed':True,'preview_key':preview['preview_key']},p=actor(id='2'))
-            with self.assertRaises(ValueError):
-                self.action('runWatchlistRelatedSearch',{'alias':'Example','preview_key':preview['preview_key']})
-            provider.assert_not_called()
-            provider.return_value={'run':{'id':'fixture','credits_used':2},'results':[]}
-            result=self.action('runWatchlistRelatedSearch',{'alias':'Example','confirmed':True,'preview_key':preview['preview_key']})
-            self.assertEqual(result['credits_used'],2)
-            provider.assert_called_once()
-            self.assertNotIn('campaign_id',provider.call_args.args[2])
 
     def test_independent_assessment_adapter_has_no_campaign_dependency(self):
         from app.candidate_evidence_v13 import load_independent_watchlist_evidence
@@ -118,15 +108,24 @@ class IndependentDatabaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.action('updateAccount',{'platform':'instagram','url':'https://instagram.com/different','handle':'different'},id=int(saved['id']))
 
-    def test_related_period_is_bound_to_preview(self):
+    def test_saved_date_filter_and_all_date_counts(self):
+        from datetime import datetime,timezone,timedelta
+        recent=self.source('Jawa Barat','Example Person recent','news','https://instagram.com/p/date1')
+        older=self.source('Jawa Barat','Example Person older','news','https://instagram.com/p/date2')
+        unknown=self.source('Jawa Barat','Example Person unknown','news','https://instagram.com/p/date3')
+        today=datetime.now(timezone.utc).date()
+        self.db.get(SocialListeningResult,recent).published_at=today.isoformat()
+        self.db.get(SocialListeningResult,older).published_at=(today-timedelta(days=60)).isoformat()
+        self.db.commit()
         with patch('app.socialcrawl.execute_search') as provider:
-            preview=self.action('previewWatchlistRelatedSearch',{'alias':'Example','lookback_days':30})
-            self.assertEqual(preview['lookback_days'],30)
-            self.assertEqual(preview['requested_result_limit'],200)
-            with self.assertRaises(ValueError):
-                self.action('runWatchlistRelatedSearch',{'alias':'Example','lookback_days':7,'confirmed':True,'preview_key':preview['preview_key']})
-            with self.assertRaises(ValueError):
-                self.action('previewWatchlistRelatedSearch',{'alias':'Example','lookback_days':366})
+            all_dates=self.action('independentWatchlistFeed',{'relation':'THIRD_PARTY_MENTION'})
+            self.assertEqual(all_dates['total'],3)
+            filtered=self.action('independentWatchlistFeed',{'relation':'THIRD_PARTY_MENTION','related_lookback_days':7})
+            self.assertEqual([p['id'] for p in filtered['posts']],[str(recent)])
+            self.assertEqual(filtered['related_posts'],3)
+            self.assertEqual(filtered['additional_collection_credits'],0)
+            for bad in (True,0,366,'7'):
+                with self.assertRaises(ValueError):self.action('independentWatchlistFeed',{'related_lookback_days':bad})
             provider.assert_not_called()
 
     def test_per_candidate_schedule_is_explicit_and_fail_closed(self):
@@ -185,36 +184,15 @@ class IndependentDatabaseTests(unittest.TestCase):
         self.assertEqual(feed['canonical_candidate_id'],'candidate:'+str(self.w.id))
         self.assertFalse(feed['paid_provider_called'])
 
-    def test_related_schedule_plans_due_without_provider(self):
-        from datetime import datetime,timedelta
-        from app.watchlist_related_schedule_v13 import schedule_status,parse_policies
+    def test_legacy_related_schedule_config_cannot_enable_collection(self):
         import os
-        config=json.dumps({str(self.w.id):{'interval_minutes':120,'lookback_days':7,'aliases':['Example Person','Example']}})
-        with patch.dict(os.environ,{'BAWASLU_WATCHLIST_RELATED_POLICIES':config}),patch('app.socialcrawl.execute_search') as provider:
-            initial=self.action('watchlistRelatedSchedule')
-            self.assertEqual([x['state'] for x in initial['items']],['DUE','DUE'])
-            self.assertFalse(initial['automatic_dispatch'])
-            row=SocialListeningRun(query_json=json.dumps({'province':'Jawa Barat','independent_watchlist':{'watchlist_id':str(self.w.id),'alias':'Example Person'},'legacy_collection':{'submission_uncertain':False}}),status='COMPLETED',executed_at=datetime.utcnow()-timedelta(minutes=30))
-            self.db.add(row);self.db.commit()
-            self.assertEqual(self.action('watchlistRelatedSchedule')['items'][0]['state'],'WAITING')
-            row.status='FAILED';row.query_json=json.dumps({'province':'Jawa Barat','independent_watchlist':{'watchlist_id':str(self.w.id),'alias':'Example Person'},'legacy_collection':{'submission_uncertain':True}});self.db.commit()
+        with patch.dict(os.environ,{'BAWASLU_WATCHLIST_RELATED_POLICIES':json.dumps({str(self.w.id):{'interval_minutes':60,'lookback_days':7,'aliases':['Example']}})}),patch('app.socialcrawl.execute_search') as provider:
             result=self.action('watchlistRelatedSchedule')
-            self.assertEqual(result['items'][0]['state'],'RECONCILIATION_REQUIRED')
-            preview=self.action('previewWatchlistRelatedSearch',{'alias':'Example Person'})
-            self.assertTrue(preview['collection_blocked'])
-            with self.assertRaises(ValueError):
-                self.action('runWatchlistRelatedSearch',{'alias':'Example Person','confirmed':True,'preview_key':preview['preview_key']})
+            self.assertEqual(result['state'],'SAVED_EVIDENCE_ONLY')
+            self.assertEqual(result['items'],[])
+            self.assertFalse(result['automatic_dispatch'])
             provider.assert_not_called()
-        for invalid in ({'interval_minutes':True,'lookback_days':7,'aliases':['Example']},{'interval_minutes':60,'lookback_days':0,'aliases':['Example']}):
-            with self.assertRaises(ValueError):parse_policies(json.dumps({str(self.w.id):invalid}))
-
-    def test_related_policy_rejects_removed_alias(self):
-        import os
-        config=json.dumps({str(self.w.id):{'interval_minutes':60,'lookback_days':7,'aliases':['Removed alias']}})
-        with patch.dict(os.environ,{'BAWASLU_WATCHLIST_RELATED_POLICIES':config}):
-            self.assertEqual(self.action('watchlistRelatedSchedule')['state'],'ALIAS_REVIEW_REQUIRED')
-        with self.assertRaises(PermissionError):
-            self.action('watchlistRelatedSchedule',id=self.other.id)
+        with self.assertRaises(PermissionError):self.action('watchlistRelatedSchedule',id=self.other.id)
 
     def test_watchlist_to_central_assessment_fixture_without_campaign_or_replay(self):
         from pathlib import Path
@@ -315,34 +293,40 @@ class IndependentDatabaseTests(unittest.TestCase):
         other={**base,'candidate_id':'candidate:2','canonical_name':'Other Person','position':'VICE_PRESIDENT'}
         self.assertEqual(len(load_participations(json.dumps([base,other]))),2)
 
-    def test_literal_alias_variants_are_independently_selectable(self):
+    def test_literal_alias_variants_are_saved_and_match_historical_evidence(self):
         from app.candidate_registry import aliases_for
+        source=self.source('Jawa Barat','Wowo attended a meeting.','news','https://instagram.com/p/new-alias')
+        self.assertEqual(self.action('independentWatchlistFeed',{'relation':'THIRD_PARTY_MENTION'})['total'],0)
         self.action('updateWatchlist',{'candidate_aliases':['Pak Wowo','Wowo','wowo']})
         self.assertEqual(aliases_for(self.w),['Pak Wowo','Wowo'])
         with patch('app.socialcrawl.execute_search') as provider:
-            first=self.action('previewWatchlistRelatedSearch',{'alias':'Pak Wowo'})
-            second=self.action('previewWatchlistRelatedSearch',{'alias':'Wowo'})
-            self.assertEqual(first['alias'],'Pak Wowo')
-            self.assertEqual(second['alias'],'Wowo')
-            self.assertNotEqual(first['preview_key'],second['preview_key'])
-            with self.assertRaises(ValueError):
-                self.action('runWatchlistRelatedSearch',{'alias':'Wowo','confirmed':True,'preview_key':first['preview_key']})
+            result=self.action('independentWatchlistFeed',{'relation':'THIRD_PARTY_MENTION'})
+            self.assertEqual([p['id'] for p in result['posts']],[str(source)])
+            self.assertEqual(result['posts'][0]['match_method'],'EXACT_REGISTERED_ALIAS')
             provider.assert_not_called()
-        self.action('updateWatchlist',{'candidate_aliases':['Pak Wowo']})
-        with self.assertRaises(ValueError):
-            self.action('previewWatchlistRelatedSearch',{'alias':'Wowo'})
 
-    def test_unresolved_variant_still_fences_paid_retry(self):
-        self.action('updateWatchlist',{'candidate_aliases':['Pak Wowo','Wowo']})
-        row=SocialListeningRun(query_json=json.dumps({'province':'Jawa Barat',
-            'independent_watchlist':{'watchlist_id':str(self.w.id),'alias':'Pak Wowo'},
-            'legacy_collection':{'submission_uncertain':True}}),status='FAILED')
-        self.db.add(row);self.db.commit()
-        with patch('app.socialcrawl.execute_search') as provider:
-            preview=self.action('previewWatchlistRelatedSearch',{'alias':'Wowo'})
-            self.assertTrue(preview['collection_blocked'])
-            with self.assertRaises(ValueError):
-                self.action('runWatchlistRelatedSearch',{'alias':'Wowo','confirmed':True,'preview_key':preview['preview_key']})
+    def test_saved_ai_leads_across_authorized_projects_without_name_in_text(self):
+        from app.models import MonitoringCampaign,CampaignEvidence,EvidenceAssessment
+        first=self.source('Jawa Barat','The leader attended a meeting.','news','https://instagram.com/p/context1')
+        second=self.source('Jawa Barat','He visited the community.','news','https://instagram.com/p/context2')
+        stale=self.source('Jawa Barat','A third leader spoke.','news','https://instagram.com/p/stale')
+        hidden=self.source('Jawa Barat','A private project post.','news','https://instagram.com/p/hidden-project')
+        campaigns=[MonitoringCampaign(name='Fixture '+str(j),province=province,status='ACTIVE')
+                   for j,province in enumerate(['Jawa Barat','Jawa Barat','Jawa Timur'])]
+        self.db.add_all(campaigns);self.db.flush()
+        for source,campaign in [(first,campaigns[0]),(second,campaigns[1]),(stale,campaigns[0]),(hidden,campaigns[2])]:
+            self.db.add(CampaignEvidence(campaign_id=campaign.id,result_id=source,match_method='KEYWORD'))
+            self.db.add(EvidenceAssessment(campaign_id=campaign.id,result_id=source,assessment_version=1,
+                model_version='fixture',relevance_label='RELEVANT',candidate_signals_json='["Example Person"]'))
+        self.db.add(EvidenceAssessment(campaign_id=campaigns[0].id,result_id=stale,assessment_version=2,
+            model_version='fixture',relevance_label='RELEVANT',candidate_signals_json='[]'))
+        self.db.commit()
+        # Test the authorized saved-signal discovery projection independently of
+        # richer legacy classification formatting.
+        with patch('app.saved_assessment_views.saved_classifications_for_posts',return_value={}),patch('app.socialcrawl.execute_search') as provider:
+            result=self.action('independentWatchlistFeed',{'relation':'THIRD_PARTY_MENTION'})
+            self.assertEqual({p['id'] for p in result['posts']},{str(first),str(second)})
+            self.assertTrue(all(p['match_method']=='SAVED_AI_CANDIDATE_SIGNAL' and not p['candidate_identity_confirmed'] for p in result['posts']))
             provider.assert_not_called()
 
     def provision_review_fixture(self):
@@ -362,17 +346,16 @@ class IndependentDatabaseTests(unittest.TestCase):
         with patch.dict(os.environ,{'BAWASLU_DEV1_WATCHLIST_POLICY_ENABLED':'true'}):
             self.assertFalse(self.action('watchlistPolicyDraft')['available'])
             self.provision_review_fixture()
-            payload={'expected_revision':0,'enabled':True,'own_interval_minutes':60,'related_interval_minutes':120,
-                     'related_lookback_days':7,'aliases':['Example']}
+            payload={'expected_revision':0,'enabled':True,'own_interval_minutes':60}
             result=self.action('saveWatchlistPolicyDraft',payload)
             self.assertEqual(result['revision'],1)
             self.assertFalse(result['automatic_dispatch'])
             self.assertFalse(result['spending_authorized'])
-            self.assertEqual(self.action('watchlistPolicyDraft')['policy']['aliases'],['Example'])
+            self.assertEqual(self.action('watchlistPolicyDraft')['policy']['own_interval_minutes'],60)
             with self.assertRaises(ValueError):self.action('saveWatchlistPolicyDraft',payload)
             with self.assertRaises(PermissionError):self.action('saveWatchlistPolicyDraft',{**payload,'expected_revision':1},p=actor(manage=False))
             with self.assertRaises(PermissionError):self.action('watchlistPolicyDraft',id=self.other.id)
-            with self.assertRaises(ValueError):self.action('saveWatchlistPolicyDraft',{**payload,'expected_revision':1,'aliases':['Unknown']})
+            with self.assertRaises(ValueError):self.action('saveWatchlistPolicyDraft',{**payload,'expected_revision':1,'related_interval_minutes':120})
 
     def test_review_approval_uses_stored_current_evidence_and_audit(self):
         import os,hashlib

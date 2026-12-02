@@ -8,6 +8,7 @@ assert.ok(home.includes('project-creation-search-modes'));
 assert.ok(watch.includes('independentWatchlistFeed'));
 assert.ok(watch.includes("'Own Posts','Related Posts'"));
 assert.ok(!watch.includes('campaign_id:String'));
-assert.ok(watch.includes('previewWatchlistRelatedSearch')&&watch.includes('confirmed:true'));
+assert.doesNotMatch(watch,/previewWatchlistRelatedSearch|runWatchlistRelatedSearch|watchlistRelatedSchedule/);
+assert.ok(watch.includes('related_lookback_days:relatedDays')&&watch.includes('No additional Social Listening API credits'));
 assert.ok(watch.includes('candidate_aliases')&&watch.includes('requestAccountFetch'));
 console.log('PASS independent Watchlist navigation and consent contract');

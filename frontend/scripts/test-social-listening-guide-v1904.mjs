@@ -28,5 +28,6 @@ assert.ok(home.includes('BooleanQueryGuide')&&builder.includes('onApply(expressi
 assert.ok(home.includes('Simple Search (Keywords)')&&home.includes('4. Review and save'));
 assert.ok(guide.includes('Hide guide')&&guide.includes('How to use Social Listening'));
 assert.ok(watch.includes('Posts from their accounts')&&watch.includes('Posts about them'));
-assert.ok(watch.includes("confirmed:true")&&watch.includes("previewWatchlistRelatedSearch"));
+assert.ok(watch.includes('requestAccountFetch')&&watch.includes('No additional Social Listening API credits'));
+assert.doesNotMatch(watch,/previewWatchlistRelatedSearch|runWatchlistRelatedSearch/);
 console.log('PASS guided search expression semantics, raw input and onboarding contracts');

@@ -1,0 +1,174 @@
+"""Gated Watchlist policy drafts and evidence-backed alias decisions.
+
+Requires separately provisioned, approved storage; never creates tables or calls
+providers. A policy draft is not a spend authorization or an active schedule.
+"""
+import hashlib
+import json
+import os
+from datetime import datetime, timezone
+from sqlalchemy import inspect, text
+from .access import has, allowed
+from .candidate_identity_v13 import literal_name, normalize_name, valid_alias
+from .candidate_registry import aliases_for, validate_aliases, ensure_aliases_available, lock_candidate_alias_writes
+from .watchlist_independent import authorized_candidate, names_for
+from .watchlist_coverage_v13 import scope_key
+from .candidate_alias_review_v13 import clean_alias_proposals
+from .models import AuditEvent, WatchlistItem
+
+POLICY='dev1_watchlist_policy_revisions'
+REVIEW='dev1_watchlist_alias_decisions'
+ASSESSMENT='dev1_v13_assessment_runs'
+
+def ready(db,flag,tables):
+    if os.getenv(flag,'false').lower()!='true':return False
+    inspector=inspect(db.connection())
+    return all(inspector.has_table(table) for table in tables)
+
+def stamp():return datetime.now(timezone.utc).isoformat()
+
+def scope(w):return json.dumps(scope_key(w),ensure_ascii=False,separators=(',',':'))
+
+def policy_latest(db,w):
+    return db.execute(text('SELECT * FROM dev1_watchlist_policy_revisions WHERE watchlist_id=:id ORDER BY revision DESC LIMIT 1'),{'id':w.id}).mappings().first()
+
+def policy_payload(w,data):
+    if not isinstance(data,dict):raise ValueError('Invalid policy')
+    own=data.get('own_interval_minutes');related=data.get('related_interval_minutes');days=data.get('related_lookback_days')
+    aliases=data.get('aliases');enabled=data.get('enabled')
+    if type(enabled) is not bool:raise ValueError('Explicit monitoring preference required')
+    if own is not None and (type(own) is not int or not 15<=own<=1440):raise ValueError('Account interval must be 15–1440 minutes or manual only')
+    if related is not None and (type(related) is not int or not 60<=related<=10080):raise ValueError('Related interval must be 60–10080 minutes or manual only')
+    if type(days) is not int or not 1<=days<=365:raise ValueError('Lookback must be 1–365 days')
+    if not isinstance(aliases,list) or len(aliases)>31 or any(not valid_alias(x) for x in aliases):raise ValueError('Select registered names')
+    registered={literal_name(x):x for x in names_for(w)}
+    keys=list(dict.fromkeys(literal_name(x) for x in aliases))
+    if not set(keys)<=registered.keys():raise ValueError('Selected name is no longer registered')
+    if related is not None and not keys:raise ValueError('Select at least one name for related monitoring')
+    if enabled and own is None and related is None:raise ValueError('Select a monitoring interval')
+    return {'enabled':enabled,'own_interval_minutes':own,'related_interval_minutes':related,
+            'related_lookback_days':days,'aliases':[registered[key] for key in keys]}
+
+def policy_view(db,actor,id,data=None,save=False):
+    w=authorized_candidate(db,actor,id,manage=save)
+    available=ready(db,'BAWASLU_DEV1_WATCHLIST_POLICY_ENABLED',[POLICY])
+    if not available:
+        if save:raise ValueError('Persistent policy storage is not enabled or provisioned')
+        return {'available':False,'automatic_dispatch':False,'spending_authorized':False}
+    if save:
+        # Serialize with the existing candidate alias writes before reading scope/aliases.
+        lock_candidate_alias_writes(db)
+        db.refresh(w)
+        if not allowed(actor,w) or w.type!='Candidate':raise PermissionError('Candidate unavailable')
+    row=policy_latest(db,w)
+    if row and row['scope_snapshot']!=scope(w):
+        if save:raise ValueError('Candidate scope changed; reconcile existing policy first')
+        return {'available':False,'reason':'SCOPE_RECONCILIATION_REQUIRED','automatic_dispatch':False,'spending_authorized':False}
+    revision=row['revision'] if row else 0
+    if save:
+        if not isinstance(data,dict) or type(data.get('expected_revision')) is not int or data['expected_revision']!=revision:raise ValueError('Monitoring policy changed; reload before saving')
+        payload=policy_payload(w,data)
+        # Unique revision prevents overwriting an existing concurrent write even
+        # on an engine without PostgreSQL advisory locks.
+        inserted=db.execute(text("""INSERT INTO dev1_watchlist_policy_revisions
+            (watchlist_id,revision,scope_snapshot,actor_id,policy_json,created_at)
+            VALUES (:id,:revision,:scope,:actor,:payload,:created)
+            ON CONFLICT (watchlist_id,revision) DO NOTHING"""),
+            {'id':w.id,'revision':revision+1,'scope':scope(w),'actor':str(actor['id']),
+             'payload':json.dumps(payload,ensure_ascii=False),'created':stamp()}).rowcount
+        if inserted!=1:raise ValueError('Monitoring policy changed; reload before saving')
+        db.commit()
+        revision+=1
+    else:payload=json.loads(row['policy_json']) if row else {'enabled':False,'own_interval_minutes':None,
+            'related_interval_minutes':None,'related_lookback_days':7,'aliases':[]}
+    current={literal_name(x) for x in names_for(w)}
+    stale=any(literal_name(x) not in current for x in payload['aliases'])
+    return {'available':True,'revision':revision,'policy':payload,'state':'ALIAS_REVIEW_REQUIRED' if stale else 'DRAFT_ONLY',
+            'automatic_dispatch':False,'spending_authorized':False}
+
+def assessment_scope(w,actor):return f"watchlist:{w.id}:actor:{actor['id']}"
+
+def latest_assessments(db,w,actor,run_id=None):
+    params={'scope':assessment_scope(w,actor)}
+    filt=''
+    if run_id is not None:
+        params['run']=run_id
+        filt=' AND a.run_id=:run'
+    return db.execute(text("""SELECT a.* FROM dev1_v13_assessment_runs a
+        WHERE a.scope_id=:scope AND a.state='COMPLETE' AND NOT EXISTS
+        (SELECT 1 FROM dev1_v13_assessment_runs b WHERE b.scope_id=a.scope_id
+        AND b.source_id=a.source_id AND b.revision>a.revision)"""+filt+
+        ' ORDER BY a.created_at DESC,a.run_id DESC LIMIT 50'),params).mappings().all()
+
+def proposals(db,actor,w,row):
+    from .candidate_evidence_v13 import load_independent_watchlist_evidence
+    try:
+        assessment=json.loads(row['result_json'])['shadow']['assessment']
+        evidence,resolver,_=load_independent_watchlist_evidence(db,actor,w.id,row['source_id'])
+    except (KeyError,TypeError,ValueError,PermissionError):return []
+    digest=hashlib.sha256(evidence.text.encode()).hexdigest()
+    if (assessment.get('source_id')!=evidence.source_id or assessment.get('source_digest')!=digest
+        or assessment.get('publication_authorized') is not False or assessment.get('verification_status')=='ERROR'):return []
+    cid='candidate:'+str(w.id)
+    existing={literal_name(x) for x in names_for(w)}
+    out=[]
+    for item in assessment.get('alias_review_proposals',[])[:10]:
+        if not isinstance(item,dict) or item.get('candidate_id')!=cid or item.get('source_id')!=evidence.source_id or item.get('source_digest')!=digest:continue
+        if item.get('status')!='PENDING_OFFICER_REVIEW' or item.get('automatic_registration') is not False:continue
+        alias=item.get('alias');key=literal_name(alias)
+        if not valid_alias(alias) or key in existing:continue
+        traces=[]
+        for trace in item.get('evidence',[])[:10]:
+            if not isinstance(trace,dict) or trace.get('assessor') not in ('PRIMARY','VERIFIER'):continue
+            quote=trace.get('quote')
+            if clean_alias_proposals([{'canonical_name':w.name,'alias':alias,'quote':quote}],evidence.text):
+                traces.append({'assessor':trace['assessor'],'quote':quote})
+        if not traces:continue
+        if resolver.aliases.get(normalize_name(alias),set())-{cid}:continue
+        decision=db.execute(text('SELECT decision FROM dev1_watchlist_alias_decisions WHERE run_id=:run AND alias_key=:key'),{'run':row['run_id'],'key':key}).scalar()
+        if decision:continue
+        token=hashlib.sha256(json.dumps([row['run_id'],key,digest,scope(w),names_for(w)],ensure_ascii=False).encode()).hexdigest()
+        out.append({'run_id':row['run_id'],'source_id':evidence.source_id,'alias':alias,'alias_key':key,
+                    'evidence':traces,'assessor_agreement':len({x['assessor'] for x in traces})==2,
+                    'review_token':token})
+    return out
+
+def alias_review(db,actor,id,data=None,decide=False):
+    w=authorized_candidate(db,actor,id,manage=True)
+    if not has(actor,'review_ai_suggestions'):raise PermissionError('Assessment review permission required')
+    if not ready(db,'BAWASLU_DEV1_ALIAS_REVIEW_ENABLED',[ASSESSMENT,REVIEW]):
+        if decide:raise ValueError('Alias review storage is not enabled or provisioned')
+        return {'available':False,'items':[],'automatic_registration':False}
+    if not decide:
+        items=[item for row in latest_assessments(db,w,actor) for item in proposals(db,actor,w,row)]
+        return {'available':True,'items':items,'automatic_registration':False,'recent_run_limit':50}
+    if not isinstance(data,dict) or data.get('decision') not in ('APPROVE','REJECT') or data.get('confirmed') is not True:
+        raise ValueError('Explicit approval or rejection required')
+    lock_candidate_alias_writes(db)
+    db.refresh(w)
+    if not allowed(actor,w) or w.type!='Candidate' or w.status!='Active':raise PermissionError('Candidate unavailable')
+    run_id=data.get('run_id');key=data.get('alias_key')
+    if not isinstance(run_id,str) or not isinstance(key,str):raise ValueError('Select a current proposal')
+    rows=latest_assessments(db,w,actor,run_id)
+    available=[item for row in rows for item in proposals(db,actor,w,row)
+               if item['alias_key']==key and item['review_token']==data.get('review_token')]
+    if len(available)!=1:raise ValueError('Proposal changed, already reviewed or unavailable; reload')
+    item=available[0]
+    if data['decision']=='APPROVE':
+        aliases=validate_aliases([*aliases_for(w),item['alias']],w.name)
+        ensure_aliases_available(db,w.id,w.name,aliases)
+    n=db.execute(text("""INSERT INTO dev1_watchlist_alias_decisions
+        (run_id,alias_key,watchlist_id,actor_id,decision,source_id,evidence_json,created_at)
+        VALUES (:run,:key,:id,:actor,:decision,:source,:evidence,:created)
+        ON CONFLICT (run_id,alias_key) DO NOTHING"""),{'run':run_id,'key':key,'id':w.id,
+        'actor':str(actor['id']),'decision':data['decision'],'source':item['source_id'],
+        'evidence':json.dumps(item['evidence'],ensure_ascii=False),'created':stamp()}).rowcount
+    if n!=1:raise ValueError('Proposal already reviewed')
+    if data['decision']=='APPROVE':
+        w.candidate_aliases_json=json.dumps(aliases,ensure_ascii=False)
+        w.updated_at=datetime.utcnow()
+    db.add(AuditEvent(subject_type='WatchlistItem',subject_id=str(w.id),action='ALIAS_PROPOSAL_'+data['decision'],
+         actor_id=str(actor['id']),actor_name=actor.get('name',''),changes_json=json.dumps(
+         {'run_id':run_id,'source_id':item['source_id'],'alias':item['alias'],'decision':data['decision']},ensure_ascii=False),occurred_at=stamp()))
+    db.commit()
+    return {'decision':data['decision'],'alias':item['alias'],'automatic_registration':False,'publication_authorized':False}

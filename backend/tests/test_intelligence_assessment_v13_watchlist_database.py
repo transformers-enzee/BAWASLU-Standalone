@@ -344,3 +344,66 @@ class IndependentDatabaseTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.action('runWatchlistRelatedSearch',{'alias':'Wowo','confirmed':True,'preview_key':preview['preview_key']})
             provider.assert_not_called()
+
+    def provision_review_fixture(self):
+        from pathlib import Path
+        from sqlalchemy import text
+        root=Path(__file__).resolve().parents[2]/'docs/architecture'
+        with self.engine.begin() as conn:
+            for filename in ('PROPOSED-V13-ASSESSMENT-STORE.sql','PROPOSED-DEV1-WATCHLIST-REVIEW.sql'):
+                for sql in (root/filename).read_text().split(';'):
+                    if sql.strip():conn.execute(text(sql))
+
+    def test_policy_draft_gated_revision_and_scope(self):
+        import os
+        with patch.dict(os.environ,{'BAWASLU_DEV1_WATCHLIST_POLICY_ENABLED':'false'}):
+            self.assertFalse(self.action('watchlistPolicyDraft')['available'])
+            with self.assertRaises(ValueError):self.action('saveWatchlistPolicyDraft',{})
+        with patch.dict(os.environ,{'BAWASLU_DEV1_WATCHLIST_POLICY_ENABLED':'true'}):
+            self.assertFalse(self.action('watchlistPolicyDraft')['available'])
+            self.provision_review_fixture()
+            payload={'expected_revision':0,'enabled':True,'own_interval_minutes':60,'related_interval_minutes':120,
+                     'related_lookback_days':7,'aliases':['Example']}
+            result=self.action('saveWatchlistPolicyDraft',payload)
+            self.assertEqual(result['revision'],1)
+            self.assertFalse(result['automatic_dispatch'])
+            self.assertFalse(result['spending_authorized'])
+            self.assertEqual(self.action('watchlistPolicyDraft')['policy']['aliases'],['Example'])
+            with self.assertRaises(ValueError):self.action('saveWatchlistPolicyDraft',payload)
+            with self.assertRaises(PermissionError):self.action('saveWatchlistPolicyDraft',{**payload,'expected_revision':1},p=actor(manage=False))
+            with self.assertRaises(PermissionError):self.action('watchlistPolicyDraft',id=self.other.id)
+            with self.assertRaises(ValueError):self.action('saveWatchlistPolicyDraft',{**payload,'expected_revision':1,'aliases':['Unknown']})
+
+    def test_review_approval_uses_stored_current_evidence_and_audit(self):
+        import os,hashlib
+        from sqlalchemy import text
+        from app.models import AuditEvent
+        from app.candidate_registry import aliases_for
+        principal={**self.actor,'permissions':{**self.actor['permissions'],'review_ai_suggestions':True}}
+        self.provision_review_fixture()
+        body='Example Person dikenal sebagai New Nickname.'
+        source=self.source('Jawa Barat',body,'news','https://instagram.com/p/alias-review')
+        digest=hashlib.sha256(body.encode()).hexdigest()
+        proposal={'candidate_id':'candidate:'+str(self.w.id),'alias':'New Nickname','source_id':str(source),
+                  'source_digest':digest,'status':'PENDING_OFFICER_REVIEW','automatic_registration':False,
+                  'evidence':[{'assessor':'PRIMARY','quote':body}]}
+        result={'shadow':{'assessment':{'source_id':str(source),'source_digest':digest,
+             'publication_authorized':False,'verification_status':'COMPLETE','alias_review_proposals':[proposal]}}}
+        self.db.execute(text("""INSERT INTO dev1_v13_assessment_runs
+           (run_id,scope_id,source_id,revision,input_key,state,result_json,created_at)
+           VALUES ('run-fixture',:scope,:source,1,:key,'COMPLETE',:result,'2026-12-02')"""),
+           {'scope':f'watchlist:{self.w.id}:actor:1','source':str(source),'key':'a'*64,'result':json.dumps(result)})
+        self.db.commit()
+        with patch.dict(os.environ,{'BAWASLU_DEV1_ALIAS_REVIEW_ENABLED':'true'}),patch('app.socialcrawl.execute_search') as provider:
+            rows=self.action('watchlistAliasReview',p=principal)['items']
+            self.assertEqual(len(rows),1)
+            args={k:rows[0][k] for k in ('run_id','alias_key','review_token')}
+            with self.assertRaises(ValueError):self.action('decideWatchlistAlias',{**args,'decision':'APPROVE'},p=principal)
+            other={**principal,'id':'2'}
+            self.assertEqual(self.action('watchlistAliasReview',p=other)['items'],[])
+            self.assertEqual(self.action('decideWatchlistAlias',{**args,'decision':'APPROVE','confirmed':True},p=principal)['decision'],'APPROVE')
+            self.assertIn('New Nickname',aliases_for(self.w))
+            self.assertEqual(self.action('watchlistAliasReview',p=principal)['items'],[])
+            self.assertEqual(self.db.query(AuditEvent).filter_by(action='ALIAS_PROPOSAL_APPROVE').count(),1)
+            with self.assertRaises(ValueError):self.action('decideWatchlistAlias',{**args,'decision':'APPROVE','confirmed':True},p=principal)
+            provider.assert_not_called()

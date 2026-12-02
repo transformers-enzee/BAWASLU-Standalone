@@ -155,6 +155,12 @@ def registry_action(db:Session,p,action,data,id=None):
         if action=='independentWatchlistFeed':return profile_feed(db,p,id,payload)
         return related_search(db,p,id,payload,execute=action=='runWatchlistRelatedSearch')
 
+    if action in ('watchlistPolicyDraft','saveWatchlistPolicyDraft'):
+        from .watchlist_review_v13 import policy_view
+        return policy_view(db,p,id,data,save=action=='saveWatchlistPolicyDraft')
+    if action in ('watchlistAliasReview','decideWatchlistAlias'):
+        from .watchlist_review_v13 import alias_review
+        return alias_review(db,p,id,data,decide=action=='decideWatchlistAlias')
     if action=='watchlistRelatedSchedule':
         from .watchlist_independent import authorized_candidate
         from .watchlist_related_schedule_v13 import schedule_status
@@ -414,6 +420,8 @@ def registry_action(db:Session,p,action,data,id=None):
 
     if action=='updateWatchlist':
         if not has(p,'manage_watchlist'): raise PermissionError('Not permitted')
+        from .candidate_registry import lock_candidate_alias_writes
+        lock_candidate_alias_writes(db)
         w=_require_watchlist(db,p,id)
         candidate={'name':data.get('name',w.name),'type':data.get('type',w.type),'province':data.get('province',w.province),'regency_city':data.get('regency_city',w.regency_city)}
         if _duplicate_watchlist(db,candidate,w.id): raise ValueError('A watchlist item with the same name, type and geography already exists')

@@ -41,13 +41,16 @@ def aliases_for(row):
         return []
     return parsed if isinstance(parsed,list) else []
 
+def lock_candidate_alias_writes(db):
+    if db.bind.dialect.name=='postgresql':
+        from sqlalchemy import text
+        db.execute(text('SELECT pg_advisory_xact_lock(8700876)'))
+
 def ensure_aliases_available(db, candidate_id, canonical_name, aliases):
     """Fail closed on collisions, including existing canonical registry names."""
     from .processing_hints import normalize_candidate_signals
     # Serialize PostgreSQL identity checks through the existing write transaction.
-    if db.bind.dialect.name=='postgresql':
-        from sqlalchemy import text
-        db.execute(text('SELECT pg_advisory_xact_lock(8700876)'))
+    lock_candidate_alias_writes(db)
     # Known aliases and abbreviated names must resolve to a single existing
     # canonical identity before any new candidate is persisted.
     def identity_keys(names):

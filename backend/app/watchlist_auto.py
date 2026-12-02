@@ -167,6 +167,7 @@ def collection_receipt(db,account,watch):
             'attribution_gap':progress.get('attribution_gap') is True,
             'attribution_reasons':progress.get('attribution_reasons') if isinstance(progress.get('attribution_reasons'),dict) else {},
             'returned_items':progress.get('returned_items'),'skipped_attribution':progress.get('skipped_attribution'),
+            'author_field_diagnostics':progress.get('author_field_diagnostics') if isinstance(progress.get('author_field_diagnostics'),dict) else {},
             'provider_outcome_uncertain':progress.get('provider_outcome_uncertain') is True}
 
 def status_for(db,watchlist_id,actor=None):
@@ -386,7 +387,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             if post_block.get('status')=='partial' and coverage=='COMPLETE':coverage='UNKNOWN'
             from .socialcrawl import _map_result
             from .models import CampaignEvidence
-            from .watchlist_author_v13 import profile_identity,post_attribution,token
+            from .watchlist_author_v13 import profile_identity,post_attribution,token,author_observations
             from collections import Counter
             profile_author=(first.get('data') or {}).get('author') or {}
             profile_id=profile_identity(profile_author,handle)
@@ -395,7 +396,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
                 # Carry only a previously verified exact-profile ID, never a
                 # target handle or a display name as proof of post authorship.
                 profile_id=recovery.get('verified_profile_id') or ''
-            reasons=Counter()
+            reasons=Counter();author_fields=Counter()
             def reject(reason):
                 reasons[reason]+=1
             new_count=0;linked=0;last_post=recovery['newest_observed'] if recovery else '';skipped_attribution=0;identity_conflicts=0
@@ -419,6 +420,8 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
                 post_data=raw.get('post') if isinstance(raw.get('post'),dict) else raw
                 accepted,reason=post_attribution(post_data,handle,profile_id,not recovery and profile_handle==handle)
                 if not accepted:
+                    for field,outcome in author_observations(post_data,handle,profile_id).items():
+                        author_fields[field+':'+outcome]+=1
                     skipped_attribution+=1;reject(reason);continue
                 mapped['source_identity']={**mapped['source_identity'],'account_attribution_method':reason}
                 mapped['observed_handle']='@'+handle
@@ -482,7 +485,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             attribution_gap=bool(skipped_attribution or (recovery and recovery.get('attribution_gap')))
             if attribution_gap and coverage=='COMPLETE':coverage='UNKNOWN'
             progress=coverage_record(post_block,last_known,last_post)
-            progress.update(coverage_status=coverage,requires_recovery=coverage!='COMPLETE',attribution_gap=attribution_gap,identity_conflict_occurrences=identity_conflicts,returned_items=len(items),skipped_attribution=skipped_attribution,attribution_reasons=dict(reasons),verified_profile_id=profile_id,seen_cursors=recovery['seen_cursors'] if recovery else [])
+            progress.update(coverage_status=coverage,requires_recovery=coverage!='COMPLETE',attribution_gap=attribution_gap,identity_conflict_occurrences=identity_conflicts,returned_items=len(items),skipped_attribution=skipped_attribution,attribution_reasons=dict(reasons),author_field_diagnostics=dict(author_fields),verified_profile_id=profile_id,seen_cursors=recovery['seen_cursors'] if recovery else [])
             run.query_json=json.dumps({**query,'request_key':request_key,'watchlist_collection_progress':progress})
             run.status='COMPLETED' if coverage=='COMPLETE' else 'PARTIAL';run.credits_used=credits
             run.credits_remaining=int(env.get('credits_remaining') or 0)

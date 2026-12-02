@@ -357,6 +357,8 @@ def test_collection_receipt_distinguishes_rejected_author_conflict(monkeypatch):
     from app.watchlist_auto import status_for
     receipt=status_for(db,watch.id,actor=actor)['accounts'][0]['latest_collection']
     assert receipt['attribution_reasons']=={'AUTHOR_HANDLE_CONFLICT':1}
+    assert receipt['author_field_diagnostics']['AUTHOR_USERNAME:DIFFERENT']==1
+    assert 'wrong_author' not in json.dumps(receipt['author_field_diagnostics'])
     assert receipt['returned_items']==1 and receipt['skipped_attribution']==1
     db.close()
 
@@ -367,3 +369,13 @@ def test_dev1_worker_registration_uses_actual_fastapi_startup_contract():
     app=FastAPI()
     register_approved_account_worker(app)
     assert start_approved_account_worker in app.router.on_startup
+
+
+def test_optional_author_id_is_diagnostic_and_conflicts_block():
+    from app.watchlist_author_v13 import post_attribution,author_observations
+    item={'author':{'username':'other','id':'123'},'ext':{'author_id':'123'}}
+    assert post_attribution(item,'example','123')==(False,'AUTHOR_HANDLE_CONFLICT')
+    assert author_observations(item,'example','123')['POST_EXT_AUTHOR_ID']=='MATCH'
+    assert post_attribution({'author':{'username':'example','id':'123'},'ext':{'author_id':'456'}},'example','123')==(False,'AUTHOR_ID_FIELDS_CONFLICT')
+    assert post_attribution({'ext':{'author_id':'123'}},'example','123',True)==(False,'AUTHOR_IDENTITY_MISSING')
+    assert post_attribution({'author':{'id':'123'},'ext':{'author_id':'123'}},'example','123')==(True,'EXACT_PROVIDER_AUTHOR_ID')

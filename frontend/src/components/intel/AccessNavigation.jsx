@@ -1,12 +1,15 @@
 import {NavLink} from 'react-router-dom';
 import {Home as HomeIcon,LayoutDashboard,Inbox,Database,BadgeCheck,Settings,Sparkles,Radio} from 'lucide-react';
 import {useLanguage} from '@/lib/LanguageContext';
+import {useAuth} from '@/lib/AuthContext';
 
 // One officer navigation for all roles. Management vs Operational capabilities
 // remain role-aware in the destination route; they are not duplicate menus.
 // Deprecated assistants retain bookmarked routes, but are no longer advertised.
 export default function AccessNavigation({access,user,build}){
   const {t,language}=useLanguage();
+  const {appPublicSettings}=useAuth();
+  const daniaEnabled=appPublicSettings?.public_settings?.dania_enabled===true;
   const leadership=['National Administrator','National Leadership','Provincial Administrator'].includes(access?.role);
   const can=(key)=>access?.permissions?.[key]===true;
   const common=[
@@ -15,6 +18,7 @@ export default function AccessNavigation({access,user,build}){
     ['/social-listening',t('social_listening'),Radio,'view_intelligence'],
     ['/inbox',t('intelligence_inbox'),Inbox,'view_intelligence'],
     [leadership?'/management/ai-5':'/ai-5','AI-5 Assistant',Sparkles,'view_intelligence'],
+    ...(daniaEnabled ? [[leadership?'/management/dania-ai':'/dania-ai','DANIA AI',Sparkles,'view_intelligence']] : []),
   ];
   const admin=[
     ['/sources',t('data_sources'),Database,'administration'],

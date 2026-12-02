@@ -52,6 +52,21 @@ jobs:
           DATABASE_URL: "sqlite:///:memory:"
           OPENAI_API_KEY: ""
         run: python3 -m pytest -q tests/test_dania*.py tests/test_ai5*.py
+      - name: Check DANIA frontend registration contract
+        run: node frontend/scripts/test-dania-registration.mjs
+      - name: Generate offline DANIA development schema
+        working-directory: backend
+        env:
+          DATABASE_URL: "sqlite:///:memory:"
+          BAWASLU_STARTUP_READ_ONLY: "1"
+          OPENAI_API_KEY: ""
+        run: python -m scripts.generate_dania_development_schema ../dania-development-schema.sql
+      - name: Publish schema-only setup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dania-development-schema
+          path: dania-development-schema.sql
+          if-no-files-found: error
       - name: Configure Docker Buildx
         uses: docker/setup-buildx-action@v3
       - name: Authenticate to GitHub Container Registry

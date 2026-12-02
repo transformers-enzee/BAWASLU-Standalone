@@ -20,8 +20,12 @@ from app.unified_ai.saved import collect as saved_research
 from app.ai4.core import profile_context
 from . import state,web,engine,export,persistence
 
+def dania_enabled():
+    return os.getenv("BAWASLU_DANIA_ENABLED", "").strip().lower() in ("true", "1")
+
+
 def require_dania_enabled():
-    if os.getenv("BAWASLU_DANIA_ENABLED", "").lower() not in ("true", "1"):
+    if not dania_enabled():
         raise HTTPException(404, "DANIA AI is disabled")
 
 

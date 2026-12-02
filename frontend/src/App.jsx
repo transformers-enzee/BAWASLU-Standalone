@@ -27,6 +27,7 @@ import IntelligenceAssistant from '@/pages/IntelligenceAssistant';
 import UnifiedAIAssistant from '@/pages/UnifiedAIAssistant';
 import AI4Assistant from '@/pages/AI4Assistant';
 import AI5Assistant from '@/pages/AI5Assistant';
+import DANIAAssistant from '@/pages/DANIAAssistant';
 import OfficerDecisionAssistant from '@/pages/OfficerDecisionAssistant';
 import ManagementHome from '@/pages/ManagementHome';
 // Legacy /casework links are redirected into Intelligence Inbox.
@@ -54,7 +55,8 @@ import IntelligenceOverview from '@/pages/IntelligenceOverview.jsx';
 const demoLocation = /^\/demo(?:\/|$)/.test(window.location.pathname);
 
 const AuthenticatedApp = () => {
-  const { isLoadingAuth, isLoadingPublicSettings, authError } = useAuth();
+  const { isLoadingAuth, isLoadingPublicSettings, authError, appPublicSettings } = useAuth();
+  const daniaEnabled = !demoLocation && appPublicSettings?.public_settings?.dania_enabled === true;
 
   // Show loading spinner while checking app public settings or auth
   if (isLoadingPublicSettings || isLoadingAuth) {
@@ -100,12 +102,14 @@ const AuthenticatedApp = () => {
             <Route path="/ai-assistant" element={<UnifiedAIAssistant workspace="OPERATIONAL" />} />
             <Route path="/ai-4" element={<AI4Assistant workspace="OPERATIONAL" />} />
             <Route path="/ai-5" element={<AI5Assistant workspace="OPERATIONAL" />} />
+            {daniaEnabled && <Route path="/dania-ai" element={<DANIAAssistant workspace="OPERATIONAL" />} />}
             <Route path="/ai-assistant-v2-new" element={<OfficerDecisionAssistant workspace="OPERATIONS" />} />
              <Route path="/management" element={<ManagementHome />} />
              <Route path="/management/assistant" element={<IntelligenceAssistant workspace="MANAGEMENT" />} />
              <Route path="/management/ai-assistant" element={<UnifiedAIAssistant workspace="MANAGEMENT" />} />
              <Route path="/management/ai-4" element={<AI4Assistant workspace="MANAGEMENT" />} />
              <Route path="/management/ai-5" element={<AI5Assistant workspace="MANAGEMENT" />} />
+              {daniaEnabled && <Route path="/management/dania-ai" element={<DANIAAssistant workspace="MANAGEMENT" />} />}
              <Route path="/management/ai-assistant-v2-new" element={<OfficerDecisionAssistant workspace="MANAGEMENT" />} />
             <Route path="/casework" element={demoLocation?<Navigate to="/social-listening" replace/>:<LegacyCaseworkRedirect/>} />
           </Route>

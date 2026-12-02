@@ -39,3 +39,6 @@ No free smoke test requires creation of live records. If existing authorized tes
 
 ## 195.9 — assessment integration checkpoint
 D12-08 now has explicit read-only exact-input readiness for the latest authorized Watchlist assessment with a versioned source/candidate scope snapshot. Stale inputs and HELD/CLAIMED revisions are not reused or retried. This is not production assessment dispatch or acceptance. New CI pending. 195.8 full release passed; perform cumulative personal Render free QA before any paid smoke test. Shared storage/worker activation remains blocked on coordination.
+
+## 196.0 — operational storage proof
+195.9 all four release jobs passed. 195.8 live user screenshots show separate Projects/Watchlist, Candidate Listening correctly placed, 135/299 last-seven-day mentions, four own posts, and existing Project dashboard. Five of seven manual checks supported, one partial, one unverified; paid candidate collection remains gated. New parallel PostgreSQL activation job is a mandatory publish gate, testing proposed persistent tables, candidate workflow, concurrent assessment claim and direct role grants/RLS. Result pending. No shared activation or live acceptance implied.

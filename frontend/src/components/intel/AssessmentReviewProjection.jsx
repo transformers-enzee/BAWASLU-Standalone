@@ -1,4 +1,5 @@
 import {assessmentReviewView} from './assessmentReviewView.mjs';
+import {Sparkles,FileText,ListChecks} from 'lucide-react';
 
 const labels={
   ELECTORAL_OPERATIONS:['Electoral Operations','Operasi Pemilu'],
@@ -13,6 +14,14 @@ const labels={
   CURRENT:['Current','Saat ini'],
   HISTORICAL:['Historical','Historis'],
   UNKNOWN:['Unknown','Tidak diketahui'],
+  RELEVANT:['Relevant','Relevan'],
+  HIGHLY_RELEVANT:['Highly relevant','Sangat relevan'],
+  UNCERTAIN:['Uncertain','Tidak pasti'],
+  IRRELEVANT:['Irrelevant','Tidak relevan'],
+  UNASSESSED:['Unassessed','Belum dinilai'],
+  POSITIVE:['Positive','Positif'],
+  NEGATIVE:['Negative','Negatif'],
+  NEUTRAL:['Neutral','Netral'],
   POTENTIAL_VIOLATION_REVIEW_REQUIRED:['Potential signal requires evidence review','Sinyal potensi pelanggaran memerlukan tinjauan bukti'],
   UNSUPPORTED_SAVED_SIGNAL:['Saved signal lacks supported evidence or type','Sinyal tersimpan tidak memiliki bukti atau jenis yang didukung'],
   SIGNAL_RELEVANCE_CONFLICT:['Signal conflicts with relevance','Sinyal bertentangan dengan relevansi'],
@@ -42,6 +51,8 @@ export default function AssessmentReviewProjection({record,language,compact=fals
     const attention=record?.requires_human_attention===true||view.projectionReviewRequired===true;
     const aiRelevance=record?.original_ai_relevance||record?.relevance||T('Not assessed','Belum dinilai');
     const aiSentiment=record?.ai_sentiment||T('Not assessed','Belum dinilai');
+    const aiRelevanceLabel=labels[aiRelevance]?.[language==='id'?1:0]||aiRelevance;
+    const aiSentimentLabel=labels[aiSentiment]?.[language==='id'?1:0]||aiSentiment;
     const explanation=[record?.relevance_explanation,record?.sentiment_explanation].filter(Boolean);
     const codes=new Set(view.reasons);
     const attentionCodes=new Set((record?.attention_reasons||[]).map(item=>item.code));
@@ -83,11 +94,11 @@ export default function AssessmentReviewProjection({record,language,compact=fals
           <div className="space-y-2 border-t border-slate-100 pt-2 sm:border-l sm:border-t-0 sm:pl-3 sm:pt-0">
             <div>
               <p className="text-[11px] font-semibold text-slate-600">{T('Election relevance (AI)','Relevansi pemilu (AI)')}</p>
-              <p className="mt-1 text-sm font-semibold text-slate-900">{label(aiRelevance)}</p>
+              <p className="mt-1 text-sm font-semibold text-slate-900">{aiRelevanceLabel}</p>
             </div>
             <div>
               <p className="text-[11px] font-semibold text-slate-600">{T('AI sentiment','Sentimen AI')}</p>
-              <p className="mt-1 text-sm font-semibold text-slate-900">{label(aiSentiment)}</p>
+              <p className="mt-1 text-sm font-semibold text-slate-900">{aiSentimentLabel}</p>
             </div>
           </div>
         </div>

@@ -577,19 +577,7 @@ export default function InboxHumanReview(){
             <div className="min-h-[220px] rounded-lg border border-slate-200 p-3 text-xs text-slate-500">{detailLoading?T('Loading original evidence…','Memuat bukti asli…'):T('Select a record to view original evidence.','Pilih catatan untuk melihat bukti asli.')}</div>
             <div className="min-h-[220px] rounded-lg border border-slate-200 p-3 text-xs text-slate-500">{T('The saved AI assessment will appear here.','Penilaian AI tersimpan akan muncul di sini.')}</div>
           </div>}
-          {detail&&<details className="rounded-lg border border-slate-200 px-3 py-2 text-xs" data-testid="gate1-extended-assessment-details">
-            <summary className="cursor-pointer font-semibold">{T('Original AI assessment & technical review status','Penilaian AI asli & status tinjauan teknis')}</summary>
-            <div className="space-y-1 pt-2">
-              <p><strong>{T('Original AI relevance','Relevansi AI asli')}:</strong> {detail.original_ai_relevance||T('Not assessed','Belum dinilai')}</p>
-              <p><strong>{T('Effective relevance','Relevansi efektif')}:</strong> {detail.effective_relevance} ({detail.relevance_basis})</p>
-              <p><strong>{T('AI sentiment','Sentimen AI')}:</strong> {detail.ai_sentiment}</p>
-              <p><strong>{T('Effective sentiment','Sentimen efektif')}:</strong> {detail.effective_sentiment} ({detail.sentiment_basis})</p>
-              <p><strong>{T('Assessment version','Versi penilaian')}:</strong> {detail.assessment_version??T('Not assessed','Belum dinilai')}</p>
-              <p><strong>{T('Last officer review','Tinjauan petugas terakhir')}:</strong> {detail.officer_review_decision||T('Not recorded','Belum tercatat')}</p>
-              <p data-testid="gate1-information-status"><strong>{T('Information QA status','Status QA informasi')}:</strong> {detail.information_review_status} {detail.information_review_stale?'· '+T('Requires revalidation','Perlu validasi ulang'):''}</p>
-              {detail.information_review_reviewer_id&&<p className="text-slate-600">{T('Reviewer','Pemeriksa')}: {detail.information_review_reviewer_id} · {detail.information_review_at}</p>}
-            </div>
-          </details>}
+
         </section>
 
         {detail&&<div className="space-y-3">
@@ -624,11 +612,8 @@ export default function InboxHumanReview(){
             </label>
             <button type="button" className="intel-ghost text-xs" data-testid="gate1-save-review-decision" disabled={actionBusy||rationale.trim().length<10} onClick={decide}>{T('Record information QA decision','Catat keputusan QA informasi')}</button>
           </div>:<p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">{detail.reason_if_not_actionable||T('Read-only. Officer corrections are not enabled.','Hanya-baca. Koreksi belum diaktifkan.')}</p>)}
-              {(String(campaignId)==='9'&&detail.qa_audit_only)?
-            <Gate1OfficerValuesV1880 campaignId={campaignId} detail={detail} labelHistory={history} historyBusy={historyBusy} onLoadHistory={openHistory}
-              onNext={nextReviewSource} onSaved={onWorkbenchSaved} onPendingChange={updatePendingCorrections}/>:
-            <Gate1FullWorkbench campaignId={campaignId} detail={detail}
-              onNext={nextReviewSource} onSaved={onWorkbenchSaved}/>}
+                            <Gate1FullWorkbench campaignId={campaignId} detail={detail}
+                onNext={nextReviewSource} onSaved={onWorkbenchSaved}/>
             </div>}
           <details className="rounded-lg border border-slate-200 p-3 text-sm space-y-2"
             open={!realQaSelected} data-testid="gate1-extended-assessment-details">

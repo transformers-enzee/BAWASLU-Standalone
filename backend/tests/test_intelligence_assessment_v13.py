@@ -231,3 +231,38 @@ class IssueTaxonomyTests(unittest.TestCase):
         schema=assessment_response_schema()
         self.assertEqual(set(schema['properties']['locations']['items']['properties']),{'mention','quote','role','province'})
         self.assertIn('issue_proposals',schema['required'])
+
+
+class SingleScreeningWireTests(unittest.TestCase):
+    def test_single_screening_derives_electoral_category(self):
+        from app.intelligence_assessment_v13 import _normalized,assessment_response_schema
+        schema=assessment_response_schema()['properties']
+        self.assertNotIn('categories',schema)
+        self.assertIn('bawaslu_reputation',schema)
+        e=Evidence('fixture','Pemilihan harus bebas politik uang.','KEYWORD_SEARCH')
+        raw={'screening':NEGATIVE,'bawaslu_reputation':False,'risk':'LOW','fields':{}}
+        result=_normalized(raw,e)
+        self.assertFalse(result['malformed'])
+        self.assertEqual(result['categories'],[OPERATIONS])
+        self.assertEqual(result['screening'],NEGATIVE)
+        raw['screening']=NA
+        self.assertEqual(_normalized(raw,e)['categories'],[])
+        raw['screening']='ELECTORAL_UNDETERMINED'
+        result=_normalized(raw,e)
+        self.assertEqual(result['categories'],[OPERATIONS])
+        self.assertEqual(result['screening'],UNKNOWN)
+        raw['categories']=[]
+        self.assertTrue(_normalized(raw,e)['malformed'])
+
+    def test_compound_venue_explicit_province_no_city_guess(self):
+        from app.incident_context_v13 import location_candidates,clean_context
+        quote='Menerima para tamu di Istana Merdeka, Jakarta.'
+        rows=location_candidates('Istana Merdeka, Jakarta','',quote)
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]['province_code'],'31')
+        self.assertIsNone(rows[0]['regency_city_code'])
+        result=clean_context({'locations':[{'mention':'Istana Merdeka, Jakarta','quote':quote,'role':'ACTIVITY','province':''}]},quote)
+        self.assertEqual(result['locations'][0]['options'],rows)
+        self.assertEqual(result['locations'][0]['role'],'ACTIVITY')
+        self.assertEqual(location_candidates('Istana Merdeka','',quote),[])
+        self.assertEqual(location_candidates('Venue, Jakarta','','No matching source.'),[])

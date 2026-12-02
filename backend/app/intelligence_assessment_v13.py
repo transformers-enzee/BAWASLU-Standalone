@@ -13,7 +13,7 @@ from .candidate_alias_review_v13 import clean_alias_proposals, review_alias_prop
 CONTRACT = "BAWASLU_INTELLIGENCE_V1_3"
 from .issue_taxonomy_v13 import ISSUES, LEGAL, prompt_reference, normalize_issue_proposals, resolve_issue_proposals
 
-PROMPT_VERSION = "v13-a7-b8-taxonomy-geo1"
+PROMPT_VERSION = "v13-a8-b9-single-screening-geo2"
 OPERATIONS = "ELECTORAL_OPERATIONS"
 REPUTATION = "BAWASLU_REPUTATION"
 POTENTIAL = "POTENTIAL_VIOLATION"
@@ -23,8 +23,8 @@ NA = "NOT_APPLICABLE"
 STATES = {POTENTIAL, NEGATIVE, UNKNOWN, NA}
 FIELDS = ("violation_type", "candidate", "candidate_relationship", "incident_location",
           "incident_date", "election_context", "activity_type", "activity_summary", "legal_reference")
-SCHEMA = """Return one JSON object: categories (array of ELECTORAL_OPERATIONS and/or BAWASLU_REPUTATION),
-screening (POTENTIAL_VIOLATION, NO_POTENTIAL_VIOLATION_IDENTIFIED, UNDETERMINED or NOT_APPLICABLE),
+SCHEMA = """Return one JSON object: screening (POTENTIAL_VIOLATION, NO_POTENTIAL_VIOLATION_IDENTIFIED, ELECTORAL_UNDETERMINED, UNDETERMINED or NOT_APPLICABLE) and bawaslu_reputation (boolean).
+The server derives the ELECTORAL_OPERATIONS category from the single screening decision. Do not output a separate categories field. ELECTORAL_UNDETERMINED means election-related material but insufficient evidence to screen conclusively; UNDETERMINED means even the electoral scope is unclear. NOT_APPLICABLE means non-electoral material. Bawaslu reputation is a separate boolean only when the content actually concerns the institution's reputation, not simply an electoral topic.
 risk (LOW, MEDIUM or HIGH), evidence_quote (exact source quote or null), fields (object),
  candidate_references (array of objects with mention, quote, relationship).
  Return every distinct candidate reference; mention must occur verbatim inside an exact source quote.
@@ -71,8 +71,8 @@ def assessment_response_schema():
     s={'type':'string'}
     q=nullable(obj({'value':s,'quote':s}))
     return obj({
-        'categories':array(enum([OPERATIONS,REPUTATION])),
-        'screening':enum([POTENTIAL,NEGATIVE,UNKNOWN,NA]),
+        'screening':enum([POTENTIAL,NEGATIVE,'ELECTORAL_UNDETERMINED',UNKNOWN,NA]),
+        'bawaslu_reputation':{'type':'boolean'},
         'risk':enum(['LOW','MEDIUM','HIGH']),
         'evidence_quote':nullable(s),
         'fields':obj({name:q for name in FIELDS}),
@@ -95,7 +95,7 @@ OUTPUT CONTRACT: Return exactly the top-level keys and value types in this JSON 
 Never rename keys or translate enum values. Use empty arrays and nulls for unsupported data.
 Example for a non-electoral registered-account update (illustrative only, never copy evidence):
 """ + json.dumps({
-    'categories':[], 'screening':NA,'risk':'LOW','evidence_quote':None,
+    'screening':NA,'bawaslu_reputation':False,'risk':'LOW','evidence_quote':None,
     'fields':{**{name:None for name in FIELDS},
         'activity_type':{'value':'OFFICIAL_DUTY','quote':'Menerima para tamu di Balai Kota.'},
         'activity_summary':{'value':'The registered account reports receiving guests at city hall.','quote':'Menerima para tamu di Balai Kota.'}},
@@ -107,8 +107,8 @@ Example for a non-electoral registered-account update (illustrative only, never 
     'sentiment':{'label':'UNDETERMINED','quote':None}
 },ensure_ascii=False) + """
 For REGISTERED_ACCOUNT_ACTIVITY, a stored registered-account link establishes monitoring relevance even when the account post omits the individual's name. It does not establish personal authorship or personal participation. Describe source-reported activity in fields.activity_summary and fields.activity_type with a literal quote; use locations role ACTIVITY for stated venues, not INCIDENT. Only put a person into activities/candidate_references if explicit source text supports the mention and role. Do not invent event dates from publication metadata.
-For ordinary non-electoral activity, categories=[] and screening=NOT_APPLICABLE is valid. For electoral discussion with no actual allegation or indicator use ELECTORAL_OPERATIONS and NO_POTENTIAL_VIOLATION_IDENTIFIED. A call to prevent misconduct is not by itself an allegation that misconduct occurred. Use UNDETERMINED only for genuine material uncertainty, never because a candidate name is absent.
-Third-party sentiment is the expressed attitude toward the subject; factual reporting can be NEUTRAL with a source quote, unclear sentiment may be UNDETERMINED. Account posts are never public sentiment. Extract available supported fields regardless of screening; use null for genuinely absent information.
+For ordinary non-electoral activity, screening=NOT_APPLICABLE is valid. For electoral discussion with no actual allegation or indicator use NO_POTENTIAL_VIOLATION_IDENTIFIED. A call to prevent misconduct is not by itself an allegation that misconduct occurred. For example "Pemilihan harus bebas politik uang" is electoral discussion, not itself an allegation; select NO_POTENTIAL_VIOLATION_IDENTIFIED and empty issue_proposals if nothing else indicates misconduct. Use ELECTORAL_UNDETERMINED if a material election-related issue cannot be assessed with the available evidence, and UNDETERMINED if even scope is unclear. Do not use uncertainty merely because a candidate name is absent.
+Third-party sentiment is the expressed attitude toward the subject; factual reporting can be NEUTRAL with a source quote, explicit support for a subject's reported statement can be POSITIVE toward that statement (do not generalise to overall popularity), and unclear sentiment may be UNDETERMINED. Do not label sentiment merely from a keyword or quoted criticism of somebody else. Account posts are never public sentiment. Extract available supported fields regardless of screening; use null for genuinely absent information.
 """
 SCHEMA += "\nMonitoring taxonomy (user-supplied Human Verification workbook, v1.0):\n" + prompt_reference() + """
 Select issue_proposals only for specific described alleged conduct or supported risk indicators, not a mere keyword, prevention message, neutral discussion or ordinary activity. Use at most one PRIMARY and additional SECONDARY proposals only when supported by exact original quotes. For normal/negative screening or NOT_APPLICABLE, return []. Never infer an incident from these codes alone. Do not copy sensitive identifiers when reporting DATA_PRIV; the server retains only the original source reference. Do not infer a legal category from a monitoring issue. legal_category_proposal is null unless an actual potential violation is described and the source explicitly names both the applicable PEMILU/PILKADA regime and a proposed legal category. All legal classification remains provisional.
@@ -139,6 +139,22 @@ def _normalized(raw, evidence):
     raw = raw if not malformed else {}
     diagnostics=[]
     if malformed:diagnostics.append("NOT_JSON_OBJECT")
+    # Current wire contract makes an impossible category/screening combination
+    # unrepresentable. The previous internal/mock contract remains supported for
+    # offline historical regression fixtures, with its original conflict checks.
+    if "bawaslu_reputation" in raw or raw.get("screening")=="ELECTORAL_UNDETERMINED":
+        raw=dict(raw)
+        status=raw.get("screening")
+        reputation=raw.get("bawaslu_reputation")
+        if type(reputation) is not bool or "categories" in raw:
+            malformed=True
+            diagnostics.append("INVALID_SINGLE_SCREENING_CONTRACT")
+        cats=[]
+        if status in (POTENTIAL,NEGATIVE,"ELECTORAL_UNDETERMINED"):
+            cats.append(OPERATIONS)
+        if reputation is True:cats.append(REPUTATION)
+        raw["categories"]=cats
+        if status=="ELECTORAL_UNDETERMINED":raw["screening"]=UNKNOWN
     categories_raw = raw.get("categories")
     categories = sorted({x for x in categories_raw if isinstance(x, str) and x in {OPERATIONS, REPUTATION}}) if isinstance(categories_raw, list) else []
     malformed = malformed or not isinstance(categories_raw, list) or any(not isinstance(x, str) or x not in {OPERATIONS, REPUTATION} for x in (categories_raw if isinstance(categories_raw, list) else []))

@@ -37,7 +37,7 @@ def source_date(value,quote):
     try:return date(int(m[3]),MONTHS[m[2].casefold()],int(m[1])).isoformat()
     except ValueError:return None
 
-def location_candidates(mention,province,quote):
+def _exact_location_candidates(mention,province,quote):
     """Exact locality aliases; never choose between Kabupaten and Kota by default."""
     key=norm(mention); pkey=norm(province)
     province_ids={str(p['code']) for p in PROVINCES
@@ -60,6 +60,36 @@ def location_candidates(mention,province,quote):
         if key in {norm(p.get('name')),*(norm(a) for a in INDONESIAN_PROVINCE_ALIASES.get(pc,()))} and (not province_ids or pc in province_ids):
             rows.append({'province_code':pc,'province':p['name'],'regency_city_code':None,'regency_city':None})
     return rows
+
+def location_candidates(mention,province,quote):
+    """Resolve literal compound locations without inventing a venue-to-city map.
+
+    A trailing comma-separated administrative name may resolve a province or
+    Kabupaten/Kota. Only use literal source spans; preserve the full reported
+    venue string in clean_context. Never guess administrative level from a
+    venue, district or village name, or from the rest of a long article.
+    """
+    direct=_exact_location_candidates(mention,province,quote)
+    if direct:return direct
+    if not exact(quote,mention) or ',' not in mention:return []
+    parts=[x.strip() for x in mention.split(',') if x.strip()]
+    if len(parts)<2:return []
+    # Start at the rightmost explicitly reported locality. If it is not in
+    # the directory, do not scan unrelated earlier segments for a match.
+    last=_exact_location_candidates(parts[-1],province,quote)
+    if not last:return []
+    if len(parts)<3:return last
+    prior=_exact_location_candidates(parts[-2],province,quote)
+    if not prior:return last
+    # Only combine an explicit province suffix with a city/regency suffix
+    # belonging to that province. Conflicts stay unresolved.
+    last_provinces={x['province_code'] for x in last if x['regency_city_code'] is None}
+    if len(last_provinces)==1 and all(x['regency_city_code'] is None for x in last):
+        compatible=[x for x in prior if x['province_code'] in last_provinces]
+        return compatible
+    # Multiple administrative names without an unambiguous hierarchy are
+    # not grounds for choosing one.
+    return last if prior==last else []
 
 def clean_context(raw,text):
     """Accept only literal source spans; all semantic classifications remain advisory."""

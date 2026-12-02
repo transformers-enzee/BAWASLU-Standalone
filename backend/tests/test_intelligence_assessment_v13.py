@@ -167,3 +167,30 @@ class AssessmentCoreTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OutputContractTests(unittest.TestCase):
+    def test_exact_schema_and_malformed_output_diagnostics(self):
+        from app.intelligence_assessment_v13 import assessment_response_schema, PROMPT_A, PROMPT_B
+        schema=assessment_response_schema()
+        self.assertEqual(set(schema['required']),set(schema['properties']))
+        self.assertFalse(schema['additionalProperties'])
+        self.assertIn('NOT_APPLICABLE',schema['properties']['screening']['enum'])
+        self.assertIn('OUTPUT CONTRACT',PROMPT_A)
+        self.assertIn('OUTPUT CONTRACT',PROMPT_B)
+        def wrong(model,messages):return {'risk':'LOW','relevance':{'label':'RELEVANT','quote':TEXT,'reason':'fixture'}}
+        result=assess(EVIDENCE,model='fixture',provider=wrong,sample_percent=0)
+        self.assertEqual(result['output_quality'],'FORMAT_REVIEW_REQUIRED')
+        self.assertIn('INVALID_SCREENING',result['format_diagnostics']['PRIMARY'])
+        self.assertIn('INVALID_CATEGORIES',result['format_diagnostics']['VERIFIER'])
+        self.assertFalse(result['publication_authorized'])
+
+    def test_ordinary_non_electoral_content_keeps_supported_activity(self):
+        body='Menerima para tamu di Balai Kota.'
+        e=Evidence('ordinary-fixture',body,'CANDIDATE_TRACKING')
+        def send(model,messages):return response(NA,categories=[],fields={'activity_summary':{'value':'Account reports receiving guests.','quote':body}})
+        out=assess(e,model='fixture',provider=send,sample_percent=0)
+        self.assertEqual(out['screening'],NA)
+        self.assertEqual(out['output_quality'],'FORMAT_VALID')
+        self.assertEqual(out['fields']['activity_summary']['quote'],body)
+        self.assertFalse(out['legal_violation_confirmed'])

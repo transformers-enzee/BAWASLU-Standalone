@@ -113,6 +113,8 @@ def prepare_independent_watchlist_assessment(db,actor,store,*,watchlist_id,resul
                assessment.get('verification_status')!='ERROR' and handoff.get('status')=='ADVISORY_ONLY')
     except (TypeError,ValueError,KeyError,AttributeError):valid=False
     if not valid:return {**result,'state':'RECONCILIATION_REQUIRED'}
+    if assessment.get('output_quality')=='FORMAT_REVIEW_REQUIRED':
+        return {**result,'state':'QUALITY_REVIEW_REQUIRED','format_diagnostics':assessment.get('format_diagnostics',{})}
     return {**result,'state':'COMPATIBLE_SAVED_ASSESSMENT','reuse_available':True,'revision':row['revision']}
 
 
@@ -359,6 +361,7 @@ def assessment_pilot_action(db,actor,watchlist_id,data,*,start=False):
     status=prepare_independent_watchlist_assessment(db,actor,store,watchlist_id=watchlist_id,result_id=source,model=model)
     out={'state':status['state'],'assessment_profile':status['assessment_profile'],'model':model,
          'max_requests':2,'publication_authorized':False,'paid_provider_called':False,'dispatch_authorized':False}
+    if status.get('format_diagnostics'):out['format_diagnostics']=status['format_diagnostics']
     if status['reuse_available']:
         if start:return out
         out['saved']=current_watchlist_handoff(db,actor,store,watchlist_id=watchlist_id,result_id=source,model=model)

@@ -884,6 +884,9 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
               data-testid="gate1-officer-justification"
               onChange={e=>changeDrawer('justification',e.target.value)} placeholder={T('Explain briefly why the effective value needs correction.','Jelaskan singkat alasan koreksi nilai efektif.')}/>
           </label>
+          <p id="gate1-officer-justification-help" data-testid="gate1-officer-justification-help" className="text-[11px] text-slate-500">
+            {T('Enter at least 10 characters to enable saving.','Masukkan minimal 10 karakter agar dapat menyimpan.')}
+          </p>
         </>}
         {drawerPanel==='information_type'&&<>
           <label className="block text-xs font-semibold">{T('Current value · Effective value','Nilai saat ini · Nilai efektif')}

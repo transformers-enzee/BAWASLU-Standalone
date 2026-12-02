@@ -3,6 +3,7 @@ import {base44} from '@/api/base44Client';
 import Gate1FullWorkbench from './Gate1FullWorkbench';
 import Gate1OfficerValuesV1880 from './Gate1OfficerValuesV1880';
 import {useLanguage} from '@/lib/LanguageContext';
+import {Layers3,AlertTriangle,UserRound,Search,ArrowUpDown,SlidersHorizontal,CalendarDays,CheckCircle2,FileText,ExternalLink} from 'lucide-react';
 import {captureReviewScope,readScopedReview,completeScopedReview} from './reviewRequestScope.mjs';
 import AssessmentReviewProjection from './AssessmentReviewProjection';
 
@@ -29,6 +30,8 @@ export default function InboxHumanReview(){
   const [category,setCategory]=useState('all');
   const [reviewStatus,setReviewStatus]=useState('all');
   const [focus,setFocus]=useState('attention');
+  const [queueSearch,setQueueSearch]=useState('');
+  const [queueSort,setQueueSort]=useState('newest');
   const currentCampaign=useRef(initialCampaign);
   const currentSelectedId=useRef(initialSource);
   const currentCategory=useRef('all');
@@ -314,63 +317,127 @@ export default function InboxHumanReview(){
   const loaded=sample?.items||[];
   const counts=loaded.reduce((acc,item)=>({...acc,[item.category]:(acc[item.category]||0)+1}),{});
   const statusCounts=loaded.reduce((acc,item)=>({...acc,[item.information_review_status||'NEEDS_REVIEW']:(acc[item.information_review_status||'NEEDS_REVIEW']||0)+1}),{});
+  const selectedQueueItem=loaded.find(item=>String(item.result_id)===String(selectedId));
+  const attentionCount=focus==='attention'?loaded.length:loaded.filter(item=>item.requires_human_attention).length;
+  const queueItems=loaded.filter(item=>{
+    const q=queueSearch.trim().toLowerCase();
+    if(!q)return true;
+    return [item.result_id,item.platform,item.author_name,item.text_preview,item.action,item.relevance,
+      ...(item.attention_reasons||[]).map(reason=>reason.label)].join(' ').toLowerCase().includes(q);
+  }).sort((a,b)=>{
+    const ad=Date.parse(a.published_at||'')||Number(a.result_id)||0;
+    const bd=Date.parse(b.published_at||'')||Number(b.result_id)||0;
+    return queueSort==='newest'?bd-ad:ad-bd;
+  });
+  const sourceText=String(detail?.text_content||'').trim();
+  const sourceUrl=originalLink(detail?.canonical_url);
+  const sourceCompleteness=!detail?'—':sourceText&&sourceUrl?'Complete':sourceText||sourceUrl?'Partial':'Not recorded';
+  const projection=detail?.assessment_v11;
+  const informationCompleteness=!detail?'—':!projection?'Not assessed':
+    projection.classification_status==='UNDETERMINED'||projection.violation_screening==='UNDETERMINED'||
+    (projection.review_reasons||[]).length>0?'Needs review':'Complete';
+  const sourceLines=sourceText.split(/\r?\n/).filter(Boolean);
+  const sourceHeading=sourceLines[0]||T('Original source content','Konten sumber asli');
+  const sourceBody=sourceLines.length>1?sourceLines.slice(1).join(' '):sourceText;
   return <div className="space-y-4" data-testid="inbox-human-gate1">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="text-xl font-bold text-slate-900">{T('Human Review · Gate 1','Tinjauan Petugas · Gate 1')}</h2>
+      <div>
+        <h2 className="text-xl font-bold text-slate-900">{T('Human Review · Gate 1','Tinjauan Petugas · Gate 1')}</h2>
         <p className="text-sm text-slate-600">{T('Review saved election information, including posts excluded from the standard Inbox. Not a legal violation finding.','Periksa informasi pemilu tersimpan, termasuk unggahan yang dikecualikan dari Inbox biasa. Bukan temuan pelanggaran hukum.')}</p>
       </div>
       <a className="intel-ghost text-sm" href="/inbox">{T('Back to standard Inbox','Kembali ke Inbox biasa')}</a>
     </div>
-    <section className="intel-card p-4 space-y-3">
-      <label className="block text-sm font-semibold">{T('Campaign','Kampanye')}
-        <select aria-label="Human Review campaign" className="intel-input mt-1 w-full" value={campaignId} disabled={loading} onChange={e=>chooseCampaign(e.target.value)}>
-          <option value="">{T('Select campaign','Pilih kampanye')}</option>
-          {campaigns.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-      </label>
-      {loading&&<p role="status">{T('Loading authorized campaigns…','Memuat kampanye yang diizinkan…')}</p>}
-      {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-      {!error&&!loading&&campaigns.length===0&&<p>{T('No authorized campaigns.','Tidak ada kampanye yang diizinkan.')}</p>}
-      {qaCampaignSelected&&<details className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-sm" data-testid="gate1-qa-pilot-preflight" open={!realQaSelected}>
-        <summary className="text-xs font-semibold cursor-pointer">{realQaSelected?T('Pilot safeguards & readiness (optional)','Pengamanan & kesiapan pilot (opsional)'):T('QA pilot safeguards','Pengamanan pilot QA')}</summary>
-        <h3 className="font-semibold">{realQaSelected?T('Politik Uang · officer override QA','Politik Uang · QA koreksi petugas'):T('Synthetic QA write-pilot preflight','Pemeriksaan kesiapan pilot QA sintetis')}</h3>
-        <p className="text-xs text-slate-600">{realQaSelected?T('Existing campaign evidence is for controlled QA only. Officer overrides are stored as separate audit events; original evidence and saved AI assessments are unchanged. No publication or AI training.','Bukti kampanye yang ada hanya untuk QA. Koreksi petugas dicatat terpisah; bukti asli dan penilaian AI tidak berubah. Tanpa publikasi atau pelatihan AI.'):T('This read-only check cannot enable correction writes or create test evidence. The QA campaign must remain a draft and all pilot posts must be synthetic.','Pemeriksaan hanya-baca ini tidak dapat mengaktifkan koreksi atau membuat bukti uji. Kampanye QA harus tetap draf dan semua unggahan harus sintetis.')}</p>
-        <button type="button" data-testid="gate1-check-pilot-readiness" className="intel-ghost text-xs" onClick={checkPilotReadiness} disabled={pilotBusy}>
-          {pilotBusy?T('Checking pilot readiness…','Memeriksa kesiapan pilot…'):T('Check staging pilot readiness','Periksa kesiapan pilot staging')}
-        </button>
-        {pilotError&&<p role="alert" className="text-red-700 text-xs">{pilotError}</p>}
-        {pilotStatus&&<div className="space-y-1 text-xs" data-testid="gate1-pilot-readiness-report">
-          <p>{T('Campaign status','Status kampanye')}: <strong>{pilotStatus.pilot_campaign_draft_and_named?'QA DRAFT':'NOT ELIGIBLE'}</strong></p>
-          <p>{realQaSelected?T('Real evidence for QA','Bukti nyata untuk QA'):T('Synthetic linked sources','Sumber sintetis tertaut')}: <strong>{realQaSelected?pilotStatus.qa_real_evidence_count:pilotStatus.synthetic_source_count}</strong></p>
-          {pilotStatus.linked_source_count===0&&<p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-amber-900" data-testid="gate1-empty-campaign-diagnosis">{T('This QA campaign has no linked evidence. Changing filters cannot reveal posts. Test fixtures must be provisioned in an isolated QA database; do not import fictional posts into the shared operational database.','Kampanye QA ini belum memiliki bukti tertaut. Mengganti filter tidak akan menampilkan unggahan. Data uji harus disiapkan di basis data QA terisolasi; jangan masukkan unggahan fiktif ke basis data operasional bersama.')}</p>}
-          {!realQaSelected&&<p>{T('Non-synthetic links','Tautan non-sintetis')}: <strong>{pilotStatus.non_synthetic_link_count}</strong></p>}
-          <p>{T('Correction writes','Koreksi')}: <strong>{pilotStatus.correction_writes_enabled?'ENABLED':'DISABLED'}</strong></p>
-          <p>{T('Pilot eligibility','Kelayakan pilot')}: <strong>{pilotStatus.ready_for_write_pilot?'ELIGIBLE FOR QA':'NOT READY · SAFE BLOCK'}</strong></p>
+
+    <section className="intel-card p-3 space-y-3" data-testid="gate1-campaign-toolbar">
+      <div className="grid items-end gap-3 xl:grid-cols-[minmax(210px,.8fr)_minmax(260px,1fr)_minmax(310px,1.2fr)]">
+        <label className="block text-xs font-semibold">{T('Campaign','Kampanye')}
+          <select aria-label="Human Review campaign" className="intel-input mt-1 w-full" value={campaignId} disabled={loading}
+            onChange={e=>chooseCampaign(e.target.value)}>
+            <option value="">{T('Select campaign','Pilih kampanye')}</option>
+            {campaigns.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </label>
+        {qaCampaignSelected?<details className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm" data-testid="gate1-qa-pilot-preflight" open={!realQaSelected}>
+          <summary className="cursor-pointer text-xs font-semibold">{realQaSelected?T('Pilot safeguards & readiness (optional)','Pengamanan & kesiapan pilot (opsional)'):T('QA pilot safeguards','Pengamanan pilot QA')}</summary>
+          <div className="space-y-2 pt-2">
+            <h3 className="font-semibold text-xs">{realQaSelected?T('Politik Uang · officer override QA','Politik Uang · QA koreksi petugas'):T('Synthetic QA write-pilot preflight','Pemeriksaan kesiapan pilot QA sintetis')}</h3>
+            <p className="text-xs text-slate-600">{realQaSelected?T('Existing campaign evidence is for controlled QA only. Officer overrides are stored as separate audit events; original evidence and saved AI assessments are unchanged. No publication or AI training.','Bukti kampanye yang ada hanya untuk QA. Koreksi petugas dicatat terpisah; bukti asli dan penilaian AI tidak berubah. Tanpa publikasi atau pelatihan AI.'):T('This read-only check cannot enable correction writes or create test evidence. The QA campaign must remain a draft and all pilot posts must be synthetic.','Pemeriksaan hanya-baca ini tidak dapat mengaktifkan koreksi atau membuat bukti uji. Kampanye QA harus tetap draf dan semua unggahan harus sintetis.')}</p>
+            <button type="button" data-testid="gate1-check-pilot-readiness" className="intel-ghost text-xs" onClick={checkPilotReadiness} disabled={pilotBusy}>
+              {pilotBusy?T('Checking pilot readiness…','Memeriksa kesiapan pilot…'):T('Check staging pilot readiness','Periksa kesiapan pilot staging')}
+            </button>
+            {pilotError&&<p role="alert" className="text-red-700 text-xs">{pilotError}</p>}
+            {pilotStatus&&<div className="space-y-1 text-xs" data-testid="gate1-pilot-readiness-report">
+              <p>{T('Campaign status','Status kampanye')}: <strong>{pilotStatus.pilot_campaign_draft_and_named?'QA DRAFT':'NOT ELIGIBLE'}</strong></p>
+              <p>{realQaSelected?T('Real evidence for QA','Bukti nyata untuk QA'):T('Synthetic linked sources','Sumber sintetis tertaut')}: <strong>{realQaSelected?pilotStatus.qa_real_evidence_count:pilotStatus.synthetic_source_count}</strong></p>
+              {pilotStatus.linked_source_count===0&&<p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-amber-900" data-testid="gate1-empty-campaign-diagnosis">{T('This QA campaign has no linked evidence. Changing filters cannot reveal posts. Test fixtures must be provisioned in an isolated QA database; do not import fictional posts into the shared operational database.','Kampanye QA ini belum memiliki bukti tertaut. Mengganti filter tidak akan menampilkan unggahan. Data uji harus disiapkan di basis data QA terisolasi; jangan masukkan unggahan fiktif ke basis data operasional bersama.')}</p>}
+              {!realQaSelected&&<p>{T('Non-synthetic links','Tautan non-sintetis')}: <strong>{pilotStatus.non_synthetic_link_count}</strong></p>}
+              <p>{T('Correction writes','Koreksi')}: <strong>{pilotStatus.correction_writes_enabled?'ENABLED':'DISABLED'}</strong></p>
+              <p>{T('Pilot eligibility','Kelayakan pilot')}: <strong>{pilotStatus.ready_for_write_pilot?'ELIGIBLE FOR QA':'NOT READY · SAFE BLOCK'}</strong></p>
+            </div>}
+          </div>
+        </details>:<div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
+          {T('Authorized campaign review','Tinjauan kampanye berizin')}
         </div>}
-      </details>}
-      <div className="grid grid-cols-2 gap-2" role="group" aria-label={T('Information queue view','Tampilan antrean informasi')}>
-        <button type="button" data-testid="gate1-focus-attention" aria-pressed={focus==='attention'}
-          onClick={()=>changeFocus('attention')}
-          className={'rounded-lg border py-2.5 px-3 text-sm font-semibold '+(focus==='attention'?
-            'border-[#801b24] bg-[#fff2f2] text-[#801b24]':'border-slate-200 bg-white text-slate-600')}>
-          {T('Needs Attention','Perlu Perhatian')}
-        </button>
-        <button type="button" data-testid="gate1-focus-all" aria-pressed={focus==='all'}
-          onClick={()=>changeFocus('all')}
-          className={'rounded-lg border py-2.5 px-3 text-sm font-semibold '+(focus==='all'?
-            'border-[#801b24] bg-[#fff2f2] text-[#801b24]':'border-slate-200 bg-white text-slate-600')}>
-          {T('All Information','Semua Informasi')}
-        </button>
+        <div className="grid grid-cols-2 gap-2" role="group" aria-label={T('Information queue view','Tampilan antrean informasi')}>
+          <button type="button" data-testid="gate1-focus-attention" aria-pressed={focus==='attention'}
+            onClick={()=>changeFocus('attention')}
+            className={'rounded-lg border px-3 py-2.5 text-sm font-semibold '+(focus==='attention'?'border-[#b45d63] bg-[#fff4f2] text-[#801b24]':'border-slate-200 bg-white text-slate-600')}>
+            {T('Needs Attention','Perlu Perhatian')}
+          </button>
+          <button type="button" data-testid="gate1-focus-all" aria-pressed={focus==='all'}
+            onClick={()=>changeFocus('all')}
+            className={'rounded-lg border px-3 py-2.5 text-sm font-semibold '+(focus==='all'?'border-[#b45d63] bg-[#fff4f2] text-[#801b24]':'border-slate-200 bg-white text-slate-600')}>
+            {T('All Information','Semua Informasi')}
+          </button>
+        </div>
       </div>
-      <p className="text-xs text-slate-600" data-testid="gate1-focus-explainer">
-        {focus==='attention'?T('Only material uncertainty, evidence gaps, revalidation and selected quality samples. Other sources remain in All Information.',
-          'Hanya ketidakpastian penting, kekurangan bukti, validasi ulang dan sampel mutu terpilih. Data lainnya ada di Semua Informasi.'):
-          T('All eligible campaign evidence is available for inspection and authorized variable correction, even without AI flags.',
-            'Semua bukti kampanye yang berhak dapat diperiksa dan diperbaiki oleh petugas berwenang meskipun tanpa tanda AI.')}
-      </p>
-      <p className="text-xs text-slate-500">{T('Showing records in this view (loaded)','Data yang ditampilkan (dimuat)')}: <strong>{sample?.items?.length||0}</strong>{sample?.has_more?' · '+T('More available','Masih ada'):''}</p>
-      <details className="rounded-lg border border-slate-200 p-3 text-sm" data-testid="gate1-advanced-filters">
-        <summary className="cursor-pointer font-medium">{T('More filters & QA statistics','Filter & statistik QA lainnya')}</summary>
+      {loading&&<p role="status" className="text-xs text-slate-500">{T('Loading authorized campaigns…','Memuat kampanye yang diizinkan…')}</p>}
+      {sampleLoading&&<p role="status" className="text-xs text-slate-500">{T('Loading review queue…','Memuat antrean tinjauan…')}</p>}
+      {error&&<p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
+      {!error&&!loading&&campaigns.length===0&&<p className="text-sm text-slate-500">{T('No authorized campaigns.','Tidak ada kampanye yang diizinkan.')}</p>}
+    </section>
+
+    <section className="intel-card flex flex-wrap items-center gap-3 px-4 py-3" data-testid="gate1-review-summary">
+      <div className="flex items-center gap-2 border-r border-slate-200 pr-4 text-sm font-semibold text-slate-900">
+        <Layers3 className="h-5 w-5 text-[#801b24]"/>
+        {T('Review Summary','Ringkasan Tinjauan')}
+      </div>
+      <div className="flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+        <AlertTriangle className="h-4 w-4"/>
+        <span>{T('Needs Attention','Perlu Perhatian')} | {attentionCount}</span>
+      </div>
+      <div className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800">
+        <Layers3 className="h-4 w-4 text-slate-600"/>
+        <span>{loaded.length} {T('records','catatan')}</span>
+      </div>
+      <div className="flex items-center gap-2 rounded-lg bg-orange-50 px-3 py-2 text-xs font-semibold text-orange-900">
+        <UserRound className="h-4 w-4"/>
+        <span>{T('Human verification required','Memerlukan verifikasi petugas')}</span>
+      </div>
+      <p className="ml-auto text-[10px] text-slate-500">{T('Counts reflect the currently loaded page only.','Jumlah hanya mencerminkan halaman yang sedang dimuat.')}</p>
+    </section>
+
+    <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(310px,.78fr)_minmax(0,1.55fr)]">
+      <section className="intel-card flex min-h-[560px] min-w-0 flex-col gap-3 p-3" aria-label="Human Review source queue">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-bold text-base">{T('Review Queue','Antrean Tinjauan')} ({loaded.length})</h3>
+          <span className="text-[10px] text-slate-500">{T('Loaded page','Halaman dimuat')}</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <label className="relative min-w-0 flex-1">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"/>
+            <input aria-label="Search loaded review records" data-testid="gate1-queue-search"
+              className="intel-input w-full pl-9" value={queueSearch} onChange={e=>setQueueSearch(e.target.value)}
+              placeholder={T('Search case ID, keyword, or content…','Cari ID kasus, kata kunci, atau konten…')}/>
+          </label>
+          <button type="button" aria-label="Toggle queue sort order" className="intel-ghost shrink-0 px-3"
+            onClick={()=>setQueueSort(value=>value==='newest'?'oldest':'newest')}>
+            <ArrowUpDown className="h-4 w-4"/>
+          </button>
+        </div>
+        <p className="text-[10px] text-slate-500">{T('Search applies to currently loaded records.','Pencarian berlaku pada catatan yang sudah dimuat.')}</p>
+              <details className="rounded-lg border border-slate-200 p-3 text-sm" data-testid="gate1-advanced-filters">
+        <summary className="cursor-pointer font-medium flex items-center gap-2"><SlidersHorizontal className="h-4 w-4"/>{T('More filters & QA statistics','Filter & statistik QA lainnya')}</summary>
       <div className="mt-3 space-y-3">
       <label className="block text-sm font-semibold">{T('Review category','Kategori tinjauan')}
         <select data-testid="gate1-category-filter" className="intel-input mt-1 w-full" value={category} onChange={e=>{currentCategory.current=e.target.value;setCategory(e.target.value)}}>
@@ -423,56 +490,115 @@ export default function InboxHumanReview(){
       </div>
       </div>
       </details>
-    </section>
-    {sampleLoading&&<p role="status">{T('Loading review queue…','Memuat antrean tinjauan…')}</p>}
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-      <section className="intel-card p-4 space-y-2" aria-label="Human Review source queue">
-        <h3 className="font-bold">{focus==='attention'?T('Needs Attention','Perlu Perhatian'):T('All Information','Semua Informasi')}</h3>
-        {(sample?.items||[]).map(item=><button type="button" key={item.result_id}
-          onClick={()=>selectSource(item.result_id)}
-          className={'block w-full rounded-lg border p-3 text-left text-sm hover:bg-slate-50 '+(String(selectedId)===String(item.result_id)?'border-[#801b24] bg-red-50':'border-slate-200')}>
-          <span className="font-semibold">{item.platform||'Social'} · #{item.result_id}</span>
-          {focus==='attention'&&item.attention_reasons?.length>0?
-            <span className="block text-slate-700">{item.attention_reasons.map(x=>x.label).join(' · ')}</span>:
-            <span className="block text-slate-600">{actionLabels[item.action]||item.action}</span>}
-          <span className="block text-xs text-slate-500">{T('Current relevance','Relevansi saat ini')}: {item.relevance} ({item.relevance_basis||'SAVED_ASSESSMENT'})</span>
-          {item.information_review_status&&<span className="block text-xs text-slate-500">{T('Information QA','QA informasi')}: {item.information_review_status}</span>}
-          <AssessmentReviewProjection record={item} language={language} compact/>
-        </button>)}
-        {!sampleLoading&&sample&&sample.items?.length===0&&!hasMore&&<p className="text-sm text-slate-500">{focus==='attention'?T('No material exceptions found in the searched records. Use All Information to inspect any eligible post.',
-  'Tidak ada masalah penting pada data yang telah dicari. Pilih Semua Informasi untuk memeriksa unggahan.'):
-  T('No eligible campaign evidence matches the current filters.','Tidak ada bukti kampanye yang cocok dengan filter saat ini.')}</p>}
-        {hasMore&&<button data-testid="gate1-load-more" type="button" className="intel-ghost w-full text-sm" disabled={loadingMore||sampleLoading} onClick={loadMore}>{loadingMore?T('Loading more…','Memuat lagi…'):T('Load more evidence','Muat lebih banyak bukti')}</button>}
-        {sample?.scan_limited&&<p className="text-xs text-amber-800">{T('Search continues on the next page; results are not complete yet.','Pencarian berlanjut pada halaman berikutnya; hasil belum lengkap.')}</p>}
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1" data-testid="gate1-review-queue-items">
+          {queueItems.map(item=><button type="button" key={item.result_id}
+            onClick={()=>selectSource(item.result_id)}
+            className={'block w-full rounded-lg border p-3 text-left transition-colors '+(String(selectedId)===String(item.result_id)?'border-[#b45d63] bg-[#fff8f7] shadow-sm':'border-slate-200 bg-white hover:bg-slate-50')}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-bold text-slate-900">#{item.result_id}</span>
+                {focus==='attention'&&item.attention_reasons?.length>0?
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">{T('Needs Attention','Perlu Perhatian')}</span>:
+                  item.requires_human_attention&&<span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">{T('Needs Attention','Perlu Perhatian')}</span>}
+              </div>
+              <span className="rounded-md bg-slate-50 px-2 py-1 text-[10px] font-medium text-slate-700">{item.platform||'Social'}</span>
+            </div>
+            <p className="mt-2 line-clamp-2 text-xs font-semibold leading-5 text-slate-900">
+              {item.text_preview||actionLabels[item.action]||T('Source content unavailable','Konten sumber tidak tersedia')}
+            </p>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
+              <span>{T('Category','Kategori')}: {item.category||T('Undetermined','Belum ditentukan')}</span>
+              <span className="flex items-center gap-1"><CalendarDays className="h-3 w-3"/>{item.published_at||T('Date unavailable','Tanggal tidak tersedia')}</span>
+            </div>
+            <AssessmentReviewProjection record={item} language={language} compact/>
+          </button>)}
+          {!sampleLoading&&queueItems.length===0&&<p className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+            {queueSearch?T('No loaded records match this search.','Tidak ada catatan yang dimuat cocok dengan pencarian ini.'):
+              focus==='attention'?T('No material exceptions found in the loaded records. Use All Information to inspect eligible posts.','Tidak ada pengecualian penting pada catatan yang dimuat. Gunakan Semua Informasi untuk memeriksa unggahan yang memenuhi syarat.'):
+              T('No eligible campaign evidence matches the current filters.','Tidak ada bukti kampanye yang cocok dengan filter saat ini.')}
+          </p>}
+          {sample?.scan_limited&&<p className="text-xs text-amber-800">{T('Search continues on the next request; results are not complete yet.','Pencarian berlanjut pada permintaan berikutnya; hasil belum lengkap.')}</p>}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+          <span className="text-[10px] text-slate-500">{T('Showing','Menampilkan')} {queueItems.length} {T('of','dari')} {loaded.length} {T('loaded records','catatan yang dimuat')}</span>
+          {hasMore&&<button data-testid="gate1-load-more" type="button" className="intel-ghost text-xs"
+            disabled={loadingMore||sampleLoading} onClick={loadMore}>
+            {loadingMore?T('Loading more…','Memuat lagi…'):T('Load more','Muat lainnya')}
+          </button>}
+        </div>
       </section>
-      <section className="intel-card p-4 space-y-3" aria-label="Human Review evidence detail">
-        <h3 className="font-bold">{T('Original evidence & assessment','Bukti asli dan penilaian')}</h3>
-        {detailLoading&&<p role="status">{T('Opening saved source…','Membuka sumber tersimpan…')}</p>}
-        {!detail&&!detailLoading&&<p className="text-sm text-slate-500">{selectedId?T('Evidence could not be loaded.','Bukti tidak dapat dimuat.'):T('Select a post to review its original evidence.','Pilih unggahan untuk memeriksa bukti asli.')}</p>}
-        {detail&&<>
-          <p className="text-sm font-semibold">{detail.platform||'Social'} · #{detail.result_id} · {detail.campaign_name}</p>
-          <p className="text-xs text-slate-500">{detail.author_name||T('Unknown author','Penulis tidak diketahui')} · {detail.published_at||T('Date unavailable','Tanggal tidak tersedia')}</p>
-          <p className="whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 text-sm">{detail.text_content||T('No text saved.','Tidak ada teks tersimpan.')}</p>
-          {detail.content_truncated&&<p className="text-xs text-amber-800">{T('Text truncated. Check the original source.','Teks terpotong. Periksa sumber asli.')}</p>}
-          {originalLink(detail.canonical_url)&&<a target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-[#801b24] underline" href={originalLink(detail.canonical_url)}>{T('Open original source','Buka sumber asli')}</a>}
-          <AssessmentReviewProjection record={detail} language={language}/>
-          <details className="rounded-lg border border-slate-200 p-3 text-sm space-y-2"
-            open={!realQaSelected} data-testid="gate1-extended-assessment-details">
-            <summary className="font-medium text-xs cursor-pointer">{T('Original AI assessment & technical review status',
-              'Penilaian AI asli & status tinjauan teknis')}</summary>
-          <div className="space-y-1 pt-2">
-            <p><strong>{T('Original AI relevance','Relevansi AI asli')}:</strong> {detail.original_ai_relevance||T('Not assessed','Belum dinilai')}</p>
-            <p><strong>{T('Effective relevance','Relevansi efektif')}:</strong> {detail.effective_relevance} ({detail.relevance_basis})</p>
-            <p><strong>{T('AI sentiment','Sentimen AI')}:</strong> {detail.ai_sentiment}</p>
-            <p><strong>{T('Effective sentiment','Sentimen efektif')}:</strong> {detail.effective_sentiment} ({detail.sentiment_basis})</p>
-            <p><strong>{T('Assessment version','Versi penilaian')}:</strong> {detail.assessment_version??T('Not assessed','Belum dinilai')}</p>
-            <p><strong>{T('Last officer review','Tinjauan petugas terakhir')}:</strong> {detail.officer_review_decision||T('Not recorded','Belum tercatat')}</p>
-            <p data-testid="gate1-information-status"><strong>{T('Information QA status','Status QA informasi')}:</strong> {detail.information_review_status} {detail.information_review_stale?'· '+T('Requires revalidation','Perlu validasi ulang'):''}</p>
-            {detail.information_review_reviewer_id&&<p className="text-xs text-slate-600">{T('Reviewer','Pemeriksa')}: {detail.information_review_reviewer_id} · {detail.information_review_at}</p>}
-            {detail.relevance_explanation&&<p className="text-xs text-slate-600">{detail.relevance_explanation}</p>}
-          </div>
-          </details>
-          {!(realQaSelected&&detail.qa_audit_only)&& (detail.can_review_information?<div className="border-t pt-3 space-y-3" data-testid="gate1-correction-workbench">
+
+      <div className="min-w-0 space-y-3">
+        <section className="intel-card p-3 space-y-3" aria-label="Human Review case overview">
+          <h3 className="font-bold text-sm">{T('Case Overview','Ringkasan Kasus')}</h3>
+          {detail?<div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+            <div className="min-w-0">
+              <p className="text-[10px] text-slate-500">{T('Case','Kasus')}</p>
+              <p className="text-sm font-bold text-slate-900">#{detail.result_id}</p>
+              <span className={'mt-1 inline-block rounded-full px-2 py-1 text-[10px] font-semibold '+(selectedQueueItem?.requires_human_attention?'bg-amber-100 text-amber-900':'bg-slate-100 text-slate-700')}>
+                {selectedQueueItem?.requires_human_attention?T('Needs Attention','Perlu Perhatian'):T('Selected record','Catatan dipilih')}
+              </span>
+            </div>
+            <div><p className="text-[10px] text-slate-500">{T('Platform','Platform')}</p><p className="mt-1 text-xs font-semibold">{detail.platform||'—'}</p></div>
+            <div><p className="text-[10px] text-slate-500">{T('Publication date','Tanggal publikasi')}</p><p className="mt-1 text-xs font-semibold">{detail.published_at||T('Not recorded','Belum tercatat')}</p></div>
+            <div><p className="text-[10px] text-slate-500">{T('Source completeness','Kelengkapan sumber')}</p>
+              <span className={'mt-1 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold '+(sourceCompleteness==='Complete'?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-800')}>
+                {sourceCompleteness==='Complete'?<CheckCircle2 className="h-3 w-3"/>:<AlertTriangle className="h-3 w-3"/>}{T(sourceCompleteness,sourceCompleteness==='Complete'?'Lengkap':sourceCompleteness==='Partial'?'Sebagian':'Belum tercatat')}
+              </span>
+            </div>
+            <div><p className="text-[10px] text-slate-500">{T('Information completeness','Kelengkapan informasi')}</p>
+              <span className={'mt-1 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold '+(informationCompleteness==='Complete'?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-800')}>
+                {informationCompleteness==='Complete'?<CheckCircle2 className="h-3 w-3"/>:<AlertTriangle className="h-3 w-3"/>}{T(informationCompleteness,informationCompleteness==='Complete'?'Lengkap':informationCompleteness==='Not assessed'?'Belum dinilai':'Perlu ditinjau')}
+              </span>
+            </div>
+          </div>:<p className="text-xs text-slate-500">{detailLoading?T('Loading selected case…','Memuat kasus terpilih…'):T('Select a record from the Review Queue to see its overview.','Pilih catatan dari Antrean Tinjauan untuk melihat ringkasannya.')}</p>}
+        </section>
+
+        <section className="intel-card p-3 space-y-3" aria-label="Original evidence and AI assessment">
+          <h3 className="font-bold text-sm">{T('Original Evidence & AI Summary','Bukti Asli & Ringkasan AI')}</h3>
+          {detail?<div className="grid gap-3 xl:grid-cols-2">
+            <div className="flex min-h-[260px] flex-col rounded-lg border border-slate-200 p-3">
+              <h4 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><FileText className="h-4 w-4 text-slate-600"/>{T('Original Evidence','Bukti Asli')}</h4>
+              <p className="mt-3 text-sm font-semibold leading-5 text-slate-900">{sourceHeading}</p>
+              <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-5 text-slate-600">
+                {sourceBody?sourceBody.slice(0,520):T('No original text was saved for this source.','Tidak ada teks asli yang tersimpan untuk sumber ini.')}
+                {sourceBody.length>520?'…':''}
+              </p>
+              {detail.content_truncated&&<p className="mt-1 text-[10px] text-amber-800">{T('The saved excerpt is truncated. Open the original source to inspect the full content.','Cuplikan tersimpan terpotong. Buka sumber asli untuk memeriksa konten lengkap.')}</p>}
+              <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                {sourceUrl?<a target="_blank" rel="noopener noreferrer" className="inline-flex min-w-0 items-center gap-1 text-xs font-semibold text-[#801b24] underline" href={sourceUrl}>
+                  <span className="truncate">{T('Open original source','Buka sumber asli')}</span><ExternalLink className="h-3 w-3 shrink-0"/>
+                </a>:<span className="text-[10px] text-slate-500">{T('Original source link not recorded','Tautan sumber asli belum tercatat')}</span>}
+                <span className="text-[10px] text-slate-400">{detail.author_name||T('Unknown author','Penulis tidak diketahui')}</span>
+              </div>
+            </div>
+            <AssessmentReviewProjection record={detail} language={language} humanReview/>
+          </div>:<div className="grid gap-3 xl:grid-cols-2">
+            <div className="min-h-[220px] rounded-lg border border-slate-200 p-3 text-xs text-slate-500">{detailLoading?T('Loading original evidence…','Memuat bukti asli…'):T('Select a record to view original evidence.','Pilih catatan untuk melihat bukti asli.')}</div>
+            <div className="min-h-[220px] rounded-lg border border-slate-200 p-3 text-xs text-slate-500">{T('The saved AI assessment will appear here.','Penilaian AI tersimpan akan muncul di sini.')}</div>
+          </div>}
+          {detail&&<details className="rounded-lg border border-slate-200 px-3 py-2 text-xs" data-testid="gate1-extended-assessment-details">
+            <summary className="cursor-pointer font-semibold">{T('Original AI assessment & technical review status','Penilaian AI asli & status tinjauan teknis')}</summary>
+            <div className="space-y-1 pt-2">
+              <p><strong>{T('Original AI relevance','Relevansi AI asli')}:</strong> {detail.original_ai_relevance||T('Not assessed','Belum dinilai')}</p>
+              <p><strong>{T('Effective relevance','Relevansi efektif')}:</strong> {detail.effective_relevance} ({detail.relevance_basis})</p>
+              <p><strong>{T('AI sentiment','Sentimen AI')}:</strong> {detail.ai_sentiment}</p>
+              <p><strong>{T('Effective sentiment','Sentimen efektif')}:</strong> {detail.effective_sentiment} ({detail.sentiment_basis})</p>
+              <p><strong>{T('Assessment version','Versi penilaian')}:</strong> {detail.assessment_version??T('Not assessed','Belum dinilai')}</p>
+              <p><strong>{T('Last officer review','Tinjauan petugas terakhir')}:</strong> {detail.officer_review_decision||T('Not recorded','Belum tercatat')}</p>
+              <p data-testid="gate1-information-status"><strong>{T('Information QA status','Status QA informasi')}:</strong> {detail.information_review_status} {detail.information_review_stale?'· '+T('Requires revalidation','Perlu validasi ulang'):''}</p>
+              {detail.information_review_reviewer_id&&<p className="text-slate-600">{T('Reviewer','Pemeriksa')}: {detail.information_review_reviewer_id} · {detail.information_review_at}</p>}
+            </div>
+          </details>}
+        </section>
+
+        {detail&&<div className="space-y-3">
+          {realQaSelected&&detail.qa_audit_only?
+            <Gate1OfficerValuesV1880 campaignId={campaignId} detail={detail} labelHistory={history} historyBusy={historyBusy} onLoadHistory={openHistory}
+              onNext={nextReviewSource} onSaved={onWorkbenchSaved} onPendingChange={updatePendingCorrections}/>:
+            <div className="intel-card p-3 space-y-3">
+              <h3 className="font-semibold text-sm">{T('Intelligence Values','Nilai Intelijen')}</h3>
+              {!(realQaSelected&&detail.qa_audit_only)&& (detail.can_review_information?<div className="border-t pt-3 space-y-3" data-testid="gate1-correction-workbench">
             {detail.qa_audit_only&&<p data-testid="gate1-real-qa-safety" className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">{T('QA ONLY — your override changes Human Gate 1 review views, not the saved AI assessment, original Social Listening data, or Command Centre.','KHUSUS QA — koreksi hanya mengubah tampilan Human Gate 1, bukan penilaian AI tersimpan, data Social Listening asli, atau Command Centre.')}</p>}
             <h4 className="font-semibold text-sm">{T('Officer information review & corrections','Tinjauan informasi & koreksi petugas')}</h4>
             <p className="text-xs text-slate-500">{T('Officer Verified means this saved INFORMATION snapshot was reviewed; it does not verify allegations or legal violations. Field corrections are not whole-record verification. No automatic AI training or Command Centre publication.','Terverifikasi Petugas berarti cuplikan INFORMASI ini telah ditinjau; bukan verifikasi tuduhan atau pelanggaran hukum. Koreksi satu bidang bukan verifikasi seluruh catatan. Tidak ada pelatihan AI atau publikasi otomatis.')}</p>
@@ -498,12 +624,31 @@ export default function InboxHumanReview(){
             </label>
             <button type="button" className="intel-ghost text-xs" data-testid="gate1-save-review-decision" disabled={actionBusy||rationale.trim().length<10} onClick={decide}>{T('Record information QA decision','Catat keputusan QA informasi')}</button>
           </div>:<p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">{detail.reason_if_not_actionable||T('Read-only. Officer corrections are not enabled.','Hanya-baca. Koreksi belum diaktifkan.')}</p>)}
-          {(String(campaignId)==='9'&&detail.qa_audit_only)?
+              {(String(campaignId)==='9'&&detail.qa_audit_only)?
             <Gate1OfficerValuesV1880 campaignId={campaignId} detail={detail} labelHistory={history} historyBusy={historyBusy} onLoadHistory={openHistory}
               onNext={nextReviewSource} onSaved={onWorkbenchSaved} onPendingChange={updatePendingCorrections}/>:
             <Gate1FullWorkbench campaignId={campaignId} detail={detail}
               onNext={nextReviewSource} onSaved={onWorkbenchSaved}/>}
-          {!realQaSelected&&<div data-testid="gate1-internal-qa-tools" className="border-t pt-3 space-y-2">
+            </div>}
+          <details className="rounded-lg border border-slate-200 p-3 text-sm space-y-2"
+            open={!realQaSelected} data-testid="gate1-extended-assessment-details">
+            <summary className="font-medium text-xs cursor-pointer">{T('Original AI assessment & technical review status',
+              'Penilaian AI asli & status tinjauan teknis')}</summary>
+          <div className="space-y-1 pt-2">
+            <p><strong>{T('Original AI relevance','Relevansi AI asli')}:</strong> {detail.original_ai_relevance||T('Not assessed','Belum dinilai')}</p>
+            <p><strong>{T('Effective relevance','Relevansi efektif')}:</strong> {detail.effective_relevance} ({detail.relevance_basis})</p>
+            <p><strong>{T('AI sentiment','Sentimen AI')}:</strong> {detail.ai_sentiment}</p>
+            <p><strong>{T('Effective sentiment','Sentimen efektif')}:</strong> {detail.effective_sentiment} ({detail.sentiment_basis})</p>
+            <p><strong>{T('Assessment version','Versi penilaian')}:</strong> {detail.assessment_version??T('Not assessed','Belum dinilai')}</p>
+            <p><strong>{T('Last officer review','Tinjauan petugas terakhir')}:</strong> {detail.officer_review_decision||T('Not recorded','Belum tercatat')}</p>
+            <p data-testid="gate1-information-status"><strong>{T('Information QA status','Status QA informasi')}:</strong> {detail.information_review_status} {detail.information_review_stale?'· '+T('Requires revalidation','Perlu validasi ulang'):''}</p>
+            {detail.information_review_reviewer_id&&<p className="text-xs text-slate-600">{T('Reviewer','Pemeriksa')}: {detail.information_review_reviewer_id} · {detail.information_review_at}</p>}
+            {detail.relevance_explanation&&<p className="text-xs text-slate-600">{detail.relevance_explanation}</p>}
+          </div>
+          </details>
+          {!realQaSelected&&<details className="intel-card p-3" data-testid="gate1-internal-qa-tools-details">
+            <summary className="cursor-pointer text-xs font-semibold">{T('Advanced QA & audit tools','Alat QA & audit lanjutan')}</summary>
+            <div className="pt-3 space-y-3">{!realQaSelected&&<div data-testid="gate1-internal-qa-tools" className="border-t pt-3 space-y-2">
             <p className="text-xs font-semibold text-slate-500">{T('Internal QA diagnostics','Diagnostik QA internal')}</p>
           <details className="border-t pt-3 space-y-2" data-testid="gate1-gate2-readiness" open={!realQaSelected}>
             <summary className="cursor-pointer text-xs font-semibold">{T('Advanced: Insight handoff checks','Lanjutan: pemeriksaan alih tahap insight')}</summary>
@@ -565,10 +710,11 @@ export default function InboxHumanReview(){
               {(history.audit_history||[]).map(x=><p key={x.revision} className="break-words text-slate-600">#{x.revision} · {x.action} · {x.reviewer_id} · {x.created_at} · {x.reason||''}</p>)}
             </div>}
           </details>
-          </div>}
-          {success&&<p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{success}</p>}
-        </>}
-      </section>
+          </div>}</div>
+          </details>}
+          {success&&<p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{success}</p>}
+        </div>}
+      </div>
     </div>
   </div>;
 }

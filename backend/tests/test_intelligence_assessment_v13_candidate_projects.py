@@ -216,3 +216,26 @@ class CandidateProjectsTests(unittest.TestCase):
             self.assertEqual(result['plan_fingerprint'],self.action('candidateProjectSetupPreview',{'platforms':['twitter-ai-search','instagram','facebook']})['plan_fingerprint'])
             self.assertEqual(self.db.query(MonitoringCampaign).count(),0)
             provider.assert_not_called()
+
+
+    def test_reviewed_setup_requires_current_fingerprint_and_preserves_coverage(self):
+        with patch('app.prism_discover.call') as provider:
+            plan=self.action('candidateProjectSetupPreview',{'platforms':['instagram','facebook']})
+            with self.assertRaises(ValueError):
+                self.action('createCandidateProject',{'confirmed':True,'platforms':['youtube'],
+                    'plan_fingerprint':plan['plan_fingerprint']})
+            self.db.rollback()
+            self.assertEqual(self.db.query(MonitoringCampaign).count(),0)
+            self.w.candidate_aliases_json='["New Alias"]';self.db.commit()
+            with self.assertRaises(ValueError):
+                self.action('createCandidateProject',{'confirmed':True,'platforms':['instagram','facebook'],
+                    'plan_fingerprint':plan['plan_fingerprint']})
+            self.db.rollback()
+            fresh=self.action('candidateProjectSetupPreview',{'platforms':['instagram','facebook']})
+            created=self.action('createCandidateProject',{'confirmed':True,'platforms':['instagram','facebook'],
+                'plan_fingerprint':fresh['plan_fingerprint']})
+            self.assertEqual(created['project']['platforms'],['instagram','facebook'])
+            self.assertEqual(created['project']['keywords'],['Example Person','New Alias'])
+            self.assertEqual(created['project']['status'],'DRAFT')
+            self.assertFalse(created['paid_provider_called'])
+            provider.assert_not_called()

@@ -276,6 +276,13 @@ def action(db,p,verb,id,data):
         if equivalent:raise ValueError('Equivalent Project already exists. Link it or ask an authorized Project owner.')
         config={k:data[k] for k in ('platforms','language','date_from','date_to','interval_minutes') if k in data}
         if 'platforms' in config:config['platforms']=candidate_platforms(config['platforms'])
+        # A reviewed UI plan must match the current registry and exact platform
+        # selection. Legacy callers without a preview remain compatible.
+        if 'plan_fingerprint' in data:
+            if not config.get('platforms'):raise ValueError('Select platforms and refresh the setup preview')
+            current=project_setup_preview(db,p,id,{'platforms':config['platforms']})
+            if data['plan_fingerprint']!=current['plan_fingerprint']:
+                raise ValueError('Candidate setup changed; refresh the preview before creating the project')
         values=_normalize(db,p,{**config,'name':('Candidate Monitoring — '+w.name)[:255],
             'description':context_for(w),'search_mode':'KEYWORDS','primary_keywords':terms,
             'province':w.province,'regency_city':w.regency_city})

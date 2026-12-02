@@ -209,3 +209,37 @@ test('Dev1: disabled Candidate Listening preview confirms actual selected platfo
  await expect(panel.getByText('Preview confirmed: X, Instagram')).toBeVisible();
  expect(calls.at(-1)).toEqual(['twitter-ai-search','instagram']);
 });
+
+
+test('Dev1: enabled Candidate Listening draft uses only the confirmed preview coverage',async({page})=>{
+ const person={id:90110,name:'Setup Fixture',type:'Candidate',status:'Active',priority:'Medium',candidate_aliases:['Fixture Alias']};
+ const calls=[];
+ await page.route('**/api/functions/registry',async route=>{
+  const req=route.request().postDataJSON();
+  if(req.action==='list')return route.fulfill({json:{items:[person],accounts:[],relationships:[],sources:[],categories:[]}});
+  if(req.action==='watchlistSyncStatus')return route.fulfill({json:{accounts:[],manual_fetch_available:false}});
+  if(req.action==='candidateProjectStatus')return route.fulfill({json:{available:true,can_manage:true,state:'NOT_LINKED',approved_keywords:[person.name,...person.candidate_aliases],equivalent_projects:[]}});
+  if(req.action==='candidateProjectSetupPreview')return route.fulfill({json:{available:true,platforms:req.data.platforms,supported_platforms:['twitter-ai-search','instagram','facebook'],scope:{},equivalent_projects:[],plan_fingerprint:'fixture:'+req.data.platforms.join(',')}});
+  if(req.action==='createCandidateProject'){calls.push(req.data);return route.fulfill({json:{available:true,can_manage:true,state:'PAUSED',project:{id:'804',name:'Setup fixture plan',status:'PAUSED',revision:1,platforms:req.data.platforms},supported_platforms:['instagram','facebook']}});}
+  if(req.action==='independentWatchlistFeed')return route.fulfill({json:{watchlist_id:String(person.id),page:req.data.page,relation:req.data.relation,total:0,own_posts:0,related_posts:0,posts:[]}});
+  if(['watchlistPolicyDraft','watchlistAliasReview'].includes(req.action))return route.fulfill({json:{available:false}});
+  return route.continue();
+ });
+ await page.goto('/watchlist?person=90110');
+ await page.getByRole('button',{name:'Open Candidate Listening',exact:true}).click();
+ const panel=page.getByRole('region',{name:'Candidate Listening'});
+ await panel.getByRole('button',{name:'Set up Candidate Listening',exact:true}).click();
+ const create=panel.getByRole('button',{name:'Create reviewed listening plan'});
+ await expect(create).toBeDisabled();
+ await panel.getByRole('checkbox',{name:'Facebook',exact:true}).check();
+ await panel.getByRole('button',{name:'Refresh plan preview'}).click();
+ await expect(create).toBeEnabled();
+ await panel.getByRole('checkbox',{name:'Instagram',exact:true}).check();
+ await expect(create).toBeDisabled();
+ await panel.getByRole('button',{name:'Refresh plan preview'}).click();
+ await expect(create).toBeEnabled();
+ page.once('dialog',dialog=>dialog.accept());
+ await create.click();
+ await expect.poll(()=>calls.length).toBe(1);
+ expect(calls[0]).toEqual({confirmed:true,platforms:['facebook','instagram'],plan_fingerprint:'fixture:facebook,instagram'});
+});

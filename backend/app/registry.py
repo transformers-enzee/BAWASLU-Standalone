@@ -158,6 +158,9 @@ def registry_action(db:Session,p,action,data,id=None):
     if action in ('candidateProjectStatus','candidateProjectSetupPreview','createCandidateProject','linkCandidateProject','syncCandidateProject','pauseCandidateProject','resumeCandidateProject','retireCandidateProject'):
         from .candidate_projects_v13 import action as candidate_project_action
         return candidate_project_action(db,p,action,id,data or {})
+    if action=='watchlistReferenceReadiness':
+        from .watchlist_reference_readiness_v13 import reference_readiness
+        return reference_readiness(db,p,id)
     if action=='watchlistAccountSchedulePreview':
         from .watchlist_review_v13 import account_schedule_preview
         return account_schedule_preview(db,p,id,data)

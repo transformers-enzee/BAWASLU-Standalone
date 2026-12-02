@@ -50,6 +50,27 @@ class IndependentDatabaseTests(unittest.TestCase):
             with self.assertRaises(PermissionError):self.action(action,id=self.hidden.id)
         with self.assertRaises(ValueError):
             self.action('requestAccountFetch',{'account_id':str(self.hidden.id)})
+    def test_reference_readiness_is_exact_scoped_and_read_only(self):
+        from app.watchlist_reference_readiness_v13 import fingerprint,ACCOUNT_REFERENCES
+        from datetime import date
+        ref={'account_id':str(self.a.id),'account_fingerprint':fingerprint(self.w,self.a),
+             'reference_url':'https://kpu.go.id/fixture-document','reference_id':'SYNTHETIC-ONLY',
+             'reviewed_on':date.today().isoformat(),'reviewed':True}
+        with patch.dict(os.environ,{ACCOUNT_REFERENCES:json.dumps([ref]),'BAWASLU_REVIEWED_CANDIDATE_REFERENCES':''}):
+            result=self.action('watchlistReferenceReadiness')
+            self.assertEqual([x['account_id'] for x in result['accounts']],[str(self.a.id)])
+            self.assertEqual(result['accounts'][0]['state'],'MATCHING_REVIEWED_REFERENCE')
+            self.assertFalse(result['accounts'][0]['official_ownership_independently_verified'])
+            self.assertFalse(result['spending_authorized'])
+            self.assertFalse(result['paid_provider_called'])
+            self.a.handle='updated';self.a.url='https://instagram.com/updated';self.db.commit()
+            result=self.action('watchlistReferenceReadiness')
+            self.assertEqual(result['accounts'][0]['state'],'REFERENCE_INPUT_CHANGED')
+            self.assertIsNone(result['accounts'][0]['reviewed_reference'])
+            with self.assertRaises(PermissionError):self.action('watchlistReferenceReadiness',id=self.other.id)
+            os.environ[ACCOUNT_REFERENCES]=json.dumps([ref,{**ref,'reference_url':'https://kpu.go.id.example.invalid/doc'}])
+            self.assertEqual(self.action('watchlistReferenceReadiness')['account_reference_configuration'],'INVALID_CONFIGURATION')
+
     def test_feed_independent_of_project_and_deduplicated(self):
         own=self.source('Jawa Barat','Public update','example','https://instagram.com/p/1')
         self.source('Jawa Barat','Public update','example','https://instagram.com/p/1')

@@ -11,6 +11,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.db import Base
 from app.models import WatchlistItem,MonitoringCampaign
+# Runtime registers this model through the sentiment router; the isolated
+# PostgreSQL fixture must register it before Base.metadata.create_all too.
+from app.officer_sentiment import OfficerSentimentCorrection
 from app.registry import registry_action
 from app.campaigns import campaign_action
 from app.candidate_projects_v13 import guard_collection
@@ -291,8 +294,14 @@ class PostgreSQLActivationProof(unittest.TestCase):
                 self.assertEqual(db.query(CampaignEvidence).filter(CampaignEvidence.campaign_id.in_([cid,cid2])).count(),4)
                 # Existing project-specific human decision must survive the candidate pipeline.
                 project_assessment=db.query(EvidenceAssessment).filter_by(campaign_id=cid,result_id=ids[0]).one()
-                project_assessment.model_version='HUMAN_OVERRIDE';project_assessment.sentiment='NEUTRAL';db.commit()
-                human_id=project_assessment.id
+                # Keep original provider stance and append a human override,
+                # exactly as the existing officer correction model expects.
+                project_assessment.model_version='HUMAN_OVERRIDE'
+                correction=OfficerSentimentCorrection(campaign_id=cid,result_id=ids[0],sentiment='NEUTRAL',
+                    rationale='Synthetic officer correction for isolated pipeline QA',actor_id=aid)
+                db.add(correction);db.commit()
+                human_id=project_assessment.id;correction_id=correction.id
+                original_sentiment=project_assessment.sentiment
                 approvals=[]
                 for sid in ids:
                     e,r,ch=load_independent_watchlist_evidence(db,principal,wid,sid)
@@ -300,6 +309,11 @@ class PostgreSQLActivationProof(unittest.TestCase):
                         'revision':1,'input_key':input_key(e,'fixture',PROMPT_VERSION,r.rows,ch),'previous_run_id':None})
                 feed=registry_action(db,principal,'independentWatchlistFeed',{'relation':'THIRD_PARTY_MENTION'},str(wid))
                 self.assertEqual({x['id'] for x in feed['posts']},{str(x) for x in ids})
+                reviewed=next(x for x in feed['posts'] if x['id']==str(ids[0]))
+                classification=next(x for x in reviewed['saved_assessments'] if x['campaign_id']==str(cid))
+                self.assertEqual(classification['sentiment'],'NEUTRAL')
+                self.assertEqual(classification['sentiment_origin'],'OFFICER_CORRECTION')
+                self.assertEqual(classification['ai_sentiment_original'],original_sentiment)
             os.environ['BAWASLU_DEV1_WATCHLIST_ASSESSMENT_APPROVAL']=json.dumps(approvals)
             def send(model,messages):
                 calls.append(messages)
@@ -349,7 +363,10 @@ class PostgreSQLActivationProof(unittest.TestCase):
                 self.assertEqual(timeline[0]['reported_location_context']['regency_city'],'Kota Bandung')
                 self.assertIsNone(timeline[0]['activity_date'])
                 human=db.get(EvidenceAssessment,human_id)
-                self.assertEqual((human.model_version,human.sentiment),('HUMAN_OVERRIDE','NEUTRAL'))
+                self.assertEqual((human.model_version,human.sentiment),('HUMAN_OVERRIDE',original_sentiment))
+                correction=db.get(OfficerSentimentCorrection,correction_id)
+                self.assertEqual(correction.sentiment,'NEUTRAL')
+                self.assertEqual(db.query(OfficerSentimentCorrection).filter_by(campaign_id=cid,result_id=ids[0]).count(),1)
                 self.assertFalse(preview['publication_authorized'])
                 db.get(SocialListeningResult,ids[0]).published_at='2026-12-02';db.commit()
                 stale=registry_action(db,principal,'watchlistCorrelationPreview',{'result_ids':ids},str(wid))

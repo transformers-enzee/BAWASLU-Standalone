@@ -90,6 +90,10 @@ class AssessmentStore:
             if last:
                 if last['state']!='COMPLETE' or revision!=last['revision']+1 or previous_run_id!=last['run_id']:
                     raise ValueError('New revision must reference latest complete run; held/claimed runs require manual reconciliation')
+                # Identical authorized input has already been assessed. Reuse the
+                # current immutable result instead of reserving another paid call.
+                # A new version number alone is not a reason to reprocess evidence.
+                if last['input_key']==key:return dict(last),False
             elif revision!=1 or previous_run_id is not None:
                 raise ValueError('First revision must be 1')
             run_id=uuid.uuid4().hex

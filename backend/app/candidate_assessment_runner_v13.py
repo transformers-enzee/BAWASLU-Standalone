@@ -22,7 +22,8 @@ def run_authorized_candidate_pilot(db,actor,store,env,*,campaign_id,result_id,re
     key=input_key(evidence,model,PROMPT_VERSION,resolver.rows,channel)
     row,claimed=store.claim(scope,evidence.source_id,revision,key,previous_run_id)
     if not claimed:
-        return {'run_id':row['run_id'],'state':row['state'],'replayed':False}
+        return {'run_id':row['run_id'],'state':row['state'],'revision':row['revision'],
+                'attempted_requests':0,'reused':row['state']=='COMPLETE','replayed':False}
     from .auto_relevance import reserve_automatic_ai_request
     # The read-only source snapshot must not leave a pending transaction open
     # across the provider call. Quota reservation maintains its own commits.
@@ -31,7 +32,8 @@ def run_authorized_candidate_pilot(db,actor,store,env,*,campaign_id,result_id,re
         send=send,request_capacity=2,candidate_resolver=resolver,channel=channel)
     shadow['source_text_scope']='CANDIDATE_CHANNEL_EXCERPT'
     done=store.finish(scope,evidence.source_id,revision,row['run_id'],shadow)
-    return {'run_id':done['run_id'],'state':done['state'],'replayed':False}
+    return {'run_id':done['run_id'],'state':done['state'],'revision':done['revision'],
+            'attempted_requests':shadow['attempted_requests'],'reused':False,'replayed':False}
 
 
 def run_independent_watchlist_fixture(db,actor,store,*,watchlist_id,result_id,revision,
@@ -57,7 +59,8 @@ def run_independent_watchlist_fixture(db,actor,store,*,watchlist_id,result_id,re
     key=input_key(evidence,model,PROMPT_VERSION,resolver.rows,channel)
     row,claimed=store.claim(scope,evidence.source_id,revision,key,previous_run_id)
     if not claimed:
-        return {'run_id':row['run_id'],'state':row['state'],'attempted_requests':0,
+        return {'run_id':row['run_id'],'state':row['state'],'revision':row['revision'],
+                'attempted_requests':0,'reused':row['state']=='COMPLETE',
                 'replayed':False,'publication_authorized':False}
     # The offline fixture has a maximum of two injected responses: one primary
     # and one independent verifier. Never call the legacy campaign quota/queue.
@@ -65,6 +68,6 @@ def run_independent_watchlist_fixture(db,actor,store,*,watchlist_id,result_id,re
         send=send,request_capacity=2,candidate_resolver=resolver,channel=channel)
     shadow['source_text_scope']='INDEPENDENT_WATCHLIST_EXCERPT'
     done=store.finish(scope,evidence.source_id,revision,row['run_id'],shadow)
-    return {'run_id':done['run_id'],'state':done['state'],
-            'attempted_requests':shadow['attempted_requests'],'replayed':False,
+    return {'run_id':done['run_id'],'state':done['state'],'revision':done['revision'],
+            'attempted_requests':shadow['attempted_requests'],'reused':False,'replayed':False,
             'publication_authorized':False}

@@ -241,6 +241,12 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.assertEqual(again['run_id'],result['run_id'])
             self.assertEqual(again['attempted_requests'],0)
             self.assertEqual(len(calls),2)
+            duplicate=run_independent_watchlist_fixture(self.db,principal,store,**{**args,'revision':2,'previous_run_id':result['run_id']})
+            self.assertTrue(duplicate['reused'])
+            self.assertEqual(duplicate['revision'],1)
+            self.assertEqual(duplicate['attempted_requests'],0)
+            self.assertEqual(len(calls),2)
+            self.assertIsNone(store.get(scope,str(source),2))
             self.assertIsNone(store.get('other-scope',str(source),1))
         finally:assessment_engine.dispose()
 

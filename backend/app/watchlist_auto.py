@@ -485,7 +485,7 @@ def run_due_cycle():
         ensure_rows(db)
         now=datetime.utcnow()
         due=[]
-        rows=db.query(WatchlistAccountSync.account_id,WatchlistItem.id,WatchlistAccountSync.last_checked_at,WatchlistAccountSync.state)
+        rows=(db.query(WatchlistAccountSync.account_id,WatchlistItem.id,WatchlistAccountSync.last_checked_at,WatchlistAccountSync.state)
             .join(SourceAccount,SourceAccount.id==WatchlistAccountSync.account_id)
             .join(WatchlistItem,WatchlistItem.id==SourceAccount.watchlist_id).filter(
             WatchlistItem.status=='Active',
@@ -494,7 +494,7 @@ def run_due_cycle():
                 and_(WatchlistAccountSync.state=='RUNNING',
                      or_(WatchlistAccountSync.started_at.is_(None),
                          WatchlistAccountSync.started_at<=now-timedelta(minutes=10))))).order_by(
-            WatchlistAccountSync.next_check_at,WatchlistAccountSync.account_id).yield_per(100)
+            WatchlistAccountSync.next_check_at,WatchlistAccountSync.account_id).yield_per(100))
         # Reuse policy decisions per candidate within this cycle; claim checks again.
         policies={}
         for account_id,candidate_id,checked,state in rows:

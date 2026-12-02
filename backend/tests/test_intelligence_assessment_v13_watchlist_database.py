@@ -311,7 +311,7 @@ class IndependentDatabaseTests(unittest.TestCase):
         second=self.source('Jawa Barat','He visited the community.','news','https://instagram.com/p/context2')
         stale=self.source('Jawa Barat','A third leader spoke.','news','https://instagram.com/p/stale')
         hidden=self.source('Jawa Barat','A private project post.','news','https://instagram.com/p/hidden-project')
-        campaigns=[MonitoringCampaign(name='Fixture '+str(j),province=province,status='ACTIVE')
+        campaigns=[MonitoringCampaign(name='Fixture '+str(j),province=province,status='ACTIVE',created_by='1')
                    for j,province in enumerate(['Jawa Barat','Jawa Barat','Jawa Timur'])]
         self.db.add_all(campaigns);self.db.flush()
         for source,campaign in [(first,campaigns[0]),(second,campaigns[1]),(stale,campaigns[0]),(hidden,campaigns[2])]:

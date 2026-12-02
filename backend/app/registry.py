@@ -155,6 +155,9 @@ def registry_action(db:Session,p,action,data,id=None):
         if action=='independentWatchlistFeed':return profile_feed(db,p,id,payload)
         return related_search(db,p,id,payload,execute=action=='runWatchlistRelatedSearch')
 
+    if action in ('candidateProjectStatus','createCandidateProject','linkCandidateProject','syncCandidateProject'):
+        from .candidate_projects_v13 import action as candidate_project_action
+        return candidate_project_action(db,p,action,id,data or {})
     if action in ('watchlistPolicyDraft','saveWatchlistPolicyDraft'):
         from .watchlist_review_v13 import policy_view
         return policy_view(db,p,id,data,save=action=='saveWatchlistPolicyDraft')

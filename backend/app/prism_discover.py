@@ -478,6 +478,8 @@ def action(db,p,verb,data,cid):
             db.commit()
             return {'quarantined':True,'run_id':run.id,'paid_provider_called':False}
         if (data or {}).get('continuation') in ('preview','start'):
+            from .candidate_projects_v13 import guard_collection
+            guard_collection(db,c,p)
             from .prism_continuation_v13 import continuation_plan,signature,queue_continuation
             if not meta.get('full_collection') or run.status not in ('COMPLETED','PARTIAL','FAILED') or meta.get('query_revision')!=snapshot_signature(search_snapshot(c)):
                 raise ValueError('Continuation requires a settled production run and unchanged project configuration')
@@ -516,6 +518,8 @@ def action(db,p,verb,data,cid):
         if not c or not allowed(p,c) or c.status!='DRAFT':
             raise ValueError('Campaign unavailable for collection')
         ensure_no_active_collection(db,c.id)
+    from .candidate_projects_v13 import guard_collection
+    guard_collection(db,c,p)
     search=decode_project_query(c.primary_keywords_json)
     production=(data or {}).get('production_collection') is True
     dev_cap=validate_development_cap((data or {}).get('development_credit_cap'),production)
@@ -971,6 +975,9 @@ def execute(run_id):
         recovery=bool(meta.get('recovery_only'))
         scan_cap=candidate_limit(meta)
         plan=meta.get('continuation_plan')
+        if plan or not recovery:
+            from .candidate_projects_v13 import guard_worker
+            guard_worker(db,c,run,meta)
         if plan:
             from .prism_continuation_v13 import continuation_plan,begin_continuation,confirm_continuation
             current,_=call('GET',BASE+'/prism/discover/runs/'+run.provider_request_id,timeout=45)
@@ -978,6 +985,7 @@ def execute(run_id):
             if verified!=plan:raise ValueError('Provider continuation changed; review a new preview')
             # Persist dispatch fence before sending paid continuation; never replay on ambiguous failure.
             run,meta=checkpoint(persist=False)
+            guard_worker(db,c,run,meta)
             begin_continuation(meta,plan)
             run.query_json=json.dumps(meta,ensure_ascii=False);db.commit()
             try:data,env=call('POST',plan['url'],plan['body'],60)
@@ -1022,6 +1030,7 @@ def execute(run_id):
             # Record the uncertainty before dispatch, not only in the exception
             # handler: process death after POST must not look like a safe retry.
             run,meta=checkpoint(persist=False)
+            guard_worker(db,c,run,meta)
             meta['submission_uncertain']=True
             if meta.get('full_collection'):meta['export_incomplete']=True
             run.query_json=json.dumps(meta,ensure_ascii=False);db.commit()

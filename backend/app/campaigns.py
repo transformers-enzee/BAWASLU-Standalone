@@ -216,7 +216,9 @@ def _view(db,c,principal=None):
             .group_by(SocialListeningResult.run_id).all())
         evidence=sum(n for rid,n in grouped if _result_in_scope(db,principal,SimpleNamespace(run_id=rid)))
     else:evidence=evidence_query.count()
+    from .candidate_projects_v13 import campaign_projection
     return {'id':str(c.id),'name':c.name,'description':c.description,
+       'candidate_project':campaign_projection(db,c,principal),
        'search_mode':search['search_mode'],'boolean_query':search['boolean_query'],
        'retrieval_terms':search['retrieval_terms'],
        'prism_provider_keywords':prism_plan['keywords'] if prism_plan else [],
@@ -1568,6 +1570,8 @@ def campaign_action(db:Session,p,action,data,id=None):
         if not c or not allowed(p,c): raise ValueError('Campaign not available')
         if not _editable(p,c): raise PermissionError('Only campaign owner or national administrator can run collection')
         if c.status!='DRAFT': raise ValueError('Only draft campaigns can be crawled manually')
+        from .candidate_projects_v13 import guard_collection
+        guard_collection(db,c,p,legacy=True)
         selected_everywhere=json.loads(c.platforms_json or '[]')==['search_everywhere']
         preview=_manual_preflight(db,p,c,(data or {}).get('everywhere_query',''))
         prior_batch=legacy_guard.view(db,c)
@@ -2110,6 +2114,8 @@ def campaign_action(db:Session,p,action,data,id=None):
         ensure_no_active_collection(db,c.id)
         if not isinstance(data,dict) or data.get('confirm_name')!=c.name:
             raise ValueError('Enter the exact campaign name to confirm removal')
+        from .candidate_projects_v13 import retire
+        retire(db,c,p)
         c.status='DELETED'
         c.next_run_at=None
         c.updated_at=datetime.now(timezone.utc).replace(tzinfo=None)
@@ -2125,6 +2131,8 @@ def campaign_action(db:Session,p,action,data,id=None):
         if c.status not in ('DRAFT','PAUSED'): raise ValueError('Campaign cannot be edited in its current state')
         payload=data or {}
         if not isinstance(payload,dict): raise ValueError('Campaign changes must be an object')
+        from .candidate_projects_v13 import guard_edit,association
+        guard_edit(db,c,p,payload)
         # Legacy imported campaigns can exceed current new-campaign keyword limits.
         # Description-only and pause-only edits must never rewrite keyword arrays.
         if payload and set(payload).issubset({'description','status'}):
@@ -2145,6 +2153,9 @@ def campaign_action(db:Session,p,action,data,id=None):
                 'description_changed':{'new':old_description!=c.description}})
             return {'campaign':_view(db,c,p)}
         values=_normalize(db,p,{**_view(db,c),**payload},existing=c)
+        if association(db,c.id):
+            for key in ('primary_keywords_json','secondary_keywords_json','excluded_keywords_json','description','province','regency_city'):
+                values[key]=getattr(c,key)
         for k,v in values.items(): setattr(c,k,v)
         # PAUSED is a configuration state, not a scheduler activation.
         desired=(data or {}).get('status',c.status)

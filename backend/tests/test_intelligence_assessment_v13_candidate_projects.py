@@ -1,0 +1,98 @@
+"""Isolated candidate Project association and cost boundary regressions."""
+import json
+import os
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from sqlalchemy import create_engine,text
+from sqlalchemy.orm import Session
+from app.db import Base
+from app.models import MonitoringCampaign,WatchlistItem,CampaignEvidence,SocialListeningRun,SocialListeningResult
+from app.registry import registry_action
+from app.campaigns import campaign_action
+from app.candidate_projects_v13 import guard_collection
+
+class CandidateProjectsTests(unittest.TestCase):
+    def setUp(self):
+        self.engine=create_engine('sqlite:///:memory:')
+        Base.metadata.create_all(self.engine)
+        sql=Path(__file__).resolve().parents[2]/'docs/architecture/PROPOSED-DEV1-CANDIDATE-PROJECTS.sql'
+        with self.engine.begin() as conn:
+            for statement in sql.read_text().split(';'):
+                if statement.strip():conn.execute(text(statement))
+        self.db=Session(self.engine)
+        self.p={'id':'1','name':'Fixture','status':'Active','role':'Provincial Administrator',
+                'geographic_scope':'Province','province':'Jawa Barat','permissions':{
+                    'view_intelligence':True,'manage_watchlist':True,'add_intelligence':True}}
+        self.w=WatchlistItem(name='Example Person',type='Candidate',province='Jawa Barat',status='Active',candidate_aliases_json='["Pak Wowo","Wowo"]')
+        self.db.add(self.w);self.db.commit()
+        self.flags=patch.dict(os.environ,{'BAWASLU_DEV1_CANDIDATE_PROJECTS_ENABLED':'true'})
+        self.flags.start()
+    def tearDown(self):
+        self.flags.stop();self.db.close();self.engine.dispose()
+    def action(self,verb,data=None,p=None):
+        return registry_action(self.db,p or self.p,verb,data or {},str(self.w.id))
+    def create(self):
+        return self.action('createCandidateProject',{'confirmed':True,'platforms':['instagram']})
+    def test_create_sync_and_pause_without_provider(self):
+        with patch('app.prism_discover.call') as provider:
+            self.assertEqual(self.action('candidateProjectStatus')['state'],'NOT_LINKED')
+            with self.assertRaises(ValueError):self.action('createCandidateProject')
+            result=self.create()
+            self.assertEqual(result['state'],'READY')
+            self.assertFalse(result['paid_provider_called'])
+            cid=int(result['project']['id']);c=self.db.get(MonitoringCampaign,cid)
+            self.assertEqual(json.loads(c.primary_keywords_json),['Example Person','Pak Wowo','Wowo'])
+            self.assertEqual(c.status,'DRAFT')
+            with self.assertRaises(ValueError):self.create()
+            guard_collection(self.db,c,self.p)
+            with self.assertRaises(ValueError):guard_collection(self.db,c,self.p,legacy=True)
+            with self.assertRaises(ValueError):campaign_action(self.db,self.p,'updateCampaign',{'primary_keywords':['unrelated']},str(cid))
+            self.db.rollback()
+            self.w.candidate_aliases_json='["Pak Wowo","New Alias"]';self.db.commit()
+            self.assertEqual(self.action('candidateProjectStatus')['state'],'KEYWORDS_STALE')
+            with self.assertRaises(ValueError):guard_collection(self.db,c,self.p)
+            with self.assertRaises(ValueError):self.action('syncCandidateProject',{'expected_revision':0})
+            synced=self.action('syncCandidateProject',{'expected_revision':1})
+            self.assertEqual(synced['project']['revision'],2)
+            self.assertEqual(synced['project']['keywords'],['Example Person','Pak Wowo','New Alias'])
+            campaign_action(self.db,self.p,'updateCampaign',{'status':'PAUSED'},str(cid))
+            self.assertEqual(self.action('candidateProjectStatus')['state'],'PAUSED')
+            with self.assertRaises(ValueError):guard_collection(self.db,c,self.p)
+            campaign_action(self.db,self.p,'updateCampaign',{'status':'DRAFT'},str(cid))
+            self.w.status='Inactive';self.db.commit()
+            with self.assertRaises(ValueError):guard_collection(self.db,c,self.p)
+            provider.assert_not_called()
+    def test_equivalent_link_and_preserved_history(self):
+        c=MonitoringCampaign(name='Existing exact project',created_by='1',province='Jawa Barat',status='DRAFT',
+            primary_keywords_json='["Example Person","Pak Wowo","Wowo"]',platforms_json='["instagram"]')
+        self.db.add(c);self.db.flush()
+        run=SocialListeningRun(status='COMPLETED',query_json='{"province":"Jawa Barat"}')
+        self.db.add(run);self.db.flush()
+        source=SocialListeningResult(run_id=run.id,text_content='Example Person')
+        self.db.add(source);self.db.flush()
+        self.db.add(CampaignEvidence(campaign_id=c.id,result_id=source.id));self.db.commit()
+        with self.assertRaises(ValueError):self.create()
+        link=self.action('linkCandidateProject',{'campaign_id':str(c.id),'confirmed':True})
+        self.assertEqual(link['project']['id'],str(c.id))
+        self.assertEqual(self.db.query(CampaignEvidence).count(),1)
+        campaign_action(self.db,self.p,'deleteCampaign',{'confirm_name':c.name},str(c.id))
+        self.assertEqual(self.action('candidateProjectStatus')['state'],'NOT_LINKED')
+        self.assertEqual(self.db.query(CampaignEvidence).count(),1)
+        self.assertEqual(self.db.execute(text('SELECT count(*) FROM dev1_candidate_projects WHERE retired_at IS NOT NULL')).scalar(),1)
+    def test_feature_permission_scope_and_old_paths_fail_closed(self):
+        with patch.dict(os.environ,{'BAWASLU_DEV1_CANDIDATE_PROJECTS_ENABLED':'false'}):
+            self.assertFalse(self.action('candidateProjectStatus')['available'])
+            with self.assertRaises(ValueError):self.create()
+        denied={**self.p,'permissions':{**self.p['permissions'],'add_intelligence':False}}
+        with self.assertRaises(PermissionError):self.action('createCandidateProject',{'confirmed':True},p=denied)
+        with self.assertRaises(PermissionError):self.action('candidateProjectStatus',p={**self.p,'province':'Jawa Timur'})
+        result=self.create();c=self.db.get(MonitoringCampaign,int(result['project']['id']))
+        with patch.dict(os.environ,{'BAWASLU_DEV1_CANDIDATE_PROJECTS_ENABLED':'false'}):
+            with self.assertRaises(ValueError):guard_collection(self.db,c,self.p)
+        with patch('app.prism_discover.call') as provider:
+            from app.prism_discover import action
+            self.w.candidate_aliases_json='["New Alias"]';self.db.commit()
+            with self.assertRaises(ValueError):action(self.db,self.p,'campaignDiscoverPreview',{},str(c.id))
+            with self.assertRaises(ValueError):action(self.db,self.p,'campaignDiscoverStart',{},str(c.id))
+            provider.assert_not_called()

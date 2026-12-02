@@ -101,6 +101,7 @@ test('Dev1: multiple approved aliases, saved-only related feed and stale feed is
   const req=route.request().postDataJSON();
   if(req.action==='list')return route.fulfill({json:{items:[person],accounts:[],relationships:[],sources:[],categories:[]}});
   if(req.action==='watchlistSyncStatus')return route.fulfill({json:{accounts:[],manual_fetch_available:false}});
+  if(req.action==='candidateProjectStatus')return route.fulfill({json:{available:true,can_manage:true,state:'NOT_LINKED',approved_keywords:[person.name,...person.candidate_aliases],equivalent_projects:[]}});
   calls.push(req);
   if(['watchlistPolicyDraft','watchlistAliasReview'].includes(req.action))return route.fulfill({json:{available:false}});
   if(['previewWatchlistRelatedSearch','runWatchlistRelatedSearch','watchlistRelatedSchedule'].includes(req.action))throw new Error('Related-post provider operations prohibited');
@@ -114,6 +115,8 @@ test('Dev1: multiple approved aliases, saved-only related feed and stale feed is
  });
  await page.goto('/watchlist?person=90101');
  await expect(page.getByRole('heading',{name:'Fixture Candidate'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Candidate Monitoring Project'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Create Candidate Project draft'})).toBeVisible();
  await page.getByRole('button',{name:'Monitoring Settings',exact:true}).click();
  await page.getByLabel('Other names or nicknames').fill('New nickname');
  await page.getByRole('button',{name:'Add nickname',exact:true}).click();

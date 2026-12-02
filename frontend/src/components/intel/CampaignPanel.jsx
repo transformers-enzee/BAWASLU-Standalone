@@ -634,8 +634,9 @@ export default function CampaignPanel({campaignId=null}){
   setSaving(true);setError('');setNotice('');
   // Preserve existing hidden settings; only send explicitly changed fields.
   const fields=['name','description','search_mode','boolean_query','primary_keywords','secondary_keywords','excluded_keywords','platforms','language','date_from','date_to'];
+  const editableFields=editing?.candidate_project?fields.filter(key=>!['description','search_mode','boolean_query','primary_keywords','secondary_keywords','excluded_keywords'].includes(key)):fields;
   const data=editing
-   ? Object.fromEntries(fields.filter(key=>JSON.stringify(form[key])!==JSON.stringify(editing[key]??(Array.isArray(form[key])?[]:''))).map(key=>[key,form[key]]))
+   ? Object.fromEntries(editableFields.filter(key=>JSON.stringify(form[key])!==JSON.stringify(editing[key]??(Array.isArray(form[key])?[]:''))).map(key=>[key,form[key]]))
    : {...form};
   try{
    if(editing&&!Object.keys(data).length){
@@ -708,8 +709,8 @@ export default function CampaignPanel({campaignId=null}){
     <div className="md:col-span-2 space-y-2" data-testid="project-creation-search-modes">
      <h3 className="font-semibold">2. How would you like to search?</h3><p className="text-sm text-slate-600">Choose simple keywords or write your own Boolean expression.</p>
      <div className="flex flex-wrap gap-2" role="group" aria-label="Project search type">
-      <button type="button" aria-pressed={form.search_mode==='KEYWORDS'} onClick={()=>set('search_mode','KEYWORDS')} className={form.search_mode==='KEYWORDS'?'intel-button text-sm':'intel-ghost text-sm'}>Simple Search (Keywords)</button>
-      <button type="button" aria-pressed={form.search_mode==='BOOLEAN'} onClick={()=>set('search_mode','BOOLEAN')} className={form.search_mode==='BOOLEAN'?'intel-button text-sm':'intel-ghost text-sm'}>Advanced Search (Boolean)</button>
+      <button type="button" aria-pressed={form.search_mode==='KEYWORDS'} disabled={!!editing?.candidate_project} onClick={()=>set('search_mode','KEYWORDS')} className={form.search_mode==='KEYWORDS'?'intel-button text-sm':'intel-ghost text-sm'}>Simple Search (Keywords)</button>
+      <button type="button" aria-pressed={form.search_mode==='BOOLEAN'} disabled={!!editing?.candidate_project} onClick={()=>set('search_mode','BOOLEAN')} className={form.search_mode==='BOOLEAN'?'intel-button text-sm':'intel-ghost text-sm'}>Advanced Search (Boolean)</button>
      </div>
      <p className="text-xs text-slate-600">{form.search_mode==='KEYWORDS'?'Recommended if you are new: add the words or phrases you want to find.':'Use AND, OR and NOT to refine the search. Write an expression directly or use the optional builder.'}</p>
     </div>
@@ -721,15 +722,15 @@ export default function CampaignPanel({campaignId=null}){
        {booleanFormError&&<p role="alert" className="text-xs text-red-700">{booleanFormError}</p>}
       </div>
      :<>
-      <div className="md:col-span-2 space-y-2"><p className="text-xs text-slate-600">Main keywords define the topic. Secondary keywords broaden or refine the search according to the existing matching rules; excluded keywords filter unwanted content.</p>{topicSuggestion(form.name,form.primary_keywords)&&<button type="button" className="intel-ghost text-xs" disabled={form.primary_keywords.length>=120} onClick={()=>set('primary_keywords',[...form.primary_keywords,topicSuggestion(form.name,form.primary_keywords)])}>Use project name as a keyword: {form.name.trim()}</button>}</div>
-      <KeywordTags label="Main keywords" maxTags={120} required items={form.primary_keywords} onChange={tags=>set('primary_keywords',tags)} />
-      <KeywordTags label="Secondary keywords" items={form.secondary_keywords} onChange={tags=>set('secondary_keywords',tags)} />
-      <KeywordTags label="Excluded keywords" items={form.excluded_keywords} onChange={tags=>set('excluded_keywords',tags)}/>
+      <div className="md:col-span-2 space-y-2"><p className="text-xs text-slate-600">Main keywords define the topic. Secondary keywords broaden or refine the search according to the existing matching rules; excluded keywords filter unwanted content.</p>{!editing?.candidate_project&&topicSuggestion(form.name,form.primary_keywords)&&<button type="button" className="intel-ghost text-xs" disabled={form.primary_keywords.length>=120} onClick={()=>set('primary_keywords',[...form.primary_keywords,topicSuggestion(form.name,form.primary_keywords)])}>Use project name as a keyword: {form.name.trim()}</button>}</div>
+      {editing?.candidate_project?<div className="md:col-span-2 rounded border p-3 text-sm"><strong>Keywords owned by Watchlist</strong><p>{form.primary_keywords.join(', ')}</p><p className="text-xs">Update names on the linked candidate profile, then synchronize.</p></div>:<KeywordTags label="Main keywords" maxTags={120} required items={form.primary_keywords} onChange={tags=>set('primary_keywords',tags)} />}
+      {!editing?.candidate_project&&<KeywordTags label="Secondary keywords" items={form.secondary_keywords} onChange={tags=>set('secondary_keywords',tags)} />}
+      {!editing?.candidate_project&&<KeywordTags label="Excluded keywords" items={form.excluded_keywords} onChange={tags=>set('excluded_keywords',tags)}/>}
      </>}
     <div className="md:col-span-2"><h3 className="font-semibold">3. When should monitoring begin?</h3><p className="text-xs text-slate-500">Set a start date if needed. Review available collection options before starting a paid search.</p></div>
     <label className="text-sm">Start date<input className="intel-input mt-1" type="date" value={form.date_from} onChange={e=>set('date_from',e.target.value)}/></label>
    </div>
-   <label className="block text-sm">Description<textarea rows={2} className="intel-input mt-1 w-full" value={form.description} onChange={e=>set('description',e.target.value)}/></label>
+   <label className="block text-sm">Description<textarea rows={2} className="intel-input mt-1 w-full" value={form.description} readOnly={!!editing?.candidate_project} onChange={e=>set('description',e.target.value)}/></label>
    {editing&&form.search_mode==='KEYWORDS'&&(form.primary_keywords.length>120||form.secondary_keywords.length>30||form.excluded_keywords.length>30)&&<p className="text-xs text-amber-800">Legacy imported keywords are preserved when unchanged. You can save the project description without deleting them; new edits support 120 main keywords and 30 secondary or excluded keywords.</p>}
    {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1"><h3 className="font-semibold">4. Review and save</h3><p className="text-sm text-slate-600">{form.name.trim()||'Untitled project'} · {form.search_mode==='BOOLEAN'?'Advanced Search':'Simple Search'}</p><p className="text-xs break-words text-slate-600">{form.search_mode==='BOOLEAN'?form.boolean_query:form.primary_keywords.join(', ')||'No main keywords added yet'}</p><p className="text-xs text-slate-500">Save your draft first. You can then review the collection scope and estimated credits before starting.</p></div>
@@ -747,7 +748,7 @@ export default function CampaignPanel({campaignId=null}){
    <section className="rounded-[13px] border border-[#dce5ed] bg-white p-5" aria-label="Project list">
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h3 className="font-semibold text-[#19324a]">Monitoring projects</h3><input type="search" className="w-full max-w-[320px] rounded-lg border border-[#ccdae3] bg-white px-3 py-3 text-sm text-[#1a2d46]" placeholder="Search projects" aria-label="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/></div>
     {loading?<p className="text-sm text-[#60768c]">Loading projects…</p>:<div className="space-y-3">{visible.map(c=><article key={c.id} className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#dce5ed] bg-white px-4 py-5 hover:border-[#90c7bd]">
-      <div className="min-w-0 flex-1"><h4 className="text-base font-semibold text-[#19324a]">{c.name} <span className="ml-1 rounded-full bg-[#faebea] px-2 py-1 text-[10px] font-bold text-[#9f3033]">{displayStatus(c.status)}</span></h4>
+      <div className="min-w-0 flex-1"><h4 className="text-base font-semibold text-[#19324a]">{c.name} {c.candidate_project&&<span className="ml-1 text-xs text-slate-600">Candidate Monitoring</span>} <span className="ml-1 rounded-full bg-[#faebea] px-2 py-1 text-[10px] font-bold text-[#9f3033]">{displayStatus(c.status)}</span></h4>
       <div className="mt-1 flex min-w-0 items-center gap-2 text-xs text-[#60768c]">
        <span className={expandedCampaignKeywords[c.id]?'min-w-0 break-words':'min-w-0 flex-1 truncate'} title={expandedCampaignKeywords[c.id]?undefined:projectSearchSummary(c)}>
         {c.search_mode==='BOOLEAN'?'Boolean query: ':'Keywords: '}{projectSearchSummary(c)||'None'}
@@ -755,11 +756,11 @@ export default function CampaignPanel({campaignId=null}){
        {projectSearchSummary(c).length>95&&<button type="button" className="shrink-0 rounded px-1 font-semibold text-[#9f3033] hover:underline" aria-expanded={Boolean(expandedCampaignKeywords[c.id])} onClick={()=>setExpandedCampaignKeywords(prev=>({...prev,[c.id]:!prev[c.id]}))}>{expandedCampaignKeywords[c.id]?'Show less':'Show more'}</button>}
       </div>
       <p className="mt-1 text-xs text-[#60768c]">{Number(c.evidence_count||0).toLocaleString()} captured posts</p></div>
-      <div className="flex flex-wrap gap-2"><button type="button" className="rounded-lg border border-[#a52a2f] bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#801b24]" onClick={()=>navigate('/social-listening/campaigns/'+c.id)}>Open Dashboard →</button><button type="button" className="intel-ghost" disabled={discoverBusy||discoverPreviewBusy||c.status!=='DRAFT'} onClick={()=>{
+      <div className="flex flex-wrap gap-2"><button type="button" className="rounded-lg border border-[#a52a2f] bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#801b24]" onClick={()=>navigate('/social-listening/campaigns/'+c.id)}>Open Dashboard →</button><button type="button" className="intel-ghost" disabled={discoverBusy||discoverPreviewBusy||c.status!=='DRAFT'||(!!c.candidate_project&&c.candidate_project.state!=='READY')} onClick={()=>{
         if(activationSaved&&String(activationSaved.campaign_id)===String(c.id)){
          setDiscoverCampaign(c);setDiscoverPreview(null);setDiscoverRun({run_id:activationSaved.run_id,status:'RUNNING',stage:'COLLECTING'});setDiscoverError('');
         }else checkDiscover(c)
-       }}>Start Monitoring</button><button type="button" className="intel-ghost" onClick={()=>editCampaign(c)}>Edit</button><button type="button" className="intel-ghost border-red-200 text-red-700 hover:bg-red-50" aria-label={"Remove project "+c.name} title={"Remove project "+c.name} disabled={saving} onClick={()=>removeCampaign(c)}><Trash2 size={16}/></button>{c.status==='DRAFT'&&<button type="button" className="intel-ghost" disabled={saving} onClick={()=>pause(c)}>Pause</button>}{c.status==='PAUSED'&&<button type="button" className="intel-ghost" disabled={saving} onClick={()=>resumeProject(c)}>Resume project</button>}</div>
+       }}>Start Monitoring</button><button type="button" className="intel-ghost" onClick={()=>editCampaign(c)}>Edit</button>{c.candidate_project?.watchlist_id&&<Link className="intel-ghost" to={'/watchlist?person='+encodeURIComponent(c.candidate_project.watchlist_id)}>Watchlist profile</Link>}<button type="button" className="intel-ghost border-red-200 text-red-700 hover:bg-red-50" aria-label={"Remove project "+c.name} title={"Remove project "+c.name} disabled={saving} onClick={()=>removeCampaign(c)}><Trash2 size={16}/></button>{c.status==='DRAFT'&&<button type="button" className="intel-ghost" disabled={saving} onClick={()=>pause(c)}>Pause</button>}{c.status==='PAUSED'&&<button type="button" className="intel-ghost" disabled={saving} onClick={()=>resumeProject(c)}>Resume project</button>}</div>
      </article>)}{discoverCampaign&&<AssessmentProgressDialog
   title={'Activate · '+discoverCampaign.name}
   preview={discoverPreview} run={discoverRun} error={discoverError} loading={discoverBusy} previewLoading={discoverPreviewBusy}

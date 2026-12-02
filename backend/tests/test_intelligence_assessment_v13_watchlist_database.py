@@ -576,3 +576,20 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.assertFalse(http.call_args.kwargs['follow_redirects'])
             os.environ['OPENAI_BASE_URL']='http://example.invalid/v1'
             with self.assertRaises(ValueError):configured_sender()
+
+
+    def test_readiness_and_correlation_are_read_only_and_fail_closed(self):
+        admin={**self.actor,'role':'National Administrator','geographic_scope':'Nationwide',
+               'permissions':{**self.actor['permissions'],'administration':True}}
+        with self.assertRaises(PermissionError):self.action('dev1ActivationReadiness')
+        result=self.action('dev1ActivationReadiness',p=admin)
+        self.assertEqual(result['state'],'POSTGRESQL_REQUIRED')
+        self.assertFalse(result['activation_authorized'])
+        self.assertFalse(result['paid_provider_called'])
+        with self.assertRaises(PermissionError):self.action('watchlistCorrelationPreview',{'result_ids':[1]})
+        reviewer={**self.actor,'permissions':{**self.actor['permissions'],'review_ai_suggestions':True}}
+        with patch.dict(os.environ,{'BAWASLU_DEV1_WATCHLIST_ASSESSMENT_READ_ENABLED':'false'}):
+            result=self.action('watchlistCorrelationPreview',{'result_ids':[1]},p=reviewer)
+            self.assertEqual(result['state'],'COORDINATED_ACTIVATION_REQUIRED')
+            self.assertFalse(result['paid_provider_called'])
+            with self.assertRaises(PermissionError):self.action('watchlistCorrelationPreview',{'result_ids':[1]},id=self.other.id,p=reviewer)

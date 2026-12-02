@@ -164,6 +164,12 @@ def registry_action(db:Session,p,action,data,id=None):
     if action=='watchlistAssessmentStatus':
         from .candidate_assessment_runner_v13 import independent_assessment_status
         return independent_assessment_status(db,p,id,data)
+    if action=='dev1ActivationReadiness':
+        from .dev1_activation_readiness import activation_readiness
+        return activation_readiness(db,p)
+    if action=='watchlistCorrelationPreview':
+        from .candidate_assessment_runner_v13 import independent_correlation_preview
+        return independent_correlation_preview(db,p,id,data)
     if action=='watchlistAssessmentBatchStatus':
         from .candidate_assessment_runner_v13 import independent_assessment_batch_status
         return independent_assessment_batch_status(db,p,id,data)

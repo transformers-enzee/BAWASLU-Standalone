@@ -56,6 +56,25 @@ class PostgreSQLActivationProof(unittest.TestCase):
                         self.assertFalse(c.execute(text('SELECT has_table_privilege(:r,:t,:p)'),{'r':role,'t':'public.'+table,'p':privilege}).scalar_one())
             self.assertEqual(c.execute(text('SELECT count(*) FROM dev1_candidate_projects')).scalar_one(),0)
 
+    def test_01b_activation_readiness_does_not_approve_activation(self):
+        admin={'id':'1','role':'National Administrator','geographic_scope':'Nationwide','status':'Active',
+               'permissions':{'administration':True,'view_intelligence':True}}
+        with Session(self.engine) as db:
+            result=registry_action(db,admin,'dev1ActivationReadiness',{})
+            self.assertEqual(result['provisioned_count'],5)
+            self.assertTrue(result['catalog_checks_passed'])
+            self.assertFalse(result['activation_authorized'])
+            self.assertFalse(result['shared_writer_compatibility_verified'])
+            self.assertFalse(result['database_modified'])
+            with self.assertRaises(PermissionError):
+                registry_action(db,{**admin,'role':'Provincial Administrator'},'dev1ActivationReadiness',{})
+            # Simulate an accidental direct grant without modifying shared storage.
+            db.execute(text('GRANT SELECT ON public.dev1_candidate_projects TO authenticated'))
+            exposed=registry_action(db,admin,'dev1ActivationReadiness',{})
+            self.assertFalse(exposed['catalog_checks_passed'])
+            self.assertFalse(exposed['activation_authorized'])
+            db.rollback()
+
     def test_02_concurrent_assessment_claim(self):
         store=AssessmentStore(self.engine)
         gate=Barrier(2)
@@ -188,5 +207,24 @@ class PostgreSQLActivationProof(unittest.TestCase):
             self.assertFalse(saved['handoff']['publication_authorized'])
             self.assertTrue(all(x['outcome']=='RESPONSE_RECEIVED' for x in saved['reserved_stages']))
             self.assertTrue(all(x['usage']['usage_reported'] is False for x in saved['reserved_stages']))
+            # Exercise the real registry interface on the same persisted fixture.
+            os.environ['BAWASLU_DEV1_WATCHLIST_ASSESSMENT_READ_ENABLED']='true'
+            with Session(self.engine) as db:
+                actor=profile(db,db.get(User,aid))
+                feed=registry_action(db,actor,'independentWatchlistFeed',{'relation':'THIRD_PARTY_MENTION'},str(wid))
+                self.assertIn(str(sid),[x['id'] for x in feed['posts']])
+                status=registry_action(db,actor,'watchlistAssessmentBatchStatus',{'result_ids':[sid]},str(wid))
+                self.assertEqual(status['counts'],{'COMPATIBLE_SAVED_ASSESSMENT':1})
+                preview=registry_action(db,actor,'watchlistCorrelationPreview',{'result_ids':[sid]},str(wid))
+                self.assertTrue(preview['available'])
+                self.assertEqual(preview['source_count'],1)
+                self.assertFalse(preview['publication_authorized'])
+                self.assertEqual(len(calls),2)
+                # Current-source mutation invalidates the persisted assessment and correlation.
+                db.get(SocialListeningResult,sid).published_at='2026-12-01';db.commit()
+                preview=registry_action(db,actor,'watchlistCorrelationPreview',{'result_ids':[sid]},str(wid))
+                self.assertEqual(preview['state'],'ASSESSMENTS_NOT_CURRENT')
+                self.assertFalse(preview['available'])
+                self.assertEqual(len(calls),2)
 
 if __name__=='__main__':unittest.main()

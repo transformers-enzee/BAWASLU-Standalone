@@ -310,3 +310,20 @@ def current_watchlist_correlation(db,actor,store,*,watchlist_id,result_ids,model
     if unavailable:return {'available':False,'state':'ASSESSMENTS_NOT_CURRENT','unavailable':unavailable,
                           'publication_authorized':False,'paid_provider_called':False}
     return {'available':True,**preview_current_links(projections)}
+
+
+def independent_correlation_preview(db,actor,watchlist_id,data):
+    """Explicit read-only browser request using the same assessment read gate."""
+    import os
+    from .access import has
+    from .watchlist_independent import authorized_candidate
+    from .watchlist_review_v13 import ready,ASSESSMENT
+    from .assessment_lifecycle_v13 import AssessmentStore
+    if not has(actor,'review_ai_suggestions'):raise PermissionError('Assessment permission required')
+    authorized_candidate(db,actor,watchlist_id)
+    model=os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL','').strip()
+    if not model or not ready(db,'BAWASLU_DEV1_WATCHLIST_ASSESSMENT_READ_ENABLED',[ASSESSMENT]):
+        return {'available':False,'state':'COORDINATED_ACTIVATION_REQUIRED',
+                'publication_authorized':False,'paid_provider_called':False}
+    return current_watchlist_correlation(db,actor,AssessmentStore(db.get_bind()),watchlist_id=watchlist_id,
+        result_ids=data.get('result_ids') if isinstance(data,dict) else None,model=model)

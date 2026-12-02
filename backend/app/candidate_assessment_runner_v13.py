@@ -173,6 +173,13 @@ def independent_assessment_batch_status(db,actor,watchlist_id,data):
             'paid_provider_called':False,'dispatch_authorized':False,'publication_authorized':False}
 
 
+def exact_assessment_approved(grant,expected):
+    """One existing exact grant, or a maximum of two explicit pilot grants."""
+    if isinstance(grant,dict):return grant==expected
+    if not isinstance(grant,list) or not 1<=len(grant)<=2 or any(not isinstance(x,dict) for x in grant):return False
+    return sum(x==expected for x in grant)==1
+
+
 def run_approved_watchlist_assessment(source_engine,store,*,actor_id,watchlist_id,result_id,
                                       revision,expected_input_key,confirmed,send,previous_run_id=None):
     """Internal exact-approval execution path; no public route or scheduler.
@@ -195,9 +202,9 @@ def run_approved_watchlist_assessment(source_engine,store,*,actor_id,watchlist_i
         if os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL','').strip()!=model:return False
         try:grant=json.loads(os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_APPROVAL',''))
         except (ValueError,TypeError):return False
-        return type(revision) is int and revision>0 and grant=={
+        return type(revision) is int and revision>0 and exact_assessment_approved(grant,{
             'actor_id':str(actor_id),'watchlist_id':str(watchlist_id),'result_id':str(result_id),
-            'model':model,'revision':revision,'input_key':expected_input_key,'previous_run_id':previous_run_id}
+            'model':model,'revision':revision,'input_key':expected_input_key,'previous_run_id':previous_run_id})
     if not approved():raise PermissionError('Exact administrator-approved assessment required')
     def fresh():
         with Session(source_engine) as db:
@@ -330,3 +337,64 @@ def independent_correlation_preview(db,actor,watchlist_id,data):
                 'publication_authorized':False,'paid_provider_called':False}
     return current_watchlist_correlation(db,actor,AssessmentStore(db.get_bind()),watchlist_id=watchlist_id,
         result_ids=data.get('result_ids') if isinstance(data,dict) else None,model=model)
+
+
+def assessment_pilot_action(db,actor,watchlist_id,data,*,start=False):
+    """Authenticated pilot: exact server-derived immutable grant, not client-defined approval."""
+    import os,json
+    from .access import has
+    from .watchlist_review_v13 import ready,ASSESSMENT
+    from .candidate_evidence_v13 import load_independent_watchlist_evidence
+    from .assessment_lifecycle_v13 import AssessmentStore
+    if actor.get('role')!='National Administrator' or actor.get('geographic_scope')!='Nationwide' or not has(actor,'administration') or not has(actor,'review_ai_suggestions'):
+        raise PermissionError('National administrator assessment pilot required')
+    if not isinstance(data,dict) or not str(data.get('result_id','')).isascii() or not str(data.get('result_id','')).isdigit() or not 1<=int(data['result_id'])<=2147483647:
+        raise ValueError('Select one saved capture')
+    if db.get_bind().dialect.name!='postgresql' or not ready(db,'BAWASLU_DEV1_WATCHLIST_ASSESSMENT_READ_ENABLED',[ASSESSMENT]):
+        raise ValueError('Approved PostgreSQL assessment storage required')
+    model=os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL','').strip()
+    if not model:raise ValueError('Configured assessment model required')
+    source=str(int(data['result_id']))
+    store=AssessmentStore(db.get_bind())
+    status=prepare_independent_watchlist_assessment(db,actor,store,watchlist_id=watchlist_id,result_id=source,model=model)
+    out={'state':status['state'],'assessment_profile':status['assessment_profile'],'model':model,
+         'max_requests':2,'publication_authorized':False,'paid_provider_called':False,'dispatch_authorized':False}
+    if status['reuse_available']:
+        if start:return out
+        out['saved']=current_watchlist_handoff(db,actor,store,watchlist_id=watchlist_id,result_id=source,model=model)
+        return out
+    if status['state'] not in ('NOT_ASSESSED','INPUT_CHANGED'):return out
+    e,resolver,channel=load_independent_watchlist_evidence(db,actor,watchlist_id,source)
+    approval={'actor_id':str(actor['id']),'watchlist_id':str(int(watchlist_id)),'result_id':source,
+              'model':model,'revision':status['next_revision'],'input_key':input_key(e,model,PROMPT_VERSION,resolver.rows,channel),
+              'previous_run_id':status['previous_run_id']}
+    try:configured=json.loads(os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_APPROVAL',''))
+    except (ValueError,TypeError):configured=None
+    allowed=os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_EXECUTION_ENABLED','').lower()=='true' and bool(os.getenv('OPENAI_API_KEY','').strip()) and exact_assessment_approved(configured,approval)
+    if not start:return {**out,'approval_request':approval,'dispatch_authorized':allowed}
+    if data.get('confirmed') is not True or data.get('approval_request')!=approval or not allowed:
+        raise PermissionError('Exact current administrator approval and explicit confirmation required')
+    return {**out,'state':'QUEUED','dispatch_context':approval}
+
+
+def dispatch_assessment_pilot(engine,approval):
+    """HTTP background task; rechecks current identity and exact grant before paid work."""
+    from sqlalchemy.orm import Session
+    from .models import User
+    from .access import profile
+    from .assessment_lifecycle_v13 import AssessmentStore
+    import logging
+    try:
+        with Session(engine) as db:
+            user=db.get(User,int(approval['actor_id']))
+            if not user:return
+            result=assessment_pilot_action(db,profile(db,user),approval['watchlist_id'],
+                {'result_id':approval['result_id'],'confirmed':True,'approval_request':approval},start=True)
+            if result.get('state')!='QUEUED':return
+        execute_configured_watchlist_assessment(engine,AssessmentStore(engine),
+            actor_id=int(approval['actor_id']),watchlist_id=int(approval['watchlist_id']),result_id=int(approval['result_id']),
+            revision=approval['revision'],expected_input_key=approval['input_key'],
+            previous_run_id=approval['previous_run_id'],confirmed=True)
+    except Exception:
+        # Never retry an uncertain paid outcome; inspect durable claim/receipts.
+        logging.getLogger(__name__).warning('Watchlist assessment pilot did not complete; inspect durable readiness before any retry')

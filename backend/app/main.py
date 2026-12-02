@@ -276,6 +276,10 @@ def registry(body:FunctionIn,background_tasks:BackgroundTasks,user:User=Depends(
             if total_ms>1500:
                 logging.getLogger(__name__).warning("SLOW_WATCHLIST_ACCOUNT_REGISTRATION total_ms=%.0f",total_ms)
         # Registration/editing is not authorization to immediately collect.
+        if body.action=='watchlistAssessmentPilotStart' and result.get('state')=='QUEUED':
+            from .candidate_assessment_runner_v13 import dispatch_assessment_pilot
+            dispatch=result.pop('dispatch_context')
+            background_tasks.add_task(dispatch_assessment_pilot,db.get_bind(),dispatch)
         if body.action=='requestAccountFetch' and result.get('status')=='QUEUED':
             from .watchlist_auto import sync_account
             dispatch=result.pop('dispatch_context')

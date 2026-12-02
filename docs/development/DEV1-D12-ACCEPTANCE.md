@@ -80,3 +80,6 @@ Read-only live evidence: six completed historic watchlist-auto collection runs, 
 
 ## dev1-197.7 — direct account live QA result
 User screenshot continuation: 6 returned, 6 different author handles, zero newly linked, 1 credit, PARTIAL/unknown coverage and retained checkpoint. Existing safety gate works; D12-07 direct account collection still partial. No proof whether provider returned different authors, alternate handle fields or collaboration metadata. Add safe diagnostic counters and optional ID conflict detection; no assumption about extension-only identity or reclassification of rejected rows. No further paid calls without approval. 197.6 all release gates passed; 197.7 pending. Continue coordinated activation separately.
+
+## dev1-197.8 — live operational acceptance update
+Migration 20261202062829 five server-only tables provisioned with RLS and no direct client access; live 197.7 policy draft/readiness enabled. User screenshot and DB row verify D1.2 #7 persistent 60 minute monitoring draft rev1 with automatic collection disabled. 5/18 DONE, 4 partial, 7 blocked, 2 pending. Own and related assessment read-only passed, actual paid execution pending. Introduce exact approval pilot workflow without relaxing receipt/replay rules or starting worker. Shared writer compatibility still blocks linked plans. No paid requests or new DDL in 197.8.

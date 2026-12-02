@@ -175,8 +175,14 @@ class PostgreSQLActivationProof(unittest.TestCase):
             aid,wid,sid=user.id,w.id,source.id
             e,r,c=load_independent_watchlist_evidence(db,profile(db,user),wid,sid)
             key=input_key(e,'fixture',PROMPT_VERSION,r.rows,c)
+        from app.candidate_assessment_runner_v13 import exact_assessment_approved,assessment_pilot_action
         approvals={'actor_id':str(aid),'watchlist_id':str(wid),'result_id':str(sid),'model':'fixture',
                    'revision':1,'input_key':key,'previous_run_id':None}
+        self.assertTrue(exact_assessment_approved([approvals,{**approvals,'result_id':'999'}],approvals))
+        self.assertFalse(exact_assessment_approved([approvals,approvals],approvals))
+        self.assertFalse(exact_assessment_approved([approvals,{},{}],approvals))
+        with Session(self.engine) as db:
+            with self.assertRaises(PermissionError):assessment_pilot_action(db,profile(db,db.get(User,aid)),wid,{'result_id':sid})
         calls=[]
         def send(model,messages):
             calls.append(messages)
@@ -193,6 +199,7 @@ class PostgreSQLActivationProof(unittest.TestCase):
             with self.assertRaises(PermissionError):run_approved_watchlist_assessment(self.engine,store,**args)
             self.assertEqual(calls,[])
             os.environ['BAWASLU_DEV1_WATCHLIST_ASSESSMENT_EXECUTION_ENABLED']='true'
+            os.environ['BAWASLU_DEV1_WATCHLIST_ASSESSMENT_APPROVAL']=json.dumps([approvals,{**approvals,'result_id':'999'}])
             with self.assertRaises(PermissionError):run_approved_watchlist_assessment(self.engine,store,**{**args,'confirmed':False})
             result=run_approved_watchlist_assessment(self.engine,store,**args)
             self.assertEqual(result['attempted_requests'],2)

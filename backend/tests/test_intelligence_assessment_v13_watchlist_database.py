@@ -465,9 +465,3 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.assertFalse(approved_worker_configured())
             self.assertIsNone(recurring_policy(self.db,self.w,self.a,approved_only=True)['interval'])
 
-    def test_dev1_worker_registration_uses_actual_fastapi_startup_contract(self):
-        from fastapi import FastAPI
-        from app.dev1_startup import register_approved_account_worker,start_approved_account_worker
-        app=FastAPI()
-        register_approved_account_worker(app)
-        self.assertIn(start_approved_account_worker,app.router.on_startup)

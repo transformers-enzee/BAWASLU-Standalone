@@ -359,3 +359,11 @@ def test_collection_receipt_distinguishes_rejected_author_conflict(monkeypatch):
     assert receipt['attribution_reasons']=={'AUTHOR_HANDLE_CONFLICT':1}
     assert receipt['returned_items']==1 and receipt['skipped_attribution']==1
     db.close()
+
+
+def test_dev1_worker_registration_uses_actual_fastapi_startup_contract():
+    from fastapi import FastAPI
+    from app.dev1_startup import register_approved_account_worker,start_approved_account_worker
+    app=FastAPI()
+    register_approved_account_worker(app)
+    assert start_approved_account_worker in app.router.on_startup

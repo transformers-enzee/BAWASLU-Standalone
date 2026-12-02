@@ -375,4 +375,65 @@ class PostgreSQLActivationProof(unittest.TestCase):
                 self.assertEqual(len(calls),4)
 
 
+
+    def test_07_standard_boolean_project_assessments_are_context_bound(self):
+        from app.models import User,AccessGrant,SocialListeningRun,SocialListeningResult,CampaignEvidence,EvidenceAssessment
+        from app.access import profile
+        from app.project_boolean import encode_boolean_project_query
+        from app.project_assessment_v13 import current_project_status,run_approved_project_assessment,project_scope
+        body='Fixture election meeting in Kota Bandung, Jawa Barat.'
+        env={'BAWASLU_DEV1_PROJECT_ASSESSMENT_MODEL':'fixture','BAWASLU_DEV1_PROJECT_ASSESSMENT_EXECUTION_ENABLED':'false',
+             'BAWASLU_DEV1_PROJECT_ASSESSMENT_APPROVAL':'{}','OPENAI_API_KEY':'','SOCIALCRAWL_API_KEY':''}
+        calls=[];store=AssessmentStore(self.engine)
+        with patch.dict(os.environ,env):
+            with Session(self.engine) as db:
+                user=User(email='project-v13-fixture@example.invalid',password_hash='fixture');db.add(user);db.flush()
+                db.add(AccessGrant(user_id=user.id,geographic_scope='Province',province='Jawa Barat',status='Active',
+                    permissions_json=json.dumps({'view_intelligence':True,'review_ai_suggestions':True})))
+                projects=[MonitoringCampaign(name='Standard fixture',primary_keywords_json='["election"]',province='Jawa Barat',created_by=str(user.id)),
+                          MonitoringCampaign(name='Boolean fixture',primary_keywords_json=encode_boolean_project_query('election AND meeting'),province='Jawa Barat',created_by=str(user.id))]
+                run=SocialListeningRun(query_json=json.dumps({'province':'Jawa Barat','regency_city':''}),status='COMPLETED')
+                db.add_all([run,*projects]);db.flush()
+                source=SocialListeningResult(run_id=run.id,platform='instagram',text_content=body);db.add(source);db.flush()
+                for project in projects:db.add(CampaignEvidence(campaign_id=project.id,result_id=source.id,match_method='KEYWORD'))
+                human=EvidenceAssessment(campaign_id=projects[0].id,result_id=source.id,model_version='HUMAN_OVERRIDE',sentiment='NEUTRAL',relevance_label='RELEVANT')
+                db.add(human);db.commit()
+                aid,sid,human_id=user.id,source.id,human.id;cids=[x.id for x in projects]
+                actor=profile(db,user)
+                previews=[current_project_status(db,actor,store,campaign_id=c,result_id=sid,model='fixture') for c in cids]
+                self.assertEqual([x['provenance'] for x in previews],['KEYWORD_SEARCH','BOOLEAN_SEARCH'])
+                self.assertNotEqual(previews[0]['input_key'],previews[1]['input_key'])
+                self.assertTrue(all(x['state']=='NOT_ASSESSED' for x in previews))
+                with self.assertRaises(PermissionError):current_project_status(db,{**actor,'id':'999999'},store,campaign_id=cids[0],result_id=sid,model='fixture')
+            def send(model,messages):
+                calls.append(json.loads(messages[1]['content']))
+                return {'choices':[{'message':{'content':json.dumps({'categories':['ELECTORAL_OPERATIONS'],
+                    'screening':'NO_POTENTIAL_VIOLATION_IDENTIFIED','risk':'HIGH','fields':{},
+                    'relevance':{'label':'RELEVANT','quote':body,'reason':'fixture'}})}}]}
+            for cid,preview in zip(cids,previews):
+                args={'actor_id':aid,'campaign_id':cid,'result_id':sid,'revision':1,'expected_input_key':preview['input_key'],'confirmed':True,'send':send}
+                grant={'actor_id':str(aid),'campaign_id':str(cid),'result_id':str(sid),'model':'fixture','revision':1,'input_key':preview['input_key'],'previous_run_id':None}
+                os.environ['BAWASLU_DEV1_PROJECT_ASSESSMENT_APPROVAL']=json.dumps(grant)
+                os.environ['BAWASLU_DEV1_PROJECT_ASSESSMENT_EXECUTION_ENABLED']='false'
+                with self.assertRaises(PermissionError):run_approved_project_assessment(self.engine,store,**args)
+                os.environ['BAWASLU_DEV1_PROJECT_ASSESSMENT_EXECUTION_ENABLED']='true'
+                with self.assertRaises(PermissionError):run_approved_project_assessment(self.engine,store,**{**args,'confirmed':False})
+                result=run_approved_project_assessment(self.engine,store,**args)
+                self.assertEqual(result['state'],'COMPLETE');self.assertEqual(result['attempted_requests'],2)
+                reused=run_approved_project_assessment(self.engine,store,**args)
+                self.assertTrue(reused['reused']);self.assertEqual(reused['attempted_requests'],0)
+                self.assertEqual(store.latest(project_scope(cid,aid),str(sid))['run_id'],result['run_id'])
+            self.assertEqual(len(calls),4)
+            self.assertEqual(calls[0]['monitoring_context']['boolean_query'],'')
+            self.assertEqual(calls[2]['monitoring_context']['boolean_query'],'election AND meeting')
+            with Session(self.engine) as db:
+                actor=profile(db,db.get(User,aid))
+                self.assertEqual(current_project_status(db,actor,store,campaign_id=cids[0],result_id=sid,model='fixture')['state'],'COMPATIBLE_SAVED_ASSESSMENT')
+                db.get(MonitoringCampaign,cids[0]).description='Changed monitoring objective';db.commit()
+                self.assertEqual(current_project_status(db,actor,store,campaign_id=cids[0],result_id=sid,model='fixture')['state'],'INPUT_CHANGED')
+                self.assertEqual(current_project_status(db,actor,store,campaign_id=cids[1],result_id=sid,model='fixture')['state'],'COMPATIBLE_SAVED_ASSESSMENT')
+                saved=db.get(EvidenceAssessment,human_id)
+                self.assertEqual((saved.model_version,saved.sentiment,saved.relevance_label),('HUMAN_OVERRIDE','NEUTRAL','RELEVANT'))
+                self.assertEqual(len(calls),4)
+
 if __name__=='__main__':unittest.main()

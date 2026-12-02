@@ -202,16 +202,27 @@ test('Dev1: disabled Candidate Listening preview confirms actual selected platfo
  const panel=page.getByRole('region',{name:'Candidate Listening'});
  await panel.getByRole('button',{name:'Preview candidate listening setup (no collection)'}).click();
  await expect(panel.getByRole('checkbox',{name:'X',exact:true})).toHaveCount(1);
- await panel.getByRole('checkbox',{name:'X',exact:true}).check();
- await panel.getByRole('checkbox',{name:'Instagram',exact:true}).check();
+ const x=panel.getByRole('checkbox',{name:'X',exact:true});
+ const ig=panel.getByRole('checkbox',{name:'Instagram',exact:true});
+ await x.click();
+ await expect(x).toHaveAttribute('aria-checked','true');
+ await expect(panel.getByTestId('candidate-plan-selection')).toHaveText('Selected platforms: X');
+ await ig.focus();
+ await ig.press('Space');
+ await expect(ig).toHaveAttribute('aria-checked','true');
  await expect(panel.getByText('Selection not yet confirmed by server.')).toBeVisible();
- await expect(panel.getByRole('checkbox',{name:'X',exact:true})).toBeChecked();
- await expect(panel.getByRole('checkbox',{name:'Instagram',exact:true})).toBeChecked();
- await expect(panel.getByText('Selected platforms: X, Instagram',{exact:true})).toBeVisible();
+ await expect(panel.getByTestId('candidate-plan-selection')).toHaveText('Selected platforms: X, Instagram');
  await panel.getByRole('button',{name:'Refresh plan preview'}).click();
  await expect.poll(()=>calls.at(-1),{message:'Refresh must submit both selected platform identifiers'}).toEqual(['twitter-ai-search','instagram']);
  await expect(panel.getByTestId('candidate-plan-confirmation')).toHaveAttribute('data-confirmed','true');
  await expect(panel.getByTestId('candidate-plan-confirmation')).toHaveText('Preview confirmed: X, Instagram');
+ await x.click();
+ await expect(x).toHaveAttribute('aria-checked','false');
+ await expect(panel.getByTestId('candidate-plan-selection')).toHaveText('Selected platforms: Instagram');
+ await expect(panel.getByTestId('candidate-plan-confirmation')).toHaveAttribute('data-confirmed','false');
+ await panel.getByRole('button',{name:'Refresh plan preview'}).click();
+ await expect.poll(()=>calls.at(-1)).toEqual(['instagram']);
+ await expect(panel.getByTestId('candidate-plan-confirmation')).toHaveText('Preview confirmed: Instagram');
 });
 
 
@@ -235,10 +246,10 @@ test('Dev1: enabled Candidate Listening draft uses only the confirmed preview co
  await panel.getByRole('button',{name:'Set up Candidate Listening',exact:true}).click();
  const create=panel.getByRole('button',{name:'Create reviewed listening plan'});
  await expect(create).toBeDisabled();
- await panel.getByRole('checkbox',{name:'Facebook',exact:true}).check();
+ await panel.getByRole('checkbox',{name:'Facebook',exact:true}).click();
  await panel.getByRole('button',{name:'Refresh plan preview'}).click();
  await expect(create).toBeEnabled();
- await panel.getByRole('checkbox',{name:'Instagram',exact:true}).check();
+ await panel.getByRole('checkbox',{name:'Instagram',exact:true}).click();
  await expect(create).toBeDisabled();
  await panel.getByRole('button',{name:'Refresh plan preview'}).click();
  await expect(create).toBeEnabled();

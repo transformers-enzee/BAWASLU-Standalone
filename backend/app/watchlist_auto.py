@@ -141,6 +141,7 @@ def collection_receipt(db,account,watch):
     return {'run_id':str(run.id),'status':run.status,'credits_used':run.credits_used,
             'new_posts':run.result_count,'coverage_status':progress.get('coverage_status'),
             'attribution_gap':progress.get('attribution_gap') is True,
+            'attribution_reasons':progress.get('attribution_reasons') if isinstance(progress.get('attribution_reasons'),dict) else {},
             'returned_items':progress.get('returned_items'),'skipped_attribution':progress.get('skipped_attribution'),
             'provider_outcome_uncertain':progress.get('provider_outcome_uncertain') is True}
 
@@ -360,10 +361,18 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             if post_block.get('status')=='partial' and coverage=='COMPLETE':coverage='UNKNOWN'
             from .socialcrawl import _map_result
             from .models import CampaignEvidence
+            from .watchlist_author_v13 import profile_identity,post_attribution,token
+            from collections import Counter
             profile_author=(first.get('data') or {}).get('author') or {}
-            profile_handle=str(profile_author.get('username') or '').lstrip('@').casefold() if isinstance(profile_author,dict) else ''
-            if profile_handle and profile_handle!=handle:
-                raise ValueError('Provider profile identity does not match the registered account handle')
+            profile_id=profile_identity(profile_author,handle)
+            profile_handle=token(profile_author.get('username') or profile_author.get('handle')) if isinstance(profile_author,dict) else ''
+            if recovery:
+                # Carry only a previously verified exact-profile ID, never a
+                # target handle or a display name as proof of post authorship.
+                profile_id=recovery.get('verified_profile_id') or ''
+            reasons=Counter()
+            def reject(reason):
+                reasons[reason]+=1
             new_count=0;linked=0;last_post=recovery['newest_observed'] if recovery else '';skipped_attribution=0;identity_conflicts=0
             from .collection_identity_v13 import source_keys,index_rows,pick,ambiguous
             from . import prism_collection_budget as collection_budget
@@ -372,35 +381,26 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             # discard rows just because the provider changed its page size.
             for raw in items:
                 if not isinstance(raw,dict):
-                    skipped_attribution+=1;continue
+                    skipped_attribution+=1;reject('MALFORMED_ITEM');continue
                 normalized={'platform':platform,**raw}
                 mapped=_map_result(db,normalized,default_platform=platform)
                 mapped['platform']=platform
                 if any(kind in str(mapped['content_type'] or '').casefold() for kind in ('comment','reply')):
-                    skipped_attribution+=1
+                    skipped_attribution+=1;reject('NON_POST_CONTENT')
                     continue
                 # An Instagram post permalink is not a profile identifier.
                 # Resolve source authorship from the provider's POST AUTHOR
                 # before any URL-derived or display-name heuristics.
                 post_data=raw.get('post') if isinstance(raw.get('post'),dict) else raw
-                author_data=post_data.get('author') if isinstance(post_data,dict) else None
-                author_data=author_data if isinstance(author_data,dict) else {}
-                actual_author=str(author_data.get('username') or
-                    author_data.get('handle') or post_data.get('username') or
-                    post_data.get('handle') or '').strip().lstrip('@').casefold()
-                # A source-authored handle that conflicts with the monitored
-                # profile must never be rewritten into a candidate-owned post.
-                if actual_author and actual_author!=handle:
-                    skipped_attribution+=1
-                    continue
-                if not actual_author and profile_handle!=handle:
-                    skipped_attribution+=1
-                    continue
+                accepted,reason=post_attribution(post_data,handle,profile_id,not recovery and profile_handle==handle)
+                if not accepted:
+                    skipped_attribution+=1;reject(reason);continue
+                mapped['source_identity']={**mapped['source_identity'],'account_attribution_method':reason}
                 mapped['observed_handle']='@'+handle
                 mapped['author_name']=mapped['author_name'] or profile_handle or handle
                 url=mapped['canonical_url']
                 if not url and not mapped['provider_result_id']:
-                    skipped_attribution+=1;continue
+                    skipped_attribution+=1;reject('SOURCE_IDENTITY_MISSING');continue
                 # Reuse stored evidence instead of rewriting other collection sources.
                 from .watchlist_independent import candidate_scope
                 from .socialcrawl import _result_in_scope
@@ -457,7 +457,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             attribution_gap=bool(skipped_attribution or (recovery and recovery.get('attribution_gap')))
             if attribution_gap and coverage=='COMPLETE':coverage='UNKNOWN'
             progress=coverage_record(post_block,last_known,last_post)
-            progress.update(coverage_status=coverage,requires_recovery=coverage!='COMPLETE',attribution_gap=attribution_gap,identity_conflict_occurrences=identity_conflicts,returned_items=len(items),skipped_attribution=skipped_attribution,seen_cursors=recovery['seen_cursors'] if recovery else [])
+            progress.update(coverage_status=coverage,requires_recovery=coverage!='COMPLETE',attribution_gap=attribution_gap,identity_conflict_occurrences=identity_conflicts,returned_items=len(items),skipped_attribution=skipped_attribution,attribution_reasons=dict(reasons),verified_profile_id=profile_id,seen_cursors=recovery['seen_cursors'] if recovery else [])
             run.query_json=json.dumps({**query,'request_key':request_key,'watchlist_collection_progress':progress})
             run.status='COMPLETED' if coverage=='COMPLETE' else 'PARTIAL';run.credits_used=credits
             run.credits_remaining=int(env.get('credits_remaining') or 0)

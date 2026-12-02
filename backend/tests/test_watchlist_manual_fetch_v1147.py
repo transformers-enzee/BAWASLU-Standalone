@@ -317,3 +317,45 @@ def test_queued_manual_account_request_rejects_changed_identity_and_revoked_acce
     assert sync_account(account.id,client=forbidden,manual=True,dispatch_context=request['dispatch_context'])['status']=='SKIPPED'
     assert db.query(SocialListeningRun).count()==0
     db.close()
+
+
+def test_verified_profile_id_with_missing_handle_and_conflicts(monkeypatch):
+    from app.watchlist_author_v13 import profile_identity,post_attribution
+    pid=profile_identity({'username':'example','id':'123'},'example')
+    assert pid=='123'
+    assert post_attribution({'author':{'id':'123'}},'example',pid)==(True,'EXACT_PROVIDER_AUTHOR_ID')
+    assert post_attribution({'author':{'id':'456','username':'example'}},'example',pid)==(False,'AUTHOR_ID_CONFLICT')
+    assert post_attribution({'author':{'id':'123','username':'other'}},'example',pid)==(False,'AUTHOR_HANDLE_CONFLICT')
+    assert post_attribution({'author':{'username':'example','handle':'other'}},'example',pid)==(False,'AUTHOR_HANDLE_CONFLICT')
+    assert post_attribution({'author':{'display_name':'Example'}},'example',pid)==(False,'AUTHOR_IDENTITY_MISSING')
+    assert post_attribution({'author':{'id':'456'}},'example',pid,True)==(False,'AUTHOR_ID_CONFLICT')
+    assert post_attribution({'author':{'id':'123'}},'example','',True)==(False,'AUTHOR_IDENTITY_MISSING')
+
+def test_account_collection_accepts_exact_author_id_without_username(monkeypatch):
+    monkeypatch.setenv('SOCIALCRAWL_API_KEY','offline-test-only')
+    monkeypatch.setenv('BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET','10')
+    db=SessionLocal();actor,watch,campaign,account=setup(db)
+    response=envelope()
+    first=response['data']['results'][0]
+    first['data']['author']['id']='fixture-author-123'
+    first['posts']['items'][0]['post']['author']={'id':'fixture-author-123'}
+    result=sync_account(account.id,client=lambda _:response,manual=True)
+    assert result['status']=='COMPLETED' and result['new_posts']==1
+    from app.watchlist_auto import status_for
+    receipt=status_for(db,watch.id,actor=actor)['accounts'][0]['latest_collection']
+    assert receipt['skipped_attribution']==0 and receipt['attribution_reasons']=={}
+    assert 'verified_profile_id' not in receipt
+    db.close()
+
+def test_collection_receipt_distinguishes_rejected_author_conflict(monkeypatch):
+    monkeypatch.setenv('SOCIALCRAWL_API_KEY','offline-test-only')
+    monkeypatch.setenv('BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET','10')
+    db=SessionLocal();actor,watch,campaign,account=setup(db)
+    response=envelope('wrong_author')
+    result=sync_account(account.id,client=lambda _:response,manual=True)
+    assert result['status']=='PARTIAL' and result['new_posts']==0
+    from app.watchlist_auto import status_for
+    receipt=status_for(db,watch.id,actor=actor)['accounts'][0]['latest_collection']
+    assert receipt['attribution_reasons']=={'AUTHOR_HANDLE_CONFLICT':1}
+    assert receipt['returned_items']==1 and receipt['skipped_attribution']==1
+    db.close()

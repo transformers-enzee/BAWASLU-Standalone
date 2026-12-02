@@ -128,4 +128,5 @@ def continuation_plan(query,account_id,platform,handle,province,city,checkpoint_
     return {'endpoint':endpoint,'params':params,
             'newest_observed':progress.get('newest_observed') or '',
             'attribution_gap':bool(progress.get('attribution_gap')),
+            'verified_profile_id':progress.get('verified_profile_id') if isinstance(progress.get('verified_profile_id'),str) else '',
             'seen_cursors':[*seen,cursor]}

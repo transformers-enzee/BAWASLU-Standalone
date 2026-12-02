@@ -1,0 +1,2 @@
+# DANIA 189.7
+Contextual suggestions are generated in the existing synthesis request, bounded to four plain questions, and persisted with the existing answer JSON. Clicking fills the composer for review, preserving the referenced turn and current source settings. No automatic submission, extra model request, database migration or AI5 edits. Legacy answers show no suggestions. Failed synthesis and unavailable current evidence suppress suggestions. Automated tests use synthetic data; live relevance and persistence require acceptance after approval.

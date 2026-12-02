@@ -53,6 +53,7 @@ def _schema():
         "draft":s(),
         "table":obj({"title":s(),"columns":ar(s()),"rows":ar(ar(s()))}),
         "open_questions":ar(s()),
+        "follow_up_suggestions":ar(s()),
         "source_ids":ar(s()),
         "title":s()
     })
@@ -163,6 +164,7 @@ SYSTEM=(
  "an earlier draft while preserving its relevance. "
  "Never send communications, make official determinations, assign tasks or "
  "take external actions automatically. "
+ "In follow_up_suggestions propose three or four distinct concise next questions in the user language, grounded in the actual answer and conversation. Explore evidence gaps, alternative interpretations or useful next steps without assuming unverified facts. Respect the selected source and conversation mode; never request disclosure of private material or automatic external actions. Use plain questions, no URLs or citations. If no useful next question exists, return an empty array. "
  "Return the required JSON schema; empty draft, table cells, or arrays are fine."
 )
 
@@ -458,6 +460,26 @@ def review_scope(cfg,raw,key,model,base):
     except (httpx.TimeoutException,httpx.HTTPError,ValueError,KeyError,TypeError):
         return {"status":"UNAVAILABLE","items":[],"missing_requests":[]}
 
+def follow_up_suggestions(raw, question=""):
+    """Bound model-proposed questions; never execute or treat as evidence."""
+    if not isinstance(raw,list):return []
+    result=[]
+    def normalized(value):
+        return re.sub(r"[^\w]+"," ",value.casefold()).strip()
+    seen={normalized(question)}
+    for value in raw[:12]:
+        if not isinstance(value,str):continue
+        value=" ".join(value.split())
+        if not 12<=len(value)<=240 or not value.endswith("?"):continue
+        if URI.search(value) or SOURCE_TAG.search(value) or any(c in value for c in "<>[]"):continue
+        key=normalized(value)
+        if key in seen:continue
+        seen.add(key)
+        result.append(value)
+        if len(result)==4:break
+    return result
+
+
 def sanitize(raw,sources,cfg,web_status):
     raw=raw if isinstance(raw,dict) else {}
     allowed={r["id"]:r for r in sources
@@ -515,4 +537,9 @@ def sanitize(raw,sources,cfg,web_status):
                        "Please check updated original publications before relying "
                        "on time-sensitive claims.")
         result["draft"]=""
+    result["follow_up_suggestions"]=follow_up_suggestions(
+        raw.get("follow_up_suggestions"),cfg.get("question","")) if raw.get("body") else []
+    if cfg["recent"] and web_status not in ("NOT_SELECTED","READ_SOURCES_AVAILABLE",
+                                            "PRIOR_READ_SNAPSHOT") and not allowed:
+        result["follow_up_suggestions"]=[]
     return result

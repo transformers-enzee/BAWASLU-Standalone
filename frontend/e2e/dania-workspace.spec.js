@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 const fixture='/e2e/dania-fixture.html';
 const saved=['First','Second','Third','Fourth'].map((x,i)=>({id:String(i+1),title:x+' research',updated_at:'2026-12-02T00:00:00Z'}));
 const turn='a'.repeat(32);
-function answer(body){return {assistant:'DANIA AI',turn_id:turn,conversation_id:body.conversationId,mode:body.mode,action_mode:body.actionMode,source_mode:body.sourceMode,answer:{title:'Synthetic answer',body:'Verified synthetic answer [[WEB-TEST-1]].',draft:'',table:{},open_questions:[]},research_trail:{sources:[{id:'WEB-TEST-1',type:'PUBLIC_REPORT',title:'Synthetic source',url:'https://example.org/report',read_status:'READ'}],warnings:[],attempts:[],read_public_count:1},save_status:'SAVED',saved_chat_id:'1'};}
+function answer(body){return {assistant:'DANIA AI',turn_id:turn,conversation_id:body.conversationId,mode:body.mode,action_mode:body.actionMode,source_mode:body.sourceMode,answer:{title:'Synthetic answer',body:'Verified synthetic answer [[WEB-TEST-1]].',draft:'',table:{},open_questions:[],follow_up_suggestions:['What evidence would challenge this finding?','How could this synthetic finding be verified?','Which limitations affect this conclusion?']},research_trail:{sources:[{id:'WEB-TEST-1',type:'PUBLIC_REPORT',title:'Synthetic source',url:'https://example.org/report',read_status:'READ'}],warnings:[],attempts:[],read_public_count:1},save_status:'SAVED',saved_chat_id:'1'};}
 async function mock(page,requests){
  await page.route('**/api/**',route=>{
   const p=new URL(route.request().url()).pathname,method=route.request().method();
@@ -65,4 +65,20 @@ test('mobile history and composer in normal flow',async({page})=>{
  await expect(page.getByTestId('dania-composer')).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
  await page.screenshot({path:'dania-test-results/mobile.png',fullPage:true});
+});
+
+test('contextual suggestions populate composer without automatic submission and preserve reference',async({page})=>{
+ const requests=[];await page.setViewportSize({width:1440,height:900});await mock(page,requests);await page.goto(fixture);
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Assess synthetic evidence.');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const suggestions=page.getByTestId('dania-follow-up-suggestions');
+ await expect(suggestions.getByRole('button')).toHaveCount(3);
+ await suggestions.getByRole('button',{name:'What evidence would challenge this finding?'}).click();
+ await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue('What evidence would challenge this finding?');
+ expect(requests.length).toBe(1);
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await expect(page.getByTestId('dania-answer')).toHaveCount(2);
+ expect(requests[1].referenceTurnId).toBe(turn);
+ expect(requests[1].conversationId).toBe(requests[0].conversationId);
+ expect(requests[1].sourceMode).toBe(requests[0].sourceMode);
 });

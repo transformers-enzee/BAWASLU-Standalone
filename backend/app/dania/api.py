@@ -398,6 +398,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             if note not in answer["open_questions"]:
                 answer["open_questions"].append(note)
     if status!="COMPLETE":
+        answer["follow_up_suggestions"]=[]
         warnings.append("DANIA AI answer generation is unavailable ("+status+
                         "); no fabricated source-based reply was substituted.")
     turn_id=secrets.token_hex(16)

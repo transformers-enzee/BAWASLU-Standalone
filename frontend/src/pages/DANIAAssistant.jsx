@@ -100,7 +100,7 @@ function Trail({result}){
   </div>
  </details>;
 }
-function Response({item,conversationId,sourceMode,onFollowUp,onShare,onDraftChange,onDraftSave}){
+function Response({item,conversationId,sourceMode,onFollowUp,onShare,onDraftChange,onDraftSave,suggestionsDisabled}){
  const a=item.answer||{},t=item.research_trail||{},table=a.table||{};
  const [draft,setDraft]=useState(a.draft||'');
  const [includeTrail,setIncludeTrail]=useState(false);
@@ -167,6 +167,11 @@ function Response({item,conversationId,sourceMode,onFollowUp,onShare,onDraftChan
   {working&&<p role="status" className="text-xs text-slate-600">{working}</p>}
   {error&&<p role="alert" className="text-xs text-red-800">{error}</p>}
   <Trail result={item}/>
+  {Array.isArray(a.follow_up_suggestions)&&a.follow_up_suggestions.length>0&&<section data-testid="dania-follow-up-suggestions" aria-label="Suggested follow-up questions" className="space-y-2 border-t border-slate-200 pt-3">
+   <h3 className="flex items-center gap-2 text-sm font-semibold text-[#173950]"><Sparkles size={15}/> Explore further</h3>
+   <p className="text-xs text-slate-500">Select a question to review or edit before sending. Your current source settings still apply.</p>
+   <div className="grid gap-2 sm:grid-cols-2">{a.follow_up_suggestions.slice(0,4).filter(q=>typeof q==="string").map((q,i)=><button key={i} type="button" disabled={suggestionsDisabled} onClick={()=>onFollowUp(q,item.turn_id,a.draft?draft:"")} className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-left text-sm text-[#173950] hover:border-slate-500">{q}</button>)}</div>
+  </section>}
   <p className="text-[11px] text-slate-500">Exports are authenticated. DANIA AI has not sent any messages or official actions.</p>
  </article>;
 }
@@ -664,7 +669,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
   <div className="space-y-4">{messages.map((m,i)=>m.role==='user'?
    <div key={i} ref={i===messages.length-1?lastUserRef:null} className="ml-auto max-w-[88%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-[#e9eff5] px-4 py-3 text-sm text-slate-900">{m.text}</div>:
    <Response key={conversationId+":"+i+":"+(m.data.turn_id||i)} item={m.data} conversationId={conversationId}
-    sourceMode={m.data.source_mode||sourceMode} onFollowUp={followup}
+    sourceMode={m.data.source_mode||sourceMode} onFollowUp={followup} suggestionsDisabled={busy||processing}
     onShare={id=>setShareDialog({scope:'ANSWER',turnId:id})}
     onDraftChange={(id,text)=>setDraftRevisions(v=>({...v,[id]:text}))}
     onDraftSave={saveDraft}/>)}</div>

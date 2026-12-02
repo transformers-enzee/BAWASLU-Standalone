@@ -308,7 +308,10 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             profile_handle=str(profile_author.get('username') or '').lstrip('@').casefold() if isinstance(profile_author,dict) else ''
             if profile_handle and profile_handle!=handle:
                 raise ValueError('Provider profile identity does not match the registered account handle')
-            new_count=0;linked=0;last_post=recovery['newest_observed'] if recovery else '';skipped_attribution=0
+            new_count=0;linked=0;last_post=recovery['newest_observed'] if recovery else '';skipped_attribution=0;identity_conflicts=0
+            from .collection_identity_v13 import source_keys,index_rows,pick,ambiguous
+            from . import prism_collection_budget as collection_budget
+            collection_budget.lock(db)
             # Process every item returned by the already-paid feed page; never
             # discard rows just because the provider changed its page size.
             for raw in items:
@@ -359,8 +362,15 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
                 if url:conditions.append(SocialListeningResult.canonical_url==url)
                 if mapped['provider_result_id']:
                     conditions.append(and_(SocialListeningResult.provider.in_(['SOCIALCRAWL','SOCIALCRAWL_PRISM']),SocialListeningResult.provider_result_id==mapped['provider_result_id']))
-                row=next((x for x in db.query(SocialListeningResult).filter(
-                    func.lower(SocialListeningResult.platform)==platform,or_(*conditions)).order_by(SocialListeningResult.id).yield_per(100) if reusable(x)),None)
+                # Cross-provider IDs alone are not equivalent. A unique exact
+                # post permalink may bridge endpoints; scope and handle must
+                # still independently match before any account link is added.
+                keys=source_keys('SOCIALCRAWL',platform,mapped['content_type'],mapped['provider_result_id'],url)
+                candidates=db.query(SocialListeningResult).filter(or_(*conditions)).all()
+                identity_index=index_rows(candidates)
+                if ambiguous(identity_index,keys):identity_conflicts+=1
+                row=pick(identity_index,keys)
+                if row is not None and not reusable(row):row=None
                 if not row:
                     digest=hashlib.sha256((platform+'|'+(url or mapped['provider_result_id'])).encode()).hexdigest()
                     row=SocialListeningResult(run_id=run.id,provider='SOCIALCRAWL',
@@ -391,7 +401,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             attribution_gap=bool(skipped_attribution or (recovery and recovery.get('attribution_gap')))
             if attribution_gap and coverage=='COMPLETE':coverage='UNKNOWN'
             progress=coverage_record(post_block,last_known,last_post)
-            progress.update(coverage_status=coverage,requires_recovery=coverage!='COMPLETE',attribution_gap=attribution_gap,seen_cursors=recovery['seen_cursors'] if recovery else [])
+            progress.update(coverage_status=coverage,requires_recovery=coverage!='COMPLETE',attribution_gap=attribution_gap,identity_conflict_occurrences=identity_conflicts,seen_cursors=recovery['seen_cursors'] if recovery else [])
             run.query_json=json.dumps({**query,'request_key':request_key,'watchlist_collection_progress':progress})
             run.status='COMPLETED' if coverage=='COMPLETE' else 'PARTIAL';run.credits_used=credits
             run.credits_remaining=int(env.get('credits_remaining') or 0)

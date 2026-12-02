@@ -662,10 +662,9 @@ def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confir
                     nested_keys[str(key)]=sorted(list(value.keys()))[:20]
         diagnostics={'provider_items':len(items),'mapped_items':0,'filtered_items':0,'duplicate_items':0,'empty_items':0,'sample_item_keys':sample_keys,'sample_nested_keys':nested_keys}
         default_platform='online_news' if wants_news and not social_sources else ''
-        seen_fingerprints=set()
         seen_result_ids=set()
         from sqlalchemy import or_
-        from .collection_identity_v13 import source_keys,index_rows,pick
+        from .collection_identity_v13 import source_keys,index_rows,pick,ambiguous
         new_rows=0
         reused_rows=0
         for raw in items:
@@ -684,18 +683,17 @@ def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confir
             if not _matches_local_filters(m,f):
                 diagnostics['filtered_items']+=1
                 continue
-            if m['content_fingerprint'] in seen_fingerprints:
-                diagnostics['duplicate_items']+=1
-                continue
-            seen_fingerprints.add(m['content_fingerprint'])
             keys=source_keys('SOCIALCRAWL',m['platform'],m['content_type'],m['provider_result_id'],m['canonical_url'])
             exact_filters=[]
             if m['provider_result_id']:exact_filters.append(SocialListeningResult.provider_result_id==m['provider_result_id'])
             if m['canonical_url']:exact_filters.append(SocialListeningResult.canonical_url==m['canonical_url'])
             matches=db.query(SocialListeningResult).filter(or_(*exact_filters)).all() if exact_filters else []
-            existing=pick(index_rows(matches),keys)
-            if existing is None:
-                existing=db.query(SocialListeningResult).filter(SocialListeningResult.content_fingerprint==m['content_fingerprint']).order_by(SocialListeningResult.id).first()
+            identity_index=index_rows(matches)
+            if ambiguous(identity_index,keys):
+                diagnostics['identity_conflict_occurrences']=diagnostics.get('identity_conflict_occurrences',0)+1
+            # Fingerprints are useful diagnostics, not proof of source identity.
+            # Preserve a separate source record when no exact unambiguous key exists.
+            existing=pick(identity_index,keys)
             if existing:
                 diagnostics['duplicate_items']+=1
                 # A shared fingerprint is not permission to read evidence from another scope.

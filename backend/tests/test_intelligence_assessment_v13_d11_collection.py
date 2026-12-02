@@ -106,7 +106,8 @@ class ProductionSavedReuseTests(unittest.TestCase):
         self.assertFalse(eligible_saved_collection(meta,params,False))
 
     def test_authorized_production_reuse_does_not_copy_assessments_or_charge(self):
-        import json
+        import json,sys
+        from types import ModuleType
         from sqlalchemy import create_engine
         from sqlalchemy.orm import Session
         from app.db import Base
@@ -131,7 +132,10 @@ class ProductionSavedReuseTests(unittest.TestCase):
             run.query_json=json.dumps(meta);db.commit()
             # Scope logic itself has separate tests. Inject authorized source scope
             # so this fixture isolates reuse eligibility and write-side provenance.
-            with patch('app.prism_discover.allowed',return_value=True),patch('app.socialcrawl._result_in_scope',return_value=True),patch('app.prism_discover.call') as provider,patch('app.inbox_read_cache.invalidate'),patch('app.smart_radar.invalidate_dashboard_cache'):
+            radar=ModuleType('app.smart_radar')
+            from unittest.mock import Mock
+            radar.invalidate_dashboard_cache=Mock()
+            with patch.dict(sys.modules,{'app.smart_radar':radar}),patch('app.prism_discover.allowed',return_value=True),patch('app.socialcrawl._result_in_scope',return_value=True),patch('app.prism_discover.call') as provider,patch('app.inbox_read_cache.invalidate'):
                 offer,_,_=recent_reuse_offer(db,{'id':'1'},b,params,production=True)
                 self.assertEqual(offer['posts'],1)
                 result=reuse_collection(db,{'id':'1'},b,params,{'source_run_id':run.id},production=True)
@@ -141,3 +145,37 @@ class ProductionSavedReuseTests(unittest.TestCase):
                 self.assertFalse(db.get(SocialListeningRun,result['run_id']).provider_request_id)
                 provider.assert_not_called()
         engine.dispose()
+
+
+class SourceIdentityConflictTests(unittest.TestCase):
+    def row(self,rid,provider='SOCIALCRAWL',platform='instagram',kind='post',source='id-1',url='https://example.org/post/1'):
+        from types import SimpleNamespace
+        return SimpleNamespace(id=rid,provider=provider,platform=platform,content_type=kind,provider_result_id=source,canonical_url=url)
+    def test_same_key_multiple_stored_rows_are_ambiguous(self):
+        from app.collection_identity_v13 import index_rows,pick,row_keys,ambiguous,remember
+        a=self.row(1);b=self.row(2)
+        index=index_rows([a,b])
+        self.assertTrue(ambiguous(index,row_keys(a)))
+        self.assertIsNone(pick(index,row_keys(a)))
+        remember(index,row_keys(a),a)
+        self.assertIsNone(pick(index,row_keys(a)))
+    def test_disagreeing_id_and_url_never_merge(self):
+        from app.collection_identity_v13 import index_rows,pick,row_keys,ambiguous
+        a=self.row(1,url='https://example.org/post/other')
+        b=self.row(2,source='id-2')
+        incoming=self.row(3)
+        index=index_rows([a,b])
+        self.assertTrue(ambiguous(index,row_keys(incoming)))
+        self.assertIsNone(pick(index,row_keys(incoming)))
+    def test_cross_provider_url_only_and_record_kind(self):
+        from app.collection_identity_v13 import index_rows,pick,row_keys
+        a=self.row(1)
+        index=index_rows([a])
+        self.assertIs(pick(index,row_keys(self.row(2,provider='SOCIALCRAWL_PRISM',source='other'))),a)
+        self.assertIsNone(pick(index,row_keys(self.row(3,provider='SOCIALCRAWL_PRISM',url=''))))
+        self.assertIsNone(pick(index,row_keys(self.row(4,kind='comment'))))
+        self.assertIsNone(pick(index,row_keys(self.row(5,platform='youtube'))))
+    def test_no_source_identity_is_not_a_match(self):
+        from app.collection_identity_v13 import index_rows,pick,row_keys
+        a=self.row(1,source='',url='')
+        self.assertIsNone(pick(index_rows([a]),row_keys(a)))

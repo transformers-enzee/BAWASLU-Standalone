@@ -26,15 +26,28 @@ def source_keys(provider,platform,kind,rid,url):
 def row_keys(row):
     return source_keys(row.provider,row.platform,row.content_type,row.provider_result_id,row.canonical_url)
 
+def remember(index,keys,row):
+    """Retain every candidate for a key instead of silently choosing the first."""
+    for key in keys:
+        index.setdefault(key,{})[row.id]=row
+
 def index_rows(rows):
     index={}
-    for row in sorted(rows,key=lambda r:r.id):
-        for key in row_keys(row):
-            index.setdefault(key,row)
+    for row in rows:
+        remember(index,row_keys(row),row)
     return index
+
+def matches_for(index,keys):
+    matches={}
+    for key in keys:
+        matches.update(index.get(key,{}))
+    return matches
 
 def pick(index,keys):
     """Conflicting exact identities are not safe to merge automatically."""
-    matches={index[k].id:index[k] for k in keys if k in index}
+    matches=matches_for(index,keys)
     if len(matches)==1:return next(iter(matches.values()))
     return None
+
+def ambiguous(index,keys):
+    return len(matches_for(index,keys))>1

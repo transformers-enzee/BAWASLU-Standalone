@@ -272,7 +272,8 @@ def eligible_saved_collection(meta,params,production=False,development_cap=None)
             return False
         if meta.get('provider_stop_reason') or meta.get('continuation_plan'):
             return False
-        return equivalent_dispatch_body(meta.get('body'),True,None)==equivalent_dispatch_body(params,True,None)
+        saved=equivalent_dispatch_body(meta.get('body'),True,None)
+        return saved is not None and saved==equivalent_dispatch_body(params,True,None)
     return meta.get('body')==params
 
 
@@ -422,6 +423,7 @@ def latest_collection_outcome(db,c,params=None):
         'excluded_by_search':diag.get('excluded_by_search',diag.get('excluded_by_boolean')),
         'excluded_by_publication_date':diag.get('excluded_by_publication_date'),
         'scope_incompatible_reused_rows':diag.get('scope_incompatible_reused_rows'),
+        'identity_conflict_occurrences':diag.get('identity_conflict_occurrences'),
         'new_evidence_links':diag.get('new_evidence_links'),
         'already_linked_matches':diag.get('already_linked_matches'),
         'candidate_limit_reached':diag.get('candidate_limit_reached'),
@@ -798,7 +800,7 @@ def store(db,run,c,items,full_assessment=False,commit=True):
     # SessionLocal uses autoflush=False. Deduplicate the provider's results
     # before inserting assessments; a query inside the loop cannot see pending
     # EvidenceAssessment rows and used to violate uq_evidence_assessment_version.
-    from .collection_identity_v13 import source_keys,index_rows,pick
+    from .collection_identity_v13 import source_keys,index_rows,pick,remember,ambiguous
     identity_index=index_rows(existing)
     pairs=[]
     seen_result_ids=set()
@@ -806,6 +808,7 @@ def store(db,run,c,items,full_assessment=False,commit=True):
     exact_unique=not full_collection or not run_meta.get('full_export_started') or 'full_export_screened_ids' in run_meta and (run_meta.get('collection_diagnostics') or {}).get('unique_candidates_exact') is True
     duplicate_occurrences=0
     scope_skipped=0
+    identity_conflicts=0
     from .socialcrawl import _result_in_scope
     province=getattr(c,'province','') or '';regency=getattr(c,'regency_city','') or ''
     scope_principal={'geographic_scope':'Regency/City' if regency else 'Province','province':province,'regency_city':regency}
@@ -814,6 +817,7 @@ def store(db,run,c,items,full_assessment=False,commit=True):
         source_id=str(raw['id'])[:255];platform=str(raw['platform'])[:100]
         url=str(raw.get('url') or '')[:2000]
         keys=source_keys('SOCIALCRAWL_PRISM',platform,raw.get('media_type') or raw.get('record_type'),source_id,url)
+        if ambiguous(identity_index,keys):identity_conflicts+=1
         row=pick(identity_index,keys)
         if row is not None and province and row.run_id!=run.id:
             if row.run_id not in scope_cache:scope_cache[row.run_id]=_result_in_scope(db,scope_principal,row)
@@ -844,7 +848,7 @@ def store(db,run,c,items,full_assessment=False,commit=True):
                        'matched_keywords':raw.get('matched_keywords')})[:3000],
                 content_fingerprint=hashlib.sha256((platform+'|'+url+'|'+txt).encode()).hexdigest())
             db.add(row);db.flush()
-        for key in keys:identity_index.setdefault(key,row)
+        remember(identity_index,keys,row)
         if row.id in seen_result_ids or row.id in prior_screened:
             duplicate_occurrences+=1
             continue
@@ -936,6 +940,7 @@ def store(db,run,c,items,full_assessment=False,commit=True):
         'excluded_by_search':rejected,
         'excluded_by_publication_date':date_rejected,
         'scope_incompatible_reused_rows':scope_skipped,
+        'identity_conflict_occurrences':identity_conflicts,
         'matched_over_target':matched_over_target,
         'candidate_limit':None if full_collection else scan_cap,
         'accepted_target':None if full_collection else CAP,
@@ -950,7 +955,7 @@ def store(db,run,c,items,full_assessment=False,commit=True):
     if full_collection:
         diag=meta['collection_diagnostics']
         if meta.get('full_export_started'):
-            for key in ('raw_provider_items','considered_items','unique_candidates','candidate_occurrences','duplicate_candidate_occurrences','excluded_by_boolean','excluded_by_search','excluded_by_publication_date','scope_incompatible_reused_rows','new_evidence_links'):
+            for key in ('raw_provider_items','considered_items','unique_candidates','candidate_occurrences','duplicate_candidate_occurrences','excluded_by_boolean','excluded_by_search','excluded_by_publication_date','scope_incompatible_reused_rows','identity_conflict_occurrences','new_evidence_links'):
                 diag[key]+=int(previous.get(key) or 0)
             diag['candidate_platforms']=dict(_Counter(previous.get('candidate_platforms') or {})+_Counter(diag['candidate_platforms']))
         else:diag['new_evidence_links']+=int(previous.get('new_evidence_links') or 0)

@@ -8,17 +8,21 @@
 .dania-workspace .dania-research-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;flex-shrink:0}
 .dania-workspace .dania-thread{min-width:0;min-height:0;flex:1;background:#f7f9fc;border:1px solid #e2e8f0;border-radius:14px;padding:12px;overflow-wrap:anywhere}
 .dania-workspace .dania-response{min-width:0;overflow-wrap:anywhere}
-.dania-workspace .dania-answer-text p{font-size:14px;line-height:1.75}
+.dania-workspace .dania-answer-text{font-size:15px;line-height:1.75}
+.dania-workspace .dania-answer-text p{font-size:inherit;line-height:inherit}
 .dania-workspace .dania-answer-text pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .dania-workspace .dania-composer{flex-shrink:0;min-width:0}
 .dania-workspace button:focus-visible,.dania-workspace input:focus-visible,.dania-workspace textarea:focus-visible,.dania-workspace select:focus-visible,.dania-workspace summary:focus-visible{outline:2px solid #2675a5;outline-offset:2px}
 .dania-workspace button:disabled{cursor:not-allowed;opacity:.55}
 @media(min-width:1200px) and (min-height:760px){
- .dania-workspace{height:calc(100dvh - 160px);min-height:580px}
+ /* Answer-first layout. Allow the outer page to grow when controls, notices
+    or attachments take more room; never sacrifice the reading area to fit. */
+ .dania-workspace{height:auto;min-height:calc(100dvh - 160px)}
+ .dania-workspace .dania-workspace-grid{align-items:start}
  .dania-workspace .dania-workspace-grid.dania-history-open{grid-template-columns:minmax(235px,270px) minmax(0,1fr)}
- .dania-workspace .dania-history-panel{overflow:auto;overscroll-behavior:contain}
- .dania-workspace .dania-thread{overflow:auto;overscroll-behavior:contain;padding:16px;min-height:100px}
- .dania-workspace .dania-composer{max-height:40dvh;overflow:auto;overscroll-behavior:contain}
+ .dania-workspace .dania-history-panel{max-height:calc(100dvh - 160px);overflow:auto;overscroll-behavior:contain}
+ .dania-workspace .dania-thread{flex:1 0 auto;height:clamp(380px,50dvh,640px);min-height:380px;overflow:auto;overscroll-behavior:contain;padding:16px}
+ .dania-workspace .dania-composer{max-height:none;overflow:visible}
 }
 @media(min-width:1550px){.dania-workspace .dania-research-controls{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);align-items:start}}
 
@@ -35,3 +39,19 @@
 .dania-workspace .dania-history-nav-actions{display:flex;flex-wrap:wrap;gap:6px;width:100%}
 .dania-workspace .dania-history-nav-actions button{flex:1;justify-content:center;min-width:0;padding:6px;font-size:11px}
 @media(min-width:1200px) and (min-height:760px){.dania-workspace .dania-workspace-grid.dania-history-open{grid-template-columns:minmax(250px,290px) minmax(0,1fr)}}
+
+/* Compact only DANIA's main message composer, not response drafts or dialogs. */
+.dania-workspace .dania-composer{padding:9px 11px}
+.dania-workspace .dania-composer > form{display:flex;flex-direction:column;gap:6px}
+.dania-workspace .dania-composer > form > *{margin-top:0!important}
+.dania-workspace .dania-composer textarea[aria-label="Ask DANIA AI"]{display:block;height:58px;min-height:58px;max-height:240px;padding:9px 11px;line-height:1.5;resize:vertical}
+.dania-workspace .dania-composer [data-testid="dania-chat-save-banner"]{margin-bottom:5px;padding:4px 8px;gap:4px}
+.dania-workspace .dania-composer [data-testid="dania-follow-up-suggestions"]{margin-bottom:5px;padding-bottom:5px}
+.dania-workspace .dania-composer [data-testid="dania-follow-up-suggestions"] button{min-height:30px;padding:5px 8px;overflow-wrap:anywhere}
+.dania-workspace .dania-composer > form .intel-ghost,.dania-workspace .dania-composer > form .intel-button{min-height:34px;padding:6px 10px}
+.dania-workspace .dania-composer > p:last-child{margin-top:5px;line-height:1.35;align-items:flex-start}
+.dania-workspace .dania-composer > p:last-child svg{flex-shrink:0;margin-top:2px}
+@media(max-width:1199px),(max-height:759px){
+ /* Keep normal page flow on small/short screens; no nested composer scroll. */
+ .dania-workspace .dania-composer textarea[aria-label="Ask DANIA AI"]{height:68px;min-height:68px}
+}

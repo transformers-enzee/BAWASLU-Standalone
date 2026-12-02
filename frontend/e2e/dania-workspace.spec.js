@@ -136,3 +136,45 @@ test('history titles have independent width and compact action rows',async({page
  const bounds=await card.evaluate(el=>{const title=el.querySelector('.dania-history-title').getBoundingClientRect(),actions=el.querySelector('.dania-history-actions').getBoundingClientRect();return {width:title.width,nonOverlap:title.bottom<=actions.top,height:el.getBoundingClientRect().height}});
  expect(bounds.width).toBeGreaterThan(120);expect(bounds.nonOverlap).toBe(true);expect(bounds.height).toBeLessThan(120);
 });
+
+
+for(const viewport of [{width:1775,height:864},{width:1280,height:800}]){
+ test('answer-first layout with full suggestions and attachment notice at '+viewport.width+'x'+viewport.height,async({page})=>{
+  await page.setViewportSize(viewport);await mock(page,[]);
+  await page.route('**/api/dania-ai/saved/4',route=>{
+   const cid='saved-conversation';
+   const response=answer({conversationId:cid,mode:'GENERAL_RESEARCH',actionMode:'MANAGEMENT',sourceMode:'WEB_ONLY'});
+   response.answer.body=Array.from({length:35},(_,i)=>'Paragraph '+(i+1)+': Synthetic evidence and limitations. This is a long reading sample for layout testing.').join('\n\n');
+   response.answer.follow_up_suggestions=['What evidence would challenge this finding?','How could the synthetic findings be verified using independent evidence?','Which limitations affect this conclusion and its practical application?','What alternative interpretation deserves closer examination?'];
+   return route.fulfill({json:{id:'4',conversation_id:cid,attachments_note:'Previously uploaded files are not retained. Reattach them if needed.',messages:[{role:'user',text:'Long reading sample'},{role:'assistant',data:response}]}});
+  });
+  await page.goto(fixture);
+  // Approximate the actual BAWASLU shell/sidebar width in this isolated fixture.
+  await page.locator('#root').evaluate(el=>{el.style.marginLeft='250px';el.style.padding='20px'});
+  await page.getByLabel('Search saved chats').fill('Fourth');
+  await page.getByRole('button',{name:'Open saved chat Fourth research'}).click();
+  await expect(page.getByTestId('dania-answer')).toContainText('Paragraph 35');
+  await expect(page.getByTestId('dania-follow-up-suggestions').getByRole('button')).toHaveCount(4);
+  const layout=await page.evaluate(()=>{
+   const thread=document.querySelector('.dania-thread'),composer=document.querySelector('.dania-composer');
+   const t=thread.getBoundingClientRect(),c=composer.getBoundingClientRect();
+   const input=composer.querySelector('textarea[aria-label="Ask DANIA AI"]').getBoundingClientRect();
+   const send=composer.querySelector('button[type="submit"]').getBoundingClientRect();
+   const questions=[...composer.querySelectorAll('[data-testid="dania-follow-up-suggestions"] button')].map(b=>b.getBoundingClientRect());
+   return {answerHeight:t.height,composerHeight:c.height,nonOverlap:t.bottom<=c.top,inputHeight:input.height,
+    inputInside:input.top>=c.top&&input.bottom<=c.bottom,sendInside:send.top>=c.top&&send.bottom<=c.bottom,
+    questionsAbove:questions.every(q=>q.bottom<=input.top&&q.top>=c.top),
+    noHorizontalOverflow:document.documentElement.scrollWidth<=innerWidth+1,canScroll:thread.scrollHeight>thread.clientHeight,
+    composerUnclipped:composer.scrollHeight<=composer.clientHeight+2};
+  });
+  expect(layout.answerHeight).toBeGreaterThanOrEqual(380);
+  expect(layout.answerHeight).toBeGreaterThan(layout.composerHeight*(viewport.width===1775?1.3:1));
+  expect(layout.nonOverlap&&layout.inputInside&&layout.sendInside&&layout.questionsAbove&&layout.noHorizontalOverflow&&layout.canScroll&&layout.composerUnclipped).toBeTruthy();
+  expect(layout.inputHeight).toBeGreaterThanOrEqual(58);
+  await page.getByRole('button',{name:'What evidence would challenge this finding?'}).click();
+  await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue('What evidence would challenge this finding?');
+  await page.locator('.dania-thread').evaluate(el=>{el.scrollTop=el.scrollHeight});
+  expect(await page.locator('.dania-thread').evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+  await page.screenshot({path:'dania-test-results/answer-first-'+viewport.width+'.png',fullPage:true});
+ });
+}

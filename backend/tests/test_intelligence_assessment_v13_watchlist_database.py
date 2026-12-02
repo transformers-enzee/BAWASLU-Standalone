@@ -465,3 +465,29 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.assertFalse(approved_worker_configured())
             self.assertIsNone(recurring_policy(self.db,self.w,self.a,approved_only=True)['interval'])
 
+
+    def test_duplicate_capture_prefers_original_account_link_and_preserves_variants(self):
+        from app.models import WatchlistAccountEvidence
+        linked=self.source('Jawa Barat','Original account update','example','https://instagram.com/p/same')
+        newer=self.source('Jawa Barat','Edited account update','example','https://instagram.com/p/same')
+        self.db.add(WatchlistAccountEvidence(account_id=self.a.id,result_id=linked));self.db.commit()
+        result=self.action('independentWatchlistFeed',{'relation':'OWN_POST'})
+        self.assertEqual(result['total'],1)
+        post=result['posts'][0]
+        self.assertEqual(post['id'],str(linked))
+        self.assertTrue(post['account_evidence_link_verified'])
+        self.assertEqual(post['source_group']['record_count'],2)
+        self.assertIn('CONTENT_VARIANT',post['source_group']['reasons'])
+        self.assertEqual(post['source_group']['other_captures'][0]['id'],str(newer))
+        self.assertFalse(post['source_group']['automatic_merge'])
+        self.assertFalse(post['source_group']['assessment_reuse_authorized'])
+
+    def test_duplicate_permalink_does_not_suppress_conflicting_relation_or_leak_scope(self):
+        self.source('Jawa Barat','Example Person update','example','https://instagram.com/p/conflict')
+        self.source('Jawa Barat','Report about Example Person','news','https://instagram.com/p/conflict')
+        self.source('Jawa Timur','Restricted Example Person content','news','https://instagram.com/p/conflict')
+        result=self.action('independentWatchlistFeed')
+        self.assertEqual((result['own_posts'],result['related_posts'],result['total']),(1,1,2))
+        self.assertTrue(all('RELATION_CONFLICT' in p['source_group']['reasons'] for p in result['posts']))
+        self.assertNotIn('Restricted',json.dumps(result))
+        self.assertTrue(all(p['source_group']['record_count']==1 for p in result['posts']))

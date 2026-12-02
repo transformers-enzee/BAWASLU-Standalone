@@ -4,7 +4,7 @@ No related-post provider requests, automatic reassessment or schema changes.
 from types import SimpleNamespace
 import json
 from datetime import date,datetime,timedelta,timezone
-from .watchlist_independent_contract import (CONTRACT,approved_names,alias_matches,relation,source_key)
+from .watchlist_independent_contract import (CONTRACT,approved_names,alias_matches,relation,source_key,capture_snapshot,capture_conflicts)
 from .candidate_identity_v13 import platform,handle,normalize_name,literal_name
 
 def names_for(w):
@@ -124,7 +124,15 @@ def profile_feed(db,p,id,data):
         conditions.append(and_(func.lower(SocialListeningResult.platform).in_(names_platform),
             func.lower(func.trim(SocialListeningResult.observed_handle)).in_([h,'@'+h])))
     if leads:conditions.append(SocialListeningResult.id.in_(list(leads)))
-    counts={'OWN_POST':0,'THIRD_PARTY_MENTION':0};seen=set();selected=[];total=0
+    counts={'OWN_POST':0,'THIRD_PARTY_MENTION':0}
+    groups={};roles_by_key={}
+    # Scope-filtered candidate account links are preferred when choosing an
+    # own-post representative. Never transfer a link to a different row.
+    account_links=set()
+    if accounts:
+        account_links={(x.account_id,x.result_id) for x in db.query(WatchlistAccountEvidence.account_id,
+            WatchlistAccountEvidence.result_id).filter(
+                WatchlistAccountEvidence.account_id.in_([a.id for a in accounts.values()])).yield_per(500)}
     # Each run's original scope is immutable during this read. Memoize decisions
     # within this request only; never share authorization across actors.
     run_scope={}
@@ -139,28 +147,62 @@ def profile_feed(db,p,id,data):
             if not role and row.id in leads:role='THIRD_PARTY_MENTION'
             if not role:continue
             key=source_key(row)
-            if key in seen:continue
-            seen.add(key);counts[role]+=1
-            if mode!='ALL' and mode!=role:continue
-            if role=='THIRD_PARTY_MENTION' and not publication_in_window(row.published_at,cutoff,today):continue
-            if (page-1)*size<=total<page*size:selected.append((row,role))
-            total+=1
-    saved=saved_classifications_for_posts(db,p,[row for row,_ in selected])
-    # A handle match alone remains a hint, not a verified account evidence link.
-    links=set()
-    if accounts and selected:
-        links={(x.account_id,x.result_id) for x in db.query(WatchlistAccountEvidence).filter(
-            WatchlistAccountEvidence.account_id.in_([a.id for a in accounts.values()]),
-            WatchlistAccountEvidence.result_id.in_([row.id for row,_ in selected])).all()}
+            # Keep contradictory own/related roles visible in their respective
+            # tabs. Counts represent source groups per relation, not a global merge.
+            roles_by_key.setdefault(key,set()).add(role)
+            gkey=(key,role)
+            snapshot=capture_snapshot(row)
+            account=accounts.get((platform(row.platform),handle(row.observed_handle))) if role=='OWN_POST' else None
+            linked=bool(account and (account.id,row.id) in account_links)
+            eligible=role!='THIRD_PARTY_MENTION' or publication_in_window(row.published_at,cutoff,today)
+            group=groups.get(gkey)
+            if group is None:
+                group={'key':key,'role':role,'count':0,'snapshot':snapshot,'reasons':set(),
+                       'variants':[],'representative':None,'linked':False,'filtered_order':None}
+                groups[gkey]=group;counts[role]+=1
+            else:
+                group['reasons'].update(capture_conflicts(group['snapshot'],snapshot))
+            group['count']+=1
+            # Retain bounded variant identifiers for the visible page only;
+            # do not accumulate full source payloads or rewrite source rows.
+            if len(group['variants'])<10:group['variants'].append(row.id)
+            if not eligible:continue
+            if group['representative'] is None:
+                group['representative']=row.id;group['linked']=linked
+                group['filtered_order']=(str(row.published_at or ''),row.id)
+            elif linked and not group['linked']:
+                group['representative']=row.id;group['linked']=True
+    filtered=[g for g in groups.values() if g['representative'] is not None and (mode=='ALL' or mode==g['role'])]
+    filtered.sort(key=lambda g:g['filtered_order'],reverse=True)
+    total=len(filtered)
+    visible=filtered[(page-1)*size:page*size]
+    source_ids={g['representative'] for g in visible}
+    source_ids.update(rid for g in visible for rid in g['variants'])
+    rows_by_id={r.id:r for r in db.query(SocialListeningResult).filter(SocialListeningResult.id.in_(source_ids)).all()} if source_ids else {}
+    selected=[(rows_by_id[g['representative']],g['role'],g) for g in visible if g['representative'] in rows_by_id]
+    saved=saved_classifications_for_posts(db,p,[row for row,_,_ in selected])
+    links=account_links
     posts=[]
-    for row,role in selected:
+    for row,role,group in selected:
         account=accounts.get((platform(row.platform),handle(row.observed_handle))) if role=='OWN_POST' else None
         linked=bool(account and (account.id,row.id) in links)
         matches=alias_matches((row.text_content or '')[:5000],names) if role=='THIRD_PARTY_MENTION' else []
         match_method=('REGISTERED_ACCOUNT_EVIDENCE_LINK' if linked else 'REGISTERED_HANDLE_MATCH') if role=='OWN_POST' else (
             'EXACT_REGISTERED_ALIAS' if any(m['match_method']=='EXACT_REGISTERED_ALIAS' for m in matches) else
             'NORMALIZED_ALIAS' if matches else 'SAVED_AI_CANDIDATE_SIGNAL' if row.id in leads else 'REFERENCE_OUTSIDE_DISPLAY_EXCERPT')
+        reasons=set(group['reasons'])
+        if len(roles_by_key[group['key']])>1:reasons.add('RELATION_CONFLICT')
+        variants=[]
+        for rid in group['variants']:
+            other=rows_by_id.get(rid)
+            if rid==row.id or not other or not scoped_source(db,p,w,other):continue
+            variants.append({'id':str(other.id),'text':(other.text_content or '')[:1000],
+                             'published_at':other.published_at,'platform':other.platform})
         posts.append({'id':str(row.id),'canonical_source_id':'social:'+str(row.id),
+            'source_group':{'record_count':group['count'],'status':'REVIEW_VARIANTS' if reasons else 'SAVED_SOURCE_GROUP',
+                            'reasons':sorted(reasons),'other_captures':variants,
+                            'additional_captures_omitted':max(0,group['count']-1-len(variants)),
+                            'automatic_merge':False,'assessment_reuse_authorized':False},
             'canonical_candidate_id':'candidate:'+str(w.id),'account_evidence_link_verified':linked,
             'relation':role,'text':(row.text_content or '')[:5000],'url':row.canonical_url,
             'platform':row.platform,'author_name':row.author_name,'published_at':row.published_at,
@@ -172,7 +214,7 @@ def profile_feed(db,p,id,data):
     return {'contract':CONTRACT,'watchlist_id':str(w.id),'posts':posts,'page':page,'page_size':size,
             'relation':mode,'total':total,'own_posts':counts['OWN_POST'],'related_posts':counts['THIRD_PARTY_MENTION'],
             'approved_names':names,'canonical_candidate_id':'candidate:'+str(w.id),
-            'related_lookback_days':days,'related_source':'AUTHORIZED_SAVED_EVIDENCE_ONLY','additional_collection_credits':0,
+            'related_lookback_days':days,'source_group_conflicts':sum(bool(g['reasons'] or len(roles_by_key[g['key']])>1) for g in filtered),'related_source':'AUTHORIZED_SAVED_EVIDENCE_ONLY','additional_collection_credits':0,
             'paid_provider_called':False,'publication_authorized':False}
 
 def related_search(db,p,id,data,execute=False):

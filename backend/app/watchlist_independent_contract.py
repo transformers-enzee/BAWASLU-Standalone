@@ -79,3 +79,21 @@ def collection_association(candidate_id,source_ids):
     return {'contract':CONTRACT,'watchlist_id':str(candidate_id),
             'source_ids':list(dict.fromkeys(str(x) for x in source_ids)),
             'publication_authorized':False,'assessment_reuse':'AUTHORIZED_SAVED_PROJECTIONS_ONLY'}
+
+
+def capture_snapshot(row):
+    """Compact comparison only: missing metadata is not evidence of identity."""
+    return {'text_digest':hashlib.sha256(str(row.text_content or '').encode()).hexdigest(),
+            'handle':handle(getattr(row,'observed_handle','')),
+            'published_at':str(getattr(row,'published_at','') or '').strip(),
+            'provider':str(getattr(row,'provider','') or '').upper(),
+            'provider_id':str(getattr(row,'provider_result_id','') or '').strip()}
+
+def capture_conflicts(a,b):
+    reasons=set()
+    if a['text_digest']!=b['text_digest']:reasons.add('CONTENT_VARIANT')
+    if a['handle'] and b['handle'] and a['handle']!=b['handle']:reasons.add('AUTHOR_CONFLICT')
+    if a['published_at'] and b['published_at'] and a['published_at']!=b['published_at']:reasons.add('PUBLICATION_DATE_VARIANT')
+    if a['provider']==b['provider'] and a['provider_id'] and b['provider_id'] and a['provider_id']!=b['provider_id']:
+        reasons.add('PROVIDER_ID_CONFLICT')
+    return reasons

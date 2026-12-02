@@ -65,7 +65,7 @@ export default function Gate1RightDrawer({
       </div>
       <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-white px-5 py-4">
         <button type="button" className="intel-ghost text-xs" onClick={onClose}>Cancel</button>
-        <button type="button" className="intel-primary text-xs disabled:cursor-not-allowed disabled:opacity-50"
+        <button type="button" className="rounded-lg bg-[#801b24] px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
           disabled={saveDisabled||saving} onClick={onSave}>
           {saving?'Saving…':saveLabel}
         </button>

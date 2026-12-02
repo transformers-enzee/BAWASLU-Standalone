@@ -109,3 +109,42 @@ class CandidateProjectsTests(unittest.TestCase):
             with self.assertRaises(ValueError):action(self.db,self.p,'campaignDiscoverPreview',{},str(c.id))
             with self.assertRaises(ValueError):action(self.db,self.p,'campaignDiscoverStart',{},str(c.id))
             provider.assert_not_called()
+
+
+    def test_preview_while_activation_disabled_is_free_and_nonmutating(self):
+        with patch.dict(os.environ,{'BAWASLU_DEV1_CANDIDATE_PROJECTS_ENABLED':'false'}),patch('app.prism_discover.call') as provider:
+            c=MonitoringCampaign(name='Equivalent',created_by='1',province='Jawa Barat',status='PAUSED',
+                primary_keywords_json='["Example Person","Pak Wowo","Wowo"]',platforms_json='["instagram"]')
+            self.db.add(c);self.db.commit()
+            result=self.action('candidateProjectSetupPreview',{'platforms':['instagram','youtube']})
+            self.assertTrue(result['preview_only'])
+            self.assertFalse(result['feature_enabled'])
+            self.assertFalse(result['activation_authorized_by_preview'])
+            self.assertFalse(result['writer_compatibility_verified'])
+            self.assertEqual(result['approved_keywords'],['Example Person','Pak Wowo','Wowo'])
+            self.assertEqual(result['equivalent_projects'][0]['id'],str(c.id))
+            self.assertEqual(self.db.query(MonitoringCampaign).count(),1)
+            self.assertEqual(self.db.execute(text('SELECT count(*) FROM dev1_candidate_projects')).scalar(),0)
+            with self.assertRaises(ValueError):self.action('createCandidateProject',{'confirmed':True})
+            with self.assertRaises(PermissionError):self.action('candidateProjectSetupPreview',p={**self.p,'province':'Jawa Timur'})
+            provider.assert_not_called()
+
+    def test_revision_checked_lifecycle_and_stale_aliases(self):
+        with patch('app.prism_discover.call') as provider:
+            created=self.create();cid=created['project']['id']
+            paused=self.action('pauseCandidateProject',{'confirmed':True,'expected_revision':1})
+            self.assertEqual(paused['state'],'PAUSED')
+            self.assertEqual(paused['project']['revision'],2)
+            with self.assertRaises(ValueError):self.action('resumeCandidateProject',{'confirmed':True,'expected_revision':1})
+            self.w.candidate_aliases_json='["New Alias"]';self.db.commit()
+            with self.assertRaises(ValueError):self.action('resumeCandidateProject',{'confirmed':True,'expected_revision':2})
+            synced=self.action('syncCandidateProject',{'expected_revision':2})
+            self.assertEqual(synced['project']['revision'],3)
+            resumed=self.action('resumeCandidateProject',{'confirmed':True,'expected_revision':3})
+            self.assertEqual(resumed['state'],'READY')
+            self.assertEqual(resumed['project']['revision'],4)
+            retired=self.action('retireCandidateProject',{'confirmed':True,'expected_revision':4,'confirm_name':resumed['project']['name']})
+            self.assertEqual(retired['state'],'NOT_LINKED')
+            self.assertEqual(self.db.get(MonitoringCampaign,int(cid)).status,'DELETED')
+            self.assertEqual(self.db.execute(text('SELECT count(*) FROM dev1_candidate_projects WHERE retired_at IS NOT NULL')).scalar(),1)
+            provider.assert_not_called()

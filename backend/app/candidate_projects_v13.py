@@ -1,6 +1,7 @@
 """Candidate-linked Projects: existing campaign engine, no provider or automatic DDL."""
 import json
 import os
+import hashlib
 from datetime import datetime, timezone
 from sqlalchemy import inspect, text
 from .access import allowed, has, audit
@@ -123,7 +124,39 @@ def retire(db,c,p):
     db.execute(text('UPDATE dev1_candidate_projects SET retired_at=:t WHERE campaign_id=:id AND retired_at IS NULL'),
                {'t':datetime.now(timezone.utc).isoformat(),'id':c.id})
 
+def project_setup_preview(db,p,id,data):
+    """Free, read-only plan inspection; never turns a flag or draft into permission."""
+    w=authorized_candidate(db,p,id)
+    terms=terms_for(w)
+    from .campaigns import _editable
+    from .prism_discover import MAPPING
+    can_manage=has(p,'manage_watchlist') and has(p,'add_intelligence')
+    supplied=data.get('platforms',[]) if isinstance(data,dict) else []
+    if not isinstance(supplied,list) or any(not isinstance(x,str) or x not in MAPPING for x in supplied):
+        raise ValueError('Choose supported Prism Discover platforms')
+    platforms=list(dict.fromkeys(supplied))
+    available=provisioned(db)
+    link=current_link(db,w.id) if available else None
+    project=db.get(MonitoringCampaign,link['campaign_id']) if link else None
+    equivalents=[]
+    if available and can_manage and not link:
+        for c in db.query(MonitoringCampaign).filter(MonitoringCampaign.status.in_(['DRAFT','PAUSED'])).all():
+            if allowed(p,c) and scope_key(c)==scope_key(w) and compatible_keywords(c,terms) and not association(db,c.id):
+                equivalents.append({'id':str(c.id),'name':c.name,'can_link':_editable(p,c)})
+    fingerprint=hashlib.sha256(json.dumps([str(w.id),w.name,terms,scope_key(w),platforms],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+    return {'available':True,'preview_only':True,'paid_provider_called':False,'automatic_dispatch':False,
+            'association_storage_present':available,'feature_enabled':enabled(),
+            'activation_authorized_by_preview':False,'writer_compatibility_verified':False,
+            'can_manage':can_manage and w.status=='Active','candidate_active':w.status=='Active',
+            'approved_keywords':terms,'query_mode':'KEYWORDS_OR','platforms':platforms,
+            'supported_platforms':list(MAPPING),'scope':{'province':w.province or '', 'regency_city':w.regency_city or ''},
+            'plan_fingerprint':fingerprint,'equivalent_projects':equivalents,
+            'linked_project':{'id':str(project.id),'name':project.name,'revision':link['revision']} if project and allowed(p,project) else None,
+            'association_review_required':bool(link and (not project or not allowed(p,project))),
+            'collection_engine':'EXISTING_PRISM_DISCOVER'}
+
 def action(db,p,verb,id,data):
+    if verb=='candidateProjectSetupPreview':return project_setup_preview(db,p,id,data)
     write=verb!='candidateProjectStatus'
     w=authorized_candidate(db,p,id,manage=write)
     if not enabled() or not provisioned(db):
@@ -159,10 +192,36 @@ def action(db,p,verb,id,data):
                 'supported_platforms':list(MAPPING),
                 'approved_keywords':terms,'equivalent_projects':equivalents,'paid_provider_called':False}
     if not isinstance(data,dict):raise ValueError('Invalid candidate Project request')
+    if verb in ('pauseCandidateProject','resumeCandidateProject','retireCandidateProject'):
+        if not link or not c:raise ValueError('No linked Candidate Project')
+        c=locked_campaign(db,c.id)
+        link=current_link(db,w.id)
+        if not c or not link or link['campaign_id']!=c.id or not allowed(p,c) or not _editable(p,c) or scope_key(c)!=scope_key(w):
+            raise PermissionError('Linked Project unavailable')
+        if type(data.get('expected_revision')) is not int or data['expected_revision']!=link['revision'] or data.get('confirmed') is not True:
+            raise ValueError('Confirm the current association revision; reload if changed')
+        ensure_no_active_collection(db,c.id)
+        if c.status not in ('DRAFT','PAUSED'):raise ValueError('Review the Project state first')
+        previous=c.status
+        if verb=='resumeCandidateProject':
+            if state(c,w,link)!='PAUSED':raise ValueError('Synchronize approved keywords and valid coverage before resuming')
+            c.status='DRAFT'
+        elif verb=='pauseCandidateProject':c.status='PAUSED'
+        else:
+            if data.get('confirm_name')!=c.name:raise ValueError('Enter exact project name to retire')
+            c.status='DELETED'
+            db.execute(text('UPDATE dev1_candidate_projects SET retired_at=:t WHERE campaign_id=:id AND retired_at IS NULL'),
+                       {'t':datetime.now(timezone.utc).isoformat(),'id':c.id})
+        c.next_run_at=None
+        c.updated_at=datetime.now(timezone.utc).replace(tzinfo=None)
+        db.execute(text('UPDATE dev1_candidate_projects SET revision=revision+1 WHERE campaign_id=:id'),{'id':c.id})
+        audit(db,p,'MonitoringCampaign',c.id,'CANDIDATE_PROJECT_LIFECYCLE',{'previous_status':previous,'status':c.status,'evidence_preserved':True})
+        return action(db,p,'candidateProjectStatus',id,{})
     if verb=='syncCandidateProject':
         if not link or not c:raise ValueError('No linked Candidate Project')
         c=locked_campaign(db,c.id)
-        if not c or not allowed(p,c) or not _editable(p,c) or scope_key(c)!=scope_key(w):raise PermissionError('Linked Project unavailable')
+        link=current_link(db,w.id)
+        if not c or not link or link['campaign_id']!=c.id or not allowed(p,c) or not _editable(p,c) or scope_key(c)!=scope_key(w):raise PermissionError('Linked Project unavailable')
         if c.status not in ('DRAFT','PAUSED'):raise ValueError('Pause or review the Project first')
         if type(data.get('expected_revision')) is not int or data['expected_revision']!=link['revision']:
             raise ValueError('Project association changed; reload before synchronizing')

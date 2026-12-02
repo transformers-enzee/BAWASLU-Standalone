@@ -13,6 +13,8 @@ export default function Gate1RightDrawer({
 }) {
   const closeRef=useRef(null);
   const returnFocus=useRef(null);
+  const onCloseRef=useRef(onClose);
+  onCloseRef.current=onClose;
 
   useEffect(()=>{
     if(!open)return undefined;
@@ -23,7 +25,7 @@ export default function Gate1RightDrawer({
     const onKeyDown=(event)=>{
       if(event.key==='Escape'){
         event.preventDefault();
-        onClose?.();
+        onCloseRef.current?.();
       }
       if(event.key==='Tab'){
         const root=document.querySelector('[data-testid="gate1-field-drawer"]');
@@ -42,7 +44,7 @@ export default function Gate1RightDrawer({
       document.body.style.overflow=previousOverflow;
       returnFocus.current?.focus?.();
     };
-  },[open,onClose]);
+  },[open]);
 
   if(!open)return null;
   return <div className="fixed inset-0 z-[100] flex justify-end" data-testid="gate1-field-drawer">

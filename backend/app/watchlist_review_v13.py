@@ -179,15 +179,22 @@ def latest_assessments(db,w,actor,run_id=None):
 
 def proposals(db,actor,w,row):
     from .candidate_evidence_v13 import load_independent_watchlist_evidence
+    from .assessment_lifecycle_v13 import input_key,canonical_json
+    from .intelligence_assessment_v13 import PROMPT_VERSION
+    model=os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL','').strip()
+    if not model:return []
     try:
-        assessment=json.loads(row['result_json'])['shadow']['assessment']
-        evidence,resolver,_=load_independent_watchlist_evidence(db,actor,w.id,row['source_id'])
-    except (KeyError,TypeError,ValueError,PermissionError):return []
+        saved=json.loads(row['result_json']);assessment=saved['shadow']['assessment'];handoff=saved['handoff']
+        evidence,resolver,channel=load_independent_watchlist_evidence(db,actor,w.id,row['source_id'])
+        current_key=input_key(evidence,model,PROMPT_VERSION,resolver.rows,channel)
+        if row['input_key']!=current_key or handoff['status']!='ADVISORY_ONLY' or handoff['publication_authorized'] is not False:return []
+    except (KeyError,TypeError,ValueError,PermissionError,AttributeError):return []
     digest=hashlib.sha256(evidence.text.encode()).hexdigest()
     if not isinstance(assessment,dict):return []
     if (assessment.get('source_id')!=evidence.source_id or assessment.get('source_digest')!=digest
-        or assessment.get('publication_authorized') is not False or assessment.get('verification_status')=='ERROR'
-        or assessment.get('output_quality')=='FORMAT_REVIEW_REQUIRED'
+        or assessment.get('publication_authorized') is not False or assessment.get('legal_violation_confirmed') is not False
+        or assessment.get('model')!=model or assessment.get('prompt_version')!=PROMPT_VERSION
+        or assessment.get('verification_status')=='ERROR' or assessment.get('output_quality')!='FORMAT_VALID'
         or any(isinstance(assessment.get(stage),dict) and assessment[stage].get('malformed') is True for stage in ('primary','verifier'))):return []
     cid='candidate:'+str(w.id)
     existing={literal_name(x) for x in names_for(w)}
@@ -213,12 +220,14 @@ def proposals(db,actor,w,row):
         if resolver.aliases.get(normalize_name(alias),set())-{cid}:continue
         decision=db.execute(text('SELECT decision FROM dev1_watchlist_alias_decisions WHERE run_id=:run AND alias_key=:key'),{'run':row['run_id'],'key':key}).scalar()
         if decision:continue
-        token=hashlib.sha256(json.dumps([row['run_id'],key,digest,scope(w),names_for(w)],ensure_ascii=False).encode()).hexdigest()
         entry=out.setdefault(key,{'run_id':row['run_id'],'source_id':evidence.source_id,'alias':alias,'alias_key':key,
-                    'evidence':[],'assessor_agreement':False,'review_token':token})
+                    'evidence':[],'assessor_agreement':False})
         for trace in traces:
             if trace not in entry['evidence']:entry['evidence'].append(trace)
         entry['assessor_agreement']=len({x['assessor'] for x in entry['evidence']})==2
+    for entry in out.values():
+        entry['evidence'].sort(key=lambda x:(x['assessor'],x['quote']))
+        entry['review_token']=hashlib.sha256(canonical_json([row['run_id'],row['revision'],current_key,entry]).encode()).hexdigest()
     return list(out.values())
 
 def alias_review(db,actor,id,data=None,decide=False):

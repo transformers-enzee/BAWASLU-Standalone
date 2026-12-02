@@ -437,16 +437,22 @@ class IndependentDatabaseTests(unittest.TestCase):
         proposal={'candidate_id':'candidate:'+str(self.w.id),'alias':'New Nickname','source_id':str(source),
                   'source_digest':digest,'status':'PENDING_OFFICER_REVIEW','automatic_registration':False,
                   'evidence':[{'assessor':'PRIMARY','quote':body}]}
-        result={'shadow':{'assessment':{'source_id':str(source),'source_digest':digest,
+        from app.candidate_evidence_v13 import load_independent_watchlist_evidence
+        from app.assessment_lifecycle_v13 import input_key
+        from app.intelligence_assessment_v13 import PROMPT_VERSION
+        evidence,resolver,channel=load_independent_watchlist_evidence(self.db,principal,self.w.id,source)
+        key=input_key(evidence,'fixture',PROMPT_VERSION,resolver.rows,channel)
+        result={'handoff':{'status':'ADVISORY_ONLY','publication_authorized':False},'shadow':{'assessment':{'source_id':str(source),'source_digest':digest,
+             'model':'fixture','prompt_version':PROMPT_VERSION,'output_quality':'FORMAT_VALID','legal_violation_confirmed':False,
              'publication_authorized':False,'verification_status':'COMPLETE','alias_review_proposals':[
                  proposal,{**proposal,'evidence':[{'assessor':'VERIFIER','quote':body}]},
                  {**proposal,'evidence':None},{**proposal,'alias':None}]}}}
         self.db.execute(text("""INSERT INTO dev1_v13_assessment_runs
            (run_id,scope_id,source_id,revision,input_key,state,result_json,created_at)
            VALUES ('run-fixture',:scope,:source,1,:key,'COMPLETE',:result,'2026-12-02')"""),
-           {'scope':f'watchlist:{self.w.id}:actor:1','source':str(source),'key':'a'*64,'result':json.dumps(result)})
+           {'scope':f'watchlist:{self.w.id}:actor:1','source':str(source),'key':key,'result':json.dumps(result)})
         self.db.commit()
-        with patch.dict(os.environ,{'BAWASLU_DEV1_ALIAS_REVIEW_ENABLED':'true'}),patch('app.socialcrawl.execute_search') as provider:
+        with patch.dict(os.environ,{'BAWASLU_DEV1_ALIAS_REVIEW_ENABLED':'true','BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL':'fixture'}),patch('app.socialcrawl.execute_search') as provider:
             rows=self.action('watchlistAliasReview',p=principal)['items']
             self.assertEqual(len(rows),1)
             self.assertTrue(rows[0]['assessor_agreement'])
@@ -455,6 +461,14 @@ class IndependentDatabaseTests(unittest.TestCase):
             with self.assertRaises(ValueError):self.action('decideWatchlistAlias',{**args,'decision':'APPROVE'},p=principal)
             other={**principal,'id':'2'}
             self.assertEqual(self.action('watchlistAliasReview',p=other)['items'],[])
+            capture=self.db.get(SocialListeningResult,source)
+            original=capture.published_at
+            capture.published_at='2026-12-03';self.db.commit()
+            self.assertEqual(self.action('watchlistAliasReview',p=principal)['items'],[])
+            with self.assertRaises(ValueError):self.action('decideWatchlistAlias',{**args,'decision':'APPROVE','confirmed':True},p=principal)
+            capture.published_at=original;self.db.commit()
+            with patch.dict(os.environ,{'BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL':'different-model'}):
+                self.assertEqual(self.action('watchlistAliasReview',p=principal)['items'],[])
             self.assertEqual(self.action('decideWatchlistAlias',{**args,'decision':'APPROVE','confirmed':True},p=principal)['decision'],'APPROVE')
             self.assertIn('New Nickname',aliases_for(self.w))
             self.assertEqual(self.action('watchlistAliasReview',p=principal)['items'],[])

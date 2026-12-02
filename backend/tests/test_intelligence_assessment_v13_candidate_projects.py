@@ -148,3 +148,27 @@ class CandidateProjectsTests(unittest.TestCase):
             self.assertEqual(self.db.get(MonitoringCampaign,int(cid)).status,'DELETED')
             self.assertEqual(self.db.execute(text('SELECT count(*) FROM dev1_candidate_projects WHERE retired_at IS NOT NULL')).scalar(),1)
             provider.assert_not_called()
+
+
+    def test_legacy_account_link_cannot_bypass_candidate_project_guard(self):
+        from app.candidate_project_compat_v13 import linked_project_exists,reject_linked_project
+        from app.models import SourceAccount,WatchlistAccountSync
+        from app.watchlist_auto import _claim
+        result=self.create();cid=int(result['project']['id'])
+        account=SourceAccount(watchlist_id=self.w.id,platform='instagram',handle='example',
+            url='https://instagram.com/example',province='Jawa Barat')
+        self.db.add(account);self.db.flush()
+        self.db.add(WatchlistAccountSync(account_id=account.id,state='PENDING'))
+        self.db.commit()
+        self.assertTrue(linked_project_exists(self.db,cid))
+        self.assertFalse(linked_project_exists(self.db,None))
+        with patch.dict(os.environ,{'BAWASLU_DEV1_CANDIDATE_PROJECTS_ENABLED':'false',
+                'SOCIALCRAWL_API_KEY':'fixture','BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET':'10'}),patch('app.prism_discover.call') as provider:
+            with self.assertRaises(ValueError):reject_linked_project(self.db,cid)
+            with self.assertRaises(ValueError):self.action('requestAccountFetch',{'account_id':str(account.id),'campaign_id':str(cid),'confirmed':True})
+            self.assertFalse(_claim(self.db,account.id,manual=True,campaign_id=cid))
+            self.assertEqual(self.db.get(WatchlistAccountSync,account.id).state,'PENDING')
+            provider.assert_not_called()
+        self.action('retireCandidateProject',{'expected_revision':1,'confirmed':True,'confirm_name':result['project']['name']})
+        self.assertTrue(linked_project_exists(self.db,cid))
+        with self.assertRaises(ValueError):reject_linked_project(self.db,cid)

@@ -208,6 +208,8 @@ def registry_action(db:Session,p,action,data,id=None):
             campaign=db.get(MonitoringCampaign,int(campaign_id)) if campaign_id.isdigit() else None
             if not campaign or not allowed(p,campaign):
                 raise ValueError('Campaign unavailable or inaccessible')
+            from .candidate_project_compat_v13 import reject_linked_project
+            reject_linked_project(db,campaign_id)
         from .watchlist_auto import readiness,identity,manual_dispatch_snapshot
         from .watchlist_coverage_v13 import scope_key,same_collection_scope
         if scope_key(account)!=scope_key(w) or (campaign_id and not same_collection_scope(account,w,campaign)):

@@ -626,3 +626,23 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.assertTrue(r['available'])
             self.assertFalse(r['decision_writes_enabled'])
             with self.assertRaises(ValueError):self.action('decideWatchlistAlias',{'confirmed':True,'decision':'APPROVE'},p=p)
+
+
+    def test_internal_batch_handoff_keeps_unassessed_and_cross_scope_out(self):
+        from app.candidate_assessment_runner_v13 import current_watchlist_handoff_batch
+        from app.assessment_lifecycle_v13 import AssessmentStore
+        self.provision_review_fixture()
+        principal={**self.actor,'permissions':{**self.actor['permissions'],'review_ai_suggestions':True}}
+        first=self.source('Jawa Barat','Example Person report','news','https://instagram.com/p/handoffbatch')
+        restricted=self.source('Jawa Timur','Example Person report','news','https://instagram.com/p/handoffhidden')
+        def batch(ids,p=principal):
+            return current_watchlist_handoff_batch(self.db,p,AssessmentStore(self.engine),watchlist_id=self.w.id,result_ids=ids,model='fixture')
+        r=batch([first])
+        self.assertFalse(r['all_current'])
+        self.assertEqual(r['counts'],{'NOT_ASSESSED':1})
+        self.assertFalse(r['items'][0]['available'])
+        self.assertFalse(r['publication_authorized'])
+        self.assertFalse(r['paid_provider_called'])
+        with self.assertRaises(PermissionError):batch([first,restricted])
+        with self.assertRaises(PermissionError):batch([first],self.actor)
+        with self.assertRaises(ValueError):batch([first,str(first)])

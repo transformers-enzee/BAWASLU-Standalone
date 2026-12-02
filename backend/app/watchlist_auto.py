@@ -233,6 +233,8 @@ def manual_dispatch_allowed(db,context,watch,account,campaign_id=None):
     if not has(actor,'view_intelligence') or not has(actor,'manage_watchlist') or not allowed(actor,watch) or not allowed(actor,account):return False
     if account.watchlist_id!=watch.id or watch.status!='Active' or scope_key(account)!=scope_key(watch) or not all(identity(account)):return False
     if campaign_id is not None:
+        from .candidate_project_compat_v13 import linked_project_exists
+        if linked_project_exists(db,campaign_id):return False
         campaign=db.get(MonitoringCampaign,int(campaign_id))
         if not campaign or not allowed(actor,campaign) or not same_collection_scope(account,watch,campaign):return False
     return context==manual_dispatch_snapshot(actor,watch,account,campaign_id)
@@ -243,6 +245,9 @@ def _claim(db,account_id,manual=False,recovery_run_id=None,campaign_id=None,disp
     if not (ready['manual_fetch_available'] if manual else ready['enabled']):return False
     if db.bind.dialect.name=='postgresql':
         db.execute(text('SELECT pg_advisory_xact_lock(8700875)'))
+    from .candidate_project_compat_v13 import linked_project_exists
+    if campaign_id is not None and linked_project_exists(db,campaign_id):
+        db.rollback();return False
     row=db.query(WatchlistAccountSync).filter(
         WatchlistAccountSync.account_id==account_id).with_for_update().first()
     account=db.get(SourceAccount,account_id)
@@ -346,6 +351,10 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
                 db.refresh(watch);db.refresh(account)
                 if recurring_policy(db,watch,account,approved_only=approved_only)['interval'] is None or watch.status!='Active':
                     raise PermissionError('Recurring account authorization changed before submission')
+            # Account fetches are independent of candidate-linked keyword plans.
+            # Recheck after durable claim and before any external submission.
+            from .candidate_project_compat_v13 import reject_linked_project
+            reject_linked_project(db,campaign_id)
             provider_attempted=True
             if recovery:
                 if client:raw_env=client(recovery['params'])
@@ -561,6 +570,8 @@ def initial_collection_once(account_id,campaign_id):
         state=db.get(WatchlistAccountSync,int(account_id))
         if not account or not campaign or not watch or watch.status!='Active':
             return {'status':'SKIPPED','reason':'Account, candidate or campaign unavailable'}
+        from .candidate_project_compat_v13 import linked_project_exists
+        if linked_project_exists(db,campaign_id):return {'status':'BLOCKED','reason':'Candidate Listening and account collection are independent'}
         if state is None:
             state=WatchlistAccountSync(account_id=account.id,state='PENDING')
             db.add(state);db.commit()

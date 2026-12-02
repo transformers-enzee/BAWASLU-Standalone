@@ -1,0 +1,68 @@
+import {test,expect} from '@playwright/test';
+const fixture='/e2e/dania-fixture.html';
+const saved=['First','Second','Third','Fourth'].map((x,i)=>({id:String(i+1),title:x+' research',updated_at:'2026-12-02T00:00:00Z'}));
+const turn='a'.repeat(32);
+function answer(body){return {assistant:'DANIA AI',turn_id:turn,conversation_id:body.conversationId,mode:body.mode,action_mode:body.actionMode,source_mode:body.sourceMode,answer:{title:'Synthetic answer',body:'Verified synthetic answer [[WEB-TEST-1]].',draft:'',table:{},open_questions:[]},research_trail:{sources:[{id:'WEB-TEST-1',type:'PUBLIC_REPORT',title:'Synthetic source',url:'https://example.org/report',read_status:'READ'}],warnings:[],attempts:[],read_public_count:1},save_status:'SAVED',saved_chat_id:'1'};}
+async function mock(page,requests){
+ await page.route('**/api/**',route=>{
+  const p=new URL(route.request().url()).pathname,method=route.request().method();
+  const reply=data=>route.fulfill({json:data});
+  if(p==='/api/dania-ai/saved'&&method==='GET')return reply({saved_chats:saved});
+  if(p==='/api/dania-ai/shared')return reply({shares:[]});
+  if(p==='/api/dania-ai/saved/4')return reply({id:'4',conversation_id:'saved-conversation',messages:[{role:'user',text:'Archived question'},{role:'assistant',data:answer({conversationId:'saved-conversation',mode:'GENERAL_RESEARCH',actionMode:'MANAGEMENT',sourceMode:'WEB_ONLY'})}]});
+  if(p==='/api/dania-ai/chat'){const body=route.request().postDataJSON();requests.push(body);return reply(answer(body));}
+  if(p==='/api/dania-ai/upload')return reply({attachment:{id:'a1',title:'analysis.txt',kind:'DOCUMENT',status:'READY'}});
+  if(p.startsWith('/api/dania-ai/attachments/')&&method==='DELETE')return reply({removed:true});
+  if(p.startsWith('/api/dania-ai/conversation/')&&method==='DELETE')return reply({ok:true});
+  return route.fulfill({status:404,json:{detail:'Unmocked API '+p}});
+ });
+}
+test('desktop history search, collapse, reopen and welcome example',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});await mock(page,[]);await page.goto(fixture);
+ await expect(page.getByTestId('dania-welcome')).toBeVisible();
+ await expect(page.getByTestId('dania-saved-chat-item')).toHaveCount(3);
+ await page.getByLabel('Search saved chats').fill('Fourth');
+ await expect(page.getByTestId('dania-saved-chat-item')).toHaveCount(1);
+ await page.getByRole('button',{name:'Open saved chat Fourth research'}).click();
+ await expect(page.getByText('Archived question')).toBeVisible();
+ await page.getByTestId('dania-history-toggle').click();
+ await expect(page.getByTestId('dania-saved-chats')).toBeHidden();
+ await page.getByTestId('dania-history-toggle').click();
+ await expect(page.getByTestId('dania-saved-chats')).toBeVisible();
+ await page.getByTestId('dania-new-chat-header').click();
+ await page.getByRole('button',{name:/Research a topic/}).click();
+ await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue(/urban heat islands/);
+ await page.screenshot({path:'dania-test-results/desktop.png',fullPage:true});
+});
+test('chat retains source selection, followup reference and attachment behavior',async({page})=>{
+ const requests=[];await page.setViewportSize({width:1440,height:900});await mock(page,requests);await page.goto(fixture);
+ await page.locator('input[type=file]').setInputFiles({name:'analysis.txt',mimeType:'text/plain',buffer:Buffer.from('Synthetic data')});
+ await expect(page.getByTestId('dania-attachments')).toContainText('analysis.txt');
+ await page.getByTestId('dania-use-bawaslu').click();
+ await page.getByTestId('dania-source-modes').getByRole('button',{name:/Web \+ SmartRadar/}).click();
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Assess a synthetic source.');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await expect(page.getByTestId('dania-answer')).toContainText('Verified synthetic answer');
+ await expect(page.getByTestId('dania-save-status')).toContainText('Saved automatically');
+ await page.getByRole('button',{name:'Challenge finding'}).click();
+ await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue(/Challenge this conclusion/);
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await expect(page.getByTestId('dania-answer')).toHaveCount(2);
+ expect(requests[1].referenceTurnId).toBe(turn);
+ expect(requests[1].conversationId).toBe(requests[0].conversationId);
+ expect(requests[0].sourceMode).toBe('WEB_SMARTRADAR');
+ expect(requests[0].mode).toBe('BAWASLU_ACTION');
+ await page.getByRole('button',{name:'Remove analysis.txt'}).click();
+ await expect(page.getByTestId('dania-attachments')).toHaveCount(0);
+});
+test('mobile history and composer in normal flow',async({page})=>{
+ await page.setViewportSize({width:390,height:844});await mock(page,[]);await page.goto(fixture);
+ await expect(page.getByTestId('dania-history-toggle')).toHaveAttribute('aria-expanded','false');
+ await page.getByTestId('dania-history-toggle').click();
+ await expect(page.getByTestId('dania-saved-chats')).toBeVisible();
+ await page.getByTestId('dania-history-toggle').click();
+ await expect(page.getByTestId('dania-welcome')).toBeVisible();
+ await expect(page.getByTestId('dania-composer')).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+ await page.screenshot({path:'dania-test-results/mobile.png',fullPage:true});
+});

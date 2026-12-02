@@ -1,0 +1,23 @@
+/* Scoped DANIA only; no global or AI5 changes. */
+.dania-workspace{display:flex;flex-direction:column;gap:12px;color:#173950;min-width:0}
+.dania-workspace .dania-workspace-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;flex-shrink:0}
+.dania-workspace .dania-workspace-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;flex:1;min-height:0}
+.dania-workspace .dania-history-panel:not([hidden]){min-width:0;display:flex;flex-direction:column;gap:10px}
+.dania-workspace .dania-history-panel[hidden]{display:none}
+.dania-workspace .dania-conversation-panel{min-width:0;min-height:0;display:flex;flex-direction:column;gap:10px}
+.dania-workspace .dania-research-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;flex-shrink:0}
+.dania-workspace .dania-thread{min-width:0;min-height:0;flex:1;background:#f7f9fc;border:1px solid #e2e8f0;border-radius:14px;padding:12px;overflow-wrap:anywhere}
+.dania-workspace .dania-response{min-width:0;overflow-wrap:anywhere}
+.dania-workspace .dania-answer-text p{font-size:14px;line-height:1.75}
+.dania-workspace .dania-answer-text pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.dania-workspace .dania-composer{flex-shrink:0;min-width:0}
+.dania-workspace button:focus-visible,.dania-workspace input:focus-visible,.dania-workspace textarea:focus-visible,.dania-workspace select:focus-visible,.dania-workspace summary:focus-visible{outline:2px solid #2675a5;outline-offset:2px}
+.dania-workspace button:disabled{cursor:not-allowed;opacity:.55}
+@media(min-width:1200px) and (min-height:760px){
+ .dania-workspace{height:calc(100dvh - 160px);min-height:580px}
+ .dania-workspace .dania-workspace-grid.dania-history-open{grid-template-columns:minmax(235px,270px) minmax(0,1fr)}
+ .dania-workspace .dania-history-panel{overflow:auto;overscroll-behavior:contain}
+ .dania-workspace .dania-thread{overflow:auto;overscroll-behavior:contain;padding:16px;min-height:100px}
+ .dania-workspace .dania-composer{max-height:40dvh;overflow:auto;overscroll-behavior:contain}
+}
+@media(min-width:1550px){.dania-workspace .dania-research-controls{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);align-items:start}}

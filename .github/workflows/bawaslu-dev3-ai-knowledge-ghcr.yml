@@ -67,6 +67,27 @@ jobs:
           name: dania-development-schema
           path: dania-development-schema.sql
           if-no-files-found: error
+      - name: Check DANIA modern UI contracts
+        run: node frontend/scripts/test-dania-workspace.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install frontend test dependencies
+        working-directory: frontend
+        run: npm install --no-audit --no-fund
+      - name: Install Chromium for isolated browser QA
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Test DANIA workspace in Chromium
+        working-directory: frontend
+        run: npx playwright test --config=playwright.dania.config.js
+      - name: Upload DANIA browser QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dania-ui-qa
+          path: frontend/dania-test-results/
+          if-no-files-found: ignore
       - name: Configure Docker Buildx
         uses: docker/setup-buildx-action@v3
       - name: Authenticate to GitHub Container Registry
@@ -88,7 +109,6 @@ jobs:
             BAWASLU_BUILD_VERSION=${{ steps.dev3_version.outputs.version }}
             BAWASLU_BUILD_COMMIT=${{ github.sha }}
           tags: |
-            ghcr.io/transformers-enzee/bawaslu-standalone:dev3-ai-knowledge
             ghcr.io/transformers-enzee/bawaslu-standalone:dev3-ai-knowledge-${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/transformers-enzee/BAWASLU-Standalone
@@ -111,7 +131,7 @@ jobs:
             echo "Build version: ${DEV3_VERSION}"
             echo "Commit: \`${GITHUB_SHA}\`"
             echo "Render image: \`ghcr.io/transformers-enzee/bawaslu-standalone@${IMAGE_DIGEST}\`"
-            echo "Branch alias: \`ghcr.io/transformers-enzee/bawaslu-standalone:dev3-ai-knowledge\`"
+            echo "Commit-specific candidate only; existing branch alias is not updated."
             echo ""
             echo "This workflow does not trigger a Render deployment."
           } >> "$GITHUB_STEP_SUMMARY"

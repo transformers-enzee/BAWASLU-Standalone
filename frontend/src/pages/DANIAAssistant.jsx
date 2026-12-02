@@ -1,6 +1,8 @@
 import {useState,useRef,useEffect} from 'react';
 import {useOutletContext} from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
+import WelcomeScreen from '../components/dania/WelcomeScreen.jsx';
+import '../components/dania/workspace.css';
 import {canExpandSavedChats,savedChatsForDisplay} from '../lib/daniaSavedChats.js';
 import {ArrowRight,Paperclip,Link2,Trash2,Plus,BriefcaseBusiness,Download,FileText,Loader2,Sparkles,ShieldCheck,Globe2,RotateCcw,Save,Share2,Bookmark,Mail,MessageCircle,Copy,Check,X,Pencil,MessagesSquare,History,Search,ChevronDown,ChevronUp} from 'lucide-react';
 
@@ -118,12 +120,12 @@ function Response({item,conversationId,sourceMode,onFollowUp,onShare,onDraftChan
    setWorking(ext.toUpperCase()+' downloaded');
   }catch(ex){setError(String(ex.message||ex)+'. The conversation is unchanged.');setWorking('')}
  }
- return <article data-testid="dania-response" className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-6">
+ return <article data-testid="dania-response" className="dania-response space-y-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
   <div className="flex flex-wrap justify-between gap-2">
    <strong className="flex items-center gap-2 text-sm text-[#173950]"><Sparkles size={17}/> DANIA AI · {item.mode==='GENERAL_RESEARCH'?'General Research':'BAWASLU Action · '+item.action_mode}</strong>
    <span className="text-xs text-slate-500">For review</span>
   </div>
-  <div data-testid="dania-answer"><Markdown value={a.body} trail={t}/></div>
+  <div data-testid="dania-answer" className="dania-answer-text"><Markdown value={a.body} trail={t}/></div>
   {!!table.columns?.length&&<section className="space-y-2">
    <h3 className="text-sm font-bold">{table.title||'Structured comparison'}</h3>
    <div className="overflow-x-auto rounded-lg border border-slate-200">
@@ -346,6 +348,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
  const [currentSavedId,setCurrentSavedId]=useState(null);
  const [saveStatus,setSaveStatus]=useState('');
  const [showSaved,setShowSaved]=useState(false);
+ const [historyOpen,setHistoryOpen]=useState(()=>window.matchMedia('(min-width: 1200px)').matches);
  const [savedSearch,setSavedSearch]=useState('');
  const [savedLoading,setSavedLoading]=useState(true);
  const [savedLoadError,setSavedLoadError]=useState('');
@@ -356,6 +359,10 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
  const [reopenNote,setReopenNote]=useState('');
  const shareToken=new URLSearchParams(window.location.search).get('share');
  const chooser=useRef(null);
+ const composerInput=useRef(null);
+ const threadRef=useRef(null);
+ const lastUserRef=useRef(null);
+ useEffect(()=>{if(busy&&lastUserRef.current)lastUserRef.current.scrollIntoView({block:'start'});},[busy]);
  useEffect(()=>{
   if(shareToken)return;
   let active=true;
@@ -410,6 +417,8 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
     setActionMode(last.action_mode||'OPERATIONAL')}
    setQuestion('');setRefTurn(null);setEditedRefDraft('');
    setDraftRevisions({});setShowSaved(false);setReopenNote(r.attachments_note||'');
+    if(!window.matchMedia('(min-width: 1200px)').matches)setHistoryOpen(false);
+    if(threadRef.current)threadRef.current.scrollTop=0;
   }catch(e){setError(e.message);setSaveStatus('Couldn’t reopen')}
   finally{setProcessing(false)}
  }
@@ -476,7 +485,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
   }catch(e){setError(e.message)}
  }
  async function submit(){
-  const q=question.trim();if(!q||busy)return;
+  const q=question.trim();if(!q||busy||processing)return;
   const old=messages,previousSaveStatus=saveStatus;
   setMessages([...old,{role:'user',text:q}]);setBusy(true);
   setSaveStatus('Saving…');setQuestion('');setError('');
@@ -499,15 +508,14 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
    setMessages(old);setQuestion(q);setSaveStatus(previousSaveStatus);setError(e.message);
   }finally{setBusy(false)}
  }
- function followup(value,id,draft=''){setQuestion(value);setRefTurn(id);setEditedRefDraft(draft);}
+ function followup(value,id,draft=''){if(busy||processing)return;setQuestion(value);setRefTurn(id);setEditedRefDraft(draft);composerInput.current?.focus();}
  if(shareToken)return <SharedReadOnly token={shareToken}/>;
  if(workspace==='MANAGEMENT'&&!leader)return <div role="alert" className="rounded-lg border border-amber-200 p-5">Management access requires authorised leadership. Use DANIA AI in Operations for General Research.</div>;
- return <main data-testid="dania-page" className="mx-auto max-w-[1160px] space-y-4 pb-6">
-  <header className="rounded-2xl bg-[#173950] px-6 py-6 text-white">
-   <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-sky-100"><Sparkles size={16}/> Independent SmartRadar assistant</p>
-   <h1 className="mt-2 text-3xl font-bold">DANIA AI Assistant</h1>
-   <p className="mt-2 text-sm text-sky-100">Explore any topic, follow a new angle, and create working documents. Apply findings to BAWASLU when you choose.</p>
-   <div className="mt-5 flex flex-wrap items-center gap-2">
+ return <main data-testid="dania-page" className="dania-workspace mx-auto max-w-[1440px]">
+  <header className="dania-workspace-header rounded-2xl bg-[#173950] px-4 py-3 text-white sm:px-5">
+   <div className="flex items-center gap-3"><span className="rounded-xl bg-white/10 p-2.5"><Sparkles size={22}/></span><div><h1 className="text-xl font-bold sm:text-2xl">DANIA AI Assistant</h1><p className="text-xs text-sky-100">Research · Reasoning · Writing</p></div></div>
+   <div className="flex flex-wrap items-center gap-2">
+    <button type="button" data-testid="dania-history-toggle" aria-expanded={historyOpen} aria-controls="dania-history-panel" onClick={()=>setHistoryOpen(v=>!v)} className="inline-flex items-center gap-2 rounded-lg border border-white/40 px-3 py-2 text-xs font-semibold text-white"><History size={16}/> {historyOpen?'Hide history':'Show history'}</button>
     <button type="button" data-testid="dania-new-chat-header" disabled={busy||processing}
      onClick={reset} className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-bold text-[#173950] shadow-sm transition hover:bg-sky-50">
      <Plus size={17}/> New chat</button>
@@ -533,8 +541,10 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
      </span>}
    </div>
   </header>
+  <div className={'dania-workspace-grid '+(historyOpen?'dania-history-open':'')}>
+  <aside id="dania-history-panel" hidden={!historyOpen} className="dania-history-panel" aria-label="Conversation history">
   <nav aria-label="DANIA AI Saved Chats" data-testid="dania-saved-chats"
-   className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+   className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
    <div className="flex flex-wrap items-center justify-between gap-3">
     <div className="flex items-start gap-3">
      <span className="rounded-lg bg-sky-50 p-2 text-[#173950]"><History size={21}/></span>
@@ -557,9 +567,9 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
       <Share2 size={14}/> Shared links</button>
     </div>
    </div>
-   {showSaved&&canExpandSavedChats(savedChats.length)&&<label className="mt-3 flex items-center gap-2 rounded-lg border border-slate-200 px-3 text-slate-500">
+   {!savedLoading&&!savedLoadError&&savedChats.length>0&&<label className="mt-3 flex items-center gap-2 rounded-lg border border-slate-200 px-3 text-slate-500">
      <Search size={16}/><input value={savedSearch} onChange={e=>setSavedSearch(e.target.value)}
-      aria-label="Search saved chats" placeholder="Search your saved conversations"
+      aria-label="Search saved chats" placeholder="Search chats"
       className="min-w-0 flex-1 bg-transparent py-2 text-sm text-slate-900 outline-none"/>
    </label>}
    <div id="dania-saved-chat-list" className="mt-3 space-y-2">
@@ -583,14 +593,14 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
         <span className="block text-xs text-slate-500">{currentSavedId===item.id?'Current chat · ':''}
          Updated {new Date(item.updated_at).toLocaleString()}</span>
        </span>
-       {currentSavedId===item.id&&<span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-emerald-800"><Check size={13}/> Current</span>}
+       {currentSavedId===item.id&&<Check size={15} className="shrink-0 text-emerald-800" aria-label="Current chat"/>}
       </button>
       <button type="button" className="rounded-md border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-100"
-       aria-label={'Rename '+item.title} title="Rename chat" onClick={()=>renameChat(item)}><Pencil size={15}/></button>
+       aria-label={'Rename '+item.title} title="Rename chat" disabled={busy||processing} onClick={()=>renameChat(item)}><Pencil size={15}/></button>
       <button type="button" className="rounded-md border border-slate-200 bg-white p-2 text-slate-600 hover:bg-red-50"
-       aria-label={'Delete '+item.title} title="Delete saved chat" onClick={()=>deleteChat(item)}><Trash2 size={15}/></button>
+       aria-label={'Delete '+item.title} title="Delete saved chat" disabled={busy||processing} onClick={()=>deleteChat(item)}><Trash2 size={15}/></button>
      </div>)}
-    {showSaved&&canExpandSavedChats(savedChats.length)&&savedSearch.trim()&&savedChatsForDisplay(savedChats,true,savedSearch).length===0&&
+    {savedSearch.trim()&&savedChatsForDisplay(savedChats,true,savedSearch).length===0&&
      <p className="p-3 text-xs text-slate-500">No saved chats match your search.</p>}
 
    </div>
@@ -607,21 +617,23 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
     </div>
    </div>)}
   </section>}
+  </aside>
+  <section className="dania-conversation-panel" aria-label="DANIA conversation workspace">
   {!!reopenNote&&<p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{reopenNote}</p>}
-  <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+  <section className="dania-research-controls rounded-xl border border-slate-200 bg-white p-3">
    <div>
-    <h2 className="mb-2 text-xs font-bold uppercase tracking-wide">Conversation mode — change without losing context</h2>
+    <h2 className="mb-2 text-xs font-bold uppercase tracking-wide">Conversation mode</h2>
     <div data-testid="dania-modes" role="group" aria-label="DANIA AI conversation mode" className="grid gap-2 sm:grid-cols-2">
      <button type="button" disabled={busy} aria-pressed={mode==='GENERAL_RESEARCH'} onClick={()=>setMode('GENERAL_RESEARCH')}
-      className={'rounded-xl border p-3 text-left '+(mode==='GENERAL_RESEARCH'?'border-blue-700 bg-sky-50':'border-slate-200 bg-slate-50')}>
+      className={'rounded-lg border px-2.5 py-2 text-left '+(mode==='GENERAL_RESEARCH'?'border-blue-700 bg-sky-50':'border-slate-200 bg-slate-50')}>
       <strong className="flex items-center gap-2 text-sm"><Globe2 size={17}/> General Research</strong>
-      <span className="mt-1 block text-xs text-slate-600">Any topic or angle, no BAWASLU framing by default</span>
+      <span className="sr-only">Any topic or angle, no BAWASLU framing by default</span>
      </button>
      <button type="button" disabled={busy} aria-pressed={mode==='BAWASLU_ACTION'} onClick={()=>setMode('BAWASLU_ACTION')}
       data-testid="dania-use-bawaslu"
-      className={'rounded-xl border p-3 text-left '+(mode==='BAWASLU_ACTION'?'border-[#9b2e34] bg-red-50':'border-slate-200 bg-slate-50')}>
+      className={'rounded-lg border px-2.5 py-2 text-left '+(mode==='BAWASLU_ACTION'?'border-[#9b2e34] bg-red-50':'border-slate-200 bg-slate-50')}>
       <strong className="flex items-center gap-2 text-sm"><BriefcaseBusiness size={17}/> Use for BAWASLU</strong>
-      <span className="mt-1 block text-xs text-slate-600">Apply the conversation to your office's authorised work</span>
+      <span className="sr-only">Apply the conversation to your office's authorised work</span>
      </button>
     </div>
     {mode==='BAWASLU_ACTION'&&<div data-testid="dania-action-options" className="mt-2 rounded-lg bg-slate-50 p-3">
@@ -636,42 +648,36 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
     </div>}
    </div>
    <div>
-    <h2 className="mb-2 text-xs font-bold uppercase tracking-wide">Source access — independent of conversation mode</h2>
+    <h2 className="mb-2 text-xs font-bold uppercase tracking-wide">Source access</h2>
     <div data-testid="dania-source-modes" role="group" aria-label="DANIA AI source mode" className="grid gap-2 sm:grid-cols-3">
      {MODES.map(([value,name,caption])=><button type="button" key={value} disabled={busy}
       aria-pressed={sourceMode===value} onClick={()=>{setSourceMode(value);setRefTurn(null);setEditedRefDraft('')}}
-      className={'rounded-lg border p-3 text-left '+(sourceMode===value?'border-red-800 bg-red-50':'border-slate-200 bg-slate-50')}>
-      <strong className="block text-sm">{name}</strong><span className="mt-1 block text-xs text-slate-600">{caption}</span>
+      className={'rounded-lg border px-2.5 py-2 text-left '+(sourceMode===value?'border-red-800 bg-red-50':'border-slate-200 bg-slate-50')}>
+      <strong className="block text-sm">{name}</strong><span className="sr-only">{caption}</span>
      </button>)}
     </div>
-    <p className="mt-2 text-[11px] text-slate-500">Web only never accesses saved SmartRadar records, including evidence from previous mixed-source turns. You can keep the conversation while changing this setting.</p>
+    <p className="mt-2 text-[11px] text-slate-500">{MODES.find(([value])=>value===sourceMode)?.[2]}. Web only excludes saved SmartRadar records, including earlier mixed-source evidence.</p>
    </div>
   </section>
-  {!messages.length&&<section className="rounded-xl border border-slate-200 bg-white p-4">
-   <strong className="text-sm">Ask anything in your own words</strong>
-   <div className="mt-3 grid gap-2 sm:grid-cols-2">{[
-    'Explain quantum computing to a beginner in three sentences.',
-    'Compare the latest research on urban heat islands.',
-    'Challenge the assumption that social media represents public opinion.',
-    'Summarise my attached document and identify its main uncertainties.'
-   ].map(x=><button type="button" key={x} onClick={()=>setQuestion(x)}
-    className="rounded-lg border border-slate-200 p-3 text-left text-sm hover:bg-slate-50">{x}</button>)}</div>
-  </section>}
+  <div className="dania-thread" ref={threadRef} aria-label="Conversation messages">
+  {!messages.length&&<WelcomeScreen disabled={busy||processing} onChoose={q=>{setQuestion(q);composerInput.current?.focus()}}/>}
   <div className="space-y-4">{messages.map((m,i)=>m.role==='user'?
-   <div key={i} className="ml-auto max-w-3xl rounded-2xl bg-red-50 p-4 text-sm">{m.text}</div>:
-   <Response key={m.data.turn_id||i} item={m.data} conversationId={conversationId}
+   <div key={i} ref={i===messages.length-1?lastUserRef:null} className="ml-auto max-w-[88%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-[#e9eff5] px-4 py-3 text-sm text-slate-900">{m.text}</div>:
+   <Response key={conversationId+":"+i+":"+(m.data.turn_id||i)} item={m.data} conversationId={conversationId}
     sourceMode={m.data.source_mode||sourceMode} onFollowUp={followup}
     onShare={id=>setShareDialog({scope:'ANSWER',turnId:id})}
     onDraftChange={(id,text)=>setDraftRevisions(v=>({...v,[id]:text}))}
     onDraftSave={saveDraft}/>)}</div>
+  {busy&&<p role="status" className="mt-4 flex items-center gap-2 text-sm text-slate-600"><Loader2 size={16} className="animate-spin"/> Researching your question…</p>}
+  </div>
   {error&&<p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">{error}</p>}
-  <section data-testid="dania-composer" className="sticky bottom-2 rounded-xl border border-slate-200 bg-white p-3 shadow-lg">
+  <section data-testid="dania-composer" className="dania-composer rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
    {!!attachments.length&&<div data-testid="dania-attachments" className="mb-2 flex flex-wrap gap-2">
     {attachments.map(a=><div key={a.id} className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs">
      {a.kind==='LINK'?<Link2 size={13}/>:<FileText size={13}/>}
      <span className="max-w-44 truncate">{a.title}</span>
      <span className="text-green-800">{a.status}{a.truncated?' · Partial':''}</span>
-     <button type="button" aria-label={'Remove '+a.title} onClick={()=>remove(a.id)}><Trash2 size={13}/></button>
+     <button type="button" aria-label={'Remove '+a.title} disabled={busy||processing} onClick={()=>remove(a.id)}><Trash2 size={13}/></button>
     </div>)}
    </div>}
    {processing&&<p role="status" className="mb-2 text-xs">Processing attachment securely…</p>}
@@ -697,7 +703,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
      </button>}
     </div>}
    <form className="space-y-2" onSubmit={e=>{e.preventDefault();submit()}}>
-    <textarea rows={3} maxLength={3200} aria-label="Ask DANIA AI" value={question}
+    <textarea ref={composerInput} rows={3} maxLength={3200} aria-label="Ask DANIA AI" value={question}
      onChange={e=>setQuestion(e.target.value)}
      placeholder="Ask anything, challenge a finding, return to an earlier draft, or request a document…"
      className="w-full rounded-lg border border-slate-300 p-3 text-sm"/>
@@ -706,7 +712,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
       <input className="hidden" type="file" accept=".pdf,.docx,.txt" multiple ref={chooser} onChange={upload}/>
       <button type="button" className="intel-ghost text-xs" disabled={busy||processing} onClick={()=>chooser.current?.click()}><Paperclip size={14}/> Upload document</button>
       <button type="button" className="intel-ghost text-xs" disabled={busy||processing} onClick={()=>setLinkOpen(x=>!x)}><Link2 size={14}/> Add link</button>
-      <button type="button" className="intel-ghost text-xs" disabled={busy} onClick={reset}><Plus size={14}/> New conversation</button>
+      <button type="button" className="intel-ghost text-xs" disabled={busy||processing} onClick={reset}><Plus size={14}/> New conversation</button>
      </div>
      <button type="submit" className="intel-button" disabled={busy||processing||!question.trim()}>
       {busy?<Loader2 size={16} className="animate-spin"/>:<ArrowRight size={16}/>}
@@ -716,6 +722,8 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
    </form>
    <p className="mt-2 flex items-center gap-1 text-[11px] text-slate-500"><ShieldCheck size={12}/> PDF/DOCX/TXT up to 5 MB and public HTTPS links. Extracted attachment text is provided to the configured AI model when answering, not to public search. DANIA AI automatically saves completed chats, drafts and citations to your private history. Uploaded files themselves are not retained; reattach files if needed.</p>
   </section>
+  </section>
+  </div>
   {shareDialog&&<ShareDialog key={shareDialog.scope+String(shareDialog.turnId||'')}
     initial={shareDialog} conversationId={conversationId} messages={messages}
     onClose={()=>setShareDialog(null)} onShared={()=>refreshShares().catch(()=>{})}/>}

@@ -1,9 +1,13 @@
 import {useEffect,useState} from 'react';
 import {Link} from 'react-router-dom';
+import {Radio,Settings2} from 'lucide-react';
 import {registry} from '@/components/intel/useIntel';
+import {base44} from '@/api/base44Client';
+import CampaignPanel from '@/components/intel/CampaignPanel';
 
 const message=e=>e?.response?.data?.detail||e?.response?.data?.error||e.message||'Request failed';
-export default function CandidateProjectPanel({person,canManage,refreshKey}){
+const stateLabels={NOT_LINKED:'Not set up',READY:'Ready to collect',PAUSED:'Paused',KEYWORDS_STALE:'Keywords need synchronization',CANDIDATE_INACTIVE:'Candidate inactive',ASSOCIATION_REVIEW_REQUIRED:'Association needs review'};
+export default function CandidateProjectPanel({person,canManage,refreshKey,onCollected}){
  const id=String(person.id),[view,setView]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [choice,setChoice]=useState('');
  useEffect(()=>{let active=true;setView(null);setError('');setChoice('');
@@ -14,18 +18,33 @@ export default function CandidateProjectPanel({person,canManage,refreshKey}){
   setBusy(true);setError('');
   try{const next=await registry(action,data,id);setView(next);setChoice('')}catch(e){setError(message(e))}finally{setBusy(false)}
  }
- const project=view?.project;
- const state=view?.state;
- return <section className="intel-card p-4 space-y-3" aria-label="Candidate Monitoring Project">
-  <div><h3 className="font-semibold">Candidate Monitoring Project</h3><p className="text-xs text-slate-600">Collect public conversations through Social Listening using approved candidate names. Opening Watchlist and saving keywords never starts a paid search.</p></div>
+ async function lifecycle(action,data){
+  setBusy(true);setError('');
+  try{await base44.functions.invoke('socialListening',{action,id:project.id,data});
+      setView(await registry('candidateProjectStatus',{},id));setChoice('')}
+  catch(e){setError(message(e))}finally{setBusy(false)}
+ }
+ const project=view?.project,state=view?.state;
+ const keywords=view?.approved_keywords||[person.name,...(person.candidate_aliases||[])];
+ const manage=canManage&&view?.can_manage;
+ return <section className="rounded-xl border-2 border-[#e1b9ba] bg-white p-4 sm:p-5 space-y-4" aria-label="Candidate Listening">
+  <div className="flex items-start gap-3"><span className="rounded-lg bg-[#faebea] p-3 text-[#a52a2f]"><Radio size={23} aria-hidden="true"/></span><div className="flex-1"><h3 className="text-lg font-bold text-[#152c47]">Candidate Listening</h3><p className="text-sm text-slate-600">Find new public conversations about this candidate using approved names and nicknames, including ordinary activities. Review the collection cost before starting.</p></div></div>
+  <div className="rounded-lg bg-slate-50 p-3"><p className="text-sm font-semibold">Approved collection keywords (OR)</p><div className="flex flex-wrap gap-1 mt-2">{keywords.filter(Boolean).map(x=><span key={x} data-i18n-exempt className="rounded border bg-white px-2 py-1 text-xs">{x}</span>)}</div><p className="mt-2 text-xs text-slate-600">Managed in Monitoring Settings. Opening this page and saving names never starts a paid search.</p></div>
   {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
-  {!view&&!error&&<p role="status" className="text-xs">Loading project association…</p>}
-  {view?.available===false&&<p className="text-xs text-slate-500">Candidate Project linking is awaiting coordinated activation. You can still use saved evidence and ordinary Social Listening Projects.</p>}
+  {!view&&!error&&<p role="status" className="text-xs">Loading monitoring status…</p>}
+  {view?.available===false&&<div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><strong>New collection not yet enabled</strong><p className="mt-1">Candidate Listening is awaiting administrator activation. You can still browse all saved related posts below at no additional collection cost.</p></div>}
   {view?.available&&<>
-   <p className="text-xs">Status: <strong>{({NOT_LINKED:'Not linked',READY:'Ready for manual collection',PAUSED:'Paused',KEYWORDS_STALE:'Keywords need synchronization',CANDIDATE_INACTIVE:'Candidate inactive'})[state]||state?.replaceAll('_',' ').toLowerCase()}</strong></p>
-   <div><p className="text-xs font-medium">Approved collection keywords (OR)</p><div className="flex flex-wrap gap-1 mt-1">{(view.approved_keywords||[]).map(x=><span key={x} data-i18n-exempt className="rounded border px-2 py-1 text-xs">{x}</span>)}</div></div>
-   {project?<div className="space-y-2"><p className="text-sm font-medium" data-i18n-exempt>{project.name}</p><Link className="intel-ghost inline-block" to={'/social-listening/campaigns/'+encodeURIComponent(project.id)}>Open Candidate Project</Link>{state==='KEYWORDS_STALE'&&canManage&&view.can_manage&&<button className="intel-button ml-2" disabled={busy} onClick={()=>run('syncCandidateProject',{expected_revision:project.revision})}>Synchronize keywords</button>}<p className="text-xs text-slate-500">Collection requires the normal Project preview and confirmation. Pausing the Project does not pause direct account tracking.</p></div>:
-   state==='NOT_LINKED'&&canManage&&view.can_manage&&((view.equivalent_projects||[]).length?<div className="space-y-2"><label className="block text-sm">Existing equivalent Project<select className="intel-input mt-1 w-full" value={choice} onChange={e=>setChoice(e.target.value)}><option value="">Choose existing Project</option>{view.equivalent_projects.map(x=><option key={x.id} value={x.id} disabled={!x.can_link}>{x.name}{x.can_link?'':' (owner approval needed)'}</option>)}</select></label><button className="intel-button" disabled={busy||!choice} onClick={()=>{if(window.confirm('Link this existing Project and use candidate-owned keywords and monitoring context? Saved evidence will be preserved. No collection will run.'))run('linkCandidateProject',{campaign_id:choice,confirmed:true})}}>Link existing Project</button></div>:<button className="intel-button" disabled={busy} onClick={()=>{if(window.confirm('Create a Candidate Monitoring Project draft with the approved names? No collection will run.'))run('createCandidateProject',{confirmed:true})}}>Create Candidate Project draft</button>)}
+   <p className="text-sm">Status: <strong>{stateLabels[state]||state?.replaceAll('_',' ').toLowerCase()}</strong></p>
+   {project?<div className="space-y-3"><p className="text-xs text-slate-600">Linked collection plan: <span data-i18n-exempt>{project.name}</span></p>
+    {state==='READY'&&manage&&<CampaignPanel key={project.id} candidateCollection={{project,state}} onCandidateCollected={onCollected}/>}
+    {state==='KEYWORDS_STALE'&&manage&&<button className="intel-button" disabled={busy} onClick={()=>run('syncCandidateProject',{expected_revision:project.revision})}>Synchronize keywords</button>}
+    <details className="rounded-lg border p-3"><summary className="cursor-pointer text-sm font-medium inline-flex items-center gap-2"><Settings2 size={16}/> Collection management</summary><div className="mt-3 flex flex-wrap gap-2">
+      <Link className="intel-ghost" to={'/social-listening/campaigns/'+encodeURIComponent(project.id)}>View collection details</Link>
+      {manage&&project.status==='DRAFT'&&<button className="intel-ghost" disabled={busy} onClick={()=>lifecycle('updateCampaign',{status:'PAUSED'})}>Pause Candidate Listening</button>}
+      {manage&&project.status==='PAUSED'&&<button className="intel-ghost" disabled={busy} onClick={()=>lifecycle('updateCampaign',{status:'DRAFT'})}>Resume Candidate Listening</button>}
+      {manage&&<button className="intel-ghost text-red-700" disabled={busy} onClick={()=>{const name=window.prompt('Remove this listening plan? Saved evidence is preserved. Enter its exact name to confirm: '+project.name);if(name===project.name)lifecycle('deleteCampaign',{confirm_name:name});}}>Remove listening plan</button>}
+    </div><p className="mt-2 text-xs text-slate-600">Pausing Candidate Listening does not pause direct account collection.</p></details></div>:
+   state==='NOT_LINKED'&&manage&&((view.equivalent_projects||[]).length?<div className="space-y-2"><label className="block text-sm">Existing equivalent Project<select className="intel-input mt-1 w-full" value={choice} onChange={e=>setChoice(e.target.value)}><option value="">Choose existing Project</option>{view.equivalent_projects.map(x=><option key={x.id} value={x.id} disabled={!x.can_link}>{x.name}{x.can_link?'':' (owner approval needed)'}</option>)}</select></label><button className="intel-button" disabled={busy||!choice} onClick={()=>{if(window.confirm('Use this existing collection plan for Candidate Listening? Saved evidence will be preserved. No collection will run.'))run('linkCandidateProject',{campaign_id:choice,confirmed:true})}}>Link existing Project</button></div>:<button className="intel-button" disabled={busy} onClick={()=>{if(window.confirm('Set up Candidate Listening using the approved names? No collection will run.'))run('createCandidateProject',{confirmed:true})}}>Set up Candidate Listening</button>)}
   </>}
  </section>
 }

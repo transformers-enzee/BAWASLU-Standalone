@@ -5,6 +5,8 @@ test('Dev1: independent workspaces and direct or guided Boolean search',async({p
  await expect(page.getByRole('heading',{name:'Social Listening',exact:true})).toBeVisible();
  const tabs=page.getByRole('navigation',{name:'Social Listening workspaces'});
  await expect(tabs.getByRole('link',{name:'Projects',exact:true})).toHaveAttribute('aria-current','page');
+ await expect(tabs.getByText('Monitor topics & issues')).toBeVisible();
+ await expect(tabs.getByText('Monitor candidates & public figures')).toBeVisible();
  await page.getByRole('button',{name:/create project/i}).first().click();
  const editor=page.getByRole('form',{name:'Project editor'});
  await expect(editor.getByRole('button',{name:'Simple Search (Keywords)'})).toBeVisible();
@@ -115,8 +117,10 @@ test('Dev1: multiple approved aliases, saved-only related feed and stale feed is
  });
  await page.goto('/watchlist?person=90101');
  await expect(page.getByRole('heading',{name:'Fixture Candidate'})).toBeVisible();
- await expect(page.getByRole('heading',{name:'Candidate Monitoring Project'})).toBeVisible();
- await expect(page.getByRole('button',{name:'Create Candidate Project draft'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Candidate Listening',exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'Open Candidate Listening',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Candidate Listening',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Set up Candidate Listening',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Monitoring Settings',exact:true}).click();
  await page.getByLabel('Other names or nicknames').fill('New nickname');
  await page.getByRole('button',{name:'Add nickname',exact:true}).click();
@@ -144,4 +148,33 @@ test('Dev1: multiple approved aliases, saved-only related feed and stale feed is
  await expect(feed.getByText('Fixture own post')).toBeVisible();
  await expect(feed.getByText('Fixture third party post')).toHaveCount(0);
  expect(calls.some(x=>['previewWatchlistRelatedSearch','runWatchlistRelatedSearch','watchlistRelatedSchedule'].includes(x.action))).toBe(false);
+});
+
+
+test('Dev1: Candidate Listening uses explicit shared collection preview within Watchlist',async({page})=>{
+ const person={id:90102,name:'Fixture Listening Candidate',type:'Candidate',status:'Active',priority:'Medium',candidate_aliases:['Fixture Alias']};
+ const calls=[];
+ await page.route('**/api/functions/registry',async route=>{
+  const req=route.request().postDataJSON();
+  if(req.action==='list')return route.fulfill({json:{items:[person],accounts:[],relationships:[],sources:[],categories:[]}});
+  if(req.action==='watchlistSyncStatus')return route.fulfill({json:{accounts:[],manual_fetch_available:false}});
+  if(req.action==='candidateProjectStatus')return route.fulfill({json:{available:true,can_manage:true,state:'READY',project:{id:'803',name:'Fixture listening plan',status:'DRAFT',revision:1},approved_keywords:[person.name,...person.candidate_aliases]}});
+  if(req.action==='independentWatchlistFeed')return route.fulfill({json:{watchlist_id:String(person.id),page:req.data.page,relation:req.data.relation,related_lookback_days:req.data.related_lookback_days,total:0,own_posts:0,related_posts:0,posts:[]}});
+  return route.continue()
+ });
+ await page.route('**/api/functions/socialListening',async route=>{
+  const req=route.request().postDataJSON();calls.push(req);
+  if(req.action==='campaignDiscoverPreview')return route.fulfill({json:{production_collection:true,credit_cap:45,signature:'fixture',keywords_used:[person.name],search_pages:10}});
+  if(req.action==='campaignDiscoverStart')throw new Error('No paid collection in UI QA');
+  return route.continue()
+ });
+ await page.goto('/watchlist?person=90102');
+ await page.getByRole('button',{name:'Open Candidate Listening',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Review collection cost',exact:true})).toBeVisible();
+ expect(calls.filter(x=>x.action==='campaignDiscoverPreview')).toHaveLength(0);
+ await page.getByRole('button',{name:'Review collection cost',exact:true}).click();
+ await expect.poll(()=>calls.filter(x=>x.action==='campaignDiscoverPreview').length).toBe(1);
+ expect(calls.find(x=>x.action==='campaignDiscoverPreview').id).toBe('803');
+ expect(calls.some(x=>x.action==='campaignDiscoverStart')).toBe(false);
+ await expect(page).toHaveURL(/watchlist\?person=90102/);
 });

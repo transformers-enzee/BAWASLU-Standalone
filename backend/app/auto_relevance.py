@@ -179,6 +179,8 @@ def release_unbilled_claim(db,job,reanalysis=False):
 
 def _assess_pending_campaign_locked(campaign_id, requested_limit=None, target_result_id=None, reanalysis=False, target_result_ids=None):
     """Background task; each newly collected run processes at most configured AI requests."""
+    from .project_assessment_routing_v13 import legacy_relevance_held,legacy_dispatch_blocked
+    if legacy_relevance_held(campaign_id):return legacy_dispatch_blocked()
     if not os.getenv('OPENAI_API_KEY','').strip():
         log.info('AI screening skipped: OPENAI_API_KEY missing')
         return
@@ -228,6 +230,7 @@ def _assess_pending_campaign_locked(campaign_id, requested_limit=None, target_re
         used=0
         provider_blocked=False
         for link in links:
+            if legacy_relevance_held(campaign.id):provider_blocked=True;break
             if target_result_id is not None and link.result_id!=int(target_result_id):continue
             if used>=limit: break
             from .sentiment_processing import relevance_is_assessed, sentiment_is_assessed
@@ -263,7 +266,7 @@ def _assess_pending_campaign_locked(campaign_id, requested_limit=None, target_re
             # Every path (scheduled, explicitly requested batch, and targeted
             # pilot) must reserve quotas before the first provider request.
             # A requested_limit is NOT permission to bypass daily/lifetime caps.
-            if not reserve_automatic_ai_request(db,campaign.id):
+            if legacy_relevance_held(campaign.id) or not reserve_automatic_ai_request(db,campaign.id):
                 release_unbilled_claim(db,job,reanalysis=reanalysis)
                 provider_blocked=True
                 break

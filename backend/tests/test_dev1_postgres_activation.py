@@ -381,9 +381,14 @@ class PostgreSQLActivationProof(unittest.TestCase):
         from app.access import profile
         from app.project_boolean import encode_boolean_project_query
         from app.project_assessment_v13 import current_project_status,run_approved_project_assessment,project_scope
+        from app.models import AIAssessmentJob,AIBudgetReservation
+        from app.auto_relevance import assess_pending_campaign
         body='Fixture election meeting in Kota Bandung, Jawa Barat.'
         env={'BAWASLU_DEV1_PROJECT_ASSESSMENT_MODEL':'fixture','BAWASLU_DEV1_PROJECT_ASSESSMENT_EXECUTION_ENABLED':'false',
-             'BAWASLU_DEV1_PROJECT_ASSESSMENT_APPROVAL':'{}','OPENAI_API_KEY':'','SOCIALCRAWL_API_KEY':''}
+             'BAWASLU_DEV1_PROJECT_ASSESSMENT_APPROVAL':'{}','OPENAI_API_KEY':'','SOCIALCRAWL_API_KEY':'',
+             'BAWASLU_AI_DAILY_REQUEST_LIMIT_PER_CAMPAIGN':'2','BAWASLU_AI_LIFETIME_REQUEST_LIMIT_PER_CAMPAIGN':'2',
+             'BAWASLU_AI_ASSESSMENTS_PER_RUN':'2','BAWASLU_DEV1_PROJECT_ASSESSMENT_COORDINATED':'false',
+             'BAWASLU_DEV1_PROJECT_ASSESSMENT_LEGACY_HOLD_IDS':'[]'}
         calls=[];store=AssessmentStore(self.engine)
         with patch.dict(os.environ,env):
             with Session(self.engine) as db:
@@ -410,6 +415,7 @@ class PostgreSQLActivationProof(unittest.TestCase):
                 return {'choices':[{'message':{'content':json.dumps({'categories':['ELECTORAL_OPERATIONS'],
                     'screening':'NO_POTENTIAL_VIOLATION_IDENTIFIED','risk':'HIGH','fields':{},
                     'relevance':{'label':'RELEVANT','quote':body,'reason':'fixture'}})}}]}
+            os.environ['BAWASLU_DEV1_PROJECT_ASSESSMENT_LEGACY_HOLD_IDS']=json.dumps(cids)
             for cid,preview in zip(cids,previews):
                 args={'actor_id':aid,'campaign_id':cid,'result_id':sid,'revision':1,'expected_input_key':preview['input_key'],'confirmed':True,'send':send}
                 grant={'actor_id':str(aid),'campaign_id':str(cid),'result_id':str(sid),'model':'fixture','revision':1,'input_key':preview['input_key'],'previous_run_id':None}
@@ -417,12 +423,28 @@ class PostgreSQLActivationProof(unittest.TestCase):
                 os.environ['BAWASLU_DEV1_PROJECT_ASSESSMENT_EXECUTION_ENABLED']='false'
                 with self.assertRaises(PermissionError):run_approved_project_assessment(self.engine,store,**args)
                 os.environ['BAWASLU_DEV1_PROJECT_ASSESSMENT_EXECUTION_ENABLED']='true'
+                os.environ['BAWASLU_DEV1_PROJECT_ASSESSMENT_COORDINATED']='false'
+                with self.assertRaises(PermissionError):run_approved_project_assessment(self.engine,store,**args)
+                os.environ['BAWASLU_DEV1_PROJECT_ASSESSMENT_COORDINATED']='true'
                 with self.assertRaises(PermissionError):run_approved_project_assessment(self.engine,store,**{**args,'confirmed':False})
+                self.assertEqual(assess_pending_campaign(cid)['reason'],'PROJECT_ASSESSMENT_TRANSITION_HOLD')
+                with Session(self.engine) as db:
+                    job=AIAssessmentJob(campaign_id=cid,result_id=sid,state='PROCESSING',attempts=1);db.add(job);db.commit();job_id=job.id
+                with self.assertRaises(PermissionError):run_approved_project_assessment(self.engine,store,**args)
+                with Session(self.engine) as db:
+                    db.get(AIAssessmentJob,job_id).state='PENDING';db.commit()
+                os.environ['BAWASLU_AI_DAILY_REQUEST_LIMIT_PER_CAMPAIGN']='1'
+                with self.assertRaises(PermissionError):run_approved_project_assessment(self.engine,store,**args)
+                os.environ['BAWASLU_AI_DAILY_REQUEST_LIMIT_PER_CAMPAIGN']='2'
                 result=run_approved_project_assessment(self.engine,store,**args)
                 self.assertEqual(result['state'],'COMPLETE');self.assertEqual(result['attempted_requests'],2)
                 reused=run_approved_project_assessment(self.engine,store,**args)
                 self.assertTrue(reused['reused']);self.assertEqual(reused['attempted_requests'],0)
                 self.assertEqual(store.latest(project_scope(cid,aid),str(sid))['run_id'],result['run_id'])
+                with Session(self.engine) as db:
+                    reservations=db.query(AIBudgetReservation).filter_by(campaign_id=cid).all()
+                    self.assertEqual(sorted(x.reserved_requests for x in reservations),[2,2])
+                    self.assertEqual(db.get(AIAssessmentJob,job_id).state,'PENDING')
             self.assertEqual(len(calls),4)
             self.assertEqual(calls[0]['monitoring_context']['boolean_query'],'')
             self.assertEqual(calls[2]['monitoring_context']['boolean_query'],'election AND meeting')

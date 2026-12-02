@@ -142,6 +142,8 @@ def start_assessment_pilot(db, principal, payload, campaign_id):
               .with_for_update().first())
     if campaign is None or not allowed(principal,campaign):
         raise PermissionError('Campaign unavailable to your account')
+    from .project_assessment_routing_v13 import legacy_relevance_held
+    if legacy_relevance_held(campaign.id):raise ValueError('Legacy assessment is held for the coordinated V1.3 project transition')
     if not str(campaign.description or '').strip():
         raise ValueError('Add the campaign objective/description before starting paid AI analysis')
     try:

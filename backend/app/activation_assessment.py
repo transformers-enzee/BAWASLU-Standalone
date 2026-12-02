@@ -278,6 +278,8 @@ def start_all(db, principal, campaign_id, payload):
     if not (principal.get("role") == "National Administrator" and has(principal, "administration")
             or str(c.created_by) == str(principal.get("id")) and has(principal, "add_intelligence")):
         raise PermissionError("Campaign editor permission required")
+    from .project_assessment_routing_v13 import legacy_relevance_held
+    if legacy_relevance_held(c.id):raise ValueError('Legacy assessment is held for the coordinated V1.3 project transition')
     active = (db.query(SocialListeningRun).join(
         CampaignRun, CampaignRun.social_listening_run_id == SocialListeningRun.id)
         .filter(CampaignRun.campaign_id == c.id,
@@ -394,6 +396,13 @@ def execute_run(run_id):
         if not meta.get("cost_confirmed") and run.provider == "AI_ASSESS_ALL":
             return
         campaign_id = int(meta["campaign_id"])
+        from .project_assessment_routing_v13 import legacy_relevance_held
+        if legacy_relevance_held(campaign_id):
+            meta['assessment_worker_complete']=False
+            meta['assessment_worker_exit_reason']='PROJECT_ASSESSMENT_TRANSITION_HOLD'
+            run.query_json=json.dumps(meta,ensure_ascii=False)
+            db.commit()
+            return
         continuous=continuous_assessment(meta)
         ids = [int(x) for x in (meta.get("assessment_result_ids",[]) if meta.get("full_collection") else meta.get("assessment_result_ids",[])[:500])
                if str(x).isdigit()]

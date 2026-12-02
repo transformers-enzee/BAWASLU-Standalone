@@ -138,8 +138,19 @@ def run_approved_project_assessment(source_engine,store,*,actor_id,campaign_id,r
         except (ValueError,TypeError):return False
         return isinstance(grant,dict) and type(grant.get('revision')) is int and grant==expected
     if not approved():raise PermissionError('Exact administrator-approved project assessment required')
+    from .project_assessment_routing_v13 import require_project_transition
+    from .models import AIAssessmentJob
+    from .activation_assessment import remaining_budget
+    from .auto_relevance import reserve_automatic_ai_request
+    def transition_ready(db):
+        require_project_transition(cid)
+        # Do not consume a new provider request while an existing legacy
+        # relevance claim is active. Failed outcomes still need owner review.
+        if db.query(AIAssessmentJob.id).filter_by(campaign_id=cid,state='PROCESSING').first():
+            raise PermissionError('Legacy assessment still processing')
     def fresh():
         with Session(source_engine) as db:
+            transition_ready(db)
             user=db.get(User,aid)
             if not user:raise PermissionError('Assessment principal unavailable')
             actor=profile(db,user)
@@ -148,6 +159,13 @@ def run_approved_project_assessment(source_engine,store,*,actor_id,campaign_id,r
             if key!=expected_input_key:raise ValueError('Project assessment inputs changed; obtain a new approval')
             return e,r,ch,key
     e,r,ch,key=fresh();scope=project_scope(cid,aid)
+    existing=store.get(scope,e.source_id,revision)
+    if not existing:
+        with Session(source_engine) as db:
+            transition_ready(db)
+            budget=remaining_budget(db,cid)
+            if budget['available']<2 or budget['per_run']<2:
+                raise PermissionError('Project pilot requires capacity for two assessment requests')
     row,claimed=store.claim(scope,e.source_id,revision,key,previous_run_id)
     if not claimed:
         with Session(source_engine) as db:
@@ -162,6 +180,9 @@ def run_approved_project_assessment(source_engine,store,*,actor_id,campaign_id,r
         fresh()
         stage=('PRIMARY','VERIFIER')[stage_count]
         if not store.reserve_stage(scope,e.source_id,revision,row['run_id'],key,stage):return False
+        with Session(source_engine) as db:
+            transition_ready(db)
+            if not reserve_automatic_ai_request(db,cid):return False
         stage_count+=1
         return True
     def tracked_send(model_name,messages):

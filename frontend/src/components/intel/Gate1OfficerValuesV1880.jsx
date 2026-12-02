@@ -881,6 +881,7 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
           </label>
           <label className="block text-xs font-semibold">{T('Justification* · short reason (10+ characters)','Justifikasi* · alasan singkat (minimal 10 karakter)')}
             <textarea className={INPUT} rows={3} value={drawerDraft.justification}
+              data-testid="gate1-officer-justification"
               onChange={e=>changeDrawer('justification',e.target.value)} placeholder={T('Explain briefly why the effective value needs correction.','Jelaskan singkat alasan koreksi nilai efektif.')}/>
           </label>
         </>}
@@ -911,6 +912,11 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
           </label>
           <p className="text-[11px] text-slate-500">{T('Original value','Nilai asli')}: {display('potential_issue_categories',original('potential_issue_categories'))||T('Not provided','Tidak tersedia')}</p>
           <p className="text-xs text-amber-800">{T('A reported issue is not a proven electoral violation.','Isu yang dilaporkan bukan pelanggaran pemilu yang terbukti.')}</p>
+          {(String(original('potential_issue_categories')).startsWith('[')||String(original('potential_issue_categories')).startsWith('{'))&&
+            <details className="text-xs" data-testid="gate1-raw-original">
+              <summary className="cursor-pointer">{T('Full original value','Nilai asli lengkap')}</summary>
+              <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all">{original('potential_issue_categories')}</pre>
+            </details>}
           <label className="block text-xs font-semibold">{T('Correction basis*','Dasar koreksi*')}
             <select className={INPUT} value={drawerDraft.basis} onChange={e=>changeDrawer('basis',e.target.value)}>
               {REASONS.map(([id,label])=><option key={id} value={id}>{label}</option>)}

@@ -572,7 +572,7 @@ export default function InboxHumanReview(){
                 <span className="text-[10px] text-slate-400">{detail.author_name||T('Unknown author','Penulis tidak diketahui')}</span>
               </div>
             </div>
-            <AssessmentReviewProjection record={detail} language={language} humanReview/>
+            {realQaSelected?<AssessmentReviewProjection record={detail} language={language} humanReview/>:<AssessmentReviewProjection record={detail} language={language}/ >}
           </div>:<div className="grid gap-3 xl:grid-cols-2">
             <div className="min-h-[220px] rounded-lg border border-slate-200 p-3 text-xs text-slate-500">{detailLoading?T('Loading original evidence…','Memuat bukti asli…'):T('Select a record to view original evidence.','Pilih catatan untuk melihat bukti asli.')}</div>
             <div className="min-h-[220px] rounded-lg border border-slate-200 p-3 text-xs text-slate-500">{T('The saved AI assessment will appear here.','Penilaian AI tersimpan akan muncul di sini.')}</div>

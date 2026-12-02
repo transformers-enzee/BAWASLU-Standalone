@@ -806,8 +806,212 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
           </div>
         </div>
       </details>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3" data-testid="gate1-page-draft-actions">
+        <div className="text-xs text-slate-500">
+          {pendingCount>0?T(pendingCount+' field changes staged. Save to persist them.',''+pendingCount+' perubahan bidang disiapkan. Simpan untuk menerapkannya.'):
+            T('No unsaved field changes.','Tidak ada perubahan bidang yang belum disimpan.')}
+        </div>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="intel-ghost text-xs disabled:opacity-50"
+            disabled={!pendingCount||savingDraft||!canEditBase} onClick={()=>saveStaged(false)}
+            data-testid="gate1-save-draft">{savingDraft?T('Saving…','Menyimpan…'):T('Save Draft','Simpan Draf')}</button>
+          <button type="button" className="rounded-lg bg-[#801b24] px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={!pendingCount||savingDraft||!canEditBase} onClick={()=>saveStaged(true)}
+            data-testid="gate1-save-and-next">{T('Save & Next','Simpan & Berikutnya')}</button>
+        </div>
+      </div>
       {!canEditBase&&<p className="text-xs text-slate-600">{detail?.reason_if_not_actionable||
         T('Read-only review; field editing is not enabled for this record.','Tampilan hanya-baca; edit bidang tidak diaktifkan.')}</p>}
     </>}
+    <Gate1RightDrawer open={Boolean(drawerPanel)} title={T(drawerTitle,drawerTitle)}
+      description={T('Review the current value, compare it with the preserved original, then stage your correction.',
+        'Periksa nilai saat ini, bandingkan dengan nilai asli yang dipertahankan, lalu siapkan koreksi.')}
+      onClose={closeDrawer} onSave={stagePanel} saveDisabled={!drawerDraft||!canEditBase}
+      saveLabel={T('Save change','Simpan perubahan')}>
+      {drawerDraft&&<div className="space-y-4 text-sm">
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <p className="text-xs font-semibold text-slate-700">{T('Case','Kasus')} #{detail?.result_id}</p>
+          <p className="mt-1 text-xs text-slate-600">{compact(String(detail?.text_content||''),220)||T('No source excerpt available.','Cuplikan sumber tidak tersedia.')}</p>
+        </div>
+        {drawerPanel==='relevance'&&<>
+          <label className="block text-xs font-semibold">{T('Current value · Effective value','Nilai saat ini · Nilai efektif')}
+            <select className={INPUT} value={drawerDraft.values.relevance||''}
+              onChange={e=>changeDrawer('values',{...drawerDraft.values,relevance:e.target.value})}>
+              <option value="">{T('Choose value','Pilih nilai')}</option>
+              {OPTIONS.relevance.map(value=><option key={value} value={value}>{value}</option>)}
+            </select>
+          </label>
+          <p className="text-[11px] text-slate-500">{T('Original value','Nilai asli')}: {display('relevance',original('relevance'))||T('Not provided','Tidak tersedia')}</p>
+          <label className="block text-xs font-semibold">{T('Correction basis*','Dasar koreksi*')}
+            <select className={INPUT} value={drawerDraft.basis} onChange={e=>changeDrawer('basis',e.target.value)}>
+              {REASONS.map(([id,label])=><option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+          <label className="block text-xs font-semibold">{T('Justification* · short reason (10+ characters)','Justifikasi* · alasan singkat (minimal 10 karakter)')}
+            <textarea className={INPUT} rows={3} value={drawerDraft.justification}
+              onChange={e=>changeDrawer('justification',e.target.value)} placeholder={T('Explain briefly why the effective value needs correction.','Jelaskan singkat alasan koreksi nilai efektif.')}/>
+          </label>
+        </>}
+        {drawerPanel==='information_type'&&<>
+          <label className="block text-xs font-semibold">{T('Current value · Effective value','Nilai saat ini · Nilai efektif')}
+            <select className={INPUT} value={drawerDraft.values.information_type||''}
+              onChange={e=>changeDrawer('values',{...drawerDraft.values,information_type:e.target.value})}>
+              <option value="">{T('Choose value','Pilih nilai')}</option>
+              {INFO_TYPES.map(([value,label])=><option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <p className="text-[11px] text-slate-500">{T('Original value','Nilai asli')}: {display('information_type',original('information_type'))||T('Not provided','Tidak tersedia')}</p>
+          <label className="block text-xs font-semibold">{T('Correction basis*','Dasar koreksi*')}
+            <select className={INPUT} value={drawerDraft.basis} onChange={e=>changeDrawer('basis',e.target.value)}>
+              {REASONS.map(([id,label])=><option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+          <label className="block text-xs font-semibold">{T('Audit note* (10+ characters)','Catatan audit* (minimal 10 karakter)')}
+            <textarea className={INPUT} rows={3} value={drawerDraft.auditNote}
+              onChange={e=>changeDrawer('auditNote',e.target.value)} placeholder={T('Explain why the information type is being changed.','Jelaskan alasan jenis informasi diubah.')}/>
+          </label>
+        </>}
+        {drawerPanel==='potential_issue'&&<>
+          <label className="block text-xs font-semibold">{T('Current value · Effective value','Nilai saat ini · Nilai efektif')}
+            <textarea className={INPUT} rows={3} value={pretty(drawerDraft.values.potential_issue_categories)}
+              onChange={e=>changeDrawer('values',{...drawerDraft.values,potential_issue_categories:e.target.value})}
+              placeholder={T('Enter an evidence-supported issue description.','Masukkan uraian isu berdasarkan bukti.')}/>
+          </label>
+          <p className="text-[11px] text-slate-500">{T('Original value','Nilai asli')}: {display('potential_issue_categories',original('potential_issue_categories'))||T('Not provided','Tidak tersedia')}</p>
+          <p className="text-xs text-amber-800">{T('A reported issue is not a proven electoral violation.','Isu yang dilaporkan bukan pelanggaran pemilu yang terbukti.')}</p>
+          <label className="block text-xs font-semibold">{T('Correction basis*','Dasar koreksi*')}
+            <select className={INPUT} value={drawerDraft.basis} onChange={e=>changeDrawer('basis',e.target.value)}>
+              {REASONS.map(([id,label])=><option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+          {drawerDraft.basis==='OTHER'&&<label className="block text-xs font-semibold">{T('Explanation for Other* (10+ characters)','Penjelasan Lainnya* (minimal 10 karakter)')}
+            <textarea className={INPUT} rows={2} value={drawerDraft.otherExplanation} onChange={e=>changeDrawer('otherExplanation',e.target.value)}/>
+          </label>}
+        </>}
+        {drawerPanel==='actors'&&<>
+          {['candidate_names','political_parties','organizations'].map(key=><section key={key} className="rounded-lg border border-slate-200 p-3 space-y-3">
+            <div>
+              <h3 className="text-sm font-semibold">{TITLE(key)}</h3>
+              <p className="text-[11px] text-slate-500">{T('Original value','Nilai asli')}: {display(key,original(key))||T('Not provided','Tidak tersedia')}</p>
+            </div>
+            {(drawerDraft.partyGroups[key]||[]).map((item,index)=><div key={index} className="rounded-md bg-slate-50 p-2 space-y-2">
+              <label className="block text-xs font-semibold">{T('Name*','Nama*')}
+                <input className={INPUT} value={item.name} onChange={e=>updateParty(key,index,'name',e.target.value)}/>
+              </label>
+              <label className="block text-xs font-semibold">{T('Role / type*','Peran / jenis*')}
+                <input className={INPUT} value={item.role} onChange={e=>updateParty(key,index,'role',e.target.value)} placeholder={T('e.g. mentioned person, party, organization','mis. orang yang disebut, partai, organisasi')}/>
+              </label>
+              <label className="block text-xs font-semibold">{T('Notes (optional)','Catatan (opsional)')}
+                <textarea className={INPUT} rows={2} value={item.notes} onChange={e=>updateParty(key,index,'notes',e.target.value)}/>
+              </label>
+              <button type="button" className="text-xs text-[#801b24] underline" onClick={()=>removeParty(key,index)}>{T('Remove entry','Hapus entri')}</button>
+            </div>)}
+            <button type="button" className="intel-ghost text-xs" onClick={()=>addParty(key)}>{T('Add entry','Tambah entri')}</button>
+          </section>)}
+          <p className="text-[11px] text-slate-500">{T('A person mentioned in a source is not automatically a candidate, accused party, or confirmed participant.','Orang yang disebut dalam sumber tidak otomatis merupakan kandidat, pihak terduga, atau peserta yang terkonfirmasi.')}</p>
+          <details className="rounded-lg border border-slate-200 p-3">
+            <summary className="cursor-pointer text-xs font-semibold">{T('Correction details','Detail koreksi')}</summary>
+            <label className="mt-2 block text-xs font-semibold">{T('Correction basis*','Dasar koreksi*')}
+              <select className={INPUT} value={drawerDraft.basis} onChange={e=>changeDrawer('basis',e.target.value)}>
+                {REASONS.map(([id,label])=><option key={id} value={id}>{label}</option>)}
+              </select>
+            </label>
+            {drawerDraft.basis==='OTHER'&&<textarea className={INPUT} rows={2} value={drawerDraft.otherExplanation}
+              onChange={e=>changeDrawer('otherExplanation',e.target.value)} placeholder={T('Explain Other (10+ characters)','Jelaskan Lainnya (minimal 10 karakter)')}/>}
+          </details>
+        </>}
+        {drawerPanel==='jurisdiction'&&<>
+          <section className="rounded-lg border border-slate-200 p-3 space-y-2">
+            <h3 className="text-sm font-semibold">{T('Incident location','Lokasi kejadian')}</h3>
+            <p className="text-[11px] text-slate-500">{T('Original value','Nilai asli')}: {display('incident_jurisdiction',original('incident_jurisdiction'))||T('Not provided','Tidak tersedia')}</p>
+            {[
+              ['country','Country'],['province','Province / state'],['regency_city','Regency / city'],
+              ['district','District / area'],['specific_location','Specific location'],
+            ].map(([key,label])=><label key={key} className="block text-xs font-semibold">{T(label,label)}
+              <input className={INPUT} value={drawerDraft.location[key]||''}
+                onChange={e=>changeDrawer('location',{...drawerDraft.location,[key]:e.target.value})}/>
+            </label>)}
+            <label className="block text-xs font-semibold">{T('Location notes','Catatan lokasi')}
+              <textarea className={INPUT} rows={2} value={drawerDraft.location.notes}
+                onChange={e=>changeDrawer('location',{...drawerDraft.location,notes:e.target.value})}/>
+            </label>
+          </section>
+          <label className="block text-xs font-semibold">{T('Additional geographic context','Konteks geografis tambahan')}
+            <textarea className={INPUT} rows={2} value={drawerDraft.geographicContext}
+              onChange={e=>changeDrawer('geographicContext',e.target.value)}/>
+          </label>
+          <p className="text-[11px] text-slate-500">{T('Original value','Nilai asli')}: {display('geographic_context',original('geographic_context'))||T('Not provided','Tidak tersedia')}</p>
+          <p className="text-xs text-amber-800">{T('Use the location of the alleged event, not the social account or author profile location.','Gunakan lokasi peristiwa yang diduga, bukan lokasi akun media sosial atau profil penulis.')}</p>
+          <details className="rounded-lg border border-slate-200 p-3">
+            <summary className="cursor-pointer text-xs font-semibold">{T('Correction details','Detail koreksi')}</summary>
+            <label className="mt-2 block text-xs font-semibold">{T('Correction basis*','Dasar koreksi*')}
+              <select className={INPUT} value={drawerDraft.basis} onChange={e=>changeDrawer('basis',e.target.value)}>
+                {REASONS.map(([id,label])=><option key={id} value={id}>{label}</option>)}
+              </select>
+            </label>
+            {drawerDraft.basis==='OTHER'&&<textarea className={INPUT} rows={2} value={drawerDraft.otherExplanation}
+              onChange={e=>changeDrawer('otherExplanation',e.target.value)} placeholder={T('Explain Other (10+ characters)','Jelaskan Lainnya (minimal 10 karakter)')}/>}
+          </details>
+        </>}
+        {drawerPanel==='narrative'&&<>
+          <label className="block text-xs font-semibold">{T('Main issue*','Isu utama*')}
+            <input className={INPUT} value={drawerDraft.mainIssue} onChange={e=>changeDrawer('mainIssue',e.target.value)}
+              placeholder={T('Enter the main issue supported by the source','Masukkan isu utama yang didukung sumber')}/>
+          </label>
+          <p className="text-[11px] text-slate-500">{T('Original value','Nilai asli')}: {display('topic_labels',original('topic_labels'))||T('Not provided','Tidak tersedia')}</p>
+          <label className="block text-xs font-semibold">{T('Narrative*','Narasi*')}
+            <textarea className={INPUT} rows={4} value={drawerDraft.narrative} onChange={e=>changeDrawer('narrative',e.target.value)}
+              placeholder={T('Summarize the main issue using the available evidence.','Ringkas isu utama berdasarkan bukti yang tersedia.')}/>
+          </label>
+          <p className="text-[11px] text-slate-500">{T('Original value','Nilai asli')}: {display('narrative',original('narrative'))||T('Not provided','Tidak tersedia')}</p>
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold">{T('Public concerns*','Kekhawatiran publik*')}
+              <textarea className={INPUT} rows={3} value={drawerDraft.publicConcern} disabled={drawerDraft.noPublicConcern}
+                onChange={e=>changeDrawer('publicConcern',e.target.value)}
+                placeholder={T('Describe the public concern reflected in the source.','Jelaskan kekhawatiran publik yang tercermin dalam sumber.')}/>
+            </label>
+            <p className="text-[11px] text-slate-500">{T('Original value','Nilai asli')}: {display('public_concerns',original('public_concerns'))||T('Not provided','Tidak tersedia')}</p>
+            <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={drawerDraft.noPublicConcern}
+                onChange={e=>changeDrawer('noPublicConcern',e.target.checked)}/>
+              {T('No specific public concern identified','Tidak ada kekhawatiran publik khusus yang teridentifikasi')}
+            </label>
+          </div>
+        </>}
+        {drawerPanel==='evidence'&&<>
+          <label className="block text-xs font-semibold">{T('Evidence quality*','Kualitas bukti*')}
+            <select className={INPUT} value={drawerDraft.evidenceQuality||''}
+              onChange={e=>changeDrawer('evidenceQuality',e.target.value)}>
+              <option value="">{T('Choose value','Pilih nilai')}</option>
+              {OPTIONS.evidence_quality.map(value=><option key={value} value={value}>{value}</option>)}
+            </select>
+          </label>
+          <p className="text-[11px] text-slate-500">{T('Original value','Nilai asli')}: {display('evidence_quality',original('evidence_quality'))||T('Not provided','Tidak tersedia')}</p>
+          <label className="block text-xs font-semibold">{T('Verification status','Status verifikasi')}
+            <select className={INPUT} value={drawerDraft.verification}
+              onChange={e=>changeDrawer('verification',e.target.value)}>
+              <option value="UNVERIFIED">UNVERIFIED</option>
+              <option value="OFFICER_SUPPLIED">OFFICER_SUPPLIED</option>
+              <option value="SOURCE_CONFIRMED">SOURCE_CONFIRMED</option>
+            </select>
+          </label>
+          <label className="block text-xs font-semibold">{T('Verification notes','Catatan verifikasi')}
+            <textarea className={INPUT} rows={3} value={drawerDraft.verificationGaps}
+              onChange={e=>changeDrawer('verificationGaps',e.target.value)}/>
+          </label>
+          <p className="text-[11px] text-slate-500">{T('Original value','Nilai asli')}: {display('verification_gaps',original('verification_gaps'))||T('Not provided','Tidak tersedia')}</p>
+          <p className="text-[11px] text-slate-500">{T('Source completeness is a read-only indicator derived from the original source data.','Kelengkapan sumber adalah indikator hanya-baca yang dihitung dari data sumber asli.')}</p>
+        </>}
+        {['relevance','information_type','potential_issue','actors','jurisdiction','evidence'].includes(drawerPanel)&&<label className="block text-xs font-semibold">{T('Supporting reference (optional)','Referensi pendukung (opsional)')}
+          <input type="url" className={INPUT} value={drawerDraft.supportingReference}
+            onChange={e=>changeDrawer('supportingReference',e.target.value)} placeholder="https://..."/>
+        </label>}
+        {error&&<p role="alert" className="rounded-md border border-rose-200 bg-rose-50 p-2 text-xs text-rose-800">{error}</p>}
+        <p className="rounded-md bg-slate-50 p-3 text-xs text-slate-600">
+          {T('Save change stages this panel only. Use Save Draft or Save & Next on the main page to persist all staged changes.',
+            'Simpan perubahan hanya menyiapkan panel ini. Gunakan Simpan Draf atau Simpan & Berikutnya pada halaman utama untuk menyimpan semua perubahan.')}
+        </p>
+      </div>}
+    </Gate1RightDrawer>
   </section>;
 }

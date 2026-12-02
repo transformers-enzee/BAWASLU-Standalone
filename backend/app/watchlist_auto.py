@@ -120,6 +120,30 @@ def continuation_for(db,account,state,campaign_id=None):
                            state.last_post_id,campaign_id,profile_url=account.url)
     return {**plan,'run_id':run.id} if plan else None
 
+def collection_receipt(db,account,watch):
+    """Latest scoped receipt, with no raw provider payload or cursor exposed."""
+    platform,handle=identity(account)
+    if not watch or not handle or scope_key(account)!=scope_key(watch):return None
+    run=db.query(SocialListeningRun).filter(
+        SocialListeningRun.executed_by=='watchlist-auto',
+        SocialListeningRun.query_json.contains('"account_id": '+str(account.id)+',')
+    ).order_by(SocialListeningRun.id.desc()).first()
+    if not run:return None
+    try:query=json.loads(run.query_json or '{}')
+    except (TypeError,ValueError):return None
+    if not isinstance(query,dict) or str(query.get('account_id'))!=str(account.id) or str(query.get('watchlist_id'))!=str(watch.id):return None
+    if query.get('platform')!=platform or str(query.get('handle') or '').casefold()!=handle:return None
+    from types import SimpleNamespace
+    if not all(isinstance(query.get(k),str) for k in ('province','regency_city')):return None
+    if scope_key(SimpleNamespace(province=query['province'],regency_city=query['regency_city']))!=scope_key(watch):return None
+    progress=query.get('watchlist_collection_progress') or {}
+    if not isinstance(progress,dict):progress={}
+    return {'run_id':str(run.id),'status':run.status,'credits_used':run.credits_used,
+            'new_posts':run.result_count,'coverage_status':progress.get('coverage_status'),
+            'attribution_gap':progress.get('attribution_gap') is True,
+            'returned_items':progress.get('returned_items'),'skipped_attribution':progress.get('skipped_attribution'),
+            'provider_outcome_uncertain':progress.get('provider_outcome_uncertain') is True}
+
 def status_for(db,watchlist_id,actor=None):
     accounts=db.query(SourceAccount).filter(SourceAccount.watchlist_id==watchlist_id).all()
     if actor is not None:
@@ -136,6 +160,7 @@ def status_for(db,watchlist_id,actor=None):
         'schedule_source':policy['source'],
         'accounts':[{
         'account_id':str(a.id),'platform':a.platform,'handle':a.handle,
+        'latest_collection':collection_receipt(db,a,watch),
         'recurring_authorized':bool(interval is not None and (authorized_ids is None or str(a.id) in authorized_ids)),
         'official_account_verified':False,
         'continuation_run_id':str(plan['run_id']) if (plan:=continuation_for(db,a,rows.get(a.id))) else None,
@@ -432,7 +457,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             attribution_gap=bool(skipped_attribution or (recovery and recovery.get('attribution_gap')))
             if attribution_gap and coverage=='COMPLETE':coverage='UNKNOWN'
             progress=coverage_record(post_block,last_known,last_post)
-            progress.update(coverage_status=coverage,requires_recovery=coverage!='COMPLETE',attribution_gap=attribution_gap,identity_conflict_occurrences=identity_conflicts,seen_cursors=recovery['seen_cursors'] if recovery else [])
+            progress.update(coverage_status=coverage,requires_recovery=coverage!='COMPLETE',attribution_gap=attribution_gap,identity_conflict_occurrences=identity_conflicts,returned_items=len(items),skipped_attribution=skipped_attribution,seen_cursors=recovery['seen_cursors'] if recovery else [])
             run.query_json=json.dumps({**query,'request_key':request_key,'watchlist_collection_progress':progress})
             run.status='COMPLETED' if coverage=='COMPLETE' else 'PARTIAL';run.credits_used=credits
             run.credits_remaining=int(env.get('credits_remaining') or 0)
@@ -452,7 +477,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             state.next_check_at=(now+timedelta(minutes=interval or interval_minutes())) if coverage=='COMPLETE' else None
             state.started_at=None
             state.last_error=('Feed coverage '+coverage.lower()+'; checkpoint retained, further collection needed.'
-                if coverage!='COMPLETE' else 'SocialCrawl returned no attributable public posts for this account.'
+                if coverage!='COMPLETE' else 'No new posts linked; existing matches may already be saved.'
                 if not linked and not new_count else '')
             state.last_credits=credits
             state.last_new_posts=linked;state.total_posts=(state.total_posts or 0)+linked

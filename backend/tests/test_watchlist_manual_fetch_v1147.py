@@ -83,6 +83,13 @@ def test_manual_first_fetch_saves_own_post_in_campaign(monkeypatch):
     assert feed['own_posts']==1 and feed['mentions_by_others']==0
     assert feed['posts'][0]['author_name']=='Publisher'
     assert feed['posts'][0]['relation']=='OWN_POST'
+    from app.watchlist_auto import status_for
+    db.expire_all()
+    receipt=status_for(db,watch.id,actor=actor)['accounts'][0]['latest_collection']
+    assert receipt['status']=='COMPLETED'
+    assert receipt['new_posts']==1 and receipt['credits_used']==2
+    assert receipt['returned_items']==1 and receipt['skipped_attribution']==0
+    assert 'next_cursor' not in receipt and 'request_payload' not in receipt
     db.close()
 
 def test_mismatched_author_never_saved_as_candidate_post(monkeypatch):

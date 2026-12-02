@@ -66,7 +66,11 @@ def approved_worker_configured():
     if os.getenv('BAWASLU_WATCHLIST_RECURRING_CAMPAIGNS','').strip():return False
     try:approvals=json.loads(os.getenv('BAWASLU_DEV1_WATCHLIST_APPROVED_POLICIES',''))
     except (ValueError,TypeError):return False
-    return isinstance(approvals,dict) and bool(approvals)
+    return isinstance(approvals,dict) and bool(approvals) and all(
+        isinstance(entry,dict) and set(entry)=={'revision','accounts','account_fingerprints'}
+        and isinstance(entry['accounts'],dict) and bool(entry['accounts'])
+        and isinstance(entry['account_fingerprints'],dict) and set(entry['accounts'])==set(entry['account_fingerprints'])
+        for entry in approvals.values())
 
 def recurring_policy(db,watch,account=None,approved_only=False):
     if approved_only:

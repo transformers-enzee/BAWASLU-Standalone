@@ -102,11 +102,14 @@ def account_schedule_preview(db,actor,id,data=None):
     # Both the requester and the saved policy principal must retain access.
     if not owner or not has(owner,'manage_watchlist') or not has(owner,'view_intelligence') or not allowed(owner,w):
         return {**result,'state':'POLICY_PRINCIPAL_REVIEW_REQUIRED'}
-    bindings={}
+    from .watchlist_reference_readiness_v13 import fingerprint
+    bindings={};fingerprints={}
     for a in db.query(SourceAccount).filter_by(watchlist_id=w.id).all():
         if not allowed(actor,a) or not allowed(owner,a) or scope_key(a)!=scope_key(w):continue
         platform,handle=identity(a)
-        if handle:bindings[str(a.id)]=platform+':'+handle
+        if handle:
+            bindings[str(a.id)]=platform+':'+handle
+            fingerprints[str(a.id)]=fingerprint(w,a)
         result['accounts'].append({'account_id':str(a.id),'platform':platform,'handle':handle,
                                    'eligible_for_approval':bool(handle),'official_account_verified':False})
     selected=(data or {}).get('account_ids',[]) if isinstance(data,dict) else []
@@ -115,7 +118,8 @@ def account_schedule_preview(db,actor,id,data=None):
     if policy.get('enabled') is not True or type(policy.get('own_interval_minutes')) is not int or not 15<=policy['own_interval_minutes']<=1440:
         return {**result,'state':'RECURRING_PREFERENCE_REQUIRED'}
     if not selected:return {**result,'state':'SELECT_ACCOUNTS'}
-    exact={str(w.id):{'revision':row['revision'],'accounts':{key:bindings[key] for key in selected}}}
+    exact={str(w.id):{'revision':row['revision'],'accounts':{key:bindings[key] for key in selected},
+                    'account_fingerprints':{key:fingerprints[key] for key in selected}}}
     # A copied request is not permission. Existing worker and exact environment
     # gates, live permission checks and credit claims still apply.
     return {**result,'state':'ADMINISTRATOR_REVIEW_REQUIRED','approval_request':exact,
@@ -135,11 +139,12 @@ def approved_account_policy(db,w,account=None):
         approvals=json.loads(raw)
         if not isinstance(approvals,dict):return blocked
         entry=approvals.get(str(w.id))
-        if not isinstance(entry,dict) or set(entry)!={'revision','accounts'}:return blocked
-        revision=entry['revision'];accounts=entry['accounts']
+        if not isinstance(entry,dict) or set(entry)!={'revision','accounts','account_fingerprints'}:return blocked
+        revision=entry['revision'];accounts=entry['accounts'];fingerprints=entry['account_fingerprints']
         if type(revision) is not int or revision<1 or not isinstance(accounts,dict) or not accounts:return blocked
         if any(not isinstance(k,str) or not k.isascii() or not k.isdigit() or int(k)<1
                or not isinstance(v,str) or not v for k,v in accounts.items()):return blocked
+        if not isinstance(fingerprints,dict) or set(fingerprints)!=set(accounts) or any(not isinstance(v,str) or len(v)!=64 or any(c not in '0123456789abcdef' for c in v) for v in fingerprints.values()):return blocked
         if not ready(db,'BAWASLU_DEV1_WATCHLIST_POLICY_ENABLED',[POLICY]):return blocked
         row=policy_latest(db,w)
         if not row or row['revision']!=revision or row['scope_snapshot']!=scope(w):return blocked
@@ -153,10 +158,12 @@ def approved_account_policy(db,w,account=None):
         if not user:return blocked
         actor=profile(db,user)
         if not has(actor,'manage_watchlist') or not has(actor,'view_intelligence') or not allowed(actor,w):return blocked
+        from .watchlist_reference_readiness_v13 import fingerprint
         def approved(a):
             platform,handle=identity(a)
             return (a.watchlist_id==w.id and scope_key(a)==scope_key(w) and allowed(actor,a)
-                    and bool(handle) and accounts.get(str(a.id))==platform+':'+handle)
+                    and bool(handle) and accounts.get(str(a.id))==platform+':'+handle
+                    and fingerprints.get(str(a.id))==fingerprint(w,a))
         eligible=[str(a.id) for a in db.query(SourceAccount).filter_by(watchlist_id=w.id).all() if approved(a)]
         if not eligible or (account is not None and str(account.id) not in eligible):return blocked
         return {'interval':interval,'source':'APPROVED_PERSISTED_POLICY','account_ids':sorted(eligible),

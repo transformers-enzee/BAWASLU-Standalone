@@ -503,6 +503,28 @@ class PostgreSQLActivationProof(unittest.TestCase):
                 self.assertFalse(interrupted['reconciliation']['automatic_retry'])
                 self.assertEqual(store.latest(scope,str(sid))['state'],'CLAIMED')
                 self.assertEqual(len(calls),6)
+                from app.project_assessment_queue_v13 import pending_project_preview,run_approved_queue_selection
+                # Standard project's existing HUMAN_OVERRIDE makes its first job
+                # ineligible; use a new unassessed saved source and actual queue.
+                queued=SocialListeningResult(run_id=db.get(SocialListeningResult,sid).run_id,platform='instagram',text_content=body+' Queue fixture.')
+                db.add(queued);db.flush();qid=queued.id
+                db.add(CampaignEvidence(campaign_id=cids[0],result_id=qid,match_method='KEYWORD'))
+                db.add(AIAssessmentJob(campaign_id=cids[0],result_id=qid,state='PENDING',attempts=0))
+                db.commit()
+                qp=pending_project_preview(db,actor,store,campaign_id=cids[0],model='fixture')
+                self.assertEqual([g['result_id'] for g in qp['approval_request']],[str(qid)])
+                self.assertEqual(qp['maximum_new_requests'],2)
+                self.assertFalse(qp['dispatch_authorized'])
+                os.environ['BAWASLU_DEV1_PROJECT_ASSESSMENT_APPROVAL']=json.dumps(qp['approval_request'])
+                os.environ['BAWASLU_AI_DAILY_REQUEST_LIMIT_PER_CAMPAIGN']='6'
+                os.environ['BAWASLU_AI_LIFETIME_REQUEST_LIMIT_PER_CAMPAIGN']='6'
+                queued_args={'actor_id':aid,'campaign_id':cids[0],'grants':qp['approval_request'],'confirmed':True,'send':send}
+                outcome=run_approved_queue_selection(self.engine,store,max_requests=2,**queued_args)
+                self.assertEqual(outcome['attempted_requests'],2)
+                self.assertFalse(outcome['legacy_queue_modified'])
+                self.assertEqual(run_approved_queue_selection(self.engine,store,max_requests=0,**queued_args)['attempted_requests'],0)
+                self.assertEqual(len(calls),8)
+                self.assertEqual(db.query(AIAssessmentJob).filter_by(campaign_id=cids[0],result_id=qid).one().state,'PENDING')
                 with self.assertRaises(PermissionError):
                     project_progress_page(db,{**actor,'id':'999999'},store,campaign_id=cids[0],model='fixture')
 

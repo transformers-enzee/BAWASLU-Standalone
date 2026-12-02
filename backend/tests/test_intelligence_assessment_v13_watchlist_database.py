@@ -489,7 +489,10 @@ class IndependentDatabaseTests(unittest.TestCase):
         self.db.add(grant);self.db.commit()
         principal=profile(self.db,user)
         payload={'enabled':True,'own_interval_minutes':60,'expected_revision':0}
-        approvals=json.dumps({str(self.w.id):{'revision':1,'accounts':{str(self.a.id):'instagram:example'}}})
+        from app.watchlist_reference_readiness_v13 import fingerprint
+        def approval(revision):return {str(self.w.id):{'revision':revision,'accounts':{str(self.a.id):'instagram:example'},
+                        'account_fingerprints':{str(self.a.id):fingerprint(self.w,self.a)}}}
+        approvals=json.dumps(approval(1))
         with patch.dict(os.environ,{'BAWASLU_DEV1_WATCHLIST_POLICY_ENABLED':'true','BAWASLU_DEV1_WATCHLIST_APPROVED_POLICIES':approvals}):
             self.assertIsNone(effective_policy(self.db,self.w,self.a)['interval'])
             self.action('saveWatchlistPolicyDraft',payload,p=principal)
@@ -500,13 +503,17 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.a.handle='changed';self.db.commit()
             self.assertIsNone(effective_policy(self.db,self.w,self.a)['interval'])
             self.a.handle='example';self.db.commit()
+            original_url=self.a.url
+            self.a.url='https://www.instagram.com/example';self.db.commit()
+            self.assertIsNone(effective_policy(self.db,self.w,self.a)['interval'])
+            self.a.url=original_url;self.db.commit()
             grant.status='Inactive';self.db.commit()
             self.assertIsNone(effective_policy(self.db,self.w,self.a)['interval'])
             grant.status='Active';self.db.commit()
             self.action('saveWatchlistPolicyDraft',{**payload,'expected_revision':1},p=principal)
             self.assertIsNone(effective_policy(self.db,self.w,self.a)['interval'])
             self.assertIsNone(account_dispatch_snapshot(self.db,self.w,self.a))
-            os.environ['BAWASLU_DEV1_WATCHLIST_APPROVED_POLICIES']=json.dumps({str(self.w.id):{'revision':2,'accounts':{str(self.a.id):'instagram:example'}}})
+            os.environ['BAWASLU_DEV1_WATCHLIST_APPROVED_POLICIES']=json.dumps(approval(2))
             revised_snapshot=account_dispatch_snapshot(self.db,self.w,self.a)
             self.assertEqual(revised_snapshot['policy']['revision'],2)
             self.assertNotEqual(original_snapshot,revised_snapshot)
@@ -525,6 +532,8 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.assertIsNone(recurring_policy(self.db,self.w,self.a,approved_only=True)['interval'])
             thread.assert_not_called()
             os.environ['BAWASLU_DEV1_WATCHLIST_APPROVED_POLICIES']='{"1":{"revision":1,"accounts":{"1":"instagram:example"}}}'
+            self.assertFalse(approved_worker_configured())
+            os.environ['BAWASLU_DEV1_WATCHLIST_APPROVED_POLICIES']=json.dumps({'1':{'revision':1,'accounts':{'1':'instagram:example'},'account_fingerprints':{'1':'a'*64}}})
             self.assertTrue(approved_worker_configured())
             self.assertIsNone(recurring_policy(self.db,self.w,self.a,approved_only=True)['interval'])
             self.assertTrue(start_approved_account_worker())
@@ -657,7 +666,8 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.action('saveWatchlistPolicyDraft',{'enabled':True,'own_interval_minutes':60,'expected_revision':0},p=p)
             r=self.action('watchlistAccountSchedulePreview',{'account_ids':[str(self.a.id)]},p=p)
             self.assertEqual(r['state'],'ADMINISTRATOR_REVIEW_REQUIRED')
-            self.assertEqual(r['approval_request'],{str(self.w.id):{'revision':1,'accounts':{str(self.a.id):'instagram:example'}}})
+            from app.watchlist_reference_readiness_v13 import fingerprint
+            self.assertEqual(r['approval_request'],{str(self.w.id):{'revision':1,'accounts':{str(self.a.id):'instagram:example'},'account_fingerprints':{str(self.a.id):fingerprint(self.w,self.a)}}})
             self.assertFalse(r['spending_authorized'])
             self.assertFalse(r['automatic_dispatch'])
             self.assertFalse(r['worker_configured'])

@@ -18,7 +18,7 @@ from .auth import current_user
 from .db import get_db
 from .governance_persistence import _campaign, _grant, _source
 from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, audit_payload, source_integrity_digest
-from .inbox_gate_real_qa_v1867 import QA_ID, is_qa_campaign
+from .inbox_gate_real_qa_v1867 import QA_ID, is_qa_campaign, projection as qa_projection
 from .models import AuditEvent, EvidenceAssessment, SocialListeningResult, User
 from .inbox_gate1_quality_hints_v1871 import quality_hints, KNOWN_PLATFORMS
 from .inbox_gate1_review_plan_v1875 import missing_tasks, review_framework
@@ -38,7 +38,7 @@ FIELD_GROUPS = {
         "engagement_likes", "engagement_comments", "engagement_shares", "engagement_views",
     ),
     "assessment": (
-        "information_type", "candidate_names", "political_parties", "organizations", "topic_labels",
+        "relevance", "information_type", "candidate_names", "political_parties", "organizations", "topic_labels",
         "public_concerns", "narrative", "potential_issue_categories",
         "incident_jurisdiction", "incident_chronology", "review_priority",
         "relevance_explanation", "sentiment_explanation", "geographic_context",
@@ -88,6 +88,8 @@ INFORMATION_TYPES = frozenset((
 ))
 VERIFICATIONS = frozenset(("UNVERIFIED","OFFICER_SUPPLIED","SOURCE_CONFIRMED"))
 REASONS = frozenset(("CORRECTED","SUPPLEMENTED","MISSING_PROVIDER","UNAVAILABLE"))
+CORRECTION_BASES = frozenset(("SOURCE_MISMATCH","WRONG_ATTRIBUTION","MISSING_CONTEXT",
+    "CONTEXT_ERROR","OUTSIDE_SCOPE","FICTION_SATIRE","INSUFFICIENT_EVIDENCE","OTHER"))
 MAX_BATCH = 15
 MAX_AUDIT_EVENTS = 100
 
@@ -99,6 +101,7 @@ class FieldPatch(BaseModel):
     verification: str = "UNVERIFIED"
     evidence_url: str = ""
     field_reason: str = Field(min_length=10, max_length=600)
+    correction_basis: str = Field(default="", max_length=64)
 
 
 class FullReviewBatch(BaseModel):
@@ -107,6 +110,7 @@ class FullReviewBatch(BaseModel):
     expected_assessment_id: int = Field(gt=0)
     expected_source_digest: str = Field(min_length=64, max_length=64)
     reason: str = Field(min_length=10, max_length=1500)
+    expected_relevance_revision: int | None = Field(default=None, ge=0)
 
 
 class SecondReviewIn(BaseModel):
@@ -174,6 +178,8 @@ def _value(field, raw):
             datetime.fromisoformat(v.replace("Z", "+00:00"))
         except ValueError:
             raise HTTPException(422, "Date/time must be a valid calendar date and time")
+    elif field == "relevance" and v not in frozenset(("RELEVANT","HIGHLY_RELEVANT","UNCERTAIN","IRRELEVANT")):
+        raise HTTPException(422, "Unsupported election relevance")
     elif field == "information_type" and v not in INFORMATION_TYPES:
         raise HTTPException(422, "Unsupported information type")
     elif field == "evidence_quality" and v not in QUALITY_VALUES:
@@ -186,6 +192,8 @@ def _value(field, raw):
 
 
 def _baseline(field, source, assessment):
+    if field == "relevance":
+        return str(getattr(assessment,"relevance_label","") or "") if assessment else ""
     if field in ("platform","content_type","author_name","observed_handle",
                  "published_at","canonical_url","text_content","language"):
         return str(getattr(source,field,"") or "")
@@ -244,8 +252,22 @@ def full_projection(db,campaign_id,result_id,assessment,source):
     """Current effective audit-only fields plus per-field provenance and history."""
     baseline={field:_baseline(field,source,assessment) for field in FIELDS}
     data={field:{"original":value,"effective":value,"basis":"ORIGINAL_SAVED",
-                 "verification":"UNVERIFIED","event_id":0,"evidence_url":"","mode":"ORIGINAL"}
+                 "verification":"UNVERIFIED","event_id":0,"evidence_url":"","mode":"ORIGINAL",
+                 "correction_basis":""}
           for field,value in baseline.items()}
+    if campaign_id==QA_ID and assessment is not None and "relevance" in data:
+        from .officer_sentiment import OfficerSentimentCorrection
+        sentiment=(db.query(OfficerSentimentCorrection)
+                   .filter_by(campaign_id=campaign_id,result_id=result_id)
+                   .order_by(OfficerSentimentCorrection.id.desc()).first())
+        legacy=qa_projection(db,campaign_id,result_id,assessment,sentiment,source)
+        data["relevance"].update({
+            "effective":legacy["effective_relevance"],
+            "basis":legacy["relevance_basis"],
+            "verification":"QA_OFFICER_OVERRIDE" if legacy["relevance_basis"]=="QA_OFFICER_OVERRIDE" else "UNVERIFIED",
+            "event_id":legacy.get("qa_relevance_event",0),
+            "mode":"CORRECTED" if legacy["relevance_basis"]=="QA_OFFICER_OVERRIDE" else "ORIGINAL",
+        })
     out={"revision":0,"fields":data,"history":[],"stale":False,
          "secondary_review_required":False,
          "secondary_review":{"status":"NOT_REQUIRED","reviewer_id":None,"reason":None}}
@@ -277,7 +299,8 @@ def full_projection(db,campaign_id,result_id,assessment,source):
                     "effective":patch.get("value",""),"basis":"QA_OFFICER_ENRICHMENT",
                     "verification":patch.get("verification","UNVERIFIED"),
                     "event_id":event.id,"evidence_url":patch.get("evidence_url",""),
-                     "mode":patch.get("mode","CORRECTED"),
+                    "mode":patch.get("mode","CORRECTED"),
+                    "correction_basis":patch.get("correction_basis",""),
                 })
         out["history"].append({
             "revision":event.id,"actor_id":event.actor_id,"at":event.occurred_at,
@@ -324,7 +347,6 @@ def full_review(campaign_id:int,result_id:int,user:User=Depends(current_user),db
     from .access import has
     distinct_reviewer=independent_reviewer(p["history"],SENSITIVE,user.id)
     review_values={**p["fields"],
-                   "relevance":{"effective":str(getattr(a,"relevance_label","") or "")},
                    "sentiment":{"effective":str(getattr(a,"sentiment","") or "")}}
     tasks=missing_tasks(review_values,
          relevance=getattr(a,"relevance_label","") if a else "",
@@ -380,6 +402,14 @@ def save_full_review(campaign_id:int,result_id:int,body:FullReviewBatch,
     old=full_projection(db,campaign_id,result_id,a,source)
     if old["stale"] or old["revision"]!=body.expected_revision:
         raise HTTPException(409,"Field changes conflict with another review; refresh")
+    if any(entry.field.strip()=="relevance" for entry in body.fields):
+        from .officer_sentiment import OfficerSentimentCorrection
+        sentiment=(db.query(OfficerSentimentCorrection)
+                   .filter_by(campaign_id=campaign_id,result_id=result_id)
+                   .order_by(OfficerSentimentCorrection.id.desc()).first())
+        legacy=qa_projection(db,campaign_id,result_id,a,sentiment,source)
+        if body.expected_relevance_revision is None or legacy["relevance_revision"]!=body.expected_relevance_revision:
+            raise HTTPException(409,"Election relevance changed; refresh before saving")
     if len(body.reason.strip())<10:
         raise HTTPException(422,"Review reason must contain at least 10 non-padding characters")
     patches=[];seen=set()
@@ -402,20 +432,29 @@ def save_full_review(campaign_id:int,result_id:int,body:FullReviewBatch,
                 raise HTTPException(403,"Only absent source values may be supplemented by officers")
         if entry.mode not in REASONS or entry.verification not in VERIFICATIONS:
             raise HTTPException(422,"Invalid correction mode or verification status")
+        correction_basis=entry.correction_basis.strip().upper()
+        if correction_basis and correction_basis not in CORRECTION_BASES:
+            raise HTTPException(422,"Unsupported correction basis")
         if entry.mode=="UNAVAILABLE" and entry.verification=="SOURCE_CONFIRMED":
             raise HTTPException(422,"Unavailable information cannot be source-confirmed")
         new="" if entry.mode=="UNAVAILABLE" else _value(field,entry.value)
         url=_safe_url(entry.evidence_url)
         if entry.verification=="SOURCE_CONFIRMED" and not url:
             raise HTTPException(422,"Source-confirmed fields require a supporting reference")
-        if old["fields"][field]["effective"]==new and not (
-            entry.mode=="UNAVAILABLE"
-            and not new and old["fields"][field].get("mode")!="UNAVAILABLE"):
+        same_value=old["fields"][field]["effective"]==new
+        same_metadata=(old["fields"][field].get("verification","UNVERIFIED")==entry.verification
+                       and old["fields"][field].get("mode","ORIGINAL")==entry.mode
+                       and old["fields"][field].get("evidence_url","")==url
+                       and old["fields"][field].get("correction_basis","")==correction_basis)
+        if same_value and same_metadata and not (
+            entry.mode=="UNAVAILABLE" and not new
+            and old["fields"][field].get("mode")!="UNAVAILABLE"):
             raise HTTPException(422,f"No change to {field}")
         patches.append({
             "field":field,"value":new,"previous":old["fields"][field]["effective"],
             "mode":entry.mode,"verification":entry.verification,
             "evidence_url":url,"field_reason":entry.field_reason.strip(),
+            "correction_basis":correction_basis,
             "high_impact":field in SENSITIVE,
         })
     event=AuditEvent(

@@ -30,3 +30,6 @@ No new worker or migration. Existing worker may use persisted officer preference
 
 ## Release correction (194.8)
 The approved-policy worker integration remains gated. Fixed the scheduler query syntax that prevented 194.7 from compiling. No policy approval, storage provisioning, shared credit ledger or provider execution occurred.
+
+## Superseding architecture lock — 2 December 2026
+See [DEV1-LOCKED-SOCIAL-LISTENING-WATCHLIST.md](DEV1-LOCKED-SOCIAL-LISTENING-WATCHLIST.md). Dedicated candidate-focused Projects use the existing Social Listening collection engine and authorization. No independent related-post paid worker, preview or dispatch is reinstated. The Watchlist account-only schedule remains separate. Candidate Project scheduling is not automatically enabled by linkage or alias sync.

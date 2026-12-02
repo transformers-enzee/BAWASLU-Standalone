@@ -1,5 +1,5 @@
 # D1.2 — Consolidated personal Render acceptance
-Use one release after all same-commit CI gates and image publication pass. Check running version before testing. Do not use shared staging or activate historical collection.
+Authoritative scope: [locked Social Listening and Watchlist architecture](../architecture/DEV1-LOCKED-SOCIAL-LISTENING-WATCHLIST.md), 2 December 2026. Use one release after all same-commit CI gates and image publication pass. Check running version before testing. Do not use shared staging or activate historical collection.
 | ID | Check | Method | Expected |
 |---|---|---|---|
 | D12-01 | Independent navigation | Manual, free | Projects and Watchlist are separate; no project prerequisite |
@@ -13,4 +13,8 @@ Use one release after all same-commit CI gates and image publication pass. Check
 | D12-09 | Official reference data | Pending curation | Reviewed exact contest references supplied; no fabricated or unverified ballot attribution |
 | D12-10 | Persisted officer account schedule and recurring account dispatch | Pending coordination | Approved storage, atomic account claim and authorized spending. No paid related dispatcher; related policy replaced with saved-evidence filtering. |
 | D12-11 | AI accuracy | Deferred D1.7 | Independently labelled combined benchmark, not inferred from fixtures |
+| D12-12 | Candidate Monitoring Project association | Pending implementation | Optional explicit draft/create/link, one equivalent active association per canonical candidate and authorized scope; no provider call, no ordinary Project converted silently |
+| D12-13 | Registry-owned Project keywords | Pending implementation | Approved names and aliases generate OR retrieval terms; additions/removals sync future plans, stale revisions block paid dispatch, historical evidence preserved |
+| D12-14 | Unified collection and cost boundary | Pending implementation | Candidate Project uses existing Social Listening engine, authorized estimates and recovery; duplicate equivalent collection prevented where compatible; related feed still reads all authorized evidence at zero additional collection cost |
+| D12-15 | Candidate Project lifecycle and coverage | Pending implementation | Pause/inactive stops future dedicated collection, distinct from account policy; status and coverage truthful; no automatic paid crawl on registration, linking or alias updates |
 No free smoke test requires creation of live records. If existing authorized test evidence is missing, report not testable, do not create or crawl without approval. Record passed/blocked/not applicable per item. Do not PR until functional scope reviewed and blockers resolved or explicitly deferred. 

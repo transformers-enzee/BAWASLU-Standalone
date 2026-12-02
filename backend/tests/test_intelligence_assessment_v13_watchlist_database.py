@@ -442,3 +442,25 @@ class IndependentDatabaseTests(unittest.TestCase):
             grant.status='Active';self.db.commit()
             self.action('saveWatchlistPolicyDraft',{**payload,'expected_revision':1},p=principal)
             self.assertIsNone(effective_policy(self.db,self.w,self.a)['interval'])
+
+    def test_dev1_approved_worker_never_uses_legacy_global_policy(self):
+        import os
+        from app.watchlist_auto import approved_worker_configured,recurring_policy
+        from app.dev1_startup import start_approved_account_worker
+        config={'BAWASLU_DEV1_APPROVED_ACCOUNT_WORKER_ENABLED':'true','BAWASLU_DEV1_WATCHLIST_POLICY_ENABLED':'true',
+                'BAWASLU_WATCHLIST_AUTO_FETCH_ENABLED':'true','BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET':'10',
+                'SOCIALCRAWL_API_KEY':'fixture-only','BAWASLU_DEV1_WATCHLIST_APPROVED_POLICIES':'{}',
+                'BAWASLU_WATCHLIST_RECURRING_CAMPAIGNS':''}
+        with patch.dict(os.environ,config),patch('threading.Thread') as thread:
+            self.assertFalse(approved_worker_configured())
+            self.assertFalse(start_approved_account_worker())
+            self.assertIsNone(recurring_policy(self.db,self.w,self.a,approved_only=True)['interval'])
+            thread.assert_not_called()
+            os.environ['BAWASLU_DEV1_WATCHLIST_APPROVED_POLICIES']='{"1":{"revision":1,"accounts":{"1":"instagram:example"}}}'
+            self.assertTrue(approved_worker_configured())
+            self.assertIsNone(recurring_policy(self.db,self.w,self.a,approved_only=True)['interval'])
+            self.assertTrue(start_approved_account_worker())
+            thread.return_value.start.assert_called_once()
+            os.environ['BAWASLU_WATCHLIST_RECURRING_CAMPAIGNS']='{"1":1}'
+            self.assertFalse(approved_worker_configured())
+            self.assertIsNone(recurring_policy(self.db,self.w,self.a,approved_only=True)['interval'])

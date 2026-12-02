@@ -57,6 +57,26 @@ def effective_policy(db,watch,account=None):
             'source':'ADMINISTRATOR_PER_PERSON' if os.getenv('BAWASLU_WATCHLIST_CANDIDATE_INTERVALS') else 'ADMINISTRATOR_GLOBAL',
             'account_ids':None}
 
+def approved_worker_configured():
+    # Separate from legacy global worker; never infer approval from an enabled flag.
+    if os.getenv('BAWASLU_DEV1_APPROVED_ACCOUNT_WORKER_ENABLED','false').lower()!='true':return False
+    if os.getenv('BAWASLU_DEV1_WATCHLIST_POLICY_ENABLED','false').lower()!='true':return False
+    if not auto_enabled() or daily_budget()<RESERVED_CREDITS or not os.getenv('SOCIALCRAWL_API_KEY'):return False
+    # Candidate Listening Project bindings are not part of this account-only pilot.
+    if os.getenv('BAWASLU_WATCHLIST_RECURRING_CAMPAIGNS','').strip():return False
+    try:approvals=json.loads(os.getenv('BAWASLU_DEV1_WATCHLIST_APPROVED_POLICIES',''))
+    except (ValueError,TypeError):return False
+    return isinstance(approvals,dict) and bool(approvals)
+
+def recurring_policy(db,watch,account=None,approved_only=False):
+    if approved_only:
+        blocked={'interval':None,'source':'PERSISTED_POLICY_BLOCKED','account_ids':[]}
+        if not approved_worker_configured():return blocked
+        from .watchlist_review_v13 import approved_account_policy
+        policy=approved_account_policy(db,watch,account)
+        return policy if policy and policy.get('source')=='APPROVED_PERSISTED_POLICY' else blocked
+    return effective_policy(db,watch,account)
+
 def readiness():
     return {'enabled':auto_enabled() and daily_budget()>=RESERVED_CREDITS and bool(os.getenv('SOCIALCRAWL_API_KEY')),
             'feature_enabled':auto_enabled(),
@@ -97,8 +117,12 @@ def identity(account):
     if supplied and supplied.casefold()!=url_handle.casefold():return platform,''
     return platform,url_handle.casefold()
 
-def ensure_rows(db):
+def ensure_rows(db,approved_only=False):
     for account in db.query(SourceAccount).all():
+        if approved_only:
+            watch=db.get(WatchlistItem,account.watchlist_id)
+            policy=recurring_policy(db,watch,account,approved_only=True)
+            if policy['interval'] is None:continue
         if db.get(WatchlistAccountSync,account.id) is None:
             db.add(WatchlistAccountSync(account_id=account.id,state='PENDING',
                                          next_check_at=datetime.utcnow()))
@@ -209,7 +233,7 @@ def manual_dispatch_allowed(db,context,watch,account,campaign_id=None):
         if not campaign or not allowed(actor,campaign) or not same_collection_scope(account,watch,campaign):return False
     return context==manual_dispatch_snapshot(actor,watch,account,campaign_id)
 
-def _claim(db,account_id,manual=False,recovery_run_id=None,campaign_id=None,dispatch_context=None):
+def _claim(db,account_id,manual=False,recovery_run_id=None,campaign_id=None,dispatch_context=None,approved_only=False):
     now=datetime.utcnow()
     ready=readiness()
     if not (ready['manual_fetch_available'] if manual else ready['enabled']):return False
@@ -222,7 +246,8 @@ def _claim(db,account_id,manual=False,recovery_run_id=None,campaign_id=None,disp
     if not row or not account or not watch or watch.status!='Active':db.rollback();return False
     if dispatch_context is not None and (not manual or not manual_dispatch_allowed(db,dispatch_context,watch,account,campaign_id)):
         db.rollback();return False
-    interval=effective_policy(db,watch,account)['interval']
+    interval=recurring_policy(db,watch,account,approved_only=approved_only)['interval']
+    if approved_only and (manual or campaign_id is not None or interval is None):db.rollback();return False
     if row.state=='RUNNING':
         if row.started_at and row.started_at>now-timedelta(minutes=10):
             db.rollback();return False
@@ -262,7 +287,7 @@ def _claim(db,account_id,manual=False,recovery_run_id=None,campaign_id=None,disp
     row.state='RUNNING';row.started_at=now;row.last_error=''
     db.commit();return True
 
-def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_run_id=None,dispatch_context=None):
+def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_run_id=None,dispatch_context=None,approved_only=False):
     """Run one idempotent, capped first-page sync; injected client permits offline tests."""
     db=SessionLocal()
     try:
@@ -272,7 +297,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             account=db.get(SourceAccount,account_id)
             recovery=continuation_for(db,account,db.get(WatchlistAccountSync,account_id),campaign_id) if account else None
             if not recovery or str(recovery['run_id'])!=str(recovery_run_id):return {'status':'SKIPPED'}
-        if not _claim(db,account_id,manual=manual,recovery_run_id=recovery_run_id,campaign_id=campaign_id,dispatch_context=dispatch_context):return {'status':'SKIPPED'}
+        if not _claim(db,account_id,manual=manual,recovery_run_id=recovery_run_id,campaign_id=campaign_id,dispatch_context=dispatch_context,approved_only=approved_only):return {'status':'SKIPPED'}
         account=db.get(SourceAccount,account_id)
         watch=db.get(WatchlistItem,account.watchlist_id)
         platform,handle=identity(account)
@@ -315,7 +340,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             # A changed or revoked policy must not trigger a billable submission.
             if not manual:
                 db.refresh(watch);db.refresh(account)
-                if effective_policy(db,watch,account)['interval'] is None or watch.status!='Active':
+                if recurring_policy(db,watch,account,approved_only=approved_only)['interval'] is None or watch.status!='Active':
                     raise PermissionError('Recurring account authorization changed before submission')
             provider_attempted=True
             if recovery:
@@ -542,13 +567,14 @@ def initial_collection_once(account_id,campaign_id):
         db.close()
     return sync_account(int(account_id),campaign_id=int(campaign_id),manual=True)
 
-def run_due_cycle():
+def run_due_cycle(approved_only=False):
+    if approved_only and not approved_worker_configured():return
     try:bindings=recurring_bindings(os.getenv('BAWASLU_WATCHLIST_RECURRING_CAMPAIGNS',''))
     except ValueError:
         LOG.error('Invalid recurring candidate project bindings; collection cycle skipped');return
     db=SessionLocal()
     try:
-        ensure_rows(db)
+        ensure_rows(db,approved_only=approved_only)
         now=datetime.utcnow()
         due=[]
         rows=(db.query(WatchlistAccountSync.account_id,WatchlistItem.id,WatchlistAccountSync.last_checked_at,WatchlistAccountSync.state)
@@ -564,10 +590,13 @@ def run_due_cycle():
         # Reuse policy decisions per candidate within this cycle; claim checks again.
         policies={}
         for account_id,candidate_id,checked,state in rows:
+            if approved_only:
+                account=db.get(SourceAccount,account_id)
+                if recurring_policy(db,db.get(WatchlistItem,candidate_id),account,approved_only=True)['interval'] is None:continue
             if state=='RUNNING':due.append(account_id)
             else:
                 if candidate_id not in policies:
-                    policies[candidate_id]=effective_policy(db,db.get(WatchlistItem,candidate_id))
+                    policies[candidate_id]=recurring_policy(db,db.get(WatchlistItem,candidate_id),approved_only=approved_only)
                 policy=policies[candidate_id];interval=policy['interval']
                 if interval is None or (policy['account_ids'] is not None and str(account_id) not in policy['account_ids']):continue
                 if checked is None or checked+timedelta(minutes=interval)<=now:due.append(account_id)
@@ -575,6 +604,7 @@ def run_due_cycle():
     finally:db.close()
     for account_id in due:
         try:
-            if account_id in bindings:sync_account(account_id,campaign_id=bindings[account_id])
+            if approved_only:sync_account(account_id,approved_only=True)
+            elif account_id in bindings:sync_account(account_id,campaign_id=bindings[account_id])
             else:sync_account(account_id)
         except Exception:LOG.exception('Uncaught watchlist sync failure')

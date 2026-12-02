@@ -85,7 +85,7 @@ def load_independent_watchlist_evidence(db,actor,watchlist_id,result_id):
     capture_digest=hashlib.sha256(canonical_json(snapshot).encode()).hexdigest()
     scope={'kind':'WATCHLIST','name':watch.name,'aliases':names_for(watch),
            'capture_snapshot_digest':capture_digest,'capture_text_truncated':len(item.text_content)>5000,
-           'capture_relation':role,
+           'capture_relation':role,'tracked_candidate_id':'candidate:'+str(watch.id),
            'candidate_scope':list(scope_key(watch)),'original_collection_scope':original_scope,
            'objective':'Determine whether the source actually refers to the tracked individual. A normalized nickname alone is a discovery hint; distinguish other people, unrelated uses and insufficient context. Do not presume identity or involvement.'}
     return Evidence(str(item.id),item.text_content[:5000],'CANDIDATE_TRACKING',monitoring_context=scope),resolver,channel

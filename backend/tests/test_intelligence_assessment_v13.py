@@ -70,6 +70,39 @@ class AssessmentCoreTests(unittest.TestCase):
         self.assertEqual(result['screening'],POTENTIAL)
         self.assertIn('ASSESSOR_DISAGREEMENT',result['review_reasons'])
 
+    def test_registered_activity_profile_selects_one_call_but_risk_still_escalates(self):
+        from app.candidate_identity_v13 import CandidateResolver
+        body='Example Person attended a public meeting.'
+        resolver=CandidateResolver([{'id':'candidate:1','name':'Example Person','aliases':[],
+           'channels':[{'account_id':'10','platform':'instagram','handle':'example','registered':True}]}])
+        channel={'account_id':'10','platform':'instagram','handle':'example','evidence_link_verified':True}
+        scope={'kind':'WATCHLIST','name':'Example Person','capture_relation':'OWN_POST','tracked_candidate_id':'candidate:1'}
+        e=Evidence('activity-fixture',body,'CANDIDATE_TRACKING',monitoring_context=scope)
+        calls=[]
+        def provider(model,messages):
+            calls.append(messages)
+            return {**response(), 'relevance':{'label':'RELEVANT','quote':body,'reason':'fixture'},
+                    'candidate_references':[{'mention':'Example Person','quote':body,'relationship':'ACTIVITY_PARTICIPANT'}],
+                    'activities':[{'mention':'Example Person','quote':body,'activity_type':'MEETING','activity_quote':'attended a public meeting'}],
+                    'sentiment':{'label':'POSITIVE','quote':body}}
+        out=assess(e,model='fixture',provider=provider,sample_percent=0,candidate_resolver=resolver,channel=channel)
+        self.assertEqual(len(calls),1)
+        self.assertEqual(out['assessment_profile'],'REGISTERED_ACCOUNT_ACTIVITY')
+        self.assertEqual(out['verification_status'],'NOT_SELECTED')
+        self.assertFalse(out['sentiment']['public_sentiment_eligible'])
+        self.assertEqual(out['relevance']['monitoring_retention'],'REGISTERED_ACCOUNT_RETAIN_ALL')
+        self.assertFalse(out['publication_authorized'])
+        calls.clear()
+        out=assess(e,model='fixture',provider=provider,sample_percent=0,candidate_resolver=resolver)
+        self.assertEqual(len(calls),2)
+        self.assertEqual(out['assessment_profile'],'THIRD_PARTY_COMPREHENSIVE')
+        calls.clear()
+        def risky(model,messages):
+            return {**provider(model,messages),'screening':POTENTIAL,'evidence_quote':body}
+        out=assess(e,model='fixture',provider=risky,sample_percent=0,candidate_resolver=resolver,channel=channel)
+        self.assertEqual(len(calls),2)
+        self.assertEqual(out['screening'],POTENTIAL)
+
     def test_ambiguous_requires_review_even_if_verifier_negative(self):
         result, _ = self.run_case(response(UNKNOWN), response())
         self.assertEqual(result["screening"], UNKNOWN)

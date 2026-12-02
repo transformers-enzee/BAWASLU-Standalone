@@ -69,7 +69,7 @@ def preview_current_links(projections):
                           'assessment_revisions':[p['revision'],q['revision']],
                           'independent_corroboration_established':False})
     for p,a in rows:
-        if a.get('verification_status')!='COMPLETE':continue
+        if a.get('verification_status') not in ('COMPLETE','NOT_SELECTED'):continue
         context=a.get('incident_context') or {}
         # An incident's location/date must not be silently assigned to a
         # separate candidate activity. Return individual source observations.

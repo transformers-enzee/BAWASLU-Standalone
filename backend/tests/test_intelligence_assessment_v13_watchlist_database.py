@@ -220,7 +220,7 @@ class IndependentDatabaseTests(unittest.TestCase):
                 self.assertIsNone(payload['candidate_id'])
                 return {'choices':[{'message':{'content':json.dumps({
                     'categories':['ELECTORAL_OPERATIONS'],
-                    'screening':'NO_POTENTIAL_VIOLATION_IDENTIFIED','risk':'LOW','fields':{},
+                    'screening':'NO_POTENTIAL_VIOLATION_IDENTIFIED','risk':'HIGH','fields':{},
                     'relevance':{'label':'RELEVANT','quote':body,'reason':'Registered account fixture'}
                 })}}]}
             args={'watchlist_id':self.w.id,'result_id':source,'revision':1,'model':'fixture','send':fixture}

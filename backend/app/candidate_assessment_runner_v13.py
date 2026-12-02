@@ -92,6 +92,9 @@ def prepare_independent_watchlist_assessment(db,actor,store,*,watchlist_id,resul
             'previous_run_id':None,'paid_provider_called':False,
             'publication_authorized':False,'dispatch_authorized':False,
             'capture_text_truncated':bool(evidence.monitoring_context.get('capture_text_truncated'))}
+    from .intelligence_assessment_v13 import source_assessment_profile
+    from .relevance_v13 import normalize_scope
+    result['assessment_profile']=source_assessment_profile(normalize_scope(evidence.monitoring_context),resolver,channel)
     if not row:return result
     result.update(next_revision=None,previous_run_id=row['run_id'])
     if row['state']!='COMPLETE':
@@ -275,7 +278,7 @@ def current_watchlist_handoff(db,actor,store,*,watchlist_id,result_id,model):
     a=saved['shadow']['assessment'];handoff=saved['handoff']
     fields=('source_id','source_digest','provenance','model','prompt_version','verification_status',
             'categories','screening','fields','relevance','candidate_identity','incident_context',
-            'differences','review_reasons','requires_human_review','verification_selection')
+            'differences','review_reasons','requires_human_review','verification_selection','assessment_profile','sentiment')
     return {'contract':'BAWASLU_DEV1_ADVISORY_PROJECTION_V1','state':'ADVISORY_ONLY','available':True,
             'run_id':row['run_id'],'revision':row['revision'],'watchlist_id':str(int(watchlist_id)),
             'assessment':{k:a.get(k) for k in fields},'handoff':handoff,

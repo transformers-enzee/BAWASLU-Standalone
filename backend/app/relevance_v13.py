@@ -11,6 +11,10 @@ def normalize_scope(scope):
     name=scope.get('name')
     if not isinstance(name,str) or not name.strip():raise ValueError('Monitoring subject required')
     out={'kind':kind,'name':name.strip()[:255]}
+    if kind=='WATCHLIST' and scope.get('capture_relation') in ('OWN_POST','THIRD_PARTY_MENTION'):
+        out['capture_relation']=scope['capture_relation']
+        cid=scope.get('tracked_candidate_id')
+        if isinstance(cid,str) and cid.startswith('candidate:') and cid[10:].isdigit():out['tracked_candidate_id']=cid
     for k in ('objective','boolean_query'):
         value=scope.get(k,'')
         if not isinstance(value,str):raise ValueError('Invalid monitoring context')

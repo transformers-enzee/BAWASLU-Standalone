@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useState} from 'react';
 import {base44} from '@/api/base44Client';
 import {useLanguage} from '@/lib/LanguageContext';
+import Gate1RightDrawer from './Gate1RightDrawer';
 
 // Officer workbench has seven primary information areas. Technical fields stay stored
 // but do not appear as routine tasks. Merged areas still edit their original keys.
@@ -108,7 +109,7 @@ const formatGeo=(raw)=>{
 };
 
 
-export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNext,labelHistory,historyBusy,onLoadHistory}){
+export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNext,onPendingChange,labelHistory,historyBusy,onLoadHistory}){
   const {language}=useLanguage();
   const T=(en,id)=>language==='id'?id:en;
   const [view,setView]=useState(null);
@@ -128,11 +129,18 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
+  const [pendingDraft,setPendingDraft]=useState({});
+  const [drawerPanel,setDrawerPanel]=useState('');
+  const [drawerDraft,setDrawerDraft]=useState(null);
+  const [drawerInitial,setDrawerInitial]=useState('');
+  const [savingDraft,setSavingDraft]=useState(false);
 
   useEffect(()=>{
     if(String(campaignId)!=='9'||!detail?.result_id||!detail?.qa_audit_only){setView(null);return}
     let active=true;
     setView(null);setField('');setDraft('');setUnavailable(false);setError('');setNotice('');
+    setPendingDraft({});setDrawerPanel('');setDrawerDraft(null);setDrawerInitial('');
+    onPendingChange?.(false);
     base44.inboxHumanReview.fullReview(campaignId,detail.result_id)
       .then(x=>{if(active)setView(x)})
       .catch(e=>{if(active)setError(e.message||'Unable to load effective values')});
@@ -140,10 +148,11 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
   },[campaignId,detail?.result_id,detail?.assessment_id,detail?.source_integrity_digest,detail?.full_field_revision]);
 
   const data=view?.fields||{};
-  const current=(key)=>key==='relevance'?String(detail?.effective_relevance||''):
+  const rawSaved=(key)=>key==='relevance'?String(data[key]?.effective??detail?.effective_relevance??''):
     key==='sentiment'?String(detail?.effective_sentiment||''):
     String(data[key]?.effective??'');
-  const original=(key)=>key==='relevance'?String(detail?.original_ai_relevance||''):
+  const current=(key)=>String(pendingDraft[key]?.value??rawSaved(key));
+  const original=(key)=>key==='relevance'?String(detail?.original_ai_relevance??data[key]?.original??''):
     key==='sentiment'?String(detail?.ai_sentiment||''):
     String(data[key]?.original??'');
   const availableKeys=useMemo(()=>[...new Set([
@@ -297,16 +306,277 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
     return pretty(raw)||String(raw);
   };
   const compact=(v,n=135)=>v.length>n?v.slice(0,n-1)+'…':v;
+  const PANEL_FIELDS={
+    relevance:['relevance'],
+    information_type:['information_type'],
+    potential_issue:['potential_issue_categories'],
+    actors:['candidate_names','political_parties','organizations'],
+    jurisdiction:['incident_jurisdiction','geographic_context'],
+    narrative:['topic_labels','narrative','public_concerns'],
+    evidence:['evidence_quality','verification_gaps'],
+  };
+  const PANEL_FOR_FIELD={
+    relevance:'relevance',information_type:'information_type',
+    potential_issue_categories:'potential_issue',candidate_names:'actors',
+    political_parties:'actors',organizations:'actors',
+    incident_jurisdiction:'jurisdiction',geographic_context:'jurisdiction',
+    topic_labels:'narrative',narrative:'narrative',public_concerns:'narrative',
+    evidence_quality:'evidence',verification_gaps:'evidence',
+  };
+  const basisLabel=(id)=>REASONS.find(x=>x[0]===id)?.[1]||'Correction basis recorded';
+  const comparable=(raw)=>{
+    const value=decoded(raw);
+    if(value&&typeof value==='object')return JSON.stringify(value);
+    return String(raw??'').trim();
+  };
+  const partyRows=(raw)=>{
+    const value=decoded(raw);
+    const rows=Array.isArray(value)?value:(value&&typeof value==='object'?[value]:[]);
+    if(rows.length)return rows.map(item=>typeof item==='string'?
+      {name:item,role:'Mentioned',notes:''}:{
+        name:String(item?.name||item?.candidate_name||item?.party_name||item?.organization_name||item?.label||item?.title||''),
+        role:String(item?.role||item?.relationship||item?.type||'Mentioned'),
+        notes:String(item?.notes||item?.description||item?.context||''),
+      }).filter(item=>item.name||item.notes);
+    return present(raw)?[{name:pretty(raw),role:'Mentioned',notes:''}]:[];
+  };
+  const jurisdictionParts=(raw)=>{
+    const value=decoded(raw);
+    if(value&&typeof value==='object'&&!Array.isArray(value))return {
+      country:String(value.country||''),province:String(value.province||''),
+      regency_city:String(value.regency_city||value.city||value.regency||''),
+      district:String(value.district||''),specific_location:String(value.specific_location||value.location||value.place||''),
+      notes:String(value.notes||''),
+    };
+    return {country:'',province:'',regency_city:'',district:'',specific_location:String(raw||''),notes:''};
+  };
+  const topicText=(raw)=>{
+    const value=decoded(raw);
+    if(Array.isArray(value))return value.map(item=>typeof item==='string'?item:
+      String(item?.topic||item?.label||item?.name||item?.title||'')).filter(Boolean).join(', ');
+    if(value&&typeof value==='object')return String(value.topic||value.label||value.name||value.title||'');
+    return String(raw||'');
+  };
+  const concernState=(raw)=>{
+    const value=decoded(raw);
+    if(value&&typeof value==='object'&&!Array.isArray(value)&&value.status==='NONE_IDENTIFIED')
+      return {none:true,text:''};
+    if(Array.isArray(value))return {none:false,text:value.map(item=>typeof item==='string'?item:
+      String(item?.label||item?.name||item?.concern||'')).filter(Boolean).join('; ')};
+    if(value&&typeof value==='object')return {none:false,text:String(value.label||value.concern||value.text||'')};
+    return {none:false,text:String(raw||'')};
+  };
+  function beginPanel(panel){
+    if(!canEditBase||!PANEL_FIELDS[panel])return;
+    const fields=PANEL_FIELDS[panel];
+    const first=fields.map(key=>pendingDraft[key]).find(Boolean)||{};
+    const concern=concernState(current('public_concerns'));
+    const next={
+      values:Object.fromEntries(fields.map(key=>[key,current(key)])),
+      basis:first.correction_basis||'SOURCE_MISMATCH',
+      justification:pendingDraft.relevance?.field_reason||'',
+      auditNote:pendingDraft.information_type?.field_reason||'',
+      otherExplanation:first.correction_basis==='OTHER'?(first.field_reason||''):'',
+      supportingReference:first.evidence_url||'',
+      verification:pendingDraft.evidence_quality?.verification||'UNVERIFIED',
+      partyGroups:{
+        candidate_names:partyRows(current('candidate_names')),
+        political_parties:partyRows(current('political_parties')),
+        organizations:partyRows(current('organizations')),
+      },
+      location:jurisdictionParts(current('incident_jurisdiction')),
+      geographicContext:current('geographic_context'),
+      mainIssue:topicText(current('topic_labels')),
+      narrative:current('narrative'),
+      publicConcern:concern.text,
+      noPublicConcern:concern.none,
+      evidenceQuality:current('evidence_quality'),
+      verificationGaps:current('verification_gaps'),
+    };
+    setDrawerPanel(panel);setDrawerDraft(next);setDrawerInitial(JSON.stringify(next));setError('');
+    onPendingChange?.(Object.keys(pendingDraft).length>0);
+  }
+  function changeDrawer(key,value){
+    setDrawerDraft(previous=>({...previous,[key]:value}));
+    onPendingChange?.(true);
+  }
+  function closeDrawer(){
+    if(drawerDraft&&JSON.stringify(drawerDraft)!==drawerInitial&&
+       !window.confirm(T('Discard the changes currently being edited in this panel? Previously staged changes will be kept.',
+         'Buang perubahan yang sedang diedit pada panel ini? Perubahan yang sudah disiapkan tetap disimpan.')))return;
+    setDrawerPanel('');setDrawerDraft(null);setDrawerInitial('');
+    onPendingChange?.(Object.keys(pendingDraft).length>0);
+  }
+  function makePatch(field,value,{basis='',fieldReason='',reference='',verification='UNVERIFIED'}={}){
+    const previous=rawSaved(field);
+    if(comparable(value)===comparable(previous))return null;
+    const reason=String(fieldReason||(
+      basis?('Correction basis: '+basisLabel(basis)):
+      'Officer reviewed and updated '+TITLE(field)+'.')).trim();
+    return {
+      field,value:String(value),mode:present(previous)?'CORRECTED':'SUPPLEMENTED',
+      verification,evidence_url:String(reference||''),field_reason:reason,
+      correction_basis:basis||'',
+    };
+  }
+  function stagePanel(){
+    if(!drawerDraft||!drawerPanel)return;
+    const d=drawerDraft,fields=PANEL_FIELDS[drawerPanel],patches=[];
+    const add=(field,value,meta={})=>{const patch=makePatch(field,value,meta);if(patch)patches.push(patch)};
+    const support=String(d.supportingReference||'').trim();
+    if(!urlOkay(support)){setError(T('Supporting reference must be a valid public HTTP(S) URL.','Referensi pendukung harus berupa URL HTTP(S) publik yang valid.'));return;}
+    if(d.verification==='SOURCE_CONFIRMED'&&!support){
+      setError(T('A supporting reference is required when marking information source-confirmed.','Referensi pendukung wajib jika informasi ditandai terkonfirmasi sumber.'));return;
+    }
+    if(drawerPanel==='relevance'){
+      const value=String(d.values.relevance||'').trim();
+      if(!OPTIONS.relevance.includes(value)||d.basis===''||String(d.justification||'').trim().length<10){
+        setError(T('Choose election relevance, select a correction basis, and enter a justification of at least 10 characters.',
+          'Pilih relevansi pemilu, dasar koreksi, dan alasan minimal 10 karakter.'));return;
+      }
+      add('relevance',value,{basis:d.basis,fieldReason:d.justification,reference:support});
+    }else if(drawerPanel==='information_type'){
+      const value=String(d.values.information_type||'').trim();
+      if(!INFO_TYPES.some(item=>item[0]===value)||!d.basis||String(d.auditNote||'').trim().length<10){
+        setError(T('Choose an information type, correction basis, and audit note of at least 10 characters.',
+          'Pilih jenis informasi, dasar koreksi, dan catatan audit minimal 10 karakter.'));return;
+      }
+      add('information_type',value,{basis:d.basis,fieldReason:d.auditNote,reference:support});
+    }else if(drawerPanel==='potential_issue'){
+      const value=String(d.values.potential_issue_categories||'').trim();
+      if(!value||!d.basis||(d.basis==='OTHER'&&String(d.otherExplanation||'').trim().length<10)){
+        setError(T('Enter an evidence-supported issue description and correction basis. Explain Other in at least 10 characters.',
+          'Masukkan uraian isu berdasarkan bukti dan dasar koreksi. Jelaskan Lainnya minimal 10 karakter.'));return;
+      }
+      add('potential_issue_categories',value,{basis:d.basis,
+        fieldReason:d.basis==='OTHER'?d.otherExplanation:basisLabel(d.basis),reference:support});
+    }else if(drawerPanel==='actors'){
+      if(!d.basis||(d.basis==='OTHER'&&String(d.otherExplanation||'').trim().length<10)){
+        setError(T('Select a correction basis. Explain Other in at least 10 characters.',
+          'Pilih dasar koreksi. Jelaskan Lainnya minimal 10 karakter.'));return;
+      }
+      for(const key of fields){
+        const rows=(d.partyGroups[key]||[]).map(item=>({
+          name:String(item.name||'').trim(),role:String(item.role||'').trim(),notes:String(item.notes||'').trim(),
+        })).filter(item=>item.name||item.notes);
+        if(rows.some(item=>!item.name||!item.role)){
+          setError(T('Each involved-party entry needs both a name and a role/type.','Setiap pihak terkait harus memiliki nama dan peran/jenis.'));return;
+        }
+        add(key,JSON.stringify(rows),{basis:d.basis,
+          fieldReason:d.basis==='OTHER'?d.otherExplanation:basisLabel(d.basis),reference:support});
+      }
+    }else if(drawerPanel==='jurisdiction'){
+      if(!d.basis||(d.basis==='OTHER'&&String(d.otherExplanation||'').trim().length<10)){
+        setError(T('Select a correction basis. Explain Other in at least 10 characters.',
+          'Pilih dasar koreksi. Jelaskan Lainnya minimal 10 karakter.'));return;
+      }
+      const location={...d.location};
+      const hasLocation=Object.values(location).some(value=>String(value||'').trim());
+      if(hasLocation&&!location.country.trim()){
+        setError(T('Select a country when recording an incident location.','Pilih negara saat mencatat lokasi kejadian.'));return;
+      }
+      if(hasLocation)add('incident_jurisdiction',JSON.stringify(location),{
+        basis:d.basis,fieldReason:d.basis==='OTHER'?d.otherExplanation:basisLabel(d.basis),reference:support});
+      add('geographic_context',String(d.geographicContext||''),{
+        basis:d.basis,fieldReason:d.basis==='OTHER'?d.otherExplanation:basisLabel(d.basis),reference:support});
+      if(!patches.length&&hasLocation===false&&comparable(d.geographicContext)===comparable(rawSaved('geographic_context'))){
+        setError(T('No jurisdiction changes to stage.','Tidak ada perubahan wilayah kejadian untuk disiapkan.'));return;
+      }
+    }else if(drawerPanel==='narrative'){
+      const issue=String(d.mainIssue||'').trim(),narrative=String(d.narrative||'').trim();
+      if(!issue||!narrative||(!d.noPublicConcern&&!String(d.publicConcern||'').trim())){
+        setError(T('Complete Main issue, Narrative, and explicitly identify Public concerns or select No specific public concern identified.',
+          'Lengkapi Isu utama, Narasi, dan tentukan Kekhawatiran publik atau pilih Tidak ada kekhawatiran publik khusus.'));return;
+      }
+      add('topic_labels',JSON.stringify([issue]));
+      add('narrative',narrative);
+      add('public_concerns',d.noPublicConcern?
+        JSON.stringify({status:'NONE_IDENTIFIED',items:[]}):
+        JSON.stringify([{label:String(d.publicConcern).trim()}]));
+    }else if(drawerPanel==='evidence'){
+      const quality=String(d.evidenceQuality||'').trim();
+      if(!OPTIONS.evidence_quality.includes(quality)){
+        setError(T('Select an evidence quality value.','Pilih kualitas bukti.'));return;
+      }
+      add('evidence_quality',quality,{reference:support,verification:d.verification||'UNVERIFIED',
+        fieldReason:'Officer updated evidence status after reviewing the available source.'});
+      add('verification_gaps',String(d.verificationGaps||''),{reference:support,
+        verification:d.verification||'UNVERIFIED',
+        fieldReason:'Officer updated evidence status after reviewing the available source.'});
+    }
+    if(!patches.length){
+      setError(T('No new changes to stage.','Tidak ada perubahan baru untuk disiapkan.'));return;
+    }
+    setPendingDraft(previous=>{
+      const next={...previous};
+      for(const key of fields){
+        const replacement=patches.find(p=>p.field===key);
+        if(replacement)next[key]=replacement;
+        else if(comparable(rawSaved(key))===comparable(d.values?.[key]??rawSaved(key)))delete next[key];
+      }
+      for(const patch of patches)next[patch.field]=patch;
+      return next;
+    });
+    setDrawerPanel('');setDrawerDraft(null);setDrawerInitial('');setError('');
+    onPendingChange?.(true);
+  }
+  async function saveStaged(next=false){
+    const fields=Object.values(pendingDraft);
+    if(!fields.length||savingDraft||!view?.can_edit||view.stale)return;
+    setSavingDraft(true);setError('');setNotice('');
+    try{
+      const result=await base44.inboxHumanReview.saveFullReview(campaignId,detail.result_id,{
+        fields,
+        expected_revision:view.revision,
+        expected_relevance_revision:detail.relevance_revision,
+        expected_assessment_id:detail.assessment_id,
+        expected_source_digest:detail.source_integrity_digest,
+        reason:'Officer saved '+fields.length+' staged Human Review field correction(s).',
+      });
+      setPendingDraft({});onPendingChange?.(false);
+      await reload();
+      setNotice(result.secondary_review_required?
+        T('Draft saved. Significant changes are awaiting independent review; original values remain protected.',
+          'Draf tersimpan. Perubahan penting menunggu pemeriksaan independen; nilai asli tetap terlindungi.'):
+        T('Draft saved. Original provider and AI values remain protected.',
+          'Draf tersimpan. Nilai asli penyedia dan AI tetap terlindungi.'));
+      onSaved?.(next);
+    }catch(e){
+      setError(e.message||T('Unable to save draft. Your staged changes have been kept.','Gagal menyimpan draf. Perubahan yang disiapkan tetap dipertahankan.'));
+    }finally{setSavingDraft(false)}
+  }
+  const pendingCount=Object.keys(pendingDraft).length;
+  const drawerTitle=({
+    relevance:'Election relevance',information_type:'Information type',
+    potential_issue:'Potential election issue',actors:'Involved parties',
+    jurisdiction:'Incident jurisdiction',narrative:'Main issue & narrative',
+    evidence:'Evidence status',
+  })[drawerPanel]||'Edit intelligence value';
+  const updateParty=(key,index,prop,value)=>{
+    const groups={...drawerDraft.partyGroups};
+    const rows=[...(groups[key]||[])];rows[index]={...rows[index],[prop]:value};
+    groups[key]=rows;changeDrawer('partyGroups',groups);
+  };
+  const addParty=(key)=>{
+    const groups={...drawerDraft.partyGroups,[key]:[...(drawerDraft.partyGroups[key]||[]),{name:'',role:'',notes:''}]};
+    changeDrawer('partyGroups',groups);
+  };
+  const removeParty=(key,index)=>{
+    const groups={...drawerDraft.partyGroups,[key]:(drawerDraft.partyGroups[key]||[]).filter((_,i)=>i!==index)};
+    changeDrawer('partyGroups',groups);
+  };
   function row(key,{readOnly=false}={}){
     const value=current(key);
     const effective=display(key,value);
     const flagged=taskKeys.has(key)||hintedKeys.has(key);
-    const editor=field===key;
+    const drawerKey=PANEL_FOR_FIELD[key];
+    const editor=field===key&&!drawerKey;
     const editable=!readOnly&&canEdit(key);
     const emptyLabel=key==='information_type'?
       T('Not classified','Belum diklasifikasi'):
       key==='potential_issue_categories'?T('No issue assessed','Belum ada isu dinilai'):
       T('Not recorded','Belum dicatat');
+    const staged=Boolean(pendingDraft[key]);
     return <div key={key} className={'border-b border-slate-100 py-2.5 space-y-2 '+
       (editor?'rounded-md bg-[#fffafb] px-2 -mx-2':'')}
       data-testid={'gate1-variable-'+key}>
@@ -314,24 +584,29 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
         <div className="min-w-0 flex-1">
           <div className="flex gap-2 items-center flex-wrap">
             <p className="text-xs text-slate-500">{TITLE(key)}</p>
-            {flagged&&<span className="text-[10px] rounded bg-amber-50 text-amber-900 px-1.5 py-0.5">
-              {T('Check','Periksa')}</span>}
+            {flagged&&<span className="text-[10px] rounded bg-amber-50 text-amber-900 px-1.5 py-0.5">{T('Check','Periksa')}</span>}
+            {staged&&<span className="text-[10px] rounded bg-blue-50 text-blue-800 px-1.5 py-0.5">{T('Draft change','Perubahan draf')}</span>}
           </div>
           <p className={'text-sm leading-5 break-words '+(effective?'text-slate-900':'text-slate-400')}
-            data-testid={'gate1-effective-'+key}
-            title={effective||emptyLabel}>{effective?compact(effective,150):emptyLabel}</p>
-          {(data[key]?.basis==='QA_OFFICER_ENRICHMENT'||(key==='relevance'&&detail.relevance_basis==='QA_OFFICER_OVERRIDE')||(key==='sentiment'&&detail.sentiment_basis==='QA_OFFICER_OVERRIDE'))&&<div className="text-[10px] text-slate-500">
-            {T('Officer-adjusted','Disesuaikan petugas')} · {data[key]?.verification||T('QA override','Koreksi QA')}
-            <p>{T('Original value','Nilai asli')}: {compact(display(key,original(key)),150)||T('Not provided','Tidak tersedia')}</p></div>}
-          {key==='potential_issue_categories'&&effective&&<p className="text-xs text-amber-900">{data[key]?.basis==='QA_OFFICER_ENRICHMENT'?T('Officer description — not a standardized issue category or legal finding.','Deskripsi petugas — bukan kategori baku atau temuan hukum.'):T('Preliminary signal — requires human verification; not a legal finding.','Sinyal awal — perlu verifikasi manusia; bukan temuan hukum.')}</p>}
+            data-testid={'gate1-effective-'+key} title={effective||emptyLabel}>
+            {effective?compact(effective,150):emptyLabel}
+          </p>
+          {(data[key]?.basis==='QA_OFFICER_ENRICHMENT'||(key==='relevance'&&detail.relevance_basis==='QA_OFFICER_OVERRIDE')||(key==='sentiment'&&detail.sentiment_basis==='QA_OFFICER_OVERRIDE'))&&
+            <div className="text-[10px] text-slate-500">
+              {T('Officer-adjusted','Disesuaikan petugas')} · {data[key]?.verification||T('QA override','Koreksi QA')}
+              <p>{T('Original value','Nilai asli')}: {compact(display(key,original(key)),150)||T('Not provided','Tidak tersedia')}</p>
+            </div>}
+          {key==='potential_issue_categories'&&effective&&<p className="text-xs text-amber-900">
+            {data[key]?.basis==='QA_OFFICER_ENRICHMENT'?T('Officer description — not a standardized issue category or legal finding.','Deskripsi petugas — bukan kategori baku atau temuan hukum.'):T('Preliminary signal — requires human verification; not a legal finding.','Sinyal awal — perlu verifikasi manusia; bukan temuan hukum.')}
+          </p>}
           {key==='information_type'&&!effective&&infoSuggestion&&<span className="block text-[11px] text-slate-500">
             {T('Suggested from saved context','Saran dari konteks tersimpan')}: {infoLabel(infoSuggestion)}. {T('Preliminary; verify against original evidence before selecting.','Awal; periksa bukti asli sebelum memilih.')}
           </span>}
         </div>
-        {editable&&<button type="button" className="intel-ghost text-xs shrink-0"
-          disabled={busy} data-testid={'gate1-edit-'+key}
-          onClick={()=>editor?cancel():begin(key)}>
-          {editor?T('Close','Tutup'):T('Edit','Ubah')}
+        {editable&&<button type="button" className="intel-ghost text-xs shrink-0" disabled={busy||savingDraft}
+          data-testid={'gate1-edit-'+key}
+          onClick={()=>drawerKey?beginPanel(drawerKey):(editor?cancel():begin(key))}>
+          {drawerKey?T('Edit','Ubah'):editor?T('Close','Tutup'):T('Edit','Ubah')}
         </button>}
       </div>
       {editor&&<div className="border-t border-rose-100 pt-2 space-y-2" data-testid="gate1-inline-editor">
@@ -344,36 +619,23 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
           <select value={draft} onChange={e=>{setDraft(e.target.value);setUnavailable(false)}}
             className={INPUT} data-testid="gate1-inline-value">
             <option value="">{T('Choose value','Pilih nilai')}</option>
-            {OPTIONS[key].map(v=><option key={v} value={v}>
-              {key==='information_type'?infoLabel(v):v.replaceAll('_',' ')}
-            </option>)}
+            {OPTIONS[key].map(v=><option key={v} value={v}>{key==='information_type'?infoLabel(v):v.replaceAll('_',' ')}</option>)}
           </select>
         </label>:key==='incident_date'?
           <label className="block text-xs font-semibold">{T('Incident date','Tanggal kejadian')}
             <input type="date" className={INPUT} value={draft.slice(0,10)}
-              onChange={e=>{setDraft(e.target.value);setUnavailable(false)}}
-              data-testid="gate1-inline-value"/>
+              onChange={e=>{setDraft(e.target.value);setUnavailable(false)}} data-testid="gate1-inline-value"/>
           </label>:
           <label className="block text-xs font-semibold">{T('Effective value','Nilai efektif')}
             <textarea rows={['potential_issue_categories','text_content','narrative'].includes(key)?3:2}
-              className={INPUT} value={draft} disabled={unavailable}
-              data-testid="gate1-inline-value"
+              className={INPUT} value={draft} disabled={unavailable} data-testid="gate1-inline-value"
               placeholder={T('Enter an evidence-supported value','Masukkan nilai berdasarkan bukti')}
               onChange={e=>{setDraft(e.target.value);setUnavailable(false)}}/>
           </label>}
-        {key==='potential_issue_categories'&&<p className="text-xs text-slate-500">
-          {T('A reported issue is not a proven electoral violation.','Isu yang dilaporkan bukan pelanggaran terbukti.')}</p>}
-        {key==='candidate_names'&&<p className="text-xs text-slate-500">
-          {T('Mentioned people are not necessarily candidates or accused parties.',
-            'Nama yang disebut belum tentu kandidat atau pihak terduga.')}</p>}
-        {key==='incident_jurisdiction'&&<p className="text-xs text-slate-500">
-          {T('Use evidence about the event, not the social account location.',
-            'Gunakan bukti lokasi kejadian, bukan lokasi akun.')}</p>}
         {!['relevance','sentiment'].includes(key)&&<details className="text-xs">
           <summary className="cursor-pointer">{T('Value unavailable?','Nilai tidak tersedia?')}</summary>
           <label className="flex items-center gap-2 mt-2">
-            <input type="checkbox" checked={unavailable}
-              onChange={e=>{setUnavailable(e.target.checked);if(e.target.checked)setDraft('')}}/>
+            <input type="checkbox" checked={unavailable} onChange={e=>{setUnavailable(e.target.checked);if(e.target.checked)setDraft('')}}/>
             {T('Mark effective value unavailable','Tandai nilai tidak tersedia')}
           </label>
         </details>}
@@ -382,60 +644,43 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
             {REASONS.filter(([id])=>needsJustification||!['CONTEXT_ERROR','OUTSIDE_SCOPE','FICTION_SATIRE','INSUFFICIENT_EVIDENCE'].includes(id)).map(([id,label])=><option key={id} value={id}>{label}</option>)}
           </select>
         </label>}
-        {(needsJustification||(highImpact&&basis==='OTHER'))&&<> 
-          <label className="block text-xs font-semibold">{T('Officer justification (10+ characters)','Alasan petugas (10+ karakter)')}<textarea rows={2} className={INPUT} data-testid="gate1-officer-justification" aria-describedby={needsJustification?'gate1-officer-justification-help':undefined}
-          value={explanation} onChange={e=>setExplanation(e.target.value)}
-          placeholder={T('Short reason (10+ characters)','Alasan singkat (10+ karakter)')}/></label>
-          {needsJustification&&<p id="gate1-officer-justification-help" className="text-[11px] text-slate-500">{T('Enter at least 10 characters to enable saving.','Masukkan minimal 10 karakter agar dapat menyimpan.')}</p>}
+        {(needsJustification||(highImpact&&basis==='OTHER'))&&<>
+          <label className="block text-xs font-semibold">{T('Officer justification (10+ characters)','Alasan petugas (10+ karakter)')}
+            <textarea rows={2} className={INPUT} value={explanation} onChange={e=>setExplanation(e.target.value)}
+              placeholder={T('Short reason (10+ characters)','Alasan singkat (10+ karakter)')}/>
+          </label>
+          {needsJustification&&<p className="text-[11px] text-slate-500">{T('Enter at least 10 characters to enable saving.','Masukkan minimal 10 karakter agar dapat menyimpan.')}</p>}
         </>}
         <details className="text-xs">
           <summary className="cursor-pointer">{T('Supporting reference (optional)','Referensi pendukung (opsional)')}</summary>
-          <input type="url" className={INPUT} value={evidence} onChange={e=>setEvidence(e.target.value)}
-            placeholder="https://..."/>
-          {evidence&&<label className="flex items-center gap-2 mt-2">
-            <input type="checkbox" checked={sourceVerified}
-              onChange={e=>setSourceVerified(e.target.checked)}/>
-            {T('I checked this reference','Saya memeriksa referensi ini')}
-          </label>}
+          <input type="url" className={INPUT} value={evidence} onChange={e=>setEvidence(e.target.value)} placeholder="https://..."/>
         </details>
         <div className="flex gap-2 flex-wrap">
-          <button type="button" className="intel-ghost text-xs disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:hover:bg-transparent"
-            disabled={!canSave} aria-describedby={needsJustification?'gate1-officer-justification-help':undefined} data-testid="gate1-inline-save" onClick={()=>save(false)}>
-            {busy?T('Saving…','Menyimpan…'):T('Save value','Simpan nilai')}</button>
-          {onNext&&<button type="button" className="intel-ghost text-xs disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:hover:bg-transparent"
-            disabled={!canSave} aria-describedby={needsJustification?'gate1-officer-justification-help':undefined} onClick={()=>save(true)}>{T('Save & Next','Simpan & Berikutnya')}</button>}
-          <button type="button" className="intel-ghost text-xs" disabled={busy} onClick={cancel}>
-            {T('Cancel','Batal')}</button>
+          <button type="button" className="intel-ghost text-xs" disabled={!canSave} onClick={()=>save(false)}>{busy?T('Saving…','Menyimpan…'):T('Save value','Simpan nilai')}</button>
+          {onNext&&<button type="button" className="intel-ghost text-xs" disabled={!canSave} onClick={()=>save(true)}>{T('Save & Next','Simpan & Berikutnya')}</button>}
+          <button type="button" className="intel-ghost text-xs" disabled={busy} onClick={cancel}>{T('Cancel','Batal')}</button>
         </div>
-        {highImpact&&<p className="text-xs text-slate-600">
-          {T('Significant changes may require independent review. Original values stay protected.',
-            'Perubahan penting dapat memerlukan pemeriksaan independen. Nilai asli terlindungi.')}</p>}
-        {(String(original(key)).startsWith('[')||String(original(key)).startsWith('{'))&&
-          <details className="text-xs" data-testid="gate1-raw-original">
-            <summary className="cursor-pointer">{T('Full original value','Nilai asli lengkap')}</summary>
-            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all">{original(key)}</pre>
-          </details>}
       </div>}
     </div>;
   }
   function area(group){
-    const expanded=openArea===group.id;
     const values=group.keys.map(k=>display(k,current(k))).filter(Boolean);
     const summary=values.length?compact(values.join(' · '),130):
       T('No applicable value recorded','Belum ada nilai yang relevan');
+    const editable=group.keys.some(key=>canEdit(key));
+    const staged=group.keys.some(key=>Boolean(pendingDraft[key]));
     return <div key={group.id} className="border-b border-slate-100 py-2.5" data-testid={'gate1-area-'+group.id}>
-      <button type="button" className="w-full text-left flex justify-between items-center gap-2"
-        aria-expanded={expanded} onClick={()=>setOpenArea(expanded?'':group.id)}>
-        <span className="min-w-0 flex-1">
+      <div className="w-full text-left flex justify-between items-center gap-2">
+        <button type="button" className="min-w-0 flex-1 text-left" disabled={!editable}
+          onClick={()=>editable?beginPanel(group.id):setOpenArea(group.id)}>
           <span className="block text-xs text-slate-500">{T(group.label,group.indo)}</span>
-          <span className={'block text-sm break-words '+(values.length?'text-slate-900':'text-slate-400')}>
-            {summary}</span>
-        </span>
-        <span className="shrink-0 text-xs text-[#801b24]">{expanded?T('Close','Tutup'):T('View / Edit','Lihat / Ubah')}</span>
-      </button>
-      {expanded&&<div className="pl-3 mt-2 border-l-2 border-slate-100" data-testid={'gate1-area-details-'+group.id}>
-        {group.keys.map(k=>row(k))}
-      </div>}
+          <span className={'block text-sm break-words '+(values.length?'text-slate-900':'text-slate-400')}>{summary}</span>
+          {staged&&<span className="mt-1 inline-block text-[10px] rounded bg-blue-50 text-blue-800 px-1.5 py-0.5">{T('Draft change','Perubahan draf')}</span>}
+        </button>
+        <button type="button" className="shrink-0 text-xs text-[#801b24]" disabled={!editable}
+          onClick={()=>beginPanel(group.id)}>{T('View / Edit','Lihat / Ubah')}</button>
+      </div>
+      {!editable&&openArea===group.id&&<div className="pl-3 mt-2 border-l-2 border-slate-100">{group.keys.map(key=>row(key,{readOnly:true}))}</div>}
     </div>;
   }
 

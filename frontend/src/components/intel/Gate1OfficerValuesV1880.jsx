@@ -369,16 +369,18 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
   function beginPanel(panel){
     if(!canEditBase||!PANEL_FIELDS[panel])return;
     const fields=PANEL_FIELDS[panel];
-    const first=fields.map(key=>pendingDraft[key]).find(Boolean)||{};
+    const first=fields.map(key=>pendingDraft[key]||data[key]).find(Boolean)||{};
+    const latestPatch=(key)=>view?.history?.find(event=>(event.fields||[]).some(patch=>patch.field===key))
+      ?.fields?.find(patch=>patch.field===key)||{};
     const concern=concernState(current('public_concerns'));
     const next={
       values:Object.fromEntries(fields.map(key=>[key,current(key)])),
       basis:first.correction_basis||'SOURCE_MISMATCH',
-      justification:pendingDraft.relevance?.field_reason||'',
-      auditNote:pendingDraft.information_type?.field_reason||'',
+      justification:pendingDraft.relevance?.field_reason||latestPatch('relevance').field_reason||'',
+      auditNote:pendingDraft.information_type?.field_reason||latestPatch('information_type').field_reason||'',
       otherExplanation:first.correction_basis==='OTHER'?(first.field_reason||''):'',
-      supportingReference:first.evidence_url||'',
-      verification:pendingDraft.evidence_quality?.verification||'UNVERIFIED',
+      supportingReference:first.evidence_url||data.evidence_quality?.evidence_url||'',
+      verification:pendingDraft.evidence_quality?.verification||data.evidence_quality?.verification||'UNVERIFIED',
       partyGroups:{
         candidate_names:partyRows(current('candidate_names')),
         political_parties:partyRows(current('political_parties')),

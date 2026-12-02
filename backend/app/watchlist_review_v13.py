@@ -159,7 +159,8 @@ def approved_account_policy(db,w,account=None):
                     and bool(handle) and accounts.get(str(a.id))==platform+':'+handle)
         eligible=[str(a.id) for a in db.query(SourceAccount).filter_by(watchlist_id=w.id).all() if approved(a)]
         if not eligible or (account is not None and str(account.id) not in eligible):return blocked
-        return {'interval':interval,'source':'APPROVED_PERSISTED_POLICY','account_ids':eligible}
+        return {'interval':interval,'source':'APPROVED_PERSISTED_POLICY','account_ids':sorted(eligible),
+                'revision':revision,'actor_id':str(row['actor_id'])}
     except (ValueError,TypeError,KeyError,AttributeError):return blocked
 
 def assessment_scope(w,actor):return f"watchlist:{w.id}:actor:{actor['id']}"

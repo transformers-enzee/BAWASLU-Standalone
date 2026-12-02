@@ -445,7 +445,7 @@ class IndependentDatabaseTests(unittest.TestCase):
         import os
         from app.models import User,AccessGrant
         from app.access import profile
-        from app.watchlist_auto import effective_policy
+        from app.watchlist_auto import effective_policy,account_dispatch_snapshot
         self.provision_review_fixture()
         user=User(email='policy-qa@example.invalid',password_hash='fixture')
         self.db.add(user);self.db.flush()
@@ -459,6 +459,8 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.assertIsNone(effective_policy(self.db,self.w,self.a)['interval'])
             self.action('saveWatchlistPolicyDraft',payload,p=principal)
             self.assertEqual(effective_policy(self.db,self.w,self.a)['interval'],60)
+            original_snapshot=account_dispatch_snapshot(self.db,self.w,self.a)
+            self.assertEqual(original_snapshot['policy']['revision'],1)
             self.assertIsNone(effective_policy(self.db,self.w,self.hidden)['interval'])
             self.a.handle='changed';self.db.commit()
             self.assertIsNone(effective_policy(self.db,self.w,self.a)['interval'])
@@ -468,6 +470,11 @@ class IndependentDatabaseTests(unittest.TestCase):
             grant.status='Active';self.db.commit()
             self.action('saveWatchlistPolicyDraft',{**payload,'expected_revision':1},p=principal)
             self.assertIsNone(effective_policy(self.db,self.w,self.a)['interval'])
+            self.assertIsNone(account_dispatch_snapshot(self.db,self.w,self.a))
+            os.environ['BAWASLU_DEV1_WATCHLIST_APPROVED_POLICIES']=json.dumps({str(self.w.id):{'revision':2,'accounts':{str(self.a.id):'instagram:example'}}})
+            revised_snapshot=account_dispatch_snapshot(self.db,self.w,self.a)
+            self.assertEqual(revised_snapshot['policy']['revision'],2)
+            self.assertNotEqual(original_snapshot,revised_snapshot)
 
     def test_dev1_approved_worker_never_uses_legacy_global_policy(self):
         import os
@@ -650,3 +657,28 @@ class IndependentDatabaseTests(unittest.TestCase):
         with self.assertRaises(PermissionError):batch([first,restricted])
         with self.assertRaises(PermissionError):batch([first],self.actor)
         with self.assertRaises(ValueError):batch([first,str(first)])
+
+
+    def test_sync_bootstrap_is_idempotent_and_preserves_existing_checkpoint(self):
+        from app.watchlist_auto import ensure_sync_row
+        from app.models import WatchlistAccountSync
+        ensure_sync_row(self.db,self.a.id);self.db.commit()
+        state=self.db.get(WatchlistAccountSync,self.a.id)
+        self.assertEqual(state.state,'PENDING')
+        state.state='OUTCOME_UNCERTAIN';state.last_post_id='saved-checkpoint'
+        self.db.commit()
+        ensure_sync_row(self.db,self.a.id);self.db.commit()
+        self.assertEqual(state.state,'OUTCOME_UNCERTAIN')
+        self.assertEqual(state.last_post_id,'saved-checkpoint')
+        self.assertEqual(self.db.query(WatchlistAccountSync).count(),1)
+
+    def test_account_dispatch_snapshot_changes_on_identity_and_scope(self):
+        from app.watchlist_auto import account_dispatch_snapshot
+        first=account_dispatch_snapshot(self.db,self.w,self.a,manual=True)
+        self.assertEqual(first['handle'],'example')
+        self.a.handle='updated';self.a.url='https://instagram.com/updated';self.db.commit()
+        updated=account_dispatch_snapshot(self.db,self.w,self.a,manual=True)
+        self.assertNotEqual(first,updated)
+        self.a.province='Jawa Timur';self.db.commit()
+        self.assertIsNone(account_dispatch_snapshot(self.db,self.w,self.a,manual=True))
+        self.assertIsNone(account_dispatch_snapshot(self.db,None,self.a,manual=True))

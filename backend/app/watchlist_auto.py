@@ -117,15 +117,41 @@ def identity(account):
     if supplied and supplied.casefold()!=url_handle.casefold():return platform,''
     return platform,url_handle.casefold()
 
+def ensure_sync_row(db,account_id):
+    """Idempotent insert; never reset a concurrent claim, receipt or checkpoint."""
+    if db.get(WatchlistAccountSync,account_id) is not None:return
+    dialect=db.get_bind().dialect.name
+    if dialect=='postgresql':
+        from sqlalchemy.dialects.postgresql import insert
+    elif dialect=='sqlite':
+        from sqlalchemy.dialects.sqlite import insert
+    else:
+        raise RuntimeError('Unsupported watchlist synchronization database')
+    db.execute(insert(WatchlistAccountSync).values(account_id=account_id,state='PENDING',
+        next_check_at=datetime.utcnow()).on_conflict_do_nothing(index_elements=['account_id']))
+
+
 def ensure_rows(db,approved_only=False):
-    for account in db.query(SourceAccount).all():
+    query=db.query(SourceAccount)
+    if approved_only:
+        if not approved_worker_configured():return
+        # Restrict bootstrapping to explicitly selected account IDs; actual
+        # policy, actor, scope and account identity are still validated below.
+        approvals=json.loads(os.getenv('BAWASLU_DEV1_WATCHLIST_APPROVED_POLICIES','{}'))
+        ids=set()
+        for entry in approvals.values():
+            if not isinstance(entry,dict) or not isinstance(entry.get('accounts'),dict):continue
+            for key in entry['accounts']:
+                if isinstance(key,str) and key.isascii() and key.isdigit() and len(key)<=10 and 1<=int(key)<=2147483647:
+                    ids.add(int(key))
+        if not ids:return
+        query=query.filter(SourceAccount.id.in_(sorted(ids)))
+    for account in query.yield_per(100):
         if approved_only:
             watch=db.get(WatchlistItem,account.watchlist_id)
             policy=recurring_policy(db,watch,account,approved_only=True)
             if policy['interval'] is None:continue
-        if db.get(WatchlistAccountSync,account.id) is None:
-            db.add(WatchlistAccountSync(account_id=account.id,state='PENDING',
-                                         next_check_at=datetime.utcnow()))
+        ensure_sync_row(db,account.id)
     db.commit()
 
 def continuation_for(db,account,state,campaign_id=None):
@@ -239,6 +265,19 @@ def manual_dispatch_allowed(db,context,watch,account,campaign_id=None):
         if not campaign or not allowed(actor,campaign) or not same_collection_scope(account,watch,campaign):return False
     return context==manual_dispatch_snapshot(actor,watch,account,campaign_id)
 
+def account_dispatch_snapshot(db,watch,account,*,manual=False,approved_only=False):
+    """Identity and exact recurring authorization used by a pending request."""
+    if not watch or not account or watch.status!='Active' or account.watchlist_id!=watch.id:
+        return None
+    platform,handle=identity(account)
+    if not handle or scope_key(account)!=scope_key(watch):return None
+    policy=None if manual else recurring_policy(db,watch,account,approved_only=approved_only)
+    if not manual and policy['interval'] is None:return None
+    return {'watchlist_id':str(watch.id),'account_id':str(account.id),'platform':platform,
+            'handle':handle,'url':account.url,'scope':list(scope_key(watch)),
+            'policy':policy}
+
+
 def _claim(db,account_id,manual=False,recovery_run_id=None,campaign_id=None,dispatch_context=None,approved_only=False):
     now=datetime.utcnow()
     ready=readiness()
@@ -324,6 +363,12 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             state.state='ERROR';state.started_at=None;state.next_check_at=None
             state.last_error='Queued account authorization or registered identity changed before dispatch'
             db.commit();return {'status':'BLOCKED','reason':'Authorization or account identity changed','credits_used':0}
+        snapshot=account_dispatch_snapshot(db,watch,account,manual=manual,approved_only=approved_only)
+        if snapshot is None:
+            state=db.get(WatchlistAccountSync,account_id)
+            state.state='ERROR';state.started_at=None;state.next_check_at=None
+            state.last_error='Account identity or collection authorization changed before dispatch'
+            db.commit();return {'status':'BLOCKED','reason':state.last_error,'credits_used':0}
         query={'watchlist_id':watch.id,'account_id':account.id,'platform':platform,
                'handle':handle,'province':account.province or '','regency_city':account.regency_city or '',
                'campaign_id':campaign_id,'manual':bool(manual),'continuation_of':recovery_run_id,
@@ -347,10 +392,17 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             db.commit()
             # Recheck current account policy after committing the durable claim.
             # A changed or revoked policy must not trigger a billable submission.
-            if not manual:
-                db.refresh(watch);db.refresh(account)
-                if recurring_policy(db,watch,account,approved_only=approved_only)['interval'] is None or watch.status!='Active':
-                    raise PermissionError('Recurring account authorization changed before submission')
+            db.expire_all()
+            account=db.get(SourceAccount,account_id)
+            watch=db.get(WatchlistItem,account.watchlist_id) if account else None
+            if account_dispatch_snapshot(db,watch,account,manual=manual,approved_only=approved_only)!=snapshot:
+                raise PermissionError('Registered account or collection authorization changed before submission')
+            if dispatch_context is not None and not manual_dispatch_allowed(db,dispatch_context,watch,account,campaign_id):
+                raise PermissionError('Manual account authorization changed before submission')
+            if campaign_id is not None:
+                campaign=db.get(MonitoringCampaign,int(campaign_id))
+                if not same_collection_scope(account,watch,campaign):
+                    raise PermissionError('Campaign scope changed before submission')
             # Account fetches are independent of candidate-linked keyword plans.
             # Recheck after durable claim and before any external submission.
             from .candidate_project_compat_v13 import reject_linked_project
@@ -573,8 +625,8 @@ def initial_collection_once(account_id,campaign_id):
         from .candidate_project_compat_v13 import linked_project_exists
         if linked_project_exists(db,campaign_id):return {'status':'BLOCKED','reason':'Candidate Listening and account collection are independent'}
         if state is None:
-            state=WatchlistAccountSync(account_id=account.id,state='PENDING')
-            db.add(state);db.commit()
+            ensure_sync_row(db,account.id);db.commit()
+            state=db.get(WatchlistAccountSync,account.id)
         if state.state!='PENDING' or state.last_checked_at or state.started_at:
             return {'status':'SKIPPED','reason':'Already checked or in progress'}
         existing=db.query(WatchlistAccountEvidence.result_id).filter(

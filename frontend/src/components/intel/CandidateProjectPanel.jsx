@@ -6,11 +6,23 @@ import {base44} from '@/api/base44Client';
 import CampaignPanel from '@/components/intel/CampaignPanel';
 
 const message=e=>e?.response?.data?.detail||e?.response?.data?.error||e.message||'Request failed';
+const platformNames={'twitter-ai-search':'X',twitter:'X',online_news:'Online news',instagram:'Instagram',facebook:'Facebook',youtube:'YouTube',tiktok:'TikTok',threads:'Threads',reddit:'Reddit'};
+function CoverageForm({project,supported,onSave,onCancel,busy}){
+ const [platforms,setPlatforms]=useState(project.platforms||[]),[from,setFrom]=useState(project.date_from||''),[to,setTo]=useState(project.date_to||''),[language,setLanguage]=useState(project.language||'');
+ const invalid=!platforms.length||(from&&to&&from>to);
+ return <form className="space-y-3 rounded-lg border bg-slate-50 p-3" onSubmit={e=>{e.preventDefault();if(!invalid&&!busy)onSave({platforms,language,date_from:from,date_to:to});}} aria-label="Candidate Listening coverage">
+  <p className="text-sm font-semibold">Collection coverage</p><fieldset><legend className="text-sm">Platforms</legend><div className="mt-2 flex flex-wrap gap-2">{supported.map(x=><label key={x} className="flex items-center gap-2 rounded border bg-white px-3 py-2 text-sm"><input type="checkbox" checked={platforms.includes(x)} disabled={busy} onChange={e=>setPlatforms(v=>e.target.checked?[...v,x]:v.filter(y=>y!==x))}/>{platformNames[x]||x}</label>)}</div></fieldset>
+  <div className="grid gap-2 sm:grid-cols-2"><label className="text-sm">From (optional)<input className="intel-input mt-1 w-full" type="date" value={from} disabled={busy} onChange={e=>setFrom(e.target.value)}/></label><label className="text-sm">To (optional)<input className="intel-input mt-1 w-full" type="date" value={to} disabled={busy} onChange={e=>setTo(e.target.value)}/></label></div>
+  <label className="block text-sm">Language<select className="intel-input mt-1 w-full" value={language} disabled={busy} onChange={e=>setLanguage(e.target.value)}><option value="">All languages</option><option value="id">Indonesian</option><option value="en">English</option><option value="ms">Malay</option></select></label>
+  {invalid&&<p className="text-xs text-red-700">Choose at least one platform and a valid date range.</p>}<p className="text-xs text-slate-600">Changes apply to future collection only. Saved posts and candidate-owned keywords remain unchanged. No collection starts when saving.</p>
+  <div className="flex gap-2"><button className="intel-button" disabled={busy||invalid} type="submit">Save coverage</button><button className="intel-ghost" type="button" disabled={busy} onClick={onCancel}>Cancel</button></div>
+ </form>
+}
 const stateLabels={NOT_LINKED:'Not set up',READY:'Ready to collect',PAUSED:'Paused',KEYWORDS_STALE:'Keywords need synchronization',CANDIDATE_INACTIVE:'Candidate inactive',ASSOCIATION_REVIEW_REQUIRED:'Association needs review'};
 export default function CandidateProjectPanel({person,canManage,refreshKey,onCollected}){
  const id=String(person.id),[view,setView]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- const [choice,setChoice]=useState('');
- useEffect(()=>{let active=true;setView(null);setError('');setChoice('');
+ const [choice,setChoice]=useState(''),[editingCoverage,setEditingCoverage]=useState(false);
+ useEffect(()=>{let active=true;setView(null);setError('');setChoice('');setEditingCoverage(false);
   registry('candidateProjectStatus',{},id).then(r=>{if(active)setView(r)}).catch(e=>{if(active)setError(message(e))});
   return()=>{active=false}
  },[id,refreshKey,person.name,person.status,JSON.stringify(person.candidate_aliases||[])]);
@@ -21,7 +33,7 @@ export default function CandidateProjectPanel({person,canManage,refreshKey,onCol
  async function lifecycle(action,data){
   setBusy(true);setError('');
   try{await base44.functions.invoke('socialListening',{action,id:project.id,data});
-      setView(await registry('candidateProjectStatus',{},id));setChoice('')}
+      setView(await registry('candidateProjectStatus',{},id));setChoice('');setEditingCoverage(false)}
   catch(e){setError(message(e))}finally{setBusy(false)}
  }
  const project=view?.project,state=view?.state;
@@ -36,7 +48,10 @@ export default function CandidateProjectPanel({person,canManage,refreshKey,onCol
   {view?.available&&<>
    <p className="text-sm">Status: <strong>{stateLabels[state]||state?.replaceAll('_',' ').toLowerCase()}</strong></p>
    {project?<div className="space-y-3"><p className="text-xs text-slate-600">Linked collection plan: <span data-i18n-exempt>{project.name}</span></p>
-    {state==='READY'&&manage&&<CampaignPanel key={project.id} candidateCollection={{project,state}} onCandidateCollected={onCollected}/>}
+    {Array.isArray(project.platforms)&&<div className="text-xs text-slate-600">Platforms: {project.platforms.map(x=>platformNames[x]||x).join(', ')||'None'} · {project.date_from||'Any start'} to {project.date_to||'Any end'} · {({id:'Indonesian',en:'English',ms:'Malay'})[project.language]||'All languages'}</div>}
+    {manage&&Array.isArray(project.platforms)&&['READY','PAUSED','KEYWORDS_STALE','PLATFORM_REVIEW_REQUIRED'].includes(state)&&!editingCoverage&&<button type="button" className="intel-ghost" disabled={busy} onClick={()=>setEditingCoverage(true)}>Edit collection coverage</button>}
+    {editingCoverage&&manage&&<CoverageForm project={project} supported={view.supported_platforms||project.platforms} busy={busy} onCancel={()=>setEditingCoverage(false)} onSave={data=>lifecycle('updateCampaign',data)}/>}
+    {state==='READY'&&manage&&!editingCoverage&&<CampaignPanel key={JSON.stringify([project.id,project.revision,project.platforms,project.language,project.date_from,project.date_to])} candidateCollection={{project,state}} onCandidateCollected={onCollected}/>}
     {state==='KEYWORDS_STALE'&&manage&&<button className="intel-button" disabled={busy} onClick={()=>run('syncCandidateProject',{expected_revision:project.revision})}>Synchronize keywords</button>}
     <details className="rounded-lg border p-3"><summary className="cursor-pointer text-sm font-medium inline-flex items-center gap-2"><Settings2 size={16}/> Collection management</summary><div className="mt-3 flex flex-wrap gap-2">
       <Link className="intel-ghost" to={'/social-listening/campaigns/'+encodeURIComponent(project.id)}>View collection details</Link>

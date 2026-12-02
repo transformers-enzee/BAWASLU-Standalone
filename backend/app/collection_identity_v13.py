@@ -43,11 +43,19 @@ def matches_for(index,keys):
         matches.update(index.get(key,{}))
     return matches
 
+def contradictory_keys(left,right):
+    """Same-provider IDs or explicit post URLs must not contradict each other."""
+    a={k[:-1]:k[-1] for k in left};b={k[:-1]:k[-1] for k in right}
+    return any(a[k]!=b[k] for k in a.keys() & b.keys())
+
 def pick(index,keys):
     """Conflicting exact identities are not safe to merge automatically."""
     matches=matches_for(index,keys)
-    if len(matches)==1:return next(iter(matches.values()))
+    if len(matches)==1:
+        row=next(iter(matches.values()))
+        if not contradictory_keys(keys,row_keys(row)):return row
     return None
 
 def ambiguous(index,keys):
-    return len(matches_for(index,keys))>1
+    matches=matches_for(index,keys)
+    return len(matches)>1 or (len(matches)==1 and contradictory_keys(keys,row_keys(next(iter(matches.values())))))

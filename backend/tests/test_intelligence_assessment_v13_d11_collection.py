@@ -184,3 +184,16 @@ class SourceIdentityConflictTests(unittest.TestCase):
         from app.collection_identity_v13 import index_rows,pick,row_keys
         a=self.row(1,source='',url='')
         self.assertIsNone(pick(index_rows([a]),row_keys(a)))
+
+
+class ContradictoryIdentityTests(unittest.TestCase):
+    def test_single_match_with_conflicting_id_or_url_is_not_reused(self):
+        from types import SimpleNamespace
+        from app.collection_identity_v13 import index_rows,pick,ambiguous,source_keys
+        row=SimpleNamespace(id=1,provider='SOCIALCRAWL',platform='instagram',content_type='post',provider_result_id='a',canonical_url='https://example.org/p/a')
+        index=index_rows([row])
+        for rid,url in [('b','https://example.org/p/a'),('a','https://example.org/p/b')]:
+            keys=source_keys('SOCIALCRAWL','instagram','post',rid,url)
+            self.assertIsNone(pick(index,keys));self.assertTrue(ambiguous(index,keys))
+        keys=source_keys('SOCIALCRAWL_PRISM','instagram','post','b','https://example.org/p/a')
+        self.assertIs(pick(index,keys),row);self.assertFalse(ambiguous(index,keys))

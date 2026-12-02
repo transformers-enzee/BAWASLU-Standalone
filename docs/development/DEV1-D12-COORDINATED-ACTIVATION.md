@@ -14,3 +14,6 @@ Status: proposed, not executed. The shared Supabase and existing staging writer 
 | Milestone closure | Complete D1.2 acceptance, document approved deferrals, then human-reviewed milestone PR; no direct staging commit | Technical Lead |
 
 Do not execute the proposal SQL on shared Supabase based solely on this file. Do not enable flags, run paid collection or perform historical paid reassessment during readiness checks. D1.7 real accuracy evaluation remains a separate milestone.
+
+## 195.6 — actual environment inventory (2 December 2026)
+Read-only GitHub/Render inspection: the Dev2 and Dev3 feature branches and architecture-v2-foundation-20261015 do not contain backend/app/candidate_projects_v13.py. The accessible shared Render workspace has active staging-189.2 and gate1 sandbox staging-186.6 plus other BAWASLU services. Their actual DB connections and write capabilities were not verified; do not assume isolation. Personal Dev1 image was 195.1. A branch file check is not a live compatibility certificate. Before association activation, coordinate a common guard integration release or a separately isolated development database. No shared table, flag, provider call or other developer branch modified. Candidate configuration controls can be implemented and tested safely under the existing feature gate.

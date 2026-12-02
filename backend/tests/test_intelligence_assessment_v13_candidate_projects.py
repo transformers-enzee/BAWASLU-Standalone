@@ -63,6 +63,19 @@ class CandidateProjectsTests(unittest.TestCase):
             self.w.status='Inactive';self.db.commit()
             with self.assertRaises(ValueError):guard_collection(self.db,c,self.p)
             provider.assert_not_called()
+    def test_collection_coverage_edit_preserves_candidate_keywords(self):
+        with patch('app.prism_discover.call') as provider:
+            initial=self.create();cid=initial['project']['id']
+            self.assertEqual(initial['project']['platforms'],['instagram'])
+            self.assertIn('youtube',initial['supported_platforms'])
+            campaign_action(self.db,self.p,'updateCampaign',{'platforms':['youtube'],'language':'id','date_from':'2026-11-01','date_to':'2026-11-30'},cid)
+            result=self.action('candidateProjectStatus')
+            self.assertEqual(result['project']['platforms'],['youtube'])
+            self.assertEqual(result['project']['language'],'id')
+            self.assertEqual(str(result['project']['date_from']),'2026-11-01')
+            self.assertEqual(result['project']['keywords'],initial['project']['keywords'])
+            self.assertEqual(result['state'],'READY')
+            provider.assert_not_called()
     def test_equivalent_link_and_preserved_history(self):
         c=MonitoringCampaign(name='Existing exact project',created_by='1',province='Jawa Barat',status='DRAFT',
             primary_keywords_json='["Example Person","Pak Wowo","Wowo"]',platforms_json='["instagram"]')

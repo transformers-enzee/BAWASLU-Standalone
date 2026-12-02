@@ -153,7 +153,10 @@ def action(db,p,verb,id,data):
         return {'available':True,'can_manage':can_manage and w.status=='Active' and (not c or _editable(p,c)),
                 'state':state(c,w,link) if link else 'NOT_LINKED',
                 'project':{'id':str(c.id),'name':c.name,'status':c.status,'revision':link['revision'],
-                    'keywords':decode_project_query(c.primary_keywords_json)['retrieval_terms']} if c else None,
+                    'keywords':decode_project_query(c.primary_keywords_json)['retrieval_terms'],
+                    'platforms':json.loads(c.platforms_json or '[]'),'language':c.language or '',
+                    'date_from':c.date_from or '', 'date_to':c.date_to or ''} if c else None,
+                'supported_platforms':list(MAPPING),
                 'approved_keywords':terms,'equivalent_projects':equivalents,'paid_provider_called':False}
     if not isinstance(data,dict):raise ValueError('Invalid candidate Project request')
     if verb=='syncCandidateProject':

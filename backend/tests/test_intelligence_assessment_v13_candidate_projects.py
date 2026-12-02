@@ -172,3 +172,36 @@ class CandidateProjectsTests(unittest.TestCase):
         self.action('retireCandidateProject',{'expected_revision':1,'confirmed':True,'confirm_name':result['project']['name']})
         self.assertTrue(linked_project_exists(self.db,cid))
         with self.assertRaises(ValueError):reject_linked_project(self.db,cid)
+
+
+    def test_generic_project_edits_invalidate_stale_watchlist_revision(self):
+        with patch('app.prism_discover.call') as provider:
+            created=self.create();cid=created['project']['id']
+            campaign_action(self.db,self.p,'updateCampaign',{'platforms':['youtube']},cid)
+            edited=self.action('candidateProjectStatus')
+            self.assertEqual(edited['project']['revision'],2)
+            with self.assertRaises(ValueError):
+                self.action('pauseCandidateProject',{'confirmed':True,'expected_revision':1})
+            self.db.rollback()
+            campaign_action(self.db,self.p,'updateCampaign',{'status':'PAUSED'},cid)
+            self.assertEqual(self.action('candidateProjectStatus')['project']['revision'],3)
+            self.w.candidate_aliases_json='["New Alias"]';self.db.commit()
+            with self.assertRaises(ValueError):
+                campaign_action(self.db,self.p,'updateCampaign',{'status':'DRAFT'},cid)
+            self.db.rollback()
+            self.assertEqual(self.db.get(MonitoringCampaign,int(cid)).status,'PAUSED')
+            self.assertEqual(self.action('candidateProjectStatus')['project']['revision'],3)
+            self.action('syncCandidateProject',{'expected_revision':3})
+            campaign_action(self.db,self.p,'updateCampaign',{'status':'DRAFT'},cid)
+            result=self.action('candidateProjectStatus')
+            self.assertEqual(result['state'],'READY')
+            self.assertEqual(result['project']['revision'],5)
+            provider.assert_not_called()
+
+    def test_ordinary_project_update_does_not_create_candidate_association(self):
+        c=MonitoringCampaign(name='Ordinary monitoring',created_by='1',province='Jawa Barat',
+            status='DRAFT',primary_keywords_json='["Topic"]',platforms_json='["instagram"]')
+        self.db.add(c);self.db.commit()
+        campaign_action(self.db,self.p,'updateCampaign',{'status':'PAUSED'},str(c.id))
+        self.assertEqual(c.status,'PAUSED')
+        self.assertEqual(self.db.execute(text('SELECT count(*) FROM dev1_candidate_projects')).scalar(),0)

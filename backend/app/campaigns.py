@@ -2131,7 +2131,7 @@ def campaign_action(db:Session,p,action,data,id=None):
         if c.status not in ('DRAFT','PAUSED'): raise ValueError('Campaign cannot be edited in its current state')
         payload=data or {}
         if not isinstance(payload,dict): raise ValueError('Campaign changes must be an object')
-        from .candidate_projects_v13 import guard_edit,association
+        from .candidate_projects_v13 import guard_edit,association,record_campaign_edit
         guard_edit(db,c,p,payload)
         # Legacy imported campaigns can exceed current new-campaign keyword limits.
         # Description-only and pause-only edits must never rewrite keyword arrays.
@@ -2147,6 +2147,7 @@ def campaign_action(db:Session,p,action,data,id=None):
             previous_status=c.status
             c.status=desired
             c.updated_at=datetime.now(timezone.utc).replace(tzinfo=None)
+            record_campaign_edit(db,c,previous_status)
             db.commit()
             audit(db,p,'MonitoringCampaign',c.id,'CAMPAIGN_UPDATED',{
                 'status':{'old':previous_status,'new':c.status},
@@ -2161,6 +2162,7 @@ def campaign_action(db:Session,p,action,data,id=None):
         desired=(data or {}).get('status',c.status)
         if desired not in ('DRAFT','PAUSED'): raise ValueError('Scheduled campaign activation is not yet available')
         previous_status=c.status;c.status=desired;c.updated_at=datetime.now(timezone.utc).replace(tzinfo=None)
+        record_campaign_edit(db,c,previous_status)
         db.commit()
         audit(db,p,'MonitoringCampaign',c.id,'CAMPAIGN_UPDATED',{'status':{'old':previous_status,'new':c.status}})
         return {'campaign':_view(db,c,p)}

@@ -60,7 +60,7 @@ def state(c,w,link):
             return 'KEYWORDS_STALE'
         from .prism_discover import MAPPING
         platforms=json.loads(c.platforms_json or '[]')
-        if not platforms or any(x not in MAPPING for x in platforms):return 'PLATFORM_REVIEW_REQUIRED'
+        if not isinstance(platforms,list) or not platforms or any(not isinstance(x,str) or x not in MAPPING for x in platforms):return 'PLATFORM_REVIEW_REQUIRED'
     except (ValueError,TypeError):return 'KEYWORDS_STALE'
     return 'PAUSED' if c.status=='PAUSED' else 'READY' if c.status=='DRAFT' else 'STATE_REVIEW_REQUIRED'
 
@@ -103,17 +103,33 @@ def guard_edit(db,c,p,payload):
     link=association(db,c.id)
     if not link:return
     w=db.get(WatchlistItem,link['watchlist_id'])
-    if not enabled() or not w or not allowed(p,w) or not has(p,'manage_watchlist'):
-        raise PermissionError('Manage the linked candidate first')
+    if not enabled() or link['retired_at'] or not w or not allowed(p,w) or not has(p,'manage_watchlist') or scope_key(c)!=scope_key(w):
+        raise PermissionError('Manage the current linked candidate first')
     locked={'primary_keywords','secondary_keywords','excluded_keywords','search_mode','boolean_query','description','province','regency_city'}
     if locked.intersection(payload):
         raise ValueError('Candidate Project keywords, context and scope are owned by Watchlist. Synchronize from the candidate profile.')
     if 'platforms' in payload:
         from .prism_discover import MAPPING
-        if not isinstance(payload['platforms'],list) or not payload['platforms'] or any(x not in MAPPING for x in payload['platforms']):
+        if not isinstance(payload['platforms'],list) or not payload['platforms'] or any(not isinstance(x,str) or x not in MAPPING for x in payload['platforms']):
             raise ValueError('Select supported Prism Discover platforms')
     if payload.get('status')=='DRAFT' and w.status!='Active':
         raise ValueError('Activate the candidate before resuming collection')
+
+def record_campaign_edit(db,c,previous_status):
+    """Caller holds the campaign lock. Keep generic edits in the same revision domain.
+
+    Run before commit after normalized values are assigned. No collection or
+    separate commit: the project and association update together.
+    """
+    link=association(db,c.id)
+    if not link:return
+    w=db.get(WatchlistItem,link['watchlist_id'])
+    if w:db.refresh(w)
+    if previous_status=='PAUSED' and c.status=='DRAFT' and state(c,w,link)!='READY':
+        raise ValueError('Synchronize approved keywords and valid coverage before resuming')
+    c.next_run_at=None
+    db.execute(text('UPDATE dev1_candidate_projects SET revision=revision+1 WHERE campaign_id=:id'),{'id':c.id})
+
 
 def retire(db,c,p):
     link=association(db,c.id)
@@ -121,7 +137,7 @@ def retire(db,c,p):
     w=db.get(WatchlistItem,link['watchlist_id'])
     if not enabled() or not w or not allowed(p,w) or not has(p,'manage_watchlist'):
         raise PermissionError('Manage the linked candidate first')
-    db.execute(text('UPDATE dev1_candidate_projects SET retired_at=:t WHERE campaign_id=:id AND retired_at IS NULL'),
+    db.execute(text('UPDATE dev1_candidate_projects SET retired_at=:t, revision=revision+1 WHERE campaign_id=:id AND retired_at IS NULL'),
                {'t':datetime.now(timezone.utc).isoformat(),'id':c.id})
 
 def project_setup_preview(db,p,id,data):

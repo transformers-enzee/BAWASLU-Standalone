@@ -43,6 +43,15 @@ jobs:
       - name: Run isolated AI6 offline tests
         working-directory: backend
         run: python3 -m unittest discover -s tests -p 'test_ai6_*.py' -v
+      - name: Install backend dependencies for DANIA QA
+        working-directory: backend
+        run: python3 -m pip install -r requirements.txt
+      - name: Run DANIA baseline and AI5 regression tests
+        working-directory: backend
+        env:
+          DATABASE_URL: "sqlite:///:memory:"
+          OPENAI_API_KEY: ""
+        run: python3 -m pytest -q tests/test_dania*.py tests/test_ai5*.py
       - name: Configure Docker Buildx
         uses: docker/setup-buildx-action@v3
       - name: Authenticate to GitHub Container Registry

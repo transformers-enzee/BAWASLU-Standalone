@@ -57,7 +57,7 @@ def current_project_advisory(db,actor,store,*,campaign_id,result_ids,model):
             'all_current':all(x['available'] for x in items),'publication_authorized':False,
             'eligible_for_reviewed_statistics':False,'automatic_dispatch':False,'paid_provider_called':False}
 
-def run_approved_project_batch(source_engine,store,*,actor_id,campaign_id,grants,max_requests,confirmed,send):
+def run_approved_project_batch(source_engine,store,*,actor_id,campaign_id,grants,max_requests,confirmed,send,require_pending_job=False):
     """Preflight the complete approved list before dispatch; stop on uncertainty.
 
     At most two attempts per new source. A repeat uses the durable exact
@@ -111,7 +111,7 @@ def run_approved_project_batch(source_engine,store,*,actor_id,campaign_id,grants
         try:
             result=run_approved_project_assessment(source_engine,store,actor_id=aid,campaign_id=cid,
                 result_id=g['result_id'],revision=g['revision'],expected_input_key=g['input_key'],
-                previous_run_id=g['previous_run_id'],confirmed=True,send=send)
+                previous_run_id=g['previous_run_id'],confirmed=True,send=send,require_pending_job=require_pending_job)
         except (PermissionError,ValueError):
             exit_reason='INPUT_OR_AUTHORIZATION_CHANGED'
             break

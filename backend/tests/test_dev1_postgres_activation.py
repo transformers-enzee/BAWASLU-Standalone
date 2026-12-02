@@ -525,6 +525,15 @@ class PostgreSQLActivationProof(unittest.TestCase):
                 os.environ['BAWASLU_DEV1_PROJECT_ASSESSMENT_APPROVAL']=json.dumps(qp['approval_request'])
                 os.environ['BAWASLU_AI_DAILY_REQUEST_LIMIT_PER_CAMPAIGN']='6'
                 os.environ['BAWASLU_AI_LIFETIME_REQUEST_LIMIT_PER_CAMPAIGN']='6'
+                from app.project_assessment_dispatch_v13 import start_action
+                request={'approval_request':qp['approval_request'],'max_requests':2,'confirmed':True}
+                with patch.dict(os.environ,{'BAWASLU_DEV1_PROJECT_ASSESSMENT_READ_ENABLED':'true','BAWASLU_DEV1_PROJECT_ASSESSMENT_HTTP_START_ENABLED':'true','OPENAI_API_KEY':'fixture-only'}):
+                    with self.assertRaises(PermissionError):start_action(db,actor,cids[0],{**request,'confirmed':False})
+                    with self.assertRaises(PermissionError):start_action(db,actor,cids[0],{**request,'max_requests':4})
+                    accepted=start_action(db,actor,cids[0],request)
+                    self.assertEqual(accepted['state'],'DISPATCH_ACCEPTED')
+                    self.assertFalse(accepted['paid_provider_called'])
+                    self.assertEqual(len(calls),6)
                 queued_args={'actor_id':aid,'campaign_id':cids[0],'grants':qp['approval_request'],'confirmed':True,'send':send}
                 outcome=run_approved_queue_selection(self.engine,store,max_requests=2,**queued_args)
                 self.assertEqual(outcome['attempted_requests'],2)

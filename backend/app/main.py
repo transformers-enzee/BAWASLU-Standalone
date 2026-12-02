@@ -338,6 +338,9 @@ def social_listening(body:FunctionIn,background_tasks:BackgroundTasks,user:User=
         if body.action=='campaignAssessmentAllResume' and result.get('resume_accepted'):
             from .activation_assessment import execute_run
             background_tasks.add_task(execute_run,int(result['run_id']))
+        if body.action=='campaignCentralAssessmentStart' and result.get('state')=='DISPATCH_ACCEPTED':
+            from .project_assessment_dispatch_v13 import dispatch
+            background_tasks.add_task(dispatch,db.get_bind(),result.pop('dispatch_context'))
         if body.action=='campaignAssessmentPilotStart' and result.get('started'):
             from .assessment_pilot import execute_assessment_pilot
             background_tasks.add_task(execute_assessment_pilot,int(result['campaign_id']),result['batch_result_ids'])

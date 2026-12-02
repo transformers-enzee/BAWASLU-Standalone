@@ -57,7 +57,7 @@ def run_approved_queue_selection(source_engine,store,*,actor_id,campaign_id,gran
         pending={str(x.result_id) for x in pending_campaign_job_links(db,cid,limit=len(ids),result_ids=[int(x) for x in ids])}
         if pending!=set(ids):raise ValueError('Selected legacy queue changed or contains ineligible evidence')
     outcome=run_approved_project_batch(source_engine,store,actor_id=aid,campaign_id=cid,grants=grants,
-                                       max_requests=max_requests,confirmed=True,send=send)
+                                       max_requests=max_requests,confirmed=True,send=send,require_pending_job=True)
     return {**outcome,'queue_selection_validated':True,'legacy_queue_modified':False,
             'authoritative_classification_written':False,'automatic_worker_activated':False}
 
@@ -78,4 +78,6 @@ def project_queue_action(db,actor,campaign_id,data):
         return {'available':False,'campaign_id':str(cid),'state':'PROJECT_ASSESSMENT_READ_UNAVAILABLE','paid_provider_called':False,'dispatch_authorized':False}
     result=pending_project_preview(db,actor,AssessmentStore(db.get_bind()),campaign_id=cid,model=model,
                                     limit=data.get('limit',20),after_link_id=data.get('after_link_id',0))
-    return {**result,'available':True,'model':model}
+    from .project_assessment_dispatch_v13 import batch_start_allowed
+    return {**result,'available':True,'model':model,
+            'approved_batch_start_available':batch_start_allowed(actor,cid,result['approval_request'],result['maximum_new_requests'])}

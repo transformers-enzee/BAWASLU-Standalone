@@ -119,7 +119,7 @@ def current_project_status(db,actor,store,*,campaign_id,result_id,model):
     return {**base,'state':'COMPATIBLE_SAVED_ASSESSMENT','reuse_available':True,'revision':row['revision']}
 
 def run_approved_project_assessment(source_engine,store,*,actor_id,campaign_id,result_id,
-                                    revision,expected_input_key,confirmed,send,previous_run_id=None):
+                                    revision,expected_input_key,confirmed,send,previous_run_id=None,require_pending_job=False):
     """Explicit exact-grant pilot; maximum one primary and one verifier request.
 
     No automatic retries, no legacy assessment mutation or publication. A
@@ -154,6 +154,10 @@ def run_approved_project_assessment(source_engine,store,*,actor_id,campaign_id,r
             user=db.get(User,aid)
             if not user:raise PermissionError('Assessment principal unavailable')
             actor=profile(db,user)
+            if require_pending_job:
+                from .assessment_job_reconcile import pending_campaign_job_links
+                if not pending_campaign_job_links(db,cid,limit=1,result_ids=[sid]):
+                    raise PermissionError('Selected queue evidence no longer eligible')
             e,r,ch=load_project_evidence(db,actor,cid,sid)
             key=input_key(e,model,PROMPT_VERSION,r.rows,ch)
             if key!=expected_input_key:raise ValueError('Project assessment inputs changed; obtain a new approval')

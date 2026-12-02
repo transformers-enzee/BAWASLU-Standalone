@@ -539,6 +539,9 @@ def campaign_action(db:Session,p,action,data,id=None):
     if action=='campaignUsageDiagnostics':
         from .assessment_usage import campaign_usage_diagnostics
         return campaign_usage_diagnostics(db,p,id or (data or {}).get('campaign_id'))
+    if action=='campaignCentralAssessmentStart':
+        from .project_assessment_dispatch_v13 import start_action
+        return start_action(db,p,id or (data or {}).get('campaign_id'),data or {})
     if action=='campaignCentralAssessmentReadiness':
         from .project_assessment_queue_v13 import project_queue_action
         return project_queue_action(db,p,id or (data or {}).get('campaign_id'),data or {})

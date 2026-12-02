@@ -682,3 +682,40 @@ class IndependentDatabaseTests(unittest.TestCase):
         self.a.province='Jawa Timur';self.db.commit()
         self.assertIsNone(account_dispatch_snapshot(self.db,self.w,self.a,manual=True))
         self.assertIsNone(account_dispatch_snapshot(self.db,None,self.a,manual=True))
+
+
+    def test_cross_project_candidate_projection_uses_exact_links_and_one_assessment(self):
+        from app.models import MonitoringCampaign,CampaignEvidence
+        from app.candidate_assessment_runner_v13 import current_project_candidate_evidence
+        from app.assessment_lifecycle_v13 import AssessmentStore
+        self.provision_review_fixture()
+        p={**self.actor,'permissions':{**self.actor['permissions'],'review_ai_suggestions':True}}
+        sid=self.source('Jawa Barat','Example Person spoke','news','https://instagram.com/p/project-reuse')
+        unlinked=self.source('Jawa Barat','Example Person spoke','news','https://instagram.com/p/project-other')
+        campaigns=[MonitoringCampaign(name='Fixture '+str(i),province=province,status='DRAFT',created_by='1')
+                   for i,province in enumerate(['Jawa Barat','Jawa Barat','Jawa Timur'])]
+        self.db.add_all(campaigns);self.db.flush()
+        for c in campaigns:self.db.add(CampaignEvidence(campaign_id=c.id,result_id=sid,match_method='KEYWORD'))
+        self.db.commit()
+        def call(projects,sources):
+            return current_project_candidate_evidence(self.db,p,AssessmentStore(self.engine),
+                watchlist_id=self.w.id,project_ids=projects,result_ids=sources,model='fixture')
+        selected=[x.id for x in campaigns[:2]]
+        result=call(selected,[sid])
+        self.assertEqual(result['distinct_source_count'],1)
+        self.assertEqual(result['project_link_count'],2)
+        self.assertEqual(result['compatible_candidate_assessment_count'],0)
+        self.assertEqual(result['items'][0]['state'],'NOT_ASSESSED')
+        self.assertFalse(result['paid_provider_called'])
+        self.assertFalse(result['items'][0]['project_relevance_reused'])
+        with self.assertRaises(PermissionError):call([campaigns[2].id],[sid])
+        with self.assertRaises(PermissionError):call(selected,[unlinked])
+        with self.assertRaises(ValueError):call(selected,[sid,str(sid)])
+        with patch('app.candidate_assessment_runner_v13.current_watchlist_handoff',return_value={'available':True,'state':'ADVISORY_ONLY','run_id':'fixture-run','revision':1}) as handoff:
+            projected=call(selected,[sid])
+            handoff.assert_called_once()
+            self.assertEqual(projected['compatible_candidate_assessment_count'],1)
+            self.assertEqual(projected['project_link_count'],2)
+            self.assertFalse(projected['publication_authorized'])
+            self.assertFalse(projected['items'][0]['publication_date_is_activity_date'])
+            self.assertFalse(projected['items'][0]['project_human_decision_reused'])

@@ -433,3 +433,58 @@ def dispatch_assessment_pilot(engine,approval):
     except Exception:
         # Never retry an uncertain paid outcome; inspect durable claim/receipts.
         logging.getLogger(__name__).warning('Watchlist assessment pilot did not complete; inspect durable readiness before any retry')
+
+
+def current_project_candidate_evidence(db,actor,store,*,watchlist_id,project_ids,result_ids,model):
+    """One same-actor candidate assessment, multiple authorized exact-source links.
+
+    A candidate-context assessment is reusable as advisory candidate evidence,
+    never as a replacement for project-specific relevance, sentiment or human
+    decisions. All requested projects and sources must be authorized first.
+    No cross-capture matching, writes, provider dispatch or new access grants.
+    """
+    from .access import allowed,has
+    from .models import MonitoringCampaign,CampaignEvidence,SocialListeningResult
+    from .watchlist_independent import authorized_candidate,candidate_scope
+    if not has(actor,'review_ai_suggestions'):raise PermissionError('Assessment permission required')
+    watch=authorized_candidate(db,actor,watchlist_id)
+    def normalize(values):
+        if not isinstance(values,list) or not 1<=len(values)<=20:raise ValueError('Select 1–20 IDs')
+        ids=[]
+        for v in values:
+            if isinstance(v,bool) or not isinstance(v,(str,int)) or not str(v).isascii() or not str(v).isdigit() or not 1<=int(v)<=2147483647:
+                raise ValueError('Invalid selected ID')
+            n=int(v)
+            if n in ids:raise ValueError('Duplicate selected ID')
+            ids.append(n)
+        return ids
+    projects=normalize(project_ids);sources=normalize(result_ids)
+    for pid in projects:
+        project=db.get(MonitoringCampaign,pid)
+        if not project or project.status in ('DELETED','ARCHIVED') or not allowed(actor,project) or not allowed(candidate_scope(watch)|{'status':'Active'},project):
+            raise PermissionError('Project unavailable')
+    links=db.query(CampaignEvidence).filter(CampaignEvidence.campaign_id.in_(projects),
+            CampaignEvidence.result_id.in_(sources)).order_by(CampaignEvidence.campaign_id,CampaignEvidence.result_id).all()
+    by_source={s:[] for s in sources}
+    for link in links:
+        by_source[link.result_id].append({'project_id':str(link.campaign_id),
+                'evidence_link_id':str(link.id),'match_method':link.match_method})
+    if any(not v for v in by_source.values()):raise PermissionError('Exact project evidence link required')
+    batch=current_watchlist_handoff_batch(db,actor,store,watchlist_id=watchlist_id,
+            result_ids=sources,model=model)
+    items=[]
+    for item in batch['items']:
+        sid=int(item['result_id'])
+        source=db.get(SocialListeningResult,sid)
+        items.append({**item,'project_links':by_source[sid],
+            'published_at':source.published_at if source else None,
+            'publication_date_is_activity_date':False,
+            'project_relevance_reused':False,'project_sentiment_reused':False,
+            'project_human_decision_reused':False})
+    return {'contract':'BAWASLU_DEV1_PROJECT_CANDIDATE_EVIDENCE_V1','items':items,
+            'distinct_source_count':len(items),'project_link_count':len(links),
+            'compatible_candidate_assessment_count':sum(x['available'] for x in items),
+            'all_current':batch['all_current'],'counts':batch['counts'],
+            'candidate_context_only':True,'automatic_merge':False,
+            'paid_provider_called':False,'publication_authorized':False,
+            'eligible_for_reviewed_statistics':False,'automatic_dispatch':False}

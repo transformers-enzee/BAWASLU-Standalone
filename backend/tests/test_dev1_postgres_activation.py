@@ -239,4 +239,123 @@ class PostgreSQLActivationProof(unittest.TestCase):
                 self.assertFalse(preview['available'])
                 self.assertEqual(len(calls),2)
 
+
+    def test_06_collection_to_positive_assessment_and_cross_project_reuse(self):
+        """Combined actual persistence/authorization path; both providers are fixtures."""
+        from app.models import User,AccessGrant,SocialListeningRun,SocialListeningResult,CampaignRun,CampaignEvidence,EvidenceAssessment
+        from app.access import profile
+        from app.prism_discover import store as ingest
+        from app.candidate_evidence_v13 import load_independent_watchlist_evidence
+        from app.assessment_lifecycle_v13 import input_key
+        from app.intelligence_assessment_v13 import PROMPT_VERSION
+        from app.candidate_assessment_runner_v13 import run_approved_watchlist_assessment,current_project_candidate_evidence
+        name='Pipeline Fixture Person'
+        activity=name+' menghadiri pertemuan warga di Kota Bandung, Jawa Barat.'
+        incident='Laporan dugaan politik uang di Kota Bandung, Jawa Barat pada 2026-11-25.'
+        anchor='Laporan bernomor PIPELINE-1234'
+        bodies=[activity+' '+incident+' '+anchor+'. Sumber pertama.',activity+' '+incident+' '+anchor+'. Sumber kedua.']
+        env={'BAWASLU_DEV1_CANDIDATE_PROJECTS_ENABLED':'true',
+             'BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL':'fixture',
+             'BAWASLU_DEV1_WATCHLIST_ASSESSMENT_READ_ENABLED':'true',
+             'BAWASLU_DEV1_WATCHLIST_ASSESSMENT_EXECUTION_ENABLED':'true','OPENAI_API_KEY':'','SOCIALCRAWL_API_KEY':''}
+        calls=[]
+        with patch.dict(os.environ,env),patch('app.prism_discover.call',side_effect=AssertionError('Unexpected paid collection')):
+            with Session(self.engine) as db:
+                user=User(email='pipeline-fixture@example.invalid',password_hash='fixture')
+                db.add(user);db.flush()
+                db.add(AccessGrant(user_id=user.id,geographic_scope='Province',province='Jawa Barat',status='Active',
+                    permissions_json=json.dumps({'view_intelligence':True,'manage_watchlist':True,'add_intelligence':True,'review_ai_suggestions':True})))
+                w=WatchlistItem(name=name,type='Candidate',province='Jawa Barat',status='Active')
+                db.add(w);db.commit()
+                aid,wid=user.id,w.id
+                principal=profile(db,user)
+                created=registry_action(db,principal,'createCandidateProject',{'confirmed':True,'platforms':['instagram']},str(wid))
+                cid=int(created['project']['id'])
+                second=MonitoringCampaign(name='Pipeline second fixture',primary_keywords_json=json.dumps([name]),
+                    province='Jawa Barat',platforms_json='["instagram"]',created_by=str(aid),status='DRAFT')
+                db.add(second);db.commit();cid2=second.id
+                items=[{'id':'pipeline-fixture-'+str(i),'platform':'instagram','url':'https://instagram.com/p/pipeline-fixture-'+str(i),
+                    'text':body,'published_at':'2026-11-'+str(26+i)+'T09:00:00Z','author':{'username':'fixture_news'},
+                    'judgments':{'relevance':{'p':0.95},'stance':{'label':'negative','confidence':0.9}}} for i,body in enumerate(bodies)]
+                for project_id in (cid,cid2):
+                    campaign=db.get(MonitoringCampaign,project_id)
+                    run=SocialListeningRun(provider='SOCIALCRAWL_PRISM',status='COMPLETED',executed_by=str(aid),
+                        query_json=json.dumps({'province':'Jawa Barat','regency_city':'','campaign_id':project_id}))
+                    db.add(run);db.flush()
+                    db.add(CampaignRun(campaign_id=project_id,social_listening_run_id=run.id,triggered_by='PRISM_DISCOVER'))
+                    db.commit()
+                    self.assertEqual(ingest(db,run,campaign,items+[items[0]],full_assessment=True),2)
+                sources=db.query(SocialListeningResult).filter(SocialListeningResult.provider_result_id.in_([x['id'] for x in items])).order_by(SocialListeningResult.id).all()
+                self.assertEqual(len(sources),2)
+                ids=[x.id for x in sources]
+                self.assertEqual(db.query(CampaignEvidence).filter(CampaignEvidence.campaign_id.in_([cid,cid2])).count(),4)
+                # Existing project-specific human decision must survive the candidate pipeline.
+                project_assessment=db.query(EvidenceAssessment).filter_by(campaign_id=cid,result_id=ids[0]).one()
+                project_assessment.model_version='HUMAN_OVERRIDE';project_assessment.sentiment='NEUTRAL';db.commit()
+                human_id=project_assessment.id
+                approvals=[]
+                for sid in ids:
+                    e,r,ch=load_independent_watchlist_evidence(db,principal,wid,sid)
+                    approvals.append({'actor_id':str(aid),'watchlist_id':str(wid),'result_id':str(sid),'model':'fixture',
+                        'revision':1,'input_key':input_key(e,'fixture',PROMPT_VERSION,r.rows,ch),'previous_run_id':None})
+                feed=registry_action(db,principal,'independentWatchlistFeed',{'relation':'THIRD_PARTY_MENTION'},str(wid))
+                self.assertEqual({x['id'] for x in feed['posts']},{str(x) for x in ids})
+            os.environ['BAWASLU_DEV1_WATCHLIST_ASSESSMENT_APPROVAL']=json.dumps(approvals)
+            def send(model,messages):
+                calls.append(messages)
+                body=json.loads(messages[1]['content'])['source_text']
+                return {'choices':[{'message':{'content':json.dumps({
+                    'categories':['ELECTORAL_OPERATIONS'],'screening':'POTENTIAL_VIOLATION','risk':'HIGH',
+                    'evidence_quote':incident,'fields':{'violation_type':{'value':'politik uang','quote':incident}},
+                    'candidate_references':[{'mention':name,'quote':activity,'relationship':'ACTIVITY_PARTICIPANT'}],
+                    'activities':[{'mention':name,'quote':activity,'activity_type':'MEETING','activity_quote':'menghadiri pertemuan warga'}],
+                    'locations':[{'mention':'Kota Bandung','quote':incident,'role':'INCIDENT','province':'Jawa Barat'},
+                                 {'mention':'Kota Bandung','quote':activity,'role':'ACTIVITY','province':'Jawa Barat'}],
+                    'incident_date':{'value':'2026-11-25','quote':incident},'event_anchor':{'value':anchor,'quote':anchor},
+                    'issue_proposals':[{'code':'MONEY','priority':'PRIMARY','quote':incident}],
+                    'relevance':{'label':'RELEVANT','quote':body,'reason':'Fixture only'},
+                    'sentiment':{'label':'NEUTRAL','quote':activity}
+                })}}]}
+            store=AssessmentStore(self.engine)
+            for sid,approval in zip(ids,approvals):
+                args={'actor_id':aid,'watchlist_id':wid,'result_id':sid,'revision':1,
+                    'expected_input_key':approval['input_key'],'confirmed':True,'send':send}
+                result=run_approved_watchlist_assessment(self.engine,store,**args)
+                self.assertEqual(result['state'],'COMPLETE')
+                self.assertEqual(result['attempted_requests'],2)
+                self.assertEqual(run_approved_watchlist_assessment(self.engine,store,**args)['attempted_requests'],0)
+            self.assertEqual(len(calls),4)
+            with Session(self.engine) as db:
+                principal=profile(db,db.get(User,aid))
+                status=registry_action(db,principal,'watchlistAssessmentBatchStatus',{'result_ids':ids},str(wid))
+                self.assertEqual(status['counts'],{'COMPATIBLE_SAVED_ASSESSMENT':2})
+                result=current_project_candidate_evidence(db,principal,store,watchlist_id=wid,
+                    project_ids=[cid,cid2],result_ids=ids,model='fixture')
+                self.assertEqual(result['compatible_candidate_assessment_count'],2)
+                self.assertEqual(result['project_link_count'],4)
+                for item in result['items']:
+                    self.assertEqual(item['assessment']['screening'],'POTENTIAL_VIOLATION')
+                    self.assertTrue(item['handoff']['review_required'])
+                    self.assertFalse(item['legal_violation_confirmed'])
+                    self.assertFalse(item['project_human_decision_reused'])
+                preview=registry_action(db,principal,'watchlistCorrelationPreview',{'result_ids':ids},str(wid))
+                self.assertTrue(preview['available'])
+                self.assertEqual(len(preview['links']),1)
+                self.assertEqual(preview['links'][0]['status'],'POSSIBLE_SAME_INCIDENT')
+                self.assertFalse(preview['links'][0]['independent_corroboration_established'])
+                timeline=preview['activity_timeline']['entries']
+                self.assertEqual(len(timeline),2)
+                self.assertEqual([x['source_id'] for x in timeline],[str(ids[1]),str(ids[0])])
+                self.assertEqual(timeline[0]['reported_location_context']['regency_city'],'Kota Bandung')
+                self.assertIsNone(timeline[0]['activity_date'])
+                human=db.get(EvidenceAssessment,human_id)
+                self.assertEqual((human.model_version,human.sentiment),('HUMAN_OVERRIDE','NEUTRAL'))
+                self.assertFalse(preview['publication_authorized'])
+                db.get(SocialListeningResult,ids[0]).published_at='2026-12-02';db.commit()
+                stale=registry_action(db,principal,'watchlistCorrelationPreview',{'result_ids':ids},str(wid))
+                self.assertFalse(stale['available'])
+                self.assertEqual(stale['state'],'ASSESSMENTS_NOT_CURRENT')
+                self.assertEqual(len(calls),4)
+
+
 if __name__=='__main__':unittest.main()

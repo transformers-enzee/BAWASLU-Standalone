@@ -297,7 +297,7 @@ def recent_reuse_offer(db,p,c,params,source_run_id=None,*,production=False,devel
         if not eligible_saved_collection(meta,params,production,development_cap):continue
         if meta.get('query_revision')!=snapshot_signature(search_snapshot(c)):continue
         diag=meta.get('collection_diagnostics') or {}
-        if not diag or diag.get('candidate_limit_reached') or diag.get('matched_over_target') or meta.get('export_incomplete'):continue
+        if not diag or diag.get('candidate_limit_reached') or diag.get('matched_over_target') or diag.get('identity_conflict_occurrences') or meta.get('export_incomplete'):continue
         ids=meta.get('assessment_result_ids')
         if not isinstance(ids,list) or not ids or len(ids)>(PRODUCTION_DELIVERY_SIZE if production else CAP):continue
         if any(type(rid) is not int or rid<1 for rid in ids) or len(set(ids))!=len(ids):continue

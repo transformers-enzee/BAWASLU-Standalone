@@ -138,6 +138,11 @@ class ProductionSavedReuseTests(unittest.TestCase):
             with patch.dict(sys.modules,{'app.smart_radar':radar}),patch('app.prism_discover.allowed',return_value=True),patch('app.socialcrawl._result_in_scope',return_value=True),patch('app.prism_discover.call') as provider,patch('app.inbox_read_cache.invalidate'):
                 offer,_,_=recent_reuse_offer(db,{'id':'1'},b,params,production=True)
                 self.assertEqual(offer['posts'],1)
+                meta['collection_diagnostics']['identity_conflict_occurrences']=1
+                run.query_json=json.dumps(meta);db.commit()
+                self.assertIsNone(recent_reuse_offer(db,{'id':'1'},b,params,production=True)[0])
+                meta['collection_diagnostics'].pop('identity_conflict_occurrences')
+                run.query_json=json.dumps(meta);db.commit()
                 result=reuse_collection(db,{'id':'1'},b,params,{'source_run_id':run.id},production=True)
                 self.assertEqual(result['credits_used'],0)
                 self.assertEqual(db.query(CampaignEvidence).filter_by(campaign_id=b.id).count(),1)

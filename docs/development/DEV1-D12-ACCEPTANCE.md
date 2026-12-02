@@ -33,3 +33,6 @@ No free smoke test requires creation of live records. If existing authorized tes
 
 ## 195.4 — D1.3 parallel evidence integrity work
 195.3 browser passed; isolated assessment QA failed while importing the dashboard cache module in the fixture. Use an explicit injected cache module for this isolated test; do not disable runtime invalidation. Source identity index now retains all exact matches, refuses ambiguous reuse, and records conflict occurrences. Legacy collection no longer treats content fingerprints as identity. Account collection applies the same provider/platform/kind and exact URL rules, then independently verifies scope and handle; existing source rows are not overwritten. Ambiguous items can remain separate raw records; historical duplicate reconciliation is not yet performed. New regression and deployment pending. No shared DDL or paid collection.
+
+## 195.5 — historical reconciliation readiness
+195.4 backend and browser passed at check time. Add offline same-scope source reconciliation proposals and conflict diagnostics; block saved-plan reuse on recorded identity conflicts. No historical changes, provider calls or shared storage activation. Manual QA after consolidated deploy only for new conflict messaging if existing diagnostics available. CI pending.

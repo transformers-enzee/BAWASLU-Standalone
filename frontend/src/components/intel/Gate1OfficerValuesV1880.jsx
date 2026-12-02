@@ -407,19 +407,20 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
     setDrawerPanel('');setDrawerDraft(null);setDrawerInitial('');
     onPendingChange?.(Object.keys(pendingDraft).length>0);
   }
-  function makePatch(field,value,{basis='',fieldReason='',reference='',verification='UNVERIFIED',comparisonValue}={}){
+  function makePatch(field,value,{basis='',fieldReason='',reference='',verification='UNVERIFIED',comparisonValue,allowMetadataOnly=false,mode=''}={}){
     const previous=rawSaved(field);
     const priorMeta=data[field]||{};
     const sameValue=comparable(value)===comparable(comparisonValue===undefined?previous:comparisonValue);
     const sameMetadata=(String(priorMeta.verification||'UNVERIFIED')===String(verification||'UNVERIFIED')&&
       String(priorMeta.evidence_url||'')===String(reference||'')&&
       String(priorMeta.correction_basis||'')===String(basis||''));
-    if(sameValue&&sameMetadata)return null;
+    if(sameValue&&(!allowMetadataOnly||sameMetadata))return null;
     const reason=String(fieldReason||(
       basis?('Correction basis: '+basisLabel(basis)):
       'Officer reviewed and updated '+TITLE(field)+'.')).trim();
+    const clean=String(value);
     return {
-      field,value:String(value),mode:present(previous)?'CORRECTED':'SUPPLEMENTED',
+      field,value:clean,mode:mode||(clean.trim()===''&&present(previous)?'UNAVAILABLE':present(previous)?'CORRECTED':'SUPPLEMENTED'),
       verification,evidence_url:String(reference||''),field_reason:reason,
       correction_basis:basis||'',
     };
@@ -489,9 +490,15 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
       if(hasLocation)add('incident_jurisdiction',JSON.stringify(location),{
         basis:d.basis,fieldReason:d.basis==='OTHER'?d.otherExplanation:basisLabel(d.basis),reference:support,
         comparisonValue:JSON.stringify(jurisdictionParts(rawSaved('incident_jurisdiction')))});
-      add('geographic_context',String(d.geographicContext||''),{
+      else if(present(rawSaved('incident_jurisdiction')))add('incident_jurisdiction','',{
+        basis:d.basis,fieldReason:d.basis==='OTHER'?d.otherExplanation:basisLabel(d.basis),reference:support,mode:'UNAVAILABLE'});
+      else finalValues.incident_jurisdiction=rawSaved('incident_jurisdiction');
+      const geoText=String(d.geographicContext||'');
+      if(geoText)add('geographic_context',geoText,{
         basis:d.basis,fieldReason:d.basis==='OTHER'?d.otherExplanation:basisLabel(d.basis),reference:support});
-      if(!hasLocation&&!present(rawSaved('incident_jurisdiction')))finalValues.incident_jurisdiction=rawSaved('incident_jurisdiction');
+      else if(present(rawSaved('geographic_context')))add('geographic_context','',{
+        basis:d.basis,fieldReason:d.basis==='OTHER'?d.otherExplanation:basisLabel(d.basis),reference:support,mode:'UNAVAILABLE'});
+      else finalValues.geographic_context=rawSaved('geographic_context');
     }else if(drawerPanel==='narrative'){
       const issue=String(d.mainIssue||'').trim(),narrative=String(d.narrative||'').trim();
       if(!issue||!narrative||(!d.noPublicConcern&&!String(d.publicConcern||'').trim())){
@@ -512,10 +519,14 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
         setError(T('Select an evidence quality value.','Pilih kualitas bukti.'));return;
       }
       add('evidence_quality',quality,{reference:support,verification:d.verification||'UNVERIFIED',
+        allowMetadataOnly:true,fieldReason:'Officer updated evidence status after reviewing the available source.'});
+      const gaps=String(d.verificationGaps||'');
+      if(gaps)add('verification_gaps',gaps,{reference:support,verification:d.verification||'UNVERIFIED',
         fieldReason:'Officer updated evidence status after reviewing the available source.'});
-      add('verification_gaps',String(d.verificationGaps||''),{reference:support,
-        verification:d.verification||'UNVERIFIED',
+      else if(present(rawSaved('verification_gaps')))add('verification_gaps','',{reference:support,
+        verification:'UNVERIFIED',mode:'UNAVAILABLE',
         fieldReason:'Officer updated evidence status after reviewing the available source.'});
+      else finalValues.verification_gaps=rawSaved('verification_gaps');
     }
     const removesStaged=fields.some(key=>pendingDraft[key]&&
       Object.prototype.hasOwnProperty.call(finalValues,key)&&

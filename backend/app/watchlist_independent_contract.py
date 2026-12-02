@@ -11,7 +11,7 @@ def approved_names(name,aliases):
     out={}
     for value in [name,*aliases]:
         if valid_alias(value):
-            out.setdefault(normalize_name(value),value.strip())
+            out.setdefault(literal_name(value),value.strip())
     return list(out.values())
 
 def alias_matches(text,names):

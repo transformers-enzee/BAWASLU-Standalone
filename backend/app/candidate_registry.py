@@ -6,7 +6,7 @@ import json
 import re
 from .models import WatchlistItem
 from .access import allowed
-from .candidate_identity_v13 import normalize_name, valid_alias, CandidateResolver, platform, handle
+from .candidate_identity_v13 import normalize_name, literal_name, valid_alias, CandidateResolver, platform, handle
 
 BLOCKED_ALIASES={'pemilu','pilkada','caleg','calon','presiden','bawaslu','kpu','warga'}
 MAX_ALIASES=30
@@ -26,8 +26,11 @@ def validate_aliases(value,canonical=''):
         key=normalized(name)
         if len(name)<3 or len(name)>120 or key in BLOCKED_ALIASES or not valid_alias(name):
             raise ValueError('A candidate alias is too short, generic or invalid')
-        if key in names or key==normalized(canonical):continue
-        names.add(key)
+        # Keep explicitly approved honorific variants distinct within one candidate;
+        # collision checks between different candidates still use normalized identity keys.
+        literal=literal_name(name)
+        if literal in names or literal==literal_name(canonical):continue
+        names.add(literal)
         result.append(name)
     return result
 

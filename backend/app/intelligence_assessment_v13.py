@@ -8,9 +8,10 @@ from typing import Callable, Mapping
 from .candidate_identity_v13 import CandidateResolver, clean_references
 from .incident_context_v13 import clean_context, resolve_context
 from .relevance_v13 import normalize_scope, normalize_relevance, relevance_decision
+from .candidate_alias_review_v13 import clean_alias_proposals, review_alias_proposals
 
 CONTRACT = "BAWASLU_INTELLIGENCE_V1_3"
-PROMPT_VERSION = "v13-a4-b4"
+PROMPT_VERSION = "v13-a4-b5"
 OPERATIONS = "ELECTORAL_OPERATIONS"
 REPUTATION = "BAWASLU_REPUTATION"
 POTENTIAL = "POTENTIAL_VIOLATION"
@@ -29,6 +30,11 @@ risk (LOW, MEDIUM or HIGH), evidence_quote (exact source quote or null), fields 
  SUBJECT_OF_ALLEGATION, ALLEGATION_SOURCE or SUBJECT_OF_CRITICISM. Keep generic or indirect references literal.
  Never infer identity from ballot number, title, proximity or account alone. Return [] if absent.
  Candidate absence must not change violation screening.
+ For WATCHLIST context only, optionally return alias_proposals (array of canonical_name, alias, quote).
+ Suggest a new alias only if an exact quote explicitly names the tracked individual and says they are
+ known as that alias, using a naming phrase such as 'alias', 'dikenal sebagai', or 'dijuluki'.
+ Do not suggest nicknames from mere co-occurrence, speculation, titles or ballot numbers; use [] otherwise.
+ A proposal is not identity confirmation, and must never update the registry.
  Also return locations (mention, quote, role, province or empty), role one of INCIDENT, ACTIVITY,
  PUBLISHER, ORGANIZATION, MENTION_ONLY. Never use publisher or account geography as incident location.
  Return activities (mention, quote, activity_type, activity_quote); mention and activity_quote must be literal
@@ -114,6 +120,7 @@ def _normalized(raw, evidence):
     refs, rejected = clean_references(raw.get("candidate_references", []), evidence.text)
     context = clean_context(raw, evidence.text)
     return {"candidate_references": refs, "rejected_candidate_references": rejected,
+            "alias_proposals": clean_alias_proposals(raw.get("alias_proposals", []), evidence.text),
             "incident_context_raw": context, "relevance": normalize_relevance(raw, evidence.text),
             "categories": categories, "screening": screening, "risk": risk,
             "evidence_quote": quote.strip() if supported else None, "fields": fields,
@@ -221,6 +228,11 @@ def assess(evidence: Evidence, *, model: str, provider: Provider, sample_percent
     if relevance["review_required"]: reasons.extend(relevance["reasons"])
     if candidate_identity["attribution_disagreement"] and "CANDIDATE_ATTRIBUTION_REVIEW" not in reasons:
         reasons.append("CANDIDATE_ATTRIBUTION_REVIEW")
+    # Alias proposals reuse already returned responses; never dispatch another model call.
+    alias_review=review_alias_proposals(primary["alias_proposals"],
+        verifier["alias_proposals"] if verifier is not None and not verifier_error else None,
+        scope=scope,resolver=resolver,source_id=evidence.source_id,
+        source_digest=hashlib.sha256(evidence.text.encode()).hexdigest(),error=bool(primary_error or verifier_error))
     # Do not promote disputed fields. Source-reported context stays advisory.
     fields = {name: (primary["fields"][name] if name not in differences else None) for name in FIELDS}
     return {"contract": CONTRACT, "source_id": evidence.source_id, "provenance": evidence.provenance,
@@ -228,6 +240,7 @@ def assess(evidence: Evidence, *, model: str, provider: Provider, sample_percent
             "model": model, "prompt_version": PROMPT_VERSION, "primary": primary, "verifier": verifier,
             "incident_context": incident_context, "relevance": relevance,
             "candidate_identity": candidate_identity,
+            "alias_review_proposals": alias_review,
             "verification_status": ("ERROR" if primary_error or verifier_error else
                                     "COMPLETE" if verifier is not None else "NOT_SELECTED"),
             "categories": sorted({c for r in results for c in r["categories"]}),

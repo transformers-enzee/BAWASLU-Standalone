@@ -3,7 +3,7 @@ No schema change, no background collection or automatic assessment.
 """
 from types import SimpleNamespace
 from .watchlist_independent_contract import (CONTRACT,approved_names,name_match,alias_matches,relation,source_key,preview_key)
-from .candidate_identity_v13 import platform,handle,normalize_name
+from .candidate_identity_v13 import platform,handle,normalize_name,literal_name
 
 def names_for(w):
     from .candidate_registry import aliases_for
@@ -122,8 +122,8 @@ def related_search(db,p,id,data,execute=False):
     w=authorized_candidate(db,p,id,manage=True)
     if w.status!='Active':raise ValueError('Activate candidate tracking first')
     names=names_for(w)
-    wanted=normalize_name(data.get('alias'))
-    alias=next((n for n in names if normalize_name(n)==wanted),None)
+    wanted=literal_name(data.get('alias'))
+    alias=next((n for n in names if literal_name(n)==wanted),None)
     if not alias:raise ValueError('Select a registered candidate name or approved alias')
     days=data.get('lookback_days',7)
     if type(days) is not int or not 1<=days<=365:raise ValueError('Choose a lookback of 1–365 days')

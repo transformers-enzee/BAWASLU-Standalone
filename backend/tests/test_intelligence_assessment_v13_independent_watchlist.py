@@ -27,3 +27,7 @@ class IndependentTests(unittest.TestCase):
         self.assertNotEqual(preview_key('1',{'query':'A'}),preview_key('2',{'query':'A'}))
         self.assertEqual(collection_association('1',[2,'2',3])['source_ids'],['2','3'])
         self.assertFalse(collection_association('1',[2])['publication_authorized'])
+
+    def test_literal_approved_variants_remain_distinct(self):
+        self.assertEqual(approved_names('Example Person',['Pak Wowo','Wowo','wowo']),
+                         ['Example Person','Pak Wowo','Wowo'])

@@ -4,7 +4,7 @@ Existing run history is used for advisory due dates; not a durable dispatch clai
 import json
 import os
 from datetime import datetime,timedelta
-from .candidate_identity_v13 import normalize_name
+from .candidate_identity_v13 import normalize_name,literal_name
 
 def parse_policies(raw):
     if not raw:return {}
@@ -22,7 +22,7 @@ def parse_policies(raw):
             raise ValueError('Invalid related monitoring interval or lookback')
         if not isinstance(aliases,list) or not aliases or len(aliases)>30 or any(not isinstance(n,str) or not normalize_name(n) for n in aliases):
             raise ValueError('Explicit registered names required')
-        keys=list(dict.fromkeys(normalize_name(n) for n in aliases))
+        keys=list(dict.fromkeys(literal_name(n) for n in aliases))
         output[int(cid)]={'interval_minutes':interval,'lookback_days':days,'aliases':keys}
     return output
 
@@ -42,7 +42,7 @@ def latest_related_runs(db,watch,actor):
         if not isinstance(assoc,dict) or str(assoc.get('watchlist_id'))!=str(watch.id):continue
         if (normalize_name(meta.get('province'))!=normalize_name(watch.province)
             or normalize_name(meta.get('regency_city'))!=normalize_name(watch.regency_city)):continue
-        alias=normalize_name(assoc.get('alias'))
+        alias=literal_name(assoc.get('alias'))
         if alias:latest.setdefault(alias,(run,meta))
     return latest
 
@@ -59,7 +59,7 @@ def schedule_status(db,actor,watch,*,now=None):
     try:policy=parse_policies(os.getenv('BAWASLU_WATCHLIST_RELATED_POLICIES')).get(watch.id)
     except ValueError:return {'state':'INVALID_ADMIN_POLICY','items':[],'automatic_dispatch':False}
     if not policy:return {'state':'MANUAL_ONLY','items':[],'automatic_dispatch':False}
-    names={normalize_name(n):n for n in names_for(watch)}
+    names={literal_name(n):n for n in names_for(watch)}
     if any(key not in names for key in policy['aliases']):
         return {'state':'ALIAS_REVIEW_REQUIRED','items':[],'automatic_dispatch':False}
     history=latest_related_runs(db,watch,actor)
@@ -67,7 +67,9 @@ def schedule_status(db,actor,watch,*,now=None):
     for key in policy['aliases']:
         previous=history.get(key)
         due=previous[0].executed_at+timedelta(minutes=policy['interval_minutes']) if previous else now
-        fence=run_fence(*previous) if previous else None
+        fence=next((reason for variant,prior in history.items()
+                    if normalize_name(variant)==normalize_name(key)
+                    and (reason:=run_fence(*prior))),None)
         state='INACTIVE' if watch.status!='Active' else fence or ('DUE' if due<=now else 'WAITING')
         rows.append({'alias':names[key],'state':state,'lookback_days':policy['lookback_days'],
                      'next_due_at':due.isoformat() if not fence else None})
@@ -75,5 +77,11 @@ def schedule_status(db,actor,watch,*,now=None):
             'items':rows,'automatic_dispatch':False}
 
 def related_fence(db,actor,watch,alias):
-    previous=latest_related_runs(db,watch,actor).get(normalize_name(alias))
-    return run_fence(*previous) if previous else None
+    history=latest_related_runs(db,watch,actor)
+    # A successful exact phrase affects only its own due slot, but an unresolved
+    # honorific variant must not become an alternate route around a paid retry fence.
+    for key,previous in history.items():
+        if normalize_name(key)==normalize_name(alias):
+            fence=run_fence(*previous)
+            if fence:return fence
+    return None

@@ -314,3 +314,33 @@ class IndependentDatabaseTests(unittest.TestCase):
         # The same slate number for two distinct offices is legitimate.
         other={**base,'candidate_id':'candidate:2','canonical_name':'Other Person','position':'VICE_PRESIDENT'}
         self.assertEqual(len(load_participations(json.dumps([base,other]))),2)
+
+    def test_literal_alias_variants_are_independently_selectable(self):
+        from app.candidate_registry import aliases_for
+        self.action('updateWatchlist',{'candidate_aliases':['Pak Wowo','Wowo','wowo']})
+        self.assertEqual(aliases_for(self.w),['Pak Wowo','Wowo'])
+        with patch('app.socialcrawl.execute_search') as provider:
+            first=self.action('previewWatchlistRelatedSearch',{'alias':'Pak Wowo'})
+            second=self.action('previewWatchlistRelatedSearch',{'alias':'Wowo'})
+            self.assertEqual(first['alias'],'Pak Wowo')
+            self.assertEqual(second['alias'],'Wowo')
+            self.assertNotEqual(first['preview_key'],second['preview_key'])
+            with self.assertRaises(ValueError):
+                self.action('runWatchlistRelatedSearch',{'alias':'Wowo','confirmed':True,'preview_key':first['preview_key']})
+            provider.assert_not_called()
+        self.action('updateWatchlist',{'candidate_aliases':['Pak Wowo']})
+        with self.assertRaises(ValueError):
+            self.action('previewWatchlistRelatedSearch',{'alias':'Wowo'})
+
+    def test_unresolved_variant_still_fences_paid_retry(self):
+        self.action('updateWatchlist',{'candidate_aliases':['Pak Wowo','Wowo']})
+        row=SocialListeningRun(query_json=json.dumps({'province':'Jawa Barat',
+            'independent_watchlist':{'watchlist_id':str(self.w.id),'alias':'Pak Wowo'},
+            'legacy_collection':{'submission_uncertain':True}}),status='FAILED')
+        self.db.add(row);self.db.commit()
+        with patch('app.socialcrawl.execute_search') as provider:
+            preview=self.action('previewWatchlistRelatedSearch',{'alias':'Wowo'})
+            self.assertTrue(preview['collection_blocked'])
+            with self.assertRaises(ValueError):
+                self.action('runWatchlistRelatedSearch',{'alias':'Wowo','confirmed':True,'preview_key':preview['preview_key']})
+            provider.assert_not_called()

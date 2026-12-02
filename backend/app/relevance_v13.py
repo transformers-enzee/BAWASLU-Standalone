@@ -19,7 +19,7 @@ def normalize_scope(scope):
         values=scope.get(k,[])
         if not isinstance(values,list) or any(not isinstance(v,str) for v in values):
             raise ValueError('Invalid monitoring terms')
-        out[k]=[v[:200] for v in values[:30]]
+        out[k]=[v[:200] for v in values[:31 if k=='aliases' else 30]]
     return out
 
 def normalize_relevance(raw,text):

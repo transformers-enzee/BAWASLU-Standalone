@@ -407,9 +407,14 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
     setDrawerPanel('');setDrawerDraft(null);setDrawerInitial('');
     onPendingChange?.(Object.keys(pendingDraft).length>0);
   }
-  function makePatch(field,value,{basis='',fieldReason='',reference='',verification='UNVERIFIED'}={}){
+  function makePatch(field,value,{basis='',fieldReason='',reference='',verification='UNVERIFIED',comparisonValue}={}){
     const previous=rawSaved(field);
-    if(comparable(value)===comparable(previous))return null;
+    const priorMeta=data[field]||{};
+    const sameValue=comparable(value)===comparable(comparisonValue===undefined?previous:comparisonValue);
+    const sameMetadata=(String(priorMeta.verification||'UNVERIFIED')===String(verification||'UNVERIFIED')&&
+      String(priorMeta.evidence_url||'')===String(reference||'')&&
+      String(priorMeta.correction_basis||'')===String(basis||''));
+    if(sameValue&&sameMetadata)return null;
     const reason=String(fieldReason||(
       basis?('Correction basis: '+basisLabel(basis)):
       'Officer reviewed and updated '+TITLE(field)+'.')).trim();
@@ -421,8 +426,12 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
   }
   function stagePanel(){
     if(!drawerDraft||!drawerPanel)return;
-    const d=drawerDraft,fields=PANEL_FIELDS[drawerPanel],patches=[];
-    const add=(field,value,meta={})=>{const patch=makePatch(field,value,meta);if(patch)patches.push(patch)};
+    const d=drawerDraft,fields=PANEL_FIELDS[drawerPanel],patches=[],finalValues={};
+    const add=(field,value,meta={})=>{
+      finalValues[field]=String(value);
+      const patch=makePatch(field,value,meta);
+      if(patch)patches.push(patch);
+    };
     const support=String(d.supportingReference||'').trim();
     if(!urlOkay(support)){setError(T('Supporting reference must be a valid public HTTP(S) URL.','Referensi pendukung harus berupa URL HTTP(S) publik yang valid.'));return;}
     if(d.verification==='SOURCE_CONFIRMED'&&!support){
@@ -449,7 +458,8 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
           'Masukkan uraian isu berdasarkan bukti dan dasar koreksi. Jelaskan Lainnya minimal 10 karakter.'));return;
       }
       add('potential_issue_categories',value,{basis:d.basis,
-        fieldReason:d.basis==='OTHER'?d.otherExplanation:basisLabel(d.basis),reference:support});
+        fieldReason:d.basis==='OTHER'?d.otherExplanation:basisLabel(d.basis),reference:support,
+        comparisonValue:pretty(rawSaved('potential_issue_categories'))});
     }else if(drawerPanel==='actors'){
       if(!d.basis||(d.basis==='OTHER'&&String(d.otherExplanation||'').trim().length<10)){
         setError(T('Select a correction basis. Explain Other in at least 10 characters.',
@@ -463,7 +473,8 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
           setError(T('Each involved-party entry needs both a name and a role/type.','Setiap pihak terkait harus memiliki nama dan peran/jenis.'));return;
         }
         add(key,JSON.stringify(rows),{basis:d.basis,
-          fieldReason:d.basis==='OTHER'?d.otherExplanation:basisLabel(d.basis),reference:support});
+          fieldReason:d.basis==='OTHER'?d.otherExplanation:basisLabel(d.basis),reference:support,
+          comparisonValue:JSON.stringify(partyRows(rawSaved(key)))});
       }
     }else if(drawerPanel==='jurisdiction'){
       if(!d.basis||(d.basis==='OTHER'&&String(d.otherExplanation||'').trim().length<10)){
@@ -476,23 +487,25 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
         setError(T('Select a country when recording an incident location.','Pilih negara saat mencatat lokasi kejadian.'));return;
       }
       if(hasLocation)add('incident_jurisdiction',JSON.stringify(location),{
-        basis:d.basis,fieldReason:d.basis==='OTHER'?d.otherExplanation:basisLabel(d.basis),reference:support});
+        basis:d.basis,fieldReason:d.basis==='OTHER'?d.otherExplanation:basisLabel(d.basis),reference:support,
+        comparisonValue:JSON.stringify(jurisdictionParts(rawSaved('incident_jurisdiction')))});
       add('geographic_context',String(d.geographicContext||''),{
         basis:d.basis,fieldReason:d.basis==='OTHER'?d.otherExplanation:basisLabel(d.basis),reference:support});
-      if(!patches.length&&hasLocation===false&&comparable(d.geographicContext)===comparable(rawSaved('geographic_context'))){
-        setError(T('No jurisdiction changes to stage.','Tidak ada perubahan wilayah kejadian untuk disiapkan.'));return;
-      }
+      if(!hasLocation&&!present(rawSaved('incident_jurisdiction')))finalValues.incident_jurisdiction=rawSaved('incident_jurisdiction');
     }else if(drawerPanel==='narrative'){
       const issue=String(d.mainIssue||'').trim(),narrative=String(d.narrative||'').trim();
       if(!issue||!narrative||(!d.noPublicConcern&&!String(d.publicConcern||'').trim())){
         setError(T('Complete Main issue, Narrative, and explicitly identify Public concerns or select No specific public concern identified.',
           'Lengkapi Isu utama, Narasi, dan tentukan Kekhawatiran publik atau pilih Tidak ada kekhawatiran publik khusus.'));return;
       }
-      add('topic_labels',JSON.stringify([issue]));
+      add('topic_labels',JSON.stringify([issue]),{comparisonValue:JSON.stringify([topicText(rawSaved('topic_labels'))])});
       add('narrative',narrative);
-      add('public_concerns',d.noPublicConcern?
-        JSON.stringify({status:'NONE_IDENTIFIED',items:[]}):
-        JSON.stringify([{label:String(d.publicConcern).trim()}]));
+      const concernValue=d.noPublicConcern?JSON.stringify({status:'NONE_IDENTIFIED',items:[]}):
+        JSON.stringify([{label:String(d.publicConcern).trim()}]);
+      const priorConcern=concernState(rawSaved('public_concerns'));
+      const priorConcernValue=priorConcern.none?JSON.stringify({status:'NONE_IDENTIFIED',items:[]}):
+        (priorConcern.text?JSON.stringify([{label:priorConcern.text}]):'');
+      add('public_concerns',concernValue,{comparisonValue:priorConcernValue});
     }else if(drawerPanel==='evidence'){
       const quality=String(d.evidenceQuality||'').trim();
       if(!OPTIONS.evidence_quality.includes(quality)){
@@ -504,21 +517,23 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
         verification:d.verification||'UNVERIFIED',
         fieldReason:'Officer updated evidence status after reviewing the available source.'});
     }
-    if(!patches.length){
+    const removesStaged=fields.some(key=>pendingDraft[key]&&
+      Object.prototype.hasOwnProperty.call(finalValues,key)&&
+      comparable(finalValues[key])===comparable(rawSaved(key)));
+    if(!patches.length&&!removesStaged){
       setError(T('No new changes to stage.','Tidak ada perubahan baru untuk disiapkan.'));return;
     }
-    setPendingDraft(previous=>{
-      const next={...previous};
-      for(const key of fields){
-        const replacement=patches.find(p=>p.field===key);
-        if(replacement)next[key]=replacement;
-        else if(comparable(rawSaved(key))===comparable(d.values?.[key]??rawSaved(key)))delete next[key];
-      }
-      for(const patch of patches)next[patch.field]=patch;
-      return next;
-    });
+    const next={...pendingDraft};
+    for(const key of fields){
+      if(!Object.prototype.hasOwnProperty.call(finalValues,key))continue;
+      const replacement=patches.find(p=>p.field===key);
+      if(comparable(finalValues[key])===comparable(rawSaved(key)))delete next[key];
+      else if(replacement)next[key]=replacement;
+    }
+    for(const patch of patches)next[patch.field]=patch;
+    setPendingDraft(next);
     setDrawerPanel('');setDrawerDraft(null);setDrawerInitial('');setError('');
-    onPendingChange?.(true);
+    onPendingChange?.(Object.keys(next).length>0);
   }
   async function saveStaged(next=false){
     const fields=Object.values(pendingDraft);

@@ -141,7 +141,9 @@ jobs:
       contents: read
       packages: write
     concurrency:
-      group: bawaslu-dev1-publish
+      # Publication uses commit-specific artifacts and unique sequential version
+      # tags. Do not serialize unrelated commits; retain same-SHA exclusion.
+      group: bawaslu-dev1-publish-${{ github.sha }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4

@@ -274,3 +274,26 @@ def test_dev2_invalid_calendar_dates(value):
     with pytest.raises(HTTPException) as invalid:
         _value('incident_date',value)
     assert invalid.value.status_code==422
+
+def test_full_review_batch_accepts_election_relevance_and_correction_basis():
+    patch=FieldPatch(
+        field="relevance",
+        value="UNCERTAIN",
+        correction_basis="SOURCE_MISMATCH",
+        field_reason="The source context supports an uncertain relevance value",
+    )
+    batch=FullReviewBatch(
+        fields=[patch],
+        expected_revision=0,
+        expected_relevance_revision=2,
+        expected_assessment_id=1,
+        expected_source_digest="a"*64,
+        reason="Officer staged a relevance correction after reviewing the evidence",
+    )
+    assert batch.fields[0].field=="relevance"
+    assert batch.fields[0].correction_basis=="SOURCE_MISMATCH"
+    assert batch.expected_relevance_revision==2
+    assert _value("relevance","UNCERTAIN")=="UNCERTAIN"
+    with pytest.raises(HTTPException) as invalid:
+        _value("relevance","NOT_RELEVANT")
+    assert invalid.value.status_code==422

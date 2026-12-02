@@ -35,6 +35,11 @@ export default function InboxHumanReview(){
   const currentReviewStatus=useRef('all');
   const currentFocus=useRef('attention');
   const reviewGeneration=useRef(0);
+  const pendingCorrectionsRef=useRef(false);
+  const updatePendingCorrections=(value)=>{
+    pendingCorrectionsRef.current=Boolean(value);
+    setHasPendingCorrections(Boolean(value));
+  };
   const reviewScope=()=>captureReviewScope(currentCampaign.current,currentSelectedId.current,reviewGeneration.current);
   currentCampaign.current=campaignId;
   currentSelectedId.current=selectedId;
@@ -70,6 +75,12 @@ export default function InboxHumanReview(){
   const [pilotError,setPilotError]=useState('');
   const [success,setSuccess]=useState('');
   const [version,setVersion]=useState(0);
+  useEffect(()=>{
+    if(!hasPendingCorrections)return undefined;
+    const warn=(event)=>{event.preventDefault();event.returnValue='';};
+    window.addEventListener('beforeunload',warn);
+    return ()=>window.removeEventListener('beforeunload',warn);
+  },[hasPendingCorrections]);
   useEffect(()=>{
     let active=true;
     setLoading(true);setError('');
@@ -127,8 +138,8 @@ export default function InboxHumanReview(){
   }
   function selectSource(id){
     if(String(id)===currentSelectedId.current)return;
-    if(hasPendingCorrections&&!window.confirm(T('Discard unsaved Human Review field changes and open another record?','Buang perubahan bidang Human Review yang belum disimpan dan buka catatan lain?')))return;
-    setHasPendingCorrections(false);
+    if(pendingCorrectionsRef.current&&!window.confirm(T('Discard unsaved Human Review field changes and open another record?','Buang perubahan bidang Human Review yang belum disimpan dan buka catatan lain?')))return;
+    updatePendingCorrections(false);
     reviewGeneration.current+=1;
     currentSelectedId.current=String(id);
     setDetail(null);setError('');setTriageReason('');
@@ -147,8 +158,8 @@ export default function InboxHumanReview(){
   }
   function chooseCampaign(id){
     if(String(id)===currentCampaign.current)return;
-    if(hasPendingCorrections&&!window.confirm(T('Discard unsaved Human Review field changes and switch campaign?','Buang perubahan bidang Human Review yang belum disimpan dan ganti kampanye?')))return;
-    setHasPendingCorrections(false);
+    if(pendingCorrectionsRef.current&&!window.confirm(T('Discard unsaved Human Review field changes and switch campaign?','Buang perubahan bidang Human Review yang belum disimpan dan ganti kampanye?')))return;
+    updatePendingCorrections(false);
     reviewGeneration.current+=1;
     setError('');setTriageReason('');
     currentCampaign.current=String(id);currentSelectedId.current='';
@@ -489,7 +500,7 @@ export default function InboxHumanReview(){
           </div>:<p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">{detail.reason_if_not_actionable||T('Read-only. Officer corrections are not enabled.','Hanya-baca. Koreksi belum diaktifkan.')}</p>)}
           {(String(campaignId)==='9'&&detail.qa_audit_only)?
             <Gate1OfficerValuesV1880 campaignId={campaignId} detail={detail} labelHistory={history} historyBusy={historyBusy} onLoadHistory={openHistory}
-              onNext={nextReviewSource} onSaved={onWorkbenchSaved} onPendingChange={setHasPendingCorrections}/>:
+              onNext={nextReviewSource} onSaved={onWorkbenchSaved} onPendingChange={updatePendingCorrections}/>:
             <Gate1FullWorkbench campaignId={campaignId} detail={detail}
               onNext={nextReviewSource} onSaved={onWorkbenchSaved}/>}
           {!realQaSelected&&<div data-testid="gate1-internal-qa-tools" className="border-t pt-3 space-y-2">

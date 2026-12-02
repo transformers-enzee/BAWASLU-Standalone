@@ -112,6 +112,29 @@ class AssessmentStore:
             if not row or row['input_key']!=key:raise ValueError('Concurrent revision input conflict')
             return dict(row),changed==1 and row['run_id']==run_id
 
+    def reserve_stage(self,scope,source,revision,run_id,key,stage):
+        """Durable pre-send receipt for one primary and one verifier attempt.
+        A reserved attempt is never refunded or automatically retried.
+        PostgreSQL row locking is required for dispatch reservations.
+        """
+        if self.engine.dialect.name!='postgresql':return False
+        if stage not in ('PRIMARY','VERIFIER'):return False
+        with self.engine.begin() as c:
+            row=c.execute(text("""SELECT * FROM dev1_v13_assessment_runs
+                 WHERE scope_id=:s AND source_id=:e AND revision=:v
+                 AND run_id=:r AND input_key=:k AND state='CLAIMED' FOR UPDATE"""),
+                 {'s':scope,'e':source,'v':revision,'r':run_id,'k':key}).mappings().first()
+            if not row:return False
+            try:receipt=json.loads(row['result_json']) if row['result_json'] else {'reserved_stages':[]}
+            except (ValueError,TypeError):return False
+            if not isinstance(receipt,dict) or set(receipt)!={'reserved_stages'}:return False
+            stages=receipt['reserved_stages']
+            if not isinstance(stages,list) or [x.get('stage') if isinstance(x,dict) else None for x in stages] != ([] if stage=='PRIMARY' else ['PRIMARY']):return False
+            stages.append({'stage':stage,'reserved_at':now(),'outcome':'UNCONFIRMED'})
+            c.execute(text("UPDATE dev1_v13_assessment_runs SET result_json=:j WHERE run_id=:r"),
+                {'j':canonical_json(receipt),'r':run_id})
+            return True
+
     def finish(self,scope,source,revision,run_id,shadow):
         assessment=shadow.get('assessment') or {}
         if assessment.get('source_id')!=source or assessment.get('publication_authorized') is not False:
@@ -120,6 +143,14 @@ class AssessmentStore:
         state='HELD' if handoff['status']=='HELD' else 'COMPLETE'
         result={'shadow':shadow,'handoff':handoff}
         with self.engine.begin() as c:
+            # Preserve committed pre-dispatch receipts even after completion.
+            lock=' FOR UPDATE' if self.engine.dialect.name=='postgresql' else ''
+            claimed=c.execute(text("SELECT result_json FROM dev1_v13_assessment_runs WHERE scope_id=:s AND source_id=:e AND revision=:v AND run_id=:r AND state='CLAIMED'"+lock),
+                {'s':scope,'e':source,'v':revision,'r':run_id}).mappings().first()
+            if not claimed:raise ValueError('Assessment claim unavailable or already completed')
+            if claimed['result_json']:
+                prior=json.loads(claimed['result_json'])
+                result['reserved_stages']=prior['reserved_stages']
             n=c.execute(text("""UPDATE dev1_v13_assessment_runs
                   SET state=:state,result_json=:j,completed_at=:t
                   WHERE scope_id=:s AND source_id=:e AND revision=:v AND run_id=:r AND state='CLAIMED'"""),

@@ -1,5 +1,6 @@
 """Database-backed Watchlist boundary tests. No live database or provider."""
 import json
+import os
 import unittest
 from unittest.mock import patch
 from sqlalchemy import create_engine

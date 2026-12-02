@@ -168,3 +168,65 @@ def independent_assessment_batch_status(db,actor,watchlist_id,data):
     for item in items:counts[item['state']]=counts.get(item['state'],0)+1
     return {'available':True,'state':'READ_ONLY_PREVIEW','items':items,'counts':counts,
             'paid_provider_called':False,'dispatch_authorized':False,'publication_authorized':False}
+
+
+def run_approved_watchlist_assessment(source_engine,store,*,actor_id,watchlist_id,result_id,
+                                      revision,expected_input_key,confirmed,send,previous_run_id=None):
+    """Internal exact-approval execution path; no public route or scheduler.
+    Approved PostgreSQL storage must be provisioned separately. The caller
+    supplies a trusted server-side sender, never a browser-controlled endpoint.
+    One explicit approval covers one immutable assessment and up to two calls.
+    """
+    import json,os
+    from sqlalchemy.orm import Session
+    from .models import User
+    from .access import profile
+    from .candidate_evidence_v13 import load_independent_watchlist_evidence
+    from .assessment_lifecycle_v13 import AssessmentStore
+    if confirmed is not True or not callable(send):raise PermissionError('Explicit assessment confirmation required')
+    if not isinstance(store,AssessmentStore) or any(e.dialect.name!='postgresql' for e in (source_engine,store.engine)):
+        raise PermissionError('Approved PostgreSQL storage required')
+    model=os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL','').strip()
+    def approved():
+        if os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_EXECUTION_ENABLED','').lower()!='true' or not model:return False
+        if os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL','').strip()!=model:return False
+        try:grant=json.loads(os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_APPROVAL',''))
+        except (ValueError,TypeError):return False
+        return type(revision) is int and revision>0 and grant=={
+            'actor_id':str(actor_id),'watchlist_id':str(watchlist_id),'result_id':str(result_id),
+            'model':model,'revision':revision,'input_key':expected_input_key,'previous_run_id':previous_run_id}
+    if not approved():raise PermissionError('Exact administrator-approved assessment required')
+    def fresh():
+        with Session(source_engine) as db:
+            user=db.get(User,int(actor_id))
+            if not user:raise PermissionError('Assessment principal unavailable')
+            actor=profile(db,user)
+            evidence,resolver,channel=load_independent_watchlist_evidence(db,actor,watchlist_id,result_id)
+            key=input_key(evidence,model,PROMPT_VERSION,resolver.rows,channel)
+            if key!=expected_input_key:raise ValueError('Assessment inputs changed; obtain a new approval')
+            return evidence,resolver,channel,key
+    evidence,resolver,channel,key=fresh()
+    scope=f"watchlist:{int(watchlist_id)}:actor:{int(actor_id)}"
+    row,claimed=store.claim(scope,evidence.source_id,revision,key,previous_run_id)
+    if not claimed:
+        return {'run_id':row['run_id'],'state':row['state'],'revision':row['revision'],
+                'attempted_requests':0,'reused':row['state']=='COMPLETE','replayed':False,
+                'publication_authorized':False}
+    stage_count=0
+    def reserve():
+        nonlocal stage_count
+        if not approved() or stage_count>=2:return False
+        # Fresh DB session rechecks authorization, registry and source before
+        # each paid attempt. No transaction held during network execution.
+        fresh()
+        stage=('PRIMARY','VERIFIER')[stage_count]
+        if not store.reserve_stage(scope,evidence.source_id,revision,row['run_id'],key,stage):return False
+        stage_count+=1
+        return True
+    shadow=run_shadow(evidence,model=model,reserve=reserve,send=send,request_capacity=2,
+                      candidate_resolver=resolver,channel=channel)
+    shadow['source_text_scope']='INDEPENDENT_WATCHLIST_EXCERPT'
+    done=store.finish(scope,evidence.source_id,revision,row['run_id'],shadow)
+    return {'run_id':done['run_id'],'state':done['state'],'revision':done['revision'],
+            'attempted_requests':shadow['attempted_requests'],'reused':False,'replayed':False,
+            'publication_authorized':False}

@@ -110,4 +110,78 @@ class PostgreSQLActivationProof(unittest.TestCase):
             self.assertEqual(action('candidateProjectStatus')['state'],'NOT_LINKED')
             provider.assert_not_called()
 
+
+    def test_04_stage_reservation_is_atomic_and_non_replayable(self):
+        store=AssessmentStore(self.engine)
+        row,claimed=store.claim('receipt-fixture','source',1,'b'*64)
+        self.assertTrue(claimed)
+        args=('receipt-fixture','source',1,row['run_id'],'b'*64)
+        self.assertFalse(store.reserve_stage(*args,'VERIFIER'))
+        gate=Barrier(2)
+        def attempt():
+            gate.wait(timeout=10)
+            return store.reserve_stage(*args,'PRIMARY')
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures=[pool.submit(attempt) for _ in range(2)]
+            self.assertEqual(sum(int(f.result(timeout=20)) for f in futures),1)
+        self.assertTrue(store.reserve_stage(*args,'VERIFIER'))
+        self.assertFalse(store.reserve_stage(*args,'VERIFIER'))
+        self.assertFalse(store.reserve_stage(*args,'PRIMARY'))
+        saved=store.latest('receipt-fixture','source')
+        self.assertEqual([x['stage'] for x in json.loads(saved['result_json'])['reserved_stages']],['PRIMARY','VERIFIER'])
+        self.assertFalse(store.claim('receipt-fixture','source',1,'b'*64)[1])
+        with self.assertRaises(ValueError):store.claim('receipt-fixture','source',2,'c'*64,row['run_id'])
+
+    def test_05_exact_approved_assessment_with_injected_responder(self):
+        from app.models import User,AccessGrant,SocialListeningRun,SocialListeningResult
+        from app.access import profile
+        from app.candidate_evidence_v13 import load_independent_watchlist_evidence
+        from app.assessment_lifecycle_v13 import input_key
+        from app.intelligence_assessment_v13 import PROMPT_VERSION
+        from app.candidate_assessment_runner_v13 import run_approved_watchlist_assessment
+        body='Approved Fixture Person community activity report.'
+        with Session(self.engine) as db:
+            user=User(email='dispatch-fixture@example.invalid',password_hash='fixture')
+            db.add(user);db.flush()
+            grant=AccessGrant(user_id=user.id,geographic_scope='Province',province='Jawa Barat',
+                permissions_json=json.dumps({'view_intelligence':True,'review_ai_suggestions':True}),status='Active')
+            w=WatchlistItem(name='Approved Fixture Person',type='Candidate',province='Jawa Barat',status='Active')
+            run=SocialListeningRun(query_json=json.dumps({'province':'Jawa Barat','regency_city':''}),status='COMPLETED')
+            db.add_all([grant,w,run]);db.flush()
+            source=SocialListeningResult(run_id=run.id,platform='instagram',content_type='post',text_content=body,observed_handle='news')
+            db.add(source);db.commit()
+            aid,wid,sid=user.id,w.id,source.id
+            e,r,c=load_independent_watchlist_evidence(db,profile(db,user),wid,sid)
+            key=input_key(e,'fixture',PROMPT_VERSION,r.rows,c)
+        approvals={'actor_id':str(aid),'watchlist_id':str(wid),'result_id':str(sid),'model':'fixture',
+                   'revision':1,'input_key':key,'previous_run_id':None}
+        calls=[]
+        def send(model,messages):
+            calls.append(messages)
+            # Force mandatory verifier; return a well-formed fixture output.
+            return {'choices':[{'message':{'content':json.dumps({
+                'categories':['ELECTORAL_OPERATIONS'],'screening':'UNDETERMINED','risk':'HIGH','fields':{},
+                'relevance':{'label':'RELEVANT','quote':body,'reason':'Fixture only'}
+            })}}]}
+        store=AssessmentStore(self.engine)
+        args={'actor_id':aid,'watchlist_id':wid,'result_id':sid,'revision':1,'expected_input_key':key,'confirmed':True,'send':send}
+        env={'BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL':'fixture','BAWASLU_DEV1_WATCHLIST_ASSESSMENT_EXECUTION_ENABLED':'false',
+             'BAWASLU_DEV1_WATCHLIST_ASSESSMENT_APPROVAL':json.dumps(approvals)}
+        with patch.dict(os.environ,env):
+            with self.assertRaises(PermissionError):run_approved_watchlist_assessment(self.engine,store,**args)
+            self.assertEqual(calls,[])
+            os.environ['BAWASLU_DEV1_WATCHLIST_ASSESSMENT_EXECUTION_ENABLED']='true'
+            with self.assertRaises(PermissionError):run_approved_watchlist_assessment(self.engine,store,**{**args,'confirmed':False})
+            result=run_approved_watchlist_assessment(self.engine,store,**args)
+            self.assertEqual(result['attempted_requests'],2)
+            self.assertEqual(result['state'],'COMPLETE')
+            self.assertFalse(result['publication_authorized'])
+            again=run_approved_watchlist_assessment(self.engine,store,**args)
+            self.assertEqual(again['attempted_requests'],0)
+            self.assertEqual(len(calls),2)
+            stored=store.latest(f'watchlist:{wid}:actor:{aid}',str(sid))
+            saved=json.loads(stored['result_json'])
+            self.assertEqual([x['stage'] for x in saved['reserved_stages']],['PRIMARY','VERIFIER'])
+            self.assertFalse(saved['handoff']['publication_authorized'])
+
 if __name__=='__main__':unittest.main()

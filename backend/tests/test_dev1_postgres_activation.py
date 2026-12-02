@@ -124,6 +124,9 @@ class PostgreSQLActivationProof(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             futures=[pool.submit(attempt) for _ in range(2)]
             self.assertEqual(sum(int(f.result(timeout=20)) for f in futures),1)
+        self.assertFalse(store.reserve_stage(*args,'VERIFIER'))
+        self.assertTrue(store.record_stage_outcome(*args,'PRIMARY','RESPONSE_RECEIVED',{'prompt_tokens':14,'completion_tokens':5}))
+        self.assertFalse(store.record_stage_outcome(*args,'PRIMARY','RESPONSE_RECEIVED',{}))
         self.assertTrue(store.reserve_stage(*args,'VERIFIER'))
         self.assertFalse(store.reserve_stage(*args,'VERIFIER'))
         self.assertFalse(store.reserve_stage(*args,'PRIMARY'))
@@ -183,5 +186,7 @@ class PostgreSQLActivationProof(unittest.TestCase):
             saved=json.loads(stored['result_json'])
             self.assertEqual([x['stage'] for x in saved['reserved_stages']],['PRIMARY','VERIFIER'])
             self.assertFalse(saved['handoff']['publication_authorized'])
+            self.assertTrue(all(x['outcome']=='RESPONSE_RECEIVED' for x in saved['reserved_stages']))
+            self.assertTrue(all(x['usage']['usage_reported'] is False for x in saved['reserved_stages']))
 
 if __name__=='__main__':unittest.main()

@@ -223,10 +223,61 @@ def run_approved_watchlist_assessment(source_engine,store,*,actor_id,watchlist_i
         if not store.reserve_stage(scope,evidence.source_id,revision,row['run_id'],key,stage):return False
         stage_count+=1
         return True
-    shadow=run_shadow(evidence,model=model,reserve=reserve,send=send,request_capacity=2,
+    def tracked_send(model_name,messages):
+        stage=('PRIMARY','VERIFIER')[stage_count-1]
+        raw=None
+        try:
+            raw=send(model_name,messages)
+            choice=raw['choices'][0]
+            if choice.get('finish_reason') not in (None,'stop'):raise ValueError('Incomplete provider response')
+            if not isinstance(json.loads(choice['message']['content']),dict):raise ValueError('Invalid assessment object')
+        except Exception:
+            store.record_stage_outcome(scope,evidence.source_id,revision,row['run_id'],key,stage,
+                'RESPONSE_ERROR',raw.get('usage') if isinstance(raw,dict) else None)
+            raise
+        if not store.record_stage_outcome(scope,evidence.source_id,revision,row['run_id'],key,stage,
+            'RESPONSE_RECEIVED',raw.get('usage')):
+            raise RuntimeError('Assessment response receipt unavailable')
+        return raw
+    shadow=run_shadow(evidence,model=model,reserve=reserve,send=tracked_send,request_capacity=2,
                       candidate_resolver=resolver,channel=channel)
     shadow['source_text_scope']='INDEPENDENT_WATCHLIST_EXCERPT'
     done=store.finish(scope,evidence.source_id,revision,row['run_id'],shadow)
     return {'run_id':done['run_id'],'state':done['state'],'revision':done['revision'],
             'attempted_requests':shadow['attempted_requests'],'reused':False,'replayed':False,
             'publication_authorized':False}
+
+
+def execute_configured_watchlist_assessment(source_engine,store,*,actor_id,watchlist_id,result_id,
+                                             revision,expected_input_key,confirmed,previous_run_id=None):
+    """Trusted internal adapter; not a browser route or automatic worker."""
+    from .assessment_provider_v13 import configured_sender
+    return run_approved_watchlist_assessment(source_engine,store,actor_id=actor_id,
+        watchlist_id=watchlist_id,result_id=result_id,revision=revision,
+        expected_input_key=expected_input_key,confirmed=confirmed,previous_run_id=previous_run_id,
+        send=configured_sender())
+
+
+def current_watchlist_handoff(db,actor,store,*,watchlist_id,result_id,model):
+    """Internal same-actor projection for the Developer 2 contract.
+    Does not grant access to another officer's assessment or publish statistics.
+    """
+    import json
+    status=prepare_independent_watchlist_assessment(db,actor,store,
+        watchlist_id=watchlist_id,result_id=result_id,model=model)
+    if not status['reuse_available']:
+        return {'state':status['state'],'available':False,'publication_authorized':False}
+    scope=f"watchlist:{int(watchlist_id)}:actor:{actor['id']}"
+    row=store.latest(scope,str(int(result_id)))
+    if not row or row['run_id']!=status['previous_run_id'] or row['revision']!=status['revision'] or row['state']!='COMPLETE':
+        return {'state':'RECONCILIATION_REQUIRED','available':False,'publication_authorized':False}
+    saved=json.loads(row['result_json'])
+    a=saved['shadow']['assessment'];handoff=saved['handoff']
+    fields=('source_id','source_digest','provenance','model','prompt_version','verification_status',
+            'categories','screening','fields','relevance','candidate_identity','incident_context',
+            'differences','review_reasons','requires_human_review')
+    return {'contract':'BAWASLU_DEV1_ADVISORY_PROJECTION_V1','state':'ADVISORY_ONLY','available':True,
+            'run_id':row['run_id'],'revision':row['revision'],'watchlist_id':str(int(watchlist_id)),
+            'assessment':{k:a.get(k) for k in fields},'handoff':handoff,
+            'publication_authorized':False,'eligible_for_reviewed_statistics':False,
+            'legal_violation_confirmed':False,'automatic_dispatch':False}

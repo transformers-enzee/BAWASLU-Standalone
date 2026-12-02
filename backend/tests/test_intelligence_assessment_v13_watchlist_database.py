@@ -256,6 +256,12 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.assertEqual(status['state'],'COMPATIBLE_SAVED_ASSESSMENT')
             self.assertTrue(status['reuse_available'])
             self.assertFalse(status['dispatch_authorized'])
+            from app.candidate_assessment_runner_v13 import current_watchlist_handoff
+            handoff=current_watchlist_handoff(self.db,principal,store,watchlist_id=self.w.id,result_id=source,model='fixture')
+            self.assertTrue(handoff['available'])
+            self.assertFalse(handoff['publication_authorized'])
+            self.assertFalse(handoff['eligible_for_reviewed_statistics'])
+            self.assertNotIn('primary',handoff['assessment'])
             self.assertEqual(preflight('different-model')['state'],'INPUT_CHANGED')
             # A changed source snapshot invalidates the saved result even when
             # the assessed text excerpt is unchanged.
@@ -537,3 +543,27 @@ class IndependentDatabaseTests(unittest.TestCase):
             for invalid in ([first,str(first)],[],[True],[0],['bad'],list(range(1,22))):
                 with self.assertRaises(ValueError):action(invalid)
             self.assertEqual(self.db.execute(text('SELECT count(*) FROM dev1_v13_assessment_runs')).scalar(),0)
+
+
+    def test_configured_provider_adapter_no_network_and_valid_usage(self):
+        from app.assessment_provider_v13 import configured_sender,usage_summary
+        from app.intelligence_assessment_v13 import PROMPT_A
+        self.assertEqual(usage_summary({'prompt_tokens':9,'completion_tokens':3})['input_tokens'],9)
+        self.assertFalse(usage_summary({'prompt_tokens':9})['usage_reported'])
+        self.assertIsNone(usage_summary({'prompt_tokens':True})['input_tokens'])
+        env={'OPENAI_API_KEY':'fixture-only','OPENAI_BASE_URL':'https://example.invalid/v1',
+             'BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL':'fixture'}
+        with patch.dict(os.environ,env),patch('httpx.Client') as http:
+            send=configured_sender()
+            self.assertEqual(http.call_count,0)
+            messages=[{'role':'system','content':PROMPT_A},{'role':'user','content':'{}'}]
+            with self.assertRaises(PermissionError):send('other-model',messages)
+            http.assert_not_called()
+            client=http.return_value.__enter__.return_value
+            client.post.return_value.json.return_value={'choices':[]}
+            self.assertEqual(send('fixture',messages),{'choices':[]})
+            self.assertEqual(client.post.call_count,1)
+            self.assertEqual(client.post.call_args.args[0],'https://example.invalid/v1/chat/completions')
+            self.assertFalse(http.call_args.kwargs['follow_redirects'])
+            os.environ['OPENAI_BASE_URL']='http://example.invalid/v1'
+            with self.assertRaises(ValueError):configured_sender()

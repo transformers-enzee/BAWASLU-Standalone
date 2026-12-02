@@ -130,7 +130,26 @@ class AssessmentStore:
             if not isinstance(receipt,dict) or set(receipt)!={'reserved_stages'}:return False
             stages=receipt['reserved_stages']
             if not isinstance(stages,list) or [x.get('stage') if isinstance(x,dict) else None for x in stages] != ([] if stage=='PRIMARY' else ['PRIMARY']):return False
+            if stage=='VERIFIER' and stages[0].get('outcome')!='RESPONSE_RECEIVED':return False
             stages.append({'stage':stage,'reserved_at':now(),'outcome':'UNCONFIRMED'})
+            c.execute(text("UPDATE dev1_v13_assessment_runs SET result_json=:j WHERE run_id=:r"),
+                {'j':canonical_json(receipt),'r':run_id})
+            return True
+
+    def record_stage_outcome(self,scope,source,revision,run_id,key,stage,outcome,usage):
+        """Persist response receipt immediately, including known usage on failure."""
+        if self.engine.dialect.name!='postgresql' or outcome not in ('RESPONSE_RECEIVED','RESPONSE_ERROR'):return False
+        from .assessment_provider_v13 import usage_summary
+        with self.engine.begin() as c:
+            row=c.execute(text("""SELECT result_json FROM dev1_v13_assessment_runs
+                WHERE scope_id=:s AND source_id=:e AND revision=:v AND run_id=:r
+                AND input_key=:k AND state='CLAIMED' FOR UPDATE"""),
+                {'s':scope,'e':source,'v':revision,'r':run_id,'k':key}).mappings().first()
+            if not row or not row['result_json']:return False
+            receipt=json.loads(row['result_json'])
+            matches=[x for x in receipt.get('reserved_stages',[]) if x.get('stage')==stage]
+            if len(matches)!=1 or matches[0].get('outcome')!='UNCONFIRMED':return False
+            matches[0].update(outcome=outcome,received_at=now(),usage=usage_summary(usage))
             c.execute(text("UPDATE dev1_v13_assessment_runs SET result_json=:j WHERE run_id=:r"),
                 {'j':canonical_json(receipt),'r':run_id})
             return True
@@ -151,6 +170,9 @@ class AssessmentStore:
             if claimed['result_json']:
                 prior=json.loads(claimed['result_json'])
                 result['reserved_stages']=prior['reserved_stages']
+                if any(x.get('outcome')!='RESPONSE_RECEIVED' for x in result['reserved_stages']):
+                    state='HELD';handoff.update(status='HELD',review_required=True,review_lane='ENHANCED',review_priority='HIGH')
+                    handoff['review_reasons']=sorted(set(handoff['review_reasons'])|{'ASSESSMENT_RECEIPT_UNCONFIRMED'})
             n=c.execute(text("""UPDATE dev1_v13_assessment_runs
                   SET state=:state,result_json=:j,completed_at=:t
                   WHERE scope_id=:s AND source_id=:e AND revision=:v AND run_id=:r AND state='CLAIMED'"""),

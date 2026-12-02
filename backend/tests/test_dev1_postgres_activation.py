@@ -515,6 +515,13 @@ class PostgreSQLActivationProof(unittest.TestCase):
                 self.assertEqual([g['result_id'] for g in qp['approval_request']],[str(qid)])
                 self.assertEqual(qp['maximum_new_requests'],2)
                 self.assertFalse(qp['dispatch_authorized'])
+                from app.project_assessment_queue_v13 import project_queue_action
+                with patch.dict(os.environ,{'BAWASLU_DEV1_PROJECT_ASSESSMENT_READ_ENABLED':'true'}):
+                    view=project_queue_action(db,actor,cids[0],{'limit':1})
+                    self.assertTrue(view['available'])
+                    self.assertEqual(view['approval_request'],qp['approval_request'])
+                    self.assertFalse(view['paid_provider_called'])
+                    with self.assertRaises(PermissionError):project_queue_action(db,{**actor,'id':'999999'},cids[0],{})
                 os.environ['BAWASLU_DEV1_PROJECT_ASSESSMENT_APPROVAL']=json.dumps(qp['approval_request'])
                 os.environ['BAWASLU_AI_DAILY_REQUEST_LIMIT_PER_CAMPAIGN']='6'
                 os.environ['BAWASLU_AI_LIFETIME_REQUEST_LIMIT_PER_CAMPAIGN']='6'

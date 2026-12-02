@@ -225,6 +225,16 @@ class CandidateProjectsTests(unittest.TestCase):
         campaign_action(self.db,self.p,'updateCampaign',{'platforms':['youtube']},str(c.id))
         self.assertEqual(self.action('candidateProjectStatus')['state'],'READY')
 
+    def test_held_project_rejects_legacy_single_and_topic_processing(self):
+        initial=self.create();cid=initial['project']['id']
+        with patch.dict(os.environ,{'BAWASLU_DEV1_PROJECT_ASSESSMENT_LEGACY_HOLD_IDS':json.dumps([int(cid)])}),patch('app.prism_discover.httpx.Client') as client:
+            for action in ('campaignSingleAssessmentPreview','campaignSingleAssessmentStart','campaignSingleReanalysisPreview','campaignSingleReanalysisStart','campaignTopicRefresh'):
+                with self.assertRaisesRegex(ValueError,'Legacy assessment is held'):
+                    campaign_action(self.db,self.p,action,{'result_id':'1','confirm_ai_cost':True},cid)
+            from app.prism_discover import enrich
+            enrich(self.db,self.db.get(MonitoringCampaign,int(cid)),[])
+            client.assert_not_called()
+
     def test_ordinary_project_update_does_not_create_candidate_association(self):
         c=MonitoringCampaign(name='Ordinary monitoring',created_by='1',province='Jawa Barat',
             status='DRAFT',primary_keywords_json='["Topic"]',platforms_json='["instagram"]')

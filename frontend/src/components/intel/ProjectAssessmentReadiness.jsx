@@ -1,0 +1,30 @@
+import {useState} from 'react';
+import {base44} from '@/api/base44Client';
+
+export default function ProjectAssessmentReadiness({campaignId}){
+ const [data,setData]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ async function load(cursor=0){
+  setBusy(true);setError('');setData(null);
+  try{
+   const r=await base44.functions.invoke('socialListening',{action:'campaignCentralAssessmentReadiness',id:campaignId,data:{after_link_id:cursor}});
+   if(r.data?.campaign_id!==String(campaignId))throw new Error('Project readiness response did not match.');
+   setData(r.data);
+  }catch(e){setError(e?.response?.data?.detail||e.message||'Readiness unavailable')}
+  finally{setBusy(false)}
+ }
+ return <details className="rounded border p-3 text-sm">
+  <summary className="font-medium cursor-pointer">Central assessment readiness</summary>
+  <p className="text-xs text-slate-600 mt-2">Inspect saved pending evidence and existing V1.3 assessments. Read-only; no collection or AI request starts here.</p>
+  <button type="button" className="intel-ghost mt-2" disabled={busy} onClick={()=>load(0)}>{busy?'Checking…':'Check central assessment queue'}</button>
+  {error&&<p role="alert">{error}</p>}
+  {data?.available===false&&<p>Central assessment reading is not enabled for this deployment.</p>}
+  {data?.available===true&&<div className="space-y-2 mt-2">
+   <p data-i18n-exempt>{data.selected_count} queued captures inspected · maximum {data.maximum_new_requests} new AI requests for eligible items.</p>
+   <p>{data.legacy_relevance_held?'Legacy relevance held':'Legacy relevance not held; coordinated transition required'}</p>
+   {Object.entries(data.counts||{}).map(([state,n])=><p key={state} data-i18n-exempt>{state.replaceAll('_',' ')}: {n}</p>)}
+   {data.next_after_link_id!=null&&<button type="button" className="intel-ghost" disabled={busy} onClick={()=>load(data.next_after_link_id)}>Next queued captures</button>}
+   {data.approval_request?.length>0&&<details><summary>Exact approval request for administrator review</summary><textarea readOnly className="intel-input w-full" rows={6} value={JSON.stringify(data.approval_request,null,2)}/></details>}
+   <p className="text-xs">Selected queue page only, not full project coverage. Approval request does not authorize execution. No automatic publication or legacy queue completion.</p>
+  </div>}
+ </details>
+}

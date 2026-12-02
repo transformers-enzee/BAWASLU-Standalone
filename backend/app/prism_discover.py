@@ -688,10 +688,13 @@ def ai_text(payload):
     return ''
 
 def enrich(db,c,entries):
+    from .project_assessment_routing_v13 import legacy_relevance_held
+    if legacy_relevance_held(c.id):return
     key=os.getenv('OPENAI_API_KEY','').strip()
     if not key:return
     from .openai_triage import openai_triage_model,OPENAI_DEFAULT_BASE_URL
     for offset in range(0,len(entries),5):
+        if legacy_relevance_held(c.id):return
         batch=entries[offset:offset+5]
         sample=[{'id':str(row.id),'text':row.text_content[:1200]} for row,_ in batch]
         prompt=('Analyze the social posts for BAWASLU. Return ONLY valid JSON: '

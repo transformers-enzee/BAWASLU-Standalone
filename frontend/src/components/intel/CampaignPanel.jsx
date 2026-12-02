@@ -16,6 +16,7 @@ import CapturedPostList from '@/components/intel/CapturedPostList';
 import TopicThemes from '@/components/intel/TopicThemes';
 import AssessmentProgressDialog from '@/components/intel/AssessmentProgressDialog';
 import AssessmentOperationsPanel from '@/components/intel/AssessmentOperationsPanel';
+import ProjectAssessmentReadiness from '@/components/intel/ProjectAssessmentReadiness';
 import DemoSocialListeningStats from '@/demo/DemoSocialListeningStats.jsx';
 
 const campaignPlatforms=['tiktok','instagram','youtube','facebook','twitter-ai-search','threads','online_news'];
@@ -865,6 +866,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     </div>}
    </details>
    <AssessmentOperationsPanel key={selected.id} campaignId={selected.id} />
+   <ProjectAssessmentReadiness key={'central-'+selected.id} campaignId={selected.id}/>
 
    <details className="rounded-lg border border-teal-200 bg-teal-50/40 p-3 text-xs" aria-label="Human-verified relevance import">
     <summary className="cursor-pointer font-semibold text-teal-900">Admin · Import human-reviewed source posts (Social Listening → Inbox)</summary>

@@ -539,6 +539,9 @@ def campaign_action(db:Session,p,action,data,id=None):
     if action=='campaignUsageDiagnostics':
         from .assessment_usage import campaign_usage_diagnostics
         return campaign_usage_diagnostics(db,p,id or (data or {}).get('campaign_id'))
+    if action=='campaignCentralAssessmentReadiness':
+        from .project_assessment_queue_v13 import project_queue_action
+        return project_queue_action(db,p,id or (data or {}).get('campaign_id'),data or {})
     if action=='campaignAssessmentAllStart':
         from .activation_assessment import start_all
         return start_all(db,p,id or (data or {}).get('campaign_id'),data)
@@ -554,6 +557,8 @@ def campaign_action(db:Session,p,action,data,id=None):
             if not (p.get('role')=='National Administrator' and has(p,'administration')
                     or str(c.created_by)==str(p.get('id')) and has(p,'add_intelligence')):
                 raise PermissionError('Campaign editor permission required')
+            from .project_assessment_routing_v13 import legacy_relevance_held
+            if legacy_relevance_held(c.id):raise ValueError('Legacy assessment is held for the coordinated V1.3 project transition')
             if (data or {}).get('confirm_ai_cost') is not True:
                 raise ValueError('Confirm remaining paid assessment requests before resuming')
             if result['processing']:
@@ -585,6 +590,8 @@ def campaign_action(db:Session,p,action,data,id=None):
         campaign=db.get(MonitoringCampaign,int(cid))
         if not campaign or not allowed(p,campaign):raise PermissionError('Campaign access required')
         if not _editable(p,campaign):raise PermissionError('Campaign editing permission required')
+        from .project_assessment_routing_v13 import legacy_relevance_held
+        if legacy_relevance_held(campaign.id):raise ValueError('Legacy assessment is held for the coordinated V1.3 project transition')
         link=db.query(CampaignEvidence).filter(CampaignEvidence.campaign_id==campaign.id,
             CampaignEvidence.result_id==int(rid),
             CampaignEvidence.match_method!='WATCHLIST_ACCOUNT').first()
@@ -628,6 +635,8 @@ def campaign_action(db:Session,p,action,data,id=None):
         campaign=db.get(MonitoringCampaign,int(cid))
         if not campaign or not allowed(p,campaign):raise PermissionError('Campaign unavailable')
         if not _editable(p,campaign):raise PermissionError('Campaign editor permission required')
+        from .project_assessment_routing_v13 import legacy_relevance_held
+        if legacy_relevance_held(campaign.id):raise ValueError('Legacy assessment is held for the coordinated V1.3 project transition')
         if payload.get('confirm_ai_cost') is not True:raise ValueError('Explicit paid AI confirmation required')
         if not openai_triage_configured():raise ValueError('OpenAI configuration is missing')
         try:

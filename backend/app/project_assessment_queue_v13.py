@@ -12,13 +12,15 @@ from .project_assessment_batch_v13 import project_coverage,run_approved_project_
 from .project_assessment_v13 import identifier
 from .project_assessment_routing_v13 import legacy_relevance_held
 
-def pending_project_preview(db,actor,store,*,campaign_id,model,limit=20):
+def pending_project_preview(db,actor,store,*,campaign_id,model,limit=20,after_link_id=0):
     cid=identifier(campaign_id)
     if type(limit) is not int or not 1<=limit<=20:raise ValueError('Choose 1–20 queued sources')
     c=db.get(MonitoringCampaign,cid)
     if not c or c.status in ('DELETED','ARCHIVED') or not allowed(actor,c) or str(c.created_by)!=str(actor['id']) or not has(actor,'view_intelligence') or not has(actor,'review_ai_suggestions'):
         raise PermissionError('Project creator context required')
-    links=pending_campaign_job_links(db,cid,limit=limit)
+    if type(after_link_id) is not int or after_link_id<0:raise ValueError('Invalid queue cursor')
+    links=pending_campaign_job_links(db,cid,limit=limit+1,after_link_id=after_link_id)
+    more=len(links)>limit;links=links[:limit]
     ids=[str(x.result_id) for x in links]
     coverage=project_coverage(db,actor,store,campaign_id=cid,result_ids=ids,model=model) if ids else {'items':[],'counts':{}}
     grants=[]
@@ -29,6 +31,7 @@ def pending_project_preview(db,actor,store,*,campaign_id,model,limit=20):
                            'previous_run_id':item['previous_run_id']})
     return {'contract':'BAWASLU_DEV1_PROJECT_QUEUE_PREVIEW_V1','campaign_id':str(cid),
             'selected_count':len(ids),'items':coverage['items'],'counts':coverage['counts'],
+            'next_after_link_id':links[-1].id if more else None,'selection_only':True,
             'approval_request':grants,'maximum_new_requests':2*len(grants),
             'legacy_relevance_held':legacy_relevance_held(cid),'queue_complete':False,
             'dispatch_authorized':False,'paid_provider_called':False,'publication_authorized':False}
@@ -57,3 +60,22 @@ def run_approved_queue_selection(source_engine,store,*,actor_id,campaign_id,gran
                                        max_requests=max_requests,confirmed=True,send=send)
     return {**outcome,'queue_selection_validated':True,'legacy_queue_modified':False,
             'authoritative_classification_written':False,'automatic_worker_activated':False}
+
+
+def project_queue_action(db,actor,campaign_id,data):
+    """Free authenticated project readiness; never execute an approved request."""
+    import os
+    from .watchlist_review_v13 import ready,ASSESSMENT
+    from .assessment_lifecycle_v13 import AssessmentStore
+    from .project_assessment_v13 import MODEL_ENV
+    cid=identifier(campaign_id)
+    c=db.get(MonitoringCampaign,cid)
+    if not c or c.status in ('DELETED','ARCHIVED') or not allowed(actor,c) or str(c.created_by)!=str(actor['id']) or not has(actor,'view_intelligence') or not has(actor,'review_ai_suggestions'):
+        raise PermissionError('Project creator context required')
+    if not isinstance(data,dict):raise ValueError('Invalid queue preview')
+    model=os.getenv(MODEL_ENV,'').strip()
+    if db.get_bind().dialect.name!='postgresql' or not model or not ready(db,'BAWASLU_DEV1_PROJECT_ASSESSMENT_READ_ENABLED',[ASSESSMENT]):
+        return {'available':False,'campaign_id':str(cid),'state':'PROJECT_ASSESSMENT_READ_UNAVAILABLE','paid_provider_called':False,'dispatch_authorized':False}
+    result=pending_project_preview(db,actor,AssessmentStore(db.get_bind()),campaign_id=cid,model=model,
+                                    limit=data.get('limit',20),after_link_id=data.get('after_link_id',0))
+    return {**result,'available':True,'model':model}

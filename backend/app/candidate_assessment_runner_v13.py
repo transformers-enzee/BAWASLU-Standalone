@@ -329,7 +329,8 @@ def current_watchlist_handoff_batch(db,actor,store,*,watchlist_id,result_ids,mod
 
 def current_watchlist_correlation(db,actor,store,*,watchlist_id,result_ids,model):
     """Internal same-actor current-evidence correlation; no stored edge mutation."""
-    from .incident_correlation_v13 import preview_current_links
+    from .incident_correlation_v13 import preview_current_links,activity_publication_timeline
+    from .models import SocialListeningResult
     from .watchlist_independent import authorized_candidate
     from .access import has
     if not has(actor,'review_ai_suggestions'):raise PermissionError('Assessment permission required')
@@ -349,11 +350,14 @@ def current_watchlist_correlation(db,actor,store,*,watchlist_id,result_ids,model
         result=current_watchlist_handoff(db,actor,store,watchlist_id=watchlist_id,result_id=source,model=model)
         if result.get('available') is not True:
             unavailable.append({'source_id':source,'state':result['state']})
-        else:projections.append({**result,'scope_id':scope})
+        else:
+            capture=db.get(SocialListeningResult,int(source))
+            projections.append({**result,'scope_id':scope,'published_at':capture.published_at if capture else None})
     # No partial preview if any source is stale or unavailable.
     if unavailable:return {'available':False,'state':'ASSESSMENTS_NOT_CURRENT','unavailable':unavailable,
                           'publication_authorized':False,'paid_provider_called':False}
-    return {'available':True,**preview_current_links(projections)}
+    return {'available':True,**preview_current_links(projections),
+            'activity_timeline':activity_publication_timeline(projections,candidate_id='candidate:'+str(int(watchlist_id)))}
 
 
 def independent_correlation_preview(db,actor,watchlist_id,data):

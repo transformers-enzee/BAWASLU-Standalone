@@ -130,3 +130,34 @@ class ContextTests(unittest.TestCase):
         self.assertIsNone(out['incident_context']['incident_date_proposal'])
         self.assertIn('incident_date_context',out['differences'])
         self.assertIn('INCIDENT_CONTEXT_REVIEW',out['review_reasons'])
+
+
+    def test_activity_timeline_preserves_date_role_and_candidate_boundaries(self):
+        from app.incident_correlation_v13 import activity_publication_timeline
+        quote='Example attended a public meeting in Kota Bandung.'
+        place={'province_code':'32','province':'Jawa Barat','regency_city_code':'32.73','regency_city':'Kota Bandung'}
+        activity={'candidate_id':'candidate:1','activity_type':'MEETING','activity_quote':'attended a public meeting',
+                  'quote':quote,'status':'AI_AGREEMENT_UNVERIFIED'}
+        location={'role':'ACTIVITY','status':'AI_AGREEMENT_UNVERIFIED','resolution':'MATCHED','options':[place],
+                  'source_quotes':[{'assessor':x,'quote':quote} for x in ('PRIMARY','VERIFIER')]}
+        def project(sid,day,activities,locations):
+            return {'contract':'BAWASLU_DEV1_ADVISORY_PROJECTION_V1','available':True,'publication_authorized':False,
+                    'scope_id':'fixture','run_id':'run-'+sid,'revision':1,'published_at':day,
+                    'assessment':{'source_id':sid,'verification_status':'COMPLETE','incident_context':{
+                        'activities':activities,'locations':locations,'incident_date_proposal':{'value':'2026-11-01'},
+                        'incident_location_proposal':place}}}
+        one=project('1','2026-11-20T09:00:00Z',[activity],[location])
+        two=project('2','2026-11-21',[activity,{**activity,'candidate_id':'candidate:2'}],[{**location,'role':'PUBLISHER'}])
+        three=project('3','invalid',[activity,{**activity,'status':'UNRESOLVED_OR_DISPUTED'}],[{**location,'source_quotes':[{'assessor':'PRIMARY','quote':quote},{'assessor':'VERIFIER','quote':'another sentence'}]}])
+        out=activity_publication_timeline([one,two,three],candidate_id='candidate:1')
+        self.assertEqual([x['source_id'] for x in out['entries']],['2','1','3'])
+        self.assertIsNone(out['entries'][0]['reported_location_context'])
+        self.assertEqual(out['entries'][1]['reported_location_context'],place)
+        self.assertIsNone(out['entries'][2]['reported_location_context'])
+        self.assertTrue(all(x['activity_date'] is None for x in out['entries']))
+        self.assertEqual(out['undated_observations'],1)
+        self.assertEqual(out['unresolved_candidate_observations'],1)
+        self.assertFalse(out['complete_activity_coverage'])
+        self.assertFalse(out['paid_provider_called'])
+        with self.assertRaises(PermissionError):
+            activity_publication_timeline([one,{**two,'scope_id':'other'}],candidate_id='candidate:1')

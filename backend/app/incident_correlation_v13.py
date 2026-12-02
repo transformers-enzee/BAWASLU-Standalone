@@ -87,3 +87,59 @@ def preview_current_links(projections):
             'pair_count':len(rows)*(len(rows)-1)//2,'links':links,'activity_observations':list(activities.values()),
             'automatic_merge':False,'publication_authorized':False,'paid_provider_called':False,
             'eligible_for_reviewed_statistics':False}
+
+
+def activity_publication_timeline(projections,*,candidate_id):
+    """A timeline of reported activities ordered by source publication, not event time.
+
+    Inputs must already be exact-current, same-scope authorized projections.
+    Location is only a contextual cue where both assessors linked an ACTIVITY
+    location to the identical source quote. Never infer an activity location
+    from an incident, publisher, another quote or a registered account.
+    """
+    from datetime import date
+    if not isinstance(candidate_id,str) or not candidate_id.startswith('candidate:'):
+        raise ValueError('Canonical candidate ID required')
+    # Reuse scope, revision and distinct-source checks; no additional provider work.
+    preview_current_links(projections)
+    entries=[];undated=0;unresolved=0
+    for p in projections:
+        a=p['assessment']
+        context=a.get('incident_context') or {}
+        raw=p.get('published_at')
+        try:day=date.fromisoformat(raw[:10]).isoformat() if isinstance(raw,str) else None
+        except ValueError:day=None
+        for activity in context.get('activities',[]):
+            if not isinstance(activity,dict) or activity.get('candidate_id')!=candidate_id:continue
+            if a.get('verification_status')!='COMPLETE' or activity.get('status')!='AI_AGREEMENT_UNVERIFIED':
+                unresolved+=1;continue
+            quote=activity.get('quote');detail=activity.get('activity_quote')
+            if not isinstance(quote,str) or not isinstance(detail,str) or not detail.strip() or detail not in quote:
+                unresolved+=1;continue
+            places={}
+            for loc in context.get('locations',[]):
+                if not isinstance(loc,dict) or loc.get('role')!='ACTIVITY' or loc.get('status')!='AI_AGREEMENT_UNVERIFIED' or loc.get('resolution')!='MATCHED':continue
+                traces=loc.get('source_quotes') or []
+                if {x.get('assessor') for x in traces if isinstance(x,dict) and x.get('quote')==quote}!={'PRIMARY','VERIFIER'}:continue
+                options=loc.get('options') or []
+                if len(options)!=1 or not isinstance(options[0],dict):continue
+                place=options[0]
+                if not place.get('province_code'):continue
+                places[(place['province_code'],place.get('regency_city_code'))]=place
+            # Multiple competing places are not grounds for selecting one.
+            location=next(iter(places.values())) if len(places)==1 else None
+            undated+=day is None
+            entries.append({'source_id':a['source_id'],'run_id':p['run_id'],'revision':p['revision'],
+                'candidate_id':candidate_id,'activity_type':activity.get('activity_type'),
+                'activity_quote':detail,'source_quote':quote,'publication_date':day,
+                'activity_date':None,'activity_date_verified':False,
+                'reported_location_context':location,'activity_location_verified':False,
+                'location_context_status':'SAME_QUOTE_AI_AGREEMENT' if location else 'UNRESOLVED',
+                'status':'AI_AGREEMENT_UNVERIFIED','independent_corroboration_established':False})
+    entries.sort(key=lambda x:(x['publication_date'] or '',x['source_id'],x['activity_quote']),reverse=True)
+    return {'contract':'BAWASLU_CANDIDATE_PUBLICATION_TIMELINE_V1',
+        'candidate_id':candidate_id,'entries':entries,'ordering':'SOURCE_PUBLICATION_DATE_DESC',
+        'undated_observations':undated,'unresolved_candidate_observations':unresolved,
+        'event_chronology_confirmed':False,'complete_activity_coverage':False,
+        'selected_capture_count':len(projections),'publication_authorized':False,
+        'eligible_for_reviewed_statistics':False,'paid_provider_called':False}

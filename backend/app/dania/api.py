@@ -18,7 +18,7 @@ from app.models import User
 from app.dania import attachments as parsers
 from app.unified_ai.saved import collect as saved_research
 from app.ai4.core import profile_context
-from . import state,web,engine,export,persistence
+from . import state,web,engine,export,persistence,response_actions
 
 def dania_enabled():
     return os.getenv("BAWASLU_DANIA_ENABLED", "").strip().lower() in ("true", "1")
@@ -506,3 +506,36 @@ def download(file_type:str,body:dict,user:User=Depends(current_user),
              headers={"Content-Disposition":'attachment; filename="'+filename+'"',
                       "Cache-Control":"private, no-store",
                       "X-Content-Type-Options":"nosniff"})
+
+
+@router.post("/saved/{chat_id}/response-action")
+def response_action(chat_id:str,body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    grant=grant_for(db,user)
+    row=persistence._owned(db,user,chat_id)
+    cid=row.conversation_id
+    if body.get("conversationId")!=cid:raise HTTPException(409,"Conversation identity mismatch")
+    action,language,variant_key=response_actions.selection(body)
+    turn_id=body.get("turnId")
+    turn=next((t for t in persistence._assert_current_scope(row,grant) if t.get("turn_id")==turn_id),None)
+    if turn is None:raise HTTPException(404,"DANIA response not found")
+    if body.get("sourceMode")!=turn.get("source_mode"):
+        raise HTTPException(409,"Select the original response source mode")
+    # Reopening a saved private answer does not re-authorize its expired context.
+    if persistence._requires_private_scope(turn):
+        active=state.get_turn(user,cid,grant,turn_id)
+        current_ids={s["id"] for s in state.attachments_for(user,cid,grant)}
+        if active.get("restored_from_saved") or any(str(s.get("type","")).startswith("ATTACHMENT_") and s["id"] not in current_ids for s in turn.get("sources",[])):
+            raise HTTPException(409,"Private evidence is no longer active. Reattach or retrieve evidence and generate a fresh answer first.")
+    variants=turn.get("response_variants") or {}
+    if variant_key in variants:return {"conversation_id":cid,"turn_id":turn_id,"variant":variants[variant_key]}
+    if len(variants)>=10:raise HTTPException(409,"This response already has ten saved versions")
+    key=os.getenv("OPENAI_API_KEY","").strip()
+    model=(os.getenv("OPENAI_DANIA_MODEL") or os.getenv("OPENAI_AI5_MODEL") or os.getenv("OPENAI_MODEL") or "gpt-4.1-mini").strip()
+    base=(os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1").strip()
+    variant=response_actions.generate(turn,action,language,key,model,base)
+    # Check current access again before writing, with a fresh database read.
+    db.expire_all()
+    current=grant_for(db,user)
+    if state.fingerprint(current)!=state.fingerprint(grant):raise HTTPException(403,"Your access changed during the response action")
+    variant=persistence.store_response_variant(db,user,current,cid,turn_id,variant)
+    return {"conversation_id":cid,"turn_id":turn_id,"variant":variant}

@@ -216,3 +216,27 @@ def test_dania_missing_document_cannot_reuse_unrelated_previous_answer(db,people
         api.chat({"question":"Summarise my attached document and identify its main uncertainties.","conversationId":cid,"sourceMode":"WEB_ONLY","mode":"GENERAL_RESEARCH"},owner,db)
     assert error.value.status_code==422
     assert len(state.turns(owner,cid,grant))==1
+
+
+def test_response_actions_keep_original_and_persist_owner_private_versions(db,people,monkeypatch):
+    owner,other=people;grant=profile(db,owner);cid=str(uuid.uuid4());original=sample()
+    result=p.auto_append(db,owner,grant,cid,original)
+    chat_id=result["saved_chat_id"]
+    calls=[]
+    def mock(turn,action,language,*args):
+        calls.append(action)
+        assert turn["answer"]==original["answer"]
+        return {"key":action,"label":"Summary","text":"Short version"}
+    monkeypatch.setattr(api.response_actions,"generate",mock)
+    body={"conversationId":cid,"turnId":original["turn_id"],"sourceMode":"WEB_ONLY","action":"summarize","language":""}
+    out=api.response_action(chat_id,body,owner,db)
+    assert out["variant"]["text"]=="Short version"
+    assert api.response_action(chat_id,body,owner,db)==out and calls==["summarize"]
+    reopened=p.open_saved(db,owner,grant,chat_id)["messages"][1]["data"]
+    assert reopened["answer"]==original["answer"]
+    assert reopened["response_variants"]["summarize"]["text"]=="Short version"
+    assert "response_variants" not in p._public_snapshot(p._assert_current_scope(p._owned(db,owner,chat_id),grant)[0],False)
+    for actor,payload,code in [(other,body,404),(owner,dict(body,conversationId=str(uuid.uuid4())),409),(owner,dict(body,sourceMode="SMARTRADAR_ONLY"),409),(owner,dict(body,action="translate",language="invalid"),422)]:
+        with pytest.raises(Exception) as exc:api.response_action(chat_id,payload,actor,db)
+        assert exc.value.status_code==code
+    assert calls==["summarize"]

@@ -2,6 +2,7 @@ import {useState,useRef,useEffect} from 'react';
 import {useOutletContext} from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import WelcomeScreen from '../components/dania/WelcomeScreen.jsx';
+import ResponseActions from '../components/dania/ResponseActions.jsx';
 import '../components/dania/workspace.css';
 import {canExpandSavedChats,savedChatsForDisplay} from '../lib/daniaSavedChats.js';
 import {ArrowRight,Paperclip,Link2,Trash2,Plus,BriefcaseBusiness,Download,FileText,Loader2,Sparkles,ShieldCheck,Globe2,RotateCcw,Save,Share2,Bookmark,Mail,MessageCircle,Copy,Check,X,Pencil,MessagesSquare,History,Search,ChevronDown,ChevronUp} from 'lucide-react';
@@ -106,9 +107,11 @@ function Trail({result}){
   </div>
  </details>;
 }
-function Response({item,conversationId,sourceMode,onFollowUp,onShare,onDraftChange,onDraftSave}){
+function Response({item,conversationId,sourceMode,activeSourceMode,savedChatId,actionsDisabled,onFollowUp,onShare,onDraftChange,onDraftSave}){
  const a=item.answer||{},t=item.research_trail||{},table=a.table||{};
  const [draft,setDraft]=useState(a.draft||'');
+ const [variant,setVariant]=useState(null);
+ const [variants,setVariants]=useState(item.response_variants||{});
  const [includeTrail,setIncludeTrail]=useState(false);
  const [working,setWorking]=useState('');
  const [error,setError]=useState('');
@@ -131,8 +134,10 @@ function Response({item,conversationId,sourceMode,onFollowUp,onShare,onDraftChan
    <strong className="flex items-center gap-2 text-sm text-[#173950]"><Sparkles size={17}/> DANIA AI · {item.mode==='GENERAL_RESEARCH'?'General Research':'BAWASLU Action · '+item.action_mode}</strong>
    <span className="text-xs text-slate-500">For review</span>
   </div>
-  <div data-testid="dania-answer" className="dania-answer-text"><Markdown value={a.body} trail={t}/></div>
-  {!!table.columns?.length&&<section className="space-y-2">
+  <ResponseActions item={item} variants={variants} selected={variant} onSelect={setVariant} disabled={actionsDisabled} canTransform={!!savedChatId&&activeSourceMode===sourceMode} onTransform={async(action,language)=>{const result=await request("/api/dania-ai/saved/"+encodeURIComponent(savedChatId)+"/response-action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({conversationId,turnId:item.turn_id,sourceMode:activeSourceMode,action,language})});if(result.turn_id!==item.turn_id||result.conversation_id!==conversationId)throw Error("Response identity mismatch");setVariants(v=>({...v,[result.variant.key]:result.variant}));setVariant(result.variant);}}/>
+  {variant&&<p data-testid="dania-variant-label" className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-[#173950]">{variant.label} · AI reformatted version, not independently verified. Original answer retained.</p>}
+  <div data-testid="dania-answer" className="dania-answer-text"><Markdown value={variant?variant.text:a.body} trail={t}/></div>
+  {!variant&&!!table.columns?.length&&<section className="space-y-2">
    <h3 className="text-sm font-bold">{table.title||'Structured comparison'}</h3>
    <div className="overflow-x-auto rounded-lg border border-slate-200">
     <table className="w-full text-left text-xs"><thead><tr className="bg-slate-100">
@@ -142,7 +147,7 @@ function Response({item,conversationId,sourceMode,onFollowUp,onShare,onDraftChan
     </table>
    </div>
   </section>}
-  {!!a.draft&&<section className="space-y-2">
+  {!variant&&!!a.draft&&<section className="space-y-2">
    <h3 className="text-sm font-bold">Editable deliverable · review before use</h3>
    <textarea aria-label="DANIA AI editable draft" rows={9} value={draft} onChange={e=>{setDraft(e.target.value);onDraftChange?.(item.turn_id,e.target.value);}}
      onBlur={()=>onDraftSave?.(item.turn_id,draft)}
@@ -153,11 +158,11 @@ function Response({item,conversationId,sourceMode,onFollowUp,onShare,onDraftChan
     <button type="button" className="intel-ghost text-xs" onClick={async()=>{try{await navigator.clipboard.writeText(draft);setWorking('Copied')}catch{setError('Copy unavailable')}}}>Copy</button>
    </div>
   </section>}
-  {!!a.open_questions?.length&&<details className="text-xs"><summary className="cursor-pointer font-semibold">Open questions and assumptions</summary>
+  {!variant&&!!a.open_questions?.length&&<details className="text-xs"><summary className="cursor-pointer font-semibold">Open questions and assumptions</summary>
    <ul className="list-disc pl-5">{a.open_questions.map((x,i)=><li key={i}><Markdown value={x} trail={t}/></li>)}</ul>
   </details>}
   <div className="flex flex-wrap items-center gap-2">
-   <span className="text-xs font-bold text-[#173950]">Download</span>
+   <span className="text-xs font-bold text-[#173950]">{variant?"Download original":"Download"}</span>
    {['pdf','docx','xlsx'].map(ext=><button type="button" key={ext} onClick={()=>download(ext)}
     disabled={working.startsWith('Generating')} className="intel-ghost text-xs">
     <Download size={14}/>{ext==='docx'?'Word':ext==='xlsx'?'Excel':'PDF'}</button>)}
@@ -166,7 +171,7 @@ function Response({item,conversationId,sourceMode,onFollowUp,onShare,onDraftChan
       aria-label="Include detailed Research Trail appendix in PDF"/> Research Trail appendix (PDF)
    </label>
    <button type="button" className="intel-ghost text-xs" onClick={()=>onShare?.(item.turn_id)}>
-    <Share2 size={14}/> Share</button>
+    <Share2 size={14}/> {variant?"Share original":"Share"}</button>
    <button type="button" className="intel-ghost text-xs" onClick={()=>onFollowUp('Challenge this conclusion and consider alternative interpretations.',item.turn_id)}>
     <RotateCcw size={13}/> Challenge finding</button>
   </div>
@@ -571,10 +576,10 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
      <span className="rounded-lg bg-sky-50 p-2 text-[#173950]"><History size={21}/></span>
      <div>
       <h2 className="text-base font-bold text-[#173950]">Your conversations</h2>
-      <p className="mt-0.5 text-xs text-slate-600">Chats save automatically after the first answer. Only you can see your conversations.</p>
+      <p className="mt-0.5 text-xs text-slate-600">Private chats save automatically.</p>
      </div>
     </div>
-    <div className="flex items-center gap-2">
+    <div className="dania-history-nav-actions">
      {!savedLoading&&!savedLoadError&&canExpandSavedChats(savedChats.length)&&
       <button type="button" data-testid="dania-saved-navigation"
        aria-expanded={showSaved} aria-controls="dania-saved-chat-list"
@@ -602,24 +607,20 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
       <p className="text-sm text-slate-600">Your first conversation will appear here automatically after DANIA AI answers.</p>
      </div>}
     {savedChatsForDisplay(savedChats,showSaved,savedSearch).map(item=>
-     <div key={item.id} data-testid="dania-saved-chat-item" className={'flex items-center gap-2 rounded-lg border p-2 transition '+
-       (currentSavedId===item.id?'border-sky-500 bg-sky-50 ring-1 ring-sky-200':'border-slate-100 bg-slate-50/60 hover:bg-slate-50')}>
-      <button type="button" className="flex min-w-0 flex-1 items-center gap-3 rounded-md p-1 text-left"
-       onClick={()=>reopen(item.id)} disabled={processing||busy}
-       aria-current={currentSavedId===item.id?'true':undefined}
-       aria-label={'Open saved chat '+item.title}>
-       <MessagesSquare size={17} className="shrink-0 text-slate-500"/>
-       <span className="min-w-0 flex-1">
-        <span className="block break-words text-sm font-semibold text-[#173950]">{item.title}</span>
-        <span className="block text-xs text-slate-500">{currentSavedId===item.id?'Current chat · ':''}
-         Updated {new Date(item.updated_at).toLocaleString()}</span>
-       </span>
-       {currentSavedId===item.id&&<Check size={15} className="shrink-0 text-emerald-800" aria-label="Current chat"/>}
+     <div key={item.id} data-testid="dania-saved-chat-item" className={'dania-history-card rounded-lg border '+(currentSavedId===item.id?'border-sky-400 bg-sky-50':'border-slate-200 bg-white hover:bg-slate-50')}>
+      <button type="button" className="dania-history-open-button" onClick={()=>reopen(item.id)} disabled={processing||busy}
+       aria-current={currentSavedId===item.id?'true':undefined} aria-label={'Open saved chat '+item.title} title={item.title}>
+       <MessagesSquare size={15} className="shrink-0 text-slate-500"/>
+       <span className="dania-history-title">{item.title}</span>
+       {currentSavedId===item.id&&<Check size={14} className="shrink-0 text-emerald-800" aria-label="Current chat"/>}
       </button>
-      <button type="button" className="rounded-md border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-100"
-       aria-label={'Rename '+item.title} title="Rename chat" disabled={busy||processing} onClick={()=>renameChat(item)}><Pencil size={15}/></button>
-      <button type="button" className="rounded-md border border-slate-200 bg-white p-2 text-slate-600 hover:bg-red-50"
-       aria-label={'Delete '+item.title} title="Delete saved chat" disabled={busy||processing} onClick={()=>deleteChat(item)}><Trash2 size={15}/></button>
+      <div className="dania-history-meta">
+       <time dateTime={item.updated_at} title={new Date(item.updated_at).toLocaleString()}>{new Date(item.updated_at).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})}</time>
+       <div className="dania-history-actions">
+        <button type="button" aria-label={'Rename '+item.title} title="Rename chat" disabled={busy||processing} onClick={()=>renameChat(item)}><Pencil size={14}/></button>
+        <button type="button" aria-label={'Delete '+item.title} title="Delete saved chat" disabled={busy||processing} onClick={()=>deleteChat(item)}><Trash2 size={14}/></button>
+       </div>
+      </div>
      </div>)}
     {savedSearch.trim()&&savedChatsForDisplay(savedChats,true,savedSearch).length===0&&
      <p className="p-3 text-xs text-slate-500">No saved chats match your search.</p>}
@@ -686,7 +687,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
   <div className="space-y-4">{messages.map((m,i)=>m.role==='user'?
    <div key={i} ref={i===messages.length-1?lastUserRef:null} className="ml-auto max-w-[88%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-[#e9eff5] px-4 py-3 text-sm text-slate-900">{m.text}</div>:
    <Response key={conversationId+":"+i+":"+(m.data.turn_id||i)} item={m.data} conversationId={conversationId}
-    sourceMode={m.data.source_mode||sourceMode} onFollowUp={followup}
+    sourceMode={m.data.source_mode||sourceMode} activeSourceMode={sourceMode} savedChatId={currentSavedId} actionsDisabled={busy||processing} onFollowUp={followup}
     onShare={id=>setShareDialog({scope:'ANSWER',turnId:id})}
     onDraftChange={(id,text)=>setDraftRevisions(v=>({...v,[id]:text}))}
     onDraftSave={saveDraft}/>)}</div>
@@ -702,7 +703,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
      <button type="button" aria-label={'Remove '+a.title} disabled={busy||processing} onClick={()=>remove(a.id)}><Trash2 size={13}/></button>
     </div>)}
    </div>}
-   {processing&&<p role="status" className="mb-2 text-xs">Processing attachment securely…</p>}
+   {processing&&!openingChat&&<p role="status" className="mb-2 text-xs">Processing attachment securely…</p>}
    {linkOpen&&<div className="mb-2 flex gap-2">
     <input type="url" aria-label="DANIA AI public HTTPS URL" placeholder="https://..." value={linkValue}
      onChange={e=>setLinkValue(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-slate-300 p-2 text-sm"/>

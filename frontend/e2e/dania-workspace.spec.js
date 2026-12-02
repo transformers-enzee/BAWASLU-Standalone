@@ -13,6 +13,7 @@ async function mock(page,requests){
   if(p==='/api/dania-ai/saved/2')return reply({id:'2',conversation_id:'second-conversation',messages:[{role:'user',text:'Summarise my document'},{role:'assistant',data:{...answer({conversationId:'second-conversation',mode:'GENERAL_RESEARCH',actionMode:'MANAGEMENT',sourceMode:'WEB_ONLY'}),answer:{body:'Document uncertainty answer',follow_up_suggestions:['Which document limitations matter?']}}}]});
   if(p==='/api/dania-ai/saved/3')return reply({id:'3',conversation_id:'legacy-conversation',messages:[{role:'user',text:'Legacy question'},{role:'assistant',data:{...answer({conversationId:'legacy-conversation',mode:'GENERAL_RESEARCH',actionMode:'MANAGEMENT',sourceMode:'WEB_ONLY'}),answer:{body:'Legacy answer'}}}]});
   if(p==='/api/dania-ai/saved/4')return reply({id:'4',conversation_id:'saved-conversation',messages:[{role:'user',text:'Archived question'},{role:'assistant',data:answer({conversationId:'saved-conversation',mode:'GENERAL_RESEARCH',actionMode:'MANAGEMENT',sourceMode:'WEB_ONLY'})}]});
+  if(p==='/api/dania-ai/saved/1/response-action'){const body=route.request().postDataJSON();return reply({conversation_id:body.conversationId,turn_id:body.turnId,variant:{key:body.action+(body.language?':'+body.language:''),label:body.action==='translate'?'Translation — '+body.language:'Summary',text:'Transformed synthetic answer'}});}
   if(p==='/api/dania-ai/chat'){const body=route.request().postDataJSON();requests.push(body);return reply(answer(body));}
   if(p==='/api/dania-ai/upload')return reply({attachment:{id:'a1',title:'analysis.txt',kind:'DOCUMENT',status:'READY'}});
   if(p.startsWith('/api/dania-ai/attachments/')&&method==='DELETE')return reply({removed:true});
@@ -107,4 +108,31 @@ test('history switches answer and composer suggestions together; legacy and new 
  await page.getByTestId('dania-new-chat-header').click();
  await expect(page.getByTestId('dania-follow-up-suggestions')).toHaveCount(0);
  await expect(page.getByTestId('dania-welcome')).toBeVisible();
+});
+
+
+test('response actions preserve original and restore it; translation is explicit',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});await mock(page,[]);await page.goto(fixture);
+ await page.getByRole('button',{name:'Open saved chat First research'}).click();
+ const bar=page.getByTestId('dania-response-actions');
+ await bar.getByRole('button',{name:'Summarize',exact:true}).click();
+ await expect(page.getByTestId('dania-answer')).toContainText('Transformed synthetic answer');
+ await bar.getByRole('button',{name:'Restore original'}).click();
+ await expect(page.getByTestId('dania-answer')).toContainText('Preventive measures answer');
+ await bar.getByRole('button',{name:'Translate',exact:true}).click();
+ await bar.getByLabel('Translation language').selectOption('Indonesian');
+ await bar.getByRole('button',{name:'Apply translation'}).click();
+ await expect(page.getByTestId('dania-variant-label')).toContainText('Translation — Indonesian');
+ await page.getByRole('button',{name:'Open saved chat Second research'}).click();
+ await expect(page.getByTestId('dania-answer')).toContainText('Document uncertainty answer');
+ await expect(page.getByTestId('dania-variant-label')).toHaveCount(0);
+});
+test('history titles have independent width and compact action rows',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});await mock(page,[]);
+ await page.route('**/api/dania-ai/saved',route=>route.fulfill({json:{saved_chats:[{id:'1',title:'Ringkasan Dokumen dan Ketidakpastian Utama untuk analisis',updated_at:'2026-12-02T00:00:00Z'}]}}));
+ await page.goto(fixture);
+ const card=page.getByTestId('dania-saved-chat-item');
+ await expect(card).toBeVisible();
+ const bounds=await card.evaluate(el=>{const title=el.querySelector('.dania-history-title').getBoundingClientRect(),actions=el.querySelector('.dania-history-actions').getBoundingClientRect();return {width:title.width,nonOverlap:title.bottom<=actions.top,height:el.getBoundingClientRect().height}});
+ expect(bounds.width).toBeGreaterThan(120);expect(bounds.nonOverlap).toBe(true);expect(bounds.height).toBeLessThan(120);
 });

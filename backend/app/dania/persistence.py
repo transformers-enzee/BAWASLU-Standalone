@@ -108,10 +108,9 @@ def _owned(db,user,chat_id):
     return row
 
 
-def _by_conversation(db,user,conversation_id):
-    return db.query(DANIASavedChat).filter(
-       DANIASavedChat.owner_user_id==user.id,
-       DANIASavedChat.conversation_id==conversation_id).first()
+def _by_conversation(db,user,conversation_id,lock=False):
+    query=db.query(DANIASavedChat).filter(DANIASavedChat.owner_user_id==user.id,DANIASavedChat.conversation_id==conversation_id)
+    return (query.populate_existing().with_for_update() if lock else query).first()
 
 
 def _requires_private_scope(turn):
@@ -164,6 +163,7 @@ def _public_result(turn):
             "action_mode":turn.get("action_mode","OPERATIONAL"),
             "source_mode":turn.get("source_mode","WEB_ONLY"),
             "answer":copy.deepcopy(turn.get("answer") or {}),
+            "response_variants":copy.deepcopy(turn.get("response_variants") or {}),
             "research_trail":trace,
             "synthesis_status":"SAVED_SNAPSHOT",
             "actions_executed":False}
@@ -284,7 +284,7 @@ def auto_append(db,user,grant,conversation_id,turn):
     a normal database write and does not invoke any additional AI model.
     """
     cid=_validated_id(conversation_id)
-    row=_by_conversation(db,user,cid)
+    row=_by_conversation(db,user,cid,lock=True)
     record=_durable_turn(turn,cid)
     if row is None:
         count=db.query(func.count(DANIASavedChat.id)).filter(
@@ -321,6 +321,7 @@ def auto_append(db,user,grant,conversation_id,turn):
 def sync_pending(db,user,grant,chat_id):
     """Explicit recovery when automatic persistence reported Couldn't save."""
     row=_owned(db,user,chat_id)
+    row=_by_conversation(db,user,row.conversation_id,lock=True)
     prior=_assert_current_scope(row,grant)
     seen={t.get("turn_id") for t in prior}
     for t in state.turns(user,row.conversation_id,grant):
@@ -511,3 +512,19 @@ def revoke_share(db,user,share_id):
     row.recipient_user_ids_json="[]"
     db.commit()
     return {"ok":True,"status":"REVOKED"}
+
+
+def store_response_variant(db,user,grant,cid,turn_id,variant):
+    row=_by_conversation(db,user,cid,lock=True)
+    if row is None:raise HTTPException(404,"Saved DANIA chat unavailable")
+    turns=_assert_current_scope(row,grant)
+    turn=next((x for x in turns if x.get("turn_id")==turn_id),None)
+    if turn is None:raise HTTPException(404,"DANIA response unavailable")
+    variants=turn.setdefault("response_variants",{})
+    if variant["key"] in variants:return variants[variant["key"]]
+    if len(variants)>=10:raise HTTPException(409,"This response already has ten saved versions")
+    variants[variant["key"]]=variant
+    row.turns_json=_bounded(turns)
+    row.updated_at=datetime.utcnow()
+    db.commit()
+    return variant

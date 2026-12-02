@@ -156,6 +156,8 @@ def registry_action(db:Session,p,action,data,id=None):
             campaign=db.get(MonitoringCampaign,int(campaign_id)) if campaign_id.isdigit() else None
             if not campaign or not allowed(p,campaign):
                 raise ValueError('Campaign unavailable or inaccessible')
+            from .candidate_project_compat import reject_linked_campaign
+            reject_linked_campaign(db,campaign.id)
         from .watchlist_auto import readiness
         config=readiness()
         if not config['manual_fetch_available']:
@@ -377,6 +379,8 @@ def registry_action(db:Session,p,action,data,id=None):
     if action=='updateWatchlist':
         if not has(p,'manage_watchlist'): raise PermissionError('Not permitted')
         w=_require_watchlist(db,p,id)
+        from .candidate_project_compat import reject_linked_candidate_edit
+        reject_linked_candidate_edit(db,w.id)
         candidate={'name':data.get('name',w.name),'type':data.get('type',w.type),'province':data.get('province',w.province),'regency_city':data.get('regency_city',w.regency_city)}
         if _duplicate_watchlist(db,candidate,w.id): raise ValueError('A watchlist item with the same name, type and geography already exists')
         previous=watchlist(w)

@@ -37,6 +37,9 @@ def campaign(db,p,cid,write=False):
     if write and not (p.get('role')=='National Administrator' and has(p,'administration') or
                       c.created_by==p.get('id') and has(p,'add_intelligence')):
         raise PermissionError('Not authorized to run campaign Discover')
+    if write:
+        from .candidate_project_compat import reject_linked_campaign
+        reject_linked_campaign(db,c.id)
     if write and c.status!='DRAFT':raise ValueError('Only draft campaigns can run Discover')
     return c
 
@@ -467,6 +470,8 @@ def action(db,p,verb,data,cid):
                      SocialListeningRun.provider=='SOCIALCRAWL_PRISM').populate_existing().with_for_update().first())
         meta=json.loads(run.query_json or '{}') if run else {}
         if not run:raise ValueError('Discover run unavailable')
+        from .candidate_project_compat import reject_linked_campaign
+        reject_linked_campaign(db,c.id)
         ensure_no_active_collection(db,c.id,exclude_run_id=run.id)
         if verb=='campaignDiscoverQuarantine':
             if not heartbeat_stale(run,meta):raise ValueError('Collection worker is not stale')
@@ -515,6 +520,8 @@ def action(db,p,verb,data,cid):
         c=locked_campaign(db,c.id)
         if not c or not allowed(p,c) or c.status!='DRAFT':
             raise ValueError('Campaign unavailable for collection')
+        from .candidate_project_compat import reject_linked_campaign
+        reject_linked_campaign(db,c.id)
         ensure_no_active_collection(db,c.id)
     search=decode_project_query(c.primary_keywords_json)
     production=(data or {}).get('production_collection') is True
@@ -967,6 +974,8 @@ def execute(run_id):
         run.query_json=json.dumps(meta,ensure_ascii=False);db.commit()
         c=db.get(MonitoringCampaign,int(meta['campaign_id']))
         if not c:raise ValueError('Campaign no longer available')
+        from .candidate_project_compat import reject_linked_campaign
+        reject_linked_campaign(db,c.id)
         if c.status!='DRAFT':raise ValueError('Campaign no longer available for collection')
         recovery=bool(meta.get('recovery_only'))
         scan_cap=candidate_limit(meta)

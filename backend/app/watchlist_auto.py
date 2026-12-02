@@ -155,6 +155,9 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False):
     """Run one idempotent, capped first-page sync; injected client permits offline tests."""
     db=SessionLocal()
     try:
+        from .candidate_project_compat import linked_campaign
+        if linked_campaign(db,campaign_id):
+            return {'status':'BLOCKED','reason':'Use compatible Watchlist for linked Project','credits_used':0}
         if not _claim(db,account_id,manual=manual):return {'status':'SKIPPED'}
         account=db.get(SourceAccount,account_id)
         watch=db.get(WatchlistItem,account.watchlist_id)

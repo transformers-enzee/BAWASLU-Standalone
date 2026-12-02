@@ -150,6 +150,8 @@ def simulate_campaign_cycle(db,p,c,provider_client=None,now=None,daily_budget=0,
     """
     if provider_client is None or not callable(provider_client):
         raise ValueError('Simulated scheduler requires an injected test provider')
+    from .candidate_project_compat import reject_linked_campaign
+    reject_linked_campaign(db,c.id)
     from .access import allowed, has
     from .socialcrawl import (_scope_filters, execute_search, _extract_items,
                               _map_result, _matches_local_filters, _result_in_scope)

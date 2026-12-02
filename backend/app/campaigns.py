@@ -1566,6 +1566,8 @@ def campaign_action(db:Session,p,action,data,id=None):
         from . import legacy_collection_guard as legacy_guard
         c=(locked_campaign(db,int(id)) if action=='campaignManualRun' else db.get(MonitoringCampaign,int(id))) if str(id or '').isdigit() else None
         if not c or not allowed(p,c): raise ValueError('Campaign not available')
+        from .candidate_project_compat import reject_linked_campaign
+        reject_linked_campaign(db,c.id)
         if not _editable(p,c): raise PermissionError('Only campaign owner or national administrator can run collection')
         if c.status!='DRAFT': raise ValueError('Only draft campaigns can be crawled manually')
         selected_everywhere=json.loads(c.platforms_json or '[]')==['search_everywhere']
@@ -2081,7 +2083,9 @@ def campaign_action(db:Session,p,action,data,id=None):
                 'paid_run_enabled':False,'approval_required':True}
     if action=='listCampaigns':
         rows=db.query(MonitoringCampaign).order_by(MonitoringCampaign.created_at.desc(),MonitoringCampaign.id.desc()).all()
-        visible=[r for r in rows if allowed(p,r)]
+        from .candidate_project_compat import linked_ids
+        protected=linked_ids(db)
+        visible=[r for r in rows if r.id not in protected and allowed(p,r)]
         return {'campaigns':[_view(db,r,p) for r in visible[:MAX_CAMPAIGNS_PER_LIST]],'total':len(visible),
                 'automatic_paid_crawling_enabled':False}
     if action in ('campaignSchedulePreview','campaignHistory'):
@@ -2107,6 +2111,8 @@ def campaign_action(db:Session,p,action,data,id=None):
         c=locked_campaign(db,int(id)) if str(id or '').isdigit() else None
         if not c or not allowed(p,c):raise ValueError('Campaign not available')
         if not _editable(p,c):raise PermissionError('Only campaign owner or national administrator can remove campaigns')
+        from .candidate_project_compat import reject_linked_campaign
+        reject_linked_campaign(db,c.id)
         ensure_no_active_collection(db,c.id)
         if not isinstance(data,dict) or data.get('confirm_name')!=c.name:
             raise ValueError('Enter the exact campaign name to confirm removal')
@@ -2121,6 +2127,8 @@ def campaign_action(db:Session,p,action,data,id=None):
         c=locked_campaign(db,int(id)) if str(id or '').isdigit() else None
         if not c or not allowed(p,c): raise ValueError('Campaign not available')
         if not _editable(p,c): raise PermissionError('Only campaign owner or national administrator can edit')
+        from .candidate_project_compat import reject_linked_campaign
+        reject_linked_campaign(db,c.id)
         ensure_no_active_collection(db,c.id)
         if c.status not in ('DRAFT','PAUSED'): raise ValueError('Campaign cannot be edited in its current state')
         payload=data or {}

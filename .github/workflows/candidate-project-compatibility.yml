@@ -1,0 +1,31 @@
+name: Shared Candidate Project compatibility QA
+on:
+  push:
+    branches: [compat/dev1-candidate-project-writer-fence]
+  pull_request:
+    branches: [architecture-v2-foundation-20261015]
+    paths:
+      - 'backend/app/candidate_project_compat.py'
+      - 'backend/tests/test_candidate_project_compat.py'
+      - '.github/workflows/candidate-project-compatibility.yml'
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements.txt
+      - name: Test compatibility without providers
+        working-directory: backend
+        env:
+          DATABASE_URL: 'sqlite:///:memory:'
+          OPENAI_API_KEY: ''
+          SOCIALCRAWL_API_KEY: ''
+        run: python -m unittest discover -s tests -p 'test_candidate_project_compat.py' -v

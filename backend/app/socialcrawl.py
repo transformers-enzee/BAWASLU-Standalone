@@ -566,6 +566,8 @@ def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confir
     if legacy_batch_id is not None:
         from .legacy_collection_guard import checkpoint
         parent,parent_meta=checkpoint(db,legacy_batch_id,persist=False)
+        from .candidate_project_compat import reject_linked_campaign
+        reject_linked_campaign(db,parent_meta['campaign_id'])
         stored_filters['legacy_batch_id']=parent.id
     run=SocialListeningRun(rule_id=rule_id,query_json=_json(stored_filters),executed_by=p['id'],status='RUNNING'); db.add(run);db.flush()
     if legacy_batch_id is not None:

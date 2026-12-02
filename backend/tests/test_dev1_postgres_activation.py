@@ -482,5 +482,28 @@ class PostgreSQLActivationProof(unittest.TestCase):
                 saved=db.get(EvidenceAssessment,human_id)
                 self.assertEqual((saved.model_version,saved.sentiment,saved.relevance_label),('HUMAN_OVERRIDE','NEUTRAL','RELEVANT'))
                 self.assertEqual(len(calls),6)
+                from app.project_assessment_progress_v13 import project_progress_page
+                page=project_progress_page(db,actor,store,campaign_id=cids[0],model='fixture',page_size=1)
+                self.assertEqual(page['counts'],{'INPUT_CHANGED':1})
+                self.assertIsNotNone(page['next_after_link_id'])
+                second=project_progress_page(db,actor,store,campaign_id=cids[0],model='fixture',page_size=1,
+                    after_link_id=page['next_after_link_id'],through_link_id=page['through_link_id'])
+                self.assertEqual(second['counts'],{'INPUT_CHANGED':1})
+                self.assertTrue(second['scan_page_finished'])
+                self.assertFalse(second['complete_project_coverage'])
+                status=current_project_status(db,actor,store,campaign_id=cids[0],result_id=sid,model='fixture')
+                scope=project_scope(cids[0],aid)
+                row,claimed=store.claim(scope,str(sid),2,status['input_key'],status['previous_run_id'])
+                self.assertTrue(claimed)
+                self.assertTrue(store.reserve_stage(scope,str(sid),2,row['run_id'],status['input_key'],'PRIMARY'))
+                progress=project_progress_page(db,actor,store,campaign_id=cids[0],model='fixture')
+                interrupted=next(x for x in progress['items'] if x['result_id']==str(sid))
+                self.assertEqual(interrupted['state'],'RECONCILIATION_REQUIRED')
+                self.assertEqual(interrupted['reconciliation']['diagnostic'],'PROVIDER_OUTCOME_UNCONFIRMED')
+                self.assertFalse(interrupted['reconciliation']['automatic_retry'])
+                self.assertEqual(store.latest(scope,str(sid))['state'],'CLAIMED')
+                self.assertEqual(len(calls),6)
+                with self.assertRaises(PermissionError):
+                    project_progress_page(db,{**actor,'id':'999999'},store,campaign_id=cids[0],model='fixture')
 
 if __name__=='__main__':unittest.main()

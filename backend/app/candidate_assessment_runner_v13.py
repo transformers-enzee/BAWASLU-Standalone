@@ -171,7 +171,11 @@ def independent_assessment_batch_status(db,actor,watchlist_id,data):
         items.append({'result_id':source,**status})
     counts={}
     for item in items:counts[item['state']]=counts.get(item['state'],0)+1
+    current_ids=[x['result_id'] for x in items if x['state']=='COMPATIBLE_SAVED_ASSESSMENT' and x['reuse_available'] is True]
     return {'available':True,'state':'READ_ONLY_PREVIEW','items':items,'counts':counts,
+            'coverage':{'basis':'EXPLICIT_SELECTED_CAPTURES_ONLY','selected_count':len(items),
+                        'compatible_count':len(current_ids),'unresolved_count':len(items)-len(current_ids),
+                        'compatible_result_ids':current_ids,'complete_candidate_coverage':False},
             'paid_provider_called':False,'dispatch_authorized':False,'publication_authorized':False}
 
 

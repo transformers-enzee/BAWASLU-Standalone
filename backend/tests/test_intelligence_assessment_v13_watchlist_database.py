@@ -553,6 +553,7 @@ class IndependentDatabaseTests(unittest.TestCase):
                     if statement.strip():conn.execute(text(statement))
             result=action([first,second])
             self.assertEqual(result['counts'],{'NOT_ASSESSED':2})
+            self.assertEqual(result['coverage'],{'basis':'EXPLICIT_SELECTED_CAPTURES_ONLY','selected_count':2,'compatible_count':0,'unresolved_count':2,'compatible_result_ids':[],'complete_candidate_coverage':False})
             self.assertEqual([x['result_id'] for x in result['items']],[str(first),str(second)])
             self.assertTrue(result['items'][0]['capture_text_truncated'])
             self.assertFalse(result['paid_provider_called'])

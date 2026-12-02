@@ -258,3 +258,45 @@ test('Dev1: enabled Candidate Listening draft uses only the confirmed preview co
  await expect.poll(()=>calls.length).toBe(1);
  expect(calls[0]).toEqual({confirmed:true,platforms:['facebook','instagram'],plan_fingerprint:'fixture:facebook,instagram'});
 });
+
+
+test('Dev1: mixed assessment readiness permits explicitly partial correlation without paid dispatch',async({page})=>{
+ const person={id:90114,name:'Coverage Fixture Candidate',type:'Candidate',status:'Active',priority:'Medium',candidate_aliases:[]};
+ const selections=[];
+ let mismatch=false;
+ await page.route('**/api/functions/registry',async route=>{
+  const req=route.request().postDataJSON();
+  if(req.action==='list')return route.fulfill({json:{items:[person],accounts:[],relationships:[],sources:[],categories:[]}});
+  if(req.action==='watchlistSyncStatus')return route.fulfill({json:{accounts:[],manual_fetch_available:false}});
+  if(req.action==='candidateProjectStatus')return route.fulfill({json:{available:false,state:'COORDINATED_ACTIVATION_REQUIRED',approved_keywords:[person.name],equivalent_projects:[]}});
+  if(req.action==='independentWatchlistFeed'){
+   const rel=req.data.relation,posts=rel==='THIRD_PARTY_MENTION'?[{id:'101',relation:rel,text:'Current assessed source'},{id:'102',relation:rel,text:'Unassessed source'}]:[];
+   return route.fulfill({json:{watchlist_id:String(person.id),page:req.data.page,relation:rel,related_lookback_days:req.data.related_lookback_days,total:posts.length,own_posts:0,related_posts:2,posts}});
+  }
+  if(req.action==='watchlistAssessmentBatchStatus'){
+   expect(req.data.result_ids).toEqual(['101','102']);
+   return route.fulfill({json:{available:true,items:[{result_id:'101',state:'COMPATIBLE_SAVED_ASSESSMENT',reuse_available:true},{result_id:mismatch?'103':'102',state:'NOT_ASSESSED',reuse_available:false}],counts:{COMPATIBLE_SAVED_ASSESSMENT:1,NOT_ASSESSED:1}}});
+  }
+  if(req.action==='watchlistCorrelationPreview'){
+   selections.push(req.data.result_ids);
+   return route.fulfill({json:{available:true,source_count:1,links:[],activity_observations:[],activity_timeline:{entries:[],undated_observations:0,unresolved_candidate_observations:0}}});
+  }
+  if(['watchlistAssessmentPilotStart','runWatchlistRelatedSearch','createCandidateProject'].includes(req.action))throw new Error('Unexpected write or paid action');
+  return route.continue()
+ });
+ await page.goto('/watchlist?person=90114');
+ await page.getByRole('button',{name:'Open Candidate Listening',exact:true}).click();
+ await expect(page.getByText('Current assessed source',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Check assessment readiness for this page'}).click();
+ await expect(page.getByTestId('candidate-assessment-coverage')).toContainText('1 of 2 visible captures');
+ await page.getByRole('button',{name:'Preview correlations for assessed captures only'}).click();
+ await expect(page.getByTestId('candidate-correlation-coverage')).toHaveText('Included 1 of 2 visible captures; 1 excluded. Not complete candidate coverage.');
+ expect(selections).toEqual([['101']]);
+ await page.getByRole('button',{name:'Refresh saved posts'}).click();
+ await expect(page.getByTestId('candidate-correlation-coverage')).toHaveCount(0);
+ await expect(page.getByText('Current assessed source',{exact:true})).toBeVisible();
+ mismatch=true;
+ await page.getByRole('button',{name:'Check assessment readiness for this page'}).click();
+ await expect(page.getByText('Assessment readiness does not match this page. Refresh and check again.')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Preview correlations for assessed captures only'})).toHaveCount(0);
+});

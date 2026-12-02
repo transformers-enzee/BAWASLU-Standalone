@@ -25,3 +25,8 @@ No free smoke test requires creation of live records. If existing authorized tes
 - No schema, provider collection, scheduling or assessment activation in this release. See coordinated activation checklist. New CI pending; verify exact commit before deployment.
 
 - 195.2 UX refinement: check persistent prominent Projects/Watchlist selectors, no third workspace; general list excludes linked candidate plans; candidate profile Posts about them contains Candidate Listening controls and free saved feed. Explicit preview reuses existing collection dialog in-place; no automatic paid calls. Gated state displays truthful activation notice. CI and live QA pending.
+
+## 195.3 — operational readiness checkpoint
+- 195.2 browser QA passed; static integration assertion expected the old literal Projects navigation and failed. Correct assertion for candidate-linked detail routing and confirm separation, not remove checks.
+- Read-only shared database inspection on 2 Dec confirmed integer campaign/watchlist keys and no public dev1_* tables. No DDL applied. Shared writer upgrade/coordination still required.
+- Add explicit recent equivalent uncapped production collection reuse: only settled full export, exact provider plan and snapshot, authorized source and all evidence scope, no uncertainty/limit or capped run. No historical reassessment or human decision copy. Limited local reuse offer to existing bounded delivery size, not a provider collection cap. No partial-overlap or exhaustiveness claim.

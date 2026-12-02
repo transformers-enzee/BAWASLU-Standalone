@@ -58,7 +58,9 @@ assert.match(campaign,/window\.__BAWASLU_DEMO_REPLICA__\?\[\['watchlist','Candid
 assert.match(campaign,/window\.__BAWASLU_DEMO_REPLICA__&&campaignSection==='watchlist'&&<iframe/);
 assert.match(campaign,/Candidate tracking has moved to the independent/);
 assert.match(campaign,/<Link to="\/watchlist"/);
-assert.match(campaign,/<MonitoringTabs active="projects"\/>/);
+assert.ok(campaign.includes("<MonitoringTabs active={selected?.candidate_project?'watchlist':'projects'}/>"),'Linked collection details remain in Watchlist; ordinary details remain in Projects');
+assert.match(campaign,/generalCampaigns=campaigns\.filter\(c=>!c\.candidate_project\)/);
+assert.match(watchRoute,/tab==='Related Posts'&&<CandidateProjectPanel/);
 assert.match(campaign,/campaignSection==='posts'&&<CapturedPostList/);
 assert.match(campaign,/campaignSection==='overview'&&dashboard&&<section aria-label="Project monitoring dashboard"/);
 assert.match(captured,/action:'campaignCapturedPosts'/);

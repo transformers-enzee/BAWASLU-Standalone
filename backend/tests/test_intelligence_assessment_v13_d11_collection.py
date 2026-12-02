@@ -89,3 +89,55 @@ class EquivalentDispatchTests(unittest.TestCase):
         self.run.query_json=json.dumps(self.meta);self.db.flush()
         with self.assertRaises(ValueError):self.check(cap=60)
         self.check({**self.body,'max_credits':80},cap=60)
+
+
+class ProductionSavedReuseTests(unittest.TestCase):
+    def test_only_exact_complete_production_export_is_eligible(self):
+        from app.prism_discover import eligible_saved_collection
+        params={'groups':[{'keywords':['sample'],'context':'sample'}],'platforms':['instagram'],'period':'30d','limit':5000,'depth':'deep','pages_per_platform':10}
+        meta={'body':{**params,'max_credits':500},'full_collection':True,'full_export_complete':True}
+        self.assertTrue(eligible_saved_collection(meta,params,True))
+        for change in ({'full_export_complete':False},{'provider_limit_reached':True},{'provider_stop_reason':'max_credits'},{'development_credit_cap':50},{'submission_uncertain':True},{'continuation_uncertain':True},{'full_export_cursor':'cursor'},{'local_reuse':True},{'continuation_plan':{'pending':True}}):
+            with self.subTest(change=change):
+                self.assertFalse(eligible_saved_collection({**meta,**change},params,True))
+        self.assertFalse(eligible_saved_collection(meta,{**params,'period':'7d'},True))
+        self.assertFalse(eligible_saved_collection(meta,{**params,'since_watermark':'new'},True))
+        self.assertFalse(eligible_saved_collection(meta,params,True,50))
+        self.assertFalse(eligible_saved_collection(meta,params,False))
+
+    def test_authorized_production_reuse_does_not_copy_assessments_or_charge(self):
+        import json
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import Session
+        from app.db import Base
+        from app.models import MonitoringCampaign,CampaignRun,SocialListeningRun,SocialListeningResult,CampaignEvidence,EvidenceAssessment
+        from app.prism_discover import search_snapshot,snapshot_signature,recent_reuse_offer,reuse_collection
+        engine=create_engine('sqlite:///:memory:')
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            a=MonitoringCampaign(name='Fixture A',created_by='1',status='DRAFT',province='Jawa Barat',primary_keywords_json='["sample"]',platforms_json='["instagram"]')
+            b=MonitoringCampaign(name='Fixture B',created_by='1',status='DRAFT',province='Jawa Barat',primary_keywords_json='["sample"]',platforms_json='["instagram"]')
+            db.add_all([a,b]);db.flush()
+            run=SocialListeningRun(provider='SOCIALCRAWL_PRISM',status='COMPLETED',provider_request_id='run_fixture',result_count=1,credits_used=45)
+            db.add(run);db.flush()
+            post=SocialListeningResult(run_id=run.id,text_content='sample topic')
+            db.add(post);db.flush()
+            db.add(CampaignRun(campaign_id=a.id,social_listening_run_id=run.id,triggered_by='PRISM_DISCOVER'))
+            db.add(CampaignEvidence(campaign_id=a.id,result_id=post.id,match_method='PRISM_DISCOVER'))
+            params={'groups':[{'keywords':['sample']}],'platforms':['instagram'],'period':'30d','limit':5000}
+            meta={'full_collection':True,'full_export_complete':True,'body':{**params,'max_credits':45},
+                  'query_revision':snapshot_signature(search_snapshot(a)),'assessment_result_ids':[post.id],
+                  'collection_diagnostics':{'accepted_boolean_matches':1}}
+            run.query_json=json.dumps(meta);db.commit()
+            # Scope logic itself has separate tests. Inject authorized source scope
+            # so this fixture isolates reuse eligibility and write-side provenance.
+            with patch('app.prism_discover.allowed',return_value=True),patch('app.socialcrawl._result_in_scope',return_value=True),patch('app.prism_discover.call') as provider,patch('app.inbox_read_cache.invalidate'),patch('app.smart_radar.invalidate_dashboard_cache'):
+                offer,_,_=recent_reuse_offer(db,{'id':'1'},b,params,production=True)
+                self.assertEqual(offer['posts'],1)
+                result=reuse_collection(db,{'id':'1'},b,params,{'source_run_id':run.id},production=True)
+                self.assertEqual(result['credits_used'],0)
+                self.assertEqual(db.query(CampaignEvidence).filter_by(campaign_id=b.id).count(),1)
+                self.assertEqual(db.query(EvidenceAssessment).filter_by(campaign_id=b.id).count(),0)
+                self.assertFalse(db.get(SocialListeningRun,result['run_id']).provider_request_id)
+                provider.assert_not_called()
+        engine.dispose()

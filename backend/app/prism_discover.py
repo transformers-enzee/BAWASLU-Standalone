@@ -256,7 +256,27 @@ def can_recover(run,meta,c):
         and meta.get('query_revision')==snapshot_signature(search_snapshot(c)))
 
 
-def recent_reuse_offer(db,p,c,params,source_run_id=None):
+def eligible_saved_collection(meta,params,production=False,development_cap=None):
+    """Only exact settled, uncapped, fully exported production plans qualify.
+
+    A complete delivered export does not imply exhaustive public coverage.
+    No partial-overlap inference, stale historical crawl, or paid continuation.
+    """
+    if not isinstance(meta,dict) or meta.get('local_reuse') or meta.get('submission_uncertain') or meta.get('continuation_uncertain'):
+        return False
+    if bool(meta.get('full_collection'))!=production:return False
+    if production:
+        if development_cap is not None or meta.get('development_credit_cap') is not None:
+            return False
+        if meta.get('full_export_complete') is not True or meta.get('provider_limit_reached') or meta.get('full_export_cursor'):
+            return False
+        if meta.get('provider_stop_reason') or meta.get('continuation_plan'):
+            return False
+        return equivalent_dispatch_body(meta.get('body'),True,None)==equivalent_dispatch_body(params,True,None)
+    return meta.get('body')==params
+
+
+def recent_reuse_offer(db,p,c,params,source_run_id=None,*,production=False,development_cap=None):
     """Reuse an exact, authorized, complete saved collection within a two-hour window.
 
     No provider lookup or paid request is needed. Incomplete, capped, mismatched
@@ -273,13 +293,13 @@ def recent_reuse_offer(db,p,c,params,source_run_id=None):
     for run,source in q.order_by(SocialListeningRun.id.desc()).limit(200).all():
         if not allowed(p,source):continue
         meta=collection_budget.meta_for(run)
-        if meta.get('local_reuse') or meta.get('body')!=params:continue
+        if not eligible_saved_collection(meta,params,production,development_cap):continue
         if meta.get('query_revision')!=snapshot_signature(search_snapshot(c)):continue
         diag=meta.get('collection_diagnostics') or {}
         if not diag or diag.get('candidate_limit_reached') or diag.get('matched_over_target') or meta.get('export_incomplete'):continue
         ids=meta.get('assessment_result_ids')
-        if not isinstance(ids,list) or not ids or len(ids)>CAP or len(set(ids))!=len(ids):continue
-        if any(type(rid) is not int or rid<1 for rid in ids):continue
+        if not isinstance(ids,list) or not ids or len(ids)>(PRODUCTION_DELIVERY_SIZE if production else CAP):continue
+        if any(type(rid) is not int or rid<1 for rid in ids) or len(set(ids))!=len(ids):continue
         if run.result_count!=len(ids):continue
         from .socialcrawl import _result_in_scope
         rows=(db.query(SocialListeningResult).join(CampaignEvidence,CampaignEvidence.result_id==SocialListeningResult.id)
@@ -293,10 +313,10 @@ def recent_reuse_offer(db,p,c,params,source_run_id=None):
     return None,None,[]
 
 
-def reuse_collection(db,p,c,params,payload):
+def reuse_collection(db,p,c,params,payload,*,production=False,development_cap=None):
     rid=payload.get('source_run_id')
     if not str(rid or '').isdigit():raise ValueError('Select a recent saved collection')
-    offer,source,rows=recent_reuse_offer(db,p,c,params,int(rid))
+    offer,source,rows=recent_reuse_offer(db,p,c,params,int(rid),production=production,development_cap=development_cap)
     if not offer:raise ValueError('Saved collection is no longer eligible; refresh the preview')
     snapshot=search_snapshot(c);revision=snapshot_signature(snapshot)
     existing={r[0] for r in db.query(CampaignEvidence.result_id).filter(
@@ -306,10 +326,10 @@ def reuse_collection(db,p,c,params,payload):
     search=decode_project_query(c.primary_keywords_json)
     run=SocialListeningRun(provider='SOCIALCRAWL_PRISM',status='COMPLETED',cached=True,
         credits_used=0,result_count=len(rows),executed_by=str(p.get('id') or ''),
-        provider_request_id=source.provider_request_id or '',
+        provider_request_id='',
         query_json=json.dumps({'campaign_id':c.id,'body':params,'search_snapshot':snapshot,
             'query_revision':revision,'province':c.province,'regency_city':c.regency_city,
-            'local_reuse':True,'reused_from_run_id':source.id,'assessment_worker_complete':True,
+            'local_reuse':True,'reused_from_run_id':source.id,'reused_provider_request_id':source.provider_request_id,'assessment_worker_complete':True,
             'assessment_result_ids':[row.id for row in rows],'collection_diagnostics':{
                 'raw_provider_items':0,'unique_candidates':len(rows),'accepted_boolean_matches':len(rows),
                 'new_evidence_links':len(rows)-len(existing),'already_linked_matches':len(existing),
@@ -575,7 +595,7 @@ def action(db,p,verb,data,cid):
     plan=(discover_boolean_plan(search['boolean_query'],strategy=(data or {}).get('retrieval_strategy') or 'BALANCED',max_keywords=30 if production else 5) if search['search_mode']=='BOOLEAN' else None)
     if verb=='campaignDiscoverReuse':
         if (data or {}).get('signature')!=sig:raise ValueError('Refresh the collection preview first')
-        return reuse_collection(db,p,c,params,data or {})
+        return reuse_collection(db,p,c,params,data or {},production=production,development_cap=dev_cap)
     if verb=='campaignDiscoverPreview':
         # A refresh from another browser must reveal the existing run rather
         # than invite another collection or perform an unnecessary preflight.
@@ -583,7 +603,7 @@ def action(db,p,verb,data,cid):
             raise ValueError('Legacy collection already active. Review its status in the project dashboard.')
         if last and last['status'] in ('QUEUED','RUNNING'):
             return {'active_run_id':last['run_id'],'last_run':last,'paid':False,'paid_collection_blocked':True}
-        offer,_,_=recent_reuse_offer(db,p,c,params) if not production else (None,None,[])
+        offer,_,_=recent_reuse_offer(db,p,c,params,production=production,development_cap=dev_cap)
         budget=collection_budget.snapshot(db)
         blocked=any(v is not None and params['limit']>v for v in (budget['monthly_remaining'],budget['storage_remaining']))
         if blocked and not offer:collection_budget.assert_capacity(db,params['limit'])
@@ -595,11 +615,11 @@ def action(db,p,verb,data,cid):
         except ValueError as exc:
             # Keep the development controls available even if the initial
             # full-depth free preview was refused. No usable signature.
-            if not (production and development_credit_options() and dev_mode is None and dev_cap is None):raise
+            if not offer and not (production and development_credit_options() and dev_mode is None and dev_cap is None):raise
             preview_error=str(exc)[:500]
             blocked=True
             allowance=None
-        return {'signature':None if preview_error else sig,'preview_error':preview_error,'estimate':info.get('estimate') or info.get('plan') or info,
+        return {'signature':None if preview_error and not offer else sig,'preview_error':preview_error,'estimate':info.get('estimate') or info.get('plan') or info,
             'production_collection':production,'post_limit':None if production else CAP,'candidate_limit':None if production else params['limit'],'credit_cap':allowance,'keywords_used':[w for group in params['groups'] for w in group['keywords']],
             'provider_contains':params.get('contains',''),
             'provider_exclude_terms':params['groups'][0].get('exclude_terms',[]),

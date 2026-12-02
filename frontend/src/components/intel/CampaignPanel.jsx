@@ -173,7 +173,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    if(!discoverCampaign||!discoverPreview?.reuse_offer||discoverBusy)return;
    setDiscoverBusy(true);setDiscoverError('');
    try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverReuse',id:discoverCampaign.id,
-      data:{signature:discoverPreview.signature,max_credits:discoverPreview.credit_cap,retrieval_strategy:discoverPreview.retrieval_strategy,source_run_id:discoverPreview.reuse_offer.source_run_id}});
+      data:{signature:discoverPreview.signature,production_collection:!!discoverPreview.production_collection,retrieval_strategy:discoverPreview.retrieval_strategy,platform_mode:discoverPreview.platform_mode,source_run_id:discoverPreview.reuse_offer.source_run_id,...(discoverPreview.production_collection?{search_pages:discoverPreview.search_pages,development_budget_mode:discoverPreview.development_budget_mode??undefined,development_credit_cap:discoverPreview.development_credit_cap??undefined}:{max_credits:discoverPreview.credit_cap})}});
       setNotice('Reused '+r.data.posts+' saved posts ('+r.data.new_links+' new links). No new crawl or AI charges. Use Assess All to process pending evidence.');
       setDiscoverCampaign(null);setDiscoverPreview(null);setDiscoverRun(null);if(candidateCollection)onCandidateCollected?.();else refresh();
    }catch(e){setDiscoverError(e.response?.data?.detail||e.message||'Saved collection reuse unavailable')}

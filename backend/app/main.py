@@ -275,14 +275,13 @@ def registry(body:FunctionIn,background_tasks:BackgroundTasks,user:User=Depends(
             total_ms=(time.perf_counter()-started)*1000
             if total_ms>1500:
                 logging.getLogger(__name__).warning("SLOW_WATCHLIST_ACCOUNT_REGISTRATION total_ms=%.0f",total_ms)
-        if body.action in ('addAccount','updateAccount') and result.get('account'):
-            from .watchlist_auto import readiness, sync_account
-            if readiness()['enabled']:
-                background_tasks.add_task(sync_account,int(result['account']['id']))
+        # Registration/editing is not authorization to immediately collect.
         if body.action=='requestAccountFetch' and result.get('status')=='QUEUED':
             from .watchlist_auto import sync_account
+            dispatch=result.pop('dispatch_context')
             background_tasks.add_task(sync_account,int(result['account_id']),
-                                      None,result.get('campaign_id'),True,result.get('recovery_run_id'))
+                                      None,result.get('campaign_id'),True,result.get('recovery_run_id'),
+                                      dispatch_context=dispatch)
         return result
     except PermissionError as e: raise HTTPException(403,str(e))
     except ValueError as e: raise HTTPException(400,str(e))

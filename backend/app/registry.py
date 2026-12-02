@@ -193,7 +193,10 @@ def registry_action(db:Session,p,action,data,id=None):
             campaign=db.get(MonitoringCampaign,int(campaign_id)) if campaign_id.isdigit() else None
             if not campaign or not allowed(p,campaign):
                 raise ValueError('Campaign unavailable or inaccessible')
-        from .watchlist_auto import readiness,identity
+        from .watchlist_auto import readiness,identity,manual_dispatch_snapshot
+        from .watchlist_coverage_v13 import scope_key,same_collection_scope
+        if scope_key(account)!=scope_key(w) or (campaign_id and not same_collection_scope(account,w,campaign)):
+            raise PermissionError('Account, candidate or Project scope mismatch')
         if not all(identity(account)):
             return {'status':'BLOCKED','reason':'Register a supported public profile URL with a matching handle first.','paid_provider_called':False}
         config=readiness()
@@ -210,7 +213,8 @@ def registry_action(db:Session,p,action,data,id=None):
             if payload.get('confirmed') is not True or not plan or str(plan['run_id'])!=str(recovery_id):
                 raise ValueError('Confirm the current supported continuation; the saved checkpoint may have changed')
             return {'status':'QUEUED','account_id':str(account.id),'campaign_id':int(campaign_id) if campaign_id else None,
-                    'recovery_run_id':str(plan['run_id']),'max_credits_estimate':1,'paid_provider_called':False}
+                    'recovery_run_id':str(plan['run_id']),'max_credits_estimate':1,'paid_provider_called':False,
+                    'dispatch_context':manual_dispatch_snapshot(p,w,account,int(campaign_id) if campaign_id else None)}
         if sync and blocked_collection_reason(sync.state):
             return {'status':'BLOCKED','account_id':str(account.id),'reason':blocked_collection_reason(sync.state),'paid_provider_called':False}
         if sync and sync.state=='RUNNING':
@@ -219,9 +223,12 @@ def registry_action(db:Session,p,action,data,id=None):
             return {'status':'COOLDOWN','account_id':str(account.id),
                     'reason':'This account was checked within the last 15 minutes.',
                     'paid_provider_called':False}
+        if payload.get('confirmed') is not True:
+            raise ValueError('Explicit credit confirmation required for account collection')
         return {'status':'QUEUED','account_id':str(account.id),
                 'campaign_id':int(campaign_id) if campaign_id else None,
-                'max_credits_estimate':2,'paid_provider_called':False}
+                'max_credits_estimate':2,'paid_provider_called':False,
+                'dispatch_context':manual_dispatch_snapshot(p,w,account,int(campaign_id) if campaign_id else None)}
 
     if action=='watchlistCapturedFeed':
         # Paginated, read-only evidence matching. Never call a crawl provider here.

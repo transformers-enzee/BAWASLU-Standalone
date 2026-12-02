@@ -62,13 +62,17 @@ def test_manual_first_fetch_saves_own_post_in_campaign(monkeypatch):
     monkeypatch.setenv('BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET','2')
     monkeypatch.setenv('BAWASLU_WATCHLIST_AUTO_FETCH_ENABLED','false')
     db=SessionLocal();actor,watch,campaign,account=setup(db)
+    import pytest
+    with pytest.raises(ValueError,match='Explicit credit confirmation'):
+        registry_action(db,actor,'requestAccountFetch',{
+            'account_id':str(account.id),'campaign_id':str(campaign.id)},str(watch.id))
     requested=registry_action(db,actor,'requestAccountFetch',{
-        'account_id':str(account.id),'campaign_id':str(campaign.id)},str(watch.id))
+        'account_id':str(account.id),'campaign_id':str(campaign.id),'confirmed':True},str(watch.id))
     assert requested['status']=='QUEUED'
     calls=[]
     result=sync_account(account.id,
         client=lambda payload:(calls.append(payload) or envelope()),
-        campaign_id=campaign.id,manual=True)
+        campaign_id=campaign.id,manual=True,dispatch_context=requested['dispatch_context'])
     assert result['status']=='COMPLETED',result
     assert len(calls)==1 and calls[0]['include']=='posts'
     assert len(db.query(SocialListeningResult).all())==1
@@ -286,4 +290,23 @@ def test_continuation_does_not_erase_earlier_attribution_gap(monkeypatch):
     assert outcome['coverage_status']=='UNKNOWN',outcome
     assert not outcome['checkpoint_advanced']
     db.expire_all();assert db.get(WatchlistAccountSync,account.id).state=='RECOVERY_REQUIRED'
+    db.close()
+
+
+def test_queued_manual_account_request_rejects_changed_identity_and_revoked_access(monkeypatch):
+    monkeypatch.setenv('SOCIALCRAWL_API_KEY','offline-test-only')
+    monkeypatch.setenv('BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET','10')
+    db=SessionLocal();actor,watch,campaign,account=setup(db)
+    args={'account_id':str(account.id),'confirmed':True}
+    request=registry_action(db,actor,'requestAccountFetch',args,str(watch.id))
+    assert request['status']=='QUEUED'
+    context=request['dispatch_context']
+    account.url='https://instagram.com/replacement';account.handle='replacement';db.commit()
+    def forbidden(_):raise AssertionError('Provider must not be called')
+    assert sync_account(account.id,client=forbidden,manual=True,dispatch_context=context)['status']=='SKIPPED'
+    request=registry_action(db,actor,'requestAccountFetch',args,str(watch.id))
+    grant=db.query(AccessGrant).filter_by(user_id=int(actor['id'])).one()
+    grant.status='Inactive';db.commit()
+    assert sync_account(account.id,client=forbidden,manual=True,dispatch_context=request['dispatch_context'])['status']=='SKIPPED'
+    assert db.query(SocialListeningRun).count()==0
     db.close()

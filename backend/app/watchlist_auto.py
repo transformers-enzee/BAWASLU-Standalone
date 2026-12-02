@@ -160,7 +160,30 @@ def mark_pending(db,account_id,commit=True):
     row.last_error=''
     if commit:db.commit()
 
-def _claim(db,account_id,manual=False,recovery_run_id=None,campaign_id=None):
+def manual_dispatch_snapshot(actor,watch,account,campaign_id=None):
+    """Server-generated identity/authorization snapshot for the queued UI request."""
+    platform,handle=identity(account)
+    return {'actor_id':str(actor['id']),'watchlist_id':str(watch.id),
+            'account_id':str(account.id),'platform':platform,'handle':handle,
+            'profile_url':account.url,'scope':list(scope_key(watch)),
+            'campaign_id':str(campaign_id) if campaign_id is not None else None}
+
+def manual_dispatch_allowed(db,context,watch,account,campaign_id=None):
+    from .models import User,MonitoringCampaign
+    from .access import profile,allowed,has
+    if not isinstance(context,dict) or not watch or not account:return False
+    actor_id=str(context.get('actor_id') or '')
+    user=db.get(User,int(actor_id)) if actor_id.isdigit() else None
+    if not user:return False
+    actor=profile(db,user)
+    if not has(actor,'view_intelligence') or not has(actor,'manage_watchlist') or not allowed(actor,watch) or not allowed(actor,account):return False
+    if account.watchlist_id!=watch.id or watch.status!='Active' or scope_key(account)!=scope_key(watch) or not all(identity(account)):return False
+    if campaign_id is not None:
+        campaign=db.get(MonitoringCampaign,int(campaign_id))
+        if not campaign or not allowed(actor,campaign) or not same_collection_scope(account,watch,campaign):return False
+    return context==manual_dispatch_snapshot(actor,watch,account,campaign_id)
+
+def _claim(db,account_id,manual=False,recovery_run_id=None,campaign_id=None,dispatch_context=None):
     now=datetime.utcnow()
     ready=readiness()
     if not (ready['manual_fetch_available'] if manual else ready['enabled']):return False
@@ -171,6 +194,8 @@ def _claim(db,account_id,manual=False,recovery_run_id=None,campaign_id=None):
     account=db.get(SourceAccount,account_id)
     watch=db.get(WatchlistItem,account.watchlist_id) if account else None
     if not row or not account or not watch or watch.status!='Active':db.rollback();return False
+    if dispatch_context is not None and (not manual or not manual_dispatch_allowed(db,dispatch_context,watch,account,campaign_id)):
+        db.rollback();return False
     interval=effective_policy(db,watch,account)['interval']
     if row.state=='RUNNING':
         if row.started_at and row.started_at>now-timedelta(minutes=10):
@@ -211,7 +236,7 @@ def _claim(db,account_id,manual=False,recovery_run_id=None,campaign_id=None):
     row.state='RUNNING';row.started_at=now;row.last_error=''
     db.commit();return True
 
-def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_run_id=None):
+def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_run_id=None,dispatch_context=None):
     """Run one idempotent, capped first-page sync; injected client permits offline tests."""
     db=SessionLocal()
     try:
@@ -221,7 +246,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             account=db.get(SourceAccount,account_id)
             recovery=continuation_for(db,account,db.get(WatchlistAccountSync,account_id),campaign_id) if account else None
             if not recovery or str(recovery['run_id'])!=str(recovery_run_id):return {'status':'SKIPPED'}
-        if not _claim(db,account_id,manual=manual,recovery_run_id=recovery_run_id,campaign_id=campaign_id):return {'status':'SKIPPED'}
+        if not _claim(db,account_id,manual=manual,recovery_run_id=recovery_run_id,campaign_id=campaign_id,dispatch_context=dispatch_context):return {'status':'SKIPPED'}
         account=db.get(SourceAccount,account_id)
         watch=db.get(WatchlistItem,account.watchlist_id)
         platform,handle=identity(account)
@@ -234,9 +259,15 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             state.state='ERROR';state.started_at=None;state.next_check_at=now+timedelta(minutes=30)
             state.last_error='Candidate account, profile or project scope does not match.'
             db.commit();return {'status':'BLOCKED','reason':'Collection scope mismatch','credits_used':0}
+        if dispatch_context is not None and not manual_dispatch_allowed(db,dispatch_context,watch,account,campaign_id):
+            state=db.get(WatchlistAccountSync,account_id)
+            state.state='ERROR';state.started_at=None;state.next_check_at=None
+            state.last_error='Queued account authorization or registered identity changed before dispatch'
+            db.commit();return {'status':'BLOCKED','reason':'Authorization or account identity changed','credits_used':0}
         query={'watchlist_id':watch.id,'account_id':account.id,'platform':platform,
                'handle':handle,'province':account.province or '','regency_city':account.regency_city or '',
-               'campaign_id':campaign_id,'manual':bool(manual),'continuation_of':recovery_run_id}
+               'campaign_id':campaign_id,'manual':bool(manual),'continuation_of':recovery_run_id,
+               'authorized_actor_id':dispatch_context['actor_id'] if dispatch_context else None}
         run=SocialListeningRun(query_json=json.dumps(query),executed_by='watchlist-auto',
                                status='RUNNING')
         db.add(run);db.commit();db.refresh(run)

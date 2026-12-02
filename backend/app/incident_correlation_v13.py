@@ -38,3 +38,52 @@ def propose_link(left,right):
     result['reasons']=['SAME_REGENCY_CITY','SAME_EXPLICIT_INCIDENT_DATE',
                        'SAME_PROPOSED_VIOLATION_TYPE','SAME_SOURCE_REPORTED_EVENT_ANCHOR']
     return result
+
+
+def preview_current_links(projections):
+    """Pairwise, bounded, read-only proposals from exact-current authorized snapshots.
+    Never treat transitive links, copied text, or multiple captures as independent proof.
+    """
+    from itertools import combinations
+    if not isinstance(projections,list) or not 1<=len(projections)<=20:
+        raise ValueError('Select 1–20 current assessment projections')
+    ids=set();scope=None;rows=[]
+    for p in projections:
+        if not isinstance(p,dict) or p.get('contract')!='BAWASLU_DEV1_ADVISORY_PROJECTION_V1' or p.get('available') is not True or p.get('publication_authorized') is not False:
+            raise ValueError('Current authorized advisory projection required')
+        current_scope=p.get('scope_id')
+        if not current_scope or (scope is not None and current_scope!=scope):raise PermissionError('Assessment scope mismatch')
+        scope=current_scope
+        a=p.get('assessment')
+        if not isinstance(a,dict) or not isinstance(a.get('source_id'),str) or not a['source_id'] or a['source_id'] in ids:
+            raise ValueError('Distinct assessed source IDs required')
+        if not isinstance(p.get('run_id'),str) or not p['run_id'] or type(p.get('revision')) is not int or p['revision']<1:
+            raise ValueError('Versioned assessment required')
+        ids.add(a['source_id'])
+        rows.append((p,{**a,'scope_id':scope}))
+    links=[];activities={}
+    for (p,a),(q,b) in combinations(rows,2):
+        link=propose_link(a,b)
+        if link['status'] in ('POSSIBLE_SAME_INCIDENT','DUPLICATE_CONTENT_PROPOSAL'):
+            links.append({**link,'assessment_run_ids':[p['run_id'],q['run_id']],
+                          'assessment_revisions':[p['revision'],q['revision']],
+                          'independent_corroboration_established':False})
+    for p,a in rows:
+        if a.get('verification_status')!='COMPLETE':continue
+        context=a.get('incident_context') or {}
+        # An incident's location/date must not be silently assigned to a
+        # separate candidate activity. Return individual source observations.
+        for activity in context.get('activities',[]):
+            if not isinstance(activity,dict) or activity.get('status')!='AI_AGREEMENT_UNVERIFIED' or not activity.get('candidate_id'):continue
+            key=(activity['candidate_id'],str(activity.get('activity_type') or ''),norm(activity.get('activity_quote')))
+            if not key[1] or not key[2]:continue
+            group=activities.setdefault(key,{'candidate_id':key[0],'activity_type':key[1],
+                'status':'SIMILAR_REPORTED_ACTIVITY_REVIEW','observations':[],
+                'same_event_confirmed':False,'independent_corroboration_established':False})
+            if any(x['source_id']==a['source_id'] for x in group['observations']):continue
+            group['observations'].append({'source_id':a['source_id'],'run_id':p['run_id'],'revision':p['revision'],
+                'activity_quote':activity.get('activity_quote'),'source_quote':activity.get('quote')})
+    return {'contract':'BAWASLU_DEV1_CORRELATION_PREVIEW_V1','source_count':len(rows),
+            'pair_count':len(rows)*(len(rows)-1)//2,'links':links,'activity_observations':list(activities.values()),
+            'automatic_merge':False,'publication_authorized':False,'paid_provider_called':False,
+            'eligible_for_reviewed_statistics':False}

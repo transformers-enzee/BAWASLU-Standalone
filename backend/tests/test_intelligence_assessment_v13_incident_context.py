@@ -91,3 +91,42 @@ class ContextTests(unittest.TestCase):
         self.assertEqual(propose_link(a,{**b,'source_digest':'a'})['status'],'DUPLICATE_CONTENT_PROPOSAL')
         b['incident_context']['event_anchor_proposal']=None
         self.assertEqual(propose_link(a,b)['status'],'INSUFFICIENT_EVIDENCE')
+
+
+    def test_current_projection_pairwise_and_activity_observations(self):
+        from app.incident_correlation_v13 import preview_current_links
+        a={'source_id':'1','source_digest':'a','screening':POTENTIAL,'verification_status':'COMPLETE',
+           'fields':{'violation_type':{'value':'reported money politics'}},
+           'incident_context':{'incident_location_proposal':{'regency_city_code':'32.73'},
+             'incident_date_proposal':{'value':'2026-11-25'},'event_anchor_proposal':{'value':'laporan bernomor 1234'},
+             'activities':[{'candidate_id':'candidate:1','activity_type':'MEETING','activity_quote':'attended public meeting','quote':'Example attended public meeting','status':'AI_AGREEMENT_UNVERIFIED'}]}}
+        b=copy.deepcopy(a);b.update(source_id='2',source_digest='b')
+        c=copy.deepcopy(a);c.update(source_id='3',source_digest='a')
+        def projection(x):
+            return {'contract':'BAWASLU_DEV1_ADVISORY_PROJECTION_V1','available':True,'publication_authorized':False,
+                    'scope_id':'fixture-scope','run_id':'run-'+x['source_id'],'revision':1,'assessment':x}
+        result=preview_current_links([projection(a),projection(b),projection(c)])
+        self.assertEqual(result['pair_count'],3)
+        self.assertEqual(len(result['links']),3)
+        self.assertEqual(sum(x['status']=='DUPLICATE_CONTENT_PROPOSAL' for x in result['links']),1)
+        self.assertFalse(result['automatic_merge'])
+        self.assertTrue(all(not x['independent_corroboration_established'] for x in result['links']))
+        activity=result['activity_observations'][0]
+        self.assertEqual(len(activity['observations']),3)
+        self.assertFalse(activity['same_event_confirmed'])
+        with self.assertRaises(PermissionError):preview_current_links([projection(a),{**projection(b),'scope_id':'other'}])
+        with self.assertRaises(ValueError):preview_current_links([projection(a),projection(a)])
+
+    def test_date_and_anchor_disagreement_is_reviewed(self):
+        t=TEXT+' Laporan bernomor 1234. Kejadian lain pada 2026-11-26.'
+        calls=[]
+        def provider(model,messages):
+            calls.append(messages)
+            date='2026-11-25' if len(calls)==1 else '2026-11-26'
+            return {'categories':[OPERATIONS],'screening':POTENTIAL,'risk':'LOW','fields':{},
+                    'evidence_quote':'dugaan pelanggaran','locations':[LOC],
+                    'incident_date':{'value':date,'quote':t}}
+        out=assess(Evidence('date-conflict',t,'KEYWORD_SEARCH'),model='fixture',provider=provider,sample_percent=0)
+        self.assertIsNone(out['incident_context']['incident_date_proposal'])
+        self.assertIn('incident_date_context',out['differences'])
+        self.assertIn('INCIDENT_CONTEXT_REVIEW',out['review_reasons'])

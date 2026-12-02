@@ -262,12 +262,21 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.assertFalse(handoff['publication_authorized'])
             self.assertFalse(handoff['eligible_for_reviewed_statistics'])
             self.assertNotIn('primary',handoff['assessment'])
+            from app.candidate_assessment_runner_v13 import current_watchlist_correlation
+            correlation=lambda ids:current_watchlist_correlation(self.db,principal,store,watchlist_id=self.w.id,result_ids=ids,model='fixture')
+            preview=correlation([source])
+            self.assertTrue(preview['available'])
+            self.assertEqual(preview['pair_count'],0)
+            self.assertFalse(preview['publication_authorized'])
+            self.assertFalse(preview['paid_provider_called'])
+            self.assertEqual(len(calls),2)
             self.assertEqual(preflight('different-model')['state'],'INPUT_CHANGED')
             # A changed source snapshot invalidates the saved result even when
             # the assessed text excerpt is unchanged.
             capture=self.db.get(SocialListeningResult,source)
             capture.published_at='2026-11-29T12:00:00Z';self.db.commit()
             self.assertEqual(preflight()['state'],'INPUT_CHANGED')
+            self.assertEqual(correlation([source])['state'],'ASSESSMENTS_NOT_CURRENT')
             capture.published_at='';self.db.commit()
             self.assertEqual(len(calls),2)
             with self.assertRaises(PermissionError):

@@ -275,9 +275,38 @@ def current_watchlist_handoff(db,actor,store,*,watchlist_id,result_id,model):
     a=saved['shadow']['assessment'];handoff=saved['handoff']
     fields=('source_id','source_digest','provenance','model','prompt_version','verification_status',
             'categories','screening','fields','relevance','candidate_identity','incident_context',
-            'differences','review_reasons','requires_human_review')
+            'differences','review_reasons','requires_human_review','verification_selection')
     return {'contract':'BAWASLU_DEV1_ADVISORY_PROJECTION_V1','state':'ADVISORY_ONLY','available':True,
             'run_id':row['run_id'],'revision':row['revision'],'watchlist_id':str(int(watchlist_id)),
             'assessment':{k:a.get(k) for k in fields},'handoff':handoff,
             'publication_authorized':False,'eligible_for_reviewed_statistics':False,
             'legal_violation_confirmed':False,'automatic_dispatch':False}
+
+
+def current_watchlist_correlation(db,actor,store,*,watchlist_id,result_ids,model):
+    """Internal same-actor current-evidence correlation; no stored edge mutation."""
+    from .incident_correlation_v13 import preview_current_links
+    from .watchlist_independent import authorized_candidate
+    from .access import has
+    if not has(actor,'review_ai_suggestions'):raise PermissionError('Assessment permission required')
+    authorized_candidate(db,actor,watchlist_id)
+    if not isinstance(result_ids,list) or not 1<=len(result_ids)<=20:
+        raise ValueError('Select 1–20 assessed captures')
+    ids=[]
+    for value in result_ids:
+        if isinstance(value,bool) or not isinstance(value,(int,str)) or not str(value).isascii() or not str(value).isdigit() or not 1<=int(value)<=2147483647:
+            raise ValueError('Invalid source ID')
+        source=str(int(value))
+        if source in ids:raise ValueError('Duplicate source')
+        ids.append(source)
+    scope=f"watchlist:{int(watchlist_id)}:actor:{actor['id']}"
+    projections=[];unavailable=[]
+    for source in ids:
+        result=current_watchlist_handoff(db,actor,store,watchlist_id=watchlist_id,result_id=source,model=model)
+        if result.get('available') is not True:
+            unavailable.append({'source_id':source,'state':result['state']})
+        else:projections.append({**result,'scope_id':scope})
+    # No partial preview if any source is stale or unavailable.
+    if unavailable:return {'available':False,'state':'ASSESSMENTS_NOT_CURRENT','unavailable':unavailable,
+                          'publication_authorized':False,'paid_provider_called':False}
+    return {'available':True,**preview_current_links(projections)}

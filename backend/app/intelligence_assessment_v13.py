@@ -11,7 +11,7 @@ from .relevance_v13 import normalize_scope, normalize_relevance, relevance_decis
 from .candidate_alias_review_v13 import clean_alias_proposals, review_alias_proposals
 
 CONTRACT = "BAWASLU_INTELLIGENCE_V1_3"
-PROMPT_VERSION = "v13-a4-b5"
+PROMPT_VERSION = "v13-a4-b5-routing2"
 OPERATIONS = "ELECTORAL_OPERATIONS"
 REPUTATION = "BAWASLU_REPUTATION"
 POTENTIAL = "POTENTIAL_VIOLATION"
@@ -142,6 +142,17 @@ def _sample(evidence, percentage):
     return int.from_bytes(digest[:8], "big") % 100 < percentage
 
 
+def negative_verification_cues(text):
+    """Conservative literal Indonesian risk cues for verifier selection only.
+    Not a violation classifier, legal finding, or reason to discard evidence.
+    """
+    from .incident_context_v13 import contains
+    cues=('politik uang','serangan fajar','suap pemilih','intimidasi pemilih',
+          'pemalsuan surat suara','penggelembungan suara','kampanye di luar jadwal',
+          'penyalahgunaan fasilitas negara','ketidaknetralan asn')
+    return [cue for cue in cues if contains(text,cue)]
+
+
 def assess(evidence: Evidence, *, model: str, provider: Provider, sample_percent: int = 4,
            candidate_resolver=None, election_context=None, channel=None):
     """Return an advisory assessment; never grant publication or legal confirmation.
@@ -174,6 +185,8 @@ def assess(evidence: Evidence, *, model: str, provider: Provider, sample_percent
                                   or contextual["incident_date"] or contextual["event_anchor"] or contextual["rejected"])
     # In contextual pilots, independently verify all proposed negative relevance decisions.
     mandatory = mandatory or (scope is not None and primary["relevance"]["label"] != "RELEVANT")
+    cues = negative_verification_cues(evidence.text) if primary["screening"] in (NEGATIVE, NA) else []
+    mandatory = mandatory or bool(cues)
     sampled = _sample(evidence, sample_percent)
     verifier, verifier_error = None, None
     # Do not repeat requests during a provider failure; retain the failed/held result.
@@ -193,7 +206,7 @@ def assess(evidence: Evidence, *, model: str, provider: Provider, sample_percent
         reasons.append("QUALITY_SAMPLE")
     differences = []
     if verifier is not None:
-        for name in ("categories", "screening"):
+        for name in ("categories", "screening", "risk"):
             if primary[name] != verifier[name]:
                 differences.append(name)
         for name in FIELDS:
@@ -220,6 +233,16 @@ def assess(evidence: Evidence, *, model: str, provider: Provider, sample_percent
         candidate_identity)
     if final_screening == POTENTIAL and (incident_context["location_disagreement"] or incident_context["rejected_count"]):
         reasons.append("INCIDENT_CONTEXT_REVIEW")
+    if verifier is not None and not verifier_error:
+        from .incident_context_v13 import norm
+        for field in ('incident_date','event_anchor'):
+            p=primary['incident_context_raw'].get(field)
+            v=verifier['incident_context_raw'].get(field)
+            if norm(p['value'] if p else '')!=norm(v['value'] if v else ''):
+                differences.append(field+'_context')
+        if any(x.endswith('_context') for x in differences):
+            if "ASSESSOR_DISAGREEMENT" not in reasons:reasons.append("ASSESSOR_DISAGREEMENT")
+            if "INCIDENT_CONTEXT_REVIEW" not in reasons:reasons.append("INCIDENT_CONTEXT_REVIEW")
     relevance = relevance_decision(primary["relevance"],
         verifier["relevance"] if verifier is not None and not verifier_error else None,
         scope=scope, screening=final_screening, categories={c for r in results for c in r["categories"]},
@@ -243,6 +266,8 @@ def assess(evidence: Evidence, *, model: str, provider: Provider, sample_percent
             "alias_review_proposals": alias_review,
             "verification_status": ("ERROR" if primary_error or verifier_error else
                                     "COMPLETE" if verifier is not None else "NOT_SELECTED"),
+            "verification_selection": {"mandatory":bool(mandatory),"quality_sample":bool(sampled),
+                "negative_risk_cues":cues,"cues_are_not_findings":True},
             "categories": sorted({c for r in results for c in r["categories"]}),
             "screening": final_screening, "fields": fields, "differences": differences,
             "requires_human_review": bool(reasons), "review_reasons": reasons,

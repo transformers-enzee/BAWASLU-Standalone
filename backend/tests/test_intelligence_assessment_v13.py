@@ -48,6 +48,28 @@ class AssessmentCoreTests(unittest.TestCase):
         self.assertFalse(result["requires_human_review"])
         self.assertEqual(result["verification_status"], "NOT_SELECTED")
 
+    def test_indonesian_risk_cue_selects_verifier_without_asserting_violation(self):
+        evidence=Evidence('cue-fixture','Laporan membantah tuduhan politik uang di desa.', 'KEYWORD_SEARCH')
+        calls=[]
+        def provider(model,messages):
+            calls.append(messages);return response()
+        result=assess(evidence,model='fixture',provider=provider,sample_percent=0)
+        self.assertEqual(len(calls),2)
+        self.assertEqual(result['screening'],NEGATIVE)
+        self.assertEqual(result['verification_selection']['negative_risk_cues'],['politik uang'])
+        self.assertFalse(result['legal_violation_confirmed'])
+        self.assertFalse(result['requires_human_review'])
+
+    def test_negative_risk_cue_can_recover_missed_violation(self):
+        evidence=Evidence('cue-miss','Warga melaporkan dugaan politik uang di desa.', 'KEYWORD_SEARCH')
+        calls=[]
+        def provider(model,messages):
+            calls.append(messages)
+            return response() if len(calls)==1 else response(POTENTIAL,quote='dugaan politik uang')
+        result=assess(evidence,model='fixture',provider=provider,sample_percent=0)
+        self.assertEqual(result['screening'],POTENTIAL)
+        self.assertIn('ASSESSOR_DISAGREEMENT',result['review_reasons'])
+
     def test_ambiguous_requires_review_even_if_verifier_negative(self):
         result, _ = self.run_case(response(UNKNOWN), response())
         self.assertEqual(result["screening"], UNKNOWN)

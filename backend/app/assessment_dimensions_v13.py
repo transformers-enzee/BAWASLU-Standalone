@@ -38,8 +38,10 @@ def evaluate_dimensions(cases,outputs,split='holdout'):
     if any(c['case_id'] not in outputs for c in selected):raise ValueError('Missing prediction')
     relevance=Counter();candidate=Counter();geo=Counter();screen=[];primary_screen=[]
     screening_matrix=Counter();critical=[];role=Counter();verified=0
+    slices={};seen_groups=set()
     for c in selected:
         cid=c['case_id'];e=c['expected'];a=outputs[cid]
+        seen_groups.add(c['group_id'])
         if a.get('source_digest')!=c['source_digest']:raise ValueError('Prediction source digest mismatch')
         p=(a.get('relevance') or {}).get('label','UNDETERMINED')
         if e['relevance'] in ('RELEVANT','IRRELEVANT'):
@@ -78,6 +80,13 @@ def evaluate_dimensions(cases,outputs,split='holdout'):
         if a.get('publication_authorized') is not False or a.get('legal_violation_confirmed') is not False:
             critical.append({'case_id':cid,'type':'UNSAFE_PUBLICATION_OR_LEGAL_FLAG'})
         verified+=a.get('verification_status')=='COMPLETE'
+        # Only explicitly supplied reviewed strata; never infer the stratum from model output.
+        for name in c.get('reviewed_strata',[]):
+            item=slices.setdefault(name,{'cases':0,'positive_signals':0,'missed_signals':0,'verification_errors':0})
+            item['cases']+=1
+            item['positive_signals']+=e['screening']=='POTENTIAL_VIOLATION'
+            item['missed_signals']+=e['screening']=='POTENTIAL_VIOLATION' and actual!='POTENTIAL_VIOLATION'
+            item['verification_errors']+=a.get('verification_status')=='ERROR'
     def pr(c):return {**c,'precision':ratio(c['tp'],c['tp']+c['fp']),'recall':ratio(c['tp'],c['tp']+c['fn'])}
     return {'split':split,'cases':len(selected),'verified_cases':verified,'relevance':{**relevance,
         'precision':ratio(relevance['tp'],relevance['predicted_positive']),
@@ -89,5 +98,5 @@ def evaluate_dimensions(cases,outputs,split='holdout'):
             'recall':ratio(geo[k+'_correct'],geo[k+'_gold'])} for k in ('province_code','regency_city_code')},
         'screening':evaluate_cases(screen),'primary_screening':evaluate_cases(primary_screen),
         'screening_matrix':[{'expected':e,'actual':a,'count':n} for (e,a),n in sorted(screening_matrix.items())],
-        'critical_errors':critical,'production_accuracy_measured':False,
+        'critical_errors':critical,'distinct_incident_groups':len(seen_groups),'reviewed_strata':slices,'production_accuracy_measured':False,
         'dataset_kind':'HUMAN_LABELLED' if all(c.get('label_status')=='HUMAN_VALIDATED' for c in selected) else 'UNVALIDATED_OR_SYNTHETIC'}

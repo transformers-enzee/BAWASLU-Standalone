@@ -4,6 +4,7 @@ The operator supplies an approved corpus, a stateless provider adapter and an
 explicit request budget. Expected labels never enter the assessment prompt.
 """
 import hashlib
+import copy
 from .assessment_dimensions_v13 import validate_dataset,evaluate_dimensions
 from .intelligence_assessment_v13 import Evidence,PROMPT_VERSION
 from .candidate_identity_v13 import CandidateResolver
@@ -38,20 +39,51 @@ def run_benchmark(cases,sources,*,model,send,max_requests,split='refine',sample_
         resolver=CandidateResolver(s.get('registry',[]))
         prepared.append((cid,Evidence(source_id,text,provenance,monitoring_context=scope),resolver,
                          s.get('channel'),s.get('election_context')))
-    remaining=max_requests;attempted=0;outputs={};receipts={}
+    remaining=max_requests;attempted=0;outputs={};receipts={};routed_outputs={};routed_counts={}
     def reserve():
         nonlocal remaining,attempted
         if remaining<=0:return False
         remaining-=1;attempted+=1
         return True
     for cid,evidence,resolver,channel,context in prepared:
-        shadow=run_shadow(evidence,model=model,reserve=reserve,send=send,request_capacity=2,
+        # Retain responses only in memory for the paired routing replay. Never
+        # send a second provider request merely to compare verifier policies.
+        recorded=[]
+        def capture(m,messages):
+            try:
+                raw=send(m,messages)
+                recorded.append((copy.deepcopy(messages),copy.deepcopy(raw),False))
+                return raw
+            except Exception:
+                recorded.append((copy.deepcopy(messages),None,True))
+                raise
+        shadow=run_shadow(evidence,model=model,reserve=reserve,send=capture,request_capacity=2,
                           candidate_resolver=resolver,channel=channel,election_context=context,
                           sample_percent=sample_percent)
         outputs[cid]=shadow['assessment']
         receipts[cid]=shadow['requests']
+        if sample_percent==100:
+            cursor=0
+            def replay(m,messages):
+                nonlocal cursor
+                if cursor>=len(recorded):raise RuntimeError('Recorded response unavailable')
+                original,raw,failed=recorded[cursor];cursor+=1
+                if original!=messages or failed:raise RuntimeError('Recorded response unavailable')
+                return copy.deepcopy(raw)
+            routed=run_shadow(evidence,model=model,reserve=lambda:True,send=replay,request_capacity=2,
+                              candidate_resolver=resolver,channel=channel,election_context=context,sample_percent=4)
+            routed_outputs[cid]=routed['assessment']
+            routed_counts[cid]=routed['attempted_requests']
     report=evaluate_dimensions(cases,outputs,split)
     report.update(model=model,prompt_version=PROMPT_VERSION,attempted_requests=attempted,
                   requested_budget=max_requests,verification_sample_percent=sample_percent,
                   provider_error_cases=sum(a['verification_status']=='ERROR' for a in outputs.values()))
+    if sample_percent==100:
+        routed_report=evaluate_dimensions(cases,routed_outputs,split)
+        report['paired_routing_replay']={'method':'SAME_RECORDED_RESPONSES_NO_EXTRA_PROVIDER_CALLS',
+            'sample_percent':4,'simulated_requests':sum(routed_counts.values()),
+            'observed_full_verification_requests':attempted,
+            'simulated_requests_avoided':max(0,attempted-sum(routed_counts.values())),
+            'provider_error_cases':sum(a['verification_status']=='ERROR' for a in routed_outputs.values()),
+            'metrics':routed_report,'production_accuracy_measured':False}
     return {'report':report,'predictions':outputs,'request_receipts':receipts}

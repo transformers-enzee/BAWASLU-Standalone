@@ -197,6 +197,29 @@ def provider_attribution_hold(db,account,state,campaign_id=None):
     return {'code':'REPEATED_PROVIDER_AUTHOR_CONFLICT','run_id':str(rows[0].id),
             'reason':'Two consecutive collections returned only conflicting authors. Provider investigation is required before another paid collection.'}
 
+def facebook_author_id_replay_required(query,checkpoint_id):
+    """A settled first-page rejection entirely explained by the repaired
+    Facebook author-ID mapping. Re-read the missed page, never skip its cursor.
+    Unknown outcomes, mixed rejections and other endpoints remain untouched.
+    """
+    if not isinstance(query,dict) or query.get('platform')!='facebook' or query.get('continuation_of') is not None:
+        return False
+    p=query.get('watchlist_collection_progress')
+    if not isinstance(p,dict):return False
+    n=p.get('returned_items');pid=p.get('verified_profile_id')
+    return (p.get('endpoint')=='/v1/facebook/profile/posts'
+            and p.get('provider_outcome_uncertain') is not True
+            and p.get('requires_recovery') is True and p.get('attribution_gap') is True
+            and p.get('coverage_status') in ('PARTIAL','UNKNOWN')
+            and p.get('previous_checkpoint','')==(checkpoint_id or '')
+            and isinstance(pid,str) and pid.isascii() and pid.isdigit() and pid!='0'
+            and type(n) is int and n>0 and p.get('skipped_attribution')==n
+            and p.get('attribution_reasons')=={'AUTHOR_IDENTITY_MISSING':n}
+            and isinstance(p.get('author_field_diagnostics'),dict)
+            and p['author_field_diagnostics'].get('POST_EXT_AUTHOR_ID:MATCH')==n
+            and all(p['author_field_diagnostics'].get(f+':ABSENT')==n
+                    for f in ('AUTHOR_ID','AUTHOR_USERNAME','AUTHOR_HANDLE','POST_USERNAME','POST_HANDLE')))
+
 def continuation_for(db,account,state,campaign_id=None):
     if not state or state.state!='RECOVERY_REQUIRED' or provider_attribution_hold(db,account,state,campaign_id):return None
     p,h=identity(account)
@@ -209,6 +232,10 @@ def continuation_for(db,account,state,campaign_id=None):
     try:query=json.loads(run.query_json or '{}')
     except (TypeError,ValueError):return None
     if not isinstance(query,dict) or str(query.get('watchlist_id'))!=str(account.watchlist_id):return None
+    if (run.result_count==0 and campaign_id is None and facebook_author_id_replay_required(query,state.last_post_id)
+            and query.get('handle')==h and query.get('campaign_id') is None
+            and query.get('province')==(account.province or '') and query.get('regency_city')==(account.regency_city or '')):
+        return None
     plan=continuation_plan(query,account.id,p,h,account.province,account.regency_city,
                            state.last_post_id,campaign_id,profile_url=account.url)
     return {**plan,'run_id':run.id} if plan else None
@@ -233,6 +260,8 @@ def restart_for(db,account,state,campaign_id=None):
         or query.get('province')!=(account.province or '') or query.get('regency_city')!=(account.regency_city or '')):return None
     progress=query.get('watchlist_collection_progress')
     if not isinstance(progress,dict):return None
+    if run.result_count==0 and facebook_author_id_replay_required(query,state.last_post_id):
+        return {'run_id':run.id,'mode':'RESTART_TERMINAL_GAP'}
     if (progress.get('provider_outcome_uncertain') or progress.get('requires_recovery') is not True
         or progress.get('coverage_status')!='UNKNOWN' or progress.get('next_cursor')
         or progress.get('stopped_at') not in ('known_id','end','since')
@@ -582,7 +611,8 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
                 # An Instagram post permalink is not a profile identifier.
                 # Resolve source authorship from the provider's POST AUTHOR
                 # before any URL-derived or display-name heuristics.
-                accepted,reason=post_attribution(post_data,handle,profile_id,not recovery and profile_handle==handle)
+                accepted,reason=post_attribution(post_data,handle,profile_id,not recovery and profile_handle==handle,
+                    platform=platform,endpoint=post_block.get('endpoint'))
                 if not accepted:
                     for field,outcome in author_observations(post_data,handle,profile_id).items():
                         author_fields[field+':'+outcome]+=1

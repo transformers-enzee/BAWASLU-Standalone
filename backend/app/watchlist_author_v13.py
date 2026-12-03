@@ -26,7 +26,7 @@ def author_observations(post,handle,profile_id=''):
         result[field]='ABSENT' if not observed else 'PROFILE_ID_UNAVAILABLE' if not profile_id else 'MATCH' if observed==profile_id else 'DIFFERENT'
     return result
 
-def post_attribution(post,handle,profile_id='',profile_matched=False):
+def post_attribution(post,handle,profile_id='',profile_matched=False,*,platform='',endpoint=''):
     if not isinstance(post,dict):return False,'MALFORMED_ITEM'
     author=post.get('author')
     if author is not None and not isinstance(author,dict):return False,'MALFORMED_AUTHOR'
@@ -36,13 +36,19 @@ def post_attribution(post,handle,profile_id='',profile_matched=False):
     aid=stable_id(author.get('id'))
     ext=post.get('ext') if isinstance(post.get('ext'),dict) else {}
     alternate_id=stable_id(ext.get('author_id'))
-    # The optional extension is diagnostic, not sufficient standalone identity
-    # proof until the provider confirms its semantics for this endpoint.
+    # Extension-only identity is accepted only for the documented Facebook
+    # profile-posts endpoint and an exact independently matched numeric page ID.
+    # See https://www.socialcrawl.dev/changelog (Facebook profile/post fields).
+    # Other endpoint/platform extension fields remain diagnostic only.
     if names and names!={handle}:return False,'AUTHOR_HANDLE_CONFLICT'
     if aid and alternate_id and aid!=alternate_id:return False,'AUTHOR_ID_FIELDS_CONFLICT'
     if profile_id and any(x and x!=profile_id for x in (aid,alternate_id)):return False,'AUTHOR_ID_CONFLICT'
     if names=={handle}:return True,'EXACT_AUTHOR_HANDLE'
     if profile_id and aid==profile_id:return True,'EXACT_PROVIDER_AUTHOR_ID'
+    if (platform=='facebook' and endpoint=='/v1/facebook/profile/posts'
+            and isinstance(profile_id,str) and profile_id.isascii() and profile_id.isdigit()
+            and profile_id!='0' and alternate_id==profile_id):
+        return True,'EXACT_FACEBOOK_POST_AUTHOR_ID'
     # Preserve existing verified batch-profile fallback only when no explicit
     # competing author identity exists. Native continuation cannot use it.
     if profile_matched and not aid and not alternate_id:return True,'VERIFIED_BATCH_PROFILE'

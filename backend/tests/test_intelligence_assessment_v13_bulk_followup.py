@@ -155,3 +155,57 @@ class BulkFollowupTests(unittest.TestCase):
             db.commit()
             self.assertEqual(unresolved_native_diagnostic_credits(db,now),4)
         engine.dispose()
+
+
+    def test_facebook_documented_numeric_author_id_only_and_conflicts(self):
+        from app.watchlist_author_v13 import profile_identity,post_attribution
+        pid=profile_identity({'username':'example','id':'123456789'},'example')
+        item={'author':{'username':None,'id':None},'ext':{'author_id':'123456789'}}
+        def assess(post,platform='facebook',endpoint='/v1/facebook/profile/posts',profile=pid):
+            return post_attribution(post,'example',profile,platform=platform,endpoint=endpoint)
+        self.assertEqual(assess(item),(True,'EXACT_FACEBOOK_POST_AUTHOR_ID'))
+        self.assertEqual(assess(item,platform='instagram'),(False,'AUTHOR_IDENTITY_MISSING'))
+        self.assertEqual(assess(item,endpoint='/v1/facebook/group/posts'),(False,'AUTHOR_IDENTITY_MISSING'))
+        self.assertEqual(assess(item,profile=''),(False,'AUTHOR_IDENTITY_MISSING'))
+        self.assertEqual(assess({'ext':{'author_id':'abc'}},profile='abc'),(False,'AUTHOR_IDENTITY_MISSING'))
+        self.assertEqual(assess({'ext':{'author_id':'987'}}),(False,'AUTHOR_ID_CONFLICT'))
+        self.assertEqual(assess({**item,'author':{'username':'other'}}),(False,'AUTHOR_HANDLE_CONFLICT'))
+        self.assertEqual(assess({**item,'author':{'id':'987'}}),(False,'AUTHOR_ID_FIELDS_CONFLICT'))
+
+    def test_facebook_repair_requires_fresh_first_page_without_bypassing_holds(self):
+        from copy import deepcopy
+        from app.watchlist_auto import facebook_author_id_replay_required,continuation_for,restart_for
+        engine=create_engine('sqlite:///:memory:')
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            w=WatchlistItem(name='Example Person',type='Candidate',status='Active')
+            db.add(w);db.flush()
+            a=SourceAccount(watchlist_id=w.id,platform='facebook',handle='example',url='https://facebook.com/example')
+            db.add(a);db.flush()
+            state=WatchlistAccountSync(account_id=a.id,state='RECOVERY_REQUIRED',last_post_id='retained')
+            db.add(state)
+            p={'endpoint':'/v1/facebook/profile/posts','coverage_status':'PARTIAL','next_cursor':'fixture-cursor',
+                'previous_checkpoint':'retained','verified_profile_id':'123456789','requires_recovery':True,
+                'attribution_gap':True,'returned_items':3,'skipped_attribution':3,
+                'attribution_reasons':{'AUTHOR_IDENTITY_MISSING':3},'author_field_diagnostics':{
+                    **{f+':ABSENT':3 for f in ('AUTHOR_ID','AUTHOR_USERNAME','AUTHOR_HANDLE','POST_USERNAME','POST_HANDLE')},
+                    'POST_EXT_AUTHOR_ID:MATCH':3}}
+            q={'account_id':a.id,'watchlist_id':w.id,'platform':'facebook','handle':'example',
+               'province':'','regency_city':'','campaign_id':None,'watchlist_collection_progress':p}
+            run=SocialListeningRun(executed_by='watchlist-auto',status='PARTIAL',credits_used=2,
+                result_count=0,query_json=json.dumps(q))
+            db.add(run);db.commit()
+            self.assertTrue(facebook_author_id_replay_required(q,'retained'))
+            self.assertIsNone(continuation_for(db,a,state))
+            self.assertEqual(restart_for(db,a,state),{'run_id':run.id,'mode':'RESTART_TERMINAL_GAP'})
+            self.assertEqual(state.last_post_id,'retained')
+            for changes in ({'provider_outcome_uncertain':True},{'attribution_reasons':{'AUTHOR_HANDLE_CONFLICT':3}},
+                            {'verified_profile_id':''},{'previous_checkpoint':'different'},
+                            {'author_field_diagnostics':{'POST_EXT_AUTHOR_ID:MATCH':2}}):
+                altered=deepcopy(q);altered['watchlist_collection_progress'].update(changes)
+                self.assertFalse(facebook_author_id_replay_required(altered,'retained'))
+            self.assertFalse(facebook_author_id_replay_required({**q,'continuation_of':'prior'},'retained'))
+            self.assertFalse(facebook_author_id_replay_required({**q,'platform':'instagram'},'retained'))
+            run.status='RUNNING';db.commit()
+            self.assertIsNone(restart_for(db,a,state))
+        engine.dispose()

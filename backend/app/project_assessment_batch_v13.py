@@ -12,7 +12,7 @@ from .access import profile
 from .assessment_lifecycle_v13 import AssessmentStore
 from .project_assessment_v13 import (
     identifier,project_scope,current_project_status,project_grant_approved,
-    run_approved_project_assessment,MODEL_ENV,EXECUTION_ENV,APPROVAL_ENV)
+    run_approved_project_assessment,MODEL_ENV,EXECUTION_ENV,APPROVAL_ENV,configured_project_grant)
 from .project_assessment_routing_v13 import require_project_transition
 
 def selected_ids(values):
@@ -76,7 +76,7 @@ def run_approved_project_batch(source_engine,store,*,actor_id,campaign_id,grants
         require_project_transition(cid)
         try:configured=json.loads(os.getenv(APPROVAL_ENV,''))
         except (TypeError,ValueError):raise PermissionError('Exact batch approval required') from None
-        if os.getenv(EXECUTION_ENV,'').lower()!='true' or not model or os.getenv(MODEL_ENV,'').strip()!=model or configured!=grants:
+        if os.getenv(EXECUTION_ENV,'').lower()!='true' or not model or os.getenv(MODEL_ENV,'').strip()!=model or configured_project_grant(configured,cid)!=grants:
             raise PermissionError('Exact batch approval required')
         for g in grants:
             if g.get('actor_id')!=str(aid) or g.get('campaign_id')!=str(cid) or g.get('model')!=model or not project_grant_approved(grants,g):

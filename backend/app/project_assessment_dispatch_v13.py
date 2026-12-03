@@ -7,7 +7,7 @@ import json
 import logging
 import os
 from sqlalchemy.orm import Session
-from .project_assessment_v13 import identifier,MODEL_ENV,EXECUTION_ENV,APPROVAL_ENV,project_grant_approved
+from .project_assessment_v13 import identifier,MODEL_ENV,EXECUTION_ENV,APPROVAL_ENV,project_grant_approved,configured_project_grant
 from .project_assessment_routing_v13 import require_project_transition
 HTTP_ENV='BAWASLU_DEV1_PROJECT_ASSESSMENT_HTTP_START_ENABLED'
 READ_ENV='BAWASLU_DEV1_PROJECT_ASSESSMENT_READ_ENABLED'
@@ -22,7 +22,7 @@ def batch_start_allowed(actor,cid,grants,max_requests):
     try:
         require_project_transition(cid)
         configured=json.loads(os.getenv(APPROVAL_ENV,''))
-        if configured!=grants:return False
+        if configured_project_grant(configured,cid)!=grants:return False
         return all(isinstance(g,dict) and g.get('actor_id')==str(actor['id']) and
                    g.get('campaign_id')==str(cid) and g.get('model')==model and
                    project_grant_approved(grants,g) for g in grants)

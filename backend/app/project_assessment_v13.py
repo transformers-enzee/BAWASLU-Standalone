@@ -209,8 +209,34 @@ def run_approved_project_assessment(source_engine,store,*,actor_id,campaign_id,r
             'publication_authorized':False}
 
 
+def configured_project_grant(configured,campaign_id):
+    """One legacy exact grant/list or at most two explicitly scoped batches.
+
+    Each map entry must be a nonempty bounded list for its own canonical
+    Project ID. Never combine groups or infer an approval for another Project.
+    The selected batch is still checked against freshly recomputed exact grants.
+    """
+    if not isinstance(configured,dict) or 'campaign_id' in configured:
+        return configured
+    if not 1<=len(configured)<=2:return None
+    for key,group in configured.items():
+        try:
+            if not isinstance(key,str) or str(identifier(key))!=key:return None
+        except (ValueError,TypeError):return None
+        if not isinstance(group,list) or not 1<=len(group)<=20:return None
+        if any(not isinstance(g,dict) or g.get('campaign_id')!=key for g in group):return None
+        if not all(_same_project_grant_approved(group,g) for g in group):return None
+    return configured.get(str(campaign_id))
+
+
 def project_grant_approved(grant,expected):
-    """One exact grant or a bounded, distinct same-project batch of grants."""
+    """One exact grant or one exact batch selected by its own Project."""
+    if not isinstance(expected,dict) or 'campaign_id' not in expected:return False
+    return _same_project_grant_approved(configured_project_grant(grant,expected['campaign_id']),expected)
+
+
+def _same_project_grant_approved(grant,expected):
+    """Validate all fields in one bounded, distinct same-project batch."""
     grants=[grant] if isinstance(grant,dict) else grant
     if not isinstance(grants,list) or not 1<=len(grants)<=20:return False
     keys={'actor_id','campaign_id','result_id','model','revision','input_key','previous_run_id'}

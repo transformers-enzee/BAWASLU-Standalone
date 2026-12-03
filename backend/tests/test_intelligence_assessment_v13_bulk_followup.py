@@ -209,3 +209,47 @@ class BulkFollowupTests(unittest.TestCase):
             run.status='RUNNING';db.commit()
             self.assertIsNone(restart_for(db,a,state))
         engine.dispose()
+
+
+    def test_two_project_approval_batches_remain_exact_and_separate(self):
+        from app.project_assessment_v13 import configured_project_grant,project_grant_approved
+        from app.project_assessment_dispatch_v13 import batch_start_allowed
+        from copy import deepcopy
+        a={'actor_id':'1','campaign_id':'13','result_id':'2698','model':'fixture-model',
+           'revision':1,'input_key':'a'*64,'previous_run_id':None}
+        b={**a,'campaign_id':'14','result_id':'3112','input_key':'b'*64}
+        second={**a,'result_id':'2700','input_key':'c'*64}
+        grants={'13':[a,second],'14':[b]}
+        self.assertEqual(configured_project_grant(grants,13),[a,second])
+        self.assertEqual(configured_project_grant(grants,14),[b])
+        self.assertIsNone(configured_project_grant(grants,15))
+        self.assertTrue(project_grant_approved(grants,a))
+        self.assertTrue(project_grant_approved(grants,b))
+        self.assertFalse(project_grant_approved(grants,{**a,'campaign_id':'14'}))
+        self.assertFalse(project_grant_approved(grants,{**a,'input_key':'d'*64}))
+        self.assertFalse(project_grant_approved({'13':[a,a],'14':[b]},b))
+        self.assertFalse(project_grant_approved({'13':[a],'14':[a]},a))
+        self.assertFalse(project_grant_approved({'13':[a],'14':[b],'15':[b]},a))
+        self.assertTrue(project_grant_approved(a,a))
+        self.assertTrue(project_grant_approved([a,second],a))
+        actor={'id':'1','permissions':{'view_intelligence':True,'review_ai_suggestions':True}}
+        env={'BAWASLU_DEV1_PROJECT_ASSESSMENT_HTTP_START_ENABLED':'true',
+             'BAWASLU_DEV1_PROJECT_ASSESSMENT_READ_ENABLED':'true',
+             'BAWASLU_DEV1_PROJECT_ASSESSMENT_EXECUTION_ENABLED':'true',
+             'BAWASLU_DEV1_PROJECT_ASSESSMENT_MODEL':'fixture-model',
+             'BAWASLU_DEV1_PROJECT_ASSESSMENT_APPROVAL':json.dumps(grants),
+             'BAWASLU_DEV1_PROJECT_ASSESSMENT_COORDINATED':'true',
+             'BAWASLU_DEV1_PROJECT_ASSESSMENT_LEGACY_HOLD_IDS':'[13,14]',
+             'OPENAI_API_KEY':'offline-test-only'}
+        with patch.dict(os.environ,env),patch('app.access.has',return_value=True):
+            self.assertTrue(batch_start_allowed(actor,13,[a,second],4))
+            self.assertTrue(batch_start_allowed(actor,14,[b],2))
+            self.assertFalse(batch_start_allowed(actor,13,[a],2))
+            self.assertFalse(batch_start_allowed(actor,14,[a],2))
+            self.assertFalse(batch_start_allowed(actor,13,[second,a],4))
+            self.assertFalse(batch_start_allowed(actor,13,[a,second],2))
+            self.assertFalse(batch_start_allowed({**actor,'id':'2'},14,[b],2))
+            with patch.dict(os.environ,{'BAWASLU_DEV1_PROJECT_ASSESSMENT_COORDINATED':'false'}):
+                self.assertFalse(batch_start_allowed(actor,14,[b],2))
+            with patch.dict(os.environ,{'BAWASLU_DEV1_PROJECT_ASSESSMENT_LEGACY_HOLD_IDS':'[13]'}):
+                self.assertFalse(batch_start_allowed(actor,14,[b],2))

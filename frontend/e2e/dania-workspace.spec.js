@@ -195,7 +195,7 @@ test('embedded Knowledge Depository preserves chat, draft, permissions and priva
  await expect(page.getByTestId('dania-answer')).toContainText('Preventive measures answer');
  await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Keep this unsent draft');
  await knowledge.click();
- await expect(page.getByRole('heading',{name:'Institutional document'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Institutional document',exact:true})).toBeVisible();
  await expect(page.getByTestId('dania-answer')).toBeHidden();
  await expect(page.getByRole('button',{name:/BAWASLU Knowledge Assistant/})).toBeDisabled();
  await page.getByRole('button',{name:'Upload document',exact:true}).click();
@@ -210,7 +210,7 @@ test('embedded Knowledge Depository preserves chat, draft, permissions and priva
  expect(knowledgeReads).toBeGreaterThanOrEqual(2);
  await chat.click();allowed=false;await knowledge.click();
  await expect(page.getByRole('alert')).toContainText('Active officer access required');
- await expect(page.getByRole('heading',{name:'Institutional document'})).toHaveCount(0);
+ await expect(page.getByRole('heading',{name:'Institutional document',exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Upload document',exact:true})).toHaveCount(0);
  await chat.click();
  await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue('Keep this unsent draft');

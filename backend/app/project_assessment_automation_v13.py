@@ -34,6 +34,15 @@ def approved_plan(configured,model,max_requests):
         raise PermissionError('Combined worst-case request allowance exceeded')
     return plan
 
+def preview(*,max_requests):
+    """Inspect configured exact grants and transition holds without any provider or DB access."""
+    plan=approved_plan(json.loads(os.getenv(APPROVAL_ENV,'')),os.getenv(MODEL_ENV,'').strip(),max_requests)
+    for batch in plan:require_project_transition(batch['campaign_id'])
+    return {'configured_batches':len(plan),'selected_sources':sum(len(b['grants']) for b in plan),
+            'maximum_new_requests':sum(b['max_requests'] for b in plan),
+            'automation_enabled':os.getenv(AUTOMATION_ENV)=='true' and os.getenv(EXECUTION_ENV)=='true',
+            'paid_provider_called':False,'dispatch_authorized':False,'publication_authorized':False}
+
 def execute(engine,*,max_requests,confirmed,send=None):
     from .assessment_lifecycle_v13 import AssessmentStore
     from .assessment_provider_v13 import configured_sender
@@ -60,11 +69,16 @@ def execute(engine,*,max_requests,confirmed,send=None):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--max-requests',required=True,type=int)
-    p.add_argument('--confirm-paid',action='store_true')
+    mode=p.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--confirm-paid',action='store_true')
+    mode.add_argument('--preview',action='store_true')
     args=p.parse_args()
-    if not args.confirm_paid:p.error('Explicit paid confirmation required')
-    from .db import engine
-    try:print(json.dumps(execute(engine,max_requests=args.max_requests,confirmed=True),ensure_ascii=False))
+    try:
+        if args.preview:result=preview(max_requests=args.max_requests)
+        else:
+            from .db import engine
+            result=execute(engine,max_requests=args.max_requests,confirmed=True)
+        print(json.dumps(result,ensure_ascii=False))
     except (PermissionError,ValueError,TypeError) as exc:p.exit(2,'Execution stopped; inspect durable receipts. '+type(exc).__name__+'\n')
 
 if __name__=='__main__':main()

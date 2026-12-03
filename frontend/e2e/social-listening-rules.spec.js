@@ -91,7 +91,7 @@ test('campaign editor keeps fixed default sources and reviews cost without start
  await page.getByRole('button',{name:/create project/i}).click();
  const editor=page.getByRole('form',{name:'Project editor'});
  await expect(editor.getByLabel('Description')).toBeVisible();
- await expect(editor.getByText(/Language|End date|Province \\(optional|Regency \\/ City/)).toHaveCount(0);
+ for(const label of ['Language','End date','Province (optional)','Regency / City'])await expect(editor.getByText(label,{exact:true})).toHaveCount(0);
  await expect(editor.getByRole('group',{name:/platforms/i})).toHaveCount(0);
  await expect(editor.getByTestId('automatic-platform-coverage')).toBeVisible();
  await editor.getByLabel('Project name *').fill('Fixed sources QA');

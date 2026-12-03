@@ -269,6 +269,34 @@ test('Dev1: enabled Candidate Listening draft uses only the confirmed preview co
 });
 
 
+test('Dev1: normal Candidate Listening uses automatic defaults and preserves paid confirmation',async({page})=>{
+ const person={id:90110,name:'Setup Fixture',type:'Candidate',status:'Active',priority:'Medium',candidate_aliases:['Fixture Alias']};
+ const calls=[];
+ await page.route('**/api/functions/registry',async route=>{
+  const req=route.request().postDataJSON();
+  if(req.action==='list')return route.fulfill({json:{items:[person],accounts:[],relationships:[],sources:[],categories:[]}});
+  if(req.action==='watchlistSyncStatus')return route.fulfill({json:{accounts:[],manual_fetch_available:false}});
+  if(req.action==='candidateProjectStatus')return route.fulfill({json:{available:true,can_manage:true,state:'NOT_LINKED',approved_keywords:[person.name,...person.candidate_aliases],equivalent_projects:[]}});
+  if(req.action==='candidateProjectSetupPreview')return route.fulfill({json:{available:true,platforms:req.data.platforms,supported_platforms:['tiktok','instagram','youtube','facebook','twitter-ai-search','threads','online_news'],scope:{},equivalent_projects:[],plan_fingerprint:'fixture:'+req.data.platforms.join(',')}});
+  if(req.action==='createCandidateProject'){calls.push(req.data);return route.fulfill({json:{available:true,can_manage:true,state:'PAUSED',project:{id:'804',name:'Setup fixture plan',status:'PAUSED',revision:1,platforms:req.data.platforms},supported_platforms:['instagram','facebook']}});}
+  if(req.action==='independentWatchlistFeed')return route.fulfill({json:{watchlist_id:String(person.id),page:req.data.page,relation:req.data.relation,total:0,own_posts:0,related_posts:0,posts:[]}});
+  if(['watchlistPolicyDraft','watchlistAliasReview'].includes(req.action))return route.fulfill({json:{available:false}});
+  return route.continue();
+ });
+ await page.goto('/watchlist?person=90110');
+ await page.getByRole('button',{name:'Open Candidate Listening',exact:true}).click();
+ const panel=page.getByRole('region',{name:'Candidate Listening'});
+ await panel.getByRole('button',{name:'Set up Candidate Listening',exact:true}).click();
+ await expect(panel.getByRole('checkbox')).toHaveCount(0);
+ const create=panel.getByRole('button',{name:'Set up monitoring',exact:true});
+ await expect(create).toBeEnabled();
+ page.once('dialog',dialog=>dialog.accept());
+ await create.click();
+ await expect.poll(()=>calls.length).toBe(1);
+ expect(calls[0]).toEqual({confirmed:true,platforms:['tiktok','instagram','youtube','facebook','twitter-ai-search','threads','online_news'],plan_fingerprint:'fixture:tiktok,instagram,youtube,facebook,twitter-ai-search,threads,online_news'});
+ await expect(panel.getByTestId('candidate-listening-state')).toHaveAttribute('data-state','PAUSED');
+});
+
 test('Dev1: mixed assessment readiness permits explicitly partial correlation without paid dispatch',async({page})=>{
  const person={id:90114,name:'Coverage Fixture Candidate',type:'Candidate',status:'Active',priority:'Medium',candidate_aliases:[]};
  const selections=[];

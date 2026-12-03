@@ -249,7 +249,7 @@ def test_full_field_workbench_and_manual_intake(monkeypatch):
             fields=[FieldPatch(field="information_type",value="GENERAL_ELECTION_INTELLIGENCE",
                  field_reason="Source context supports general election intelligence",
                  correction_basis="CONTEXT_ERROR")],
-            expected_revision=result["revision"],expected_assessment_id=aid,
+            expected_revision=shared_view["revision"],expected_assessment_id=aid,
             expected_source_digest=detail["source_integrity_digest"],
             reason="Correct information type using the original source context"),admin,db)
         assert saved_type["saved"] is True

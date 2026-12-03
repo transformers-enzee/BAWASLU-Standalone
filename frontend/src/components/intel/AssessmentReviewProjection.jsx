@@ -116,7 +116,11 @@ export default function AssessmentReviewProjection({record,language,compact=fals
             {view.reasons.length?view.reasons.map(reason=><p key={reason}>{label(reason)}</p>):
               <p>{T('None reported by this projection.','Tidak ada alasan yang dilaporkan oleh proyeksi ini.')}</p>}
             {view.signals.length>0&&<ul className="list-disc space-y-1 pl-5">
-              {view.signals.map((signal,index)=><li key={index}>{T('Category ID','ID kategori')} {signal.category_id} · {label(signal.signal_type)} · {label(signal.time_context)}</li>)}
+              {view.signals.map((signal,index)=><li key={index}>
+                <span className="font-semibold">{signal.category_name||T('Category name unavailable','Nama kategori tidak tersedia')}</span>
+                {' · '}{label(signal.signal_type)}
+                {' · '}{T('Time context','Konteks waktu')}: {label(signal.time_context)}
+              </li>)}
             </ul>}
           </div>
         </details>

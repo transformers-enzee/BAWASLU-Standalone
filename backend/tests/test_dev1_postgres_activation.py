@@ -544,4 +544,84 @@ class PostgreSQLActivationProof(unittest.TestCase):
                 with self.assertRaises(PermissionError):
                     project_progress_page(db,{**actor,'id':'999999'},store,campaign_id=cids[0],model='fixture')
 
+    def test_08_approved_recurring_worker_persists_and_respects_schedule(self):
+        """Exercise real scheduler, claim, source persistence and budget receipts."""
+        from datetime import datetime,timedelta
+        from sqlalchemy.orm import sessionmaker
+        from app import watchlist_auto as worker
+        from app.access import profile
+        from app.models import (User,AccessGrant,SourceAccount,WatchlistAccountSync,
+                                WatchlistAccountEvidence,SocialListeningProviderUsage)
+        from app.watchlist_reference_readiness_v13 import fingerprint
+        with Session(self.engine) as db:
+            user=User(email='recurring-proof@example.invalid',password_hash='fixture')
+            db.add(user);db.flush()
+            grant=AccessGrant(user_id=user.id,geographic_scope='Province',province='Jawa Barat',
+                permissions_json=json.dumps({'view_intelligence':True,'manage_watchlist':True}),status='Active')
+            w=WatchlistItem(name='Recurring Fixture',type='Candidate',province='Jawa Barat',status='Active')
+            db.add_all([grant,w]);db.flush()
+            account=SourceAccount(watchlist_id=w.id,platform='instagram',handle='recurring_fixture',
+                                  url='https://instagram.com/recurring_fixture',province='Jawa Barat')
+            other=SourceAccount(watchlist_id=w.id,platform='instagram',handle='not_approved_fixture',
+                                url='https://instagram.com/not_approved_fixture',province='Jawa Barat')
+            db.add_all([account,other]);db.commit()
+            aid,oid,wid,uid=account.id,other.id,w.id,user.id
+            approval={str(wid):{'revision':1,'accounts':{str(aid):'instagram:recurring_fixture'},
+                      'account_fingerprints':{str(aid):fingerprint(w,account)}}}
+            config={'BAWASLU_DEV1_APPROVED_ACCOUNT_WORKER_ENABLED':'true',
+                'BAWASLU_DEV1_WATCHLIST_POLICY_ENABLED':'true','BAWASLU_WATCHLIST_AUTO_FETCH_ENABLED':'true',
+                'BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET':'100','SOCIALCRAWL_API_KEY':'fixture-only',
+                'BAWASLU_DEV1_WATCHLIST_APPROVED_POLICIES':json.dumps(approval),
+                'BAWASLU_WATCHLIST_RECURRING_CAMPAIGNS':''}
+            with patch.dict(os.environ,config):
+                registry_action(db,profile(db,user),'saveWatchlistPolicyDraft',
+                                {'enabled':True,'own_interval_minutes':60,'expected_revision':0},str(wid))
+        calls=[]
+        def response(payload):
+            calls.append(payload)
+            return {'success':True,'data':{'results':[{'status':'ok',
+                'data':{'author':{'username':'recurring_fixture'}},
+                'posts':{'status':'ok','pagination':{'has_more':False},'items':[{'post':{
+                    'id':'recurring-proof-source','url':'https://instagram.com/p/recurring-proof/',
+                    'author':{'username':'recurring_fixture','display_name':'Fixture'},
+                    'content':{'text':'An ordinary public activity without monitored keywords'},
+                    'published_at':'2026-11-01T00:00:00Z'}}]}}]},
+                'credits_used':2,'credits_remaining':80,'request_id':'recurring-proof-'+str(len(calls))}
+        real_sync=worker.sync_account
+        def sync(account_id,**kwargs):
+            self.assertEqual(account_id,aid)
+            self.assertTrue(kwargs.get('approved_only'))
+            return real_sync(account_id,client=response,**kwargs)
+        with patch.dict(os.environ,config),patch.object(worker,'SessionLocal',sessionmaker(bind=self.engine)),patch.object(worker,'sync_account',side_effect=sync),patch.object(worker.httpx,'Client',side_effect=AssertionError('Real network forbidden')):
+            worker.run_due_cycle(approved_only=True)
+            self.assertEqual(len(calls),1)
+            with Session(self.engine) as db:
+                state=db.get(WatchlistAccountSync,aid)
+                self.assertEqual(state.state,'WAITING')
+                self.assertEqual(state.last_post_id,'recurring-proof-source')
+                self.assertEqual(db.query(WatchlistAccountEvidence).filter_by(account_id=aid).count(),1)
+                self.assertIsNone(db.get(WatchlistAccountSync,oid))
+            worker.run_due_cycle(approved_only=True)
+            self.assertEqual(len(calls),1,'Not due; no additional provider request')
+            with Session(self.engine) as db:
+                state=db.get(WatchlistAccountSync,aid)
+                state.last_checked_at=datetime.utcnow()-timedelta(minutes=61)
+                state.next_check_at=datetime.utcnow()-timedelta(minutes=1)
+                db.commit()
+            worker.run_due_cycle(approved_only=True)
+            self.assertEqual(len(calls),2)
+            self.assertEqual(calls[1]['items'][0]['stop_at_id'],'recurring-proof-source')
+            with Session(self.engine) as db:
+                self.assertEqual(db.query(WatchlistAccountEvidence).filter_by(account_id=aid).count(),1)
+                self.assertEqual(db.query(SocialListeningProviderUsage).filter(SocialListeningProviderUsage.provider_request_id.in_(['recurring-proof-1','recurring-proof-2'])).count(),2)
+                state=db.get(WatchlistAccountSync,aid)
+                state.last_checked_at=datetime.utcnow()-timedelta(minutes=61)
+                state.next_check_at=datetime.utcnow()-timedelta(minutes=1)
+                user=db.get(User,uid)
+                registry_action(db,profile(db,user),'saveWatchlistPolicyDraft',
+                                {'enabled':False,'own_interval_minutes':60,'expected_revision':1},str(wid))
+                db.commit()
+            worker.run_due_cycle(approved_only=True)
+            self.assertEqual(len(calls),2,'Revoked policy must not dispatch')
+
 if __name__=='__main__':unittest.main()

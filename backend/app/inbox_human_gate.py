@@ -96,13 +96,22 @@ def review_source(campaign_id:int,result_id:int,user:User=Depends(current_user),
                                EvidenceAssessment.id.desc()).first())
     # Normal campaigns use the permission-scoped operational correction gate.
     # Campaign 9 remains restricted to its explicitly isolated QA evidence path.
+    qa_write_authorized=bool(can_edit_gate1(officer,campaign)) if is_qa_campaign(campaign) else False
     if is_qa_campaign(campaign):
-        can_write=bool(can_edit_gate1(officer,campaign)
-                       and qa_audit_correction_allowed(campaign,source))
+        can_write=bool(qa_write_authorized and qa_audit_correction_allowed(campaign,source))
     else:
         can_write=bool(can_edit_gate1(officer,campaign)
                        and source.promoted_intelligence_id is None)
     can_correct=bool(can_write and assessment is not None)
+    qa_correction_block_reason=(
+        "QA correction permission is not enabled for this officer or campaign."
+        if is_qa_campaign(campaign) and not qa_write_authorized else
+        "This evidence has already been promoted and is read-only for QA corrections."
+        if is_qa_campaign(campaign) and source.promoted_intelligence_id is not None else
+        "A saved assessment is required before election relevance can be corrected."
+        if is_qa_campaign(campaign) and assessment is None else
+        ""
+    )
     state=review_state_for_source(db,campaign_id,result_id,assessment,sentiment,source)
     qa=projection(db,campaign_id,result_id,assessment,sentiment,source)
     from .inbox_human_full_review_v1868 import full_projection
@@ -135,6 +144,7 @@ def review_source(campaign_id:int,result_id:int,user:User=Depends(current_user),
         "full_field_secondary_review":enrichment["secondary_review"]["status"] if enrichment else "NOT_REQUIRED",
         "can_correct_relevance":can_correct,
         "can_correct_sentiment":can_correct,
+        "qa_correction_block_reason":qa_correction_block_reason,
         "can_review_information":can_write,
         "relevance_revision":qa["relevance_revision"],
         "sentiment_revision":qa["sentiment_revision"],

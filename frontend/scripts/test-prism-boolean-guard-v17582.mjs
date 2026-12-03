@@ -13,7 +13,7 @@ assert.ok(dialog.includes('onClick={confirmActivation}>Activate</button>'));
 assert.ok(dialog.includes('readQaOptions()'));
 assert.ok(project.includes('Provider preview did not confirm the requested budget'));
 assert.ok(dialog.includes('disabled={loading||previewLoading||!preview||qaBlocked||qaDirty||!capValid'));
-assert.ok(dialog.includes('const qaBlocked=qaConfigured&&!showDeveloperTools;'));
+assert.ok(dialog.includes('const qaBlocked=qaConfigured&&!showDeveloperTools&&!administratorPlan;'));
 assert.ok(dialog.includes('if(qaBlocked)return;'));
 assert.ok(dialog.includes('!qaBlocked&&preview?.reuse_offer&&onReuse'));
 assert.ok(dialog.includes('const qaEnabled=qaConfigured&&showDeveloperTools;'));

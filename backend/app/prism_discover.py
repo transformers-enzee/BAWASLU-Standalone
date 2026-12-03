@@ -110,6 +110,18 @@ def development_credit_options():
     return os.getenv('BAWASLU_DEV1_QA_CREDIT_OPTIONS','').strip()=='1'
 
 
+def configured_development_plan():
+    """Explicit deployment default; absent or invalid configuration fails closed."""
+    if not development_credit_options():return None
+    raw=os.getenv('BAWASLU_DEV1_QA_DEFAULT_CREDIT_CAP','').strip()
+    pages=os.getenv('BAWASLU_DEV1_QA_DEFAULT_SEARCH_PAGES','1').strip()
+    if not raw:return None
+    try:cap=int(raw);depth=int(pages)
+    except ValueError:raise ValueError('Invalid administrator collection allowance') from None
+    if not 1<=cap<=9007199254740991 or depth not in (1,2,3,5,10):raise ValueError('Invalid administrator collection allowance')
+    return {'development_budget_mode':'CAPPED','development_credit_cap':cap,'search_pages':depth}
+
+
 def validate_development_cap(value,production):
     if value is None:return None
     if not production or not development_credit_options():
@@ -372,6 +384,16 @@ def reuse_collection(db,p,c,params,payload,*,production=False,development_cap=No
         db.add(CampaignEvidence(campaign_id=c.id,result_id=row.id,match_method='PRISM_DISCOVER',
             matched_fields_json=json.dumps({**match,'query_revision':revision,'collection_run_id':run.id,
                 'reused_from_run_id':source.id,'provenance':'LOCAL_SAVED_COLLECTION_REUSE'})))
+    # Only a coordinated held Project may enroll reused evidence into the legacy-shaped queue.
+    # Unheld projects retain no-spend reuse: an older worker might otherwise consume credits.
+    from .project_assessment_routing_v13 import require_project_transition
+    enrolled=False
+    try:require_project_transition(c.id)
+    except PermissionError:pass
+    else:
+        db.flush()
+        reconcile_collection_jobs(db,c.id,[row.id for row in rows if row.id not in existing])
+        enrolled=True
     # No cross-project AI classification or human decision is copied.
     db.commit()
     from .inbox_read_cache import invalidate
@@ -380,7 +402,7 @@ def reuse_collection(db,p,c,params,payload,*,production=False,development_cap=No
     invalidate_dashboard_cache()
     return {'reused':True,'run_id':run.id,'posts':len(rows),'new_links':len(rows)-len(existing),
             'credits_used':0,'paid_provider_called':False,'paid_ai_executed':False,
-            'coverage':offer['coverage'],'development_credit_cap':development_cap,'unrestricted_coverage':False}
+            'queue_enrollment_attempted':enrolled,'coverage':offer['coverage'],'development_credit_cap':development_cap,'unrestricted_coverage':False}
 
 
 def delivery_coverage(status,meta):
@@ -616,6 +638,9 @@ def action(db,p,verb,data,cid):
     binding=collection_binding(db,c)
     search=decode_project_query(c.primary_keywords_json)
     production=(data or {}).get('production_collection') is True
+    default_plan=configured_development_plan() if production and verb=='campaignDiscoverPreview' else None
+    applied_default=bool(default_plan and (data or {}).get('development_budget_mode') is None and (data or {}).get('development_credit_cap') is None)
+    if applied_default:data={**(data or {}),**default_plan}
     dev_cap=validate_development_cap((data or {}).get('development_credit_cap'),production)
     dev_mode=(data or {}).get('development_budget_mode')
     if dev_mode is not None and (not production or not development_credit_options() or dev_mode not in ('FULL','CAPPED') or (dev_mode=='CAPPED')!=(dev_cap is not None)):
@@ -664,6 +689,7 @@ def action(db,p,verb,data,cid):
             'provider_keyword_count':sum(len(g['keywords']) for g in params['groups']),
             'provider_group_sizes':[len(g['keywords']) for g in params['groups']],
             'development_credit_options':production and development_credit_options(),
+            'administrator_default_applied':applied_default,
             'development_credit_cap':dev_cap,
             'development_budget_mode':dev_mode,
             'zero_yield_ack_required':False,

@@ -5,6 +5,7 @@ marked complete: downstream authoritative decisions are not yet adopted.
 No automatic scheduler, publication, legacy fallback or new schema.
 """
 from sqlalchemy.orm import Session
+from sqlalchemy import text
 from .access import has,allowed,profile
 from .models import User,MonitoringCampaign,AIAssessmentJob
 from .assessment_job_reconcile import pending_campaign_job_links
@@ -74,6 +75,31 @@ def run_approved_queue_selection(source_engine,store,*,actor_id,campaign_id,gran
             'authoritative_classification_written':False,'automatic_worker_activated':False}
 
 
+def project_monitoring_counts(db,cid,scope):
+    """Entire Project receipt counts, not a current compatibility or accuracy certification.
+    A single aggregate query never invokes a model, creates a job or changes evidence.
+    Legacy job state and central receipt state are separate; do not sum them.
+    """
+    row=db.execute(text("""
+        WITH sources AS (
+          SELECT DISTINCT result_id FROM campaign_evidence
+          WHERE campaign_id=:cid AND match_method!='WATCHLIST_ACCOUNT'
+        ), latest AS (
+          SELECT source_id,state,ROW_NUMBER() OVER(PARTITION BY source_id ORDER BY revision DESC) AS rn
+          FROM dev1_v13_assessment_runs WHERE scope_id=:scope
+        )
+        SELECT COUNT(*) AS total,
+          COALESCE(SUM(CASE WHEN j.state='PENDING' THEN 1 ELSE 0 END),0) AS queued,
+          COALESCE(SUM(CASE WHEN j.state='PROCESSING' THEN 1 ELSE 0 END),0) AS legacy_processing,
+          COALESCE(SUM(CASE WHEN j.id IS NULL AND l.source_id IS NULL THEN 1 ELSE 0 END),0) AS no_queue_or_receipt,
+          COALESCE(SUM(CASE WHEN l.state='COMPLETE' THEN 1 ELSE 0 END),0) AS saved_central_receipts,
+          COALESCE(SUM(CASE WHEN l.source_id IS NOT NULL AND l.state!='COMPLETE' THEN 1 ELSE 0 END),0) AS central_review_required
+        FROM sources s
+        LEFT JOIN ai_assessment_jobs j ON j.campaign_id=:cid AND j.result_id=s.result_id
+        LEFT JOIN latest l ON l.source_id=CAST(s.result_id AS TEXT) AND l.rn=1
+    """),{'cid':cid,'scope':scope}).mappings().one()
+    return {key:int(value or 0) for key,value in row.items()}
+
 def project_queue_action(db,actor,campaign_id,data):
     """Free authenticated project readiness; never execute an approved request."""
     import os
@@ -88,6 +114,10 @@ def project_queue_action(db,actor,campaign_id,data):
     model=os.getenv(MODEL_ENV,'').strip()
     if db.get_bind().dialect.name!='postgresql' or not model or not ready(db,'BAWASLU_DEV1_PROJECT_ASSESSMENT_READ_ENABLED',[ASSESSMENT]):
         return {'available':False,'campaign_id':str(cid),'state':'PROJECT_ASSESSMENT_READ_UNAVAILABLE','paid_provider_called':False,'dispatch_authorized':False}
+    if data.get('monitoring_summary') is True:
+        from .project_assessment_v13 import project_scope
+        return {'available':True,'campaign_id':str(cid),'monitoring_counts':project_monitoring_counts(db,cid,project_scope(cid,actor['id'])),
+                'legacy_relevance_held':legacy_relevance_held(cid),'current_compatibility_verified':False,'paid_provider_called':False,'dispatch_authorized':False,'publication_authorized':False}
     result=pending_project_preview(db,actor,AssessmentStore(db.get_bind()),campaign_id=cid,model=model,
                                     limit=data.get('limit',20),after_link_id=data.get('after_link_id',0),
                                     result_ids=data.get('result_ids'))

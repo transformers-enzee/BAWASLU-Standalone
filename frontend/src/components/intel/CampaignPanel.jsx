@@ -17,6 +17,7 @@ import TopicThemes from '@/components/intel/TopicThemes';
 import AssessmentProgressDialog from '@/components/intel/AssessmentProgressDialog';
 import AssessmentOperationsPanel from '@/components/intel/AssessmentOperationsPanel';
 import ProjectAssessmentReadiness from '@/components/intel/ProjectAssessmentReadiness';
+import ProjectMonitoringSummary from '@/components/intel/ProjectMonitoringSummary';
 import {useDev1Tools,Dev1ToolsToggle} from '@/components/intel/Dev1Tools';
 import DemoSocialListeningStats from '@/demo/DemoSocialListeningStats.jsx';
 
@@ -177,7 +178,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    setDiscoverBusy(true);setDiscoverError('');
    try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverReuse',id:discoverCampaign.id,
       data:{signature:discoverPreview.signature,production_collection:!!discoverPreview.production_collection,retrieval_strategy:discoverPreview.retrieval_strategy,platform_mode:discoverPreview.platform_mode,source_run_id:discoverPreview.reuse_offer.source_run_id,...(discoverPreview.production_collection?{search_pages:discoverPreview.search_pages,development_budget_mode:discoverPreview.development_budget_mode??undefined,development_credit_cap:discoverPreview.development_credit_cap??undefined}:{max_credits:discoverPreview.credit_cap})}});
-      setNotice('Reused '+r.data.posts+' saved posts ('+r.data.new_links+' new links). No new crawl or AI charges. Use Assess All to process pending evidence.');
+      setNotice('Reused '+r.data.posts+' saved posts ('+r.data.new_links+' new links). No new crawl or AI charges. Assessment status will update as evidence is enrolled.');
       setDiscoverCampaign(null);setDiscoverPreview(null);setDiscoverRun(null);if(candidateCollection)onCandidateCollected?.();else refresh();
    }catch(e){setDiscoverError(e.response?.data?.detail||e.message||'Saved collection reuse unavailable')}
    finally{setDiscoverBusy(false)}
@@ -295,7 +296,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverLastRunDiagnostics',id:selected.id,data:{}});
    const next=r.data.last_run;setLatestPrismCollection(next);
    if(start)setRecoveryMessage('Recovery requested. No new crawl or automatic AI assessment will be started. Refresh collection status to check progress.');
-   else if(next&&['COMPLETED','PARTIAL'].includes(next.status)){await viewEvidence(selected);setRecoveryMessage('Collection results refreshed. Use Assess All to process any pending posts.');}
+   else if(next&&['COMPLETED','PARTIAL'].includes(next.status)){await viewEvidence(selected);setRecoveryMessage('Collection results refreshed.');}
   }catch(e){setRecoveryMessage(e.response?.data?.detail||e.message||'Collection recovery unavailable');}
   finally{setRecoveryBusy(false)}
  }
@@ -786,7 +787,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
        {projectSearchSummary(c).length>95&&<button type="button" className="shrink-0 rounded px-1 font-semibold text-[#9f3033] hover:underline" aria-expanded={Boolean(expandedCampaignKeywords[c.id])} onClick={()=>setExpandedCampaignKeywords(prev=>({...prev,[c.id]:!prev[c.id]}))}>{expandedCampaignKeywords[c.id]?'Show less':'Show more'}</button>}
       </div>
       <p className="mt-1 text-xs text-[#60768c]">{Number(c.evidence_count||0).toLocaleString()} captured posts</p></div>
-      <div className="flex flex-wrap gap-2"><button type="button" className="rounded-lg border border-[#a52a2f] bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#801b24]" onClick={()=>navigate('/social-listening/campaigns/'+c.id)}>Open Dashboard →</button><button type="button" className="intel-ghost" disabled={discoverBusy||discoverPreviewBusy||c.status!=='DRAFT'||(!!c.candidate_project&&c.candidate_project.state!=='READY')} onClick={()=>{
+      <div className="flex flex-wrap gap-2"><button type="button" className="rounded-lg border border-[#a52a2f] bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#801b24]" onClick={()=>navigate('/social-listening/campaigns/'+c.id+(developerTools?'?dev1_qa=1':''))}>Open Dashboard →</button><button type="button" className="intel-ghost" disabled={discoverBusy||discoverPreviewBusy||c.status!=='DRAFT'||(!!c.candidate_project&&c.candidate_project.state!=='READY')} onClick={()=>{
         if(activationSaved&&String(activationSaved.campaign_id)===String(c.id)){
          setDiscoverCampaign(c);setDiscoverPreview(null);setDiscoverRun({run_id:activationSaved.run_id,status:'RUNNING',stage:'COLLECTING'});setDiscoverError('');
         }else checkDiscover(c)
@@ -814,6 +815,8 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
      </details>
     ))}
    </div>
+   {!developerTools&&<ProjectMonitoringSummary key={selected.id} campaignId={selected.id} evidenceCount={selected.evidence_count} collection={latestPrismCollection} legacyBatch={legacyBatch}/>}
+   {developerTools&&<>
    <p className="text-xs text-slate-600">Saved evidence includes historical collections and authorized imports; it may predate the current search configuration. Monitoring jurisdiction is not verified incident location.</p>
    {dashboard?.current_search_consistency&&<p className="text-xs text-slate-600">Current saved-text match: {dashboard.current_search_consistency.matching.toLocaleString()} of {dashboard.current_search_consistency.total.toLocaleString()} posts in the dashboard scope. {dashboard.current_search_consistency.not_matching.toLocaleString()} do not match the current rules and remain preserved.</p>}
    <p className="text-sm"><span>Collection runs:</span> {selected.run_count} · <span>Evidence records:</span> {selected.evidence_count}</p>
@@ -887,6 +890,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     {humanVerifiedResult&&<p className="mt-2 font-semibold text-teal-900" role="status">Imported: {humanVerifiedResult.inserted} new sources, {humanVerifiedResult.already_present} already present; {humanVerifiedResult.saved_human_assessments} human assessments saved. {humanVerifiedResult.relevant} Relevant / {humanVerifiedResult.irrelevant} Irrelevant.</p>}
     {humanVerifiedError&&<p role="alert" className="mt-2 text-red-700">{humanVerifiedError}</p>}
    </details>
+   </>}
    <nav className="flex flex-wrap border-b border-[#dce5ed] gap-2 mt-3" aria-label="Selected project sections">{[['overview','Overview'],['posts','Collected Posts'],...(window.__BAWASLU_DEMO_REPLICA__?[['watchlist','Candidate Tracking']]:[])].map(([id,label])=><button type="button" key={id} className={'px-4 py-3 border-b-[3px] text-sm font-semibold '+(campaignSection===id?'text-[#087564] border-[#0d8a73] bg-[#f0faf6]':'text-[#627b8a] border-transparent')} onClick={()=>setCampaignSection(id)}>{label}</button>)}</nav>
     {campaignSection==='posts'&&<CapturedPostList key={selected.id} campaignId={selected.id} initialSearchMode={selected.search_mode==='BOOLEAN'?'boolean':'standard'} showModeTabs={true} refreshKey={authorRefreshKey}
       onSentimentCorrected={()=>refreshSentimentViews().catch(e=>

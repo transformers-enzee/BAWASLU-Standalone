@@ -53,7 +53,7 @@ test('Dev1: development cap preview must match the selected budget before activa
  await page.goto('/social-listening');
  await page.getByRole('button',{name:'Start Monitoring',exact:true}).click();
  const blocked=page.getByRole('dialog',{name:'Activation and AI assessment progress'});
- await expect(blocked.getByText(/This deployment requires a development collection preview/)).toBeVisible();
+ await expect(blocked.getByText(/This development environment requires an administrator-approved collection allowance/)).toBeVisible();
  await expect(blocked.getByRole('button',{name:'Activate',exact:true})).toBeDisabled();
  await expect(blocked.getByLabel('Development SocialCrawl credit cap')).toHaveCount(0);
  await blocked.getByRole('button',{name:'Cancel',exact:true}).click();
@@ -321,7 +321,7 @@ test('Dev1: mixed assessment readiness permits explicitly partial correlation wi
   if(['watchlistAssessmentPilotStart','runWatchlistRelatedSearch','createCandidateProject'].includes(req.action))throw new Error('Unexpected write or paid action');
   return route.continue()
  });
- await page.goto('/watchlist?person=90114');
+ await page.goto('/watchlist?person=90114&dev1_qa=1');
  await page.getByRole('button',{name:'Open Candidate Listening',exact:true}).click();
  await expect(page.getByText('Current assessed source',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Check assessment readiness for this page'}).click();

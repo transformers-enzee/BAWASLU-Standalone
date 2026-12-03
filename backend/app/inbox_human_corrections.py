@@ -137,8 +137,11 @@ def _authorize(db, user, campaign_id, result_id, write=False):
         if not ((is_pilot_qa_campaign(campaign) and is_pilot_qa_source(source))
                 or (qa_write_opt_in(campaign) and isolated_source(db,campaign,source))):
             raise HTTPException(403,"Gate 1 QA writes remain restricted to isolated QA evidence")
-    elif write and not operational_write_enabled():
-        raise HTTPException(403,"Operational Human Review corrections are disabled")
+    elif write:
+        if not operational_write_enabled():
+            raise HTTPException(403,"Operational Human Review corrections are disabled")
+        if source.promoted_intelligence_id is not None:
+            raise HTTPException(403,"Promoted intelligence is read-only")
     return officer, campaign, source
 
 

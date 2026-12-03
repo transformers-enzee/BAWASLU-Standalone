@@ -370,17 +370,20 @@ test('Dev1: actual local candidate listening lifecycle through browser and backe
  await page.getByRole('button',{name:'Open Candidate Listening',exact:true}).click();
  const panel=page.getByRole('region',{name:'Candidate Listening'});
  await panel.getByRole('button',{name:'Set up Candidate Listening',exact:true}).click();
- await panel.getByRole('checkbox',{name:'Instagram',exact:true}).click();
- await panel.getByRole('button',{name:'Refresh plan preview',exact:true}).click();
+ // Normal officer flow: fixed default coverage is confirmed by the real backend.
  await expect(panel.getByTestId('candidate-plan-confirmation')).toHaveAttribute('data-confirmed','true');
+ await expect(panel.getByRole('checkbox')).toHaveCount(0);
+ await expect(panel.getByRole('button',{name:'Refresh plan preview',exact:true})).toHaveCount(0);
+ const setup=panel.getByRole('button',{name:'Set up monitoring',exact:true});
+ await expect(setup).toBeEnabled();
  page.once('dialog',d=>d.accept());
- await panel.getByRole('button',{name:'Create reviewed listening plan',exact:true}).click();
+ await setup.click();
  await expect(panel.getByTestId('candidate-listening-state')).toHaveAttribute('data-state','READY');
  await expect(panel.getByTestId('candidate-listening-state')).toHaveText('Ready to collect');
  const created=await api('candidateProjectStatus',id);
  expect(created.state).toBe('READY');
  expect(created.project.keywords).toEqual([name,'Disposable Original Alias']);
- expect(created.project.platforms).toEqual(['instagram']);
+ expect([...created.project.platforms].sort()).toEqual(['tiktok','instagram','youtube','facebook','twitter-ai-search','threads','online_news'].sort());
  const cid=created.project.id;
  await page.getByRole('button',{name:'Monitoring Settings',exact:true}).click();
  await page.getByLabel('Other names or nicknames').fill('Disposable New Alias');

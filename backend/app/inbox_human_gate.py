@@ -11,7 +11,7 @@ from .auth import current_user
 from .db import get_db
 from .access import allowed, has
 from .models import (
-    User, MonitoringCampaign, EvidenceAssessment, EvidenceReview
+    User, MonitoringCampaign, EvidenceAssessment, EvidenceReview, IssueCategory
 )
 from .officer_sentiment import OfficerSentimentCorrection
 from .governance_persistence import _grant, _campaign, _source
@@ -117,6 +117,18 @@ def review_source(campaign_id:int,result_id:int,user:User=Depends(current_user),
     from .inbox_human_full_review_v1868 import full_projection
     enrichment=full_projection(db,campaign_id,result_id,assessment,source) if is_qa_campaign(campaign) else None
     original_text=source.text_content or ""
+    assessment_projection=project_assessment(assessment, original_text,
+        effective_relevance=(enrichment["fields"].get("relevance",{}).get("effective",qa["effective_relevance"])
+            if enrichment else qa["effective_relevance"] if is_qa_campaign(campaign) else classification["relevance"]))
+    signal_category_ids={signal.get("category_id") for signal in assessment_projection.get("potential_violation_signals",[])
+                         if isinstance(signal,dict) and type(signal.get("category_id")) is int}
+    signal_category_names={}
+    if signal_category_ids:
+        signal_category_names={row.id:row.name for row in db.query(IssueCategory).filter(IssueCategory.id.in_(signal_category_ids)).all()}
+    assessment_projection["potential_violation_signals"]=[
+        {**signal,"category_name":signal_category_names.get(signal.get("category_id"))}
+        for signal in assessment_projection.get("potential_violation_signals",[])
+    ]
     return {
         "campaign_id":str(campaign_id),"campaign_name":campaign.name,
         "result_id":str(source.id),"platform":source.platform or "",
@@ -159,9 +171,7 @@ def review_source(campaign_id:int,result_id:int,user:User=Depends(current_user),
         ),
         "legacy_correction_path":True,
         "gate1_correction_audit_available":True,
-        "assessment_v11":project_assessment(assessment, original_text,
-            effective_relevance=(enrichment["fields"].get("relevance",{}).get("effective",qa["effective_relevance"])
-                if enrichment else qa["effective_relevance"] if is_qa_campaign(campaign) else classification["relevance"])),
+        "assessment_v11":assessment_projection,
         "original_source_preserved":True,
         "official_insight_approval_required":True,
         "paid_provider_called":False,

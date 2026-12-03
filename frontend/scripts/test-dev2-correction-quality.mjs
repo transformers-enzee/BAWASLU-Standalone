@@ -13,7 +13,7 @@ for(const s of ['disabled:opacity-60','disabled:cursor-not-allowed','gate1-full-
 console.log('PASS D2.1 correction usability: disabled-state feedback, accessible justification guidance, and consistent contextual reason options');
 
 for(const s of [
-  "drawerPanel==='relevance'||drawerPanel==='information_type'?'max-w-[600px]'",
+  "['relevance','information_type','jurisdiction','narrative','evidence'].includes(drawerPanel)?'max-w-[600px]'",
   "gate1-information-type-current-value",
   "gate1-information-type-effective-value",
   "gate1-information-type-correction-basis",
@@ -25,3 +25,13 @@ assert.ok(o.includes("maxLength={600}"));
 const relevance=read('Gate1OperationalRelevance.jsx');
 assert.ok(relevance.includes('widthClass="max-w-[600px]"'));
 console.log('PASS DEV2 drawer sizing and Information Type editor contract');
+
+for(const panel of ["jurisdiction","narrative","evidence"]){
+ assert.ok(o.includes(`drawerPanel==='${panel}'&&<>`),`Missing ${panel} drawer`);
+ assert.ok(o.includes(`drawerPanel==='${panel}'`),`Missing ${panel} validation branch`);
+}
+for(const key of ["incident_jurisdiction","geographic_context","topic_labels","narrative","public_concerns","evidence_quality","verification_gaps"])
+ assert.ok(o.includes(key),`Missing field ${key}`);
+assert.ok(o.includes("Supporting reference (optional)"));
+assert.ok(o.includes("max-w-[600px]"));
+console.log('PASS DEV2 jurisdiction, narrative and evidence drawer contract');

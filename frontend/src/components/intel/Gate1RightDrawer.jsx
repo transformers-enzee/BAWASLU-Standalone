@@ -9,6 +9,7 @@ export default function Gate1RightDrawer({
   saveDisabled=false,
   saving=false,
   saveLabel='Save change',
+  widthClass='max-w-[620px]',
   children,
 }) {
   const closeRef=useRef(null);
@@ -53,14 +54,18 @@ export default function Gate1RightDrawer({
       onClick={onClose}/>
     <aside role="dialog" aria-modal="true" aria-labelledby="gate1-drawer-title"
       aria-describedby="gate1-drawer-description"
-      className="relative z-10 flex h-full w-full max-w-[620px] flex-col border-l border-slate-200 bg-white shadow-2xl">
+      className={`relative z-10 flex h-full w-full ${widthClass} flex-col border-l border-slate-200 bg-white shadow-2xl`}>
       <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
-        <div className="min-w-0">
-          <h2 id="gate1-drawer-title" className="text-base font-semibold text-slate-900">{title}</h2>
-          <p id="gate1-drawer-description" className="mt-1 text-xs text-slate-500">{description}</p>
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="text-lg font-semibold text-slate-900" aria-hidden="true">✎</span>
+          <div className="min-w-0">
+            <h2 id="gate1-drawer-title" className="text-lg font-bold text-slate-950">{title}</h2>
+            {description&&<p id="gate1-drawer-description" className="mt-1 text-xs text-slate-500">{description}</p>}
+          </div>
         </div>
-        <button ref={closeRef} type="button" className="intel-ghost shrink-0 px-3 py-1.5 text-xs"
-          onClick={onClose}>Close</button>
+        <button ref={closeRef} type="button" aria-label="Close field editor"
+          className="shrink-0 rounded-md px-2 py-1 text-xl font-semibold text-slate-600 hover:bg-slate-100"
+          onClick={onClose}>›</button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
         {children}

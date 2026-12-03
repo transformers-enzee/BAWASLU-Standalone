@@ -39,7 +39,7 @@ export default function Gate1OperationalRelevance({campaignId,detail,onSaved}){
         reason:reason.trim(),correction_basis:basis,evidence_url:reference.trim()
       });
       setOpen(false);setNotice('Election relevance correction saved to audit history. Original AI assessment remains preserved.');
-      onSaved?.();
+      onSaved?.(false);
     }catch(e){setError(e.message||'Unable to save election relevance correction. Refresh the record and try again.');}
     finally{setBusy(false);}
   }

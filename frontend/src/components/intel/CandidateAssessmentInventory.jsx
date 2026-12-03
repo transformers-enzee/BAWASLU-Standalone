@@ -5,7 +5,7 @@ const errorText=e=>e?.response?.data?.detail||e.message||'Request failed';
 const safeUrl=value=>{try{const u=new URL(value);return ['http:','https:'].includes(u.protocol)?u.href:null}catch{return null}};
 const labels={COMPATIBLE_SAVED_ASSESSMENT:'Compatible saved assessment',INPUT_CHANGED:'Inputs changed',RECONCILIATION_REQUIRED:'Reconciliation required',QUALITY_REVIEW_REQUIRED:'Quality review required',NOT_ASSESSED:'No saved assessment'};
 
-export default function CandidateAssessmentInventory({candidateId}){
+export default function CandidateAssessmentInventory({candidateId,developerTools=false}){
  const [inventory,setInventory]=useState(null),[selected,setSelected]=useState([]),[result,setResult]=useState(null),[approvals,setApprovals]=useState({}),[busy,setBusy]=useState(false),[error,setError]=useState('');
  async function load(){
   setBusy(true);setError('');setSelected([]);setResult(null);setApprovals({});
@@ -46,7 +46,7 @@ export default function CandidateAssessmentInventory({candidateId}){
   {inventory?.available===true&&items.length>0&&<p className="text-xs" data-i18n-exempt>{inventory.linked_source_count??0} assessed-history sources linked to {inventory.project_link_count??0} authorized Project evidence associations; {inventory.advisory_reuse_source_count??0} sources have current candidate advisory assessments available for reuse.</p>}
   {items.map(x=><div key={x.result_id} className="rounded border p-2 space-y-1 text-sm">
    <label className="flex items-center gap-2"><input type="checkbox" disabled={busy||!x.reuse_available} checked={selected.includes(x.result_id)} onChange={()=>toggle(x.result_id)}/> Capture #{x.result_id} · {x.platform} · {x.published_at||'Publication date unknown'}</label>
-   <p>{labels[x.state]||x.state} · {x.assessment_profile?.replaceAll('_',' ')}</p>
+   <p>{labels[x.state]||x.state}{developerTools&&' · '+(x.assessment_profile?.replaceAll('_',' ')||'')}</p>
    {safeUrl(x.source_url)&&<a href={safeUrl(x.source_url)} target="_blank" rel="noreferrer" className="underline">Original source</a>}
    {x.summary&&<p className="text-xs">Revision {x.revision} · {x.summary.screening?.replaceAll('_',' ')} · Verifier: {x.summary.verification_status?.replaceAll('_',' ')} · {x.summary.output_quality?.replaceAll('_',' ')} · {x.summary.review_required?'Review requested':'No mandatory review'} · Advisory only</p>}
    {x.project_link_count>0&&<details className="text-xs"><summary>{x.project_link_count} saved Project association(s)</summary>
@@ -54,15 +54,15 @@ export default function CandidateAssessmentInventory({candidateId}){
     {x.additional_project_links_omitted>0&&<p>{x.additional_project_links_omitted} additional associations not shown.</p>}
     <p>{x.candidate_advisory_reuse_available?'Current candidate advisory assessment available for these exact source links.':'No compatible candidate advisory assessment for these links.'} Project relevance, sentiment and human decisions remain separate. No Project assessment is copied.</p>
    </details>}
-   {x.state==='INPUT_CHANGED'&&<button type="button" className="intel-ghost ml-2" disabled={busy||(!approvals[x.result_id]&&previewLimit)||approvals[x.result_id]?.state==='QUEUED'} onClick={()=>preview(x.result_id)}>Preview reassessment approval</button>}
-   {approvals[x.result_id]&&<div className="space-y-1">
+   {developerTools&&x.state==='INPUT_CHANGED'&&<button type="button" className="intel-ghost ml-2" disabled={busy||(!approvals[x.result_id]&&previewLimit)||approvals[x.result_id]?.state==='QUEUED'} onClick={()=>preview(x.result_id)}>Preview reassessment approval</button>}
+   {developerTools&&approvals[x.result_id]&&<div className="space-y-1">
     <p role="status">{approvals[x.result_id].state}</p>
     {approvals[x.result_id].approval_request&&!approvals[x.result_id].dispatch_authorized&&<><p>Exact administrator approval required.</p><textarea readOnly rows={4} className="intel-input w-full" value={JSON.stringify(approvals[x.result_id].approval_request)}/><button type="button" className="intel-ghost" onClick={()=>navigator.clipboard.writeText(JSON.stringify(approvals[x.result_id].approval_request))}>Copy approval request</button></>}
     {approvals[x.result_id].dispatch_authorized&&approvals[x.result_id].state!=='QUEUED'&&<button type="button" className="intel-button" disabled={busy} onClick={()=>run(x.result_id,approvals[x.result_id])}>Run approved assessment (up to 2 AI requests)</button>}
     {approvals[x.result_id].state==='QUEUED'&&<p>Submitted. Refresh the inventory to check the outcome; do not resubmit.</p>}
    </div>}
   </div>)}
-  {pendingGrants.length===2&&<div className="rounded border p-2 space-y-1"><p>Two exact approval requests ready. One administrator configuration can authorize both; each execution still requires individual confirmation.</p><textarea readOnly rows={6} className="intel-input w-full" value={JSON.stringify(pendingGrants)}/><button type="button" className="intel-ghost" onClick={()=>navigator.clipboard.writeText(JSON.stringify(pendingGrants))}>Copy both approval requests</button></div>}
+  {developerTools&&pendingGrants.length===2&&<div className="rounded border p-2 space-y-1"><p>Two exact approval requests ready. One administrator configuration can authorize both; each execution still requires individual confirmation.</p><textarea readOnly rows={6} className="intel-input w-full" value={JSON.stringify(pendingGrants)}/><button type="button" className="intel-ghost" onClick={()=>navigator.clipboard.writeText(JSON.stringify(pendingGrants))}>Copy both approval requests</button></div>}
   {items.length>0&&<button type="button" className="intel-ghost" disabled={busy||selected.length<2} onClick={compare}>Compare selected saved assessments ({selected.length})</button>}
   {result?.available===false&&<p role="status">Selected assessments are no longer current. Refresh inventory.</p>}
   {result?.available===true&&<div className="rounded border p-3 space-y-2 text-sm">

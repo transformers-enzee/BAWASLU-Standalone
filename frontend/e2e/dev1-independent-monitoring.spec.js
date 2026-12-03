@@ -10,6 +10,11 @@ test('Dev1: independent workspaces and direct or guided Boolean search',async({p
  await page.getByRole('button',{name:/create project/i}).first().click();
  const editor=page.getByRole('form',{name:'Project editor'});
  await expect(editor.getByRole('button',{name:'Simple Search (Keywords)'})).toBeVisible();
+ const platforms=editor.getByRole('group',{name:'Monitoring platforms'});
+ await expect(platforms.getByLabel('Instagram',{exact:true})).toBeChecked();
+ await platforms.getByLabel('Instagram',{exact:true}).uncheck();
+ await expect(platforms.getByLabel('Instagram',{exact:true})).not.toBeChecked();
+ await platforms.getByLabel('Instagram',{exact:true}).check();
  await editor.getByRole('button',{name:'Advanced Search (Boolean)'}).click();
  const expression=editor.getByTestId('project-boolean-expression');
  await expression.fill('"pemilu" AND "Bandung"');
@@ -50,6 +55,13 @@ test('Dev1: development cap preview must match the selected budget before activa
  });
  await page.goto('/social-listening');
  await page.getByRole('button',{name:'Start Monitoring',exact:true}).click();
+ const blocked=page.getByRole('dialog',{name:'Activation and AI assessment progress'});
+ await expect(blocked.getByText(/This deployment requires a development collection preview/)).toBeVisible();
+ await expect(blocked.getByRole('button',{name:'Activate',exact:true})).toBeDisabled();
+ await expect(blocked.getByLabel('Development SocialCrawl credit cap')).toHaveCount(0);
+ await blocked.getByRole('button',{name:'Cancel',exact:true}).click();
+ await page.getByRole('button',{name:'Show developer tools'}).click();
+ await page.getByRole('button',{name:'Start Monitoring',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Activation and AI assessment progress'});
  await expect(dialog.getByText(/2,294 credits/)).toBeVisible();
  const activate=dialog.getByRole('button',{name:'Activate',exact:true});
@@ -82,7 +94,7 @@ test('Dev1: refused full preview keeps capped preview available',async({page})=>
   if(payload.action==='campaignDiscoverStart')throw new Error('No paid calls in browser QA');
   return route.continue();
  });
- await page.goto('/social-listening');
+ await page.goto('/social-listening?dev1_qa=1');
  await page.getByRole('button',{name:'Start Monitoring',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Activation and AI assessment progress'});
  await expect(dialog.getByText(/Preview rejected: Provider refused full plan/)).toBeVisible();

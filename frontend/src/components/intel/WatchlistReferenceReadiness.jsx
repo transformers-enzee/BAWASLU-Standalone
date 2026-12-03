@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {registry} from '@/components/intel/useIntel';
 
-export default function WatchlistReferenceReadiness({person}){
+export default function WatchlistReferenceReadiness({person,developerTools=false}){
  const [data,setData]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  async function check(){
   setBusy(true);setError('');setData(null);
@@ -23,7 +23,7 @@ export default function WatchlistReferenceReadiness({person}){
    {data.accounts.map(a=><article key={a.account_id} className="rounded border p-2">
     <p><strong data-i18n-exempt>{a.platform} · {a.handle||'Invalid profile'}</strong></p><p>{status[a.state]||'Reference review required'}</p>
     {a.reviewed_reference&&<p data-i18n-exempt>{a.reviewed_reference.reference_id} · {a.reviewed_reference.reviewed_on}</p>}
-    <details><summary>Account reference fingerprint</summary><code className="break-all" data-i18n-exempt>{a.account_fingerprint}</code></details>
+    {developerTools&&<details><summary>Account reference fingerprint</summary><code className="break-all" data-i18n-exempt>{a.account_fingerprint}</code></details>}
    </article>)}
    <h5 className="font-medium">Election participation references</h5>
    {data.election_reference_configuration==='INVALID_CONFIGURATION'&&<p>Election reference configuration requires administrator review.</p>}

@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {base44} from '@/api/base44Client';
 
-export default function ProjectAssessmentReadiness({campaignId}){
+export default function ProjectAssessmentReadiness({campaignId,developerTools=false}){
  const [data,setData]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[cursor,setCursor]=useState(0);
  async function load(cursor=0){
   setBusy(true);setError('');setData(null);
@@ -13,7 +13,7 @@ export default function ProjectAssessmentReadiness({campaignId}){
   finally{setBusy(false)}
  }
  async function start(){
-  if(!data?.approved_batch_start_available||busy||!window.confirm('Start this exact administrator-approved assessment batch? Up to '+data.maximum_new_requests+' paid AI requests. No automatic publication.'))return;
+  if(!developerTools||!data?.approved_batch_start_available||busy||!window.confirm('Start this exact administrator-approved assessment batch? Up to '+data.maximum_new_requests+' paid AI requests. No automatic publication.'))return;
   setBusy(true);setError('');setNotice('');
   try{
    const r=await base44.functions.invoke('socialListening',{action:'campaignCentralAssessmentStart',id:campaignId,data:{after_link_id:cursor,approval_request:data.approval_request,max_requests:data.maximum_new_requests,confirmed:true}});
@@ -23,19 +23,19 @@ export default function ProjectAssessmentReadiness({campaignId}){
   finally{setBusy(false)}
  }
  return <details className="rounded border p-3 text-sm">
-  <summary className="font-medium cursor-pointer">Central assessment readiness</summary>
-  <p className="text-xs text-slate-600 mt-2">Inspect saved pending evidence and existing V1.3 assessments. Readiness check is free; only an explicitly approved and confirmed batch can start AI requests.</p>
-  <button type="button" className="intel-ghost mt-2" disabled={busy} onClick={()=>load(0)}>{busy?'Checking…':'Check central assessment queue'}</button>
+  <summary className="font-medium cursor-pointer">{developerTools?'Central assessment readiness':'Central AI assessment status'}</summary>
+  <p className="text-xs text-slate-600 mt-2">{developerTools?'Inspect saved pending evidence and existing V1.3 assessments. Readiness check is free; only an explicitly approved and confirmed batch can start AI requests.':'View the status of the centralized assessment engine for saved posts. No AI requests are started by this check.'}</p>
+  <button type="button" className="intel-ghost mt-2" disabled={busy} onClick={()=>load(0)}>{busy?'Checking…':(developerTools?'Check central assessment queue':'Refresh assessment status')}</button>
   {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
   {data?.available===false&&<p>Central assessment reading is not enabled for this deployment.</p>}
   {data?.available===true&&<div className="space-y-2 mt-2">
    <p data-i18n-exempt>{data.selected_count} queued captures inspected · maximum {data.maximum_new_requests} new AI requests for eligible items.</p>
-   <p>{data.legacy_relevance_held?'Legacy relevance held':'Legacy relevance not held; coordinated transition required'}</p>
-   {Object.entries(data.counts||{}).map(([state,n])=><p key={state} data-i18n-exempt>{state.replaceAll('_',' ')}: {n}</p>)}
+   {developerTools&&<p>{data.legacy_relevance_held?'Legacy relevance held':'Legacy relevance not held; coordinated transition required'}</p>}
+   {Object.entries(data.counts||{}).map(([state,n])=><p key={state} data-i18n-exempt>{({COMPATIBLE_SAVED_ASSESSMENT:'Assessed',NOT_ASSESSED:'Awaiting assessment',INPUT_CHANGED:'Needs updated assessment',CLAIMED:'Processing',RECONCILIATION_REQUIRED:'Needs administrator attention',QUALITY_REVIEW_REQUIRED:'Needs quality review'})[state]||state.replaceAll('_',' ')}: {n}</p>)}
    {data.next_after_link_id!=null&&<button type="button" className="intel-ghost" disabled={busy} onClick={()=>load(data.next_after_link_id)}>Next queued captures</button>}
-   {data.approval_request?.length>0&&<details><summary>Exact approval request for administrator review</summary><textarea readOnly className="intel-input w-full" rows={6} value={JSON.stringify(data.approval_request,null,2)}/></details>}
-   {data.approved_batch_start_available&&<button type="button" className="intel-button" disabled={busy} onClick={start}>Start approved assessment batch</button>}
-   <p className="text-xs">Selected queue page only, not full project coverage. Approval request does not authorize execution. No automatic publication or legacy queue completion.</p>
+   {developerTools&&data.approval_request?.length>0&&<details><summary>Exact approval request for administrator review</summary><textarea readOnly className="intel-input w-full" rows={6} value={JSON.stringify(data.approval_request,null,2)}/></details>}
+   {developerTools&&data.approved_batch_start_available&&<button type="button" className="intel-button" disabled={busy} onClick={start}>Start approved assessment batch</button>}
+   <p className="text-xs">{developerTools?'Selected queue page only, not full project coverage. Approval request does not authorize execution. No automatic publication or legacy queue completion.':'Status covers the selected page, not the entire project. Pending assessments require the configured processing workflow.'}</p>
   </div>}
  </details>
 }

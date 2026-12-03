@@ -6,11 +6,13 @@ const since=value=>{if(!value)return 'No successful AI activity recorded';const 
 const labels={COLLECTING:'Collecting SocialCrawl posts',ASSESSING:'AI assessment in progress',
  COMPLETED:'Assessment complete',NEEDS_ATTENTION:'Paused — action required',
  FAILED:'Run failed',NO_NEW_POSTS:'No new posts captured'};
-export default function AssessmentProgressDialog({title,run,onRefresh,onResume,onClose,loading=false,previewLoading=false,error='',showCost=false,onConfirm=null,onReuse=null,preview=null,booleanExpression='',creditCap=20,retrievalStrategy='BALANCED',onCollectionOptions=null}){
+export default function AssessmentProgressDialog({title,run,onRefresh,onResume,onClose,loading=false,previewLoading=false,error='',showCost=false,onConfirm=null,onReuse=null,preview=null,booleanExpression='',creditCap=20,retrievalStrategy='BALANCED',onCollectionOptions=null,showDeveloperTools=false}){
  const [qaCap,setQaCap]=useState('');
  const [qaDepth,setQaDepth]=useState(1);
  const qaCapRef=useRef(null),qaDepthRef=useRef(null);
- const qaEnabled=Boolean(preview?.development_credit_options&&onCollectionOptions);
+ const qaConfigured=Boolean(preview?.development_credit_options&&onCollectionOptions);
+ const qaEnabled=qaConfigured&&showDeveloperTools;
+ const qaBlocked=qaConfigured&&!showDeveloperTools;
  const capValue=qaCap.trim()===''?null:Number(qaCap);
  const capValid=capValue===null||(Number.isSafeInteger(capValue)&&capValue>0);
  const qaDirty=qaEnabled&&(!preview.signature||preview.paid_collection_blocked||preview.development_budget_mode!==(capValue===null?'FULL':'CAPPED')||capValue!==(preview.development_credit_cap??null)||(capValue!==null&&(qaDepth!==preview.search_pages||preview.credit_cap!==capValue)));
@@ -29,6 +31,7 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
   onCollectionOptions(options);
  }
  function confirmActivation(){
+  if(qaBlocked)return;
   if(qaEnabled){
    const options=readQaOptions();
    if(!options||options.development_budget_mode!==preview.development_budget_mode||(options.development_credit_cap??null)!==(preview.development_credit_cap??null)||(options.development_credit_cap!=null&&(options.search_pages!==preview.search_pages||options.development_credit_cap!==preview.credit_cap)))return;
@@ -55,15 +58,16 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
      {preview?.production_collection&&<p className="text-xs text-slate-600">Collection screens all available stored provider results. No fixed accepted-post ceiling. No paid request starts until you activate.</p>}
      {preview?.production_collection&&!qaEnabled&&preview.credit_cap!=null&&<p className="text-xs text-slate-600">Provider estimated allowance: {Number(preview.credit_cap).toLocaleString()} credits. Search depth: {preview.search_pages} pages. Actual charge may be lower.</p>}
      {preview?.provider_group_sizes&&<p className="text-xs text-slate-600">Provider plan: {preview.provider_keyword_count} retrieval terms · groups of {preview.provider_group_sizes.join(' + ')}{!qaEnabled&&` · ${preview.search_pages} pages per platform and term`}.</p>}
+     {qaBlocked&&<p role="alert" className="rounded border p-3 text-sm text-amber-900">This deployment requires a development collection preview. Close this dialog and enable developer tools if authorized, or ask your administrator. No collection can start here.</p>}
      {qaEnabled&&<div className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2 text-xs" data-testid="development-credit-options"><strong>Development QA only (optional)</strong>{preview.development_budget_mode==null&&preview.credit_cap!=null&&<p>Full-depth estimate (not selected): {Number(preview.credit_cap).toLocaleString()} credits.</p>}<p>Enter a cap for a bounded QA run, or leave blank and explicitly preview the full plan. A capped test may return fewer posts. Provider minimum budget checks still apply. AI assessment charges are separate.</p><label className="block">SocialCrawl credit cap<input ref={qaCapRef} aria-label="Development SocialCrawl credit cap" type="number" min="1" step="1" className="intel-input mt-1 w-full" placeholder="e.g. 100" value={qaCap} disabled={loading||previewLoading} onChange={e=>setQaCap(e.target.value)}/></label>{capValue!==null&&<label className="block">QA pages per platform and term<select ref={qaDepthRef} aria-label="Development search depth" className="intel-input mt-1 w-full" value={qaDepth} disabled={loading||previewLoading} onChange={e=>setQaDepth(Number(e.target.value))}>{[1,2,3,5,10].map(n=><option key={n} value={n}>{n}</option>)}</select></label>}<button type="button" className="intel-ghost" disabled={loading||previewLoading||!capValid} onClick={applyQaOptions}>{previewLoading?'Checking provider…':'Apply and preview (free)'}</button>{previewLoading?<p role="status">Validating the selected allowance with SocialCrawl. No paid request.</p>:error?<p role="alert" className="font-semibold text-red-800">Preview rejected: {error}</p>:qaDirty?<p role="status" className="font-semibold text-amber-900">Not confirmed — apply your budget before activating.</p>:<p role="status" className="font-semibold text-emerald-800">Preview confirmed: {Number(preview.credit_cap).toLocaleString()} credits · {preview.search_pages} page(s).</p>}</div>}
      {preview?.collection_budget&&<p className="text-xs text-slate-500">Monthly collection allowance remaining: {preview.collection_budget.monthly_remaining==null?'No configured quota':Number(preview.collection_budget.monthly_remaining).toLocaleString()} · Source storage available: {preview.collection_budget.storage_remaining==null?'No configured quota':Number(preview.collection_budget.storage_remaining).toLocaleString()}. Provider collection counts can exceed the local candidate limit.</p>}
      {booleanExpression&&<div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"><p className="text-xs text-slate-500">Boolean expression</p><p className="mt-1 break-words font-mono">{booleanExpression}</p></div>}
      {preview?.prior_collection_ack_required&&<p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Previous collection may be recoverable or its charge is uncertain. Review the project dashboard before requesting another paid collection.</p>}
-     {preview?.reuse_offer&&onReuse&&<div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs"><strong>Identical recent saved collection available</strong><p className="mt-1">{preview.reuse_offer.posts} matching posts. Reuse without a new SocialCrawl or AI charge. New collection remains a separate option if quota allows.</p><button type="button" className="intel-ghost mt-2" disabled={loading||previewLoading} onClick={onReuse}>Reuse saved collection</button></div>}
+     {!qaBlocked&&preview?.reuse_offer&&onReuse&&<div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs"><strong>Identical recent saved collection available</strong><p className="mt-1">{preview.reuse_offer.posts} matching posts. Reuse without a new SocialCrawl or AI charge. New collection remains a separate option if quota allows.</p><button type="button" className="intel-ghost mt-2" disabled={loading||previewLoading} onClick={onReuse}>Reuse saved collection</button></div>}
      {previewLoading&&<p role="status" className="text-xs text-slate-500">Checking project readiness…</p>}
      <div className="flex flex-wrap gap-2">
       <button type="button" className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold" disabled={loading} onClick={onClose}>Cancel</button>
-      {onConfirm&&<button type="button" className="rounded-lg bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={loading||previewLoading||!preview||qaDirty||!capValid||(qaEnabled&&Boolean(error))} onClick={confirmActivation}>Activate</button>}
+      {onConfirm&&<button type="button" className="rounded-lg bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={loading||previewLoading||!preview||qaBlocked||qaDirty||!capValid||(qaEnabled&&Boolean(error))} onClick={confirmActivation}>Activate</button>}
      </div>
      {loading&&<p role="status" className="text-xs text-slate-500">Submitting activation request…</p>}
     </div>}

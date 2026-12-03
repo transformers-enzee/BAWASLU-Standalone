@@ -31,3 +31,16 @@ assert.ok(ui.includes('compileBooleanProjectSearch(form.boolean_query)'));
 assert.ok(uiParser.includes('export function compileBooleanProjectSearch(raw)'));
 assert.ok(uiParser.includes('retrievalTerms=retrievalAnchors(ast)'));
 console.log('PASS BAWASLU v175.81: project-create UI, persisted modes, screening, cost guards and compatibility');
+
+// Dev1 UI visibility is explicitly opt-in; query alone cannot grant access.
+const {canUseDev1Tools,showDev1Tools,changePlatformSelection}=await import('../src/lib/dev1Tools.mjs');
+const admin={status:'Active',role:'National Administrator',permissions:{view_intelligence:true,administration:true}};
+assert.equal(canUseDev1Tools(admin),true);
+assert.equal(showDev1Tools(admin,''),false);
+assert.equal(showDev1Tools(admin,'?dev1_qa=1'),true);
+assert.equal(showDev1Tools({...admin,role:'Officer'},'?dev1_qa=1'),false);
+assert.equal(showDev1Tools({...admin,status:'Inactive'},'?dev1_qa=1'),false);
+assert.equal(showDev1Tools(admin,'?dev1_qa=1',{demo:true}),false);
+assert.deepEqual(changePlatformSelection(['twitter-ai-search','instagram','legacy'],'instagram',false),['twitter-ai-search','legacy']);
+assert.deepEqual(changePlatformSelection(['twitter-ai-search','instagram'],'instagram',true),['twitter-ai-search','instagram']);
+assert.deepEqual(changePlatformSelection(['twitter-ai-search'],'facebook',true),['twitter-ai-search','facebook']);

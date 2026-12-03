@@ -1,0 +1,162 @@
+"""Unified two-stage Human Review decisions (DEV2).
+
+Decisions are append-only AuditEvent snapshots. They do not mutate source
+evidence or canonical AI assessments and do not publish or route cases.
+"""
+import json
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from .auth import current_user
+from .db import get_db
+from .models import AuditEvent, EvidenceAssessment, SocialListeningResult, User
+from .governance_persistence import _grant, _campaign, _source
+from .inbox_human_corrections import _authorize, _lock_current_source, _latest_assessment
+from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, source_integrity_digest, audit_payload
+
+router = APIRouter(prefix="/api/inbox/human-review", tags=["inbox-human-review"])
+
+RELEVANCE_VALUES = frozenset(("RELEVANT", "NOT_RELEVANT", "UNCERTAIN", "INSUFFICIENT_INFORMATION"))
+VIOLATION_VALUES = frozenset(("NON_VIOLATION", "POTENTIAL_VIOLATION", "INSUFFICIENT_INFORMATION"))
+DECISION_ACTION = "GATE1_UNIFIED_OFFICER_DECISION"
+
+
+class OfficerDecisionIn(BaseModel):
+    election_relevance: str
+    violation_assessment: str | None = None
+    relevance_rationale: str = Field(default="", max_length=1500)
+    violation_rationale: str = Field(default="", max_length=1500)
+    expected_decision_revision: int = Field(ge=0)
+    expected_assessment_id: int = Field(gt=0)
+    expected_source_digest: str = Field(min_length=64, max_length=64)
+
+
+def validate_officer_decision(payload):
+    """Validate the sequential decision state and conditional rationale rules."""
+    relevance = str(payload.get("election_relevance") or "").strip().upper()
+    violation = str(payload.get("violation_assessment") or "").strip().upper() or None
+    relevance_reason = str(payload.get("relevance_rationale") or "").strip()
+    violation_reason = str(payload.get("violation_rationale") or "").strip()
+
+    if relevance not in RELEVANCE_VALUES:
+        raise ValueError("Invalid election relevance decision")
+    if relevance == "RELEVANT":
+        if violation not in VIOLATION_VALUES:
+            raise ValueError("A violation assessment is required when election relevance is RELEVANT")
+    elif violation is not None:
+        raise ValueError("Violation assessment must be empty unless election relevance is RELEVANT")
+
+    if relevance in ("NOT_RELEVANT", "UNCERTAIN", "INSUFFICIENT_INFORMATION") and len(relevance_reason) < 10:
+        raise ValueError("Please provide a short rationale (at least 10 characters)")
+    if violation == "POTENTIAL_VIOLATION" and len(violation_reason) < 10:
+        raise ValueError("A rationale is required for Potential Violation (at least 10 characters)")
+    if violation == "INSUFFICIENT_INFORMATION" and len(violation_reason) < 10:
+        raise ValueError("Please explain what information is insufficient (at least 10 characters)")
+    return {
+        "election_relevance": relevance,
+        "violation_assessment": violation,
+        "relevance_rationale": relevance_reason,
+        "violation_rationale": violation_reason,
+    }
+
+
+def _decision_events(db, campaign_id, result_id):
+    return (db.query(AuditEvent)
+            .filter_by(subject_type=GATE1_AUDIT_SUBJECT,
+                       subject_id=f"{campaign_id}:{result_id}",
+                       action=DECISION_ACTION)
+            .order_by(AuditEvent.id.desc()))
+
+
+@router.get("/campaign/{campaign_id}/source/{result_id}/officer-decision")
+def get_officer_decision(campaign_id: int, result_id: int,
+                         user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _grant(db, user, "view_intelligence")
+    campaign = _campaign(db, _grant(db, user, "view_intelligence"), campaign_id)
+    source = _source(db, _grant(db, user, "view_intelligence"), campaign_id, result_id)
+    events = _decision_events(db, campaign_id, result_id).limit(50).all()
+    latest = events[0] if events else None
+    current = audit_payload(latest) if latest else {}
+    return {
+        "campaign_id": str(campaign_id), "result_id": str(result_id),
+        "decision": current.get("decision"),
+        "decision_revision": latest.id if latest else 0,
+        "reviewer_id": latest.actor_id if latest else None,
+        "reviewed_at": latest.occurred_at if latest else None,
+        "history": [{
+            "revision": row.id, "reviewer_id": row.actor_id,
+            "reviewed_at": row.occurred_at, **audit_payload(row)
+        } for row in events],
+        "qa_audit_only": campaign.id == 9,
+        "original_source_preserved": True,
+        "automatic_publication": False,
+    }
+
+
+@router.post("/campaign/{campaign_id}/source/{result_id}/officer-decision")
+def save_officer_decision(campaign_id: int, result_id: int, body: OfficerDecisionIn,
+                          user: User = Depends(current_user), db: Session = Depends(get_db)):
+    officer, campaign, source = _authorize(db, user, campaign_id, result_id, True)
+    source = _lock_current_source(db, officer, source)
+    assessment = _latest_assessment(db, campaign_id, result_id)
+    if assessment is None or assessment.id != body.expected_assessment_id:
+        raise HTTPException(409, "AI assessment changed; refresh before submitting")
+    digest = source_integrity_digest(source)
+    if digest != body.expected_source_digest:
+        raise HTTPException(409, "Original evidence changed; refresh before submitting")
+
+    latest = _decision_events(db, campaign_id, result_id).first()
+    current_revision = latest.id if latest else 0
+    if body.expected_decision_revision != current_revision:
+        raise HTTPException(409, "Officer decision changed; refresh before submitting")
+
+    try:
+        decision = validate_officer_decision(body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
+    previous = audit_payload(latest) if latest else {}
+    qa_only = campaign.id == 9
+    event = AuditEvent(
+        subject_type=GATE1_AUDIT_SUBJECT,
+        subject_id=f"{campaign_id}:{result_id}",
+        action=DECISION_ACTION,
+        actor_id=str(user.id),
+        actor_name=str(officer.get("name") or "")[:255],
+        changes_json=json.dumps({
+            "campaign_id": campaign_id,
+            "result_id": result_id,
+            "decision": decision,
+            "previous_decision": previous.get("decision"),
+            "decision_version": current_revision + 1,
+            "assessment_id": assessment.id,
+            "assessment_version": assessment.assessment_version,
+            "model_version": assessment.model_version,
+            "source_integrity_digest": digest,
+            "reviewer_id": str(user.id),
+            "qa_audit_only": qa_only,
+            "original_source_preserved": True,
+            "canonical_ai_assessment_preserved": True,
+            "legal_violation_confirmed": False,
+            "automatic_publication": False,
+            "command_centre_routing": "NOT_IMPLEMENTED",
+        }, ensure_ascii=False, sort_keys=True),
+        occurred_at=datetime.now(timezone.utc).isoformat(),
+    )
+    db.add(event)
+    db.commit()
+    db.refresh(event)
+    return {
+        "saved": True,
+        "decision": decision,
+        "decision_revision": event.id,
+        "reviewer_id": str(user.id),
+        "reviewed_at": event.occurred_at,
+        "qa_audit_only": qa_only,
+        "legal_violation_confirmed": False,
+        "automatic_publication": False,
+        "command_centre_routing": "NOT_IMPLEMENTED",
+    }

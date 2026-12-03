@@ -989,7 +989,12 @@ def store(db,run,c,items,full_assessment=False,commit=True):
     meta['query_revision']=revision
     prior_ids=meta.get('assessment_result_ids') or []
     meta['assessment_result_ids']=list(dict.fromkeys(prior_ids+accepted_ids)) if full_collection else accepted_ids
-    if full_collection:
+    from .project_assessment_routing_v13 import manual_assessment_mode,require_project_transition
+    held_manual=False
+    if manual_assessment_mode():
+        try:require_project_transition(c.id);held_manual=True
+        except (PermissionError,ValueError):pass
+    if full_collection or held_manual:
         # Flush newly accepted links before the scoped, conflict-safe insert.
         db.flush()
         reconcile_collection_jobs(db,c.id,accepted_ids)

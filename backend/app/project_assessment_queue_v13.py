@@ -100,6 +100,52 @@ def project_monitoring_counts(db,cid,scope):
     """),{'cid':cid,'scope':scope}).mappings().one()
     return {key:int(value or 0) for key,value in row.items()}
 
+def sample_catalog(db,actor,project,after=0):
+    from .models import CampaignEvidence,SocialListeningResult
+    from .socialcrawl import _result_in_scope
+    from .project_assessment_routing_v13 import manual_assessment_mode,require_project_transition
+    if type(after) is not int or after<0:raise ValueError('Invalid sample cursor')
+    region={'geographic_scope':'Regency/City' if project.regency_city else 'Province' if project.province else 'Nationwide',
+            'province':project.province,'regency_city':project.regency_city,'status':'Active'}
+    rows=(db.query(CampaignEvidence,SocialListeningResult,AIAssessmentJob)
+        .join(SocialListeningResult,CampaignEvidence.result_id==SocialListeningResult.id)
+        .outerjoin(AIAssessmentJob,(AIAssessmentJob.campaign_id==CampaignEvidence.campaign_id)&(AIAssessmentJob.result_id==CampaignEvidence.result_id))
+        .filter(CampaignEvidence.campaign_id==project.id,CampaignEvidence.match_method!='WATCHLIST_ACCOUNT',
+                CampaignEvidence.id>after).order_by(CampaignEvidence.id).limit(101).all())
+    items=[]
+    for link,source,job in rows[:100]:
+        if not (source.text_content or '').strip() or not _result_in_scope(db,actor,source) or not _result_in_scope(db,region,source):continue
+        items.append({'result_id':str(source.id),'platform':source.platform,'published_at':source.published_at,
+                      'excerpt':source.text_content[:500],'queue_state':job.state if job else 'NOT_ENROLLED'})
+    can_enroll=False
+    if manual_assessment_mode() and has(actor,'administration'):
+        try:require_project_transition(project.id);can_enroll=True
+        except (PermissionError,ValueError):pass
+    return {'available':True,'campaign_id':str(project.id),'items':items,'next_after_link_id':rows[99][0].id if len(rows)>100 else None,
+            'can_enroll_selected':can_enroll,'paid_provider_called':False,'dispatch_authorized':False,'publication_authorized':False}
+
+def enroll_selected_project_sources(db,actor,project,data):
+    """Manual-only reconciliation. No paid calls; never mutate an uncoordinated scope."""
+    from .project_assessment_routing_v13 import manual_assessment_mode,require_project_transition
+    from .project_assessment_v13 import load_project_evidence
+    from .assessment_job_reconcile import enqueue_scoped_jobs
+    from .models import CampaignEvidence
+    if not manual_assessment_mode() or not has(actor,'administration') or data.get('confirmed') is not True:
+        raise PermissionError('Manual development mode, administrator and explicit enrollment confirmation required')
+    require_project_transition(project.id)
+    ids=selected_ids(data.get('result_ids'))
+    if db.query(AIAssessmentJob.id).filter_by(campaign_id=project.id,state='PROCESSING').first():
+        raise PermissionError('Legacy assessment still processing; reconcile before enrollment')
+    # Validate every selection before the first write. Never add account-only
+    # evidence to the Project queue, or create jobs for unauthorized sources.
+    for sid in ids:
+        link=db.query(CampaignEvidence).filter_by(campaign_id=project.id,result_id=int(sid)).one_or_none()
+        if not link or link.match_method=='WATCHLIST_ACCOUNT':raise PermissionError('Ordinary Project evidence required')
+        load_project_evidence(db,actor,project.id,sid)
+    created=enqueue_scoped_jobs(db,project.id,[int(sid) for sid in ids])
+    return {'available':True,'campaign_id':str(project.id),'created_pending_jobs':created,'selected_count':len(ids),
+            'paid_provider_called':False,'dispatch_authorized':False,'publication_authorized':False}
+
 def project_queue_action(db,actor,campaign_id,data):
     """Free authenticated project readiness; never execute an approved request."""
     import os
@@ -114,6 +160,13 @@ def project_queue_action(db,actor,campaign_id,data):
     model=os.getenv(MODEL_ENV,'').strip()
     if db.get_bind().dialect.name!='postgresql' or not model or not ready(db,'BAWASLU_DEV1_PROJECT_ASSESSMENT_READ_ENABLED',[ASSESSMENT]):
         return {'available':False,'campaign_id':str(cid),'state':'PROJECT_ASSESSMENT_READ_UNAVAILABLE','paid_provider_called':False,'dispatch_authorized':False}
+    if data.get('sample_catalog') is True:
+        return sample_catalog(db,actor,c,data.get('after_link_id',0))
+    if data.get('enroll_selected') is True:
+        return enroll_selected_project_sources(db,actor,c,data)
+    if data.get('saved_advisory') is True:
+        from .project_assessment_batch_v13 import current_project_advisory
+        return {**current_project_advisory(db,actor,AssessmentStore(db.get_bind()),campaign_id=cid,result_ids=data.get('result_ids'),model=model),'available':True}
     if data.get('monitoring_summary') is True:
         from .project_assessment_v13 import project_scope
         return {'available':True,'campaign_id':str(cid),'monitoring_counts':project_monitoring_counts(db,cid,project_scope(cid,actor['id'])),

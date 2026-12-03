@@ -18,7 +18,7 @@ from .governance_persistence import _grant, _campaign, _source
 from .governance_information_qa import information_qa_sample, classify_information
 from .inbox_human_queue import paginated_review_queue
 from .intelligence_assessment_v11 import project_assessment
-from .inbox_gate_real_qa_v1867 import (is_qa_campaign,isolated_source,projection)
+from .inbox_gate_real_qa_v1867 import (is_qa_campaign,isolated_source,projection,qa_audit_correction_allowed)
 
 router=APIRouter(prefix="/api/inbox/human-review",tags=["inbox-human-review"])
 
@@ -97,7 +97,8 @@ def review_source(campaign_id:int,result_id:int,user:User=Depends(current_user),
     # Normal campaigns use the permission-scoped operational correction gate.
     # Campaign 9 remains restricted to its explicitly isolated QA evidence path.
     if is_qa_campaign(campaign):
-        can_write=bool(can_edit_gate1(officer,campaign) and isolated_source(db,campaign,source))
+        can_write=bool(can_edit_gate1(officer,campaign)
+                       and qa_audit_correction_allowed(campaign,source))
     else:
         can_write=bool(can_edit_gate1(officer,campaign)
                        and source.promoted_intelligence_id is None)

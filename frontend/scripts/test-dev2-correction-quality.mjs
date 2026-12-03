@@ -35,3 +35,10 @@ for(const key of ["incident_jurisdiction","geographic_context","topic_labels","n
 assert.ok(o.includes("Supporting reference (optional)"));
 assert.ok(o.includes("max-w-[600px]"));
 console.log('PASS DEV2 jurisdiction, narrative and evidence drawer contract');
+
+for(const field of ["incident_jurisdiction","geographic_context","topic_labels","narrative","public_concerns","evidence_quality","verification_gaps"]){
+ assert.ok(o.includes(`'${field}'`),`QA grouped edit allowlist missing ${field}`);
+}
+assert.ok(o.includes("view?.qa_audit_only&&view?.can_edit"));
+assert.ok(o.includes("QA_AUDIT_EDITABLE_FIELDS.has(key)"));
+console.log('PASS QA grouped edit controls follow server-authorized assessment fields');

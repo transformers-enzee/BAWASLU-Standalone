@@ -7,6 +7,7 @@ publication. A historical restore is another audited correction, never a delete.
 import json
 import os
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -52,6 +53,8 @@ class FieldCorrectionIn(BaseModel):
     expected_assessment_id: int = Field(gt=0)
     expected_source_digest: str = Field(min_length=64, max_length=64)
     reason: str = Field(min_length=10, max_length=1500)
+    correction_basis: str = Field(default="", max_length=80)
+    evidence_url: str = Field(default="", max_length=2000)
 
 
 class RestoreIn(BaseModel):
@@ -97,15 +100,30 @@ def is_pilot_qa_source(source):
     )
 
 
+def operational_write_enabled():
+    """Explicit opt-in for role-authorized corrections on ordinary campaign evidence."""
+    return os.getenv("BAWASLU_INBOX_GATE1_OPERATIONAL_WRITE_ENABLED", "").strip().lower() in ("1", "true", "yes")
+
+
 def can_edit_gate1(profile, campaign):
-    from .campaigns import _editable
-    return bool(_write_enabled()
-                and os.getenv("BAWASLU_INBOX_GATE1_PILOT_MODE", "").lower() == "staging"
-                and (is_pilot_qa_campaign(campaign) or qa_write_opt_in(campaign))
-                and campaign.id in _allowlist()
+    # The named QA campaign keeps its separate audit-only, isolated-source gate.
+    if getattr(campaign, "id", None) == 9:
+        from .inbox_gate_real_qa_v1867 import is_qa_campaign
+        if is_qa_campaign(campaign):
+            from .campaigns import _editable
+            return bool(_write_enabled()
+                        and os.getenv("BAWASLU_INBOX_GATE1_PILOT_MODE", "").lower() == "staging"
+                        and qa_write_opt_in(campaign)
+                        and campaign.id in _allowlist()
+                        and has(profile, "human_validation")
+                        and has(profile, "edit_intelligence")
+                        and _editable(profile, campaign))
+    # Operational records require explicit service opt-in and both review/edit
+    # permissions. Campaign and source visibility are independently enforced
+    # by _grant, _campaign and _source before this function is reached.
+    return bool(operational_write_enabled()
                 and has(profile, "human_validation")
-                and has(profile, "edit_intelligence")
-                and _editable(profile, campaign))
+                and has(profile, "edit_intelligence"))
 
 
 def _authorize(db, user, campaign_id, result_id, write=False):
@@ -114,10 +132,13 @@ def _authorize(db, user, campaign_id, result_id, write=False):
     campaign = _campaign(db, officer, campaign_id)
     source = _source(db, officer, campaign_id, result_id)
     if write and not can_edit_gate1(officer, campaign):
-        raise HTTPException(403, "Human Gate 1 pilot correction authorization required")
-    if write and not ((is_pilot_qa_campaign(campaign) and is_pilot_qa_source(source))
-                      or (qa_write_opt_in(campaign) and isolated_source(db,campaign,source))):
-        raise HTTPException(403,"Gate 1 writes restricted to unshared QA evidence")
+        raise HTTPException(403, "Human Gate 1 correction requires operational review and edit permissions")
+    if write and campaign.id == 9:
+        if not ((is_pilot_qa_campaign(campaign) and is_pilot_qa_source(source))
+                or (qa_write_opt_in(campaign) and isolated_source(db,campaign,source))):
+            raise HTTPException(403,"Gate 1 QA writes remain restricted to isolated QA evidence")
+    elif write and not operational_write_enabled():
+        raise HTTPException(403,"Operational Human Review corrections are disabled")
     return officer, campaign, source
 
 
@@ -198,7 +219,8 @@ def _lock_current_source(db, officer, source):
 
 def _apply_field(db, user, officer, source, campaign_id, field, value, expected_revision,
                  reason, action="GATE1_FIELD_CORRECTED", restored_from=None,
-                 expected_assessment_id=None, expected_source_digest=None):
+                 expected_assessment_id=None, expected_source_digest=None,
+                 correction_basis="", evidence_url=""):
     field = field.strip().lower()
     value = value.strip().upper()
     if field not in ("relevance", "sentiment"):
@@ -206,6 +228,12 @@ def _apply_field(db, user, officer, source, campaign_id, field, value, expected_
     allowed = RELEVANCE if field == "relevance" else SENTIMENT
     if value not in allowed:
         raise HTTPException(422, "Invalid field value")
+    evidence_url=str(evidence_url or "").strip()
+    if evidence_url:
+        parsed=urlsplit(evidence_url)
+        if parsed.scheme not in ("http","https") or not parsed.netloc or parsed.username or parsed.password:
+            raise HTTPException(422,"Supporting reference must be a public HTTP(S) URL")
+    correction_basis=str(correction_basis or "").strip()
     # Serialize cooperating Gate 1 writers using an existing row lock, with
     # a separate optimistic revision check to reject stale browser submissions.
     source = _lock_current_source(db, officer, source)
@@ -261,6 +289,8 @@ def _apply_field(db, user, officer, source, campaign_id, field, value, expected_
         "assessment_id_before_correction": assessment.id,
         "model_version": assessment.model_version, "review_status": "FIELD_CORRECTED",
         "correction_id": correction_id, "restored_from": restored_from,
+        "correction_basis": correction_basis,
+        "supporting_reference": evidence_url,
     })
     try:
         db.commit()
@@ -291,7 +321,9 @@ def correct_field(campaign_id: int, result_id: int, body: FieldCorrectionIn,
     return _apply_field(db, user, officer, source, campaign_id,
                         body.field, body.value, body.expected_revision, body.reason.strip(),
                         expected_assessment_id=body.expected_assessment_id,
-                        expected_source_digest=body.expected_source_digest)
+                        expected_source_digest=body.expected_source_digest,
+                        correction_basis=body.correction_basis,
+                        evidence_url=body.evidence_url)
 
 
 @router.post("/campaign/{campaign_id}/source/{result_id}/restore")

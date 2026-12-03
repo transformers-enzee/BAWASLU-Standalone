@@ -78,15 +78,26 @@ test('V1.3 Start Monitoring requires explicit preview and cannot silently collec
  expect(paid).toEqual([]);
 });
 
-test('campaign editor uses seven fixed sources without legacy filters',async({page})=>{
+test('campaign editor offers seven selectable sources without legacy filters',async({page})=>{
  await page.goto('/social-listening');
  await page.getByRole('button',{name:/create project/i}).click();
  const editor=page.getByRole('form',{name:'Project editor'});
- // Collection sources are backend defaults, not a user-editable platform widget.
+ // All seven sources remain selected by default; explicit selection is now supported.
  await expect(editor.getByLabel('Description')).toBeVisible();
  await expect(editor.getByRole('textbox',{name:'Main keywords'})).toBeVisible();
  await expect(editor.getByText(/Language|End date|Province \(optional|Regency \/ City/)).toHaveCount(0);
- await expect(editor.getByRole('group',{name:/platforms/i})).toHaveCount(0);
+ const platforms=editor.getByRole('group',{name:'Monitoring platforms'});
+ await expect(platforms).toBeVisible();
+ await expect(platforms.getByRole('checkbox')).toHaveCount(7);
+ for(const label of ['TikTok','Instagram','YouTube','Facebook','X','Threads','Online news'])await expect(platforms.getByRole('checkbox',{name:label,exact:true})).toBeChecked();
+ await platforms.getByRole('checkbox',{name:'Instagram',exact:true}).uncheck();
+ await expect(platforms.getByRole('checkbox',{name:'Instagram',exact:true})).not.toBeChecked();
+ await expect(platforms.getByText('6 platform(s) selected',{exact:true})).toBeVisible();
+ for(const box of await platforms.getByRole('checkbox').all())await box.uncheck();
+ await expect(platforms.getByText('Select at least one platform.',{exact:true})).toBeVisible();
+ await expect(editor.getByRole('button',{name:'Save Draft',exact:true})).toBeDisabled();
+ await platforms.getByRole('checkbox',{name:'Instagram',exact:true}).check();
+ await expect(platforms.getByText('1 platform(s) selected',{exact:true})).toBeVisible();
 });
 
 

@@ -135,7 +135,8 @@ test('Dev1: multiple approved aliases, saved-only related feed and stale feed is
  await page.getByRole('button',{name:'Add nickname',exact:true}).click();
  await expect(page.getByRole('button',{name:'Remove nickname New nickname'})).toBeVisible();
  await page.getByRole('button',{name:'Posts about them',exact:true}).click();
- await expect(page.getByText(/No additional Social Listening API credits are used/)).toBeVisible();
+ await expect(page.getByText('Saved mentions reuse captured posts at no additional collection cost.',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Check assessment readiness for this page'})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Review collection cost'})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Confirm paid search'})).toHaveCount(0);
  await page.getByLabel('Publication date').selectOption('7');

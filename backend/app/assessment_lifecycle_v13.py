@@ -82,6 +82,15 @@ class AssessmentStore:
             row=self._latest(c,scope,source)
             return dict(row) if row else None
 
+    def recent_source_ids(self,scope,limit=20):
+        """Internal bounded inventory of distinct historical sources in one scope."""
+        if not isinstance(scope,str) or not scope or type(limit) is not int or not 1<=limit<=20:
+            raise ValueError('Invalid assessment inventory scope or limit')
+        with self.engine.connect() as c:
+            return list(c.execute(text("""SELECT source_id FROM dev1_v13_assessment_runs
+                WHERE scope_id=:s GROUP BY source_id
+                ORDER BY MAX(created_at) DESC, source_id LIMIT :n"""),{'s':scope,'n':limit}).scalars())
+
     def claim(self,scope,source,revision,key,previous_run_id=None):
         if not isinstance(scope,str) or not scope or not isinstance(source,str) or not source:
             raise ValueError('Scope and source required')

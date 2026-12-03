@@ -557,3 +557,20 @@ def test_routine_account_report_timeline_uses_saved_fields_without_inventing_par
         assert activity_publication_timeline([bad],candidate_id='candidate:6')['entries'][0]['reported_location_context'] is None
     bad=deepcopy(p);bad['assessment']['incident_context']['locations'][0]['source_quotes'][0]['quote']='Different quote'
     assert activity_publication_timeline([bad],candidate_id='candidate:6')['entries'][0]['reported_location_context'] is None
+
+
+def test_assessment_inventory_recent_sources_are_distinct_and_scope_bound():
+    from sqlalchemy import create_engine,text
+    from app.assessment_lifecycle_v13 import AssessmentStore
+    engine=create_engine('sqlite:///:memory:')
+    with engine.begin() as conn:
+        conn.execute(text('CREATE TABLE dev1_v13_assessment_runs (scope_id TEXT, source_id TEXT, created_at TEXT)'))
+        for scope,source,date in [('watchlist:6:actor:1','793','2026-12-01'),('watchlist:6:actor:1','4053','2026-12-02'),
+                                  ('watchlist:6:actor:1','793','2026-12-03'),('watchlist:6:actor:2','99','2026-12-04')]:
+            conn.execute(text('INSERT INTO dev1_v13_assessment_runs VALUES (:s,:i,:d)'),{'s':scope,'i':source,'d':date})
+    store=AssessmentStore(engine)
+    assert store.recent_source_ids('watchlist:6:actor:1')==['793','4053']
+    assert store.recent_source_ids('watchlist:6:actor:1',1)==['793']
+    assert store.recent_source_ids('watchlist:6:actor:2')==['99']
+    assert store.recent_source_ids('watchlist:7:actor:1')==[]
+    engine.dispose()

@@ -179,6 +179,41 @@ def independent_assessment_batch_status(db,actor,watchlist_id,data):
             'paid_provider_called':False,'dispatch_authorized':False,'publication_authorized':False}
 
 
+def candidate_assessment_inventory(db,actor,watchlist_id):
+    """Recent saved assessment inventory across both feeds, no paid calls.
+    Current source authorization and exact input compatibility are rechecked;
+    inaccessible historical sources are not disclosed.
+    """
+    import os
+    from .access import has
+    from .watchlist_independent import authorized_candidate
+    from .watchlist_review_v13 import ready,ASSESSMENT
+    from .assessment_lifecycle_v13 import AssessmentStore
+    from .models import SocialListeningResult
+    if not has(actor,'review_ai_suggestions'):raise PermissionError('Assessment permission required')
+    authorized_candidate(db,actor,watchlist_id)
+    model=os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL','').strip()
+    base={'contract':'BAWASLU_DEV1_ASSESSMENT_INVENTORY_V1','paid_provider_called':False,
+          'publication_authorized':False,'complete_candidate_coverage':False,'maximum_recent_sources':20}
+    if not model or not ready(db,'BAWASLU_DEV1_WATCHLIST_ASSESSMENT_READ_ENABLED',[ASSESSMENT]):
+        return {**base,'available':False,'items':[]}
+    scope=f"watchlist:{int(watchlist_id)}:actor:{actor['id']}"
+    store=AssessmentStore(db.get_bind())
+    items=[]
+    for source in store.recent_source_ids(scope):
+        try:
+            status=prepare_independent_watchlist_assessment(db,actor,store,
+                watchlist_id=watchlist_id,result_id=source,model=model)
+        except (PermissionError,ValueError):
+            continue
+        capture=db.get(SocialListeningResult,int(source))
+        if capture is None:continue
+        items.append({'result_id':str(source),'state':status['state'],
+            'reuse_available':status['reuse_available'],'assessment_profile':status['assessment_profile'],
+            'platform':capture.platform,'published_at':capture.published_at,
+            'source_url':capture.canonical_url,'revision':status.get('revision')})
+    return {**base,'available':True,'items':items}
+
 def exact_assessment_approved(grant,expected):
     """One existing exact grant, or a maximum of two explicit pilot grants."""
     if isinstance(grant,dict):return grant==expected

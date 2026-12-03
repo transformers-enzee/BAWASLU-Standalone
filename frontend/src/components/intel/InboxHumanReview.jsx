@@ -822,14 +822,8 @@ export default function InboxHumanReview(){
         {detail&&<div className="space-y-3">
           {!realQaSelected&&<Gate1OperationalRelevance campaignId={campaignId} detail={detail} onSaved={onWorkbenchSaved}/>}
           {realQaSelected&&detail.qa_audit_only?
-            <details className="rounded-lg border border-slate-200 p-3" data-testid="gate1-additional-intelligence-details">
-              <summary className="cursor-pointer text-sm font-semibold text-slate-800">{T('Additional Intelligence Details','Detail Intelijen Tambahan')} <span className="ml-1 text-xs font-normal text-slate-500">{T('(optional)','(opsional)')}</span></summary>
-              <p className="pt-2 text-xs text-slate-500">{T('AI-provided information is available for reference. Open and edit only when a correction or additional detail is needed.','Informasi dari AI tersedia sebagai referensi. Buka dan ubah hanya jika diperlukan koreksi atau informasi tambahan.')}</p>
-              <div className="pt-3">
-                <Gate1OfficerValuesV1880 campaignId={campaignId} detail={detail} labelHistory={history} historyBusy={historyBusy} onLoadHistory={openHistory}
-                  onNext={nextReviewSource} onSaved={onWorkbenchSaved} onPendingChange={updatePendingCorrections}/>
-              </div>
-            </details>:
+            <Gate1OfficerValuesV1880 campaignId={campaignId} detail={detail} labelHistory={history} historyBusy={historyBusy} onLoadHistory={openHistory}
+              onNext={nextReviewSource} onSaved={onWorkbenchSaved} onPendingChange={updatePendingCorrections}/>:
             <div className="intel-card p-3 space-y-3">
               <h3 className="font-semibold text-sm">{T('Intelligence Values','Nilai Intelijen')}</h3>
               {!(realQaSelected&&detail.qa_audit_only)&& (detail.can_review_information?<div className="border-t pt-3 space-y-3" data-testid="gate1-correction-workbench">
@@ -855,22 +849,6 @@ export default function InboxHumanReview(){
                             <Gate1FullWorkbench campaignId={campaignId} detail={detail}
                 onNext={nextReviewSource} onSaved={onWorkbenchSaved}/>
             </div>}
-          <details className="rounded-lg border border-slate-200 p-3 text-sm space-y-2"
-            open={!realQaSelected} data-testid="gate1-extended-assessment-details">
-            <summary className="font-medium text-xs cursor-pointer">{T('Original AI assessment & technical review status',
-              'Penilaian AI asli & status tinjauan teknis')}</summary>
-          <div className="space-y-1 pt-2">
-            <p><strong>{T('Original AI relevance','Relevansi AI asli')}:</strong> {detail.original_ai_relevance||T('Not assessed','Belum dinilai')}</p>
-            <p><strong>{T('Effective relevance','Relevansi efektif')}:</strong> {detail.effective_relevance} ({detail.relevance_basis})</p>
-            <p><strong>{T('AI sentiment','Sentimen AI')}:</strong> {detail.ai_sentiment}</p>
-            <p><strong>{T('Effective sentiment','Sentimen efektif')}:</strong> {detail.effective_sentiment} ({detail.sentiment_basis})</p>
-            <p><strong>{T('Assessment version','Versi penilaian')}:</strong> {detail.assessment_version??T('Not assessed','Belum dinilai')}</p>
-            <p><strong>{T('Last officer review','Tinjauan petugas terakhir')}:</strong> {detail.officer_review_decision||T('Not recorded','Belum tercatat')}</p>
-            <p data-testid="gate1-information-status"><strong>{T('Information QA status','Status QA informasi')}:</strong> {detail.information_review_status} {detail.information_review_stale?'· '+T('Requires revalidation','Perlu validasi ulang'):''}</p>
-            {detail.information_review_reviewer_id&&<p className="text-xs text-slate-600">{T('Reviewer','Pemeriksa')}: {detail.information_review_reviewer_id} · {detail.information_review_at}</p>}
-            {detail.relevance_explanation&&<p className="text-xs text-slate-600">{detail.relevance_explanation}</p>}
-          </div>
-          </details>
           {!realQaSelected&&<details className="intel-card p-3" data-testid="gate1-internal-qa-tools-details">
             <summary className="cursor-pointer text-xs font-semibold">{T('Advanced QA & audit tools','Alat QA & audit lanjutan')}</summary>
             <div className="pt-3 space-y-3">{!realQaSelected&&<div data-testid="gate1-internal-qa-tools" className="border-t pt-3 space-y-2">

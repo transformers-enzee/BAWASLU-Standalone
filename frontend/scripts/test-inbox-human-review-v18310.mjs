@@ -65,18 +65,15 @@ assert.ok(gate1.includes("label==='Source URL'&&value?<a"), 'Source URL in Origi
 assert.ok(!gate1.includes("T('More','Selengkapnya')"), 'Old More label must be removed');
 assert.ok(gate1.includes("T('Open original source','Buka sumber asli')"), 'Case Overview action must be labelled Open original source');
   
-// Election Relevance editor: source context, effective/original values,
-// required correction basis and justification, optional reference, and OK staging.
-assert.ok(officer.includes('data-testid="gate1-relevance-case-content"'), 'Election Relevance editor must show case content');
-assert.ok(officer.includes('data-testid="gate1-relevance-source-link"'), 'Election Relevance editor must link to the original source');
-assert.ok(officer.includes('data-testid="gate1-relevance-effective-value"'), 'Election Relevance editor must expose an effective-value selector');
-assert.ok(officer.includes('data-testid="gate1-relevance-original-value"'), 'Election Relevance editor must show the preserved original value');
-assert.ok(officer.includes('data-testid="gate1-relevance-correction-basis"'), 'Election Relevance correction basis must be explicit');
-assert.ok(officer.includes('data-testid="gate1-officer-justification"'), 'Election Relevance justification must be explicit');
-assert.ok(officer.includes('data-testid="gate1-relevance-supporting-reference"'), 'Election Relevance must offer an optional supporting reference');
-assert.ok(officer.includes("add('relevance',value,{basis:d.basis,fieldReason:d.justification,reference:support})"), 'Election Relevance must stage its correction metadata');
-assert.ok(officer.includes('expected_relevance_revision:detail.relevance_revision'), 'Election Relevance save must use optimistic revision protection');
-assert.ok(officer.includes("saveLabel={T('OK','OK')}"), 'Drawer confirmation action must be labelled OK');
+// Unified Officer Decision owns Election Relevance. Additional Intelligence
+// Details must not expose a second legacy Election Relevance correction editor.
+// Each optional information panel saves directly and independently.
+assert.ok(!officer.includes("row('relevance')"), 'Legacy Election Relevance row must not be rendered in optional details');
+assert.ok(officer.includes('async function stagePanel()'), 'Optional detail panels must use an async direct-save handler');
+assert.ok(officer.includes('saveFullReview(campaignId,detail.result_id,{'), 'Optional detail panels must persist through the full-review API');
+assert.ok(officer.includes("saveLabel={savingDraft?T('Saving…','Menyimpan…'):T('Save changes','Simpan perubahan')}"), 'Optional detail drawer must use a direct Save changes action');
+assert.ok(officer.includes('Changes saved successfully.'), 'Successful per-panel save must be confirmed to the officer');
+assert.ok(!officer.includes('data-testid="gate1-page-draft-actions"'), 'Page-level Save Draft and Save & Next actions must remain removed');
 
 
 

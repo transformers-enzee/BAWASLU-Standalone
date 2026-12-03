@@ -11,13 +11,13 @@ from .project_assessment_v13 import MODEL_ENV,project_scope,current_project_stat
 
 LABELS=('RELEVANT','IRRELEVANT','UNDETERMINED','UNASSESSED')
 
-def inspection_label(state,assessment=None):
+def inspection_label(state,assessment=None,dimension=None):
     if state=='NOT_ASSESSED':return 'UNASSESSED'
     if state!='COMPATIBLE_SAVED_ASSESSMENT' or not isinstance(assessment,dict):return 'UNDETERMINED'
-    relevance=assessment.get('relevance') or {}
+    relevance=(assessment.get('relevance_dimensions') or {}).get(dimension) or {} if dimension else assessment.get('relevance') or {}
     label=relevance.get('label')
     # A prior or unsupported negative is never a conclusive exclusion.
-    if label=='IRRELEVANT' and not (relevance.get('primary',{}).get('label')=='IRRELEVANT' and
+    if label=='IRRELEVANT' and not ((relevance.get('primary') or {}).get('label')=='IRRELEVANT' and
             (relevance.get('verifier') or {}).get('label')=='IRRELEVANT'):
         return 'UNDETERMINED'
     return label if label in LABELS[:3] else 'UNDETERMINED'

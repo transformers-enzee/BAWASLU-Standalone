@@ -173,6 +173,9 @@ def registry_action(db:Session,p,action,data,id=None):
     if action in ('watchlistAssessmentPilotPreview','watchlistAssessmentPilotStart'):
         from .candidate_assessment_runner_v13 import assessment_pilot_action
         return assessment_pilot_action(db,p,id,data,start=action=='watchlistAssessmentPilotStart')
+    if action=='watchlistRelevanceReason':
+        from .watchlist_relevance_inspection_v13 import saved_reason
+        return saved_reason(db,p,id,data)
     if action=='watchlistAssessmentStatus':
         from .candidate_assessment_runner_v13 import independent_assessment_status
         return independent_assessment_status(db,p,id,data)

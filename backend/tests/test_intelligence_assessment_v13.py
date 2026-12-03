@@ -348,3 +348,29 @@ class ReversibleRelevanceTests(unittest.TestCase):
             self.assertFalse(out['publication_authorized'])
             self.assertEqual(out['effective_label'],'IRRELEVANT')
             self.assertEqual(effective_relevance(ai,None)['effective_label'],ai)
+
+
+class RelevanceCorrectionAndWatchlistTests(unittest.TestCase):
+    def test_candidate_dimension_is_independent_and_missing_is_uncertain(self):
+        from app.project_relevance_inspection_v13 import inspection_label
+        positive={'label':'RELEVANT'}
+        negative={'label':'IRRELEVANT'}
+        saved={'relevance':{'label':'RELEVANT'},'relevance_dimensions':{'candidate':{'label':'IRRELEVANT','primary':negative,'verifier':negative}}}
+        self.assertEqual(inspection_label('COMPATIBLE_SAVED_ASSESSMENT',saved,'candidate'),'IRRELEVANT')
+        self.assertEqual(inspection_label('INPUT_CHANGED',saved,'candidate'),'UNDETERMINED')
+        self.assertEqual(inspection_label('COMPATIBLE_SAVED_ASSESSMENT',saved,'electoral'),'UNDETERMINED')
+        saved['relevance_dimensions']['candidate']['verifier']=positive
+        self.assertEqual(inspection_label('COMPATIBLE_SAVED_ASSESSMENT',saved,'candidate'),'UNDETERMINED')
+    def test_correction_stream_is_independent_of_ai_run_and_restore_is_explicit(self):
+        from app.relevance_correction_contract_v13 import correction_event,effective_relevance
+        base=dict(scope_kind='WATCHLIST_RELATED',scope_id=2,source_id=12,actor_id=1,ai_run_id='old',current_revision=0,expected_revision=0,action='MARK_RELEVANT',reason='Correct contextual match.')
+        first=correction_event(**base)
+        self.assertEqual(first['override'],'RELEVANT')
+        self.assertEqual(first['revision'],1)
+        self.assertEqual(effective_relevance('IRRELEVANT',first['override'])['effective_label'],'RELEVANT')
+        with self.assertRaises(ValueError):correction_event(**{**base,'current_revision':1})
+        restored=correction_event(**{**base,'ai_run_id':'new','current_revision':1,'expected_revision':1,'previous_override':'RELEVANT','action':'RESTORE_AI'})
+        self.assertIsNone(restored['override'])
+        self.assertEqual(restored['revision'],2)
+        self.assertTrue(effective_relevance('IRRELEVANT',restored['override'],potential_violation=True)['mandatory_violation_review'])
+        self.assertFalse(restored['publication_authorized'])

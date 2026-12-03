@@ -300,3 +300,79 @@ test('Dev1: mixed assessment readiness permits explicitly partial correlation wi
  await expect(page.getByText('Assessment readiness does not match this page. Refresh and check again.')).toBeVisible();
  await expect(page.getByRole('button',{name:'Preview correlations for assessed captures only'})).toHaveCount(0);
 });
+
+
+test('Dev1: actual local candidate listening lifecycle through browser and backend',async({page,localAdmin})=>{
+ test.skip(process.env.BAWASLU_DEV1_LOCAL_LIFECYCLE_QA!=='YES','Explicit isolated lifecycle fixture required');
+ const name='Disposable Lifecycle Candidate';
+ const headers={Authorization:'Bearer '+localAdmin.token};
+ const calls=[];
+ // Never mock a successful business response: every free action goes to
+ // the real local application. Provider-bearing actions are forbidden.
+ await page.route('**/api/functions/**',async route=>{
+  const body=route.request().postDataJSON();
+  const action=body?.action||'';
+  if(/(?:DiscoverStart|DiscoverPreview|runWatchlistRelatedSearch|requestAccountFetch|AssessmentPilotStart|manualCrawl)/i.test(action))throw new Error('Provider operation forbidden in lifecycle QA: '+action);
+  calls.push(action);
+  return route.continue();
+ });
+ const api=async(action,id,data={})=>{
+  const res=await page.request.post('/api/functions/registry',{headers,data:{action,id,data}});
+  expect(res.ok(),action).toBeTruthy();
+  return res.json();
+ };
+ await page.goto('/watchlist');
+ await page.getByRole('button',{name:/^\+ Add to Watchlist$/}).click();
+ await page.getByLabel('Full name',{exact:true}).fill(name);
+ await page.getByLabel('Other names or nicknames').fill('Disposable Original Alias');
+ await page.getByRole('button',{name:'Add nickname',exact:true}).click();
+ await page.getByRole('button',{name:'Save and open profile',exact:true}).click();
+ await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
+ const id=new URL(page.url()).searchParams.get('person');
+ expect(id).toBeTruthy();
+ await page.getByRole('button',{name:'Open Candidate Listening',exact:true}).click();
+ const panel=page.getByRole('region',{name:'Candidate Listening'});
+ await panel.getByRole('button',{name:'Set up Candidate Listening',exact:true}).click();
+ await panel.getByRole('checkbox',{name:'Instagram',exact:true}).click();
+ await panel.getByRole('button',{name:'Refresh plan preview',exact:true}).click();
+ await expect(panel.getByTestId('candidate-plan-confirmation')).toHaveAttribute('data-confirmed','true');
+ page.once('dialog',d=>d.accept());
+ await panel.getByRole('button',{name:'Create reviewed listening plan',exact:true}).click();
+ await expect(panel.getByText('Ready to collect',{exact:true})).toBeVisible();
+ const created=await api('candidateProjectStatus',id);
+ expect(created.state).toBe('READY');
+ expect(created.project.keywords).toEqual([name,'Disposable Original Alias']);
+ expect(created.project.platforms).toEqual(['instagram']);
+ const cid=created.project.id;
+ await page.getByRole('button',{name:'Monitoring Settings',exact:true}).click();
+ await page.getByLabel('Other names or nicknames').fill('Disposable New Alias');
+ await page.getByRole('button',{name:'Add nickname',exact:true}).click();
+ await page.getByRole('button',{name:'Save settings',exact:true}).click();
+ await expect(page.getByText('Monitoring settings saved.',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Posts about them',exact:true}).click();
+ await expect(panel.getByText('Keywords need synchronization',{exact:true})).toBeVisible();
+ await panel.getByRole('button',{name:'Synchronize keywords',exact:true}).click();
+ await expect(panel.getByText('Ready to collect',{exact:true})).toBeVisible();
+ const synced=await api('candidateProjectStatus',id);
+ expect(synced.project.id).toBe(cid);
+ expect(synced.project.revision).toBeGreaterThan(created.project.revision);
+ expect(synced.project.keywords).toEqual([name,'Disposable Original Alias','Disposable New Alias']);
+ await panel.getByText('Collection management',{exact:true}).click();
+ page.once('dialog',d=>d.accept());
+ await panel.getByRole('button',{name:'Pause Candidate Listening',exact:true}).click();
+ await expect(panel.getByText('Paused',{exact:true})).toBeVisible();
+ expect((await api('candidateProjectStatus',id)).state).toBe('PAUSED');
+ page.once('dialog',d=>d.accept());
+ await panel.getByRole('button',{name:'Resume Candidate Listening',exact:true}).click();
+ await expect(panel.getByText('Ready to collect',{exact:true})).toBeVisible();
+ expect((await api('candidateProjectStatus',id)).project.id).toBe(cid);
+ page.once('dialog',d=>d.accept(synced.project.name));
+ await panel.getByRole('button',{name:'Remove listening plan',exact:true}).click();
+ await expect(panel.getByText('Not set up',{exact:true})).toBeVisible();
+ expect((await api('candidateProjectStatus',id)).state).toBe('NOT_LINKED');
+ expect(calls).toContain('createCandidateProject');
+ expect(calls).toContain('syncCandidateProject');
+ expect(calls).toContain('pauseCandidateProject');
+ expect(calls).toContain('resumeCandidateProject');
+ expect(calls).toContain('retireCandidateProject');
+});

@@ -624,4 +624,41 @@ class PostgreSQLActivationProof(unittest.TestCase):
             worker.run_due_cycle(approved_only=True)
             self.assertEqual(len(calls),2,'Revoked policy must not dispatch')
 
+    def test_09_scoped_changed_capture_and_assessment_link_integrity(self):
+        """Actual write-side path on disposable PostgreSQL, no provider calls."""
+        from app.models import SocialListeningRun,SocialListeningResult,CampaignRun,CampaignEvidence,EvidenceAssessment
+        from app.prism_discover import store
+        with Session(self.engine) as db,patch.dict(os.environ,{'OPENAI_API_KEY':'','SOCIALCRAWL_API_KEY':''}),patch('app.prism_discover.call',side_effect=AssertionError('Provider forbidden')):
+            body='Scoped fixture monitoring public activity'
+            raw={'id':'d13-pg-scope-proof','platform':'instagram','url':'https://instagram.com/p/d13-pg-scope-proof',
+                 'text':body,'published_at':'2026-11-01T00:00:00Z','author':{'username':'d13_fixture'}}
+            def setup(province):
+                campaign=MonitoringCampaign(name='D13 provenance '+(province or 'National'),province=province,
+                    primary_keywords_json='["Scoped fixture"]',platforms_json='["instagram"]',created_by='1',status='DRAFT')
+                db.add(campaign);db.flush()
+                run=SocialListeningRun(provider='SOCIALCRAWL_PRISM',status='COMPLETED',
+                    query_json=json.dumps({'province':province,'regency_city':'','campaign_id':campaign.id}))
+                db.add(run);db.flush()
+                db.add(CampaignRun(campaign_id=campaign.id,social_listening_run_id=run.id))
+                db.commit();return campaign,run
+            national,nr=setup('')
+            regional,rr=setup('Jawa Barat')
+            self.assertEqual(store(db,nr,national,[raw],full_assessment=True),1)
+            self.assertEqual(store(db,rr,regional,[raw,raw],full_assessment=True),1)
+            a=db.query(SocialListeningResult).filter_by(run_id=nr.id).one()
+            b=db.query(SocialListeningResult).filter_by(run_id=rr.id).one()
+            self.assertNotEqual(a.id,b.id)
+            human=db.query(EvidenceAssessment).filter_by(campaign_id=regional.id,result_id=b.id).one()
+            human.model_version='HUMAN';human.sentiment='NEUTRAL';db.commit()
+            changed={**raw,'text':body+' Updated content.'}
+            self.assertEqual(store(db,rr,regional,[changed,changed],full_assessment=True),1)
+            self.assertEqual(store(db,rr,regional,[changed],full_assessment=True),1)
+            db.refresh(human);self.assertEqual(human.model_version,'HUMAN')
+            self.assertEqual(human.sentiment,'NEUTRAL')
+            self.assertEqual(b.text_content,body)
+            rows=db.query(SocialListeningResult).filter_by(provider_result_id=raw['id']).all()
+            self.assertEqual(len(rows),3)
+            self.assertEqual(db.query(CampaignEvidence).filter_by(campaign_id=national.id).count(),1)
+            self.assertEqual(db.query(CampaignEvidence).filter_by(campaign_id=regional.id).count(),2)
+
 if __name__=='__main__':unittest.main()

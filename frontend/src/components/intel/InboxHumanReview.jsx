@@ -65,7 +65,7 @@ export default function InboxHumanReview(){
   const [actionBusy,setActionBusy]=useState(false);
   const [rationale,setRationale]=useState('');
   const [correctionField,setCorrectionField]=useState('relevance');
-  const [correctionValue,setCorrectionValue]=useState('RELEVANT');
+  const [correctionValue,setCorrectionValue]=useState('NEUTRAL');
   const [reviewDecision,setReviewDecision]=useState('NEEDS_REVIEW');
   const [history,setHistory]=useState(null);
   const [historyBusy,setHistoryBusy]=useState(false);
@@ -178,14 +178,15 @@ export default function InboxHumanReview(){
   }
   // The Gate 1 endpoint retains the versioned EvidenceAssessment model of
   // campaignAssessmentCorrection, but has its own pilot and optimistic-lock gate.
-  async function correct(){
+  async function correct(fieldOverride=null){
+    const targetField=fieldOverride||correctionField;
     if(!detail?.can_correct_relevance||actionBusy||rationale.trim().length<10)return;
     if(!window.confirm(T('Save this field correction and append an audit event?','Simpan koreksi bidang ini beserta jejak audit?')))return;
     setActionBusy(true);setError('');setSuccess('');
     try{
-      const expected_revision=correctionField==='relevance'?detail.relevance_revision:detail.sentiment_revision;
+      const expected_revision=targetField==='relevance'?detail.relevance_revision:detail.sentiment_revision;
       await base44.inboxHumanReview.correct(campaignId,detail.result_id,{
-        field:correctionField,value:correctionValue,expected_revision,
+        field:targetField,value:correctionValue,expected_revision,
         expected_assessment_id:detail.assessment_id,
         expected_source_digest:detail.source_integrity_digest,reason:rationale.trim()
       });
@@ -697,7 +698,7 @@ export default function InboxHumanReview(){
                   {['POSITIVE','NEUTRAL','NEGATIVE'].map(v=><option value={v} key={v}>{v}</option>)}
                 </select>
               </label>
-              <button type="button" data-testid="gate1-save-sentiment-correction" className="intel-ghost text-xs self-end" onClick={()=>{setCorrectionField('sentiment');correct()}} disabled={actionBusy||rationale.trim().length<10}>{T('Save audited sentiment correction','Simpan koreksi sentimen yang diaudit')}</button>
+              <button type="button" data-testid="gate1-save-sentiment-correction" className="intel-ghost text-xs self-end" onClick={()=>correct('sentiment')} disabled={actionBusy||rationale.trim().length<10}>{T('Save audited sentiment correction','Simpan koreksi sentimen yang diaudit')}</button>
             </div>}
             <label className="text-xs font-semibold">{T('Information review decision','Keputusan tinjauan informasi')}
               <select data-testid="gate1-review-decision" className="intel-input w-full mt-1" value={reviewDecision} onChange={e=>setReviewDecision(e.target.value)}>

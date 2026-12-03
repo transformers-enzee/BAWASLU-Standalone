@@ -226,6 +226,10 @@ def registry_action(db:Session,p,action,data,id=None):
         from .models import WatchlistAccountSync
         sync=db.get(WatchlistAccountSync,account.id)
         from .watchlist_coverage_v13 import blocked_collection_reason
+        from .watchlist_auto import provider_attribution_hold
+        hold=provider_attribution_hold(db,account,sync,int(campaign_id) if campaign_id else None)
+        if hold:
+            return {'status':'BLOCKED','account_id':str(account.id),'reason':hold['reason'],'paid_provider_called':False}
         recovery_id=payload.get('recovery_run_id')
         if recovery_id is not None:
             from .watchlist_auto import recovery_plan_for

@@ -158,8 +158,40 @@ def ensure_rows(db,approved_only=False):
         ensure_sync_row(db,account.id)
     db.commit()
 
-def continuation_for(db,account,state,campaign_id=None):
+def provider_attribution_hold(db,account,state,campaign_id=None):
+    """Hold repeated fully conflicting feeds; never consume the saved cursor.
+    Derive from immutable receipts so already-affected accounts need no migration.
+    Only consecutive exact-scope, settled runs count; missing evidence is not proof.
+    """
     if not state or state.state!='RECOVERY_REQUIRED':return None
+    p,h=identity(account)
+    if not h:return None
+    rows=db.query(SocialListeningRun).filter(
+        SocialListeningRun.executed_by=='watchlist-auto',
+        SocialListeningRun.query_json.contains('"account_id": '+str(account.id)+',')
+    ).order_by(SocialListeningRun.id.desc()).limit(2).all()
+    if len(rows)!=2:return None
+    for run in rows:
+        if run.status!='PARTIAL' or run.credits_used is None or run.result_count!=0:return None
+        try:q=json.loads(run.query_json or '{}')
+        except (TypeError,ValueError):return None
+        if not isinstance(q,dict):return None
+        if (str(q.get('account_id'))!=str(account.id) or str(q.get('watchlist_id'))!=str(account.watchlist_id)
+            or q.get('platform')!=p or q.get('handle')!=h or q.get('campaign_id')!=campaign_id
+            or q.get('province')!=(account.province or '') or q.get('regency_city')!=(account.regency_city or '')):return None
+        progress=q.get('watchlist_collection_progress')
+        if not isinstance(progress,dict) or progress.get('provider_outcome_uncertain') or progress.get('attribution_gap') is not True:return None
+        if progress.get('previous_checkpoint','')!=(state.last_post_id or ''):return None
+        count=progress.get('returned_items')
+        reasons=progress.get('attribution_reasons')
+        if type(count) is not int or count<=0 or progress.get('skipped_attribution')!=count or not isinstance(reasons,dict):return None
+        conflicts=[reasons.get(k,0) for k in ('AUTHOR_HANDLE_CONFLICT','AUTHOR_ID_CONFLICT','AUTHOR_ID_FIELDS_CONFLICT')]
+        if any(type(n) is not int or n<0 for n in conflicts) or sum(conflicts)!=count:return None
+    return {'code':'REPEATED_PROVIDER_AUTHOR_CONFLICT','run_id':str(rows[0].id),
+            'reason':'Two consecutive collections returned only conflicting authors. Provider investigation is required before another paid collection.'}
+
+def continuation_for(db,account,state,campaign_id=None):
+    if not state or state.state!='RECOVERY_REQUIRED' or provider_attribution_hold(db,account,state,campaign_id):return None
     p,h=identity(account)
     if not h:return None
     run=db.query(SocialListeningRun).filter(
@@ -178,7 +210,7 @@ def restart_for(db,account,state,campaign_id=None):
     """Explicit fresh check after a settled terminal attribution gap.
     Keep the previous receipt and checkpoint; never restart uncertain spend.
     """
-    if not state or state.state!='RECOVERY_REQUIRED' or campaign_id is not None:return None
+    if not state or state.state!='RECOVERY_REQUIRED' or campaign_id is not None or provider_attribution_hold(db,account,state,campaign_id):return None
     p,h=identity(account)
     if not h or continuation_for(db,account,state,campaign_id):return None
     run=db.query(SocialListeningRun).filter(
@@ -251,6 +283,7 @@ def status_for(db,watchlist_id,actor=None):
         'accounts':[{
         'account_id':str(a.id),'platform':a.platform,'handle':a.handle,
         'latest_collection':collection_receipt(db,a,watch),
+        'provider_attribution_hold':provider_attribution_hold(db,a,rows.get(a.id)),
         'recurring_authorized':bool(interval is not None and (authorized_ids is None or str(a.id) in authorized_ids)),
         'official_account_verified':False,
         'continuation_run_id':str(plan['run_id']) if (plan:=continuation_for(db,a,rows.get(a.id))) else None,

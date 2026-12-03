@@ -470,3 +470,44 @@ def test_native_instagram_diagnostic_reports_author_conflicts_without_raw_identi
     assert result['cursor_present'] is True
     output=json.dumps(result)
     assert 'other_fixture_author' not in output and 'secret-fixture-cursor' not in output
+
+
+def test_repeated_full_author_conflicts_hold_paid_recovery(monkeypatch):
+    from datetime import datetime,timedelta
+    from app.watchlist_auto import restart_for,continuation_for,status_for
+    monkeypatch.setenv('SOCIALCRAWL_API_KEY','offline-test-only')
+    monkeypatch.setenv('BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET','20')
+    db=SessionLocal();actor,watch,campaign,account=setup(db)
+    state=db.get(WatchlistAccountSync,account.id)
+    state.last_post_id='retained-checkpoint';db.commit()
+    initial=envelope('other')
+    initial['data']['results'][0]['posts']['pagination']={'has_more':False,'stopped_at':'known_id'}
+    assert sync_account(account.id,client=lambda _:initial,manual=True)['status']=='PARTIAL'
+    db.expire_all();state=db.get(WatchlistAccountSync,account.id)
+    state.last_checked_at=datetime.utcnow()-timedelta(minutes=20);db.commit()
+    plan=restart_for(db,account,state);assert plan
+    args={'account_id':str(account.id),'recovery_run_id':str(plan['run_id']),'confirmed':True,'restart_after_review':True}
+    request=registry_action(db,actor,'requestAccountFetch',args,str(watch.id))
+    assert request['status']=='QUEUED'
+    again=envelope('other')
+    post=again['data']['results'][0]['posts']
+    post.pop('pagination')
+    post.update(endpoint='/v1/instagram/profile/posts',has_more=True,next_cursor='sc.provider-conflict')
+    result=sync_account(account.id,client=lambda _:again,manual=True,recovery_run_id=plan['run_id'],dispatch_context=request['dispatch_context'])
+    assert result['status']=='PARTIAL' and result['new_posts']==0
+    db.expire_all()
+    state=db.get(WatchlistAccountSync,account.id)
+    receipt=status_for(db,watch.id,actor=actor)['accounts'][0]
+    assert receipt['provider_attribution_hold']['code']=='REPEATED_PROVIDER_AUTHOR_CONFLICT'
+    assert receipt['continuation_run_id'] is None and receipt['restart_run_id'] is None
+    assert state.last_post_id=='retained-checkpoint'
+    assert continuation_for(db,account,state) is None and restart_for(db,account,state) is None
+    last=receipt['latest_collection']['run_id']
+    blocked=registry_action(db,actor,'requestAccountFetch',{'account_id':str(account.id),'recovery_run_id':last,'confirmed':True},str(watch.id))
+    assert blocked['status']=='BLOCKED' and blocked['paid_provider_called'] is False
+    def forbidden(_):raise AssertionError('Repeated conflict must not spend credits')
+    assert sync_account(account.id,client=forbidden,manual=True,recovery_run_id=last)['status']=='SKIPPED'
+    assert db.query(SocialListeningRun).count()==2
+    assert db.query(WatchlistAccountEvidence).count()==0
+    assert 'sc.provider-conflict' not in json.dumps(receipt)
+    db.close()

@@ -350,9 +350,18 @@ export default function InboxHumanReview(){
   const informationCompleteness=!detail?'—':!projection?'Not assessed':
     projection.classification_status==='UNDETERMINED'||projection.violation_screening==='UNDETERMINED'||
     (projection.review_reasons||[]).length>0?'Needs review':'Complete';
-  const sourceLines=sourceText.split(/\r?\n/).filter(Boolean);
+  const sourceLines=sourceText.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
   const sourceHeading=sourceLines[0]||T('Original source content','Konten sumber asli');
-  const sourceBody=sourceLines.length>1?sourceLines.slice(1).join(' '):sourceText;
+  const normalizeSourceLine=value=>String(value||'').trim().replace(/\/+$/,'').toLocaleLowerCase();
+  const sourceHeadingKey=normalizeSourceLine(sourceHeading);
+  const sourceUrlKey=normalizeSourceLine(sourceUrl);
+  const sourceBodyLines=sourceLines.slice(1).filter(line=>{
+    const key=normalizeSourceLine(line);
+    const lineUrl=originalLink(line);
+    return key&&key!==sourceHeadingKey&&key!==sourceUrlKey&&
+      !(lineUrl&&normalizeSourceLine(lineUrl)===sourceUrlKey);
+  });
+  const sourceBody=sourceBodyLines.join('\n').trim();
   return <div className="space-y-4" data-testid="inbox-human-gate1">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
@@ -574,18 +583,16 @@ export default function InboxHumanReview(){
             <div className="flex h-full min-h-[320px] flex-col rounded-lg border border-slate-200 p-3" data-testid="gate1-original-evidence-card">
               <h4 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><FileText className="h-4 w-4 text-slate-600"/>{T('Original Evidence','Bukti Asli')}</h4>
               <p className="mt-3 text-sm font-semibold leading-5 text-slate-900">{sourceHeading}</p>
-              <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-5 text-slate-600">
-                {sourceBody?sourceBody.slice(0,520):T('No original text was saved for this source.','Tidak ada teks asli yang tersimpan untuk sumber ini.')}
-                {sourceBody.length>520?'…':''}
-              </p>
+              {sourceBody&&<p className="mt-2 whitespace-pre-wrap break-words text-xs leading-5 text-slate-600">
+                {sourceBody.slice(0,520)}{sourceBody.length>520?'…':''}
+              </p>}
+              {!sourceBody&&!sourceHeading&&<p className="mt-2 text-xs text-slate-500">{T('No original text was saved for this source.','Tidak ada teks asli yang tersimpan untuk sumber ini.')}</p>}
               {detail.content_truncated&&<p className="mt-1 text-[10px] text-amber-800">{T('The saved excerpt is truncated. Open the original source to inspect the full content.','Cuplikan tersimpan terpotong. Buka sumber asli untuk memeriksa konten lengkap.')}</p>}
-              <div className="mt-auto border-t border-slate-100 pt-3 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  {sourceUrl?<a target="_blank" rel="noopener noreferrer" className="inline-flex min-w-0 items-center gap-1 text-xs font-semibold text-[#801b24] underline" href={sourceUrl}>
-                    <span className="truncate">{T('Open original source','Buka sumber asli')}</span><ExternalLink className="h-3 w-3 shrink-0"/>
-                  </a>:<span className="text-[10px] text-slate-500">{T('Original source link not recorded','Tautan sumber asli belum tercatat')}</span>}
-                  <span className="text-[10px] text-slate-400">{detail.author_name||T('Unknown author','Penulis tidak diketahui')}</span>
-                </div>
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-100 pt-2">
+                {sourceUrl?<a target="_blank" rel="noopener noreferrer" className="inline-flex min-w-0 items-center gap-1 text-xs font-semibold text-[#801b24] underline" href={sourceUrl}>
+                  <span>{T('Open original source','Buka sumber asli')}</span><ExternalLink className="h-3 w-3 shrink-0"/>
+                </a>:<span className="text-[10px] text-slate-500">{T('Original source link not recorded','Tautan sumber asli belum tercatat')}</span>}
+                <span className="text-[10px] text-slate-400">{detail.author_name||T('Unknown author','Penulis tidak diketahui')}</span>
                 <button type="button" className="text-xs font-semibold text-[#801b24] underline underline-offset-2"
                   data-testid="gate1-original-evidence-more" onClick={()=>openSourceDetails('evidence')}>{T('More','Selengkapnya')}</button>
               </div>

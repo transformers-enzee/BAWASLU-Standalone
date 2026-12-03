@@ -687,17 +687,14 @@ export default function InboxHumanReview(){
           {officerDecisionLoading?<p role="status" className="text-xs text-slate-500">{T('Loading previous officer decision…','Memuat keputusan petugas sebelumnya…')}</p>:<>
             <fieldset className="space-y-2">
               <legend className="text-xs font-semibold text-slate-800">{T('1. Is this information relevant to the election?','1. Apakah informasi ini relevan dengan pemilu?')}</legend>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {[
-                  ['RELEVANT',T('Relevant','Relevan')],
-                  ['NOT_RELEVANT',T('Not Relevant','Tidak Relevan')],
-                  ['UNCERTAIN',T('Uncertain','Belum Pasti')],
-                  ['INSUFFICIENT_INFORMATION',T('Insufficient Information','Informasi Tidak Cukup')]
-                ].map(([value,label])=><label key={value} className={'flex cursor-pointer items-center gap-2 rounded-lg border p-3 text-xs '+(officerRelevance===value?'border-[#801b24] bg-[#fff5f5]':'border-slate-200')}>
-                  <input type="radio" name="officer-election-relevance" value={value} checked={officerRelevance===value} onChange={()=>{setOfficerRelevance(value);if(value!=='RELEVANT')setOfficerViolation('');}}/>
-                  {label}
-                </label>)}
-              </div>
+              <select data-testid="gate1-officer-election-relevance" aria-label={T('Election relevance decision','Keputusan relevansi pemilu')} className="intel-input mt-1 w-full"
+                value={officerRelevance} onChange={e=>{setOfficerRelevance(e.target.value);if(e.target.value!=='RELEVANT')setOfficerViolation('');}}>
+                <option value="">{T('Select election relevance…','Pilih relevansi pemilu…')}</option>
+                <option value="RELEVANT">{T('Relevant','Relevan')}</option>
+                <option value="NOT_RELEVANT">{T('Not Relevant','Tidak Relevan')}</option>
+                <option value="UNCERTAIN">{T('Uncertain','Belum Pasti')}</option>
+                <option value="INSUFFICIENT_INFORMATION">{T('Insufficient Information','Informasi Tidak Cukup')}</option>
+              </select>
               {['NOT_RELEVANT','UNCERTAIN','INSUFFICIENT_INFORMATION'].includes(officerRelevance)&&
                 <label className="block text-xs font-semibold">{T('Decision rationale (required, at least 10 characters)','Alasan keputusan (wajib, minimal 10 karakter)')}
                   <textarea className="intel-input mt-1 w-full" rows={2} maxLength={1500} value={relevanceRationale} onChange={e=>setRelevanceRationale(e.target.value)} placeholder={T('Explain why relevance cannot be confirmed or why the case is outside election scope…','Jelaskan mengapa relevansi belum dapat dipastikan atau kasus berada di luar lingkup pemilu…')}/>
@@ -705,16 +702,13 @@ export default function InboxHumanReview(){
             </fieldset>
             {officerRelevance==='RELEVANT'&&<fieldset className="space-y-2 border-t border-slate-100 pt-3">
               <legend className="text-xs font-semibold text-slate-800">{T('2. Does this case indicate a potential electoral violation?','2. Apakah kasus ini menunjukkan indikasi potensi pelanggaran pemilu?')}</legend>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {[
-                  ['NON_VIOLATION',T('Non-Violation','Bukan Pelanggaran')],
-                  ['POTENTIAL_VIOLATION',T('Potential Violation','Potensi Pelanggaran')],
-                  ['INSUFFICIENT_INFORMATION',T('Insufficient Information','Informasi Tidak Cukup')]
-                ].map(([value,label])=><label key={value} className={'flex cursor-pointer items-center gap-2 rounded-lg border p-3 text-xs '+(officerViolation===value?'border-[#801b24] bg-[#fff5f5]':'border-slate-200')}>
-                  <input type="radio" name="officer-violation-assessment" value={value} checked={officerViolation===value} onChange={()=>setOfficerViolation(value)}/>
-                  {label}
-                </label>)}
-              </div>
+              <select data-testid="gate1-officer-violation-assessment" aria-label={T('Violation assessment decision','Keputusan penilaian pelanggaran')} className="intel-input mt-1 w-full"
+                value={officerViolation} onChange={e=>setOfficerViolation(e.target.value)}>
+                <option value="">{T('Select violation assessment…','Pilih penilaian pelanggaran…')}</option>
+                <option value="NON_VIOLATION">{T('Non-Violation','Bukan Pelanggaran')}</option>
+                <option value="POTENTIAL_VIOLATION">{T('Potential Violation','Potensi Pelanggaran')}</option>
+                <option value="INSUFFICIENT_INFORMATION">{T('Insufficient Information','Informasi Tidak Cukup')}</option>
+              </select>
               {['POTENTIAL_VIOLATION','INSUFFICIENT_INFORMATION'].includes(officerViolation)&&
                 <label className="block text-xs font-semibold">{T('Decision rationale (required, at least 10 characters)','Alasan keputusan (wajib, minimal 10 karakter)')}
                   <textarea className="intel-input mt-1 w-full" rows={2} maxLength={1500} value={violationRationale} onChange={e=>setViolationRationale(e.target.value)} placeholder={T('Explain the preliminary signal or what evidence is still missing…','Jelaskan indikasi awal atau bukti apa yang masih diperlukan…')}/>

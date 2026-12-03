@@ -54,6 +54,12 @@ for(const marker of [
   'POTENTIAL_VIOLATION',
   "detail.can_review_information",
   "detail.can_correct_relevance",
-  "QA only: saved decisions are audited"
+  "QA only: saved decisions are audited",
+  "gate1-officer-election-relevance",
+  "gate1-officer-violation-assessment",
+  "Select election relevance…",
+  "Select violation assessment…"
 ])assert.ok(inbox.includes(marker),`Unified officer decision UI missing ${marker}`);
-console.log('PASS unified officer decision UI: staged state, conditional second decision, rationale and QA safeguards');
+assert.ok(!inbox.includes('name="officer-election-relevance"'));
+assert.ok(!inbox.includes('name="officer-violation-assessment"'));
+console.log('PASS unified officer decision UI: dropdowns, conditional second decision, rationale and QA safeguards');

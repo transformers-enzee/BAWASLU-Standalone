@@ -7,10 +7,27 @@ export default function Dev1SavedAssessmentWorkbench({fixedKind=null,fixedScope=
  const compact=Boolean(fixedKind&&fixedScope);
  const [kind,setKind]=useState(fixedKind||'project'),[projects,setProjects]=useState([]),[people,setPeople]=useState([]),[scope,setScope]=useState(fixedScope?String(fixedScope):''),[raw,setRaw]=useState(''),[result,setResult]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [catalog,setCatalog]=useState(null),[catalogError,setCatalogError]=useState(''),[relation,setRelation]=useState(fixedRelation||'OWN_POST'),[page,setPage]=useState(1),[cursor,setCursor]=useState(0),[saved,setSaved]=useState(null),[enrolled,setEnrolled]=useState('');
+ const [submitted,setSubmitted]=useState(null),[progress,setProgress]=useState(null),[pollError,setPollError]=useState(''),[refreshProgress,setRefreshProgress]=useState(0);
  const ids=raw.trim().split(/[\s,]+/).filter(Boolean),validIds=ids.length>0&&ids.length<=(compact||kind==='project'?20:1)&&ids.every(x=>/^[1-9][0-9]{0,9}$/.test(x)&&Number(x)<=2147483647)&&new Set(ids).size===ids.length;
  useEffect(()=>{if(compact)return;let active=true;Promise.allSettled([base44.functions.invoke('socialListening',{action:'listCampaigns',data:{}}),registry('list',{})]).then(([p,w])=>{if(!active)return;if(p.status==='fulfilled')setProjects(p.value.data.campaigns||[]);if(w.status==='fulfilled')setPeople((w.value.items||[]).filter(x=>x.type==='Candidate'));});return()=>{active=false}},[]);
- function reset(){setResult(null);setSaved(null);setError('');setNotice('');setEnrolled('')}
+ function reset(){setSubmitted(null);setProgress(null);setPollError('');setResult(null);setSaved(null);setError('');setNotice('');setEnrolled('')}
  useEffect(()=>{let active=true;setCatalog(null);setCatalogError('');if(!scope)return;const request=kind==='project'?base44.functions.invoke('socialListening',{action:'campaignCentralAssessmentReadiness',id:scope,data:{sample_catalog:true,after_link_id:cursor}}).then(r=>r.data):registry('independentWatchlistFeed',{page,page_size:20,relation,related_lookback_days:null},scope);request.then(r=>{if(!active)return;if(kind==='project'){if(String(r.campaign_id)!==scope||r.available!==true)throw Error('Project sample catalog unavailable');setCatalog(r)}else{if(String(r.watchlist_id)!==scope||Number(r.page)!==page||r.relation!==relation||!Array.isArray(r.posts)||r.posts.some(x=>x.relation!==relation))throw Error('Candidate sample response did not match');setCatalog({items:r.posts.map(x=>({result_id:String(x.id),platform:x.platform,published_at:x.published_at,excerpt:(x.text||'').slice(0,500),queue_state:'SAVED_EVIDENCE'})),next_page:page*20<r.total})}}).catch(e=>{if(active)setCatalogError(msg(e))});return()=>{active=false}},[kind,scope,relation,page,cursor]);
+ useEffect(()=>{
+  if(!compact||!submitted)return;
+  let active=true,timer,checks=0;
+  async function poll(){
+   try{
+    const data={manual_batch:true,status_only:true,result_ids:submitted.ids,relation};
+    const r=kind==='project'?(await base44.functions.invoke('socialListening',{action:'campaignCentralAssessmentReadiness',id:scope,data})).data:await registry('watchlistAssessmentPilotPreview',data,scope);
+    if(!active)return;
+    if(r.state!=='MANUAL_BATCH_STATUS'||String(r.scope_id)!==scope||JSON.stringify(r.selected_result_ids)!==JSON.stringify(submitted.ids))throw Error('Saved status unavailable or selection changed');
+    setProgress(r);setPollError('');
+    if(r.items.every(x=>x.reuse_available)||r.items.some(x=>x.receipt_state==='HELD'||x.state==='QUALITY_REVIEW_REQUIRED'))return;
+   }catch(e){if(active)setPollError(msg(e))}
+   if(active&&++checks<60)timer=setTimeout(poll,5000);
+  }
+  poll();return()=>{active=false;clearTimeout(timer)};
+ },[compact,submitted,refreshProgress,kind,scope,relation]);
  function chooseCapture(value){const id=String(value);reset();setRaw(!compact&&kind==='watchlist'?id:ids.includes(id)?ids.filter(x=>x!==id).join(', '):ids.length<20?[...ids,id].join(', '):raw)}
  async function enroll(){if(kind!=='project'||!catalog?.can_enroll_selected||!validIds||busy||!window.confirm('Enroll these exact saved posts into the held development queue? No paid requests.'))return;setBusy(true);reset();try{const r=(await base44.functions.invoke('socialListening',{action:'campaignCentralAssessmentReadiness',id:scope,data:{enroll_selected:true,result_ids:ids,confirmed:true}})).data;setEnrolled(r.created_pending_jobs+' new pending entries created. Inspect the selected sample next.')}catch(e){setError(msg(e))}finally{setBusy(false)}}
  async function inspectSaved(){if(kind!=='project'||!validIds||busy)return;setBusy(true);reset();try{setSaved((await base44.functions.invoke('socialListening',{action:'campaignCentralAssessmentReadiness',id:scope,data:{saved_advisory:true,result_ids:ids}})).data)}catch(e){setError(msg(e))}finally{setBusy(false)}}
@@ -24,7 +41,7 @@ export default function Dev1SavedAssessmentWorkbench({fixedKind=null,fixedScope=
  async function run(){
   if(!allowed||busy||!validIds||!window.confirm('Run this exact approved sample? Up to '+maximum+' AI requests. No automatic publication.'))return;
   setBusy(true);setError('');setNotice('');
-  try{const batch={manual_batch:true,result_ids:ids,relation,approval_request:result.approval_request,max_requests:maximum,confirmed:true};const r=kind==='project'?(await base44.functions.invoke('socialListening',{action:'campaignCentralAssessmentStart',id:scope,data:compact?batch:{result_ids:ids,limit:ids.length,approval_request:result.approval_request,max_requests:maximum,confirmed:true}})).data:await registry('watchlistAssessmentPilotStart',compact?batch:{result_id:ids[0],approval_request:result.approval_request,confirmed:true},scope);if(!['DISPATCH_ACCEPTED','QUEUED'].includes(r.state))throw Error('Dispatch not confirmed. Inspect saved status before another request.');setNotice('Assessment submitted. Inspect this same sample again to read saved results. Do not repeat an uncertain request.');setResult(null);onSubmitted?.()}
+  try{const batch={manual_batch:true,result_ids:ids,relation,approval_request:result.approval_request,max_requests:maximum,confirmed:true};const r=kind==='project'?(await base44.functions.invoke('socialListening',{action:'campaignCentralAssessmentStart',id:scope,data:compact?batch:{result_ids:ids,limit:ids.length,approval_request:result.approval_request,max_requests:maximum,confirmed:true}})).data:await registry('watchlistAssessmentPilotStart',compact?batch:{result_id:ids[0],approval_request:result.approval_request,confirmed:true},scope);if(!['DISPATCH_ACCEPTED','QUEUED'].includes(r.state))throw Error('Dispatch not confirmed. Inspect saved status before another request.');setNotice(compact?'Assessment submitted. Saved receipts update below; do not repeat an uncertain request.':'Assessment submitted. Inspect this same sample again to read saved results. Do not repeat an uncertain request.');if(compact)setSubmitted({ids:[...ids]});setResult(null);onSubmitted?.()}
   catch(e){setError(msg(e));setResult(null)}finally{setBusy(false)}
  }
  return <section className="rounded-xl border bg-white p-4 space-y-3" aria-label="Saved evidence assessment workbench" data-testid="dev1-saved-assessment-workbench" data-i18n-exempt="true">
@@ -44,6 +61,17 @@ export default function Dev1SavedAssessmentWorkbench({fixedKind=null,fixedScope=
   {saved&&<details open><summary>Saved advisory results — not published</summary><pre className="max-h-96 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(saved.items||[],null,2)}</pre></details>}
   {!compact&&validIds&&scope&&<details><summary>Reusable sample selection (not benchmark labels)</summary><textarea readOnly rows={4} className="intel-input w-full" value={JSON.stringify({context:kind,scope_id:scope,result_ids:ids,...(kind==='watchlist'?{relation}:{}),labels_validated:false},null,2)}/></details>}
   {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}{notice&&<p role="status" className="text-sm">{notice}</p>}
+  {compact&&submitted&&<div className="rounded border p-3 space-y-2 text-sm" aria-label="Saved assessment progress">
+   <strong>Assessment progress — saved receipts</strong>
+   {progress?<><p>{progress.items.filter(x=>x.reuse_available).length} of {submitted.ids.length} selected posts have current saved results.</p>
+    <p>{progress.items.reduce((n,x)=>n+(x.reserved_requests||0),0)} recorded request reservations across current selected receipts; not a provider invoice.</p>
+    {progress.items.map(x=><div key={x.result_id} className="border-t pt-2"><p>#{x.result_id} · {x.reuse_available?'Current result saved':x.receipt_state==='CLAIMED'?'Claimed — processing or awaiting reconciliation':x.receipt_state==='HELD'?'Held — review required':x.state.replaceAll('_',' ')}</p>
+     {x.assessment_summary&&<details><summary>View AI findings (advisory)</summary><p>Relevance: {x.assessment_summary.relevance?.label||'Undetermined'} · Sentiment: {x.assessment_summary.sentiment?.label||'Undetermined'}</p><p>Classification: {(x.assessment_summary.categories||[]).join(', ')||'None'} · Screening: {x.assessment_summary.screening||'Undetermined'}</p><p>Verification: {x.assessment_summary.verification_status||'Unknown'}</p><pre className="max-h-56 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(x.assessment_summary,null,2)}</pre></details>}
+    </div>)}</>:<p>Checking saved assessment receipts…</p>}
+   {pollError&&<p role="alert">{pollError}</p>}
+   <button type="button" className="intel-ghost" onClick={()=>setRefreshProgress(x=>x+1)}>Refresh assessment progress (free)</button>
+   <p className="text-xs text-slate-600">Status checks do not start AI requests. A missing receipt is not proof of failure. No automatic retries or publication.</p>
+  </div>}
   {result&&<div className="rounded border p-3 space-y-2 text-sm">
    <p>{result.available===false?'Assessment storage unavailable':result.state||'Sample inspected'}</p>
    {result.counts&&Object.entries(result.counts).map(([key,value])=><p key={key}>{key.replaceAll('_',' ')}: {value}</p>)}

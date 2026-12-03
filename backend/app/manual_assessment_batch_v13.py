@@ -5,6 +5,7 @@ Per-stage reservations are durable; a deployment may explicitly opt out of aggre
 The existing single-capture assessment adapters remain the only provider callers.
 """
 import os
+import json
 from datetime import datetime,timezone
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -54,14 +55,26 @@ def available_requests(conn,caps):
     daily,lifetime=receipt_counts(conn)
     return max(0,min(caps[0]-daily,caps[1]-lifetime))
 
+def receipt_progress(row,expected_key):
+    """Read-only display of an exact-current receipt, never a claim or retry."""
+    if not row or row.get('input_key')!=expected_key:return {'receipt_state':None,'reserved_requests':0,'received_responses':0}
+    try:
+        stages=json.loads(row.get('result_json') or '{}').get('reserved_stages',[])
+        if not isinstance(stages,list):raise ValueError('Invalid receipt')
+        stages=[s for s in stages if isinstance(s,dict) and s.get('stage') in ('PRIMARY','VERIFIER')]
+    except (ValueError,TypeError,AttributeError):stages=[]
+    return {'receipt_state':row.get('state'),'reserved_requests':len(stages),
+            'received_responses':sum(s.get('outcome')=='RESPONSE_RECEIVED' for s in stages)}
+
 def preview(db,actor,kind,scope,data):
     from .models import CampaignEvidence,AIAssessmentJob
     from .assessment_lifecycle_v13 import AssessmentStore,input_key
     from .intelligence_assessment_v13 import PROMPT_VERSION
     from .watchlist_review_v13 import ready,ASSESSMENT
     from .project_assessment_batch_v13 import selected_ids
-    from .project_assessment_v13 import current_project_status
-    from .candidate_assessment_runner_v13 import prepare_independent_watchlist_assessment
+    from .project_assessment_v13 import current_project_status,project_scope
+    from .project_assessment_batch_v13 import current_project_advisory
+    from .candidate_assessment_runner_v13 import prepare_independent_watchlist_assessment,current_watchlist_handoff
     from .candidate_evidence_v13 import load_independent_watchlist_evidence
     if kind not in ('project','watchlist') or not administrator(actor) or not manual_assessment_mode():
         raise PermissionError('National administrator manual development mode required')
@@ -74,6 +87,7 @@ def preview(db,actor,kind,scope,data):
     if db.get_bind().dialect.name!='postgresql' or not model or not ready(db,flag,[ASSESSMENT]):
         return {'available':False,'dispatch_authorized':False,'state':'ASSESSMENT_STORAGE_UNAVAILABLE','reason':'Configured assessment model and approved PostgreSQL storage required.'}
     store=AssessmentStore(db.get_bind());items=[];grants=[];counts={}
+    receipt_scope=project_scope(sid,actor['id']) if kind=='project' else f"watchlist:{sid}:actor:{actor['id']}"
     for source in ids:
         if kind=='project':
             link=db.query(CampaignEvidence).filter_by(campaign_id=sid,result_id=int(source)).one_or_none()
@@ -86,10 +100,23 @@ def preview(db,actor,kind,scope,data):
             status=prepare_independent_watchlist_assessment(db,actor,store,watchlist_id=sid,result_id=source,model=model)
             key=input_key(e,model,PROMPT_VERSION,resolver.rows,channel)
         state=status['state'];counts[state]=counts.get(state,0)+1
-        items.append({'result_id':source,'state':state,'reuse_available':status.get('reuse_available') is True})
+        item={'result_id':source,'state':state,'reuse_available':status.get('reuse_available') is True,
+              **receipt_progress(store.latest(receipt_scope,source),key)}
+        if data.get('status_only') is True and item['reuse_available']:
+            projection=(current_project_advisory(db,actor,store,campaign_id=sid,result_ids=[source],model=model)['items'][0]
+                        if kind=='project' else current_watchlist_handoff(db,actor,store,watchlist_id=sid,result_id=source,model=model))
+            if projection.get('available') is True:
+                assessment=projection['assessment']
+                item['assessment_summary']={k:assessment.get(k) for k in ('relevance','sentiment','categories','screening','verification_status','requires_human_review','candidate_identity','structured_geographic_scope')}
+                item['advisory_only']=True
+        items.append(item)
         if state in ('NOT_ASSESSED','INPUT_CHANGED'):
             grants.append({'actor_id':str(actor['id']), 'campaign_id' if kind=='project' else 'watchlist_id':str(sid),
                 'result_id':source,'model':model,'revision':status['next_revision'],'input_key':key,'previous_run_id':status['previous_run_id']})
+    if data.get('status_only') is True:
+        return {'available':True,'state':'MANUAL_BATCH_STATUS','scope_id':str(sid),'relation':relation,
+                'selected_result_ids':ids,'items':items,'counts':counts,
+                'dispatch_authorized':False,'publication_authorized':False,'paid_provider_called':False}
     maximum=2*len(grants);caps=limits();remaining=None;blockers=[]
     unlimited=caps==UNLIMITED_LIMITS
     if not caps:blockers.append('Manual AI assessment is not enabled or its deployment allowance is not configured.')
@@ -115,7 +142,7 @@ def preview(db,actor,kind,scope,data):
             'dispatch_authorized':bool(maximum and not blockers),'reason':reason,'blockers':blockers,'unlimited_development_requests':unlimited,'publication_authorized':False,'paid_provider_called':False}
 
 def start(db,actor,kind,scope,data):
-    if data.get('confirmed') is not True:raise PermissionError('Explicit paid confirmation required')
+    if data.get('confirmed') is not True or data.get('status_only') is True:raise PermissionError('Explicit paid confirmation required')
     current=preview(db,actor,kind,scope,data)
     if not current.get('dispatch_authorized') or current.get('approval_request')!=data.get('approval_request') or current.get('maximum_new_requests')!=data.get('max_requests'):
         raise PermissionError(current.get('reason') or 'Selection changed; inspect again before confirming')

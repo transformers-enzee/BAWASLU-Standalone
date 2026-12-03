@@ -22,3 +22,6 @@ assert.ok(project.includes('if(!developerTools&&data?.manual_assessment_mode!==t
 
 assert.ok(work.includes('manual_batch:true')&&work.includes('Confirm & Run Assessment')&&work.includes('String(x.result_id)'));
 assert.ok(project.includes('ManualAssessmentDialog')&&watch.includes('ManualAssessmentDialog'));
+
+assert.ok(work.includes('status_only:true')&&work.includes('Refresh assessment progress (free)')&&work.includes('MANUAL_BATCH_STATUS'));
+assert.ok(work.includes('clearTimeout(timer)')&&work.includes('current saved results'));

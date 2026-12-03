@@ -51,3 +51,17 @@ class ManualBatchPolicyTests(unittest.TestCase):
         self.assertIsNone(available_requests(None,UNLIMITED_LIMITS))
         for key in (MANUAL_MODE_ENV,ENABLE,UNLIMITED):
             self.assertIsNone(limits({**env,key:'false'}))
+
+    def test_receipt_progress_only_current_input(self):
+        from app.manual_assessment_batch_v13 import receipt_progress
+        import json
+        row={'input_key':'current','state':'CLAIMED','result_json':json.dumps({'reserved_stages':[{'stage':'PRIMARY','outcome':'RESPONSE_RECEIVED'},{'stage':'VERIFIER','outcome':'UNCONFIRMED'}]})}
+        self.assertEqual(receipt_progress(row,'old')['reserved_requests'],0)
+        self.assertEqual(receipt_progress(row,'current'),{'receipt_state':'CLAIMED','reserved_requests':2,'received_responses':1})
+        self.assertEqual(receipt_progress(None,'current')['receipt_state'],None)
+
+    def test_read_only_status_never_dispatches(self):
+        from app.manual_assessment_batch_v13 import start
+        with patch('app.manual_assessment_batch_v13.preview') as preview:
+            with self.assertRaises(PermissionError):start(None,{},'project',13,{'confirmed':True,'status_only':True})
+            preview.assert_not_called()

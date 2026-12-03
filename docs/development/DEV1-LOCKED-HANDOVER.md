@@ -317,3 +317,7 @@ Continue individual feature development in bulk without waiting for Dev2/3 integ
 
 ## 3 December 2026 — closure order and deployment decisions
 User explicitly requires D1.2 and D1.3 fully functionally accepted before any further D1.4 expansion. GPT decides when to group development, change Docker image, and request targeted manual QA; no automatic closure from implementation or fixtures, no repeated accepted checks except materially affected paths. Current 1/8 formally closed; D1.2 5/18 operational acceptance. Repair regression failures, then consolidate verified image and functional QA for D1.2/D1.3. Maintain separate deferred shared integration; do not waive shared writer safety or claim production accuracy. No D1.4 expansion in this release.
+
+
+## 3 December 2026 — locked reversible AI relevance filtration
+See [locked reversible AI assessment and relevance filtration](../architecture/DEV1-LOCKED-REVERSIBLE-AI-FILTRATION.md). User-approved concept supersedes conflicting relevance/admission assumptions: preserve all captured evidence, separate Project/candidate/electoral relevance, independently verify exclusions during initial benchmark validation, keep either-layer potential violation review, and provide optional relevance inspection and persistent human override in existing Collected Posts. No new mandatory officer layer. M4–M8 implementation/acceptance and Dev2 contract coordination pending. Documentation-only decision; no runtime changes, no paid requests, no Docker update solely for this decision.

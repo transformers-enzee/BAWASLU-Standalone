@@ -681,7 +681,7 @@ export default function InboxHumanReview(){
         </div>}
 
         {detail&&<div className="space-y-3">
-          {!detail.qa_audit_only&&<Gate1OperationalRelevance campaignId={campaignId} detail={detail} onSaved={onWorkbenchSaved}/>}
+          <Gate1OperationalRelevance campaignId={campaignId} detail={detail} onSaved={onWorkbenchSaved}/>
           {realQaSelected&&detail.qa_audit_only?
             <Gate1OfficerValuesV1880 campaignId={campaignId} detail={detail} labelHistory={history} historyBusy={historyBusy} onLoadHistory={openHistory}
               onNext={nextReviewSource} onSaved={onWorkbenchSaved} onPendingChange={updatePendingCorrections}/>:

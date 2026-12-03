@@ -643,17 +643,44 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
             {flagged&&<span className="text-[10px] rounded bg-amber-50 text-amber-900 px-1.5 py-0.5">{T('Check','Periksa')}</span>}
             {staged&&<span className="text-[10px] rounded bg-blue-50 text-blue-800 px-1.5 py-0.5">{T('Draft change','Perubahan draf')}</span>}
           </div>
-          <p className={'text-sm leading-5 break-words '+(effective?'text-slate-900':'text-slate-400')}
+          {key==='potential_issue_categories'&&effective?(()=>{
+            let signals=[];
+            try{
+              const parsed=JSON.parse(effective);
+              signals=Array.isArray(parsed)?parsed:[parsed];
+            }catch{return <p className="text-sm leading-5 break-words text-slate-900" data-testid={'gate1-effective-'+key}>{compact(effective,150)}</p>}
+            const valid=signals.filter(item=>item&&typeof item==='object');
+            if(!valid.length)return <p className="text-sm leading-5 break-words text-slate-900" data-testid={'gate1-effective-'+key}>{compact(effective,150)}</p>;
+            return <div className="space-y-2" data-testid="gate1-potential-issue-cards">
+              {valid.map((signal,index)=><div key={index} className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-800">{T('Potential signal','Sinyal potensial')} {valid.length>1?'#'+(index+1):''}</span>
+                  <span className="rounded-full border border-amber-200 bg-white px-2 py-0.5 text-[10px] font-medium text-amber-800">{T('Preliminary','Awal')}</span>
+                </div>
+                {signal.category_id!=null&&<p className="text-[11px] text-slate-500">{T('Issue category reference','Referensi kategori isu')}: {String(signal.category_id)}</p>}
+                {signal.signal_type&&<p className="text-xs text-slate-700"><span className="font-medium">{T('Signal type','Jenis sinyal')}:</span> {String(signal.signal_type).replaceAll('_',' ')}</p>}
+                {signal.explanation&&<div className="space-y-1">
+                  <p className="text-[11px] font-semibold text-slate-600">{T('Why it was flagged','Alasan ditandai')}</p>
+                  <p className="text-sm leading-5 text-slate-800">{String(signal.explanation)}</p>
+                </div>}
+                {signal.evidence_quote&&<div className="border-l-2 border-amber-400 bg-white/80 px-3 py-2 rounded-r-md">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{T('Source excerpt','Kutipan sumber')}</p>
+                  <p className="mt-1 text-xs leading-5 text-slate-800">“{String(signal.evidence_quote)}”</p>
+                </div>}
+                {signal.time_context&&<p className="text-[11px] text-slate-600">{T('Time context','Konteks waktu')}: {String(signal.time_context).replaceAll('_',' ')}</p>}
+              </div>)}
+            </div>;
+          })():<p className={'text-sm leading-5 break-words '+(effective?'text-slate-900':'text-slate-400')}
             data-testid={'gate1-effective-'+key} title={effective||emptyLabel}>
             {effective?compact(effective,150):emptyLabel}
-          </p>
+          </p>}
           {(data[key]?.basis==='QA_OFFICER_ENRICHMENT'||(key==='relevance'&&detail.relevance_basis==='QA_OFFICER_OVERRIDE')||(key==='sentiment'&&detail.sentiment_basis==='QA_OFFICER_OVERRIDE'))&&
             <div className="text-[10px] text-slate-500">
               {T('Officer-adjusted','Disesuaikan petugas')} · {data[key]?.verification||T('QA override','Koreksi QA')}
               <p>{T('Original value','Nilai asli')}: {compact(display(key,original(key)),150)||T('Not provided','Tidak tersedia')}</p>
             </div>}
-          {key==='potential_issue_categories'&&effective&&<p className="text-xs text-amber-900">
-            {data[key]?.basis==='QA_OFFICER_ENRICHMENT'?T('Officer description — not a standardized issue category or legal finding.','Deskripsi petugas — bukan kategori baku atau temuan hukum.'):T('Preliminary signal — requires human verification; not a legal finding.','Sinyal awal — perlu verifikasi manusia; bukan temuan hukum.')}
+          {key==='potential_issue_categories'&&effective&&<p className="text-[11px] leading-4 text-slate-500">
+            {data[key]?.basis==='QA_OFFICER_ENRICHMENT'?T('Officer-provided description. It is not a standardized issue category or legal finding.','Deskripsi dari petugas. Ini bukan kategori isu baku atau temuan hukum.'):T('AI-generated preliminary signal. Verify it against the original evidence; it is not a legal finding.','Sinyal awal dari AI. Verifikasi dengan bukti asli; ini bukan temuan hukum.')}
           </p>}
           {key==='information_type'&&!effective&&infoSuggestion&&<span className="block text-[11px] text-slate-500">
             {T('Suggested from saved context','Saran dari konteks tersimpan')}: {infoLabel(infoSuggestion)}. {T('Preliminary; verify against original evidence before selecting.','Awal; periksa bukti asli sebelum memilih.')}

@@ -58,8 +58,16 @@ for(const marker of [
   "gate1-officer-election-relevance",
   "gate1-officer-violation-assessment",
   "Select election relevance…",
-  "Select violation assessment…"
+  "Select violation assessment…",
+  "Pending — Relevance Uncertain",
+  "Pending — More Information Needed",
+  "Pending — Violation Assessment",
+  "Further Examination Required",
+  "Reviewed — Non-Violation",
+  "gate1-officer-decision-status-detail"
 ])assert.ok(inbox.includes(marker),`Unified officer decision UI missing ${marker}`);
+assert.ok(!inbox.includes("Previously submitted"));
+assert.ok(!inbox.includes("· v{officerDecision.decision_revision}"));
 assert.ok(!inbox.includes('name="officer-election-relevance"'));
 assert.ok(!inbox.includes('name="officer-violation-assessment"'));
 console.log('PASS unified officer decision UI: dropdowns, conditional second decision, rationale and QA safeguards');

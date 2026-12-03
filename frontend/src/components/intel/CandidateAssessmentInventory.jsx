@@ -6,9 +6,9 @@ const safeUrl=value=>{try{const u=new URL(value);return ['http:','https:'].inclu
 const labels={COMPATIBLE_SAVED_ASSESSMENT:'Compatible saved assessment',INPUT_CHANGED:'Inputs changed',RECONCILIATION_REQUIRED:'Reconciliation required',QUALITY_REVIEW_REQUIRED:'Quality review required',NOT_ASSESSED:'No saved assessment'};
 
 export default function CandidateAssessmentInventory({candidateId}){
- const [inventory,setInventory]=useState(null),[selected,setSelected]=useState([]),[result,setResult]=useState(null),[approval,setApproval]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [inventory,setInventory]=useState(null),[selected,setSelected]=useState([]),[result,setResult]=useState(null),[approvals,setApprovals]=useState({}),[busy,setBusy]=useState(false),[error,setError]=useState('');
  async function load(){
-  setBusy(true);setError('');setSelected([]);setResult(null);setApproval(null);
+  setBusy(true);setError('');setSelected([]);setResult(null);setApprovals({});
   try{setInventory(await registry('watchlistAssessmentInventory',{},candidateId))}
   catch(e){setInventory(null);setError(errorText(e))}finally{setBusy(false)}
  }
@@ -21,18 +21,21 @@ export default function CandidateAssessmentInventory({candidateId}){
   }catch(e){setError(errorText(e))}finally{setBusy(false)}
  }
  async function preview(id){
-  setBusy(true);setApproval(null);setError('');
-  try{setApproval({id,data:await registry('watchlistAssessmentPilotPreview',{result_id:id},candidateId)})}
-  catch(e){setError(errorText(e))}finally{setBusy(false)}
+  setBusy(true);setError('');
+  try{const data=await registry('watchlistAssessmentPilotPreview',{result_id:id},candidateId);
+   setApprovals(old=>({...old,[id]:data}))
+  }catch(e){setError(errorText(e))}finally{setBusy(false)}
  }
- async function run(){
+ async function run(id,approval){
   if(!window.confirm('Run this exact approved saved-capture assessment? Up to two AI requests may be billed.'))return;
   setBusy(true);setError('');setResult(null);setSelected([]);
-  try{const r=await registry('watchlistAssessmentPilotStart',{result_id:approval.id,approval_request:approval.data.approval_request,confirmed:true},candidateId);
-   setApproval({id:approval.id,data:r})
+  try{const r=await registry('watchlistAssessmentPilotStart',{result_id:id,approval_request:approval.approval_request,confirmed:true},candidateId);
+   setApprovals(old=>({...old,[id]:r}))
   }catch(e){setError(errorText(e))}finally{setBusy(false)}
  }
  const items=inventory?.items||[];
+ const pendingGrants=Object.values(approvals).filter(a=>a.approval_request&&!a.dispatch_authorized&&a.state==='INPUT_CHANGED').map(a=>a.approval_request);
+ const previewLimit=Object.keys(approvals).length>=2;
  return <section className="intel-card p-4 space-y-3" aria-label="Saved candidate assessment inventory">
   <h3 className="font-semibold">Saved candidate assessments</h3>
   <p className="text-xs text-slate-600">Review up to 20 recently assessed sources across both account and related-post feeds. This is not complete candidate coverage. Loading and comparing saved results are free.</p>
@@ -44,14 +47,16 @@ export default function CandidateAssessmentInventory({candidateId}){
    <label className="flex items-center gap-2"><input type="checkbox" disabled={busy||!x.reuse_available} checked={selected.includes(x.result_id)} onChange={()=>toggle(x.result_id)}/> Capture #{x.result_id} · {x.platform} · {x.published_at||'Publication date unknown'}</label>
    <p>{labels[x.state]||x.state} · {x.assessment_profile?.replaceAll('_',' ')}</p>
    {safeUrl(x.source_url)&&<a href={safeUrl(x.source_url)} target="_blank" rel="noreferrer" className="underline">Original source</a>}
-   {x.state==='INPUT_CHANGED'&&<button type="button" className="intel-ghost ml-2" disabled={busy} onClick={()=>preview(x.result_id)}>Preview reassessment approval</button>}
-   {approval?.id===x.result_id&&<div className="space-y-1">
-    <p role="status">{approval.data.state}</p>
-    {approval.data.approval_request&&!approval.data.dispatch_authorized&&<><p>Exact administrator approval required.</p><textarea readOnly rows={4} className="intel-input w-full" value={JSON.stringify(approval.data.approval_request)}/><button type="button" className="intel-ghost" onClick={()=>navigator.clipboard.writeText(JSON.stringify(approval.data.approval_request))}>Copy approval request</button></>}
-    {approval.data.dispatch_authorized&&<button type="button" className="intel-button" disabled={busy} onClick={run}>Run approved assessment (up to 2 AI requests)</button>}
-    {approval.data.state==='QUEUED'&&<p>Submitted. Refresh the inventory to check the outcome; do not resubmit.</p>}
+   {x.summary&&<p className="text-xs">Revision {x.revision} · {x.summary.screening?.replaceAll('_',' ')} · Verifier: {x.summary.verification_status?.replaceAll('_',' ')} · {x.summary.output_quality?.replaceAll('_',' ')} · {x.summary.review_required?'Review requested':'No mandatory review'} · Advisory only</p>}
+   {x.state==='INPUT_CHANGED'&&<button type="button" className="intel-ghost ml-2" disabled={busy||(!approvals[x.result_id]&&previewLimit)||approvals[x.result_id]?.state==='QUEUED'} onClick={()=>preview(x.result_id)}>Preview reassessment approval</button>}
+   {approvals[x.result_id]&&<div className="space-y-1">
+    <p role="status">{approvals[x.result_id].state}</p>
+    {approvals[x.result_id].approval_request&&!approvals[x.result_id].dispatch_authorized&&<><p>Exact administrator approval required.</p><textarea readOnly rows={4} className="intel-input w-full" value={JSON.stringify(approvals[x.result_id].approval_request)}/><button type="button" className="intel-ghost" onClick={()=>navigator.clipboard.writeText(JSON.stringify(approvals[x.result_id].approval_request))}>Copy approval request</button></>}
+    {approvals[x.result_id].dispatch_authorized&&approvals[x.result_id].state!=='QUEUED'&&<button type="button" className="intel-button" disabled={busy} onClick={()=>run(x.result_id,approvals[x.result_id])}>Run approved assessment (up to 2 AI requests)</button>}
+    {approvals[x.result_id].state==='QUEUED'&&<p>Submitted. Refresh the inventory to check the outcome; do not resubmit.</p>}
    </div>}
   </div>)}
+  {pendingGrants.length===2&&<div className="rounded border p-2 space-y-1"><p>Two exact approval requests ready. One administrator configuration can authorize both; each execution still requires individual confirmation.</p><textarea readOnly rows={6} className="intel-input w-full" value={JSON.stringify(pendingGrants)}/><button type="button" className="intel-ghost" onClick={()=>navigator.clipboard.writeText(JSON.stringify(pendingGrants))}>Copy both approval requests</button></div>}
   {items.length>0&&<button type="button" className="intel-ghost" disabled={busy||selected.length<2} onClick={compare}>Compare selected saved assessments ({selected.length})</button>}
   {result?.available===false&&<p role="status">Selected assessments are no longer current. Refresh inventory.</p>}
   {result?.available===true&&<div className="rounded border p-3 space-y-2 text-sm">

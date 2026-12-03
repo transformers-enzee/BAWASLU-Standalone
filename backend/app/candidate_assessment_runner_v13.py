@@ -208,10 +208,25 @@ def candidate_assessment_inventory(db,actor,watchlist_id):
             continue
         capture=db.get(SocialListeningResult,int(source))
         if capture is None:continue
+        summary=None
+        if status['reuse_available']:
+            # Use the existing exact-current projection gate, including its
+            # latest-revision check; never show historical output as current.
+            projection=current_watchlist_handoff(db,actor,store,watchlist_id=watchlist_id,result_id=source,model=model)
+            if projection.get('available') is not True:
+                status={**status,'state':projection['state'],'reuse_available':False,'revision':None}
+            else:
+                assessment=projection['assessment'];handoff=projection['handoff']
+                summary={'screening':assessment.get('screening'),
+                    'verification_status':assessment.get('verification_status'),
+                    'output_quality':assessment.get('output_quality'),
+                    'review_required':handoff.get('review_required'),
+                    'publication_authorized':False}
+                status={**status,'revision':projection['revision']}
         items.append({'result_id':str(source),'state':status['state'],
             'reuse_available':status['reuse_available'],'assessment_profile':status['assessment_profile'],
             'platform':capture.platform,'published_at':capture.published_at,
-            'source_url':capture.canonical_url,'revision':status.get('revision')})
+            'source_url':capture.canonical_url,'revision':status.get('revision'),'summary':summary})
     return {**base,'available':True,'items':items}
 
 def exact_assessment_approved(grant,expected):

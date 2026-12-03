@@ -574,3 +574,14 @@ def test_assessment_inventory_recent_sources_are_distinct_and_scope_bound():
     assert store.recent_source_ids('watchlist:6:actor:2')==['99']
     assert store.recent_source_ids('watchlist:7:actor:1')==[]
     engine.dispose()
+
+
+def test_two_exact_pilot_grants_do_not_authorize_a_third_or_changed_revision():
+    from app.candidate_assessment_runner_v13 import exact_assessment_approved
+    first={'actor_id':'1','watchlist_id':'6','result_id':'793','revision':3,'input_key':'a'*64}
+    second={**first,'result_id':'4053','input_key':'b'*64}
+    assert exact_assessment_approved([first,second],first)
+    assert exact_assessment_approved([first,second],second)
+    assert not exact_assessment_approved([first,second],{**second,'revision':4})
+    assert not exact_assessment_approved([first,first],first)
+    assert not exact_assessment_approved([first,second,{**first,'result_id':'999'}],first)

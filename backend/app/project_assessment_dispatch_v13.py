@@ -34,7 +34,8 @@ def start_action(db,actor,campaign_id,data):
     if not isinstance(data,dict) or data.get('confirmed') is not True:
         raise PermissionError('Explicit paid confirmation required')
     # Recompute exact selected page; do not trust arbitrary client grant lists.
-    current=project_queue_action(db,actor,cid,{'after_link_id':data.get('after_link_id',0),'limit':data.get('limit',20)})
+    current=project_queue_action(db,actor,cid,{'after_link_id':data.get('after_link_id',0),
+        'limit':data.get('limit',20),'result_ids':data.get('result_ids')})
     grants=data.get('approval_request');budget=data.get('max_requests')
     if current.get('available') is not True or current.get('approval_request')!=grants or current.get('maximum_new_requests')!=budget or not batch_start_allowed(actor,cid,grants,budget):
         raise PermissionError('Current exact approved batch and explicit confirmation required')

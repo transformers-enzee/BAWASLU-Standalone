@@ -12,16 +12,25 @@ from .project_assessment_batch_v13 import project_coverage,run_approved_project_
 from .project_assessment_v13 import identifier
 from .project_assessment_routing_v13 import legacy_relevance_held
 
-def pending_project_preview(db,actor,store,*,campaign_id,model,limit=20,after_link_id=0):
+def pending_project_preview(db,actor,store,*,campaign_id,model,limit=20,after_link_id=0,result_ids=None):
     cid=identifier(campaign_id)
     if type(limit) is not int or not 1<=limit<=20:raise ValueError('Choose 1–20 queued sources')
     c=db.get(MonitoringCampaign,cid)
     if not c or c.status in ('DELETED','ARCHIVED') or not allowed(actor,c) or str(c.created_by)!=str(actor['id']) or not has(actor,'view_intelligence') or not has(actor,'review_ai_suggestions'):
         raise PermissionError('Project creator context required')
     if type(after_link_id) is not int or after_link_id<0:raise ValueError('Invalid queue cursor')
-    links=pending_campaign_job_links(db,cid,limit=limit+1,after_link_id=after_link_id)
-    more=len(links)>limit;links=links[:limit]
-    ids=[str(x.result_id) for x in links]
+    if result_ids is not None:
+        # Allow a deliberate representative saved-source selection rather than
+        # forcing a pilot to consume unrelated earlier queued posts.
+        ids=selected_ids(result_ids)
+        if after_link_id or len(ids)>limit:raise ValueError('Exact source selection cannot use pagination or exceed the batch limit')
+        links=pending_campaign_job_links(db,cid,limit=len(ids),result_ids=[int(x) for x in ids])
+        if {str(x.result_id) for x in links}!=set(ids):raise ValueError('Selected saved sources are not all eligible pending Project evidence')
+        more=False
+    else:
+        links=pending_campaign_job_links(db,cid,limit=limit+1,after_link_id=after_link_id)
+        more=len(links)>limit;links=links[:limit]
+        ids=[str(x.result_id) for x in links]
     coverage=project_coverage(db,actor,store,campaign_id=cid,result_ids=ids,model=model) if ids else {'items':[],'counts':{}}
     grants=[]
     for item in coverage['items']:
@@ -32,6 +41,9 @@ def pending_project_preview(db,actor,store,*,campaign_id,model,limit=20,after_li
     return {'contract':'BAWASLU_DEV1_PROJECT_QUEUE_PREVIEW_V1','campaign_id':str(cid),
             'selected_count':len(ids),'items':coverage['items'],'counts':coverage['counts'],
             'next_after_link_id':links[-1].id if more else None,'selection_only':True,
+            'selection_mode':'EXACT_SAVED_SOURCES' if result_ids is not None else 'PENDING_QUEUE_PAGE',
+            'selected_result_ids':ids,'compatible_saved_count':sum(x['reuse_available'] is True for x in coverage['items']),
+            'reconciliation_required_count':sum(x['state'] in ('RECONCILIATION_REQUIRED','QUALITY_REVIEW_REQUIRED') for x in coverage['items']),
             'approval_request':grants,'maximum_new_requests':2*len(grants),
             'legacy_relevance_held':legacy_relevance_held(cid),'queue_complete':False,
             'dispatch_authorized':False,'paid_provider_called':False,'publication_authorized':False}
@@ -77,7 +89,8 @@ def project_queue_action(db,actor,campaign_id,data):
     if db.get_bind().dialect.name!='postgresql' or not model or not ready(db,'BAWASLU_DEV1_PROJECT_ASSESSMENT_READ_ENABLED',[ASSESSMENT]):
         return {'available':False,'campaign_id':str(cid),'state':'PROJECT_ASSESSMENT_READ_UNAVAILABLE','paid_provider_called':False,'dispatch_authorized':False}
     result=pending_project_preview(db,actor,AssessmentStore(db.get_bind()),campaign_id=cid,model=model,
-                                    limit=data.get('limit',20),after_link_id=data.get('after_link_id',0))
+                                    limit=data.get('limit',20),after_link_id=data.get('after_link_id',0),
+                                    result_ids=data.get('result_ids'))
     from .project_assessment_dispatch_v13 import batch_start_allowed
     return {**result,'available':True,'model':model,
             'approved_batch_start_available':batch_start_allowed(actor,cid,result['approval_request'],result['maximum_new_requests'])}

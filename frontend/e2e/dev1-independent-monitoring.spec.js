@@ -427,3 +427,25 @@ test('Dev1: actual local candidate listening lifecycle through browser and backe
  expect(calls).toContain('resumeCandidateProject');
  expect(calls).toContain('retireCandidateProject');
 });
+
+
+test('Dev1: own-account collection explains a held Instagram feed and permits eligible Facebook',async({page})=>{
+ const person={id:90199,name:'Fixture Account Holds',type:'Candidate',status:'Active',priority:'Medium',candidate_aliases:[]};
+ const accounts=[{id:991,watchlist_id:person.id,platform:'instagram',handle:'@fixture',url:'https://www.instagram.com/fixture/'},{id:992,watchlist_id:person.id,platform:'facebook',handle:'@fixture',url:'https://www.facebook.com/fixture'}];
+ let requests=0;
+ await page.route('**/api/functions/registry',async route=>{
+  const req=route.request().postDataJSON();
+  if(req.action==='list')return route.fulfill({json:{items:[person],accounts,relationships:[],sources:[],categories:[]}});
+  if(req.action==='watchlistSyncStatus')return route.fulfill({json:{manual_fetch_available:true,accounts:[{account_id:'991',state:'RECOVERY_REQUIRED',provider_attribution_hold:{code:'REPEATED_PROVIDER_AUTHOR_CONFLICT',run_id:'51'}},{account_id:'992',state:'WAITING'}]}});
+  if(req.action==='independentWatchlistFeed')return route.fulfill({json:{watchlist_id:String(person.id),page:req.data.page,relation:req.data.relation,related_lookback_days:req.data.related_lookback_days,total:0,own_posts:0,related_posts:0,posts:[]}});
+  if(req.action==='requestAccountFetch'){requests++;throw Error('No paid collection in this UI regression');}
+  return route.continue();
+ });
+ await page.goto('/watchlist?person=90199');
+ await page.getByRole('button',{name:'Posts from their accounts',exact:true}).click();
+ const instagram=page.getByTestId('own-account-collection-991'),facebook=page.getByTestId('own-account-collection-992');
+ await expect(instagram.getByRole('button',{name:'Collect latest · Instagram',exact:true})).toBeDisabled();
+ await expect(instagram.getByText('Collection on hold — provider returned posts from different accounts. Administrator investigation required.',{exact:true})).toBeVisible();
+ await expect(facebook.getByRole('button',{name:'Collect latest · Facebook',exact:true})).toBeEnabled();
+ expect(requests).toBe(0);
+});

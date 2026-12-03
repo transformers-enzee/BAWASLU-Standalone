@@ -12,3 +12,8 @@ assert.doesNotMatch(watch,/previewWatchlistRelatedSearch|runWatchlistRelatedSear
 assert.ok(watch.includes('related_lookback_days:relatedDays')&&watch.includes('No additional Social Listening API credits'));
 assert.ok(watch.includes('candidate_aliases')&&watch.includes('requestAccountFetch'));
 console.log('PASS independent Watchlist navigation and consent contract');
+
+// Collection holds must be explained beside the disabled Own Posts action.
+assert.ok(home.includes('own-account-status-')&&home.includes('aria-describedby={blocked?statusId:undefined}'));
+assert.ok(home.includes('Collection on hold — provider returned posts from different accounts. Administrator investigation required.'));
+assert.ok(home.includes('disabled={!!blocked}'));

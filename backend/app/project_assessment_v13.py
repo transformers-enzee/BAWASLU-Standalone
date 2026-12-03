@@ -78,6 +78,14 @@ def load_project_evidence(db,actor,campaign_id,result_id):
                                                            'matched_fields_json':link.matched_fields_json}),
              'original_collection_scope':{k:original.get(k) for k in ('province','regency_city')},
              'actor_scope':{k:actor.get(k) for k in ('geographic_scope','province','regency_city')}}
+    # Bind the explicitly registered Candidate Monitoring Project, never infer
+    # the target from arbitrary keywords or mentions.
+    from .candidate_projects_v13 import association
+    binding=association(db,cid)
+    if binding and not binding.get('retired_at'):
+        target=db.get(WatchlistItem,binding['watchlist_id'])
+        if not target or not allowed(actor,target):raise PermissionError('Linked candidate context unavailable')
+        context.update(tracked_candidate_id='candidate:'+str(target.id),aliases=names_for(target),candidate_project_revision=binding['revision'])
     legacy_resolver,channel=resolver_for_pilot(db,project,item)
     # Reuse the authorized creator-scoped registry, but do not accept legacy
     # hard-coded aliases as independently approved canonical names.
@@ -210,7 +218,7 @@ def run_approved_project_assessment(source_engine,store,*,actor_id,campaign_id,r
         if not store.record_stage_outcome(scope,e.source_id,revision,row['run_id'],key,stage,'RESPONSE_RECEIVED',raw.get('usage')):
             raise RuntimeError('Assessment response receipt unavailable')
         return raw
-    shadow=run_shadow(e,model=model,reserve=reserve,send=tracked_send,request_capacity=2,candidate_resolver=r,channel=ch)
+    shadow=run_shadow(e,model=model,reserve=reserve,send=tracked_send,request_capacity=2,candidate_resolver=r,channel=ch,force_verification=manual_authorizer is not None)
     shadow['source_text_scope']='PROJECT_SAVED_CAPTURE_EXCERPT'
     done=store.finish(scope,e.source_id,revision,row['run_id'],shadow)
     return {'run_id':done['run_id'],'state':done['state'],'revision':done['revision'],

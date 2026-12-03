@@ -107,7 +107,7 @@ def preview(db,actor,kind,scope,data):
                         if kind=='project' else current_watchlist_handoff(db,actor,store,watchlist_id=sid,result_id=source,model=model))
             if projection.get('available') is True:
                 assessment=projection['assessment']
-                item['assessment_summary']={k:assessment.get(k) for k in ('relevance','sentiment','categories','screening','verification_status','requires_human_review','candidate_identity','structured_geographic_scope')}
+                item['assessment_summary']={k:assessment.get(k) for k in ('relevance','relevance_dimensions','sentiment','categories','screening','verification_status','requires_human_review','candidate_identity','structured_geographic_scope')}
                 item['advisory_only']=True
         items.append(item)
         if state in ('NOT_ASSESSED','INPUT_CHANGED'):

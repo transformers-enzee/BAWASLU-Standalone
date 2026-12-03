@@ -38,7 +38,7 @@ def current_project_advisory(db,actor,store,*,campaign_id,result_ids,model):
     coverage=project_coverage(db,actor,store,campaign_id=campaign_id,result_ids=result_ids,model=model)
     scope=project_scope(campaign_id,actor['id']);items=[]
     fields=('source_id','source_digest','provenance','model','prompt_version','verification_status',
-            'categories','screening','fields','relevance','candidate_identity','incident_context',
+            'categories','screening','fields','relevance','relevance_dimensions','candidate_identity','incident_context',
             'differences','review_reasons','requires_human_review','sentiment','issue_classification',
             'structured_geographic_scope','output_quality')
     for status in coverage['items']:

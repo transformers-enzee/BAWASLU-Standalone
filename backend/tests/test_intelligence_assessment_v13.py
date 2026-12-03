@@ -290,3 +290,45 @@ class RegisteredAliasVerificationTests(unittest.TestCase):
         self.assertTrue(out['alias_review_proposals'][0]['assessor_agreement'])
         self.assertFalse(out['alias_review_proposals'][0]['automatic_registration'])
         self.assertFalse(out['publication_authorized'])
+
+
+class ReversibleRelevanceTests(unittest.TestCase):
+    def test_dimensions_separate_and_exclusion_requires_two_negatives(self):
+        from app.relevance_v13 import relevance_dimensions
+        def vote(label):
+            return {'label':label,'quote':'Example evidence','reason':'fixture'}
+        p={'relevance':vote('RELEVANT'),'candidate_relevance':vote('RELEVANT'),
+           'electoral_relevance':vote('IRRELEVANT'),'bawaslu_relevance':vote('IRRELEVANT')}
+        scope={'kind':'PROJECT','tracked_candidate_id':'candidate:1'}
+        d=relevance_dimensions(p,p,scope=scope,screening=NA,categories=[])
+        self.assertEqual(d['project']['label'],'RELEVANT')
+        self.assertEqual(d['candidate']['label'],'RELEVANT')
+        self.assertTrue(d['routing']['operational_exclusion_candidate'])
+        self.assertTrue(d['routing']['retain_evidence'])
+        self.assertFalse(d['routing']['publication_authorized'])
+        d=relevance_dimensions(p,None,scope=scope,screening=NA,categories=[])
+        self.assertEqual(d['electoral']['label'],'UNDETERMINED')
+        self.assertFalse(d['routing']['operational_exclusion_candidate'])
+        d=relevance_dimensions(p,p,scope=scope,screening=POTENTIAL,categories=[OPERATIONS])
+        self.assertFalse(d['routing']['operational_exclusion_candidate'])
+        self.assertTrue(d['routing']['potential_violation_review_required'])
+        d=relevance_dimensions(p,{**p,'electoral_relevance':vote('RELEVANT')},scope=scope,screening=NA,categories=[])
+        self.assertEqual(d['electoral']['label'],'UNDETERMINED')
+
+    def test_manual_full_verification_and_relevance_reasons_are_independent(self):
+        e=Evidence('reversible-1','Discussion of ordinary economic policy.','KEYWORD_SEARCH',
+            monitoring_context={'kind':'PROJECT','name':'Economy','objective':'Economic developments'})
+        calls=[]
+        def provider(model,messages):
+            calls.append(messages)
+            vote=lambda label:{'label':label,'quote':e.text,'reason':'fixture'}
+            return {**response(NA,categories=[]),'relevance':vote('RELEVANT'),
+                    'electoral_relevance':vote('IRRELEVANT'),'bawaslu_relevance':vote('IRRELEVANT'),
+                    'candidate_relevance':vote('UNDETERMINED')}
+        result=assess(e,model='fixture',provider=provider,sample_percent=0,force_verification=True)
+        self.assertEqual(len(calls),2)
+        self.assertEqual(calls[0][1],calls[1][1])
+        self.assertNotEqual(calls[0][0],calls[1][0])
+        self.assertTrue(result['relevance_dimensions']['routing']['operational_exclusion_candidate'])
+        self.assertFalse(result['requires_human_review'])
+        self.assertFalse(result['publication_authorized'])

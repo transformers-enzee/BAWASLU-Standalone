@@ -65,7 +65,7 @@ def run_independent_watchlist_fixture(db,actor,store,*,watchlist_id,result_id,re
     # The offline fixture has a maximum of two injected responses: one primary
     # and one independent verifier. Never call the legacy campaign quota/queue.
     shadow=run_shadow(evidence,model=model,reserve=lambda:True,
-        send=send,request_capacity=2,candidate_resolver=resolver,channel=channel)
+        send=send,request_capacity=2,candidate_resolver=resolver,channel=channel,force_verification=manual_authorizer is not None)
     shadow['source_text_scope']='INDEPENDENT_WATCHLIST_EXCERPT'
     done=store.finish(scope,evidence.source_id,revision,row['run_id'],shadow)
     return {'run_id':done['run_id'],'state':done['state'],'revision':done['revision'],
@@ -378,7 +378,7 @@ def current_watchlist_handoff(db,actor,store,*,watchlist_id,result_id,model):
     saved=json.loads(row['result_json'])
     a=saved['shadow']['assessment'];handoff=saved['handoff']
     fields=('source_id','source_digest','provenance','model','prompt_version','verification_status',
-            'categories','screening','fields','relevance','candidate_identity','incident_context',
+            'categories','screening','fields','relevance','relevance_dimensions','candidate_identity','incident_context',
             'differences','review_reasons','requires_human_review','verification_selection','assessment_profile','sentiment','issue_classification','structured_geographic_scope','output_quality')
     return {'contract':'BAWASLU_DEV1_ADVISORY_PROJECTION_V1','state':'ADVISORY_ONLY','available':True,
             'run_id':row['run_id'],'revision':row['revision'],'watchlist_id':str(int(watchlist_id)),

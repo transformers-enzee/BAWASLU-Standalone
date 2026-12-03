@@ -19,7 +19,7 @@ def pilot_selected(env, campaign_id, result_id, target_result_id, reanalysis, ta
 
 
 def run_shadow(evidence, *, model, reserve, send, request_capacity,
-               candidate_resolver=None, channel=None, election_context=None, sample_percent=4):
+               candidate_resolver=None, channel=None, election_context=None, sample_percent=4, force_verification=False):
     requests = []
     attempted = 0
 
@@ -51,7 +51,7 @@ def run_shadow(evidence, *, model, reserve, send, request_capacity,
             raise
     assessment = assess(evidence, model=model, provider=provider,
                         candidate_resolver=candidate_resolver, channel=channel,
-                        election_context=election_context, sample_percent=sample_percent)
+                        election_context=election_context, sample_percent=sample_percent,force_verification=force_verification)
     return {'mode':'SHADOW_ONLY','assessment':assessment,'requests':requests,
             'attempted_requests':attempted,'publication_authorized':False,
             'source_text_scope':'LEGACY_SCREENING_EXCERPT'}

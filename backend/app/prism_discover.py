@@ -257,7 +257,7 @@ def can_recover(run,meta,c):
 
 
 def eligible_saved_collection(meta,params,production=False,development_cap=None):
-    """Only exact settled, uncapped, fully exported production plans qualify.
+    """Only exact settled, fully exported production or identical bounded QA plans qualify.
 
     A complete delivered export does not imply exhaustive public coverage.
     No partial-overlap inference, stale historical crawl, or paid continuation.
@@ -266,22 +266,32 @@ def eligible_saved_collection(meta,params,production=False,development_cap=None)
         return False
     if bool(meta.get('full_collection'))!=production:return False
     if production:
-        if development_cap is not None or meta.get('development_credit_cap') is not None:
+        saved_cap=meta.get('development_credit_cap')
+        if development_cap is None:
+            if saved_cap is not None:return False
+        elif (type(development_cap) is not int or development_cap<1 or
+              type(saved_cap) is not int or saved_cap!=development_cap):
             return False
         if meta.get('full_export_complete') is not True or meta.get('provider_limit_reached') or meta.get('full_export_cursor'):
             return False
         if meta.get('provider_stop_reason') or meta.get('continuation_plan'):
             return False
-        saved=equivalent_dispatch_body(meta.get('body'),True,None)
-        return saved is not None and saved==equivalent_dispatch_body(params,True,None)
+        if meta.get('export_incomplete'):return False
+        saved=equivalent_dispatch_body(meta.get('body'),True,development_cap)
+        requested=equivalent_dispatch_body(params,True,development_cap)
+        if development_cap is not None and (not saved or not requested or
+                type(saved.get('max_credits')) is not int or saved['max_credits']!=development_cap or
+                type(requested.get('max_credits')) is not int or requested['max_credits']!=development_cap):
+            return False
+        return saved is not None and saved==requested
     return meta.get('body')==params
 
 
 def recent_reuse_offer(db,p,c,params,source_run_id=None,*,production=False,development_cap=None):
     """Reuse an exact, authorized, complete saved collection within a two-hour window.
 
-    No provider lookup or paid request is needed. Incomplete, capped, mismatched
-    and legacy runs without a trustworthy saved revision are deliberately excluded.
+    No provider lookup or paid request is needed. Capped QA requires the exact same
+    cap and complete delivery; incomplete, mismatched and untrusted legacy runs are excluded.
     """
     cutoff=datetime.now(timezone.utc).replace(tzinfo=None)-timedelta(hours=2)
     q=(db.query(SocialListeningRun,MonitoringCampaign)
@@ -300,6 +310,7 @@ def recent_reuse_offer(db,p,c,params,source_run_id=None,*,production=False,devel
         if not allowed(p,source):continue
         meta=collection_budget.meta_for(run)
         if not eligible_saved_collection(meta,params,production,development_cap):continue
+        if development_cap is not None and (run.credits_used is None or run.credits_used>=development_cap):continue
         # The original provider-run geography must be explicit and compatible.
         # A query signature alone is not evidence of the actual collection scope.
         if explicit_scope(meta)!=requested_scope:continue
@@ -323,7 +334,9 @@ def recent_reuse_offer(db,p,c,params,source_run_id=None,*,production=False,devel
         # Re-evaluate exact saved text; never promote an old imported override.
         from .campaign_scheduler import keyword_screen
         if any(not keyword_screen(c,{'text_content':row.text_content})['matched'] for row in rows):continue
-        return {'source_run_id':run.id,'posts':len(rows),'collected_at':run.executed_at.isoformat()},run,rows
+        return {'source_run_id':run.id,'posts':len(rows),'collected_at':run.executed_at.isoformat(),
+                'coverage':'BOUNDED_QA_EXPORT' if development_cap is not None else 'SAVED_EXPORT',
+                'development_credit_cap':development_cap,'unrestricted_coverage':False},run,rows
     return None,None,[]
 
 
@@ -344,6 +357,8 @@ def reuse_collection(db,p,c,params,payload,*,production=False,development_cap=No
         query_json=json.dumps({'campaign_id':c.id,'body':params,'search_snapshot':snapshot,
             'query_revision':revision,'province':snapshot['province'],'regency_city':snapshot['regency_city'],
             'local_reuse':True,'reused_from_run_id':source.id,'reused_provider_request_id':source.provider_request_id,'assessment_worker_complete':True,
+            'full_collection':production,'development_credit_cap':development_cap,
+            'reuse_coverage':offer['coverage'],'unrestricted_coverage':False,
             'assessment_result_ids':[row.id for row in rows],'collection_diagnostics':{
                 'raw_provider_items':0,'unique_candidates':len(rows),'accepted_boolean_matches':len(rows),
                 'new_evidence_links':len(rows)-len(existing),'already_linked_matches':len(existing),
@@ -364,7 +379,8 @@ def reuse_collection(db,p,c,params,payload,*,production=False,development_cap=No
     from .smart_radar import invalidate_dashboard_cache
     invalidate_dashboard_cache()
     return {'reused':True,'run_id':run.id,'posts':len(rows),'new_links':len(rows)-len(existing),
-            'credits_used':0,'paid_provider_called':False,'paid_ai_executed':False}
+            'credits_used':0,'paid_provider_called':False,'paid_ai_executed':False,
+            'coverage':offer['coverage'],'development_credit_cap':development_cap,'unrestricted_coverage':False}
 
 
 def delivery_coverage(status,meta):
@@ -411,6 +427,7 @@ def latest_collection_outcome(db,c,params=None):
         'provider_spent_total':meta.get('provider_spent_total'),
         'shared_provider_run':bool(run.cached),
         'local_reuse':bool(meta.get('local_reuse')),
+        'reuse_coverage':meta.get('reuse_coverage'),
         'monitoring_geography':{'province':getattr(c,'province','') or '', 'regency_city':getattr(c,'regency_city','') or '', 'incident_location_verified':False},
         'error':run.error_text or '',
         'credits_used':int(run.credits_used or 0),

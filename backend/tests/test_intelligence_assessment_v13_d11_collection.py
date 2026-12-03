@@ -105,6 +105,26 @@ class ProductionSavedReuseTests(unittest.TestCase):
         self.assertFalse(eligible_saved_collection(meta,params,True,50))
         self.assertFalse(eligible_saved_collection(meta,params,False))
 
+    def test_identical_complete_bounded_export_only(self):
+        from app.prism_discover import eligible_saved_collection
+        params={'groups':[{'keywords':['sample'],'context':'sample'}],'platforms':['instagram'],
+                'period':'30d','limit':5000,'depth':'deep','pages_per_platform':1,'max_credits':100}
+        meta={'body':params,'full_collection':True,'full_export_complete':True,'development_credit_cap':100}
+        self.assertTrue(eligible_saved_collection(meta,params,True,100))
+        self.assertFalse(eligible_saved_collection(meta,params,True))
+        self.assertFalse(eligible_saved_collection(meta,{**params,'max_credits':101},True,101))
+        self.assertFalse(eligible_saved_collection(meta,{**params,'pages_per_platform':2},True,100))
+        self.assertFalse(eligible_saved_collection(meta,{**params,'period':'7d'},True,100))
+        self.assertFalse(eligible_saved_collection(meta,{**params,'max_credits':99},True,100))
+        for changes in ({'development_credit_cap':True},{'development_credit_cap':None},
+                        {'provider_limit_reached':True},{'provider_stop_reason':'max_credits'},
+                        {'full_export_complete':False},{'export_incomplete':True},
+                        {'full_export_cursor':'next'},{'continuation_uncertain':True},
+                        {'submission_uncertain':True},{'local_reuse':True},
+                        {'continuation_plan':{'pending':True}}):
+            with self.subTest(changes=changes):
+                self.assertFalse(eligible_saved_collection({**meta,**changes},params,True,100))
+
     def test_authorized_production_reuse_does_not_copy_assessments_or_charge(self):
         import json,sys
         from types import ModuleType
@@ -159,7 +179,20 @@ class ProductionSavedReuseTests(unittest.TestCase):
                 self.assertIsNone(recent_reuse_offer(db,{'id':'1'},b,params,production=True)[0])
                 original.query_json=json.dumps({'province':'Jawa Barat','regency_city':''});db.commit()
                 self.assertEqual(recent_reuse_offer(db,{'id':'1'},b,params,production=True)[0]['posts'],1)
-                result=reuse_collection(db,{'id':'1'},b,params,{'source_run_id':run.id},production=True)
+                capped_params={**params,'max_credits':100}
+                capped_meta={**meta,'body':capped_params,'development_credit_cap':100}
+                run.credits_used=100;run.query_json=json.dumps(capped_meta);db.commit()
+                self.assertIsNone(recent_reuse_offer(db,{'id':'1'},b,capped_params,production=True,development_cap=100)[0])
+                run.credits_used=47;db.commit()
+                self.assertIsNone(recent_reuse_offer(db,{'id':'1'},b,params,production=True)[0])
+                capped_offer,_,_=recent_reuse_offer(db,{'id':'1'},b,capped_params,production=True,development_cap=100)
+                self.assertEqual(capped_offer['coverage'],'BOUNDED_QA_EXPORT')
+                result=reuse_collection(db,{'id':'1'},b,capped_params,{'source_run_id':run.id},production=True,development_cap=100)
+                self.assertEqual(result['coverage'],'BOUNDED_QA_EXPORT')
+                self.assertFalse(result['unrestricted_coverage'])
+                receipt=json.loads(db.get(SocialListeningRun,result['run_id']).query_json)
+                self.assertEqual(receipt['development_credit_cap'],100)
+                self.assertEqual(receipt['reuse_coverage'],'BOUNDED_QA_EXPORT')
                 self.assertEqual(result['credits_used'],0)
                 self.assertEqual(db.query(CampaignEvidence).filter_by(campaign_id=b.id).count(),1)
                 self.assertEqual(db.query(EvidenceAssessment).filter_by(campaign_id=b.id).count(),0)

@@ -431,7 +431,7 @@ class IndependentDatabaseTests(unittest.TestCase):
         from app.candidate_registry import aliases_for
         principal={**self.actor,'permissions':{**self.actor['permissions'],'review_ai_suggestions':True}}
         self.provision_review_fixture()
-        body='Example Person dikenal sebagai New Nickname.'
+        body='Example Person dikenal sebagai New Nickname. Example Person alias Declined Nickname.'
         source=self.source('Jawa Barat',body,'news','https://instagram.com/p/alias-review')
         digest=hashlib.sha256(body.encode()).hexdigest()
         proposal={'candidate_id':'candidate:'+str(self.w.id),'alias':'New Nickname','source_id':str(source),
@@ -446,6 +446,7 @@ class IndependentDatabaseTests(unittest.TestCase):
              'model':'fixture','prompt_version':PROMPT_VERSION,'output_quality':'FORMAT_VALID','legal_violation_confirmed':False,
              'publication_authorized':False,'verification_status':'COMPLETE','alias_review_proposals':[
                  proposal,{**proposal,'evidence':[{'assessor':'VERIFIER','quote':body}]},
+                 {**proposal,'alias':'Declined Nickname'},
                  {**proposal,'evidence':None},{**proposal,'alias':None}]}}}
         self.db.execute(text("""INSERT INTO dev1_v13_assessment_runs
            (run_id,scope_id,source_id,revision,input_key,state,result_json,created_at)
@@ -454,7 +455,17 @@ class IndependentDatabaseTests(unittest.TestCase):
         self.db.commit()
         with patch.dict(os.environ,{'BAWASLU_DEV1_ALIAS_REVIEW_ENABLED':'true','BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL':'fixture'}),patch('app.socialcrawl.execute_search') as provider:
             rows=self.action('watchlistAliasReview',p=principal)['items']
+            self.assertEqual(len(rows),2)
+            rejected=next(x for x in rows if x['alias']=='Declined Nickname')
+            rejected_args={k:rejected[k] for k in ('run_id','alias_key','review_token')}
+            before=list(aliases_for(self.w))
+            self.assertEqual(self.action('decideWatchlistAlias',{**rejected_args,'decision':'REJECT','confirmed':True},p=principal)['decision'],'REJECT')
+            self.assertEqual(aliases_for(self.w),before)
+            self.assertEqual(self.db.query(AuditEvent).filter_by(action='ALIAS_PROPOSAL_REJECT').count(),1)
+            with self.assertRaises(ValueError):self.action('decideWatchlistAlias',{**rejected_args,'decision':'APPROVE','confirmed':True},p=principal)
+            rows=self.action('watchlistAliasReview',p=principal)['items']
             self.assertEqual(len(rows),1)
+            self.assertEqual(rows[0]['alias'],'New Nickname')
             self.assertTrue(rows[0]['assessor_agreement'])
             self.assertEqual(len(rows[0]['evidence']),2)
             args={k:rows[0][k] for k in ('run_id','alias_key','review_token')}

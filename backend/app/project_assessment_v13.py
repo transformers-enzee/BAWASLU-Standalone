@@ -169,9 +169,13 @@ def run_approved_project_assessment(source_engine,store,*,actor_id,campaign_id,r
     if not existing:
         with Session(source_engine) as db:
             transition_ready(db)
-            budget=remaining_budget(db,cid)
-            if budget['available']<2 or budget['per_run']<2:
-                raise PermissionError('Project pilot requires capacity for two assessment requests')
+            # Only the trusted, reauthorized manual dispatch closure may opt
+            # out of the legacy Project quota. Legacy/limited routes keep it.
+            from .manual_assessment_batch_v13 import UNLIMITED_LIMITS
+            if manual_authorizer is None or manual_authorizer(expected)!=UNLIMITED_LIMITS:
+                budget=remaining_budget(db,cid)
+                if budget['available']<2 or budget['per_run']<2:
+                    raise PermissionError('Project pilot requires capacity for two assessment requests')
     row,claimed=store.claim(scope,e.source_id,revision,key,previous_run_id)
     if not claimed:
         with Session(source_engine) as db:
@@ -190,7 +194,8 @@ def run_approved_project_assessment(source_engine,store,*,actor_id,campaign_id,r
         if not store.reserve_stage(scope,e.source_id,revision,row['run_id'],key,stage,**({'manual_limits':caps} if caps else {})):return False
         with Session(source_engine) as db:
             transition_ready(db)
-            if not reserve_automatic_ai_request(db,cid):return False
+            from .manual_assessment_batch_v13 import UNLIMITED_LIMITS
+            if caps!=UNLIMITED_LIMITS and not reserve_automatic_ai_request(db,cid):return False
         stage_count+=1
         return True
     def tracked_send(model_name,messages):

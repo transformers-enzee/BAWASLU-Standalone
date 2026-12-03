@@ -132,7 +132,8 @@ class AssessmentStore:
             if manual_limits is not None:
                 from .manual_assessment_batch_v13 import LOCK_ID,available_requests
                 c.execute(text('SELECT pg_advisory_xact_lock(:key)'),{'key':LOCK_ID})
-                if available_requests(c,manual_limits)<1:return False
+                remaining=available_requests(c,manual_limits)
+                if remaining is not None and remaining<1:return False
             row=c.execute(text("""SELECT * FROM dev1_v13_assessment_runs
                  WHERE scope_id=:s AND source_id=:e AND revision=:v
                  AND run_id=:r AND input_key=:k AND state='CLAIMED' FOR UPDATE"""),

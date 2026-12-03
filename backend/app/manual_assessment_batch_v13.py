@@ -1,7 +1,7 @@
 """Explicit opt-in development batch dispatch; no automatic publication or retry.
 
 Preview is read-only. Start reconstructs the entire exact selection server-side.
-Per-stage reservations share a durable PostgreSQL ceiling across manual contexts.
+Per-stage reservations are durable; a deployment may explicitly opt out of aggregate development ceilings.
 The existing single-capture assessment adapters remain the only provider callers.
 """
 import os
@@ -15,12 +15,17 @@ from .project_assessment_v13 import identifier,MODEL_ENV
 ENABLE='BAWASLU_DEV1_MANUAL_BATCH_ENABLED'
 DAILY='BAWASLU_DEV1_MANUAL_BATCH_DAILY_REQUESTS'
 LIFETIME='BAWASLU_DEV1_MANUAL_BATCH_LIFETIME_REQUESTS'
+UNLIMITED='BAWASLU_DEV1_MANUAL_BATCH_UNLIMITED'
+UNLIMITED_LIMITS=(None,None)
 WATCH_MODEL='BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL'
 LOCK_ID=1241780163
 
 def limits(env=None):
     env=os.environ if env is None else env
     if not manual_assessment_mode(env) or env.get(ENABLE)!='true':return None
+    # Only an explicit deployment opt-in removes aggregate request ceilings.
+    # Missing or malformed numeric limits never silently imply unlimited usage.
+    if env.get(UNLIMITED)=='true':return UNLIMITED_LIMITS
     try:d=int(env.get(DAILY,'')); l=int(env.get(LIFETIME,''))
     except (ValueError,TypeError):return None
     return (d,l) if 1<=d<=1000 and d<=l<=10000 else None
@@ -45,6 +50,7 @@ def receipt_counts(conn):
     return int(row['daily']),int(row['lifetime'])
 
 def available_requests(conn,caps):
+    if caps==UNLIMITED_LIMITS:return None
     daily,lifetime=receipt_counts(conn)
     return max(0,min(caps[0]-daily,caps[1]-lifetime))
 
@@ -84,26 +90,29 @@ def preview(db,actor,kind,scope,data):
         if state in ('NOT_ASSESSED','INPUT_CHANGED'):
             grants.append({'actor_id':str(actor['id']), 'campaign_id' if kind=='project' else 'watchlist_id':str(sid),
                 'result_id':source,'model':model,'revision':status['next_revision'],'input_key':key,'previous_run_id':status['previous_run_id']})
-    maximum=2*len(grants);caps=limits();remaining=0;reason=''
-    if not caps:reason='Manual AI request allowance is not enabled or configured.'
-    elif not os.getenv('OPENAI_API_KEY','').strip():reason='AI provider is not configured.'
-    else:
+    maximum=2*len(grants);caps=limits();remaining=None;blockers=[]
+    unlimited=caps==UNLIMITED_LIMITS
+    if not caps:blockers.append('Manual AI assessment is not enabled or its deployment allowance is not configured.')
+    if not os.getenv('OPENAI_API_KEY','').strip():blockers.append('AI provider is not configured.')
+    if caps and not unlimited:
         remaining=available_requests(db.connection(),caps)
-        if maximum>min(40,remaining):reason='Insufficient remaining development AI requests. Select fewer posts.'
+        if maximum>remaining:blockers.append('Insufficient remaining development AI requests. Select fewer posts.')
     if kind=='project':
-        from .activation_assessment import remaining_budget
         try:require_project_transition(sid)
-        except (PermissionError,ValueError):reason='Coordinated Project hold required before paid assessment.'
+        except (PermissionError,ValueError):blockers.append('Coordinated Project hold required before paid assessment.')
         else:
-            if db.query(AIAssessmentJob.id).filter_by(campaign_id=sid,state='PROCESSING').first():reason='Legacy assessment still processing.'
-            budget=remaining_budget(db,sid)
-            if maximum>min(budget['available'],budget['per_run']):reason='Project request allowance insufficient. Select fewer posts or configure the Project limit.'
+            if db.query(AIAssessmentJob.id).filter_by(campaign_id=sid,state='PROCESSING').first():blockers.append('Legacy assessment still processing.')
+            if not unlimited:
+                from .activation_assessment import remaining_budget
+                budget=remaining_budget(db,sid)
+                if maximum>min(budget['available'],budget['per_run']):blockers.append('Project request allowance insufficient. Select fewer posts or configure the Project limit.')
     if any(x['state'] not in ('NOT_ASSESSED','INPUT_CHANGED','COMPATIBLE_SAVED_ASSESSMENT') for x in items):
-        reason='Selection contains an unresolved or quality-review assessment. Inspect those posts separately.'
-    if maximum==0 and all(x['reuse_available'] for x in items):reason='All selected assessments are already current; no new requests needed.'
+        blockers.append('Selection contains an unresolved or quality-review assessment. Inspect those posts separately.')
+    if maximum==0 and all(x['reuse_available'] for x in items):blockers.append('All selected assessments are already current; no new requests needed.')
+    reason=' '.join(blockers)
     return {'available':True,'state':'MANUAL_BATCH_PREVIEW','scope_id':str(sid),'relation':relation,'selected_result_ids':ids,
             'items':items,'counts':counts,'approval_request':grants,'maximum_new_requests':maximum,'remaining_requests':remaining,
-            'dispatch_authorized':bool(maximum and not reason),'reason':reason,'publication_authorized':False,'paid_provider_called':False}
+            'dispatch_authorized':bool(maximum and not blockers),'reason':reason,'blockers':blockers,'unlimited_development_requests':unlimited,'publication_authorized':False,'paid_provider_called':False}
 
 def start(db,actor,kind,scope,data):
     if data.get('confirmed') is not True:raise PermissionError('Explicit paid confirmation required')

@@ -43,3 +43,11 @@ class ManualBatchPolicyTests(unittest.TestCase):
             preview.return_value={'dispatch_authorized':True,'approval_request':[{'result_id':'1'}],'maximum_new_requests':2}
             with self.assertRaises(PermissionError):start(None,{},'project',13,{'confirmed':True,'approval_request':[{'result_id':'2'}],'max_requests':2})
             with self.assertRaises(PermissionError):start(None,{},'project',13,{'confirmed':True,'approval_request':[{'result_id':'1'}],'max_requests':1})
+
+    def test_unlimited_is_explicit_and_development_only(self):
+        from app.manual_assessment_batch_v13 import limits,available_requests,ENABLE,UNLIMITED,UNLIMITED_LIMITS
+        env={MANUAL_MODE_ENV:'true',ENABLE:'true',UNLIMITED:'true'}
+        self.assertEqual(limits(env),UNLIMITED_LIMITS)
+        self.assertIsNone(available_requests(None,UNLIMITED_LIMITS))
+        for key in (MANUAL_MODE_ENV,ENABLE,UNLIMITED):
+            self.assertIsNone(limits({**env,key:'false'}))

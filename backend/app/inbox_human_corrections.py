@@ -134,9 +134,10 @@ def _authorize(db, user, campaign_id, result_id, write=False):
     if write and not can_edit_gate1(officer, campaign):
         raise HTTPException(403, "Human Gate 1 correction requires operational review and edit permissions")
     if write and campaign.id == 9:
+        from .inbox_gate_real_qa_v1867 import qa_audit_correction_allowed
         if not ((is_pilot_qa_campaign(campaign) and is_pilot_qa_source(source))
-                or (qa_write_opt_in(campaign) and isolated_source(db,campaign,source))):
-            raise HTTPException(403,"Gate 1 QA writes remain restricted to isolated QA evidence")
+                or (qa_write_opt_in(campaign) and qa_audit_correction_allowed(campaign,source))):
+            raise HTTPException(403,"Gate 1 QA corrections require eligible, unpromoted campaign evidence")
     elif write:
         if not operational_write_enabled():
             raise HTTPException(403,"Operational Human Review corrections are disabled")
@@ -320,7 +321,9 @@ def correct_field(campaign_id: int, result_id: int, body: FieldCorrectionIn,
                        _latest_sentiment(db,campaign_id,result_id),
                        body.field.strip().lower(),body.value.strip().upper(),
                        body.expected_revision,body.expected_assessment_id,
-                       body.expected_source_digest,body.reason.strip())
+                       body.expected_source_digest,body.reason.strip(),
+                       correction_basis=body.correction_basis,
+                       evidence_url=body.evidence_url)
     return _apply_field(db, user, officer, source, campaign_id,
                         body.field, body.value, body.expected_revision, body.reason.strip(),
                         expected_assessment_id=body.expected_assessment_id,

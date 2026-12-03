@@ -16,7 +16,7 @@ def _batches(rows,size):
         if not batch:return
         yield batch
 
-def search_page(db,p,c,q,opts,page_size):
+def search_page(db,p,c,q,opts,page_size,central_view=None):
     from .socialcrawl import _result_in_scope
     from .officer_sentiment import OfficerSentimentCorrection
     from .campaigns import _captured_post_metrics
@@ -84,7 +84,7 @@ def search_page(db,p,c,q,opts,page_size):
     # keep at most one response page in memory, never hydrate the whole corpus.
     descending=sort!='oldest'
     counters=new_counters() if include_facets else None
-    if nationwide and not text and sort!='engagement' and not rich:
+    if nationwide and not text and sort!='engagement' and not rich and not (central_view and central_view.available):
         total=base.count()
         subset=base
         if cursor:
@@ -116,6 +116,7 @@ def search_page(db,p,c,q,opts,page_size):
             nonlocal total
             for batch in _batches(base.with_entities(*fields).yield_per(200),200):
                 authorized=[row for row in batch if visible(row[1])]
+                if central_view and central_view.available:central_view.inspect_batch([row[8] for row in authorized])
                 reviews={}
                 if rich and geography:
                     from .jurisdiction_review import jurisdiction_statuses_for_posts
@@ -131,6 +132,7 @@ def search_page(db,p,c,q,opts,page_size):
                         meta=metadata((content,author,handle,plat,kind,lang,eng,model,rel,topics,candidates,signals,issues,concerns,job,corrected,tone),_captured_post_metrics,reviews.get((c.id,result_id)),geography)
                         if not matches(meta,filters):continue
                         if counters is not None:accumulate(counters,meta)
+                    if central_view and not central_view.match(result_id):continue
                     total+=1
                     key=(_captured_post_metrics(eng).get('engagement_total') or 0,eid) if sort=='engagement' else (str(ts or ''),eid)
                     if cursor and not (key<cursor if descending else key>cursor):continue

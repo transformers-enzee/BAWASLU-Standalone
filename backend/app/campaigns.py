@@ -1951,10 +1951,13 @@ def campaign_action(db:Session,p,action,data,id=None):
            .order_by(CampaignEvidence.id.desc()))
         start=(page-1)*page_size
         server_search='search' in opts
-        next_cursor=None;platforms=None;facets=None
+        next_cursor=None;platforms=None;facets=None;central_view=None
         if server_search:
             from .saved_post_search import search_page
-            links,total,has_more,next_cursor,platforms,facets=search_page(db,p,c,q,opts,page_size)
+            if opts.get('include_central_relevance') is True:
+                from .project_relevance_inspection_v13 import ProjectRelevanceInspection
+                central_view=ProjectRelevanceInspection(db,p,c,opts.get('central_relevance','ALL'))
+            links,total,has_more,next_cursor,platforms,facets=search_page(db,p,c,q,opts,page_size,central_view=central_view)
         elif p.get('geographic_scope')=='Nationwide':
             total=q.order_by(None).count()
             links=q.offset(start).limit(page_size).all()
@@ -1984,8 +1987,10 @@ def campaign_action(db:Session,p,action,data,id=None):
                             'model':'OFFICER_CORRECTION','status':'OFFICER_CORRECTED',
                             'actor_id':correction.actor_id} if correction else _sentiment_details(db,c.id,item.id)),
                          'sentiment_correction':correction_view(correction),
-                         'can_correct_sentiment':has(p,'edit_intelligence')})
+                         'can_correct_sentiment':has(p,'edit_intelligence'),
+                         **({'central_relevance':central_view.labels.get(str(item.id))} if central_view and central_view.available else {})})
         return {'evidence':rows,'total':total,'page':page,'page_size':page_size,
+                **({'central_relevance':central_view.payload()} if central_view else {}),
                 'has_more':has_more if server_search else page*page_size<total,
                 'next_cursor':next_cursor,'platforms':platforms,'facets':facets,'server_filtered':server_search,
                 'paid_provider_called':False}

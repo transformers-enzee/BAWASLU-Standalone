@@ -7,7 +7,10 @@ import {useLanguage} from '@/lib/LanguageContext';
 import {correctedSentimentPost,overlaySentimentCorrections,sentimentCorrectionKey} from '@/lib/sentimentFeedState';
 const platformName=v=>({tiktok:'TikTok',instagram:'Instagram',youtube:'YouTube',facebook:'Facebook',threads:'Threads',twitter:'X',x:'X',reddit:'Reddit',linkedin:'LinkedIn',online_news:'Online News'}[String(v||'').toLowerCase()]||String(v||'Unknown source'));
 function Post({post,campaignId,onCorrected,isEnglish}){
- const [imageError,setImageError]=useState(false);
+ const [imageError,setImageError]=useState(false),[reason,setReason]=useState(null),[reasonBusy,setReasonBusy]=useState(false),[reasonError,setReasonError]=useState('');
+ const currentRelevance=post.central_relevance;
+ const relevanceNames={RELEVANT:isEnglish?'Relevant':'Relevan',IRRELEVANT:isEnglish?'Irrelevant':'Tidak relevan',UNDETERMINED:isEnglish?'Undetermined':'Belum pasti',UNASSESSED:isEnglish?'Unassessed':'Belum dinilai'};
+ async function readReason(){setReasonBusy(true);setReasonError('');try{const r=(await base44.functions.invoke('socialListening',{action:'campaignCentralAssessmentReadiness',id:campaignId,data:{saved_advisory:true,result_ids:[String(post.id)]}})).data;const item=r?.items?.[0];if(String(item?.result_id)!==String(post.id)||!item.available)throw Error(isEnglish?'Current assessment no longer available. Refresh the list.':'Penilaian terkini tidak tersedia. Muat ulang daftar.');setReason(item.assessment)}catch(e){setReasonError(e?.response?.data?.detail||e.message)}finally{setReasonBusy(false)}}
  const sentiment=String(post.sentiment||'').toLowerCase();
  const [Icon,color,name]=sentiment==='positive'?[Smile,'text-green-700',isEnglish?'Positive':'Positif']:
    sentiment==='neutral'?[Meh,'text-amber-600',isEnglish?'Neutral':'Netral']:
@@ -20,6 +23,7 @@ function Post({post,campaignId,onCorrected,isEnglish}){
    <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><strong className="text-sm text-[#19324a]">{post.author_display||(isEnglish?'Source author unavailable':'Nama akun tidak tersedia')}</strong><span className="text-xs text-[#60768c]">{platformName(post.platform)} · {post.published_at?String(post.published_at).slice(0,10):(isEnglish?'Undated':'Tanpa tanggal')}</span></div>
    <p data-i18n-exempt className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-[#33475b]">{post.text_content||(isEnglish?'No source text available':'Teks sumber tidak tersedia')}</p>
    <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-[#60768c]"><span>{post.content_type||(isEnglish?'Post':'Unggahan')} · #{post.id}</span>{url&&<a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-[#9f3033] hover:underline" >{isEnglish?'Original source':'Sumber asli'} <ExternalLink size={12}/></a>}</div>
+   {currentRelevance&&<div className="mt-2 text-xs"><span className="rounded bg-slate-100 px-2 py-1">{isEnglish?'AI relevance: ':'Relevansi AI: '}{relevanceNames[currentRelevance.label]||currentRelevance.label}</span>{currentRelevance.state==='COMPATIBLE_SAVED_ASSESSMENT'&&<details className="mt-2" onToggle={e=>{if(e.currentTarget.open&&!reason&&!reasonBusy)readReason()}}><summary className="cursor-pointer text-[#087564]">{isEnglish?'View AI reasoning':'Lihat alasan AI'}</summary>{reasonBusy&&<p>{isEnglish?'Loading saved assessment…':'Memuat penilaian…'}</p>}{reasonError&&<p role="alert">{reasonError}</p>}{reason&&<div className="space-y-2 rounded border p-2">{Object.entries(reason.relevance_dimensions||{}).filter(([k,v])=>k!=='routing'&&v.label!=='NOT_APPLICABLE').map(([k,v])=><div key={k}><strong>{k==='bawaslu'?'BAWASLU':k}: {relevanceNames[v.label]||v.label}</strong><p>1 · {v.primary?.label}: {v.primary?.reason}</p>{v.primary?.quote&&<p className="text-slate-600">{v.primary.quote}</p>}<p>2 · {v.verifier?.label||'—'}: {v.verifier?.reason}</p>{v.verifier?.quote&&<p className="text-slate-600">{v.verifier.quote}</p>}</div>)}<p className="text-slate-500">{isEnglish?'Advisory AI findings only. Officer correction integration is not enabled.':'Temuan AI bersifat saran. Integrasi koreksi petugas belum aktif.'}</p></div>}</details>}</div>}
   </div>
   <div className="flex shrink-0 max-w-[180px] flex-col gap-1 items-end">
    <span title={(isEnglish?'Saved sentiment: ':'Sentimen tersimpan: ')+name} className={'flex shrink-0 flex-col items-center gap-1 '+color}><Icon size={22}/><span className="text-[10px]">{name}</span></span>
@@ -34,6 +38,7 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
  const isEnglish=language==='en';
  const t=(en,id)=>isEnglish?en:id;
  const [posts,setPosts]=useState([]),[loading,setLoading]=useState(true),[error,setError]=useState('');
+ const [centralFilter,setCentralFilter]=useState('ALL'),[centralView,setCentralView]=useState(null);
  const [total,setTotal]=useState(0),[platforms,setPlatforms]=useState([]),[nextCursor,setNextCursor]=useState(null);
  const [paging,setPaging]=useState({key:'',history:[]}),[correctionRevision,setCorrectionRevision]=useState(0);
  // Feed pagination can finish after an officer saves a correction. Preserve
@@ -59,7 +64,7 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
  const [recent,setRecent]=useState([]);
  const setField=(key,value)=>setExtra(old=>({...old,[key]:value,...(key==='province'?{regency:[]}: {})}));
  const queryKey=JSON.stringify({mode:searchMode,query:searchMode==='standard'?keyword:booleanQuery,from,to,platform,sentiment,sort,...extra});
- const clear=()=>{setFrom('');setTo('');setKeyword('');setBooleanQuery('');setPlatform([]);setSentiment([]);setSort('newest');setExtra({});setDatePreset('all');setSuggest(false)};
+ const clear=()=>{setCentralFilter('ALL');setFrom('');setTo('');setKeyword('');setBooleanQuery('');setPlatform([]);setSentiment([]);setSort('newest');setExtra({});setDatePreset('all');setSuggest(false)};
  const toggle=(values,value,change)=>change(values.includes(value)?values.filter(x=>x!==value):[...values,value]);
  const selectDate=value=>{
   setDatePreset(value);
@@ -93,7 +98,7 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
  const filterValue=(key,value)=>{if(key==='platform')return platformName(value);if(key==='regency')return value.split(' | ').slice(1).join(' | ');const names={positive:t('Positive','Positif'),neutral:t('Neutral','Netral'),negative:t('Negative','Negatif'),unclassified:t('Unclassified','Belum diklasifikasikan'),pending:t('Pending','Menunggu'),processing:t('Processing','Sedang diproses'),assessed:t('Assessed','Dinilai'),failed:t('Failed','Gagal'),officer_corrected:t('Officer corrected','Dikoreksi petugas'),relevant:t('Relevant','Relevan'),highly_relevant:t('Highly relevant','Sangat relevan'),irrelevant:t('Irrelevant','Tidak relevan'),uncertain:t('Uncertain','Tidak pasti'),verified:t('Verified','Terverifikasi'),mentioned:t('Mentioned','Disebut'),unknown:t('Unknown','Tidak diketahui')};return ['sentiment','assessment','relevance','location_confidence'].includes(key)||value==='Unknown'?names[value.toLowerCase()]||value:value;};
  const chipLabel=key=>filterLabels[key]||(key.endsWith('_min')?t('Minimum','Minimum')+' '+(filterLabels[key.slice(0,-4)]||key):key.endsWith('_max')?t('Maximum','Maksimum')+' '+(filterLabels[key.slice(0,-4)]||key):key);
  const multi=(label,options,selected,change,format=x=>x)=> <details className="min-w-0 rounded-lg border border-[#dce5ed] bg-white px-3 py-2"><summary className="cursor-pointer text-sm font-medium">{label}{selected.length?' ('+selected.length+')':''}</summary><div className="mt-2 max-h-48 space-y-1 overflow-auto">{options.length?options.map(row=><label key={row.value} className="flex cursor-pointer items-center gap-2 text-xs"><input type="checkbox" checked={selected.includes(row.value)} onChange={()=>toggle(selected,row.value,change)}/><span className="flex-1 break-words">{format(row.value)}</span>{typeof row.count==='number'&&<span className="text-slate-500">{row.count}</span>}</label>):<p className="text-xs text-slate-500">{t('No saved values yet','Belum ada nilai tersimpan')}</p>}</div></details>;
- const pagingKey=String(campaignId)+'|'+queryKey+'|'+String(refreshKey)+'|'+String(correctionRevision);
+ const pagingKey=String(campaignId)+'|'+queryKey+'|'+centralFilter+'|'+String(refreshKey)+'|'+String(correctionRevision);
  const history=paging.key===pagingKey?paging.history:[];
  const cursor=history.length?history[history.length-1]:null;
  useEffect(()=>{
@@ -101,19 +106,20 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
   if(booleanSearch.error){setLoading(false);return}
   const timer=setTimeout(async()=>{
    try{
-    const response=await base44.functions.invoke('socialListening',{action:'campaignCapturedPosts',id:campaignId,data:{page_size:100,search:JSON.parse(queryKey),cursor}});
+    const response=await base44.functions.invoke('socialListening',{action:'campaignCapturedPosts',id:campaignId,data:{page_size:100,search:JSON.parse(queryKey),cursor,include_central_relevance:true,central_relevance:centralFilter}});
     const result=response.data||{};
     if(!Array.isArray(result.evidence)||result.server_filtered!==true||typeof result.has_more!=='boolean')throw Error('Invalid paginated search response');
     if(active){
      const all=result.evidence;
      setPosts(overlaySentimentCorrections(all,campaignId,savedCorrections.current));
+     setCentralView(result.central_relevance||null);
      setTotal(Number(result.total||0));setPlatforms(result.platforms||[]);setNextCursor(result.next_cursor||null);
     }
    }catch(e){if(active)setError(e.response?.data?.detail||e.response?.data?.error||e.message||'Unable to load posts')}
    finally{if(active)setLoading(false)}
   },300);
   return()=>{active=false;clearTimeout(timer)};
- },[campaignId,refreshKey,queryKey,cursor,correctionRevision,booleanSearch.error]);
+ },[campaignId,refreshKey,queryKey,cursor,correctionRevision,booleanSearch.error,centralFilter]);
  const visible=posts;
  return <section data-i18n-exempt aria-label={t('Captured posts list','Daftar unggahan tersimpan')} lang={isEnglish?'en':'id'} className="rounded-[13px] border border-[#dce5ed] bg-white px-5 py-4">
   <div className="mb-4 space-y-2" data-testid="social-listening-search-modes">
@@ -125,6 +131,7 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
     ?t('Search saved post text using AND, OR, NOT, quoted phrases and parentheses. Case-insensitive. No new crawling or AI charges.','Cari teks unggahan tersimpan memakai AND, OR, NOT, frasa dalam tanda kutip, dan tanda kurung. Tidak membedakan huruf besar/kecil. Tanpa crawl atau biaya AI baru.')
     :t('Search saved text, author, account or URL. Switch modes for Boolean logic.','Cari teks, penulis, akun atau URL yang tersimpan. Ganti mode untuk memakai logika Boolean.')}</p>
   </div>
+  {centralView?.available&&<div className="mb-3 rounded-lg border border-[#dce5ed] p-3" data-testid="central-relevance-filter"><div className="flex flex-wrap items-center gap-2 text-xs"><strong>{t('AI monitoring relevance','Relevansi pemantauan AI')}</strong>{[['ALL',t('All posts','Semua unggahan')],['RELEVANT',t('Relevant','Relevan')],['IRRELEVANT',t('Irrelevant','Tidak relevan')],['UNDETERMINED',t('Undetermined','Belum pasti')],['UNASSESSED',t('Unassessed','Belum dinilai')]].map(([v,label])=><button key={v} type="button" aria-pressed={centralFilter===v} className={centralFilter===v?'intel-button text-xs':'intel-ghost text-xs'} onClick={()=>setCentralFilter(v)}>{label}{!loading&&centralView.counts?' · '+(v==='ALL'?Object.values(centralView.counts).reduce((a,b)=>a+b,0):centralView.counts[v]??0):''}</button>)}</div><p className="mt-1 text-xs text-slate-500">{t('Counts reflect current saved AI results across the active search, not officer decisions. Excluded evidence remains available.','Jumlah berdasarkan hasil AI tersimpan terkini pada pencarian aktif, bukan keputusan petugas. Bukti tetap tersedia.')}</p></div>}
   <div className="mb-4 space-y-3" aria-label={t('Captured posts filters and sorting','Filter dan urutan unggahan')}>
    <div className="relative">
     {searchMode==='standard'?<label className="block text-xs font-semibold">{t('Search captured posts','Cari unggahan tersimpan')}<input className="intel-input mt-1 w-full" placeholder={t('Keywords, #hashtags, @accounts or source URL','Kata kunci, #tagar, @akun atau URL sumber')} value={keyword} maxLength={512} onFocus={()=>setSuggest(true)} onChange={e=>{setKeyword(e.target.value);setSuggest(true)}} onKeyDown={e=>{if(e.key==='Escape')setSuggest(false);if(e.key==='Enter')remember()}}/></label>

@@ -332,3 +332,19 @@ class ReversibleRelevanceTests(unittest.TestCase):
         self.assertTrue(result['relevance_dimensions']['routing']['operational_exclusion_candidate'])
         self.assertFalse(result['requires_human_review'])
         self.assertFalse(result['publication_authorized'])
+
+    def test_inspection_and_human_override_contract(self):
+        from app.project_relevance_inspection_v13 import inspection_label
+        from app.relevance_correction_contract_v13 import effective_relevance
+        self.assertEqual(inspection_label('NOT_ASSESSED'),'UNASSESSED')
+        self.assertEqual(inspection_label('INPUT_CHANGED'),'UNDETERMINED')
+        self.assertEqual(inspection_label('COMPATIBLE_SAVED_ASSESSMENT',{'relevance':{'label':'IRRELEVANT'}}),'UNDETERMINED')
+        neg={'label':'IRRELEVANT'}
+        self.assertEqual(inspection_label('COMPATIBLE_SAVED_ASSESSMENT',{'relevance':{'label':'IRRELEVANT','primary':neg,'verifier':neg}}),'IRRELEVANT')
+        for ai in ('RELEVANT','IRRELEVANT','UNDETERMINED'):
+            out=effective_relevance(ai,'IRRELEVANT',potential_violation=True)
+            self.assertTrue(out['mandatory_violation_review'])
+            self.assertTrue(out['retain_evidence'])
+            self.assertFalse(out['publication_authorized'])
+            self.assertEqual(out['effective_label'],'IRRELEVANT')
+            self.assertEqual(effective_relevance(ai,None)['effective_label'],ai)

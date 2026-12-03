@@ -65,7 +65,7 @@ def run_independent_watchlist_fixture(db,actor,store,*,watchlist_id,result_id,re
     # The offline fixture has a maximum of two injected responses: one primary
     # and one independent verifier. Never call the legacy campaign quota/queue.
     shadow=run_shadow(evidence,model=model,reserve=lambda:True,
-        send=send,request_capacity=2,candidate_resolver=resolver,channel=channel,force_verification=manual_authorizer is not None)
+        send=send,request_capacity=2,candidate_resolver=resolver,channel=channel)
     shadow['source_text_scope']='INDEPENDENT_WATCHLIST_EXCERPT'
     done=store.finish(scope,evidence.source_id,revision,row['run_id'],shadow)
     return {'run_id':done['run_id'],'state':done['state'],'revision':done['revision'],
@@ -344,7 +344,7 @@ def run_approved_watchlist_assessment(source_engine,store,*,actor_id,watchlist_i
             raise RuntimeError('Assessment response receipt unavailable')
         return raw
     shadow=run_shadow(evidence,model=model,reserve=reserve,send=tracked_send,request_capacity=2,
-                      candidate_resolver=resolver,channel=channel)
+                      candidate_resolver=resolver,channel=channel,force_verification=manual_authorizer is not None)
     shadow['source_text_scope']='INDEPENDENT_WATCHLIST_EXCERPT'
     done=store.finish(scope,evidence.source_id,revision,row['run_id'],shadow)
     return {'run_id':done['run_id'],'state':done['state'],'revision':done['revision'],

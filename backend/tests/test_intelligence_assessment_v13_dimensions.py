@@ -38,7 +38,10 @@ class DimensionTests(unittest.TestCase):
         a,calls=self.run_assessment([x,x])
         self.assertEqual(len(calls),2)
         self.assertTrue(a['relevance']['retain_evidence'])
-        self.assertTrue(a['requires_human_review'])
+        self.assertTrue(a['relevance']['inspection_required'])
+        self.assertFalse(a['relevance']['auto_discard'])
+        self.assertEqual(a['relevance']['label'],'UNDETERMINED')
+        self.assertFalse(a['requires_human_review'])
     def test_agreed_geography_aliases_and_hierarchy(self):
         body='Laporan di Kota Bandung, Jawa Barat (Kota Bandung).'
         def l(name):return {'mention':name,'quote':body,'role':'INCIDENT','province':'Jawa Barat'}

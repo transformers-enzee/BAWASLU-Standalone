@@ -273,3 +273,7 @@ Extend candidate saved assessment inventory with current-only screening, verifie
 
 ## dev1-203.6 — repair stale regression expectations after officer UI cleanup
 203.5 CI 47046753640: PostgreSQL passed; 14/15 Playwright tests passed (one historical assertion incorrectly required no platform selector). Assessment-core failed on old step 4 label; Docker build failed on outdated activation guard string omitting new qaBlocked condition. Update assertions for five-step editor, seven selectable sources/defaults and nonempty platform guard; explicitly check hidden development preview blocks confirmation and reuse. No production code, permission, cost, schema or runtime changes. Retain all gates; no tests skipped. Re-run same-commit CI. Manual QA not required for test-only correction; consolidated 203.5 UI manual QA after verified cumulative image. Keep 203.3 live until verified release. M4 held.
+
+
+## dev1-203.7 — repair platform selection browser test
+203.6 assessment-core and PostgreSQL passed; 14/15 browser tests passed. The remaining test confirmed Instagram was unchecked but timed out matching the exact rendered summary text. Assert actual checked inputs (7/6/0/1), the accessible validation alert, and enabled/disabled save with a valid keyword so the empty-platform guard is independently verified. No production code changes, tests removed or release gates bypassed. Manual QA remains the consolidated 203.5 UI acceptance after verified image. M4 held.

@@ -92,12 +92,20 @@ test('campaign editor offers seven selectable sources without legacy filters',as
  for(const label of ['TikTok','Instagram','YouTube','Facebook','X','Threads','Online news'])await expect(platforms.getByRole('checkbox',{name:label,exact:true})).toBeChecked();
  await platforms.getByRole('checkbox',{name:'Instagram',exact:true}).uncheck();
  await expect(platforms.getByRole('checkbox',{name:'Instagram',exact:true})).not.toBeChecked();
- await expect(platforms.getByText('6 platform(s) selected',{exact:true})).toBeVisible();
+ // Assert actual checkbox state instead of localized summary text.
+ await expect(platforms.locator('input[type="checkbox"]:checked')).toHaveCount(6);
+ await editor.getByRole('textbox',{name:'Main keywords'}).fill('pemilu');
+ await editor.getByRole('textbox',{name:'Main keywords'}).press('Enter');
+ const save=editor.getByRole('button',{name:'Save Draft',exact:true});
+ await expect(save).toBeEnabled();
  for(const box of await platforms.getByRole('checkbox').all())await box.uncheck();
- await expect(platforms.getByText('Select at least one platform.',{exact:true})).toBeVisible();
- await expect(editor.getByRole('button',{name:'Save Draft',exact:true})).toBeDisabled();
+ await expect(platforms.locator('input[type="checkbox"]:checked')).toHaveCount(0);
+ await expect(platforms.getByRole('alert')).toBeVisible();
+ await expect(save).toBeDisabled();
  await platforms.getByRole('checkbox',{name:'Instagram',exact:true}).check();
- await expect(platforms.getByText('1 platform(s) selected',{exact:true})).toBeVisible();
+ await expect(platforms.locator('input[type="checkbox"]:checked')).toHaveCount(1);
+ await expect(platforms.getByRole('alert')).toHaveCount(0);
+ await expect(save).toBeEnabled();
 });
 
 

@@ -68,8 +68,10 @@ export default function CandidateAssessmentInventory({candidateId}){
   {result?.available===true&&<div className="rounded border p-3 space-y-2 text-sm">
    <strong>{result.source_count} assessed captures · {result.links.length} pairwise proposals</strong>
    <p>Advisory only. No automatic merge, confirmed incident, or new AI request.</p>
+   <p>{result.pair_count} assessed source pair(s) compared.</p>
    {result.links.length===0&&<p>No supported incident or duplicate-content proposals for this selection.</p>}
-   {result.links.map((x,i)=><div key={i}><p>{x.status.replaceAll('_',' ')} · captures {x.source_ids.join(', ')}</p><p>{(x.reasons||[]).map(v=>v.replaceAll('_',' ')).join(' · ')}</p></div>)}
+   {Object.entries(result.non_link_reasons||{}).length>0&&<details><summary>Why other pairs did not qualify</summary>{Object.entries(result.non_link_reasons).map(([reason,count])=><p key={reason}>{({TWO_CURRENT_VERIFIED_POTENTIAL_VIOLATIONS_REQUIRED:'Both sources must be independently assessed potential violations',LOCATION_DISAGREEMENT:'Location disagreement',MATCHING_REGENCY_CITY_REQUIRED:'Matching Kabupaten/Kota required',MATCHING_EXPLICIT_INCIDENT_DATE_REQUIRED:'Matching explicit incident date required',MATCHING_PROPOSED_VIOLATION_TYPE_REQUIRED:'Matching proposed violation type required',MATCHING_SPECIFIC_EVENT_ANCHOR_REQUIRED:'Matching specific event reference required'})[reason]||reason}: {count} pair(s)</p>)}</details>}
+   {result.links.map((x,i)=><div key={i}><p>{x.reasons?.includes('SAME_CAPTURED_SOURCE_IDENTITY')?'Same saved public source — capture variants':x.status.replaceAll('_',' ')} · captures {x.source_ids.join(', ')}</p><p>{(x.reasons||[]).map(v=>v.replaceAll('_',' ')).join(' · ')}</p></div>)}
    <p>{result.activity_observations.length} agreed activity group(s) · {result.activity_timeline?.entries?.length||0} reported timeline observation(s)</p>
   </div>}
  </section>

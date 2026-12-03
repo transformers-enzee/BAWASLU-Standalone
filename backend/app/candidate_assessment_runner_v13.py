@@ -439,7 +439,12 @@ def current_watchlist_correlation(db,actor,store,*,watchlist_id,result_ids,model
             unavailable.append({'source_id':source,'state':result['state']})
         else:
             capture=db.get(SocialListeningResult,int(source))
-            projections.append({**result,'scope_id':scope,'published_at':capture.published_at if capture else None})
+            from .collection_identity_v13 import row_keys
+            if capture is None:
+                unavailable.append({'source_id':source,'state':'RECONCILIATION_REQUIRED'})
+                continue
+            projections.append({**result,'scope_id':scope,'published_at':capture.published_at,
+                                'capture_identity_keys':row_keys(capture)})
     # No partial preview if any source is stale or unavailable.
     if unavailable:return {'available':False,'state':'ASSESSMENTS_NOT_CURRENT','unavailable':unavailable,
                           'publication_authorized':False,'paid_provider_called':False}

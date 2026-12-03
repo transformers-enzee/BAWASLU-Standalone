@@ -18,22 +18,36 @@ def propose_link(left,right):
         return result
     if left['source_id']==right['source_id']:
         result['status']='SAME_SOURCE';return result
+    # Different database captures may represent versions of the same public
+    # source. A shared exact source key must never become an incident link.
+    lkeys={tuple(k) for k in left.get('capture_identity_keys',[]) if isinstance(k,(list,tuple))}
+    rkeys={tuple(k) for k in right.get('capture_identity_keys',[]) if isinstance(k,(list,tuple))}
+    if lkeys & rkeys:
+        result['status']='DUPLICATE_CONTENT_PROPOSAL'
+        result['reasons']=['SAME_CAPTURED_SOURCE_IDENTITY']
+        return result
     if left.get('source_digest') and left['source_digest']==right.get('source_digest'):
         result['status']='DUPLICATE_CONTENT_PROPOSAL';result['reasons']=['IDENTICAL_SOURCE_EXCERPT'];return result
     if any(x.get('screening')!='POTENTIAL_VIOLATION' or x.get('verification_status')!='COMPLETE' for x in (left,right)):
-        return result
+        result['reasons']=['TWO_CURRENT_VERIFIED_POTENTIAL_VIOLATIONS_REQUIRED'];return result
     a=left.get('incident_context') or {};b=right.get('incident_context') or {}
     la=a.get('incident_location_proposal') or {};lb=b.get('incident_location_proposal') or {}
-    if a.get('location_disagreement') or b.get('location_disagreement'):return result
-    if not la.get('regency_city_code') or la['regency_city_code']!=lb.get('regency_city_code'):return result
+    if a.get('location_disagreement') or b.get('location_disagreement'):
+        result['reasons']=['LOCATION_DISAGREEMENT'];return result
+    if not la.get('regency_city_code') or la['regency_city_code']!=lb.get('regency_city_code'):
+        result['reasons']=['MATCHING_REGENCY_CITY_REQUIRED'];return result
     da=parse_date((a.get('incident_date_proposal') or {}).get('value'))
     db=parse_date((b.get('incident_date_proposal') or {}).get('value'))
-    if not da or da!=db:return result
+    if not da or da!=db:
+        result['reasons']=['MATCHING_EXPLICIT_INCIDENT_DATE_REQUIRED'];return result
     ta=norm(((left.get('fields') or {}).get('violation_type') or {}).get('value'))
     tb=norm(((right.get('fields') or {}).get('violation_type') or {}).get('value'))
     anchor_a=norm((a.get('event_anchor_proposal') or {}).get('value'))
     anchor_b=norm((b.get('event_anchor_proposal') or {}).get('value'))
-    if not ta or ta!=tb or len(anchor_a)<12 or anchor_a!=anchor_b:return result
+    if not ta or ta!=tb:
+        result['reasons']=['MATCHING_PROPOSED_VIOLATION_TYPE_REQUIRED'];return result
+    if len(anchor_a)<12 or anchor_a!=anchor_b:
+        result['reasons']=['MATCHING_SPECIFIC_EVENT_ANCHOR_REQUIRED'];return result
     result['status']='POSSIBLE_SAME_INCIDENT'
     result['reasons']=['SAME_REGENCY_CITY','SAME_EXPLICIT_INCIDENT_DATE',
                        'SAME_PROPOSED_VIOLATION_TYPE','SAME_SOURCE_REPORTED_EVENT_ANCHOR']
@@ -60,10 +74,15 @@ def preview_current_links(projections):
         if not isinstance(p.get('run_id'),str) or not p['run_id'] or type(p.get('revision')) is not int or p['revision']<1:
             raise ValueError('Versioned assessment required')
         ids.add(a['source_id'])
-        rows.append((p,{**a,'scope_id':scope}))
-    links=[];activities={}
+        rows.append((p,{**a,'scope_id':scope,'capture_identity_keys':p.get('capture_identity_keys',[])}))
+    links=[];activities={};pair_outcomes={};non_link_reasons={}
     for (p,a),(q,b) in combinations(rows,2):
         link=propose_link(a,b)
+        status=link['status']
+        pair_outcomes[status]=pair_outcomes.get(status,0)+1
+        if status=='INSUFFICIENT_EVIDENCE':
+            for reason in link['reasons']:
+                non_link_reasons[reason]=non_link_reasons.get(reason,0)+1
         if link['status'] in ('POSSIBLE_SAME_INCIDENT','DUPLICATE_CONTENT_PROPOSAL'):
             links.append({**link,'assessment_run_ids':[p['run_id'],q['run_id']],
                           'assessment_revisions':[p['revision'],q['revision']],
@@ -84,7 +103,8 @@ def preview_current_links(projections):
             group['observations'].append({'source_id':a['source_id'],'run_id':p['run_id'],'revision':p['revision'],
                 'activity_quote':activity.get('activity_quote'),'source_quote':activity.get('quote')})
     return {'contract':'BAWASLU_DEV1_CORRELATION_PREVIEW_V1','source_count':len(rows),
-            'pair_count':len(rows)*(len(rows)-1)//2,'links':links,'activity_observations':list(activities.values()),
+            'pair_count':len(rows)*(len(rows)-1)//2,'links':links,'pair_outcomes':pair_outcomes,
+            'non_link_reasons':non_link_reasons,'activity_observations':list(activities.values()),
             'automatic_merge':False,'publication_authorized':False,'paid_provider_called':False,
             'eligible_for_reviewed_statistics':False}
 

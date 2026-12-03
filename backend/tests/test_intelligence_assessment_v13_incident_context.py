@@ -161,3 +161,32 @@ class ContextTests(unittest.TestCase):
         self.assertFalse(out['paid_provider_called'])
         with self.assertRaises(PermissionError):
             activity_publication_timeline([one,{**two,'scope_id':'other'}],candidate_id='candidate:1')
+
+
+    def test_same_public_source_variants_are_not_incident_corroboration(self):
+        from app.incident_correlation_v13 import preview_current_links
+        from app.collection_identity_v13 import source_keys
+        a={'source_id':'1','source_digest':'a','screening':POTENTIAL,'verification_status':'COMPLETE',
+           'fields':{'violation_type':{'value':'reported money politics'}},
+           'incident_context':{'incident_location_proposal':{'regency_city_code':'32.73'},
+             'incident_date_proposal':{'value':'2026-11-25'},'event_anchor_proposal':{'value':'laporan bernomor 1234'}}}
+        b=copy.deepcopy(a);b.update(source_id='2',source_digest='b')
+        c=copy.deepcopy(a);c.update(source_id='3',source_digest='c')
+        c['incident_context']['incident_date_proposal']=None
+        def p(x,provider,rid,url):
+            return {'contract':'BAWASLU_DEV1_ADVISORY_PROJECTION_V1','available':True,'publication_authorized':False,
+                    'scope_id':'fixture','run_id':'run-'+x['source_id'],'revision':1,'assessment':x,
+                    'capture_identity_keys':source_keys(provider,'instagram','post',rid,url)}
+        one=p(a,'SOCIALCRAWL','1','https://instagram.com/p/same')
+        two=p(b,'SOCIALCRAWL_PRISM','2','https://instagram.com/p/same')
+        three=p(c,'SOCIALCRAWL','3','https://instagram.com/p/other')
+        result=preview_current_links([one,two,three])
+        self.assertEqual(result['pair_count'],3)
+        self.assertEqual(result['pair_outcomes'],{'DUPLICATE_CONTENT_PROPOSAL':1,'INSUFFICIENT_EVIDENCE':2})
+        self.assertEqual(result['non_link_reasons'],{'MATCHING_EXPLICIT_INCIDENT_DATE_REQUIRED':2})
+        self.assertEqual(result['links'][0]['reasons'],['SAME_CAPTURED_SOURCE_IDENTITY'])
+        self.assertFalse(result['links'][0]['independent_corroboration_established'])
+        three=p({**a,'source_id':'3','source_digest':'c'},'SOCIALCRAWL','3','https://instagram.com/p/other')
+        distinct=preview_current_links([one,three])
+        self.assertEqual(distinct['links'][0]['status'],'POSSIBLE_SAME_INCIDENT')
+        self.assertFalse(distinct['links'][0]['independent_corroboration_established'])

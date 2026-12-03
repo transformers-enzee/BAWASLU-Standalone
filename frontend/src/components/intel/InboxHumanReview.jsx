@@ -77,6 +77,14 @@ export default function InboxHumanReview(){
   const [hasMore,setHasMore]=useState(false);
   const [loadingMore,setLoadingMore]=useState(false);
   const [detail,setDetail]=useState(null);
+  const [officerDecision,setOfficerDecision]=useState(null);
+  const [officerDecisionLoading,setOfficerDecisionLoading]=useState(false);
+  const [officerDecisionSaving,setOfficerDecisionSaving]=useState(false);
+  const [officerRelevance,setOfficerRelevance]=useState('');
+  const [officerViolation,setOfficerViolation]=useState('');
+  const [relevanceRationale,setRelevanceRationale]=useState('');
+  const [violationRationale,setViolationRationale]=useState('');
+
   const [sourceModalOpen,setSourceModalOpen]=useState(false);
   const [sourceMetadata,setSourceMetadata]=useState(null);
   const [sourceMetadataLoading,setSourceMetadataLoading]=useState(false);
@@ -160,6 +168,45 @@ export default function InboxHumanReview(){
       .finally(()=>{if(active)setDetailLoading(false)});
     return ()=>{active=false};
   },[campaignId,selectedId,version]);
+  useEffect(()=>{
+    if(!campaignId||!selectedId||!detail){setOfficerDecision(null);return undefined;}
+    let active=true;
+    setOfficerDecisionLoading(true);
+    base44.inboxHumanReview.officerDecision(campaignId,selectedId)
+      .then(result=>{
+        if(!active)return;
+        setOfficerDecision(result);
+        const saved=result?.decision||{};
+        setOfficerRelevance(saved.election_relevance||'');
+        setOfficerViolation(saved.violation_assessment||'');
+        setRelevanceRationale(saved.relevance_rationale||'');
+        setViolationRationale(saved.violation_rationale||'');
+      })
+      .catch(e=>{if(active)setError(e.message||T('Unable to load officer decision','Tidak dapat memuat keputusan petugas'));})
+      .finally(()=>{if(active)setOfficerDecisionLoading(false);});
+    return ()=>{active=false;};
+  },[campaignId,selectedId,detail?.assessment_id,version]);
+  async function saveUnifiedOfficerDecision(){
+    if(!detail||!officerRelevance||officerDecisionSaving)return;
+    if(officerRelevance==='RELEVANT'&&!officerViolation)return;
+    if(['NOT_RELEVANT','UNCERTAIN','INSUFFICIENT_INFORMATION'].includes(officerRelevance)&&relevanceRationale.trim().length<10)return;
+    if(['POTENTIAL_VIOLATION','INSUFFICIENT_INFORMATION'].includes(officerViolation)&&violationRationale.trim().length<10)return;
+    setOfficerDecisionSaving(true);setError('');setSuccess('');
+    try{
+      const result=await base44.inboxHumanReview.saveOfficerDecision(campaignId,detail.result_id,{
+        election_relevance:officerRelevance,
+        violation_assessment:officerRelevance==='RELEVANT'?officerViolation:null,
+        relevance_rationale:relevanceRationale.trim(),
+        violation_rationale:officerRelevance==='RELEVANT'?violationRationale.trim():'',
+        expected_decision_revision:officerDecision?.decision_revision||0,
+        expected_assessment_id:detail.assessment_id,
+        expected_source_digest:detail.source_integrity_digest
+      });
+      setOfficerDecision(previous=>({...previous,...result,decision:result.decision,decision_revision:result.decision_revision}));
+      setSuccess(T('Officer decision saved. This QA build does not publish or route the case.','Keputusan petugas tersimpan. Build QA ini tidak menerbitkan atau meneruskan case.'));
+    }catch(e){setError(e.message||T('Unable to save officer decision','Tidak dapat menyimpan keputusan petugas'));}
+    finally{setOfficerDecisionSaving(false);}
+  }
   function changeFocus(next){
     if(next===focus)return;
     currentFocus.current=next;
@@ -630,6 +677,63 @@ export default function InboxHumanReview(){
             {T('The saved AI assessment will appear here.','Penilaian AI tersimpan akan muncul di sini.')}
           </div>}
         </section>
+
+        {detail&&<section className="intel-card p-4 space-y-4" data-testid="gate1-unified-officer-decision">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-slate-900">{T('Officer Decision','Keputusan Petugas')}</h3>
+            {officerDecision?.decision&&<span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">{T('Previously submitted','Sudah dikirim')} · v{officerDecision.decision_revision}</span>}
+          </div>
+          <p className="text-xs text-slate-600">{T('Use the saved AI assessment and original evidence as guidance. These decisions record the officer assessment; they do not establish a legal violation.','Gunakan penilaian AI tersimpan dan bukti asli sebagai panduan. Keputusan ini mencatat penilaian petugas, bukan menetapkan pelanggaran hukum.')}</p>
+          {officerDecisionLoading?<p role="status" className="text-xs text-slate-500">{T('Loading previous officer decision…','Memuat keputusan petugas sebelumnya…')}</p>:<>
+            <fieldset className="space-y-2">
+              <legend className="text-xs font-semibold text-slate-800">{T('1. Is this information relevant to the election?','1. Apakah informasi ini relevan dengan pemilu?')}</legend>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {[
+                  ['RELEVANT',T('Relevant','Relevan')],
+                  ['NOT_RELEVANT',T('Not Relevant','Tidak Relevan')],
+                  ['UNCERTAIN',T('Uncertain','Belum Pasti')],
+                  ['INSUFFICIENT_INFORMATION',T('Insufficient Information','Informasi Tidak Cukup')]
+                ].map(([value,label])=><label key={value} className={'flex cursor-pointer items-center gap-2 rounded-lg border p-3 text-xs '+(officerRelevance===value?'border-[#801b24] bg-[#fff5f5]':'border-slate-200')}>
+                  <input type="radio" name="officer-election-relevance" value={value} checked={officerRelevance===value} onChange={()=>{setOfficerRelevance(value);if(value!=='RELEVANT')setOfficerViolation('');}}/>
+                  {label}
+                </label>)}
+              </div>
+              {['NOT_RELEVANT','UNCERTAIN','INSUFFICIENT_INFORMATION'].includes(officerRelevance)&&
+                <label className="block text-xs font-semibold">{T('Decision rationale (required, at least 10 characters)','Alasan keputusan (wajib, minimal 10 karakter)')}
+                  <textarea className="intel-input mt-1 w-full" rows={2} maxLength={1500} value={relevanceRationale} onChange={e=>setRelevanceRationale(e.target.value)} placeholder={T('Explain why relevance cannot be confirmed or why the case is outside election scope…','Jelaskan mengapa relevansi belum dapat dipastikan atau kasus berada di luar lingkup pemilu…')}/>
+                </label>}
+            </fieldset>
+            {officerRelevance==='RELEVANT'&&<fieldset className="space-y-2 border-t border-slate-100 pt-3">
+              <legend className="text-xs font-semibold text-slate-800">{T('2. Does this case indicate a potential electoral violation?','2. Apakah kasus ini menunjukkan indikasi potensi pelanggaran pemilu?')}</legend>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {[
+                  ['NON_VIOLATION',T('Non-Violation','Bukan Pelanggaran')],
+                  ['POTENTIAL_VIOLATION',T('Potential Violation','Potensi Pelanggaran')],
+                  ['INSUFFICIENT_INFORMATION',T('Insufficient Information','Informasi Tidak Cukup')]
+                ].map(([value,label])=><label key={value} className={'flex cursor-pointer items-center gap-2 rounded-lg border p-3 text-xs '+(officerViolation===value?'border-[#801b24] bg-[#fff5f5]':'border-slate-200')}>
+                  <input type="radio" name="officer-violation-assessment" value={value} checked={officerViolation===value} onChange={()=>setOfficerViolation(value)}/>
+                  {label}
+                </label>)}
+              </div>
+              {['POTENTIAL_VIOLATION','INSUFFICIENT_INFORMATION'].includes(officerViolation)&&
+                <label className="block text-xs font-semibold">{T('Decision rationale (required, at least 10 characters)','Alasan keputusan (wajib, minimal 10 karakter)')}
+                  <textarea className="intel-input mt-1 w-full" rows={2} maxLength={1500} value={violationRationale} onChange={e=>setViolationRationale(e.target.value)} placeholder={T('Explain the preliminary signal or what evidence is still missing…','Jelaskan indikasi awal atau bukti apa yang masih diperlukan…')}/>
+                </label>}
+            </fieldset>}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+              <p className="text-[11px] text-slate-500">{T('QA only: saved decisions are audited and do not publish or route cases to Command Centre.','Khusus QA: keputusan tersimpan dalam audit dan tidak menerbitkan atau meneruskan kasus ke Command Centre.')}</p>
+              <button type="button" data-testid="gate1-save-unified-officer-decision" className="intel-primary px-4 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={officerDecisionSaving||!detail.can_review_information||!detail.can_correct_relevance||!officerRelevance||
+                  (officerRelevance==='RELEVANT'&&!officerViolation)||
+                  (['NOT_RELEVANT','UNCERTAIN','INSUFFICIENT_INFORMATION'].includes(officerRelevance)&&relevanceRationale.trim().length<10)||
+                  (['POTENTIAL_VIOLATION','INSUFFICIENT_INFORMATION'].includes(officerViolation)&&violationRationale.trim().length<10)}
+                onClick={saveUnifiedOfficerDecision}>
+                {officerDecisionSaving?T('Saving…','Menyimpan…'):T('Submit Officer Decision','Kirim Keputusan Petugas')}
+              </button>
+            </div>
+            {(!detail.can_review_information||!detail.can_correct_relevance)&&<p className="text-xs text-amber-800">{T('This record is currently read-only for your account or QA configuration.','Catatan ini sedang hanya-baca untuk akun atau konfigurasi QA Anda.')}</p>}
+          </>}
+        </section>}
 
         {sourceModalOpen&&detail&&<div className="fixed inset-0 z-[90] flex justify-end" data-testid="gate1-source-details-modal">
           <button type="button" aria-label={T('Close original data','Tutup data asli')} className="absolute inset-0 bg-slate-900/35" onClick={closeSourceDetails}/>

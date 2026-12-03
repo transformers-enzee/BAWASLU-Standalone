@@ -11,3 +11,17 @@ console.log('PASS correction quality: 15 source wiring assertions (not browser t
 for(const s of ['disabled:opacity-60','disabled:cursor-not-allowed','disabled:bg-slate-100','gate1-officer-justification-help','Enter at least 10 characters to enable saving.','CONTEXT_ERROR','OUTSIDE_SCOPE','FICTION_SATIRE','INSUFFICIENT_EVIDENCE'])assert.ok(o.includes(s),`OfficerValues missing ${s}`);
 for(const s of ['disabled:opacity-60','disabled:cursor-not-allowed','gate1-full-justification-help','CONTEXT_ERROR','OUTSIDE_SCOPE','FICTION_SATIRE','INSUFFICIENT_EVIDENCE'])assert.ok(f.includes(s),`FullWorkbench missing ${s}`);
 console.log('PASS D2.1 correction usability: disabled-state feedback, accessible justification guidance, and consistent contextual reason options');
+
+for(const s of [
+  "drawerPanel==='relevance'||drawerPanel==='information_type'?'max-w-[600px]'",
+  "gate1-information-type-current-value",
+  "gate1-information-type-effective-value",
+  "gate1-information-type-correction-basis",
+  "gate1-information-type-audit-note",
+  "Audit note *",
+  "Supporting reference (optional)",
+])assert.ok(o.includes(s),`Information type editor missing ${s}`);
+assert.ok(o.includes("maxLength={600}"));
+const relevance=read('Gate1OperationalRelevance.jsx');
+assert.ok(relevance.includes('widthClass="max-w-[600px]"'));
+console.log('PASS DEV2 drawer sizing and Information Type editor contract');

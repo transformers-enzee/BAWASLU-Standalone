@@ -729,8 +729,8 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
   return <section className="space-y-2" data-testid="gate1-officer-values-v1880">
     <div className="flex items-center justify-between gap-2">
       <div>
-        <h3 className="font-semibold text-base">{T('Intelligence Values','Nilai Intelijen')}</h3>
-        <p className="text-xs text-slate-500">{T('Current values. Edit only when needed.','Nilai yang tersimpan. Ubah hanya jika diperlukan.')}</p>
+        <h3 className="font-semibold text-base">{T('Additional Intelligence Details','Detail Intelijen Tambahan')}</h3>
+        <p className="text-xs text-slate-500">{T('Optional AI-provided information. Open and edit only when needed.','Informasi tambahan dari AI bersifat opsional. Buka dan ubah hanya jika diperlukan.')}</p>
       </div>
       <span className="text-[10px] rounded border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900">QA only</span>
     </div>
@@ -738,6 +738,9 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
     {notice&&<p className="text-xs rounded bg-slate-50 border p-2" role="status">{notice}</p>}
     {!view?<p className="text-xs border rounded p-3" role="status">{error?T('Current values unavailable. Refresh to retry.','Nilai saat ini tidak tersedia. Muat ulang.'):T('Loading current values…','Memuat nilai…')}</p>:snapshotMismatch?<p role="alert" data-testid="gate1-snapshot-mismatch" className="text-xs border rounded p-3">{T('Review snapshot changed. Refresh the page before editing.','Cuplikan tinjauan berubah. Muat ulang halaman sebelum mengubah.')}</p>:<>
       {view.stale&&<p className="text-xs rounded border border-amber-200 bg-amber-50 p-2">{T('The source changed; refresh before editing.','Sumber berubah; muat ulang sebelum mengubah.')}</p>}
+      <details className="rounded-lg border border-slate-200 p-3" data-testid="gate1-additional-intelligence-fields">
+        <summary className="cursor-pointer text-sm font-semibold">{T('Open additional intelligence fields','Buka detail intelijen tambahan')}</summary>
+        <div className="pt-3 space-y-3">
       {(view?.missing_review_tasks||[]).length>0&&<p className="text-xs text-amber-800" data-testid="gate1-contextual-hints">
         {T('Some source values may need checking. Empty fields do not automatically require completion.','Beberapa nilai mungkin perlu diperiksa. Bidang kosong tidak selalu wajib dilengkapi.')}</p>}
       <div className="rounded-lg border border-slate-200 px-3 py-1" data-testid="gate1-essential-values">
@@ -749,47 +752,6 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
         <summary className="text-sm font-medium cursor-pointer">{T('Additional relevant context','Konteks terkait lainnya')}</summary>
         <div className="pt-2">{showSentiment&&row('sentiment')}{showChronology&&row('incident_chronology')}</div>
       </details>}
-      <details className="rounded-lg border border-slate-200 p-3" data-testid="gate1-source-evidence">
-        <summary className="text-sm font-medium cursor-pointer">{T('Source evidence & original data','Bukti sumber & data asli')}</summary>
-        <div className="pt-2 space-y-2">
-          <p className="text-xs text-slate-500">{T('Provider values are read-only by default. Original evidence is preserved.',
-            'Nilai penyedia hanya-baca secara bawaan. Bukti asli tetap tersimpan.')}</p>
-          {SOURCE_SUMMARY.map(k=>row(k,{readOnly:!adminOverride&&!canCompleteImportantSource(k)}))}
-          <details className="border-t border-slate-100 pt-2 text-xs" data-testid="gate1-provider-metadata">
-            <summary className="cursor-pointer">{T('Other source & technical metadata','Metadata sumber dan teknis lainnya')}</summary>
-            <div className="pt-2 space-y-2">
-              <input className={INPUT} value={search} onChange={e=>setSearch(e.target.value)}
-                data-testid="gate1-all-values-search" placeholder={T('Search source fields','Cari bidang sumber')}/>
-              {filteredSourceKeys.filter(k=>!SOURCE_SUMMARY.includes(k)).map(k=>row(k,{readOnly:!adminOverride&&!canCompleteImportantSource(k)}))}
-              {filteredSourceKeys.filter(k=>!SOURCE_SUMMARY.includes(k)).length===0&&
-                <p className="text-slate-500">{T('No matching fields','Tidak ada bidang yang cocok')}</p>}
-            </div>
-          </details>
-          {view.can_correct_source&&<details className="text-xs border-t border-slate-100 pt-2" data-testid="gate1-authorized-overrides">
-            <summary className="cursor-pointer">{T('Authorized source / technical correction','Koreksi sumber / teknis berwenang')}</summary>
-            <p className="text-slate-500 pt-2">{T('Only correct a verified mismatch. Every exception is audited.','Hanya perbaiki kesalahan yang terverifikasi. Semua pengecualian diaudit.')}</p>
-            <label className="flex gap-2 items-center mt-2">
-              <input type="checkbox" checked={adminOverride} onChange={e=>{setAdminOverride(e.target.checked);cancel()}}/>
-              {T('Enable authorized exception editing','Aktifkan koreksi pengecualian berwenang')}
-            </label>
-            {adminOverride&&<p className="text-amber-800 pt-2">{T('Source and technical fields now offer Edit. Independent review still applies.','Bidang sumber dan teknis dapat diubah. Pemeriksaan independen tetap berlaku.')}</p>}
-          </details>}
-          {view.can_report_data_error&&<details className="text-xs border-t border-slate-100 pt-2" data-testid="gate1-data-error-report">
-            <summary className="cursor-pointer">{T('Report incorrect provider or technical data','Laporkan data sumber atau teknis yang salah')}</summary>
-            <label className="block mt-2">{T('Field','Bidang')}
-              <select className={INPUT} value={reportField} onChange={e=>setReportField(e.target.value)}>
-                <option value="">{T('Choose field','Pilih bidang')}</option>
-                {[...(view.source_exception_fields||[]),...(view.technical_read_only_fields||[])].map(k=>
-                  <option key={k} value={k}>{TITLE(k)}</option>)}
-              </select>
-            </label>
-            <textarea className={INPUT} rows={2} value={reportNote} onChange={e=>setReportNote(e.target.value)}
-              placeholder={T('Optional context','Keterangan opsional')}/>
-            <button type="button" className="intel-ghost text-xs mt-2" onClick={report}
-              disabled={busy||!reportField}>{T('Record data issue','Catat masalah')}</button>
-          </details>}
-        </div>
-      </details>
       {view.secondary_review_required&&view.secondary_review?.status==='PENDING'&&
         <details className="rounded-lg border border-amber-200 p-3" data-testid="gate1-secondary-review">
           <summary className="cursor-pointer text-sm font-medium">
@@ -811,6 +773,8 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
             </div>
           </div>}
         </details>}
+        </div>
+      </details>
       <details className="rounded-lg border border-slate-200 p-3" data-testid="gate1-variable-audit-history">
         <summary className="cursor-pointer text-sm font-medium">{T('Value changes & audit history',
           'Perubahan nilai & riwayat audit')}</summary>

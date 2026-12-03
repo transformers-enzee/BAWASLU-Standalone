@@ -188,7 +188,7 @@ test('embedded Knowledge Depository preserves chat, draft, permissions and priva
   return route.fulfill({json:{documents:[{id:'doc-private',version_id:'version-private',title:'Institutional document',issuer:'Synthetic QA',document_type:'GUIDANCE',scope:'NATIONAL',version_label:'v1',pages:1,readable_pages:1,indexed_chunks:1,review_status:'PENDING_REVIEW',ai_processing_allowed:false,filename:'test.pdf'}],can_upload:true,upload_scope:'NATIONAL',has_more:false,assistant_ready:false}});
  });
  await page.goto(fixture+'?knowledge=1');
- const chat=page.getByRole('tab',{name:'General Assistant'}),knowledge=page.getByRole('tab',{name:'Knowledge Depository'});
+ const chat=page.getByRole('tab',{name:'GENERAL ASSISTANT (WORLDWIDE)',exact:true}),knowledge=page.getByRole('tab',{name:'KNOWLEDGE DEPOSITORY',exact:true});
  await expect(chat).toHaveAttribute('aria-selected','true');
  await expect(page.getByTestId('dania-welcome')).toBeVisible();expect(knowledgeReads).toBe(0);
  await page.getByRole('button',{name:'Open saved chat First research'}).click();
@@ -217,22 +217,42 @@ test('embedded Knowledge Depository preserves chat, draft, permissions and priva
  expect(requests.length).toBe(0);
  await page.screenshot({path:'dania-test-results/integrated-chat.png',fullPage:true});
 });
-test('knowledge feature stays hidden by default and shared research keeps read-only interface',async({page})=>{
- await mock(page,[]);await page.goto(fixture);
- await expect(page.getByRole('tablist',{name:'DANIA AI features'})).toHaveCount(0);
+test('both tabs remain visible before setup without fetching institutional data; shared research stays read-only',async({page})=>{
+ const requests=[];let knowledgeReads=0;
+ await mock(page,requests);
+ await page.route('**/api/dania-knowledge/**',route=>{knowledgeReads++;return route.fulfill({status:403,json:{detail:'Disabled'}})});
+ await page.goto(fixture);
+ const chat=page.getByRole('tab',{name:'GENERAL ASSISTANT (WORLDWIDE)',exact:true});
+ const knowledge=page.getByRole('tab',{name:'KNOWLEDGE DEPOSITORY',exact:true});
+ await expect(chat).toHaveAttribute('aria-selected','true');
+ await expect(knowledge).toBeVisible();
  await expect(page.getByTestId('dania-welcome')).toBeVisible();
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Keep the existing prompt');
+ await knowledge.click();
+ await expect(page.getByRole('region',{name:'Knowledge Depository setup'})).toBeVisible();
+ await expect(page.getByText('Institutional document access is not enabled in this environment.')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Upload document',exact:true})).toHaveCount(0);
+ expect(knowledgeReads).toBe(0);
+ await page.getByRole('button',{name:'Return to General Assistant'}).click();
+ await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue('Keep the existing prompt');
+ expect(requests.length).toBe(0);
  await page.route('**/api/dania-ai/shared/view/synthetic',route=>route.fulfill({status:403,json:{detail:'Share unavailable'}}));
  await page.goto(fixture+'?knowledge=1&share=synthetic');
  await expect(page.getByRole('heading',{name:/Shared research/})).toBeVisible();
  await expect(page.getByRole('tablist',{name:'DANIA AI features'})).toHaveCount(0);
+ expect(knowledgeReads).toBe(0);
 });
 test('embedded panel opens from legacy destination and is keyboard accessible on mobile',async({page})=>{
  await page.setViewportSize({width:390,height:844});await mock(page,[]);
  await page.route('**/api/dania-knowledge/documents*',route=>route.fulfill({json:{documents:[],can_upload:false,assistant_ready:false,has_more:false}}));
  await page.goto(fixture+'?knowledge=1&panel=knowledge');
- const knowledge=page.getByRole('tab',{name:'Knowledge Depository'}),chat=page.getByRole('tab',{name:'General Assistant'});
+ const knowledge=page.getByRole('tab',{name:'KNOWLEDGE DEPOSITORY',exact:true}),chat=page.getByRole('tab',{name:'GENERAL ASSISTANT (WORLDWIDE)',exact:true});
  await expect(knowledge).toHaveAttribute('aria-selected','true');
  await expect(page.getByText('No accessible matching documents.')).toBeVisible();
+ const a=await chat.boundingBox(),b=await knowledge.boundingBox();
+ expect(Math.abs(a.y-b.y)).toBeLessThan(2);
+ expect(Math.abs(a.width-b.width)).toBeLessThan(2);
+ expect(a.x+a.width).toBeLessThanOrEqual(b.x);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
  await page.screenshot({path:'dania-test-results/integrated-knowledge-mobile.png',fullPage:true});
  await knowledge.focus();await knowledge.press('ArrowLeft');

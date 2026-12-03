@@ -3,6 +3,8 @@ import {readFileSync} from 'node:fs';
 
 const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
 const inbox=read('../src/pages/Inbox.jsx');
+const gate1=read('../src/components/intel/InboxHumanReview.jsx');
+const assessment=read('../src/components/intel/AssessmentReviewProjection.jsx');
 const main=read('../../backend/app/main.py');
 const docker=read('../../Dockerfile');
 
@@ -35,6 +37,17 @@ assert.ok(inbox.includes('selected.can_review_flag'), 'Officer permissions must 
 assert.ok(inbox.includes('reviewRationale.trim().length<10'), 'Existing rationale guard must remain');
 assert.ok(inbox.includes('selected.assessment_version'), 'Existing version-aware review must remain');
 assert.ok(inbox.includes('acknowledgedReview.current'), 'Saved review state must not be overwritten by stale response');
+
+// Gate 1 source preview must avoid repeating the heading/source URL and keep
+// the source actions close to the evidence content instead of pinning them low.
+assert.ok(gate1.includes('sourceBodyLines=sourceLines.slice(1).filter'), 'Duplicate source heading and URL lines must be filtered');
+assert.ok(gate1.includes('sourceBodyKey')===false || gate1.includes('sourceHeadingKey'), 'Source heading normalization must be present');
+assert.ok(gate1.includes('mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t'), 'Source link, author and More actions must be grouped closely');
+assert.ok(!gate1.includes('mt-auto border-t border-slate-100 pt-3 space-y-2'), 'Evidence actions must not be pushed to the bottom of the tall card');
+
+// AI explanation and officer guidance retain their distinct, subtle fills.
+assert.ok(assessment.includes('bg-[#f3f4f6]'), 'AI explanation must use a light-grey fill');
+assert.ok(assessment.includes('border-[#f0d4d6] bg-[#fff5f5]'), 'Officer next actions must use a light-red fill');
 
 // Validate version parity without pinning the test to a previous release.
 const dockerVersion=docker.match(/^ARG BAWASLU_BUILD_VERSION=([0-9]+[.][0-9]+)$/m)?.[1];

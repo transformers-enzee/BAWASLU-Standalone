@@ -196,6 +196,18 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert routed.status_code==409 and routed.json()["detail"]["code"]=="DANIA_UNIFIED_REQUIRED"
     assert not model_calls and not web_calls
     assert ask("west","summarize",version_ids=[vid]).status_code==403
+    partial=ask("west","Compare pending institutional documents with public practices",mode="WEB_DOCUMENTS",
+        public_query="General public monitoring practices",public_query_confirmed=True)
+    assert partial.status_code==200,partial.text
+    assert partial.json()["status"]=="PARTIAL"
+    assert partial.json()["source_status"]["DOCUMENTS"]=="NO_ELIGIBLE_PASSAGES"
+    assert {f["group"] for f in partial.json()["findings"]}=={"WEB"}
+    assert web_calls==["General public monitoring practices"]
+    scoped=[payload for name,payload in model_calls if name=="dania_unified_answer"][-1]
+    assert scoped["question"]=="General public monitoring practices" and scoped["available_groups"]==["WEB"]
+    assert "Compare pending institutional documents" in scoped["original_question"]
+    assert any("no comparison" in warning for warning in partial.json()["limitations"])
+    web_calls.clear();model_calls.clear()
     assert review("west",vid).status_code==403
     assert review("east",vid).status_code==404
     assert review("viewer",vid).status_code==403
@@ -501,3 +513,18 @@ def test_synthesis_repair_requires_independent_review_again():
     assert result is None and failure=="independent support review" and not repaired
     result,failure,repaired=orchestrator.synthesize(packet,[source],lambda *a:None,("k","m","b"))
     assert result is None and failure=="answer model availability"
+
+
+def test_public_evidence_refines_incomplete_dimensions(monkeypatch):
+    calls=[]
+    readable={"url":"https://example.invalid/initial","read_status":"READ","excerpt":"Initial public evidence"}
+    monkeypatch.setattr(orchestrator.web,"research",lambda *a:{"status":"READ_SOURCES_AVAILABLE","sources":[readable],"coverage":[{"name":"definition","status":"MISSING"},{"name":"effects","status":"COVERED"}]})
+    monkeypatch.setattr(orchestrator.web,"safe_url",lambda url:True)
+    def rescue(question,missing,key,model,base,as_of,known):
+        calls.append((question,missing,known))
+        return {"sources":[{"url":"https://example.invalid/followup","read_status":"READ","excerpt":"Additional public definition"}]}
+    monkeypatch.setattr(orchestrator.web,"fill_answer_gaps",rescue)
+    out=orchestrator.public_evidence("Public question","k","m","b","2026-12-03")
+    assert calls==[("Public question",["definition"],{readable["url"]})]
+    assert out["sources"][0]["url"]=="https://example.invalid/followup"
+    assert len(out["sources"])==2 and out["status"]=="READ_SOURCES_AVAILABLE"

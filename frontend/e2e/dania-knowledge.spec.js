@@ -66,3 +66,33 @@ test('review approval enables institutional question with real citation referenc
  await page.getByRole('button',{name:'Ask DANIA AI across selected sources'}).click();
  expect(asks[1].version_ids).toEqual([]);
 });
+
+
+test('mixed sources show verified partial findings, unique citations and no disabled token field',async({page})=>{
+ let asks=[];
+ await page.route('**/api/dania-knowledge/**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path.endsWith('/documents'))return route.fulfill({json:{documents:[],can_upload:false,assistant_ready:true,has_more:false}});
+  if(path.endsWith('/capabilities'))return route.fulfill({json:{unified_enabled:true,document_processing_allowed:true,internal_processing_allowed:false,model_configured:true}});
+  if(path.endsWith('/ask')){asks.push(route.request().postDataJSON());return route.fulfill({json:{status:'PARTIAL',selected_sources:['WEB','DOCUMENTS'],source_status:{WEB:'READ_SOURCES_AVAILABLE',DOCUMENTS:'NO_ELIGIBLE_PASSAGES',INTERNAL:'NOT_SELECTED'},findings:[{group:'WEB',text:'Synthetic public answer',evidence:[{id:'W1',quote:'Synthetic first quote'},{id:'W1',quote:'Synthetic second quote'}]}],limitations:['No comparison is possible.'],sources:[{id:'W1',group:'WEB',title:'Public reference',locator:'Read public page',url:'https://example.invalid/source',excerpt:'Synthetic first quote. Synthetic second quote.'}]}})}
+  return route.fulfill({status:404,json:{detail:'Unexpected route'}});
+ });
+ await page.goto(fixture);
+ await page.getByRole('button',{name:/BAWASLU Knowledge Assistant/}).click();
+ await page.getByLabel('Answer sources').selectOption('AUTO');
+ await expect(page.getByLabel(/Separate public-safe search query/)).toHaveCount(0);
+ await expect(page.getByLabel(/Authorized upstream officer session/)).toHaveCount(0);
+ await page.getByLabel('Answer sources').selectOption('WEB_DOCUMENTS');
+ await page.getByLabel(/Separate public-safe search query/).fill('General public practices');
+ await page.getByLabel(/I confirm this separate query/).check();
+ await page.getByLabel('Ask a question').fill('Compare approved documents with public practices');
+ await page.getByRole('button',{name:'Ask DANIA AI across selected sources'}).click();
+ await expect(page.getByText(/Partial evidence-grounded answer/)).toBeVisible();
+ await expect(page.getByText('Synthetic public answer')).toBeVisible();
+ await expect(page.getByRole('link',{name:'[W1]',exact:true})).toHaveCount(1);
+ expect(asks[0].internal_token).toBe('');
+ expect(asks[0].public_query_confirmed).toBe(true);
+ await page.getByLabel('Answer sources').selectOption('ALL');
+ await expect(page.getByText('Internal processing is not enabled by the administrator.')).toBeVisible();
+ await expect(page.getByLabel(/Authorized upstream officer session/)).toHaveCount(0);
+});

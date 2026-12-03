@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
 const inbox=read('../src/pages/Inbox.jsx');
 const gate1=read('../src/components/intel/InboxHumanReview.jsx');
+const officer=read('../src/components/intel/Gate1OfficerValuesV1880.jsx');
 const assessment=read('../src/components/intel/AssessmentReviewProjection.jsx');
 const main=read('../../backend/app/main.py');
 const docker=read('../../Dockerfile');
@@ -63,6 +64,20 @@ assert.ok(!gate1.includes('sourceModalTab'), 'Original Data panel must not use s
 assert.ok(gate1.includes("label==='Source URL'&&value?<a"), 'Source URL in Original Data must be clickable');
 assert.ok(!gate1.includes("T('More','Selengkapnya')"), 'Old More label must be removed');
 assert.ok(gate1.includes("T('Open original source','Buka sumber asli')"), 'Case Overview action must be labelled Open original source');
+  
+// Election Relevance editor: source context, effective/original values,
+// required correction basis and justification, optional reference, and OK staging.
+assert.ok(officer.includes('data-testid="gate1-relevance-case-content"'), 'Election Relevance editor must show case content');
+assert.ok(officer.includes('data-testid="gate1-relevance-source-link"'), 'Election Relevance editor must link to the original source');
+assert.ok(officer.includes('data-testid="gate1-relevance-effective-value"'), 'Election Relevance editor must expose an effective-value selector');
+assert.ok(officer.includes('data-testid="gate1-relevance-original-value"'), 'Election Relevance editor must show the preserved original value');
+assert.ok(officer.includes('data-testid="gate1-relevance-correction-basis"'), 'Election Relevance correction basis must be explicit');
+assert.ok(officer.includes('data-testid="gate1-officer-justification"'), 'Election Relevance justification must be explicit');
+assert.ok(officer.includes('data-testid="gate1-relevance-supporting-reference"'), 'Election Relevance must offer an optional supporting reference');
+assert.ok(officer.includes("add('relevance',value,{basis:d.basis,fieldReason:d.justification,reference:support})"), 'Election Relevance must stage its correction metadata');
+assert.ok(officer.includes('expected_relevance_revision:detail.relevance_revision'), 'Election Relevance save must use optimistic revision protection');
+assert.ok(officer.includes("saveLabel={T('OK','OK')}"), 'Drawer confirmation action must be labelled OK');
+
 
 
 // Validate version parity without pinning the test to a previous release.

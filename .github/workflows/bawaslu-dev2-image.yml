@@ -60,6 +60,11 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m unittest discover -s tests -p test_gate1_secondary_integrity_dev2.py
+      - name: DEV2 operational Human Review permission tests
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s tests -p test_gate1_operational_write_dev2.py
       - name: Isolated full-field governance regression
         working-directory: backend
         env:

@@ -82,6 +82,10 @@ assert.ok(values.includes("Additional Intelligence Details"), 'Optional details 
 assert.ok(!values.includes('gate1-source-evidence'), 'Source evidence must not be repeated in Additional Intelligence Details');
 assert.ok(values.includes('</details>\n      <details className="rounded-lg border border-slate-200 p-3" data-testid="gate1-variable-audit-history">'), 'Audit history must be outside and after the optional details accordion');
 assert.ok(inbox.includes('data-testid="gate1-save-unified-officer-decision"')&&inbox.includes("bg-[#801b24]")&&inbox.includes("text-white"), 'Submit Officer Decision must have filled primary colour');
+assert.ok(!values.includes('gate1-page-draft-actions'), 'Remove page-level Save Draft and Save & Next footer');
+assert.ok(values.includes('saveFullReview(campaignId,detail.result_id,{'), 'Each optional details panel must persist directly through the full-review API');
+assert.ok(values.includes('onSave={stagePanel}')&&values.includes('saveLabel={savingDraft?T(\'Saving…\',\'Menyimpan…\'):T(\'Save changes\',\'Simpan perubahan\')}'), 'Panel save action must save directly and show progress');
+assert.ok(values.includes('Changes saved successfully.'), 'Show a confirmation after panel save');
 const essential=values.slice(values.indexOf('data-testid="gate1-essential-values"'),values.indexOf('data-testid="gate1-contextual-values"'));
 assert.ok(!essential.includes("row('relevance')"), 'Legacy Election Relevance editor must not be repeated in optional details');
 console.log('PASS DEV2-189.37: single relevance decision, collapsible optional details and filled submit button');

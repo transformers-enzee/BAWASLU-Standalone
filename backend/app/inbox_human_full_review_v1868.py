@@ -404,6 +404,10 @@ def save_full_review(campaign_id:int,result_id:int,body:FullReviewBatch,
     isolated=isolated_source(db,campaign,source)
     if not isolated and not qa_audit_correction_allowed(campaign,source):
         raise HTTPException(403,"QA corrections require eligible, unpromoted evidence")
+    if not isolated:
+        requested_fields={entry.field.strip() for entry in body.fields}
+        if not requested_fields or not requested_fields.issubset(QA_SHARED_AUDIT_FIELDS):
+            raise HTTPException(403,"This field is not enabled for shared-evidence QA audit corrections")
     from .inbox_human_corrections import _lock_current_source,_latest_assessment
     source=_lock_current_source(db,officer,source)
     a=_latest_assessment(db,campaign_id,result_id)

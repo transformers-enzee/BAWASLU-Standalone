@@ -45,9 +45,12 @@ console.log(`PASS DEV2 review request scope: ${passed} behavior checks and 6 wir
 
 assert.ok(source.includes('const workbenchScope=reviewScope()'));
 assert.equal((source.match(/onSaved=\{onWorkbenchSaved\}/g)||[]).length,3);
-for(const name of ['Gate1OfficerValuesV1880.jsx','Gate1FullWorkbench.jsx','Gate1OperationalRelevance.jsx']){
+for(const name of ['Gate1OfficerValuesV1880.jsx','Gate1FullWorkbench.jsx']){
  const child=readFileSync(new URL('../src/components/intel/'+name,import.meta.url),'utf8');
  assert.ok(child.includes('onSaved?.(next)'));
  assert.ok(!child.includes('onNext?.()'));
 }
+const operationalEditor=readFileSync(new URL('../src/components/intel/Gate1OperationalRelevance.jsx',import.meta.url),'utf8');
+assert.ok(operationalEditor.includes('onSaved?.(false)'));
+assert.ok(!operationalEditor.includes('onNext?.()'));
 console.log('PASS scoped correction completion wiring');

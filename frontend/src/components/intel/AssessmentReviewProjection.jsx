@@ -102,7 +102,7 @@ export default function AssessmentReviewProjection({record,language,compact=fals
             </div>
           </div>
         </div>
-        <div className="rounded-lg bg-slate-50 p-3 space-y-1">
+        <div className="rounded-lg border border-slate-200 bg-[#f3f4f6] p-3 space-y-1">
           <p className="flex items-center gap-2 text-xs font-semibold text-slate-800"><FileText className="h-3.5 w-3.5"/>{T('AI explanation','Penjelasan AI')}</p>
           {explanation.length?explanation.map((text,index)=><p key={index} className="text-xs leading-5 text-slate-700">{text}</p>):
             <p className="text-xs text-slate-500">{T('No explanation was recorded by this assessment.','Tidak ada penjelasan yang tercatat pada penilaian ini.')}</p>}
@@ -121,7 +121,7 @@ export default function AssessmentReviewProjection({record,language,compact=fals
           </div>
         </details>
       </>:<p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">{label(view.availability)}. {T('No screening conclusion or publication authorization. Check the original source and saved assessment.','Tidak ada kesimpulan penyaringan atau izin publikasi. Periksa sumber asli dan penilaian tersimpan.')}</p>}
-      <div className="rounded-lg border border-slate-200 p-3 space-y-2" data-testid="gate1-officer-next-actions">
+      <div className="rounded-lg border border-[#f0d4d6] bg-[#fff5f5] p-3 space-y-2" data-testid="gate1-officer-next-actions">
         <p className="flex items-center gap-2 text-xs font-semibold text-slate-800"><ListChecks className="h-3.5 w-3.5 text-[#801b24]"/>{T('Officer next actions','Tindakan petugas selanjutnya')}</p>
         {guidance.length?<ul className="list-disc space-y-1 pl-5 text-xs leading-5 text-slate-700">
           {guidance.slice(0,3).map((item,index)=><li key={index}>{item}</li>)}

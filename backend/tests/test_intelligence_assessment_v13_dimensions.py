@@ -65,3 +65,21 @@ class DimensionTests(unittest.TestCase):
         self.assertEqual(report['geography']['regency_city_code']['recall'],0)
         self.assertFalse(report['production_accuracy_measured'])
         with self.assertRaises(ValueError):validate_dataset([c,{**c,'case_id':'2','split':'refine'}])
+
+    def test_non_electoral_gold_counts_in_violation_precision(self):
+        cases=[];outputs={}
+        for i,(gold,primary,final) in enumerate([(POTENTIAL,POTENTIAL,POTENTIAL),('NOT_APPLICABLE','NOT_APPLICABLE',POTENTIAL),('NOT_APPLICABLE','NOT_APPLICABLE','NOT_APPLICABLE'),('UNDETERMINED',POTENTIAL,POTENTIAL),(POTENTIAL,'NOT_APPLICABLE','NOT_APPLICABLE')]):
+            cid=str(i);digest='digest-'+cid
+            cases.append({'case_id':cid,'group_id':'g-'+cid,'source_digest':digest,'split':'holdout',
+                          'expected':{'screening':gold,'relevance':'RELEVANT','candidate_ids':[]}})
+            outputs[cid]={'source_digest':digest,'screening':final,'primary':{'screening':primary},
+                          'publication_authorized':False,'legal_violation_confirmed':False}
+        report=evaluate_dimensions(cases,outputs)
+        self.assertEqual(report['screening']['fixture_count'],4)
+        self.assertEqual(report['screening']['fp'],1)
+        self.assertEqual(report['screening']['tn'],1)
+        self.assertEqual(report['screening']['fn'],1)
+        self.assertEqual(report['screening']['precision'],0.5)
+        self.assertEqual(report['primary_screening']['precision'],1.0)
+        self.assertEqual(report['primary_screening']['tn'],2)
+        self.assertEqual(sum(x['count'] for x in report['screening_matrix']),5)

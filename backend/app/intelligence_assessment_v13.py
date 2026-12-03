@@ -13,7 +13,7 @@ from .candidate_alias_review_v13 import clean_alias_proposals, review_alias_prop
 CONTRACT = "BAWASLU_INTELLIGENCE_V1_3"
 from .issue_taxonomy_v13 import ISSUES, LEGAL, prompt_reference, normalize_issue_proposals, resolve_issue_proposals
 
-PROMPT_VERSION = "v13-a8-b9-single-screening-geo2"
+PROMPT_VERSION = "v13-a8-b9-single-screening-geo2-r1"
 OPERATIONS = "ELECTORAL_OPERATIONS"
 REPUTATION = "BAWASLU_REPUTATION"
 POTENTIAL = "POTENTIAL_VIOLATION"
@@ -307,6 +307,10 @@ def assess(evidence: Evidence, *, model: str, provider: Provider, sample_percent
                                       or contextual["incident_date"] or contextual["event_anchor"] or contextual["rejected"])
         mandatory = mandatory or (scope is not None and primary["relevance"]["label"] != "RELEVANT")
     mandatory=mandatory or bool(primary["issue_context_raw"]["issues"] or primary["issue_context_raw"]["rejected"])
+    # A source-supported naming proposal on a tracked account is an identity
+    # change candidate, not routine activity. Use the existing independent
+    # request (never a third request) before presenting it to an officer.
+    mandatory=mandatory or bool(scope and scope.get('kind')=='WATCHLIST' and primary['alias_proposals'])
     cues = negative_verification_cues(evidence.text) if primary["screening"] in (NEGATIVE, NA) else []
     mandatory = mandatory or bool(cues)
     sampled = _sample(evidence, sample_percent)

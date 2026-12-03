@@ -266,3 +266,27 @@ class SingleScreeningWireTests(unittest.TestCase):
         self.assertEqual(result['locations'][0]['role'],'ACTIVITY')
         self.assertEqual(location_candidates('Istana Merdeka','',quote),[])
         self.assertEqual(location_candidates('Venue, Jakarta','','No matching source.'),[])
+
+
+class RegisteredAliasVerificationTests(unittest.TestCase):
+    def test_account_alias_proposal_gets_independent_check(self):
+        from app.candidate_identity_v13 import CandidateResolver
+        body='Example Person dikenal sebagai Wowo.'
+        resolver=CandidateResolver([{'id':'candidate:1','name':'Example Person','aliases':[],
+            'channels':[{'account_id':'10','platform':'instagram','handle':'example','registered':True}]}])
+        channel={'account_id':'10','platform':'instagram','handle':'example','evidence_link_verified':True}
+        scope={'kind':'WATCHLIST','name':'Example Person','capture_relation':'OWN_POST','tracked_candidate_id':'candidate:1'}
+        e=Evidence('alias-account-fixture',body,'CANDIDATE_TRACKING',monitoring_context=scope)
+        calls=[]
+        def provider(model,messages):
+            calls.append(messages)
+            return {**response(NA,categories=[]),'relevance':{'label':'RELEVANT','quote':body,'reason':'fixture'},
+                    'alias_proposals':[{'canonical_name':'Example Person','alias':'Wowo','quote':body}]}
+        out=assess(e,model='fixture',provider=provider,sample_percent=0,candidate_resolver=resolver,channel=channel)
+        self.assertEqual(out['assessment_profile'],'REGISTERED_ACCOUNT_ACTIVITY')
+        self.assertTrue(out['verification_selection']['mandatory'])
+        self.assertEqual(len(calls),2)
+        self.assertEqual(out['verification_status'],'COMPLETE')
+        self.assertTrue(out['alias_review_proposals'][0]['assessor_agreement'])
+        self.assertFalse(out['alias_review_proposals'][0]['automatic_registration'])
+        self.assertFalse(out['publication_authorized'])

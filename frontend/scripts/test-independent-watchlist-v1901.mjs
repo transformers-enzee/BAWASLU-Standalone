@@ -14,6 +14,8 @@ assert.ok(watch.includes('candidate_aliases')&&watch.includes('requestAccountFet
 console.log('PASS independent Watchlist navigation and consent contract');
 
 // Collection holds must be explained beside the disabled Own Posts action.
-assert.ok(home.includes('own-account-status-')&&home.includes('aria-describedby={blocked?statusId:undefined}'));
-assert.ok(home.includes('Collection on hold — provider returned posts from different accounts. Administrator investigation required.'));
-assert.ok(home.includes('disabled={!!blocked}'));
+assert.ok(watch.includes('own-account-status-')&&watch.includes('aria-describedby={blocked?statusId:undefined}'));
+assert.ok(watch.includes('Collection on hold — provider returned posts from different accounts. Administrator investigation required.'));
+assert.ok(watch.includes('disabled={!!blocked}'));
+
+assert.ok(watch.includes('id={statusId}')&&watch.includes('provider_attribution_hold'));

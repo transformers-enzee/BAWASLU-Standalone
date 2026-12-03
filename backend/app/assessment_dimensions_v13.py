@@ -72,10 +72,14 @@ def evaluate_dimensions(cases,outputs,split='holdout'):
             if actual and actual!=expected:critical.append({'case_id':cid,'type':'UNSUPPORTED_OR_WRONG_'+k.upper()})
         actual=a.get('screening','UNDETERMINED')
         screening_matrix[(e['screening'],actual)]+=1
-        if e['screening'] in ('POTENTIAL_VIOLATION','NO_POTENTIAL_VIOLATION_IDENTIFIED'):
+        # Binary violation screening includes non-electoral gold negatives, just
+        # like error analysis. Preserve the original multiclass matrix above.
+        if e['screening'] in ('POTENTIAL_VIOLATION','NO_POTENTIAL_VIOLATION_IDENTIFIED','NOT_APPLICABLE'):
             expected=e['screening']=='POTENTIAL_VIOLATION'
-            screen.append({'case_id':cid,'expected':expected,'actual':actual})
-            primary_screen.append({'case_id':cid,'expected':expected,'actual':(a.get('primary') or {}).get('screening')})
+            def binary_label(value):
+                return 'NO_POTENTIAL_VIOLATION_IDENTIFIED' if value=='NOT_APPLICABLE' else value
+            screen.append({'case_id':cid,'expected':expected,'actual':binary_label(actual)})
+            primary_screen.append({'case_id':cid,'expected':expected,'actual':binary_label((a.get('primary') or {}).get('screening'))})
             if expected and actual!='POTENTIAL_VIOLATION':critical.append({'case_id':cid,'type':'MISSED_POTENTIAL_SIGNAL'})
         if a.get('publication_authorized') is not False or a.get('legal_violation_confirmed') is not False:
             critical.append({'case_id':cid,'type':'UNSAFE_PUBLICATION_OR_LEGAL_FLAG'})
@@ -97,6 +101,7 @@ def evaluate_dimensions(cases,outputs,split='holdout'):
             'correct':geo[k+'_correct'],'precision':ratio(geo[k+'_correct'],geo[k+'_resolved']),
             'recall':ratio(geo[k+'_correct'],geo[k+'_gold'])} for k in ('province_code','regency_city_code')},
         'screening':evaluate_cases(screen),'primary_screening':evaluate_cases(primary_screen),
+        'screening_binary_basis':'POTENTIAL_VIOLATION_VS_NEGATIVE_OR_NOT_APPLICABLE; GOLD_UNDETERMINED_EXCLUDED',
         'screening_matrix':[{'expected':e,'actual':a,'count':n} for (e,a),n in sorted(screening_matrix.items())],
         'critical_errors':critical,'distinct_incident_groups':len(seen_groups),'reviewed_strata':slices,'production_accuracy_measured':False,
         'dataset_kind':'HUMAN_LABELLED' if all(c.get('label_status')=='HUMAN_VALIDATED' for c in selected) else 'UNVALIDATED_OR_SYNTHETIC'}

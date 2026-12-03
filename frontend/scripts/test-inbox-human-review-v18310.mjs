@@ -41,7 +41,7 @@ assert.ok(inbox.includes('acknowledgedReview.current'), 'Saved review state must
 // Gate 1 source preview must avoid repeating the heading/source URL and keep
 // the source actions close to the evidence content instead of pinning them low.
 assert.ok(gate1.includes('sourceBodyLines=sourceLines.slice(1).filter'), 'Duplicate source heading and URL lines must be filtered');
-assert.ok(gate1.includes('sourceBodyKey')===false || gate1.includes('sourceHeadingKey'), 'Source heading normalization must be present');
+assert.ok(gate1.includes('sourceHeadingKey'), 'Source heading normalization must be present');
 assert.ok(gate1.includes('mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t'), 'Source link, author and More actions must be grouped closely');
 assert.ok(!gate1.includes('mt-auto border-t border-slate-100 pt-3 space-y-2'), 'Evidence actions must not be pushed to the bottom of the tall card');
 

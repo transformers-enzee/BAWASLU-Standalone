@@ -10,11 +10,8 @@ test('Dev1: independent workspaces and direct or guided Boolean search',async({p
  await page.getByRole('button',{name:/create project/i}).first().click();
  const editor=page.getByRole('form',{name:'Project editor'});
  await expect(editor.getByRole('button',{name:'Simple Search (Keywords)'})).toBeVisible();
- const platforms=editor.getByRole('group',{name:'Monitoring platforms'});
- await expect(platforms.getByLabel('Instagram',{exact:true})).toBeChecked();
- await platforms.getByLabel('Instagram',{exact:true}).uncheck();
- await expect(platforms.getByLabel('Instagram',{exact:true})).not.toBeChecked();
- await platforms.getByLabel('Instagram',{exact:true}).check();
+ await expect(editor.getByRole('group',{name:'Monitoring platforms'})).toHaveCount(0);
+ await expect(editor.getByTestId('automatic-platform-coverage')).toBeVisible();
  await editor.getByRole('button',{name:'Advanced Search (Boolean)'}).click();
  const expression=editor.getByTestId('project-boolean-expression');
  await expression.fill('"pemilu" AND "Bandung"');
@@ -60,7 +57,7 @@ test('Dev1: development cap preview must match the selected budget before activa
  await expect(blocked.getByRole('button',{name:'Activate',exact:true})).toBeDisabled();
  await expect(blocked.getByLabel('Development SocialCrawl credit cap')).toHaveCount(0);
  await blocked.getByRole('button',{name:'Cancel',exact:true}).click();
- await page.getByRole('button',{name:'Show developer tools'}).click();
+ await page.goto('/social-listening?dev1_qa=1');
  await page.getByRole('button',{name:'Start Monitoring',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Activation and AI assessment progress'});
  await expect(dialog.getByText(/2,294 credits/)).toBeVisible();
@@ -209,7 +206,7 @@ test('Dev1: disabled Candidate Listening preview confirms actual selected platfo
   if(['createCandidateProject','linkCandidateProject','runWatchlistRelatedSearch'].includes(req.action))throw new Error('Preview must not write or collect');
   return route.continue();
  });
- await page.goto('/watchlist?person=90109');
+ await page.goto('/watchlist?person=90109&dev1_qa=1');
  await page.getByRole('button',{name:'Open Candidate Listening',exact:true}).click();
  const panel=page.getByRole('region',{name:'Candidate Listening'});
  await panel.getByRole('button',{name:'Preview candidate listening setup (no collection)'}).click();
@@ -252,7 +249,7 @@ test('Dev1: enabled Candidate Listening draft uses only the confirmed preview co
   if(['watchlistPolicyDraft','watchlistAliasReview'].includes(req.action))return route.fulfill({json:{available:false}});
   return route.continue();
  });
- await page.goto('/watchlist?person=90110');
+ await page.goto('/watchlist?person=90110&dev1_qa=1');
  await page.getByRole('button',{name:'Open Candidate Listening',exact:true}).click();
  const panel=page.getByRole('region',{name:'Candidate Listening'});
  await panel.getByRole('button',{name:'Set up Candidate Listening',exact:true}).click();

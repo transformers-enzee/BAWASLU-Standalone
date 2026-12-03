@@ -78,36 +78,31 @@ test('V1.3 Start Monitoring requires explicit preview and cannot silently collec
  expect(paid).toEqual([]);
 });
 
-test('campaign editor offers seven selectable sources without legacy filters',async({page})=>{
+test('campaign editor keeps fixed default sources and reviews cost without starting collection',async({page})=>{
+ const calls=[];
+ await page.route('**/api/functions/socialListening',async route=>{
+  const payload=route.request().postDataJSON();
+  if(payload.action==='createCampaign'){calls.push(payload);return route.fulfill({json:{campaign:{...payload.data,id:99001,status:'DRAFT'}}});}
+  if(payload.action==='campaignDiscoverPreview'){calls.push(payload);return route.fulfill({json:{production_collection:true,credit_cap:15,signature:'fixture',search_pages:3}});}
+  if(payload.action==='campaignDiscoverStart')throw new Error('Save must not start collection');
+  return route.continue();
+ });
  await page.goto('/social-listening');
  await page.getByRole('button',{name:/create project/i}).click();
  const editor=page.getByRole('form',{name:'Project editor'});
- // All seven sources remain selected by default; explicit selection is now supported.
  await expect(editor.getByLabel('Description')).toBeVisible();
- await expect(editor.getByRole('textbox',{name:'Main keywords'})).toBeVisible();
- await expect(editor.getByText(/Language|End date|Province \(optional|Regency \/ City/)).toHaveCount(0);
- const platforms=editor.getByRole('group',{name:'Monitoring platforms'});
- await expect(platforms).toBeVisible();
- await expect(platforms.getByRole('checkbox')).toHaveCount(7);
- for(const label of ['TikTok','Instagram','YouTube','Facebook','X','Threads','Online news'])await expect(platforms.getByRole('checkbox',{name:label,exact:true})).toBeChecked();
- await platforms.getByRole('checkbox',{name:'Instagram',exact:true}).uncheck();
- await expect(platforms.getByRole('checkbox',{name:'Instagram',exact:true})).not.toBeChecked();
- // Assert actual checkbox state instead of localized summary text.
- await expect(platforms.locator('input[type="checkbox"]:checked')).toHaveCount(6);
+ await expect(editor.getByText(/Language|End date|Province \\(optional|Regency \\/ City/)).toHaveCount(0);
+ await expect(editor.getByRole('group',{name:/platforms/i})).toHaveCount(0);
+ await expect(editor.getByTestId('automatic-platform-coverage')).toBeVisible();
+ await editor.getByLabel('Project name *').fill('Fixed sources QA');
  await editor.getByRole('textbox',{name:'Main keywords'}).fill('pemilu');
  await editor.getByRole('textbox',{name:'Main keywords'}).press('Enter');
- const save=editor.getByRole('button',{name:'Save Draft',exact:true});
- await expect(save).toBeEnabled();
- for(const box of await platforms.getByRole('checkbox').all())await box.uncheck();
- await expect(platforms.locator('input[type="checkbox"]:checked')).toHaveCount(0);
- await expect(platforms.getByRole('alert')).toBeVisible();
- await expect(save).toBeDisabled();
- await platforms.getByRole('checkbox',{name:'Instagram',exact:true}).check();
- await expect(platforms.locator('input[type="checkbox"]:checked')).toHaveCount(1);
- await expect(platforms.getByRole('alert')).toHaveCount(0);
- await expect(save).toBeEnabled();
+ await editor.getByRole('button',{name:'Save & review collection',exact:true}).click();
+ await expect.poll(()=>calls.length).toBe(2);
+ expect(calls[0].data.platforms).toEqual(['tiktok','instagram','youtube','facebook','twitter-ai-search','threads','online_news']);
+ expect(calls[1].action).toBe('campaignDiscoverPreview');
+ await expect(page.getByRole('dialog',{name:'Activation and AI assessment progress'})).toBeVisible();
 });
-
 
 test('Social Listening onboarding has no redundant live monitoring notice', async ({page})=>{
  await page.goto('/social-listening');

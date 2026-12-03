@@ -18,7 +18,6 @@ import AssessmentProgressDialog from '@/components/intel/AssessmentProgressDialo
 import AssessmentOperationsPanel from '@/components/intel/AssessmentOperationsPanel';
 import ProjectAssessmentReadiness from '@/components/intel/ProjectAssessmentReadiness';
 import {useDev1Tools,Dev1ToolsToggle} from '@/components/intel/Dev1Tools';
-import {changePlatformSelection} from '@/lib/dev1Tools.mjs';
 import DemoSocialListeningStats from '@/demo/DemoSocialListeningStats.jsx';
 
 const campaignPlatforms=['tiktok','instagram','youtube','facebook','twitter-ai-search','threads','online_news'];
@@ -639,7 +638,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   if(!form.platforms.length){setError('Select at least one monitoring platform.');return;}
   setSaving(true);setError('');setNotice('');
   // Preserve existing hidden settings; only send explicitly changed fields.
-  const fields=['name','description','search_mode','boolean_query','primary_keywords','secondary_keywords','excluded_keywords','platforms','language','date_from','date_to'];
+  const fields=['name','description','search_mode','boolean_query','primary_keywords','secondary_keywords','excluded_keywords','language','date_from','date_to'];
   const editableFields=editing?.candidate_project?fields.filter(key=>!['description','search_mode','boolean_query','primary_keywords','secondary_keywords','excluded_keywords'].includes(key)):fields;
   const data=editing
    ? Object.fromEntries(editableFields.filter(key=>JSON.stringify(form[key])!==JSON.stringify(editing[key]??(Array.isArray(form[key])?[]:''))).map(key=>[key,form[key]]))
@@ -649,10 +648,11 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     setNotice('No project changes to save.');setCreating(false);setEditing(null);return;
    }
    const action=editing?'updateCampaign':'createCampaign';
-   await base44.functions.invoke('socialListening',{action,id:editing?.id,data});
+   const saved=await base44.functions.invoke('socialListening',{action,id:editing?.id,data});
    await refresh();
-   setNotice('Project saved as draft. Automatic paid crawls remain disabled until scheduling is approved.');
+   setNotice('Project saved. No paid collection has started.');
    setSelected(null);setCreating(false);setEditing(null);
+   if(!editing&&saved.data?.campaign?.id)await checkDiscover(saved.data.campaign);
   }catch(e){setError(e.response?.data?.detail||e.response?.data?.error||e.message||'Project save failed')}
   finally{setSaving(false)}
  }
@@ -717,7 +717,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     {!campaignId&&<button type="button" className="rounded-xl border border-[#a52a2f] bg-[#a52a2f] px-5 py-3 text-sm font-semibold text-white hover:bg-[#801b24]" onClick={newCampaign}>＋ Create project</button>}
   </header>
   <MonitoringTabs active={selected?.candidate_project?'watchlist':'projects'}/>
-  <Dev1ToolsToggle tools={tools}/>
+  {developerTools&&<Dev1ToolsToggle tools={tools}/>}
   {!campaignId&&!creating&&!window.__BAWASLU_DEMO_REPLICA__&&<MonitoringGuide onCreateProject={()=>newCampaign()}/> }
   <nav className="flex flex-wrap items-center gap-x-3 gap-y-2 py-1" aria-label="Monitoring workflow steps">
    {['Set up monitoring','Monitoring Home','Project Dashboard'].map((label,i)=><span key={label} className={'inline-flex items-center gap-2 text-xs '+((creating?i===0:campaignId?i===2:i===1)?'font-bold text-[#9f3033]':'text-[#708394]')}>
@@ -756,15 +756,15 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
       {!editing?.candidate_project&&<KeywordTags label="Secondary keywords" items={form.secondary_keywords} onChange={tags=>set('secondary_keywords',tags)} />}
       {!editing?.candidate_project&&<KeywordTags label="Excluded keywords" items={form.excluded_keywords} onChange={tags=>set('excluded_keywords',tags)}/>}
      </>}
-    <fieldset className="md:col-span-2 space-y-2" aria-label="Monitoring platforms"><legend className="font-semibold">3. Which platforms should we monitor?</legend><p className="text-xs text-slate-600">Select the sources you want to collect from. Changing platforms changes the collection plan.</p><div className="grid grid-cols-2 sm:grid-cols-3 gap-2">{[...new Set([...campaignPlatforms,...form.platforms])].map(platform=><label key={platform} className="flex items-center gap-2 rounded border p-2 text-sm"><input type="checkbox" checked={form.platforms.includes(platform)} onChange={e=>set('platforms',changePlatformSelection(form.platforms,platform,e.target.checked))}/>{platformLabel(platform)}</label>)}</div><p className="text-xs text-slate-600">{form.platforms.length} platform(s) selected</p>{!form.platforms.length&&<p role="alert" className="text-xs text-red-700">Select at least one platform.</p>}</fieldset>
-    <div className="md:col-span-2"><h3 className="font-semibold">4. When should monitoring begin?</h3><p className="text-xs text-slate-500">Set a start date if needed. Review available collection options before starting a paid search.</p></div>
+    <p className="md:col-span-2 text-xs text-slate-600" data-testid="automatic-platform-coverage">New projects monitor the default supported sources automatically. Existing project coverage is preserved.</p>
+    <div className="md:col-span-2"><h3 className="font-semibold">3. When should monitoring begin?</h3><p className="text-xs text-slate-500">Set a start date if needed. Review available collection options before starting a paid search.</p></div>
     <label className="text-sm">Start date<input className="intel-input mt-1" type="date" value={form.date_from} onChange={e=>set('date_from',e.target.value)}/></label>
    </div>
    <label className="block text-sm">Description<textarea rows={2} className="intel-input mt-1 w-full" value={form.description} readOnly={!!editing?.candidate_project} onChange={e=>set('description',e.target.value)}/></label>
    {editing&&form.search_mode==='KEYWORDS'&&(form.primary_keywords.length>120||form.secondary_keywords.length>30||form.excluded_keywords.length>30)&&<p className="text-xs text-amber-800">Legacy imported keywords are preserved when unchanged. You can save the project description without deleting them; new edits support 120 main keywords and 30 secondary or excluded keywords.</p>}
    {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
-   <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1"><h3 className="font-semibold">5. Review and save</h3><p className="text-sm text-slate-600">{form.name.trim()||'Untitled project'} · {form.search_mode==='BOOLEAN'?'Advanced Search':'Simple Search'}</p><p className="text-xs break-words text-slate-600">{form.search_mode==='BOOLEAN'?form.boolean_query:form.primary_keywords.join(', ')||'No main keywords added yet'}</p><p className="text-xs text-slate-500">Save your draft first. You can then review the collection scope and estimated credits before starting.</p></div>
-   <div className="flex gap-2"><button className="intel-button" disabled={saving||!form.platforms.length||(form.search_mode==='BOOLEAN'?(!form.boolean_query.trim()||Boolean(booleanFormError)):!form.primary_keywords.length)}>{saving?'Saving…':'Save Draft'}</button>
+   <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1"><h3 className="font-semibold">4. Review and save</h3><p className="text-sm text-slate-600">{form.name.trim()||'Untitled project'} · {form.search_mode==='BOOLEAN'?'Advanced Search':'Simple Search'}</p><p className="text-xs break-words text-slate-600">{form.search_mode==='BOOLEAN'?form.boolean_query:form.primary_keywords.join(', ')||'No main keywords added yet'}</p><p className="text-xs text-slate-500">Save your project and review the estimated collection cost. No paid search starts until you confirm.</p></div>
+   <div className="flex gap-2"><button className="intel-button" disabled={saving||!form.platforms.length||(form.search_mode==='BOOLEAN'?(!form.boolean_query.trim()||Boolean(booleanFormError)):!form.primary_keywords.length)}>{saving?'Saving…':editing?'Save changes':'Save & review collection'}</button>
     <button type="button" className="intel-ghost" disabled={saving} onClick={()=>setCreating(false)}>Cancel</button></div>
     </form>
    </div>

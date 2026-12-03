@@ -392,6 +392,12 @@ def full_review(campaign_id:int,result_id:int,user:User=Depends(current_user),db
 def save_full_review(campaign_id:int,result_id:int,body:FullReviewBatch,
                      user:User=Depends(current_user),db:Session=Depends(get_db)):
     officer,campaign,source=_scope(db,user,campaign_id,result_id,True)
+    # Full-field enrichment remains isolated to QA-only evidence. The separate
+    # Election Relevance correction path uses campaign-scoped append-only audit
+    # events and does not grant shared-source full-field editing.
+    from .inbox_gate_real_qa_v1867 import isolated_source
+    if not isolated_source(db,campaign,source):
+        raise HTTPException(403,"Full-field QA enrichment remains restricted to isolated evidence")
     from .inbox_human_corrections import _lock_current_source,_latest_assessment
     source=_lock_current_source(db,officer,source)
     a=_latest_assessment(db,campaign_id,result_id)

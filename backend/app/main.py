@@ -110,6 +110,7 @@ def startup():
         recover_existing_news_languages(db)
         sync_promoted_news_languages(db)
     finally: db.close()
+    from .project_assessment_routing_v13 import manual_assessment_mode
     # Optional Watchlist worker: on registration it fetches immediately, then
     # periodically while this web instance stays awake. Never start without a
     # positive administrator-controlled SocialCrawl credit budget.
@@ -128,7 +129,7 @@ def startup():
     # A specifically authorized, one-time initial Watchlist fetch is separate
     # from recurring monitoring. The worker checks DB state before spending,
     # and the 24-hour credit cap remains enforced by watchlist_auto._claim.
-    if os.getenv('BAWASLU_WATCHLIST_INITIAL_FETCH_ENABLED','false').lower()=='true':
+    if not manual_assessment_mode() and os.getenv('BAWASLU_WATCHLIST_INITIAL_FETCH_ENABLED','false').lower()=='true':
         import logging,threading
         from .watchlist_auto import initial_collection_once
         def bootstrap_watchlist_account():
@@ -145,7 +146,7 @@ def startup():
                          name='bawaslu-watchlist-initial-fetch',daemon=True).start()
 
     # Opt-in only: do not initiate any paid work unless BOTH controls are enabled.
-    if os.getenv('BAWASLU_AUTO_AI_SCREENING_ENABLED','false').lower()=='true' and os.getenv('BAWASLU_AI_WORKER_ENABLED','false').lower()=='true':
+    if not manual_assessment_mode() and os.getenv('BAWASLU_AUTO_AI_SCREENING_ENABLED','false').lower()=='true' and os.getenv('BAWASLU_AI_WORKER_ENABLED','false').lower()=='true':
         from .auto_relevance import recover_stale_jobs, assess_pending_campaign
         from .models import AIAssessmentJob
         import threading, time
@@ -324,6 +325,8 @@ def social_listening(body:FunctionIn,background_tasks:BackgroundTasks,user:User=
             from .prism_discover import execute as execute_prism
             background_tasks.add_task(execute_prism,int(result['run_id']))
         if body.action=='campaignManualRun' and body.id and result.get('linked_evidence',0)>0 and os.getenv('BAWASLU_AUTO_AI_SCREENING_ENABLED','false').lower()=='true':
+            from .project_assessment_routing_v13 import manual_assessment_mode
+            if manual_assessment_mode():return result
             from .auto_relevance import assess_pending_campaign
             background_tasks.add_task(assess_pending_campaign,int(body.id))
         if body.action in ('campaignSingleAssessmentStart','campaignSingleReanalysisStart') and result.get('single_assessment_accepted'):

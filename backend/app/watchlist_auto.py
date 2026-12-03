@@ -37,7 +37,8 @@ def _integer_env(name,default=0):
     except (ValueError,TypeError):return 0
 
 def auto_enabled():
-    return os.getenv('BAWASLU_WATCHLIST_AUTO_FETCH_ENABLED','false').lower()=='true'
+    from .project_assessment_routing_v13 import manual_assessment_mode
+    return not manual_assessment_mode() and os.getenv('BAWASLU_WATCHLIST_AUTO_FETCH_ENABLED','false').lower()=='true'
 
 def daily_budget():
     return _integer_env('BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET')
@@ -735,6 +736,8 @@ def initial_collection_once(account_id,campaign_id):
     Deployment restarts cannot re-fetch accounts that have an attempted sync.
     This is distinct from opt-in recurring monitoring.
     """
+    from .project_assessment_routing_v13 import manual_assessment_mode
+    if manual_assessment_mode():return {'status':'BLOCKED','reason':'Manual collection mode'}
     if not (str(account_id).isdigit() and str(campaign_id).isdigit()):
         return {'status':'INVALID_CONFIGURATION'}
     if not readiness()['manual_fetch_available']:
@@ -763,6 +766,8 @@ def initial_collection_once(account_id,campaign_id):
     return sync_account(int(account_id),campaign_id=int(campaign_id),manual=True)
 
 def run_due_cycle(approved_only=False):
+    from .project_assessment_routing_v13 import manual_assessment_mode
+    if manual_assessment_mode():return
     if approved_only and not approved_worker_configured():return
     try:bindings=recurring_bindings(os.getenv('BAWASLU_WATCHLIST_RECURRING_CAMPAIGNS',''))
     except ValueError:

@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
 import {Link} from 'react-router-dom';
+import Dev1SavedAssessmentWorkbench from '@/components/intel/Dev1SavedAssessmentWorkbench';
 import {CheckCircle2,AlertTriangle,FlaskConical,PlayCircle} from 'lucide-react';
 
 const AUTH=()=>({Authorization:'Bearer '+(window.localStorage.getItem('bawaslu_access_token')||'')});
@@ -54,8 +55,9 @@ export default function AssessmentQAWorkbench(){
    <p className="text-sm text-slate-600">Choose a case, run a check, and see which answers need improvement. No JSON editing required.</p>
   </header>
   <section className={panel+' space-y-2'} aria-label="Central assessment developer tools"><h2 className="font-semibold">Dev1 central assessment tools</h2><p className="text-sm text-slate-600">Use authorized saved evidence for controlled central assessment batches. Production and experimental results remain separate; approval and request limits still apply.</p><div className="flex flex-wrap gap-2"><Link className={secondary} to="/social-listening?dev1_qa=1">Open Project testing tools</Link><Link className={secondary} to="/watchlist?dev1_qa=1">Open Watchlist testing tools</Link></div></section>
+  <Dev1SavedAssessmentWorkbench/>
   <section data-testid="assessment-qa-synthetic-warning" className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-   <AlertTriangle size={20} className="shrink-0"/><p><strong>Safe testing:</strong> All posts are fictional. Free examples do not use AI. Real AI tests use credits only after you confirm. Reference answers are illustrative, not officer-approved gold labels. No real cases or officer decisions change.</p>
+   <AlertTriangle size={20} className="shrink-0"/><p><strong>Fictional test cases below:</strong> All posts in this section are fictional. Free examples do not use AI. Real AI tests use credits only after you confirm. Reference answers are illustrative, not officer-approved gold labels. No real cases or officer decisions change.</p>
   </section>
   {error&&<p role="alert" data-testid="assessment-qa-error" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
   {!catalog&&!error&&<p role="status">Loading cases…</p>}

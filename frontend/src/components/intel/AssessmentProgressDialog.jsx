@@ -4,7 +4,7 @@ import {base44} from '@/api/base44Client';
 const FINISHED=['COMPLETED','FAILED','NEEDS_ATTENTION','NO_NEW_POSTS'];
 const since=value=>{if(!value)return 'No successful AI activity recorded';const d=new Date(value);if(Number.isNaN(d.getTime()))return 'Unknown';const m=Math.max(0,Math.round((Date.now()-d.getTime())/60000));return m<1?'Less than a minute ago':m+' minute(s) ago'};
 const labels={COLLECTING:'Collecting SocialCrawl posts',ASSESSING:'AI assessment in progress',
- COMPLETED:'Assessment complete',NEEDS_ATTENTION:'Paused — action required',
+ COMPLETED:'Assessment complete',AWAITING_MANUAL_ASSESSMENT:'Collection saved — awaiting manual assessment',NEEDS_ATTENTION:'Paused — action required',
  FAILED:'Run failed',NO_NEW_POSTS:'No new posts captured'};
 export default function AssessmentProgressDialog({title,run,onRefresh,onResume,onClose,loading=false,previewLoading=false,error='',showCost=false,onConfirm=null,onReuse=null,preview=null,booleanExpression='',creditCap=20,retrievalStrategy='BALANCED',onCollectionOptions=null,showDeveloperTools=false}){
  const [qaCap,setQaCap]=useState('');
@@ -55,7 +55,7 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
    </header>
    <div className="space-y-5 overflow-y-auto p-5">
     {!run&&<div className="space-y-3">
-     <p className="text-sm text-slate-700">Activate this project to collect posts and assess the saved results?</p>
+     <p className="text-sm text-slate-700">Collect and save the latest matching posts?</p>
      <p className="text-xs text-slate-500">This starts a one-time collection; scheduled monitoring is currently disabled.</p>
      {showDeveloperTools&&preview?.production_collection&&<p className="text-xs text-slate-600">Collection screens all available stored provider results. No fixed accepted-post ceiling. No paid request starts until you activate.</p>}
      {preview?.production_collection&&!qaEnabled&&preview.credit_cap!=null&&<p className="text-xs text-slate-600">Maximum estimated collection allowance: {Number(preview.credit_cap).toLocaleString()} credits. Actual charge may be lower.</p>}
@@ -115,7 +115,7 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
        <p className="mt-1"><strong>Estimated completion:</strong> {run.eta_seconds!=null&&stage==='ASSESSING'?Math.ceil(run.eta_seconds/60)+' min':'Paused or insufficient live activity — no reliable estimate'}</p>
        <p className="mt-1"><strong>Worker status:</strong> {run.stalled?'Stalled — review required':run.processing?'Processing':run.queued&&stage==='NEEDS_ATTENTION'?'Paused — saved queue retained':run.queued?'Queued / awaiting worker':'Idle'}</p>
      </div>
-     {run.budget&&<div className="text-xs text-slate-600 space-y-1"><p>Remaining controlled AI request allowance: {run.budget.available||0}. The actual charge depends on provider token usage.</p><p>Daily remaining: {run.budget.daily_remaining??'Unknown'} · Lifetime remaining: {run.budget.lifetime_remaining??'Unknown'} · {run.assessment_continuous_mode?'Requests per processing batch: ':'Requests per test run: '}{run.budget.per_run??'Unknown'}</p>{!!run.budget.blockers?.length&&<p role="alert" className="text-amber-900">AI execution blocked: {run.budget.blockers.map(x=>x.toLowerCase().replaceAll('_',' ')).join(' · ')}</p>}</div>}
+     {showDeveloperTools&&run.budget&&<div className="text-xs text-slate-600 space-y-1"><p>Remaining controlled AI request allowance: {run.budget.available||0}. The actual charge depends on provider token usage.</p><p>Daily remaining: {run.budget.daily_remaining??'Unknown'} · Lifetime remaining: {run.budget.lifetime_remaining??'Unknown'} · {run.assessment_continuous_mode?'Requests per processing batch: ':'Requests per test run: '}{run.budget.per_run??'Unknown'}</p>{!!run.budget.blockers?.length&&<p role="alert" className="text-amber-900">AI execution blocked: {run.budget.blockers.map(x=>x.toLowerCase().replaceAll('_',' ')).join(' · ')}</p>}</div>}
      </>}
      {run.error&&<p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">{run.error}</p>}
      {run.status_reason&&<p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">{run.status_reason}</p>}

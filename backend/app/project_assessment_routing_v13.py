@@ -8,6 +8,11 @@ import os
 
 HOLD_ENV='BAWASLU_DEV1_PROJECT_ASSESSMENT_LEGACY_HOLD_IDS'
 COORDINATION_ENV='BAWASLU_DEV1_PROJECT_ASSESSMENT_COORDINATED'
+MANUAL_MODE_ENV='BAWASLU_DEV1_MANUAL_ASSESSMENT_MODE'
+
+def manual_assessment_mode(env=None):
+    env=os.environ if env is None else env
+    return env.get(MANUAL_MODE_ENV,'').strip().lower() in ('1','true','yes')
 
 def held_projects(env=None):
     env=os.environ if env is None else env
@@ -22,6 +27,7 @@ def held_projects(env=None):
 def legacy_relevance_held(campaign_id,env=None):
     # A malformed explicit configuration blocks dispatch rather than silently
     # allowing legacy workers to spend against an unknown transition scope.
+    if manual_assessment_mode(env):return True
     try:return int(campaign_id) in held_projects(env)
     except (TypeError,ValueError):return True
 

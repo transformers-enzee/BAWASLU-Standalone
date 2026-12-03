@@ -144,7 +144,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   setDiscoverCampaign(null);setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');
   const sourceRows=run.collection_diagnostics?.unique_candidates??run.collection_diagnostics?.newly_saved_source_rows;
   setNotice(run.posts_saved>0
-   ?'SocialCrawl collection finished. '+run.posts_saved+' accepted posts; '+(run.credits_used??0)+' credits spent. AI assessment continues independently.'
+   ?'SocialCrawl collection finished. '+run.posts_saved+' accepted posts; '+(run.credits_used??0)+' credits spent. '+(run.stage==='AWAITING_MANUAL_ASSESSMENT'?'Saved for manual AI assessment.':'Check the assessment status for saved evidence.')
    :'SocialCrawl collection finished: '+(sourceRows==null?'Unknown':sourceRows)+' source candidates/new rows → 0 accepted posts; '+(run.credits_used??0)+' credits spent. No more crawling was started.');
   if(candidateCollection)onCandidateCollected?.();else refresh();
  }

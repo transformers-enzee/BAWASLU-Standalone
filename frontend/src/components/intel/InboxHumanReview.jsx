@@ -54,7 +54,6 @@ export default function InboxHumanReview(){
   const [loadingMore,setLoadingMore]=useState(false);
   const [detail,setDetail]=useState(null);
   const [sourceModalOpen,setSourceModalOpen]=useState(false);
-  const [sourceModalTab,setSourceModalTab]=useState('evidence');
   const [sourceMetadata,setSourceMetadata]=useState(null);
   const [sourceMetadataLoading,setSourceMetadataLoading]=useState(false);
   const [hasPendingCorrections,setHasPendingCorrections]=useState(false);
@@ -149,7 +148,7 @@ export default function InboxHumanReview(){
     updatePendingCorrections(false);
     reviewGeneration.current+=1;
     currentSelectedId.current=String(id);
-    setDetail(null);setError('');setTriageReason('');
+    setDetail(null);setSourceModalOpen(false);setSourceMetadata(null);setError('');setTriageReason('');
     setSelectedId(String(id));
     setSuccess('');setRationale('');setHistory(null);setHandoff(null);setFeedback(null);
     const q=new URLSearchParams(window.location.search);
@@ -170,7 +169,7 @@ export default function InboxHumanReview(){
     reviewGeneration.current+=1;
     setError('');setTriageReason('');
     currentCampaign.current=String(id);currentSelectedId.current='';
-    setCampaignId(String(id));setSelectedId('');setDetail(null);setSuccess('');setRationale('');setHistory(null);
+    setCampaignId(String(id));setSelectedId('');setDetail(null);setSourceModalOpen(false);setSourceMetadata(null);setSuccess('');setRationale('');setHistory(null);
     setPilotStatus(null);setPilotError('');setFeedbackQueue(null);setHandoff(null);setFeedback(null);
     const q=new URLSearchParams(window.location.search);
     q.set('gate1','1');q.set('campaign_id',String(id));q.delete('result_id');
@@ -333,9 +332,9 @@ export default function InboxHumanReview(){
     const bd=Date.parse(b.published_at||'')||Number(b.result_id)||0;
     return queueSort==='newest'?bd-ad:ad-bd;
   });
-  async function openSourceDetails(tab='evidence'){
+  async function openSourceDetails(){
     if(!detail)return;
-    setSourceModalTab(tab);setSourceModalOpen(true);
+    setSourceModalOpen(true);
     if(sourceMetadata||sourceMetadataLoading||String(campaignId)!=='9'||!detail.qa_audit_only)return;
     setSourceMetadataLoading(true);
     try{setSourceMetadata(await base44.inboxHumanReview.fullReview(campaignId,detail.result_id))}
@@ -352,6 +351,16 @@ export default function InboxHumanReview(){
     (projection.review_reasons||[]).length>0?'Needs review':'Complete';
   const sourceLines=sourceText.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
   const sourceHeading=sourceLines[0]||T('Original source content','Konten sumber asli');
+  const sourceDisplayTitle=sourceUrl?sourceHeading.replace(sourceUrl,'').trim():sourceHeading;
+  const formatPublicationDate=value=>{
+    if(!value)return T('Not recorded','Belum tercatat');
+    const date=new Date(value);
+    if(Number.isNaN(date.getTime()))return String(value);
+    return new Intl.DateTimeFormat(language==='id'?'id-ID':'en-GB',{
+      day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'UTC',timeZoneName:'short'
+    }).format(date);
+  };
+  const sourceOriginalContent=String(sourceMetadata?.fields?.text_content?.original??sourceMetadata?.fields?.text_content?.effective??sourceText);
   const normalizeSourceLine=value=>String(value||'').trim().replace(/\/+$/,'').toLocaleLowerCase();
   const sourceHeadingKey=normalizeSourceLine(sourceHeading);
   const sourceUrlKey=normalizeSourceLine(sourceUrl);
@@ -552,95 +561,119 @@ export default function InboxHumanReview(){
       </section>
 
       <div className="min-w-0 space-y-3">
-        <section className="intel-card p-3 space-y-3" aria-label="Human Review case overview">
+        <section className="intel-card p-3 space-y-3" aria-label="Human Review case overview" data-testid="gate1-case-overview">
           <h3 className="font-bold text-sm">{T('Case Overview','Ringkasan Kasus')}</h3>
-          {detail?<div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-            <div className="min-w-0">
-              <p className="text-[10px] text-slate-500">{T('Case','Kasus')}</p>
-              <p className="text-sm font-bold text-slate-900">#{detail.result_id}</p>
-              <span className={'mt-1 inline-block rounded-full px-2 py-1 text-[10px] font-semibold '+(selectedQueueItem?.requires_human_attention?'bg-amber-100 text-amber-900':'bg-slate-100 text-slate-700')}>
-                {selectedQueueItem?.requires_human_attention?T('Needs Attention','Perlu Perhatian'):T('Selected record','Catatan dipilih')}
-              </span>
+          {detail?<>
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2" data-testid="gate1-source-title">
+              <p className="text-sm font-semibold leading-5 text-slate-900 break-words">
+                {sourceDisplayTitle||T('Original source content','Konten sumber asli')}
+                {sourceUrl&&<> <a className="break-all text-slate-800 underline decoration-slate-400 underline-offset-2" href={sourceUrl} target="_blank" rel="noopener noreferrer">{sourceUrl}</a></>}
+              </p>
+              <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-[#801b24] underline underline-offset-2"
+                data-testid="gate1-open-original-source" onClick={openSourceDetails}>
+                {T('Open original source','Buka sumber asli')}
+              </button>
             </div>
-            <div><p className="text-[10px] text-slate-500">{T('Platform','Platform')}</p><p className="mt-1 text-xs font-semibold">{detail.platform||'—'}</p></div>
-            <div><p className="text-[10px] text-slate-500">{T('Publication date','Tanggal publikasi')}</p><p className="mt-1 text-xs font-semibold">{detail.published_at||T('Not recorded','Belum tercatat')}</p></div>
-            <div><p className="text-[10px] text-slate-500">{T('Source completeness','Kelengkapan sumber')}</p>
-              <span className={'mt-1 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold '+(sourceCompleteness==='Complete'?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-800')}>
-                {sourceCompleteness==='Complete'?<CheckCircle2 className="h-3 w-3"/>:<AlertTriangle className="h-3 w-3"/>}{T(sourceCompleteness,sourceCompleteness==='Complete'?'Lengkap':sourceCompleteness==='Partial'?'Sebagian':'Belum tercatat')}
-              </span>
-            </div>
-            <div><p className="text-[10px] text-slate-500">{T('Information completeness','Kelengkapan informasi')}</p>
-              <span className={'mt-1 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold '+(informationCompleteness==='Complete'?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-800')}>
-                {informationCompleteness==='Complete'?<CheckCircle2 className="h-3 w-3"/>:<AlertTriangle className="h-3 w-3"/>}{T(informationCompleteness,informationCompleteness==='Complete'?'Lengkap':informationCompleteness==='Not assessed'?'Belum dinilai':'Perlu ditinjau')}
-              </span>
-            </div>
-          </div>:<p className="text-xs text-slate-500">{detailLoading?T('Loading selected case…','Memuat kasus terpilih…'):T('Select a record from the Review Queue to see its overview.','Pilih catatan dari Antrean Tinjauan untuk melihat ringkasannya.')}</p>}
-        </section>
-
-        <section className="intel-card p-3 space-y-3" aria-label="Original evidence and AI assessment">
-          <h3 className="font-bold text-sm">{T('Original Evidence & AI Summary','Bukti Asli & Ringkasan AI')}</h3>
-          {detail?<div className="grid gap-3 xl:grid-cols-2">
-            <div className="flex h-full min-h-[320px] flex-col rounded-lg border border-slate-200 p-3" data-testid="gate1-original-evidence-card">
-              <h4 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><FileText className="h-4 w-4 text-slate-600"/>{T('Original Evidence','Bukti Asli')}</h4>
-              <p className="mt-3 text-sm font-semibold leading-5 text-slate-900">{sourceHeading}</p>
-              {sourceBody&&<p className="mt-2 whitespace-pre-wrap break-words text-xs leading-5 text-slate-600">
-                {sourceBody.slice(0,520)}{sourceBody.length>520?'…':''}
-              </p>}
-              {!sourceBody&&!sourceHeading&&<p className="mt-2 text-xs text-slate-500">{T('No original text was saved for this source.','Tidak ada teks asli yang tersimpan untuk sumber ini.')}</p>}
-              {detail.content_truncated&&<p className="mt-1 text-[10px] text-amber-800">{T('The saved excerpt is truncated. Open the original source to inspect the full content.','Cuplikan tersimpan terpotong. Buka sumber asli untuk memeriksa konten lengkap.')}</p>}
-              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-100 pt-2">
-                {sourceUrl?<a target="_blank" rel="noopener noreferrer" className="inline-flex min-w-0 items-center gap-1 text-xs font-semibold text-[#801b24] underline" href={sourceUrl}>
-                  <span>{T('Open original source','Buka sumber asli')}</span><ExternalLink className="h-3 w-3 shrink-0"/>
-                </a>:<span className="text-[10px] text-slate-500">{T('Original source link not recorded','Tautan sumber asli belum tercatat')}</span>}
-                <span className="text-[10px] text-slate-400">{detail.author_name||T('Unknown author','Penulis tidak diketahui')}</span>
-                <button type="button" className="text-xs font-semibold text-[#801b24] underline underline-offset-2"
-                  data-testid="gate1-original-evidence-more" onClick={()=>openSourceDetails('evidence')}>{T('More','Selengkapnya')}</button>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+              <div className="min-w-0">
+                <p className="text-[10px] text-slate-500">{T('Case','Kasus')}</p>
+                <p className="text-sm font-bold text-slate-900">#{detail.result_id}</p>
+                <span className={'mt-1 inline-block rounded-full px-2 py-1 text-[10px] font-semibold '+(selectedQueueItem?.requires_human_attention?'bg-amber-100 text-amber-900':'bg-slate-100 text-slate-700')}>
+                  {selectedQueueItem?.requires_human_attention?T('Needs Attention','Perlu Perhatian'):T('Selected record','Catatan dipilih')}
+                </span>
+              </div>
+              <div><p className="text-[10px] text-slate-500">{T('Platform','Platform')}</p><p className="mt-1 text-xs font-semibold">{detail.platform||'—'}</p></div>
+              <div><p className="text-[10px] text-slate-500">{T('Publication date','Tanggal publikasi')}</p><p className="mt-1 text-xs font-semibold">{formatPublicationDate(detail.published_at)}</p></div>
+              <div><p className="text-[10px] text-slate-500">{T('Source completeness','Kelengkapan sumber')}</p>
+                <span className={'mt-1 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold '+(sourceCompleteness==='Complete'?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-800')}>
+                  {sourceCompleteness==='Complete'?<CheckCircle2 className="h-3 w-3"/>:<AlertTriangle className="h-3 w-3"/>}{T(sourceCompleteness,sourceCompleteness==='Complete'?'Lengkap':sourceCompleteness==='Partial'?'Sebagian':'Belum tercatat')}
+                </span>
+              </div>
+              <div><p className="text-[10px] text-slate-500">{T('Information completeness','Kelengkapan informasi')}</p>
+                <span className={'mt-1 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold '+(informationCompleteness==='Complete'?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-800')}>
+                  {informationCompleteness==='Complete'?<CheckCircle2 className="h-3 w-3"/>:<AlertTriangle className="h-3 w-3"/>}{T(informationCompleteness,informationCompleteness==='Complete'?'Lengkap':informationCompleteness==='Not assessed'?'Belum dinilai':'Perlu ditinjau')}
+                </span>
               </div>
             </div>
-            <div className="h-full min-h-[320px]" data-testid="gate1-ai-assessment-card">
-              {realQaSelected?<AssessmentReviewProjection record={detail} language={language} humanReview/>:<AssessmentReviewProjection record={detail} language={language}/>}
-            </div>
-          </div>:<div className="grid gap-3 xl:grid-cols-2">
-            <div className="min-h-[220px] rounded-lg border border-slate-200 p-3 text-xs text-slate-500">{detailLoading?T('Loading original evidence…','Memuat bukti asli…'):T('Select a record to view original evidence.','Pilih catatan untuk melihat bukti asli.')}</div>
-            <div className="min-h-[220px] rounded-lg border border-slate-200 p-3 text-xs text-slate-500">{T('The saved AI assessment will appear here.','Penilaian AI tersimpan akan muncul di sini.')}</div>
-          </div>}
+          </>:<p className="text-xs text-slate-500">{detailLoading?T('Loading selected case…','Memuat kasus terpilih…'):T('Select a record from the Review Queue to see its overview.','Pilih catatan dari Antrean Tinjauan untuk melihat ringkasannya.')}</p>}
+        </section>
 
+        <section className="intel-card p-3" aria-label="AI assessment" data-testid="gate1-ai-assessment-full-width">
+          {detail?<div data-testid="gate1-ai-assessment-card">
+            {realQaSelected?<AssessmentReviewProjection record={detail} language={language} humanReview/>:<AssessmentReviewProjection record={detail} language={language}/>}
+          </div>:<div className="min-h-[220px] rounded-lg border border-slate-200 p-3 text-xs text-slate-500">
+            {T('The saved AI assessment will appear here.','Penilaian AI tersimpan akan muncul di sini.')}
+          </div>}
         </section>
 
         {sourceModalOpen&&detail&&<div className="fixed inset-0 z-[90] flex justify-end" data-testid="gate1-source-details-modal">
-          <button type="button" aria-label={T('Close source details','Tutup detail sumber')} className="absolute inset-0 bg-slate-900/35" onClick={closeSourceDetails}/>
-          <aside role="dialog" aria-modal="true" aria-label={T('Source evidence and original data','Bukti sumber dan data asli')}
-            className="relative z-10 flex h-full w-full max-w-[620px] flex-col border-l border-slate-200 bg-white shadow-2xl">
+          <button type="button" aria-label={T('Close original data','Tutup data asli')} className="absolute inset-0 bg-slate-900/35" onClick={closeSourceDetails}/>
+          <aside role="dialog" aria-modal="true" aria-label={T('Original data','Data asli')}
+            className="relative z-10 flex h-full w-full max-w-[680px] flex-col border-l border-slate-200 bg-white shadow-2xl">
             <header className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
-              <h3 className="text-base font-semibold text-slate-900">{T('Source evidence & original data','Bukti sumber & data asli')}</h3>
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">{T('Original Data','Data Asli')}</h3>
+                <p className="mt-1 text-xs text-slate-500">{T('Original source information is read-only.','Informasi sumber asli hanya-baca.')}</p>
+              </div>
               <button type="button" className="intel-ghost px-3 py-1.5 text-xs" onClick={closeSourceDetails}>{T('Close','Tutup')}</button>
             </header>
-            <div className="grid grid-cols-2 gap-2 border-b border-slate-200 px-5 py-3">
-              <button type="button" className={'rounded-md border px-3 py-2 text-xs font-semibold '+(sourceModalTab==='evidence'?'border-[#b45d63] bg-[#fff4f2] text-[#801b24]':'border-slate-200 text-slate-600')} onClick={()=>setSourceModalTab('evidence')}>{T('Source Evidence','Bukti Sumber')}</button>
-              <button type="button" className={'rounded-md border px-3 py-2 text-xs font-semibold '+(sourceModalTab==='original'?'border-[#b45d63] bg-[#fff4f2] text-[#801b24]':'border-slate-200 text-slate-600')} onClick={()=>openSourceDetails('original')}>{T('Original Data','Data Asli')}</button>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 space-y-4">
-              {sourceModalTab==='evidence'?<section className="space-y-2">
-                <h4 className="text-sm font-semibold">{sourceHeading}</h4>
-                <p className="whitespace-pre-wrap break-words text-xs leading-5 text-slate-700">{sourceText||T('No original text was saved for this source.','Tidak ada teks asli yang tersimpan untuk sumber ini.')}</p>
-                {sourceUrl&&<a className="break-all text-xs font-semibold text-[#801b24] underline" href={sourceUrl} target="_blank" rel="noopener noreferrer">{sourceUrl}</a>}
-              </section>:<>
-                {sourceMetadataLoading&&<p role="status" className="text-xs text-slate-500">{T('Loading original metadata…','Memuat metadata asli…')}</p>}
-                <section className="space-y-2">
-                  <h4 className="text-sm font-semibold">{T('Basic information','Informasi dasar')}</h4>
-                  {[
-                    ['Source ID',detail.result_id],['Collection time',detail.published_at],['Ingestion method',detail.provider||''],['Source type',detail.content_type||''],
-                  ].map(([label,value])=><div key={label} className="grid grid-cols-[minmax(120px,.7fr)_minmax(0,1fr)] gap-3 border-b border-slate-100 py-2 text-xs"><span className="text-slate-500">{T(label,label)}</span><strong className="break-words">{value||T('Not recorded','Belum tercatat')}</strong></div>)}
-                </section>
-                <section className="space-y-2">
-                  <h4 className="text-sm font-semibold">{T('Other source & technical metadata','Metadata sumber dan teknis lainnya')}</h4>
-                  {[
-                    ['Platform',detail.platform],['Author',detail.author_name],['Source URL',detail.canonical_url],
-                    ...['content_type','country','province','city','incident_date','language','location_basis','observed_handle','transcript','translation','engagement_likes','engagement_comments','engagement_shares','engagement_views','review_priority','relevance_explanation','sentiment_explanation','missing_data','duplicate_reference','officer_notes','provider_fetch_status'].map(key=>[key,(sourceMetadata?.fields?.[key]?.effective??detail[key]??'')])
-                  ].map(([label,value])=><div key={label} className="grid grid-cols-[minmax(120px,.7fr)_minmax(0,1fr)] gap-3 border-b border-slate-100 py-2 text-xs"><span className="text-slate-500">{T(label,label.replaceAll('_',' '))}</span><span className="break-words whitespace-pre-wrap">{value||T('Not recorded','Belum tercatat')}</span></div>)}
-                </section>
-                <p className="text-[11px] text-slate-500">{T('Original provider data is read-only. Corrections are recorded separately and do not overwrite the source.','Data asli penyedia hanya-baca. Koreksi dicatat terpisah dan tidak menimpa sumber.')}</p>
-              </>}
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 space-y-5">
+              {sourceMetadataLoading&&<p role="status" className="text-xs text-slate-500">{T('Loading original metadata…','Memuat metadata asli…')}</p>}
+              <section className="space-y-2">
+                <h4 className="text-sm font-semibold">{T('Basic information','Informasi dasar')}</h4>
+                {[
+                  ['Source ID',detail.result_id],['Collection time',detail.published_at],
+                  ['Ingestion method',detail.provider||''],['Source type',detail.content_type||''],
+                ].map(([label,value])=><div key={label} className="grid grid-cols-[minmax(120px,.7fr)_minmax(0,1fr)] gap-3 border-b border-slate-100 py-2 text-xs"><span className="text-slate-500">{T(label,label)}</span><strong className="break-words">{value||T('Not recorded','Belum tercatat')}</strong></div>)}
+              </section>
+              <section className="space-y-2">
+                <h4 className="text-sm font-semibold">{T('Source details','Detail sumber')}</h4>
+                {[
+                  ['Platform',detail.platform],['Publication date',formatPublicationDate(detail.published_at)],
+                  ['Author',detail.author_name||''],['Language',detail.language||''],
+                  ['Source URL',detail.canonical_url||''],
+                ].map(([label,value])=><div key={label} className="grid grid-cols-[minmax(120px,.7fr)_minmax(0,1fr)] gap-3 border-b border-slate-100 py-2 text-xs">
+                  <span className="text-slate-500">{T(label,label)}</span>
+                  {label==='Source URL'&&value?<a className="break-all font-semibold text-[#801b24] underline" href={originalLink(value)||'#'} target="_blank" rel="noopener noreferrer">{value}</a>:
+                    <span className="break-words">{value||T('Not recorded','Belum tercatat')}</span>}
+                </div>)}
+              </section>
+              <section className="space-y-2">
+                <h4 className="text-sm font-semibold">{T('Content information','Informasi konten')}</h4>
+                <div className="border-b border-slate-100 py-2 text-xs">
+                  <p className="text-slate-500">{T('Title','Judul')}</p>
+                  <p className="mt-1 font-semibold text-slate-800">{sourceDisplayTitle||T('Not recorded','Belum tercatat')}</p>
+                </div>
+                <div className="border-b border-slate-100 py-2 text-xs">
+                  <p className="text-slate-500">{T('Content','Konten')}</p>
+                  <p className="mt-1 whitespace-pre-wrap break-words leading-5 text-slate-700">{sourceOriginalContent||T('No original text was saved for this source.','Tidak ada teks asli yang tersimpan untuk sumber ini.')}</p>
+                  {detail.content_truncated&&<p className="mt-2 text-[11px] text-amber-800">{T('The saved content is an excerpt and may be truncated. Use the source URL above for the full article.','Konten tersimpan berupa cuplikan dan mungkin terpotong. Gunakan URL sumber di atas untuk artikel lengkap.')}</p>}
+                </div>
+                {[
+                  ['Media type',detail.media_type||detail.content_type||''],
+                  ['Tags / keywords',detail.tags_keywords||detail.keywords||''],
+                ].map(([label,value])=><div key={label} className="grid grid-cols-[minmax(120px,.7fr)_minmax(0,1fr)] gap-3 border-b border-slate-100 py-2 text-xs"><span className="text-slate-500">{T(label,label)}</span><span className="break-words">{value||T('Not recorded','Belum tercatat')}</span></div>)}
+              </section>
+              <section className="space-y-2">
+                <h4 className="text-sm font-semibold">{T('Other source & technical metadata','Metadata sumber dan teknis lainnya')}</h4>
+                {[
+                  'content_type','country','incident_date','location_basis','observed_handle','province','city',
+                  'transcript','translation','engagement_likes','engagement_comments','engagement_shares',
+                  'engagement_views','review_priority','relevance_explanation','sentiment_explanation',
+                  'missing_data','duplicate_reference','officer_notes','provider_fetch_status'
+                ].map(key=>{
+                  const field=sourceMetadata?.fields?.[key];
+                  const value=field?.original??field?.effective??detail[key]??'';
+                  return <div key={key} className="grid grid-cols-[minmax(120px,.7fr)_minmax(0,1fr)] gap-3 border-b border-slate-100 py-2 text-xs">
+                    <span className="text-slate-500">{T(key,key.replaceAll('_',' '))}</span>
+                    <span className="break-words whitespace-pre-wrap">{value||T('Not recorded','Belum tercatat')}</span>
+                  </div>;
+                })}
+              </section>
+              <p className="rounded-md bg-slate-50 p-3 text-[11px] leading-5 text-slate-500">
+                {T('Original provider data is read-only. Officer corrections are recorded separately and never overwrite the source evidence or original AI assessment.',
+                  'Data asli penyedia hanya-baca. Koreksi petugas dicatat terpisah dan tidak menimpa bukti sumber atau penilaian AI asli.')}
+              </p>
             </div>
           </aside>
         </div>}

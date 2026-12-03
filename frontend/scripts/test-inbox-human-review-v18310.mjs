@@ -49,6 +49,20 @@ assert.ok(!gate1.includes('mt-auto border-t border-slate-100 pt-3 space-y-2'), '
 assert.ok(assessment.includes('bg-[#f3f4f6]'), 'AI explanation must use a light-grey fill');
 assert.ok(assessment.includes('border-[#f0d4d6] bg-[#fff5f5]'), 'Officer next actions must use a light-red fill');
 
+// Original source summary belongs in Case Overview; the AI assessment takes
+// the full content width. Original Data is one scrollable panel with no tabs.
+assert.ok(gate1.includes('data-testid="gate1-source-title"'), 'Source title and URL must appear in Case Overview');
+assert.ok(gate1.includes('data-testid="gate1-open-original-source"'), 'Case Overview must open the unified Original Data panel');
+assert.ok(gate1.includes('data-testid="gate1-ai-assessment-full-width"'), 'AI assessment must occupy the full content width');
+assert.ok(!gate1.includes('data-testid="gate1-original-evidence-card"'), 'Separate Original Evidence card must be removed');
+assert.ok(gate1.includes("T('Original Data','Data Asli')"), 'Unified panel must be titled Original Data');
+assert.ok(gate1.includes('data-testid="gate1-source-details-modal"'), 'Original Data panel must remain an overlay');
+assert.ok(!gate1.includes('sourceModalTab'), 'Original Data panel must not use separate tabs');
+assert.ok(gate1.includes("label==='Source URL'&&value?<a"), 'Source URL in Original Data must be clickable');
+assert.ok(!gate1.includes("T('More','Selengkapnya')"), 'Old More label must be removed');
+assert.ok(gate1.includes("T('Open original source','Buka sumber asli')"), 'Case Overview action must be labelled Open original source');
+
+
 // Validate version parity without pinning the test to a previous release.
 const dockerVersion=docker.match(/^ARG BAWASLU_BUILD_VERSION=([0-9]+[.][0-9]+)$/m)?.[1];
 const backendVersion=main.match(/'build_version':os[.]getenv[(]'BAWASLU_BUILD_VERSION','([0-9]+[.][0-9]+)'[)]/)?.[1];

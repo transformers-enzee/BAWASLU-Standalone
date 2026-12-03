@@ -49,6 +49,7 @@ from .oversight_legal import router as oversight_legal_router
 from .governance_persistence import router as governance_persistence_router
 from .inbox_human_gate import router as inbox_human_gate_router
 from .inbox_human_corrections import router as inbox_human_corrections_router
+from .inbox_human_decisions import router as inbox_human_decisions_router
 from .inbox_human_handoff import router as inbox_human_handoff_router
 from .inbox_human_full_review_v1868 import router as inbox_human_full_review_router
 from .seed import seed
@@ -57,6 +58,7 @@ app=FastAPI(title='BAWASLU Intelligence Standalone',version='0.1.0')
 app.include_router(governance_persistence_router)
 app.include_router(inbox_human_gate_router)
 app.include_router(inbox_human_corrections_router)
+app.include_router(inbox_human_decisions_router)
 app.include_router(inbox_human_handoff_router)
 app.include_router(inbox_human_full_review_router)
 app.include_router(demo_feedback_router)

@@ -11,6 +11,7 @@ async function regression(view){
   check(read({...base,categories:['ELECTORAL_OPERATIONS','BAWASLU_REPUTATION']}).categories.length===2,'Dual category');
   check(read({...base,categories:['BAWASLU_REPUTATION'],violation_screening:'NOT_APPLICABLE'}).screening==='NOT_APPLICABLE','Reputation only');
   check(read(potential).signals[0].category_id===7,'Potential signal');
+  check(read({...potential,potential_violation_signals:[{...signal,category_name:'Money Politics'}]}).signals[0].category_name==='Money Politics','Readable violation category name');
   check(read({...potential,potential_violation_signals:[{...signal,signal_type:'REPORTED_INCIDENT',time_context:'HISTORICAL'}]}).signals[0].time_context==='HISTORICAL','Reported historical signal');
   check(read(potential,{information_review_status:'OFFICER_VERIFIED',requires_human_attention:false}).projectionReviewRequired===true,'Projection reasons separate from current review');
   check(read({...base,categories:[],classification_status:'UNDETERMINED',violation_screening:'UNDETERMINED',assessment_version:null}).availability==='available','Unassessed remains undetermined');
@@ -37,11 +38,14 @@ function wiringChecks(source,ui){
   source.includes("focus==='attention'&&item.attention_reasons?.length>0"),
   source.includes("expected_source_digest:detail.source_integrity_digest"),
   source.includes("detail.can_review_information"),
+  source.includes("Content Type")&&source.includes("Incident Date")&&source.includes("Location Basis")&&source.includes("Observed Handle"),
+  !source.includes("key.replaceAll('_',' ')"),
   source.includes("Independent Gate 2 approval is always required. No Command Centre publication."),
   source.includes("await readScopedReview("),
   !/base44|fetch\(|onClick|onChange/.test(ui),
   ui.includes("record?.requires_human_attention===true"),
   ui.includes("No legal finding or publication authorization"),
+  ui.includes("Category name unavailable")&&ui.includes("Time context"),
   ui.includes("Bukan temuan hukum")||ui.includes("bukan temuan hukum")
  ];if(!checks.every(Boolean))throw Error('Failed wiring checks: '+checks.map((v,i)=>v?'':i+1).filter(Boolean));return checks.length;
 }

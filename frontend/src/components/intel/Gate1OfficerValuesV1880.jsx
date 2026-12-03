@@ -834,13 +834,6 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
       description={drawerPanel==='relevance'?'':T('Review the current value, compare it with the preserved original, then save your correction directly from this panel.','Periksa nilai saat ini, bandingkan dengan nilai asli yang dipertahankan, lalu simpan koreksi langsung dari panel ini.')}
       widthClass={['relevance','information_type','jurisdiction','narrative','evidence'].includes(drawerPanel)?'max-w-[600px]':'max-w-[620px]'}
       onClose={closeDrawer} onSave={stagePanel}
-      saveDisabled={!drawerDraft||!canEditBase||
-        (drawerPanel==='relevance'&&(!OPTIONS.relevance.includes(String(drawerDraft.values.relevance||''))||
-          !drawerDraft.basis||String(drawerDraft.justification||'').trim().length<10||
-          !urlOkay(drawerDraft.supportingReference||'')))||
-        (drawerPanel==='information_type'&&(!INFO_TYPES.some(item=>item[0]===String(drawerDraft.values.information_type||''))||
-          !drawerDraft.basis||String(drawerDraft.auditNote||'').trim().length<10||
-          !urlOkay(drawerDraft.supportingReference||'')))}
       saveLabel={savingDraft?T('Saving…','Menyimpan…'):T('Save changes','Simpan perubahan')}
       saveDisabled={savingDraft||!drawerDraft||!canEditBase||
         (drawerPanel==='relevance'&&(!OPTIONS.relevance.includes(String(drawerDraft.values.relevance||''))||

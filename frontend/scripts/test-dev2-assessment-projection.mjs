@@ -39,7 +39,7 @@ function wiringChecks(source,ui){
   source.includes("expected_source_digest:detail.source_integrity_digest"),
   source.includes("detail.can_review_information"),
   source.includes("Content Type")&&source.includes("Incident Date")&&source.includes("Location Basis")&&source.includes("Observed Handle"),
-  !source.includes("key.replaceAll('_',' ')"),
+  source.includes("sourceMetadataLabels[key]"),
   source.includes("Independent Gate 2 approval is always required. No Command Centre publication."),
   source.includes("await readScopedReview("),
   !/base44|fetch\(|onClick|onChange/.test(ui),

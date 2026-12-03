@@ -171,8 +171,10 @@ def _normalize(db,p,data,existing=None):
     platforms=data.get('platforms',list(DEFAULT_CAMPAIGN_PLATFORMS))
     if not isinstance(platforms,list) or not platforms: raise ValueError('Select at least one platform')
     if len(platforms)>len(AVAILABLE_PLATFORMS): raise ValueError('Too many platforms')
+    if any(not isinstance(x,str) or x not in AVAILABLE_PLATFORMS+['search_everywhere'] for x in platforms):
+        raise ValueError('Invalid Social Listening platform')
     platforms=list(dict.fromkeys(platforms))
-    if any(not isinstance(x,str) or x not in AVAILABLE_PLATFORMS+['search_everywhere'] for x in platforms) or ('search_everywhere' in platforms and len(platforms)!=1):
+    if 'search_everywhere' in platforms and len(platforms)!=1:
         raise ValueError('Invalid Social Listening platform')
     language=data.get('language','') or ''
     if language not in ('','id','en','ms'): raise ValueError('Unsupported language')
@@ -196,6 +198,17 @@ def _normalize(db,p,data,existing=None):
 
 def _view(db,c,principal=None):
     search=decode_project_query(c.primary_keywords_json)
+    # Never substitute default collection platforms for malformed saved data.
+    # An empty visible selection permits an explicit repair via _normalize,
+    # which still rejects an empty or unsupported collection configuration.
+    try:
+        stored_platforms=json.loads(c.platforms_json or '[]')
+        if not isinstance(stored_platforms,list) or any(not isinstance(x,str) for x in stored_platforms):
+            raise ValueError('Invalid saved platform selection')
+        platform_review_required=not stored_platforms or any(x not in AVAILABLE_PLATFORMS+['search_everywhere'] for x in stored_platforms) or ('search_everywhere' in stored_platforms and len(set(stored_platforms))!=1)
+        if platform_review_required:stored_platforms=[]
+    except (ValueError,TypeError):
+        stored_platforms=[];platform_review_required=True
     prism_plan=None
     prism_plan_error=''
     if search['search_mode']=='BOOLEAN':
@@ -228,7 +241,7 @@ def _view(db,c,principal=None):
        'primary_keywords':search['retrieval_terms'] if search['search_mode']=='KEYWORDS' else [],
        'secondary_keywords':json.loads(c.secondary_keywords_json or '[]') if search['search_mode']=='KEYWORDS' else [],
        'excluded_keywords':json.loads(c.excluded_keywords_json or '[]') if search['search_mode']=='KEYWORDS' else [],
-       'platforms':json.loads(c.platforms_json or '[]'),'language':c.language,
+       'platforms':stored_platforms,'platform_review_required':platform_review_required,'language':c.language,
        'date_from':c.date_from,'date_to':c.date_to,
        'province':c.province,'regency_city':c.regency_city,
        'interval_minutes':c.interval_minutes,'status':c.status,

@@ -222,7 +222,17 @@ class CandidateProjectsTests(unittest.TestCase):
         self.assertEqual(status['state'],'PLATFORM_REVIEW_REQUIRED')
         self.assertEqual(status['project']['platforms'],[])
         with self.assertRaises(ValueError):guard_collection(self.db,c,self.p)
-        campaign_action(self.db,self.p,'updateCampaign',{'platforms':['youtube']},str(c.id))
+        from app.campaigns import _view
+        self.assertTrue(_view(self.db,c,self.p)['platform_review_required'])
+        self.assertEqual(_view(self.db,c,self.p)['platforms'],[])
+        with self.assertRaises(ValueError):campaign_action(self.db,self.p,'updateCampaign',{'language':'id'},str(c.id))
+        self.db.rollback()
+        with self.assertRaises(ValueError):campaign_action(self.db,self.p,'updateCampaign',{'platforms':[{}]},str(c.id))
+        self.db.rollback()
+        self.assertEqual(c.platforms_json,'invalid json')
+        repaired=campaign_action(self.db,self.p,'updateCampaign',{'platforms':['youtube']},str(c.id))
+        self.assertFalse(repaired['campaign']['platform_review_required'])
+        self.assertEqual(repaired['campaign']['platforms'],['youtube'])
         self.assertEqual(self.action('candidateProjectStatus')['state'],'READY')
 
     def test_held_project_rejects_legacy_single_and_topic_processing(self):

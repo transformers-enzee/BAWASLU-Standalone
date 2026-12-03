@@ -857,7 +857,7 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
     </>}
     <Gate1RightDrawer open={Boolean(drawerPanel)} title={T(drawerTitle,drawerTitle)}
       description={drawerPanel==='relevance'?'':T('Review the current value, compare it with the preserved original, then stage your correction.','Periksa nilai saat ini, bandingkan dengan nilai asli yang dipertahankan, lalu siapkan koreksi.')}
-      widthClass={drawerPanel==='relevance'||drawerPanel==='information_type'?'max-w-[600px]':'max-w-[620px]'}
+      widthClass={['relevance','information_type','jurisdiction','narrative','evidence'].includes(drawerPanel)?'max-w-[600px]':'max-w-[620px]'}
       onClose={closeDrawer} onSave={stagePanel}
       saveDisabled={!drawerDraft||!canEditBase||
         (drawerPanel==='relevance'&&(!OPTIONS.relevance.includes(String(drawerDraft.values.relevance||''))||
@@ -870,11 +870,11 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
       {drawerDraft&&<div className="space-y-4 text-sm">
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2"
           data-testid="gate1-relevance-case-content">
-          <p className="text-xs font-semibold text-slate-700">{drawerPanel==='relevance'||drawerPanel==='information_type'?T('Case content','Konten kasus'):T('Case','Kasus')}</p>
+          <p className="text-xs font-semibold text-slate-700">{['relevance','information_type','jurisdiction','narrative','evidence'].includes(drawerPanel)?T('Case content','Konten kasus'):T('Case','Kasus')}</p>
           <p className="text-sm font-semibold leading-5 text-slate-900 whitespace-pre-wrap break-words">
-            {compact(String(detail?.text_content||''),drawerPanel==='relevance'||drawerPanel==='information_type'?520:220)||T('No source excerpt available.','Cuplikan sumber tidak tersedia.')}
+            {compact(String(detail?.text_content||''),['relevance','information_type','jurisdiction','narrative','evidence'].includes(drawerPanel)?520:220)||T('No source excerpt available.','Cuplikan sumber tidak tersedia.')}
           </p>
-          {(drawerPanel==='relevance'||drawerPanel==='information_type')&&detail?.canonical_url&&<a
+          {['relevance','information_type','jurisdiction','narrative','evidence'].includes(drawerPanel)&&detail?.canonical_url&&<a
             className="inline-flex max-w-full items-center gap-1 break-all text-[11px] font-semibold text-[#801b24] underline"
             href={detail.canonical_url} target="_blank" rel="noopener noreferrer" data-testid="gate1-relevance-source-link">
             {detail.canonical_url}<span aria-hidden="true">↗</span>

@@ -152,6 +152,7 @@ def project_queue_action(db,actor,campaign_id,data):
     from .watchlist_review_v13 import ready,ASSESSMENT
     from .assessment_lifecycle_v13 import AssessmentStore
     from .project_assessment_v13 import MODEL_ENV
+    from .project_assessment_routing_v13 import manual_assessment_mode
     cid=identifier(campaign_id)
     c=db.get(MonitoringCampaign,cid)
     if not c or c.status in ('DELETED','ARCHIVED') or not allowed(actor,c) or str(c.created_by)!=str(actor['id']) or not has(actor,'view_intelligence') or not has(actor,'review_ai_suggestions'):
@@ -176,4 +177,5 @@ def project_queue_action(db,actor,campaign_id,data):
                                     result_ids=data.get('result_ids'))
     from .project_assessment_dispatch_v13 import batch_start_allowed
     return {**result,'available':True,'model':model,
+            'manual_assessment_mode':manual_assessment_mode() and has(actor,'administration'),
             'approved_batch_start_available':batch_start_allowed(actor,cid,result['approval_request'],result['maximum_new_requests'])}

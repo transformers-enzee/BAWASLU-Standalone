@@ -318,7 +318,9 @@ def status_for(db,watchlist_id,actor=None):
     # In persisted policy mode the legacy global readiness flag does not mean
     # the separate approved worker is actually configured.
     configured_worker=approved_worker_configured() if os.getenv('BAWASLU_DEV1_WATCHLIST_APPROVED_POLICIES') is not None else readiness()['enabled']
-    return {**readiness(),'candidate_interval_minutes':interval,'worker_configuration_ready':bool(configured_worker),
+    from .project_assessment_routing_v13 import manual_assessment_mode
+    from .access import has
+    return {**readiness(),'manual_assessment_mode':bool(actor and manual_assessment_mode() and has(actor,'administration') and has(actor,'review_ai_suggestions')),'candidate_interval_minutes':interval,'worker_configuration_ready':bool(configured_worker),
         'candidate_recurring_enabled':bool(configured_worker and interval is not None and watch and watch.status=='Active' and any(authorized_ids is None or str(a.id) in authorized_ids for a in accounts)),
         'schedule_source':policy['source'],
         'accounts':[{

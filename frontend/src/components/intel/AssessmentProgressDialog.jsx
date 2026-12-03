@@ -76,6 +76,7 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
     {run&&<>
      {collecting&&<div role="status" aria-live="polite" className="space-y-3">
        <p className="text-sm font-semibold text-[#19324a]">Collecting SocialCrawl posts</p>
+       <p className="text-xs text-slate-600">Exact progress is not available. Saved counts update after collection finishes.{Number.isFinite(run.credits_used)?' Recorded credits: '+run.credits_used+'.':''}</p>
        <div className="h-3 w-full overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-label="Collecting SocialCrawl posts; exact progress unavailable" aria-valuetext="Collecting; percentage unavailable"><div className="h-full w-1/3 animate-pulse rounded-full bg-emerald-500"/></div>
      </div>}
      {!collecting&&<>

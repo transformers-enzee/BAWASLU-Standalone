@@ -19,3 +19,5 @@ assert.ok(watch.includes('Collection on hold — provider returned posts from di
 assert.ok(watch.includes('disabled={!!blocked}'));
 
 assert.ok(watch.includes('id={statusId}')&&watch.includes('provider_attribution_hold'));
+
+await import('./test-dev1-manual-assessment-controls-v2048.mjs');

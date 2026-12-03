@@ -16,6 +16,7 @@ class ManualModeTests(unittest.TestCase):
             self.assertFalse(auto_enabled())
             self.assertFalse(readiness()['enabled'])
             self.assertTrue(readiness()['manual_fetch_available'])
+            self.assertTrue(manual_assessment_mode())
             with patch('app.watchlist_auto.SessionLocal') as db:
                 run_due_cycle()
                 self.assertEqual(initial_collection_once('1','1')['status'],'BLOCKED')

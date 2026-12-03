@@ -156,12 +156,14 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   if(!discoverRun?.run_id||!discoverCampaign?.id||
    !['COLLECTING','ASSESSING','NEEDS_ATTENTION','NO_NEW_POSTS'].includes(discoverRun.stage||'COLLECTING'))return;
   let active=true;
-  const poll=()=>base44.functions.invoke('socialListening',{action:'campaignDiscoverStatus',id:discoverCampaign.id,data:{run_id:discoverRun.run_id}})
-   .then(r=>{if(active)handleDiscoverStatus(r.data)})
-   .catch(e=>{if(active)setDiscoverError(e.response?.data?.detail||e.message||'Progress refresh unavailable')});
+  let timer;
+  const poll=async()=>{
+   try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverStatus',id:discoverCampaign.id,data:{run_id:discoverRun.run_id}});if(!active)return;handleDiscoverStatus(r.data);if(collectionFinished(r.data)||r.data?.status==='FAILED')return}
+   catch(e){if(active)setDiscoverError(e.response?.data?.detail||e.message||'Progress refresh unavailable')}
+   if(active)timer=setTimeout(poll,4000);
+  };
   poll();
-  const timer=setInterval(poll,4000);
-  return ()=>{active=false;clearInterval(timer)};
+  return ()=>{active=false;clearTimeout(timer)};
  },[discoverRun?.run_id,discoverRun?.stage,discoverCampaign?.id]);
 
  async function checkDiscover(c,options=null){

@@ -67,6 +67,10 @@ TECHNICAL_READ_ONLY_FIELDS = FIELDS - ASSESSMENT_FIELDS - SOURCE_EXCEPTION_FIELD
 REPORTABLE_FIELDS = SOURCE_EXCEPTION_FIELDS | TECHNICAL_READ_ONLY_FIELDS
 COMPLETABLE_FIELDS = frozenset(("canonical_url","published_at","text_content",
     "author_name","incident_date","country","province","city","language"))
+# Shared real evidence in the named QA campaign may receive only these
+# campaign-scoped, append-only assessment corrections. Provider/source fields
+# and all other assessment fields remain isolated-evidence-only for now.
+QA_SHARED_AUDIT_FIELDS = frozenset(("relevance","information_type"))
 SENSITIVE = frozenset((
     "author_name", "observed_handle", "canonical_url", "text_content", "transcript",
     "translation", "candidate_names", "political_parties",
@@ -351,12 +355,13 @@ def full_review(campaign_id:int,result_id:int,user:User=Depends(current_user),db
     tasks=missing_tasks(review_values,
          relevance=(review_values.get("relevance") or {}).get("effective",""),
          sentiment=getattr(a,"sentiment","") if a else "")
+    shared_qa_scope=not isolated_source(db,campaign,source)
     secondary_allowed=bool(p["secondary_review_required"]
                            and not p["stale"]
                            and distinct_reviewer
                            and has(officer,"administration")
                            and has(officer,"human_validation")
-                           and can_write and isolated_source(db,campaign,source))
+                           and can_write and not shared_qa_scope)
     return {"campaign_id":str(campaign_id),"result_id":str(result_id),
             "field_groups":{k:list(v) for k,v in FIELD_GROUPS.items()},
             "quality_hints":quality_hints(p["fields"],source),
@@ -365,7 +370,7 @@ def full_review(campaign_id:int,result_id:int,user:User=Depends(current_user),db
             "review_summary":{"framework_dimensions":8,"attention_items":len(tasks),
                               "attention_basis":"saved-source-and-assessment-checks"},
             "completable_fields":sorted(COMPLETABLE_FIELDS),
-            "assessment_fields":sorted(ASSESSMENT_FIELDS),
+            "assessment_fields":sorted(QA_SHARED_AUDIT_FIELDS if shared_qa_scope else ASSESSMENT_FIELDS),
             "source_exception_fields":sorted(SOURCE_EXCEPTION_FIELDS),
             "technical_read_only_fields":sorted(TECHNICAL_READ_ONLY_FIELDS),
             "can_correct_source":bool(can_write and has(officer,"administration")
@@ -382,7 +387,7 @@ def full_review(campaign_id:int,result_id:int,user:User=Depends(current_user),db
                            subject_id=f"{campaign_id}:{result_id}",
                            action=SOURCE_ERROR_ACTION)
                 .order_by(AuditEvent.id.desc()).limit(10).all())],
-            **p,"can_edit":bool(can_write and isolated_source(db,campaign,source)),
+            **p,"can_edit":bool(can_write),
             "can_secondary_review":secondary_allowed,
             "qa_audit_only":True,"original_source_preserved":True,
             "no_publication":True,"no_model_training":True}
@@ -392,12 +397,13 @@ def full_review(campaign_id:int,result_id:int,user:User=Depends(current_user),db
 def save_full_review(campaign_id:int,result_id:int,body:FullReviewBatch,
                      user:User=Depends(current_user),db:Session=Depends(get_db)):
     officer,campaign,source=_scope(db,user,campaign_id,result_id,True)
-    # Full-field enrichment remains isolated to QA-only evidence. The separate
-    # Election Relevance correction path uses campaign-scoped append-only audit
-    # events and does not grant shared-source full-field editing.
-    from .inbox_gate_real_qa_v1867 import isolated_source
-    if not isolated_source(db,campaign,source):
-        raise HTTPException(403,"Full-field QA enrichment remains restricted to isolated evidence")
+    # Shared real evidence may receive only the narrowly scoped assessment
+    # fields declared below. All source/provider and broader enrichment remains
+    # isolated-evidence-only.
+    from .inbox_gate_real_qa_v1867 import isolated_source,qa_audit_correction_allowed
+    isolated=isolated_source(db,campaign,source)
+    if not isolated and not qa_audit_correction_allowed(campaign,source):
+        raise HTTPException(403,"QA corrections require eligible, unpromoted evidence")
     from .inbox_human_corrections import _lock_current_source,_latest_assessment
     source=_lock_current_source(db,officer,source)
     a=_latest_assessment(db,campaign_id,result_id)
@@ -426,6 +432,8 @@ def save_full_review(campaign_id:int,result_id:int,body:FullReviewBatch,
         if field not in FIELDS or field in seen:
             raise HTTPException(422,"Unsupported or repeated field")
         seen.add(field)
+        if not isolated and field not in QA_SHARED_AUDIT_FIELDS:
+            raise HTTPException(403,"This field is not enabled for shared-evidence QA audit corrections")
         # Ordinary officers can complete an actually missing source value, but
         # cannot replace a present provider value or modify technical metrics.
         if field not in ASSESSMENT_FIELDS and not has(officer,"administration"):
@@ -472,6 +480,7 @@ def save_full_review(campaign_id:int,result_id:int,body:FullReviewBatch,
             "fields":patches,"reason":body.reason.strip(),
             "previous_revision":old["revision"],"source_integrity_digest":body.expected_source_digest,
             "assessment_id":a.id,"qa_audit_only":True,"original_source_preserved":True,
+            "shared_source_audit_only":not isolated,
             "canonical_assessment_preserved":True,"model_training_triggered":False,
             "official_insight_published":False,
             "requires_secondary_review":any(p["high_impact"] for p in patches),

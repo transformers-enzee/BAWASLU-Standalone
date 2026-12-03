@@ -8,7 +8,9 @@ assert.ok(f.includes('(!needsJustification||note.trim().length>=10)'));
 assert.ok(o.includes('expected_source_digest:detail.source_integrity_digest'));
 console.log('PASS correction quality: 15 source wiring assertions (not browser tests)');
 
-for(const s of ['disabled:opacity-60','disabled:cursor-not-allowed','disabled:bg-slate-100','gate1-officer-justification-help','Enter at least 10 characters to enable saving.','CONTEXT_ERROR','OUTSIDE_SCOPE','FICTION_SATIRE','INSUFFICIENT_EVIDENCE'])assert.ok(o.includes(s),`OfficerValues missing ${s}`);
+for(const s of ['gate1-officer-justification-help','Enter at least 10 characters to enable saving.','CONTEXT_ERROR','OUTSIDE_SCOPE','FICTION_SATIRE','INSUFFICIENT_EVIDENCE'])assert.ok(o.includes(s),`OfficerValues missing ${s}`);
+assert.ok(o.includes('saveDisabled={savingDraft||!drawerDraft||!canEditBase'), 'Per-panel save must be disabled while saving or when the record cannot be edited');
+assert.ok(o.includes("saveLabel={savingDraft?T('Saving…','Menyimpan…'):T('Save changes','Simpan perubahan')}"), 'Per-panel save button must show saving state');
 for(const s of ['disabled:opacity-60','disabled:cursor-not-allowed','gate1-full-justification-help','CONTEXT_ERROR','OUTSIDE_SCOPE','FICTION_SATIRE','INSUFFICIENT_EVIDENCE'])assert.ok(f.includes(s),`FullWorkbench missing ${s}`);
 console.log('PASS D2.1 correction usability: disabled-state feedback, accessible justification guidance, and consistent contextual reason options');
 

@@ -28,6 +28,6 @@ export function assessmentReviewView(record){
      (p.violation_screening==='NO_POTENTIAL_VIOLATION_IDENTIFIED'&&!operations)||
      (p.violation_screening==='NOT_APPLICABLE'&&(operations||!p.categories.includes('BAWASLU_REPUTATION'))))return unavailable('invalid');
   return {availability:'available',categories:[...new Set(p.categories)],classification:p.classification_status,
-    screening:p.violation_screening,signals:signals.map(({category_id,signal_type,time_context})=>({category_id,signal_type,time_context})),
+    screening:p.violation_screening,signals:signals.map(({category_id,category_name,signal_type,time_context})=>({category_id,category_name:typeof category_name==='string'&&category_name.trim()?category_name.trim():null,signal_type,time_context})),
     reasons:[...new Set(p.review_reasons)],projectionReviewRequired:p.requires_human_review,version:p.assessment_version};
 }

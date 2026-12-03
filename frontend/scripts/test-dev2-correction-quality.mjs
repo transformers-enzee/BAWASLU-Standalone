@@ -80,7 +80,7 @@ const values=read('Gate1OfficerValuesV1880.jsx');
 assert.ok(values.includes('gate1-additional-intelligence-fields'), 'Additional intelligence fields must be collapsible');
 assert.ok(values.includes("Additional Intelligence Details"), 'Optional details heading missing');
 assert.ok(!values.includes('gate1-source-evidence'), 'Source evidence must not be repeated in Additional Intelligence Details');
-assert.ok(values.includes('</details>\\n      <details className="rounded-lg border border-slate-200 p-3" data-testid="gate1-variable-audit-history">'), 'Audit history must be outside and after the optional details accordion');
+assert.ok(values.includes('</details>\n      <details className="rounded-lg border border-slate-200 p-3" data-testid="gate1-variable-audit-history">'), 'Audit history must be outside and after the optional details accordion');
 assert.ok(inbox.includes('data-testid="gate1-save-unified-officer-decision"')&&inbox.includes("bg-[#801b24]")&&inbox.includes("text-white"), 'Submit Officer Decision must have filled primary colour');
 const essential=values.slice(values.indexOf('data-testid="gate1-essential-values"'),values.indexOf('data-testid="gate1-contextual-values"'));
 assert.ok(!essential.includes("row('relevance')"), 'Legacy Election Relevance editor must not be repeated in optional details');

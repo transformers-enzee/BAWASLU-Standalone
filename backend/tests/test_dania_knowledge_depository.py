@@ -528,3 +528,45 @@ def test_public_evidence_refines_incomplete_dimensions(monkeypatch):
     assert calls==[("Public question",["definition"],{readable["url"]})]
     assert out["sources"][0]["url"]=="https://example.invalid/followup"
     assert len(out["sources"])==2 and out["status"]=="READ_SOURCES_AVAILABLE"
+
+
+def test_public_passage_recovery_keeps_only_independently_supported_findings():
+    source={"id":"W1","group":"WEB","title":"Fixture","excerpt":"Human influence has warmed the atmosphere. This is the exact public passage."}
+    packet={"question":"Explain warming in English","sources":[source]}
+    calls=[]
+    def model(system,payload,schema,name,credentials):
+        calls.append(name)
+        if name=="dania_public_passage_answer":
+            pid=payload["passages"][0]["id"]
+            return {"findings":[{"text":"Human influence has warmed the atmosphere.","passage_ids":[pid]},
+                {"text":"Unsupported conclusion.","passage_ids":[pid]},
+                {"text":"Invented reference.","passage_ids":["W999-P1"]}]}
+        assert name=="dania_public_passage_review"
+        assert [c["id"] for c in payload["candidates"]]==["F1","F2"]
+        return {"reviews":[{"id":"F1","supported":True},{"id":"F2","supported":False}],"complete":False}
+    out,complete=orchestrator.public_passage_recovery(packet,[source],model,("k","m","b"))
+    assert out and not complete and len(out["findings"])==1
+    assert out["findings"][0]["evidence"][0]["quote"]==source["excerpt"]
+    assert calls==["dania_public_passage_answer","dania_public_passage_review"]
+
+
+def test_public_passage_recovery_fails_closed_for_missing_review_and_private_sources():
+    source={"id":"W1","group":"WEB","excerpt":"An exact public statement for the question."}
+    packet={"question":"Explain","sources":[source]}
+    def model(system,payload,schema,name,credentials):
+        if name=="dania_public_passage_answer":
+            return {"findings":[{"text":"A statement.","passage_ids":[payload["passages"][0]["id"]]}]}
+        return {"reviews":[],"complete":True}
+    assert orchestrator.public_passage_recovery(packet,[source],model,("k","m","b"))==(None,False)
+    assert orchestrator.public_passage_recovery(packet,[{**source,"group":"DOCUMENTS"}],model,("k","m","b"))==(None,False)
+
+
+def test_public_passage_recovery_complete_only_after_independent_coverage_review():
+    source={"id":"W1","group":"WEB","excerpt":"Human influence has warmed the atmosphere."}
+    packet={"question":"What warmed the atmosphere?","sources":[source]}
+    def model(system,payload,schema,name,credentials):
+        if name=="dania_public_passage_answer":
+            return {"findings":[{"text":source["excerpt"],"passage_ids":[payload["passages"][0]["id"]]}]}
+        return {"reviews":[{"id":"F1","supported":True}],"complete":True}
+    out,complete=orchestrator.public_passage_recovery(packet,[source],model,("k","m","b"))
+    assert out and complete

@@ -418,7 +418,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
         run=SocialListeningRun(query_json=json.dumps(query),executed_by='watchlist-auto',
                                status='RUNNING')
         db.add(run);db.commit();db.refresh(run)
-        credits=0;provider_attempted=False;response_received=False;request_key=None
+        credits=0;provider_attempted=False;response_received=False;request_key=None;request_payload=None
         try:
             api_key=os.getenv('SOCIALCRAWL_API_KEY','')
             if not api_key and client is None:raise RuntimeError('SocialCrawl API key is not configured')
@@ -430,7 +430,8 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             # repeat a billable request within the provider's 24-hour window.
             request_key='watchlist-'+str(account_id)+'-run-'+str(run.id)
             # Durable request identity, without credentials, before dispatch.
-            run.query_json=json.dumps({**query,'request_key':request_key,'request_payload':recovery['params'] if recovery else payload})
+            request_payload=recovery['params'] if recovery else payload
+            run.query_json=json.dumps({**query,'request_key':request_key,'request_payload':request_payload})
             db.commit()
             # Recheck current account policy after committing the durable claim.
             # A changed or revoked policy must not trigger a billable submission.
@@ -595,7 +596,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             if attribution_gap and coverage=='COMPLETE':coverage='UNKNOWN'
             progress=coverage_record(post_block,last_known,last_post)
             progress.update(coverage_status=coverage,requires_recovery=coverage!='COMPLETE',attribution_gap=attribution_gap,identity_conflict_occurrences=identity_conflicts,returned_items=len(items),skipped_attribution=skipped_attribution,attribution_reasons=dict(reasons),author_field_diagnostics=dict(author_fields),verified_profile_id=profile_id,seen_cursors=recovery['seen_cursors'] if recovery else [])
-            run.query_json=json.dumps({**query,'request_key':request_key,'watchlist_collection_progress':progress})
+            run.query_json=json.dumps({**query,'request_key':request_key,'request_payload':request_payload,'watchlist_collection_progress':progress})
             run.status='COMPLETED' if coverage=='COMPLETE' else 'PARTIAL';run.credits_used=credits
             run.credits_remaining=int(env.get('credits_remaining') or 0)
             run.provider_request_id=str(env.get('request_id') or '')
@@ -641,7 +642,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             failed=db.get(SocialListeningRun,run.id)
             if failed:
                 failed.status='FAILED';failed.error_text=str(exc)[:350];failed.credits_used=credits
-                failed.query_json=json.dumps({**query,'request_key':request_key if provider_attempted else None,'watchlist_collection_progress':{'coverage_status':'UNKNOWN','provider_outcome_uncertain':bool(provider_attempted),'response_received':response_received,'requires_recovery':bool(recovery or restart or provider_attempted)}})
+                failed.query_json=json.dumps({**query,'request_key':request_key if provider_attempted else None,'request_payload':request_payload if provider_attempted else None,'watchlist_collection_progress':{'coverage_status':'UNKNOWN','provider_outcome_uncertain':bool(provider_attempted),'response_received':response_received,'requires_recovery':bool(recovery or restart or provider_attempted)}})
             db.commit()
             LOG.exception('Watchlist account sync failed for account id %s',account_id)
             return {'status':'ERROR','error':str(exc)[:350]}

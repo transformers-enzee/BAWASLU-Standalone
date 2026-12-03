@@ -435,3 +435,38 @@ def test_terminal_attribution_gap_allows_only_explicit_fresh_check(monkeypatch):
     assert sync_account(account.id,client=fresh,manual=True,recovery_run_id=old_id,dispatch_context=queued['dispatch_context'])['status']=='SKIPPED'
     assert len(calls)==1
     db.close()
+
+
+def test_collection_receipt_retains_exact_dispatched_request(monkeypatch):
+    monkeypatch.setenv('SOCIALCRAWL_API_KEY','offline-test-only')
+    monkeypatch.setenv('BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET','10')
+    db=SessionLocal();actor,watch,campaign,account=setup(db)
+    calls=[]
+    def provider(payload):
+        calls.append(payload)
+        return envelope('wrong_author')
+    assert sync_account(account.id,client=provider,manual=True)['status']=='PARTIAL'
+    db.expire_all()
+    run=db.query(SocialListeningRun).order_by(SocialListeningRun.id.desc()).first()
+    saved=json.loads(run.query_json)
+    assert saved['request_payload']==calls[0]
+    assert saved['watchlist_collection_progress']['attribution_gap'] is True
+    assert 'offline-test-only' not in run.query_json
+    db.close()
+
+
+def test_native_instagram_diagnostic_reports_author_conflicts_without_raw_identity():
+    from app.watchlist_instagram_probe import summarize,ENDPOINT
+    env={'success':True,'endpoint':ENDPOINT,'request_id':'fixture-native',
+         'credits_used':1,'data':{'items':[
+             {'post':{'author':{'username':'example','id':'123'}}},
+             {'post':{'author':{'username':'other_fixture_author'},'ext':{'author_id':'456'}}},
+             {'post':{'platform':'facebook','author':{'username':'example'}}}
+         ]},'pagination':{'has_more':True,'next_cursor':'secret-fixture-cursor'}}
+    result=summarize(env,'example','123')
+    assert result['returned_items']==3 and result['author_identity_matches']==1
+    assert result['reasons']=={'EXACT_AUTHOR_HANDLE':1,'AUTHOR_HANDLE_CONFLICT':1,'SOURCE_PLATFORM_CONFLICT':1}
+    assert result['rejected_author_fields']['POST_EXT_AUTHOR_ID:DIFFERENT']==1
+    assert result['cursor_present'] is True
+    output=json.dumps(result)
+    assert 'other_fixture_author' not in output and 'secret-fixture-cursor' not in output

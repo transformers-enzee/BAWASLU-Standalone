@@ -21,7 +21,7 @@ const headers=()=>({Authorization:'Bearer '+(window.localStorage.getItem('bawasl
 async function request(url,options={}){
  const res=await fetch(url,{cache:'no-store',...options,headers:{...headers(),...(options.headers||{})}});
  const data=await res.json().catch(()=>({}));
- if(!res.ok)throw Error(typeof data.detail==='string'?data.detail:'Request failed ('+res.status+')');
+ if(!res.ok){const error=Error(typeof data.detail==='string'?data.detail:data.detail?.message||'Request failed ('+res.status+')');error.code=data.detail?.code;throw error;}
  return data;
 }
 function Markdown({value,trail}){
@@ -338,7 +338,7 @@ function SharedReadOnly({token}){
  </main>;
 }
 
-export default function DANIAAssistant({workspace='OPERATIONAL'}){
+export default function DANIAAssistant({workspace='OPERATIONAL',onUnifiedQuestion}){
  const {access}=useOutletContext()||{};
  const leader=['National Administrator','National Leadership','Provincial Administrator'].includes(access?.role);
  const [conversationId,setConversationId]=useState(makeId);
@@ -531,7 +531,11 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
     setError(r.save_error||'The answer is available, but it could not be saved. Retry before leaving.');
    }
   }catch(e){
-   if(activeConversation.current===target){setMessages(old);setQuestion(q);setSaveStatus(previousSaveStatus);setError(e.message);}
+   if(activeConversation.current===target){
+    setMessages(old);setSaveStatus(previousSaveStatus);
+    if(e.code==='DANIA_UNIFIED_REQUIRED'&&onUnifiedQuestion){setQuestion('');setError('');onUnifiedQuestion(q);}
+    else{setQuestion(q);setError(e.message);}
+   }
   }finally{setBusy(false)}
  }
  function followup(value,id,draft=''){if(busy||processing)return;setQuestion(value);setRefTurn(id);setEditedRefDraft(draft);composerInput.current?.focus();}

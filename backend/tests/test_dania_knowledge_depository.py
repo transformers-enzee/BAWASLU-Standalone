@@ -77,6 +77,8 @@ def pg(monkeypatch):
         conn.commit()
         conn.connection.driver_connection.execute(migration.with_name('202612030003_dania_knowledge_governance.sql').read_text(),prepare=False)
         conn.commit()
+        conn.connection.driver_connection.execute(migration.with_name('202612030004_dania_knowledge_database_originals.sql').read_text(),prepare=False)
+        conn.commit()
     with Session(eng) as db:
         for name,role,scope,province,permissions in [
           ("national","National Administrator","Nationwide","",{"view_intelligence":True,"upload_evidence":True,"add_intelligence":True,"human_validation":True}),
@@ -164,6 +166,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     def synthetic_model(system,packet,schema,name,credentials):
         model_calls.append((name,packet))
         if name=="dania_unified_review":return {"supported":True,"reason":"Synthetic fixture"}
+        if name=="dania_knowledge_query_expansion":return {"terms":["uniquekeyword"] if packet["question"]=="Equivalent phrasing fixture" else []}
         sources=packet["sources"];findings=[]
         for group in dict.fromkeys(s["group"] for s in sources):
             src=next(s for s in sources if s["group"]==group)
@@ -189,6 +192,9 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert ask("west","uniquekeyword").json()["status"]=="NO_EVIDENCE"
     assert ask("west","Summarize approved documents",mode="AUTO").json()["status"]=="NO_EVIDENCE"
     assert not model_calls
+    routed=client.post("/api/dania-ai/chat",headers=auth("west"),json={"question":"Summarize approved documents","sourceMode":"WEB_ONLY"})
+    assert routed.status_code==409 and routed.json()["detail"]["code"]=="DANIA_UNIFIED_REQUIRED"
+    assert not model_calls and not web_calls
     assert ask("west","summarize",version_ids=[vid]).status_code==403
     assert review("west",vid).status_code==403
     assert review("east",vid).status_code==404
@@ -208,6 +214,10 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert data["status"]=="COMPLETE" and data["selected_sources"]==["DOCUMENTS"]
     assert data["findings"][0]["evidence"][0]["id"].startswith("D")
     assert data["sources"][0]["version_id"]==vid and data["sources"][0]["locator"]=="Page 1"
+    expanded=ask("westreader","Equivalent phrasing fixture").json()
+    assert expanded["status"]=="COMPLETE" and expanded["sources"][0]["version_id"]==vid
+    assert any("semantic-assisted" in warning for warning in expanded["limitations"])
+    assert any(name=="dania_knowledge_query_expansion" for name,_ in model_calls)
     assert not web_calls and not internal_calls
     overview=ask("westreader","Summarize approved documents",mode="AUTO").json()
     assert overview["status"]=="COMPLETE" and overview["selected_sources"]==["DOCUMENTS"]
@@ -288,6 +298,33 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         conn.execute(text("UPDATE public.access_grants SET status='Inactive' WHERE user_id=(SELECT id FROM public.users WHERE email='west@example.invalid')"))
     assert client.get(base+"/documents",headers=auth("west")).status_code==403
     assert client.get(base+"/versions/"+vid+"/download",headers=auth("west")).status_code==403
+
+    # The explicit database mode keeps originals, index and audit in the same
+    # independent database without a bucket or a service role credential.
+    monkeypatch.setenv("BAWASLU_DANIA_KNOWLEDGE_STORAGE_MODE","DATABASE")
+    monkeypatch.setenv("BAWASLU_DANIA_KNOWLEDGE_STORAGE_ENABLED","false")
+    monkeypatch.setenv("DANIA_KNOWLEDGE_SUPABASE_URL","https://"+("a"*20)+".supabase.co")
+    monkeypatch.setattr(storage,"project_ref",lambda url:"a"*20)
+    monkeypatch.setattr(orchestrator,"_call",synthetic_model)
+    before_objects=dict(store.objects)
+    raw=b"Region,procedure\nEast,databasemodekeyword"
+    db_upload=client.post(base+"/upload",headers=auth("east"),data={**fields,"title":"East database original"},files={"file":("database.csv",raw,"text/csv")})
+    assert db_upload.status_code==201,db_upload.text
+    dbvid=db_upload.json()["version_id"]
+    assert db_upload.json()["storage_backend"]=="DATABASE"
+    assert store.objects==before_objects
+    listing=client.get(base+"/documents",headers=auth("east")).json()
+    assert listing["storage_backend"]=="DATABASE" and listing["can_upload"]
+    assert client.get(base+"/versions/"+dbvid+"/download",headers=auth("east")).content==raw
+    assert client.get(base+"/versions/"+dbvid+"/download",headers=auth("viewer")).status_code==404
+    with eng.connect() as conn:
+        original=conn.execute(text("SELECT storage_path,content_bytes,file_format FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":dbvid}).mappings().one()
+        assert original["storage_path"] is None and bytes(original["content_bytes"])==raw and original["file_format"]=="CSV"
+    assert review("east",dbvid).status_code==403
+    assert review("national",dbvid).status_code==200
+    assert ask("east","databasemodekeyword").json()["status"]=="COMPLETE"
+    monkeypatch.setenv("DANIA_KNOWLEDGE_SUPABASE_URL","https://"+("b"*20)+".supabase.co")
+    assert client.get(base+"/documents",headers=auth("east")).status_code==503
 
 class FakeStorage:
     def __init__(self):self.objects={};self.fail=False

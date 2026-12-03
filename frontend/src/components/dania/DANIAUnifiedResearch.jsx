@@ -10,8 +10,8 @@ async function request(path,options={}){
  if(!response.ok){const body=await response.json().catch(()=>({}));throw Error(typeof body.detail==='string'?body.detail:'Request failed ('+response.status+')');}
  return response;
 }
-export default function DANIAUnifiedResearch({active=true,defaultMode='AUTO',selectedVersions=[],onClose}){
- const [mode,setMode]=useState(defaultMode),[question,setQuestion]=useState(''),[publicQuery,setPublicQuery]=useState(''),[confirmed,setConfirmed]=useState(false);
+export default function DANIAUnifiedResearch({active=true,defaultMode='AUTO',selectedVersions=[],initialQuestion='',onClose}){
+ const [mode,setMode]=useState(defaultMode),[question,setQuestion]=useState(initialQuestion),[publicQuery,setPublicQuery]=useState(''),[confirmed,setConfirmed]=useState(false);
  const [internalToken,setInternalToken]=useState(''),[historical,setHistorical]=useState(false),[caps,setCaps]=useState(null);
  const [result,setResult]=useState(null),[asked,setAsked]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const controller=useRef(null),sequence=useRef(0),mounted=useRef(true);

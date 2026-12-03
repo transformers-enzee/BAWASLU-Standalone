@@ -56,6 +56,10 @@ def ensure_schema(db):
         raise HTTPException(503,"Knowledge Storage migration has not been applied")
     if db.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='dania_knowledge_versions' AND column_name IN ('classification','reviewed_by','uploaded_by')")).scalar()!=3:
         raise HTTPException(503,"Knowledge Governance migration has not been applied")
+    if storage.configured_backend()=="DATABASE":
+        storage.verify_database_target(db)
+        if not db.execute(text("SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.dania_knowledge_versions'::regclass AND conname='dania_knowledge_original_location_v2' AND convalidated)")).scalar():
+            raise HTTPException(503,"Database original-file compatibility migration has not been applied")
 
 def params(user,p):
     return {"uid":user.id,"nation":p.get("geographic_scope")=="Nationwide",
@@ -71,7 +75,7 @@ META="""d.id,d.title,d.document_type,d.issuer,d.document_number,d.scope,d.provin
  (d.uploaded_by=:uid AND v.review_status IN ('APPROVED','REJECTED','WITHDRAWN','SUPERSEDED') AND
  (v.review_status='APPROVED' OR NOT EXISTS (SELECT 1 FROM public.dania_knowledge_versions currentv WHERE currentv.document_id=d.id AND currentv.review_status='APPROVED'))) AS can_revise,
  (v.uploaded_by<>:uid AND d.uploaded_by<>:uid AND """+governance.REVIEW_SCOPE+""") AS can_review,
- CASE WHEN v.storage_path IS NULL THEN 'LEGACY_DATABASE' ELSE 'PRIVATE_BUCKET' END AS storage_backend,
+ CASE WHEN v.storage_path IS NULL THEN 'DATABASE' ELSE 'PRIVATE_BUCKET' END AS storage_backend,
  (SELECT count(*) FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id) AS indexed_chunks"""
 JOIN=" FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id "
 
@@ -86,9 +90,10 @@ def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
        (SELECT 1 FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id
         AND to_tsvector('simple',c.text_content) @@ plainto_tsquery('simple',:q)))
        ORDER BY d.created_at DESC,d.id,v.created_at DESC,v.id LIMIT 51 OFFSET :offset"""),args).mappings().all()
+    backend=storage.configured_backend()
     return {"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50,
-            "can_upload":can_upload(p) and storage.enabled(),"upload_scope":own_scope(p)[0] if can_upload(p) else None,
-            "storage_enabled":storage.enabled(),
+            "can_upload":can_upload(p) and bool(backend),"upload_scope":own_scope(p)[0] if can_upload(p) else None,
+            "storage_enabled":bool(backend),"storage_backend":backend,
             "assistant_ready":orchestrator.enabled() and orchestrator.processing_allowed()}
 
 @router.post("/upload",status_code=201)
@@ -99,8 +104,9 @@ def upload(file:UploadFile=File(...),title:str=Form(...),document_type:str=Form(
     p=grant(db,user)
     if not can_upload(p):raise HTTPException(403,"Document upload permission required")
     ensure_schema(db)
-    if not storage.enabled():raise HTTPException(503,"Private Knowledge Storage is not enabled; new uploads are paused")
-    store=storage.store_for(db)
+    backend=storage.configured_backend()
+    if not backend:raise HTTPException(503,"Private Knowledge original-file storage is not enabled; new uploads are paused")
+    store=storage.store_for(db) if backend=="PRIVATE_BUCKET" else None
     scope,pc,rc=own_scope(p)
     if classification not in governance.CLASSIFICATIONS:raise HTTPException(422,"Invalid document classification")
     title=" ".join(title.split());issuer=" ".join(issuer.split())
@@ -132,11 +138,11 @@ def upload(file:UploadFile=File(...),title:str=Form(...),document_type:str=Form(
         (id,title,document_type,issuer,document_number,scope,province_code,regency_city_code,uploaded_by)
         VALUES (:id,:title,:type,:issuer,:number,:scope,:pc,:rc,:uid)"""),
         {"id":did,"title":title,"type":document_type,"issuer":issuer,"number":document_number,"scope":scope,"pc":pc,"rc":rc,"uid":user.id})
-        path=f"versions/{did}/{vid}.{fmt.lower()}"
+        path=f"versions/{did}/{vid}.{fmt.lower()}" if store is not None else None
         db.execute(text("""INSERT INTO public.dania_knowledge_versions
         (id,document_id,version_label,filename,content_sha256,content_bytes,pages,readable_pages,extracted_chars,effective_date,file_format,storage_path,file_size_bytes,uploaded_by,classification,supersedes_version_id)
-        VALUES (:id,:did,:version,:filename,:digest,NULL,:pages,:readable,:chars,:effective,:fmt,:path,:size,:uid,:classification,:previous)"""),
-        {"id":vid,"did":did,"version":version_label,"filename":filename,"digest":digest,"fmt":fmt,"path":path,"size":len(raw),
+        VALUES (:id,:did,:version,:filename,:digest,:content,:pages,:readable,:chars,:effective,:fmt,:path,:size,:uid,:classification,:previous)"""),
+        {"id":vid,"did":did,"version":version_label,"filename":filename,"digest":digest,"fmt":fmt,"path":path,"size":len(raw),"content":None if store is not None else raw,
          "pages":parsed["pages"],"readable":parsed["readable_pages"],"chars":parsed["extracted_chars"],"effective":effective,"uid":user.id,"classification":classification,"previous":previous})
         db.execute(text("""INSERT INTO public.dania_knowledge_chunks(id,version_id,page,sequence,section_label,text_content,locator_kind)
           VALUES (:id,:vid,:page,:sequence,:section_label,:text_content,:locator_kind)"""),
@@ -146,14 +152,15 @@ def upload(file:UploadFile=File(...),title:str=Form(...),document_type:str=Form(
         # Do not commit until the object is uploaded and checksum verified.
         # An ambiguous network or commit error may leave an orphan. Do not
         # delete automatically: reconcile with committed DB references first.
-        store.put(path,raw,fmt)
+        if store is not None:store.put(path,raw,fmt)
+        # Database originals, index, metadata and audit commit atomically.
         db.commit()
     except HTTPException:
         db.rollback();raise
     except SQLAlchemyError:
         db.rollback();raise HTTPException(503,"Document record could not be confirmed; contact administrator before retrying")
     return {"id":did,"version_id":vid,"review_status":"PENDING_REVIEW","ai_processing_allowed":False,
-            "pages":parsed["pages"],"readable_pages":parsed["readable_pages"],"indexed_chunks":len(parsed["chunks"]),"file_format":fmt,"storage_backend":"PRIVATE_BUCKET"}
+            "pages":parsed["pages"],"readable_pages":parsed["readable_pages"],"indexed_chunks":len(parsed["chunks"]),"file_format":fmt,"storage_backend":backend}
 
 @router.get("/versions/{version_id}/download")
 def download(version_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
@@ -167,7 +174,7 @@ def download(version_id:str,user:User=Depends(current_user),db:Session=Depends(g
     else:
         raw=bytes(row["content_bytes"])
         if len(raw)!=row["file_size_bytes"] or hashlib.sha256(raw).hexdigest()!=row["content_sha256"]:
-            raise HTTPException(503,"Stored legacy file integrity check failed")
+            raise HTTPException(503,"Stored database file integrity check failed")
     return Response(raw,media_type=storage.MIME[row["file_format"]],
         headers={"Content-Disposition":"attachment; filename*=UTF-8''"+quote(row["filename"],safe=""),
                  "Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})

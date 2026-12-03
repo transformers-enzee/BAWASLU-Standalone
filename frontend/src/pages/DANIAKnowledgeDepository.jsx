@@ -77,8 +77,8 @@ export default function DANIAKnowledgeDepository({active=true}){
     {permissions?.can_upload&&<button type="button" className="dk-button dk-primary" disabled={busy||loading} onClick={()=>{setForm(initial);setFile(null);if(fileInput.current)fileInput.current.value="";setShowUpload(v=>!v)}} aria-expanded={showUpload}><Upload size={17}/> Upload document</button>}
    </div>
   </header>
-  <div className="dk-note"><ShieldCheck size={19} className="shrink-0"/><div><strong>D3.2 — Secure document intake</strong><p>New original files are stored in private Storage and indexed in the database. New uploads remain pending review and cannot be used by any AI assistant. An independent authorized reviewer must approve applicable versions and explicitly permit AI processing. Restricted files are never processed by AI.</p></div></div>
-  {permissions?.storage_enabled===false&&<p className="dk-note">Private file storage is not enabled. New uploads are paused; existing database-backed PDFs remain available within your permissions.</p>}
+  <div className="dk-note"><ShieldCheck size={19} className="shrink-0"/><div><strong>D3.2 — Secure document intake</strong><p>Original files are kept in the authorized private DANIA backend and indexed in the database. New uploads remain pending review and cannot be used by any AI assistant. An independent authorized reviewer must approve applicable versions and explicitly permit AI processing. Restricted files are never processed by AI.</p></div></div>
+  {permissions?.storage_enabled===false&&<p className="dk-note">Private file storage is not enabled. New uploads are paused; existing database-backed documents remain available within your permissions.</p>}
   {error&&<p role="alert" className="dk-error">{error}</p>}
   {notice&&<p role="status" className="dk-success">{notice}</p>}
   {assistantOpen&&permissions?.assistant_ready&&<DANIAUnifiedResearch key={selected.map(v=>v.version_id).join(',')} active={active} defaultMode="DOCUMENTS_ONLY" selectedVersions={selected} onClose={()=>setAssistantOpen(false)}/>}
@@ -106,7 +106,7 @@ export default function DANIAKnowledgeDepository({active=true}){
     <FileText size={21} className="shrink-0 text-[#801b24] mt-1"/>
     <div className="min-w-0 flex-1 space-y-1"><h3>{doc.title}</h3><p className="dk-muted">{labels[doc.document_type]||doc.document_type} · {doc.issuer} · {doc.scope}{doc.province_code?' / '+doc.province_code:''}{doc.regency_city_code?' / '+doc.regency_city_code:''}</p>
      <p className="dk-muted">Version {doc.version_label} · {doc.file_format||'PDF'} · {(doc.file_format||'PDF')==='PDF'?doc.readable_pages+'/'+doc.pages+' readable pages':'Section / row references'} · {doc.indexed_chunks} indexed passages</p>
-     <p className="dk-muted">{doc.storage_backend==='LEGACY_DATABASE'?'Legacy database file':doc.storage_backend==='PRIVATE_BUCKET'?'Private Storage':''}</p>
+     <p className="dk-muted">{['LEGACY_DATABASE','DATABASE'].includes(doc.storage_backend)?'Private DANIA database':doc.storage_backend==='PRIVATE_BUCKET'?'Private Storage':''}</p>
      {doc.classification&&<p className="dk-muted">Classification: {doc.classification} {doc.authority_rank?' · Reviewer priority '+doc.authority_rank:''}</p>}
      {doc.review_note&&<p className="dk-muted">Review: {doc.review_note}</p>}
      <p className="dk-status">{doc.review_status.replaceAll('_',' ')} · AI processing {doc.ai_processing_allowed?'allowed':'not allowed'}</p>

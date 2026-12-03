@@ -110,11 +110,14 @@ LIBRARY_OVERVIEW=re.compile(
 def is_library_overview(question):
     return bool(LIBRARY_OVERVIEW.fullmatch(question))
 
+def has_eligible_documents(db,args):
+    return bool(db.execute(text("SELECT EXISTS (SELECT 1 FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE "+GEO+" AND "+CURRENT+")"),dict(args,today=today())).scalar())
+
 def retrieve(db,args,question,version_ids=None,historical=False,limit=16):
     """Current consented passages by default. Explicit historical comparison only."""
     ids=version_ids or []
     tokens=list(dict.fromkeys(re.findall(r"[^\W_]{2,}",question.casefold())))
-    stop={"apa","yang","dan","untuk","dari","dalam","tolong","jelaskan","bagaimana","the","and","what","how","for","with","from","summarize","summarise","explain","compare","document","documents","dokumen","please","about","can","you"}
+    stop={"apa","yang","dan","untuk","dari","dalam","tolong","jelaskan","bagaimana","the","and","what","how","for","with","from","summarize","summarise","explain","compare","document","documents","dokumen","please","about","can","you","approved","institutional","internal","disetujui","institusional","repository","depository","knowledge","all","semua","seluruh","give","overview","list","ringkas","rangkum"}
     terms=[x for x in tokens if x not in stop][:24]
     overview=not ids and not historical and is_library_overview(question)
     query="" if overview else " | ".join(terms)
@@ -131,10 +134,13 @@ def retrieve(db,args,question,version_ids=None,historical=False,limit=16):
     if not terms and not ids and not overview:return []
     query_sql="""SELECT v.id AS version_id,d.id AS document_id,d.title,d.issuer,d.document_number,
       d.document_type,d.scope,d.province_code,d.regency_city_code,v.version_label,v.effective_date,
-      v.expires_on,v.review_status,v.authority_rank,v.classification,c.id AS chunk_id,c.page,c.sequence,
+      v.expires_on,v.review_status,v.authority_rank,v.classification,v.file_format,v.pages,v.readable_pages,c.id AS chunk_id,c.page,c.sequence,
       (SELECT count(*) FROM public.dania_knowledge_chunks allc WHERE allc.version_id=v.id) AS version_chunk_count,
       c.locator_kind,c.section_label,c.text_content,
-      CASE WHEN :query='' THEN 0 ELSE ts_rank_cd(to_tsvector('simple',c.text_content),to_tsquery('simple',:query)) END AS relevance
+      CASE WHEN :query='' THEN 0 ELSE
+        ts_rank_cd(to_tsvector('simple',c.text_content),to_tsquery('simple',:query))
+        + 0.5 * ts_rank_cd(to_tsvector('simple',d.title||' '||d.document_number||' '||d.issuer),to_tsquery('simple',:query))
+      END AS relevance
       FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id
       JOIN public.dania_knowledge_chunks c ON c.version_id=v.id WHERE """
     query_sql+=scope+""" AND (cardinality(CAST(:ids AS varchar[]))=0 OR v.id=ANY(CAST(:ids AS varchar[])))

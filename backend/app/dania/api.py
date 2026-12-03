@@ -223,6 +223,17 @@ def clear(conversation_id:str,user:User=Depends(current_user),db:Session=Depends
 def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     grant=grant_for(db,user)
     cfg=engine.validate(body,grant)
+    # Institutional questions entered in the normal chat must not accidentally
+    # become public queries or persist private content in general chat history.
+    from .knowledge.api import knowledge_enabled
+    from .knowledge import orchestrator as knowledge_orchestrator
+    q=cfg["question"]
+    if knowledge_enabled() and not cfg["reference_turn_id"] and not REWRITE.search(q) and not APPLY.search(q) and not ATTACHMENT_ONLY.search(q):
+        selected=knowledge_orchestrator.select_sources(q,"AUTO",[])
+        if "DOCUMENTS" in selected or ("INTERNAL" in selected and cfg["source_mode"]=="WEB_ONLY"):
+            if not knowledge_orchestrator.enabled():
+                raise HTTPException(503,"Institutional research is not enabled; no public search was performed.")
+            raise HTTPException(409,{"code":"DANIA_UNIFIED_REQUIRED","message":"Open Unified Intelligence for this institutional question. No public research or general chat save was performed."})
     cfg["evidence_intent"]=web.evidence_intent(cfg["question"])
     conversation_id=body.get("conversationId")
     edited_draft=body.get("editedDraft") or ""

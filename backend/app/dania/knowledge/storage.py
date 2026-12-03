@@ -16,6 +16,24 @@ PROJECT=re.compile(r"[a-z0-9]{20}\Z")
 def enabled():
     return os.getenv("BAWASLU_DANIA_KNOWLEDGE_STORAGE_ENABLED","").strip().lower() in ("true","1")
 
+def configured_backend():
+    """Explicit database mode reuses the existing private DANIA bytea column.
+
+    No automatic fallback after a bucket error: an administrator selects the
+    storage backend before any upload. Existing bucket mode is unchanged.
+    """
+    mode=os.getenv("BAWASLU_DANIA_KNOWLEDGE_STORAGE_MODE","").strip().upper()
+    if mode=="DATABASE":return "DATABASE"
+    if mode not in ("","PRIVATE_BUCKET"):
+        raise HTTPException(503,"Invalid Knowledge original-file storage mode")
+    return "PRIVATE_BUCKET" if enabled() else None
+
+def verify_database_target(db):
+    ref=project_ref(db.bind.url)
+    base=os.getenv("DANIA_KNOWLEDGE_SUPABASE_URL","").strip().rstrip("/")
+    if base!="https://"+ref+".supabase.co":
+        raise HTTPException(503,"Independent DANIA database identity could not be verified")
+
 def project_ref(url):
     host=url.host or ""
     direct=re.fullmatch(r"db\.([a-z0-9]{20})\.supabase\.co",host)

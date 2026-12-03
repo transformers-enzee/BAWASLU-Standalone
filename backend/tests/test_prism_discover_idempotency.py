@@ -870,6 +870,12 @@ def test_legacy_mapping_does_not_treat_hostname_as_post_author():
     assert row['observed_handle']==''
     identified=_map_result(db,{**raw,'author':{'username':'public_news'}})
     assert identified['observed_handle'].lstrip('@')=='public_news'
+    flat=_map_result(db,{**raw,'username':'public_news'})
+    assert flat['observed_handle']=='@public_news'
+    comment=_map_result(db,{**raw,'username':'public_news','content_type':'comment'})
+    assert comment['observed_handle']==''
+    conflicting=_map_result(db,{**raw,'username':'public_news','handle':'other'})
+    assert conflicting['observed_handle']==''
     db.close()
 
 

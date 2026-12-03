@@ -79,11 +79,11 @@ def _url_handle(url, platform):
         parsed = urlparse(url or "")
         host = (parsed.hostname or "").casefold()
         path = parsed.path
-        if parsed.scheme != "https":
+        if parsed.scheme != "https" or parsed.username or parsed.password:
             return ""
-        if platform == "tiktok" and host.endswith("tiktok.com"):
+        if platform == "tiktok" and (host == "tiktok.com" or host.endswith(".tiktok.com")):
             m = re.match(r"^/@([A-Za-z0-9._-]+)/video/", path, re.I)
-        elif platform == "threads" and host.endswith("threads.com"):
+        elif platform == "threads" and any(host == domain or host.endswith("."+domain) for domain in ("threads.com","threads.net")):
             m = re.match(r"^/@([A-Za-z0-9._-]+)/post/", path, re.I)
         elif platform == "twitter" and host in ("x.com", "twitter.com", "www.x.com", "www.twitter.com"):
             m = re.match(r"^/([A-Za-z0-9_]+)/status/[0-9]+", path, re.I)
@@ -123,6 +123,22 @@ def source_candidate(platform, content_type, raw_value, identity_value,
         display, handle = _person(source)
         if display:
             return display, handle, "post_author_metadata"
+    # Flat native social-search records can carry an explicit post username
+    # instead of a nested author. Use it only for an identifiable social post,
+    # never for a wrapper containing an unidentified nested post or comment.
+    social_platform=ALIASES.get(str(platform or "").lower(),str(platform or "").lower())
+    if (social_platform in ("instagram","facebook","tiktok","youtube","twitter","threads","reddit","linkedin")
+        and not post and not any(raw.get(k) is not None for k in ("comment","reply","post_comment"))
+        and any(raw.get(k) for k in ("id","post_id","video_id","shortcode"))
+        and canonical_url):
+        handles={clean_handle(raw.get(k)).casefold() for k in ("username","handle","screen_name") if raw.get(k)}
+        if len(handles)==1 and "" not in handles:
+            handle=next(clean_handle(raw[k]) for k in ("username","handle","screen_name") if raw.get(k))
+            permalink_handle=_url_handle(canonical_url,platform)
+            if not permalink_handle or permalink_handle.casefold()==handle.casefold():
+                return handle,handle,"flat_post_author_metadata"
+        elif handles:
+            return "","","conflicting_flat_post_author_metadata"
     # URL handle is only safe for specific post permalink forms (not article
     # publisher, Facebook parent post, commenter, or an arbitrary domain).
     url_handle = _url_handle(canonical_url, platform)

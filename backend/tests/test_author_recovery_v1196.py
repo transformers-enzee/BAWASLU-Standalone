@@ -118,3 +118,24 @@ def test_ui_requires_preview_and_explicit_saved_metadata_confirmation():
     assert "paid_provider_called':False" in source
     assert "if not _editable(p,c)" in source
     assert "_result_in_scope(db,p,item)" in source
+
+
+def test_flat_native_social_post_author_fields_are_role_bound():
+    raw={"id":"fixture-1","username":"public_fixture","handle":"@public_fixture"}
+    args=("instagram","post",raw,{},"","https://instagram.com/p/fixture-1")
+    assert source_candidate(*args)==("@public_fixture","@public_fixture","flat_post_author_metadata")
+    for platform,kind,value in (
+        ("online_news","post",raw),
+        ("instagram","comment",raw),
+        ("instagram","post",{**raw,"handle":"other"}),
+        ("instagram","post",{**raw,"post":{"id":"nested"}}),
+        ("instagram","post",{**raw,"comment":{"id":"comment"}}),
+        ("instagram","post",{"id":"fixture-1","username":"instagram.com"}),
+    ):
+        assert source_candidate(platform,kind,value,{},"","https://instagram.com/p/fixture-1")[1]==""
+
+def test_permalink_recovery_requires_exact_platform_host():
+    assert _url_handle("https://nottiktok.com/@fixture/video/123","tiktok")==""
+    assert _url_handle("https://notthreads.com/@fixture/post/123","threads")==""
+    assert _url_handle("https://user@tiktok.com/@fixture/video/123","tiktok")==""
+    assert _url_handle("https://www.threads.net/@fixture/post/123","threads")=="@fixture"

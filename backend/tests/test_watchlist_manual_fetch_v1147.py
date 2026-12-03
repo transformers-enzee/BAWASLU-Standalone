@@ -379,3 +379,19 @@ def test_optional_author_id_is_diagnostic_and_conflicts_block():
     assert post_attribution({'author':{'username':'example','id':'123'},'ext':{'author_id':'456'}},'example','123')==(False,'AUTHOR_ID_FIELDS_CONFLICT')
     assert post_attribution({'ext':{'author_id':'123'}},'example','123',True)==(False,'AUTHOR_IDENTITY_MISSING')
     assert post_attribution({'author':{'id':'123'},'ext':{'author_id':'123'}},'example','123')==(True,'EXACT_PROVIDER_AUTHOR_ID')
+
+
+def test_account_collection_never_relabels_explicit_other_platform(monkeypatch):
+    monkeypatch.setenv('SOCIALCRAWL_API_KEY','offline-test-only')
+    monkeypatch.setenv('BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET','10')
+    db=SessionLocal();actor,watch,campaign,account=setup(db)
+    response=envelope()
+    first=response['data']['results'][0]
+    first['posts']['items'][0]['post']['platform']='facebook'
+    result=sync_account(account.id,client=lambda _:response,manual=True)
+    assert result['status']=='PARTIAL' and result['new_posts']==0
+    from app.watchlist_auto import status_for
+    receipt=status_for(db,watch.id,actor=actor)['accounts'][0]['latest_collection']
+    assert receipt['attribution_reasons']=={'SOURCE_PLATFORM_CONFLICT':1}
+    assert db.query(WatchlistAccountEvidence).count()==0
+    db.close()

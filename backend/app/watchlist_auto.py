@@ -468,7 +468,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             def reject(reason):
                 reasons[reason]+=1
             new_count=0;linked=0;last_post=recovery['newest_observed'] if recovery else '';skipped_attribution=0;identity_conflicts=0
-            from .collection_identity_v13 import source_keys,index_rows,pick,ambiguous,explicit_scope,scoped_rows
+            from .collection_identity_v13 import source_keys,index_rows,pick,ambiguous,explicit_scope,scoped_rows,platform_key
             current_scope=explicit_scope(query);scope_cache={}
             from . import prism_collection_budget as collection_budget
             collection_budget.lock(db)
@@ -477,6 +477,13 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             for raw in items:
                 if not isinstance(raw,dict):
                     skipped_attribution+=1;reject('MALFORMED_ITEM');continue
+                # A provider account page is not authority to relabel a post
+                # explicitly belonging to another platform.
+                post_data=raw.get('post') if isinstance(raw.get('post'),dict) else raw
+                if any(platform_key(value)!=platform_key(platform)
+                       for value in (raw.get('platform'),post_data.get('platform'))
+                       if value is not None and value!=''):
+                    skipped_attribution+=1;reject('SOURCE_PLATFORM_CONFLICT');continue
                 normalized={'platform':platform,**raw}
                 mapped=_map_result(db,normalized,default_platform=platform)
                 mapped['platform']=platform
@@ -486,7 +493,6 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
                 # An Instagram post permalink is not a profile identifier.
                 # Resolve source authorship from the provider's POST AUTHOR
                 # before any URL-derived or display-name heuristics.
-                post_data=raw.get('post') if isinstance(raw.get('post'),dict) else raw
                 accepted,reason=post_attribution(post_data,handle,profile_id,not recovery and profile_handle==handle)
                 if not accepted:
                     for field,outcome in author_observations(post_data,handle,profile_id).items():

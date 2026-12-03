@@ -100,13 +100,24 @@ def review(db,args,vid,body):
     audit(db,did,vid,args["uid"],decision,note.strip())
     return {"version_id":vid,"review_status":{"APPROVE":"APPROVED","REJECT":"REJECTED","WITHDRAW":"WITHDRAWN"}[decision]}
 
+# Explicit library-level requests are distinct from failed topical searches.
+LIBRARY_OVERVIEW=re.compile(
+    r"^\s*(?:"
+    r"(?:please\s+)?(?:summari[sz]e|give me an overview of|provide a summary of|list)\s+(?:all\s+)?(?:the\s+)?approved\s+(?:institutional\s+)?documents"
+    r"|(?:tolong\s+)?(?:ringkas(?:kan)?|rangkum|buat ringkasan|daftar(?:kan)?)\s+(?:semua\s+|seluruh\s+)?dokumen\s+(?:institusional\s+)?yang\s+(?:telah\s+)?disetujui"
+    r")\s*[.!?]?\s*$",re.I)
+
+def is_library_overview(question):
+    return bool(LIBRARY_OVERVIEW.fullmatch(question))
+
 def retrieve(db,args,question,version_ids=None,historical=False,limit=16):
     """Current consented passages by default. Explicit historical comparison only."""
     ids=version_ids or []
     tokens=list(dict.fromkeys(re.findall(r"[^\W_]{2,}",question.casefold())))
     stop={"apa","yang","dan","untuk","dari","dalam","tolong","jelaskan","bagaimana","the","and","what","how","for","with","from","summarize","summarise","explain","compare","document","documents","dokumen","please","about","can","you"}
     terms=[x for x in tokens if x not in stop][:24]
-    query=" | ".join(terms)
+    overview=not ids and not historical and is_library_overview(question)
+    query="" if overview else " | ".join(terms)
     scope=GEO+" AND "+CURRENT
     if historical:
         if not ids:raise HTTPException(422,"Select specific versions for historical comparison")
@@ -117,7 +128,7 @@ def retrieve(db,args,question,version_ids=None,historical=False,limit=16):
     if ids:
         eligible=db.execute(text("SELECT count(DISTINCT v.id) FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE "+scope+" AND v.id=ANY(CAST(:ids AS varchar[]))"),args).scalar()
         if eligible!=len(ids):raise HTTPException(403,"One or more selected versions are unavailable for AI processing")
-    if not terms and not ids:return []
+    if not terms and not ids and not overview:return []
     query_sql="""SELECT v.id AS version_id,d.id AS document_id,d.title,d.issuer,d.document_number,
       d.document_type,d.scope,d.province_code,d.regency_city_code,v.version_label,v.effective_date,
       v.expires_on,v.review_status,v.authority_rank,v.classification,c.id AS chunk_id,c.page,c.sequence,
@@ -127,10 +138,10 @@ def retrieve(db,args,question,version_ids=None,historical=False,limit=16):
       FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id
       JOIN public.dania_knowledge_chunks c ON c.version_id=v.id WHERE """
     query_sql+=scope+""" AND (cardinality(CAST(:ids AS varchar[]))=0 OR v.id=ANY(CAST(:ids AS varchar[])))
-      AND (cardinality(CAST(:ids AS varchar[]))>0 OR
+      AND (cardinality(CAST(:ids AS varchar[]))>0 OR :query='' OR
         to_tsvector('simple',d.title||' '||d.document_number||' '||d.issuer||' '||c.text_content) @@ to_tsquery('simple',:query))
 """
-    if ids:
+    if ids or overview:
         query_sql='WITH matches AS ('+query_sql+') SELECT * FROM (SELECT matches.*, row_number() OVER (PARTITION BY version_id ORDER BY relevance DESC,page,sequence) AS position FROM matches) ranked ORDER BY position,relevance DESC,authority_rank,version_id LIMIT :lim'
     else:
         query_sql+=' ORDER BY relevance DESC,v.authority_rank ASC,v.id,c.page,c.sequence LIMIT :lim'

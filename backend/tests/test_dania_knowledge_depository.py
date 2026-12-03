@@ -187,6 +187,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     def review(who,v,decision="APPROVE",consent=True,**kwargs):
         return client.post(base+"/versions/"+v+"/review",headers=auth(who),json={"decision":decision,"note":"Synthetic reviewer verified original and applicability","authority_rank":2,"ai_processing_allowed":consent,"effective_date":"2026-01-01",**kwargs})
     assert ask("west","uniquekeyword").json()["status"]=="NO_EVIDENCE"
+    assert ask("west","Summarize approved documents",mode="AUTO").json()["status"]=="NO_EVIDENCE"
     assert not model_calls
     assert ask("west","summarize",version_ids=[vid]).status_code==403
     assert review("west",vid).status_code==403
@@ -207,6 +208,13 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert data["status"]=="COMPLETE" and data["selected_sources"]==["DOCUMENTS"]
     assert data["findings"][0]["evidence"][0]["id"].startswith("D")
     assert data["sources"][0]["version_id"]==vid and data["sources"][0]["locator"]=="Page 1"
+    assert not web_calls and not internal_calls
+    overview=ask("westreader","Summarize approved documents",mode="AUTO").json()
+    assert overview["status"]=="COMPLETE" and overview["selected_sources"]==["DOCUMENTS"]
+    assert {s["version_id"] for s in overview["sources"]}==set(versions)
+    assert any("bounded, version-balanced sample" in warning for warning in overview["limitations"])
+    assert ask("east","Ringkas semua dokumen yang disetujui",mode="AUTO").json()["status"]=="NO_EVIDENCE"
+    assert ask("westreader","unmatchabletopicxyz").json()["status"]=="NO_EVIDENCE"
     assert not web_calls and not internal_calls
     assert ask("east","summarize",version_ids=[vid]).status_code==403
     result=ask("westreader","Compare the selected institutional documents",version_ids=versions)
@@ -264,6 +272,9 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert noconsent.status_code==201,noconsent.text
     assert review("westreview",noconsent.json()["version_id"],consent=False).status_code==200
     assert ask("westreader","summarize",version_ids=[noconsent.json()["version_id"]]).status_code==403
+    overview=ask("westreader","Ringkas semua dokumen yang disetujui",mode="AUTO").json()
+    assert overview["status"]=="COMPLETE"
+    assert {s["version_id"] for s in overview["sources"]}==set(versions[1:])
     # Revocation is checked after model reasoning, not only before retrieval.
     def revoke_on_model(system,packet,schema,name,credentials):
         if name=="dania_unified_review":
@@ -352,6 +363,8 @@ def test_auto_source_routing_and_explicit_combinations():
     assert orchestrator.select_sources("What is social listening?","AUTO",[])==("WEB",)
     assert orchestrator.select_sources("Explain Perbawaslu 1","AUTO",[])==("WEB",)
     assert orchestrator.select_sources("Summarize approved documents","AUTO",[])==("DOCUMENTS",)
+    assert orchestrator.select_sources("Ringkas semua dokumen yang disetujui","AUTO",[])==("DOCUMENTS",)
+    assert not governance.is_library_overview("Summarize approved documents about an unknown topic")
     assert orchestrator.select_sources("What is in Action Desk?","AUTO",[])==("INTERNAL",)
     assert orchestrator.select_sources("Compare approved documents and Action Desk with public web","AUTO",[])==("WEB","DOCUMENTS","INTERNAL")
     assert orchestrator.select_sources("question","WEB_DOCUMENTS",[])==("WEB","DOCUMENTS")

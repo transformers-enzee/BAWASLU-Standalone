@@ -31,7 +31,7 @@ def processing_allowed():
 
 def select_sources(question,mode,version_ids):
     if mode=="AUTO":
-        doc=bool(version_ids or DOC_HINT.search(question))
+        doc=bool(version_ids or DOC_HINT.search(question) or governance.is_library_overview(question))
         inside=bool(INTERNAL_HINT.search(question) and not (CONCEPTUAL.search(question) and not PRIVATE_HINT.search(question)))
         public=bool(PUBLIC_HINT.search(question))
         selected=tuple(x for x,yes in (("WEB",public or not(doc or inside)),("DOCUMENTS",doc),("INTERNAL",inside)) if yes)
@@ -130,7 +130,7 @@ def answer(db,user,grant,body,params,ensure_schema,call=None):
     if not isinstance(ids,list) or len(ids)>5 or any(not isinstance(x,str) or not re.fullmatch(r"[0-9a-f-]{36}",x) for x in ids) or len(set(ids))!=len(ids):
         raise HTTPException(422,"Select up to five distinct document versions")
     if not isinstance(mode,str):raise HTTPException(422,"Invalid source mode")
-    if mode=="WEB_ONLY" and DOC_HINT.search(q):raise HTTPException(422,"Institutional question requires Documents or a separately confirmed public-safe query")
+    if mode=="WEB_ONLY" and (DOC_HINT.search(q) or governance.is_library_overview(q)):raise HTTPException(422,"Institutional question requires Documents or a separately confirmed public-safe query")
     historical=body.get("historical",False)
     if type(historical) is not bool or (historical and not ids):raise HTTPException(422,"Historical comparison requires explicit version selection")
     chosen=select_sources(q,mode,ids)
@@ -167,6 +167,8 @@ def answer(db,user,grant,body,params,ensure_schema,call=None):
                 if matched and matched[0].get('version_chunk_count',0)>len(matched):warnings.append('Selected version '+matched[0]['version_label']+': '+str(len(matched))+'/'+str(matched[0]['version_chunk_count'])+' passages retrieved; coverage is partial.')
         if historical:warnings.append("Selected historical versions may be superseded or expired; do not treat them as current law.")
         if docs:warnings.append("Document analysis is limited to retrieved passages; not an exhaustive legal or document review.")
+        if docs and not ids and governance.is_library_overview(q):
+            warnings.append("Library overview uses a bounded, version-balanced sample of "+str(len({x["version_id"] for x in docs}))+" eligible document versions, not a complete inventory. Select specific versions for deeper analysis.")
     if "INTERNAL" in chosen:
         rows,module_status=internal.collect(grant,q,body.get("internal_token"))
         sources.extend(rows)

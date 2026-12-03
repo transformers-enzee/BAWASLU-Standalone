@@ -13,7 +13,8 @@ from app.auth import current_user
 from app.access import profile,has
 from app.db import get_db
 from app.models import User
-from .ingestion import MAX_BYTES,extract_pdf
+from .ingestion import MAX_BYTES,extract_document
+from . import storage
 
 def knowledge_enabled():
     return all(os.getenv(k,"").strip().lower() in ("true","1") for k in
@@ -51,6 +52,8 @@ def ensure_schema(db):
     for name in TABLES:
         if db.execute(text("SELECT to_regclass(:name)"),{"name":"public."+name}).scalar() is None:
             raise HTTPException(503,"Knowledge Depository migration has not been applied")
+    if db.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='dania_knowledge_versions' AND column_name IN ('file_format','storage_path','file_size_bytes')")).scalar()!=3:
+        raise HTTPException(503,"Knowledge Storage migration has not been applied")
 
 def params(user,p):
     return {"uid":user.id,"nation":p.get("geographic_scope")=="Nationwide",
@@ -69,7 +72,8 @@ VISIBLE="""(d.scope='NATIONAL' OR :nation OR
  AND (:province_scope OR d.scope='REGENCY_CITY' AND d.regency_city_code=:rc))))"""
 META="""d.id,d.title,d.document_type,d.issuer,d.document_number,d.scope,d.province_code,d.regency_city_code,
  d.created_at,v.id AS version_id,v.version_label,v.filename,v.pages,v.readable_pages,v.extracted_chars,
- v.review_status,v.ai_processing_allowed,v.effective_date,
+ v.review_status,v.ai_processing_allowed,v.effective_date,v.file_format,v.file_size_bytes,
+ CASE WHEN v.storage_path IS NULL THEN 'LEGACY_DATABASE' ELSE 'PRIVATE_BUCKET' END AS storage_backend,
  (SELECT count(*) FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id) AS indexed_chunks"""
 JOIN=" FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id "
 
@@ -85,7 +89,8 @@ def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
         AND to_tsvector('simple',c.text_content) @@ plainto_tsquery('simple',:q)))
        ORDER BY d.created_at DESC,d.id LIMIT 51 OFFSET :offset"""),args).mappings().all()
     return {"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50,
-            "can_upload":can_upload(p),"upload_scope":own_scope(p)[0] if can_upload(p) else None,
+            "can_upload":can_upload(p) and storage.enabled(),"upload_scope":own_scope(p)[0] if can_upload(p) else None,
+            "storage_enabled":storage.enabled(),
             "assistant_ready":False}
 
 @router.post("/upload",status_code=201)
@@ -95,6 +100,8 @@ def upload(file:UploadFile=File(...),title:str=Form(...),document_type:str=Form(
     p=grant(db,user)
     if not can_upload(p):raise HTTPException(403,"Document upload permission required")
     ensure_schema(db)
+    if not storage.enabled():raise HTTPException(503,"Private Knowledge Storage is not enabled; new uploads are paused")
+    store=storage.store_for(db)
     scope,pc,rc=own_scope(p)
     title=" ".join(title.split());issuer=" ".join(issuer.split())
     document_number=document_number.strip();version_label=version_label.strip()
@@ -104,7 +111,7 @@ def upload(file:UploadFile=File(...),title:str=Form(...),document_type:str=Form(
     except ValueError:raise HTTPException(422,"Invalid effective date")
     filename=(file.filename or "").replace(chr(92),"/").split("/")[-1][:220]
     raw=file.file.read(MAX_BYTES+1)
-    parsed=extract_pdf(filename,raw);digest=hashlib.sha256(raw).hexdigest()
+    parsed=extract_document(filename,raw);digest=hashlib.sha256(raw).hexdigest();fmt=parsed['file_format']
     # Serialize same-scope uploads for a digest; duplicate checks never disclose
     # the existence of records outside the uploader's own account.
     lock=str(user.id)+":"+scope+":"+pc+":"+rc+":"+digest
@@ -112,36 +119,47 @@ def upload(file:UploadFile=File(...),title:str=Form(...),document_type:str=Form(
         db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),{"key":lock})
         existing=db.execute(text("SELECT d.id FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE d.uploaded_by=:uid AND d.scope=:scope AND d.province_code=:pc AND d.regency_city_code=:rc AND v.content_sha256=:digest"),
           {"uid":user.id,"scope":scope,"pc":pc,"rc":rc,"digest":digest}).scalar()
-        if existing:raise HTTPException(409,"You already uploaded this exact PDF in your assigned scope")
-        did=str(uuid.uuid4());vid=str(uuid.uuid4())
+        if existing:raise HTTPException(409,"You already uploaded this exact file in your assigned scope")
+        did=str(uuid.uuid4());vid=str(uuid.uuid4());path=f'versions/{did}/{vid}.{fmt.lower()}'
         db.execute(text("""INSERT INTO public.dania_knowledge_documents
         (id,title,document_type,issuer,document_number,scope,province_code,regency_city_code,uploaded_by)
         VALUES (:id,:title,:type,:issuer,:number,:scope,:pc,:rc,:uid)"""),
         {"id":did,"title":title,"type":document_type,"issuer":issuer,"number":document_number,"scope":scope,"pc":pc,"rc":rc,"uid":user.id})
         db.execute(text("""INSERT INTO public.dania_knowledge_versions
-        (id,document_id,version_label,filename,content_sha256,content_bytes,pages,readable_pages,extracted_chars,effective_date)
-        VALUES (:id,:did,:version,:filename,:digest,:raw,:pages,:readable,:chars,:effective)"""),
-        {"id":vid,"did":did,"version":version_label,"filename":filename,"digest":digest,"raw":raw,
+        (id,document_id,version_label,filename,content_sha256,content_bytes,pages,readable_pages,extracted_chars,effective_date,file_format,storage_path,file_size_bytes)
+        VALUES (:id,:did,:version,:filename,:digest,NULL,:pages,:readable,:chars,:effective,:fmt,:path,:size)"""),
+        {"id":vid,"did":did,"version":version_label,"filename":filename,"digest":digest,"fmt":fmt,"path":path,"size":len(raw),
          "pages":parsed["pages"],"readable":parsed["readable_pages"],"chars":parsed["extracted_chars"],"effective":effective})
-        db.execute(text("""INSERT INTO public.dania_knowledge_chunks(id,version_id,page,sequence,section_label,text_content)
-          VALUES (:id,:vid,:page,:sequence,:section_label,:text_content)"""),
+        db.execute(text("""INSERT INTO public.dania_knowledge_chunks(id,version_id,page,sequence,section_label,text_content,locator_kind)
+          VALUES (:id,:vid,:page,:sequence,:section_label,:text_content,:locator_kind)"""),
           [dict(c,id=str(uuid.uuid4()),vid=vid) for c in parsed["chunks"]])
         db.execute(text("INSERT INTO public.dania_knowledge_audit_events(id,document_id,version_id,actor_user_id,action) VALUES (:id,:did,:vid,:uid,'UPLOADED_PENDING_REVIEW')"),
           {"id":str(uuid.uuid4()),"did":did,"vid":vid,"uid":user.id})
+        # Do not commit until the object is uploaded and checksum verified.
+        # An ambiguous network or commit error may leave an orphan. Do not
+        # delete automatically: reconcile with committed DB references first.
+        store.put(path,raw,fmt)
         db.commit()
     except HTTPException:
         db.rollback();raise
     except SQLAlchemyError:
-        db.rollback();raise HTTPException(503,"Document could not be saved; no partial upload retained")
+        db.rollback();raise HTTPException(503,"Document record could not be confirmed; contact administrator before retrying")
     return {"id":did,"version_id":vid,"review_status":"PENDING_REVIEW","ai_processing_allowed":False,
-            "pages":parsed["pages"],"readable_pages":parsed["readable_pages"],"indexed_chunks":len(parsed["chunks"])}
+            "pages":parsed["pages"],"readable_pages":parsed["readable_pages"],"indexed_chunks":len(parsed["chunks"]),"file_format":fmt,"storage_backend":"PRIVATE_BUCKET"}
 
 @router.get("/versions/{version_id}/download")
 def download(version_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
     p=grant(db,user);ensure_schema(db)
     args=params(user,p);args["vid"]=version_id
-    row=db.execute(text("SELECT v.filename,v.content_bytes"+JOIN+" WHERE "+VISIBLE+" AND v.id=:vid"),args).mappings().first()
+    row=db.execute(text("SELECT v.filename,v.content_bytes,v.storage_path,v.file_size_bytes,v.content_sha256,v.file_format"+JOIN+" WHERE "+VISIBLE+" AND v.id=:vid"),args).mappings().first()
     if row is None:raise HTTPException(404,"Document unavailable")
-    return Response(bytes(row["content_bytes"]),media_type="application/pdf",
+    if row["storage_path"]:
+        if not storage.enabled():raise HTTPException(503,"Private Knowledge Storage is not enabled")
+        raw=storage.store_for(db).get(row["storage_path"],row["file_size_bytes"],row["content_sha256"])
+    else:
+        raw=bytes(row["content_bytes"])
+        if len(raw)!=row["file_size_bytes"] or hashlib.sha256(raw).hexdigest()!=row["content_sha256"]:
+            raise HTTPException(503,"Stored legacy file integrity check failed")
+    return Response(raw,media_type=storage.MIME[row["file_format"]],
         headers={"Content-Disposition":"attachment; filename*=UTF-8''"+quote(row["filename"],safe=""),
                  "Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})

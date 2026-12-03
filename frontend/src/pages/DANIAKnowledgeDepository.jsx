@@ -59,11 +59,12 @@ export default function DANIAKnowledgeDepository({active=true}){
     {permissions?.can_upload&&<button type="button" className="dk-button dk-primary" disabled={busy||loading} onClick={()=>setShowUpload(v=>!v)} aria-expanded={showUpload}><Upload size={17}/> Upload document</button>}
    </div>
   </header>
-  <div className="dk-note"><ShieldCheck size={19} className="shrink-0"/><div><strong>D3.2 — Secure document intake</strong><p>Documents are stored privately and indexed locally. New uploads remain pending review and cannot be used by any AI assistant. The dedicated chat will become available after governance and retrieval are verified.</p></div></div>
+  <div className="dk-note"><ShieldCheck size={19} className="shrink-0"/><div><strong>D3.2 — Secure document intake</strong><p>New original files are stored in private Storage and indexed in the database. New uploads remain pending review and cannot be used by any AI assistant. The dedicated chat will become available after governance and retrieval are verified.</p></div></div>
+  {permissions?.storage_enabled===false&&<p className="dk-note">Private file storage is not enabled. New uploads are paused; existing database-backed PDFs remain available within your permissions.</p>}
   {error&&<p role="alert" className="dk-error">{error}</p>}
   {notice&&<p role="status" className="dk-success">{notice}</p>}
   {showUpload&&<form hidden={loading||!permissions?.can_upload} className="dk-card space-y-3" onSubmit={upload}>
-   <div><h2>Upload institutional PDF</h2><p className="dk-muted">Assigned scope: {permissions?.upload_scope||'Verifying access'}. Text-based PDF only, up to 5 MB / 80 pages. No OCR or external AI calls.</p></div>
+   <div><h2>Upload institutional document</h2><p className="dk-muted">Assigned scope: {permissions?.upload_scope||'Verifying access'}. PDF, DOCX, XLSX and UTF-8 CSV, up to 5 MB. PDF: 80 pages; tables: 5,000 rows / 50,000 cells. No OCR or external AI calls. Word body text and tables only; Excel visible sheets only. Formula expressions are indexed, not calculated.</p></div>
    <div className="dk-fields">
     <label>Document title<input required maxLength={240} value={form.title} onChange={e=>field('title',e.target.value)}/></label>
     <label>Issuing authority<input required maxLength={220} value={form.issuer} onChange={e=>field('issuer',e.target.value)}/></label>
@@ -71,9 +72,9 @@ export default function DANIAKnowledgeDepository({active=true}){
     <label>Document number (optional)<input maxLength={120} value={form.document_number} onChange={e=>field('document_number',e.target.value)}/></label>
     <label>Recorded version<input required maxLength={120} value={form.version_label} onChange={e=>field('version_label',e.target.value)} placeholder="e.g. 2026 revision"/></label>
     <label>Effective date (unverified, optional)<input type="date" value={form.effective_date} onChange={e=>field('effective_date',e.target.value)}/></label>
-    <label className="sm:col-span-2">PDF file<input ref={fileInput} required type="file" accept=".pdf,application/pdf" onChange={e=>setFile(e.target.files?.[0]||null)}/></label>
+    <label className="sm:col-span-2">Document file<input ref={fileInput} required type="file" accept=".pdf,.docx,.xlsx,.csv" onChange={e=>setFile(e.target.files?.[0]||null)}/></label>
    </div>
-   <div className="flex flex-wrap gap-2"><button className="dk-button dk-primary" disabled={busy||!file} type="submit">{busy?'Saving…':'Upload & index PDF'}</button><button className="dk-button" type="button" disabled={busy} onClick={()=>setShowUpload(false)}>Cancel</button></div>
+   <div className="flex flex-wrap gap-2"><button className="dk-button dk-primary" disabled={busy||!file} type="submit">{busy?'Saving…':'Upload & index document'}</button><button className="dk-button" type="button" disabled={busy} onClick={()=>setShowUpload(false)}>Cancel</button></div>
   </form>}
   <section className="dk-card space-y-3" aria-label="Knowledge documents">
    <div className="flex flex-wrap gap-2 items-center justify-between"><div><h2>Institutional documents</h2><p className="dk-muted">Your uploads and pending items within your review authority.</p></div><button type="button" className="dk-button" disabled={busy||loading} onClick={()=>load(searched,offset)}><RefreshCw size={15}/> Refresh</button></div>
@@ -81,10 +82,11 @@ export default function DANIAKnowledgeDepository({active=true}){
    {loading?<p role="status" className="dk-muted">Loading documents…</p>:docs.length===0?<p className="dk-muted">No accessible matching documents.</p>:<div className="dk-list">{docs.map(doc=><article key={doc.version_id} className="dk-document">
     <FileText size={21} className="shrink-0 text-[#801b24] mt-1"/>
     <div className="min-w-0 flex-1 space-y-1"><h3>{doc.title}</h3><p className="dk-muted">{labels[doc.document_type]||doc.document_type} · {doc.issuer} · {doc.scope}{doc.province_code?' / '+doc.province_code:''}{doc.regency_city_code?' / '+doc.regency_city_code:''}</p>
-     <p className="dk-muted">Version {doc.version_label} · {doc.readable_pages}/{doc.pages} readable pages · {doc.indexed_chunks} indexed passages</p>
+     <p className="dk-muted">Version {doc.version_label} · {doc.file_format||'PDF'} · {(doc.file_format||'PDF')==='PDF'?doc.readable_pages+'/'+doc.pages+' readable pages':'Section / row references'} · {doc.indexed_chunks} indexed passages</p>
+     <p className="dk-muted">{doc.storage_backend==='LEGACY_DATABASE'?'Legacy database file':doc.storage_backend==='PRIVATE_BUCKET'?'Private Storage':''}</p>
      <p className="dk-status">{doc.review_status.replaceAll('_',' ')} · AI processing {doc.ai_processing_allowed?'allowed':'not allowed'}</p>
-     {doc.readable_pages<doc.pages&&<p className="dk-muted">Some pages have no extractable text; coverage is incomplete.</p>}</div>
-    <button type="button" className="dk-button" disabled={busy||loading} aria-label={'Download '+doc.title} onClick={()=>download(doc)}><Download size={15}/> Original PDF</button>
+     {(doc.file_format||'PDF')==='PDF'&&doc.readable_pages<doc.pages&&<p className="dk-muted">Some pages have no extractable text; coverage is incomplete.</p>}</div>
+    <button type="button" className="dk-button" disabled={busy||loading} aria-label={'Download '+doc.title} onClick={()=>download(doc)}><Download size={15}/> Original file</button>
    </article>)}</div>}
    {(offset>0||hasMore)&&<div className="flex gap-2 items-center"><button type="button" disabled={loading||offset===0} className="dk-button" onClick={()=>load(searched,Math.max(0,offset-50))}>Previous</button><span className="dk-muted">Page {Math.floor(offset/50)+1}</span><button type="button" disabled={loading||!hasMore} className="dk-button" onClick={()=>load(searched,offset+50)}>Next</button></div>}
   </section>

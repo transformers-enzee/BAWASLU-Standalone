@@ -15,8 +15,8 @@ test('D3.2 upload, pending status, indexed search and disabled assistant',async(
  await page.getByLabel('Document title').fill('Synthetic regulation');
  await page.getByLabel('Issuing authority').fill('Synthetic office');
  await page.getByLabel('Recorded version').fill('v1');
- await page.getByLabel('PDF file').setInputFiles({name:'synthetic.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-synthetic browser fixture')});
- await page.getByRole('button',{name:'Upload & index PDF'}).click();
+ await page.getByLabel('Document file').setInputFiles({name:'synthetic.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-synthetic browser fixture')});
+ await page.getByRole('button',{name:'Upload & index document'}).click();
  await expect(page.getByText('PENDING REVIEW · AI processing not allowed')).toBeVisible();
  await page.getByLabel('Search documents').fill('uniquekeyword');
  await page.getByRole('button',{name:'Search',exact:true}).click();

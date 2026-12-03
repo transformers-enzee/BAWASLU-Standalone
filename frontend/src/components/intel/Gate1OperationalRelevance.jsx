@@ -43,7 +43,13 @@ export default function Gate1OperationalRelevance({campaignId,detail,onSaved}){
     }catch(e){setError(e.message||'Unable to save election relevance correction. Refresh the record and try again.');}
     finally{setBusy(false);}
   }
-  if(!detail?.can_correct_relevance)return null;
+  if(!detail?.can_correct_relevance){
+    if(detail?.qa_audit_only&&detail?.qa_correction_block_reason)
+      return <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900" role="status" data-testid="gate1-qa-correction-block">
+        {detail.qa_correction_block_reason}
+      </p>;
+    return null;
+  }
   return <section className="space-y-2" data-testid="gate1-operational-relevance-editor">
     <div className="flex items-center justify-between gap-3">
       <div className="min-w-0">

@@ -45,6 +45,7 @@ from .unified_ai.api import router as unified_ai_router
 from .ai4.api import router as ai4_router
 from .ai5.api import router as ai5_router
 from .dania.api import router as dania_router, dania_enabled
+from .dania.knowledge.api import router as dania_knowledge_router, knowledge_enabled
 from .officer_action_v3.api import router as officer_decision_ai_router
 from .oversight_legal import router as oversight_legal_router
 from .governance_persistence import router as governance_persistence_router
@@ -70,6 +71,7 @@ app.include_router(unified_ai_router)
 app.include_router(ai4_router)
 app.include_router(ai5_router)
 app.include_router(dania_router)
+app.include_router(dania_knowledge_router)
 app.include_router(officer_decision_ai_router)
 app.include_router(oversight_legal_router)
 app.include_router(smart_radar_router)
@@ -258,7 +260,7 @@ def logout(user:User=Depends(current_user),db:Session=Depends(get_db)):
     db.query(SessionToken).filter(SessionToken.user_id==user.id).delete(); db.commit(); return {'ok':True}
 
 @app.get('/api/public-settings')
-def public_settings(): return {'id':'bawaslu-standalone','public_settings':{'name':'BAWASLU Intelligence','registration_enabled':True,'google_login_enabled':False,'dania_enabled':dania_enabled()}}
+def public_settings(): return {'id':'bawaslu-standalone','public_settings':{'name':'BAWASLU Intelligence','registration_enabled':True,'google_login_enabled':False,'dania_enabled':dania_enabled(),**({'dania_knowledge_enabled':True} if knowledge_enabled() else {})}}
 
 @app.post('/api/functions/intelligence')
 def intelligence(body:FunctionIn,user:User=Depends(current_user),db:Session=Depends(get_db)):

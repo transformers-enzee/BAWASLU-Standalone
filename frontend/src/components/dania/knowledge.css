@@ -1,0 +1,24 @@
+.dania-knowledge{color:#173950;padding:12px 0;font-size:14px}
+.dania-knowledge .dk-header{background:#173950;color:white;border-radius:14px;padding:24px;display:flex;flex-direction:column;gap:16px}
+.dania-knowledge h1{font-size:clamp(20px,3vw,28px);line-height:1.25;font-weight:700}
+.dania-knowledge .dk-header p{font-size:13px;color:#dce9f1;margin-top:5px}
+.dania-knowledge h2{font-weight:700;font-size:17px}.dania-knowledge h3{font-weight:600;font-size:15px;overflow-wrap:anywhere}
+.dania-knowledge .dk-card{background:white;border:1px solid #dce5ec;border-radius:12px;padding:18px}
+.dania-knowledge .dk-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid #cfdbe3;border-radius:8px;background:#fff;color:#173950;padding:8px 12px;font-size:12px;font-weight:600;min-height:36px;text-align:center}
+.dania-knowledge .dk-primary{background:#801b24;border-color:#801b24;color:white}
+.dania-knowledge .dk-button:disabled{opacity:.65;cursor:not-allowed}
+.dania-knowledge .dk-assistant{flex-wrap:wrap}.dania-knowledge .dk-small{font-size:10px;color:#475569;font-weight:400}
+.dania-knowledge .dk-note{border:1px solid #c5dce7;background:#eff7fb;border-radius:10px;padding:13px;display:flex;gap:10px}
+.dania-knowledge .dk-note p,.dania-knowledge .dk-muted{font-size:12px;color:#526578;line-height:1.5}
+.dania-knowledge .dk-error,.dania-knowledge .dk-success{padding:10px;border-radius:8px;background:#fef2f2;color:#991b1b;overflow-wrap:anywhere}
+.dania-knowledge .dk-success{background:#ecfdf5;color:#166534}
+.dania-knowledge .dk-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.dania-knowledge .dk-fields label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600}
+.dania-knowledge input,.dania-knowledge select{min-width:0;max-width:100%;border:1px solid #cfdbe3;border-radius:6px;padding:8px;background:white;color:#173950;font-weight:400}
+.dania-knowledge .dk-search{display:flex;align-items:center;gap:6px;flex:1;min-width:0;border:1px solid #cfdbe3;border-radius:8px;padding:0 8px}
+.dania-knowledge .dk-search input{border:0;width:100%;padding:8px 0}
+.dania-knowledge .dk-list{display:grid;gap:8px}
+.dania-knowledge .dk-document{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;padding:12px;border:1px solid #dce5ec;border-radius:9px}
+.dania-knowledge .dk-status{font-size:11px;font-weight:600;color:#85520a}
+.dania-knowledge button:focus-visible,.dania-knowledge input:focus-visible,.dania-knowledge select:focus-visible{outline:2px solid #2679b2;outline-offset:2px}
+@media(max-width:600px){.dania-knowledge .dk-header,.dania-knowledge .dk-card{padding:12px}.dania-knowledge .dk-fields{grid-template-columns:minmax(0,1fr)}}

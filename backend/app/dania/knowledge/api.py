@@ -1,0 +1,147 @@
+"""D3.2 independent repository. No chat, approval, or AI processing endpoints yet."""
+import hashlib
+import os
+import uuid
+from datetime import date
+from urllib.parse import quote
+from fastapi import APIRouter,Depends,File,Form,HTTPException,UploadFile,Query
+from fastapi.responses import Response
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+from sqlalchemy.exc import SQLAlchemyError
+from app.auth import current_user
+from app.access import profile,has
+from app.db import get_db
+from app.models import User
+from .ingestion import MAX_BYTES,extract_pdf
+
+def knowledge_enabled():
+    return all(os.getenv(k,"").strip().lower() in ("true","1") for k in
+               ("BAWASLU_DANIA_ENABLED","BAWASLU_DANIA_KNOWLEDGE_ENABLED"))
+
+def require_enabled():
+    if not knowledge_enabled():raise HTTPException(404,"Knowledge Depository is disabled")
+
+router=APIRouter(prefix="/api/dania-knowledge",tags=["DANIA D3.2 Knowledge Depository"],dependencies=[Depends(require_enabled)])
+TYPES={"REGULATION","SOP","GUIDANCE","REPORT","REPORT_TEMPLATE","OTHER"}
+TABLES=("dania_knowledge_documents","dania_knowledge_versions","dania_knowledge_chunks","dania_knowledge_audit_events")
+
+def grant(db,user):
+    p=profile(db,user)
+    if not has(p,"view_intelligence"):raise HTTPException(403,"Active officer access required")
+    return p
+
+def own_scope(p):
+    if p.get("geographic_scope")=="Nationwide":return ("NATIONAL","","")
+    pc=p.get("province_code") or ""
+    rc=p.get("regency_city_code") or ""
+    if p.get("geographic_scope")=="Province" and pc:return ("PROVINCE",pc,"")
+    if p.get("geographic_scope") in ("Regency/City","Regency / City") and pc and rc:return ("REGENCY_CITY",pc,rc)
+    raise HTTPException(403,"A valid assigned jurisdiction is required to upload")
+
+def can_upload(p):
+    if not (has(p,"upload_evidence") and has(p,"add_intelligence")):return False
+    try:own_scope(p);return True
+    except HTTPException:return False
+
+def ensure_schema(db):
+    # Separate from Base.metadata: no startup DDL, no automatic migration.
+    if db.bind.dialect.name!="postgresql":
+        raise HTTPException(503,"Knowledge database requires PostgreSQL")
+    for name in TABLES:
+        if db.execute(text("SELECT to_regclass(:name)"),{"name":"public."+name}).scalar() is None:
+            raise HTTPException(503,"Knowledge Depository migration has not been applied")
+
+def params(user,p):
+    return {"uid":user.id,"nation":p.get("geographic_scope")=="Nationwide",
+            "pc":p.get("province_code") or "","rc":p.get("regency_city_code") or "",
+            "province_scope":p.get("geographic_scope")=="Province",
+            "review":has(p,"human_validation")}
+
+# Pending items are visible only to their uploader or a geographically scoped
+# reviewer. Approved document retrieval is intentionally not exposed in D3.2.
+VISIBLE="""(d.scope='NATIONAL' OR :nation OR
+ (d.scope='PROVINCE' AND :pc<>'' AND d.province_code=:pc) OR
+ (d.scope='REGENCY_CITY' AND :pc<>'' AND d.province_code=:pc AND
+ (:province_scope OR (:rc<>'' AND d.regency_city_code=:rc))))
+ AND (d.uploaded_by=:uid OR (:review AND
+ (:nation OR d.scope<>'NATIONAL' AND d.province_code=:pc
+ AND (:province_scope OR d.scope='REGENCY_CITY' AND d.regency_city_code=:rc))))"""
+META="""d.id,d.title,d.document_type,d.issuer,d.document_number,d.scope,d.province_code,d.regency_city_code,
+ d.created_at,v.id AS version_id,v.version_label,v.filename,v.pages,v.readable_pages,v.extracted_chars,
+ v.review_status,v.ai_processing_allowed,v.effective_date,
+ (SELECT count(*) FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id) AS indexed_chunks"""
+JOIN=" FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id "
+
+@router.get("/documents")
+def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
+              user:User=Depends(current_user),db:Session=Depends(get_db)):
+    p=grant(db,user);ensure_schema(db)
+    args=params(user,p);args.update({"q":q.strip(),"offset":offset})
+    rows=db.execute(text("SELECT "+META+JOIN+" WHERE "+VISIBLE+
+       """ AND (:q='' OR strpos(lower(d.title),lower(:q))>0 OR strpos(lower(d.issuer),lower(:q))>0
+       OR strpos(lower(d.document_number),lower(:q))>0 OR EXISTS
+       (SELECT 1 FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id
+        AND to_tsvector('simple',c.text_content) @@ plainto_tsquery('simple',:q)))
+       ORDER BY d.created_at DESC,d.id LIMIT 51 OFFSET :offset"""),args).mappings().all()
+    return {"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50,
+            "can_upload":can_upload(p),"upload_scope":own_scope(p)[0] if can_upload(p) else None,
+            "assistant_ready":False}
+
+@router.post("/upload",status_code=201)
+def upload(file:UploadFile=File(...),title:str=Form(...),document_type:str=Form("OTHER"),
+           issuer:str=Form(...),document_number:str=Form(""),version_label:str=Form(...),
+           effective_date:str=Form(""),user:User=Depends(current_user),db:Session=Depends(get_db)):
+    p=grant(db,user)
+    if not can_upload(p):raise HTTPException(403,"Document upload permission required")
+    ensure_schema(db)
+    scope,pc,rc=own_scope(p)
+    title=" ".join(title.split());issuer=" ".join(issuer.split())
+    document_number=document_number.strip();version_label=version_label.strip()
+    if not (1<=len(title)<=240 and 1<=len(issuer)<=220 and 1<=len(version_label)<=120 and len(document_number)<=120 and document_type in TYPES):
+        raise HTTPException(422,"Provide valid title, issuer, version and document type")
+    try:effective=date.fromisoformat(effective_date) if effective_date else None
+    except ValueError:raise HTTPException(422,"Invalid effective date")
+    filename=(file.filename or "").replace(chr(92),"/").split("/")[-1][:220]
+    raw=file.file.read(MAX_BYTES+1)
+    parsed=extract_pdf(filename,raw);digest=hashlib.sha256(raw).hexdigest()
+    # Serialize same-scope uploads for a digest; duplicate checks never disclose
+    # the existence of records outside the uploader's own account.
+    lock=str(user.id)+":"+scope+":"+pc+":"+rc+":"+digest
+    try:
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"),{"key":lock})
+        existing=db.execute(text("SELECT d.id FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE d.uploaded_by=:uid AND d.scope=:scope AND d.province_code=:pc AND d.regency_city_code=:rc AND v.content_sha256=:digest"),
+          {"uid":user.id,"scope":scope,"pc":pc,"rc":rc,"digest":digest}).scalar()
+        if existing:raise HTTPException(409,"You already uploaded this exact PDF in your assigned scope")
+        did=str(uuid.uuid4());vid=str(uuid.uuid4())
+        db.execute(text("""INSERT INTO public.dania_knowledge_documents
+        (id,title,document_type,issuer,document_number,scope,province_code,regency_city_code,uploaded_by)
+        VALUES (:id,:title,:type,:issuer,:number,:scope,:pc,:rc,:uid)"""),
+        {"id":did,"title":title,"type":document_type,"issuer":issuer,"number":document_number,"scope":scope,"pc":pc,"rc":rc,"uid":user.id})
+        db.execute(text("""INSERT INTO public.dania_knowledge_versions
+        (id,document_id,version_label,filename,content_sha256,content_bytes,pages,readable_pages,extracted_chars,effective_date)
+        VALUES (:id,:did,:version,:filename,:digest,:raw,:pages,:readable,:chars,:effective)"""),
+        {"id":vid,"did":did,"version":version_label,"filename":filename,"digest":digest,"raw":raw,
+         "pages":parsed["pages"],"readable":parsed["readable_pages"],"chars":parsed["extracted_chars"],"effective":effective})
+        db.execute(text("""INSERT INTO public.dania_knowledge_chunks(id,version_id,page,sequence,section_label,text_content)
+          VALUES (:id,:vid,:page,:sequence,:section_label,:text_content)"""),
+          [dict(c,id=str(uuid.uuid4()),vid=vid) for c in parsed["chunks"]])
+        db.execute(text("INSERT INTO public.dania_knowledge_audit_events(id,document_id,version_id,actor_user_id,action) VALUES (:id,:did,:vid,:uid,'UPLOADED_PENDING_REVIEW')"),
+          {"id":str(uuid.uuid4()),"did":did,"vid":vid,"uid":user.id})
+        db.commit()
+    except HTTPException:
+        db.rollback();raise
+    except SQLAlchemyError:
+        db.rollback();raise HTTPException(503,"Document could not be saved; no partial upload retained")
+    return {"id":did,"version_id":vid,"review_status":"PENDING_REVIEW","ai_processing_allowed":False,
+            "pages":parsed["pages"],"readable_pages":parsed["readable_pages"],"indexed_chunks":len(parsed["chunks"])}
+
+@router.get("/versions/{version_id}/download")
+def download(version_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    p=grant(db,user);ensure_schema(db)
+    args=params(user,p);args["vid"]=version_id
+    row=db.execute(text("SELECT v.filename,v.content_bytes"+JOIN+" WHERE "+VISIBLE+" AND v.id=:vid"),args).mappings().first()
+    if row is None:raise HTTPException(404,"Document unavailable")
+    return Response(bytes(row["content_bytes"]),media_type="application/pdf",
+        headers={"Content-Disposition":"attachment; filename*=UTF-8''"+quote(row["filename"],safe=""),
+                 "Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})

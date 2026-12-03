@@ -28,6 +28,7 @@ import UnifiedAIAssistant from '@/pages/UnifiedAIAssistant';
 import AI4Assistant from '@/pages/AI4Assistant';
 import AI5Assistant from '@/pages/AI5Assistant';
 import DANIAAssistant from '@/pages/DANIAAssistant';
+import DANIAKnowledgeDepository from '@/pages/DANIAKnowledgeDepository';
 import OfficerDecisionAssistant from '@/pages/OfficerDecisionAssistant';
 import ManagementHome from '@/pages/ManagementHome';
 // Legacy /casework links are redirected into Intelligence Inbox.
@@ -57,6 +58,7 @@ const demoLocation = /^\/demo(?:\/|$)/.test(window.location.pathname);
 const AuthenticatedApp = () => {
   const { isLoadingAuth, isLoadingPublicSettings, authError, appPublicSettings } = useAuth();
   const daniaEnabled = !demoLocation && appPublicSettings?.public_settings?.dania_enabled === true;
+  const knowledgeEnabled = daniaEnabled && appPublicSettings?.public_settings?.dania_knowledge_enabled === true;
 
   // Show loading spinner while checking app public settings or auth
   if (isLoadingPublicSettings || isLoadingAuth) {
@@ -103,6 +105,7 @@ const AuthenticatedApp = () => {
             <Route path="/ai-4" element={<AI4Assistant workspace="OPERATIONAL" />} />
             <Route path="/ai-5" element={<AI5Assistant workspace="OPERATIONAL" />} />
             {daniaEnabled && <Route path="/dania-ai" element={<DANIAAssistant workspace="OPERATIONAL" />} />}
+            {knowledgeEnabled && <Route path="/dania-knowledge" element={<DANIAKnowledgeDepository />} />}
             <Route path="/ai-assistant-v2-new" element={<OfficerDecisionAssistant workspace="OPERATIONS" />} />
              <Route path="/management" element={<ManagementHome />} />
              <Route path="/management/assistant" element={<IntelligenceAssistant workspace="MANAGEMENT" />} />

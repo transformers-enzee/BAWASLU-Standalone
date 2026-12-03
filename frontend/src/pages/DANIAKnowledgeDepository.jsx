@@ -1,0 +1,89 @@
+import {useEffect,useState,useRef} from 'react';
+import {BookOpen,Upload,Search,Download,ShieldCheck,Sparkles,FileText,RefreshCw} from 'lucide-react';
+import '../components/dania/knowledge.css';
+
+const BASE='/api/dania-knowledge';
+const token=()=>window.localStorage.getItem('bawaslu_access_token')||'';
+async function request(path,options={}){
+ const response=await fetch(BASE+path,{...options,cache:'no-store',headers:{Authorization:'Bearer '+token(),...options.headers}});
+ if(!response.ok){const body=await response.json().catch(()=>({}));throw Error(typeof body.detail==='string'?body.detail:'Request failed ('+response.status+')');}
+ return response;
+}
+const initial={title:'',issuer:'',document_number:'',document_type:'REGULATION',version_label:'',effective_date:''};
+const labels={REGULATION:'Regulation',SOP:'SOP',GUIDANCE:'Guidance',REPORT:'Report',REPORT_TEMPLATE:'Report template',OTHER:'Other'};
+export default function DANIAKnowledgeDepository(){
+ const [docs,setDocs]=useState([]),[permissions,setPermissions]=useState(null),[query,setQuery]=useState(''),[searched,setSearched]=useState(''),[offset,setOffset]=useState(0);
+ const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[hasMore,setHasMore]=useState(false);
+ const [form,setForm]=useState(initial),[file,setFile]=useState(null);
+ const [showUpload,setShowUpload]=useState(false);
+ const seq=useRef(0),fileInput=useRef(null),alive=useRef(true);
+ async function load(q='',start=0){
+  const ticket=++seq.current;setLoading(true);setError('');
+  try{
+   const data=await (await request('/documents?'+new URLSearchParams({q,offset:String(start)}))).json();
+   if(!alive.current||ticket!==seq.current)return;
+   if(!Array.isArray(data.documents))throw Error('Invalid document list');
+   setDocs(data.documents);setPermissions(data);setHasMore(data.has_more===true);setSearched(q);setOffset(start);
+  }catch(e){if(alive.current&&ticket===seq.current){setError(e.message);setDocs([]);setPermissions(null);setHasMore(false);}}
+  finally{if(alive.current&&ticket===seq.current)setLoading(false);}
+ }
+ useEffect(()=>{alive.current=true;load();return()=>{alive.current=false;seq.current++}},[]);
+ function field(name,value){setForm(f=>({...f,[name]:value}));}
+ async function upload(e){
+  e.preventDefault();if(busy||!file||!permissions?.can_upload)return;
+  setBusy(true);setError('');setNotice('');
+  try{
+   const payload=new FormData();payload.append('file',file);
+   for(const [k,v] of Object.entries(form))payload.append(k,v);
+   const result=await (await request('/upload',{method:'POST',body:payload})).json();
+   if(!alive.current)return;
+   setNotice('Uploaded and indexed '+result.indexed_chunks+' passages. Pending review; not available to AI.');
+   setForm(initial);setFile(null);if(fileInput.current)fileInput.current.value='';setShowUpload(false);setQuery('');await load('',0);
+  }catch(e){if(alive.current)setError(e.message);}
+  finally{if(alive.current)setBusy(false);}
+ }
+ async function download(doc){
+  if(busy)return;setBusy(true);setError('');
+  try{
+   const res=await request('/versions/'+encodeURIComponent(doc.version_id)+'/download');
+   const url=URL.createObjectURL(await res.blob());const a=document.createElement('a');a.href=url;a.download=doc.filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch(e){if(alive.current)setError(e.message);}finally{if(alive.current)setBusy(false);}
+ }
+ return <main data-i18n-exempt="true" className="dania-knowledge max-w-6xl mx-auto space-y-4">
+  <header className="dk-header"><div className="flex items-start gap-3"><BookOpen size={28} className="shrink-0"/><div><h1>BAWASLU Knowledge Depository</h1><p>Institutional documents · Independent DANIA AI workspace</p></div></div>
+   <div className="flex flex-wrap gap-2 items-center">
+    <button type="button" disabled title="Available after D3.3 governance and D3.4 assistant integration" className="dk-button dk-assistant"><Sparkles size={17}/> BAWASLU Knowledge Assistant <span className="dk-small">Coming after governance QA</span></button>
+    {permissions?.can_upload&&<button type="button" className="dk-button dk-primary" disabled={busy||loading} onClick={()=>setShowUpload(v=>!v)} aria-expanded={showUpload}><Upload size={17}/> Upload document</button>}
+   </div>
+  </header>
+  <div className="dk-note"><ShieldCheck size={19} className="shrink-0"/><div><strong>D3.2 — Secure document intake</strong><p>Documents are stored privately and indexed locally. New uploads remain pending review and cannot be used by any AI assistant. The dedicated chat will become available after governance and retrieval are verified.</p></div></div>
+  {error&&<p role="alert" className="dk-error">{error}</p>}
+  {notice&&<p role="status" className="dk-success">{notice}</p>}
+  {showUpload&&permissions?.can_upload&&<form className="dk-card space-y-3" onSubmit={upload}>
+   <div><h2>Upload institutional PDF</h2><p className="dk-muted">Assigned scope: {permissions.upload_scope}. Text-based PDF only, up to 5 MB / 80 pages. No OCR or external AI calls.</p></div>
+   <div className="dk-fields">
+    <label>Document title<input required maxLength={240} value={form.title} onChange={e=>field('title',e.target.value)}/></label>
+    <label>Issuing authority<input required maxLength={220} value={form.issuer} onChange={e=>field('issuer',e.target.value)}/></label>
+    <label>Document type<select value={form.document_type} onChange={e=>field('document_type',e.target.value)}>{Object.entries(labels).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label>
+    <label>Document number (optional)<input maxLength={120} value={form.document_number} onChange={e=>field('document_number',e.target.value)}/></label>
+    <label>Recorded version<input required maxLength={120} value={form.version_label} onChange={e=>field('version_label',e.target.value)} placeholder="e.g. 2026 revision"/></label>
+    <label>Effective date (unverified, optional)<input type="date" value={form.effective_date} onChange={e=>field('effective_date',e.target.value)}/></label>
+    <label className="sm:col-span-2">PDF file<input ref={fileInput} required type="file" accept=".pdf,application/pdf" onChange={e=>setFile(e.target.files?.[0]||null)}/></label>
+   </div>
+   <div className="flex flex-wrap gap-2"><button className="dk-button dk-primary" disabled={busy||!file} type="submit">{busy?'Saving…':'Upload & index PDF'}</button><button className="dk-button" type="button" disabled={busy} onClick={()=>setShowUpload(false)}>Cancel</button></div>
+  </form>}
+  <section className="dk-card space-y-3" aria-label="Knowledge documents">
+   <div className="flex flex-wrap gap-2 items-center justify-between"><div><h2>Institutional documents</h2><p className="dk-muted">Your uploads and pending items within your review authority.</p></div><button type="button" className="dk-button" disabled={busy||loading} onClick={()=>load(searched,offset)}><RefreshCw size={15}/> Refresh</button></div>
+   <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();load(query,0)}}><label className="dk-search"><Search size={16}/><input aria-label="Search documents" placeholder="Search title, issuer, number or indexed text" maxLength={200} value={query} onChange={e=>setQuery(e.target.value)}/></label><button type="submit" className="dk-button" disabled={loading||busy}>Search</button></form>
+   {loading?<p role="status" className="dk-muted">Loading documents…</p>:docs.length===0?<p className="dk-muted">No accessible matching documents.</p>:<div className="dk-list">{docs.map(doc=><article key={doc.version_id} className="dk-document">
+    <FileText size={21} className="shrink-0 text-[#801b24] mt-1"/>
+    <div className="min-w-0 flex-1 space-y-1"><h3>{doc.title}</h3><p className="dk-muted">{labels[doc.document_type]||doc.document_type} · {doc.issuer} · {doc.scope}{doc.province_code?' / '+doc.province_code:''}{doc.regency_city_code?' / '+doc.regency_city_code:''}</p>
+     <p className="dk-muted">Version {doc.version_label} · {doc.readable_pages}/{doc.pages} readable pages · {doc.indexed_chunks} indexed passages</p>
+     <p className="dk-status">{doc.review_status.replaceAll('_',' ')} · AI processing {doc.ai_processing_allowed?'allowed':'not allowed'}</p>
+     {doc.readable_pages<doc.pages&&<p className="dk-muted">Some pages have no extractable text; coverage is incomplete.</p>}</div>
+    <button type="button" className="dk-button" disabled={busy||loading} aria-label={'Download '+doc.title} onClick={()=>download(doc)}><Download size={15}/> Original PDF</button>
+   </article>)}</div>}
+   {(offset>0||hasMore)&&<div className="flex gap-2 items-center"><button type="button" disabled={loading||offset===0} className="dk-button" onClick={()=>load(searched,Math.max(0,offset-50))}>Previous</button><span className="dk-muted">Page {Math.floor(offset/50)+1}</span><button type="button" disabled={loading||!hasMore} className="dk-button" onClick={()=>load(searched,offset+50)}>Next</button></div>}
+  </section>
+ </main>
+}

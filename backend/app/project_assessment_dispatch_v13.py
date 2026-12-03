@@ -29,6 +29,9 @@ def batch_start_allowed(actor,cid,grants,max_requests):
     except (ValueError,TypeError,PermissionError,KeyError):return False
 
 def start_action(db,actor,campaign_id,data):
+    if isinstance(data,dict) and data.get('manual_batch') is True:
+        from .manual_assessment_batch_v13 import start
+        return start(db,actor,'project',campaign_id,data)
     from .project_assessment_queue_v13 import project_queue_action
     cid=identifier(campaign_id)
     if not isinstance(data,dict) or data.get('confirmed') is not True:
@@ -50,6 +53,9 @@ def start_action(db,actor,campaign_id,data):
 
 def dispatch(engine,context):
     """Reauthorize the saved principal and exact grants; never retry on error."""
+    if context.get('manual_batch') is True:
+        from .manual_assessment_batch_v13 import dispatch as manual_dispatch
+        return manual_dispatch(engine,context)
     from .models import User
     from .access import profile
     from .assessment_lifecycle_v13 import AssessmentStore

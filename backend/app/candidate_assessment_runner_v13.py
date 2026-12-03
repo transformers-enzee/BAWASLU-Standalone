@@ -270,7 +270,7 @@ def exact_assessment_approved(grant,expected):
 
 
 def run_approved_watchlist_assessment(source_engine,store,*,actor_id,watchlist_id,result_id,
-                                      revision,expected_input_key,confirmed,send,previous_run_id=None):
+                                      revision,expected_input_key,confirmed,send,previous_run_id=None,manual_authorizer=None):
     """Internal exact-approval execution path; no public route or scheduler.
     Approved PostgreSQL storage must be provisioned separately. The caller
     supplies a trusted server-side sender, never a browser-controlled endpoint.
@@ -286,8 +286,11 @@ def run_approved_watchlist_assessment(source_engine,store,*,actor_id,watchlist_i
     if not isinstance(store,AssessmentStore) or any(e.dialect.name!='postgresql' for e in (source_engine,store.engine)):
         raise PermissionError('Approved PostgreSQL storage required')
     model=os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL','').strip()
+    expected={'actor_id':str(actor_id),'watchlist_id':str(watchlist_id),'result_id':str(result_id),'model':model,'revision':revision,'input_key':expected_input_key,'previous_run_id':previous_run_id}
     def approved():
-        if os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_EXECUTION_ENABLED','').lower()!='true' or not model:return False
+        if not model or os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL','').strip()!=model or type(revision) is not int or revision<1:return False
+        if manual_authorizer is not None:return bool(manual_authorizer(expected))
+        if os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_EXECUTION_ENABLED','').lower()!='true':return False
         if os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL','').strip()!=model:return False
         try:grant=json.loads(os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_APPROVAL',''))
         except (ValueError,TypeError):return False
@@ -319,7 +322,9 @@ def run_approved_watchlist_assessment(source_engine,store,*,actor_id,watchlist_i
         # each paid attempt. No transaction held during network execution.
         fresh()
         stage=('PRIMARY','VERIFIER')[stage_count]
-        if not store.reserve_stage(scope,evidence.source_id,revision,row['run_id'],key,stage):return False
+        caps=manual_authorizer(expected) if manual_authorizer is not None else None
+        if manual_authorizer is not None and not caps:return False
+        if not store.reserve_stage(scope,evidence.source_id,revision,row['run_id'],key,stage,**({'manual_limits':caps} if caps else {})):return False
         stage_count+=1
         return True
     def tracked_send(model_name,messages):
@@ -471,6 +476,9 @@ def independent_correlation_preview(db,actor,watchlist_id,data):
 
 def assessment_pilot_action(db,actor,watchlist_id,data,*,start=False):
     """Authenticated pilot: exact server-derived immutable grant, not client-defined approval."""
+    if isinstance(data,dict) and data.get('manual_batch') is True:
+        from .manual_assessment_batch_v13 import preview,start as start_batch
+        return (start_batch if start else preview)(db,actor,'watchlist',watchlist_id,data)
     import os,json
     from .access import has
     from .watchlist_review_v13 import ready,ASSESSMENT
@@ -510,6 +518,9 @@ def assessment_pilot_action(db,actor,watchlist_id,data,*,start=False):
 
 def dispatch_assessment_pilot(engine,approval):
     """HTTP background task; rechecks current identity and exact grant before paid work."""
+    if approval.get('manual_batch') is True:
+        from .manual_assessment_batch_v13 import dispatch
+        return dispatch(engine,approval)
     from sqlalchemy.orm import Session
     from .models import User
     from .access import profile

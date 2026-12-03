@@ -121,7 +121,7 @@ class AssessmentStore:
             if not row or row['input_key']!=key:raise ValueError('Concurrent revision input conflict')
             return dict(row),changed==1 and row['run_id']==run_id
 
-    def reserve_stage(self,scope,source,revision,run_id,key,stage):
+    def reserve_stage(self,scope,source,revision,run_id,key,stage,manual_limits=None):
         """Durable pre-send receipt for one primary and one verifier attempt.
         A reserved attempt is never refunded or automatically retried.
         PostgreSQL row locking is required for dispatch reservations.
@@ -129,6 +129,10 @@ class AssessmentStore:
         if self.engine.dialect.name!='postgresql':return False
         if stage not in ('PRIMARY','VERIFIER'):return False
         with self.engine.begin() as c:
+            if manual_limits is not None:
+                from .manual_assessment_batch_v13 import LOCK_ID,available_requests
+                c.execute(text('SELECT pg_advisory_xact_lock(:key)'),{'key':LOCK_ID})
+                if available_requests(c,manual_limits)<1:return False
             row=c.execute(text("""SELECT * FROM dev1_v13_assessment_runs
                  WHERE scope_id=:s AND source_id=:e AND revision=:v
                  AND run_id=:r AND input_key=:k AND state='CLAIMED' FOR UPDATE"""),
@@ -140,7 +144,7 @@ class AssessmentStore:
             stages=receipt['reserved_stages']
             if not isinstance(stages,list) or [x.get('stage') if isinstance(x,dict) else None for x in stages] != ([] if stage=='PRIMARY' else ['PRIMARY']):return False
             if stage=='VERIFIER' and stages[0].get('outcome')!='RESPONSE_RECEIVED':return False
-            stages.append({'stage':stage,'reserved_at':now(),'outcome':'UNCONFIRMED'})
+            stages.append({'stage':stage,'reserved_at':now(),'outcome':'UNCONFIRMED',**({'manual_development':True} if manual_limits is not None else {})})
             c.execute(text("UPDATE dev1_v13_assessment_runs SET result_json=:j WHERE run_id=:r"),
                 {'j':canonical_json(receipt),'r':run_id})
             return True

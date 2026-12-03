@@ -23,3 +23,23 @@ class ManualModeTests(unittest.TestCase):
                 db.assert_not_called()
 
 if __name__=='__main__':unittest.main()
+
+class ManualBatchPolicyTests(unittest.TestCase):
+    def test_explicit_limits_fail_closed(self):
+        from app.manual_assessment_batch_v13 import limits,ENABLE,DAILY,LIFETIME,administrator
+        env={MANUAL_MODE_ENV:'true',ENABLE:'true',DAILY:'40',LIFETIME:'100'}
+        self.assertEqual(limits(env),(40,100))
+        for key,value in [(MANUAL_MODE_ENV,'false'),(ENABLE,'false'),(DAILY,'0'),(DAILY,'bad'),(LIFETIME,'39'),(LIFETIME,'10001')]:
+            self.assertIsNone(limits({**env,key:value}))
+        actor={'status':'Active','role':'National Administrator','geographic_scope':'Nationwide','permissions':{k:True for k in ('administration','review_ai_suggestions','view_intelligence')}}
+        self.assertTrue(administrator(actor))
+        self.assertFalse(administrator({**actor,'status':'Inactive'}))
+        self.assertFalse(administrator({**actor,'role':'Provincial Administrator'}))
+    def test_preview_cannot_start_without_confirmation_or_exact_grants(self):
+        from app.manual_assessment_batch_v13 import start
+        with patch('app.manual_assessment_batch_v13.preview') as preview:
+            with self.assertRaises(PermissionError):start(None,{},'project',13,{})
+            preview.assert_not_called()
+            preview.return_value={'dispatch_authorized':True,'approval_request':[{'result_id':'1'}],'maximum_new_requests':2}
+            with self.assertRaises(PermissionError):start(None,{},'project',13,{'confirmed':True,'approval_request':[{'result_id':'2'}],'max_requests':2})
+            with self.assertRaises(PermissionError):start(None,{},'project',13,{'confirmed':True,'approval_request':[{'result_id':'1'}],'max_requests':1})

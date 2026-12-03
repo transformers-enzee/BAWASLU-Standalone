@@ -7,7 +7,7 @@ const work=read('src/components/intel/Dev1SavedAssessmentWorkbench.jsx');
 const campaign=read('src/components/intel/CampaignPanel.jsx');
 assert.ok(project.includes('data?.manual_assessment_mode===true')&&project.includes('fixedKind="project"'));
 assert.ok(watch.includes('sync?.manual_assessment_mode===true')&&watch.includes('fixedRelation={requestedRelation}'));
-assert.ok(work.includes('[5,10,20]')&&work.includes("kind==='project'?20:1"));
+assert.ok(work.includes('[5,10,20]')&&work.includes("compact||kind==='project'?20:1"));
 assert.ok(work.includes('result.approval_request')&&work.includes('confirmed:true'));
 assert.ok(work.includes('No paid execution authorized'));
 assert.ok(watch.includes('No new posts found; saved posts retained.'));
@@ -19,3 +19,6 @@ const central=campaign.indexOf('<ProjectAssessmentReadiness key={\'central-\'+se
 const developerBlock=campaign.indexOf('{developerTools&&<>',normalSummary);
 assert.ok(normalSummary>=0&&central>normalSummary&&developerBlock>central,'manual Project control must be outside developer-only diagnostics');
 assert.ok(project.includes('if(!developerTools&&data?.manual_assessment_mode!==true)'),'normal production mode remains compact');
+
+assert.ok(work.includes('manual_batch:true')&&work.includes('Confirm & Run Assessment')&&work.includes('String(x.result_id)'));
+assert.ok(project.includes('ManualAssessmentDialog')&&watch.includes('ManualAssessmentDialog'));

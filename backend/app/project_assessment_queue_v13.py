@@ -148,6 +148,9 @@ def enroll_selected_project_sources(db,actor,project,data):
 
 def project_queue_action(db,actor,campaign_id,data):
     """Free authenticated project readiness; never execute an approved request."""
+    if isinstance(data,dict) and data.get('manual_batch') is True:
+        from .manual_assessment_batch_v13 import preview
+        return preview(db,actor,'project',campaign_id,data)
     import os
     from .watchlist_review_v13 import ready,ASSESSMENT
     from .assessment_lifecycle_v13 import AssessmentStore

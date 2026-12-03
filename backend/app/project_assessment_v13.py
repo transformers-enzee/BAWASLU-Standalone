@@ -119,7 +119,7 @@ def current_project_status(db,actor,store,*,campaign_id,result_id,model):
     return {**base,'state':'COMPATIBLE_SAVED_ASSESSMENT','reuse_available':True,'revision':row['revision']}
 
 def run_approved_project_assessment(source_engine,store,*,actor_id,campaign_id,result_id,
-                                    revision,expected_input_key,confirmed,send,previous_run_id=None,require_pending_job=False):
+                                    revision,expected_input_key,confirmed,send,previous_run_id=None,require_pending_job=False,manual_authorizer=None):
     """Explicit exact-grant pilot; maximum one primary and one verifier request.
 
     No automatic retries, no legacy assessment mutation or publication. A
@@ -133,7 +133,9 @@ def run_approved_project_assessment(source_engine,store,*,actor_id,campaign_id,r
     expected={'actor_id':str(aid),'campaign_id':str(cid),'result_id':str(sid),'model':model,
               'revision':revision,'input_key':expected_input_key,'previous_run_id':previous_run_id}
     def approved():
-        if os.getenv(EXECUTION_ENV,'').lower()!='true' or not model or os.getenv(MODEL_ENV,'').strip()!=model or type(revision) is not int or revision<1:return False
+        if not model or os.getenv(MODEL_ENV,'').strip()!=model or type(revision) is not int or revision<1:return False
+        if manual_authorizer is not None:return bool(manual_authorizer(expected))
+        if os.getenv(EXECUTION_ENV,'').lower()!='true':return False
         try:grant=json.loads(os.getenv(APPROVAL_ENV,''))
         except (ValueError,TypeError):return False
         return project_grant_approved(grant,expected)
@@ -183,7 +185,9 @@ def run_approved_project_assessment(source_engine,store,*,actor_id,campaign_id,r
         if stage_count>=2 or not approved():return False
         fresh()
         stage=('PRIMARY','VERIFIER')[stage_count]
-        if not store.reserve_stage(scope,e.source_id,revision,row['run_id'],key,stage):return False
+        caps=manual_authorizer(expected) if manual_authorizer is not None else None
+        if manual_authorizer is not None and not caps:return False
+        if not store.reserve_stage(scope,e.source_id,revision,row['run_id'],key,stage,**({'manual_limits':caps} if caps else {})):return False
         with Session(source_engine) as db:
             transition_ready(db)
             if not reserve_automatic_ai_request(db,cid):return False

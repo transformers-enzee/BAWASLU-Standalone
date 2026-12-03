@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import {base44} from '@/api/base44Client';
-import Dev1SavedAssessmentWorkbench from '@/components/intel/Dev1SavedAssessmentWorkbench';
+import ManualAssessmentDialog from '@/components/intel/ManualAssessmentDialog';
 
 export default function ProjectAssessmentReadiness({campaignId,developerTools=false}){
  const [data,setData]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[cursor,setCursor]=useState(0),[manualOpen,setManualOpen]=useState(false);
@@ -32,7 +32,7 @@ export default function ProjectAssessmentReadiness({campaignId,developerTools=fa
   <summary className="font-medium cursor-pointer">{developerTools?'Central assessment readiness':'Central AI assessment status'}</summary>
   <p className="text-xs text-slate-600 mt-2">{developerTools?'Inspect saved pending evidence and existing V1.3 assessments. Readiness check is free; only an explicitly approved and confirmed batch can start AI requests.':'View the status of the centralized assessment engine for saved posts. No AI requests are started by this check.'}</p>
   <button type="button" className="intel-ghost mt-2" disabled={busy} onClick={()=>load(0)}>{busy?'Checking…':(developerTools?'Check central assessment queue':'Refresh assessment status')}</button>
-  {!developerTools&&data?.manual_assessment_mode===true&&<div className="mt-2 space-y-2"><button type="button" className="intel-button" aria-expanded={manualOpen} onClick={()=>setManualOpen(x=>!x)}>{manualOpen?'Close AI assessment':'Run AI Assessment'}</button>{manualOpen&&<Dev1SavedAssessmentWorkbench key={String(campaignId)} fixedKind="project" fixedScope={campaignId}/>}</div>}
+  {!developerTools&&data?.manual_assessment_mode===true&&<div className="mt-2 space-y-2"><button type="button" className="intel-button" aria-expanded={manualOpen} onClick={()=>setManualOpen(x=>!x)}>{manualOpen?'Close AI assessment':'Run AI Assessment'}</button>{manualOpen&&<ManualAssessmentDialog key={String(campaignId)} fixedKind="project" fixedScope={campaignId} onClose={()=>setManualOpen(false)}/>}</div>}
   {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
   {data?.available===false&&<p>Central assessment reading is not enabled for this deployment.</p>}
   {data?.available===true&&<div className="space-y-2 mt-2">

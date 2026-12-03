@@ -9,6 +9,29 @@ import {captureReviewScope,readScopedReview,completeScopedReview} from './review
 import AssessmentReviewProjection from './AssessmentReviewProjection';
 
 const copy=(data)=>String(data||'');
+const sourceMetadataLabels={
+  content_type:['Content Type','Jenis Konten'],
+  country:['Country','Negara'],
+  incident_date:['Incident Date','Tanggal Kejadian'],
+  location_basis:['Location Basis','Dasar Lokasi'],
+  observed_handle:['Observed Handle','Akun yang Diamati'],
+  province:['Province','Provinsi'],
+  city:['City / Regency','Kota / Kabupaten'],
+  transcript:['Transcript','Transkrip'],
+  translation:['Translation','Terjemahan'],
+  engagement_likes:['Likes','Suka'],
+  engagement_comments:['Comments','Komentar'],
+  engagement_shares:['Shares','Dibagikan'],
+  engagement_views:['Views','Tayangan'],
+  review_priority:['Review Priority','Prioritas Tinjauan'],
+  relevance_explanation:['Relevance Explanation','Penjelasan Relevansi'],
+  sentiment_explanation:['Sentiment Explanation','Penjelasan Sentimen'],
+  missing_data:['Missing Data','Data yang Belum Tersedia'],
+  duplicate_reference:['Duplicate Reference','Referensi Duplikat'],
+  officer_notes:['Officer Notes','Catatan Petugas'],
+  provider_fetch_status:['Source Retrieval Status','Status Pengambilan Sumber']
+};
+
 const originalLink=(value)=>{try{const u=new URL(value);return ['https:','http:'].includes(u.protocol)?u.href:null}catch{return null}};
 const actionLabels={
   VERIFY_UNASSESSED:'Unassessed — verify election relevance',
@@ -667,7 +690,7 @@ export default function InboxHumanReview(){
                   const field=sourceMetadata?.fields?.[key];
                   const value=field?.original??field?.effective??detail[key]??'';
                   return <div key={key} className="grid grid-cols-[minmax(120px,.7fr)_minmax(0,1fr)] gap-3 border-b border-slate-100 py-2 text-xs">
-                    <span className="text-slate-500">{T(key,key.replaceAll('_',' '))}</span>
+                    <span className="text-slate-500">{T(...(sourceMetadataLabels[key]||[key.replaceAll('_',' ').replace(/\\b\\w/g,char=>char.toUpperCase()),key.replaceAll('_',' ').replace(/\\b\\w/g,char=>char.toUpperCase())]))}</span>
                     <span className="break-words whitespace-pre-wrap">{value||T('Not recorded','Belum tercatat')}</span>
                   </div>;
                 })}

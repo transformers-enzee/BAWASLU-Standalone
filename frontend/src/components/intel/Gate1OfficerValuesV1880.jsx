@@ -856,11 +856,8 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
         T('Read-only review; field editing is not enabled for this record.','Tampilan hanya-baca; edit bidang tidak diaktifkan.')}</p>}
     </>}
     <Gate1RightDrawer open={Boolean(drawerPanel)} title={T(drawerTitle,drawerTitle)}
-      description={drawerPanel==='relevance'?
-        T('Review the source content, select the effective election relevance, and record why it needs correction.',
-          'Periksa konten sumber, pilih relevansi pemilu efektif, dan catat alasan koreksinya.'):
-        T('Review the current value, compare it with the preserved original, then stage your correction.',
-          'Periksa nilai saat ini, bandingkan dengan nilai asli yang dipertahankan, lalu siapkan koreksi.')}
+      description={drawerPanel==='relevance'?'':T('Review the current value, compare it with the preserved original, then stage your correction.','Periksa nilai saat ini, bandingkan dengan nilai asli yang dipertahankan, lalu siapkan koreksi.')}
+      widthClass={drawerPanel==='relevance'?'max-w-[460px]':'max-w-[620px]'}
       onClose={closeDrawer} onSave={stagePanel}
       saveDisabled={!drawerDraft||!canEditBase||
         (drawerPanel==='relevance'&&(!OPTIONS.relevance.includes(String(drawerDraft.values.relevance||''))||
@@ -870,11 +867,8 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
       {drawerDraft&&<div className="space-y-4 text-sm">
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2"
           data-testid="gate1-relevance-case-content">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-slate-700">{drawerPanel==='relevance'?T('Case content','Konten kasus'):T('Case','Kasus')} #{detail?.result_id}</p>
-            <span className="text-[10px] text-slate-500">{detail?.platform||''}</span>
-          </div>
-          <p className="text-xs leading-5 text-slate-700 whitespace-pre-wrap break-words">
+          <p className="text-xs font-semibold text-slate-700">{drawerPanel==='relevance'?T('Case content','Konten kasus'):T('Case','Kasus')}</p>
+          <p className="text-sm font-semibold leading-5 text-slate-900 whitespace-pre-wrap break-words">
             {compact(String(detail?.text_content||''),drawerPanel==='relevance'?520:220)||T('No source excerpt available.','Cuplikan sumber tidak tersedia.')}
           </p>
           {drawerPanel==='relevance'&&detail?.canonical_url&&<a
@@ -884,25 +878,29 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
           </a>}
         </div>
         {drawerPanel==='relevance'&&<>
+          <section className="space-y-2" data-testid="gate1-relevance-current-value">
+            <h3 className="text-sm font-semibold text-slate-900">{T('Current value','Nilai saat ini')}</h3>
+            <div className="rounded-lg bg-slate-100 px-4 py-3">
+              <p className="text-sm font-bold text-slate-900">{display('relevance',current('relevance'))||'UNASSESSED'}</p>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-blue-800" data-testid="gate1-relevance-original-value">
+              <span aria-hidden="true">ⓘ</span>
+              <span>{T('Original value','Nilai asli')}: <strong>{display('relevance',original('relevance'))||T('Not provided','Tidak tersedia')}</strong></span>
+            </div>
+          </section>
           <label className="block text-xs font-semibold" htmlFor="gate1-relevance-effective">
-            {T('Effective value*','Nilai efektif*')}
+            {T('Effective value *','Nilai efektif *')}
             <select id="gate1-relevance-effective" className={INPUT} value={drawerDraft.values.relevance||''}
               data-testid="gate1-relevance-effective-value"
               onChange={e=>changeDrawer('values',{...drawerDraft.values,relevance:e.target.value})}>
-              <option value="">{T('Choose election relevance','Pilih relevansi pemilu')}</option>
+              <option value="">{T('Select effective value','Pilih nilai efektif')}</option>
               {OPTIONS.relevance.map(value=><option key={value} value={value}>
                 {T(({RELEVANT:'Relevant',HIGHLY_RELEVANT:'Highly relevant',UNCERTAIN:'Uncertain',IRRELEVANT:'Irrelevant'})[value],value.replaceAll('_',' '))}
               </option>)}
             </select>
           </label>
-          <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2" data-testid="gate1-relevance-original-value">
-            <p className="text-[10px] font-medium uppercase tracking-wide text-slate-500">{T('Original value','Nilai asli')}</p>
-            <p className="mt-1 text-xs font-semibold text-slate-700">
-              {display('relevance',original('relevance'))||T('Not provided','Tidak tersedia')}
-            </p>
-          </div>
           <label className="block text-xs font-semibold" htmlFor="gate1-relevance-correction-basis">
-            {T('Correction basis*','Dasar koreksi*')}
+            {T('Correction basis *','Dasar koreksi *')}
             <select id="gate1-relevance-correction-basis" className={INPUT} value={drawerDraft.basis}
               data-testid="gate1-relevance-correction-basis"
               onChange={e=>changeDrawer('basis',e.target.value)}>
@@ -919,11 +917,12 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
             </select>
           </label>
           <label className="block text-xs font-semibold" htmlFor="gate1-officer-justification">
-            {T('Justification* · short reason','Justifikasi* · alasan singkat')}
+            {T('Justification *','Justifikasi *')}
+            <span className="mt-1 block font-normal text-slate-500">{T('Short reason','Alasan singkat')}</span>
             <textarea id="gate1-officer-justification" className={INPUT} rows={3} maxLength={600}
               value={drawerDraft.justification} data-testid="gate1-officer-justification"
               onChange={e=>changeDrawer('justification',e.target.value)}
-              placeholder={T('Briefly explain why this value needs correction.','Jelaskan secara singkat mengapa nilai ini perlu dikoreksi.')}/>
+              placeholder={T('Enter justification for the change...','Masukkan alasan perubahan...')}/>
           </label>
           <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
             <p id="gate1-officer-justification-help" data-testid="gate1-officer-justification-help">
@@ -1097,9 +1096,10 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
           </p>}
         </label>}
         {error&&<p role="alert" className="rounded-md border border-rose-200 bg-rose-50 p-2 text-xs text-rose-800">{error}</p>}
-        <p className="rounded-md bg-slate-50 p-3 text-xs text-slate-600">
-          {T('Save change stages this panel only. Use Save Draft or Save & Next on the main page to persist all staged changes.',
-            'Simpan perubahan hanya menyiapkan panel ini. Gunakan Simpan Draf atau Simpan & Berikutnya pada halaman utama untuk menyimpan semua perubahan.')}
+        <p className="flex gap-2 rounded-lg border border-amber-100 bg-amber-50 p-3 text-xs leading-5 text-slate-700">
+          <span className="shrink-0" aria-hidden="true">ⓘ</span>
+          <span>{T('Changes in this panel are staged. Use Save Draft or Save & Next on the main screen to save the overall record.',
+            'Perubahan pada panel ini disiapkan terlebih dahulu. Gunakan Simpan Draf atau Simpan & Berikutnya pada halaman utama untuk menyimpan seluruh catatan.')}</span>
         </p>
       </div>}
     </Gate1RightDrawer>

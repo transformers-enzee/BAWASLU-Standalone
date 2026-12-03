@@ -13,3 +13,9 @@ assert.ok(work.includes('No paid execution authorized'));
 assert.ok(watch.includes('No new posts found; saved posts retained.'));
 assert.ok(campaign.includes('timer=setTimeout(poll,4000)'));
 console.log('PASS manual development assessment visibility and bounded existing dispatch contract');
+
+const normalSummary=campaign.indexOf('<ProjectMonitoringSummary key={selected.id}');
+const central=campaign.indexOf('<ProjectAssessmentReadiness key={\'central-\'+selected.id}');
+const developerBlock=campaign.indexOf('{developerTools&&<>',normalSummary);
+assert.ok(normalSummary>=0&&central>normalSummary&&developerBlock>central,'manual Project control must be outside developer-only diagnostics');
+assert.ok(project.includes('if(!developerTools&&data?.manual_assessment_mode!==true)'),'normal production mode remains compact');

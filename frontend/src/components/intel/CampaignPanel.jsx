@@ -818,6 +818,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     ))}
    </div>
    {!developerTools&&<ProjectMonitoringSummary key={selected.id} campaignId={selected.id} evidenceCount={selected.evidence_count} collection={latestPrismCollection} legacyBatch={legacyBatch}/>}
+   <ProjectAssessmentReadiness key={'central-'+selected.id} campaignId={selected.id} developerTools={developerTools}/>
    {developerTools&&<>
    <p className="text-xs text-slate-600">Saved evidence includes historical collections and authorized imports; it may predate the current search configuration. Monitoring jurisdiction is not verified incident location.</p>
    {dashboard?.current_search_consistency&&<p className="text-xs text-slate-600">Current saved-text match: {dashboard.current_search_consistency.matching.toLocaleString()} of {dashboard.current_search_consistency.total.toLocaleString()} posts in the dashboard scope. {dashboard.current_search_consistency.not_matching.toLocaleString()} do not match the current rules and remain preserved.</p>}
@@ -878,7 +879,6 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     </div>}
    </details>}
    {developerTools&&<AssessmentOperationsPanel key={selected.id} campaignId={selected.id} />}
-   <ProjectAssessmentReadiness key={'central-'+selected.id} campaignId={selected.id} developerTools={developerTools}/>
 
    <details className="rounded-lg border border-teal-200 bg-teal-50/40 p-3 text-xs" aria-label="Human-verified relevance import">
     <summary className="cursor-pointer font-semibold text-teal-900">Admin · Import human-reviewed source posts (Social Listening → Inbox)</summary>

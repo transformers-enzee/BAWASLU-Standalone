@@ -24,6 +24,10 @@ export default function ProjectAssessmentReadiness({campaignId,developerTools=fa
   }catch(e){setError(e?.response?.data?.detail||e.message||'Dispatch could not be confirmed');setData(null)}
   finally{setBusy(false)}
  }
+ if(!developerTools&&data?.manual_assessment_mode!==true){
+  if(error)return <p role="alert" className="text-xs text-slate-600">AI assessment readiness unavailable. <button type="button" className="intel-ghost" disabled={busy} onClick={()=>load(0)}>Refresh assessment status</button></p>;
+  return null;
+ }
  return <details className="rounded border p-3 text-sm" open={!developerTools||undefined}>
   <summary className="font-medium cursor-pointer">{developerTools?'Central assessment readiness':'Central AI assessment status'}</summary>
   <p className="text-xs text-slate-600 mt-2">{developerTools?'Inspect saved pending evidence and existing V1.3 assessments. Readiness check is free; only an explicitly approved and confirmed batch can start AI requests.':'View the status of the centralized assessment engine for saved posts. No AI requests are started by this check.'}</p>

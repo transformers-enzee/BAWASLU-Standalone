@@ -86,3 +86,29 @@ class DimensionTests(unittest.TestCase):
         self.assertEqual(report['primary_screening']['precision'],1.0)
         self.assertEqual(report['primary_screening']['tn'],2)
         self.assertEqual(sum(x['count'] for x in report['screening_matrix']),5)
+
+
+class ReversibleRelevanceBenchmarkTests(unittest.TestCase):
+    def test_paired_false_exclusion_recovery_and_abstention(self):
+        from app.relevance_benchmark_v13 import paired_relevance
+        def label(x):return {'label':x}
+        cases=[{'case_id':'a','expected':{'relevance':'RELEVANT','relevance_dimensions':{'electoral':'RELEVANT'}}},
+               {'case_id':'b','expected':{'relevance':'IRRELEVANT','relevance_dimensions':{'electoral':'IRRELEVANT'}}}]
+        outputs={'a':{'verification_status':'COMPLETE','primary':{'relevance':label('IRRELEVANT')},
+                      'verifier':{'relevance':label('RELEVANT')},'relevance':label('UNDETERMINED'),
+                      'relevance_dimensions':{'electoral':{**label('UNDETERMINED'),'primary':label('IRRELEVANT'),'verifier':label('RELEVANT')}}},
+                 'b':{'verification_status':'NOT_SELECTED','primary':{'relevance':label('IRRELEVANT')},
+                      'relevance':label('UNDETERMINED')}}
+        report=paired_relevance(cases,outputs)
+        m=report['monitoring']
+        self.assertEqual(m['stages']['primary']['fn'],1)
+        self.assertEqual(m['stages']['verifier']['abstained_negative'],1)
+        self.assertEqual(m['stages']['combined']['abstained_positive'],1)
+        self.assertEqual(m['stages']['combined']['recall_including_abstentions'],0)
+        self.assertEqual(m['stages']['combined']['false_exclusion_rate'],0)
+        self.assertEqual(m['recovery']['verifier_positive_recovery'],1)
+        self.assertEqual(m['recovery']['combined_retained_uncertain'],1)
+        self.assertEqual(report['electoral']['stages']['combined']['gold_cases'],2)
+        self.assertIsNone(report['candidate']['stages']['combined']['recall_including_abstentions'])
+        outputs['a']['relevance']['label']='IRRELEVANT'
+        self.assertEqual(paired_relevance(cases,outputs)['monitoring']['critical_errors'][0]['type'],'FALSE_EXCLUSION')

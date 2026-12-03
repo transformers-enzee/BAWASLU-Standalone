@@ -5,6 +5,7 @@ Use disjoint incident/source groups across refinement and holdout partitions.
 """
 from collections import Counter
 from .assessment_benchmark_v13 import evaluate_cases
+from .relevance_benchmark_v13 import paired_relevance,DIMENSIONS,LABELS
 
 def ratio(n,d):return n/d if d else None
 
@@ -26,6 +27,9 @@ def validate_dataset(cases):
         if e['relevance'] not in ('RELEVANT','IRRELEVANT','UNDETERMINED') or e['screening'] not in (
            'POTENTIAL_VIOLATION','NO_POTENTIAL_VIOLATION_IDENTIFIED','UNDETERMINED','NOT_APPLICABLE'):
             raise ValueError('Invalid gold label')
+        dimensions=e.get('relevance_dimensions',{})
+        if not isinstance(dimensions,dict) or any(k not in DIMENSIONS or not isinstance(v,str) or v not in LABELS for k,v in dimensions.items()):
+            raise ValueError('Invalid reviewed relevance dimensions')
         if not isinstance(e['candidate_ids'],list) or any(not isinstance(x,str) or not x for x in e['candidate_ids']):
             raise ValueError('Invalid candidate labels')
         if e.get('regency_city_code') and not e.get('province_code'):raise ValueError('Province required for city label')
@@ -92,7 +96,9 @@ def evaluate_dimensions(cases,outputs,split='holdout'):
             item['missed_signals']+=e['screening']=='POTENTIAL_VIOLATION' and actual!='POTENTIAL_VIOLATION'
             item['verification_errors']+=a.get('verification_status')=='ERROR'
     def pr(c):return {**c,'precision':ratio(c['tp'],c['tp']+c['fp']),'recall':ratio(c['tp'],c['tp']+c['fn'])}
-    return {'split':split,'cases':len(selected),'verified_cases':verified,'relevance':{**relevance,
+    paired=paired_relevance(selected,outputs)
+    critical.extend(error for dimension in paired.values() for error in dimension['critical_errors'])
+    return {'split':split,'cases':len(selected),'verified_cases':verified,'paired_relevance':paired,'relevance':{**relevance,
         'precision':ratio(relevance['tp'],relevance['predicted_positive']),
         'recall':ratio(relevance['tp'],relevance['positives']),
         'coverage':ratio(relevance['decided'],relevance['labelled'])},

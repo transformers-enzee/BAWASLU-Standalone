@@ -1090,7 +1090,7 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
         {['relevance','information_type','potential_issue','actors','jurisdiction','evidence'].includes(drawerPanel)&&<label className="block text-xs font-semibold" htmlFor="gate1-supporting-reference">
           {T('Supporting reference (optional)','Referensi pendukung (opsional)')}
           <input id="gate1-supporting-reference" type="url" className={INPUT} value={drawerDraft.supportingReference}
-            data-testid={drawerPanel==='relevance'?'gate1-relevance-supporting-reference':undefined}
+            data-testid="gate1-relevance-supporting-reference"
             onChange={e=>changeDrawer('supportingReference',e.target.value)} placeholder="https://..."/>
           {drawerPanel==='relevance'&&<p className="mt-1 text-[11px] font-normal text-slate-500">
             {T('Add a public source that supports the corrected relevance, if available.','Tambahkan sumber publik yang mendukung koreksi relevansi, jika tersedia.')}

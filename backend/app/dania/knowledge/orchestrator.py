@@ -56,11 +56,14 @@ def web_source(row):
     from urllib.parse import urlsplit
     return {"group":"WEB","title":str(row.get("title") or "Public source")[:240],
             "publisher":urlsplit(url).hostname or "","date":str(row.get("published_at") or "")[:32],
-            "url":url,"locator":"Read public page","status":"READ","excerpt":str(row["excerpt"])[:3000]}
+            "url":url,"locator":"Read public page","status":"READ","excerpt":str(row["excerpt"])[:9000]}
 
-def _credentials():
+def _credentials(public_only=False):
+    # Match the established DANIA public-research model fallback. Never use
+    # that fallback to choose a model for institutional/private content.
+    public_fallback=os.getenv("OPENAI_AI5_MODEL") if public_only else None
     return (os.getenv("OPENAI_API_KEY","").strip(),
-      (os.getenv("OPENAI_DANIA_MODEL") or os.getenv("OPENAI_MODEL") or "gpt-4.1-mini").strip(),
+      (os.getenv("OPENAI_DANIA_MODEL") or public_fallback or os.getenv("OPENAI_MODEL") or "gpt-4.1-mini").strip(),
       (os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1").strip())
 
 def _call(system,payload,schema,name,credentials):
@@ -137,6 +140,67 @@ def validate_answer(raw,sources):
     if any(not isinstance(x,str) or len(x)>1000 for x in limitations) or len(limitations)>12:return None
     return {"findings":out,"limitations":limitations}
 
+def public_evidence(question,key,model,base,as_of):
+    """Reuse DANIA search and bounded gap rescue; never treat leads as evidence."""
+    result=web.research(question,key,model,base,as_of)
+    pages=list(result.get("sources") or [])
+    rows=[s for row in pages if (s:=web_source(row))]
+    status=str(result.get("status","UNAVAILABLE"))
+    warnings=[]
+    if not rows and status in ("NO_READABLE_PAGES","SNIPPET_ONLY","NO_ATTRIBUTABLE_URLS"):
+        known={str(row.get("url") or "").split("#")[0] for row in pages}
+        # Fixed public-only refinement, no model-produced or private query data.
+        rescue=web.fill_answer_gaps(question,
+            ["primary source official publication accessible HTML or full text"],
+            key,(os.getenv("OPENAI_WEB_SEARCH_MODEL") or model).strip(),base,as_of,known)
+        fresh=list(rescue.get("sources") or [])
+        pages.extend(fresh)
+        rows=[s for row in pages if (s:=web_source(row))]
+        if rows:
+            status="READ_SOURCES_AVAILABLE"
+            warnings.append("Public evidence recovered by one bounded follow-up search.")
+    if not rows:
+        warnings.append("No readable public sources; no private source was substituted.")
+        # Only allow fixed diagnostic categories, not raw error messages or
+        # source content. No URLs, headers, secrets or private identifiers.
+        counts={}
+        for page in pages:
+            reason=str(page.get("reason") or "")
+            if re.fullmatch(r"HTTP [1-5][0-9]{2}",reason):category=reason
+            elif reason in ("Public DNS resolution failed or returned a private address",
+                "Public page request failed","No sufficiently readable source text",
+                "Unsupported source format","Unsafe or unsupported public URL/redirect",
+                "Exceeded redirect limit","Redirect without target"):category=reason
+            else:category="Other unreadable source"
+            counts[category]=counts.get(category,0)+1
+        if counts:
+            warnings.append("Public source read diagnostics: "+"; ".join(
+                f"{label} ({count})" for label,count in sorted(counts.items()))+".")
+        if status=="READ_SOURCES_AVAILABLE":status="NO_READABLE_PAGES"
+    return {"sources":rows[:12],"status":status,"warnings":warnings}
+
+def synthesize(packet,sources,call,credentials):
+    """One repair attempt, then fail closed. Every released finding is audited."""
+    failure=""
+    for attempt in range(2):
+        request=packet if not attempt else dict(packet,repair_instruction=(
+            "Prior attempt did not pass "+failure+". Produce fewer, narrowly scoped "
+            "findings with exact supporting quotes. Omit unsupported claims and "
+            "explicitly identify unanswered parts. Do not relax evidence requirements."))
+        raw=call(ANSWER_SYSTEM,request,ANSWER_SCHEMA,"dania_unified_answer",credentials)
+        validated=validate_answer(raw,sources)
+        if validated is None:
+            failure="citation validation" if raw is not None else "answer model availability"
+            continue
+        audit=call(AUDIT_SYSTEM,{"question":packet["question"],"answer":validated,
+            **{k:v for k,v in packet.items() if k!="question"}},
+            AUDIT_SCHEMA,"dania_unified_review",credentials)
+        if isinstance(audit,dict) and audit.get("supported") is True:
+            return validated,"",bool(attempt)
+        failure=("independent support review" if isinstance(audit,dict) and
+                 audit.get("supported") is False else "independent review availability")
+    return None,failure,False
+
 def answer(db,user,grant,body,params,ensure_schema,call=None):
     call=call or _call
     if not has(grant,"view_intelligence"):raise HTTPException(403,"Active officer access required")
@@ -167,7 +231,7 @@ def answer(db,user,grant,body,params,ensure_schema,call=None):
         raise HTTPException(503,"Institutional model processing is disabled; administrator approval required")
     if "INTERNAL" in chosen and not internal.enabled():
         raise HTTPException(503,"Internal model processing is disabled; administrator approval required")
-    key,model,base=_credentials();creds=(key,model,base)
+    key,model,base=_credentials(public_only=chosen==("WEB",));creds=(key,model,base)
     statuses={x:"NOT_SELECTED" for x in ("WEB","DOCUMENTS","INTERNAL")}
     sources=[];module_status={};warnings=[]
     # Do permission-sensitive retrieval before invoking external public search.
@@ -205,11 +269,11 @@ def answer(db,user,grant,body,params,ensure_schema,call=None):
         for module,details in module_status.items():
             if details["status"]!="AVAILABLE":warnings.append(module+": "+details["status"])
     if "WEB" in chosen:
-        result=web.research(pub,key,model,base,governance.today().isoformat())
-        rows=[s for row in result.get("sources",[]) if (s:=web_source(row))]
-        sources.extend(rows[:12])
-        statuses["WEB"]=str(result.get("status","UNAVAILABLE"))
-        if not rows:warnings.append("No readable public sources; no private source was substituted.")
+        public_creds=_credentials(public_only=True)
+        result=public_evidence(pub,*public_creds,governance.today().isoformat())
+        sources.extend(result["sources"])
+        statuses["WEB"]=result["status"]
+        warnings.extend(result["warnings"])
     # Bound each source group separately and use IDs generated by the server.
     bounded=[]
     for group in chosen:
@@ -232,10 +296,9 @@ def answer(db,user,grant,body,params,ensure_schema,call=None):
     if not bounded:return release(dict(envelope,status="NO_EVIDENCE"))
     if not key:return release(dict(envelope,status="MODEL_NOT_CONFIGURED"))
     packet={"question":q,"source_status":statuses,"historical":historical,"sources":bounded,"limitations":warnings}
-    raw=call(ANSWER_SYSTEM,packet,ANSWER_SCHEMA,"dania_unified_answer",creds)
-    validated=validate_answer(raw,bounded)
-    if validated is None:return release(dict(envelope,status="EVIDENCE_ONLY",limitations=warnings+["Reasoning output failed citation validation; review retrieved evidence instead."]))
-    audit=call(AUDIT_SYSTEM,{"question":q,"answer":validated,**{k:v for k,v in packet.items() if k!="question"}},AUDIT_SCHEMA,"dania_unified_review",creds)
-    if not isinstance(audit,dict) or audit.get("supported") is not True:
-        return release(dict(envelope,status="EVIDENCE_ONLY",limitations=warnings+["Separate model support review did not pass; no unverified findings returned."]))
+    validated,failure,repaired=synthesize(packet,bounded,call,creds)
+    if validated is None:
+        return release(dict(envelope,status="EVIDENCE_ONLY",limitations=warnings+[
+            "Synthesis did not pass "+failure+" after one bounded repair attempt; no unverified findings returned."]))
+    if repaired:warnings.append("Answer revised once and passed independent support verification.")
     return release(dict(envelope,status="COMPLETE",findings=validated["findings"],limitations=warnings+validated["limitations"]))

@@ -451,3 +451,53 @@ def test_internal_read_only_adapter_all_modules_and_scope(monkeypatch):
     before=len(calls)
     with pytest.raises(HTTPException) as err:internal.collect(local,"Candidate A","synthetic-session",transport=transport)
     assert err.value.status_code==403 and len(calls)==before+2
+
+
+def test_public_model_configuration_parity_without_private_fallback(monkeypatch):
+    monkeypatch.delenv("OPENAI_DANIA_MODEL",raising=False)
+    monkeypatch.setenv("OPENAI_AI5_MODEL","public-existing")
+    monkeypatch.setenv("OPENAI_MODEL","private-existing")
+    assert orchestrator._credentials(public_only=True)[1]=="public-existing"
+    assert orchestrator._credentials()[1]=="private-existing"
+    monkeypatch.setenv("OPENAI_DANIA_MODEL","dania-explicit")
+    assert orchestrator._credentials(public_only=True)[1]=="dania-explicit"
+    assert orchestrator._credentials()[1]=="dania-explicit"
+
+
+def test_public_evidence_bounded_rescue_and_read_diagnostics(monkeypatch):
+    attempts=[]
+    failed={"url":"https://example.invalid/blocked","read_status":"INACCESSIBLE","reason":"HTTP 403","excerpt":""}
+    monkeypatch.setattr(orchestrator.web,"research",lambda *a:{"status":"NO_READABLE_PAGES","sources":[failed]})
+    monkeypatch.setattr(orchestrator.web,"safe_url",lambda url:True)
+    def rescue(question,missing,key,model,base,as_of,known):
+        attempts.append((question,missing,known))
+        return {"sources":[{"url":"https://example.invalid/read","read_status":"READ","excerpt":"actual source text"}]}
+    monkeypatch.setattr(orchestrator.web,"fill_answer_gaps",rescue)
+    out=orchestrator.public_evidence("Public question","k","m","b","2026-12-03")
+    assert out["status"]=="READ_SOURCES_AVAILABLE" and len(out["sources"])==1
+    assert len(attempts)==1 and attempts[0][2]=={failed["url"]}
+    monkeypatch.setattr(orchestrator.web,"fill_answer_gaps",lambda *a:{"sources":[]})
+    out=orchestrator.public_evidence("Public question","k","m","b","2026-12-03")
+    assert not out["sources"] and out["status"]=="NO_READABLE_PAGES"
+    assert any("HTTP 403 (1)" in x for x in out["warnings"])
+
+
+def test_synthesis_repair_requires_independent_review_again():
+    source={"id":"W1","group":"WEB","excerpt":"A directly supported statement."}
+    packet={"question":"Explain","sources":[source]}
+    good={"findings":[{"group":"WEB","text":"A directly supported statement.","evidence":[{"id":"W1","quote":"directly supported statement"}]}],"limitations":[]}
+    calls=[]
+    def model(system,payload,schema,name,credentials):
+        calls.append(name)
+        if name=="dania_unified_review":return {"supported":calls.count(name)==2,"reason":"fixture"}
+        if calls.count(name)==2:assert "repair_instruction" in payload
+        return good
+    result,failure,repaired=orchestrator.synthesize(packet,[source],model,("k","m","b"))
+    assert result and not failure and repaired
+    assert calls==["dania_unified_answer","dania_unified_review"]*2
+    def reject(system,payload,schema,name,credentials):
+        return good if name=="dania_unified_answer" else {"supported":False,"reason":"fixture"}
+    result,failure,repaired=orchestrator.synthesize(packet,[source],reject,("k","m","b"))
+    assert result is None and failure=="independent support review" and not repaired
+    result,failure,repaired=orchestrator.synthesize(packet,[source],lambda *a:None,("k","m","b"))
+    assert result is None and failure=="answer model availability"

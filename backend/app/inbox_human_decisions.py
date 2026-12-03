@@ -104,6 +104,10 @@ def save_officer_decision(campaign_id: int, result_id: int, body: OfficerDecisio
     assessment = _latest_assessment(db, campaign_id, result_id)
     if assessment is None or assessment.id != body.expected_assessment_id:
         raise HTTPException(409, "AI assessment changed; refresh before submitting")
+    if (str(assessment.model_version or "").upper() in ("PRISM_PENDING_OPENAI", "PRISM_OPENAI_TOPIC_CLASSIFIER")
+            or str(assessment.relevance_label or "").upper() in ("", "UNASSESSED")
+            or not (source.text_content or source.canonical_url)):
+        raise HTTPException(422, "A completed AI assessment and saved source trace are required")
     digest = source_integrity_digest(source)
     if digest != body.expected_source_digest:
         raise HTTPException(409, "Original evidence changed; refresh before submitting")

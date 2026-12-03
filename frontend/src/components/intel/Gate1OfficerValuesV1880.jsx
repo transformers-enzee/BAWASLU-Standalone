@@ -438,7 +438,7 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
       correction_basis:basis||'',
     };
   }
-  function stagePanel(){
+  async function stagePanel(){
     if(!drawerDraft||!drawerPanel)return;
     const d=drawerDraft,fields=PANEL_FIELDS[drawerPanel],patches=[],finalValues={};
     const add=(field,value,meta={})=>{
@@ -541,25 +541,40 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
         fieldReason:'Officer updated evidence status after reviewing the available source.'});
       else finalValues.verification_gaps=rawSaved('verification_gaps');
     }
-    const removesStaged=fields.some(key=>pendingDraft[key]&&
-      Object.prototype.hasOwnProperty.call(finalValues,key)&&
-      comparable(finalValues[key])===comparable(rawSaved(key)));
-    if(!patches.length&&!removesStaged){
+    if(!patches.length){
       setDrawerPanel('');setDrawerDraft(null);setDrawerInitial('');setError('');
-      onPendingChange?.(Object.keys(pendingDraft).length>0);
       return;
     }
-    const next={...pendingDraft};
-    for(const key of fields){
-      if(!Object.prototype.hasOwnProperty.call(finalValues,key))continue;
-      const replacement=patches.find(p=>p.field===key);
-      if(comparable(finalValues[key])===comparable(rawSaved(key)))delete next[key];
-      else if(replacement)next[key]=replacement;
+    if(!canEditBase||savingDraft||!view?.can_edit||view.stale){
+      setError(T('This record cannot be edited right now. Refresh and try again.','Catatan ini tidak dapat diubah saat ini. Muat ulang dan coba lagi.'));
+      return;
     }
-    for(const patch of patches)next[patch.field]=patch;
-    setPendingDraft(next);
-    setDrawerPanel('');setDrawerDraft(null);setDrawerInitial('');setError('');
-    onPendingChange?.(Object.keys(next).length>0);
+    setSavingDraft(true);setError('');setNotice('');
+    try{
+      const result=await base44.inboxHumanReview.saveFullReview(campaignId,detail.result_id,{
+        fields:patches,
+        expected_revision:view.revision,
+        expected_relevance_revision:detail.relevance_revision,
+        expected_assessment_id:detail.assessment_id,
+        expected_source_digest:detail.source_integrity_digest,
+        reason:'Officer saved '+patches.length+' field correction(s) from '+drawerTitle+'.',
+      });
+      setPendingDraft({});
+      setDrawerPanel('');setDrawerDraft(null);setDrawerInitial('');
+      await reload();
+      setNotice(result.secondary_review_required?
+        T('Changes saved. Significant changes are awaiting independent review; original values remain protected.',
+          'Perubahan tersimpan. Perubahan penting menunggu pemeriksaan independen; nilai asli tetap terlindungi.'):
+        T('Changes saved successfully. Original provider and AI values remain protected.',
+          'Perubahan berhasil disimpan. Nilai asli penyedia dan AI tetap terlindungi.'));
+      onPendingChange?.(false);
+      onSaved?.(false);
+    }catch(e){
+      setError(e.message||T('Unable to save this panel. Your changes are still available; refresh and try again if needed.',
+        'Tidak dapat menyimpan panel ini. Perubahan Anda masih tersedia; muat ulang dan coba lagi jika diperlukan.'));
+    }finally{
+      setSavingDraft(false);
+    }
   }
   async function saveStaged(next=false){
     const fields=Object.values(pendingDraft);
@@ -812,25 +827,11 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
           </div>
         </div>
       </details>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3" data-testid="gate1-page-draft-actions">
-        <div className="text-xs text-slate-500">
-          {pendingCount>0?T(pendingCount+' field changes staged. Save to persist them.',''+pendingCount+' perubahan bidang disiapkan. Simpan untuk menerapkannya.'):
-            T('No unsaved field changes.','Tidak ada perubahan bidang yang belum disimpan.')}
-        </div>
-        <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className="intel-ghost text-xs disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200"
-            disabled={!pendingCount||savingDraft||!canEditBase} onClick={()=>saveStaged(false)}
-            data-testid="gate1-save-draft">{savingDraft?T('Saving…','Menyimpan…'):T('Save Draft','Simpan Draf')}</button>
-          <button type="button" className="rounded-lg bg-[#801b24] px-4 py-2 text-xs font-semibold text-white disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200"
-            disabled={!pendingCount||savingDraft||!canEditBase} onClick={()=>saveStaged(true)}
-            data-testid="gate1-save-and-next">{T('Save & Next','Simpan & Berikutnya')}</button>
-        </div>
-      </div>
       {!canEditBase&&<p className="text-xs text-slate-600">{detail?.reason_if_not_actionable||
         T('Read-only review; field editing is not enabled for this record.','Tampilan hanya-baca; edit bidang tidak diaktifkan.')}</p>}
     </>}
     <Gate1RightDrawer open={Boolean(drawerPanel)} title={T(drawerTitle,drawerTitle)}
-      description={drawerPanel==='relevance'?'':T('Review the current value, compare it with the preserved original, then stage your correction.','Periksa nilai saat ini, bandingkan dengan nilai asli yang dipertahankan, lalu siapkan koreksi.')}
+      description={drawerPanel==='relevance'?'':T('Review the current value, compare it with the preserved original, then save your correction directly from this panel.','Periksa nilai saat ini, bandingkan dengan nilai asli yang dipertahankan, lalu simpan koreksi langsung dari panel ini.')}
       widthClass={['relevance','information_type','jurisdiction','narrative','evidence'].includes(drawerPanel)?'max-w-[600px]':'max-w-[620px]'}
       onClose={closeDrawer} onSave={stagePanel}
       saveDisabled={!drawerDraft||!canEditBase||
@@ -840,7 +841,14 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
         (drawerPanel==='information_type'&&(!INFO_TYPES.some(item=>item[0]===String(drawerDraft.values.information_type||''))||
           !drawerDraft.basis||String(drawerDraft.auditNote||'').trim().length<10||
           !urlOkay(drawerDraft.supportingReference||'')))}
-      saveLabel={T('OK','OK')}>
+      saveLabel={savingDraft?T('Saving…','Menyimpan…'):T('Save changes','Simpan perubahan')}
+      saveDisabled={savingDraft||!drawerDraft||!canEditBase||
+        (drawerPanel==='relevance'&&(!OPTIONS.relevance.includes(String(drawerDraft.values.relevance||''))||
+          !drawerDraft.basis||String(drawerDraft.justification||'').trim().length<10||
+          !urlOkay(drawerDraft.supportingReference||'')))||
+        (drawerPanel==='information_type'&&(!INFO_TYPES.some(item=>item[0]===String(drawerDraft.values.information_type||''))||
+          !drawerDraft.basis||String(drawerDraft.auditNote||'').trim().length<10||
+          !urlOkay(drawerDraft.supportingReference||'')))}>
       {drawerDraft&&<div className="space-y-4 text-sm">
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2"
           data-testid="gate1-relevance-case-content">

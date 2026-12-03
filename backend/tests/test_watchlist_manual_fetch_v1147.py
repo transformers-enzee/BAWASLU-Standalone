@@ -395,3 +395,43 @@ def test_account_collection_never_relabels_explicit_other_platform(monkeypatch):
     assert receipt['attribution_reasons']=={'SOURCE_PLATFORM_CONFLICT':1}
     assert db.query(WatchlistAccountEvidence).count()==0
     db.close()
+
+
+def test_terminal_attribution_gap_allows_only_explicit_fresh_check(monkeypatch):
+    from datetime import datetime,timedelta
+    from app.watchlist_auto import restart_for,status_for
+    monkeypatch.setenv('SOCIALCRAWL_API_KEY','offline-test-only')
+    monkeypatch.setenv('BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET','20')
+    db=SessionLocal();actor,watch,campaign,account=setup(db)
+    state=db.get(WatchlistAccountSync,account.id)
+    state.last_post_id='retained-checkpoint';db.commit()
+    response=envelope('wrong_author')
+    post=response['data']['results'][0]['posts']
+    post['pagination']={'has_more':False,'stopped_at':'known_id'}
+    first=sync_account(account.id,client=lambda _:response,manual=True)
+    assert first['status']=='PARTIAL' and first['new_posts']==0
+    db.expire_all();state=db.get(WatchlistAccountSync,account.id)
+    state.last_checked_at=datetime.utcnow()-timedelta(minutes=20);db.commit()
+    plan=restart_for(db,account,state);assert plan
+    old_id=plan['run_id'];old=db.get(SocialListeningRun,old_id);old_meta=old.query_json
+    assert status_for(db,watch.id,actor=actor)['accounts'][0]['restart_run_id']==str(old_id)
+    base={'account_id':str(account.id),'recovery_run_id':str(old_id),'confirmed':True}
+    try:registry_action(db,actor,'requestAccountFetch',base,str(watch.id))
+    except ValueError:pass
+    else:assert False,'Fresh check requires explicit approval'
+    queued=registry_action(db,actor,'requestAccountFetch',{**base,'restart_after_review':True},str(watch.id))
+    assert queued['status']=='QUEUED' and queued['max_credits_estimate']==2
+    calls=[]
+    def fresh(payload):
+        calls.append(payload)
+        good=envelope();good['data']['results'][0]['posts']['pagination']={'has_more':False,'stopped_at':'known_id'}
+        return good
+    outcome=sync_account(account.id,client=fresh,manual=True,recovery_run_id=old_id,dispatch_context=queued['dispatch_context'])
+    assert outcome['status']=='COMPLETED' and outcome['new_posts']==1
+    assert calls[0]['items'][0]['stop_at_id']=='retained-checkpoint'
+    db.expire_all();assert db.get(SocialListeningRun,old_id).query_json==old_meta
+    assert db.get(SocialListeningRun,old_id).status=='PARTIAL'
+    assert db.query(WatchlistAccountEvidence).count()==1
+    assert sync_account(account.id,client=fresh,manual=True,recovery_run_id=old_id,dispatch_context=queued['dispatch_context'])['status']=='SKIPPED'
+    assert len(calls)==1
+    db.close()

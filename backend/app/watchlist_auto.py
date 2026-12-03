@@ -174,6 +174,37 @@ def continuation_for(db,account,state,campaign_id=None):
                            state.last_post_id,campaign_id,profile_url=account.url)
     return {**plan,'run_id':run.id} if plan else None
 
+def restart_for(db,account,state,campaign_id=None):
+    """Explicit fresh check after a settled terminal attribution gap.
+    Keep the previous receipt and checkpoint; never restart uncertain spend.
+    """
+    if not state or state.state!='RECOVERY_REQUIRED' or campaign_id is not None:return None
+    p,h=identity(account)
+    if not h or continuation_for(db,account,state,campaign_id):return None
+    run=db.query(SocialListeningRun).filter(
+        SocialListeningRun.executed_by=='watchlist-auto',
+        SocialListeningRun.query_json.contains('"account_id": '+str(account.id)+',')
+    ).order_by(SocialListeningRun.id.desc()).first()
+    if not run or run.status!='PARTIAL' or run.credits_used is None:return None
+    try:query=json.loads(run.query_json or '{}')
+    except (TypeError,ValueError):return None
+    if not isinstance(query,dict):return None
+    if (str(query.get('account_id'))!=str(account.id) or str(query.get('watchlist_id'))!=str(account.watchlist_id)
+        or query.get('platform')!=p or query.get('handle')!=h or query.get('campaign_id') is not None
+        or query.get('province')!=(account.province or '') or query.get('regency_city')!=(account.regency_city or '')):return None
+    progress=query.get('watchlist_collection_progress')
+    if not isinstance(progress,dict):return None
+    if (progress.get('provider_outcome_uncertain') or progress.get('requires_recovery') is not True
+        or progress.get('coverage_status')!='UNKNOWN' or progress.get('next_cursor')
+        or progress.get('stopped_at') not in ('known_id','end','since')
+        or progress.get('previous_checkpoint','')!=(state.last_post_id or '')
+        or progress.get('attribution_gap') is not True):return None
+    return {'run_id':run.id,'mode':'RESTART_TERMINAL_GAP'}
+
+def recovery_plan_for(db,account,state,campaign_id=None):
+    plan=continuation_for(db,account,state,campaign_id)
+    return {**plan,'mode':'CONTINUE'} if plan else restart_for(db,account,state,campaign_id)
+
 def collection_receipt(db,account,watch):
     """Latest scoped receipt, with no raw provider payload or cursor exposed."""
     platform,handle=identity(account)
@@ -224,6 +255,8 @@ def status_for(db,watchlist_id,actor=None):
         'official_account_verified':False,
         'continuation_run_id':str(plan['run_id']) if (plan:=continuation_for(db,a,rows.get(a.id))) else None,
         'continuation_estimated_credits':1 if plan else None,
+        'restart_run_id':str(restart['run_id']) if (restart:=restart_for(db,a,rows.get(a.id))) else None,
+        'restart_estimated_credits':2 if restart else None,
         'identity_status':'REGISTERED_PROFILE_URL_MATCH' if all(identity(a)) else 'PROFILE_URL_HANDLE_MISMATCH_OR_UNSUPPORTED',
         'state':rows[a.id].state if a.id in rows else 'PENDING',
         'last_checked_at':rows[a.id].last_checked_at.isoformat() if a.id in rows and rows[a.id].last_checked_at else None,
@@ -310,8 +343,10 @@ def _claim(db,account_id,manual=False,recovery_run_id=None,campaign_id=None,disp
     if not manual and row.last_checked_at and row.last_checked_at+timedelta(minutes=interval)>now:
         db.rollback();return False
     if recovery_run_id is not None:
-        plan=continuation_for(db,account,row,campaign_id)
+        plan=recovery_plan_for(db,account,row,campaign_id)
         if not manual or not plan or str(plan['run_id'])!=str(recovery_run_id):db.rollback();return False
+        if plan['mode']=='RESTART_TERMINAL_GAP' and (dispatch_context is None or row.last_checked_at and row.last_checked_at>now-timedelta(minutes=15)):
+            db.rollback();return False
     elif blocked_collection_reason(row.state):db.rollback();return False
     if row.state in ('UNSUPPORTED','NEEDS_HANDLE'):
         db.rollback();return False
@@ -344,11 +379,13 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
     db=SessionLocal()
     try:
         # Read plan before atomic claim; claim rechecks the exact run under lock.
-        recovery=None
+        recovery=None;restart=None
         if recovery_run_id is not None:
             account=db.get(SourceAccount,account_id)
-            recovery=continuation_for(db,account,db.get(WatchlistAccountSync,account_id),campaign_id) if account else None
-            if not recovery or str(recovery['run_id'])!=str(recovery_run_id):return {'status':'SKIPPED'}
+            plan=recovery_plan_for(db,account,db.get(WatchlistAccountSync,account_id),campaign_id) if account else None
+            if not plan or str(plan['run_id'])!=str(recovery_run_id):return {'status':'SKIPPED'}
+            if plan['mode']=='CONTINUE':recovery=plan
+            else:restart=plan
         if not _claim(db,account_id,manual=manual,recovery_run_id=recovery_run_id,campaign_id=campaign_id,dispatch_context=dispatch_context,approved_only=approved_only):return {'status':'SKIPPED'}
         account=db.get(SourceAccount,account_id)
         watch=db.get(WatchlistItem,account.watchlist_id)
@@ -375,7 +412,8 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             db.commit();return {'status':'BLOCKED','reason':state.last_error,'credits_used':0}
         query={'watchlist_id':watch.id,'account_id':account.id,'platform':platform,
                'handle':handle,'province':account.province or '','regency_city':account.regency_city or '',
-               'campaign_id':campaign_id,'manual':bool(manual),'continuation_of':recovery_run_id,
+               'campaign_id':campaign_id,'manual':bool(manual),'continuation_of':recovery_run_id if recovery else None,
+               'restart_of':recovery_run_id if restart else None,
                'authorized_actor_id':dispatch_context['actor_id'] if dispatch_context else None}
         run=SocialListeningRun(query_json=json.dumps(query),executed_by='watchlist-auto',
                                status='RUNNING')
@@ -552,7 +590,8 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
                 if not last_post and mapped['provider_result_id'] and not (isinstance(flags,dict) and flags.get('pinned') is True):
                     last_post=mapped['provider_result_id']
             # Persist recovery metadata alongside the original scoped run.
-            attribution_gap=bool(skipped_attribution or (recovery and recovery.get('attribution_gap')))
+            # A fresh empty response cannot resolve the previous attribution gap.
+            attribution_gap=bool(skipped_attribution or (recovery and recovery.get('attribution_gap')) or (restart and coverage=='COMPLETE' and not last_post))
             if attribution_gap and coverage=='COMPLETE':coverage='UNKNOWN'
             progress=coverage_record(post_block,last_known,last_post)
             progress.update(coverage_status=coverage,requires_recovery=coverage!='COMPLETE',attribution_gap=attribution_gap,identity_conflict_occurrences=identity_conflicts,returned_items=len(items),skipped_attribution=skipped_attribution,attribution_reasons=dict(reasons),author_field_diagnostics=dict(author_fields),verified_profile_id=profile_id,seen_cursors=recovery['seen_cursors'] if recovery else [])
@@ -591,10 +630,10 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
                 # A received but invalid response, mapping failure or failed commit
                 # may already have consumed credits. Hold instead of retrying.
                 uncertain=provider_attempted
-                row.state='OUTCOME_UNCERTAIN' if uncertain or recovery else ('UNSUPPORTED' if fatal else 'ERROR')
+                row.state='OUTCOME_UNCERTAIN' if uncertain else 'RECOVERY_REQUIRED' if recovery or restart else ('UNSUPPORTED' if fatal else 'ERROR')
                 row.started_at=None
                 row.last_checked_at=now
-                row.next_check_at=None if fatal or uncertain or recovery else now+timedelta(minutes=30)
+                row.next_check_at=None if fatal or uncertain or recovery or restart else now+timedelta(minutes=30)
                 row.last_error=str(exc)[:350]
             db.add(SocialListeningProviderUsage(provider='SOCIALCRAWL',
                 endpoint=recovery['endpoint'] if recovery else '/v1/prism/profiles?include=posts',credits_used=credits,
@@ -602,7 +641,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             failed=db.get(SocialListeningRun,run.id)
             if failed:
                 failed.status='FAILED';failed.error_text=str(exc)[:350];failed.credits_used=credits
-                failed.query_json=json.dumps({**query,'request_key':request_key if provider_attempted else None,'watchlist_collection_progress':{'coverage_status':'UNKNOWN','provider_outcome_uncertain':bool(provider_attempted),'response_received':response_received,'requires_recovery':bool(recovery or provider_attempted)}})
+                failed.query_json=json.dumps({**query,'request_key':request_key if provider_attempted else None,'watchlist_collection_progress':{'coverage_status':'UNKNOWN','provider_outcome_uncertain':bool(provider_attempted),'response_received':response_received,'requires_recovery':bool(recovery or restart or provider_attempted)}})
             db.commit()
             LOG.exception('Watchlist account sync failed for account id %s',account_id)
             return {'status':'ERROR','error':str(exc)[:350]}

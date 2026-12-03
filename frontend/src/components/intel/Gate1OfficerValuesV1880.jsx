@@ -183,9 +183,20 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
   const canCompleteImportantSource=(key)=>!!(view?.can_complete_missing&&taskKeys.has(key)&&
     (view?.completable_fields||[]).includes(key)&&
     !present(original(key))&&!present(current(key)));
+  const QA_AUDIT_EDITABLE_FIELDS=new Set([
+    'relevance','information_type',
+    'incident_jurisdiction','geographic_context',
+    'topic_labels','narrative','public_concerns',
+    'evidence_quality','verification_gaps',
+  ]);
   const canEdit=(key)=>{
     if(!canEditBase)return false;
     if((key==='relevance'||key==='sentiment')&&!detail?.can_correct_relevance)return false;
+    // The server's can_edit flag is the authoritative QA permission decision.
+    // Keep the grouped controls aligned with the explicitly permitted QA
+    // assessment fields even if an older projection omits assessment_fields.
+    if(String(campaignId)==='9'&&view?.qa_audit_only&&view?.can_edit&&
+       QA_AUDIT_EDITABLE_FIELDS.has(key))return true;
     if((view?.assessment_fields||[]).includes(key))return true;
     // Source/provider and technical fields are inspection-only unless the officer
     // deliberately opens the advanced exception path.

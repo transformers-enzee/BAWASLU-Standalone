@@ -33,3 +33,36 @@ test('read-only officer sees no upload and mobile remains readable',async({page}
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
  await page.screenshot({path:'dania-test-results/knowledge-mobile.png',fullPage:true});
 });
+
+test('review approval enables institutional question with real citation references in embedded UI',async({page})=>{
+ const version='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';let approved=false;let asks=[];
+ const record={id:'doc',version_id:version,title:'Synthetic guidance',issuer:'Synthetic office',document_type:'GUIDANCE',version_label:'v1',scope:'NATIONAL',pages:1,readable_pages:1,indexed_chunks:1,filename:'synthetic.pdf',classification:'INTERNAL'};
+ await page.route('**/api/dania-knowledge/**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path.endsWith('/documents'))return route.fulfill({json:{documents:[{...record,can_review:true,review_status:approved?'APPROVED':'PENDING_REVIEW',ai_processing_allowed:approved,authority_rank:approved?2:null}],assistant_ready:true,can_upload:false,has_more:false}});
+  if(path.endsWith('/capabilities'))return route.fulfill({json:{unified_enabled:true,document_processing_allowed:true,internal_processing_allowed:false,model_configured:true}});
+  if(path.endsWith('/review')){const body=route.request().postDataJSON();expect(body.decision).toBe('APPROVE');expect(body.ai_processing_allowed).toBe(true);approved=true;return route.fulfill({json:{review_status:'APPROVED'}})}
+  if(path.endsWith('/ask')){asks.push(route.request().postDataJSON());return route.fulfill({json:{status:'COMPLETE',selected_sources:['DOCUMENTS'],source_status:{WEB:'NOT_SELECTED',DOCUMENTS:'AVAILABLE',INTERNAL:'NOT_SELECTED'},findings:[{group:'DOCUMENTS',text:'Synthetic institutional answer',evidence:[{id:'D1',quote:'Synthetic exact evidence'}]}],limitations:[],sources:[{id:'D1',group:'DOCUMENTS',title:record.title,version:'v1',version_id:version,publisher:record.issuer,locator:'Page 1',excerpt:'Synthetic exact evidence',status:'APPROVED'}]}})}
+  return route.fulfill({status:404,json:{detail:'Unexpected route'}})
+ });
+ await page.goto(fixture);
+ await page.getByRole('button',{name:'Review document'}).click();
+ await page.getByLabel('Reviewer-assigned authority priority (1 highest)').selectOption('2');
+ await page.getByLabel(/Explicitly authorize this version/).check();
+ await page.getByLabel('Review reason').fill('Synthetic review verified original');
+ await page.getByRole('button',{name:'Record review decision'}).click();
+ await expect(page.getByText('APPROVED · AI processing allowed')).toBeVisible();
+ await page.getByLabel('Select for AI').check();
+ await page.getByRole('button',{name:/BAWASLU Knowledge Assistant/}).click();
+ await expect(page.getByLabel('Answer sources')).toHaveValue('DOCUMENTS_ONLY');
+ await page.getByLabel('Ask a question').fill('Summarize the selected document');
+ await page.getByRole('button',{name:'Ask DANIA AI across selected sources'}).click();
+ await expect(page.getByText('Synthetic institutional answer')).toBeVisible();
+ await expect(page.getByText('[D1] Synthetic guidance · Page 1')).toBeVisible();
+ expect(asks[0].version_ids).toEqual([version]);expect(asks[0].source_mode).toBe('DOCUMENTS_ONLY');
+ await page.getByLabel('Answer sources').selectOption('WEB_ONLY');
+ await expect(page.getByText('Synthetic institutional answer')).toHaveCount(0);
+ await page.getByLabel('Ask a question').fill('General question');
+ await page.getByRole('button',{name:'Ask DANIA AI across selected sources'}).click();
+ expect(asks[1].version_ids).toEqual([]);
+});

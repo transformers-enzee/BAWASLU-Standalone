@@ -14,7 +14,7 @@ from pypdf import PdfWriter
 from app.db import Base,get_db
 from app.models import User,AccessGrant,SessionToken
 from app.dania.persistence import DANIASavedChat
-from app.dania.knowledge import ingestion,api,storage
+from app.dania.knowledge import ingestion,api,storage,governance,orchestrator,internal
 import hashlib
 import httpx
 from docx import Document
@@ -75,12 +75,16 @@ def pg(monkeypatch):
         conn.commit()
         conn.connection.driver_connection.execute(migration.with_name('202612030002_dania_knowledge_storage.sql').read_text(),prepare=False)
         conn.commit()
+        conn.connection.driver_connection.execute(migration.with_name('202612030003_dania_knowledge_governance.sql').read_text(),prepare=False)
+        conn.commit()
     with Session(eng) as db:
         for name,role,scope,province,permissions in [
           ("national","National Administrator","Nationwide","",{"view_intelligence":True,"upload_evidence":True,"add_intelligence":True,"human_validation":True}),
           ("west","Provincial Analyst","Province","Jawa Barat",{"view_intelligence":True,"upload_evidence":True,"add_intelligence":True}),
           ("east","Provincial Administrator","Province","Jawa Timur",{"view_intelligence":True,"upload_evidence":True,"add_intelligence":True,"human_validation":True}),
-          ("viewer","Viewer","Nationwide","",{"view_intelligence":True})]:
+          ("viewer","Viewer","Nationwide","",{"view_intelligence":True}),
+          ("westreview","Provincial Administrator","Province","Jawa Barat",{"view_intelligence":True,"human_validation":True}),
+          ("westreader","Viewer","Province","Jawa Barat",{"view_intelligence":True})]:
             user=User(email=name+"@example.invalid",full_name=name,password_hash="unused")
             db.add(user);db.flush()
             db.add(SessionToken(token="synthetic-"+name,user_id=user.id))
@@ -99,7 +103,7 @@ def pg(monkeypatch):
     finally:
         client.close();app.dependency_overrides.pop(get_db,None);eng.dispose()
 
-def test_real_migration_upload_search_download_scope_and_rls(pg):
+def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     eng,client,store=pg
     def auth(who):return {"Authorization":"Bearer synthetic-"+who}
     base="/api/dania-knowledge"
@@ -137,11 +141,12 @@ def test_real_migration_upload_search_download_scope_and_rls(pg):
     with eng.begin() as conn:
         conn.execute(text("UPDATE public.dania_knowledge_versions SET storage_path=NULL,content_bytes=:raw WHERE id=:id"),{"raw":result.content,"id":vid})
     assert client.get(base+"/versions/"+vid+"/download",headers=auth("west")).content==result.content
+    versions=[vid]
     for name,raw in sample_files():
         created=client.post(base+"/upload",headers=auth("west"),data=fields,files={"file":(name,raw,"application/octet-stream")})
         assert created.status_code==201,created.text
         data=created.json();assert data["storage_backend"]=="PRIVATE_BUCKET" and not data["ai_processing_allowed"]
-        v=data["version_id"]
+        v=data["version_id"];versions.append(v)
         assert client.get(base+"/versions/"+v+"/download",headers=auth("east")).status_code==404
         assert client.get(base+"/versions/"+v+"/download",headers=auth("west")).content==raw
         assert client.get(base+"/documents?q=referencekey",headers=auth("west")).status_code==200
@@ -151,6 +156,123 @@ def test_real_migration_upload_search_download_scope_and_rls(pg):
     with eng.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM public.dania_knowledge_versions")).scalar()==4
     assert client.post(base+"/chat",headers=auth("west"),json={"question":"test"}).status_code==404
+    monkeypatch.setenv("BAWASLU_DANIA_UNIFIED_ENABLED","true")
+    monkeypatch.setenv("DANIA_KNOWLEDGE_MODEL_PROCESSING_ALLOWED","true")
+    monkeypatch.setenv("DANIA_INTERNAL_MODEL_PROCESSING_ALLOWED","true")
+    monkeypatch.setenv("OPENAI_API_KEY","synthetic-not-real")
+    model_calls=[];web_calls=[];internal_calls=[]
+    def synthetic_model(system,packet,schema,name,credentials):
+        model_calls.append((name,packet))
+        if name=="dania_unified_review":return {"supported":True,"reason":"Synthetic fixture"}
+        sources=packet["sources"];findings=[]
+        for group in dict.fromkeys(s["group"] for s in sources):
+            src=next(s for s in sources if s["group"]==group)
+            findings.append({"group":group,"text":src["excerpt"],"evidence":[{"id":src["id"],"quote":src["excerpt"][:100]}]})
+        if len(findings)>1:
+            findings.append({"group":"COMPARISON","text":"The supplied synthetic records are different source groups.","evidence":[f["evidence"][0] for f in findings]})
+        return {"findings":findings,"limitations":[]}
+    monkeypatch.setattr(orchestrator,"_call",synthetic_model)
+    def fake_web(q,*args):
+        web_calls.append(q)
+        return {"status":"READ_SOURCES_AVAILABLE","sources":[{"title":"Public fixture","url":"https://example.invalid/public","read_status":"READ","excerpt":"Public synthetic research reference."}]}
+    monkeypatch.setattr(orchestrator.web,"research",fake_web)
+    monkeypatch.setattr(orchestrator.web,"safe_url",lambda url:url.startswith("https://example.invalid/"))
+    def fake_internal(grant,q,token):
+        internal_calls.append((grant["email"],q,token))
+        return [{"group":"INTERNAL","module":"ACTION_DESK","record_id":"7","title":"Synthetic case","excerpt":"The authorized synthetic case is open.","date":"2026-12-01","locator":"Action Desk · record 7","status":"OPEN","url":""}],{"ACTION_DESK":{"status":"AVAILABLE","selected":1,"sampled":1}}
+    monkeypatch.setattr(internal,"collect",fake_internal)
+    monkeypatch.setattr(internal,"verify",lambda *args:None)
+    def ask(who,question,mode="DOCUMENTS_ONLY",**kwargs):
+        return client.post(base+"/ask",headers=auth(who),json={"question":question,"source_mode":mode,**kwargs})
+    def review(who,v,decision="APPROVE",consent=True,**kwargs):
+        return client.post(base+"/versions/"+v+"/review",headers=auth(who),json={"decision":decision,"note":"Synthetic reviewer verified original and applicability","authority_rank":2,"ai_processing_allowed":consent,"effective_date":"2026-01-01",**kwargs})
+    assert ask("west","uniquekeyword").json()["status"]=="NO_EVIDENCE"
+    assert not model_calls
+    assert ask("west","summarize",version_ids=[vid]).status_code==403
+    assert review("west",vid).status_code==403
+    assert review("east",vid).status_code==404
+    assert review("viewer",vid).status_code==403
+    assert review("westreview",vid).status_code==200
+    assert review("westreview",vid).status_code==409
+    assert client.get(base+"/versions/"+vid+"/audit",headers=auth("westreview")).status_code==200
+    assert client.get(base+"/versions/"+vid+"/audit",headers=auth("east")).status_code==404
+    assert client.get(base+"/versions/"+vid+"/audit",headers=auth("westreader")).status_code==404
+    for v in versions[1:]:
+        assert review("westreview",v).status_code==200
+    assert len(client.get(base+"/documents",headers=auth("westreader")).json()["documents"])==4
+    assert client.get(base+"/documents",headers=auth("east")).json()["documents"]==[]
+    reply=ask("westreader","uniquekeyword")
+    assert reply.status_code==200,reply.text
+    data=reply.json()
+    assert data["status"]=="COMPLETE" and data["selected_sources"]==["DOCUMENTS"]
+    assert data["findings"][0]["evidence"][0]["id"].startswith("D")
+    assert data["sources"][0]["version_id"]==vid and data["sources"][0]["locator"]=="Page 1"
+    assert not web_calls and not internal_calls
+    assert ask("east","summarize",version_ids=[vid]).status_code==403
+    result=ask("westreader","Compare the selected institutional documents",version_ids=versions)
+    assert result.status_code==200,result.text
+    assert result.json()["status"]=="COMPLETE"
+    assert {s["version_id"] for s in result.json()["sources"]}==set(versions)
+    assert any("Body paragraph" in s["locator"] for s in result.json()["sources"])
+    assert any("Violations!" in s["locator"] for s in result.json()["sources"])
+    assert any("CSV record" in s["locator"] for s in result.json()["sources"])
+    assert not web_calls
+    assert ask("westreader","What is the capital of France?",mode="AUTO").json()["selected_sources"]==["WEB"]
+    assert web_calls==["What is the capital of France?"]
+    assert ask("westreader","Summarize approved documents",mode="AUTO",version_ids=[vid]).json()["selected_sources"]==["DOCUMENTS"]
+    assert ask("westreader","Compare confidential case and documents with public sources",mode="ALL",version_ids=[vid]).status_code==422
+    combined=ask("westreader","Compare approved documents with Action Desk",mode="ALL",version_ids=[vid],
+        public_query="Election oversight general principles",public_query_confirmed=True,internal_token="synthetic-upstream-token")
+    assert combined.status_code==200,combined.text
+    assert combined.json()["status"]=="COMPLETE"
+    assert combined.json()["selected_sources"]==["WEB","DOCUMENTS","INTERNAL"]
+    assert set(f["group"] for f in combined.json()["findings"])=={"WEB","DOCUMENTS","INTERNAL","COMPARISON"}
+    assert web_calls[-1]=="Election oversight general principles"
+    assert internal_calls[-1][0]=="westreader@example.invalid"
+    assert "synthetic-upstream-token" not in json.dumps(model_calls)
+    assert "synthetic-upstream-token" not in combined.text
+    # Unknown/fabricated citations fail closed even if the model claims success.
+    monkeypatch.setattr(orchestrator,"_call",lambda *args:{"findings":[{"group":"DOCUMENTS","text":"fabricated","evidence":[{"id":"invented","quote":"fabricated evidence"}]}],"limitations":[]})
+    bad=ask("westreader","uniquekeyword")
+    assert bad.json()["status"]=="EVIDENCE_ONLY" and not bad.json()["findings"]
+    monkeypatch.setattr(orchestrator,"_call",synthetic_model)
+    # New revision inherits the document family, requires independent approval,
+    # then replaces the current version atomically.
+    store.fail=False
+    revised=client.post(base+"/upload",headers=auth("west"),data={**fields,"version_label":"v2","previous_version_id":vid},
+       files={"file":("new.csv",b"uniquekeyword,revised procedure","text/csv")})
+    assert revised.status_code==201,revised.text
+    newvid=revised.json()["version_id"];assert revised.json()["id"]==record["id"]
+    assert review("westreview",newvid).status_code==200
+    assert ask("westreader","summarize",version_ids=[vid]).status_code==403
+    hist=ask("westreader","Compare both versions",version_ids=[vid,newvid],historical=True)
+    assert hist.status_code==200,hist.text
+    assert {s["status"] for s in hist.json()["sources"]}=={"APPROVED","SUPERSEDED"}
+    assert review("westreview",newvid,"WITHDRAW").status_code==200
+    assert ask("westreader","summarize",version_ids=[newvid],historical=True).status_code==403
+    restricted=client.post(base+"/upload",headers=auth("west"),data={**fields,"classification":"RESTRICTED"},
+       files={"file":("restricted.csv",b"private,restrictedkey","text/csv")})
+    assert restricted.status_code==201,restricted.text
+    restricted_id=restricted.json()["version_id"]
+    assert review("westreview",restricted_id).status_code==422
+    assert review("westreview",restricted_id,consent=False).status_code==200
+    assert ask("west","restrictedkey",version_ids=[restricted_id]).status_code==403
+    assert client.get(base+"/versions/"+restricted_id+"/download",headers=auth("westreader")).status_code==404
+    # Explicitly approved without AI consent remains unavailable to retrieval.
+    noconsent=client.post(base+"/upload",headers=auth("west"),data=fields,
+       files={"file":("no-consent.csv",b"no consent,unprocessedkey","text/csv")})
+    assert noconsent.status_code==201,noconsent.text
+    assert review("westreview",noconsent.json()["version_id"],consent=False).status_code==200
+    assert ask("westreader","summarize",version_ids=[noconsent.json()["version_id"]]).status_code==403
+    # Revocation is checked after model reasoning, not only before retrieval.
+    def revoke_on_model(system,packet,schema,name,credentials):
+        if name=="dania_unified_review":
+            with eng.begin() as conn:
+                conn.execute(text("UPDATE public.access_grants SET status='Inactive' WHERE user_id=(SELECT id FROM public.users WHERE email='westreader@example.invalid')"))
+        return synthetic_model(system,packet,schema,name,credentials)
+    monkeypatch.setattr(orchestrator,"_call",revoke_on_model)
+    assert ask("westreader","referencekey",version_ids=[versions[1]]).status_code==403
+    assert ask("westreader","referencekey").status_code==403
     with eng.begin() as conn:
         conn.execute(text("UPDATE public.access_grants SET status='Inactive' WHERE user_id=(SELECT id FROM public.users WHERE email='west@example.invalid')"))
     assert client.get(base+"/documents",headers=auth("west")).status_code==403
@@ -224,3 +346,58 @@ def test_sparse_xlsx_rejected_before_indexing():
     b=io.BytesIO();book=Workbook();book.active["A5001"]="out of range";book.save(b);book.close()
     with pytest.raises(HTTPException) as err:ingestion.extract_document("sparse.xlsx",b.getvalue())
     assert err.value.status_code==422
+
+def test_auto_source_routing_and_explicit_combinations():
+    assert orchestrator.select_sources("What is climate change?","AUTO",[])==("WEB",)
+    assert orchestrator.select_sources("What is social listening?","AUTO",[])==("WEB",)
+    assert orchestrator.select_sources("Explain Perbawaslu 1","AUTO",[])==("WEB",)
+    assert orchestrator.select_sources("Summarize approved documents","AUTO",[])==("DOCUMENTS",)
+    assert orchestrator.select_sources("What is in Action Desk?","AUTO",[])==("INTERNAL",)
+    assert orchestrator.select_sources("Compare approved documents and Action Desk with public web","AUTO",[])==("WEB","DOCUMENTS","INTERNAL")
+    assert orchestrator.select_sources("question","WEB_DOCUMENTS",[])==("WEB","DOCUMENTS")
+    with pytest.raises(HTTPException):orchestrator.select_sources("question","WEB_ONLY",["id"])
+
+def test_citation_quote_group_validation():
+    source={"id":"D1","group":"DOCUMENTS","excerpt":"This is the authorized exact evidence."}
+    good={"findings":[{"group":"DOCUMENTS","text":"The evidence is authorized.","evidence":[{"id":"D1","quote":"authorized exact evidence"}]}],"limitations":[]}
+    assert orchestrator.validate_answer(good,[source])
+    wrong=json.loads(json.dumps(good));wrong["findings"][0]["evidence"][0]["quote"]="invented quotation"
+    assert orchestrator.validate_answer(wrong,[source]) is None
+    wrong=json.loads(json.dumps(good));wrong["findings"][0]["group"]="WEB"
+    assert orchestrator.validate_answer(wrong,[source]) is None
+    wrong=json.loads(json.dumps(good));wrong["findings"][0]["group"]="COMPARISON"
+    assert orchestrator.validate_answer(wrong,[source]) is None
+
+def test_internal_read_only_adapter_all_modules_and_scope(monkeypatch):
+    monkeypatch.setenv("DANIA_INTERNAL_MODEL_PROCESSING_ALLOWED","true")
+    monkeypatch.setenv("DANIA_INTERNAL_API_ORIGIN","https://bawaslu.example.invalid")
+    local={"id":"1","email":"officer@example.invalid","status":"Active","geographic_scope":"Province","province_code":"32","regency_city_code":"","permissions":{"view_intelligence":True}}
+    remote={**local,"id":"9"}
+    calls=[]
+    def handle(req):
+        calls.append((req.method,req.url.path,json.loads(req.content) if req.content else {}))
+        assert req.headers["authorization"]=="Bearer synthetic-session"
+        path=req.url.path;body=calls[-1][2];action=body.get("action")
+        if path=="/api/auth/me":return httpx.Response(200,json={"id":"9","email":local["email"]})
+        if path=="/api/functions/getMyEffectiveAccess":return httpx.Response(200,json={"access":remote})
+        if action=="campaignIntelligenceInbox":return httpx.Response(200,json={"findings":[{"id":11,"platform":"News","text_content":"Candidate A report"}]})
+        if action=="watchlistSummary":return httpx.Response(200,json={"items":[{"id":"3","name":"Candidate A","priority":"High","status":"Active"}]})
+        if action=="watchlistCapturedFeed":return httpx.Response(200,json={"posts":[{"id":"5","relation":"THIRD_PARTY_MENTION","text":"Candidate A mentioned","match_method":"candidate_text_mention_unverified"}]})
+        if action=="list":return httpx.Response(200,json={"items":[{"intelligence_id":"INT-123","review_status":"Validated as Relevant Intelligence","title":"Reviewed item","original_content":"Candidate A documented review","verification_status":"UNVERIFIED"},{"intelligence_id":"INT-456","review_status":"Pending Review","title":"Unreviewed","original_content":"Excluded"}]})
+        if path=="/api/functions/commandCenter":return httpx.Response(200,json={"period":{"date_from":"2026-11-26","date_to":"2026-12-02"},"indicators":{"relevant_mentions":7},"scope":{"label":"West"},"coverage":{}})
+        if path=="/api/casework/cases":return httpx.Response(200,json={"cases":[{"id":7,"title":"Candidate A case","status":"OPEN","target_department":"QA"}]})
+        raise AssertionError("Unexpected endpoint")
+    transport=httpx.MockTransport(handle)
+    rows,statuses=internal.collect(local,"Candidate A", "synthetic-session",requested=list(internal.MODULES),transport=transport)
+    assert set(statuses)==set(internal.MODULES) and all(x["status"]=="AVAILABLE" for x in statuses.values())
+    assert set(r["module"] for r in rows)==set(internal.MODULES)
+    assert any("THIRD_PARTY_MENTION" in r["title"] for r in rows)
+    assert not any(r["record_id"]=="INT-456" for r in rows)
+    assert all(method in ("GET","POST") for method,_,_ in calls)
+    assert {x[2].get("action") for x in calls}=={None,"campaignIntelligenceInbox","watchlistSummary","watchlistCapturedFeed","list"}
+    assert all("synthetic-session" not in json.dumps(x) for x in rows)
+    internal.verify(local,"synthetic-session",transport=transport)
+    remote["province_code"]="35"
+    before=len(calls)
+    with pytest.raises(HTTPException) as err:internal.collect(local,"Candidate A","synthetic-session",transport=transport)
+    assert err.value.status_code==403 and len(calls)==before+2

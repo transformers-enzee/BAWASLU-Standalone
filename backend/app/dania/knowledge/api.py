@@ -1,4 +1,4 @@
-"""D3.2 independent repository. No chat, approval, or AI processing endpoints yet."""
+"""Independent DANIA institutional repository and governance API."""
 import hashlib
 import os
 import uuid
@@ -14,7 +14,7 @@ from app.access import profile,has
 from app.db import get_db
 from app.models import User
 from .ingestion import MAX_BYTES,extract_document
-from . import storage
+from . import storage,governance,orchestrator,internal
 
 def knowledge_enabled():
     return all(os.getenv(k,"").strip().lower() in ("true","1") for k in
@@ -54,6 +54,8 @@ def ensure_schema(db):
             raise HTTPException(503,"Knowledge Depository migration has not been applied")
     if db.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='dania_knowledge_versions' AND column_name IN ('file_format','storage_path','file_size_bytes')")).scalar()!=3:
         raise HTTPException(503,"Knowledge Storage migration has not been applied")
+    if db.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='dania_knowledge_versions' AND column_name IN ('classification','reviewed_by','uploaded_by')")).scalar()!=3:
+        raise HTTPException(503,"Knowledge Governance migration has not been applied")
 
 def params(user,p):
     return {"uid":user.id,"nation":p.get("geographic_scope")=="Nationwide",
@@ -61,18 +63,14 @@ def params(user,p):
             "province_scope":p.get("geographic_scope")=="Province",
             "review":has(p,"human_validation")}
 
-# Pending items are visible only to their uploader or a geographically scoped
-# reviewer. Approved document retrieval is intentionally not exposed in D3.2.
-VISIBLE="""(d.scope='NATIONAL' OR :nation OR
- (d.scope='PROVINCE' AND :pc<>'' AND d.province_code=:pc) OR
- (d.scope='REGENCY_CITY' AND :pc<>'' AND d.province_code=:pc AND
- (:province_scope OR (:rc<>'' AND d.regency_city_code=:rc))))
- AND (d.uploaded_by=:uid OR (:review AND
- (:nation OR d.scope<>'NATIONAL' AND d.province_code=:pc
- AND (:province_scope OR d.scope='REGENCY_CITY' AND d.regency_city_code=:rc))))"""
+VISIBLE=governance.VISIBLE
 META="""d.id,d.title,d.document_type,d.issuer,d.document_number,d.scope,d.province_code,d.regency_city_code,
  d.created_at,v.id AS version_id,v.version_label,v.filename,v.pages,v.readable_pages,v.extracted_chars,
- v.review_status,v.ai_processing_allowed,v.effective_date,v.file_format,v.file_size_bytes,
+ v.review_status,v.ai_processing_allowed,v.effective_date,v.expires_on,v.authority_rank,v.classification,v.file_format,v.file_size_bytes,
+ CASE WHEN """+governance.OWNER+" OR "+governance.REVIEW_SCOPE+""" THEN v.review_note ELSE '' END AS review_note,
+ (d.uploaded_by=:uid AND v.review_status IN ('APPROVED','REJECTED','WITHDRAWN','SUPERSEDED') AND
+ (v.review_status='APPROVED' OR NOT EXISTS (SELECT 1 FROM public.dania_knowledge_versions currentv WHERE currentv.document_id=d.id AND currentv.review_status='APPROVED'))) AS can_revise,
+ (v.uploaded_by<>:uid AND d.uploaded_by<>:uid AND """+governance.REVIEW_SCOPE+""") AS can_review,
  CASE WHEN v.storage_path IS NULL THEN 'LEGACY_DATABASE' ELSE 'PRIVATE_BUCKET' END AS storage_backend,
  (SELECT count(*) FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id) AS indexed_chunks"""
 JOIN=" FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id "
@@ -87,22 +85,24 @@ def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
        OR strpos(lower(d.document_number),lower(:q))>0 OR EXISTS
        (SELECT 1 FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id
         AND to_tsvector('simple',c.text_content) @@ plainto_tsquery('simple',:q)))
-       ORDER BY d.created_at DESC,d.id LIMIT 51 OFFSET :offset"""),args).mappings().all()
+       ORDER BY d.created_at DESC,d.id,v.created_at DESC,v.id LIMIT 51 OFFSET :offset"""),args).mappings().all()
     return {"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50,
             "can_upload":can_upload(p) and storage.enabled(),"upload_scope":own_scope(p)[0] if can_upload(p) else None,
             "storage_enabled":storage.enabled(),
-            "assistant_ready":False}
+            "assistant_ready":orchestrator.enabled() and orchestrator.processing_allowed()}
 
 @router.post("/upload",status_code=201)
 def upload(file:UploadFile=File(...),title:str=Form(...),document_type:str=Form("OTHER"),
            issuer:str=Form(...),document_number:str=Form(""),version_label:str=Form(...),
-           effective_date:str=Form(""),user:User=Depends(current_user),db:Session=Depends(get_db)):
+           effective_date:str=Form(""),classification:str=Form("INTERNAL"),previous_version_id:str=Form(""),
+           user:User=Depends(current_user),db:Session=Depends(get_db)):
     p=grant(db,user)
     if not can_upload(p):raise HTTPException(403,"Document upload permission required")
     ensure_schema(db)
     if not storage.enabled():raise HTTPException(503,"Private Knowledge Storage is not enabled; new uploads are paused")
     store=storage.store_for(db)
     scope,pc,rc=own_scope(p)
+    if classification not in governance.CLASSIFICATIONS:raise HTTPException(422,"Invalid document classification")
     title=" ".join(title.split());issuer=" ".join(issuer.split())
     document_number=document_number.strip();version_label=version_label.strip()
     if not (1<=len(title)<=240 and 1<=len(issuer)<=220 and 1<=len(version_label)<=120 and len(document_number)<=120 and document_type in TYPES):
@@ -120,16 +120,24 @@ def upload(file:UploadFile=File(...),title:str=Form(...),document_type:str=Form(
         existing=db.execute(text("SELECT d.id FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE d.uploaded_by=:uid AND d.scope=:scope AND d.province_code=:pc AND d.regency_city_code=:rc AND v.content_sha256=:digest"),
           {"uid":user.id,"scope":scope,"pc":pc,"rc":rc,"digest":digest}).scalar()
         if existing:raise HTTPException(409,"You already uploaded this exact file in your assigned scope")
-        did=str(uuid.uuid4());vid=str(uuid.uuid4());path=f'versions/{did}/{vid}.{fmt.lower()}'
-        db.execute(text("""INSERT INTO public.dania_knowledge_documents
+        did=str(uuid.uuid4());vid=str(uuid.uuid4());previous=None
+        if previous_version_id:
+            family=governance.revise_family(db,params(user,p),previous_version_id)
+            if (scope,pc,rc)!=(family["scope"],family["province_code"],family["regency_city_code"]):raise HTTPException(403,"Revision jurisdiction differs from assignment")
+            if (title,issuer,document_number,document_type)!=(family["title"],family["issuer"],family["document_number"],family["document_type"]):raise HTTPException(422,"A revision must retain the document family metadata")
+            if classification!=family["classification"]:raise HTTPException(422,"Revision must retain document classification")
+            did=family["id"];previous=family["previous_id"]
+            if db.execute(text("SELECT id FROM public.dania_knowledge_versions WHERE document_id=:did AND version_label=:label"),{"did":did,"label":version_label}).scalar():raise HTTPException(409,"Version label already exists")
+        else:db.execute(text("""INSERT INTO public.dania_knowledge_documents
         (id,title,document_type,issuer,document_number,scope,province_code,regency_city_code,uploaded_by)
         VALUES (:id,:title,:type,:issuer,:number,:scope,:pc,:rc,:uid)"""),
         {"id":did,"title":title,"type":document_type,"issuer":issuer,"number":document_number,"scope":scope,"pc":pc,"rc":rc,"uid":user.id})
+        path=f"versions/{did}/{vid}.{fmt.lower()}"
         db.execute(text("""INSERT INTO public.dania_knowledge_versions
-        (id,document_id,version_label,filename,content_sha256,content_bytes,pages,readable_pages,extracted_chars,effective_date,file_format,storage_path,file_size_bytes)
-        VALUES (:id,:did,:version,:filename,:digest,NULL,:pages,:readable,:chars,:effective,:fmt,:path,:size)"""),
+        (id,document_id,version_label,filename,content_sha256,content_bytes,pages,readable_pages,extracted_chars,effective_date,file_format,storage_path,file_size_bytes,uploaded_by,classification,supersedes_version_id)
+        VALUES (:id,:did,:version,:filename,:digest,NULL,:pages,:readable,:chars,:effective,:fmt,:path,:size,:uid,:classification,:previous)"""),
         {"id":vid,"did":did,"version":version_label,"filename":filename,"digest":digest,"fmt":fmt,"path":path,"size":len(raw),
-         "pages":parsed["pages"],"readable":parsed["readable_pages"],"chars":parsed["extracted_chars"],"effective":effective})
+         "pages":parsed["pages"],"readable":parsed["readable_pages"],"chars":parsed["extracted_chars"],"effective":effective,"uid":user.id,"classification":classification,"previous":previous})
         db.execute(text("""INSERT INTO public.dania_knowledge_chunks(id,version_id,page,sequence,section_label,text_content,locator_kind)
           VALUES (:id,:vid,:page,:sequence,:section_label,:text_content,:locator_kind)"""),
           [dict(c,id=str(uuid.uuid4()),vid=vid) for c in parsed["chunks"]])
@@ -163,3 +171,44 @@ def download(version_id:str,user:User=Depends(current_user),db:Session=Depends(g
     return Response(raw,media_type=storage.MIME[row["file_format"]],
         headers={"Content-Disposition":"attachment; filename*=UTF-8''"+quote(row["filename"],safe=""),
                  "Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
+
+@router.post("/versions/{version_id}/review")
+def review_version(version_id:str,body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    p=grant(db,user);ensure_schema(db)
+    try:
+        result=governance.review(db,params(user,p),version_id,body)
+        db.commit()
+        return result
+    except HTTPException:
+        db.rollback();raise
+    except SQLAlchemyError:
+        db.rollback();raise HTTPException(503,"Review could not be confirmed")
+
+@router.get("/capabilities")
+def capabilities(user:User=Depends(current_user),db:Session=Depends(get_db)):
+    grant(db,user)
+    return {"unified_enabled":orchestrator.enabled(),
+            "document_processing_allowed":orchestrator.processing_allowed(),
+            "internal_processing_allowed":internal.enabled(),
+            "model_configured":bool(os.getenv("OPENAI_API_KEY","").strip())}
+
+@router.post("/ask")
+def ask(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    p=grant(db,user)
+    if not orchestrator.enabled():raise HTTPException(503,"Unified Intelligence Orchestrator is not enabled")
+    result=orchestrator.answer(db,user,p,body,params(user,p),ensure_schema)
+    from fastapi.responses import JSONResponse
+    from fastapi.encoders import jsonable_encoder
+    return JSONResponse(jsonable_encoder(result),headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
+
+@router.get("/versions/{version_id}/audit")
+def version_audit(version_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    p=grant(db,user);ensure_schema(db)
+    args=params(user,p);args["vid"]=version_id
+    row=db.execute(text("SELECT v.id"+JOIN+" WHERE v.id=:vid AND "+governance.GEO+" AND ("+governance.OWNER+" OR "+governance.REVIEW_SCOPE+")"),args).first()
+    if not row:raise HTTPException(404,"Document audit unavailable")
+    events=db.execute(text("""SELECT action,note,created_at FROM public.dania_knowledge_audit_events
+       WHERE version_id=:vid ORDER BY created_at DESC,id LIMIT 100"""),args).mappings().all()
+    from fastapi.responses import JSONResponse
+    from fastapi.encoders import jsonable_encoder
+    return JSONResponse(jsonable_encoder({"events":[dict(x) for x in events]}),headers={"Cache-Control":"private, no-store"})

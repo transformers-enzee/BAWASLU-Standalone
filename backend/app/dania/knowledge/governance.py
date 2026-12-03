@@ -1,0 +1,137 @@
+"""Independent DANIA document governance. Server-derived scope; no self-approval."""
+from datetime import datetime,date
+from zoneinfo import ZoneInfo
+import re
+import uuid
+from fastapi import HTTPException
+from sqlalchemy import text
+
+CLASSIFICATIONS={"PUBLIC_REFERENCE","INTERNAL","RESTRICTED"}
+GEO="""(d.scope='NATIONAL' OR :nation OR
+ (d.scope='PROVINCE' AND :pc<>'' AND d.province_code=:pc) OR
+ (d.scope='REGENCY_CITY' AND :pc<>'' AND d.province_code=:pc AND
+ (:province_scope OR (:rc<>'' AND d.regency_city_code=:rc))))"""
+REVIEW_SCOPE="""(:review AND (:nation OR
+ (d.scope<>'NATIONAL' AND :pc<>'' AND d.province_code=:pc AND
+ (:province_scope OR (d.scope='REGENCY_CITY' AND :rc<>'' AND d.regency_city_code=:rc)))))"""
+OWNER="(d.uploaded_by=:uid OR v.uploaded_by=:uid)"
+VISIBLE=GEO+" AND ("+OWNER+" OR "+REVIEW_SCOPE+""" OR
+ (v.review_status IN ('APPROVED','SUPERSEDED') AND v.classification<>'RESTRICTED'))"""
+CURRENT="""v.review_status='APPROVED' AND v.ai_processing_allowed IS TRUE
+ AND v.classification<>'RESTRICTED' AND v.reviewed_by IS NOT NULL
+ AND v.authority_rank IS NOT NULL
+ AND (v.effective_date IS NULL OR v.effective_date<=:today)
+ AND (v.expires_on IS NULL OR v.expires_on>=:today)"""
+
+def today():
+    return datetime.now(ZoneInfo("Asia/Jakarta")).date()
+
+def audit(db,did,vid,uid,action,note=""):
+    db.execute(text("""INSERT INTO public.dania_knowledge_audit_events
+      (id,document_id,version_id,actor_user_id,action,note)
+      VALUES (:id,:did,:vid,:uid,:action,:note)"""),
+      {"id":str(uuid.uuid4()),"did":did,"vid":vid,"uid":uid,"action":action,"note":note})
+
+def revise_family(db,args,version_id):
+    row=db.execute(text("""SELECT d.id,d.title,d.issuer,d.document_number,d.document_type,
+      d.scope,d.province_code,d.regency_city_code,v.id AS previous_id,
+      v.review_status,v.classification FROM public.dania_knowledge_documents d
+      JOIN public.dania_knowledge_versions v ON v.document_id=d.id
+      WHERE v.id=:previous AND d.uploaded_by=:uid AND """+GEO+" FOR UPDATE OF d"),
+      dict(args,previous=version_id)).mappings().first()
+    if not row:raise HTTPException(404,"Revision source unavailable")
+    if row["review_status"] not in ("APPROVED","REJECTED","WITHDRAWN","SUPERSEDED"):
+        raise HTTPException(409,"Finish review of the previous version first")
+    active=db.execute(text("SELECT id FROM public.dania_knowledge_versions WHERE document_id=:did AND review_status='APPROVED'"),{"did":row["id"]}).scalar()
+    if active and active!=version_id:raise HTTPException(409,"Start revision from the current approved version")
+    return row
+
+def review(db,args,vid,body):
+    decision=body.get("decision")
+    if decision not in ("APPROVE","REJECT","WITHDRAW"):raise HTTPException(422,"Invalid review decision")
+    note=body.get("note")
+    if not isinstance(note,str) or not 1<=len(note.strip())<=1000:raise HTTPException(422,"Review reason required (1–1000 characters)")
+    if not args["review"]:raise HTTPException(403,"Human validation permission required")
+    row=db.execute(text("""SELECT d.id,d.document_type,d.uploaded_by AS owner,
+     v.id AS version_id,v.uploaded_by,v.review_status,v.classification,v.effective_date,
+     v.supersedes_version_id FROM public.dania_knowledge_documents d
+     JOIN public.dania_knowledge_versions v ON v.document_id=d.id
+     WHERE v.id=:vid AND """+GEO+" AND "+REVIEW_SCOPE+" FOR UPDATE OF d,v"),
+     dict(args,vid=vid)).mappings().first()
+    if not row:raise HTTPException(404,"Document unavailable for review")
+    if row["uploaded_by"]==args["uid"] or row["owner"]==args["uid"]:
+        raise HTTPException(403,"Independent reviewer required; self-review is prohibited")
+    status=row["review_status"];did=row["id"]
+    if decision=="WITHDRAW":
+        if status not in ("APPROVED","SUPERSEDED"):raise HTTPException(409,"Only reviewed versions can be withdrawn")
+        db.execute(text("UPDATE public.dania_knowledge_versions SET review_status='WITHDRAWN',ai_processing_allowed=false,review_note=:note WHERE id=:vid"),{"vid":vid,"note":note.strip()})
+    elif status!="PENDING_REVIEW":
+        raise HTTPException(409,"Only pending versions can be approved or rejected")
+    elif decision=="REJECT":
+        db.execute(text("""UPDATE public.dania_knowledge_versions SET review_status='REJECTED',ai_processing_allowed=false,
+         reviewed_by=:uid,reviewed_at=now(),review_note=:note WHERE id=:vid"""),{"vid":vid,"uid":args["uid"],"note":note.strip()})
+    else:
+        rank=body.get("authority_rank");consent=body.get("ai_processing_allowed")
+        if type(rank) is not int or not 1<=rank<=7 or type(consent) is not bool:
+            raise HTTPException(422,"Explicit reviewer-assigned authority rank and AI consent required")
+        if row["classification"]=="RESTRICTED" and consent:
+            raise HTTPException(422,"Restricted documents cannot be processed by AI")
+        def day(key):
+            value=body.get(key)
+            if value in (None,""):return None
+            if not isinstance(value,str):raise HTTPException(422,"Invalid applicability date")
+            try:return date.fromisoformat(value)
+            except ValueError:raise HTTPException(422,"Invalid applicability date")
+        effective=day("effective_date") or row["effective_date"];expiry=day("expires_on")
+        if row["document_type"]=="REGULATION" and effective is None:
+            raise HTTPException(422,"Verify and record the regulation effective date")
+        if (effective and effective>today()) or (expiry and expiry<today()) or (expiry and effective and expiry<effective):
+            raise HTTPException(422,"Approve only currently applicable versions; verify dates")
+        old=db.execute(text("SELECT id FROM public.dania_knowledge_versions WHERE document_id=:did AND review_status='APPROVED' FOR UPDATE"),{"did":did}).scalar()
+        if old and old!=row["supersedes_version_id"]:
+            raise HTTPException(409,"Current version changed; create a revision from the current version")
+        if old:
+            db.execute(text("UPDATE public.dania_knowledge_versions SET review_status='SUPERSEDED' WHERE id=:id"),{"id":old})
+            audit(db,did,old,args["uid"],"SUPERSEDED_BY_REVIEW",vid)
+        db.execute(text("""UPDATE public.dania_knowledge_versions SET review_status='APPROVED',
+          authority_rank=:rank,ai_processing_allowed=:consent,reviewed_by=:uid,
+          reviewed_at=now(),review_note=:note,effective_date=:effective,expires_on=:expiry WHERE id=:vid"""),
+          {"vid":vid,"rank":rank,"consent":consent,"uid":args["uid"],"note":note.strip(),"effective":effective,"expiry":expiry})
+    audit(db,did,vid,args["uid"],decision,note.strip())
+    return {"version_id":vid,"review_status":{"APPROVE":"APPROVED","REJECT":"REJECTED","WITHDRAW":"WITHDRAWN"}[decision]}
+
+def retrieve(db,args,question,version_ids=None,historical=False,limit=16):
+    """Current consented passages by default. Explicit historical comparison only."""
+    ids=version_ids or []
+    tokens=list(dict.fromkeys(re.findall(r"[^\W_]{2,}",question.casefold())))
+    stop={"apa","yang","dan","untuk","dari","dalam","tolong","jelaskan","bagaimana","the","and","what","how","for","with","from","summarize","summarise","explain","compare","document","documents","dokumen","please","about","can","you"}
+    terms=[x for x in tokens if x not in stop][:24]
+    query=" | ".join(terms)
+    scope=GEO+" AND "+CURRENT
+    if historical:
+        if not ids:raise HTTPException(422,"Select specific versions for historical comparison")
+        scope=GEO+""" AND v.review_status IN ('APPROVED','SUPERSEDED') AND
+            v.ai_processing_allowed IS TRUE AND v.classification<>'RESTRICTED'
+            AND v.reviewed_by IS NOT NULL AND v.authority_rank IS NOT NULL"""
+    args=dict(args,today=today(),query=query,ids=ids,lim=limit)
+    if ids:
+        eligible=db.execute(text("SELECT count(DISTINCT v.id) FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE "+scope+" AND v.id=ANY(CAST(:ids AS varchar[]))"),args).scalar()
+        if eligible!=len(ids):raise HTTPException(403,"One or more selected versions are unavailable for AI processing")
+    if not terms and not ids:return []
+    query_sql="""SELECT v.id AS version_id,d.id AS document_id,d.title,d.issuer,d.document_number,
+      d.document_type,d.scope,d.province_code,d.regency_city_code,v.version_label,v.effective_date,
+      v.expires_on,v.review_status,v.authority_rank,v.classification,c.id AS chunk_id,c.page,c.sequence,
+      (SELECT count(*) FROM public.dania_knowledge_chunks allc WHERE allc.version_id=v.id) AS version_chunk_count,
+      c.locator_kind,c.section_label,c.text_content,
+      CASE WHEN :query='' THEN 0 ELSE ts_rank_cd(to_tsvector('simple',c.text_content),to_tsquery('simple',:query)) END AS relevance
+      FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id
+      JOIN public.dania_knowledge_chunks c ON c.version_id=v.id WHERE """
+    query_sql+=scope+""" AND (cardinality(CAST(:ids AS varchar[]))=0 OR v.id=ANY(CAST(:ids AS varchar[])))
+      AND (cardinality(CAST(:ids AS varchar[]))>0 OR
+        to_tsvector('simple',d.title||' '||d.document_number||' '||d.issuer||' '||c.text_content) @@ to_tsquery('simple',:query))
+"""
+    if ids:
+        query_sql='WITH matches AS ('+query_sql+') SELECT * FROM (SELECT matches.*, row_number() OVER (PARTITION BY version_id ORDER BY relevance DESC,page,sequence) AS position FROM matches) ranked ORDER BY position,relevance DESC,authority_rank,version_id LIMIT :lim'
+    else:
+        query_sql+=' ORDER BY relevance DESC,v.authority_rank ASC,v.id,c.page,c.sequence LIMIT :lim'
+    return [dict(x) for x in db.execute(text(query_sql),args).mappings().all()]

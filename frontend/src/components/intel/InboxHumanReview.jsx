@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {base44} from '@/api/base44Client';
 import Gate1FullWorkbench from './Gate1FullWorkbench';
 import Gate1OfficerValuesV1880 from './Gate1OfficerValuesV1880';
+import Gate1OperationalRelevance from './Gate1OperationalRelevance';
 import {useLanguage} from '@/lib/LanguageContext';
 import {Layers3,AlertTriangle,UserRound,Search,ArrowUpDown,SlidersHorizontal,CalendarDays,CheckCircle2,FileText,ExternalLink} from 'lucide-react';
 import {captureReviewScope,readScopedReview,completeScopedReview} from './reviewRequestScope.mjs';
@@ -679,6 +680,7 @@ export default function InboxHumanReview(){
         </div>}
 
         {detail&&<div className="space-y-3">
+          {!detail.qa_audit_only&&<Gate1OperationalRelevance campaignId={campaignId} detail={detail} onSaved={onWorkbenchSaved}/>}
           {realQaSelected&&detail.qa_audit_only?
             <Gate1OfficerValuesV1880 campaignId={campaignId} detail={detail} labelHistory={history} historyBusy={historyBusy} onLoadHistory={openHistory}
               onNext={nextReviewSource} onSaved={onWorkbenchSaved} onPendingChange={updatePendingCorrections}/>:
@@ -689,19 +691,13 @@ export default function InboxHumanReview(){
             <h4 className="font-semibold text-sm">{T('Officer information review & corrections','Tinjauan informasi & koreksi petugas')}</h4>
             <p className="text-xs text-slate-500">{T('Officer Verified means this saved INFORMATION snapshot was reviewed; it does not verify allegations or legal violations. Field corrections are not whole-record verification. No automatic AI training or Command Centre publication.','Terverifikasi Petugas berarti cuplikan INFORMASI ini telah ditinjau; bukan verifikasi tuduhan atau pelanggaran hukum. Koreksi satu bidang bukan verifikasi seluruh catatan. Tidak ada pelatihan AI atau publikasi otomatis.')}</p>
             <textarea aria-label="Review reason" className="intel-input w-full" rows={3} value={rationale} onChange={e=>setRationale(e.target.value)} placeholder={T('Reason and supporting explanation (minimum 10 characters)','Alasan dan penjelasan pendukung (minimal 10 karakter)')}/>
-            {detail.can_correct_relevance&&<div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <label className="text-xs font-semibold">{T('Correct field','Bidang yang diperbaiki')}
-                <select className="intel-input w-full mt-1" value={correctionField} onChange={e=>{setCorrectionField(e.target.value);setCorrectionValue(e.target.value==='relevance'?'RELEVANT':'NEUTRAL')}}>
-                  <option value="relevance">{T('Election relevance','Relevansi pemilu')}</option>
-                  <option value="sentiment">{T('Sentiment','Sentimen')}</option>
+            {detail.can_correct_sentiment&&<div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label className="text-xs font-semibold">{T('Correct sentiment','Koreksi sentimen')}
+                <select className="intel-input w-full mt-1" value={correctionValue} onChange={e=>{setCorrectionField('sentiment');setCorrectionValue(e.target.value)}}>
+                  {['POSITIVE','NEUTRAL','NEGATIVE'].map(v=><option value={v} key={v}>{v}</option>)}
                 </select>
               </label>
-              <label className="text-xs font-semibold">{T('New value','Nilai baru')}
-                <select className="intel-input w-full mt-1" value={correctionValue} onChange={e=>setCorrectionValue(e.target.value)}>
-                  {(correctionField==='relevance'?['RELEVANT','HIGHLY_RELEVANT','IRRELEVANT','UNCERTAIN']:['POSITIVE','NEUTRAL','NEGATIVE']).map(v=><option value={v} key={v}>{v}</option>)}
-                </select>
-              </label>
-              <button type="button" data-testid="gate1-save-field-correction" className="intel-ghost text-xs" onClick={correct} disabled={actionBusy||rationale.trim().length<10}>{T('Save audited field correction','Simpan koreksi yang diaudit')}</button>
+              <button type="button" data-testid="gate1-save-sentiment-correction" className="intel-ghost text-xs self-end" onClick={()=>{setCorrectionField('sentiment');correct()}} disabled={actionBusy||rationale.trim().length<10}>{T('Save audited sentiment correction','Simpan koreksi sentimen yang diaudit')}</button>
             </div>}
             <label className="text-xs font-semibold">{T('Information review decision','Keputusan tinjauan informasi')}
               <select data-testid="gate1-review-decision" className="intel-input w-full mt-1" value={reviewDecision} onChange={e=>setReviewDecision(e.target.value)}>

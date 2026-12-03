@@ -94,9 +94,13 @@ def review_source(campaign_id:int,result_id:int,user:User=Depends(current_user),
                      .filter(EvidenceAssessment.model_version!="HUMAN_OVERRIDE")
                      .order_by(EvidenceAssessment.assessment_version.desc(),
                                EvidenceAssessment.id.desc()).first())
-    can_write=bool(can_edit_gate1(officer,campaign) and
-                   (is_pilot_qa_source(source) and not is_qa_campaign(campaign)
-                    or isolated_source(db,campaign,source)))
+    # Normal campaigns use the permission-scoped operational correction gate.
+    # Campaign 9 remains restricted to its explicitly isolated QA evidence path.
+    if is_qa_campaign(campaign):
+        can_write=bool(can_edit_gate1(officer,campaign) and isolated_source(db,campaign,source))
+    else:
+        can_write=bool(can_edit_gate1(officer,campaign)
+                       and source.promoted_intelligence_id is None)
     can_correct=bool(can_write and assessment is not None)
     state=review_state_for_source(db,campaign_id,result_id,assessment,sentiment,source)
     qa=projection(db,campaign_id,result_id,assessment,sentiment,source)

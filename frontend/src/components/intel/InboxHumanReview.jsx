@@ -443,6 +443,19 @@ export default function InboxHumanReview(){
       !(lineUrl&&normalizeSourceLine(lineUrl)===sourceUrlKey);
   });
   const sourceBody=sourceBodyLines.join('\n').trim();
+  const savedOfficerChoice=officerDecision?.decision||null;
+  const savedRelevance=savedOfficerChoice?.election_relevance||'';
+  const savedViolation=savedOfficerChoice?.violation_assessment||'';
+  const officerDecisionStatus=(()=>{
+    if(!savedRelevance)return null;
+    if(savedRelevance==='NOT_RELEVANT')return {label:T('Reviewed — Not Relevant','Ditinjau — Tidak Relevan'),detail:T('Excluded from active Electoral Operations; source evidence remains stored.','Dikeluarkan dari Operasi Pemilu aktif; bukti sumber tetap tersimpan.'),tone:'border-slate-200 bg-slate-100 text-slate-700'};
+    if(savedRelevance==='UNCERTAIN')return {label:T('Pending — Relevance Uncertain','Tertunda — Relevansi Belum Pasti'),detail:T('This case remains pending until election relevance can be determined.','Kasus ini tetap tertunda sampai relevansi pemilunya dapat ditentukan.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};
+    if(savedRelevance==='INSUFFICIENT_INFORMATION')return {label:T('Pending — More Information Needed','Tertunda — Memerlukan Informasi Tambahan'),detail:T('More source information is needed before deciding election relevance.','Informasi sumber tambahan diperlukan sebelum menentukan relevansi pemilu.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};
+    if(savedRelevance==='RELEVANT'&&savedViolation==='INSUFFICIENT_INFORMATION')return {label:T('Pending — Violation Assessment','Tertunda — Penilaian Pelanggaran'),detail:T('Election relevance is confirmed, but more information is needed to assess potential violation.','Relevansi pemilu sudah dikonfirmasi, tetapi informasi tambahan diperlukan untuk menilai potensi pelanggaran.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};
+    if(savedRelevance==='RELEVANT'&&savedViolation==='POTENTIAL_VIOLATION')return {label:T('Further Examination Required','Memerlukan Pemeriksaan Lanjutan'),detail:T('A potential violation signal was identified; this is not a confirmed legal finding.','Terdapat indikasi potensi pelanggaran; ini bukan penetapan pelanggaran hukum.'),tone:'border-orange-200 bg-orange-50 text-orange-900'};
+    if(savedRelevance==='RELEVANT'&&savedViolation==='NON_VIOLATION')return {label:T('Reviewed — Non-Violation','Ditinjau — Bukan Pelanggaran'),detail:T('The officer found no potential violation in the available evidence.','Petugas tidak menemukan indikasi potensi pelanggaran dalam bukti yang tersedia.'),tone:'border-emerald-200 bg-emerald-50 text-emerald-900'};
+    return {label:T('Pending Review','Menunggu Tinjauan'),detail:T('The officer decision needs further review.','Keputusan petugas memerlukan peninjauan lebih lanjut.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};
+  })();
   return <div className="space-y-4" data-testid="inbox-human-gate1">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
@@ -681,9 +694,14 @@ export default function InboxHumanReview(){
         {detail&&<section className="intel-card p-4 space-y-4" data-testid="gate1-unified-officer-decision">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900">{T('Officer Decision','Keputusan Petugas')}</h3>
-            {officerDecision?.decision&&<span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">{T('Previously submitted','Sudah dikirim')} · v{officerDecision.decision_revision}</span>}
+            {officerDecisionStatus&&<span data-testid="gate1-officer-decision-status" className={'rounded-full border px-2.5 py-1 text-[11px] font-semibold '+officerDecisionStatus.tone}>{officerDecisionStatus.label}</span>}
           </div>
           <p className="text-xs text-slate-600">{T('Use the saved AI assessment and original evidence as guidance. These decisions record the officer assessment; they do not establish a legal violation.','Gunakan penilaian AI tersimpan dan bukti asli sebagai panduan. Keputusan ini mencatat penilaian petugas, bukan menetapkan pelanggaran hukum.')}</p>
+          {officerDecisionStatus&&!officerDecisionLoading&&<div data-testid="gate1-officer-decision-status-detail" className={'rounded-lg border p-3 text-xs '+officerDecisionStatus.tone}>
+            <p className="font-semibold">{officerDecisionStatus.label}</p>
+            <p className="mt-1 leading-5">{officerDecisionStatus.detail}</p>
+            <p className="mt-1 text-[10px] opacity-75">{T('Last submitted officer decision','Keputusan petugas terakhir dikirim')}{officerDecision?.reviewed_at?' · '+officerDecision.reviewed_at:''}</p>
+          </div>}
           {officerDecisionLoading?<p role="status" className="text-xs text-slate-500">{T('Loading previous officer decision…','Memuat keputusan petugas sebelumnya…')}</p>:<>
             <fieldset className="space-y-2">
               <legend className="text-xs font-semibold text-slate-800">{T('1. Is this information relevant to the election?','1. Apakah informasi ini relevan dengan pemilu?')}</legend>

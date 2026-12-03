@@ -236,7 +236,7 @@ def test_full_field_workbench_and_manual_intake(monkeypatch):
         db.commit()
         shared_view=full_review(9,sid,admin,db)
         assert shared_view["can_edit"] is True
-        assert shared_view["assessment_fields"]==["information_type","relevance"]
+        assert set(shared_view["assessment_fields"])=={"relevance","information_type","incident_jurisdiction","geographic_context","topic_labels","narrative","public_concerns","evidence_quality","verification_gaps"}
         with pytest.raises(HTTPException) as shared:
             save_full_review(9,sid,FullReviewBatch(
                 fields=[FieldPatch(field="language",value="id",

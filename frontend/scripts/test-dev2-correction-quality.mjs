@@ -42,3 +42,18 @@ for(const field of ["incident_jurisdiction","geographic_context","topic_labels",
 assert.ok(o.includes("view?.qa_audit_only&&view?.can_edit"));
 assert.ok(o.includes("QA_AUDIT_EDITABLE_FIELDS.has(key)"));
 console.log('PASS QA grouped edit controls follow server-authorized assessment fields');
+
+const inbox=read('InboxHumanReview.jsx');
+for(const marker of [
+  'gate1-unified-officer-decision',
+  'gate1-save-unified-officer-decision',
+  'officerDecision(campaignId,selectedId)',
+  'saveOfficerDecision(campaignId,detail.result_id',
+  'NOT_RELEVANT',
+  'INSUFFICIENT_INFORMATION',
+  'POTENTIAL_VIOLATION',
+  "detail.can_review_information",
+  "detail.can_correct_relevance",
+  "QA only: saved decisions are audited"
+])assert.ok(inbox.includes(marker),`Unified officer decision UI missing ${marker}`);
+console.log('PASS unified officer decision UI: staged state, conditional second decision, rationale and QA safeguards');

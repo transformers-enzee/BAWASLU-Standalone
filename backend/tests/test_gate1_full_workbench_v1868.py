@@ -234,19 +234,31 @@ def test_full_field_workbench_and_manual_intake(monkeypatch):
         assert badurl.value.status_code==422
         db.add(CampaignEvidence(campaign_id=8,result_id=sid,match_method="KEYWORD"))
         db.commit()
-        assert full_review(9,sid,admin,db)["can_edit"] is False
+        shared_view=full_review(9,sid,admin,db)
+        assert shared_view["can_edit"] is True
+        assert shared_view["assessment_fields"]==["information_type","relevance"]
         with pytest.raises(HTTPException) as shared:
             save_full_review(9,sid,FullReviewBatch(
                 fields=[FieldPatch(field="language",value="id",
                      field_reason="Shared source must not be corrected")],
                 expected_revision=result["revision"],expected_assessment_id=aid,
                 expected_source_digest=detail["source_integrity_digest"],
-                reason="Disallow writes to cross-linked operational record"),admin,db)
+                reason="Disallow source changes on cross-linked QA evidence"),admin,db)
         assert shared.value.status_code==403
+        saved_type=save_full_review(9,sid,FullReviewBatch(
+            fields=[FieldPatch(field="information_type",value="GENERAL_ELECTION_INTELLIGENCE",
+                 field_reason="Source context supports general election intelligence",
+                 correction_basis="CONTEXT_ERROR")],
+            expected_revision=result["revision"],expected_assessment_id=aid,
+            expected_source_digest=detail["source_integrity_digest"],
+            reason="Correct information type using the original source context"),admin,db)
+        assert saved_type["saved"] is True
+        effective=full_review(9,sid,admin,db)
+        assert effective["fields"]["information_type"]["effective"]=="GENERAL_ELECTION_INTELLIGENCE"
         assert db.scalar(select(func.count()).select_from(SocialListeningResult))==before_source
         assert db.scalar(select(func.count()).select_from(EvidenceAssessment))==before_ai
         assert db.scalar(select(func.count()).select_from(AuditEvent).where(
-            AuditEvent.action=="GATE1_QA_FULL_RECORD_ENRICHED"))==2
+            AuditEvent.action=="GATE1_QA_FULL_RECORD_ENRICHED"))==3
 
 
 def test_ui_and_server_safety_contract():

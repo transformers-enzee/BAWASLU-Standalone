@@ -857,21 +857,24 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
     </>}
     <Gate1RightDrawer open={Boolean(drawerPanel)} title={T(drawerTitle,drawerTitle)}
       description={drawerPanel==='relevance'?'':T('Review the current value, compare it with the preserved original, then stage your correction.','Periksa nilai saat ini, bandingkan dengan nilai asli yang dipertahankan, lalu siapkan koreksi.')}
-      widthClass={drawerPanel==='relevance'?'max-w-[460px]':'max-w-[620px]'}
+      widthClass={drawerPanel==='relevance'||drawerPanel==='information_type'?'max-w-[600px]':'max-w-[620px]'}
       onClose={closeDrawer} onSave={stagePanel}
       saveDisabled={!drawerDraft||!canEditBase||
         (drawerPanel==='relevance'&&(!OPTIONS.relevance.includes(String(drawerDraft.values.relevance||''))||
           !drawerDraft.basis||String(drawerDraft.justification||'').trim().length<10||
+          !urlOkay(drawerDraft.supportingReference||'')))||
+        (drawerPanel==='information_type'&&(!INFO_TYPES.some(item=>item[0]===String(drawerDraft.values.information_type||''))||
+          !drawerDraft.basis||String(drawerDraft.auditNote||'').trim().length<10||
           !urlOkay(drawerDraft.supportingReference||'')))}
       saveLabel={T('OK','OK')}>
       {drawerDraft&&<div className="space-y-4 text-sm">
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2"
           data-testid="gate1-relevance-case-content">
-          <p className="text-xs font-semibold text-slate-700">{drawerPanel==='relevance'?T('Case content','Konten kasus'):T('Case','Kasus')}</p>
+          <p className="text-xs font-semibold text-slate-700">{drawerPanel==='relevance'||drawerPanel==='information_type'?T('Case content','Konten kasus'):T('Case','Kasus')}</p>
           <p className="text-sm font-semibold leading-5 text-slate-900 whitespace-pre-wrap break-words">
-            {compact(String(detail?.text_content||''),drawerPanel==='relevance'?520:220)||T('No source excerpt available.','Cuplikan sumber tidak tersedia.')}
+            {compact(String(detail?.text_content||''),drawerPanel==='relevance'||drawerPanel==='information_type'?520:220)||T('No source excerpt available.','Cuplikan sumber tidak tersedia.')}
           </p>
-          {drawerPanel==='relevance'&&detail?.canonical_url&&<a
+          {(drawerPanel==='relevance'||drawerPanel==='information_type')&&detail?.canonical_url&&<a
             className="inline-flex max-w-full items-center gap-1 break-all text-[11px] font-semibold text-[#801b24] underline"
             href={detail.canonical_url} target="_blank" rel="noopener noreferrer" data-testid="gate1-relevance-source-link">
             {detail.canonical_url}<span aria-hidden="true">↗</span>
@@ -932,22 +935,41 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
           </div>
         </>}
         {drawerPanel==='information_type'&&<>
-          <label className="block text-xs font-semibold">{T('Current value · Effective value','Nilai saat ini · Nilai efektif')}
-            <select className={INPUT} value={drawerDraft.values.information_type||''}
+          <section className="space-y-2" data-testid="gate1-information-type-current-value">
+            <h3 className="text-sm font-semibold text-slate-900">{T('Current value','Nilai saat ini')}</h3>
+            <div className="rounded-lg bg-slate-100 px-4 py-3">
+              <p className="text-sm font-bold text-slate-900">{display('information_type',current('information_type'))||T('Not classified','Belum diklasifikasikan')}</p>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-blue-800">
+              <span aria-hidden="true">ⓘ</span>
+              <span>{T('Original value','Nilai asli')}: <strong>{display('information_type',original('information_type'))||T('Not provided','Tidak tersedia')}</strong></span>
+            </div>
+          </section>
+          <label className="block text-xs font-semibold" htmlFor="gate1-information-type-effective">
+            {T('Effective value *','Nilai efektif *')}
+            <select id="gate1-information-type-effective" className={INPUT} value={drawerDraft.values.information_type||''}
+              data-testid="gate1-information-type-effective-value"
               onChange={e=>changeDrawer('values',{...drawerDraft.values,information_type:e.target.value})}>
-              <option value="">{T('Choose value','Pilih nilai')}</option>
+              <option value="">{T('Select information type','Pilih jenis informasi')}</option>
               {INFO_TYPES.map(([value,label])=><option key={value} value={value}>{label}</option>)}
             </select>
           </label>
-          <p className="text-[11px] text-slate-500">{T('Original value','Nilai asli')}: {display('information_type',original('information_type'))||T('Not provided','Tidak tersedia')}</p>
-          <label className="block text-xs font-semibold">{T('Correction basis*','Dasar koreksi*')}
-            <select className={INPUT} value={drawerDraft.basis} onChange={e=>changeDrawer('basis',e.target.value)}>
+          <label className="block text-xs font-semibold" htmlFor="gate1-information-type-correction-basis">
+            {T('Correction basis *','Dasar koreksi *')}
+            <select id="gate1-information-type-correction-basis" className={INPUT} value={drawerDraft.basis}
+              data-testid="gate1-information-type-correction-basis"
+              onChange={e=>changeDrawer('basis',e.target.value)}>
               {REASONS.map(([id,label])=><option key={id} value={id}>{label}</option>)}
             </select>
           </label>
-          <label className="block text-xs font-semibold">{T('Audit note* (10+ characters)','Catatan audit* (minimal 10 karakter)')}
-            <textarea className={INPUT} rows={3} value={drawerDraft.auditNote}
-              onChange={e=>changeDrawer('auditNote',e.target.value)} placeholder={T('Explain why the information type is being changed.','Jelaskan alasan jenis informasi diubah.')}/>
+          <label className="block text-xs font-semibold" htmlFor="gate1-information-type-audit-note">
+            {T('Audit note *','Catatan audit *')}
+            <span className="mt-1 block font-normal text-slate-500">{T('Short reason (minimum 10 characters)','Alasan singkat (minimal 10 karakter)')}</span>
+            <textarea id="gate1-information-type-audit-note" className={INPUT} rows={3} maxLength={600}
+              value={drawerDraft.auditNote} data-testid="gate1-information-type-audit-note"
+              onChange={e=>changeDrawer('auditNote',e.target.value)}
+              placeholder={T('Explain why the information type is being changed.','Jelaskan alasan perubahan jenis informasi...')}/>
+            <span className="mt-1 block text-right text-[11px] font-normal text-slate-500">{String(drawerDraft.auditNote||'').trim().length}/600</span>
           </label>
         </>}
         {drawerPanel==='potential_issue'&&<>

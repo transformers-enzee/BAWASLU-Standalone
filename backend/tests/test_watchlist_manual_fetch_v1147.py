@@ -511,3 +511,49 @@ def test_repeated_full_author_conflicts_hold_paid_recovery(monkeypatch):
     assert db.query(WatchlistAccountEvidence).count()==0
     assert 'sc.provider-conflict' not in json.dumps(receipt)
     db.close()
+
+
+def test_routine_account_report_timeline_uses_saved_fields_without_inventing_participant():
+    from copy import deepcopy
+    from app.incident_correlation_v13 import activity_publication_timeline,preview_current_links
+    quote='Menerima para tamu di Balai Kota.'
+    a={'source_id':'793','source_digest':'fixture-digest','assessment_profile':'REGISTERED_ACCOUNT_ACTIVITY',
+       'verification_status':'NOT_SELECTED','output_quality':'FORMAT_VALID','screening':'NOT_APPLICABLE',
+       'requires_human_review':False,'differences':[],'review_reasons':[],
+       'verification_selection':{'mandatory':False,'quality_sample':False},
+       'candidate_identity':{'status':'MATCHED','canonical_candidate_ids':['candidate:6'],
+          'attribution_disagreement':False,'requires_identity_review':False,
+          'candidates':[{'candidate_id':'candidate:6',
+             'relationships':[{'type':'REGISTERED_CHANNEL','status':'ACCOUNT_LINK_ONLY_NOT_PERSONAL_AUTHORSHIP'}],
+             'references':[{'method':'REGISTERED_ACCOUNT_EVIDENCE_LINK','source':'CHANNEL'}]}]},
+       'fields':{'activity_type':{'value':'OFFICIAL_DUTY','quote':quote},
+                 'activity_summary':{'value':'The account reports receiving guests.','quote':quote}},
+       'incident_context':{'activities':[],'locations':[{'role':'ACTIVITY','status':'SINGLE_ASSESSOR_UNVERIFIED',
+          'resolution':'MATCHED','source_quotes':[{'assessor':'PRIMARY','quote':quote}],
+          'options':[{'province_code':'31','regency_city_code':None,'province':'DKI Jakarta','regency_city':None}]}]}}
+    p={'contract':'BAWASLU_DEV1_ADVISORY_PROJECTION_V1','available':True,'publication_authorized':False,
+       'scope_id':'watchlist:6:actor:1','run_id':'fixture-run','revision':3,'published_at':'2026-10-30T12:47:00Z','assessment':a}
+    out=activity_publication_timeline([p],candidate_id='candidate:6')
+    assert len(out['entries'])==1
+    entry=out['entries'][0]
+    assert entry['status']=='SINGLE_ASSESSOR_UNVERIFIED' and entry['attribution_basis']=='REGISTERED_ACCOUNT_REPORT'
+    assert entry['personal_participation_verified'] is False and entry['activity_date'] is None
+    assert entry['source_quote']==quote and entry['publication_date']=='2026-10-30'
+    assert entry['reported_location_context']['province']=='DKI Jakarta'
+    assert entry['location_context_status']=='SAME_QUOTE_SINGLE_ASSESSOR'
+    assert entry['activity_location_verified'] is False and out['paid_provider_called'] is False
+    assert preview_current_links([p])['activity_observations']==[]
+    assert preview_current_links([p])['links']==[]
+    for key,value in [('screening','POTENTIAL_VIOLATION'),('assessment_profile','THIRD_PARTY_COMPREHENSIVE'),
+                      ('requires_human_review',True),('verification_status','ERROR')]:
+        bad=deepcopy(p);bad['assessment'][key]=value
+        assert activity_publication_timeline([bad],candidate_id='candidate:6')['entries']==[]
+    bad=deepcopy(p);bad['assessment']['candidate_identity']['candidates'][0]['references']=[]
+    assert activity_publication_timeline([bad],candidate_id='candidate:6')['entries']==[]
+    bad=deepcopy(p);bad['assessment']['fields']['activity_summary']['quote']='Different quote'
+    assert activity_publication_timeline([bad],candidate_id='candidate:6')['entries']==[]
+    for role in ('PUBLISHER','INCIDENT'):
+        bad=deepcopy(p);bad['assessment']['incident_context']['locations'][0]['role']=role
+        assert activity_publication_timeline([bad],candidate_id='candidate:6')['entries'][0]['reported_location_context'] is None
+    bad=deepcopy(p);bad['assessment']['incident_context']['locations'][0]['source_quotes'][0]['quote']='Different quote'
+    assert activity_publication_timeline([bad],candidate_id='candidate:6')['entries'][0]['reported_location_context'] is None

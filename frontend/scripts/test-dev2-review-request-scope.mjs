@@ -44,8 +44,8 @@ assert.ok(source.includes('expected_source_digest:detail.source_integrity_digest
 console.log(`PASS DEV2 review request scope: ${passed} behavior checks and 6 wiring checks`);
 
 assert.ok(source.includes('const workbenchScope=reviewScope()'));
-assert.equal((source.match(/onSaved=\{onWorkbenchSaved\}/g)||[]).length,2);
-for(const name of ['Gate1OfficerValuesV1880.jsx','Gate1FullWorkbench.jsx']){
+assert.equal((source.match(/onSaved=\{onWorkbenchSaved\}/g)||[]).length,3);
+for(const name of ['Gate1OfficerValuesV1880.jsx','Gate1FullWorkbench.jsx','Gate1OperationalRelevance.jsx']){
  const child=readFileSync(new URL('../src/components/intel/'+name,import.meta.url),'utf8');
  assert.ok(child.includes('onSaved?.(next)'));
  assert.ok(!child.includes('onNext?.()'));

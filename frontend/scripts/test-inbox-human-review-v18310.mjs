@@ -42,8 +42,10 @@ assert.ok(inbox.includes('acknowledgedReview.current'), 'Saved review state must
 // the source actions close to the evidence content instead of pinning them low.
 assert.ok(gate1.includes('sourceBodyLines=sourceLines.slice(1).filter'), 'Duplicate source heading and URL lines must be filtered');
 assert.ok(gate1.includes('sourceHeadingKey'), 'Source heading normalization must be present');
-assert.ok(gate1.includes('mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t'), 'Source link, author and More actions must be grouped closely');
-assert.ok(!gate1.includes('mt-auto border-t border-slate-100 pt-3 space-y-2'), 'Evidence actions must not be pushed to the bottom of the tall card');
+assert.ok(gate1.includes('data-testid="gate1-source-title"'), 'Source title belongs in Case Overview');
+assert.ok(gate1.includes('data-testid="gate1-open-original-source"'), 'Open original source action belongs beneath the title');
+assert.ok(gate1.includes('overflow-y-auto overscroll-contain'), 'Original Data panel must scroll independently');
+assert.ok(!gate1.includes('mt-auto border-t border-slate-100 pt-3 space-y-2'), 'Removed evidence-card footer must not return');
 
 // AI explanation and officer guidance retain their distinct, subtle fills.
 assert.ok(assessment.includes('bg-[#f3f4f6]'), 'AI explanation must use a light-grey fill');

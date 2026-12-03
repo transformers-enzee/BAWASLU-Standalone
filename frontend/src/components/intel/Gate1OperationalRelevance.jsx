@@ -62,7 +62,7 @@ export default function Gate1OperationalRelevance({campaignId,detail,onSaved}){
     </div>
     <Gate1RightDrawer open={open} title="Edit election relevance"
       description="Review the original evidence and record a justified correction."
-      widthClass="max-w-[460px]" onClose={()=>setOpen(false)} onSave={save}
+      widthClass="max-w-[600px]" onClose={()=>setOpen(false)} onSave={save}
       saveLabel={busy?'Saving…':'Save correction'}
       saveDisabled={busy||!VALUES.includes(value)||reason.trim().length<10||!basis||!safeUrl(reference)}>
       <div className="space-y-4 text-sm">

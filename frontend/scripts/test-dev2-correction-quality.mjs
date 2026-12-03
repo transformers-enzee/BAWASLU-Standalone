@@ -74,16 +74,13 @@ console.log('PASS unified officer decision UI: dropdowns, conditional second dec
 
 const qaRender=inbox.slice(inbox.indexOf('{detail&&<div className="space-y-3">'));
 assert.ok(qaRender.includes('{!realQaSelected&&<Gate1OperationalRelevance'), 'Standalone relevance editor must not render for Campaign 9 QA');
-assert.ok(qaRender.includes('gate1-additional-intelligence-fields'), 'Additional intelligence fields must be collapsible');
-assert.ok(qaRender.includes("Additional Intelligence Details"), 'Optional details heading missing');
 assert.ok(!qaRender.includes('gate1-extended-assessment-details'), 'Remove original AI technical status panel from main review');
 assert.ok(!qaRender.includes('gate1-source-evidence'), 'Remove duplicate source evidence panel from main review');
 const values=read('Gate1OfficerValuesV1880.jsx');
+assert.ok(values.includes('gate1-additional-intelligence-fields'), 'Additional intelligence fields must be collapsible');
+assert.ok(values.includes("Additional Intelligence Details"), 'Optional details heading missing');
 assert.ok(!values.includes('gate1-source-evidence'), 'Source evidence must not be repeated in Additional Intelligence Details');
-const auditAt=values.indexOf('gate1-variable-audit-history');
-const optionalAt=values.indexOf('gate1-additional-intelligence-fields');
-const optionalClose=values.indexOf('</details>',optionalAt);
-assert.ok(auditAt>optionalClose, 'Value changes and audit history must sit outside optional details');
+assert.ok(values.includes('</details>\\n      <details className="rounded-lg border border-slate-200 p-3" data-testid="gate1-variable-audit-history">'), 'Audit history must be outside and after the optional details accordion');
 assert.ok(inbox.includes('data-testid="gate1-save-unified-officer-decision"')&&inbox.includes("bg-[#801b24]")&&inbox.includes("text-white"), 'Submit Officer Decision must have filled primary colour');
 const essential=values.slice(values.indexOf('data-testid="gate1-essential-values"'),values.indexOf('data-testid="gate1-contextual-values"'));
 assert.ok(!essential.includes("row('relevance')"), 'Legacy Election Relevance editor must not be repeated in optional details');

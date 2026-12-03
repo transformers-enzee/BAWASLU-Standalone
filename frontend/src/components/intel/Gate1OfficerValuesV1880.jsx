@@ -869,7 +869,7 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
       saveLabel={T('OK','OK')}>
       {drawerDraft&&<div className="space-y-4 text-sm">
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2"
-          data-testid={drawerPanel==='relevance'?'gate1-relevance-case-content':undefined}>
+          data-testid="gate1-relevance-case-content">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-semibold text-slate-700">{drawerPanel==='relevance'?T('Case content','Konten kasus'):T('Case','Kasus')} #{detail?.result_id}</p>
             <span className="text-[10px] text-slate-500">{detail?.platform||''}</span>

@@ -115,7 +115,8 @@ def test_existing_human_assessment_is_not_overwritten(monkeypatch):
     item = SocialListeningResult(
         run_id=run.id, provider='SOCIALCRAWL', provider_result_id='manual-1',
         platform='instagram', canonical_url='https://instagram.com/p/manual',
-        text_content='Gibran public news',
+        text_content=post('discover-99','https://instagram.com/p/manual')['text'],
+        observed_handle='public_news',published_at='2026-10-29T12:00:00Z',
     )
     db.add(item)
     db.flush()
@@ -473,11 +474,11 @@ def test_explicit_prism_date_window_never_accepts_outside_or_undated_candidate(m
 def test_candidate_cap_prioritizes_new_project_links(monkeypatch):
     monkeypatch.delenv('OPENAI_API_KEY',raising=False)
     db=SessionLocal();c,first=seed(db)
-    first.query_json=json.dumps({'campaign_id':c.id,'body':{'limit':300}})
+    first.query_json=json.dumps({'campaign_id':c.id,'province':'','regency_city':'','body':{'limit':300}})
     db.commit()
     old=[post('old-'+str(i),'https://instagram.com/p/old-'+str(i)) for i in range(100)]
     assert prism_discover.store(db,first,c,old,full_assessment=True)==100
-    run=SocialListeningRun(provider='SOCIALCRAWL_PRISM',status='QUEUED',query_json=json.dumps({'campaign_id':c.id,'body':{'limit':300}}))
+    run=SocialListeningRun(provider='SOCIALCRAWL_PRISM',status='QUEUED',query_json=json.dumps({'campaign_id':c.id,'province':'','regency_city':'','body':{'limit':300}}))
     db.add(run);db.flush();db.add(CampaignRun(campaign_id=c.id,social_listening_run_id=run.id));db.commit()
     new=[post('new-'+str(i),'https://instagram.com/p/new-'+str(i)) for i in range(25)]
     assert prism_discover.store(db,run,c,old+new,full_assessment=True)==100
@@ -634,7 +635,8 @@ def test_prism_reuses_exact_legacy_news_url_without_rewriting_history():
     db=SessionLocal();c,run=seed(db)
     original=SocialListeningResult(run_id=run.id,provider='SOCIALCRAWL',provider_result_id='legacy-a',
         platform='online_news',content_type='post',canonical_url='https://example.com/article',
-        text_content='Gibran election news')
+        text_content=post('different-id','https://example.com/article',platform='news')['text'],
+        observed_handle='public_news',published_at='2026-10-29T12:00:00Z')
     db.add(original);db.commit()
     raw=post('different-id',original.canonical_url,platform='news')
     assert prism_discover.store(db,run,c,[raw],full_assessment=True)==1
@@ -857,4 +859,34 @@ def test_changed_source_snapshot_retained_and_identical_version_reused(monkeypat
     assert prism_discover.store(db,run,c,[edited],full_assessment=True)==1
     assert db.query(SocialListeningResult).count()==2
     assert db.query(CampaignEvidence).count()==2
+    db.close()
+
+
+def test_legacy_mapping_does_not_treat_hostname_as_post_author():
+    from app.socialcrawl import _map_result
+    db=SessionLocal()
+    raw={'id':'source-author-fixture','platform':'instagram','url':'https://instagram.com/p/source-author-fixture','text':'Public fixture'}
+    row=_map_result(db,raw)
+    assert row['observed_handle']==''
+    identified=_map_result(db,{**raw,'author':{'username':'public_news'}})
+    assert identified['observed_handle'].lstrip('@')=='public_news'
+    db.close()
+
+
+def test_changed_capture_does_not_inherit_human_assessment(monkeypatch):
+    monkeypatch.delenv('OPENAI_API_KEY',raising=False)
+    db=SessionLocal();c,run=seed(db)
+    raw=post('human-source','https://instagram.com/p/human-source')
+    assert prism_discover.store(db,run,c,[raw],full_assessment=True)==1
+    old=db.query(SocialListeningResult).one()
+    human=db.query(EvidenceAssessment).filter_by(campaign_id=c.id,result_id=old.id).one()
+    human.model_version='HUMAN';human.sentiment='NEUTRAL';db.commit()
+    edited={**raw,'text':raw['text']+' Revised public statement.'}
+    assert prism_discover.store(db,run,c,[edited],full_assessment=True)==1
+    db.refresh(human)
+    assert human.model_version=='HUMAN' and human.sentiment=='NEUTRAL'
+    new=db.query(SocialListeningResult).filter(SocialListeningResult.id!=old.id).one()
+    assert old.text_content==raw['text'] and new.text_content==edited['text']
+    assert db.query(CampaignEvidence).filter_by(campaign_id=c.id).count()==2
+    assert all(a.model_version!='HUMAN' for a in db.query(EvidenceAssessment).filter_by(result_id=new.id).all())
     db.close()

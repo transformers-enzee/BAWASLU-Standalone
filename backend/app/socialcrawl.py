@@ -468,8 +468,11 @@ def _map_result(db,item,default_platform=''):
             'status':'SOURCE_OBSERVED_NOT_IDENTITY_VERIFIED',
             'subject':'comment' if 'comment' in kind.lower() else 'post',
             'paid_provider_called':False}}
+    # source_identity may fall back to the hostname for a publisher/domain
+    # label. A domain is not a post-author handle; use source-role evidence.
+    # In particular an Instagram /p/ permalink does not expose its author.
     return {'provider_result_id':rid,'platform':platform,'content_type':kind,
-      'canonical_url':url,'author_name':author,'observed_handle':handle_from_source or observed or handle,
+      'canonical_url':url,'author_name':author,'observed_handle':handle_from_source or '',
       'published_at':str(published or ''),'text_content':text,'language':language,
       'relevance_score':str(relevance) if relevance not in (None,'') else '',
       'engagement':engagement,'geography':{},'source_identity':identity,

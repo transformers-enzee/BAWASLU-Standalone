@@ -90,4 +90,6 @@ assert.ok(values.includes('onSave={stagePanel}')&&values.includes('saveLabel={sa
 assert.ok(values.includes('Changes saved successfully.'), 'Show a confirmation after panel save');
 const essential=values.slice(values.indexOf('data-testid="gate1-essential-values"'),values.indexOf('data-testid="gate1-contextual-values"'));
 assert.ok(!essential.includes("row('relevance')"), 'Legacy Election Relevance editor must not be repeated in optional details');
+assert.ok(values.includes('gate1-potential-issue-cards'), 'Potential Election Issue must render structured signal cards');
+for(const label of ['Potential signal','Issue category reference','Why it was flagged','Source excerpt','Time context','AI-generated preliminary signal. Verify it against the original evidence; it is not a legal finding.'])assert.ok(values.includes(label), 'Potential issue card missing '+label);
 console.log('PASS DEV2-189.37: single relevance decision, collapsible optional details and filled submit button');

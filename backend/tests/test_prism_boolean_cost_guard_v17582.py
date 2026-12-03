@@ -208,6 +208,7 @@ def test_exact_recent_collection_reuse_is_explicit_and_free(monkeypatch):
     db.add(CampaignEvidence(campaign_id=source.id,result_id=row.id,match_method='PRISM_DISCOVER'))
     db.add(EvidenceAssessment(campaign_id=source.id,result_id=row.id,assessment_version=1,relevance_label='RELEVANT'))
     run.query_json=json.dumps({'body':body,'search_snapshot':config,'query_revision':prism_discover.snapshot_signature(config),
+        'province':config['province'],'regency_city':config['regency_city'],
         'assessment_result_ids':[row.id],'collection_diagnostics':{'unique_candidates':1}})
     db.commit()
     monkeypatch.setattr(prism_discover,'campaign',lambda db,p,cid,write=False:target)

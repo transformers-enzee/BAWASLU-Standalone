@@ -291,10 +291,19 @@ def recent_reuse_offer(db,p,c,params,source_run_id=None,*,production=False,devel
                SocialListeningRun.status=='COMPLETED',SocialListeningRun.executed_at>=cutoff,
                MonitoringCampaign.id!=c.id))
     if source_run_id is not None:q=q.filter(SocialListeningRun.id==source_run_id)
+    from .collection_identity_v13 import explicit_scope,scoped_rows
+    from .collection_date_scope import publication_in_window
+    requested_scope=explicit_scope(search_snapshot(c))
+    if requested_scope is None:return None,None,[]
+    scope_cache={}
     for run,source in q.order_by(SocialListeningRun.id.desc()).limit(200).all():
         if not allowed(p,source):continue
         meta=collection_budget.meta_for(run)
         if not eligible_saved_collection(meta,params,production,development_cap):continue
+        # The original provider-run geography must be explicit and compatible.
+        # A query signature alone is not evidence of the actual collection scope.
+        if explicit_scope(meta)!=requested_scope:continue
+        scope_cache[run.id]=requested_scope
         if meta.get('query_revision')!=snapshot_signature(search_snapshot(c)):continue
         diag=meta.get('collection_diagnostics') or {}
         if not diag or diag.get('candidate_limit_reached') or diag.get('matched_over_target') or diag.get('identity_conflict_occurrences') or meta.get('export_incomplete'):continue
@@ -307,6 +316,10 @@ def recent_reuse_offer(db,p,c,params,source_run_id=None,*,production=False,devel
               .filter(CampaignEvidence.campaign_id==source.id,CampaignEvidence.match_method!='WATCHLIST_ACCOUNT',
                       SocialListeningResult.id.in_(ids)).all())
         if len(rows)!=len(ids) or any(not _result_in_scope(db,p,row) for row in rows):continue
+        # Every linked source retains its original run, which may be a different
+        # provider run. Never treat the source project's current scope as provenance.
+        if len(scoped_rows(db,rows,run.id,requested_scope,scope_cache))!=len(rows):continue
+        if any(not publication_in_window(row.published_at,params.get('since',''),params.get('until','')) for row in rows):continue
         # Re-evaluate exact saved text; never promote an old imported override.
         from .campaign_scheduler import keyword_screen
         if any(not keyword_screen(c,{'text_content':row.text_content})['matched'] for row in rows):continue
@@ -329,7 +342,7 @@ def reuse_collection(db,p,c,params,payload,*,production=False,development_cap=No
         credits_used=0,result_count=len(rows),executed_by=str(p.get('id') or ''),
         provider_request_id='',
         query_json=json.dumps({'campaign_id':c.id,'body':params,'search_snapshot':snapshot,
-            'query_revision':revision,'province':c.province,'regency_city':c.regency_city,
+            'query_revision':revision,'province':snapshot['province'],'regency_city':snapshot['regency_city'],
             'local_reuse':True,'reused_from_run_id':source.id,'reused_provider_request_id':source.provider_request_id,'assessment_worker_complete':True,
             'assessment_result_ids':[row.id for row in rows],'collection_diagnostics':{
                 'raw_provider_items':0,'unique_candidates':len(rows),'accepted_boolean_matches':len(rows),
@@ -423,6 +436,7 @@ def latest_collection_outcome(db,c,params=None):
         'excluded_by_search':diag.get('excluded_by_search',diag.get('excluded_by_boolean')),
         'excluded_by_publication_date':diag.get('excluded_by_publication_date'),
         'scope_incompatible_reused_rows':diag.get('scope_incompatible_reused_rows'),
+        'scope_reuse_blocked_occurrences':diag.get('scope_reuse_blocked_occurrences'),
         'identity_conflict_occurrences':diag.get('identity_conflict_occurrences'),
         'new_evidence_links':diag.get('new_evidence_links'),
         'already_linked_matches':diag.get('already_linked_matches'),
@@ -950,6 +964,7 @@ def store(db,run,c,items,full_assessment=False,commit=True):
         'excluded_by_search':rejected,
         'excluded_by_publication_date':date_rejected,
         'scope_incompatible_reused_rows':scope_skipped,
+        'scope_reuse_blocked_occurrences':scope_skipped,
         'identity_conflict_occurrences':identity_conflicts,
         'matched_over_target':matched_over_target,
         'candidate_limit':None if full_collection else scan_cap,
@@ -967,6 +982,7 @@ def store(db,run,c,items,full_assessment=False,commit=True):
         if meta.get('full_export_started'):
             for key in ('raw_provider_items','considered_items','unique_candidates','candidate_occurrences','duplicate_candidate_occurrences','excluded_by_boolean','excluded_by_search','excluded_by_publication_date','scope_incompatible_reused_rows','identity_conflict_occurrences','new_evidence_links'):
                 diag[key]+=int(previous.get(key) or 0)
+            diag['scope_reuse_blocked_occurrences']+=int(previous.get('scope_reuse_blocked_occurrences',previous.get('scope_incompatible_reused_rows')) or 0)
             diag['candidate_platforms']=dict(_Counter(previous.get('candidate_platforms') or {})+_Counter(diag['candidate_platforms']))
         else:diag['new_evidence_links']+=int(previous.get('new_evidence_links') or 0)
         diag['accepted_boolean_matches']=len(meta['assessment_result_ids'])

@@ -126,7 +126,7 @@ class ProductionSavedReuseTests(unittest.TestCase):
             db.add(CampaignRun(campaign_id=a.id,social_listening_run_id=run.id,triggered_by='PRISM_DISCOVER'))
             db.add(CampaignEvidence(campaign_id=a.id,result_id=post.id,match_method='PRISM_DISCOVER'))
             params={'groups':[{'keywords':['sample']}],'platforms':['instagram'],'period':'30d','limit':5000}
-            meta={'full_collection':True,'full_export_complete':True,'body':{**params,'max_credits':45},
+            meta={'full_collection':True,'full_export_complete':True,'province':'Jawa Barat','regency_city':'','body':{**params,'max_credits':45},
                   'query_revision':snapshot_signature(search_snapshot(a)),'assessment_result_ids':[post.id],
                   'collection_diagnostics':{'accepted_boolean_matches':1}}
             run.query_json=json.dumps(meta);db.commit()
@@ -143,6 +143,22 @@ class ProductionSavedReuseTests(unittest.TestCase):
                 self.assertIsNone(recent_reuse_offer(db,{'id':'1'},b,params,production=True)[0])
                 meta['collection_diagnostics'].pop('identity_conflict_occurrences')
                 run.query_json=json.dumps(meta);db.commit()
+                # Valid saved signature does not override missing original scope.
+                for scope in ({'province':'Jawa Timur','regency_city':''},{'province':'Jawa Barat','regency_city':None}):
+                    run.query_json=json.dumps({**meta,**scope});db.commit()
+                    self.assertIsNone(recent_reuse_offer(db,{'id':'1'},b,params,production=True)[0])
+                    with self.assertRaises(ValueError):
+                        reuse_collection(db,{'id':'1'},b,params,{'source_run_id':run.id},production=True)
+                run.query_json=json.dumps(meta);db.commit()
+                # A link to a different original provider run must also have
+                # compatible immutable provenance, not merely a valid link.
+                original=SocialListeningRun(provider='SOCIALCRAWL',status='COMPLETED',query_json='{}')
+                db.add(original);db.flush();post.run_id=original.id;db.commit()
+                self.assertIsNone(recent_reuse_offer(db,{'id':'1'},b,params,production=True)[0])
+                original.query_json=json.dumps({'province':'Jawa Timur','regency_city':''});db.commit()
+                self.assertIsNone(recent_reuse_offer(db,{'id':'1'},b,params,production=True)[0])
+                original.query_json=json.dumps({'province':'Jawa Barat','regency_city':''});db.commit()
+                self.assertEqual(recent_reuse_offer(db,{'id':'1'},b,params,production=True)[0]['posts'],1)
                 result=reuse_collection(db,{'id':'1'},b,params,{'source_run_id':run.id},production=True)
                 self.assertEqual(result['credits_used'],0)
                 self.assertEqual(db.query(CampaignEvidence).filter_by(campaign_id=b.id).count(),1)

@@ -741,7 +741,6 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
       {(view?.missing_review_tasks||[]).length>0&&<p className="text-xs text-amber-800" data-testid="gate1-contextual-hints">
         {T('Some source values may need checking. Empty fields do not automatically require completion.','Beberapa nilai mungkin perlu diperiksa. Bidang kosong tidak selalu wajib dilengkapi.')}</p>}
       <div className="rounded-lg border border-slate-200 px-3 py-1" data-testid="gate1-essential-values">
-        {row('relevance')}
         {row('information_type')}
         {row('potential_issue_categories')}
         {PRIMARY.map(area)}

@@ -5,6 +5,7 @@ insight, training, or Command Centre model is modified.
 import json
 import os
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 from fastapi import HTTPException
 from .models import AuditEvent, CampaignEvidence, EvidenceAssessment
 from .officer_sentiment import OfficerSentimentCorrection
@@ -33,6 +34,17 @@ def isolated_source(db,campaign,source):
         return False
     return db.query(CampaignEvidence.id).filter(
         CampaignEvidence.result_id==source.id,CampaignEvidence.campaign_id!=QA_ID).first() is None
+
+def qa_audit_correction_allowed(campaign,source):
+    """Allow campaign-scoped QA overrides on real, unpromoted evidence.
+
+    QA overrides are append-only AuditEvent rows keyed by campaign and source.
+    They never modify provider evidence or canonical assessments, so another
+    campaign link does not expose that campaign to the QA override.
+    Promoted intelligence remains excluded from QA correction.
+    """
+    return bool(is_qa_campaign(campaign) and source is not None
+                and source.promoted_intelligence_id is None)
 
 def events(db,campaign_id,result_id):
     if campaign_id!=QA_ID:return []
@@ -87,12 +99,19 @@ def reviewed_state(db,campaign_id,result_id,assessment,sentiment,source,state):
     return state
 
 def save(db,user,officer,campaign_id,source,assessment,sentiment,field,value,
-         expected_revision,expected_assessment_id,expected_source_digest,reason,restored_from=None):
+         expected_revision,expected_assessment_id,expected_source_digest,reason,restored_from=None,
+         correction_basis="",evidence_url=""):
     if campaign_id!=QA_ID or field not in VALUES or value not in VALUES[field]:
         raise HTTPException(422,"Invalid QA correction")
     reason=reason.strip()
     if len(reason)<10 or reason.lower().startswith(('automatic gate 1 audit note:', 'automatically generated audit note:')):
         raise HTTPException(422,"Officer correction justification required (at least 10 characters)")
+    correction_basis=str(correction_basis or "").strip()
+    evidence_url=str(evidence_url or "").strip()
+    if evidence_url:
+        parsed=urlsplit(evidence_url)
+        if parsed.scheme not in ("http","https") or not parsed.netloc or parsed.username or parsed.password:
+            raise HTTPException(422,"Supporting reference must be a public HTTP(S) URL")
     if source_integrity_digest(source)!=expected_source_digest:
         raise HTTPException(409,"Source changed; refresh")
     if assessment is None or assessment.id!=expected_assessment_id:
@@ -114,6 +133,7 @@ def save(db,user,officer,campaign_id,source,assessment,sentiment,field,value,
             "qa_audit_only":True,"original_source_preserved":True,
             "canonical_assessment_preserved":True,"official_insight_published":False,
             "model_training_triggered":False,"restored_from":restored_from,
+            "correction_basis":correction_basis,"supporting_reference":evidence_url,
         },sort_keys=True,ensure_ascii=False),
         occurred_at=datetime.now(timezone.utc).isoformat())
     db.add(e);db.commit()

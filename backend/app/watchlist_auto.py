@@ -468,7 +468,8 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
             def reject(reason):
                 reasons[reason]+=1
             new_count=0;linked=0;last_post=recovery['newest_observed'] if recovery else '';skipped_attribution=0;identity_conflicts=0
-            from .collection_identity_v13 import source_keys,index_rows,pick,ambiguous
+            from .collection_identity_v13 import source_keys,index_rows,pick,ambiguous,explicit_scope,scoped_rows
+            current_scope=explicit_scope(query);scope_cache={}
             from . import prism_collection_budget as collection_budget
             collection_budget.lock(db)
             # Process every item returned by the already-paid feed page; never
@@ -504,12 +505,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
                     if not existing or str(existing.observed_handle or '').strip().lstrip('@').casefold()!=handle:
                         return False
                     if any(k in str(existing.content_type or '').casefold() for k in ('comment','reply')):return False
-                    original=db.get(SocialListeningRun,existing.run_id)
-                    try:original_scope=json.loads(original.query_json or '{}') if original else None
-                    except (TypeError,ValueError):return False
-                    if not isinstance(original_scope,dict):return False
-                    from types import SimpleNamespace
-                    return scope_key(SimpleNamespace(**{k:original_scope.get(k,'') for k in ('province','regency_city')}))==scope_key(watch) and _result_in_scope(db,candidate_scope(watch),existing)
+                    return _result_in_scope(db,candidate_scope(watch),existing)
                 conditions=[]
                 if url:conditions.append(SocialListeningResult.canonical_url==url)
                 if mapped['provider_result_id']:
@@ -519,7 +515,7 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
                 # still independently match before any account link is added.
                 keys=source_keys('SOCIALCRAWL',platform,mapped['content_type'],mapped['provider_result_id'],url)
                 candidates=db.query(SocialListeningResult).filter(or_(*conditions)).all()
-                identity_index=index_rows(candidates)
+                identity_index=index_rows(scoped_rows(db,candidates,run.id,current_scope,scope_cache))
                 if ambiguous(identity_index,keys,mapped):identity_conflicts+=1
                 row=pick(identity_index,keys,mapped)
                 if row is not None and not reusable(row):row=None

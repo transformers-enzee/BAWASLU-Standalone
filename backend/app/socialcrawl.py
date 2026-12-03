@@ -560,7 +560,7 @@ def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confir
     collection_budget.lock(db)
     collection_budget.assert_capacity(db,requested)
     receipt={'reserved_posts':requested,'observed_rows':0,'ledger_mapped':0,'submission_uncertain':False}
-    stored_filters={**f,'legacy_collection':receipt}
+    stored_filters={**f,'province':f.get('province',''),'regency_city':f.get('regency_city',''),'legacy_collection':receipt}
     if watchlist_context is not None:
         stored_filters['independent_watchlist']={**watchlist_context,'source_ids':[]}
     if legacy_batch_id is not None:
@@ -664,7 +664,9 @@ def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confir
         default_platform='online_news' if wants_news and not social_sources else ''
         seen_result_ids=set()
         from sqlalchemy import or_
-        from .collection_identity_v13 import source_keys,index_rows,pick,ambiguous
+        from .collection_identity_v13 import source_keys,index_rows,pick,ambiguous,explicit_scope,scoped_rows,matches_for
+        current_scope=explicit_scope(stored_filters)
+        scope_cache={}
         new_rows=0
         reused_rows=0
         for raw in items:
@@ -688,20 +690,20 @@ def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confir
             if m['provider_result_id']:exact_filters.append(SocialListeningResult.provider_result_id==m['provider_result_id'])
             if m['canonical_url']:exact_filters.append(SocialListeningResult.canonical_url==m['canonical_url'])
             matches=db.query(SocialListeningResult).filter(or_(*exact_filters)).all() if exact_filters else []
-            identity_index=index_rows(matches)
+            compatible=scoped_rows(db,matches,run.id,current_scope,scope_cache)
+            compatible_ids={x.id for x in compatible}
+            identity_index=index_rows(compatible)
+            outside_index=index_rows([x for x in matches if x.id not in compatible_ids])
             if ambiguous(identity_index,keys,m):
                 diagnostics['identity_conflict_occurrences']=diagnostics.get('identity_conflict_occurrences',0)+1
             # Fingerprints are useful diagnostics, not proof of source identity.
             # Preserve a separate source record when no exact unambiguous key exists.
             existing=pick(identity_index,keys,m)
+            if existing and not _result_in_scope(db,p,existing):existing=None
+            if not existing and matches_for(outside_index,keys):
+                diagnostics['scope_incompatible_reused_rows']=diagnostics.get('scope_incompatible_reused_rows',0)+1
             if existing:
                 diagnostics['duplicate_items']+=1
-                # A shared fingerprint is not permission to read evidence from another scope.
-                geography={'geographic_scope':'Regency/City' if f.get('regency_city') else 'Province',
-                           'province':f.get('province'),'regency_city':f.get('regency_city')}
-                if not _result_in_scope(db,p,existing) or (f.get('province') and not _result_in_scope(db,geography,existing)):
-                    diagnostics['scope_incompatible_reused_rows']=diagnostics.get('scope_incompatible_reused_rows',0)+1
-                    continue
                 if existing.id in seen_result_ids:continue
                 seen_result_ids.add(existing.id)
                 reused_rows+=1

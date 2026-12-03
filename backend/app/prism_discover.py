@@ -807,8 +807,14 @@ def store(db,run,c,items,full_assessment=False,commit=True):
     # SessionLocal uses autoflush=False. Deduplicate the provider's results
     # before inserting assessments; a query inside the loop cannot see pending
     # EvidenceAssessment rows and used to violate uq_evidence_assessment_version.
-    from .collection_identity_v13 import source_keys,index_rows,pick,remember,ambiguous
-    identity_index=index_rows(existing)
+    from .collection_identity_v13 import source_keys,index_rows,pick,remember,ambiguous,explicit_scope,scoped_rows,matches_for
+    # Use recorded collection provenance rather than the mutable campaign's
+    # current geography. Missing legacy metadata is not national provenance.
+    current_scope=explicit_scope(run_meta)
+    compatible=scoped_rows(db,existing,run.id,current_scope)
+    identity_index=index_rows(compatible)
+    compatible_ids={x.id for x in compatible}
+    outside_index=index_rows([row for row in existing if row.id not in compatible_ids])
     pairs=[]
     seen_result_ids=set()
     prior_screened=set(run_meta.get('full_export_screened_ids') or []) if full_collection else set()
@@ -816,10 +822,6 @@ def store(db,run,c,items,full_assessment=False,commit=True):
     duplicate_occurrences=0
     scope_skipped=0
     identity_conflicts=0
-    from .socialcrawl import _result_in_scope
-    province=getattr(c,'province','') or '';regency=getattr(c,'regency_city','') or ''
-    scope_principal={'geographic_scope':'Regency/City' if regency else 'Province','province':province,'regency_city':regency}
-    scope_cache={}
     for raw in kept:
         source_id=str(raw['id'])[:255];platform=str(raw['platform'])[:100]
         url=str(raw.get('url') or '')[:2000]
@@ -834,11 +836,10 @@ def store(db,run,c,items,full_assessment=False,commit=True):
                   'published_at':str(raw.get('published_at') or '')[:64]}
         if ambiguous(identity_index,keys,snapshot):identity_conflicts+=1
         row=pick(identity_index,keys,snapshot)
-        if row is not None and province and row.run_id!=run.id:
-            if row.run_id not in scope_cache:scope_cache[row.run_id]=_result_in_scope(db,scope_principal,row)
-            if not scope_cache[row.run_id]:
-                scope_skipped+=1
-                continue
+        if row is None and matches_for(outside_index,keys):
+            # A newly paid capture must not disappear because an older row is
+            # outside scope. Save under this run, without copying assessments.
+            scope_skipped+=1
         if row is None:
             row=SocialListeningResult(run_id=run.id,provider='SOCIALCRAWL_PRISM',
                 provider_result_id=source_id,platform=platform,canonical_url=url,

@@ -211,3 +211,27 @@ class AlternateProviderIdentityTests(unittest.TestCase):
             self.assertIsNone(pick(index,keys,{**snapshot,**changed}))
         self.assertIsNone(pick(index,source_keys('SOCIALCRAWL','instagram','post','a','https://example.org/p/b'),snapshot))
         self.assertIsNone(pick(index,source_keys('SOCIALCRAWL','instagram','comment','b',row.canonical_url),snapshot))
+
+
+class ScopeIdentityTests(unittest.TestCase):
+    def test_explicit_scope_does_not_infer_national_from_legacy_metadata(self):
+        from app.collection_identity_v13 import explicit_scope
+        for metadata in ({},{'province':''},{'province':None,'regency_city':''},
+                         {'province':'','regency_city':'Bandung'},[]):
+            self.assertIsNone(explicit_scope(metadata))
+        self.assertEqual(explicit_scope({'province':'','regency_city':''}),('',''))
+        self.assertEqual(explicit_scope({'province':' Jawa Barat ','regency_city':''}),('jawa barat',''))
+    def test_scoped_identity_candidates_do_not_compete_across_regions(self):
+        import json
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from app.collection_identity_v13 import scoped_rows
+        rows=[SimpleNamespace(id=i,run_id=i) for i in range(1,5)]
+        db=Mock()
+        db.get.side_effect=lambda model,rid:SimpleNamespace(query_json=json.dumps(
+            {1:{'province':'','regency_city':''},2:{'province':'Jawa Barat','regency_city':''},3:{}}[rid]))
+        cache={}
+        self.assertEqual([x.id for x in scoped_rows(db,rows,4,('jawa barat',''),cache)],[2,4])
+        self.assertEqual([x.id for x in scoped_rows(db,rows,4,('',''),cache)],[1,4])
+        self.assertEqual([x.id for x in scoped_rows(db,rows,4,None,cache)],[4])
+        self.assertEqual(db.get.call_count,3)

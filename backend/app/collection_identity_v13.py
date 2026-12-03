@@ -73,3 +73,35 @@ def pick(index,keys,snapshot=None):
 def ambiguous(index,keys,snapshot=None):
     matches=matches_for(index,keys)
     return bool(matches) and pick(index,keys,snapshot) is None
+
+
+def explicit_scope(metadata):
+    """Only explicit original collection provenance is eligible for reuse."""
+    if not isinstance(metadata,dict):return None
+    if any(not isinstance(metadata.get(k),str) for k in ('province','regency_city')):return None
+    from .candidate_identity_v13 import normalize_name
+    p,r=(normalize_name(metadata[k]) for k in ('province','regency_city'))
+    return None if r and not p else (p,r)
+
+
+def scoped_rows(db,rows,current_run_id,scope,cache=None):
+    """Filter identity candidates before choosing a match, not after.
+
+    Another capture's original scope is not interchangeable with the new
+    collection scope. Keep old records intact; preserve a fresh scoped capture
+    if no compatible identity exists. Same-run replay remains idempotent.
+    """
+    import json
+    from .models import SocialListeningRun
+    cache={} if cache is None else cache
+    compatible=[]
+    for row in rows:
+        if row.run_id==current_run_id:
+            compatible.append(row);continue
+        if scope is None:continue
+        if row.run_id not in cache:
+            original=db.get(SocialListeningRun,row.run_id)
+            try:cache[row.run_id]=explicit_scope(json.loads(original.query_json or '{}')) if original else None
+            except (ValueError,TypeError):cache[row.run_id]=None
+        if cache[row.run_id]==scope:compatible.append(row)
+    return compatible

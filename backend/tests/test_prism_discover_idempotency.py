@@ -33,6 +33,7 @@ def seed(db):
         provider='SOCIALCRAWL_PRISM', status='QUEUED',
         query_json=json.dumps({
             'campaign_id': campaign.id,
+            'province':'','regency_city':'',
             'body': {'groups': [{'keywords': ['Gibran']}]},
         }),
         executed_by='qa-admin',
@@ -800,4 +801,40 @@ def test_alternate_provider_id_changed_text_preserves_conflict(monkeypatch):
     assert prism_discover.store(db,run,campaign,[first,edited])==2
     assert db.query(SocialListeningResult).count()==2
     assert json.loads(run.query_json)['collection_diagnostics']['identity_conflict_occurrences']==1
+    db.close()
+
+
+def test_prism_and_legacy_retain_fresh_capture_when_original_scope_differs(monkeypatch):
+    from app import socialcrawl
+    monkeypatch.setenv('MEDIA_THUMBNAIL_CACHE_ENABLED','false')
+    monkeypatch.delenv('OPENAI_API_KEY',raising=False)
+    db=SessionLocal()
+    c,run=seed(db)
+    raw=post('scope-fixture','https://instagram.com/p/scope-fixture')
+    assert prism_discover.store(db,run,c,[raw],full_assessment=True)==1
+    national=db.query(SocialListeningResult).one()
+    # Same identity previously captured nationally must not swallow a
+    # new provincial capture or inherit its unrelated source provenance.
+    regional=MonitoringCampaign(name='Regional fixture',province='Jawa Barat',
+        primary_keywords_json='["Gibran"]',platforms_json='["instagram"]',created_by='qa-admin',status='DRAFT')
+    db.add(regional);db.flush()
+    r=SocialListeningRun(provider='SOCIALCRAWL_PRISM',status='COMPLETED',
+        query_json=json.dumps({'campaign_id':regional.id,'province':'Jawa Barat','regency_city':''}))
+    db.add(r);db.flush()
+    db.add(CampaignRun(campaign_id=regional.id,social_listening_run_id=r.id));db.commit()
+    assert prism_discover.store(db,r,regional,[raw,raw],full_assessment=True)==1
+    assert db.query(SocialListeningResult).count()==2
+    local=db.query(SocialListeningResult).filter_by(run_id=r.id).one()
+    assert db.query(CampaignEvidence).filter_by(campaign_id=regional.id).one().result_id==local.id
+    assert local.id!=national.id
+    assert json.loads(r.query_json)['collection_diagnostics']['scope_incompatible_reused_rows']==1
+    assert prism_discover.store(db,r,regional,[raw],full_assessment=True)==1
+    assert db.query(SocialListeningResult).count()==2
+    principal={'id':'qa','status':'Active','role':'National Administrator','geographic_scope':'Nationwide',
+               'permissions':{'view_intelligence':True}}
+    result=socialcrawl.execute_search(db,principal,{'query':'Gibran','platforms':['instagram'],'limit':2},
+        provider_client=lambda f:{'success':True,'request_id':'scope-fixture','credits_used':1,'data':{'items':[
+            {'id':'legacy-scope-fixture','platform':'instagram','text':raw['text'],'url':raw['url']}]}})
+    assert result['diagnostics']['reused_rows']==1
+    assert db.query(SocialListeningResult).count()==2
     db.close()

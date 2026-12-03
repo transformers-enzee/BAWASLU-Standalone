@@ -83,9 +83,10 @@ def policy_view(db,actor,id,data=None,save=False):
 def account_schedule_preview(db,actor,id,data=None):
     """Prepare exact policy/account approval for an administrator; no dispatch."""
     w=authorized_candidate(db,actor,id,manage=True)
-    from .models import User,SourceAccount
+    from .models import User,SourceAccount,WatchlistAccountSync
     from .access import profile
-    from .watchlist_auto import identity,readiness,approved_worker_configured
+    from .watchlist_auto import identity,readiness,approved_worker_configured,collection_receipt
+    from .watchlist_coverage_v13 import blocked_collection_reason
     result={'available':False,'state':'POLICY_UNAVAILABLE','approval_request':None,
             'paid_provider_called':False,'automatic_dispatch':False,'spending_authorized':False,
             'shared_writer_compatibility_verified':False,'official_account_authenticity_verified':False}
@@ -107,11 +108,22 @@ def account_schedule_preview(db,actor,id,data=None):
     for a in db.query(SourceAccount).filter_by(watchlist_id=w.id).all():
         if not allowed(actor,a) or not allowed(owner,a) or scope_key(a)!=scope_key(w):continue
         platform,handle=identity(a)
-        if handle:
+        sync=db.get(WatchlistAccountSync,a.id)
+        sync_state=sync.state if sync else 'PENDING'
+        reason=blocked_collection_reason(sync_state)
+        if not handle:reason='Registered account identity is invalid'
+        elif sync_state in ('UNSUPPORTED','NEEDS_HANDLE','RUNNING'):
+            reason='Account is unsupported, requires identity review, or has a collection in progress'
+        if not reason:
             bindings[str(a.id)]=platform+':'+handle
             fingerprints[str(a.id)]=fingerprint(w,a)
+        receipt=collection_receipt(db,a,w)
+        recurring_receipt=receipt if receipt and receipt.get('dispatch_mode')=='APPROVED_RECURRING' and receipt.get('policy_revision')==row['revision'] and receipt.get('policy_actor_id')==str(row['actor_id']) and receipt.get('account_fingerprint')==fingerprint(w,a) else None
         result['accounts'].append({'account_id':str(a.id),'platform':platform,'handle':handle,
-                                   'eligible_for_approval':bool(handle),'official_account_verified':False})
+            'eligible_for_approval':not bool(reason),'blocking_reason':reason,
+            'collection_state':sync_state,'last_checked_at':sync.last_checked_at.isoformat() if sync and sync.last_checked_at else None,
+            'next_check_at':sync.next_check_at.isoformat() if sync and sync.next_check_at else None,
+            'current_policy_recurring_receipt':recurring_receipt,'official_account_verified':False})
     selected=(data or {}).get('account_ids',[]) if isinstance(data,dict) else []
     if not isinstance(selected,list) or any(not isinstance(x,str) or x not in bindings for x in selected) or len(set(selected))!=len(selected):
         raise ValueError('Select distinct authorized registered accounts')

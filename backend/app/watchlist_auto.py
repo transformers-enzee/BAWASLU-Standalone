@@ -268,7 +268,11 @@ def collection_receipt(db,account,watch):
             'attribution_reasons':progress.get('attribution_reasons') if isinstance(progress.get('attribution_reasons'),dict) else {},
             'returned_items':progress.get('returned_items'),'skipped_attribution':progress.get('skipped_attribution'),
             'author_field_diagnostics':progress.get('author_field_diagnostics') if isinstance(progress.get('author_field_diagnostics'),dict) else {},
-            'provider_outcome_uncertain':progress.get('provider_outcome_uncertain') is True}
+            'provider_outcome_uncertain':progress.get('provider_outcome_uncertain') is True,
+            'dispatch_mode':query.get('dispatch_mode') or ('MANUAL' if query.get('manual') is True else 'LEGACY_OR_UNRECORDED'),
+            'policy_revision':query.get('approved_policy_revision'),
+            'policy_actor_id':query.get('approved_policy_actor_id'),
+            'account_fingerprint':query.get('approved_account_fingerprint')}
 
 def status_for(db,watchlist_id,actor=None):
     accounts=db.query(SourceAccount).filter(SourceAccount.watchlist_id==watchlist_id).all()
@@ -454,7 +458,13 @@ def sync_account(account_id,client=None,campaign_id=None,manual=False,recovery_r
                'handle':handle,'province':account.province or '','regency_city':account.regency_city or '',
                'campaign_id':campaign_id,'manual':bool(manual),'continuation_of':recovery_run_id if recovery else None,
                'restart_of':recovery_run_id if restart else None,
-               'authorized_actor_id':dispatch_context['actor_id'] if dispatch_context else None}
+               'authorized_actor_id':dispatch_context['actor_id'] if dispatch_context else None,
+               'dispatch_mode':'MANUAL' if manual else 'APPROVED_RECURRING' if approved_only else 'LEGACY_RECURRING'}
+        if approved_only:
+            from .watchlist_reference_readiness_v13 import fingerprint
+            policy=snapshot['policy']
+            query.update(approved_policy_revision=policy['revision'],approved_policy_actor_id=policy['actor_id'],
+                         approved_account_fingerprint=fingerprint(watch,account))
         run=SocialListeningRun(query_json=json.dumps(query),executed_by='watchlist-auto',
                                status='RUNNING')
         db.add(run);db.commit();db.refresh(run)

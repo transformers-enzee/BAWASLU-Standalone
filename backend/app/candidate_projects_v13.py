@@ -278,6 +278,7 @@ def action(db,p,verb,id,data):
         previous=c.primary_keywords_json
         c.primary_keywords_json=json.dumps(terms,ensure_ascii=False)
         c.secondary_keywords_json='[]';c.excluded_keywords_json='[]';c.description=context_for(w)
+        c.next_run_at=None
         c.updated_at=datetime.now(timezone.utc).replace(tzinfo=None)
         db.execute(text('UPDATE dev1_candidate_projects SET revision=revision+1 WHERE campaign_id=:id'),{'id':c.id})
         audit(db,p,'MonitoringCampaign',c.id,'CANDIDATE_PROJECT_SYNCED',{'candidate_id':str(w.id),'previous_keywords':previous,'keywords':terms})
@@ -317,6 +318,9 @@ def action(db,p,verb,id,data):
         c=MonitoringCampaign(**values,status='DRAFT',created_by=p['id'])
         if scope_key(c)!=scope_key(w):raise PermissionError('Project scope must match candidate scope')
         db.add(c);db.flush();old_context=None
+    # Candidate-linked Projects use explicit Prism collection; never inherit
+    # the previous ordinary Project's legacy next-run timestamp.
+    c.next_run_at=None
     db.execute(text('INSERT INTO dev1_candidate_projects (campaign_id,watchlist_id,revision,created_by,created_at) VALUES (:c,:w,1,:a,:t)'),
                {'c':c.id,'w':w.id,'a':str(p['id']),'t':datetime.now(timezone.utc).isoformat()})
     audit(db,p,'MonitoringCampaign',c.id,'CANDIDATE_PROJECT_LINKED',{'candidate_id':str(w.id),'previous_context':old_context,'keywords':terms,'created':verb=='createCandidateProject'})

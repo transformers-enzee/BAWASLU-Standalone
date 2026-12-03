@@ -286,3 +286,21 @@ class CandidateProjectsTests(unittest.TestCase):
             self.assertEqual(created['project']['status'],'DRAFT')
             self.assertFalse(created['paid_provider_called'])
             provider.assert_not_called()
+
+
+    def test_link_and_registry_sync_clear_inherited_legacy_schedule(self):
+        from datetime import datetime
+        c=MonitoringCampaign(name='Existing exact project',created_by='1',province='Jawa Barat',status='DRAFT',
+            primary_keywords_json='["Example Person","Pak Wowo","Wowo"]',platforms_json='["instagram"]',
+            next_run_at=datetime(2026,12,4,1,0))
+        self.db.add(c);self.db.commit()
+        with patch('app.prism_discover.call') as provider:
+            linked=self.action('linkCandidateProject',{'confirmed':True,'campaign_id':str(c.id)})
+            self.assertEqual(linked['state'],'READY')
+            self.assertIsNone(c.next_run_at)
+            c.next_run_at=datetime(2026,12,4,2,0)
+            self.w.candidate_aliases_json='["Updated Alias"]';self.db.commit()
+            synced=self.action('syncCandidateProject',{'expected_revision':1})
+            self.assertEqual(synced['project']['keywords'],['Example Person','Updated Alias'])
+            self.assertIsNone(c.next_run_at)
+            provider.assert_not_called()

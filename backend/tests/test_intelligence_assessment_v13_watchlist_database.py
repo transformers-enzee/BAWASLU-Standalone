@@ -815,3 +815,36 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.assertEqual(stale['items'][0]['state'],'INPUT_CHANGED')
             self.assertEqual(stale['project_link_count'],2)
             with self.assertRaises(PermissionError):self.action('watchlistAssessmentInventory',p=self.actor)
+
+
+    def test_recurring_approval_excludes_held_account_and_reports_only_current_policy_cycle(self):
+        from app.models import User,AccessGrant,WatchlistAccountSync
+        from app.access import profile
+        from app.watchlist_reference_readiness_v13 import fingerprint
+        self.provision_review_fixture()
+        user=User(email='recurring-receipt@example.invalid',password_hash='fixture')
+        self.db.add(user);self.db.flush()
+        self.db.add(AccessGrant(user_id=user.id,geographic_scope='Province',province='Jawa Barat',
+            permissions_json=json.dumps({'view_intelligence':True,'manage_watchlist':True}),status='Active'))
+        sync=WatchlistAccountSync(account_id=self.a.id,state='RECOVERY_REQUIRED',last_post_id='retained')
+        self.db.add(sync);self.db.commit()
+        principal=profile(self.db,user)
+        with patch.dict(os.environ,{'BAWASLU_DEV1_WATCHLIST_POLICY_ENABLED':'true','BAWASLU_DEV1_APPROVED_ACCOUNT_WORKER_ENABLED':'false'}):
+            self.action('saveWatchlistPolicyDraft',{'enabled':True,'own_interval_minutes':60,'expected_revision':0},p=principal)
+            preview=self.action('watchlistAccountSchedulePreview',p=principal)
+            self.assertFalse(preview['accounts'][0]['eligible_for_approval'])
+            self.assertTrue(preview['accounts'][0]['blocking_reason'])
+            with self.assertRaises(ValueError):
+                self.action('watchlistAccountSchedulePreview',{'account_ids':[str(self.a.id)]},p=principal)
+            sync.state='WAITING';self.db.commit()
+            q={'account_id':self.a.id,'watchlist_id':self.w.id,'platform':'instagram','handle':'example',
+                'province':'Jawa Barat','regency_city':'','dispatch_mode':'APPROVED_RECURRING',
+                'approved_policy_revision':1,'approved_policy_actor_id':str(user.id),
+                'approved_account_fingerprint':fingerprint(self.w,self.a)}
+            run=SocialListeningRun(executed_by='watchlist-auto',query_json=json.dumps(q),status='COMPLETED')
+            self.db.add(run);self.db.commit()
+            result=self.action('watchlistAccountSchedulePreview',p=principal)
+            self.assertTrue(result['accounts'][0]['eligible_for_approval'])
+            self.assertEqual(result['accounts'][0]['current_policy_recurring_receipt']['run_id'],str(run.id))
+            self.action('saveWatchlistPolicyDraft',{'enabled':True,'own_interval_minutes':120,'expected_revision':1},p=principal)
+            self.assertIsNone(self.action('watchlistAccountSchedulePreview',p=principal)['accounts'][0]['current_policy_recurring_receipt'])

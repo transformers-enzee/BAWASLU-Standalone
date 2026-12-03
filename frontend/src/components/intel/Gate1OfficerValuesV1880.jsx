@@ -856,37 +856,81 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
         T('Read-only review; field editing is not enabled for this record.','Tampilan hanya-baca; edit bidang tidak diaktifkan.')}</p>}
     </>}
     <Gate1RightDrawer open={Boolean(drawerPanel)} title={T(drawerTitle,drawerTitle)}
-      description={T('Review the current value, compare it with the preserved original, then stage your correction.',
-        'Periksa nilai saat ini, bandingkan dengan nilai asli yang dipertahankan, lalu siapkan koreksi.')}
-      onClose={closeDrawer} onSave={stagePanel} saveDisabled={!drawerDraft||!canEditBase}
-      saveLabel={T('Save change','Simpan perubahan')}>
+      description={drawerPanel==='relevance'?
+        T('Review the source content, select the effective election relevance, and record why it needs correction.',
+          'Periksa konten sumber, pilih relevansi pemilu efektif, dan catat alasan koreksinya.'):
+        T('Review the current value, compare it with the preserved original, then stage your correction.',
+          'Periksa nilai saat ini, bandingkan dengan nilai asli yang dipertahankan, lalu siapkan koreksi.')}
+      onClose={closeDrawer} onSave={stagePanel}
+      saveDisabled={!drawerDraft||!canEditBase||
+        (drawerPanel==='relevance'&&(!OPTIONS.relevance.includes(String(drawerDraft.values.relevance||''))||
+          !drawerDraft.basis||String(drawerDraft.justification||'').trim().length<10||
+          !urlOkay(drawerDraft.supportingReference||'')))}
+      saveLabel={T('OK','OK')}>
       {drawerDraft&&<div className="space-y-4 text-sm">
-        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-          <p className="text-xs font-semibold text-slate-700">{T('Case','Kasus')} #{detail?.result_id}</p>
-          <p className="mt-1 text-xs text-slate-600">{compact(String(detail?.text_content||''),220)||T('No source excerpt available.','Cuplikan sumber tidak tersedia.')}</p>
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2"
+          data-testid={drawerPanel==='relevance'?'gate1-relevance-case-content':undefined}>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-slate-700">{drawerPanel==='relevance'?T('Case content','Konten kasus'):T('Case','Kasus')} #{detail?.result_id}</p>
+            <span className="text-[10px] text-slate-500">{detail?.platform||''}</span>
+          </div>
+          <p className="text-xs leading-5 text-slate-700 whitespace-pre-wrap break-words">
+            {compact(String(detail?.text_content||''),drawerPanel==='relevance'?520:220)||T('No source excerpt available.','Cuplikan sumber tidak tersedia.')}
+          </p>
+          {drawerPanel==='relevance'&&detail?.canonical_url&&<a
+            className="inline-flex max-w-full items-center gap-1 break-all text-[11px] font-semibold text-[#801b24] underline"
+            href={detail.canonical_url} target="_blank" rel="noopener noreferrer" data-testid="gate1-relevance-source-link">
+            {detail.canonical_url}<span aria-hidden="true">↗</span>
+          </a>}
         </div>
         {drawerPanel==='relevance'&&<>
-          <label className="block text-xs font-semibold">{T('Current value · Effective value','Nilai saat ini · Nilai efektif')}
-            <select className={INPUT} value={drawerDraft.values.relevance||''}
+          <label className="block text-xs font-semibold" htmlFor="gate1-relevance-effective">
+            {T('Effective value*','Nilai efektif*')}
+            <select id="gate1-relevance-effective" className={INPUT} value={drawerDraft.values.relevance||''}
+              data-testid="gate1-relevance-effective-value"
               onChange={e=>changeDrawer('values',{...drawerDraft.values,relevance:e.target.value})}>
-              <option value="">{T('Choose value','Pilih nilai')}</option>
-              {OPTIONS.relevance.map(value=><option key={value} value={value}>{value}</option>)}
+              <option value="">{T('Choose election relevance','Pilih relevansi pemilu')}</option>
+              {OPTIONS.relevance.map(value=><option key={value} value={value}>
+                {T(({RELEVANT:'Relevant',HIGHLY_RELEVANT:'Highly relevant',UNCERTAIN:'Uncertain',IRRELEVANT:'Irrelevant'})[value],value.replaceAll('_',' '))}
+              </option>)}
             </select>
           </label>
-          <p className="text-[11px] text-slate-500">{T('Original value','Nilai asli')}: {display('relevance',original('relevance'))||T('Not provided','Tidak tersedia')}</p>
-          <label className="block text-xs font-semibold">{T('Correction basis*','Dasar koreksi*')}
-            <select className={INPUT} value={drawerDraft.basis} onChange={e=>changeDrawer('basis',e.target.value)}>
-              {REASONS.map(([id,label])=><option key={id} value={id}>{label}</option>)}
+          <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2" data-testid="gate1-relevance-original-value">
+            <p className="text-[10px] font-medium uppercase tracking-wide text-slate-500">{T('Original value','Nilai asli')}</p>
+            <p className="mt-1 text-xs font-semibold text-slate-700">
+              {display('relevance',original('relevance'))||T('Not provided','Tidak tersedia')}
+            </p>
+          </div>
+          <label className="block text-xs font-semibold" htmlFor="gate1-relevance-correction-basis">
+            {T('Correction basis*','Dasar koreksi*')}
+            <select id="gate1-relevance-correction-basis" className={INPUT} value={drawerDraft.basis}
+              data-testid="gate1-relevance-correction-basis"
+              onChange={e=>changeDrawer('basis',e.target.value)}>
+              {REASONS.map(([id,label])=><option key={id} value={id}>{T(label,({
+                SOURCE_MISMATCH:'Sumber berbeda dari nilai tersimpan',
+                WRONG_ATTRIBUTION:'Identitas atau wilayah tidak tepat',
+                MISSING_CONTEXT:'Informasi kurang atau tidak lengkap',
+                CONTEXT_ERROR:'Interpretasi konteks tidak tepat',
+                OUTSIDE_SCOPE:'Kemungkinan di luar lingkup pengawasan pemilu',
+                FICTION_SATIRE:'Konteks fiksi atau satire',
+                INSUFFICIENT_EVIDENCE:'Bukti pendukung tidak memadai',
+                OTHER:'Lainnya (jelaskan)',
+              })[id])}</option>)}
             </select>
           </label>
-          <label className="block text-xs font-semibold">{T('Justification* · short reason (10+ characters)','Justifikasi* · alasan singkat (minimal 10 karakter)')}
-            <textarea className={INPUT} rows={3} value={drawerDraft.justification}
-              data-testid="gate1-officer-justification"
-              onChange={e=>changeDrawer('justification',e.target.value)} placeholder={T('Explain briefly why the effective value needs correction.','Jelaskan singkat alasan koreksi nilai efektif.')}/>
+          <label className="block text-xs font-semibold" htmlFor="gate1-officer-justification">
+            {T('Justification* · short reason','Justifikasi* · alasan singkat')}
+            <textarea id="gate1-officer-justification" className={INPUT} rows={3} maxLength={600}
+              value={drawerDraft.justification} data-testid="gate1-officer-justification"
+              onChange={e=>changeDrawer('justification',e.target.value)}
+              placeholder={T('Briefly explain why this value needs correction.','Jelaskan secara singkat mengapa nilai ini perlu dikoreksi.')}/>
           </label>
-          <p id="gate1-officer-justification-help" data-testid="gate1-officer-justification-help" className="text-[11px] text-slate-500">
-            {T('Enter at least 10 characters to enable saving.','Masukkan minimal 10 karakter agar dapat menyimpan.')}
-          </p>
+          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+            <p id="gate1-officer-justification-help" data-testid="gate1-officer-justification-help">
+              {T('Required: at least 10 characters.','Wajib: minimal 10 karakter.')}
+            </p>
+            <span>{String(drawerDraft.justification||'').trim().length}/600</span>
+          </div>
         </>}
         {drawerPanel==='information_type'&&<>
           <label className="block text-xs font-semibold">{T('Current value · Effective value','Nilai saat ini · Nilai efektif')}
@@ -1043,9 +1087,14 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
           <p className="text-[11px] text-slate-500">{T('Original value','Nilai asli')}: {display('verification_gaps',original('verification_gaps'))||T('Not provided','Tidak tersedia')}</p>
           <p className="text-[11px] text-slate-500">{T('Source completeness is a read-only indicator derived from the original source data.','Kelengkapan sumber adalah indikator hanya-baca yang dihitung dari data sumber asli.')}</p>
         </>}
-        {['relevance','information_type','potential_issue','actors','jurisdiction','evidence'].includes(drawerPanel)&&<label className="block text-xs font-semibold">{T('Supporting reference (optional)','Referensi pendukung (opsional)')}
-          <input type="url" className={INPUT} value={drawerDraft.supportingReference}
+        {['relevance','information_type','potential_issue','actors','jurisdiction','evidence'].includes(drawerPanel)&&<label className="block text-xs font-semibold" htmlFor="gate1-supporting-reference">
+          {T('Supporting reference (optional)','Referensi pendukung (opsional)')}
+          <input id="gate1-supporting-reference" type="url" className={INPUT} value={drawerDraft.supportingReference}
+            data-testid={drawerPanel==='relevance'?'gate1-relevance-supporting-reference':undefined}
             onChange={e=>changeDrawer('supportingReference',e.target.value)} placeholder="https://..."/>
+          {drawerPanel==='relevance'&&<p className="mt-1 text-[11px] font-normal text-slate-500">
+            {T('Add a public source that supports the corrected relevance, if available.','Tambahkan sumber publik yang mendukung koreksi relevansi, jika tersedia.')}
+          </p>}
         </label>}
         {error&&<p role="alert" className="rounded-md border border-rose-200 bg-rose-50 p-2 text-xs text-rose-800">{error}</p>}
         <p className="rounded-md bg-slate-50 p-3 text-xs text-slate-600">

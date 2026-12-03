@@ -1,0 +1,11 @@
+/* DANIA feature tabs only. No global workspace navigation styles. */
+.dania-integrated-workspace{max-width:1440px;margin:0 auto;min-width:0}
+.dania-integrated-workspace [hidden]{display:none!important}
+.dania-integrated-workspace .dania-feature-tabs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:5px;border:1px solid #dce5ec;border-radius:10px;background:#f4f7fa;margin-bottom:10px}
+.dania-integrated-workspace .dania-feature-tabs button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:7px 14px;border-radius:7px;color:#526578;font-weight:600;font-size:13px;border:1px solid transparent}
+.dania-integrated-workspace .dania-feature-tabs button[aria-selected=true]{background:white;border-color:#cddbe5;color:#173950;box-shadow:0 1px 3px #17395012}
+.dania-integrated-workspace .dania-feature-tabs button:hover{color:#173950;background:white}
+.dania-integrated-workspace .dania-feature-tabs button:focus-visible{outline:2px solid #2675a5;outline-offset:2px}
+.dania-integrated-workspace [role=tabpanel]{min-width:0}
+.dania-integrated-workspace .dania-knowledge{padding-top:0}
+@media(max-width:600px){.dania-integrated-workspace .dania-feature-tabs button{flex:1;padding:7px 6px;font-size:12px}}

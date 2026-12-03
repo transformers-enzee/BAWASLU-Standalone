@@ -11,23 +11,26 @@ async function request(path,options={}){
 }
 const initial={title:'',issuer:'',document_number:'',document_type:'REGULATION',version_label:'',effective_date:''};
 const labels={REGULATION:'Regulation',SOP:'SOP',GUIDANCE:'Guidance',REPORT:'Report',REPORT_TEMPLATE:'Report template',OTHER:'Other'};
-export default function DANIAKnowledgeDepository(){
+export default function DANIAKnowledgeDepository({active=true}){
  const [docs,setDocs]=useState([]),[permissions,setPermissions]=useState(null),[query,setQuery]=useState(''),[searched,setSearched]=useState(''),[offset,setOffset]=useState(0);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[hasMore,setHasMore]=useState(false);
  const [form,setForm]=useState(initial),[file,setFile]=useState(null);
  const [showUpload,setShowUpload]=useState(false);
- const seq=useRef(0),fileInput=useRef(null),alive=useRef(true);
+ const seq=useRef(0),fileInput=useRef(null),alive=useRef(true),lastSearch=useRef({q:'',offset:0}),isActive=useRef(active);
+ isActive.current=active;
  async function load(q='',start=0){
   const ticket=++seq.current;setLoading(true);setError('');
   try{
    const data=await (await request('/documents?'+new URLSearchParams({q,offset:String(start)}))).json();
-   if(!alive.current||ticket!==seq.current)return;
+   if(!alive.current||!isActive.current||ticket!==seq.current)return;
    if(!Array.isArray(data.documents))throw Error('Invalid document list');
-   setDocs(data.documents);setPermissions(data);setHasMore(data.has_more===true);setSearched(q);setOffset(start);
+   setDocs(data.documents);setPermissions(data);setHasMore(data.has_more===true);setSearched(q);setOffset(start);lastSearch.current={q,offset:start};
   }catch(e){if(alive.current&&ticket===seq.current){setError(e.message);setDocs([]);setPermissions(null);setHasMore(false);}}
   finally{if(alive.current&&ticket===seq.current)setLoading(false);}
  }
- useEffect(()=>{alive.current=true;load();return()=>{alive.current=false;seq.current++}},[]);
+ useEffect(()=>{alive.current=true;return()=>{alive.current=false;seq.current++}},[]);
+ // Revalidate current access each time the officer opens the embedded panel.
+ useEffect(()=>{if(active)load(lastSearch.current.q,lastSearch.current.offset);else{seq.current++;setLoading(true);setPermissions(null);setDocs([]);setHasMore(false);}},[active]);
  function field(name,value){setForm(f=>({...f,[name]:value}));}
  async function upload(e){
   e.preventDefault();if(busy||!file||!permissions?.can_upload)return;
@@ -38,7 +41,7 @@ export default function DANIAKnowledgeDepository(){
    const result=await (await request('/upload',{method:'POST',body:payload})).json();
    if(!alive.current)return;
    setNotice('Uploaded and indexed '+result.indexed_chunks+' passages. Pending review; not available to AI.');
-   setForm(initial);setFile(null);if(fileInput.current)fileInput.current.value='';setShowUpload(false);setQuery('');await load('',0);
+   setForm(initial);setFile(null);if(fileInput.current)fileInput.current.value='';setShowUpload(false);setQuery('');lastSearch.current={q:'',offset:0};if(isActive.current)await load('',0);
   }catch(e){if(alive.current)setError(e.message);}
   finally{if(alive.current)setBusy(false);}
  }
@@ -49,8 +52,8 @@ export default function DANIAKnowledgeDepository(){
    const url=URL.createObjectURL(await res.blob());const a=document.createElement('a');a.href=url;a.download=doc.filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }catch(e){if(alive.current)setError(e.message);}finally{if(alive.current)setBusy(false);}
  }
- return <main data-i18n-exempt="true" className="dania-knowledge max-w-6xl mx-auto space-y-4">
-  <header className="dk-header"><div className="flex items-start gap-3"><BookOpen size={28} className="shrink-0"/><div><h1>BAWASLU Knowledge Depository</h1><p>Institutional documents · Independent DANIA AI workspace</p></div></div>
+ return <section aria-label="BAWASLU Knowledge Depository" data-i18n-exempt="true" className="dania-knowledge max-w-6xl mx-auto space-y-4">
+  <header className="dk-header"><div className="flex items-start gap-3"><BookOpen size={28} className="shrink-0"/><div><h1>BAWASLU Knowledge Depository</h1><p>Institutional documents · Built into DANIA AI</p></div></div>
    <div className="flex flex-wrap gap-2 items-center">
     <button type="button" disabled title="Available after D3.3 governance and D3.4 assistant integration" className="dk-button dk-assistant"><Sparkles size={17}/> BAWASLU Knowledge Assistant <span className="dk-small">Coming after governance QA</span></button>
     {permissions?.can_upload&&<button type="button" className="dk-button dk-primary" disabled={busy||loading} onClick={()=>setShowUpload(v=>!v)} aria-expanded={showUpload}><Upload size={17}/> Upload document</button>}
@@ -59,8 +62,8 @@ export default function DANIAKnowledgeDepository(){
   <div className="dk-note"><ShieldCheck size={19} className="shrink-0"/><div><strong>D3.2 — Secure document intake</strong><p>Documents are stored privately and indexed locally. New uploads remain pending review and cannot be used by any AI assistant. The dedicated chat will become available after governance and retrieval are verified.</p></div></div>
   {error&&<p role="alert" className="dk-error">{error}</p>}
   {notice&&<p role="status" className="dk-success">{notice}</p>}
-  {showUpload&&permissions?.can_upload&&<form className="dk-card space-y-3" onSubmit={upload}>
-   <div><h2>Upload institutional PDF</h2><p className="dk-muted">Assigned scope: {permissions.upload_scope}. Text-based PDF only, up to 5 MB / 80 pages. No OCR or external AI calls.</p></div>
+  {showUpload&&<form hidden={loading||!permissions?.can_upload} className="dk-card space-y-3" onSubmit={upload}>
+   <div><h2>Upload institutional PDF</h2><p className="dk-muted">Assigned scope: {permissions?.upload_scope||'Verifying access'}. Text-based PDF only, up to 5 MB / 80 pages. No OCR or external AI calls.</p></div>
    <div className="dk-fields">
     <label>Document title<input required maxLength={240} value={form.title} onChange={e=>field('title',e.target.value)}/></label>
     <label>Issuing authority<input required maxLength={220} value={form.issuer} onChange={e=>field('issuer',e.target.value)}/></label>
@@ -85,5 +88,5 @@ export default function DANIAKnowledgeDepository(){
    </article>)}</div>}
    {(offset>0||hasMore)&&<div className="flex gap-2 items-center"><button type="button" disabled={loading||offset===0} className="dk-button" onClick={()=>load(searched,Math.max(0,offset-50))}>Previous</button><span className="dk-muted">Page {Math.floor(offset/50)+1}</span><button type="button" disabled={loading||!hasMore} className="dk-button" onClick={()=>load(searched,offset+50)}>Next</button></div>}
   </section>
- </main>
+ </section>
 }

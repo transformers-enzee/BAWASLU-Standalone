@@ -5,7 +5,7 @@ const app=read('../src/App.jsx'),nav=read('../src/components/intel/AccessNavigat
 assert.ok(app.includes('appPublicSettings?.public_settings?.dania_enabled === true'));
 assert.ok(nav.includes('appPublicSettings?.public_settings?.dania_enabled===true'));
 for(const [prefix,mode] of [['','OPERATIONAL'],['/management','MANAGEMENT']]){
- assert.ok(app.includes('daniaEnabled && <Route path="'+prefix+'/dania-ai" element={<DANIAAssistant workspace="'+mode+'"'));
+ assert.ok(app.includes('daniaEnabled && <Route path="'+prefix+'/dania-ai" element={<DANIAWorkspace workspace="'+mode+'"'));
  assert.ok(app.includes('path="'+prefix+'/ai-5" element={<AI5Assistant workspace="'+mode+'"'));
 }
 assert.ok(nav.includes("daniaEnabled ? [[leadership?'/management/dania-ai':'/dania-ai','DANIA AI'"));
@@ -13,4 +13,11 @@ assert.ok(nav.includes("'AI-5 Assistant'"));
 assert.ok(page.includes('/api/dania-ai/chat'));
 assert.ok(!page.includes('/api/ai-5/'));
 assert.ok(page.includes("#dania-source-"));
-console.log('PASS DANIA independent feature-gated routes, sidebar and API namespace');
+const integrated=read('../src/pages/DANIAWorkspace.jsx');
+assert.ok(!nav.includes('/dania-knowledge'));
+assert.ok(!nav.includes('dania_knowledge_enabled'));
+assert.ok(app.includes('knowledgeEnabled={knowledgeEnabled}'));
+assert.ok(app.includes('<Navigate to="/dania-ai?panel=knowledge" replace />'));
+assert.ok(integrated.includes('<DANIAAssistant workspace={workspace}/>'));
+assert.ok(integrated.includes('<DANIAKnowledgeDepository active='));
+console.log('PASS DANIA independent feature-gated routes, embedded knowledge, sidebar and API namespace');

@@ -27,8 +27,7 @@ import IntelligenceAssistant from '@/pages/IntelligenceAssistant';
 import UnifiedAIAssistant from '@/pages/UnifiedAIAssistant';
 import AI4Assistant from '@/pages/AI4Assistant';
 import AI5Assistant from '@/pages/AI5Assistant';
-import DANIAAssistant from '@/pages/DANIAAssistant';
-import DANIAKnowledgeDepository from '@/pages/DANIAKnowledgeDepository';
+import DANIAWorkspace from '@/pages/DANIAWorkspace';
 import OfficerDecisionAssistant from '@/pages/OfficerDecisionAssistant';
 import ManagementHome from '@/pages/ManagementHome';
 // Legacy /casework links are redirected into Intelligence Inbox.
@@ -104,15 +103,15 @@ const AuthenticatedApp = () => {
             <Route path="/ai-assistant" element={<UnifiedAIAssistant workspace="OPERATIONAL" />} />
             <Route path="/ai-4" element={<AI4Assistant workspace="OPERATIONAL" />} />
             <Route path="/ai-5" element={<AI5Assistant workspace="OPERATIONAL" />} />
-            {daniaEnabled && <Route path="/dania-ai" element={<DANIAAssistant workspace="OPERATIONAL" />} />}
-            {knowledgeEnabled && <Route path="/dania-knowledge" element={<DANIAKnowledgeDepository />} />}
+            {daniaEnabled && <Route path="/dania-ai" element={<DANIAWorkspace workspace="OPERATIONAL" knowledgeEnabled={knowledgeEnabled} />} />}
+            {knowledgeEnabled && <Route path="/dania-knowledge" element={<Navigate to="/dania-ai?panel=knowledge" replace />} />}
             <Route path="/ai-assistant-v2-new" element={<OfficerDecisionAssistant workspace="OPERATIONS" />} />
              <Route path="/management" element={<ManagementHome />} />
              <Route path="/management/assistant" element={<IntelligenceAssistant workspace="MANAGEMENT" />} />
              <Route path="/management/ai-assistant" element={<UnifiedAIAssistant workspace="MANAGEMENT" />} />
              <Route path="/management/ai-4" element={<AI4Assistant workspace="MANAGEMENT" />} />
              <Route path="/management/ai-5" element={<AI5Assistant workspace="MANAGEMENT" />} />
-              {daniaEnabled && <Route path="/management/dania-ai" element={<DANIAAssistant workspace="MANAGEMENT" />} />}
+              {daniaEnabled && <Route path="/management/dania-ai" element={<DANIAWorkspace workspace="MANAGEMENT" knowledgeEnabled={knowledgeEnabled} />} />}
              <Route path="/management/ai-assistant-v2-new" element={<OfficerDecisionAssistant workspace="MANAGEMENT" />} />
             <Route path="/casework" element={demoLocation?<Navigate to="/social-listening" replace/>:<LegacyCaseworkRedirect/>} />
           </Route>

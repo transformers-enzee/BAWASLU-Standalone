@@ -1,0 +1,38 @@
+import {useEffect,useRef,useState} from 'react';
+import {useLocation,useOutletContext} from 'react-router-dom';
+import {BookOpen,Sparkles} from 'lucide-react';
+import DANIAAssistant from './DANIAAssistant.jsx';
+import DANIAKnowledgeDepository from './DANIAKnowledgeDepository.jsx';
+import '../components/dania/workspace-tabs.css';
+
+const tabs=[{id:'chat',label:'General Assistant',Icon:Sparkles},{id:'knowledge',label:'Knowledge Depository',Icon:BookOpen}];
+export default function DANIAWorkspace({workspace='OPERATIONAL',knowledgeEnabled=false}){
+ const {search}=useLocation();
+ const {access}=useOutletContext()||{};
+ const query=new URLSearchParams(search);
+ const [selected,setSelected]=useState(()=>query.get('panel')==='knowledge'?'knowledge':'chat');
+ const [visited,setVisited]=useState(()=>query.get('panel')==='knowledge');
+ const refs=useRef({});
+ const leader=['National Administrator','National Leadership','Provincial Administrator'].includes(access?.role);
+ const allowed=knowledgeEnabled&&access?.status==='Active'&&access?.permissions?.view_intelligence===true&&(workspace!=='MANAGEMENT'||leader)&&!query.get('share')&&!new URLSearchParams(window.location.search).get('share');
+ useEffect(()=>{if(new URLSearchParams(search).get('panel')==='knowledge'){setSelected('knowledge');setVisited(true)}},[search]);
+ function select(id){setSelected(id);if(id==='knowledge')setVisited(true);}
+ function keydown(e,id){
+  const i=tabs.findIndex(t=>t.id===id);let next;
+  if(e.key==='ArrowRight')next=tabs[(i+1)%tabs.length].id;
+  else if(e.key==='ArrowLeft')next=tabs[(i+tabs.length-1)%tabs.length].id;
+  else if(e.key==='Home')next=tabs[0].id;
+  else if(e.key==='End')next=tabs[tabs.length-1].id;
+  else return;
+  e.preventDefault();select(next);refs.current[next]?.focus();
+ }
+ // Existing assistant remains mounted; no chat or document context is shared.
+ const active=allowed?selected:'chat';
+ return <div className={allowed?'dania-integrated-workspace':''}>
+  {allowed&&<div key="tabs" role="tablist" aria-label="DANIA AI features" className="dania-feature-tabs" data-i18n-exempt="true">
+   {tabs.map(({id,label,Icon})=><button key={id} type="button" ref={el=>{refs.current[id]=el}} id={'dania-feature-tab-'+id} role="tab" aria-selected={active===id} aria-controls={'dania-feature-panel-'+id} tabIndex={active===id?0:-1} onClick={()=>select(id)} onKeyDown={e=>keydown(e,id)}><Icon size={16}/>{label}</button>)}
+  </div>}
+  <div key="chat" id="dania-feature-panel-chat" role={allowed?'tabpanel':undefined} aria-labelledby={allowed?'dania-feature-tab-chat':undefined} hidden={active!=='chat'}><DANIAAssistant workspace={workspace}/></div>
+  {allowed&&<div key="knowledge" id="dania-feature-panel-knowledge" role="tabpanel" aria-labelledby="dania-feature-tab-knowledge" hidden={active!=='knowledge'}>{visited&&<DANIAKnowledgeDepository active={active==='knowledge'}/>}</div>}
+ </div>;
+}

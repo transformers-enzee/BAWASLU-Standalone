@@ -10,7 +10,6 @@ export default function AccessNavigation({access,user,build}){
   const {t,language}=useLanguage();
   const {appPublicSettings}=useAuth();
   const daniaEnabled=appPublicSettings?.public_settings?.dania_enabled===true;
-  const knowledgeEnabled=daniaEnabled&&appPublicSettings?.public_settings?.dania_knowledge_enabled===true;
   const leadership=['National Administrator','National Leadership','Provincial Administrator'].includes(access?.role);
   const can=(key)=>access?.permissions?.[key]===true;
   const common=[
@@ -20,7 +19,6 @@ export default function AccessNavigation({access,user,build}){
     ['/inbox',t('intelligence_inbox'),Inbox,'view_intelligence'],
     [leadership?'/management/ai-5':'/ai-5','AI-5 Assistant',Sparkles,'view_intelligence'],
     ...(daniaEnabled ? [[leadership?'/management/dania-ai':'/dania-ai','DANIA AI',Sparkles,'view_intelligence']] : []),
-    ...(knowledgeEnabled ? [['/dania-knowledge',language==='id'?'Repositori Pengetahuan':'Knowledge Depository',Database,'view_intelligence']] : []),
   ];
   const admin=[
     ['/sources',t('data_sources'),Database,'administration'],

@@ -74,9 +74,9 @@ def _decision_events(db, campaign_id, result_id):
 @router.get("/campaign/{campaign_id}/source/{result_id}/officer-decision")
 def get_officer_decision(campaign_id: int, result_id: int,
                          user: User = Depends(current_user), db: Session = Depends(get_db)):
-    _grant(db, user, "view_intelligence")
-    campaign = _campaign(db, _grant(db, user, "view_intelligence"), campaign_id)
-    source = _source(db, _grant(db, user, "view_intelligence"), campaign_id, result_id)
+    officer = _grant(db, user, "view_intelligence")
+    campaign = _campaign(db, officer, campaign_id)
+    _source(db, officer, campaign_id, result_id)
     events = _decision_events(db, campaign_id, result_id).limit(50).all()
     latest = events[0] if events else None
     current = audit_payload(latest) if latest else {}
@@ -114,7 +114,7 @@ def save_officer_decision(campaign_id: int, result_id: int, body: OfficerDecisio
         raise HTTPException(409, "Officer decision changed; refresh before submitting")
 
     try:
-        decision = validate_officer_decision(body.model_dump())
+        decision = validate_officer_decision(body.dict())
     except ValueError as exc:
         raise HTTPException(422, str(exc))
 

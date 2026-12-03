@@ -62,12 +62,42 @@ def unchanged_permalink(keys,row,snapshot):
     stored=(getattr(row,'text_content',None),observed(getattr(row,'observed_handle',None)),getattr(row,'published_at',None))
     return all(isinstance(v,str) and v.strip() for v in incoming) and incoming==stored
 
+def snapshot_values(snapshot):
+    """Compare source content, observed author and reported publication time.
+
+    Missing metadata is not evidence of a changed value. Full matching
+    snapshots, however, are required to distinguish multiple saved versions.
+    """
+    def value(name):
+        raw=snapshot.get(name) if isinstance(snapshot,dict) else getattr(snapshot,name,None)
+        if not isinstance(raw,str):return ''
+        if name=='observed_handle':return raw.strip().lstrip('@').casefold()
+        return raw if name=='text_content' else raw.strip()
+    return tuple(value(k) for k in ('text_content','observed_handle','published_at'))
+
+
+def snapshot_conflict(row,snapshot):
+    if snapshot is None:return False
+    return any(a.strip() and b.strip() and a!=b
+               for a,b in zip(snapshot_values(row),snapshot_values(snapshot)))
+
+
 def pick(index,keys,snapshot=None):
-    """Conflicting exact identities are not safe to merge automatically."""
+    """Reuse an unchanged capture, never silently discard known new content."""
     matches=matches_for(index,keys)
     if len(matches)==1:
         row=next(iter(matches.values()))
+        if snapshot_conflict(row,snapshot):return None
         if not contradictory_keys(keys,row_keys(row)) or unchanged_permalink(keys,row,snapshot):return row
+    elif matches and snapshot is not None:
+        # Distinguish versions of one defensible identity only. A chain of
+        # incompatible IDs/URLs is still unresolved even with matching text.
+        common=set(keys).intersection(*(set(row_keys(row)) for row in matches.values()))
+        if not common or any(contradictory_keys(keys,row_keys(row)) for row in matches.values()):return None
+        values=snapshot_values(snapshot)
+        if not all(v.strip() for v in values):return None
+        same=[row for row in matches.values() if snapshot_values(row)==values]
+        if len(same)==1:return same[0]
     return None
 
 def ambiguous(index,keys,snapshot=None):

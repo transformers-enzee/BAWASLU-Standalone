@@ -235,3 +235,32 @@ class ScopeIdentityTests(unittest.TestCase):
         self.assertEqual([x.id for x in scoped_rows(db,rows,4,('',''),cache)],[1,4])
         self.assertEqual([x.id for x in scoped_rows(db,rows,4,None,cache)],[4])
         self.assertEqual(db.get.call_count,3)
+
+
+class CaptureVersionTests(unittest.TestCase):
+    def fixture(self,id,text='original',handle='@fixture',published='2026-11-01T00:00:00Z',url='https://example.org/p/one'):
+        from types import SimpleNamespace
+        return SimpleNamespace(id=id,provider='SOCIALCRAWL',platform='instagram',content_type='post',
+            provider_result_id='one',canonical_url=url,text_content=text,observed_handle=handle,published_at=published)
+
+    def test_known_changes_preserve_distinct_capture(self):
+        from app.collection_identity_v13 import index_rows,pick,row_keys,ambiguous
+        old=self.fixture(1)
+        for changed in (self.fixture(2,text='edited'),self.fixture(2,handle='@different'),self.fixture(2,published='2026-11-02T00:00:00Z')):
+            self.assertIsNone(pick(index_rows([old]),row_keys(changed),vars(changed)))
+            self.assertTrue(ambiguous(index_rows([old]),row_keys(changed),vars(changed)))
+
+    def test_unique_complete_version_reused_without_discarding_other_version(self):
+        from app.collection_identity_v13 import index_rows,pick,row_keys
+        old=self.fixture(1);new=self.fixture(2,text='edited')
+        index=index_rows([old,new])
+        self.assertIs(pick(index,row_keys(new),vars(new)),new)
+        self.assertIs(pick(index,row_keys(old),vars(old)),old)
+        self.assertIsNone(pick(index,row_keys(new),{**vars(new),'published_at':''}))
+        self.assertIsNone(pick(index_rows([old,new,self.fixture(3,text='edited')]),row_keys(new),vars(new)))
+        self.assertIsNone(pick(index_rows([old,new,self.fixture(3,url='https://example.org/p/conflicting')]),row_keys(new),vars(new)))
+
+    def test_missing_input_does_not_claim_snapshot_difference(self):
+        from app.collection_identity_v13 import index_rows,pick,row_keys
+        old=self.fixture(1)
+        self.assertIs(pick(index_rows([old]),row_keys(old),{'text_content':'','observed_handle':'','published_at':''}),old)

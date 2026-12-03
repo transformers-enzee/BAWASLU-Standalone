@@ -838,3 +838,23 @@ def test_prism_and_legacy_retain_fresh_capture_when_original_scope_differs(monke
     assert result['diagnostics']['reused_rows']==1
     assert db.query(SocialListeningResult).count()==2
     db.close()
+
+
+def test_changed_source_snapshot_retained_and_identical_version_reused(monkeypatch):
+    monkeypatch.delenv('OPENAI_API_KEY',raising=False)
+    db=SessionLocal()
+    c,run=seed(db)
+    original=post('edited-source','https://instagram.com/p/edited-source')
+    assert prism_discover.store(db,run,c,[original],full_assessment=True)==1
+    old=db.query(SocialListeningResult).one()
+    edited={**original,'text':original['text']+' Updated statement.'}
+    assert prism_discover.store(db,run,c,[edited,edited],full_assessment=True)==1
+    rows=db.query(SocialListeningResult).order_by(SocialListeningResult.id).all()
+    assert len(rows)==2
+    assert rows[0].id==old.id and rows[0].text_content==original['text']
+    assert rows[1].text_content==edited['text']
+    assert db.query(CampaignEvidence).count()==2
+    assert prism_discover.store(db,run,c,[edited],full_assessment=True)==1
+    assert db.query(SocialListeningResult).count()==2
+    assert db.query(CampaignEvidence).count()==2
+    db.close()

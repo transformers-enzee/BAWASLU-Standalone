@@ -13,7 +13,7 @@ from .access import has,allowed
 from .models import SourceAccount,WatchlistAccountSync,SocialListeningRun,SocialListeningProviderUsage
 from .watchlist_independent import authorized_candidate
 from .watchlist_coverage_v13 import scope_key
-from .watchlist_auto import identity,provider_attribution_hold,daily_budget,RESERVED_CREDITS
+from .watchlist_auto import identity,provider_attribution_hold,daily_budget,RESERVED_CREDITS,unresolved_native_diagnostic_credits
 from .watchlist_instagram_probe import ENDPOINT,BASE,summarize
 from .watchlist_reference_readiness_v13 import fingerprint
 
@@ -87,9 +87,7 @@ def action(db,actor,watchlist_id,data,*,execute=False,client=None):
         WatchlistAccountSync.state.in_(['RUNNING','OUTCOME_UNCERTAIN'])).scalar() or 0
     # Unresolved diagnostic reservations beyond the ordinary reporting window
     # remain budgeted. They are not interpreted as confirmed provider charges.
-    old_unknown=db.query(func.count(SocialListeningRun.id)).filter(
-        SocialListeningRun.executed_by==EXECUTOR,SocialListeningRun.status.in_(['RUNNING','OUTCOME_UNCERTAIN']),
-        SocialListeningRun.executed_at<now-timedelta(hours=24)).scalar() or 0
+    old_unknown=unresolved_native_diagnostic_credits(db,now)
     if int(used)+int(reserved)*RESERVED_CREDITS+int(old_unknown)+1>daily_budget():
         raise ValueError('Diagnostic credit budget unavailable')
     run=SocialListeningRun(query_json=json.dumps(meta),executed_by=EXECUTOR,
@@ -98,7 +96,7 @@ def action(db,actor,watchlist_id,data,*,execute=False,client=None):
     db.add_all([run,usage]);db.flush();run_id=run.id;usage_id=usage.id
     db.commit()
     # Commit the claim before external IO. A crash or timeout must not replay.
-    charge=None
+    charge=None;provider_request_id=''
     try:
         db.expire_all()
         _,fresh,fresh_profile=_context(db,actor,watchlist_id,data)
@@ -113,6 +111,8 @@ def action(db,actor,watchlist_id,data,*,execute=False,client=None):
                 response.raise_for_status();env=response.json()
         if isinstance(env,dict) and type(env.get('credits_used')) is int and env['credits_used']>=0:
             charge=env['credits_used']
+        if isinstance(env,dict) and isinstance(env.get('request_id'),str):
+            provider_request_id=env['request_id'][:255]
         result=summarize(env,meta['handle'],profile_id)
         if charge is None:raise ValueError('Provider credit receipt unavailable')
         # Expose bounded aggregate fields only, not raw identifiers or cursors.
@@ -129,6 +129,7 @@ def action(db,actor,watchlist_id,data,*,execute=False,client=None):
     db.rollback()
     run=db.get(SocialListeningRun,run_id);usage=db.get(SocialListeningProviderUsage,usage_id)
     run.status=status;run.query_json=json.dumps(meta)
+    run.provider_request_id=provider_request_id;usage.provider_request_id=provider_request_id
     if charge is not None:run.credits_used=charge;usage.credits_used=charge
     db.commit()
     return _receipt(run)

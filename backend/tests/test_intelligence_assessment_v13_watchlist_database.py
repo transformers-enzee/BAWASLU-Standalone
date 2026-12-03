@@ -765,3 +765,53 @@ class IndependentDatabaseTests(unittest.TestCase):
             self.assertFalse(projected['publication_authorized'])
             self.assertFalse(projected['items'][0]['publication_date_is_activity_date'])
             self.assertFalse(projected['items'][0]['project_human_decision_reused'])
+
+
+    def test_inventory_projects_use_exact_current_source_and_hide_restricted_projects(self):
+        import hashlib
+        from sqlalchemy import text
+        from app.models import MonitoringCampaign,CampaignEvidence
+        from app.candidate_evidence_v13 import load_independent_watchlist_evidence
+        from app.assessment_lifecycle_v13 import input_key
+        from app.intelligence_assessment_v13 import PROMPT_VERSION
+        self.provision_review_fixture()
+        p={**self.actor,'permissions':{**self.actor['permissions'],'review_ai_suggestions':True}}
+        source=self.source('Jawa Barat','Example Person reported an activity','news','https://instagram.com/p/inventory')
+        other=self.source('Jawa Barat','Example Person other report','news','https://instagram.com/p/inventory-other')
+        projects=[MonitoringCampaign(name=name,province=province,status=status,created_by='1')
+                  for name,province,status in [('Visible A','Jawa Barat','DRAFT'),('Visible B','Jawa Barat','DRAFT'),
+                    ('Restricted','Jawa Timur','DRAFT'),('Archived','Jawa Barat','ARCHIVED'),('Unlinked','Jawa Barat','DRAFT')]]
+        self.db.add_all(projects);self.db.flush()
+        for project in projects[:4]:self.db.add(CampaignEvidence(campaign_id=project.id,result_id=source,match_method='KEYWORD'))
+        self.db.add(CampaignEvidence(campaign_id=projects[4].id,result_id=other,match_method='KEYWORD'))
+        self.db.commit()
+        e,resolver,channel=load_independent_watchlist_evidence(self.db,p,self.w.id,source)
+        key=input_key(e,'fixture',PROMPT_VERSION,resolver.rows,channel)
+        saved={'handoff':{'status':'ADVISORY_ONLY','publication_authorized':False,'review_required':False},
+               'shadow':{'assessment':{'source_id':str(source),'source_digest':hashlib.sha256(e.text.encode()).hexdigest(),
+               'model':'fixture','prompt_version':PROMPT_VERSION,'publication_authorized':False,
+               'verification_status':'COMPLETE','output_quality':'FORMAT_VALID','screening':'NO_POTENTIAL_VIOLATION_IDENTIFIED'}}}
+        self.db.execute(text("""INSERT INTO dev1_v13_assessment_runs
+          (run_id,scope_id,source_id,revision,input_key,state,result_json,created_at)
+          VALUES ('inventory-fixture',:scope,:source,1,:key,'COMPLETE',:result,'2026-12-02')"""),
+          {'scope':f'watchlist:{self.w.id}:actor:1','source':str(source),'key':key,'result':json.dumps(saved)})
+        self.db.commit()
+        with patch.dict(os.environ,{'BAWASLU_DEV1_WATCHLIST_ASSESSMENT_READ_ENABLED':'true','BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL':'fixture'}):
+            result=self.action('watchlistAssessmentInventory',p=p)
+            self.assertTrue(result['available'])
+            self.assertEqual(result['project_link_count'],2)
+            self.assertEqual(result['advisory_reuse_source_count'],1)
+            item=result['items'][0]
+            self.assertEqual(item['result_id'],str(source))
+            self.assertEqual({x['project_name'] for x in item['project_links']},{'Visible A','Visible B'})
+            self.assertFalse(item['project_sentiment_reused'])
+            self.assertFalse(item['project_human_decision_reused'])
+            self.assertFalse(result['paid_provider_called'])
+            self.assertEqual(self.action('watchlistAssessmentInventory',p={**p,'id':'2'})['items'],[])
+            self.db.get(SocialListeningResult,source).published_at='2026-12-03';self.db.commit()
+            stale=self.action('watchlistAssessmentInventory',p=p)
+            self.assertEqual(stale['advisory_reuse_source_count'],0)
+            self.assertIsNone(stale['items'][0]['summary'])
+            self.assertEqual(stale['items'][0]['state'],'INPUT_CHANGED')
+            self.assertEqual(stale['project_link_count'],2)
+            with self.assertRaises(PermissionError):self.action('watchlistAssessmentInventory',p=self.actor)

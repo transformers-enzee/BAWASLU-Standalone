@@ -179,6 +179,26 @@ def independent_assessment_batch_status(db,actor,watchlist_id,data):
             'paid_provider_called':False,'dispatch_authorized':False,'publication_authorized':False}
 
 
+def authorized_project_links(db,actor,watch,source_ids):
+    """Exact saved associations, not project assessment equivalence.
+    Caller must already have authorized every source in source_ids.
+    """
+    from .access import allowed
+    from .models import MonitoringCampaign,CampaignEvidence
+    from .watchlist_independent import candidate_scope
+    result={str(s):[] for s in source_ids}
+    if not result:return result
+    scope=candidate_scope(watch)|{'status':'Active'}
+    rows=db.query(CampaignEvidence,MonitoringCampaign).join(
+        MonitoringCampaign,MonitoringCampaign.id==CampaignEvidence.campaign_id
+    ).filter(CampaignEvidence.result_id.in_([int(s) for s in result])).order_by(
+        CampaignEvidence.result_id,CampaignEvidence.campaign_id,CampaignEvidence.id).all()
+    for link,project in rows:
+        if project.status in ('DELETED','ARCHIVED') or not allowed(actor,project) or not allowed(scope,project):continue
+        result[str(link.result_id)].append({'project_id':str(project.id),'project_name':project.name,
+            'evidence_link_id':str(link.id),'match_method':link.match_method})
+    return result
+
 def candidate_assessment_inventory(db,actor,watchlist_id):
     """Recent saved assessment inventory across both feeds, no paid calls.
     Current source authorization and exact input compatibility are rechecked;
@@ -191,7 +211,7 @@ def candidate_assessment_inventory(db,actor,watchlist_id):
     from .assessment_lifecycle_v13 import AssessmentStore
     from .models import SocialListeningResult
     if not has(actor,'review_ai_suggestions'):raise PermissionError('Assessment permission required')
-    authorized_candidate(db,actor,watchlist_id)
+    watch=authorized_candidate(db,actor,watchlist_id)
     model=os.getenv('BAWASLU_DEV1_WATCHLIST_ASSESSMENT_MODEL','').strip()
     base={'contract':'BAWASLU_DEV1_ASSESSMENT_INVENTORY_V1','paid_provider_called':False,
           'publication_authorized':False,'complete_candidate_coverage':False,'maximum_recent_sources':20}
@@ -227,7 +247,20 @@ def candidate_assessment_inventory(db,actor,watchlist_id):
             'reuse_available':status['reuse_available'],'assessment_profile':status['assessment_profile'],
             'platform':capture.platform,'published_at':capture.published_at,
             'source_url':capture.canonical_url,'revision':status.get('revision'),'summary':summary})
-    return {**base,'available':True,'items':items}
+    by_source=authorized_project_links(db,actor,watch,[item['result_id'] for item in items])
+    for item in items:
+        links=by_source[item['result_id']]
+        item['project_links']=links[:20]
+        item['project_link_count']=len(links)
+        item['additional_project_links_omitted']=max(0,len(links)-20)
+        item['candidate_advisory_reuse_available']=bool(item['reuse_available'] and links)
+        item['project_relevance_reused']=False
+        item['project_sentiment_reused']=False
+        item['project_human_decision_reused']=False
+    return {**base,'available':True,'items':items,
+            'linked_source_count':sum(bool(x['project_link_count']) for x in items),
+            'project_link_count':sum(x['project_link_count'] for x in items),
+            'advisory_reuse_source_count':sum(x['candidate_advisory_reuse_available'] for x in items)}
 
 def exact_assessment_approved(grant,expected):
     """One existing exact grant, or a maximum of two explicit pilot grants."""

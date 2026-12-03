@@ -140,3 +140,18 @@ class BulkFollowupTests(unittest.TestCase):
                 self.assertEqual(db.get(WatchlistAccountSync,a.id).state,'RECOVERY_REQUIRED')
                 self.assertEqual(db.get(WatchlistAccountSync,a.id).last_post_id,'retained')
         engine.dispose()
+
+
+    def test_expired_diagnostic_reservations_remain_in_shared_account_budget(self):
+        from datetime import datetime,timedelta
+        from app.watchlist_auto import unresolved_native_diagnostic_credits
+        engine=create_engine('sqlite:///:memory:')
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            now=datetime.utcnow()
+            for status,age,credits in [('RUNNING',25,1),('OUTCOME_UNCERTAIN',48,3),('COMPLETED',48,5),('RUNNING',1,1)]:
+                db.add(SocialListeningRun(executed_by='watchlist-native-diagnostic',status=status,
+                    executed_at=now-timedelta(hours=age),credits_used=credits))
+            db.commit()
+            self.assertEqual(unresolved_native_diagnostic_credits(db,now),4)
+        engine.dispose()

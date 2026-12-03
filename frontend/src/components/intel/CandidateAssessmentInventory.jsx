@@ -43,11 +43,17 @@ export default function CandidateAssessmentInventory({candidateId}){
   {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
   {inventory?.available===false&&<p>Assessment storage unavailable.</p>}
   {inventory?.available===true&&items.length===0&&<p>No accessible saved assessment history.</p>}
+  {inventory?.available===true&&items.length>0&&<p className="text-xs" data-i18n-exempt>{inventory.linked_source_count??0} assessed-history sources linked to {inventory.project_link_count??0} authorized Project evidence associations; {inventory.advisory_reuse_source_count??0} sources have current candidate advisory assessments available for reuse.</p>}
   {items.map(x=><div key={x.result_id} className="rounded border p-2 space-y-1 text-sm">
    <label className="flex items-center gap-2"><input type="checkbox" disabled={busy||!x.reuse_available} checked={selected.includes(x.result_id)} onChange={()=>toggle(x.result_id)}/> Capture #{x.result_id} · {x.platform} · {x.published_at||'Publication date unknown'}</label>
    <p>{labels[x.state]||x.state} · {x.assessment_profile?.replaceAll('_',' ')}</p>
    {safeUrl(x.source_url)&&<a href={safeUrl(x.source_url)} target="_blank" rel="noreferrer" className="underline">Original source</a>}
    {x.summary&&<p className="text-xs">Revision {x.revision} · {x.summary.screening?.replaceAll('_',' ')} · Verifier: {x.summary.verification_status?.replaceAll('_',' ')} · {x.summary.output_quality?.replaceAll('_',' ')} · {x.summary.review_required?'Review requested':'No mandatory review'} · Advisory only</p>}
+   {x.project_link_count>0&&<details className="text-xs"><summary>{x.project_link_count} saved Project association(s)</summary>
+    {(x.project_links||[]).map(link=><p key={link.evidence_link_id} data-i18n-exempt>{link.project_name} · Project #{link.project_id} · Evidence #{link.evidence_link_id}</p>)}
+    {x.additional_project_links_omitted>0&&<p>{x.additional_project_links_omitted} additional associations not shown.</p>}
+    <p>{x.candidate_advisory_reuse_available?'Current candidate advisory assessment available for these exact source links.':'No compatible candidate advisory assessment for these links.'} Project relevance, sentiment and human decisions remain separate. No Project assessment is copied.</p>
+   </details>}
    {x.state==='INPUT_CHANGED'&&<button type="button" className="intel-ghost ml-2" disabled={busy||(!approvals[x.result_id]&&previewLimit)||approvals[x.result_id]?.state==='QUEUED'} onClick={()=>preview(x.result_id)}>Preview reassessment approval</button>}
    {approvals[x.result_id]&&<div className="space-y-1">
     <p role="status">{approvals[x.result_id].state}</p>

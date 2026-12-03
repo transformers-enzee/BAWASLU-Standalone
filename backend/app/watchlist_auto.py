@@ -42,6 +42,13 @@ def auto_enabled():
 def daily_budget():
     return _integer_env('BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET')
 
+def unresolved_native_diagnostic_credits(db,now):
+    """Keep expired-window uncertain diagnostic reservations in both budget paths."""
+    return sum(max(1,int(row.credits_used or 0)) for row in db.query(SocialListeningRun).filter(
+        SocialListeningRun.executed_by=='watchlist-native-diagnostic',
+        SocialListeningRun.status.in_(['RUNNING','OUTCOME_UNCERTAIN']),
+        SocialListeningRun.executed_at<now-timedelta(hours=24)).all())
+
 def interval_minutes():
     return max(15,min(1440,_integer_env('BAWASLU_WATCHLIST_SYNC_INTERVAL_MINUTES',60)))
 
@@ -399,7 +406,7 @@ def _claim(db,account_id,manual=False,recovery_run_id=None,campaign_id=None,disp
     # just because the 24-hour reporting window elapsed.
     reserved=db.query(func.count(WatchlistAccountSync.account_id)).filter(
         WatchlistAccountSync.state.in_(['RUNNING','OUTCOME_UNCERTAIN'])).scalar() or 0
-    if int(used)+int(reserved)*RESERVED_CREDITS+RESERVED_CREDITS>daily_budget():
+    if int(used)+int(reserved)*RESERVED_CREDITS+unresolved_native_diagnostic_credits(db,now)+RESERVED_CREDITS>daily_budget():
         row.state='RECOVERY_REQUIRED' if recovery_run_id is not None else 'BUDGET_PAUSED'
         row.next_check_at=None if recovery_run_id is not None else now+timedelta(hours=1)
         row.last_error='24-hour SocialCrawl budget reached. Automatic collection paused.'

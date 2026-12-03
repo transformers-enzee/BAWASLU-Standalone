@@ -86,6 +86,8 @@ export const base44 = {
     sample:campaignId=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/sample',{cache:'no-store'}),
     queue:(campaignId,{cursor=null,category='all',reviewStatus='all',focus='all',pageSize=40}={})=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/queue?'+new URLSearchParams({page_size:String(pageSize),category,review_status:reviewStatus,focus,...(cursor?{cursor:String(cursor)}:{})}),{cache:'no-store'}),
     source:(campaignId,resultId)=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/source/'+encodeURIComponent(resultId),{cache:'no-store'}),
+    officerDecision:(campaignId,resultId)=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/source/'+encodeURIComponent(resultId)+'/officer-decision',{cache:'no-store'}),
+    saveOfficerDecision:(campaignId,resultId,data)=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/source/'+encodeURIComponent(resultId)+'/officer-decision',{method:'POST',body:JSON.stringify(data)}),
     history:(campaignId,resultId)=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/source/'+encodeURIComponent(resultId)+'/history',{cache:'no-store'}),
     correct:(campaignId,resultId,data)=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/source/'+encodeURIComponent(resultId)+'/corrections',{method:'POST',body:JSON.stringify(data)}),
     restore:(campaignId,resultId,data)=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/source/'+encodeURIComponent(resultId)+'/restore',{method:'POST',body:JSON.stringify(data)}),

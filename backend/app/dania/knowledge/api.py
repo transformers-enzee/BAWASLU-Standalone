@@ -1,5 +1,6 @@
 """Independent DANIA institutional repository and governance API."""
 import hashlib
+import json
 import os
 import uuid
 from datetime import date
@@ -14,7 +15,7 @@ from app.access import profile,has
 from app.db import get_db
 from app.models import User
 from .ingestion import MAX_BYTES,extract_document
-from . import storage,governance,orchestrator,internal
+from . import storage,governance,orchestrator,internal,qa_approval
 
 def knowledge_enabled():
     return all(os.getenv(k,"").strip().lower() in ("true","1") for k in
@@ -56,6 +57,9 @@ def ensure_schema(db):
         raise HTTPException(503,"Knowledge Storage migration has not been applied")
     if db.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='dania_knowledge_versions' AND column_name IN ('classification','reviewed_by','uploaded_by')")).scalar()!=3:
         raise HTTPException(503,"Knowledge Governance migration has not been applied")
+    if db.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='dania_knowledge_versions' AND column_name IN ('approval_method','processed_at','validation_results')")).scalar()!=3:
+        raise HTTPException(503,"DANIA automatic approval provenance migration has not been applied")
+    qa_approval.verify_target(db)
     if storage.configured_backend()=="DATABASE":
         storage.verify_database_target(db)
         if not db.execute(text("SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.dania_knowledge_versions'::regclass AND conname='dania_knowledge_original_location_v2' AND convalidated)")).scalar():
@@ -65,15 +69,16 @@ def params(user,p):
     return {"uid":user.id,"nation":p.get("geographic_scope")=="Nationwide",
             "pc":p.get("province_code") or "","rc":p.get("regency_city_code") or "",
             "province_scope":p.get("geographic_scope")=="Province",
-            "review":has(p,"human_validation")}
+            "review":has(p,"human_validation") and not qa_approval.requested(),
+            "qa_auto":qa_approval.requested(),"qa_hashes":list(qa_approval.HASHES) if qa_approval.requested() else []}
 
 VISIBLE=governance.VISIBLE
 META="""d.id,d.title,d.document_type,d.issuer,d.document_number,d.scope,d.province_code,d.regency_city_code,
  d.created_at,v.id AS version_id,v.version_label,v.filename,v.pages,v.readable_pages,v.extracted_chars,
- v.review_status,v.ai_processing_allowed,v.effective_date,v.expires_on,v.authority_rank,v.classification,v.file_format,v.file_size_bytes,
- v.reviewed_by,v.reviewed_at,
+ v.review_status,(v.ai_processing_allowed AND """+governance.PROVENANCE+""") AS ai_processing_allowed,v.effective_date,v.expires_on,v.authority_rank,v.classification,v.file_format,v.file_size_bytes,
+ v.reviewed_by,v.reviewed_at,v.approval_method,v.processed_at,v.validation_results,
  CASE WHEN """+governance.OWNER+" OR "+governance.REVIEW_SCOPE+""" THEN v.review_note ELSE '' END AS review_note,
- (d.uploaded_by=:uid AND v.review_status IN ('APPROVED','REJECTED','WITHDRAWN','SUPERSEDED') AND
+ (NOT :qa_auto AND d.uploaded_by=:uid AND v.review_status IN ('APPROVED','REJECTED','WITHDRAWN','SUPERSEDED') AND
  (v.review_status='APPROVED' OR NOT EXISTS (SELECT 1 FROM public.dania_knowledge_versions currentv WHERE currentv.document_id=d.id AND currentv.review_status='APPROVED'))) AS can_revise,
  (v.uploaded_by<>:uid AND d.uploaded_by<>:uid AND """+governance.REVIEW_SCOPE+""") AS can_review,
  CASE WHEN v.storage_path IS NULL THEN 'DATABASE' ELSE 'PRIVATE_BUCKET' END AS storage_backend,
@@ -95,7 +100,7 @@ def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
     return {"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50,
             "can_upload":can_upload(p) and bool(backend),"upload_scope":own_scope(p)[0] if can_upload(p) else None,
             "storage_enabled":bool(backend),"storage_backend":backend,
-            "assistant_ready":orchestrator.enabled() and orchestrator.processing_allowed()}
+            "qa_auto_approval":args["qa_auto"],"assistant_ready":orchestrator.enabled() and orchestrator.processing_allowed()}
 
 @router.post("/upload",status_code=201)
 def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("OTHER"),
@@ -118,7 +123,18 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
     try:effective=date.fromisoformat(effective_date) if effective_date else None
     except ValueError:raise HTTPException(422,"Invalid effective date")
     raw=file.file.read(MAX_BYTES+1)
-    parsed=extract_document(filename,raw);digest=hashlib.sha256(raw).hexdigest();fmt=parsed['file_format']
+    qa_mode=qa_approval.requested()
+    validation={}
+    if qa_mode:
+        if not orchestrator.enabled() or not orchestrator.processing_allowed():
+            qa_approval.fail(user.id,"authorized QA model processing is disabled",503)
+        validation=qa_approval.preflight(user.id,raw,filename,classification,document_type,title,issuer,document_number,version_label,effective,previous_version_id)
+    try:parsed=extract_document(filename,raw)
+    except HTTPException:
+        if qa_mode:qa_approval.fail(user.id,"technical extraction validation failed")
+        raise
+    digest=hashlib.sha256(raw).hexdigest();fmt=parsed['file_format']
+    if qa_mode:validation=qa_approval.complete(user.id,parsed,validation)
     # Serialize same-scope uploads for a digest; duplicate checks never disclose
     # the existence of records outside the uploader's own account.
     lock=str(user.id)+":"+scope+":"+pc+":"+rc+":"+digest
@@ -154,13 +170,20 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
         # An ambiguous network or commit error may leave an orphan. Do not
         # delete automatically: reconcile with committed DB references first.
         if store is not None:store.put(path,raw,fmt)
+        if qa_mode:
+            db.execute(text("""UPDATE public.dania_knowledge_versions SET review_status='APPROVED',
+                ai_processing_allowed=true,authority_rank=7,approval_method='AUTO_QA',processed_at=now(),
+                validation_results=CAST(:validation AS jsonb) WHERE id=:vid AND uploaded_by=:uid"""),
+                {"vid":vid,"uid":user.id,"validation":json.dumps(validation)})
+            governance.audit(db,did,vid,user.id,"AUTO_QA_APPROVED","System policy "+qa_approval.POLICY+"; actor ID is uploader, not a human reviewer.")
         # Database originals, index, metadata and audit commit atomically.
         db.commit()
     except HTTPException:
         db.rollback();raise
     except SQLAlchemyError:
         db.rollback();raise HTTPException(503,"Document record could not be confirmed; contact administrator before retrying")
-    return {"id":did,"version_id":vid,"review_status":"PENDING_REVIEW","ai_processing_allowed":False,
+    return {"id":did,"version_id":vid,"review_status":"APPROVED" if qa_mode else "PENDING_REVIEW","ai_processing_allowed":qa_mode,
+            "approval_method":"AUTO_QA" if qa_mode else None,"validation_results":validation,
             "pages":parsed["pages"],"readable_pages":parsed["readable_pages"],"indexed_chunks":len(parsed["chunks"]),"file_format":fmt,"storage_backend":backend}
 
 @router.get("/versions/{version_id}/download")
@@ -216,6 +239,7 @@ def capabilities(user:User=Depends(current_user),db:Session=Depends(get_db)):
 def ask(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     p=grant(db,user)
     if not orchestrator.enabled():raise HTTPException(503,"Unified Intelligence Orchestrator is not enabled")
+    if qa_approval.requested():ensure_schema(db)
     result=orchestrator.answer(db,user,p,body,params(user,p),ensure_schema)
     from fastapi.responses import JSONResponse
     from fastapi.encoders import jsonable_encoder

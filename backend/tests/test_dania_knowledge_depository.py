@@ -14,7 +14,7 @@ from pypdf import PdfWriter
 from app.db import Base,get_db
 from app.models import User,AccessGrant,SessionToken
 from app.dania.persistence import DANIASavedChat
-from app.dania.knowledge import ingestion,api,storage,governance,orchestrator,internal
+from app.dania.knowledge import ingestion,api,storage,governance,orchestrator,internal,qa_approval
 import hashlib
 import httpx
 from docx import Document
@@ -78,6 +78,8 @@ def pg(monkeypatch):
         conn.connection.driver_connection.execute(migration.with_name('202612030003_dania_knowledge_governance.sql').read_text(),prepare=False)
         conn.commit()
         conn.connection.driver_connection.execute(migration.with_name('202612030004_dania_knowledge_database_originals.sql').read_text(),prepare=False)
+        conn.commit()
+        conn.connection.driver_connection.execute(migration.with_name('202612040001_dania_knowledge_qa_auto_approval.sql').read_text(),prepare=False)
         conn.commit()
     with Session(eng) as db:
         for name,role,scope,province,permissions in [
@@ -428,6 +430,58 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert ask("east","databasemodekeyword").json()["status"]=="COMPLETE"
     monkeypatch.setenv("DANIA_KNOWLEDGE_SUPABASE_URL","https://"+("b"*20)+".supabase.co")
     assert client.get(base+"/documents",headers=auth("east")).status_code==503
+    # Fully isolated synthetic QA mode: two uploaders, no independent reviewer.
+    monkeypatch.setenv("DANIA_KNOWLEDGE_SUPABASE_URL","https://"+("a"*20)+".supabase.co")
+    monkeypatch.setenv("DANIA_QA_AUTO_APPROVAL_ENABLED","true")
+    monkeypatch.setenv("DANIA_QA_AUTO_APPROVAL_PROJECT_REF","b"*20)
+    assert client.get(base+"/documents",headers=auth("east")).status_code==503
+    monkeypatch.setenv("DANIA_QA_AUTO_APPROVAL_PROJECT_REF","a"*20)
+    # Reactivate synthetic west account only in disposable CI.
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.access_grants SET status='Active' WHERE user_id=(SELECT id FROM public.users WHERE email='west@example.invalid')"))
+        prior=conn.execute(text("SELECT id,review_status,uploaded_by FROM public.dania_knowledge_versions ORDER BY id")).all()
+    records={}
+    for who,name in (("east","QA-1915-A.pdf"),("west","QA-1915-B.pdf")):
+        raw=qa_approval.FIXTURES[name]
+        res=client.post(base+"/upload",headers=auth(who),files={"file":(name,raw,"application/pdf")})
+        assert res.status_code==201,res.text
+        record=res.json();records[who]=record
+        assert record["review_status"]=="APPROVED" and record["ai_processing_allowed"] is True
+        assert record["approval_method"]=="AUTO_QA" and record["validation_results"]["fixture_hash"]=="PASS"
+        own=client.get(base+"/documents",headers=auth(who)).json()
+        assert own["qa_auto_approval"] and all(not d["can_review"] for d in own["documents"])
+        item=next(d for d in own["documents"] if d["version_id"]==record["version_id"])
+        assert item["reviewed_by"] is None and item["processed_at"] and item["ai_processing_allowed"]
+        assert client.get(base+"/versions/"+record["version_id"]+"/download",headers=auth(who)).content==raw
+        assert any(ev["action"]=="AUTO_QA_APPROVED" for ev in client.get(base+"/versions/"+record["version_id"]+"/audit",headers=auth(who)).json()["events"])
+        reply=normal_chat(who,"Summarize "+name)
+        assert reply.status_code==200,reply.text
+        assert {s["version_id"] for s in reply.json()["private_knowledge"]["sources"]}=={record["version_id"]}
+        assert reply.json()["private_knowledge"]["findings"]
+        assert ask(who,"summarize",version_ids=[record["version_id"]]).status_code==200
+        assert ask(who,"Summarize approved documents").status_code==422
+    for who,other,name in (("east","west","QA-1915-B.pdf"),("west","east","QA-1915-A.pdf")):
+        foreign=records[other]
+        assert not client.get(base+"/documents",headers=auth(who),params={"q":name}).json()["documents"]
+        for endpoint in ("download","audit"):
+            assert client.get(base+"/versions/"+foreign["version_id"]+"/"+endpoint,headers=auth(who)).status_code==404
+        assert approve(who,foreign["version_id"]).status_code==403
+        assert ask(who,"summarize",version_ids=[foreign["version_id"]]).status_code==403
+        for reference in (name,foreign["id"],foreign["version_id"]):
+            denied=normal_chat(who,"Summarize "+reference)
+            assert denied.status_code==200 and not denied.json()["private_knowledge"]["sources"]
+    assert client.get(base+"/documents",headers=auth("national")).json()["documents"]==[]
+    assert approve("national",records["east"]["version_id"]).status_code==403
+    assert ask("national","summarize",version_ids=[records["east"]["version_id"]]).status_code==403
+    for raw,name,fields in [(b"%PDF-broken","broken.pdf",{}),(qa_approval.FIXTURES["QA-1915-A.pdf"],"QA-1915-A.pdf",{"classification":"RESTRICTED"}),(b"secret,unknown","unlisted.csv",{})]:
+        res=client.post(base+"/upload",headers=auth("national"),data=fields,files={"file":(name,raw,"application/pdf")})
+        assert res.status_code==422 and "Processing failed" in res.json()["detail"]
+    with eng.connect() as conn:
+        after=conn.execute(text("SELECT id,review_status,uploaded_by FROM public.dania_knowledge_versions WHERE id<>ALL(CAST(:ids AS varchar[])) ORDER BY id"),{"ids":[r["version_id"] for r in records.values()]}).all()
+        assert prior==after
+    # Turning off the QA gate disables AI retrieval for automatic approvals.
+    monkeypatch.setenv("DANIA_QA_AUTO_APPROVAL_ENABLED","false")
+    assert ask("east","summarize",version_ids=[records["east"]["version_id"]]).status_code==403
 
 class FakeStorage:
     def __init__(self):self.objects={};self.fail=False

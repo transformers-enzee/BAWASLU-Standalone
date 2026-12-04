@@ -51,3 +51,23 @@ test('review approval remains available without separate Knowledge Assistant',as
  await expect(page.getByText('Filename: synthetic.pdf')).toBeVisible();
  await expect(page.getByText(/mention its filename, exact title, document ID or reference number in General Assistant/)).toBeVisible();
 });
+
+test('synthetic QA upload auto-approves with no reviewer controls',async({page})=>{
+ let uploaded=false;
+ const record={id:'qa-doc',version_id:'qa-version',title:'QA-1915-A.pdf',filename:'QA-1915-A.pdf',issuer:'Unspecified',document_type:'OTHER',version_label:'v1',scope:'NATIONAL',classification:'INTERNAL',pages:1,readable_pages:1,indexed_chunks:1,review_status:'APPROVED',ai_processing_allowed:true,approval_method:'AUTO_QA',processed_at:'2026-12-04T00:00:00Z',validation_results:{policy:'DANIA-QA-SYNTHETIC-V1',fixture_hash:'PASS'},can_review:false};
+ await page.route('**/api/dania-knowledge/**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path.endsWith('/documents'))return route.fulfill({json:{documents:uploaded?[record]:[],qa_auto_approval:true,can_upload:true,upload_scope:'NATIONAL',has_more:false}});
+  if(path.endsWith('/upload')){uploaded=true;return route.fulfill({status:201,json:record})}
+  return route.fulfill({status:404,json:{detail:'Unexpected route'}});
+ });
+ await page.goto(fixture);
+ await page.getByRole('button',{name:'Upload document',exact:true}).click();
+ await page.getByLabel('Document file').setInputFiles({name:'QA-1915-A.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-synthetic browser fixture')});
+ await page.getByRole('button',{name:'Upload & index document'}).click();
+ await expect(page.getByText('APPROVED · AI processing allowed',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
+ await expect(page.getByText(/Automatically approved · 2026/)).toBeVisible();
+ await page.getByText('Validation results',{exact:true}).click();
+ await expect(page.getByText('fixture_hash: PASS',{exact:true})).toBeVisible();
+});

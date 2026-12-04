@@ -16,8 +16,12 @@ REVIEW_SCOPE="""(:review AND (:nation OR
  (:province_scope OR (d.scope='REGENCY_CITY' AND :rc<>'' AND d.regency_city_code=:rc)))))"""
 OWNER="(d.uploaded_by=:uid AND v.uploaded_by=:uid)"
 VISIBLE=GEO+" AND ("+OWNER+" OR "+REVIEW_SCOPE+")"
+PROVENANCE="""((NOT :qa_auto AND v.approval_method='HUMAN' AND v.reviewed_by IS NOT NULL)
+ OR (:qa_auto AND v.approval_method='AUTO_QA' AND v.reviewed_by IS NULL AND v.processed_at IS NOT NULL
+ AND v.content_sha256=ANY(CAST(:qa_hashes AS varchar[]))
+ AND v.validation_results->>'policy'='DANIA-QA-SYNTHETIC-V1'))"""
 CURRENT="""v.review_status='APPROVED' AND v.ai_processing_allowed IS TRUE
- AND v.classification<>'RESTRICTED' AND v.reviewed_by IS NOT NULL
+ AND v.classification<>'RESTRICTED' AND """+PROVENANCE+"""
  AND v.authority_rank IS NOT NULL
  AND (v.effective_date IS NULL OR v.effective_date<=:today)
  AND (v.expires_on IS NULL OR v.expires_on>=:today)"""
@@ -47,6 +51,7 @@ def revise_family(db,args,version_id):
 
 def review(db,args,vid,body,*,one_click=False):
     # The one-click path is server-defined, never controlled by client fields.
+    if args.get("qa_auto"):raise HTTPException(403,"Manual document review is disabled in synthetic QA mode")
     if one_click:
         body={"decision":"APPROVE","note":"Independent one-click approval; default authority priority (not a verified legal ranking)."}
     decision=body.get("decision")
@@ -98,7 +103,7 @@ def review(db,args,vid,body,*,one_click=False):
             audit(db,did,old,args["uid"],"SUPERSEDED_BY_REVIEW",vid)
         db.execute(text("""UPDATE public.dania_knowledge_versions SET review_status='APPROVED',
           authority_rank=:rank,ai_processing_allowed=:consent,reviewed_by=:uid,
-          reviewed_at=now(),review_note=:note,effective_date=:effective,expires_on=:expiry WHERE id=:vid"""),
+          approval_method='HUMAN',processed_at=now(),reviewed_at=now(),review_note=:note,effective_date=:effective,expires_on=:expiry WHERE id=:vid"""),
           {"vid":vid,"rank":rank,"consent":consent,"uid":args["uid"],"note":note.strip(),"effective":effective,"expiry":expiry})
     audit(db,did,vid,args["uid"],decision,note.strip())
     result={"version_id":vid,"review_status":{"APPROVE":"APPROVED","REJECT":"REJECTED","WITHDRAW":"WITHDRAWN"}[decision]}
@@ -133,7 +138,7 @@ def retrieve(db,args,question,version_ids=None,historical=False,limit=16):
         if not ids:raise HTTPException(422,"Select specific versions for historical comparison")
         scope=GEO+" AND "+OWNER+""" AND v.review_status IN ('APPROVED','SUPERSEDED') AND
             v.ai_processing_allowed IS TRUE AND v.classification<>'RESTRICTED'
-            AND v.reviewed_by IS NOT NULL AND v.authority_rank IS NOT NULL"""
+            AND v.authority_rank IS NOT NULL AND """+PROVENANCE
     args=dict(args,today=today(),query=query,ids=ids,lim=limit)
     if ids:
         eligible=db.execute(text("SELECT count(DISTINCT v.id) FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE "+scope+" AND v.id=ANY(CAST(:ids AS varchar[]))"),args).scalar()

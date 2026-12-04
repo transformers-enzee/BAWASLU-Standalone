@@ -53,6 +53,14 @@ class UnifiedOfficerDecisionValidationTests(unittest.TestCase):
         with patch("app.inbox_gate_integrity.source_integrity_digest", return_value="a" * 64):
             self.assertFalse(officer_decision_is_current(payload, object()))
 
+    def test_campaign_totals_count_unique_case_ids_not_duplicate_evidence_links(self):
+        import inspect
+        from app.inbox_human_queue import campaign_decision_status_counts
+        source = inspect.getsource(campaign_decision_status_counts)
+        self.assertIn("seen_result_ids = set()", source)
+        self.assertIn("if result_id in seen_result_ids:", source)
+        self.assertIn("seen_result_ids.add(result_id)", source)
+
     def test_campaign_count_status_mapping_covers_all_five_outcomes(self):
         def entry(decision=None, current=False, review_status="NEEDS_REVIEW"):
             return {

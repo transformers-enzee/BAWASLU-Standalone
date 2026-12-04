@@ -468,7 +468,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         return d
     westdoc=pending("west","reviewer-west.pdf",title="Reviewer QA west",document_number="KD-REVIEW-WEST")
     eastdoc=pending("east","reviewer-east.pdf")
-    ownreview=pending("national","reviewer-own.pdf")
+    ownreview=pending("national","lampiran 1.pdf",title="Synthetic reviewer own document",document_number="KD-OWN-1921")
     restricted=pending("west","restricted-reviewer.pdf",classification="RESTRICTED")
     def queue(headers):
         response=client.get(base+"/reviewer/documents",headers=headers)
@@ -479,7 +479,46 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert {westdoc["version_id"],eastdoc["version_id"],ownreview["version_id"],restricted["version_id"]}<=queue(reviewer)
     assert {westdoc["version_id"],eastdoc["version_id"],ownreview["version_id"],restricted["version_id"]}<=queue(national)
     assert action(national,ownreview,"preview").status_code==200
-    assert action(national,ownreview,"approve","POST").status_code==403
+    assert action(national,ownreview,"approve","POST").status_code==503
+    assert approve("national",ownreview["version_id"]).status_code==403
+    own_pending=normal_chat("national","According to lampiran 1.pdf, explain the procedure").json()["private_knowledge"]
+    assert not own_pending["sources"] and "pending approval" in own_pending["limitations"][0]
+    own_original=client.get(base+"/versions/"+ownreview["version_id"]+"/download",headers=auth("national")).content
+    with eng.connect() as conn:
+        before_chunks=conn.execute(text("SELECT id,text_content FROM public.dania_knowledge_chunks WHERE version_id=:vid ORDER BY id"),{"vid":ownreview["version_id"]}).all()
+        amendment=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612040004_dania_authorized_reviewer_self_approval.sql"
+        conn.connection.driver_connection.execute(amendment.read_text(),prepare=False)
+        conn.commit()
+    own_queue=client.get(base+"/reviewer/documents",headers=national,params={"q":ownreview["id"]}).json()
+    assert own_queue["self_approval_ready"] and own_queue["documents"][0]["can_approve"]
+    own_result=action(national,ownreview,"approve","POST")
+    assert own_result.status_code==200,own_result.text
+    own_status=own_result.json();assert own_status["review_status"]=="APPROVED" and own_status["ai_processing_allowed"]
+    owner_list=client.get(base+"/documents",headers=auth("national"),params={"q":"lampiran 1.pdf"}).json()["documents"]
+    assert len(owner_list)==1 and owner_list[0]["id"]==ownreview["id"] and owner_list[0]["version_id"]==ownreview["version_id"] and owner_list[0]["ai_processing_allowed"]
+    assert client.get(base+"/versions/"+ownreview["version_id"]+"/download",headers=auth("national")).content==own_original
+    with eng.connect() as conn:
+        row=conn.execute(text("SELECT uploaded_by,reviewed_by,reviewed_at,review_note FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":ownreview["version_id"]}).mappings().one()
+        assert row["uploaded_by"]==row["reviewed_by"]==own_status["reviewed_by"] and row["reviewed_at"] and row["review_note"]==governance.SELF_REVIEW_NOTE
+        assert conn.execute(text("SELECT id,text_content FROM public.dania_knowledge_chunks WHERE version_id=:vid ORDER BY id"),{"vid":ownreview["version_id"]}).all()==before_chunks
+    audit_own=client.get(base+"/versions/"+ownreview["version_id"]+"/audit",headers=auth("national")).json()["events"]
+    assert any(ev["action"]=="APPROVE" and ev["note"]==governance.SELF_REVIEW_NOTE and ev["actor_user_id"]==own_status["reviewed_by"] for ev in audit_own)
+    previous_web_count=len(web_calls)
+    for reference in ("lampiran 1.pdf","Synthetic reviewer own document","KD-OWN-1921",ownreview["id"]):
+        own_answer=normal_chat("national","According to "+reference+", explain the procedure").json()["private_knowledge"]
+        assert own_answer["selected_sources"]==["DOCUMENTS"] and own_answer["findings"]
+        assert {s["version_id"] for s in own_answer["sources"]}=={ownreview["version_id"]}
+    assert len(web_calls)==previous_web_count
+    assert not normal_chat("west","Summarize lampiran 1.pdf").json()["private_knowledge"]["sources"]
+    assert not normal_chat("west","Summarize "+ownreview["id"]).json()["private_knowledge"]["sources"]
+    assert client.get(base+"/reviewer/documents",headers=rh(login("national")),params={"q":ownreview["id"]}).json()["documents"][0]["approval_status"]=="APPROVED"
+    # General question must not invoke private retrieval after approval.
+    with monkeypatch.context() as m:
+        m.setattr(governance,"retrieve",unexpected_retrieve)
+        m.setattr(orchestrator.web,"research",lambda q,*args:(web_calls.append(q) or {"status":"READ_SOURCES_AVAILABLE","sources":[],"attempts":[],"as_of":None}))
+        m.setattr(normal_engine,"generate",lambda cfg,history,sources,*args:({"body":"Public-only fixture answer","title":"Public research"},"COMPLETE"))
+        ordinary=normal_chat("national","What is climate change?")
+        assert ordinary.status_code==200 and "private_knowledge" not in ordinary.json() and web_calls[-1]=="What is climate change?"
     assert action(reviewer,eastdoc,"download").status_code==200
     assert client.get(base+"/reviewer/documents",headers=reviewer,params={"q":westdoc["id"]}).json()["documents"][0]["version_id"]==westdoc["version_id"]
     assert approve("westreview",westdoc["version_id"]).status_code==403
@@ -538,7 +577,9 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     # Optional 191.8 schema still works; stale auto flags do not authorize uploads.
     migration=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612040002_dania_private_system_processing.sql"
     with eng.connect() as conn:
-        conn.connection.driver_connection.execute(migration.read_text(),prepare=False)
+        # Install optional provenance columns without replaying the superseded independent-review constraint.
+        conn.execute(text("ALTER TABLE public.dania_knowledge_versions ADD COLUMN approval_method varchar(16), ADD COLUMN processed_at timestamptz, ADD COLUMN validation_results jsonb NOT NULL DEFAULT '{}'::jsonb"))
+        conn.execute(text("UPDATE public.dania_knowledge_versions SET approval_method='HUMAN',processed_at=reviewed_at WHERE reviewed_by IS NOT NULL"))
         conn.commit()
     extra=pending("west","after-migration-review.pdf")
     assert client.get(base+"/documents",headers=auth("west")).json()["approval_schema_ready"]

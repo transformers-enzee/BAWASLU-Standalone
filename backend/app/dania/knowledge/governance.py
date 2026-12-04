@@ -1,4 +1,4 @@
-"""Independent DANIA document governance. Server-derived scope; no self-approval."""
+"""DANIA document governance; dedicated reviewer authorization and auditable approval."""
 from datetime import datetime,date
 from zoneinfo import ZoneInfo
 import re
@@ -38,9 +38,22 @@ SYSTEM_PROVENANCE="""(:system_active AND v.approval_method='SYSTEM_AUTO' AND v.r
  AND EXISTS (SELECT 1 FROM public.dania_knowledge_chunks ec WHERE ec.version_id=v.id AND ec.embedding IS NOT NULL)
  AND NOT EXISTS (SELECT 1 FROM public.dania_knowledge_chunks ec WHERE ec.version_id=v.id AND ec.embedding IS NULL))"""
 
+SELF_REVIEW_NOTE="Authorized reviewer self-approval via dedicated DANIA login."
+
+def self_approval_ready(db):
+    if db.bind.dialect.name!="postgresql":return False
+    return bool(db.execute(text("""SELECT EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conrelid=to_regclass('public.dania_knowledge_versions')
+      AND conname='dania_knowledge_review_provenance' AND convalidated
+      AND strpos(pg_get_constraintdef(oid),:marker)>0)"""),{"marker":SELF_REVIEW_NOTE}).scalar())
+
 def provenance(args):
-    if not args.get("approval_schema_ready",False):return LEGACY_PROVENANCE
-    return PROVENANCE
+    has_method=args.get("approval_schema_ready",False)
+    base=PROVENANCE if has_method else LEGACY_PROVENANCE
+    if not args.get("self_approval_ready",False):return base
+    own="(NOT :qa_auto AND v.reviewed_by IS NOT NULL AND v.reviewed_by=v.uploaded_by AND v.reviewed_at IS NOT NULL AND v.authority_rank IS NOT NULL AND v.review_note='"+SELF_REVIEW_NOTE+"'"
+    if has_method:own+=" AND v.approval_method='HUMAN'"
+    return "("+base+" OR "+own+"))"
 
 def current(args):
     return CURRENT.replace(PROVENANCE,provenance(args))
@@ -85,8 +98,15 @@ def review(db,args,vid,body,*,one_click=False):
      WHERE v.id=:vid AND """+GEO+" AND "+REVIEW_SCOPE+" FOR UPDATE OF d,v"),
      dict(args,vid=vid)).mappings().first()
     if not row:raise HTTPException(404,"Document unavailable for review")
-    if row["uploaded_by"]==args["uid"] or row["owner"]==args["uid"]:
-        raise HTTPException(403,"Independent reviewer required; self-review is prohibited")
+    own=row["uploaded_by"]==args["uid"] or row["owner"]==args["uid"]
+    if own:
+        if not (one_click and args.get("dedicated_reviewer") and args["nation"]):
+            raise HTTPException(403,"Dedicated authorized reviewer login required for own-document approval")
+        if row["uploaded_by"]!=args["uid"] or row["owner"]!=args["uid"]:
+            raise HTTPException(409,"Document ownership records are inconsistent")
+        if not args.get("self_approval_ready"):
+            raise HTTPException(503,"Reviewer self-approval policy database update is required")
+        note=SELF_REVIEW_NOTE
     status=row["review_status"];did=row["id"]
     if args.get("dedicated_reviewer") and row["classification"]=="RESTRICTED":raise HTTPException(422,"Restricted documents are not eligible for AI approval")
     if decision=="WITHDRAW":

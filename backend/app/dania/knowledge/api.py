@@ -92,7 +92,8 @@ def params(user,p,db=None):
             "pc":p.get("province_code") or "","rc":p.get("regency_city_code") or "",
             "province_scope":p.get("geographic_scope")=="Province",
             "review":has(p,"human_validation") and not private_mode() and not qa_requested(),
-            "private_mode":private_mode(),"system_schema":system_schema,"system_active":system_active,
+            "private_mode":private_mode(),"self_approval_ready":governance.self_approval_ready(db) if db is not None else False,
+            "system_schema":system_schema,"system_active":system_active,
             "system_policy":private_processing.policy(),"system_reason":system_reason,
             "approval_schema_ready":ready,"qa_auto":qa_requested(),"qa_auto_active":active,"qa_auto_reason":reason,"qa_hashes":list(qa_approval.HASHES) if active else []}
 
@@ -111,7 +112,7 @@ JOIN=" FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versi
 
 def metadata(args):
     if args["approval_schema_ready"]:return META.replace(governance.PROVENANCE,governance.provenance(args))
-    return META.replace(governance.PROVENANCE,governance.LEGACY_PROVENANCE).replace("v.approval_method,v.processed_at,v.validation_results,", "CASE WHEN v.reviewed_by IS NOT NULL AND v.review_status IN ('APPROVED','SUPERSEDED','WITHDRAWN') THEN 'HUMAN' ELSE NULL END AS approval_method,v.reviewed_at AS processed_at,'{}'::jsonb AS validation_results,")
+    return META.replace(governance.PROVENANCE,governance.provenance(args)).replace("v.approval_method,v.processed_at,v.validation_results,", "CASE WHEN v.reviewed_by IS NOT NULL AND v.review_status IN ('APPROVED','SUPERSEDED','WITHDRAWN') THEN 'HUMAN' ELSE NULL END AS approval_method,v.reviewed_at AS processed_at,'{}'::jsonb AS validation_results,")
 
 @router.get("/documents")
 def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
@@ -402,7 +403,7 @@ def reviewer_documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le
       CASE WHEN v.review_status='APPROVED' AND v.reviewed_by IS NOT NULL THEN 'APPROVED'
            WHEN """+REVIEW_PENDING+""" THEN 'PENDING APPROVAL' ELSE replace(v.review_status,'_',' ') END AS approval_status,
       (d.uploaded_by=:uid OR v.uploaded_by=:uid) AS own_upload,
-      (d.uploaded_by<>:uid AND v.uploaded_by<>:uid AND """+REVIEW_PENDING+"""
+      ("""+REVIEW_PENDING+"""
        AND v.classification<>'RESTRICTED' AND v.readable_pages=v.pages AND EXISTS
          (SELECT 1 FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id)) AS can_approve,
       ''::varchar AS failure_reason
@@ -415,7 +416,7 @@ def reviewer_documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le
           FROM public.dania_knowledge_intake i WHERE :review AND :nation AND i.status<>'LINKED'"""
     rows=db.execute(text("SELECT * FROM ("+query+""") queue WHERE (:q='' OR strpos(lower(concat_ws(' ',id,version_id,title,filename,document_type,classification,scope,issuer,document_number,processing_status,approval_status)),lower(:q))>0)
       ORDER BY uploaded_at DESC,id,version_id LIMIT 51 OFFSET :offset"""),dict(args,q=q.strip(),offset=offset)).mappings().all()
-    return private_json({"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50,"intake_tracking_ready":ready})
+    return private_json({"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50,"intake_tracking_ready":ready,"self_approval_ready":args["self_approval_ready"]})
 
 def review_row(db,args,vid,lock=False):
     row=db.execute(text("SELECT v.filename,v.content_bytes,v.storage_path,v.file_size_bytes,v.content_sha256,v.file_format,v.classification,v.pages,v.readable_pages,d.title,v.review_status,v.reviewed_by,d.uploaded_by AS owner,v.uploaded_by"+JOIN+
@@ -444,7 +445,8 @@ def reviewer_approve(version_id:str,identity=Depends(reviewer_access),db:Session
     user,args=identity
     try:
         row=review_row(db,args,version_id,lock=True)
-        if row["owner"]==args["uid"] or row["uploaded_by"]==args["uid"]:raise HTTPException(403,"Self-approval is prohibited")
+        if (row["owner"]==args["uid"] or row["uploaded_by"]==args["uid"]) and not args["self_approval_ready"]:
+            raise HTTPException(503,"Reviewer self-approval policy database update is required")
         if row["review_status"]!="PENDING_REVIEW" and not (row["review_status"]=="APPROVED" and row["reviewed_by"] is None):raise HTTPException(409,"Document is not pending approval")
         if row["classification"]=="RESTRICTED":raise HTTPException(422,"Restricted documents are not eligible for AI approval")
         if not orchestrator.enabled() or not orchestrator.processing_allowed():raise HTTPException(503,"Institutional AI processing must be authorized at system level")

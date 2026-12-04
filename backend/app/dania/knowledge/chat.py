@@ -23,7 +23,7 @@ def matches(db,args,q,*,public_check=False):
     # Exact local metadata comparison only. No index or document content is
     # read here, and no other officer's titles or identifiers are queried.
     title_intent=public_check or bool(TITLE_INTENT.search(q) or EXPLICIT_LABEL.search(q) or QUOTED_TITLE.search(q))
-    rows=db.execute(text("""SELECT d.id AS document_id,d.title,d.document_number,v.id AS version_id,v.filename,
+    rows=db.execute(text("""SELECT d.id AS document_id,d.title,d.document_number,v.id AS version_id,v.filename,v.review_status,
         ("""+governance.current(args)+""") AS eligible
         FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id
         WHERE """+governance.GEO+" AND "+governance.OWNER+"""
@@ -103,6 +103,9 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
             "AI_RETRIEVAL_ATTEMPT" if allowed and row["eligible"] else "AI_RETRIEVAL_DENIED")
     if rows:db.commit()
     if not allowed:
+        # Reveal pending state only for an unambiguous, owner-scoped match.
+        if not unknown and len(groups)==1 and len(rows)==1 and rows[0]["review_status"]=="PENDING_REVIEW":
+            return unavailable(cfg,body,"Your document is pending approval and is not yet approved for AI retrieval. No document content was accessed and no worldwide search was performed.")
         LOG.info("DANIA private reference unavailable for account %s",user.id)
         return unavailable(cfg,body,"The requested document is unavailable, ambiguous or not authorized for AI retrieval. No document content was accessed and no worldwide search was performed.")
     wants_web=bool(EXTERNAL.search(q) and COMPARE.search(q)) or bool(orchestrator.PUBLIC_HINT.search(q) and re.search(r"\b(?:combine|cross.check|verify|compare|contrast|gabungkan|bandingkan|verifikasi|check|and|dan|with|dengan)\b",q,re.I))

@@ -33,6 +33,8 @@ export default function DANIAKnowledgeDepository({active=true}){
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;seq.current++}},[]);
  // Revalidate current access each time the officer opens the embedded panel.
  useEffect(()=>{if(active)load(lastSearch.current.q,lastSearch.current.offset);else{seq.current++;setLoading(true);setPermissions(null);setDocs([]);setHasMore(false);setReviewTarget(null);setAudit(null);}},[active]);
+ // Refresh the authoritative owner-scoped records after a separate reviewer tab commits approval.
+ useEffect(()=>{if(!active)return;const refresh=()=>{if(alive.current&&isActive.current&&!document.hidden)load(lastSearch.current.q,lastSearch.current.offset)};const changed=event=>{if(event.key==="dania-knowledge-review-changed")refresh()};window.addEventListener("focus",refresh);window.addEventListener("storage",changed);document.addEventListener("visibilitychange",refresh);return()=>{window.removeEventListener("focus",refresh);window.removeEventListener("storage",changed);document.removeEventListener("visibilitychange",refresh)}},[active]);
  function field(name,value){setForm(f=>({...f,[name]:value}));}
  function startRevision(doc){setForm({...initial,title:doc.title,issuer:doc.issuer,document_number:doc.document_number||'',document_type:doc.document_type,classification:doc.classification||'INTERNAL',previous_version_id:doc.version_id});setFile(null);if(fileInput.current)fileInput.current.value='';setShowUpload(true);}
  async function showAudit(doc){

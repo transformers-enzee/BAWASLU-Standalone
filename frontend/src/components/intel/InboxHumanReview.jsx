@@ -299,9 +299,7 @@ export default function InboxHumanReview(){
   async function saveUnifiedOfficerDecision(){
     if(!detail||!officerRelevance||officerDecisionSaving)return;
     if(officerRelevance==='RELEVANT'&&!officerViolation)return;
-    if(['NOT_RELEVANT','UNCERTAIN','INSUFFICIENT_INFORMATION'].includes(officerRelevance)&&relevanceRationale.trim().length<10)return;
     if(officerViolation==='POTENTIAL_VIOLATION'&&!correctionBasis)return;
-    if(officerViolation==='INSUFFICIENT_INFORMATION'&&violationRationale.trim().length<10)return;
     setOfficerDecisionSaving(true);setError('');setSuccess('');
     try{
       const result=await base44.inboxHumanReview.saveOfficerDecision(campaignId,detail.result_id,{

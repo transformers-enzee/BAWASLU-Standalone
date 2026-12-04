@@ -153,6 +153,7 @@ def _classified_batch(db, officer, campaign_id, links):
             **state,
             "officer_decision": officer_decision,
             "officer_decision_current": officer_decision_current,
+            "officer_decision_stale": bool(officer_event is not None and not officer_decision_current),
             "relevance_basis": qa["relevance_basis"] if qa is not None else saved_relevance_basis(assessment),
             "campaign_id": str(campaign_id),
             "result_id": str(sid),

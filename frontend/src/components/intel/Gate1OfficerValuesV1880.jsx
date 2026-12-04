@@ -6,7 +6,6 @@ import Gate1RightDrawer from './Gate1RightDrawer';
 // Officer workbench has seven primary information areas. Technical fields stay stored
 // but do not appear as routine tasks. Merged areas still edit their original keys.
 const PRIMARY=[
-  {id:'actors',label:'Involved parties',indo:'Pihak terkait',keys:['candidate_names','political_parties','organizations']},
   {id:'narrative',label:'Main issue & narrative',indo:'Isu utama & narasi',keys:['topic_labels','narrative','public_concerns']},
   {id:'evidence',label:'Evidence status',indo:'Status bukti',keys:['evidence_quality','verification_gaps']},
 ];

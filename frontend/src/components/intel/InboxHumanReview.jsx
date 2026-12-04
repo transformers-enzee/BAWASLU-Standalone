@@ -803,7 +803,7 @@ export default function InboxHumanReview(){
                 </div>
                 <button type="button" className="intel-ghost shrink-0 text-xs" disabled={jurisdictionLoading||jurisdictionSaving}
                   onClick={()=>{setError('');setJurisdictionDraft({...jurisdictionRecord?.value||{country:'',province:'',city:'',district:'',specific_location:''}});setJurisdictionPanelOpen(true);}}>
-                  {T('Open Incident Jurisdiction','Buka Wilayah Kejadian')} <icon name="chevron-right" size="xs"/>
+                  {T('Open Incident Jurisdiction','Buka Wilayah Kejadian')} →
                 </button>
               </div>
             </section>}

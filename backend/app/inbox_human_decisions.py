@@ -82,13 +82,23 @@ def get_officer_decision(campaign_id: int, result_id: int,
                          user: User = Depends(current_user), db: Session = Depends(get_db)):
     officer = _grant(db, user, "view_intelligence")
     campaign = _campaign(db, officer, campaign_id)
-    _source(db, officer, campaign_id, result_id)
+    source = _source(db, officer, campaign_id, result_id)
+    assessment = _latest_assessment(db, campaign_id, result_id)
     events = _decision_events(db, campaign_id, result_id).limit(50).all()
     latest = events[0] if events else None
     current = audit_payload(latest) if latest else {}
+    decision_current = bool(
+        latest is not None
+        and assessment is not None
+        and current.get("assessment_id") == assessment.id
+        and current.get("source_integrity_digest") == source_integrity_digest(source)
+        and current.get("canonical_ai_assessment_preserved") is True
+    )
     return {
         "campaign_id": str(campaign_id), "result_id": str(result_id),
         "decision": current.get("decision"),
+        "decision_current": decision_current,
+        "decision_stale": bool(latest is not None and not decision_current),
         "decision_revision": latest.id if latest else 0,
         "reviewer_id": latest.actor_id if latest else None,
         "reviewed_at": latest.occurred_at if latest else None,

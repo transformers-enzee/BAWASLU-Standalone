@@ -568,9 +568,12 @@ export default function InboxHumanReview(){
     pending:{label:T('Pending','Tertunda'),tone:'bg-amber-100 text-amber-900'}
   };
   const decisionStatusOrder={unreviewed:0,completed_non_violation:1,completed_violation:2,completed_not_relevant:3,pending:4};
-  const decisionStatusCounts=loaded.reduce((acc,item)=>{
+  // Counts come from the backend's full authorized campaign scan, not the
+  // currently loaded page. Keep page-local fallback only while counts load.
+  const decisionStatusCounts=sample?.decision_status_counts||loaded.reduce((acc,item)=>{
     const status=decisionStatusFor(item);acc[status]=(acc[status]||0)+1;return acc;
   },{});
+  const decisionStatusCountsAreTotals=Boolean(sample?.decision_status_counts?.is_population_total);
   const queueItems=loaded.filter(item=>{
     if(decisionFilter!=='all'&&decisionStatusFor(item)!==decisionFilter)return false;
     const q=queueSearch.trim().toLowerCase();
@@ -670,10 +673,10 @@ export default function InboxHumanReview(){
       <section className="intel-card flex min-h-[560px] min-w-0 flex-col gap-3 p-3" aria-label="Human Review source queue">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-bold text-base">{T('Review Queue','Antrean Tinjauan')}</h3>
-          <span className="text-[10px] text-slate-500">{T('Loaded page','Halaman dimuat')}</span>
+          <span className="text-[10px] text-slate-500">{decisionStatusCountsAreTotals?T('Campaign totals','Total kampanye'):T('Loading campaign totals…','Memuat total kampanye…')}</span>
         </div>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label={T('Officer decision status filter','Filter status keputusan petugas')} data-testid="gate1-decision-status-filters">
-          {[['all',T('All','Semua'),loaded.length],['unreviewed',T('Unreviewed','Belum Ditinjau'),decisionStatusCounts.unreviewed||0],['completed_non_violation',T('Completed — Non-Violation','Selesai — Bukan Pelanggaran'),decisionStatusCounts.completed_non_violation||0],['completed_violation',T('Completed — Violation','Selesai — Pelanggaran'),decisionStatusCounts.completed_violation||0],['completed_not_relevant',T('Completed — Not Relevant','Selesai — Tidak Relevan'),decisionStatusCounts.completed_not_relevant||0],['pending',T('Pending','Tertunda'),decisionStatusCounts.pending||0]].map(([value,label,count])=>
+          {[['all',T('All','Semua'),decisionStatusCounts.all??loaded.length],['unreviewed',T('Unreviewed','Belum Ditinjau'),decisionStatusCounts.unreviewed||0],['completed_non_violation',T('Completed — Non-Violation','Selesai — Bukan Pelanggaran'),decisionStatusCounts.completed_non_violation||0],['completed_violation',T('Completed — Violation','Selesai — Pelanggaran'),decisionStatusCounts.completed_violation||0],['completed_not_relevant',T('Completed — Not Relevant','Selesai — Tidak Relevan'),decisionStatusCounts.completed_not_relevant||0],['pending',T('Pending','Tertunda'),decisionStatusCounts.pending||0]].map(([value,label,count])=>
             <button key={value} type="button" aria-pressed={decisionFilter===value} onClick={()=>setDecisionFilter(value)}
               className={'rounded-md border px-2.5 py-1.5 text-[11px] font-semibold '+(decisionFilter===value?'border-[#801b24] bg-[#fff4f2] text-[#801b24]':'border-slate-200 bg-white text-slate-600')}>
               {label} <span className="opacity-70">({count})</span>

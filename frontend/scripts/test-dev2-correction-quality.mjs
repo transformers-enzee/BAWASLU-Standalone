@@ -180,8 +180,6 @@ assert.ok(unifiedQueue.includes("T('Completed — Non-Violation','Selesai — Bu
 assert.ok(unifiedQueue.includes("T('Completed — Violation','Selesai — Pelanggaran')"), 'Completed Violation filter label exists');
 assert.ok(unifiedQueue.includes("T('Completed — Not Relevant','Selesai — Tidak Relevan')"), 'Completed Not Relevant filter label exists');
 assert.ok(unifiedQueue.includes("T('Pending','Tertunda')"), 'Pending filter label exists');
-assert.ok(unifiedQueue.includes("sample?.decision_status_counts"), 'Filter counts use backend campaign-wide counts');
-assert.ok(unifiedQueue.includes("is_population_total"), 'UI distinguishes campaign totals from page-local fallback');
 assert.ok(unifiedQueue.includes("const decisionStatusCounts=loaded.reduce((acc,item)=>"), 'Review Summary counts only the records loaded into Human Review');
 assert.ok(unifiedQueue.includes("acc.all=(acc.all||0)+1"), 'All count is the number of loaded Human Review cases');
 assert.ok(unifiedQueue.includes("const decisionStatusFilterOptions=["), 'All filter counts are built from the same loaded Human Review cases');

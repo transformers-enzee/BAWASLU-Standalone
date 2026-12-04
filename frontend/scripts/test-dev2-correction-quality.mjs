@@ -54,6 +54,9 @@ assert.ok(inbox.includes("saveFullReview(campaignId,detail.result_id,{"), 'Juris
 assert.ok(inbox.includes("Boolean(jurisdictionRecord?.value?.country?.trim()&&jurisdictionRecord?.value?.province?.trim())"), 'Country and Province must both be required for Completed');
 assert.ok(inbox.includes("Pending — Jurisdiction Incomplete"), 'Missing Country or Province must produce Pending status');
 assert.ok(inbox.includes("Save Jurisdiction"), 'Jurisdiction panel must have its own save action');
+assert.ok(inbox.includes("!Object.values(jurisdictionDraft).some(value=>String(value||'').trim())"), 'Jurisdiction may be saved partially; do not require Country and Province to save');
+for(const field of ["country","province","city","district","specific_location"])assert.ok(inbox.includes("['"+field+"'"), 'Jurisdiction panel missing '+field+' input');
+assert.ok(inbox.includes("Pending — Jurisdiction Incomplete"), 'Incomplete jurisdiction must remain pending after save');
 for(const marker of [
   'gate1-unified-officer-decision',
   'gate1-save-unified-officer-decision',

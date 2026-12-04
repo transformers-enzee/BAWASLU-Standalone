@@ -370,10 +370,11 @@ export default function InboxHumanReview(){
         expected_assessment_id:detail.assessment_id,
         expected_source_digest:detail.source_integrity_digest
       });
-      setOfficerDecision(previous=>({...previous,...result,decision:result.decision,decision_revision:result.decision_revision}));
+      setOfficerDecision(previous=>({...previous,...result,decision:result.decision,decision_revision:result.decision_revision,decision_current:true,decision_stale:false}));
       setCorrectionBasis(result.decision?.correction_basis||correctionBasis);
       setAdditionalInformation(result.decision?.additional_information||additionalInformation);
       setSuccess(T('Officer decision saved. This QA build does not publish or route the case.','Keputusan petugas tersimpan. Build QA ini tidak menerbitkan atau meneruskan case.'));
+      setVersion(v=>v+1);
     }catch(e){setError(e.message||T('Unable to save officer decision','Tidak dapat menyimpan keputusan petugas'));}
     finally{setOfficerDecisionSaving(false);}
   }
@@ -544,6 +545,8 @@ export default function InboxHumanReview(){
   const statusCounts=loaded.reduce((acc,item)=>({...acc,[item.information_review_status||'NEEDS_REVIEW']:(acc[item.information_review_status||'NEEDS_REVIEW']||0)+1}),{});
   const selectedQueueItem=loaded.find(item=>String(item.result_id)===String(selectedId));
   const decisionStatusFor=item=>{
+    const hasDecision=Boolean(item?.officer_decision);
+    if(hasDecision&&!item.officer_decision_current)return 'pending';
     const decision=item?.officer_decision_current?item.officer_decision:null;
     if(!decision)return 'unreviewed';
     const relevance=String(decision.election_relevance||'').toUpperCase();
@@ -620,10 +623,12 @@ export default function InboxHumanReview(){
       !(lineUrl&&normalizeSourceLine(lineUrl)===sourceUrlKey);
   });
   const sourceBody=sourceBodyLines.join('\n').trim();
-  const savedOfficerChoice=officerDecision?.decision||null;
+  const savedOfficerChoice=officerDecision?.decision_current?officerDecision.decision:null;
+  const savedOfficerDecisionStale=Boolean(officerDecision?.decision&&!officerDecision?.decision_current);
   const savedRelevance=savedOfficerChoice?.election_relevance||'';
   const savedViolation=savedOfficerChoice?.violation_assessment||'';
   const officerDecisionStatus=(()=>{
+    if(savedOfficerDecisionStale)return {label:T('Pending — Revalidation Required','Tertunda — Perlu Validasi Ulang'),detail:T('The original source has changed since this officer decision was saved. Review the current evidence and submit a new decision.','Sumber asli berubah sejak keputusan petugas disimpan. Periksa bukti terbaru dan kirim keputusan baru.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};
     if(!savedRelevance)return null;
     if(savedRelevance==='NOT_RELEVANT')return {label:T('Reviewed — Not Relevant','Ditinjau — Tidak Relevan'),detail:T('Excluded from active Electoral Operations; source evidence remains stored.','Dikeluarkan dari Operasi Pemilu aktif; bukti sumber tetap tersimpan.'),tone:'border-slate-200 bg-slate-100 text-slate-700'};
     if(savedRelevance==='UNCERTAIN')return {label:T('Pending — Relevance Uncertain','Tertunda — Relevansi Belum Pasti'),detail:T('This case remains pending until election relevance can be determined.','Kasus ini tetap tertunda sampai relevansi pemilunya dapat ditentukan.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};

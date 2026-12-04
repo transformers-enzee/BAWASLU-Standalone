@@ -65,7 +65,7 @@ def ensure_schema(db):
     if db.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='dania_knowledge_versions' AND column_name IN ('classification','reviewed_by','uploaded_by')")).scalar()!=3:
         raise HTTPException(503,"Knowledge Governance migration has not been applied")
     approval_schema_ready(db)
-    qa_approval.verify_target(db)
+    # Optional approval authorization must not gate owner-scoped reads.
     if storage.configured_backend()=="DATABASE":
         storage.verify_database_target(db)
         if not db.execute(text("SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.dania_knowledge_versions'::regclass AND conname='dania_knowledge_original_location_v2' AND convalidated)")).scalar():
@@ -73,11 +73,12 @@ def ensure_schema(db):
 
 def params(user,p,db=None):
     ready=approval_schema_ready(db) if db is not None else False
+    active,reason=qa_approval.availability(db,ready) if db is not None else (False,"")
     return {"uid":user.id,"nation":p.get("geographic_scope")=="Nationwide",
             "pc":p.get("province_code") or "","rc":p.get("regency_city_code") or "",
             "province_scope":p.get("geographic_scope")=="Province",
             "review":has(p,"human_validation") and not qa_approval.requested(),
-            "approval_schema_ready":ready,"qa_auto":qa_approval.requested(),"qa_hashes":list(qa_approval.HASHES) if qa_approval.requested() else []}
+            "approval_schema_ready":ready,"qa_auto":qa_approval.requested(),"qa_auto_active":active,"qa_auto_reason":reason,"qa_hashes":list(qa_approval.HASHES) if active else []}
 
 VISIBLE=governance.VISIBLE
 META="""d.id,d.title,d.document_type,d.issuer,d.document_number,d.scope,d.province_code,d.regency_city_code,
@@ -109,9 +110,9 @@ def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
        ORDER BY d.created_at DESC,d.id,v.created_at DESC,v.id LIMIT 51 OFFSET :offset"""),args).mappings().all()
     backend=storage.configured_backend()
     return {"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50,
-            "can_upload":can_upload(p) and bool(backend) and (not args["qa_auto"] or args["approval_schema_ready"]),"upload_scope":own_scope(p)[0] if can_upload(p) else None,
+            "can_upload":can_upload(p) and bool(backend) ,"upload_scope":own_scope(p)[0] if can_upload(p) else None,
             "storage_enabled":bool(backend),"storage_backend":backend,
-            "qa_auto_approval":args["qa_auto"] and args["approval_schema_ready"],
+            "qa_auto_approval":args["qa_auto_active"],"qa_auto_reason":args["qa_auto_reason"],
             "qa_auto_requested":args["qa_auto"],"approval_schema_ready":args["approval_schema_ready"],"assistant_ready":orchestrator.enabled() and orchestrator.processing_allowed()}
 
 @router.post("/upload",status_code=201)
@@ -122,8 +123,6 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
     p=grant(db,user)
     if not can_upload(p):raise HTTPException(403,"Document upload permission required")
     ensure_schema(db)
-    if qa_approval.requested() and not approval_schema_ready(db):
-        raise HTTPException(503,"Automatic QA approval is not ready. Existing documents are preserved; apply the QA migration before uploading test fixtures.")
     backend=storage.configured_backend()
     if not backend:raise HTTPException(503,"Private Knowledge original-file storage is not enabled; new uploads are paused")
     store=storage.store_for(db) if backend=="PRIVATE_BUCKET" else None
@@ -137,11 +136,13 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
     try:effective=date.fromisoformat(effective_date) if effective_date else None
     except ValueError:raise HTTPException(422,"Invalid effective date")
     raw=file.file.read(MAX_BYTES+1)
-    qa_mode=qa_approval.requested()
+    qa_requested=qa_approval.requested()
+    qa_mode,qa_reason=qa_approval.availability(db,approval_schema_ready(db))
+    if qa_mode and (not orchestrator.enabled() or not orchestrator.processing_allowed()):
+        qa_mode=False;qa_reason="Authorized AI model processing is disabled."
     validation={}
+    if qa_requested and previous_version_id:raise HTTPException(422,"Private QA document revisions are not enabled")
     if qa_mode:
-        if not orchestrator.enabled() or not orchestrator.processing_allowed():
-            qa_approval.fail(user.id,"authorized QA model processing is disabled",503)
         validation=qa_approval.preflight(user.id,raw,filename,classification,document_type,title,issuer,document_number,version_label,effective,previous_version_id)
     try:parsed=extract_document(filename,raw)
     except HTTPException:
@@ -198,6 +199,7 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
         db.rollback();raise HTTPException(503,"Document record could not be confirmed; contact administrator before retrying")
     return {"id":did,"version_id":vid,"review_status":"APPROVED" if qa_mode else "PENDING_REVIEW","ai_processing_allowed":qa_mode,
             "approval_method":"AUTO_QA" if qa_mode else None,"validation_results":validation,
+            "qa_auto_reason":qa_reason if qa_requested and not qa_mode else "",
             "pages":parsed["pages"],"readable_pages":parsed["readable_pages"],"indexed_chunks":len(parsed["chunks"]),"file_format":fmt,"storage_backend":backend}
 
 @router.get("/versions/{version_id}/download")

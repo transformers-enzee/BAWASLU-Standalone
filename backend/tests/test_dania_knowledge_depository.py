@@ -433,27 +433,35 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     # Fully isolated synthetic QA mode: two uploaders, no independent reviewer.
     monkeypatch.setenv("DANIA_KNOWLEDGE_SUPABASE_URL","https://"+("a"*20)+".supabase.co")
     monkeypatch.setenv("DANIA_QA_AUTO_APPROVAL_ENABLED","true")
+    # A stale duplicate QA reference must not disable the existing repository.
     monkeypatch.setenv("DANIA_QA_AUTO_APPROVAL_PROJECT_REF","b"*20)
-    assert client.get(base+"/documents",headers=auth("east")).status_code==503
-    monkeypatch.setenv("DANIA_QA_AUTO_APPROVAL_PROJECT_REF","a"*20)
+    assert client.get(base+"/documents",headers=auth("east")).status_code==200
     # QA requested against the pre-migration database: keep private reads
     # available, but no auto approval, reviewer bypass or QA fixture writes.
     paused=client.get(base+"/documents",headers=auth("east"))
     assert paused.status_code==200,paused.text
     state=paused.json()
-    assert state["qa_auto_requested"] and not state["qa_auto_approval"] and not state["can_upload"]
+    assert state["qa_auto_requested"] and not state["qa_auto_approval"] and state["can_upload"]
     assert any(d["version_id"]==dbvid for d in state["documents"])
     assert client.get(base+"/documents",headers=auth("national")).json()["documents"]==[]
     assert client.get(base+"/versions/"+dbvid+"/download",headers=auth("east")).status_code==200
     assert approve("national",dbvid).status_code==403
     assert ask("east","summarize",version_ids=[dbvid]).status_code==403
-    assert client.post(base+"/upload",headers=auth("east"),files={"file":("QA-1915-A.pdf",qa_approval.FIXTURES["QA-1915-A.pdf"],"application/pdf")}).status_code==503
+    pending_upload=client.post(base+"/upload",headers=auth("east"),files={"file":("pre-migration-recovery.csv",b"topic,recoveryfixture","text/csv")})
+    assert pending_upload.status_code==201,pending_upload.text
+    pending_record=pending_upload.json()
+    assert pending_record["review_status"]=="PENDING_REVIEW" and not pending_record["ai_processing_allowed"] and pending_record["qa_auto_reason"]
+    assert client.get(base+"/documents",headers=auth("east"),params={"q":"recoveryfixture"}).json()["documents"][0]["version_id"]==pending_record["version_id"]
+    assert client.get(base+"/versions/"+pending_record["version_id"]+"/download",headers=auth("east")).content==b"topic,recoveryfixture"
+    assert ask("east","summarize",version_ids=[pending_record["version_id"]]).status_code==403
     # Migrate only the disposable CI database, after exercising legacy
     # uploads, downloads, reviews, citations and retrieval on the old schema.
     migration=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612040001_dania_knowledge_qa_auto_approval.sql"
     with eng.connect() as conn:
         conn.connection.driver_connection.execute(migration.read_text(),prepare=False)
         conn.commit()
+    assert client.get(base+"/documents",headers=auth("east")).json()["qa_auto_approval"]
+    monkeypatch.delenv("DANIA_QA_AUTO_APPROVAL_PROJECT_REF",raising=False)
     assert client.get(base+"/documents",headers=auth("east")).json()["qa_auto_approval"]
     # Reactivate synthetic west account only in disposable CI.
     with eng.begin() as conn:

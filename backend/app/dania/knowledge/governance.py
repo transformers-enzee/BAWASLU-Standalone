@@ -17,7 +17,7 @@ REVIEW_SCOPE="""(:review AND (:nation OR
 OWNER="(d.uploaded_by=:uid AND v.uploaded_by=:uid)"
 VISIBLE=GEO+" AND ("+OWNER+" OR "+REVIEW_SCOPE+")"
 PROVENANCE="""((NOT :qa_auto AND v.approval_method='HUMAN' AND v.reviewed_by IS NOT NULL)
- OR (:qa_auto AND v.approval_method='AUTO_QA' AND v.reviewed_by IS NULL AND v.processed_at IS NOT NULL
+ OR (:qa_auto AND :qa_auto_active AND v.approval_method='AUTO_QA' AND v.reviewed_by IS NULL AND v.processed_at IS NOT NULL
  AND v.content_sha256=ANY(CAST(:qa_hashes AS varchar[]))
  AND v.validation_results->>'policy'='DANIA-QA-SYNTHETIC-V1'))"""
 CURRENT="""v.review_status='APPROVED' AND v.ai_processing_allowed IS TRUE

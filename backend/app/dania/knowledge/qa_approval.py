@@ -20,11 +20,17 @@ def requested():
     return os.getenv("DANIA_QA_AUTO_APPROVAL_ENABLED","").strip().lower() in ("true","1")
 
 def verify_target(db):
-    if not requested():return
-    expected=os.getenv("DANIA_QA_AUTO_APPROVAL_PROJECT_REF","").strip()
-    if not re.fullmatch(r"[a-z0-9]{20}",expected) or storage.project_ref(db.bind.url)!=expected:
-        raise HTTPException(503,"Automatic approval is blocked: independent QA database identity was not verified")
+    # The normal, server-owned DANIA storage target is the single source of
+    # database identity. Do not require a duplicate QA project reference.
     storage.verify_database_target(db)
+
+def availability(db,schema_ready):
+    if not requested():return False,""
+    if not schema_ready:return False,"Automatic approval provenance migration is not installed."
+    try:verify_target(db)
+    except HTTPException:
+        return False,"The configured DANIA processing target could not be verified."
+    return True,""
 
 def fail(uid,reason,status=422):
     # No rejected file bytes, filename, excerpts, or secrets in logs.

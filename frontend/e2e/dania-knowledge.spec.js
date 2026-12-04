@@ -71,3 +71,22 @@ test('synthetic QA upload auto-approves with no reviewer controls',async({page})
  await page.getByText('Validation results',{exact:true}).click();
  await expect(page.getByText('fixture_hash: PASS',{exact:true})).toBeVisible();
 });
+
+test('approval configuration unavailable does not hide private listing, refresh, search or upload',async({page})=>{
+ const queries=[];
+ const record={id:'own-doc',version_id:'own-version',title:'Private recovery fixture',filename:'recovery.pdf',issuer:'Unspecified',document_type:'OTHER',version_label:'v1',scope:'NATIONAL',classification:'INTERNAL',pages:1,readable_pages:1,indexed_chunks:1,review_status:'PENDING_REVIEW',ai_processing_allowed:false,can_review:false};
+ await page.route('**/api/dania-knowledge/**',route=>{
+  const url=new URL(route.request().url());
+  if(url.pathname.endsWith('/documents')){queries.push(url.searchParams.get('q'));return route.fulfill({json:{documents:[record],qa_auto_requested:true,qa_auto_approval:false,approval_schema_ready:false,qa_auto_reason:'Automatic approval provenance migration is not installed.',can_upload:true,has_more:false}})}
+  return route.fulfill({status:404,json:{detail:'Unexpected route'}});
+ });
+ await page.goto(fixture);
+ await expect(page.getByText('Filename: recovery.pdf')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Upload document',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await page.getByLabel('Search documents').fill('recovery');
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await expect(page.getByText('Filename: recovery.pdf')).toBeVisible();
+ expect(queries).toContain('recovery');
+});

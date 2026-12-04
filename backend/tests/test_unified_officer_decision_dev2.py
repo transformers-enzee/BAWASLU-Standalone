@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from app.inbox_human_decisions import validate_officer_decision, save_officer_decision
 from app.inbox_gate_integrity import officer_decision_is_current
+from app.inbox_human_queue import _officer_decision_status
 
 
 class UnifiedOfficerDecisionValidationTests(unittest.TestCase):
@@ -51,6 +52,33 @@ class UnifiedOfficerDecisionValidationTests(unittest.TestCase):
                    "canonical_ai_assessment_preserved": False}
         with patch("app.inbox_gate_integrity.source_integrity_digest", return_value="a" * 64):
             self.assertFalse(officer_decision_is_current(payload, object()))
+
+    def test_campaign_count_status_mapping_covers_all_five_outcomes(self):
+        def entry(decision=None, current=False, review_status="NEEDS_REVIEW"):
+            return {
+                "officer_decision": decision,
+                "officer_decision_current": current,
+                "information_review_status": review_status,
+            }
+
+        self.assertEqual(_officer_decision_status(entry()), "unreviewed")
+        self.assertEqual(_officer_decision_status(entry(
+            {"election_relevance": "RELEVANT", "violation_assessment": "NON_VIOLATION"}, True
+        )), "completed_non_violation")
+        self.assertEqual(_officer_decision_status(entry(
+            {"election_relevance": "RELEVANT", "violation_assessment": "POTENTIAL_VIOLATION"},
+            True, "OFFICER_VERIFIED"
+        )), "completed_violation")
+        self.assertEqual(_officer_decision_status(entry(
+            {"election_relevance": "NOT_RELEVANT"}, True
+        )), "completed_not_relevant")
+        self.assertEqual(_officer_decision_status(entry(
+            {"election_relevance": "UNCERTAIN"}, True
+        )), "pending")
+        self.assertEqual(_officer_decision_status(entry(
+            {"election_relevance": "RELEVANT", "violation_assessment": "NON_VIOLATION"},
+            False
+        )), "pending")
 
     def test_relevant_requires_violation_decision(self):
         with self.assertRaisesRegex(ValueError, "required"):

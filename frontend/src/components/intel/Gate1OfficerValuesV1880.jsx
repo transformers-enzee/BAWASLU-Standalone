@@ -145,7 +145,7 @@ const formatGeo=(raw)=>{
 };
 
 
-export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNext,onPendingChange,labelHistory,historyBusy,onLoadHistory}){
+export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNext,onPendingChange}){
   const {language}=useLanguage();
   const T=(en,id)=>language==='id'?id:en;
   const [view,setView]=useState(null);
@@ -830,17 +830,6 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
             {h.reason&&<p className="text-slate-500">{T('Basis','Dasar')}: {h.reason}</p>}
           </div>)}
           {!(view.history||[]).length&&<p>{T('No field changes yet','Belum ada perubahan bidang')}</p>}
-          <div className="border-t pt-2 space-y-2" data-testid="gate1-label-audit-history">
-            <h5 className="font-semibold">{T('Election relevance & sentiment corrections','Koreksi relevansi pemilu & sentimen')}</h5>
-            <button type="button" className="intel-ghost text-xs" disabled={historyBusy} onClick={onLoadHistory}>{historyBusy?T('Loading history…','Memuat riwayat…'):T('Load label correction history','Muat riwayat koreksi label')}</button>
-            {labelHistory&&<>
-              {['relevance','sentiment'].map(key=><div key={key} className="space-y-1"><strong>{TITLE(key)}</strong>
-                {(labelHistory[key+'_history']||[]).filter(x=>x.model_version==='QA_AUDIT_ONLY').map(x=><p key={x.revision} className="break-words">#{x.revision} · {x.previous_value??'—'} → {x.value} · {T('Officer','Petugas')} {x.reviewer_id} · {x.created_at} · {x.reason||''}</p>)}
-                {!(labelHistory[key+'_history']||[]).some(x=>x.model_version==='QA_AUDIT_ONLY')&&<p>{T('No QA label corrections returned','Tidak ada koreksi label QA')}</p>}
-              </div>)}
-              <p>{T('History is limited; original AI versions are retained separately.','Riwayat terbatas; versi AI asli disimpan terpisah.')}</p>
-            </>}
-          </div>
         </div>
       </details>
       {!canEditBase&&<p className="text-xs text-slate-600">{detail?.reason_if_not_actionable||

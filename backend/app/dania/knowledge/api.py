@@ -86,7 +86,7 @@ def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
     args=params(user,p);args.update({"q":q.strip(),"offset":offset})
     rows=db.execute(text("SELECT "+META+JOIN+" WHERE "+VISIBLE+
        """ AND (:q='' OR strpos(lower(d.title),lower(:q))>0 OR strpos(lower(d.issuer),lower(:q))>0
-       OR strpos(lower(d.document_number),lower(:q))>0 OR EXISTS
+       OR strpos(lower(d.document_number),lower(:q))>0 OR strpos(lower(v.filename),lower(:q))>0 OR EXISTS
        (SELECT 1 FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id
         AND to_tsvector('simple',c.text_content) @@ plainto_tsquery('simple',:q)))
        ORDER BY d.created_at DESC,d.id,v.created_at DESC,v.id LIMIT 51 OFFSET :offset"""),args).mappings().all()
@@ -97,8 +97,8 @@ def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
             "assistant_ready":orchestrator.enabled() and orchestrator.processing_allowed()}
 
 @router.post("/upload",status_code=201)
-def upload(file:UploadFile=File(...),title:str=Form(...),document_type:str=Form("OTHER"),
-           issuer:str=Form(...),document_number:str=Form(""),version_label:str=Form(...),
+def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("OTHER"),
+           issuer:str=Form(""),document_number:str=Form(""),version_label:str=Form(""),
            effective_date:str=Form(""),classification:str=Form("INTERNAL"),previous_version_id:str=Form(""),
            user:User=Depends(current_user),db:Session=Depends(get_db)):
     p=grant(db,user)
@@ -109,13 +109,13 @@ def upload(file:UploadFile=File(...),title:str=Form(...),document_type:str=Form(
     store=storage.store_for(db) if backend=="PRIVATE_BUCKET" else None
     scope,pc,rc=own_scope(p)
     if classification not in governance.CLASSIFICATIONS:raise HTTPException(422,"Invalid document classification")
-    title=" ".join(title.split());issuer=" ".join(issuer.split())
-    document_number=document_number.strip();version_label=version_label.strip()
+    filename=(file.filename or "").replace(chr(92),"/").split("/")[-1][:220]
+    title=" ".join(title.split()) or filename;issuer=" ".join(issuer.split()) or "Unspecified (pending verification)"
+    document_number=document_number.strip();version_label=version_label.strip() or ("v1" if not previous_version_id else "revision-"+uuid.uuid4().hex[:12])
     if not (1<=len(title)<=240 and 1<=len(issuer)<=220 and 1<=len(version_label)<=120 and len(document_number)<=120 and document_type in TYPES):
         raise HTTPException(422,"Provide valid title, issuer, version and document type")
     try:effective=date.fromisoformat(effective_date) if effective_date else None
     except ValueError:raise HTTPException(422,"Invalid effective date")
-    filename=(file.filename or "").replace(chr(92),"/").split("/")[-1][:220]
     raw=file.file.read(MAX_BYTES+1)
     parsed=extract_document(filename,raw);digest=hashlib.sha256(raw).hexdigest();fmt=parsed['file_format']
     # Serialize same-scope uploads for a digest; duplicate checks never disclose

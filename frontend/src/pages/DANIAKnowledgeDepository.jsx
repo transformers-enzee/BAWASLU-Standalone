@@ -10,7 +10,7 @@ async function request(path,options={}){
  if(!response.ok){const body=await response.json().catch(()=>({}));throw Error(typeof body.detail==='string'?body.detail:'Request failed ('+response.status+')');}
  return response;
 }
-const initial={title:'',issuer:'',document_number:'',document_type:'REGULATION',version_label:'',effective_date:'',classification:'INTERNAL',previous_version_id:''};
+const initial={title:'',issuer:'',document_number:'',document_type:'OTHER',version_label:'',effective_date:'',classification:'INTERNAL',previous_version_id:''};
 const labels={REGULATION:'Regulation',SOP:'SOP',GUIDANCE:'Guidance',REPORT:'Report',REPORT_TEMPLATE:'Report template',OTHER:'Other'};
 export default function DANIAKnowledgeDepository({active=true}){
  const [docs,setDocs]=useState([]),[permissions,setPermissions]=useState(null),[query,setQuery]=useState(''),[searched,setSearched]=useState(''),[offset,setOffset]=useState(0);
@@ -87,24 +87,24 @@ export default function DANIAKnowledgeDepository({active=true}){
   {showUpload&&<form hidden={loading||!permissions?.can_upload} className="dk-card space-y-3" onSubmit={upload}>
    <div><h2>{form.previous_version_id?'Upload revised version':'Upload institutional document'}</h2><p className="dk-muted">Assigned scope: {permissions?.upload_scope||'Verifying access'}. PDF, DOCX, XLSX and UTF-8 CSV, up to 5 MB. PDF: 80 pages; tables: 5,000 rows / 50,000 cells. No OCR or external AI calls. Word body text and tables only; Excel visible sheets only. Formula expressions are indexed, not calculated.</p></div>
    <div className="dk-fields">
-    <label>Document title<input required maxLength={240} value={form.title} onChange={e=>field('title',e.target.value)}/></label>
-    <label>Issuing authority<input required maxLength={220} value={form.issuer} onChange={e=>field('issuer',e.target.value)}/></label>
+    <label>Document title (optional)<input maxLength={240} value={form.title} onChange={e=>field('title',e.target.value)}/></label>
+    <label>Issuing authority (optional)<input maxLength={220} value={form.issuer} onChange={e=>field('issuer',e.target.value)}/></label>
     <label>Document type<select value={form.document_type} onChange={e=>field('document_type',e.target.value)}>{Object.entries(labels).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label>
     <label>Document number (optional)<input maxLength={120} value={form.document_number} onChange={e=>field('document_number',e.target.value)}/></label>
     <label>Classification<select value={form.classification} disabled={!!form.previous_version_id} onChange={e=>field('classification',e.target.value)}><option value="INTERNAL">Internal</option><option value="PUBLIC_REFERENCE">Public reference</option><option value="RESTRICTED">Restricted — no AI</option></select></label>
-    <label>Recorded version<input required maxLength={120} value={form.version_label} onChange={e=>field('version_label',e.target.value)} placeholder="e.g. 2026 revision"/></label>
+    <label>Recorded version (optional)<input maxLength={120} value={form.version_label} onChange={e=>field('version_label',e.target.value)} placeholder="e.g. 2026 revision"/></label>
     <label>Effective date (unverified, optional)<input type="date" value={form.effective_date} onChange={e=>field('effective_date',e.target.value)}/></label>
     <label className="sm:col-span-2">Document file<input ref={fileInput} required type="file" accept=".pdf,.docx,.xlsx,.csv" onChange={e=>setFile(e.target.files?.[0]||null)}/></label>
    </div>
    <div className="flex flex-wrap gap-2"><button className="dk-button dk-primary" disabled={busy||!file} type="submit">{busy?'Saving…':'Upload & index document'}</button><button className="dk-button" type="button" disabled={busy} onClick={()=>setShowUpload(false)}>Cancel</button></div>
   </form>}
   <section className="dk-card space-y-3" aria-label="Knowledge documents">
-   <div className="flex flex-wrap gap-2 items-center justify-between"><div><h2>Institutional documents</h2><p className="dk-muted">Approved documents in your jurisdiction, your uploads and pending items within your review authority.</p></div><button type="button" className="dk-button" disabled={busy||loading} onClick={()=>load(searched,offset)}><RefreshCw size={15}/> Refresh</button></div>
+   <div className="flex flex-wrap gap-2 items-center justify-between"><div><h2>Institutional documents</h2><p className="dk-muted">Your private uploads and documents within your assigned review authority. Approval does not share documents.</p></div><button type="button" className="dk-button" disabled={busy||loading} onClick={()=>load(searched,offset)}><RefreshCw size={15}/> Refresh</button></div>
    <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();load(query,0)}}><label className="dk-search"><Search size={16}/><input aria-label="Search documents" placeholder="Search title, issuer, number or indexed text" maxLength={200} value={query} onChange={e=>setQuery(e.target.value)}/></label><button type="submit" className="dk-button" disabled={loading||busy}>Search</button></form>
    {selected.length>0&&<div className="dk-note"><div><strong>{selected.length} selected version(s)</strong><p>Select BAWASLU Knowledge Assistant to summarize or compare these versions.</p><button type="button" className="dk-button" onClick={()=>{setSelected([]);setAssistantOpen(false)}}>Clear document selection</button></div></div>}
    {loading?<p role="status" className="dk-muted">Loading documents…</p>:docs.length===0?<p className="dk-muted">No accessible matching documents.</p>:<div className="dk-list">{docs.map(doc=><article key={doc.version_id} className="dk-document">
     <FileText size={21} className="shrink-0 text-[#801b24] mt-1"/>
-    <div className="min-w-0 flex-1 space-y-1"><h3>{doc.title}</h3><p className="dk-muted">{labels[doc.document_type]||doc.document_type} · {doc.issuer} · {doc.scope}{doc.province_code?' / '+doc.province_code:''}{doc.regency_city_code?' / '+doc.regency_city_code:''}</p>
+    <div className="min-w-0 flex-1 space-y-1"><h3>{doc.title}</h3><p className="dk-muted">Filename: {doc.filename}</p><p className="dk-muted">{labels[doc.document_type]||doc.document_type} · {doc.issuer} · {doc.scope}{doc.province_code?' / '+doc.province_code:''}{doc.regency_city_code?' / '+doc.regency_city_code:''}</p>
      <p className="dk-muted">Version {doc.version_label} · {doc.file_format||'PDF'} · {(doc.file_format||'PDF')==='PDF'?doc.readable_pages+'/'+doc.pages+' readable pages':'Section / row references'} · {doc.indexed_chunks} indexed passages</p>
      <p className="dk-muted">{['LEGACY_DATABASE','DATABASE'].includes(doc.storage_backend)?'Private DANIA database':doc.storage_backend==='PRIVATE_BUCKET'?'Private Storage':''}</p>
      {doc.classification&&<p className="dk-muted">Classification: {doc.classification} {doc.authority_rank?' · Reviewer priority '+doc.authority_rank:''}</p>}

@@ -218,28 +218,32 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert client.get(base+"/versions/"+vid+"/audit",headers=auth("westreader")).status_code==404
     for v in versions[1:]:
         assert review("westreview",v).status_code==200
-    assert len(client.get(base+"/documents",headers=auth("westreader")).json()["documents"])==4
+    assert client.get(base+"/documents",headers=auth("westreader")).json()["documents"]==[]
+    assert client.get(base+"/versions/"+vid+"/download",headers=auth("westreader")).status_code==404
+    assert ask("westreader","uniquekeyword").json()["status"]=="NO_EVIDENCE"
+    assert ask("westreader","summarize",version_ids=[vid]).status_code==403
+    assert ask("westreview","summarize",version_ids=[vid]).status_code==403
     assert client.get(base+"/documents",headers=auth("east")).json()["documents"]==[]
-    reply=ask("westreader","uniquekeyword")
+    reply=ask("west","uniquekeyword")
     assert reply.status_code==200,reply.text
     data=reply.json()
     assert data["status"]=="COMPLETE" and data["selected_sources"]==["DOCUMENTS"]
     assert data["findings"][0]["evidence"][0]["id"].startswith("D")
     assert data["sources"][0]["version_id"]==vid and data["sources"][0]["locator"]=="Page 1"
-    expanded=ask("westreader","Equivalent phrasing fixture").json()
+    expanded=ask("west","Equivalent phrasing fixture").json()
     assert expanded["status"]=="COMPLETE" and expanded["sources"][0]["version_id"]==vid
     assert any("semantic-assisted" in warning for warning in expanded["limitations"])
     assert any(name=="dania_knowledge_query_expansion" for name,_ in model_calls)
     assert not web_calls and not internal_calls
-    overview=ask("westreader","Summarize approved documents",mode="AUTO").json()
+    overview=ask("west","Summarize approved documents",mode="AUTO").json()
     assert overview["status"]=="COMPLETE" and overview["selected_sources"]==["DOCUMENTS"]
     assert {s["version_id"] for s in overview["sources"]}==set(versions)
     assert any("bounded, version-balanced sample" in warning for warning in overview["limitations"])
     assert ask("east","Ringkas semua dokumen yang disetujui",mode="AUTO").json()["status"]=="NO_EVIDENCE"
-    assert ask("westreader","unmatchabletopicxyz").json()["status"]=="NO_EVIDENCE"
+    assert ask("west","unmatchabletopicxyz").json()["status"]=="NO_EVIDENCE"
     assert not web_calls and not internal_calls
     assert ask("east","summarize",version_ids=[vid]).status_code==403
-    result=ask("westreader","Compare the selected institutional documents",version_ids=versions)
+    result=ask("west","Compare the selected institutional documents",version_ids=versions)
     assert result.status_code==200,result.text
     assert result.json()["status"]=="COMPLETE"
     assert {s["version_id"] for s in result.json()["sources"]}==set(versions)
@@ -247,23 +251,23 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert any("Violations!" in s["locator"] for s in result.json()["sources"])
     assert any("CSV record" in s["locator"] for s in result.json()["sources"])
     assert not web_calls
-    assert ask("westreader","What is the capital of France?",mode="AUTO").json()["selected_sources"]==["WEB"]
+    assert ask("west","What is the capital of France?",mode="AUTO").json()["selected_sources"]==["WEB"]
     assert web_calls==["What is the capital of France?"]
-    assert ask("westreader","Summarize approved documents",mode="AUTO",version_ids=[vid]).json()["selected_sources"]==["DOCUMENTS"]
-    assert ask("westreader","Compare confidential case and documents with public sources",mode="ALL",version_ids=[vid]).status_code==422
-    combined=ask("westreader","Compare approved documents with Action Desk",mode="ALL",version_ids=[vid],
+    assert ask("west","Summarize approved documents",mode="AUTO",version_ids=[vid]).json()["selected_sources"]==["DOCUMENTS"]
+    assert ask("west","Compare confidential case and documents with public sources",mode="ALL",version_ids=[vid]).status_code==422
+    combined=ask("west","Compare approved documents with Action Desk",mode="ALL",version_ids=[vid],
         public_query="Election oversight general principles",public_query_confirmed=True,internal_token="synthetic-upstream-token")
     assert combined.status_code==200,combined.text
     assert combined.json()["status"]=="COMPLETE"
     assert combined.json()["selected_sources"]==["WEB","DOCUMENTS","INTERNAL"]
     assert set(f["group"] for f in combined.json()["findings"])=={"WEB","DOCUMENTS","INTERNAL","COMPARISON"}
     assert web_calls[-1]=="Election oversight general principles"
-    assert internal_calls[-1][0]=="westreader@example.invalid"
+    assert internal_calls[-1][0]=="west@example.invalid"
     assert "synthetic-upstream-token" not in json.dumps(model_calls)
     assert "synthetic-upstream-token" not in combined.text
     # Unknown/fabricated citations fail closed even if the model claims success.
     monkeypatch.setattr(orchestrator,"_call",lambda *args:{"findings":[{"group":"DOCUMENTS","text":"fabricated","evidence":[{"id":"invented","quote":"fabricated evidence"}]}],"limitations":[]})
-    bad=ask("westreader","uniquekeyword")
+    bad=ask("west","uniquekeyword")
     assert bad.json()["status"]=="EVIDENCE_ONLY" and not bad.json()["findings"]
     monkeypatch.setattr(orchestrator,"_call",synthetic_model)
     # New revision inherits the document family, requires independent approval,
@@ -274,12 +278,12 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert revised.status_code==201,revised.text
     newvid=revised.json()["version_id"];assert revised.json()["id"]==record["id"]
     assert review("westreview",newvid).status_code==200
-    assert ask("westreader","summarize",version_ids=[vid]).status_code==403
-    hist=ask("westreader","Compare both versions",version_ids=[vid,newvid],historical=True)
+    assert ask("west","summarize",version_ids=[vid]).status_code==403
+    hist=ask("west","Compare both versions",version_ids=[vid,newvid],historical=True)
     assert hist.status_code==200,hist.text
     assert {s["status"] for s in hist.json()["sources"]}=={"APPROVED","SUPERSEDED"}
     assert review("westreview",newvid,"WITHDRAW").status_code==200
-    assert ask("westreader","summarize",version_ids=[newvid],historical=True).status_code==403
+    assert ask("west","summarize",version_ids=[newvid],historical=True).status_code==403
     restricted=client.post(base+"/upload",headers=auth("west"),data={**fields,"classification":"RESTRICTED"},
        files={"file":("restricted.csv",b"private,restrictedkey","text/csv")})
     assert restricted.status_code==201,restricted.text
@@ -287,25 +291,25 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert review("westreview",restricted_id).status_code==422
     assert review("westreview",restricted_id,consent=False).status_code==200
     assert ask("west","restrictedkey",version_ids=[restricted_id]).status_code==403
-    assert client.get(base+"/versions/"+restricted_id+"/download",headers=auth("westreader")).status_code==404
+    assert client.get(base+"/versions/"+restricted_id+"/download",headers=auth("west")).status_code==404
     # Explicitly approved without AI consent remains unavailable to retrieval.
     noconsent=client.post(base+"/upload",headers=auth("west"),data=fields,
        files={"file":("no-consent.csv",b"no consent,unprocessedkey","text/csv")})
     assert noconsent.status_code==201,noconsent.text
     assert review("westreview",noconsent.json()["version_id"],consent=False).status_code==200
-    assert ask("westreader","summarize",version_ids=[noconsent.json()["version_id"]]).status_code==403
-    overview=ask("westreader","Ringkas semua dokumen yang disetujui",mode="AUTO").json()
+    assert ask("west","summarize",version_ids=[noconsent.json()["version_id"]]).status_code==403
+    overview=ask("west","Ringkas semua dokumen yang disetujui",mode="AUTO").json()
     assert overview["status"]=="COMPLETE"
     assert {s["version_id"] for s in overview["sources"]}==set(versions[1:])
     # Revocation is checked after model reasoning, not only before retrieval.
     def revoke_on_model(system,packet,schema,name,credentials):
         if name=="dania_unified_review":
             with eng.begin() as conn:
-                conn.execute(text("UPDATE public.access_grants SET status='Inactive' WHERE user_id=(SELECT id FROM public.users WHERE email='westreader@example.invalid')"))
+                conn.execute(text("UPDATE public.access_grants SET status='Inactive' WHERE user_id=(SELECT id FROM public.users WHERE email='west@example.invalid')"))
         return synthetic_model(system,packet,schema,name,credentials)
     monkeypatch.setattr(orchestrator,"_call",revoke_on_model)
-    assert ask("westreader","referencekey",version_ids=[versions[1]]).status_code==403
-    assert ask("westreader","referencekey").status_code==403
+    assert ask("west","referencekey",version_ids=[versions[1]]).status_code==403
+    assert ask("west","referencekey").status_code==403
     with eng.begin() as conn:
         conn.execute(text("UPDATE public.access_grants SET status='Inactive' WHERE user_id=(SELECT id FROM public.users WHERE email='west@example.invalid')"))
     assert client.get(base+"/documents",headers=auth("west")).status_code==403
@@ -320,13 +324,15 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     monkeypatch.setattr(orchestrator,"_call",synthetic_model)
     before_objects=dict(store.objects)
     raw=b"Region,procedure\nEast,databasemodekeyword"
-    db_upload=client.post(base+"/upload",headers=auth("east"),data={**fields,"title":"East database original"},files={"file":("database.csv",raw,"text/csv")})
+    db_upload=client.post(base+"/upload",headers=auth("east"),data={},files={"file":("database.csv",raw,"text/csv")})
     assert db_upload.status_code==201,db_upload.text
     dbvid=db_upload.json()["version_id"]
     assert db_upload.json()["storage_backend"]=="DATABASE"
     assert store.objects==before_objects
     listing=client.get(base+"/documents",headers=auth("east")).json()
     assert listing["storage_backend"]=="DATABASE" and listing["can_upload"]
+    uploaded=next(d for d in listing["documents"] if d["version_id"]==dbvid)
+    assert uploaded["title"]=="database.csv" and uploaded["version_label"]=="v1" and uploaded["document_type"]=="OTHER"
     assert client.get(base+"/versions/"+dbvid+"/download",headers=auth("east")).content==raw
     assert client.get(base+"/versions/"+dbvid+"/download",headers=auth("viewer")).status_code==404
     with eng.connect() as conn:

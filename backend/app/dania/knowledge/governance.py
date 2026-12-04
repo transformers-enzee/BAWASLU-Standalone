@@ -14,9 +14,8 @@ GEO="""(d.scope='NATIONAL' OR :nation OR
 REVIEW_SCOPE="""(:review AND (:nation OR
  (d.scope<>'NATIONAL' AND :pc<>'' AND d.province_code=:pc AND
  (:province_scope OR (d.scope='REGENCY_CITY' AND :rc<>'' AND d.regency_city_code=:rc)))))"""
-OWNER="(d.uploaded_by=:uid OR v.uploaded_by=:uid)"
-VISIBLE=GEO+" AND ("+OWNER+" OR "+REVIEW_SCOPE+""" OR
- (v.review_status IN ('APPROVED','SUPERSEDED') AND v.classification<>'RESTRICTED'))"""
+OWNER="(d.uploaded_by=:uid AND v.uploaded_by=:uid)"
+VISIBLE=GEO+" AND ("+OWNER+" OR "+REVIEW_SCOPE+")"
 CURRENT="""v.review_status='APPROVED' AND v.ai_processing_allowed IS TRUE
  AND v.classification<>'RESTRICTED' AND v.reviewed_by IS NOT NULL
  AND v.authority_rank IS NOT NULL
@@ -111,7 +110,7 @@ def is_library_overview(question):
     return bool(LIBRARY_OVERVIEW.fullmatch(question))
 
 def has_eligible_documents(db,args):
-    return bool(db.execute(text("SELECT EXISTS (SELECT 1 FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE "+GEO+" AND "+CURRENT+")"),dict(args,today=today())).scalar())
+    return bool(db.execute(text("SELECT EXISTS (SELECT 1 FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE "+GEO+" AND "+OWNER+" AND "+CURRENT+")"),dict(args,today=today())).scalar())
 
 def retrieve(db,args,question,version_ids=None,historical=False,limit=16):
     """Current consented passages by default. Explicit historical comparison only."""
@@ -121,10 +120,10 @@ def retrieve(db,args,question,version_ids=None,historical=False,limit=16):
     terms=[x for x in tokens if x not in stop][:24]
     overview=not ids and not historical and is_library_overview(question)
     query="" if overview else " | ".join(terms)
-    scope=GEO+" AND "+CURRENT
+    scope=GEO+" AND "+OWNER+" AND "+CURRENT
     if historical:
         if not ids:raise HTTPException(422,"Select specific versions for historical comparison")
-        scope=GEO+""" AND v.review_status IN ('APPROVED','SUPERSEDED') AND
+        scope=GEO+" AND "+OWNER+""" AND v.review_status IN ('APPROVED','SUPERSEDED') AND
             v.ai_processing_allowed IS TRUE AND v.classification<>'RESTRICTED'
             AND v.reviewed_by IS NOT NULL AND v.authority_rank IS NOT NULL"""
     args=dict(args,today=today(),query=query,ids=ids,lim=limit)

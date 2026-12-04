@@ -38,7 +38,7 @@ const formatCaseAuditValue=(raw,field,language='en')=>{
       const parts=keys.map((key,i)=>value[key]?labels[i]+': '+value[key]:'').filter(Boolean);
       return parts.length?parts.join(' · '):missing;
     }
-    const parts=Object.entries(value).filter(([,v])=>v!==null&&v!==undefined&&String(v).trim()!=='').map(([key,v])=>key.replaceAll('_',' ').replace(/\\b\\w/g,ch=>ch.toUpperCase())+': '+String(v));
+    const parts=Object.entries(value).filter(([,v])=>v!==null&&v!==undefined&&String(v).trim()!=='').map(([key,v])=>key.replaceAll('_',' ').replace(/\b\w/g,ch=>ch.toUpperCase())+': '+String(v));
     return parts.length?parts.join(' · '):missing;
   }
   return String(value).replaceAll('_',' ');
@@ -1025,7 +1025,7 @@ export default function InboxHumanReview(){
                     <p className="text-[11px] text-slate-500">{T('Officer','Petugas')}: {actor}</p>
                     {isDecision?<div className="space-y-1">{changes.map(([label,value])=><div key={label} className="grid grid-cols-[minmax(105px,.65fr)_minmax(0,1fr)] gap-2 text-xs"><span className="text-slate-500">{T(label,label)}</span><strong className="break-words font-medium text-slate-800">{formatCaseAuditValue(value,'',language)}</strong></div>)}</div>:
                       <div className="space-y-2">
-                        <p className="text-xs font-semibold text-slate-800">{T(correctionField.replaceAll('_',' ').replace(/\\b\\w/g,ch=>ch.toUpperCase()),correctionField.replaceAll('_',' ').replace(/\\b\\w/g,ch=>ch.toUpperCase()))}</p>
+                        <p className="text-xs font-semibold text-slate-800">{T(correctionField.replaceAll('_',' ').replace(/\b\w/g,ch=>ch.toUpperCase()),correctionField.replaceAll('_',' ').replace(/\b\w/g,ch=>ch.toUpperCase()))}</p>
                         <div className="grid gap-2 sm:grid-cols-2">
                           <div className="rounded-md bg-slate-50 px-3 py-2"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{T('Previous value','Nilai sebelumnya')}</p><p className="mt-1 text-xs text-slate-700">{formatCaseAuditValue(previousValue,correctionField,language)}</p></div>
                           <div className="rounded-md bg-blue-50 px-3 py-2"><p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">{T('Updated value','Nilai terbaru')}</p><p className="mt-1 text-xs font-medium text-slate-800">{formatCaseAuditValue(updatedValue,correctionField,language)}</p></div>
@@ -1099,7 +1099,7 @@ export default function InboxHumanReview(){
                   const field=sourceMetadata?.fields?.[key];
                   const value=field?.original??field?.effective??detail[key]??'';
                   return <div key={key} className="grid grid-cols-[minmax(120px,.7fr)_minmax(0,1fr)] gap-3 border-b border-slate-100 py-2 text-xs">
-                    <span className="text-slate-500">{T(...(sourceMetadataLabels[key]||[key.replaceAll('_',' ').replace(/\\b\\w/g,char=>char.toUpperCase()),key.replaceAll('_',' ').replace(/\\b\\w/g,char=>char.toUpperCase())]))}</span>
+                    <span className="text-slate-500">{T(...(sourceMetadataLabels[key]||[key.replaceAll('_',' ').replace(/\b\w/g,char=>char.toUpperCase()),key.replaceAll('_',' ').replace(/\b\w/g,char=>char.toUpperCase())]))}</span>
                     <span className="break-words whitespace-pre-wrap">{value||T('Not recorded','Belum tercatat')}</span>
                   </div>;
                 })}

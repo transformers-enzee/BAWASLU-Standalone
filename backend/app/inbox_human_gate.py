@@ -16,7 +16,7 @@ from .models import (
 from .officer_sentiment import OfficerSentimentCorrection
 from .governance_persistence import _grant, _campaign, _source
 from .governance_information_qa import information_qa_sample, classify_information
-from .inbox_human_queue import paginated_review_queue
+from .inbox_human_queue import paginated_review_queue, campaign_decision_status_counts
 from .intelligence_assessment_v11 import project_assessment
 from .inbox_gate_real_qa_v1867 import (is_qa_campaign,isolated_source,projection,qa_audit_correction_allowed)
 
@@ -250,4 +250,8 @@ def review_queue(campaign_id:int, page_size:int=40, cursor:int|None=None,
     _read_enabled()
     officer=_grant(db,user,"view_intelligence")
     _campaign(db,officer,campaign_id)
-    return paginated_review_queue(db,officer,campaign_id,page_size,cursor,category,review_status,focus)
+    result = paginated_review_queue(db,officer,campaign_id,page_size,cursor,category,review_status,focus)
+    result["decision_status_counts"] = campaign_decision_status_counts(
+        db, officer, campaign_id, category=category, review_status=review_status
+    )
+    return result

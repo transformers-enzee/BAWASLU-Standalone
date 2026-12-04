@@ -117,6 +117,12 @@ assert.ok(inbox.includes("detail&&!detail.qa_audit_only"), 'Officer audit histor
 assert.ok(inbox.includes('base44.inboxHumanReview.history(campaignId,detail.result_id)'), 'Officer audit history must use the authorized correction-history endpoint');
 assert.ok(inbox.includes('base44.inboxHumanReview.officerDecision(campaignId,detail.result_id)'), 'Officer decision revisions must be included in case history');
 assert.ok(inbox.includes('data-testid="gate1-officer-audit-event"'), 'Audit history must render readable timeline events');
+assert.ok(inbox.includes("const formatCaseAuditValue="), 'Audit values must be normalized before display');
+assert.ok(inbox.includes("Country: '+value[key]"), 'Jurisdiction JSON must be displayed as readable location labels');
+assert.ok(inbox.includes("Previous value"), 'Audit corrections must label previous values clearly');
+assert.ok(inbox.includes("Updated value"), 'Audit corrections must label updated values clearly');
+assert.ok(inbox.includes("formatCaseAuditValue(previousValue,correctionField,language)"), 'Previous audit values must use the readable formatter');
+assert.ok(inbox.includes("formatCaseAuditValue(updatedValue,correctionField,language)"), 'Updated audit values must use the readable formatter');
 assert.ok(inbox.includes('History is read-only and limited to records available to your account.'), 'Audit history must be read-only and access-scoped');
 assert.ok(!values.includes('gate1-secondary-review'), 'No second-officer approval panel must be shown');
 assert.ok(!values.includes('Independent review required'), 'Officer changes must not require independent approval');
@@ -126,6 +132,9 @@ assert.ok(!values.includes('gate1-additional-intelligence-fields'), 'Additional 
 assert.ok(!values.includes("Open additional intelligence fields"), 'Additional Intelligence Details toggle must not render');
 assert.ok(!values.includes('gate1-source-evidence'), 'Source evidence must not be repeated in Additional Intelligence Details');
 assert.ok(values.includes('data-testid="gate1-variable-audit-history"'), 'Value Changes & Audit History must remain available after removing Additional Intelligence Details');
+assert.ok(values.includes("const auditValue="), 'Legacy audit values must be formatted instead of displaying serialized JSON');
+assert.ok(values.includes("Previous value"), 'Legacy audit history must label previous values clearly');
+assert.ok(values.includes("Updated value"), 'Legacy audit history must label updated values clearly');
 assert.ok(!values.includes("Independent check"), 'Obsolete second-officer approval status must not appear in audit history');
 assert.ok(!values.includes("These corrections are QA-only effective values"), 'Audit history should describe preserved source and AI data without QA-only wording');
 assert.ok(inbox.includes('data-testid="gate1-save-unified-officer-decision"')&&inbox.includes("bg-[#801b24]")&&inbox.includes("text-white"), 'Submit Officer Decision must have filled primary colour');

@@ -576,7 +576,10 @@ export default function InboxHumanReview(){
     acc.all=(acc.all||0)+1;
     return acc;
   },{});
-  const decisionStatusCountsAreTotals=Boolean(sample&&sample.campaign_id===String(campaignId));
+  // The queue request is reset whenever campaignId changes; once sample exists,
+  // loaded is the current campaign's Human Review page. Do not gate counts on
+  // an optional campaign_id echo in the response.
+  const decisionStatusCountsAreTotals=Boolean(sample);
   const displayCount=value=>decisionStatusCountsAreTotals?Number(value||0):'—';
   const decisionStatusFilterOptions=[
     ['all',T('All','Semua'),displayCount(decisionStatusCounts.all)],

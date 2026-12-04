@@ -71,7 +71,7 @@ COMPLETABLE_FIELDS = frozenset(("canonical_url","published_at","text_content",
 # campaign-scoped, append-only assessment corrections. Provider/source fields
 # and all other assessment fields remain isolated-evidence-only for now.
 QA_SHARED_AUDIT_FIELDS = frozenset((
-    "relevance", "information_type",
+    "relevance", "information_type", "candidate_names", "political_parties", "organizations",
     "incident_jurisdiction", "geographic_context",
     "topic_labels", "narrative", "public_concerns",
     "evidence_quality", "verification_gaps",

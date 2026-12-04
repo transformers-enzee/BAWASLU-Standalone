@@ -134,10 +134,11 @@ def _classified_batch(db, officer, campaign_id, links):
                 label["sentiment_basis"]=qa["sentiment_basis"]
         officer_event, officer_payload = officer_decisions.get(sid, (None, {}))
         officer_decision = officer_payload.get("decision") if isinstance(officer_payload, dict) else None
+        # Match GET /officer-decision: an officer decision is grounded in
+        # the original source. A later AI assessment/version alone must not
+        # turn a still-valid human decision back into Unreviewed.
         officer_decision_current = bool(
             officer_event is not None
-            and assessment is not None
-            and officer_payload.get("assessment_id") == assessment.id
             and officer_payload.get("source_integrity_digest") == state.get("source_integrity_digest")
             and officer_payload.get("canonical_ai_assessment_preserved") is True
         )

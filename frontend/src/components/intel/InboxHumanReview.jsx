@@ -849,9 +849,6 @@ export default function InboxHumanReview(){
               </label>}
 
             </fieldset>}
-            {(officerRelevance&&(!['RELEVANT'].includes(officerRelevance)||officerViolation))&&<label className="block text-xs font-semibold border-t border-slate-100 pt-3">{T('Additional Information (optional)','Informasi Tambahan (opsional)')}
-              <textarea data-testid="gate1-officer-additional-information" className="intel-input mt-1 w-full" rows={3} maxLength={1500} value={additionalInformation} onChange={e=>setAdditionalInformation(e.target.value)} placeholder={T('Add any context, explanation or notes that may help future reviewers…','Tambahkan konteks, penjelasan, atau catatan untuk membantu pemeriksa berikutnya…')}/>
-            </label>}
             {officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'&&<section className="space-y-2 border-t border-slate-100 pt-3" data-testid="gate1-officer-jurisdiction">
               <div className="flex items-center justify-between gap-2">
                 <div><h4 className="text-xs font-semibold text-slate-800">{T('4. Incident Jurisdiction','4. Wilayah Kejadian')}</h4>
@@ -876,6 +873,9 @@ export default function InboxHumanReview(){
               <div className="rounded-lg border border-slate-200 p-3 flex items-center justify-between gap-3"><p className="text-xs text-slate-700">{involvedPartiesLoading?T('Loading involved parties…','Memuat pihak terkait…'):involvedPartiesComplete?T('At least one involved party is recorded.','Minimal satu pihak terkait sudah dicatat.'):T('No complete involved-party entry is recorded. Add at least one name and role/type.','Belum ada pihak terkait lengkap yang dicatat. Tambahkan minimal satu nama dan peran/jenis.')}</p>
                 <button type="button" className="intel-ghost shrink-0 text-xs" disabled={involvedPartiesLoading||involvedPartiesSaving} onClick={()=>setInvolvedPartiesPanelOpen(true)}>{T('Open Involved Parties','Buka Pihak Terkait')} →</button></div>
             </section>}
+            {(officerRelevance&&(!['RELEVANT'].includes(officerRelevance)||officerViolation))&&<label className="block text-xs font-semibold border-t border-slate-100 pt-3">{T('Additional Information (optional)','Informasi Tambahan (opsional)')}
+              <textarea data-testid="gate1-officer-additional-information" className="intel-input mt-1 w-full" rows={3} maxLength={1500} value={additionalInformation} onChange={e=>setAdditionalInformation(e.target.value)} placeholder={T('Add any context, explanation or notes that may help future reviewers…','Tambahkan konteks, penjelasan, atau catatan untuk membantu pemeriksa berikutnya…')}/>
+            </label>}
             {involvedPartiesPanelOpen&&<div className="fixed inset-0 z-[101] flex justify-end" data-testid="gate1-officer-involved-parties-panel">
               <button type="button" aria-label={T('Close involved parties panel','Tutup panel pihak terkait')} className="absolute inset-0 bg-slate-900/35" onClick={()=>setInvolvedPartiesPanelOpen(false)}/>
               <aside role="dialog" aria-modal="true" aria-label={T('Involved Parties','Pihak Terkait')} className="relative z-10 flex h-full w-full max-w-[560px] flex-col border-l border-slate-200 bg-white shadow-2xl">

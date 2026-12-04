@@ -197,8 +197,9 @@ test('embedded Knowledge Depository preserves chat, draft, permissions and priva
  await knowledge.click();
  await expect(page.getByRole('heading',{name:'Institutional document',exact:true})).toBeVisible();
  await expect(page.getByTestId('dania-answer')).toBeHidden();
- await expect(page.getByRole('button',{name:/BAWASLU Knowledge Assistant/})).toBeDisabled();
+ await expect(page.getByRole('button',{name:/BAWASLU Knowledge Assistant/})).toHaveCount(0);
  await page.getByRole('button',{name:'Upload document',exact:true}).click();
+ await page.getByText('Additional document details (optional)',{exact:true}).click();
  await page.getByLabel('Document title').fill('Unsubmitted institutional metadata');
  await chat.click();
  await expect(page.getByTestId('dania-answer')).toContainText('Preventive measures answer');
@@ -261,23 +262,18 @@ test('embedded panel opens from legacy destination and is keyboard accessible on
  await expect(page.getByTestId('dania-welcome')).toBeVisible();
 });
 
-test('Unified Intelligence is inside General tab and preserves existing chat on return',async({page})=>{
+test('private document answer is displayed inside normal DANIA chat without a separate assistant',async({page})=>{
  const requests=[];await mock(page,requests);
- await page.route('**/api/dania-knowledge/capabilities',route=>route.fulfill({json:{unified_enabled:true,document_processing_allowed:true,internal_processing_allowed:true,model_configured:true}}));
- let asked=null;
- await page.route('**/api/dania-knowledge/ask',route=>{asked=route.request().postDataJSON();return route.fulfill({json:{status:'COMPLETE',selected_sources:['WEB'],source_status:{WEB:'READ_SOURCES_AVAILABLE',DOCUMENTS:'NOT_SELECTED',INTERNAL:'NOT_SELECTED'},findings:[{group:'WEB',text:'Synthetic worldwide answer',evidence:[{id:'W1',quote:'Synthetic worldwide evidence'}]}],limitations:[],sources:[{id:'W1',group:'WEB',title:'Public fixture',locator:'Read public page',excerpt:'Synthetic worldwide evidence',url:'https://example.invalid'}]}})});
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON();requests.push(body);
+  return route.fulfill({json:{conversation_id:body.conversationId,turn_id:'a'.repeat(32),source_mode:body.sourceMode,save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{status:'COMPLETE',findings:[{group:'DOCUMENTS',text:'Synthetic private answer',evidence:[{id:'D1',quote:'Synthetic exact evidence'}]}],sources:[{id:'D1',group:'DOCUMENTS',title:'Private file',filename:'synthetic.pdf',locator:'Page 1',excerpt:'Synthetic exact evidence'}],limitations:[]}}});
+ });
  await page.goto(fixture+'?knowledge=1');
- await page.getByRole('button',{name:'Open saved chat First research'}).click();
- await expect(page.getByTestId('dania-answer')).toContainText('Preventive measures answer');
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Existing draft');
- await page.getByRole('button',{name:/Unified Intelligence — Auto/}).click();
- await expect(page.getByLabel('Answer sources')).toHaveValue('AUTO');
- await page.getByLabel('Ask a question').fill('Public worldwide question');
- await page.getByRole('button',{name:'Ask DANIA AI across selected sources'}).click();
- await expect(page.getByText('Synthetic worldwide answer')).toBeVisible();
- expect(asked.source_mode).toBe('AUTO');expect(asked.version_ids).toEqual([]);
- await page.getByRole('button',{name:'Return to existing chat'}).click();
- await expect(page.getByTestId('dania-answer')).toContainText('Preventive measures answer');
- await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue('Existing draft');
- expect(requests.length).toBe(0);
+ await expect(page.getByRole('button',{name:/Unified Intelligence — Auto/})).toHaveCount(0);
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Summarize synthetic.pdf');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await expect(page.getByTestId('dania-private-answer')).toContainText('Synthetic private answer');
+ await expect(page.getByTestId('dania-private-answer')).toContainText('synthetic.pdf · Page 1');
+ await expect(page.getByTestId('dania-share-chat')).toBeDisabled();
+ expect(requests[0].question).toBe('Summarize synthetic.pdf');
 });

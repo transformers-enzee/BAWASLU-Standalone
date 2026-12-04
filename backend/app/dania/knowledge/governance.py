@@ -132,7 +132,7 @@ def retrieve(db,args,question,version_ids=None,historical=False,limit=16):
         if eligible!=len(ids):raise HTTPException(403,"One or more selected versions are unavailable for AI processing")
     if not terms and not ids and not overview:return []
     query_sql="""SELECT v.id AS version_id,d.id AS document_id,d.title,d.issuer,d.document_number,
-      d.document_type,d.scope,d.province_code,d.regency_city_code,v.version_label,v.effective_date,
+      d.document_type,d.scope,d.province_code,d.regency_city_code,v.filename,v.version_label,v.effective_date,
       v.expires_on,v.review_status,v.authority_rank,v.classification,v.file_format,v.pages,v.readable_pages,c.id AS chunk_id,c.page,c.sequence,
       (SELECT count(*) FROM public.dania_knowledge_chunks allc WHERE allc.version_id=v.id) AS version_chunk_count,
       c.locator_kind,c.section_label,c.text_content,

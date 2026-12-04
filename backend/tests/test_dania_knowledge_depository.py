@@ -193,7 +193,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert ask("west","Summarize approved documents",mode="AUTO").json()["status"]=="NO_EVIDENCE"
     assert not model_calls
     routed=client.post("/api/dania-ai/chat",headers=auth("west"),json={"question":"Summarize approved documents","sourceMode":"WEB_ONLY"})
-    assert routed.status_code==409 and routed.json()["detail"]["code"]=="DANIA_UNIFIED_REQUIRED"
+    assert routed.status_code==200 and routed.json()["private_knowledge"]["status"]=="NO_EVIDENCE"
     assert not model_calls and not web_calls
     assert ask("west","summarize",version_ids=[vid]).status_code==403
     partial=ask("west","Compare pending institutional documents with public practices",mode="WEB_DOCUMENTS",
@@ -224,6 +224,27 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert ask("westreader","summarize",version_ids=[vid]).status_code==403
     assert ask("westreview","summarize",version_ids=[vid]).status_code==403
     assert client.get(base+"/documents",headers=auth("east")).json()["documents"]==[]
+    def normal_chat(who,q,**extra):
+        return client.post("/api/dania-ai/chat",headers=auth(who),json={"question":q,"sourceMode":"WEB_ONLY","conversationId":"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",**extra})
+    direct=normal_chat("west","Summarize test.pdf")
+    assert direct.status_code==200,direct.text
+    assert direct.json()["save_status"]=="PRIVATE_SESSION_ONLY"
+    assert direct.json()["private_knowledge"]["sources"][0]["version_id"]==vid
+    assert direct.json()["private_knowledge"]["sources"][0]["filename"]=="test.pdf"
+    denied=normal_chat("westreader","Summarize test.pdf")
+    assert denied.status_code==200 and denied.json()["private_knowledge"]["sources"]==[]
+    assert normal_chat("west","Summarize absent.pdf").json()["private_knowledge"]["sources"]==[]
+    mixed=normal_chat("west","Compare test.pdf with international practices")
+    assert mixed.status_code==409 and mixed.json()["detail"]["code"]=="DANIA_PUBLIC_QUERY_REQUIRED"
+    fallback=normal_chat("westreader","Summarize test.pdf",publicQuery="General election monitoring practices",publicQueryConfirmed=True)
+    assert fallback.status_code==200,fallback.text
+    assert {s["group"] for s in fallback.json()["private_knowledge"]["sources"]}=={"WEB"}
+    assert web_calls[-1]=="General election monitoring practices"
+    combined_chat=normal_chat("west","Compare test.pdf with international practices",publicQuery="General election monitoring practices",publicQueryConfirmed=True)
+    assert combined_chat.status_code==200,combined_chat.text
+    assert {s["group"] for s in combined_chat.json()["private_knowledge"]["sources"]}=={"WEB","DOCUMENTS"}
+    assert client.get("/api/dania-ai/saved",headers=auth("west")).json()["saved_chats"]==[]
+    web_calls.clear();model_calls.clear()
     reply=ask("west","uniquekeyword")
     assert reply.status_code==200,reply.text
     data=reply.json()

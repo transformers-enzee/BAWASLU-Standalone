@@ -44,7 +44,7 @@ def doc_source(row):
     locator=("Page "+str(row["page"])) if row["locator_kind"]=="PDF_PAGE" else row["section_label"]
     return {"group":"DOCUMENTS","title":row["title"],"publisher":row["issuer"],"document_number":row["document_number"],
             "document_id":row["document_id"],"version_id":row["version_id"],"chunk_id":row["chunk_id"],
-            "version":row["version_label"],"date":str(row["effective_date"] or ""),
+            "filename":row.get("filename",""),"version":row["version_label"],"date":str(row["effective_date"] or ""),
             "expires_on":str(row["expires_on"] or ""),"locator":locator,"status":row["review_status"],
             "authority_rank":row["authority_rank"],"scope":row["scope"],"excerpt":row["text_content"],"url":"",
             "file_format":row.get("file_format"),"total_pages":row.get("pages"),"readable_pages":row.get("readable_pages")}

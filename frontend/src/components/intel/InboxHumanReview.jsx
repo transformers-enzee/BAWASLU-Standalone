@@ -691,7 +691,6 @@ export default function InboxHumanReview(){
       <section className="intel-card flex min-h-[560px] min-w-0 flex-col gap-3 p-3" aria-label="Human Review source queue">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-bold text-base">{T('Review Queue','Antrean Tinjauan')}</h3>
-          <span className="text-[10px] text-slate-500">{decisionStatusCountsAreTotals?T('Campaign totals','Total kampanye'):T('Loading campaign totals…','Memuat total kampanye…')}</span>
         </div>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label={T('Officer decision status filter','Filter status keputusan petugas')} data-testid="gate1-decision-status-filters">
           {[['all',T('All','Semua'),decisionStatusCounts.all??loaded.length],['unreviewed',T('Unreviewed','Belum Ditinjau'),decisionStatusCounts.unreviewed||0],['completed_non_violation',T('Completed — Non-Violation','Selesai — Bukan Pelanggaran'),decisionStatusCounts.completed_non_violation||0],['completed_violation',T('Completed — Violation','Selesai — Pelanggaran'),decisionStatusCounts.completed_violation||0],['completed_not_relevant',T('Completed — Not Relevant','Selesai — Tidak Relevan'),decisionStatusCounts.completed_not_relevant||0],['pending',T('Pending','Tertunda'),decisionStatusCounts.pending||0]].map(([value,label,count])=>

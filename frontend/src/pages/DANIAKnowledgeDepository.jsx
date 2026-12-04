@@ -17,7 +17,7 @@ export default function DANIAKnowledgeDepository({active=true}){
  const [form,setForm]=useState(initial),[file,setFile]=useState(null);
  const [showUpload,setShowUpload]=useState(false),[reviewTarget,setReviewTarget]=useState(null);
  const [audit,setAudit]=useState(null);
- const [reviewForm,setReviewForm]=useState({decision:'APPROVE',note:'',rank:'',consent:false,effective_date:'',expires_on:''});
+ const [reviewForm,setReviewForm]=useState({note:''});
  const seq=useRef(0),fileInput=useRef(null),alive=useRef(true),lastSearch=useRef({q:'',offset:0}),isActive=useRef(active);
  isActive.current=active;
  async function load(q='',start=0){
@@ -40,11 +40,20 @@ export default function DANIAKnowledgeDepository({active=true}){
   try{const data=await (await request('/versions/'+encodeURIComponent(doc.version_id)+'/audit')).json();if(alive.current&&isActive.current)setAudit({title:doc.title,version:doc.version_label,events:data.events||[]})}
   catch(e){if(alive.current&&isActive.current)setError(e.message)}finally{if(alive.current)setBusy(false)}
  }
- function startReview(doc){setReviewTarget(doc);setReviewForm({decision:doc.review_status==='PENDING_REVIEW'?'APPROVE':'WITHDRAW',note:'',rank:'',consent:false,effective_date:doc.effective_date||'',expires_on:doc.expires_on||''});}
+ async function approve(doc){
+  if(busy||loading||!doc.can_review||doc.review_status!=='PENDING_REVIEW')return;
+  setBusy(true);setError('');setNotice('');
+  try{
+   const data=await (await request('/versions/'+encodeURIComponent(doc.version_id)+'/approve',{method:'POST'})).json();
+   if(!alive.current||!isActive.current)return;
+   setNotice(data.ai_processing_allowed?'Approved · AI processing allowed':'Approved · AI processing not allowed under classification rules');setAudit(null);await load(searched,offset);
+  }catch(e){if(alive.current&&isActive.current)setError(e.message)}finally{if(alive.current)setBusy(false)}
+ }
+ function startReview(doc){setReviewTarget(doc);setReviewForm({note:''});}
  async function review(e){
   e.preventDefault();if(!reviewTarget||busy)return;setBusy(true);setError('');setNotice('');
   try{
-   const data=await (await request('/versions/'+encodeURIComponent(reviewTarget.version_id)+'/review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision:reviewForm.decision,note:reviewForm.note,authority_rank:Number(reviewForm.rank),ai_processing_allowed:reviewForm.consent,effective_date:reviewForm.effective_date,expires_on:reviewForm.expires_on})})).json();
+   const data=await (await request('/versions/'+encodeURIComponent(reviewTarget.version_id)+'/review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision:'WITHDRAW',note:reviewForm.note})})).json();
    if(!alive.current)return;setNotice('Review recorded: '+data.review_status);setReviewTarget(null);setAudit(null);if(isActive.current)await load(searched,offset);
   }catch(e){if(alive.current)setError(e.message)}finally{if(alive.current)setBusy(false)}
  }
@@ -74,12 +83,12 @@ export default function DANIAKnowledgeDepository({active=true}){
     {permissions?.can_upload&&<button type="button" className="dk-button dk-primary" disabled={busy||loading} onClick={()=>{setForm(initial);setFile(null);if(fileInput.current)fileInput.current.value="";setShowUpload(v=>!v)}} aria-expanded={showUpload}><Upload size={17}/> Upload document</button>}
    </div>
   </header>
-  <div className="dk-note"><ShieldCheck size={19} className="shrink-0"/><div><strong>D3.2 — Secure document intake</strong><p>Original files are kept in the authorized private DANIA backend and indexed in the database. New uploads remain pending review and cannot be used by any AI assistant. An independent authorized reviewer must approve applicable versions and explicitly permit AI processing. Restricted files are never processed by AI.</p></div></div>
+  <div className="dk-note"><ShieldCheck size={19} className="shrink-0"/><div><strong>D3.2 — Secure document intake</strong><p>Original files are kept in the authorized private DANIA backend and indexed in the database. New uploads remain pending review and cannot be used by any AI assistant. An independent authorized reviewer approves applicable versions with one click; AI processing is automatically authorized for eligible documents. Restricted files are never processed by AI.</p></div></div>
   {permissions?.storage_enabled===false&&<p className="dk-note">Private file storage is not enabled. New uploads are paused; existing database-backed documents remain available within your permissions.</p>}
   {error&&<p role="alert" className="dk-error">{error}</p>}
   {notice&&<p role="status" className="dk-success">{notice}</p>}
-  {audit&&<section aria-label="Document audit history" className="dk-card space-y-2"><div className="flex justify-between gap-2"><h2>Audit history: {audit.title} · {audit.version}</h2><button type="button" className="dk-button" onClick={()=>setAudit(null)}>Close audit</button></div>{audit.events.map((e,i)=><p key={i} className="dk-muted">{e.created_at} · {e.action} {e.note?' · '+e.note:''}</p>)}</section>}
-  {reviewTarget&&<form className="dk-card space-y-3" onSubmit={review} aria-label="Document review"><h2>Review {reviewTarget.title} · {reviewTarget.version_label}</h2><p className="dk-muted">Review the original document and verify authority, applicable date, classification and processing permission before approval.</p><div className="dk-fields"><label>Review decision<select value={reviewForm.decision} onChange={e=>setReviewForm(f=>({...f,decision:e.target.value,consent:false}))}>{reviewTarget.review_status==='PENDING_REVIEW'?<><option value="APPROVE">Approve</option><option value="REJECT">Reject</option></>:<option value="WITHDRAW">Withdraw</option>}</select></label>{reviewForm.decision==='APPROVE'&&<><label>Reviewer-assigned authority priority (1 highest)<select required value={reviewForm.rank} onChange={e=>setReviewForm(f=>({...f,rank:e.target.value}))}><option value="">Choose verified priority</option>{[1,2,3,4,5,6,7].map(n=><option key={n} value={n}>{n}</option>)}</select></label><label>Verified effective date<input type="date" required={reviewTarget.document_type==='REGULATION'} value={reviewForm.effective_date} onChange={e=>setReviewForm(f=>({...f,effective_date:e.target.value}))}/></label><label>Expiry date (optional)<input type="date" value={reviewForm.expires_on} onChange={e=>setReviewForm(f=>({...f,expires_on:e.target.value}))}/></label><label className="sm:col-span-2"><span><input type="checkbox" disabled={reviewTarget.classification==='RESTRICTED'} checked={reviewForm.consent} onChange={e=>setReviewForm(f=>({...f,consent:e.target.checked}))}/> Explicitly authorize this version for configured AI model processing (not public search)</span></label></>}<label className="sm:col-span-2">Review reason<input required maxLength={1000} value={reviewForm.note} onChange={e=>setReviewForm(f=>({...f,note:e.target.value}))}/></label></div><div className="flex gap-2"><button type="submit" disabled={busy} className="dk-button dk-primary">Record review decision</button><button type="button" className="dk-button" onClick={()=>setReviewTarget(null)} disabled={busy}>Cancel review</button></div></form>}
+  {audit&&<section aria-label="Document audit history" className="dk-card space-y-2"><div className="flex justify-between gap-2"><h2>Audit history: {audit.title} · {audit.version}</h2><button type="button" className="dk-button" onClick={()=>setAudit(null)}>Close audit</button></div>{audit.events.map((e,i)=><p key={i} className="dk-muted">{e.created_at} · {e.action} {e.actor_user_id!=null?' · Reviewer/account ID '+e.actor_user_id:''} {e.note?' · '+e.note:''}</p>)}</section>}
+  {reviewTarget&&<form className="dk-card space-y-3" onSubmit={review} aria-label="Withdraw document version"><h2>Withdraw {reviewTarget.title} · {reviewTarget.version_label}</h2><label className="dk-fields">Withdrawal reason<input required maxLength={1000} value={reviewForm.note} onChange={e=>setReviewForm({note:e.target.value})}/></label><div className="flex gap-2"><button type="submit" disabled={busy} className="dk-button dk-primary">Withdraw version</button><button type="button" className="dk-button" onClick={()=>setReviewTarget(null)} disabled={busy}>Cancel</button></div></form>
   {showUpload&&<form hidden={loading||!permissions?.can_upload} className="dk-card space-y-3" onSubmit={upload}>
    <div><h2>{form.previous_version_id?'Upload revised version':'Upload institutional document'}</h2><p className="dk-muted">Assigned scope: {permissions?.upload_scope||'Verifying access'}. PDF, DOCX, XLSX and UTF-8 CSV, up to 5 MB. PDF: 80 pages; tables: 5,000 rows / 50,000 cells. No OCR or external AI calls. Word body text and tables only; Excel visible sheets only. Formula expressions are indexed, not calculated.</p></div>
    <details open={form.previous_version_id?true:undefined}><summary className="cursor-pointer font-semibold">Additional document details (optional)</summary><div className="dk-fields mt-2">
@@ -103,13 +112,14 @@ export default function DANIAKnowledgeDepository({active=true}){
     <div className="min-w-0 flex-1 space-y-1"><h3>{doc.title}</h3><p className="dk-muted">Filename: {doc.filename}</p><p className="dk-muted break-all">Document ID: {doc.id}{doc.document_number?' · Reference: '+doc.document_number:''}</p><p className="dk-muted">{labels[doc.document_type]||doc.document_type} · {doc.issuer} · {doc.scope}{doc.province_code?' / '+doc.province_code:''}{doc.regency_city_code?' / '+doc.regency_city_code:''}</p>
      <p className="dk-muted">Version {doc.version_label} · {doc.file_format||'PDF'} · {(doc.file_format||'PDF')==='PDF'?doc.readable_pages+'/'+doc.pages+' readable pages':'Section / row references'} · {doc.indexed_chunks} indexed passages</p>
      <p className="dk-muted">{['LEGACY_DATABASE','DATABASE'].includes(doc.storage_backend)?'Private DANIA database':doc.storage_backend==='PRIVATE_BUCKET'?'Private Storage':''}</p>
-     {doc.classification&&<p className="dk-muted">Classification: {doc.classification} {doc.authority_rank?' · Reviewer priority '+doc.authority_rank:''}</p>}
-     {doc.review_note&&<p className="dk-muted">Review: {doc.review_note}</p>}
+     {doc.classification&&<p className="dk-muted">Classification: {doc.classification} </p>}
+     {doc.reviewed_at&&<p className="dk-muted">Reviewed: {doc.reviewed_at} · Reviewer account ID: {doc.reviewed_by}</p>}
      <p className="dk-status">{doc.review_status.replaceAll('_',' ')} · AI processing {doc.ai_processing_allowed?'allowed':'not allowed'}</p>
      {(doc.file_format||'PDF')==='PDF'&&doc.readable_pages<doc.pages&&<p className="dk-muted">Some pages have no extractable text; coverage is incomplete.</p>}</div>
     <div className="flex flex-wrap gap-2 items-center">
     <button type="button" className="dk-button" disabled={busy||loading} aria-label={'Download '+doc.title} onClick={()=>download(doc)}><Download size={15}/> Original file</button>
-    {doc.can_review&&['PENDING_REVIEW','APPROVED','SUPERSEDED'].includes(doc.review_status)&&<button type="button" className="dk-button" disabled={busy||loading} onClick={()=>startReview(doc)}>{doc.review_status==='PENDING_REVIEW'?'Review document':'Withdraw version'}</button>}
+    {doc.can_review&&doc.review_status==='PENDING_REVIEW'&&<button type="button" className="dk-button dk-primary" disabled={busy||loading} onClick={()=>approve(doc)}>Approve</button>}
+    {doc.can_review&&['APPROVED','SUPERSEDED'].includes(doc.review_status)&&<button type="button" className="dk-button" disabled={busy||loading} onClick={()=>startReview(doc)}>Withdraw version</button>}
     {(doc.can_review||doc.can_revise)&&<button type="button" className="dk-button" disabled={busy||loading} onClick={()=>showAudit(doc)}>Audit history</button>}
     {doc.can_revise&&permissions?.can_upload&&<button type="button" className="dk-button" disabled={busy||loading} onClick={()=>startRevision(doc)}>Upload revision</button>}
     </div>

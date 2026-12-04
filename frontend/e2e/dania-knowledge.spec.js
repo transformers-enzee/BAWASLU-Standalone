@@ -16,6 +16,7 @@ test('D3.2 upload, pending status, indexed search and disabled assistant',async(
  await page.getByLabel('Document file').setInputFiles({name:'synthetic.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-synthetic browser fixture')});
  await page.getByRole('button',{name:'Upload & index document'}).click();
  await expect(page.getByText('PENDING REVIEW · AI processing not allowed')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
  await page.getByLabel('Search documents').fill('uniquekeyword');
  await page.getByRole('button',{name:'Search',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Synthetic regulation'})).toBeVisible();
@@ -38,16 +39,14 @@ test('review approval remains available without separate Knowledge Assistant',as
  await page.route('**/api/dania-knowledge/**',route=>{
   const path=new URL(route.request().url()).pathname;
   if(path.endsWith('/documents'))return route.fulfill({json:{documents:[{...record,can_review:true,review_status:approved?'APPROVED':'PENDING_REVIEW',ai_processing_allowed:approved}],assistant_ready:true,can_upload:false,has_more:false}});
-  if(path.endsWith('/review')){const body=route.request().postDataJSON();expect(body.decision).toBe('APPROVE');expect(body.ai_processing_allowed).toBe(true);approved=true;return route.fulfill({json:{review_status:'APPROVED'}})}
+  if(path.endsWith('/approve')){expect(route.request().method()).toBe('POST');expect(route.request().postData()).toBeNull();approved=true;return route.fulfill({json:{review_status:'APPROVED',ai_processing_allowed:true,reviewed_by:123,reviewed_at:'2026-12-04T00:00:00Z'}})}
   return route.fulfill({status:404,json:{detail:'Unexpected route'}});
  });
  await page.goto(fixture);
- await page.getByRole('button',{name:'Review document'}).click();
- await page.getByLabel('Reviewer-assigned authority priority (1 highest)').selectOption('2');
- await page.getByLabel(/Explicitly authorize this version/).check();
- await page.getByLabel('Review reason').fill('Synthetic review verified original');
- await page.getByRole('button',{name:'Record review decision'}).click();
- await expect(page.getByText('APPROVED · AI processing allowed')).toBeVisible();
+ await page.getByRole('button',{name:'Approve',exact:true}).click();
+ await expect(page.getByRole('form',{name:'Document review'})).toHaveCount(0);
+ await expect(page.getByText('APPROVED · AI processing allowed',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:/BAWASLU Knowledge Assistant/})).toHaveCount(0);
  await expect(page.getByText('Filename: synthetic.pdf')).toBeVisible();
  await expect(page.getByText(/mention its filename, exact title, document ID or reference number in General Assistant/)).toBeVisible();

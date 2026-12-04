@@ -45,7 +45,10 @@ def revise_family(db,args,version_id):
     if active and active!=version_id:raise HTTPException(409,"Start revision from the current approved version")
     return row
 
-def review(db,args,vid,body):
+def review(db,args,vid,body,*,one_click=False):
+    # The one-click path is server-defined, never controlled by client fields.
+    if one_click:
+        body={"decision":"APPROVE","note":"Independent one-click approval; default authority priority (not a verified legal ranking)."}
     decision=body.get("decision")
     if decision not in ("APPROVE","REJECT","WITHDRAW"):raise HTTPException(422,"Invalid review decision")
     note=body.get("note")
@@ -53,7 +56,7 @@ def review(db,args,vid,body):
     if not args["review"]:raise HTTPException(403,"Human validation permission required")
     row=db.execute(text("""SELECT d.id,d.document_type,d.uploaded_by AS owner,
      v.id AS version_id,v.uploaded_by,v.review_status,v.classification,v.effective_date,
-     v.supersedes_version_id FROM public.dania_knowledge_documents d
+     v.expires_on,v.supersedes_version_id FROM public.dania_knowledge_documents d
      JOIN public.dania_knowledge_versions v ON v.document_id=d.id
      WHERE v.id=:vid AND """+GEO+" AND "+REVIEW_SCOPE+" FOR UPDATE OF d,v"),
      dict(args,vid=vid)).mappings().first()
@@ -70,7 +73,8 @@ def review(db,args,vid,body):
         db.execute(text("""UPDATE public.dania_knowledge_versions SET review_status='REJECTED',ai_processing_allowed=false,
          reviewed_by=:uid,reviewed_at=now(),review_note=:note WHERE id=:vid"""),{"vid":vid,"uid":args["uid"],"note":note.strip()})
     else:
-        rank=body.get("authority_rank");consent=body.get("ai_processing_allowed")
+        rank=7 if one_click else body.get("authority_rank")
+        consent=(row["classification"]!="RESTRICTED") if one_click else body.get("ai_processing_allowed")
         if type(rank) is not int or not 1<=rank<=7 or type(consent) is not bool:
             raise HTTPException(422,"Explicit reviewer-assigned authority rank and AI consent required")
         if row["classification"]=="RESTRICTED" and consent:
@@ -81,7 +85,7 @@ def review(db,args,vid,body):
             if not isinstance(value,str):raise HTTPException(422,"Invalid applicability date")
             try:return date.fromisoformat(value)
             except ValueError:raise HTTPException(422,"Invalid applicability date")
-        effective=day("effective_date") or row["effective_date"];expiry=day("expires_on")
+        effective=day("effective_date") or row["effective_date"];expiry=row["expires_on"] if one_click else day("expires_on")
         if row["document_type"]=="REGULATION" and effective is None:
             raise HTTPException(422,"Verify and record the regulation effective date")
         if (effective and effective>today()) or (expiry and expiry<today()) or (expiry and effective and expiry<effective):
@@ -97,7 +101,11 @@ def review(db,args,vid,body):
           reviewed_at=now(),review_note=:note,effective_date=:effective,expires_on=:expiry WHERE id=:vid"""),
           {"vid":vid,"rank":rank,"consent":consent,"uid":args["uid"],"note":note.strip(),"effective":effective,"expiry":expiry})
     audit(db,did,vid,args["uid"],decision,note.strip())
-    return {"version_id":vid,"review_status":{"APPROVE":"APPROVED","REJECT":"REJECTED","WITHDRAW":"WITHDRAWN"}[decision]}
+    result={"version_id":vid,"review_status":{"APPROVE":"APPROVED","REJECT":"REJECTED","WITHDRAW":"WITHDRAWN"}[decision]}
+    if one_click:
+        recorded=db.execute(text("SELECT ai_processing_allowed,reviewed_by,reviewed_at FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":vid}).mappings().one()
+        result.update(dict(recorded))
+    return result
 
 # Explicit library-level requests are distinct from failed topical searches.
 LIBRARY_OVERVIEW=re.compile(

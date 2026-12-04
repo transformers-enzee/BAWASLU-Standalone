@@ -187,6 +187,8 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     monkeypatch.setattr(internal,"verify",lambda *args:None)
     def ask(who,question,mode="DOCUMENTS_ONLY",**kwargs):
         return client.post(base+"/ask",headers=auth(who),json={"question":question,"source_mode":mode,**kwargs})
+    def approve(who,v):
+        return client.post(base+"/versions/"+v+"/approve",headers=auth(who))
     def review(who,v,decision="APPROVE",consent=True,**kwargs):
         return client.post(base+"/versions/"+v+"/review",headers=auth(who),json={"decision":decision,"note":"Synthetic reviewer verified original and applicability","authority_rank":2,"ai_processing_allowed":consent,"effective_date":"2026-01-01",**kwargs})
     assert ask("west","uniquekeyword").json()["status"]=="NO_EVIDENCE"
@@ -211,6 +213,10 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert "Compare pending institutional documents" in scoped["original_question"]
     assert any("no comparison" in warning for warning in partial.json()["limitations"])
     web_calls.clear();model_calls.clear()
+    assert approve("west",vid).status_code==403
+    assert approve("viewer",vid).status_code==403
+    assert approve("east",vid).status_code==404
+    assert approve("westreview",vid).status_code==422  # Regulation still requires a valid effective date.
     assert review("west",vid).status_code==403
     assert review("east",vid).status_code==404
     assert review("viewer",vid).status_code==403
@@ -346,7 +352,14 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert restricted.status_code==201,restricted.text
     restricted_id=restricted.json()["version_id"]
     assert review("westreview",restricted_id).status_code==422
+    restricted_approval=approve("westreview",restricted_id)
+    assert restricted_approval.status_code==422  # Original regulation date remains required.
     assert review("westreview",restricted_id,consent=False).status_code==200
+    restricted_other=client.post(base+"/upload",headers=auth("west"),data={"classification":"RESTRICTED"},files={"file":("restricted-other.csv",b"test,privateonlyqa","text/csv")})
+    assert restricted_other.status_code==201,restricted_other.text
+    restricted_auto=approve("westreview",restricted_other.json()["version_id"])
+    assert restricted_auto.status_code==200 and restricted_auto.json()["ai_processing_allowed"] is False
+    assert ask("west","privateonlyqa",version_ids=[restricted_other.json()["version_id"]]).status_code==403
     assert ask("west","restrictedkey",version_ids=[restricted_id]).status_code==403
     assert client.get(base+"/versions/"+restricted_id+"/download",headers=auth("west")).status_code==200
     assert client.get(base+"/versions/"+restricted_id+"/download",headers=auth("westreader")).status_code==404
@@ -397,8 +410,21 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     with eng.connect() as conn:
         original=conn.execute(text("SELECT storage_path,content_bytes,file_format FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":dbvid}).mappings().one()
         assert original["storage_path"] is None and bytes(original["content_bytes"])==raw and original["file_format"]=="CSV"
-    assert review("east",dbvid).status_code==403
-    assert review("national",dbvid).status_code==200
+    assert approve("east",dbvid).status_code==403
+    assert approve("viewer",dbvid).status_code==403
+    approved=approve("national",dbvid)
+    assert approved.status_code==200,approved.text
+    outcome=approved.json()
+    assert outcome["review_status"]=="APPROVED" and outcome["ai_processing_allowed"] is True
+    assert outcome["reviewed_by"] and outcome["reviewed_at"]
+    assert approve("national",dbvid).status_code==409
+    with eng.connect() as conn:
+        row=conn.execute(text("SELECT d.uploaded_by AS owner,v.uploaded_by,v.reviewed_by,v.reviewed_at,v.authority_rank FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE v.id=:id"),{"id":dbvid}).mappings().one()
+        assert row["owner"]==row["uploaded_by"] and row["owner"]!=row["reviewed_by"] and row["reviewed_at"] and row["authority_rank"]==7
+    events=client.get(base+"/versions/"+dbvid+"/audit",headers=auth("east")).json()["events"]
+    assert any(ev["action"]=="APPROVE" and ev["actor_user_id"]==outcome["reviewed_by"] and ev["created_at"] for ev in events)
+    assert client.get(base+"/documents",headers=auth("viewer")).json()["documents"]==[]
+    assert ask("viewer","summarize",version_ids=[dbvid]).status_code==403
     assert ask("east","databasemodekeyword").json()["status"]=="COMPLETE"
     monkeypatch.setenv("DANIA_KNOWLEDGE_SUPABASE_URL","https://"+("b"*20)+".supabase.co")
     assert client.get(base+"/documents",headers=auth("east")).status_code==503

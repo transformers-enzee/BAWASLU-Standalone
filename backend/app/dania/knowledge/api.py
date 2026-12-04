@@ -71,6 +71,7 @@ VISIBLE=governance.VISIBLE
 META="""d.id,d.title,d.document_type,d.issuer,d.document_number,d.scope,d.province_code,d.regency_city_code,
  d.created_at,v.id AS version_id,v.version_label,v.filename,v.pages,v.readable_pages,v.extracted_chars,
  v.review_status,v.ai_processing_allowed,v.effective_date,v.expires_on,v.authority_rank,v.classification,v.file_format,v.file_size_bytes,
+ v.reviewed_by,v.reviewed_at,
  CASE WHEN """+governance.OWNER+" OR "+governance.REVIEW_SCOPE+""" THEN v.review_note ELSE '' END AS review_note,
  (d.uploaded_by=:uid AND v.review_status IN ('APPROVED','REJECTED','WITHDRAWN','SUPERSEDED') AND
  (v.review_status='APPROVED' OR NOT EXISTS (SELECT 1 FROM public.dania_knowledge_versions currentv WHERE currentv.document_id=d.id AND currentv.review_status='APPROVED'))) AS can_revise,
@@ -179,6 +180,18 @@ def download(version_id:str,user:User=Depends(current_user),db:Session=Depends(g
         headers={"Content-Disposition":"attachment; filename*=UTF-8''"+quote(row["filename"],safe=""),
                  "Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
 
+@router.post("/versions/{version_id}/approve")
+def approve_version(version_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    p=grant(db,user);ensure_schema(db)
+    try:
+        result=governance.review(db,params(user,p),version_id,{},one_click=True)
+        db.commit()
+        return result
+    except HTTPException:
+        db.rollback();raise
+    except SQLAlchemyError:
+        db.rollback();raise HTTPException(503,"Approval could not be confirmed")
+
 @router.post("/versions/{version_id}/review")
 def review_version(version_id:str,body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     p=grant(db,user);ensure_schema(db)
@@ -214,7 +227,7 @@ def version_audit(version_id:str,user:User=Depends(current_user),db:Session=Depe
     args=params(user,p);args["vid"]=version_id
     row=db.execute(text("SELECT v.id"+JOIN+" WHERE v.id=:vid AND "+governance.GEO+" AND ("+governance.OWNER+" OR "+governance.REVIEW_SCOPE+")"),args).first()
     if not row:raise HTTPException(404,"Document audit unavailable")
-    events=db.execute(text("""SELECT action,note,created_at FROM public.dania_knowledge_audit_events
+    events=db.execute(text("""SELECT action,note,created_at,actor_user_id FROM public.dania_knowledge_audit_events
        WHERE version_id=:vid ORDER BY created_at DESC,id LIMIT 100"""),args).mappings().all()
     from fastapi.responses import JSONResponse
     from fastapi.encoders import jsonable_encoder

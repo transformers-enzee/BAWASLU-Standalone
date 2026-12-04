@@ -652,7 +652,7 @@ export default function InboxHumanReview(){
     </div>
 
     <section className="intel-card p-3 space-y-3" data-testid="gate1-campaign-toolbar">
-      <div className="grid items-end gap-3 xl:grid-cols-[minmax(260px,.8fr)_minmax(0,1.2fr)]">
+      <div className="grid items-end gap-3 xl:grid-cols-[minmax(220px,.8fr)_minmax(0,1.2fr)]">
         <label className="block text-xs font-semibold">{T('Campaign','Kampanye')}
           <select aria-label="Human Review campaign" className="intel-input mt-1 w-full" value={campaignId} disabled={loading}
             onChange={e=>chooseCampaign(e.target.value)}>
@@ -660,7 +660,25 @@ export default function InboxHumanReview(){
             {campaigns.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>
-    </div>
+        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5" data-testid="gate1-review-summary">
+          <div className="mb-2 text-xs font-semibold text-slate-700">{T('Review Summary','Ringkasan Tinjauan')}</div>
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <div className="text-[10px] text-slate-500">{T('Total cases','Total kasus')}</div>
+              <div className="text-lg font-bold tabular-nums text-slate-900">{decisionStatusCounts.all??loaded.length}</div>
+            </div>
+            <div>
+              <div className="text-[10px] text-slate-500">{T('Completed','Selesai')}</div>
+              <div className="text-lg font-bold tabular-nums text-emerald-800">{(decisionStatusCounts.completed_non_violation||0)+(decisionStatusCounts.completed_violation||0)+(decisionStatusCounts.completed_not_relevant||0)}</div>
+            </div>
+            <div>
+              <div className="text-[10px] text-slate-500">{T('Pending','Tertunda')}</div>
+              <div className="text-lg font-bold tabular-nums text-amber-800">{decisionStatusCounts.pending||0}</div>
+            </div>
+          </div>
+          <div className="mt-1 text-[10px] text-slate-500">{decisionStatusCountsAreTotals?T('Campaign-wide totals','Total seluruh kampanye'):T('Loading campaign totals…','Memuat total kampanye…')}</div>
+        </div>
+      </div>
       {loading&&<p role="status" className="text-xs text-slate-500">{T('Loading authorized campaigns…','Memuat kampanye yang diizinkan…')}</p>}
       {sampleLoading&&<p role="status" className="text-xs text-slate-500">{T('Loading review queue…','Memuat antrean tinjauan…')}</p>}
       {error&&<p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
@@ -695,61 +713,7 @@ export default function InboxHumanReview(){
           </button>
         </div>
         <p className="text-[10px] text-slate-500">{T('Search applies to currently loaded records.','Pencarian berlaku pada catatan yang sudah dimuat.')}</p>
-              <details className="rounded-lg border border-slate-200 p-3 text-sm" data-testid="gate1-advanced-filters">
-        <summary className="cursor-pointer font-medium flex items-center gap-2"><SlidersHorizontal className="h-4 w-4"/>{T('More filters & QA statistics','Filter & statistik QA lainnya')}</summary>
-      <div className="mt-3 space-y-3">
-      <label className="block text-sm font-semibold">{T('Review category','Kategori tinjauan')}
-        <select data-testid="gate1-category-filter" className="intel-input mt-1 w-full" value={category} onChange={e=>{currentCategory.current=e.target.value;setCategory(e.target.value)}}>
-          <option value="all">{T('All ordinary evidence','Semua bukti biasa')}</option>
-          <option value="unassessed">{T('Unassessed','Belum dinilai')}</option>
-          <option value="uncertain">{T('Uncertain','Tidak pasti')}</option>
-          <option value="excluded">{T('AI-excluded · false-negative checks','Dikecualikan AI · cek kelalaian')}</option>
-          <option value="relevant">{T('Relevant · sampled checks','Relevan · pemeriksaan')}</option>
-          <option value="other">{T('Unknown assessment labels','Label penilaian lain')}</option>
-        </select>
-      </label>
-      {sample&&<div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
-        <p>{T('Loaded sources','Sumber dimuat')}: <strong>{sample.items?.length||0}</strong></p>
-        <p>{T('Unassessed (loaded)','Belum dinilai (dimuat)')}: <strong>{counts.unassessed||0}</strong></p>
-        <p>{T('Excluded / uncertain (loaded)','Dikecualikan / ragu (dimuat)')}: <strong>{counts.excluded_or_uncertain||0}</strong></p>
-        <p>{T('Relevant (loaded)','Relevan (dimuat)')}: <strong>{counts.relevant||0}</strong></p>
-      </div>}
-      <label className="block text-sm font-semibold">{T('Information QA status','Status QA informasi')}
-        <select data-testid="gate1-review-status-filter" className="intel-input mt-1 w-full" value={reviewStatus} onChange={e=>{currentReviewStatus.current=e.target.value;setReviewStatus(e.target.value)}}>
-          <option value="all">{T('All QA statuses','Semua status QA')}</option>
-          <option value="needs_review">{T('Needs review','Perlu ditinjau')}</option>
-          <option value="officer_verified">{T('Information reviewed','Informasi diperiksa petugas')}</option>
-          <option value="held">{T('Held for verification','Ditahan untuk verifikasi')}</option>
-          <option value="excluded">{T('Excluded by officer','Dikecualikan oleh petugas')}</option>
-          <option value="revalidation_required">{T('Needs revalidation','Perlu validasi ulang')}</option>
-        </select>
-      </label>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs rounded-lg border border-slate-200 p-3" data-testid="gate1-qa-coverage">
-        <p>{T('Needs review','Perlu ditinjau')}: <strong>{statusCounts.NEEDS_REVIEW||0}</strong></p>
-        <p>{T('Reviewed information','Informasi diperiksa')}: <strong>{statusCounts.OFFICER_VERIFIED||0}</strong></p>
-        <p>{T('Held / excluded','Ditahan / dikecualikan')}: <strong>{(statusCounts.HELD||0)+(statusCounts.EXCLUDED||0)}</strong></p>
-        <p>{T('Revalidation required','Perlu validasi ulang')}: <strong>{statusCounts.REVALIDATION_REQUIRED||0}</strong></p>
-      </div>
-      <p className="text-xs text-slate-500">{T('Counts reflect the currently loaded authorized evidence only—not the full campaign, AI accuracy, or a violation rate. Watchlist-only links are excluded.','Jumlah hanya berdasarkan bukti yang sudah dimuat dan diizinkan—bukan seluruh kampanye, akurasi AI, atau tingkat pelanggaran. Tautan khusus watchlist dikecualikan.')}</p>
-      <div className="border-t border-slate-200 pt-3 space-y-2" data-testid="gate1-feedback-queue">
-        <button type="button" className="intel-ghost text-xs" disabled={feedbackQueueBusy} onClick={()=>openFeedbackQueue(false)}>
-          {feedbackQueueBusy?T('Loading feedback…','Memuat umpan balik…'):T('View officer correction feedback queue','Lihat antrean umpan balik koreksi petugas')}
-        </button>
-        {feedbackQueue&&<div className="space-y-2">
-          <p className="text-xs text-slate-600">{T('Correction feedback candidates (loaded only). These are NOT training examples or verified legal findings.','Kandidat umpan balik koreksi (yang dimuat saja). Ini BUKAN contoh pelatihan atau temuan hukum terverifikasi.')}</p>
-          {(feedbackQueue.items||[]).map(item=><button type="button" key={item.correction_event_id}
-            onClick={()=>selectSource(item.result_id)} className="w-full rounded-lg border border-slate-200 bg-white p-2 text-left text-xs">
-            <strong>#{item.result_id} · {item.field}</strong> · {item.previous_effective_value} → {item.officer_value}
-            <span className="block text-slate-600">{item.triage_decision} · {item.correction_current?T('Current','Berlaku'):T('Superseded','Diganti')}</span>
-          </button>)}
-          {feedbackQueue.items?.length===0&&<p className="text-xs text-slate-500">{T('No audited officer corrections found for authorized evidence.','Belum ada koreksi petugas yang diaudit untuk bukti berizin.')}</p>}
-          {feedbackQueue.has_more&&<button className="intel-ghost text-xs" type="button" disabled={feedbackQueueBusy} onClick={()=>openFeedbackQueue(true)}>{T('Load more feedback','Muat umpan balik lagi')}</button>}
-          <p className="text-xs text-slate-500">{T('This queue does not export data or trigger AI training.','Antrean ini tidak mengekspor data atau melatih AI.')}</p>
-        </div>}
-      </div>
-      </div>
-      </details>
-        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1" data-testid="gate1-review-queue-items">
+       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1" data-testid="gate1-review-queue-items">
           {queueItems.map(item=><button type="button" key={item.result_id}
             onClick={()=>selectSource(item.result_id)}
             className={'block w-full rounded-lg border p-3 text-left transition-colors '+(String(selectedId)===String(item.result_id)?'border-[#b45d63] bg-[#fff8f7] shadow-sm':'border-slate-200 bg-white hover:bg-slate-50')}>

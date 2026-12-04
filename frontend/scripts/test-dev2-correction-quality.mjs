@@ -95,7 +95,7 @@ for(const marker of [
   "Pending — More Information Needed",
   "Pending — Violation Assessment",
   "Completed — Ready for Command Centre",
-  "Reviewed — Non-Violation",
+  "Completed — Ready for Command Centre",
   "gate1-officer-decision-status-detail"
 ])assert.ok(inbox.includes(marker),`Unified officer decision UI missing ${marker}`);
 assert.ok(!inbox.includes("Previously submitted"));

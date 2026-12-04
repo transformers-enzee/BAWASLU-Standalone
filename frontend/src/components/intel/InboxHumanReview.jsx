@@ -160,9 +160,6 @@ export default function InboxHumanReview(){
   const [triageReason,setTriageReason]=useState('');
   const [feedbackQueue,setFeedbackQueue]=useState(null);
   const [feedbackQueueBusy,setFeedbackQueueBusy]=useState(false);
-  const [pilotStatus,setPilotStatus]=useState(null);
-  const [pilotBusy,setPilotBusy]=useState(false);
-  const [pilotError,setPilotError]=useState('');
   const [success,setSuccess]=useState('');
   const [version,setVersion]=useState(0);
   useEffect(()=>{
@@ -482,21 +479,7 @@ export default function InboxHumanReview(){
     }catch(e){setError(e.message||'Could not restore historical value')}
     finally{setActionBusy(false)}
   }
-  async function checkPilotReadiness(){
-    if(!campaignId||pilotBusy)return;
-    const requestCampaign=campaignId;
-    setPilotBusy(true);setPilotStatus(null);setPilotError('');
-    try {
-      const result=await base44.inboxHumanReview.pilotReadiness(requestCampaign);
-      if(requestCampaign===currentCampaign.current)setPilotStatus(result);
-    } catch(e) {
-      if(requestCampaign===currentCampaign.current)
-        setPilotError(T('Administrator access is required to check pilot readiness.','Akses administrator diperlukan untuk memeriksa kesiapan pilot.'));
-    } finally {setPilotBusy(false)}
-  }
-  const selectedCampaign=campaigns.find(c=>String(c.id)===String(campaignId));
-  const qaCampaignSelected=['BAWASLU Gate 1 QA Pilot','Politik Uang'].includes(selectedCampaign?.name);
-  const realQaSelected=String(campaignId)==='9'&&selectedCampaign?.name==='Politik Uang';
+  const realQaSelected=String(campaignId)==='9'&&campaigns.find(c=>String(c.id)===String(campaignId))?.name==='Politik Uang';
   async function openGate2Readiness(){
     if(!campaignId||!detail||handoffBusy)return;
     const scope=reviewScope();
@@ -647,27 +630,9 @@ export default function InboxHumanReview(){
             {campaigns.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>
-        {qaCampaignSelected?<details className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm" data-testid="gate1-qa-pilot-preflight" open={!realQaSelected}>
-          <summary className="cursor-pointer text-xs font-semibold">{realQaSelected?T('Pilot safeguards & readiness (optional)','Pengamanan & kesiapan pilot (opsional)'):T('QA pilot safeguards','Pengamanan pilot QA')}</summary>
-          <div className="space-y-2 pt-2">
-            <h3 className="font-semibold text-xs">{realQaSelected?T('Politik Uang · officer override QA','Politik Uang · QA koreksi petugas'):T('Synthetic QA write-pilot preflight','Pemeriksaan kesiapan pilot QA sintetis')}</h3>
-            <p className="text-xs text-slate-600">{realQaSelected?T('Existing campaign evidence is for controlled QA only. Officer overrides are stored as separate audit events; original evidence and saved AI assessments are unchanged. No publication or AI training.','Bukti kampanye yang ada hanya untuk QA. Koreksi petugas dicatat terpisah; bukti asli dan penilaian AI tidak berubah. Tanpa publikasi atau pelatihan AI.'):T('This read-only check cannot enable correction writes or create test evidence. The QA campaign must remain a draft and all pilot posts must be synthetic.','Pemeriksaan hanya-baca ini tidak dapat mengaktifkan koreksi atau membuat bukti uji. Kampanye QA harus tetap draf dan semua unggahan harus sintetis.')}</p>
-            <button type="button" data-testid="gate1-check-pilot-readiness" className="intel-ghost text-xs" onClick={checkPilotReadiness} disabled={pilotBusy}>
-              {pilotBusy?T('Checking pilot readiness…','Memeriksa kesiapan pilot…'):T('Check staging pilot readiness','Periksa kesiapan pilot staging')}
-            </button>
-            {pilotError&&<p role="alert" className="text-red-700 text-xs">{pilotError}</p>}
-            {pilotStatus&&<div className="space-y-1 text-xs" data-testid="gate1-pilot-readiness-report">
-              <p>{T('Campaign status','Status kampanye')}: <strong>{pilotStatus.pilot_campaign_draft_and_named?'QA DRAFT':'NOT ELIGIBLE'}</strong></p>
-              <p>{realQaSelected?T('Real evidence for QA','Bukti nyata untuk QA'):T('Synthetic linked sources','Sumber sintetis tertaut')}: <strong>{realQaSelected?pilotStatus.qa_real_evidence_count:pilotStatus.synthetic_source_count}</strong></p>
-              {pilotStatus.linked_source_count===0&&<p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-amber-900" data-testid="gate1-empty-campaign-diagnosis">{T('This QA campaign has no linked evidence. Changing filters cannot reveal posts. Test fixtures must be provisioned in an isolated QA database; do not import fictional posts into the shared operational database.','Kampanye QA ini belum memiliki bukti tertaut. Mengganti filter tidak akan menampilkan unggahan. Data uji harus disiapkan di basis data QA terisolasi; jangan masukkan unggahan fiktif ke basis data operasional bersama.')}</p>}
-              {!realQaSelected&&<p>{T('Non-synthetic links','Tautan non-sintetis')}: <strong>{pilotStatus.non_synthetic_link_count}</strong></p>}
-              <p>{T('Correction writes','Koreksi')}: <strong>{pilotStatus.correction_writes_enabled?'ENABLED':'DISABLED'}</strong></p>
-              <p>{T('Pilot eligibility','Kelayakan pilot')}: <strong>{pilotStatus.ready_for_write_pilot?'ELIGIBLE FOR QA':'NOT READY · SAFE BLOCK'}</strong></p>
-            </div>}
-          </div>
-        </details>:<div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
           {T('Authorized campaign review','Tinjauan kampanye berizin')}
-        </div>}
+        </div>
         <div className="grid grid-cols-2 gap-2" role="group" aria-label={T('Information queue view','Tampilan antrean informasi')}>
           <button type="button" data-testid="gate1-focus-attention" aria-pressed={focus==='attention'}
             onClick={()=>changeFocus('attention')}

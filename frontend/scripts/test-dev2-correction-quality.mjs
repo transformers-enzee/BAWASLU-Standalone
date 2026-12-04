@@ -5,7 +5,7 @@ const o=read('Gate1OfficerValuesV1880.jsx'),i=read('InboxHumanReview.jsx'),f=rea
 for(const s of ['explanation.trim().length>=10','const reason=needsBasis?baseText:auditReason(key)','gate1-officer-justification','snapshotMismatch','gate1-snapshot-mismatch','Potential signal','not a standardized issue category','gate1-raw-original','x.previous','x.value'])assert.ok(o.includes(s),s);
 assert.ok(!o.includes('gate1-label-audit-history'), 'Obsolete Election Relevance & Sentiment QA history subsection must be removed');
 assert.ok(!o.includes('Load label correction history'), 'Obsolete QA label history control must be removed');
-assert.ok(i.includes('onLoadHistory={openHistory}'), 'General review history action remains available separately');
+assert.ok(i.includes('async function openHistory()')&&i.includes('onClick={openHistory}')&&i.includes('base44.inboxHumanReview.history(scope.campaignId,scope.resultId)'), 'Advanced review and correction history remains available through the existing scoped history action');
 assert.ok(f.includes('(!needsJustification||note.trim().length>=10)'));
 assert.ok(o.includes('expected_source_digest:detail.source_integrity_digest'));
 console.log('PASS correction quality: 15 source wiring assertions (not browser tests)');

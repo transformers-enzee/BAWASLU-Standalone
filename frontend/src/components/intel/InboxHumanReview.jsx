@@ -543,7 +543,6 @@ export default function InboxHumanReview(){
   const statusCounts=loaded.reduce((acc,item)=>({...acc,[item.information_review_status||'NEEDS_REVIEW']:(acc[item.information_review_status||'NEEDS_REVIEW']||0)+1}),{});
   const selectedQueueItem=loaded.find(item=>String(item.result_id)===String(selectedId));
   const attentionCount=loaded.filter(item=>item.requires_human_attention).length;
-  const noPriorityCount=loaded.length-attentionCount;
   const queueItems=loaded.filter(item=>{
     const q=queueSearch.trim().toLowerCase();
     if(!q)return true;
@@ -619,7 +618,7 @@ export default function InboxHumanReview(){
     </div>
 
     <section className="intel-card p-3 space-y-3" data-testid="gate1-campaign-toolbar">
-      <div className="grid items-end gap-3 xl:grid-cols-[minmax(210px,.8fr)_minmax(260px,1fr)_minmax(310px,1.2fr)]">
+      <div className="grid items-end gap-3 xl:grid-cols-[minmax(260px,.8fr)_minmax(0,1.2fr)]">
         <label className="block text-xs font-semibold">{T('Campaign','Kampanye')}
           <select aria-label="Human Review campaign" className="intel-input mt-1 w-full" value={campaignId} disabled={loading}
             onChange={e=>chooseCampaign(e.target.value)}>
@@ -627,11 +626,17 @@ export default function InboxHumanReview(){
             {campaigns.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>
-        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
-          {T('Authorized campaign review','Tinjauan kampanye berizin')}
-        </div>
-        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
-          {T('One queue: priority records appear first, followed by all other eligible information.','Satu antrean: catatan prioritas ditampilkan lebih dahulu, diikuti seluruh informasi lain yang memenuhi syarat.')}
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5" data-testid="gate1-review-summary">
+          <span className="mr-1 text-xs font-semibold text-slate-700">{T('Review Summary','Ringkasan Tinjauan')}</span>
+          <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-900">
+            <AlertTriangle className="h-3.5 w-3.5"/>
+            {T('Needs Attention','Perlu Perhatian')} | {attentionCount}
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-md bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800">
+            <Layers3 className="h-3.5 w-3.5"/>
+            {loaded.length} {T('records','catatan')}
+          </span>
+          <span className="ml-auto text-[10px] text-slate-500">{T('Loaded page only','Halaman yang dimuat')}</span>
         </div>
       </div>
       {loading&&<p role="status" className="text-xs text-slate-500">{T('Loading authorized campaigns…','Memuat kampanye yang diizinkan…')}</p>}
@@ -640,25 +645,7 @@ export default function InboxHumanReview(){
       {!error&&!loading&&campaigns.length===0&&<p className="text-sm text-slate-500">{T('No authorized campaigns.','Tidak ada kampanye yang diizinkan.')}</p>}
     </section>
 
-    <section className="intel-card flex flex-wrap items-center gap-3 px-4 py-3" data-testid="gate1-review-summary">
-      <div className="flex items-center gap-2 border-r border-slate-200 pr-4 text-sm font-semibold text-slate-900">
-        <Layers3 className="h-5 w-5 text-[#801b24]"/>
-        {T('Review Summary','Ringkasan Tinjauan')}
-      </div>
-      <div className="flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
-        <AlertTriangle className="h-4 w-4"/>
-        <span>{T('Needs Attention','Perlu Perhatian')} | {attentionCount}</span>
-      </div>
-      <div className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800">
-        <Layers3 className="h-4 w-4 text-slate-600"/>
-        <span>{loaded.length} {T('records','catatan')}</span>
-      </div>
-      <div className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">
-        <CheckCircle2 className="h-4 w-4"/>
-        <span>{T('No Priority Exception','Tidak Ada Pengecualian Prioritas')} | {noPriorityCount}</span>
-      </div>
-      <p className="ml-auto text-[10px] text-slate-500">{T('Counts reflect the currently loaded page only.','Jumlah hanya mencerminkan halaman yang sedang dimuat.')}</p>
-    </section>
+    
 
     <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(310px,.78fr)_minmax(0,1.55fr)]">
       <section className="intel-card flex min-h-[560px] min-w-0 flex-col gap-3 p-3" aria-label="Human Review source queue">

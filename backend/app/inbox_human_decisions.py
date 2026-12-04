@@ -21,6 +21,7 @@ router = APIRouter(prefix="/api/inbox/human-review", tags=["inbox-human-review"]
 
 RELEVANCE_VALUES = frozenset(("RELEVANT", "NOT_RELEVANT", "UNCERTAIN", "INSUFFICIENT_INFORMATION"))
 VIOLATION_VALUES = frozenset(("NON_VIOLATION", "POTENTIAL_VIOLATION", "INSUFFICIENT_INFORMATION"))
+CORRECTION_BASES = frozenset(("SOURCE_MISMATCH","WRONG_ATTRIBUTION","MISSING_CONTEXT","CONTEXT_ERROR","OUTSIDE_SCOPE","FICTION_SATIRE","INSUFFICIENT_EVIDENCE","OTHER"))
 DECISION_ACTION = "GATE1_UNIFIED_OFFICER_DECISION"
 
 
@@ -29,6 +30,8 @@ class OfficerDecisionIn(BaseModel):
     violation_assessment: str | None = None
     relevance_rationale: str = Field(default="", max_length=1500)
     violation_rationale: str = Field(default="", max_length=1500)
+    correction_basis: str = Field(default="", max_length=64)
+    additional_information: str = Field(default="", max_length=1500)
     expected_decision_revision: int = Field(ge=0)
     expected_assessment_id: int = Field(gt=0)
     expected_source_digest: str = Field(min_length=64, max_length=64)
@@ -40,6 +43,8 @@ def validate_officer_decision(payload):
     violation = str(payload.get("violation_assessment") or "").strip().upper() or None
     relevance_reason = str(payload.get("relevance_rationale") or "").strip()
     violation_reason = str(payload.get("violation_rationale") or "").strip()
+    correction_basis = str(payload.get("correction_basis") or "").strip().upper()
+    additional_information = str(payload.get("additional_information") or "").strip()
 
     if relevance not in RELEVANCE_VALUES:
         raise ValueError("Invalid election relevance decision")
@@ -55,11 +60,18 @@ def validate_officer_decision(payload):
         raise ValueError("A rationale is required for Potential Violation (at least 10 characters)")
     if violation == "INSUFFICIENT_INFORMATION" and len(violation_reason) < 10:
         raise ValueError("Please explain what information is insufficient (at least 10 characters)")
+    if relevance == "RELEVANT" and violation == "POTENTIAL_VIOLATION":
+        if correction_basis not in CORRECTION_BASES:
+            raise ValueError("A valid correction basis is required for Potential Violation")
+    elif correction_basis:
+        raise ValueError("Correction basis is only applicable to Potential Violation")
     return {
         "election_relevance": relevance,
         "violation_assessment": violation,
         "relevance_rationale": relevance_reason,
         "violation_rationale": violation_reason,
+        "correction_basis": correction_basis or None,
+        "additional_information": additional_information,
     }
 
 

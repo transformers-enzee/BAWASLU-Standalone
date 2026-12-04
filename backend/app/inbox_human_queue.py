@@ -85,6 +85,28 @@ def _classified_batch(db, officer, campaign_id, links):
         .join(ranked_decisions, AuditEvent.id == ranked_decisions.c.event_id)
         .filter(ranked_decisions.c.position == 1).all())
     decision_by_source = {int(row.subject_id.split(":")[-1]): row for row in decision_rows}
+
+    # Current unified officer decisions are separate from legacy information
+    # review-state events. Resolve only the latest decision for each source and
+    # bind it to the exact assessment + original-source digest it reviewed.
+    ranked_officer = (db.query(
+        AuditEvent.id.label("event_id"),
+        func.row_number().over(
+            partition_by=AuditEvent.subject_id,
+            order_by=AuditEvent.id.desc()
+        ).label("position"))
+        .filter(AuditEvent.subject_type == GATE1_AUDIT_SUBJECT,
+                AuditEvent.action == "GATE1_UNIFIED_OFFICER_DECISION",
+                AuditEvent.subject_id.in_(names))
+        .subquery())
+    officer_rows = (db.query(AuditEvent)
+        .join(ranked_officer, AuditEvent.id == ranked_officer.c.event_id)
+        .filter(ranked_officer.c.position == 1).all())
+    officer_decisions = {
+        int(row.subject_id.split(":")[-1]): (row, audit_payload(row))
+        for row in officer_rows
+    }
+
     results = {}
     for sid in scoped:
         assessment = assessments.get(sid)
@@ -110,12 +132,27 @@ def _classified_batch(db, officer, campaign_id, links):
                 label["relevance"]=effective
                 label["effective_sentiment"]=qa["effective_sentiment"]
                 label["sentiment_basis"]=qa["sentiment_basis"]
-        attention = attention_reasons(label, state, sources[sid], assessment, campaign_id)
+        officer_event, officer_payload = officer_decisions.get(sid, (None, {}))
+        officer_decision = officer_payload.get("decision") if isinstance(officer_payload, dict) else None
+        officer_decision_current = bool(
+            officer_event is not None
+            and assessment is not None
+            and officer_payload.get("assessment_id") == assessment.id
+            and officer_payload.get("source_integrity_digest") == state.get("source_integrity_digest")
+            and officer_payload.get("canonical_ai_assessment_preserved") is True
+        )
+        attention = attention_reasons(
+            label, state, sources[sid], assessment, campaign_id,
+            officer_decision=officer_decision,
+            officer_decision_current=officer_decision_current,
+        )
         # Source digest is supplied only when opening evidence details;
         # the queue needs only review status, not an integrity token.
         state.pop("source_integrity_digest", None)
         results[sid] = {
             **state,
+            "officer_decision": officer_decision,
+            "officer_decision_current": officer_decision_current,
             "relevance_basis": qa["relevance_basis"] if qa is not None else saved_relevance_basis(assessment),
             "campaign_id": str(campaign_id),
             "result_id": str(sid),

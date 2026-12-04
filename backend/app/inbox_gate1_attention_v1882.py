@@ -73,7 +73,9 @@ def attention_reasons(label, state, source, assessment, campaign_id,
         ):
             add("OFFICER_DECISION_PENDING", "Officer decision requires more information")
             return reasons
-        # RELEVANT + POTENTIAL_VIOLATION remains a priority operational item.
+        if decision_relevance == "RELEVANT" and decision_violation == "POTENTIAL_VIOLATION":
+            add("POTENTIAL_VIOLATION_OPERATIONAL", "Potential violation requires operational follow-up")
+            # Continue checking independent evidence-quality exceptions.
 
     if action == "VERIFY_UNASSESSED":
         add("UNASSESSED", "AI election relevance assessment is not yet available")

@@ -1115,7 +1115,7 @@ export default function InboxHumanReview(){
         {detail&&<div className="space-y-3">
           {!realQaSelected&&<Gate1OperationalRelevance campaignId={campaignId} detail={detail} onSaved={onWorkbenchSaved}/>}
           {realQaSelected&&detail.qa_audit_only?
-            <Gate1OfficerValuesV1880 campaignId={campaignId} detail={detail} labelHistory={history} historyBusy={historyBusy} onLoadHistory={openHistory}
+            <Gate1OfficerValuesV1880 campaignId={campaignId} detail={detail}
               onNext={nextReviewSource} onSaved={onWorkbenchSaved} onPendingChange={updatePendingCorrections}/>:
             <div className="intel-card p-3 space-y-3">
               <h3 className="font-semibold text-sm">{T('Intelligence Values','Nilai Intelijen')}</h3>

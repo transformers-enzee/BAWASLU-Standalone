@@ -229,9 +229,9 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     from .knowledge import orchestrator as knowledge_orchestrator
     q=cfg["question"]
     from .knowledge.chat import maybe_answer
+    private=maybe_answer(db,user,grant,cfg,body,skip_generic=bool(cfg["reference_turn_id"] or REWRITE.search(q) or APPLY.search(q) or ATTACHMENT_ONLY.search(q)))
+    if private is not None:return private
     if knowledge_enabled():
-        private=maybe_answer(db,user,grant,cfg,body,skip_generic=bool(cfg["reference_turn_id"] or REWRITE.search(q) or APPLY.search(q) or ATTACHMENT_ONLY.search(q)))
-        if private is not None:return private
         if knowledge_orchestrator.INTERNAL_HINT.search(q) and not knowledge_orchestrator.CONCEPTUAL.search(q) and cfg["source_mode"]=="WEB_ONLY" and not cfg["reference_turn_id"]:
             raise HTTPException(422,"Select Web + SmartRadar or SmartRadar only for authorized operational intelligence. No private operational query was sent to public research.")
     cfg["evidence_intent"]=web.evidence_intent(cfg["question"])

@@ -339,7 +339,7 @@ function SharedReadOnly({token}){
 }
 
 
-function PrivateKnowledgeAnswer({item,onFollowUp,onPublicFallback}){
+function PrivateKnowledgeAnswer({item,onFollowUp}){
  const r=item.private_knowledge||{},labels={WEB:'World Wide Web',DOCUMENTS:'Knowledge Depository',INTERNAL:'BAWASLU Internal Data',COMPARISON:'Cross-source comparison'};
  const id=s=>'dania-private-'+item.turn_id+'-'+s;
  return <article data-testid="dania-private-answer" className="dania-response space-y-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
@@ -350,7 +350,6 @@ function PrivateKnowledgeAnswer({item,onFollowUp,onPublicFallback}){
   {!!r.sources?.length&&<details open className="rounded-lg border p-3"><summary className="font-semibold">Sources and evidence</summary>{r.sources.map(s=><details key={s.id} id={id(s.id)} className="my-2 rounded border p-2 text-xs"><summary>[{s.id}] {s.filename||s.title} · {s.locator}</summary><p>{s.publisher} {s.version?' · Version '+s.version:''}</p><p className="whitespace-pre-wrap">{s.excerpt}</p>{s.group==='WEB'&&/^https?:\/\//i.test(s.url||'')&&<a className="text-blue-800 underline" href={s.url} target="_blank" rel="noopener noreferrer">Open original source</a>}</details>)}</details>}
   <p className="text-xs text-slate-600">Document-based answers are not saved or shared in ordinary chat history. Ask a follow-up with the document reference to revalidate access.</p>
   <button type="button" className="intel-ghost text-xs" onClick={onFollowUp}>Ask a follow-up</button>
-  {r.public_fallback_available&&<button type="button" className="intel-ghost text-xs" onClick={onPublicFallback}>Research worldwide instead</button>}
  </article>;
 }
 
@@ -712,7 +711,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
   {!messages.length&&<WelcomeScreen disabled={busy||processing} onChoose={q=>{setQuestion(q);composerInput.current?.focus()}}/>}
   <div className="space-y-4">{messages.map((m,i)=>m.role==='user'?
    <div key={i} ref={i===messages.length-1?lastUserRef:null} className="ml-auto max-w-[88%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-[#e9eff5] px-4 py-3 text-sm text-slate-900">{m.text}</div>:
-   m.data.private_knowledge?<PrivateKnowledgeAnswer key={conversationId+':private:'+i} item={m.data} onFollowUp={()=>{setQuestion((messages[i-1]?.text||'')+'\nFollow-up: ');setRefTurn(null);composerInput.current?.focus()}} onPublicFallback={()=>{setQuestion(messages[i-1]?.text||'');setPublicTopicOpen(true);setPublicTopic('');setPublicConfirmed(false);setRefTurn(null);composerInput.current?.focus()}}/>:
+   m.data.private_knowledge?<PrivateKnowledgeAnswer key={conversationId+':private:'+i} item={m.data} onFollowUp={()=>{setQuestion((messages[i-1]?.text||'')+'\nFollow-up: ');setRefTurn(null);composerInput.current?.focus()}}/>:
    <Response key={conversationId+":"+i+":"+(m.data.turn_id||i)} item={m.data} conversationId={conversationId}
     sourceMode={m.data.source_mode||sourceMode} activeSourceMode={sourceMode} savedChatId={currentSavedId} actionsDisabled={busy||processing} onFollowUp={followup}
     onShare={id=>setShareDialog({scope:'ANSWER',turnId:id})}

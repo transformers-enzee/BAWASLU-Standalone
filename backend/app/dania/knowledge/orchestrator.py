@@ -121,10 +121,11 @@ AUDIT_SYSTEM=("Independently check every factual assertion and comparison agains
  "version applicability or cross-verification is unsupported or misrepresented. Reject fabricated citations or treating allegations as facts. "
  "Check whether limitations disclose missing source groups and bounded coverage. A deliberately scoped partial answer is valid when it does not claim to resolve the unavailable parts. Check the answer language against the original user question, including explicit language requests. Return supported true only if all findings are supported and the language is appropriate.")
 
-def validate_answer(raw,sources):
+def validate_answer(raw,sources,allow_empty=False):
     if not isinstance(raw,dict) or not isinstance(raw.get("findings"),list) or not isinstance(raw.get("limitations"),list):return None
     byid={s["id"]:s for s in sources};out=[]
-    if not 1<=len(raw["findings"])<=14:return None
+    if not (0 if allow_empty else 1)<=len(raw["findings"])<=14:return None
+    if not raw["findings"] and not raw["limitations"]:return None
     for f in raw["findings"]:
         if not isinstance(f,dict) or f.get("group") not in ("WEB","DOCUMENTS","INTERNAL","COMPARISON"):return None
         txt=f.get("text")
@@ -203,7 +204,7 @@ def synthesize(packet,sources,call,credentials,max_attempts=2):
             "findings with exact supporting quotes. Omit unsupported claims and "
             "explicitly identify unanswered parts. Do not relax evidence requirements."))
         raw=call(ANSWER_SYSTEM,request,ANSWER_SCHEMA,"dania_unified_answer",credentials)
-        validated=validate_answer(raw,sources)
+        validated=validate_answer(raw,sources,allow_empty=bool(packet.get("explicit_document_request")))
         if validated is None:
             failure="citation validation" if raw is not None else "answer model availability"
             continue
@@ -399,6 +400,9 @@ def answer(db,user,grant,body,params,ensure_schema,call=None):
     if missing:
         warnings.append("Selected source groups without eligible evidence: "+", ".join(missing)+". Findings are partial; no comparison with those groups is possible.")
     packet={"question":q,"source_status":statuses,"historical":historical,"sources":bounded,"limitations":warnings}
+    if ids and body.get("explicit_document_request") is True:
+        packet["explicit_document_request"]=True
+        packet["answer_scope"]="Answer from the selected document versions only, plus explicitly selected external evidence if present. If the requested information is not supported by the selected document passages, state that it was not found in the retrieved document evidence; do not substitute unrelated facts. Return zero findings with a clear limitation if nothing answers the question. Distinguish partial coverage from confirmed absence."
     if missing:
         packet["available_groups"]=sorted(available)
         packet["answer_scope"]="Answer only the supported part; explicitly acknowledge unavailable groups. Do not generate findings about them."
@@ -420,6 +424,8 @@ def answer(db,user,grant,body,params,ensure_schema,call=None):
     if validated is None:
         return release(dict(envelope,status="EVIDENCE_ONLY",limitations=warnings+[
             "Synthesis did not pass "+failure+" and bounded recovery returned no independently supported findings; no unverified findings returned."]))
+    if not validated["findings"] and packet.get("explicit_document_request"):
+        return release(dict(envelope,status="NO_EVIDENCE",limitations=warnings+["The requested information was not found in the retrieved document evidence. No unsupported answer was substituted."]+validated["limitations"]))
     if repaired:warnings.append("Answer revised once and passed independent support verification.")
     if recovered:
         warnings.append("Public findings recovered using server-assigned evidence passages and independent finding-level verification.")

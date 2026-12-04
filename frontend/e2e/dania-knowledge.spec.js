@@ -50,5 +50,5 @@ test('review approval remains available without separate Knowledge Assistant',as
  await expect(page.getByText('APPROVED · AI processing allowed')).toBeVisible();
  await expect(page.getByRole('button',{name:/BAWASLU Knowledge Assistant/})).toHaveCount(0);
  await expect(page.getByText('Filename: synthetic.pdf')).toBeVisible();
- await expect(page.getByText(/mention its filename in General Assistant/)).toBeVisible();
+ await expect(page.getByText(/mention its filename, exact title, document ID or reference number in General Assistant/)).toBeVisible();
 });

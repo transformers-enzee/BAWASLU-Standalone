@@ -109,7 +109,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     eng,client,store=pg
     def auth(who):return {"Authorization":"Bearer synthetic-"+who}
     base="/api/dania-knowledge"
-    fields={"title":"Synthetic West regulation","issuer":"Synthetic office","version_label":"v1","document_type":"REGULATION"}
+    fields={"title":"Synthetic West regulation","issuer":"Synthetic office","version_label":"v1","document_type":"REGULATION","document_number":"KD-QA-014"}
     def upload(who):return client.post(base+"/upload",headers=auth(who),data=fields,files={"file":("test.pdf",pdf(),"application/pdf")})
     with eng.connect() as conn:
         for table in api.TABLES:
@@ -145,7 +145,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert client.get(base+"/versions/"+vid+"/download",headers=auth("west")).content==result.content
     versions=[vid]
     for name,raw in sample_files():
-        created=client.post(base+"/upload",headers=auth("west"),data=fields,files={"file":(name,raw,"application/octet-stream")})
+        created=client.post(base+"/upload",headers=auth("west"),data={**fields,"title":"Synthetic sample "+name,"document_number":""},files={"file":(name,raw,"application/octet-stream")})
         assert created.status_code==201,created.text
         data=created.json();assert data["storage_backend"]=="PRIVATE_BUCKET" and not data["ai_processing_allowed"]
         v=data["version_id"];versions.append(v)
@@ -195,6 +195,9 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     routed=client.post("/api/dania-ai/chat",headers=auth("west"),json={"question":"Summarize approved documents","sourceMode":"WEB_ONLY"})
     assert routed.status_code==200 and routed.json()["private_knowledge"]["status"]=="NO_EVIDENCE"
     assert not model_calls and not web_calls
+    pending=client.post("/api/dania-ai/chat",headers=auth("west"),json={"question":"Summarize document ID "+record["id"],"sourceMode":"WEB_ONLY"})
+    assert pending.status_code==200 and pending.json()["private_knowledge"]["sources"]==[]
+    assert not model_calls and not web_calls
     assert ask("west","summarize",version_ids=[vid]).status_code==403
     partial=ask("west","Compare pending institutional documents with public practices",mode="WEB_DOCUMENTS",
         public_query="General public monitoring practices",public_query_confirmed=True)
@@ -231,19 +234,52 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert direct.json()["save_status"]=="PRIVATE_SESSION_ONLY"
     assert direct.json()["private_knowledge"]["sources"][0]["version_id"]==vid
     assert direct.json()["private_knowledge"]["sources"][0]["filename"]=="test.pdf"
+    for reference in ("Synthetic West regulation",record["id"],vid,"KD-QA-014"):
+        selected=normal_chat("west","Summarize "+reference)
+        assert selected.status_code==200,selected.text
+        assert {s["version_id"] for s in selected.json()["private_knowledge"]["sources"]}=={vid}
     denied=normal_chat("westreader","Summarize test.pdf")
     assert denied.status_code==200 and denied.json()["private_knowledge"]["sources"]==[]
     assert normal_chat("west","Summarize absent.pdf").json()["private_knowledge"]["sources"]==[]
+    for reference in (record["id"],"KD-QA-014",'document titled "Synthetic West regulation"'):
+        refused=normal_chat("westreader","Summarize "+reference)
+        assert refused.status_code==200 and refused.json()["private_knowledge"]["sources"]==[]
+    assert not web_calls
+    def missing_model(system,packet,schema,name,credentials):
+        if name=="dania_unified_answer":return {"findings":[],"limitations":["The requested payroll figure was not found in the retrieved document passages."]}
+        return synthetic_model(system,packet,schema,name,credentials)
+    monkeypatch.setattr(orchestrator,"_call",missing_model)
+    missing=normal_chat("west","What is the payroll figure in test.pdf?").json()["private_knowledge"]
+    assert missing["status"]=="NO_EVIDENCE" and not missing["findings"]
+    assert any("not found" in warning for warning in missing["limitations"])
+    assert not web_calls
+    monkeypatch.setattr(orchestrator,"_call",synthetic_model)
     mixed=normal_chat("west","Compare test.pdf with international practices")
     assert mixed.status_code==409 and mixed.json()["detail"]["code"]=="DANIA_PUBLIC_QUERY_REQUIRED"
     fallback=normal_chat("westreader","Summarize test.pdf",publicQuery="General election monitoring practices",publicQueryConfirmed=True)
     assert fallback.status_code==200,fallback.text
-    assert {s["group"] for s in fallback.json()["private_knowledge"]["sources"]}=={"WEB"}
-    assert web_calls[-1]=="General election monitoring practices"
+    assert fallback.json()["private_knowledge"]["sources"]==[] and not web_calls
+    assert normal_chat("west","Summarize test.pdf",publicQuery="General election monitoring practices",publicQueryConfirmed=True).json()["private_knowledge"]["selected_sources"]==["DOCUMENTS"]
+    assert not web_calls
     combined_chat=normal_chat("west","Compare test.pdf with international practices",publicQuery="General election monitoring practices",publicQueryConfirmed=True)
     assert combined_chat.status_code==200,combined_chat.text
     assert {s["group"] for s in combined_chat.json()["private_knowledge"]["sources"]}=={"WEB","DOCUMENTS"}
     assert client.get("/api/dania-ai/saved",headers=auth("west")).json()["saved_chats"]==[]
+    # Ordinary questions use the existing public chat engine without retrieving
+    # any Knowledge Depository chunks or injecting its metadata into context.
+    from app.dania import engine as normal_engine
+    original_retrieve=governance.retrieve
+    original_web=orchestrator.web.research
+    def unexpected_retrieve(*args,**kwargs):pytest.fail("Default public research attempted private retrieval")
+    with monkeypatch.context() as m:
+        m.setattr(governance,"retrieve",unexpected_retrieve)
+        m.setattr(orchestrator.web,"research",lambda q,*args:(web_calls.append(q) or {"status":"READ_SOURCES_AVAILABLE","sources":[],"attempts":[],"as_of":None}))
+        m.setattr(normal_engine,"generate",lambda cfg,history,sources,*args:({"body":"Public-only fixture answer","title":"Public research"},"COMPLETE"))
+        ordinary=normal_chat("west","What is climate change?")
+        assert ordinary.status_code==200,ordinary.text
+        assert "private_knowledge" not in ordinary.json()
+        assert web_calls[-1]=="What is climate change?"
+        assert "Synthetic West regulation" not in ordinary.text and record["id"] not in ordinary.text
     web_calls.clear();model_calls.clear()
     reply=ask("west","uniquekeyword")
     assert reply.status_code==200,reply.text

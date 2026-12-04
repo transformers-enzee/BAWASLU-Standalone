@@ -167,6 +167,72 @@ def _classified_batch(db, officer, campaign_id, links):
     return results
 
 
+def _officer_decision_status(entry):
+    """Single canonical status mapping used by campaign-wide counts and UI."""
+    decision = entry.get("officer_decision") if entry.get("officer_decision_current") else None
+    if entry.get("officer_decision") and not entry.get("officer_decision_current"):
+        return "pending"
+    if not decision:
+        return "unreviewed"
+    relevance = str(decision.get("election_relevance") or "").upper()
+    violation = str(decision.get("violation_assessment") or "").upper()
+    if relevance == "NOT_RELEVANT":
+        return "completed_not_relevant"
+    if relevance in ("UNCERTAIN", "INSUFFICIENT_INFORMATION") or (
+        relevance == "RELEVANT" and violation == "INSUFFICIENT_INFORMATION"
+    ):
+        return "pending"
+    if relevance == "RELEVANT" and violation == "NON_VIOLATION":
+        return "completed_non_violation"
+    if relevance == "RELEVANT" and violation == "POTENTIAL_VIOLATION":
+        return "completed_violation" if entry.get("information_review_status") == "OFFICER_VERIFIED" else "pending"
+    return "pending"
+
+
+def campaign_decision_status_counts(db, officer, campaign_id, category="all", review_status="all"):
+    """Count all authorized ordinary campaign evidence, independent of UI pagination."""
+    if category not in CATEGORIES:
+        raise HTTPException(422, "Unsupported review category")
+    if review_status not in STATUS_FILTERS:
+        raise HTTPException(422, "Unsupported information QA status")
+    counts = Counter()
+    position = None
+    while True:
+        query = db.query(CampaignEvidence).filter(
+            CampaignEvidence.campaign_id == campaign_id,
+            CampaignEvidence.match_method != "WATCHLIST_ACCOUNT"
+        )
+        if position is not None:
+            query = query.filter(CampaignEvidence.id < position)
+        links = query.order_by(CampaignEvidence.id.desc()).limit(FETCH_BATCH).all()
+        if not links:
+            break
+        position = links[-1].id
+        classified = _classified_batch(db, officer, campaign_id, links)
+        for link in links:
+            entry = classified.get(link.result_id)
+            if entry is None:
+                continue
+            if category != "all" and entry["action"] not in CATEGORY_ACTIONS[category]:
+                continue
+            if not review_status_matches(entry, review_status):
+                continue
+            counts[_officer_decision_status(entry)] += 1
+            counts["all"] += 1
+        if len(links) < FETCH_BATCH:
+            break
+    return {
+        "all": counts.get("all", 0),
+        "unreviewed": counts.get("unreviewed", 0),
+        "completed_non_violation": counts.get("completed_non_violation", 0),
+        "completed_violation": counts.get("completed_violation", 0),
+        "completed_not_relevant": counts.get("completed_not_relevant", 0),
+        "pending": counts.get("pending", 0),
+        "scope": "all_authorized_ordinary_campaign_evidence",
+        "is_population_total": True,
+    }
+
+
 def paginated_review_queue(db, officer, campaign_id, page_size=DEFAULT_PAGE_SIZE,
                            cursor=None, category="all", review_status="all", focus="all"):
     """Keyset pagination through ALL ordinary campaign links, not latest 120.

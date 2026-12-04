@@ -51,7 +51,7 @@ assert.ok(inbox.includes('data-testid="gate1-officer-jurisdiction"'), 'Jurisdict
 assert.ok(inbox.includes('data-testid="gate1-officer-jurisdiction-panel"'), 'Jurisdiction must open in a separate panel');
 assert.ok(inbox.includes("officerViolation==='POTENTIAL_VIOLATION'"), 'Jurisdiction panel must only appear for Relevant + Potential Violation');
 assert.ok(inbox.includes("saveFullReview(campaignId,detail.result_id,{"), 'Jurisdiction panel must save through the audited full-review API');
-assert.ok(inbox.includes("country.trim()&&jurisdictionRecord?.value?.province?.trim()"), 'Country and Province must both be required for Completed');
+assert.ok(inbox.includes("Boolean(jurisdictionRecord?.value?.country?.trim()&&jurisdictionRecord?.value?.province?.trim())"), 'Country and Province must both be required for Completed');
 assert.ok(inbox.includes("Pending — Jurisdiction Incomplete"), 'Missing Country or Province must produce Pending status');
 assert.ok(inbox.includes("Save Jurisdiction"), 'Jurisdiction panel must have its own save action');
 for(const marker of [

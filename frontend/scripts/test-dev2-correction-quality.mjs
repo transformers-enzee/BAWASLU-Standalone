@@ -58,6 +58,9 @@ assert.ok(inbox.includes('gate1-officer-correction-basis'), 'Potential Violation
 assert.ok(inbox.includes("correction_basis:officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'?correctionBasis:''"), 'Correction basis must be submitted with the officer decision');
 assert.ok(inbox.includes("Additional Information (optional)"), 'Decision rationale must be replaced by optional Additional Information');
 assert.ok(inbox.includes('data-testid="gate1-officer-additional-information"'), 'Optional additional information field missing');
+const decisionOrder=['gate1-officer-election-relevance','gate1-officer-violation-assessment','gate1-officer-correction-basis','gate1-officer-jurisdiction','gate1-officer-involved-parties','gate1-officer-additional-information'].map(marker=>inbox.indexOf(marker));
+assert.ok(decisionOrder.every(index=>index>=0), 'All Officer Decision sections must be present');
+assert.ok(decisionOrder.every((index,i)=>i===0||decisionOrder[i-1]<index), 'Officer Decision order must be Relevance, Violation, Correction Basis, Jurisdiction, Involved Parties, Additional Information');
 assert.ok(!inbox.includes("Decision rationale (required"), 'Mandatory decision rationale must be replaced by optional additional information');
 assert.ok(inbox.includes("!jurisdictionComplete||!involvedPartiesComplete"), 'Completed requires jurisdiction and at least one involved party');
 assert.ok(inbox.includes("Completed — Ready for Command Centre"), 'Completed decisions must be identified as ready for Command Centre');

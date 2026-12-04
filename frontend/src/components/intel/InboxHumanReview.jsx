@@ -90,6 +90,7 @@ export default function InboxHumanReview(){
   const focus='all';
   const [queueSearch,setQueueSearch]=useState('');
   const [queueSort,setQueueSort]=useState('newest');
+  const [decisionFilter,setDecisionFilter]=useState('all');
   const currentCampaign=useRef(initialCampaign);
   const currentSelectedId=useRef(initialSource);
   const currentCategory=useRef('all');
@@ -542,12 +543,40 @@ export default function InboxHumanReview(){
   const counts=loaded.reduce((acc,item)=>({...acc,[item.category]:(acc[item.category]||0)+1}),{});
   const statusCounts=loaded.reduce((acc,item)=>({...acc,[item.information_review_status||'NEEDS_REVIEW']:(acc[item.information_review_status||'NEEDS_REVIEW']||0)+1}),{});
   const selectedQueueItem=loaded.find(item=>String(item.result_id)===String(selectedId));
+  const decisionStatusFor=item=>{
+    const decision=item?.officer_decision_current?item.officer_decision:null;
+    if(!decision)return 'unreviewed';
+    const relevance=String(decision.election_relevance||'').toUpperCase();
+    const violation=String(decision.violation_assessment||'').toUpperCase();
+    if(relevance==='NOT_RELEVANT')return 'completed_not_relevant';
+    if(relevance==='UNCERTAIN'||relevance==='INSUFFICIENT_INFORMATION'||
+       (relevance==='RELEVANT'&&violation==='INSUFFICIENT_INFORMATION'))return 'pending';
+    if(relevance==='RELEVANT'&&violation==='NON_VIOLATION')return 'completed_non_violation';
+    if(relevance==='RELEVANT'&&violation==='POTENTIAL_VIOLATION'){
+      return item.information_review_status==='OFFICER_VERIFIED'?'completed_violation':'pending';
+    }
+    return 'pending';
+  };
+  const decisionStatusMeta={
+    unreviewed:{label:T('Unreviewed','Belum Ditinjau'),tone:'bg-slate-100 text-slate-700'},
+    completed_non_violation:{label:T('Completed — Non-Violation','Selesai — Bukan Pelanggaran'),tone:'bg-emerald-100 text-emerald-900'},
+    completed_violation:{label:T('Completed — Violation','Selesai — Pelanggaran'),tone:'bg-emerald-100 text-emerald-900'},
+    completed_not_relevant:{label:T('Completed — Not Relevant','Selesai — Tidak Relevan'),tone:'bg-slate-100 text-slate-700'},
+    pending:{label:T('Pending','Tertunda'),tone:'bg-amber-100 text-amber-900'}
+  };
+  const decisionStatusOrder={unreviewed:0,completed_non_violation:1,completed_violation:2,completed_not_relevant:3,pending:4};
+  const decisionStatusCounts=loaded.reduce((acc,item)=>{
+    const status=decisionStatusFor(item);acc[status]=(acc[status]||0)+1;return acc;
+  },{});
   const queueItems=loaded.filter(item=>{
+    if(decisionFilter!=='all'&&decisionStatusFor(item)!==decisionFilter)return false;
     const q=queueSearch.trim().toLowerCase();
     if(!q)return true;
     return [item.result_id,item.platform,item.author_name,item.text_preview,item.action,item.relevance,
       ...(item.attention_reasons||[]).map(reason=>reason.label)].join(' ').toLowerCase().includes(q);
   }).sort((a,b)=>{
+    const statusDelta=decisionStatusOrder[decisionStatusFor(a)]-decisionStatusOrder[decisionStatusFor(b)];
+    if(statusDelta)return statusDelta;
     const ad=Date.parse(a.published_at||'')||Number(a.result_id)||0;
     const bd=Date.parse(b.published_at||'')||Number(b.result_id)||0;
     return queueSort==='newest'?bd-ad:ad-bd;
@@ -635,8 +664,15 @@ export default function InboxHumanReview(){
     <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(310px,.78fr)_minmax(0,1.55fr)]">
       <section className="intel-card flex min-h-[560px] min-w-0 flex-col gap-3 p-3" aria-label="Human Review source queue">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="font-bold text-base">{T('Review Queue','Antrean Tinjauan')} ({queueItems.length})</h3>
+          <h3 className="font-bold text-base">{T('Review Queue','Antrean Tinjauan')}</h3>
           <span className="text-[10px] text-slate-500">{T('Loaded page','Halaman dimuat')}</span>
+        </div>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={T('Officer decision status filter','Filter status keputusan petugas')} data-testid="gate1-decision-status-filters">
+          {[['all',T('All','Semua'),loaded.length],['unreviewed',T('Unreviewed','Belum Ditinjau'),decisionStatusCounts.unreviewed||0],['completed_non_violation',T('Completed — Non-Violation','Selesai — Bukan Pelanggaran'),decisionStatusCounts.completed_non_violation||0],['completed_violation',T('Completed — Violation','Selesai — Pelanggaran'),decisionStatusCounts.completed_violation||0],['completed_not_relevant',T('Completed — Not Relevant','Selesai — Tidak Relevan'),decisionStatusCounts.completed_not_relevant||0],['pending',T('Pending','Tertunda'),decisionStatusCounts.pending||0]].map(([value,label,count])=>
+            <button key={value} type="button" aria-pressed={decisionFilter===value} onClick={()=>setDecisionFilter(value)}
+              className={'rounded-md border px-2.5 py-1.5 text-[11px] font-semibold '+(decisionFilter===value?'border-[#801b24] bg-[#fff4f2] text-[#801b24]':'border-slate-200 bg-white text-slate-600')}>
+              {label} <span className="opacity-70">({count})</span>
+            </button>)}
         </div>
         <div className="flex items-center gap-2">
           <label className="relative min-w-0 flex-1">
@@ -712,7 +748,9 @@ export default function InboxHumanReview(){
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-bold text-slate-900">#{item.result_id}</span>
-
+                <span className={'rounded-full px-2 py-0.5 text-[10px] font-semibold '+decisionStatusMeta[decisionStatusFor(item)].tone}>
+                  {decisionStatusMeta[decisionStatusFor(item)].label}
+                </span>
               </div>
               <span className="rounded-md bg-slate-50 px-2 py-1 text-[10px] font-medium text-slate-700">{item.platform||'Social'}</span>
             </div>

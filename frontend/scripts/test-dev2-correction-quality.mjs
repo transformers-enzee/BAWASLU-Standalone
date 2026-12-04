@@ -62,7 +62,13 @@ assert.ok(!inbox.includes("Decision rationale (required"), 'Mandatory decision r
 assert.ok(inbox.includes("!jurisdictionComplete||!involvedPartiesComplete"), 'Completed requires jurisdiction and at least one involved party');
 assert.ok(inbox.includes('gate1-officer-involved-parties'), 'Involved Parties summary must be part of Officer Decision');
 assert.ok(inbox.includes('gate1-officer-involved-parties-panel'), 'Involved Parties must open in a separate panel');
+assert.ok(inbox.includes("T('Clear Involved Parties','Hapus Pihak Terkait')"), 'Officer must be able to clear AI-suggested parties');
+assert.ok(inbox.includes("value:JSON.stringify(rows)"), 'Empty party lists must be persisted as explicit cleared values');
 assert.ok(inbox.includes('async function saveInvolvedParties()'), 'Involved Parties must save independently');
+assert.ok(inbox.includes("involvedPartiesRecord?.hasSaved&&Object.values(involvedPartiesRecord?.value||{})"), 'Involved Parties completion must depend only on persisted party values');
+assert.ok(!inbox.includes("involvedPartiesRecord?.hasSaved||Object.values(involvedPartiesDraft)"), 'Unsaved draft entries must not mark review Completed');
+assert.ok(inbox.includes("const hasSavedParty=Object.values(savedParties).some"), 'Completion must be recalculated from the saved party values after each save');
+
 assert.ok(inbox.includes('!jurisdictionComplete||!involvedPartiesComplete'), 'Completed requires jurisdiction and at least one involved party');
 
 assert.ok(inbox.includes("!Object.values(jurisdictionDraft).some(value=>String(value||'').trim())"), 'Jurisdiction may be saved partially; do not require Country and Province to save');

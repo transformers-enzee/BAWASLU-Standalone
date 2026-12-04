@@ -37,6 +37,20 @@ def audit_payload(event):
     return result if isinstance(result, dict) else {}
 
 
+def officer_decision_is_current(payload, source):
+    """A human decision stays current while its original source is unchanged.
+
+    AI assessments are advisory and may complete or change after an officer
+    decision. Only a changed source trace or missing preservation marker makes
+    the saved human decision stale.
+    """
+    return bool(
+        isinstance(payload, dict)
+        and payload.get("source_integrity_digest") == source_integrity_digest(source)
+        and payload.get("canonical_ai_assessment_preserved") is True
+    )
+
+
 def review_projection(event, assessment, sentiment, source):
     """Review becomes stale after a changed assessment, correction or source.
 

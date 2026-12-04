@@ -307,8 +307,8 @@ export default function InboxHumanReview(){
       const result=await base44.inboxHumanReview.saveOfficerDecision(campaignId,detail.result_id,{
         election_relevance:officerRelevance,
         violation_assessment:officerRelevance==='RELEVANT'?officerViolation:null,
-        relevance_rationale:relevanceRationale.trim(),
-        violation_rationale:officerRelevance==='RELEVANT'?violationRationale.trim():'',
+        relevance_rationale:'',
+        violation_rationale:'',
         correction_basis:officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'?correctionBasis:'',
         additional_information:additionalInformation.trim(),
         expected_decision_revision:officerDecision?.decision_revision||0,
@@ -829,10 +829,7 @@ export default function InboxHumanReview(){
                 <option value="UNCERTAIN">{T('Uncertain','Belum Pasti')}</option>
                 <option value="INSUFFICIENT_INFORMATION">{T('Insufficient Information','Informasi Tidak Cukup')}</option>
               </select>
-              {['NOT_RELEVANT','UNCERTAIN','INSUFFICIENT_INFORMATION'].includes(officerRelevance)&&
-                <label className="block text-xs font-semibold">{T('Decision rationale (required, at least 10 characters)','Alasan keputusan (wajib, minimal 10 karakter)')}
-                  <textarea className="intel-input mt-1 w-full" rows={2} maxLength={1500} value={relevanceRationale} onChange={e=>setRelevanceRationale(e.target.value)} placeholder={T('Explain why relevance cannot be confirmed or why the case is outside election scope…','Jelaskan mengapa relevansi belum dapat dipastikan atau kasus berada di luar lingkup pemilu…')}/>
-                </label>}
+
             </fieldset>
             {officerRelevance==='RELEVANT'&&<fieldset className="space-y-2 border-t border-slate-100 pt-3">
               <legend className="text-xs font-semibold text-slate-800">{T('2. Does this case indicate a potential electoral violation?','2. Apakah kasus ini menunjukkan indikasi potensi pelanggaran pemilu?')}</legend>
@@ -849,14 +846,14 @@ export default function InboxHumanReview(){
                   {correctionBasisOptions.map(([value,label])=><option key={value} value={value}>{label}</option>)}
                 </select>
               </label>}
-              {['POTENTIAL_VIOLATION','INSUFFICIENT_INFORMATION'].includes(officerViolation)&&
-                <label className="block text-xs font-semibold">{T('Additional Information (optional)','Informasi Tambahan (opsional)')}
-                  <textarea className="intel-input mt-1 w-full" rows={2} maxLength={1500} value={additionalInformation} onChange={e=>{setAdditionalInformation(e.target.value);setViolationRationale(e.target.value)}} placeholder={T('Add any context or explanation that may help future reviewers…','Tambahkan konteks atau penjelasan untuk membantu pemeriksa berikutnya…')}/>
-                </label>}
+
             </fieldset>}
+            {(officerRelevance&&(!['RELEVANT'].includes(officerRelevance)||officerViolation))&&<label className="block text-xs font-semibold border-t border-slate-100 pt-3">{T('Additional Information (optional)','Informasi Tambahan (opsional)')}
+              <textarea data-testid="gate1-officer-additional-information" className="intel-input mt-1 w-full" rows={3} maxLength={1500} value={additionalInformation} onChange={e=>setAdditionalInformation(e.target.value)} placeholder={T('Add any context, explanation or notes that may help future reviewers…','Tambahkan konteks, penjelasan, atau catatan untuk membantu pemeriksa berikutnya…')}/>
+            </label>}
             {officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'&&<section className="space-y-2 border-t border-slate-100 pt-3" data-testid="gate1-officer-jurisdiction">
               <div className="flex items-center justify-between gap-2">
-                <div><h4 className="text-xs font-semibold text-slate-800">{T('3. Incident Jurisdiction','3. Wilayah Kejadian')}</h4>
+                <div><h4 className="text-xs font-semibold text-slate-800">{T('4. Incident Jurisdiction','4. Wilayah Kejadian')}</h4>
                   <p className="text-[11px] text-slate-500">{T('Country and Province are required for a Completed review. Other location details are optional.','Negara dan Provinsi wajib diisi agar tinjauan Selesai. Detail lokasi lainnya opsional.')}</p>
                 </div>
                 {jurisdictionComplete?<span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-800">{T('Complete','Lengkap')}</span>:<span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800">{T('Incomplete','Belum lengkap')}</span>}

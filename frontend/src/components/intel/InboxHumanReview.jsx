@@ -652,7 +652,7 @@ export default function InboxHumanReview(){
     </div>
 
     <section className="intel-card p-3 space-y-3" data-testid="gate1-campaign-toolbar">
-      <div className="grid items-end gap-3 xl:grid-cols-[minmax(220px,.8fr)_minmax(0,1.2fr)]">
+      <div className="grid items-start gap-3 xl:grid-cols-[minmax(220px,.8fr)_minmax(0,1.2fr)]">
         <label className="block text-xs font-semibold">{T('Campaign','Kampanye')}
           <select aria-label="Human Review campaign" className="intel-input mt-1 w-full" value={campaignId} disabled={loading}
             onChange={e=>chooseCampaign(e.target.value)}>
@@ -661,7 +661,10 @@ export default function InboxHumanReview(){
           </select>
         </label>
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5" data-testid="gate1-review-summary">
-          <div className="mb-2 text-xs font-semibold text-slate-700">{T('Review Summary','Ringkasan Tinjauan')}</div>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-700">{T('Review Summary','Ringkasan Tinjauan')}</span>
+            <span className="text-[10px] text-slate-500">{campaigns.find(item=>String(item.id)===String(campaignId))?.name||T('Selected campaign','Kampanye terpilih')}</span>
+          </div>
           <div className="grid grid-cols-3 gap-2">
             <div>
               <div className="text-[10px] text-slate-500">{T('Total cases','Total kasus')}</div>

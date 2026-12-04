@@ -955,7 +955,7 @@ export default function InboxHumanReview(){
             {(!detail.can_review_information||!detail.can_correct_relevance)&&<p className="text-xs text-amber-800">{T('This record is currently read-only for your account or QA configuration.','Catatan ini sedang hanya-baca untuk akun atau konfigurasi QA Anda.')}</p>}
           </>}
         </section>}
-        {(!detail.qa_audit_only)&&<section className="intel-card p-4 space-y-3" data-testid="gate1-officer-audit-history">
+        {detail&&!detail.qa_audit_only&&<section className="intel-card p-4 space-y-3" data-testid="gate1-officer-audit-history">
             <div className="flex items-center justify-between gap-3">
               <div><h3 className="text-sm font-bold text-slate-900">{T('Value Changes & Audit History','Perubahan Nilai & Riwayat Audit')}</h3>
                 <p className="mt-1 text-xs text-slate-500">{T('Review previous officer decisions and recorded changes to this case. Original AI and source information remain preserved.','Lihat keputusan petugas sebelumnya dan perubahan yang tercatat pada kasus ini. Data AI dan sumber asli tetap dipertahankan.')}</p>

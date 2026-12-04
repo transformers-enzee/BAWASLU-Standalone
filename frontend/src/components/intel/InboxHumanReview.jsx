@@ -542,15 +542,12 @@ export default function InboxHumanReview(){
   const counts=loaded.reduce((acc,item)=>({...acc,[item.category]:(acc[item.category]||0)+1}),{});
   const statusCounts=loaded.reduce((acc,item)=>({...acc,[item.information_review_status||'NEEDS_REVIEW']:(acc[item.information_review_status||'NEEDS_REVIEW']||0)+1}),{});
   const selectedQueueItem=loaded.find(item=>String(item.result_id)===String(selectedId));
-  const attentionCount=loaded.filter(item=>item.requires_human_attention).length;
   const queueItems=loaded.filter(item=>{
     const q=queueSearch.trim().toLowerCase();
     if(!q)return true;
     return [item.result_id,item.platform,item.author_name,item.text_preview,item.action,item.relevance,
       ...(item.attention_reasons||[]).map(reason=>reason.label)].join(' ').toLowerCase().includes(q);
   }).sort((a,b)=>{
-    const priority=Number(Boolean(b.requires_human_attention))-Number(Boolean(a.requires_human_attention));
-    if(priority)return priority;
     const ad=Date.parse(a.published_at||'')||Number(a.result_id)||0;
     const bd=Date.parse(b.published_at||'')||Number(b.result_id)||0;
     return queueSort==='newest'?bd-ad:ad-bd;
@@ -626,19 +623,7 @@ export default function InboxHumanReview(){
             {campaigns.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5" data-testid="gate1-review-summary">
-          <span className="mr-1 text-xs font-semibold text-slate-700">{T('Review Summary','Ringkasan Tinjauan')}</span>
-          <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-900">
-            <AlertTriangle className="h-3.5 w-3.5"/>
-            {T('Needs Attention','Perlu Perhatian')} | {attentionCount}
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-md bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800">
-            <Layers3 className="h-3.5 w-3.5"/>
-            {loaded.length} {T('records','catatan')}
-          </span>
-          <span className="ml-auto text-[10px] text-slate-500">{T('Loaded page only','Halaman yang dimuat')}</span>
-        </div>
-      </div>
+    </div>
       {loading&&<p role="status" className="text-xs text-slate-500">{T('Loading authorized campaigns…','Memuat kampanye yang diizinkan…')}</p>}
       {sampleLoading&&<p role="status" className="text-xs text-slate-500">{T('Loading review queue…','Memuat antrean tinjauan…')}</p>}
       {error&&<p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
@@ -727,9 +712,7 @@ export default function InboxHumanReview(){
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-bold text-slate-900">#{item.result_id}</span>
-                {item.requires_human_attention?
-                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">{T('Needs Attention','Perlu Perhatian')}</span>:
-                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-900">{T('No Priority Exception','Tidak Ada Pengecualian Prioritas')}</span>}
+
               </div>
               <span className="rounded-md bg-slate-50 px-2 py-1 text-[10px] font-medium text-slate-700">{item.platform||'Social'}</span>
             </div>
@@ -775,9 +758,7 @@ export default function InboxHumanReview(){
               <div className="min-w-0">
                 <p className="text-[10px] text-slate-500">{T('Case','Kasus')}</p>
                 <p className="text-sm font-bold text-slate-900">#{detail.result_id}</p>
-                <span className={'mt-1 inline-block rounded-full px-2 py-1 text-[10px] font-semibold '+(selectedQueueItem?.requires_human_attention?'bg-amber-100 text-amber-900':'bg-slate-100 text-slate-700')}>
-                  {selectedQueueItem?.requires_human_attention?T('Needs Attention','Perlu Perhatian'):T('Selected record','Catatan dipilih')}
-                </span>
+
               </div>
               <div><p className="text-[10px] text-slate-500">{T('Platform','Platform')}</p><p className="mt-1 text-xs font-semibold">{detail.platform||'—'}</p></div>
               <div><p className="text-[10px] text-slate-500">{T('Publication date','Tanggal publikasi')}</p><p className="mt-1 text-xs font-semibold">{formatPublicationDate(detail.published_at)}</p></div>

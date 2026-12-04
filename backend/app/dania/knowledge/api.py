@@ -387,9 +387,14 @@ def reviewer_approve(version_id:str,identity=Depends(reviewer_access),db:Session
         if not db.execute(text("SELECT EXISTS(SELECT 1 FROM public.dania_knowledge_chunks WHERE version_id=:vid)"),{"vid":version_id}).scalar():
             raise HTTPException(422,"No indexed passages available for approval")
         # Re-read active reviewer grant before the consequential write.
-        db.expire(user)
-        reviewer_grant(db,user)
-        result=governance.review(db,dict(args,dedicated_reviewer=True),version_id,{},one_click=True)
+        db.expire_all()
+        fresh=reviewer_grant(db,user)
+        fresh_args=params(user,fresh,db)
+        for key in ("uid","nation","pc","rc","province_scope"):
+            if fresh_args[key]!=args[key]:
+                raise HTTPException(403,"Reviewer jurisdiction changed during approval")
+        fresh_args.update(review=True,private_mode=False,qa_auto=False,qa_auto_active=False,system_active=False,dedicated_reviewer=True)
+        result=governance.review(db,fresh_args,version_id,{},one_click=True)
         db.commit();return private_json(result)
     except HTTPException:
         db.rollback();raise

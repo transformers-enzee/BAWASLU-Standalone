@@ -181,6 +181,7 @@ assert.ok(unifiedQueue.includes("T('Completed — Violation','Selesai — Pelang
 assert.ok(unifiedQueue.includes("T('Completed — Not Relevant','Selesai — Tidak Relevan')"), 'Completed Not Relevant filter label exists');
 assert.ok(unifiedQueue.includes("T('Pending','Tertunda')"), 'Pending filter label exists');
 assert.ok(unifiedQueue.includes("const decisionStatusCounts=loaded.reduce((acc,item)=>"), 'Review Summary counts only the records loaded into Human Review');
+assert.ok(unifiedQueue.includes("const decisionStatusCountsAreTotals=Boolean(sample)"), 'Loaded Human Review queue controls whether its counts are displayed');
 assert.ok(unifiedQueue.includes("acc.all=(acc.all||0)+1"), 'All count is the number of loaded Human Review cases');
 assert.ok(unifiedQueue.includes("const decisionStatusFilterOptions=["), 'All filter counts are built from the same loaded Human Review cases');
 assert.ok(unifiedQueue.includes("decisionStatusFilterOptions.map(([value,label,count])=>"), 'Filter buttons consume the same counts as Review Summary');

@@ -452,7 +452,11 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert login("west").status_code==403
     assert login("westreader").status_code==403
     assert login("westreview","wrong").status_code==401
-    reviewer=rh(login("westreview")); east_reviewer=rh(login("east")); national=rh(login("national"))
+    assert login("westreview").status_code==403
+    assert login("east").status_code==403
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.access_grants SET geographic_scope='Nationwide' WHERE user_id=(SELECT id FROM public.users WHERE email='westreview@example.invalid')"))
+    reviewer=rh(login("westreview")); national=rh(login("national"))
     assert client.get(base+"/reviewer/documents",headers=auth("westreview")).status_code==401
     assert client.get(base+"/documents",headers=reviewer).status_code==401
     assert not client.get(base+"/documents",headers=auth("national")).json()["documents"]
@@ -472,13 +476,12 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         return {d["version_id"] for d in response.json()["documents"]}
     def action(headers,doc,verb="preview",method="GET"):
         return client.request(method,base+"/reviewer/documents/"+doc["version_id"]+"/"+verb,headers=headers)
-    assert westdoc["version_id"] in queue(reviewer) and eastdoc["version_id"] not in queue(reviewer)
-    assert eastdoc["version_id"] not in queue(east_reviewer) # self-review
-    assert ownreview["version_id"] not in queue(national)
-    assert {westdoc["version_id"],eastdoc["version_id"]}<=queue(national)
-    for headers,doc in ((reviewer,eastdoc),(east_reviewer,westdoc),(national,ownreview)):
-        for verb in ("preview","download","approve"):
-            assert action(headers,doc,verb,"POST" if verb=="approve" else "GET").status_code==404
+    assert {westdoc["version_id"],eastdoc["version_id"],ownreview["version_id"],restricted["version_id"]}<=queue(reviewer)
+    assert {westdoc["version_id"],eastdoc["version_id"],ownreview["version_id"],restricted["version_id"]}<=queue(national)
+    assert action(national,ownreview,"preview").status_code==200
+    assert action(national,ownreview,"approve","POST").status_code==403
+    assert action(reviewer,eastdoc,"download").status_code==200
+    assert client.get(base+"/reviewer/documents",headers=reviewer,params={"q":westdoc["id"]}).json()["documents"][0]["version_id"]==westdoc["version_id"]
     assert approve("westreview",westdoc["version_id"]).status_code==403
     assert client.get(base+"/versions/"+westdoc["version_id"]+"/download",headers=auth("westreview")).status_code==404
     assert client.get(base+"/documents",headers=auth("westreview")).json()["documents"]==[]
@@ -493,8 +496,9 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     result=action(reviewer,westdoc,"approve","POST")
     assert result.status_code==200,result.text
     approved=result.json();assert approved["ai_processing_allowed"] and approved["reviewed_by"] and approved["reviewed_at"]
-    assert westdoc["version_id"] not in queue(reviewer)
-    assert action(reviewer,westdoc,"approve","POST").status_code==404
+    assert westdoc["version_id"] in queue(reviewer)
+    assert client.get(base+"/reviewer/documents",headers=reviewer,params={"q":westdoc["id"]}).json()["documents"][0]["approval_status"]=="APPROVED"
+    assert action(reviewer,westdoc,"approve","POST").status_code==409
     for reference in ("reviewer-west.pdf","Reviewer QA west","KD-REVIEW-WEST",westdoc["id"]):
         result=normal_chat("west","Summarize "+reference)
         assert result.status_code==200,result.text
@@ -512,6 +516,25 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     with eng.begin() as conn:
         conn.execute(text("UPDATE public.access_grants SET status='Inactive' WHERE user_id=(SELECT id FROM public.users WHERE email='national@example.invalid')"))
     assert client.get(base+"/reviewer/documents",headers=national).status_code==403
+    # Additive intake tracking is independently compatible with the legacy schema.
+    migration=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612040003_dania_central_review_intake.sql"
+    with eng.connect() as conn:
+        conn.connection.driver_connection.execute(migration.read_text(),prepare=False)
+        conn.commit()
+        assert conn.execute(text("SELECT relrowsecurity FROM pg_class WHERE oid=to_regclass('public.dania_knowledge_intake')")).scalar()
+        assert not conn.execute(text("SELECT has_table_privilege('authenticated','public.dania_knowledge_intake','SELECT')")).scalar()
+    reviewer=rh(login("westreview"))
+    broken=client.post(base+"/upload",headers=auth("west"),files={"file":("failed-central.pdf",b"%PDF-invalid","application/pdf")})
+    assert broken.status_code==422
+    failed=client.get(base+"/reviewer/documents",headers=reviewer,params={"q":"failed-central.pdf"}).json()["documents"]
+    assert len(failed)==1 and failed[0]["processing_status"]=="PROCESSING FAILED" and not failed[0]["can_approve"] and failed[0]["version_id"] is None
+    assert action(reviewer,{"version_id":failed[0]["id"]},"approve","POST").status_code==404
+    linked=pending("west","linked-central.pdf",classification="PUBLIC")
+    results=client.get(base+"/reviewer/documents",headers=reviewer,params={"q":"linked-central.pdf"}).json()["documents"]
+    assert len(results)==1 and results[0]["classification"]=="PUBLIC_REFERENCE" and results[0]["version_id"]==linked["version_id"]
+    with eng.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM public.dania_knowledge_chunks WHERE version_id=:vid AND embedding IS NOT NULL"),{"vid":linked["version_id"]}).scalar()==2
+        assert conn.execute(text("SELECT status FROM public.dania_knowledge_intake WHERE version_id=:vid"),{"vid":linked["version_id"]}).scalar()=="LINKED"
     # Optional 191.8 schema still works; stale auto flags do not authorize uploads.
     migration=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612040002_dania_private_system_processing.sql"
     with eng.connect() as conn:

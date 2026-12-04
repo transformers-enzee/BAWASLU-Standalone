@@ -86,7 +86,7 @@ def qa_requested():
 def params(user,p,db=None):
     ready=approval_schema_ready(db) if db is not None else False
     active,reason=qa_approval.availability(db,ready) if db is not None and qa_requested() else (False,"")
-    system_schema=ready and db is not None and private_processing.schema_ready(db)
+    system_schema=db is not None and private_processing.schema_ready(db)
     system_active,system_reason=False,""
     return {"uid":user.id,"nation":p.get("geographic_scope")=="Nationwide",
             "pc":p.get("province_code") or "","rc":p.get("regency_city_code") or "",
@@ -132,6 +132,17 @@ def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
             "qa_auto_requested":args["qa_auto"],"approval_schema_ready":args["approval_schema_ready"],
             "private_mode":args["private_mode"],"reviewer_workflow":args["private_mode"],"system_auto_approval":args["system_active"],"system_auto_reason":args["system_reason"],"assistant_ready":orchestrator.enabled() and orchestrator.processing_allowed()}
 
+def intake_ready(db):
+    return db.execute(text("SELECT to_regclass('public.dania_knowledge_intake') IS NOT NULL")).scalar() is True
+
+def fail_intake(db,receipt,reason):
+    if not receipt:return
+    db.rollback()
+    db.execute(text("""UPDATE public.dania_knowledge_intake SET status='PROCESSING_FAILED',
+      failure_reason=:reason,updated_at=now() WHERE id=:id AND status='PROCESSING'"""),
+      {"id":receipt,"reason":reason})
+    db.commit()
+
 @router.post("/upload",status_code=201)
 def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("OTHER"),
            issuer:str=Form(""),document_number:str=Form(""),version_label:str=Form(""),
@@ -144,6 +155,11 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
     if not backend:raise HTTPException(503,"Private Knowledge original-file storage is not enabled; new uploads are paused")
     store=storage.store_for(db) if backend=="PRIVATE_BUCKET" else None
     scope,pc,rc=own_scope(p)
+    if private_mode():
+        classification={"PUBLIC":"PUBLIC_REFERENCE","CONFIDENTIAL":"RESTRICTED","OTHER":"RESTRICTED","UNSPECIFIED":"RESTRICTED","":"RESTRICTED"}.get(classification.strip().upper(),classification.strip().upper())
+        if classification not in governance.CLASSIFICATIONS:classification="RESTRICTED"
+        document_type=document_type.strip().upper() or "OTHER"
+        if document_type not in TYPES:document_type="OTHER"
     if classification not in governance.CLASSIFICATIONS:raise HTTPException(422,"Invalid document classification")
     filename=(file.filename or "").replace(chr(92),"/").split("/")[-1][:220]
     title=" ".join(title.split()) or filename;issuer=" ".join(issuer.split()) or "Unspecified (pending verification)"
@@ -155,12 +171,32 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
     raw=file.file.read(MAX_BYTES+1)
     settings=params(user,p,db)
     if settings["private_mode"] and previous_version_id:raise HTTPException(422,"Upload a new private document")
-    parsed=extract_document(filename,raw)
-    digest=hashlib.sha256(raw).hexdigest();fmt=parsed["file_format"]
-    vectors=None
-    if settings["system_schema"] and classification!="RESTRICTED":
-        vectors=[private_processing.embedding(c["text_content"]) for c in parsed["chunks"]]
-        if any(not any(v) for v in vectors):vectors=None
+    digest=hashlib.sha256(raw).hexdigest()
+    receipt=None
+    if settings["private_mode"] and intake_ready(db) and 0<len(raw)<=MAX_BYTES:
+        receipt=str(uuid.uuid4())
+        db.execute(text("""INSERT INTO public.dania_knowledge_intake
+            (id,uploaded_by,filename,title,document_type,classification,scope,issuer,document_number,content_sha256,original_bytes,status)
+            VALUES (:id,:uid,:filename,:title,:type,:classification,:scope,:issuer,:number,:digest,:raw,'PROCESSING')"""),
+            {"id":receipt,"uid":user.id,"filename":filename,"title":title,"type":document_type,"classification":classification,
+             "scope":scope,"issuer":issuer,"number":document_number,"digest":digest,"raw":raw})
+        db.commit()
+    try:
+        parsed=extract_document(filename,raw)
+        fmt=parsed["file_format"]
+        if receipt and parsed["readable_pages"]!=parsed["pages"]:
+            raise HTTPException(422,"Incomplete document extraction")
+        vectors=None
+        if settings["system_schema"] and classification!="RESTRICTED":
+            vectors=[private_processing.embedding(c["text_content"]) for c in parsed["chunks"]]
+            if any(len(v)!=128 or not any(v) for v in vectors):
+                raise HTTPException(422,"Embedding generation failed")
+    except HTTPException:
+        fail_intake(db,receipt,"Document validation, extraction or embedding failed")
+        raise
+    except Exception:
+        fail_intake(db,receipt,"Document processing failed")
+        raise HTTPException(503,"Document processing failed") from None
     # Serialize same-scope uploads for a digest; duplicate checks never disclose
     # the existence of records outside the uploader's own account.
     lock=str(user.id)+":"+scope+":"+pc+":"+rc+":"+digest
@@ -201,12 +237,17 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
         # An ambiguous network or commit error may leave an orphan. Do not
         # delete automatically: reconcile with committed DB references first.
         if store is not None:store.put(path,raw,fmt)
-        # Database originals, index, metadata and audit commit atomically.
+        # Link receipt in the same transaction as the actual indexed version.
+        if receipt:
+            db.execute(text("""UPDATE public.dania_knowledge_intake SET status='LINKED',
+               version_id=:vid,original_bytes=NULL,updated_at=now() WHERE id=:id AND status='PROCESSING'"""),
+               {"id":receipt,"vid":vid})
         db.commit()
     except HTTPException:
-        db.rollback();raise
+        db.rollback();fail_intake(db,receipt,"Upload rejected or original storage failed");raise
     except SQLAlchemyError:
-        db.rollback();raise HTTPException(503,"Document record could not be confirmed; contact administrator before retrying")
+        db.rollback();fail_intake(db,receipt,"Document record or index could not be confirmed")
+        raise HTTPException(503,"Document record could not be confirmed; contact administrator before retrying")
     return {"id":did,"version_id":vid,"review_status":"PENDING_REVIEW","ai_processing_allowed":False,
             "processing_status":"PENDING_APPROVAL","approval_method":None,"validation_results":{},
             "pages":parsed["pages"],"readable_pages":parsed["readable_pages"],"indexed_chunks":len(parsed["chunks"]),"file_format":fmt,"storage_backend":backend}
@@ -298,7 +339,7 @@ def private_json(data):
 def reviewer_grant(db,user):
     p=grant(db,user)
     if not has(p,"human_validation"):raise HTTPException(403,"Authorized Reviewer access required")
-    own_scope(p)
+    if p.get("geographic_scope")!="Nationwide":raise HTTPException(403,"Centralized Reviewer access requires Nationwide review authority")
     return p
 
 def reviewer_key(user,nonce):
@@ -326,7 +367,7 @@ def reviewer_access(identity=Depends(reviewer_session),db:Session=Depends(get_db
 
 # Existing automatic approvals remain stored but require human authorization.
 REVIEW_PENDING="(v.review_status='PENDING_REVIEW' OR (v.review_status='APPROVED' AND v.reviewed_by IS NULL))"
-REVIEW_VISIBLE=governance.GEO+" AND "+governance.REVIEW_SCOPE+" AND d.uploaded_by<>:uid AND v.uploaded_by<>:uid AND "+REVIEW_PENDING
+REVIEW_VISIBLE="(:review AND :nation)"
 
 @router.post("/reviewer/login")
 def reviewer_login(body:ReviewerCredentials,db:Session=Depends(get_db)):
@@ -347,14 +388,37 @@ def reviewer_logout(identity=Depends(reviewer_session),db:Session=Depends(get_db
     return private_json({"ok":True})
 
 @router.get("/reviewer/documents")
-def reviewer_documents(offset:int=Query(0,ge=0,le=100000),identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+def reviewer_documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),identity=Depends(reviewer_access),db:Session=Depends(get_db)):
     _,args=identity
-    rows=db.execute(text("SELECT "+metadata(args)+",v.created_at AS uploaded_at"+JOIN+" WHERE "+REVIEW_VISIBLE+
-        " ORDER BY v.created_at DESC,v.id LIMIT 51 OFFSET :offset"),dict(args,offset=offset)).mappings().all()
-    return private_json({"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50})
+    # All persisted versions, including the reviewer's own and approved/history.
+    # The global privilege is explicitly checked on every dedicated request.
+    ready=intake_ready(db)
+    query="""SELECT d.id,v.id AS version_id,d.title,v.filename,d.document_type,v.classification,d.scope,
+      d.province_code,d.regency_city_code,d.issuer,d.document_number,v.file_format,v.pages,v.readable_pages,
+      v.created_at AS uploaded_at,v.reviewed_by,v.reviewed_at,v.review_status,
+      (SELECT count(*) FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id) AS indexed_chunks,
+      CASE WHEN v.readable_pages<v.pages OR NOT EXISTS(SELECT 1 FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id)
+        THEN 'PROCESSING FAILED' ELSE 'PROCESSED' END AS processing_status,
+      CASE WHEN v.review_status='APPROVED' AND v.reviewed_by IS NOT NULL THEN 'APPROVED'
+           WHEN """+REVIEW_PENDING+""" THEN 'PENDING APPROVAL' ELSE replace(v.review_status,'_',' ') END AS approval_status,
+      (d.uploaded_by=:uid OR v.uploaded_by=:uid) AS own_upload,
+      (d.uploaded_by<>:uid AND v.uploaded_by<>:uid AND """+REVIEW_PENDING+"""
+       AND v.classification<>'RESTRICTED' AND v.readable_pages=v.pages AND EXISTS
+         (SELECT 1 FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id)) AS can_approve,
+      ''::varchar AS failure_reason
+      """+JOIN+" WHERE "+REVIEW_VISIBLE
+    if ready:
+        query+=""" UNION ALL SELECT i.id,NULL::varchar AS version_id,i.title,i.filename,i.document_type,i.classification,i.scope,
+          ''::varchar,''::varchar,i.issuer,i.document_number,''::varchar,0,0,i.created_at,NULL::integer,NULL::timestamptz,
+          NULL::varchar,0::bigint,CASE WHEN i.status='PROCESSING' THEN 'PROCESSING' ELSE 'PROCESSING FAILED' END,
+          'NOT ELIGIBLE',i.uploaded_by=:uid,false,i.failure_reason
+          FROM public.dania_knowledge_intake i WHERE :review AND :nation AND i.status<>'LINKED'"""
+    rows=db.execute(text("SELECT * FROM ("+query+""") queue WHERE (:q='' OR strpos(lower(concat_ws(' ',id,version_id,title,filename,document_type,classification,scope,issuer,document_number,processing_status,approval_status)),lower(:q))>0)
+      ORDER BY uploaded_at DESC,id,version_id LIMIT 51 OFFSET :offset"""),dict(args,q=q.strip(),offset=offset)).mappings().all()
+    return private_json({"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50,"intake_tracking_ready":ready})
 
 def review_row(db,args,vid,lock=False):
-    row=db.execute(text("SELECT v.filename,v.content_bytes,v.storage_path,v.file_size_bytes,v.content_sha256,v.file_format,v.classification,v.pages,v.readable_pages,d.title"+JOIN+
+    row=db.execute(text("SELECT v.filename,v.content_bytes,v.storage_path,v.file_size_bytes,v.content_sha256,v.file_format,v.classification,v.pages,v.readable_pages,d.title,v.review_status,v.reviewed_by,d.uploaded_by AS owner,v.uploaded_by"+JOIN+
         " WHERE "+REVIEW_VISIBLE+" AND v.id=:vid"+(" FOR UPDATE OF d,v" if lock else "")),dict(args,vid=vid)).mappings().first()
     if not row:raise HTTPException(404,"Document unavailable for review")
     return row
@@ -380,6 +444,8 @@ def reviewer_approve(version_id:str,identity=Depends(reviewer_access),db:Session
     user,args=identity
     try:
         row=review_row(db,args,version_id,lock=True)
+        if row["owner"]==args["uid"] or row["uploaded_by"]==args["uid"]:raise HTTPException(403,"Self-approval is prohibited")
+        if row["review_status"]!="PENDING_REVIEW" and not (row["review_status"]=="APPROVED" and row["reviewed_by"] is None):raise HTTPException(409,"Document is not pending approval")
         if row["classification"]=="RESTRICTED":raise HTTPException(422,"Restricted documents are not eligible for AI approval")
         if not orchestrator.enabled() or not orchestrator.processing_allowed():raise HTTPException(503,"Institutional AI processing must be authorized at system level")
         if row["file_format"]=="PDF" and row["readable_pages"]!=row["pages"]:raise HTTPException(422,"Incomplete PDF extraction; upload a fully readable file")

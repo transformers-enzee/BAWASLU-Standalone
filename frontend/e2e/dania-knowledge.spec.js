@@ -43,12 +43,12 @@ test('normal private repository shows pending approval and no review controls',a
 });
 
 test('dedicated reviewer login, preview, approval and logout',async({page})=>{
- let approved=false;let denied=true;const doc={version_id:'review-1',title:'Synthetic review PDF',filename:'review.pdf',uploaded_at:'2026-12-04T00:00:00Z',classification:'INTERNAL',scope:'NATIONAL',file_format:'PDF',pages:1,readable_pages:1,indexed_chunks:1};
+ let approved=false;let denied=true;const doc={version_id:'review-1',title:'Synthetic review PDF',filename:'review.pdf',uploaded_at:'2026-12-04T00:00:00Z',classification:'INTERNAL',scope:'NATIONAL',file_format:'PDF',pages:1,readable_pages:1,indexed_chunks:1,id:'doc-1',processing_status:'PROCESSED'};
  await page.route('**/api/dania-knowledge/reviewer/**',route=>{
   const path=new URL(route.request().url()).pathname;
   if(path.endsWith('/login')){if(denied){denied=false;return route.fulfill({status:403,json:{detail:'Authorized Reviewer access required'}})}return route.fulfill({json:{access_token:'dedicated-reviewer-test',reviewer:{name:'QA reviewer',scope:'Nationwide'}}})}
   expect(route.request().headers().authorization).toBe('Bearer dedicated-reviewer-test');
-  if(path.endsWith('/documents'))return route.fulfill({json:{documents:approved?[]:[doc],has_more:false}});
+  if(path.endsWith('/documents'))return route.fulfill({json:{documents:[{...doc,can_approve:!approved,approval_status:approved?'APPROVED':'PENDING APPROVAL'}],has_more:false,intake_tracking_ready:true}});
   if(path.endsWith('/preview'))return route.fulfill({json:{title:doc.title,passages:[{page:1,locator_kind:'PDF_PAGE',text_content:'Synthetic QA marker 37 hours'}]}});
   if(path.endsWith('/approve')){approved=true;return route.fulfill({json:{review_status:'APPROVED',ai_processing_allowed:true}})}
   if(path.endsWith('/logout'))return route.fulfill({json:{ok:true}});
@@ -59,15 +59,19 @@ test('dedicated reviewer login, preview, approval and logout',async({page})=>{
  await page.getByLabel('Password').fill('test-password');
  await page.getByRole('button',{name:'Reviewer Login',exact:true}).click();
  await expect(page.getByRole('alert')).toContainText('Authorized Reviewer');
- await expect(page.getByRole('heading',{name:'Reviewer Dashboard'})).toHaveCount(0);
+ await expect(page.getByRole('heading',{name:'BAWASLU Reviewer Dashboard'})).toHaveCount(0);
  await page.getByLabel('Password').fill('test-password');
  await page.getByRole('button',{name:'Reviewer Login',exact:true}).click();
- await expect(page.getByRole('heading',{name:'Reviewer Dashboard'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'BAWASLU Reviewer Dashboard'})).toBeVisible();
  await page.getByRole('button',{name:'View document'}).click();
  await expect(page.getByText('Synthetic QA marker 37 hours')).toBeVisible();
  await page.getByRole('button',{name:'Approve',exact:true}).click();
  await expect(page.getByText('Approved · AI processing allowed for the original uploader.')).toBeVisible();
- await expect(page.getByText('No documents pending approval in your assigned scope.')).toBeVisible();
+ await expect(page.getByText('PROCESSED · APPROVED',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
+ await page.getByLabel('Search reviewer documents').fill('doc-1');
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await expect(page.getByText('PROCESSED · APPROVED',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Reviewer logout'}).click();
  await expect(page.getByRole('heading',{name:'Reviewer Login'})).toBeVisible();
  await expect(page.getByText('Synthetic QA marker 37 hours')).toHaveCount(0);

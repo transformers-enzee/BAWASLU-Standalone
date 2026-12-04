@@ -1,6 +1,7 @@
 import unittest
+import inspect
 
-from app.inbox_human_decisions import validate_officer_decision
+from app.inbox_human_decisions import validate_officer_decision, save_officer_decision
 
 
 class UnifiedOfficerDecisionValidationTests(unittest.TestCase):
@@ -15,6 +16,15 @@ class UnifiedOfficerDecisionValidationTests(unittest.TestCase):
         }
         value.update(overrides)
         return value
+
+    def test_officer_submit_does_not_require_completed_ai_assessment(self):
+        source = inspect.getsource(save_officer_decision)
+        self.assertNotIn("PRISM_PENDING_OPENAI", source)
+        self.assertNotIn("PRISM_OPENAI_TOPIC_CLASSIFIER", source)
+        self.assertNotIn('relevance_label or "").upper() in ("", "UNASSESSED")', source)
+        self.assertIn("source.text_content or source.canonical_url", source)
+        self.assertIn("source_integrity_digest(source)", source)
+        self.assertIn("assessment.id != body.expected_assessment_id", source)
 
     def test_relevant_requires_violation_decision(self):
         with self.assertRaisesRegex(ValueError, "required"):

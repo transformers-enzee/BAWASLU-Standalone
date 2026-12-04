@@ -195,6 +195,8 @@ export default function InboxHumanReview(){
         setOfficerViolation(saved.violation_assessment||'');
         setRelevanceRationale(saved.relevance_rationale||'');
         setViolationRationale(saved.violation_rationale||'');
+        setCorrectionBasis(saved.correction_basis||'');
+        setAdditionalInformation(saved.additional_information||'');
       })
       .catch(e=>{if(active)setError(e.message||T('Unable to load officer decision','Tidak dapat memuat keputusan petugas'));})
       .finally(()=>{if(active)setOfficerDecisionLoading(false);});
@@ -314,6 +316,8 @@ export default function InboxHumanReview(){
         expected_source_digest:detail.source_integrity_digest
       });
       setOfficerDecision(previous=>({...previous,...result,decision:result.decision,decision_revision:result.decision_revision}));
+      setCorrectionBasis(result.decision?.correction_basis||correctionBasis);
+      setAdditionalInformation(result.decision?.additional_information||additionalInformation);
       setSuccess(T('Officer decision saved. This QA build does not publish or route the case.','Keputusan petugas tersimpan. Build QA ini tidak menerbitkan atau meneruskan case.'));
     }catch(e){setError(e.message||T('Unable to save officer decision','Tidak dapat menyimpan keputusan petugas'));}
     finally{setOfficerDecisionSaving(false);}
@@ -818,7 +822,7 @@ export default function InboxHumanReview(){
             <fieldset className="space-y-2">
               <legend className="text-xs font-semibold text-slate-800">{T('1. Is this information relevant to the election?','1. Apakah informasi ini relevan dengan pemilu?')}</legend>
               <select data-testid="gate1-officer-election-relevance" aria-label={T('Election relevance decision','Keputusan relevansi pemilu')} className="intel-input mt-1 w-full"
-                value={officerRelevance} onChange={e=>{setOfficerRelevance(e.target.value);if(e.target.value!=='RELEVANT')setOfficerViolation('');}}>
+                value={officerRelevance} onChange={e=>{setOfficerRelevance(e.target.value);if(e.target.value!=='RELEVANT'){setOfficerViolation('');setCorrectionBasis('');setAdditionalInformation('');}}}>
                 <option value="">{T('Select election relevance…','Pilih relevansi pemilu…')}</option>
                 <option value="RELEVANT">{T('Relevant','Relevan')}</option>
                 <option value="NOT_RELEVANT">{T('Not Relevant','Tidak Relevan')}</option>
@@ -833,7 +837,7 @@ export default function InboxHumanReview(){
             {officerRelevance==='RELEVANT'&&<fieldset className="space-y-2 border-t border-slate-100 pt-3">
               <legend className="text-xs font-semibold text-slate-800">{T('2. Does this case indicate a potential electoral violation?','2. Apakah kasus ini menunjukkan indikasi potensi pelanggaran pemilu?')}</legend>
               <select data-testid="gate1-officer-violation-assessment" aria-label={T('Violation assessment decision','Keputusan penilaian pelanggaran')} className="intel-input mt-1 w-full"
-                value={officerViolation} onChange={e=>setOfficerViolation(e.target.value)}>
+                value={officerViolation} onChange={e=>{setOfficerViolation(e.target.value);if(e.target.value!=='POTENTIAL_VIOLATION')setCorrectionBasis('');if(!['POTENTIAL_VIOLATION','INSUFFICIENT_INFORMATION'].includes(e.target.value))setAdditionalInformation('');}}>
                 <option value="">{T('Select violation assessment…','Pilih penilaian pelanggaran…')}</option>
                 <option value="NON_VIOLATION">{T('Non-Violation','Bukan Pelanggaran')}</option>
                 <option value="POTENTIAL_VIOLATION">{T('Potential Violation','Potensi Pelanggaran')}</option>

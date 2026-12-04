@@ -1,7 +1,9 @@
 import unittest
 import inspect
+from unittest.mock import patch
 
 from app.inbox_human_decisions import validate_officer_decision, save_officer_decision
+from app.inbox_gate_integrity import officer_decision_is_current
 
 
 class UnifiedOfficerDecisionValidationTests(unittest.TestCase):
@@ -25,6 +27,30 @@ class UnifiedOfficerDecisionValidationTests(unittest.TestCase):
         self.assertIn("source.text_content or source.canonical_url", source)
         self.assertIn("source_integrity_digest(source)", source)
         self.assertIn("assessment.id != body.expected_assessment_id", source)
+
+    def test_officer_decision_remains_current_when_ai_assessment_changes(self):
+        payload = {
+            "source_integrity_digest": "a" * 64,
+            "canonical_ai_assessment_preserved": True,
+            "assessment_id": 123,
+            "assessment_version": 1,
+        }
+        with patch("app.inbox_gate_integrity.source_integrity_digest", return_value="a" * 64):
+            self.assertTrue(officer_decision_is_current(payload, object()))
+
+    def test_officer_decision_becomes_stale_when_source_changes(self):
+        payload = {
+            "source_integrity_digest": "a" * 64,
+            "canonical_ai_assessment_preserved": True,
+        }
+        with patch("app.inbox_gate_integrity.source_integrity_digest", return_value="b" * 64):
+            self.assertFalse(officer_decision_is_current(payload, object()))
+
+    def test_officer_decision_requires_preservation_marker(self):
+        payload = {"source_integrity_digest": "a" * 64,
+                   "canonical_ai_assessment_preserved": False}
+        with patch("app.inbox_gate_integrity.source_integrity_digest", return_value="a" * 64):
+            self.assertFalse(officer_decision_is_current(payload, object()))
 
     def test_relevant_requires_violation_decision(self):
         with self.assertRaisesRegex(ValueError, "required"):

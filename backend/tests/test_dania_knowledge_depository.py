@@ -291,7 +291,9 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert review("westreview",restricted_id).status_code==422
     assert review("westreview",restricted_id,consent=False).status_code==200
     assert ask("west","restrictedkey",version_ids=[restricted_id]).status_code==403
-    assert client.get(base+"/versions/"+restricted_id+"/download",headers=auth("west")).status_code==404
+    assert client.get(base+"/versions/"+restricted_id+"/download",headers=auth("west")).status_code==200
+    assert client.get(base+"/versions/"+restricted_id+"/download",headers=auth("westreader")).status_code==404
+    assert ask("westreader","restrictedkey",version_ids=[restricted_id]).status_code==403
     # Explicitly approved without AI consent remains unavailable to retrieval.
     noconsent=client.post(base+"/upload",headers=auth("west"),data=fields,
        files={"file":("no-consent.csv",b"no consent,unprocessedkey","text/csv")})

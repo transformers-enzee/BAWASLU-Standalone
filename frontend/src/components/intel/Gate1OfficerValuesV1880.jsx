@@ -7,7 +7,6 @@ import Gate1RightDrawer from './Gate1RightDrawer';
 // but do not appear as routine tasks. Merged areas still edit their original keys.
 const PRIMARY=[
   {id:'actors',label:'Involved parties',indo:'Pihak terkait',keys:['candidate_names','political_parties','organizations']},
-  {id:'jurisdiction',label:'Incident jurisdiction',indo:'Wilayah kejadian',keys:['incident_jurisdiction','geographic_context']},
   {id:'narrative',label:'Main issue & narrative',indo:'Isu utama & narasi',keys:['topic_labels','narrative','public_concerns']},
   {id:'evidence',label:'Evidence status',indo:'Status bukti',keys:['evidence_quality','verification_gaps']},
 ];
@@ -322,7 +321,6 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
     information_type:['information_type'],
     potential_issue:['potential_issue_categories'],
     actors:['candidate_names','political_parties','organizations'],
-    jurisdiction:['incident_jurisdiction','geographic_context'],
     narrative:['topic_labels','narrative','public_concerns'],
     evidence:['evidence_quality','verification_gaps'],
   };
@@ -330,7 +328,6 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
     relevance:'relevance',information_type:'information_type',
     potential_issue_categories:'potential_issue',candidate_names:'actors',
     political_parties:'actors',organizations:'actors',
-    incident_jurisdiction:'jurisdiction',geographic_context:'jurisdiction',
     topic_labels:'narrative',narrative:'narrative',public_concerns:'narrative',
     evidence_quality:'evidence',verification_gaps:'evidence',
   };

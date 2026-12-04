@@ -9,6 +9,40 @@ import {captureReviewScope,readScopedReview,completeScopedReview} from './review
 import AssessmentReviewProjection from './AssessmentReviewProjection';
 
 const copy=(data)=>String(data||'');
+const formatCaseAuditValue=(raw,field,language='en')=>{
+  const missing=language==='id'?'Tidak tercatat':'Not recorded';
+  if(raw===null||raw===undefined||String(raw).trim()===''||String(raw).trim()==='—')return missing;
+  let value=raw;
+  if(typeof raw==='string'){
+    const trimmed=raw.trim();
+    if(['unavailable','null','undefined','n/a'].includes(trimmed.toLowerCase()))return missing;
+    if(trimmed.startsWith('{')||trimmed.startsWith('[')){try{value=JSON.parse(trimmed)}catch{return trimmed}}
+    else return trimmed.replaceAll('_',' ');
+  }
+  if(Array.isArray(value)){
+    const entries=value.map(item=>{
+      if(typeof item==='string')return item;
+      if(item&&typeof item==='object'){
+        const name=item.name||item.candidate_name||item.party_name||item.label||item.title||'';
+        const role=item.role||item.type||'';
+        return [name,role].filter(Boolean).join(' · ');
+      }
+      return '';
+    }).filter(Boolean);
+    return entries.length?entries.join('; '):missing;
+  }
+  if(value&&typeof value==='object'){
+    if(field==='incident_jurisdiction'||['country','province','city','district','specific_location'].some(key=>key in value)){
+      const labels=language==='id'?['Negara','Provinsi','Kabupaten/Kota','Kecamatan','Lokasi spesifik']:['Country','Province','City / Regency','District','Specific location'];
+      const keys=['country','province','city','district','specific_location'];
+      const parts=keys.map((key,i)=>value[key]?labels[i]+': '+value[key]:'').filter(Boolean);
+      return parts.length?parts.join(' · '):missing;
+    }
+    const parts=Object.entries(value).filter(([,v])=>v!==null&&v!==undefined&&String(v).trim()!=='').map(([key,v])=>key.replaceAll('_',' ').replace(/\\b\\w/g,ch=>ch.toUpperCase())+': '+String(v));
+    return parts.length?parts.join(' · '):missing;
+  }
+  return String(value).replaceAll('_',' ');
+};
 const sourceMetadataLabels={
   content_type:['Content Type','Jenis Konten'],
   country:['Country','Negara'],
@@ -979,16 +1013,24 @@ export default function InboxHumanReview(){
                     ['Violation assessment',payload.violation_assessment],
                     ['Correction basis',payload.correction_basis],
                     ['Additional information',payload.additional_information]
-                  ].filter(([,value])=>value):[
-                    [payload.field_name||payload.field||item.action||T('Recorded change','Perubahan tercatat'),String(payload.old_effective_value??payload.previous_value??'—')+' → '+String(payload.new_effective_value??payload.value??'—')]
-                  ];
+                  ].filter(([,value])=>value):null;
+                  const correctionField=payload.field_name||payload.field||item.action||'';
+                  const previousValue=payload.old_effective_value??payload.previous_value??payload.old_value;
+                  const updatedValue=payload.new_effective_value??payload.value??payload.new_value;
                   return <article key={String(item._kind)+'-'+String(item.revision||index)} className="rounded-lg border border-slate-200 bg-white p-3 space-y-2" data-testid="gate1-officer-audit-event">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-slate-800">{isDecision?T('Officer decision','Keputusan petugas'):T('Information correction','Koreksi informasi')}</span>
                       <span className="text-[10px] text-slate-500">#{item.revision||'—'} · {item._at?new Date(item._at).toLocaleString():'—'}</span>
                     </div>
                     <p className="text-[11px] text-slate-500">{T('Officer','Petugas')}: {actor}</p>
-                    <div className="space-y-1">{changes.map(([label,value])=><div key={label} className="grid grid-cols-[minmax(105px,.65fr)_minmax(0,1fr)] gap-2 text-xs"><span className="text-slate-500">{T(label,label)}</span><strong className="break-words font-medium text-slate-800">{String(value)}</strong></div>)}</div>
+                    {isDecision?<div className="space-y-1">{changes.map(([label,value])=><div key={label} className="grid grid-cols-[minmax(105px,.65fr)_minmax(0,1fr)] gap-2 text-xs"><span className="text-slate-500">{T(label,label)}</span><strong className="break-words font-medium text-slate-800">{formatCaseAuditValue(value,'',language)}</strong></div>)}</div>:
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold text-slate-800">{T(correctionField.replaceAll('_',' ').replace(/\\b\\w/g,ch=>ch.toUpperCase()),correctionField.replaceAll('_',' ').replace(/\\b\\w/g,ch=>ch.toUpperCase()))}</p>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <div className="rounded-md bg-slate-50 px-3 py-2"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{T('Previous value','Nilai sebelumnya')}</p><p className="mt-1 text-xs text-slate-700">{formatCaseAuditValue(previousValue,correctionField,language)}</p></div>
+                          <div className="rounded-md bg-blue-50 px-3 py-2"><p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">{T('Updated value','Nilai terbaru')}</p><p className="mt-1 text-xs font-medium text-slate-800">{formatCaseAuditValue(updatedValue,correctionField,language)}</p></div>
+                        </div>
+                      </div>}
                     {(payload.reason||payload.rationale)&&<p className="border-t border-slate-100 pt-2 text-xs text-slate-600">{T('Reason','Alasan')}: {payload.reason||payload.rationale}</p>}
                   </article>;
                 })}

@@ -176,5 +176,8 @@ assert.ok(unifiedQueue.includes("T('Completed — Not Relevant','Selesai — Tid
 assert.ok(unifiedQueue.includes("T('Pending','Tertunda')"), 'Pending filter label exists');
 assert.ok(unifiedQueue.includes("decisionStatusOrder"), 'Queue sorts in the agreed decision-status order');
 assert.ok(unifiedQueue.includes("data-testid=\"gate1-decision-status-filters\""), 'Decision status filters are rendered');
+assert.ok(unifiedQueue.includes("item?.officer_decision&&!item.officer_decision_current)return 'pending'"), 'Stale saved officer decisions must be Pending, not Unreviewed');
+assert.ok(unifiedQueue.includes("officerDecision?.decision_current?officerDecision.decision:null"), 'Case Overview must only treat a current source-bound officer decision as completed');
+assert.ok(unifiedQueue.includes("savedOfficerDecisionStale"), 'Case Overview must surface stale officer decisions as pending revalidation');
 console.log('PASS DEV2 decision status queue: unreviewed, completed outcomes and pending filters');
 

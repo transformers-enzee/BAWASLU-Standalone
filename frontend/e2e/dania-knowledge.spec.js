@@ -50,6 +50,7 @@ test('dedicated reviewer login, preview, approval and logout',async({page})=>{
   expect(route.request().headers().authorization).toBe('Bearer dedicated-reviewer-test');
   if(path.endsWith('/documents'))return route.fulfill({json:{documents:[{...doc,can_approve:!approved,approval_status:approved?'APPROVED':'PENDING APPROVAL'}],has_more:false,intake_tracking_ready:true}});
   if(path.endsWith('/preview'))return route.fulfill({json:{title:doc.title,passages:[{page:1,locator_kind:'PDF_PAGE',text_content:'Synthetic QA marker 37 hours'}]}});
+  if(path.endsWith('/download'))return route.fulfill({contentType:'application/pdf',body:'%PDF-1.4\n%%EOF'});
   if(path.endsWith('/approve')){approved=true;return route.fulfill({json:{review_status:'APPROVED',ai_processing_allowed:true}})}
   if(path.endsWith('/logout'))return route.fulfill({json:{ok:true}});
   return route.fulfill({status:404,json:{detail:'Unexpected route'}});
@@ -65,7 +66,10 @@ test('dedicated reviewer login, preview, approval and logout',async({page})=>{
  await expect(page.getByRole('heading',{name:'BAWASLU Reviewer Dashboard'})).toBeVisible();
  await page.getByRole('button',{name:'View document'}).click();
  await expect(page.getByText('Synthetic QA marker 37 hours')).toBeVisible();
+ await page.getByRole('button',{name:'Preview original PDF'}).click();
+ await expect(page.getByRole('link',{name:'Open original PDF in browser'})).toHaveAttribute('href',/^blob:/);
  await page.getByRole('button',{name:'Approve',exact:true}).click();
+ await expect(page.getByRole('link',{name:'Open original PDF in browser'})).toHaveCount(0);
  await expect(page.getByText('Approved · AI processing allowed for the original uploader.')).toBeVisible();
  await expect(page.getByText('PROCESSED · APPROVED',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);

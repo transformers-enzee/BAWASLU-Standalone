@@ -196,6 +196,10 @@ def campaign_decision_status_counts(db, officer, campaign_id, category="all", re
     if review_status not in STATUS_FILTERS:
         raise HTTPException(422, "Unsupported information QA status")
     counts = Counter()
+    # CampaignEvidence can contain more than one link for the same social
+    # source. Human Review is a case queue, so population totals must count
+    # each authorized result_id once, not every campaign-evidence link.
+    seen_result_ids = set()
     position = None
     while True:
         query = db.query(CampaignEvidence).filter(
@@ -210,7 +214,11 @@ def campaign_decision_status_counts(db, officer, campaign_id, category="all", re
         position = links[-1].id
         classified = _classified_batch(db, officer, campaign_id, links)
         for link in links:
-            entry = classified.get(link.result_id)
+            result_id = link.result_id
+            if result_id in seen_result_ids:
+                continue
+            seen_result_ids.add(result_id)
+            entry = classified.get(result_id)
             if entry is None:
                 continue
             if category != "all" and entry["action"] not in CATEGORY_ACTIONS[category]:

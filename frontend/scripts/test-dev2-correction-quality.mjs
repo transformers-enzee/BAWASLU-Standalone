@@ -64,7 +64,7 @@ assert.ok(inbox.includes('gate1-officer-involved-parties'), 'Involved Parties su
 assert.ok(inbox.includes('gate1-officer-involved-parties-panel'), 'Involved Parties must open in a separate panel');
 assert.ok(inbox.includes('async function saveInvolvedParties()'), 'Involved Parties must save independently');
 assert.ok(inbox.includes('!jurisdictionComplete||!involvedPartiesComplete'), 'Completed requires jurisdiction and at least one involved party');
-assert.ok(!values.includes("id:'actors',label:'Involved parties'"), 'Involved Parties must be removed from Additional Intelligence Details');
+
 assert.ok(inbox.includes("!Object.values(jurisdictionDraft).some(value=>String(value||'').trim())"), 'Jurisdiction may be saved partially; do not require Country and Province to save');
 for(const field of ["country","province","city","district","specific_location"])assert.ok(inbox.includes("['"+field+"'"), 'Jurisdiction panel missing '+field+' input');
 assert.ok(inbox.includes("Pending — Review Details Incomplete"), 'Incomplete jurisdiction or involved parties must remain pending after save');
@@ -101,6 +101,7 @@ assert.ok(qaRender.includes('{!realQaSelected&&<Gate1OperationalRelevance'), 'St
 assert.ok(!qaRender.includes('gate1-extended-assessment-details'), 'Remove original AI technical status panel from main review');
 assert.ok(!qaRender.includes('gate1-source-evidence'), 'Remove duplicate source evidence panel from main review');
 const values=read('Gate1OfficerValuesV1880.jsx');
+assert.ok(!values.includes("id:'actors',label:'Involved parties'"), 'Involved Parties must be removed from Additional Intelligence Details');
 assert.ok(values.includes('gate1-additional-intelligence-fields'), 'Additional intelligence fields must be collapsible');
 assert.ok(values.includes("Additional Intelligence Details"), 'Optional details heading missing');
 assert.ok(!values.includes('gate1-source-evidence'), 'Source evidence must not be repeated in Additional Intelligence Details');

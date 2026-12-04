@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read=p=>readFileSync(new URL('../src/components/intel/'+p,import.meta.url),'utf8');
 const o=read('Gate1OfficerValuesV1880.jsx'),i=read('InboxHumanReview.jsx'),f=read('Gate1FullWorkbench.jsx');
-for(const s of ['explanation.trim().length>=10','const reason=needsBasis?baseText:auditReason(key)','gate1-officer-justification','snapshotMismatch','gate1-snapshot-mismatch','Potential signal','not a standardized issue category','gate1-raw-original','x.previous_value'])assert.ok(o.includes(s),s);
+for(const s of ['explanation.trim().length>=10','const reason=needsBasis?baseText:auditReason(key)','gate1-officer-justification','snapshotMismatch','gate1-snapshot-mismatch','Potential signal','not a standardized issue category','gate1-raw-original','x.previous','x.value'])assert.ok(o.includes(s),s);
 assert.ok(!o.includes('gate1-label-audit-history'), 'Obsolete Election Relevance & Sentiment QA history subsection must be removed');
 assert.ok(!o.includes('Load label correction history'), 'Obsolete QA label history control must be removed');
 assert.ok(i.includes('onLoadHistory={openHistory}'), 'General review history action remains available separately');

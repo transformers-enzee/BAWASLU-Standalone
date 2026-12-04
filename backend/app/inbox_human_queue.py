@@ -19,7 +19,7 @@ from .inbox_gate1_attention_v1882 import attention_reasons
 from .intelligence_assessment_v11 import project_assessment
 from .inbox_gate_integrity import (
     GATE1_AUDIT_SUBJECT, STATUS_FILTERS, review_projection,
-    review_status_matches, saved_relevance_basis,
+    review_status_matches, saved_relevance_basis, audit_payload,
 )
 
 DEFAULT_PAGE_SIZE = 40

@@ -15,7 +15,7 @@ from .db import get_db
 from .models import AuditEvent, EvidenceAssessment, SocialListeningResult, User
 from .governance_persistence import _grant, _campaign, _source
 from .inbox_human_corrections import _authorize, _lock_current_source, _latest_assessment
-from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, source_integrity_digest, audit_payload
+from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, source_integrity_digest, audit_payload, officer_decision_is_current
 
 router = APIRouter(prefix="/api/inbox/human-review", tags=["inbox-human-review"])
 
@@ -88,11 +88,7 @@ def get_officer_decision(campaign_id: int, result_id: int,
     current = audit_payload(latest) if latest else {}
     # Officer decisions are grounded in original evidence, not the AI output.
     # A later AI assessment/version must not invalidate an unchanged source.
-    decision_current = bool(
-        latest is not None
-        and current.get("source_integrity_digest") == source_integrity_digest(source)
-        and current.get("canonical_ai_assessment_preserved") is True
-    )
+    decision_current = officer_decision_is_current(current, source) if latest is not None else False
     return {
         "campaign_id": str(campaign_id), "result_id": str(result_id),
         "decision": current.get("decision"),

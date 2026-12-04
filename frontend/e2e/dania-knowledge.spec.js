@@ -90,3 +90,23 @@ test('approval configuration unavailable does not hide private listing, refresh,
  await expect(page.getByText('Filename: recovery.pdf')).toBeVisible();
  expect(queries).toContain('recovery');
 });
+
+test('private system approval uses the existing interface with no reviewer controls',async({page})=>{
+ let uploaded=false;
+ const doc={id:'p1',version_id:'p2',title:'routine.pdf',filename:'routine.pdf',issuer:'Unspecified',document_type:'OTHER',version_label:'v1',scope:'NATIONAL',pages:1,readable_pages:1,indexed_chunks:1,review_status:'APPROVED',ai_processing_allowed:true,approval_method:'SYSTEM_AUTO',processed_at:'2026-12-04T00:00:00Z',validation_results:{embedding_algorithm:'LOCAL_HASHED_LEXICAL_V1'},can_review:false};
+ await page.route('**/api/dania-knowledge/**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path.endsWith('/documents'))return route.fulfill({json:{documents:uploaded?[doc]:[],private_mode:true,system_auto_approval:true,can_upload:true,upload_scope:'NATIONAL',has_more:false}});
+  if(path.endsWith('/upload')){uploaded=true;return route.fulfill({status:201,json:doc})}
+  return route.fulfill({status:404,json:{detail:'Unexpected route'}});
+ });
+ await page.goto(fixture);
+ await page.getByRole('button',{name:'Upload document',exact:true}).click();
+ await page.getByLabel('Document file').setInputFiles({name:'routine.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-synthetic browser fixture')});
+ await page.getByRole('button',{name:'Upload & index document'}).click();
+ await expect(page.getByText('APPROVED · AI processing allowed',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
+ await expect(page.getByText('Validation results',{exact:true})).toBeVisible();
+ await page.getByText('Validation results',{exact:true}).click();
+ await expect(page.getByText('embedding_algorithm: LOCAL_HASHED_LEXICAL_V1',{exact:true})).toBeVisible();
+});

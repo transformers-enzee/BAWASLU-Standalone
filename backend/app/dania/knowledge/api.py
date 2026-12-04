@@ -15,7 +15,7 @@ from app.access import profile,has
 from app.db import get_db
 from app.models import User
 from .ingestion import MAX_BYTES,extract_document
-from . import storage,governance,orchestrator,internal,qa_approval
+from . import storage,governance,orchestrator,internal,qa_approval,private_processing
 
 def knowledge_enabled():
     return all(os.getenv(k,"").strip().lower() in ("true","1") for k in
@@ -71,14 +71,25 @@ def ensure_schema(db):
         if not db.execute(text("SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.dania_knowledge_versions'::regclass AND conname='dania_knowledge_original_location_v2' AND convalidated)")).scalar():
             raise HTTPException(503,"Database original-file compatibility migration has not been applied")
 
+def private_mode():
+    # No reviewer workflow or administrator content override in this build.
+    return True
+
+def qa_requested():
+    return qa_approval.requested() and not private_processing.requested()
+
 def params(user,p,db=None):
     ready=approval_schema_ready(db) if db is not None else False
-    active,reason=qa_approval.availability(db,ready) if db is not None else (False,"")
+    active,reason=qa_approval.availability(db,ready) if db is not None and qa_requested() else (False,"")
+    system_schema=ready and db is not None and private_processing.schema_ready(db)
+    system_active,system_reason=private_processing.availability(db,system_schema,orchestrator.enabled() and orchestrator.processing_allowed()) if db is not None else (False,"")
     return {"uid":user.id,"nation":p.get("geographic_scope")=="Nationwide",
             "pc":p.get("province_code") or "","rc":p.get("regency_city_code") or "",
             "province_scope":p.get("geographic_scope")=="Province",
-            "review":has(p,"human_validation") and not qa_approval.requested(),
-            "approval_schema_ready":ready,"qa_auto":qa_approval.requested(),"qa_auto_active":active,"qa_auto_reason":reason,"qa_hashes":list(qa_approval.HASHES) if active else []}
+            "review":has(p,"human_validation") and not private_mode() and not qa_requested(),
+            "private_mode":private_mode(),"system_schema":system_schema,"system_active":system_active,
+            "system_policy":private_processing.policy(),"system_reason":system_reason,
+            "approval_schema_ready":ready,"qa_auto":qa_requested(),"qa_auto_active":active,"qa_auto_reason":reason,"qa_hashes":list(qa_approval.HASHES) if active else []}
 
 VISIBLE=governance.VISIBLE
 META="""d.id,d.title,d.document_type,d.issuer,d.document_number,d.scope,d.province_code,d.regency_city_code,
@@ -86,7 +97,7 @@ META="""d.id,d.title,d.document_type,d.issuer,d.document_number,d.scope,d.provin
  v.review_status,(v.ai_processing_allowed AND """+governance.PROVENANCE+""") AS ai_processing_allowed,v.effective_date,v.expires_on,v.authority_rank,v.classification,v.file_format,v.file_size_bytes,
  v.reviewed_by,v.reviewed_at,v.approval_method,v.processed_at,v.validation_results,
  CASE WHEN """+governance.OWNER+" OR "+governance.REVIEW_SCOPE+""" THEN v.review_note ELSE '' END AS review_note,
- (NOT :qa_auto AND d.uploaded_by=:uid AND v.review_status IN ('APPROVED','REJECTED','WITHDRAWN','SUPERSEDED') AND
+ (NOT :private_mode AND NOT :qa_auto AND d.uploaded_by=:uid AND v.review_status IN ('APPROVED','REJECTED','WITHDRAWN','SUPERSEDED') AND
  (v.review_status='APPROVED' OR NOT EXISTS (SELECT 1 FROM public.dania_knowledge_versions currentv WHERE currentv.document_id=d.id AND currentv.review_status='APPROVED'))) AS can_revise,
  (v.uploaded_by<>:uid AND d.uploaded_by<>:uid AND """+governance.REVIEW_SCOPE+""") AS can_review,
  CASE WHEN v.storage_path IS NULL THEN 'DATABASE' ELSE 'PRIVATE_BUCKET' END AS storage_backend,
@@ -94,7 +105,7 @@ META="""d.id,d.title,d.document_type,d.issuer,d.document_number,d.scope,d.provin
 JOIN=" FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id "
 
 def metadata(args):
-    if args["approval_schema_ready"]:return META
+    if args["approval_schema_ready"]:return META.replace(governance.PROVENANCE,governance.provenance(args))
     return META.replace(governance.PROVENANCE,governance.LEGACY_PROVENANCE).replace("v.approval_method,v.processed_at,v.validation_results,", "CASE WHEN v.reviewed_by IS NOT NULL AND v.review_status IN ('APPROVED','SUPERSEDED','WITHDRAWN') THEN 'HUMAN' ELSE NULL END AS approval_method,v.reviewed_at AS processed_at,'{}'::jsonb AS validation_results,")
 
 @router.get("/documents")
@@ -113,7 +124,8 @@ def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
             "can_upload":can_upload(p) and bool(backend) ,"upload_scope":own_scope(p)[0] if can_upload(p) else None,
             "storage_enabled":bool(backend),"storage_backend":backend,
             "qa_auto_approval":args["qa_auto_active"],"qa_auto_reason":args["qa_auto_reason"],
-            "qa_auto_requested":args["qa_auto"],"approval_schema_ready":args["approval_schema_ready"],"assistant_ready":orchestrator.enabled() and orchestrator.processing_allowed()}
+            "qa_auto_requested":args["qa_auto"],"approval_schema_ready":args["approval_schema_ready"],
+            "private_mode":args["private_mode"],"system_auto_approval":args["system_active"],"system_auto_reason":args["system_reason"],"assistant_ready":orchestrator.enabled() and orchestrator.processing_allowed()}
 
 @router.post("/upload",status_code=201)
 def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("OTHER"),
@@ -136,12 +148,14 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
     try:effective=date.fromisoformat(effective_date) if effective_date else None
     except ValueError:raise HTTPException(422,"Invalid effective date")
     raw=file.file.read(MAX_BYTES+1)
-    qa_requested=qa_approval.requested()
-    qa_mode,qa_reason=qa_approval.availability(db,approval_schema_ready(db))
+    settings=params(user,p,db)
+    qa_enabled=qa_requested()
+    qa_mode,qa_reason=settings["qa_auto_active"],settings["qa_auto_reason"]
+    system_mode=settings["system_active"]
     if qa_mode and (not orchestrator.enabled() or not orchestrator.processing_allowed()):
         qa_mode=False;qa_reason="Authorized AI model processing is disabled."
     validation={}
-    if qa_requested and previous_version_id:raise HTTPException(422,"Private QA document revisions are not enabled")
+    if (settings["private_mode"] or qa_enabled) and previous_version_id:raise HTTPException(422,"Upload a new private document; revisions are not enabled in this workflow")
     if qa_mode:
         validation=qa_approval.preflight(user.id,raw,filename,classification,document_type,title,issuer,document_number,version_label,effective,previous_version_id)
     try:parsed=extract_document(filename,raw)
@@ -150,6 +164,8 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
         raise
     digest=hashlib.sha256(raw).hexdigest();fmt=parsed['file_format']
     if qa_mode:validation=qa_approval.complete(user.id,parsed,validation)
+    vectors=None
+    if system_mode:vectors,validation=private_processing.validate(parsed,classification,document_type,effective,governance.today())
     # Serialize same-scope uploads for a digest; duplicate checks never disclose
     # the existence of records outside the uploader's own account.
     lock=str(user.id)+":"+scope+":"+pc+":"+rc+":"+digest
@@ -176,11 +192,16 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
         VALUES (:id,:did,:version,:filename,:digest,:content,:pages,:readable,:chars,:effective,:fmt,:path,:size,:uid,:classification,:previous)"""),
         {"id":vid,"did":did,"version":version_label,"filename":filename,"digest":digest,"fmt":fmt,"path":path,"size":len(raw),"content":None if store is not None else raw,
          "pages":parsed["pages"],"readable":parsed["readable_pages"],"chars":parsed["extracted_chars"],"effective":effective,"uid":user.id,"classification":classification,"previous":previous})
-        db.execute(text("""INSERT INTO public.dania_knowledge_chunks(id,version_id,page,sequence,section_label,text_content,locator_kind)
-          VALUES (:id,:vid,:page,:sequence,:section_label,:text_content,:locator_kind)"""),
-          [dict(c,id=str(uuid.uuid4()),vid=vid) for c in parsed["chunks"]])
-        db.execute(text("INSERT INTO public.dania_knowledge_audit_events(id,document_id,version_id,actor_user_id,action) VALUES (:id,:did,:vid,:uid,'UPLOADED_PENDING_REVIEW')"),
-          {"id":str(uuid.uuid4()),"did":did,"vid":vid,"uid":user.id})
+        if system_mode:
+            db.execute(text("""INSERT INTO public.dania_knowledge_chunks(id,version_id,page,sequence,section_label,text_content,locator_kind,embedding)
+              VALUES (:id,:vid,:page,:sequence,:section_label,:text_content,:locator_kind,CAST(:embedding AS real[]))"""),
+              [dict(c,id=str(uuid.uuid4()),vid=vid,embedding=vector) for c,vector in zip(parsed["chunks"],vectors)])
+        else:
+            db.execute(text("""INSERT INTO public.dania_knowledge_chunks(id,version_id,page,sequence,section_label,text_content,locator_kind)
+              VALUES (:id,:vid,:page,:sequence,:section_label,:text_content,:locator_kind)"""),
+              [dict(c,id=str(uuid.uuid4()),vid=vid) for c in parsed["chunks"]])
+        db.execute(text("INSERT INTO public.dania_knowledge_audit_events(id,document_id,version_id,actor_user_id,action) VALUES (:id,:did,:vid,:uid,:action)"),
+          {"id":str(uuid.uuid4()),"did":did,"vid":vid,"uid":user.id,"action":"UPLOADED_PRIVATE" if settings["private_mode"] else "UPLOADED_PENDING_REVIEW"})
         # Do not commit until the object is uploaded and checksum verified.
         # An ambiguous network or commit error may leave an orphan. Do not
         # delete automatically: reconcile with committed DB references first.
@@ -191,15 +212,27 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
                 validation_results=CAST(:validation AS jsonb) WHERE id=:vid AND uploaded_by=:uid"""),
                 {"vid":vid,"uid":user.id,"validation":json.dumps(validation)})
             governance.audit(db,did,vid,user.id,"AUTO_QA_APPROVED","System policy "+qa_approval.POLICY+"; actor ID is uploader, not a human reviewer.")
+        if system_mode:
+            count=db.execute(text("SELECT count(*) FROM public.dania_knowledge_chunks WHERE version_id=:vid AND embedding IS NOT NULL"),{"vid":vid}).scalar()
+            if count!=len(parsed["chunks"]):raise HTTPException(503,"Document processing failed: embedding index is incomplete")
+            result=db.execute(text("""UPDATE public.dania_knowledge_versions SET review_status='APPROVED',
+                ai_processing_allowed=true,approval_method='SYSTEM_AUTO',processed_at=now(),
+                validation_results=CAST(:validation AS jsonb) WHERE id=:vid AND uploaded_by=:uid"""),
+                {"vid":vid,"uid":user.id,"validation":json.dumps(validation)})
+            if result.rowcount!=1:raise HTTPException(503,"Document processing failed: approval record not confirmed")
+            governance.audit(db,did,vid,user.id,"SYSTEM_AUTO_APPROVED","System policy "+settings["system_policy"]+"; uploader is not a reviewer.")
         # Database originals, index, metadata and audit commit atomically.
         db.commit()
     except HTTPException:
         db.rollback();raise
     except SQLAlchemyError:
         db.rollback();raise HTTPException(503,"Document record could not be confirmed; contact administrator before retrying")
-    return {"id":did,"version_id":vid,"review_status":"APPROVED" if qa_mode else "PENDING_REVIEW","ai_processing_allowed":qa_mode,
-            "approval_method":"AUTO_QA" if qa_mode else None,"validation_results":validation,
-            "qa_auto_reason":qa_reason if qa_requested and not qa_mode else "",
+    approved=qa_mode or system_mode
+    return {"id":did,"version_id":vid,"review_status":"APPROVED" if approved else "PENDING_REVIEW","ai_processing_allowed":approved,
+            "processing_status":"APPROVED" if approved else "AI_PROCESSING_BLOCKED",
+            "approval_method":"SYSTEM_AUTO" if system_mode else "AUTO_QA" if qa_mode else None,"validation_results":validation,
+            "qa_auto_reason":qa_reason if qa_enabled and not qa_mode else "",
+            "system_auto_reason":settings["system_reason"] if settings["private_mode"] and not approved else "",
             "pages":parsed["pages"],"readable_pages":parsed["readable_pages"],"indexed_chunks":len(parsed["chunks"]),"file_format":fmt,"storage_backend":backend}
 
 @router.get("/versions/{version_id}/download")

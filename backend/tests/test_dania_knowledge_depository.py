@@ -14,7 +14,7 @@ from pypdf import PdfWriter
 from app.db import Base,get_db
 from app.models import User,AccessGrant,SessionToken
 from app.dania.persistence import DANIASavedChat
-from app.dania.knowledge import ingestion,api,storage,governance,orchestrator,internal,qa_approval
+from app.dania.knowledge import ingestion,api,storage,governance,orchestrator,internal,qa_approval,private_processing
 import hashlib
 import httpx
 from docx import Document
@@ -107,6 +107,10 @@ def pg(monkeypatch):
 
 def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     eng,client,store=pg
+    # Exercise historical migration/reviewer compatibility explicitly in CI only.
+    # The actual 191.8 runtime always returns True from private_mode().
+    runtime_private_mode=api.private_mode
+    monkeypatch.setattr(api,'private_mode',lambda:qa_approval.requested())
     def auth(who):return {"Authorization":"Bearer synthetic-"+who}
     base="/api/dania-knowledge"
     fields={"title":"Synthetic West regulation","issuer":"Synthetic office","version_label":"v1","document_type":"REGULATION","document_number":"KD-QA-014"}
@@ -456,7 +460,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert ask("east","summarize",version_ids=[pending_record["version_id"]]).status_code==403
     # Migrate only the disposable CI database, after exercising legacy
     # uploads, downloads, reviews, citations and retrieval on the old schema.
-    migration=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612040001_dania_knowledge_qa_auto_approval.sql"
+    migration=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612040002_dania_private_system_processing.sql"
     with eng.connect() as conn:
         conn.connection.driver_connection.execute(migration.read_text(),prepare=False)
         conn.commit()
@@ -509,6 +513,71 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     # Turning off the QA gate disables AI retrieval for automatic approvals.
     monkeypatch.setenv("DANIA_QA_AUTO_APPROVAL_ENABLED","false")
     assert ask("east","summarize",version_ids=[records["east"]["version_id"]]).status_code==403
+    # Actual 191.8 default: owner-only, no reviewer workflow even when policy
+    # is absent. The system policy below is a synthetic disposable CI policy.
+    monkeypatch.setattr(api,"private_mode",runtime_private_mode)
+    assert client.get(base+"/documents",headers=auth("national")).json()["documents"]==[]
+    assert approve("national",dbvid).status_code==403
+    assert not client.get(base+"/documents",headers=auth("east")).json()["system_auto_approval"]
+    monkeypatch.setenv("DANIA_PRIVATE_AUTO_APPROVAL_POLICY","SYNTHETIC-CI-POLICY-1918")
+    assert client.get(base+"/documents",headers=auth("east")).json()["system_auto_approval"]
+    routine={}
+    for who,filename in (("east","routine-east.pdf"),("west","routine-west.pdf")):
+        raw=pdf()
+        response=client.post(base+"/upload",headers=auth(who),files={"file":(filename,raw,"application/pdf")})
+        assert response.status_code==201,response.text
+        rec=response.json();routine[who]=rec
+        assert rec["approval_method"]=="SYSTEM_AUTO" and rec["review_status"]=="APPROVED" and rec["ai_processing_allowed"]
+        assert rec["validation_results"]["embedded_passages"]==2
+        with eng.connect() as conn:
+            row=conn.execute(text("SELECT reviewed_by,reviewed_at,authority_rank,processed_at FROM public.dania_knowledge_versions WHERE id=:v"),{"v":rec["version_id"]}).mappings().one()
+            assert row["reviewed_by"] is None and row["reviewed_at"] is None and row["authority_rank"] is None and row["processed_at"]
+            assert conn.execute(text("SELECT count(*) FROM public.dania_knowledge_chunks WHERE version_id=:v AND cardinality(embedding)=128"),{"v":rec["version_id"]}).scalar()==2
+        assert client.get(base+"/versions/"+rec["version_id"]+"/download",headers=auth(who)).content==raw
+        assert client.get(base+"/documents",headers=auth(who),params={"q":filename}).json()["documents"][0]["id"]==rec["id"]
+        for ref in (filename,rec["id"],rec["version_id"]):
+            reply=normal_chat(who,"Summarize "+ref)
+            assert reply.status_code==200,reply.text
+            assert {s["version_id"] for s in reply.json()["private_knowledge"]["sources"]}=={rec["version_id"]}
+        assert ask(who,"summarize",version_ids=[rec["version_id"]]).status_code==200
+        assert ask(who,"Summarize approved documents").status_code==422
+    for who,other,filename in (("east","west","routine-west.pdf"),("west","east","routine-east.pdf")):
+        rec=routine[other]
+        assert not client.get(base+"/documents",headers=auth(who),params={"q":filename}).json()["documents"]
+        assert client.get(base+"/versions/"+rec["version_id"]+"/download",headers=auth(who)).status_code==404
+        assert client.get(base+"/versions/"+rec["version_id"]+"/audit",headers=auth(who)).status_code==404
+        assert ask(who,"summarize",version_ids=[rec["version_id"]]).status_code==403
+        for ref in (filename,rec["id"]):
+            denied=normal_chat(who,"Summarize "+ref)
+            assert denied.status_code==200 and denied.json()["private_knowledge"]["sources"]==[]
+    assert client.get(base+"/documents",headers=auth("national")).json()["documents"]==[]
+    assert approve("national",routine["east"]["version_id"]).status_code==403
+    # Simulate renewed authenticated session for the original officer.
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.session_tokens SET token='synthetic-east-renewed' WHERE token='synthetic-east'"))
+    renewed={"Authorization":"Bearer synthetic-east-renewed"}
+    assert client.get(base+"/documents",headers=auth("east")).status_code==401
+    assert any(d["id"]==routine["east"]["id"] for d in client.get(base+"/documents",headers=renewed).json()["documents"])
+    with eng.connect() as conn:
+        before=conn.execute(text("SELECT count(*) FROM public.dania_knowledge_versions")).scalar()
+    bad=client.post(base+"/upload",headers=renewed,files={"file":("bad.pdf",b"%PDF-bad","application/pdf")})
+    assert bad.status_code==422
+    blocked=client.post(base+"/upload",headers=renewed,data={"classification":"RESTRICTED"},files={"file":("restricted-routine.pdf",pdf(),"application/pdf")})
+    assert blocked.status_code==422
+    with monkeypatch.context() as m:
+        m.setattr(private_processing,"embedding",lambda value:[0.0]*128)
+        bad_index=client.post(base+"/upload",headers=renewed,files={"file":("failed-index.pdf",pdf(),"application/pdf")})
+        assert bad_index.status_code==422
+    with eng.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM public.dania_knowledge_versions")).scalar()==before
+    monkeypatch.delenv("DANIA_PRIVATE_AUTO_APPROVAL_POLICY",raising=False)
+    blocked=client.post(base+"/ask",headers=renewed,json={"question":"summarize","source_mode":"DOCUMENTS_ONLY","version_ids":[routine["east"]["version_id"]]})
+    assert blocked.status_code==403
+
+def test_private_local_embeddings_are_deterministic_and_nonzero():
+    v=private_processing.embedding("verification period 37 hours")
+    assert len(v)==128 and any(v) and v==private_processing.embedding("verification period 37 hours")
+    assert v!=private_processing.embedding("different agricultural subject")
 
 class FakeStorage:
     def __init__(self):self.objects={};self.fail=False

@@ -315,8 +315,8 @@ def answer(db,user,grant,body,params,ensure_schema,call=None):
     historical=body.get("historical",False)
     if type(historical) is not bool or (historical and not ids):raise HTTPException(422,"Historical comparison requires explicit version selection")
     chosen=select_sources(q,mode,ids)
-    if params.get("qa_auto") and "DOCUMENTS" in chosen and not ids:
-        raise HTTPException(422,"Synthetic QA mode requires explicit authorized document version selection")
+    if (params.get("private_mode") or params.get("qa_auto")) and "DOCUMENTS" in chosen and not ids:
+        raise HTTPException(422,"Specify an authorized private document")
     # Never send a mixed/private question or excerpts to public search. The
     # officer must explicitly supply a separately approved public-safe query.
     pub=body.get("public_query")

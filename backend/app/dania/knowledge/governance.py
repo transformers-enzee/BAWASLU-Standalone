@@ -5,6 +5,7 @@ import re
 import uuid
 from fastapi import HTTPException
 from sqlalchemy import text
+from . import private_processing
 
 CLASSIFICATIONS={"PUBLIC_REFERENCE","INTERNAL","RESTRICTED"}
 GEO="""(d.scope='NATIONAL' OR :nation OR
@@ -16,22 +17,30 @@ REVIEW_SCOPE="""(:review AND (:nation OR
  (:province_scope OR (d.scope='REGENCY_CITY' AND :rc<>'' AND d.regency_city_code=:rc)))))"""
 OWNER="(d.uploaded_by=:uid AND v.uploaded_by=:uid)"
 VISIBLE=GEO+" AND ("+OWNER+" OR "+REVIEW_SCOPE+")"
-PROVENANCE="""((NOT :qa_auto AND v.approval_method='HUMAN' AND v.reviewed_by IS NOT NULL)
+PROVENANCE="""((NOT :qa_auto AND v.approval_method='HUMAN' AND v.reviewed_by IS NOT NULL AND v.reviewed_by<>v.uploaded_by AND v.reviewed_at IS NOT NULL AND v.authority_rank IS NOT NULL)
  OR (:qa_auto AND :qa_auto_active AND v.approval_method='AUTO_QA' AND v.reviewed_by IS NULL AND v.processed_at IS NOT NULL
  AND v.content_sha256=ANY(CAST(:qa_hashes AS varchar[]))
- AND v.validation_results->>'policy'='DANIA-QA-SYNTHETIC-V1'))"""
+ AND v.authority_rank IS NOT NULL AND v.validation_results->>'policy'='DANIA-QA-SYNTHETIC-V1'))"""
 CURRENT="""v.review_status='APPROVED' AND v.ai_processing_allowed IS TRUE
  AND v.classification<>'RESTRICTED' AND """+PROVENANCE+"""
- AND v.authority_rank IS NOT NULL
  AND (v.effective_date IS NULL OR v.effective_date<=:today)
  AND (v.expires_on IS NULL OR v.expires_on>=:today)"""
 
 # Use the old human-review constraint on pre-191.5 databases. Never
 # authorize an automatic decision without the new provenance schema.
-LEGACY_PROVENANCE="(NOT :qa_auto AND v.reviewed_by IS NOT NULL AND v.reviewed_by<>v.uploaded_by AND v.reviewed_at IS NOT NULL)"
+LEGACY_PROVENANCE="(NOT :qa_auto AND v.reviewed_by IS NOT NULL AND v.reviewed_by<>v.uploaded_by AND v.reviewed_at IS NOT NULL AND v.authority_rank IS NOT NULL)"
+
+SYSTEM_PROVENANCE="""(:system_active AND v.approval_method='SYSTEM_AUTO' AND v.reviewed_by IS NULL
+ AND v.reviewed_at IS NULL AND v.processed_at IS NOT NULL AND v.authority_rank IS NULL
+ AND v.validation_results->>'policy'=:system_policy
+ AND v.validation_results->>'embedding_algorithm'='LOCAL_HASHED_LEXICAL_V1'
+ AND v.validation_results->>'storage_and_index'='PASS'
+ AND EXISTS (SELECT 1 FROM public.dania_knowledge_chunks ec WHERE ec.version_id=v.id AND ec.embedding IS NOT NULL)
+ AND NOT EXISTS (SELECT 1 FROM public.dania_knowledge_chunks ec WHERE ec.version_id=v.id AND ec.embedding IS NULL))"""
 
 def provenance(args):
-    return PROVENANCE if args.get("approval_schema_ready",False) else LEGACY_PROVENANCE
+    if not args.get("approval_schema_ready",False):return LEGACY_PROVENANCE
+    return "("+PROVENANCE+" OR "+SYSTEM_PROVENANCE+")" if args.get("system_schema") else PROVENANCE
 
 def current(args):
     return CURRENT.replace(PROVENANCE,provenance(args))
@@ -61,7 +70,7 @@ def revise_family(db,args,version_id):
 
 def review(db,args,vid,body,*,one_click=False):
     # The one-click path is server-defined, never controlled by client fields.
-    if args.get("qa_auto"):raise HTTPException(403,"Manual document review is disabled in synthetic QA mode")
+    if args.get("private_mode") or args.get("qa_auto"):raise HTTPException(403,"Manual document approval is disabled in the private repository")
     if one_click:
         body={"decision":"APPROVE","note":"Independent one-click approval; default authority priority (not a verified legal ranking)."}
     decision=body.get("decision")
@@ -148,8 +157,9 @@ def retrieve(db,args,question,version_ids=None,historical=False,limit=16):
         if not ids:raise HTTPException(422,"Select specific versions for historical comparison")
         scope=GEO+" AND "+OWNER+""" AND v.review_status IN ('APPROVED','SUPERSEDED') AND
             v.ai_processing_allowed IS TRUE AND v.classification<>'RESTRICTED'
-            AND v.authority_rank IS NOT NULL AND """+provenance(args)
+            AND """+provenance(args)
     args=dict(args,today=today(),query=query,ids=ids,lim=limit)
+    if args.get("private_mode") and not ids:raise HTTPException(422,"Specify an authorized private document")
     if ids:
         eligible=db.execute(text("SELECT count(DISTINCT v.id) FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE "+scope+" AND v.id=ANY(CAST(:ids AS varchar[]))"),args).scalar()
         if eligible!=len(ids):raise HTTPException(403,"One or more selected versions are unavailable for AI processing")
@@ -165,6 +175,9 @@ def retrieve(db,args,question,version_ids=None,historical=False,limit=16):
       END AS relevance
       FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id
       JOIN public.dania_knowledge_chunks c ON c.version_id=v.id WHERE """
+    if args.get("system_schema") and ids:
+        args["embedding"]=private_processing.embedding(question)
+        query_sql=query_sql.replace("END AS relevance", "END + COALESCE((SELECT sum(pair.x*pair.y) FROM unnest(c.embedding,CAST(:embedding AS real[])) AS pair(x,y)),0) AS relevance")
     query_sql+=scope+""" AND (cardinality(CAST(:ids AS varchar[]))=0 OR v.id=ANY(CAST(:ids AS varchar[])))
       AND (cardinality(CAST(:ids AS varchar[]))>0 OR :query='' OR
         to_tsvector('simple',d.title||' '||d.document_number||' '||d.issuer||' '||c.text_content) @@ to_tsquery('simple',:query))

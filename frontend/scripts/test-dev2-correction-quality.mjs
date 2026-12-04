@@ -52,8 +52,17 @@ assert.ok(inbox.includes('data-testid="gate1-officer-jurisdiction-panel"'), 'Jur
 assert.ok(inbox.includes("officerViolation==='POTENTIAL_VIOLATION'"), 'Jurisdiction panel must only appear for Relevant + Potential Violation');
 assert.ok(inbox.includes("saveFullReview(campaignId,detail.result_id,{"), 'Jurisdiction panel must save through the audited full-review API');
 assert.ok(inbox.includes("Boolean(jurisdictionRecord?.value?.country?.trim()&&jurisdictionRecord?.value?.province?.trim())"), 'Country and Province must both be required for Completed');
-assert.ok(inbox.includes("Pending — Jurisdiction Incomplete"), 'Missing Country or Province must produce Pending status');
+assert.ok(inbox.includes("Pending — Review Details Incomplete"), 'Missing jurisdiction or involved parties must produce Pending status');
 assert.ok(inbox.includes("Save Jurisdiction"), 'Jurisdiction panel must have its own save action');
+assert.ok(inbox.includes('gate1-officer-correction-basis'), 'Potential Violation must require a correction basis');
+assert.ok(inbox.includes("correction_basis:officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'?correctionBasis:''"), 'Correction basis must be submitted with the officer decision');
+assert.ok(inbox.includes("Additional Information (optional)"), 'Decision rationale must be replaced by optional Additional Information');
+assert.ok(inbox.includes('data-testid="gate1-officer-additional-information"'), 'Optional additional information field missing');
+assert.ok(inbox.includes('gate1-officer-involved-parties'), 'Involved Parties summary must be part of Officer Decision');
+assert.ok(inbox.includes('gate1-officer-involved-parties-panel'), 'Involved Parties must open in a separate panel');
+assert.ok(inbox.includes('async function saveInvolvedParties()'), 'Involved Parties must save independently');
+assert.ok(inbox.includes('!jurisdictionComplete||!involvedPartiesComplete'), 'Completed requires jurisdiction and at least one involved party');
+assert.ok(!values.includes("id:'actors',label:'Involved parties'"), 'Involved Parties must be removed from Additional Intelligence Details');
 assert.ok(inbox.includes("!Object.values(jurisdictionDraft).some(value=>String(value||'').trim())"), 'Jurisdiction may be saved partially; do not require Country and Province to save');
 for(const field of ["country","province","city","district","specific_location"])assert.ok(inbox.includes("['"+field+"'"), 'Jurisdiction panel missing '+field+' input');
 assert.ok(inbox.includes("Pending — Jurisdiction Incomplete"), 'Incomplete jurisdiction must remain pending after save');

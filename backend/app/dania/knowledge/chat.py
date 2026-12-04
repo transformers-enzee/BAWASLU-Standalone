@@ -105,6 +105,22 @@ def split_mixed_question(q):
     if explicit_reference(suffix[marker.start():]):return None
     return {"DOCUMENTS":doc,"WEB":public}
 
+# In an explicitly scoped multipart request, a leading quoted filename is
+# a stronger reference than incidental filename stems in the question body.
+# Example: "classification" is a topic, not a request for classification.xlsx.
+MIXED_FILE_SCOPE=re.compile(r"""^\s*(?:based on|according to)\s+(?:the\s+(?:document|file)\s+)?(?P<quote>['"])(?P<filename>[^'"\r\n]{1,220}\.(?:pdf|docx|xlsx|csv))(?P=quote)\s*,\s*(?P<task>.+)$""",re.I)
+MIXED_ADDITIONAL_SCOPE=re.compile(r"\b(?:according to|based on|compare|versus|in (?:the )?(?:document|file)|from (?:the )?(?:document|file)|and (?:the )?(?:document|file)|also (?:use|retrieve|read))\b",re.I)
+
+def mixed_document_selector(question):
+    scoped=MIXED_FILE_SCOPE.fullmatch(normalize(question))
+    if not scoped:return question
+    task=scoped["task"]
+    # A second explicit reference or another source-selection instruction
+    # must still undergo the original ambiguity/authorization checks.
+    if explicit_reference(task) or MIXED_ADDITIONAL_SCOPE.search(task) or re.search(r"""['"“”]""",task):
+        return question
+    return scoped["filename"]
+
 def mixed_sections(db,args,q):
     sections=split_mixed_question(q)
     if not sections:return None
@@ -144,7 +160,7 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
     sections=mixed_sections(db,args,q)
     # Resolve the private reference solely in the document subquestion.
     # If a split is unsafe or ambiguous, the original fail-closed route applies.
-    groups,unknown=matches(db,args,sections["DOCUMENTS"] if sections else q)
+    groups,unknown=matches(db,args,mixed_document_selector(sections["DOCUMENTS"]) if sections else q)
     if not (explicit or groups or generic or unknown):return None
     if not groups:
         if explicit or unknown:

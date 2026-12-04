@@ -394,6 +394,9 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     policy_version=uploaded.json()["version_id"]
     from app.dania.knowledge import chat as private_chat
     assert private_chat.split_mixed_question(int006)=={"DOCUMENTS":int006.split(" Then ")[0],"WEB":public006}
+    # The existing fixture deliberately includes classification.xlsx. It is a
+    # topic word in this question, not a second selected document.
+    assert private_chat.mixed_document_selector(int006.split(" Then ")[0])=="BAWASLU ONLINE MONITORING POLICY.pdf"
     assert normal_chat("west",int006).json()["private_knowledge"]["sources"]==[]
     assert not web_calls
     policy_approval=approve("westreview",policy_version)
@@ -439,6 +442,10 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         private_suffix=int006.replace("what artificial intelligence can do to help monitor online misinformation","what this document says about online misinformation")
         refused=normal_chat("west",private_suffix).json()["private_knowledge"]
         assert refused["selected_sources"]==["DOCUMENTS"] and web_calls==[public006]
+        # A genuinely named second document must not be silently discarded.
+        multiple=int006.replace("High, Medium and Low.","High, Medium and Low, and compare classification.xlsx.")
+        denied_multi=normal_chat("west",multiple).json()["private_knowledge"]
+        assert not denied_multi["sources"] and web_calls==[public006]
         reject_group="WEB"
         partial=normal_chat("west",int006).json()["private_knowledge"]
         assert partial["status"]=="PARTIAL" and {f["group"] for f in partial["findings"]}=={"DOCUMENTS"}
@@ -941,3 +948,12 @@ def test_int006_explicit_split_without_private_context_in_public_query():
     assert chat.split_mixed_question("Compare test.pdf with international practices") is None
     assert chat.split_mixed_question("Explain artificial intelligence") is None
     assert chat.split_mixed_question(q.replace(public,"explain policy.pdf.")) is None
+
+def test_int006_quoted_filename_scope_ignores_incidental_topic_stem_only():
+    from app.dania.knowledge import chat
+    question="Based on 'Policy.pdf', explain the risk classification for High, Medium and Low."
+    assert chat.mixed_document_selector(question)=="Policy.pdf"
+    for task in ("compare classification.xlsx.","explain classification according to Guidance.","explain classification in the document X.","explain 'Guidance' too."):
+        multiple="Based on 'Policy.pdf', "+task
+        assert chat.mixed_document_selector(multiple)==multiple
+    assert chat.mixed_document_selector("Summarize Lampiran 1")=="Summarize Lampiran 1"

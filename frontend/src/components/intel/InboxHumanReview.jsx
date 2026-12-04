@@ -84,6 +84,12 @@ export default function InboxHumanReview(){
   const [officerViolation,setOfficerViolation]=useState('');
   const [relevanceRationale,setRelevanceRationale]=useState('');
   const [violationRationale,setViolationRationale]=useState('');
+  const [jurisdictionPanelOpen,setJurisdictionPanelOpen]=useState(false);
+  const [jurisdictionLoading,setJurisdictionLoading]=useState(false);
+  const [jurisdictionSaving,setJurisdictionSaving]=useState(false);
+  const [jurisdictionRecord,setJurisdictionRecord]=useState(null);
+  const [jurisdictionDraft,setJurisdictionDraft]=useState({country:'',province:'',city:'',district:'',specific_location:''});
+
 
   const [sourceModalOpen,setSourceModalOpen]=useState(false);
   const [sourceMetadata,setSourceMetadata]=useState(null);
@@ -186,6 +192,59 @@ export default function InboxHumanReview(){
       .finally(()=>{if(active)setOfficerDecisionLoading(false);});
     return ()=>{active=false;};
   },[campaignId,selectedId,detail?.assessment_id,version]);
+  useEffect(()=>{
+    if(!campaignId||!selectedId||!detail||!detail.qa_audit_only){setJurisdictionRecord(null);return undefined;}
+    let active=true;
+    setJurisdictionLoading(true);
+    base44.inboxHumanReview.fullReview(campaignId,selectedId)
+      .then(result=>{
+        if(!active)return;
+        const raw=result?.fields?.incident_jurisdiction?.effective||'';
+        let parsed={};
+        try{parsed=raw?JSON.parse(raw):{};}catch{parsed={};}
+        const normalized={
+          country:String(parsed.country||''),
+          province:String(parsed.province||''),
+          city:String(parsed.city||parsed.regency_city||''),
+          district:String(parsed.district||''),
+          specific_location:String(parsed.specific_location||parsed.location||'')
+        };
+        setJurisdictionRecord({revision:result.revision||0,assessmentId:detail.assessment_id,digest:detail.source_integrity_digest,hasSaved:Boolean(raw),value:normalized});
+        setJurisdictionDraft(normalized);
+      })
+      .catch(e=>{if(active)setError(e.message||T('Unable to load incident jurisdiction','Tidak dapat memuat wilayah kejadian'));})
+      .finally(()=>{if(active)setJurisdictionLoading(false);});
+    return ()=>{active=false;};
+  },[campaignId,selectedId,detail?.assessment_id,detail?.source_integrity_digest,detail?.qa_audit_only]);
+  function parseJurisdiction(raw){
+    try{return raw?JSON.parse(raw):{};}catch{return {};}
+  }
+  const jurisdictionComplete=Boolean(jurisdictionRecord?.value?.country?.trim()&&jurisdictionRecord?.value?.province?.trim());
+  async function saveIncidentJurisdiction(){
+    if(!detail||!jurisdictionRecord||jurisdictionSaving)return;
+    const value={...jurisdictionDraft};
+    if(!value.country.trim()||!value.province.trim()){
+      setError(T('Country and Province are required to mark this review Completed. You may still save the decision as Pending.','Negara dan Provinsi wajib diisi agar tinjauan berstatus Selesai. Keputusan tetap dapat disimpan dengan status Tertunda.'));
+    }
+    setJurisdictionSaving(true);setError('');setSuccess('');
+    try{
+      const result=await base44.inboxHumanReview.saveFullReview(campaignId,detail.result_id,{
+        fields:[{field:'incident_jurisdiction',value:JSON.stringify(value),mode:'CORRECTED',verification:'UNVERIFIED',field_reason:'Officer updated incident jurisdiction for review completion.',correction_basis:'MISSING_CONTEXT'}],
+        expected_revision:jurisdictionRecord.revision,
+        expected_assessment_id:jurisdictionRecord.assessmentId,
+        expected_source_digest:jurisdictionRecord.digest,
+        reason:'Officer updated incident jurisdiction.'
+      });
+      const next={...jurisdictionRecord,revision:result.revision||jurisdictionRecord.revision+1,hasSaved:true,value};
+      setJurisdictionRecord(next);
+      setJurisdictionPanelOpen(false);
+      setSuccess(T('Incident jurisdiction saved.','Wilayah kejadian berhasil disimpan.'));
+      if(officerDecision?.decision){
+        setOfficerDecision(previous=>({...previous,decision:{...previous.decision,incident_jurisdiction:value,review_status:value.country.trim()&&value.province.trim()?'COMPLETED':'PENDING'}}));
+      }
+    }catch(e){setError(e.message||T('Unable to save incident jurisdiction','Tidak dapat menyimpan wilayah kejadian'));}
+    finally{setJurisdictionSaving(false);}
+  }
   async function saveUnifiedOfficerDecision(){
     if(!detail||!officerRelevance||officerDecisionSaving)return;
     if(officerRelevance==='RELEVANT'&&!officerViolation)return;
@@ -452,7 +511,8 @@ export default function InboxHumanReview(){
     if(savedRelevance==='UNCERTAIN')return {label:T('Pending — Relevance Uncertain','Tertunda — Relevansi Belum Pasti'),detail:T('This case remains pending until election relevance can be determined.','Kasus ini tetap tertunda sampai relevansi pemilunya dapat ditentukan.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};
     if(savedRelevance==='INSUFFICIENT_INFORMATION')return {label:T('Pending — More Information Needed','Tertunda — Memerlukan Informasi Tambahan'),detail:T('More source information is needed before deciding election relevance.','Informasi sumber tambahan diperlukan sebelum menentukan relevansi pemilu.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};
     if(savedRelevance==='RELEVANT'&&savedViolation==='INSUFFICIENT_INFORMATION')return {label:T('Pending — Violation Assessment','Tertunda — Penilaian Pelanggaran'),detail:T('Election relevance is confirmed, but more information is needed to assess potential violation.','Relevansi pemilu sudah dikonfirmasi, tetapi informasi tambahan diperlukan untuk menilai potensi pelanggaran.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};
-    if(savedRelevance==='RELEVANT'&&savedViolation==='POTENTIAL_VIOLATION')return {label:T('Further Examination Required','Memerlukan Pemeriksaan Lanjutan'),detail:T('A potential violation signal was identified; this is not a confirmed legal finding.','Terdapat indikasi potensi pelanggaran; ini bukan penetapan pelanggaran hukum.'),tone:'border-orange-200 bg-orange-50 text-orange-900'};
+    if(savedRelevance==='RELEVANT'&&savedViolation==='POTENTIAL_VIOLATION'&&!jurisdictionComplete)return {label:T('Pending — Jurisdiction Incomplete','Tertunda — Wilayah Kejadian Belum Lengkap'),detail:T('Country and Province are required to complete this review. Add them in the Incident Jurisdiction panel.','Negara dan Provinsi wajib diisi untuk menyelesaikan tinjauan ini. Lengkapi melalui panel Wilayah Kejadian.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};
+    if(savedRelevance==='RELEVANT'&&savedViolation==='POTENTIAL_VIOLATION')return {label:T('Completed — Further Examination Required','Selesai — Memerlukan Pemeriksaan Lanjutan'),detail:T('Jurisdiction is complete. The potential violation signal can proceed for further examination; this is not a confirmed legal finding.','Wilayah kejadian sudah lengkap. Indikasi potensi pelanggaran dapat diteruskan untuk pemeriksaan lanjutan; ini bukan penetapan pelanggaran hukum.'),tone:'border-orange-200 bg-orange-50 text-orange-900'};
     if(savedRelevance==='RELEVANT'&&savedViolation==='NON_VIOLATION')return {label:T('Reviewed — Non-Violation','Ditinjau — Bukan Pelanggaran'),detail:T('The officer found no potential violation in the available evidence.','Petugas tidak menemukan indikasi potensi pelanggaran dalam bukti yang tersedia.'),tone:'border-emerald-200 bg-emerald-50 text-emerald-900'};
     return {label:T('Pending Review','Menunggu Tinjauan'),detail:T('The officer decision needs further review.','Keputusan petugas memerlukan peninjauan lebih lanjut.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};
   })();
@@ -732,6 +792,49 @@ export default function InboxHumanReview(){
                   <textarea className="intel-input mt-1 w-full" rows={2} maxLength={1500} value={violationRationale} onChange={e=>setViolationRationale(e.target.value)} placeholder={T('Explain the preliminary signal or what evidence is still missing…','Jelaskan indikasi awal atau bukti apa yang masih diperlukan…')}/>
                 </label>}
             </fieldset>}
+            {officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'&&<section className="space-y-2 border-t border-slate-100 pt-3" data-testid="gate1-officer-jurisdiction">
+              <div className="flex items-center justify-between gap-2">
+                <div><h4 className="text-xs font-semibold text-slate-800">{T('3. Incident Jurisdiction','3. Wilayah Kejadian')}</h4>
+                  <p className="text-[11px] text-slate-500">{T('Country and Province are required for a Completed review. Other location details are optional.','Negara dan Provinsi wajib diisi agar tinjauan Selesai. Detail lokasi lainnya opsional.')}</p>
+                </div>
+                {jurisdictionComplete?<span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-800">{T('Complete','Lengkap')}</span>:<span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800">{T('Incomplete','Belum lengkap')}</span>}
+              </div>
+              <div className="rounded-lg border border-slate-200 p-3 flex items-center justify-between gap-3">
+                <div className="min-w-0 text-xs text-slate-700">
+                  {jurisdictionLoading?T('Loading jurisdiction…','Memuat wilayah kejadian…'):
+                    jurisdictionComplete?[jurisdictionRecord.value.country,jurisdictionRecord.value.province,jurisdictionRecord.value.city].filter(Boolean).join(' · '):T('Country and Province have not both been provided.','Negara dan Provinsi belum sama-sama diisi.')}
+                </div>
+                <button type="button" className="intel-ghost shrink-0 text-xs" disabled={jurisdictionLoading||jurisdictionSaving}
+                  onClick={()=>{setError('');setJurisdictionDraft({...jurisdictionRecord?.value||{country:'',province:'',city:'',district:'',specific_location:''}});setJurisdictionPanelOpen(true);}}>
+                  {T('Open Incident Jurisdiction','Buka Wilayah Kejadian')} <icon name="chevron-right" size="xs"/>
+                </button>
+              </div>
+            </section>}
+            {jurisdictionPanelOpen&&<div className="fixed inset-0 z-[100] flex justify-end" data-testid="gate1-officer-jurisdiction-panel">
+              <button type="button" aria-label={T('Close jurisdiction panel','Tutup panel wilayah')} className="absolute inset-0 bg-slate-900/35" onClick={()=>setJurisdictionPanelOpen(false)}/>
+              <aside role="dialog" aria-modal="true" aria-label={T('Incident Jurisdiction','Wilayah Kejadian')} className="relative z-10 flex h-full w-full max-w-[560px] flex-col border-l border-slate-200 bg-white shadow-2xl">
+                <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4"><div><h3 className="font-semibold">{T('Incident Jurisdiction','Wilayah Kejadian')}</h3><p className="mt-1 text-xs text-slate-500">{T('Enter where the reported incident allegedly occurred.','Masukkan lokasi dugaan kejadian.')}</p></div><button type="button" className="intel-ghost" onClick={()=>setJurisdictionPanelOpen(false)}>{T('Close','Tutup')}</button></header>
+                <div className="min-h-0 flex-1 overflow-y-auto space-y-3 px-5 py-4">
+                  {[
+                    ['country',T('Country *','Negara *')],
+                    ['province',T('Province *','Provinsi *')],
+                    ['city',T('Regency / City','Kabupaten / Kota')],
+                    ['district',T('District','Kecamatan')],
+                    ['specific_location',T('Specific Location','Lokasi Spesifik')]
+                  ].map(([key,label])=><label key={key} className="block text-xs font-semibold">{label}
+                    <input className="intel-input mt-1 w-full" value={jurisdictionDraft[key]||''} maxLength={300}
+                      onChange={e=>setJurisdictionDraft(old=>({...old,[key]:e.target.value}))}
+                      placeholder={T('Enter '+label.replace(' *','').toLowerCase(),'Masukkan '+label.replace(' *','').toLowerCase())}/>
+                  </label>)}
+                  <p className="text-[11px] text-slate-500">{T('Only Country and Province determine review completion. The other fields are optional.','Hanya Negara dan Provinsi yang menentukan kelengkapan tinjauan. Kolom lainnya opsional.')}</p>
+                </div>
+                <footer className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4">
+                  <button type="button" className="intel-ghost text-xs" onClick={()=>setJurisdictionPanelOpen(false)}>{T('Cancel','Batal')}</button>
+                  <button type="button" className="rounded-md bg-[#801b24] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50" disabled={jurisdictionSaving||!jurisdictionRecord||!jurisdictionDraft.country.trim()||!jurisdictionDraft.province.trim()}
+                    onClick={saveIncidentJurisdiction}>{jurisdictionSaving?T('Saving…','Menyimpan…'):T('Save Jurisdiction','Simpan Wilayah')}</button>
+                </footer>
+              </aside>
+            </div>}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
               <p className="text-[11px] text-slate-500">{T('QA only: saved decisions are audited and do not publish or route cases to Command Centre.','Khusus QA: keputusan tersimpan dalam audit dan tidak menerbitkan atau meneruskan kasus ke Command Centre.')}</p>
               <button type="button" data-testid="gate1-save-unified-officer-decision" className="rounded-md border border-[#801b24] bg-[#801b24] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#68151d] hover:border-[#68151d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#801b24] disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-300 disabled:text-slate-600 disabled:shadow-none"

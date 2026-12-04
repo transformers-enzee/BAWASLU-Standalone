@@ -568,12 +568,15 @@ export default function InboxHumanReview(){
     pending:{label:T('Pending','Tertunda'),tone:'bg-amber-100 text-amber-900'}
   };
   const decisionStatusOrder={unreviewed:0,completed_non_violation:1,completed_violation:2,completed_not_relevant:3,pending:4};
-  // Never reuse a previous campaign's counts while a campaign switch is in flight.
-  // Both Review Summary and every filter button consume this exact same object.
-  const campaignDecisionCounts=sample?.campaign_id===String(campaignId)&&sample?.decision_status_counts?.is_population_total
-    ?sample.decision_status_counts:null;
-  const decisionStatusCounts=campaignDecisionCounts||{};
-  const decisionStatusCountsAreTotals=Boolean(campaignDecisionCounts);
+  // Human Review statistics are scoped to the exact records currently loaded
+  // into this campaign's Review Queue, not every CampaignEvidence row.
+  const decisionStatusCounts=loaded.reduce((acc,item)=>{
+    const status=decisionStatusFor(item);
+    acc[status]=(acc[status]||0)+1;
+    acc.all=(acc.all||0)+1;
+    return acc;
+  },{});
+  const decisionStatusCountsAreTotals=Boolean(sample&&sample.campaign_id===String(campaignId));
   const displayCount=value=>decisionStatusCountsAreTotals?Number(value||0):'—';
   const decisionStatusFilterOptions=[
     ['all',T('All','Semua'),displayCount(decisionStatusCounts.all)],

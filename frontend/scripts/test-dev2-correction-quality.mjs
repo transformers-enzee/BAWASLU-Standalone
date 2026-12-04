@@ -113,6 +113,7 @@ assert.ok(!qaRender.includes('gate1-extended-assessment-details'), 'Remove origi
 assert.ok(!qaRender.includes('gate1-source-evidence'), 'Remove duplicate source evidence panel from main review');
 const values=read('Gate1OfficerValuesV1880.jsx');
 assert.ok(inbox.includes('data-testid="gate1-officer-audit-history"'), 'Authorized officers must have a case audit history panel');
+assert.ok(inbox.includes("detail&&!detail.qa_audit_only"), 'Officer audit history must not dereference case detail before it has loaded');
 assert.ok(inbox.includes('base44.inboxHumanReview.history(campaignId,detail.result_id)'), 'Officer audit history must use the authorized correction-history endpoint');
 assert.ok(inbox.includes('base44.inboxHumanReview.officerDecision(campaignId,detail.result_id)'), 'Officer decision revisions must be included in case history');
 assert.ok(inbox.includes('data-testid="gate1-officer-audit-event"'), 'Audit history must render readable timeline events');

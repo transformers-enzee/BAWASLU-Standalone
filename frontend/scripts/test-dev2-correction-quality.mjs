@@ -114,6 +114,12 @@ assert.ok(qaRender.includes('{!realQaSelected&&<Gate1OperationalRelevance'), 'St
 assert.ok(!qaRender.includes('gate1-extended-assessment-details'), 'Remove original AI technical status panel from main review');
 assert.ok(!qaRender.includes('gate1-source-evidence'), 'Remove duplicate source evidence panel from main review');
 const values=read('Gate1OfficerValuesV1880.jsx');
+assert.ok(!inbox.includes('gate1-qa-pilot-preflight'), 'QA pilot safeguards must not appear in regular Human Review');
+assert.ok(!inbox.includes('Pilot safeguards & readiness'), 'Regular officers must not see pilot readiness controls');
+assert.ok(!inbox.includes('Check staging pilot readiness'), 'Pilot readiness check must be removed from the officer interface');
+assert.ok(!inbox.includes('async function checkPilotReadiness'), 'Pilot readiness action must not be wired into the officer interface');
+assert.ok(inbox.includes("const realQaSelected="), 'Existing controlled QA campaign handling must remain intact');
+
 assert.ok(inbox.includes('data-testid="gate1-officer-audit-history"'), 'Authorized officers must have a case audit history panel');
 assert.ok(inbox.includes("detail&&!detail.qa_audit_only"), 'Officer audit history must not dereference case detail before it has loaded');
 assert.ok(inbox.includes('base44.inboxHumanReview.history(campaignId,detail.result_id)'), 'Officer audit history must use the authorized correction-history endpoint');

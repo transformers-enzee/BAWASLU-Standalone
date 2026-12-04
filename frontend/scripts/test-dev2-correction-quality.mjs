@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read=p=>readFileSync(new URL('../src/components/intel/'+p,import.meta.url),'utf8');
 const o=read('Gate1OfficerValuesV1880.jsx'),i=read('InboxHumanReview.jsx'),f=read('Gate1FullWorkbench.jsx');
-for(const s of ['explanation.trim().length>=10','const reason=needsBasis?baseText:auditReason(key)','gate1-officer-justification','snapshotMismatch','gate1-snapshot-mismatch','Potential signal','not a standardized issue category','gate1-raw-original','gate1-label-audit-history','Independent review required','x.previous_value','x.model_version===\'QA_AUDIT_ONLY\''])assert.ok(o.includes(s),s);
+for(const s of ['explanation.trim().length>=10','const reason=needsBasis?baseText:auditReason(key)','gate1-officer-justification','snapshotMismatch','gate1-snapshot-mismatch','Potential signal','not a standardized issue category','gate1-raw-original','gate1-label-audit-history','x.previous_value','x.model_version===\'QA_AUDIT_ONLY\''])assert.ok(o.includes(s),s);
 assert.ok(i.includes('labelHistory={history} historyBusy={historyBusy} onLoadHistory={openHistory}'));
 assert.ok(f.includes('(!needsJustification||note.trim().length>=10)'));
 assert.ok(o.includes('expected_source_digest:detail.source_integrity_digest'));
@@ -107,6 +107,9 @@ assert.ok(qaRender.includes('{!realQaSelected&&<Gate1OperationalRelevance'), 'St
 assert.ok(!qaRender.includes('gate1-extended-assessment-details'), 'Remove original AI technical status panel from main review');
 assert.ok(!qaRender.includes('gate1-source-evidence'), 'Remove duplicate source evidence panel from main review');
 const values=read('Gate1OfficerValuesV1880.jsx');
+assert.ok(!values.includes('gate1-secondary-review'), 'No second-officer approval panel must be shown');
+assert.ok(!values.includes('Independent review required'), 'Officer changes must not require independent approval');
+assert.ok(!values.includes('awaiting independent review'), 'Saving must not imply a mandatory second review');
 assert.ok(!values.includes("id:'actors',label:'Involved parties'"), 'Involved Parties must be removed from Additional Intelligence Details');
 assert.ok(!values.includes('gate1-additional-intelligence-fields'), 'Additional Intelligence Details panel must be removed entirely');
 assert.ok(!values.includes("Open additional intelligence fields"), 'Additional Intelligence Details toggle must not render');

@@ -28,15 +28,16 @@ const relevance=read('Gate1OperationalRelevance.jsx');
 assert.ok(relevance.includes('widthClass="max-w-[600px]"'));
 console.log('PASS DEV2 drawer sizing and Information Type editor contract');
 
-for(const panel of ["jurisdiction","narrative","evidence"]){
- assert.ok(o.includes(`drawerPanel==='${panel}'&&<>`),`Missing ${panel} drawer`);
- assert.ok(o.includes(`drawerPanel==='${panel}'`),`Missing ${panel} validation branch`);
+for(const panel of ["narrative","evidence"]){
+ assert.ok(o.includes("drawerPanel==='"+panel+"'&&<>"),"Missing "+panel+" drawer");
+ assert.ok(o.includes("drawerPanel==='"+panel+"'"),"Missing "+panel+" validation branch");
 }
-for(const key of ["incident_jurisdiction","geographic_context","topic_labels","narrative","public_concerns","evidence_quality","verification_gaps"])
- assert.ok(o.includes(key),`Missing field ${key}`);
+for(const key of ["topic_labels","narrative","public_concerns","evidence_quality","verification_gaps"])
+ assert.ok(o.includes("'"+key+"'"),"Missing field "+key);
 assert.ok(o.includes("Supporting reference (optional)"));
 assert.ok(o.includes("max-w-[600px]"));
-console.log('PASS DEV2 jurisdiction, narrative and evidence drawer contract');
+assert.ok(!o.includes("id:'jurisdiction',label:'Incident jurisdiction'"),"Incident Jurisdiction must be removed from optional intelligence details");
+console.log('PASS DEV2 narrative and evidence drawer contract; jurisdiction moved to Officer Decision');
 
 for(const field of ["incident_jurisdiction","geographic_context","topic_labels","narrative","public_concerns","evidence_quality","verification_gaps"]){
  assert.ok(o.includes(`'${field}'`),`QA grouped edit allowlist missing ${field}`);
@@ -46,6 +47,13 @@ assert.ok(o.includes("QA_AUDIT_EDITABLE_FIELDS.has(key)"));
 console.log('PASS QA grouped edit controls follow server-authorized assessment fields');
 
 const inbox=read('InboxHumanReview.jsx');
+assert.ok(inbox.includes('data-testid="gate1-officer-jurisdiction"'), 'Jurisdiction summary must be inside Officer Decision');
+assert.ok(inbox.includes('data-testid="gate1-officer-jurisdiction-panel"'), 'Jurisdiction must open in a separate panel');
+assert.ok(inbox.includes("officerViolation==='POTENTIAL_VIOLATION'"), 'Jurisdiction panel must only appear for Relevant + Potential Violation');
+assert.ok(inbox.includes("saveFullReview(campaignId,detail.result_id,{"), 'Jurisdiction panel must save through the audited full-review API');
+assert.ok(inbox.includes("country.trim()&&jurisdictionRecord?.value?.province?.trim()"), 'Country and Province must both be required for Completed');
+assert.ok(inbox.includes("Pending — Jurisdiction Incomplete"), 'Missing Country or Province must produce Pending status');
+assert.ok(inbox.includes("Save Jurisdiction"), 'Jurisdiction panel must have its own save action');
 for(const marker of [
   'gate1-unified-officer-decision',
   'gate1-save-unified-officer-decision',

@@ -157,15 +157,13 @@ for(const label of ['Potential signal','Issue category reference','Why it was fl
 console.log('PASS DEV2-189.37: single relevance decision, collapsible optional details and filled submit button');
 
 const unifiedQueue=read('InboxHumanReview.jsx');
-assert.ok(unifiedQueue.includes("const focus='all';"), 'Human Review must load the complete eligible queue');
-assert.ok(!unifiedQueue.includes('data-testid="gate1-focus-attention"'), 'Separate Needs Attention filter control must be removed');
-assert.ok(!unifiedQueue.includes('data-testid="gate1-focus-all"'), 'Separate All Information filter control must be removed');
-assert.ok(unifiedQueue.includes('const attentionCount=loaded.filter(item=>item.requires_human_attention).length;'), 'Priority count must reflect flagged loaded records');
-assert.ok(!unifiedQueue.includes('noPriorityCount'), 'No Priority Exception summary count must not be displayed');
-assert.ok(unifiedQueue.includes('data-testid="gate1-review-summary"')&&unifiedQueue.indexOf('data-testid="gate1-review-summary"')<unifiedQueue.indexOf('data-testid="gate1-review-queue-items"'), 'Review Summary must be inside the campaign toolbar before the queue');
-assert.ok(!unifiedQueue.includes("T('Authorized campaign review','Tinjauan kampanye berizin')"), 'Remove Authorized campaign review helper text');
-assert.ok(!unifiedQueue.includes("One queue: priority records appear first"), 'Remove one-queue helper text');
-assert.ok(unifiedQueue.includes('const priority=Number(Boolean(b.requires_human_attention))-Number(Boolean(a.requires_human_attention));'), 'Needs Attention records must sort before other loaded records');
-assert.ok(unifiedQueue.includes("T('Needs Attention','Perlu Perhatian')"), 'Priority records must retain a visible label');
-assert.ok(unifiedQueue.includes("T('No Priority Exception','Tidak Ada Pengecualian Prioritas')"), 'Other records must retain a visible classification');
-console.log('PASS DEV2 unified priority queue: one list, priority-first ordering, visible classifications');
+assert.ok(unifiedQueue.includes("const focus='all';"), 'Human Review continues to load the complete eligible queue');
+assert.ok(!unifiedQueue.includes('gate1-focus-attention')&&!unifiedQueue.includes('gate1-focus-all'), 'No separate priority filters are rendered');
+assert.ok(!unifiedQueue.includes('attentionCount')&&!unifiedQueue.includes('noPriorityCount'), 'Priority summary counts are temporarily removed');
+assert.ok(!unifiedQueue.includes('gate1-review-summary'), 'Priority review summary is temporarily removed');
+assert.ok(!unifiedQueue.includes('const priority=Number(Boolean(b.requires_human_attention))'), 'Queue no longer prioritizes records using the temporary attention classification');
+assert.ok(!unifiedQueue.includes("T('Needs Attention','Perlu Perhatian')"), 'Needs Attention labels are temporarily removed');
+assert.ok(!unifiedQueue.includes("T('No Priority Exception','Tidak Ada Pengecualian Prioritas')"), 'No Priority Exception labels are temporarily removed');
+assert.ok(unifiedQueue.includes("return queueSort==='newest'?bd-ad:ad-bd;"), 'Queue retains its normal date sorting');
+console.log('PASS DEV2 temporary neutral queue: no priority labels, counts or priority-first ordering');
+

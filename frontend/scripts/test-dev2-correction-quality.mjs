@@ -108,8 +108,8 @@ assert.ok(!qaRender.includes('gate1-extended-assessment-details'), 'Remove origi
 assert.ok(!qaRender.includes('gate1-source-evidence'), 'Remove duplicate source evidence panel from main review');
 const values=read('Gate1OfficerValuesV1880.jsx');
 assert.ok(!values.includes("id:'actors',label:'Involved parties'"), 'Involved Parties must be removed from Additional Intelligence Details');
-assert.ok(values.includes('gate1-additional-intelligence-fields'), 'Additional intelligence fields must be collapsible');
-assert.ok(values.includes("Additional Intelligence Details"), 'Optional details heading missing');
+assert.ok(!values.includes('gate1-additional-intelligence-fields'), 'Additional Intelligence Details panel must be removed entirely');
+assert.ok(!values.includes("Open additional intelligence fields"), 'Additional Intelligence Details toggle must not render');
 assert.ok(!values.includes('gate1-source-evidence'), 'Source evidence must not be repeated in Additional Intelligence Details');
 assert.ok(values.includes('</details>\n      <details className="rounded-lg border border-slate-200 p-3" data-testid="gate1-variable-audit-history">'), 'Audit history must be outside and after the optional details accordion');
 assert.ok(inbox.includes('data-testid="gate1-save-unified-officer-decision"')&&inbox.includes("bg-[#801b24]")&&inbox.includes("text-white"), 'Submit Officer Decision must have filled primary colour');

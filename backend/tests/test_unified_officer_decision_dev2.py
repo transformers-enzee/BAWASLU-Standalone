@@ -10,6 +10,8 @@ class UnifiedOfficerDecisionValidationTests(unittest.TestCase):
             "violation_assessment": "NON_VIOLATION",
             "relevance_rationale": "",
             "violation_rationale": "",
+            "correction_basis": "",
+            "additional_information": "",
         }
         value.update(overrides)
         return value
@@ -62,12 +64,19 @@ class UnifiedOfficerDecisionValidationTests(unittest.TestCase):
                 violation_rationale="short"
             ))
 
-    def test_potential_violation_with_rationale_is_valid(self):
+    def test_potential_violation_requires_correction_basis(self):
+        with self.assertRaisesRegex(ValueError, "correction basis"):
+            validate_officer_decision(self.payload(violation_assessment="POTENTIAL_VIOLATION"))
+
+    def test_potential_violation_with_correction_basis_and_optional_information_is_valid(self):
         result = validate_officer_decision(self.payload(
             violation_assessment="POTENTIAL_VIOLATION",
-            violation_rationale="Evidence indicates a potential incident requiring examination."
+            correction_basis="INSUFFICIENT_EVIDENCE",
+            additional_information=""
         ))
         self.assertEqual(result["violation_assessment"], "POTENTIAL_VIOLATION")
+        self.assertEqual(result["correction_basis"], "INSUFFICIENT_EVIDENCE")
+        self.assertEqual(result["additional_information"], "")
 
     def test_insufficient_violation_requires_explanation(self):
         with self.assertRaisesRegex(ValueError, "insufficient"):

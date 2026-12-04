@@ -57,6 +57,7 @@ def attention_reasons(label, state, source, assessment, campaign_id,
         add("HELD_FOR_VERIFICATION", "Previously held information needs verification")
 
     decision = officer_decision if isinstance(officer_decision, dict) else {}
+    resolved_final_decision = False
     if decision and not officer_decision_current:
         add("OFFICER_DECISION_STALE", "Officer decision no longer matches the saved evidence or AI assessment")
     elif officer_decision_current:
@@ -65,9 +66,9 @@ def attention_reasons(label, state, source, assessment, campaign_id,
         if decision_relevance == "NOT_RELEVANT" or (
             decision_relevance == "RELEVANT" and decision_violation == "NON_VIOLATION"
         ):
-            # A current final officer outcome resolves AI-only triage. Keep
-            # independently held or stale information reasons, if any.
-            return reasons
+            # Resolve AI-only triage while retaining independent evidence
+            # quality exceptions and the bounded false-negative QA sample.
+            resolved_final_decision = True
         if decision_relevance in ("UNCERTAIN", "INSUFFICIENT_INFORMATION") or (
             decision_relevance == "RELEVANT" and decision_violation == "INSUFFICIENT_INFORMATION"
         ):
@@ -77,12 +78,13 @@ def attention_reasons(label, state, source, assessment, campaign_id,
             add("POTENTIAL_VIOLATION_OPERATIONAL", "Potential violation requires operational follow-up")
             # Continue checking independent evidence-quality exceptions.
 
-    if action == "VERIFY_UNASSESSED":
-        add("UNASSESSED", "AI election relevance assessment is not yet available")
-    elif action == "REVIEW_UNCERTAIN":
-        add("UNCERTAIN", "AI election relevance is uncertain")
-    elif action == "REVIEW_UNKNOWN_LABEL":
-        add("UNKNOWN_LABEL", "Unrecognized AI relevance assessment")
+    if not resolved_final_decision:
+        if action == "VERIFY_UNASSESSED":
+            add("UNASSESSED", "AI election relevance assessment is not yet available")
+        elif action == "REVIEW_UNCERTAIN":
+            add("UNCERTAIN", "AI election relevance is uncertain")
+        elif action == "REVIEW_UNKNOWN_LABEL":
+            add("UNKNOWN_LABEL", "Unrecognized AI relevance assessment")
 
     if relevance in ("RELEVANT", "HIGHLY_RELEVANT"):
         if not str(getattr(source, "text_content", "") or "").strip() and not str(
@@ -99,7 +101,7 @@ def attention_reasons(label, state, source, assessment, campaign_id,
 
     projection = project_assessment(
         assessment, getattr(source, "text_content", ""), effective_relevance=relevance)
-    if status != "OFFICER_VERIFIED" or state.get("information_review_stale"):
+    if not resolved_final_decision and (status != "OFFICER_VERIFIED" or state.get("information_review_stale")):
         descriptions = {
             "POTENTIAL_VIOLATION_REVIEW_REQUIRED": "Potential violation: verify the evidence, type, actors and incident location",
             "UNSUPPORTED_SAVED_SIGNAL": "Saved violation signal lacks usable source evidence or a recognized type",

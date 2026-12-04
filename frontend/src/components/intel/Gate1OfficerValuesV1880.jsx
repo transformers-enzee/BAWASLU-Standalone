@@ -82,6 +82,44 @@ const urlOkay=(raw)=>{
   if(!raw)return true;
   try{const url=new URL(raw);return ['http:','https:'].includes(url.protocol)&&!!url.hostname}catch{return false}
 };
+const auditValue=(field,raw,language='en')=>{
+  const fallback=language==='id'?'Tidak tercatat':'Not recorded';
+  if(raw===null||raw===undefined||String(raw).trim()===''||String(raw).trim()==='—')return fallback;
+  const parsed=decoded(raw);
+  if(typeof parsed==='string'){
+    const value=parsed.trim();
+    if(['unavailable','null','undefined','n/a'].includes(value.toLowerCase()))return fallback;
+    return displaySafeAudit(field,value);
+  }
+  if(Array.isArray(parsed)){
+    const values=parsed.map(item=>{
+      if(typeof item==='string')return item;
+      if(item&&typeof item==='object'){
+        const name=item.name||item.candidate_name||item.party_name||item.label||'';
+        const role=item.role||item.type||'';
+        return [name,role].filter(Boolean).join(' · ');
+      }
+      return '';
+    }).filter(Boolean);
+    return values.length?values.join('; '):fallback;
+  }
+  if(parsed&&typeof parsed==='object'){
+    if(field==='incident_jurisdiction'){
+      const labels=language==='id'?['Negara','Provinsi','Kabupaten/Kota','Kecamatan','Lokasi spesifik']:['Country','Province','City / Regency','District','Specific location'];
+      const keys=['country','province','city','district','specific_location'];
+      const values=keys.map((key,i)=>parsed[key]?labels[i]+': '+parsed[key]:'').filter(Boolean);
+      return values.length?values.join(' · '):fallback;
+    }
+    const friendly=pretty(parsed);
+    return friendly||fallback;
+  }
+  return displaySafeAudit(field,String(parsed));
+};
+const displaySafeAudit=(field,value)=>{
+  if(field==='information_type')return infoLabel(value);
+  if(field==='published_at'||field==='incident_date')return formatDate(value);
+  return String(value).replaceAll('_',' ');
+};
 const INPUT='intel-input w-full mt-1';
 const infoLabel=(key)=>INFO_TYPES.find(x=>x[0]===key)?.[1]||String(key||'').replaceAll('_',' ');
 const formatDate=(raw)=>{
@@ -781,11 +819,13 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
               {h.stale?' · '+T('Older source version','Versi sumber lama'):''}</p>
             {(h.fields||[]).map((x,i)=><div key={i}>
               <strong>{TITLE(x.field)}</strong>
-              <p className="text-slate-600">{T('Previous','Sebelumnya')}: {compact(display(x.field,x.previous||''),180)||'—'}</p>
-              <p>{T('New value','Nilai baru')}: {compact(display(x.field,x.value||''),180)||T('Unavailable','Tidak tersedia')}</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="rounded-md bg-slate-50 px-3 py-2"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{T('Previous value','Nilai sebelumnya')}</p><p className="mt-1 text-xs text-slate-700">{compact(auditValue(x.field,x.previous,language),180)}</p></div>
+                <div className="rounded-md bg-blue-50 px-3 py-2"><p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">{T('Updated value','Nilai terbaru')}</p><p className="mt-1 text-xs font-medium text-slate-800">{compact(auditValue(x.field,x.value,language),180)}</p></div>
+              </div>
               {x.correction_basis&&<p className="text-slate-500">{T('Correction basis','Dasar koreksi')}: {basisLabel(x.correction_basis)}</p>}
               {x.field_reason&&<p className="text-slate-500">{T('Officer note','Catatan petugas')}: {x.field_reason}</p>}
-              {x.verification&&<span className="text-slate-500">{x.verification}</span>}
+              {x.verification&&<span className="text-slate-500">{x.verification==='UNVERIFIED'?T('Not independently verified','Belum diverifikasi secara independen'):x.verification}</span>}
             </div>)}
             {h.reason&&<p className="text-slate-500">{T('Basis','Dasar')}: {h.reason}</p>}
           </div>)}

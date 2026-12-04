@@ -87,14 +87,14 @@ export default function InboxHumanReview(){
   const [sample,setSample]=useState(null);
   const [category,setCategory]=useState('all');
   const [reviewStatus,setReviewStatus]=useState('all');
-  const [focus,setFocus]=useState('attention');
+  const focus='all';
   const [queueSearch,setQueueSearch]=useState('');
   const [queueSort,setQueueSort]=useState('newest');
   const currentCampaign=useRef(initialCampaign);
   const currentSelectedId=useRef(initialSource);
   const currentCategory=useRef('all');
   const currentReviewStatus=useRef('all');
-  const currentFocus=useRef('attention');
+  const currentFocus=useRef('all');
   const reviewGeneration=useRef(0);
   const pendingCorrectionsRef=useRef(false);
   const updatePendingCorrections=(value)=>{
@@ -376,12 +376,6 @@ export default function InboxHumanReview(){
     }catch(e){setError(e.message||T('Unable to save officer decision','Tidak dapat menyimpan keputusan petugas'));}
     finally{setOfficerDecisionSaving(false);}
   }
-  function changeFocus(next){
-    if(next===focus)return;
-    currentFocus.current=next;
-    currentCategory.current='all';currentReviewStatus.current='all';
-    setFocus(next);setCategory('all');setReviewStatus('all');
-  }
   function selectSource(id){
     if(String(id)===currentSelectedId.current)return;
     if(pendingCorrectionsRef.current&&!window.confirm(T('Discard unsaved Human Review field changes and open another record?','Buang perubahan bidang Human Review yang belum disimpan dan buka catatan lain?')))return;
@@ -548,13 +542,16 @@ export default function InboxHumanReview(){
   const counts=loaded.reduce((acc,item)=>({...acc,[item.category]:(acc[item.category]||0)+1}),{});
   const statusCounts=loaded.reduce((acc,item)=>({...acc,[item.information_review_status||'NEEDS_REVIEW']:(acc[item.information_review_status||'NEEDS_REVIEW']||0)+1}),{});
   const selectedQueueItem=loaded.find(item=>String(item.result_id)===String(selectedId));
-  const attentionCount=focus==='attention'?loaded.length:loaded.filter(item=>item.requires_human_attention).length;
+  const attentionCount=loaded.filter(item=>item.requires_human_attention).length;
+  const noPriorityCount=loaded.length-attentionCount;
   const queueItems=loaded.filter(item=>{
     const q=queueSearch.trim().toLowerCase();
     if(!q)return true;
     return [item.result_id,item.platform,item.author_name,item.text_preview,item.action,item.relevance,
       ...(item.attention_reasons||[]).map(reason=>reason.label)].join(' ').toLowerCase().includes(q);
   }).sort((a,b)=>{
+    const priority=Number(Boolean(b.requires_human_attention))-Number(Boolean(a.requires_human_attention));
+    if(priority)return priority;
     const ad=Date.parse(a.published_at||'')||Number(a.result_id)||0;
     const bd=Date.parse(b.published_at||'')||Number(b.result_id)||0;
     return queueSort==='newest'?bd-ad:ad-bd;
@@ -633,17 +630,8 @@ export default function InboxHumanReview(){
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
           {T('Authorized campaign review','Tinjauan kampanye berizin')}
         </div>
-        <div className="grid grid-cols-2 gap-2" role="group" aria-label={T('Information queue view','Tampilan antrean informasi')}>
-          <button type="button" data-testid="gate1-focus-attention" aria-pressed={focus==='attention'}
-            onClick={()=>changeFocus('attention')}
-            className={'rounded-lg border px-3 py-2.5 text-sm font-semibold '+(focus==='attention'?'border-[#b45d63] bg-[#fff4f2] text-[#801b24]':'border-slate-200 bg-white text-slate-600')}>
-            {T('Needs Attention','Perlu Perhatian')}
-          </button>
-          <button type="button" data-testid="gate1-focus-all" aria-pressed={focus==='all'}
-            onClick={()=>changeFocus('all')}
-            className={'rounded-lg border px-3 py-2.5 text-sm font-semibold '+(focus==='all'?'border-[#b45d63] bg-[#fff4f2] text-[#801b24]':'border-slate-200 bg-white text-slate-600')}>
-            {T('All Information','Semua Informasi')}
-          </button>
+        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
+          {T('One queue: priority records appear first, followed by all other eligible information.','Satu antrean: catatan prioritas ditampilkan lebih dahulu, diikuti seluruh informasi lain yang memenuhi syarat.')}
         </div>
       </div>
       {loading&&<p role="status" className="text-xs text-slate-500">{T('Loading authorized campaigns…','Memuat kampanye yang diizinkan…')}</p>}
@@ -665,9 +653,9 @@ export default function InboxHumanReview(){
         <Layers3 className="h-4 w-4 text-slate-600"/>
         <span>{loaded.length} {T('records','catatan')}</span>
       </div>
-      <div className="flex items-center gap-2 rounded-lg bg-orange-50 px-3 py-2 text-xs font-semibold text-orange-900">
-        <UserRound className="h-4 w-4"/>
-        <span>{T('Human verification required','Memerlukan verifikasi petugas')}</span>
+      <div className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">
+        <CheckCircle2 className="h-4 w-4"/>
+        <span>{T('No Priority Exception','Tidak Ada Pengecualian Prioritas')} | {noPriorityCount}</span>
       </div>
       <p className="ml-auto text-[10px] text-slate-500">{T('Counts reflect the currently loaded page only.','Jumlah hanya mencerminkan halaman yang sedang dimuat.')}</p>
     </section>
@@ -752,9 +740,9 @@ export default function InboxHumanReview(){
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-bold text-slate-900">#{item.result_id}</span>
-                {focus==='attention'&&item.attention_reasons?.length>0?
+                {item.requires_human_attention?
                   <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">{T('Needs Attention','Perlu Perhatian')}</span>:
-                  item.requires_human_attention&&<span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">{T('Needs Attention','Perlu Perhatian')}</span>}
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-900">{T('No Priority Exception','Tidak Ada Pengecualian Prioritas')}</span>}
               </div>
               <span className="rounded-md bg-slate-50 px-2 py-1 text-[10px] font-medium text-slate-700">{item.platform||'Social'}</span>
             </div>
@@ -769,7 +757,6 @@ export default function InboxHumanReview(){
           </button>)}
           {!sampleLoading&&queueItems.length===0&&<p className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
             {queueSearch?T('No loaded records match this search.','Tidak ada catatan yang dimuat cocok dengan pencarian ini.'):
-              focus==='attention'?T('No material exceptions found in the loaded records. Use All Information to inspect eligible posts.','Tidak ada pengecualian penting pada catatan yang dimuat. Gunakan Semua Informasi untuk memeriksa unggahan yang memenuhi syarat.'):
               T('No eligible campaign evidence matches the current filters.','Tidak ada bukti kampanye yang cocok dengan filter saat ini.')}
           </p>}
           {sample?.scan_limited&&<p className="text-xs text-amber-800">{T('Search continues on the next request; results are not complete yet.','Pencarian berlanjut pada permintaan berikutnya; hasil belum lengkap.')}</p>}

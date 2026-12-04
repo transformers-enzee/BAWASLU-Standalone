@@ -164,6 +164,8 @@ assert.ok(unifiedQueue.includes('data-testid="gate1-review-summary"'), 'Compact 
 assert.ok(unifiedQueue.includes("T('Total cases','Total kasus')"), 'Summary shows total campaign cases');
 assert.ok(unifiedQueue.includes("T('Completed','Selesai')"), 'Summary shows completed cases');
 assert.ok(unifiedQueue.includes("T('Pending','Tertunda')"), 'Summary shows pending cases');
+assert.ok(unifiedQueue.includes('grid items-start gap-3 xl:grid-cols-[minmax(220px,.8fr)_minmax(0,1.2fr)]'), 'Campaign and summary align to the top without vertical blank space');
+assert.ok(unifiedQueue.includes("campaigns.find(item=>String(item.id)===String(campaignId))?.name"), 'Review Summary is explicitly scoped to the selected campaign');
 assert.ok(!unifiedQueue.includes('gate1-advanced-filters'), 'More filters and QA statistics panel is removed');
 assert.ok(!unifiedQueue.includes('const priority=Number(Boolean(b.requires_human_attention))'), 'Queue no longer prioritizes records using the temporary attention classification');
 assert.ok(!unifiedQueue.includes("T('Needs Attention','Perlu Perhatian')"), 'Needs Attention labels are temporarily removed');

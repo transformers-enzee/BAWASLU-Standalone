@@ -774,12 +774,8 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
         <summary className="cursor-pointer text-sm font-medium">{T('Value changes & audit history',
           'Perubahan nilai & riwayat audit')}</summary>
         <div className="pt-2 space-y-2 text-xs">
-          <p>{T('Original provider and AI data are retained. These corrections are QA-only effective values.',
-            'Data asli penyedia dan AI tetap tersimpan. Koreksi ini hanya untuk nilai efektif QA.')}</p>
-          {view.secondary_review_required&&<p>
-            {T('Independent check','Pemeriksaan independen')}: <strong>{view.secondary_review?.status||'PENDING'}</strong>
-            {view.secondary_review?.reviewer_id?' · '+T('Reviewer','Pemeriksa')+' '+view.secondary_review.reviewer_id:''}
-          </p>}
+          <p>{T('Officer changes are recorded in this history. Original provider data and AI assessments remain preserved.',
+            'Perubahan petugas dicatat dalam riwayat ini. Data asli penyedia dan penilaian AI tetap dipertahankan.')}</p>
           {(view.history||[]).slice(0,20).map(h=><div key={h.revision} className="border-t pt-2 space-y-1 break-words">
             <p><strong>#{h.revision}</strong> · {T('Officer','Petugas')} {h.actor_id} · {h.at}
               {h.stale?' · '+T('Older source version','Versi sumber lama'):''}</p>

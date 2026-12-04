@@ -85,9 +85,10 @@ MIXED_SPLIT=re.compile(r"[.!?]\s+(?:then|separately|next)\s+(?=(?:explain|descri
 MIXED_ATTRIBUTION=re.compile(r"(?:clearly\s+)?(?:separate|distinguish)\b[^.!?\n]{0,160}\b(?:general knowledge|general research|public sources|worldwide|web sources)\b",re.I)
 PUBLIC_DEPENDENCY=re.compile(r"\b(?:this|that|these|those|above|aforementioned|our|my|the document|the file|according to|based on|as stated|confidential|restricted|private|internal|bawaslu|lampiran|appendix|annex|attachment|document|dokumen|file|berkas)\b",re.I)
 
-def mixed_sections(db,args,q):
+def split_mixed_question(q):
     # This is a deliberately narrow opt-in: a standalone second question plus
     # explicit source separation. Ambiguous comparisons remain document-only.
+    q=normalize(q)
     if not MIXED_ATTRIBUTION.search(q):return None
     splits=list(MIXED_SPLIT.finditer(q))
     if len(splits)!=1:return None
@@ -100,11 +101,18 @@ def mixed_sections(db,args,q):
     if not 8<=len(public)<=1000 or not safe_for_public(public) or explicit_reference(public) or PUBLIC_DEPENDENCY.search(public) or orchestrator.PRIVATE_HINT.search(public) or orchestrator.DOC_HINT.search(public) or orchestrator.INTERNAL_HINT.search(public):
         return None
     if re.search(r'["“”\x27]|https?://',public,re.I):return None
+    # Attribution instructions cannot silently name additional documents.
+    if explicit_reference(suffix[marker.start():]):return None
+    return {"DOCUMENTS":doc,"WEB":public}
+
+def mixed_sections(db,args,q):
+    sections=split_mixed_question(q)
+    if not sections:return None
     # Reject even literal owner metadata in the candidate public clause.
     # No document text or foreign records are read during this check.
-    groups,unknown=matches(db,args,public)
+    groups,unknown=matches(db,args,sections["WEB"])
     if groups or unknown:return None
-    return {"DOCUMENTS":doc,"WEB":public}
+    return sections
 
 def response(cfg,body,result):
     return JSONResponse(jsonable_encoder({
@@ -133,7 +141,10 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
         if explicit or generic or TITLE_INTENT.search(q) or QUOTED_TITLE.search(q) or QUESTION_REFERENCE.search(q):raise
         return None
     args=api.params(user,grant,db)
-    groups,unknown=matches(db,args,q)
+    sections=mixed_sections(db,args,q)
+    # Resolve the private reference solely in the document subquestion.
+    # If a split is unsafe or ambiguous, the original fail-closed route applies.
+    groups,unknown=matches(db,args,sections["DOCUMENTS"] if sections else q)
     if not (explicit or groups or generic or unknown):return None
     if not groups:
         if explicit or unknown:
@@ -165,7 +176,6 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
     # Explicit source separation with a standalone public question is the
     # only new exception to document-only routing. Authorization above remains
     # mandatory; raw client flags cannot activate this server-only path.
-    sections=mixed_sections(db,args,q)
     request={"question":q,"source_mode":"DOCUMENTS_ONLY","version_ids":ids,"explicit_document_request":True}
     if sections:
         request.update(source_mode="WEB_DOCUMENTS",public_query=sections["WEB"],public_query_confirmed=True)

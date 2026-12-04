@@ -392,9 +392,15 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     uploaded=client.post(base+"/upload",headers=auth("west"),files={"file":("BAWASLU ONLINE MONITORING POLICY.pdf",b.getvalue(),"application/pdf")})
     assert uploaded.status_code==201,uploaded.text
     policy_version=uploaded.json()["version_id"]
+    from app.dania.knowledge import chat as private_chat
+    assert private_chat.split_mixed_question(int006)=={"DOCUMENTS":int006.split(" Then ")[0],"WEB":public006}
     assert normal_chat("west",int006).json()["private_knowledge"]["sources"]==[]
     assert not web_calls
-    assert approve("westreview",policy_version).status_code==200
+    policy_approval=approve("westreview",policy_version)
+    assert policy_approval.status_code==200 and policy_approval.json()["ai_processing_allowed"],policy_approval.text
+    policy_only=normal_chat("west","Summarize BAWASLU ONLINE MONITORING POLICY.pdf")
+    assert policy_only.status_code==200 and policy_only.json()["private_knowledge"]["findings"],policy_only.text
+    assert {s["version_id"] for s in policy_only.json()["private_knowledge"]["sources"]}=={policy_version}
     public_lines=["AI can classify content and detect potentially misleading information.","AI can detect emerging trends and prioritize content for review.","Human verification remains necessary before further action."]
     def mixed_web(q,*args):
         web_calls.append(q)
@@ -421,7 +427,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         assert denied.status_code==200 and not denied.json()["private_knowledge"]["sources"] and not web_calls
         resp=normal_chat("west",int006)
         assert resp.status_code==200,resp.text
-        assert resp.json()["answer_mode"]=="MIXED_SOURCES" and resp.json()["save_status"]=="PRIVATE_SESSION_ONLY"
+        assert resp.json()["answer_mode"]=="MIXED_SOURCES" and resp.json()["save_status"]=="PRIVATE_SESSION_ONLY",resp.text
         combined=resp.json()["private_knowledge"]
         assert combined["status"]=="COMPLETE" and combined["mixed_sections"]
         assert combined["selected_sources"]==["WEB","DOCUMENTS"]
@@ -925,3 +931,13 @@ def test_int006_mixed_section_rejects_wrong_group_and_unsupported_claims():
         if name=="dania_mixed_section_answer":return {"findings":[{"text":"A claim.","passage_ids":[payload["passages"][0]["id"]]}]}
         return {"reviews":[],"complete":True}
     assert orchestrator.mixed_section("Explain risk","DOCUMENTS",[source],missing_review,("k","m","b"))==(None,False)
+
+def test_int006_explicit_split_without_private_context_in_public_query():
+    from app.dania.knowledge import chat
+    q="Based on 'BAWASLU ONLINE MONITORING POLICY.pdf', explain the risk classification for High, Medium and Low. Then explain what artificial intelligence can do to help monitor online misinformation.\n\nClearly separate information obtained from the document and general knowledge. Provide citations for each source."
+    public="explain what artificial intelligence can do to help monitor online misinformation."
+    assert chat.split_mixed_question(q)=={"DOCUMENTS":q.split(" Then ")[0],"WEB":public}
+    assert chat.split_mixed_question(q.replace(public,"explain what this document says.")) is None
+    assert chat.split_mixed_question("Compare test.pdf with international practices") is None
+    assert chat.split_mixed_question("Explain artificial intelligence") is None
+    assert chat.split_mixed_question(q.replace(public,"explain policy.pdf.")) is None

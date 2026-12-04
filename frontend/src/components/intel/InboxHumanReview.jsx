@@ -840,7 +840,7 @@ export default function InboxHumanReview(){
                 <option value="POTENTIAL_VIOLATION">{T('Potential Violation','Potensi Pelanggaran')}</option>
                 <option value="INSUFFICIENT_INFORMATION">{T('Insufficient Information','Informasi Tidak Cukup')}</option>
               </select>
-              {officerViolation==='POTENTIAL_VIOLATION'&&<label className="block text-xs font-semibold">{T('Correction Basis *','Dasar Koreksi *')}
+              {officerViolation==='POTENTIAL_VIOLATION'&&<label className="block text-xs font-semibold">{T('3. Correction Basis *','3. Dasar Koreksi *')}
                 <select data-testid="gate1-officer-correction-basis" className="intel-input mt-1 w-full" value={correctionBasis} onChange={e=>setCorrectionBasis(e.target.value)}>
                   <option value="">{T('Select correction basis…','Pilih dasar koreksi…')}</option>
                   {correctionBasisOptions.map(([value,label])=><option key={value} value={value}>{label}</option>)}
@@ -924,6 +924,7 @@ export default function InboxHumanReview(){
               <button type="button" data-testid="gate1-save-unified-officer-decision" className="rounded-md border border-[#801b24] bg-[#801b24] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#68151d] hover:border-[#68151d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#801b24] disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-300 disabled:text-slate-600 disabled:shadow-none"
                 disabled={officerDecisionSaving||!detail.can_review_information||!detail.can_correct_relevance||!officerRelevance||
                   (officerRelevance==='RELEVANT'&&!officerViolation)||
+                  (officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'&&!correctionBasis)||
                   (['NOT_RELEVANT','UNCERTAIN','INSUFFICIENT_INFORMATION'].includes(officerRelevance)&&relevanceRationale.trim().length<10)||
                   (officerViolation==='INSUFFICIENT_INFORMATION'&&violationRationale.trim().length<10)}
                 onClick={saveUnifiedOfficerDecision}>

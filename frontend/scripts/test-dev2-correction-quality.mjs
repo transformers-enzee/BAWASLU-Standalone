@@ -165,5 +165,16 @@ assert.ok(!unifiedQueue.includes('const priority=Number(Boolean(b.requires_human
 assert.ok(!unifiedQueue.includes("T('Needs Attention','Perlu Perhatian')"), 'Needs Attention labels are temporarily removed');
 assert.ok(!unifiedQueue.includes("T('No Priority Exception','Tidak Ada Pengecualian Prioritas')"), 'No Priority Exception labels are temporarily removed');
 assert.ok(unifiedQueue.includes("return queueSort==='newest'?bd-ad:ad-bd;"), 'Queue retains its normal date sorting');
-console.log('PASS DEV2 temporary neutral queue: no priority labels, counts or priority-first ordering');
+assert.ok(unifiedQueue.includes("completed_not_relevant"), 'Not Relevant has its own completed category');
+assert.ok(unifiedQueue.includes("completed_non_violation"), 'Non-Violation has its own completed category');
+assert.ok(unifiedQueue.includes("completed_violation"), 'Violation has its own completed category');
+assert.ok(unifiedQueue.includes("decisionFilter"), 'Officer decision status filter state exists');
+assert.ok(unifiedQueue.includes("T('Unreviewed','Belum Ditinjau')"), 'Unreviewed filter label exists');
+assert.ok(unifiedQueue.includes("T('Completed — Non-Violation','Selesai — Bukan Pelanggaran')"), 'Completed Non-Violation filter label exists');
+assert.ok(unifiedQueue.includes("T('Completed — Violation','Selesai — Pelanggaran')"), 'Completed Violation filter label exists');
+assert.ok(unifiedQueue.includes("T('Completed — Not Relevant','Selesai — Tidak Relevan')"), 'Completed Not Relevant filter label exists');
+assert.ok(unifiedQueue.includes("T('Pending','Tertunda')"), 'Pending filter label exists');
+assert.ok(unifiedQueue.includes("decisionStatusOrder"), 'Queue sorts in the agreed decision-status order');
+assert.ok(unifiedQueue.includes("data-testid=\"gate1-decision-status-filters\""), 'Decision status filters are rendered');
+console.log('PASS DEV2 decision status queue: unreviewed, completed outcomes and pending filters');
 

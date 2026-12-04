@@ -278,6 +278,63 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert combined_chat.status_code==200,combined_chat.text
     assert {s["group"] for s in combined_chat.json()["private_knowledge"]["sources"]}=={"DOCUMENTS"}
     assert not web_calls
+    # INT-006: exact original multipart question, approved synthetic one-page PDF.
+    int006="Based on 'BAWASLU ONLINE MONITORING POLICY.pdf', explain the risk classification for High, Medium and Low. Then explain what artificial intelligence can do to help monitor online misinformation.\n\nClearly separate information obtained from the document and general knowledge. Provide citations for each source."
+    public006="explain what artificial intelligence can do to help monitor online misinformation."
+    risk_lines=["High: Content that may seriously affect election integrity.","Medium: Misleading information that requires verification.","Low: Minor issues with limited impact."]
+    b=io.BytesIO();p=canvas.Canvas(b)
+    for i,line in enumerate(risk_lines):p.drawString(50,700-i*22,line)
+    p.save()
+    uploaded=client.post(base+"/upload",headers=auth("west"),files={"file":("BAWASLU ONLINE MONITORING POLICY.pdf",b.getvalue(),"application/pdf")})
+    assert uploaded.status_code==201,uploaded.text
+    policy_version=uploaded.json()["version_id"]
+    assert normal_chat("west",int006).json()["private_knowledge"]["sources"]==[]
+    assert not web_calls
+    assert approve("westreview",policy_version).status_code==200
+    public_lines=["AI can classify content and detect potentially misleading information.","AI can detect emerging trends and prioritize content for review.","Human verification remains necessary before further action."]
+    def mixed_web(q,*args):
+        web_calls.append(q)
+        assert q==public006
+        return {"status":"READ_SOURCES_AVAILABLE","sources":[{"title":"Synthetic public AI monitoring research","url":"https://example.invalid/public-ai","read_status":"READ","excerpt":" ".join(public_lines)}]}
+    reject_group=None;reviewed=[]
+    def mixed_model(system,packet,schema,name,credentials):
+        if name=="dania_mixed_section_answer":
+            group=packet["source_group"];assert all(x["source_id"].startswith("D" if group=="DOCUMENTS" else "W") for x in packet["passages"])
+            lines=risk_lines if group=="DOCUMENTS" else public_lines
+            pid=packet["passages"][0]["id"]
+            return {"findings":[{"text":line,"passage_ids":[pid]} for line in lines]}
+        if name=="dania_mixed_section_review":
+            group=packet["source_group"];reviewed.append(group)
+            assert {s["group"] for s in packet["sources"]}=={group}
+            assert all(all(e["id"].startswith("D" if group=="DOCUMENTS" else "W") for e in c["finding"]["evidence"]) for c in packet["candidates"])
+            return {"reviews":[{"id":c["id"],"supported":group!=reject_group} for c in packet["candidates"]],"complete":group!=reject_group}
+        return synthetic_model(system,packet,schema,name,credentials)
+    with monkeypatch.context() as m:
+        m.setattr(orchestrator.web,"research",mixed_web)
+        m.setattr(orchestrator,"_call",mixed_model)
+        denied=normal_chat("east",int006)
+        assert denied.status_code==200 and not denied.json()["private_knowledge"]["sources"] and not web_calls
+        resp=normal_chat("west",int006)
+        assert resp.status_code==200,resp.text
+        assert resp.json()["answer_mode"]=="MIXED_SOURCES" and resp.json()["save_status"]=="PRIVATE_SESSION_ONLY"
+        combined=resp.json()["private_knowledge"]
+        assert combined["status"]=="COMPLETE" and combined["mixed_sections"]
+        assert combined["selected_sources"]==["WEB","DOCUMENTS"]
+        assert {s["id"] for s in combined["sources"]}=={"D1","W1"}
+        assert next(s for s in combined["sources"] if s["id"]=="D1")["version_id"]==policy_version
+        assert [f["text"] for f in combined["findings"]]==risk_lines+public_lines
+        assert reviewed==["DOCUMENTS","WEB"] and web_calls==[public006]
+        reject_group="WEB"
+        partial=normal_chat("west",int006).json()["private_knowledge"]
+        assert partial["status"]=="PARTIAL" and {f["group"] for f in partial["findings"]}=={"DOCUMENTS"}
+        reject_group="DOCUMENTS"
+        partial=normal_chat("west",int006).json()["private_knowledge"]
+        assert partial["status"]=="PARTIAL" and {f["group"] for f in partial["findings"]}=={"WEB"}
+        reject_group=None
+        m.setattr(orchestrator.web,"research",lambda *a:{"status":"UNAVAILABLE","sources":[]})
+        partial=normal_chat("west",int006).json()["private_knowledge"]
+        assert partial["status"]=="PARTIAL" and {f["group"] for f in partial["findings"]}=={"DOCUMENTS"}
+    web_calls.clear();model_calls.clear()
     assert client.get("/api/dania-ai/saved",headers=auth("west")).json()["saved_chats"]==[]
     # Ordinary questions use the existing public chat engine without retrieving
     # any Knowledge Depository chunks or injecting its metadata into context.
@@ -841,3 +898,24 @@ def test_public_passage_recovery_complete_only_after_independent_coverage_review
         return {"reviews":[{"id":"F1","supported":True}],"complete":True}
     out,complete=orchestrator.public_passage_recovery(packet,[source],model,("k","m","b"))
     assert out and complete
+
+
+def test_int006_mixed_section_rejects_wrong_group_and_unsupported_claims():
+    source={"id":"D1","group":"DOCUMENTS","excerpt":"High risk requires further verification."}
+    calls=[]
+    def model(system,payload,schema,name,credentials):
+        calls.append(name)
+        if name=="dania_mixed_section_answer":
+            pid=payload["passages"][0]["id"]
+            return {"findings":[{"text":"High risk requires further verification.","passage_ids":[pid]},
+                {"text":"Unsupported extra claim.","passage_ids":[pid]},
+                {"text":"Foreign citation.","passage_ids":["W1-P1"]}]}
+        assert [c["id"] for c in payload["candidates"]]==["F1","F2"]
+        return {"reviews":[{"id":"F1","supported":True},{"id":"F2","supported":False}],"complete":False}
+    findings,complete=orchestrator.mixed_section("Explain risk","DOCUMENTS",[source],model,("k","m","b"))
+    assert not complete and len(findings)==1 and findings[0]["evidence"][0]["id"]=="D1"
+    assert calls==["dania_mixed_section_answer","dania_mixed_section_review"]
+    def missing_review(system,payload,schema,name,credentials):
+        if name=="dania_mixed_section_answer":return {"findings":[{"text":"A claim.","passage_ids":[payload["passages"][0]["id"]]}]}
+        return {"reviews":[],"complete":True}
+    assert orchestrator.mixed_section("Explain risk","DOCUMENTS",[source],missing_review,("k","m","b"))==(None,False)

@@ -60,6 +60,8 @@ assert.ok(inbox.includes("Additional Information (optional)"), 'Decision rationa
 assert.ok(inbox.includes('data-testid="gate1-officer-additional-information"'), 'Optional additional information field missing');
 assert.ok(!inbox.includes("Decision rationale (required"), 'Mandatory decision rationale must be replaced by optional additional information');
 assert.ok(inbox.includes("!jurisdictionComplete||!involvedPartiesComplete"), 'Completed requires jurisdiction and at least one involved party');
+assert.ok(inbox.includes("Completed — Ready for Command Centre"), 'Completed decisions must be identified as ready for Command Centre');
+assert.ok(inbox.includes("QA only: saved decisions are audited and do not publish or route cases to Command Centre."), 'QA build must clearly distinguish readiness from actual routing');
 assert.ok(inbox.includes('gate1-officer-involved-parties'), 'Involved Parties summary must be part of Officer Decision');
 assert.ok(inbox.includes('gate1-officer-involved-parties-panel'), 'Involved Parties must open in a separate panel');
 assert.ok(inbox.includes("T('Clear Involved Parties','Hapus Pihak Terkait')"), 'Officer must be able to clear AI-suggested parties');
@@ -92,7 +94,7 @@ for(const marker of [
   "Pending — Relevance Uncertain",
   "Pending — More Information Needed",
   "Pending — Violation Assessment",
-  "Further Examination Required",
+  "Completed — Ready for Command Centre",
   "Reviewed — Non-Violation",
   "gate1-officer-decision-status-detail"
 ])assert.ok(inbox.includes(marker),`Unified officer decision UI missing ${marker}`);

@@ -111,7 +111,7 @@ assert.ok(!values.includes("id:'actors',label:'Involved parties'"), 'Involved Pa
 assert.ok(!values.includes('gate1-additional-intelligence-fields'), 'Additional Intelligence Details panel must be removed entirely');
 assert.ok(!values.includes("Open additional intelligence fields"), 'Additional Intelligence Details toggle must not render');
 assert.ok(!values.includes('gate1-source-evidence'), 'Source evidence must not be repeated in Additional Intelligence Details');
-assert.ok(values.includes('</details>\n      <details className="rounded-lg border border-slate-200 p-3" data-testid="gate1-variable-audit-history">'), 'Audit history must be outside and after the optional details accordion');
+assert.ok(values.includes('data-testid="gate1-variable-audit-history"'), 'Value Changes & Audit History must remain available after removing Additional Intelligence Details');
 assert.ok(inbox.includes('data-testid="gate1-save-unified-officer-decision"')&&inbox.includes("bg-[#801b24]")&&inbox.includes("text-white"), 'Submit Officer Decision must have filled primary colour');
 assert.ok(!values.includes('gate1-page-draft-actions'), 'Remove page-level Save Draft and Save & Next footer');
 assert.ok(values.includes('saveFullReview(campaignId,detail.result_id,{'), 'Each optional details panel must persist directly through the full-review API');

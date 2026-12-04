@@ -230,8 +230,8 @@ export default function InboxHumanReview(){
         const fields=result?.fields||{};
         const parseRows=key=>{try{const x=JSON.parse(fields[key]?.effective||'[]');return Array.isArray(x)?x.map(item=>typeof item==='string'?{name:item,role:'Mentioned',notes:''}:{name:String(item.name||item.label||''),role:String(item.role||item.type||'Mentioned'),notes:String(item.notes||'')}):[];}catch{return [];}};
         const parties={candidate_names:parseRows('candidate_names'),political_parties:parseRows('political_parties'),organizations:parseRows('organizations')};
-        const hasParty=Object.values(parties).some(rows=>rows.some(row=>row.name.trim()));
-        setInvolvedPartiesRecord({revision:result.revision||0,assessmentId:detail.assessment_id,digest:detail.source_integrity_digest,hasSaved:hasParty});
+        const hasParty=Object.values(parties).some(rows=>rows.some(row=>row.name.trim()&&row.role.trim()));
+        setInvolvedPartiesRecord({revision:result.revision||0,assessmentId:detail.assessment_id,digest:detail.source_integrity_digest,hasSaved:hasParty,value:parties});
         setInvolvedPartiesDraft(parties);
       })
       .catch(e=>{if(active)setError(e.message||T('Unable to load involved parties','Tidak dapat memuat pihak terkait'));})
@@ -242,7 +242,7 @@ export default function InboxHumanReview(){
     try{return raw?JSON.parse(raw):{};}catch{return {};}
   }
   const jurisdictionComplete=Boolean(jurisdictionRecord?.value?.country?.trim()&&jurisdictionRecord?.value?.province?.trim());
-  const involvedPartiesComplete=Boolean(involvedPartiesRecord?.hasSaved||Object.values(involvedPartiesDraft).some(rows=>rows.some(row=>String(row.name||'').trim())));
+  const involvedPartiesComplete=Boolean(involvedPartiesRecord?.hasSaved&&Object.values(involvedPartiesRecord?.value||{}).some(rows=>Array.isArray(rows)&&rows.some(row=>String(row.name||'').trim()&&String(row.role||'').trim())));
   const correctionBasisOptions=[
     ['SOURCE_MISMATCH',T('Source differs from saved value','Sumber berbeda dari nilai tersimpan')],
     ['WRONG_ATTRIBUTION',T('Incorrect identity or jurisdiction','Identitas atau yurisdiksi tidak tepat')],
@@ -283,16 +283,19 @@ export default function InboxHumanReview(){
       if(rows.some(x=>!x.role)){setError(T('Each involved party needs a role or type.','Setiap pihak terkait memerlukan peran atau jenis.'));return;}
       fields.push({field:key,value:JSON.stringify(rows),mode:'CORRECTED',verification:'UNVERIFIED',field_reason:'Officer recorded involved parties for review completion.',correction_basis:'MISSING_CONTEXT'});
     }
-    if(!fields.some(x=>JSON.parse(x.value).length)){setError(T('Add at least one involved party before saving.','Tambahkan minimal satu pihak terkait sebelum menyimpan.'));return;}
+    // Empty arrays are valid corrections: they explicitly clear AI-suggested parties.
     setInvolvedPartiesSaving(true);setError('');setSuccess('');
     try{
       const result=await base44.inboxHumanReview.saveFullReview(campaignId,detail.result_id,{
         fields,expected_revision:involvedPartiesRecord.revision,expected_assessment_id:involvedPartiesRecord.assessmentId,
         expected_source_digest:involvedPartiesRecord.digest,reason:'Officer recorded involved parties for review completion.'
       });
-      setInvolvedPartiesRecord({...involvedPartiesRecord,revision:result.revision||involvedPartiesRecord.revision+1,hasSaved:true});
+      const savedParties=Object.fromEntries(fields.map(field=>[field.field,JSON.parse(field.value)]));
+      const hasSavedParty=Object.values(savedParties).some(rows=>rows.some(row=>row.name.trim()&&row.role.trim()));
+      setInvolvedPartiesRecord({...involvedPartiesRecord,revision:result.revision||involvedPartiesRecord.revision+1,hasSaved:hasSavedParty,value:savedParties});
+      setInvolvedPartiesDraft(savedParties);
       setInvolvedPartiesPanelOpen(false);
-      setSuccess(T('Involved parties saved.','Pihak terkait berhasil disimpan.'));
+      setSuccess(hasSavedParty?T('Involved parties saved.','Pihak terkait berhasil disimpan.'):T('Involved parties cleared. Review remains Pending until at least one party is recorded.','Pihak terkait dihapus. Tinjauan tetap Tertunda sampai minimal satu pihak dicatat.'));
     }catch(e){setError(e.message||T('Unable to save involved parties','Tidak dapat menyimpan pihak terkait'));}
     finally{setInvolvedPartiesSaving(false);}
   }
@@ -870,7 +873,7 @@ export default function InboxHumanReview(){
             {officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'&&<section className="space-y-2 border-t border-slate-100 pt-3" data-testid="gate1-officer-involved-parties">
               <div className="flex items-center justify-between gap-2"><div><h4 className="text-xs font-semibold text-slate-800">{T('5. Involved Parties','5. Pihak Terkait')}</h4><p className="text-[11px] text-slate-500">{T('At least one involved party is required for a Completed review.','Minimal satu pihak terkait wajib diisi agar tinjauan Selesai.')}</p></div>
                 {involvedPartiesComplete?<span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-800">{T('Complete','Lengkap')}</span>:<span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800">{T('Incomplete','Belum lengkap')}</span>}</div>
-              <div className="rounded-lg border border-slate-200 p-3 flex items-center justify-between gap-3"><p className="text-xs text-slate-700">{involvedPartiesLoading?T('Loading involved parties…','Memuat pihak terkait…'):involvedPartiesComplete?T('At least one involved party has been recorded.','Minimal satu pihak terkait sudah dicatat.'):T('No involved party has been recorded yet.','Belum ada pihak terkait yang dicatat.')}</p>
+              <div className="rounded-lg border border-slate-200 p-3 flex items-center justify-between gap-3"><p className="text-xs text-slate-700">{involvedPartiesLoading?T('Loading involved parties…','Memuat pihak terkait…'):involvedPartiesComplete?T('At least one involved party is recorded.','Minimal satu pihak terkait sudah dicatat.'):T('No complete involved-party entry is recorded. Add at least one name and role/type.','Belum ada pihak terkait lengkap yang dicatat. Tambahkan minimal satu nama dan peran/jenis.')}</p>
                 <button type="button" className="intel-ghost shrink-0 text-xs" disabled={involvedPartiesLoading||involvedPartiesSaving} onClick={()=>setInvolvedPartiesPanelOpen(true)}>{T('Open Involved Parties','Buka Pihak Terkait')} →</button></div>
             </section>}
             {involvedPartiesPanelOpen&&<div className="fixed inset-0 z-[101] flex justify-end" data-testid="gate1-officer-involved-parties-panel">
@@ -889,7 +892,7 @@ export default function InboxHumanReview(){
                   </section>)}
                   <p className="text-[11px] text-slate-500">{T('At least one complete entry with a name and role/type is required. Do not infer a person’s role or allegation from a mention alone.','Minimal satu entri lengkap dengan nama dan peran/jenis wajib diisi. Jangan menyimpulkan peran atau tuduhan hanya dari penyebutan nama.')}</p>
                 </div>
-                <footer className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4"><button type="button" className="intel-ghost text-xs" onClick={()=>setInvolvedPartiesPanelOpen(false)}>{T('Cancel','Batal')}</button><button type="button" className="rounded-md bg-[#801b24] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50" disabled={involvedPartiesSaving||!Object.values(involvedPartiesDraft).some(rows=>rows.some(x=>String(x.name||'').trim()&&String(x.role||'').trim()))} onClick={saveInvolvedParties}>{involvedPartiesSaving?T('Saving…','Menyimpan…'):T('Save Involved Parties','Simpan Pihak Terkait')}</button></footer>
+                <footer className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4"><button type="button" className="intel-ghost text-xs" onClick={()=>setInvolvedPartiesPanelOpen(false)}>{T('Cancel','Batal')}</button><button type="button" className="rounded-md bg-[#801b24] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50" disabled={involvedPartiesSaving||!involvedPartiesRecord} onClick={saveInvolvedParties}>{involvedPartiesSaving?T('Saving…','Menyimpan…'):Object.values(involvedPartiesDraft).some(rows=>rows.some(x=>String(x.name||'').trim()))?T('Save Involved Parties','Simpan Pihak Terkait'):T('Clear Involved Parties','Hapus Pihak Terkait')}</button></footer>
               </aside>
             </div>}
             {jurisdictionPanelOpen&&<div className="fixed inset-0 z-[100] flex justify-end" data-testid="gate1-officer-jurisdiction-panel">

@@ -155,3 +155,14 @@ assert.ok(!essential.includes("row('relevance')"), 'Legacy Election Relevance ed
 assert.ok(values.includes('gate1-potential-issue-cards'), 'Potential Election Issue must render structured signal cards');
 for(const label of ['Potential signal','Issue category reference','Why it was flagged','Source excerpt','Time context','AI-generated preliminary signal. Verify it against the original evidence; it is not a legal finding.'])assert.ok(values.includes(label), 'Potential issue card missing '+label);
 console.log('PASS DEV2-189.37: single relevance decision, collapsible optional details and filled submit button');
+
+const unifiedQueue=read('InboxHumanReview.jsx');
+assert.ok(unifiedQueue.includes("const focus='all';"), 'Human Review must load the complete eligible queue');
+assert.ok(!unifiedQueue.includes('data-testid="gate1-focus-attention"'), 'Separate Needs Attention filter control must be removed');
+assert.ok(!unifiedQueue.includes('data-testid="gate1-focus-all"'), 'Separate All Information filter control must be removed');
+assert.ok(unifiedQueue.includes('const attentionCount=loaded.filter(item=>item.requires_human_attention).length;'), 'Priority count must reflect flagged loaded records');
+assert.ok(unifiedQueue.includes('const noPriorityCount=loaded.length-attentionCount;'), 'No-priority count must reflect the remaining loaded records');
+assert.ok(unifiedQueue.includes('const priority=Number(Boolean(b.requires_human_attention))-Number(Boolean(a.requires_human_attention));'), 'Needs Attention records must sort before other loaded records');
+assert.ok(unifiedQueue.includes("T('Needs Attention','Perlu Perhatian')"), 'Priority records must retain a visible label');
+assert.ok(unifiedQueue.includes("T('No Priority Exception','Tidak Ada Pengecualian Prioritas')"), 'Other records must retain a visible classification');
+console.log('PASS DEV2 unified priority queue: one list, priority-first ordering, visible classifications');

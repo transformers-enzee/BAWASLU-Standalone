@@ -776,20 +776,6 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
     {notice&&<p className="text-xs rounded bg-slate-50 border p-2" role="status">{notice}</p>}
     {!view?<p className="text-xs border rounded p-3" role="status">{error?T('Current values unavailable. Refresh to retry.','Nilai saat ini tidak tersedia. Muat ulang.'):T('Loading current values…','Memuat nilai…')}</p>:snapshotMismatch?<p role="alert" data-testid="gate1-snapshot-mismatch" className="text-xs border rounded p-3">{T('Review snapshot changed. Refresh the page before editing.','Cuplikan tinjauan berubah. Muat ulang halaman sebelum mengubah.')}</p>:<>
       {view.stale&&<p className="text-xs rounded border border-amber-200 bg-amber-50 p-2">{T('The source changed; refresh before editing.','Sumber berubah; muat ulang sebelum mengubah.')}</p>}
-      <details className="rounded-lg border border-slate-200 p-3" data-testid="gate1-additional-intelligence-fields">
-        <summary className="cursor-pointer text-sm font-semibold">{T('Open additional intelligence fields','Buka detail intelijen tambahan')}</summary>
-        <div className="pt-3 space-y-3">
-      {(view?.missing_review_tasks||[]).length>0&&<p className="text-xs text-amber-800" data-testid="gate1-contextual-hints">
-        {T('Some source values may need checking. Empty fields do not automatically require completion.','Beberapa nilai mungkin perlu diperiksa. Bidang kosong tidak selalu wajib dilengkapi.')}</p>}
-      <div className="rounded-lg border border-slate-200 px-3 py-1" data-testid="gate1-essential-values">
-        {row('information_type')}
-        {row('potential_issue_categories')}
-        {PRIMARY.map(area)}
-      </div>
-      {(showSentiment||showChronology)&&<details className="rounded-lg border border-slate-200 p-3" data-testid="gate1-contextual-values">
-        <summary className="text-sm font-medium cursor-pointer">{T('Additional relevant context','Konteks terkait lainnya')}</summary>
-        <div className="pt-2">{showSentiment&&row('sentiment')}{showChronology&&row('incident_chronology')}</div>
-      </details>}
       {view.secondary_review_required&&view.secondary_review?.status==='PENDING'&&
         <details className="rounded-lg border border-amber-200 p-3" data-testid="gate1-secondary-review">
           <summary className="cursor-pointer text-sm font-medium">
@@ -811,8 +797,6 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
             </div>
           </div>}
         </details>}
-        </div>
-      </details>
       <details className="rounded-lg border border-slate-200 p-3" data-testid="gate1-variable-audit-history">
         <summary className="cursor-pointer text-sm font-medium">{T('Value changes & audit history',
           'Perubahan nilai & riwayat audit')}</summary>

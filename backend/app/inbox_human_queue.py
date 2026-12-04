@@ -19,7 +19,7 @@ from .inbox_gate1_attention_v1882 import attention_reasons
 from .intelligence_assessment_v11 import project_assessment
 from .inbox_gate_integrity import (
     GATE1_AUDIT_SUBJECT, STATUS_FILTERS, review_projection,
-    review_status_matches, saved_relevance_basis, audit_payload,
+    review_status_matches, saved_relevance_basis, audit_payload, officer_decision_is_current,
 )
 
 DEFAULT_PAGE_SIZE = 40
@@ -137,11 +137,7 @@ def _classified_batch(db, officer, campaign_id, links):
         # Match GET /officer-decision: an officer decision is grounded in
         # the original source. A later AI assessment/version alone must not
         # turn a still-valid human decision back into Unreviewed.
-        officer_decision_current = bool(
-            officer_event is not None
-            and officer_payload.get("source_integrity_digest") == state.get("source_integrity_digest")
-            and officer_payload.get("canonical_ai_assessment_preserved") is True
-        )
+        officer_decision_current = officer_decision_is_current(officer_payload, sources[sid]) if officer_event is not None else False
         attention = attention_reasons(
             label, state, sources[sid], assessment, campaign_id,
             officer_decision=officer_decision,

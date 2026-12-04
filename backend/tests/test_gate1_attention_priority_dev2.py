@@ -56,6 +56,17 @@ class AttentionPriorityTests(unittest.TestCase):
                             officer_decision_current=True)
         self.assertEqual(result, set())
 
+    def test_final_not_relevant_decision_keeps_bounded_qa_sample(self):
+        from app.inbox_gate1_attention_v1882 import _sampled_exclusion
+        sampled_id = next(source_id for source_id in range(1, 1000)
+                          if _sampled_exclusion(21, source_id))
+        result = self.codes(label("SPOT_CHECK_EXCLUDED", "IRRELEVANT", 0.95),
+                            state(), source(source_id=sampled_id),
+                            assessment("IRRELEVANT"), 21,
+                            {"election_relevance": "NOT_RELEVANT"},
+                            officer_decision_current=True)
+        self.assertIn("EXCLUDED_QUALITY_SAMPLE", result)
+
     def test_current_potential_violation_remains_priority(self):
         result = self.codes(label(), state("OFFICER_VERIFIED"), source(), assessment(), 21,
                             {"election_relevance": "RELEVANT",

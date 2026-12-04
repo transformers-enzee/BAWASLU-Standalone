@@ -118,7 +118,7 @@ assert.ok(inbox.includes('base44.inboxHumanReview.history(campaignId,detail.resu
 assert.ok(inbox.includes('base44.inboxHumanReview.officerDecision(campaignId,detail.result_id)'), 'Officer decision revisions must be included in case history');
 assert.ok(inbox.includes('data-testid="gate1-officer-audit-event"'), 'Audit history must render readable timeline events');
 assert.ok(inbox.includes("const formatCaseAuditValue="), 'Audit values must be normalized before display');
-assert.ok(inbox.includes("Country: '+value[key]"), 'Jurisdiction JSON must be displayed as readable location labels');
+assert.ok(inbox.includes("labels[i]+': '+value[key]"), 'Jurisdiction JSON must be displayed as readable location labels');
 assert.ok(inbox.includes("Previous value"), 'Audit corrections must label previous values clearly');
 assert.ok(inbox.includes("Updated value"), 'Audit corrections must label updated values clearly');
 assert.ok(inbox.includes("formatCaseAuditValue(previousValue,correctionField,language)"), 'Previous audit values must use the readable formatter');

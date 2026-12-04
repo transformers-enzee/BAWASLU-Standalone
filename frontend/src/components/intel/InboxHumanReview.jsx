@@ -922,9 +922,7 @@ export default function InboxHumanReview(){
               <button type="button" data-testid="gate1-save-unified-officer-decision" className="rounded-md border border-[#801b24] bg-[#801b24] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#68151d] hover:border-[#68151d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#801b24] disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-300 disabled:text-slate-600 disabled:shadow-none"
                 disabled={officerDecisionSaving||!detail.can_review_information||!detail.can_correct_relevance||!officerRelevance||
                   (officerRelevance==='RELEVANT'&&!officerViolation)||
-                  (officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'&&!correctionBasis)||
-                  (['NOT_RELEVANT','UNCERTAIN','INSUFFICIENT_INFORMATION'].includes(officerRelevance)&&relevanceRationale.trim().length<10)||
-                  (officerViolation==='INSUFFICIENT_INFORMATION'&&violationRationale.trim().length<10)}
+                  (officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'&&!correctionBasis)}
                 onClick={saveUnifiedOfficerDecision}>
                 {officerDecisionSaving?T('Saving…','Menyimpan…'):T('Submit Officer Decision','Kirim Keputusan Petugas')}
               </button>

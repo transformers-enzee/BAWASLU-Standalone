@@ -54,12 +54,6 @@ def validate_officer_decision(payload):
     elif violation is not None:
         raise ValueError("Violation assessment must be empty unless election relevance is RELEVANT")
 
-    if relevance in ("NOT_RELEVANT", "UNCERTAIN", "INSUFFICIENT_INFORMATION") and len(relevance_reason) < 10:
-        raise ValueError("Please provide a short rationale (at least 10 characters)")
-    if violation == "POTENTIAL_VIOLATION" and len(violation_reason) < 10:
-        raise ValueError("A rationale is required for Potential Violation (at least 10 characters)")
-    if violation == "INSUFFICIENT_INFORMATION" and len(violation_reason) < 10:
-        raise ValueError("Please explain what information is insufficient (at least 10 characters)")
     if relevance == "RELEVANT" and violation == "POTENTIAL_VIOLATION":
         if correction_basis not in CORRECTION_BASES:
             raise ValueError("A valid correction basis is required for Potential Violation")

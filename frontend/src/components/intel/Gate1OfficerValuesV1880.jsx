@@ -558,11 +558,8 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
       setPendingDraft({});
       setDrawerPanel('');setDrawerDraft(null);setDrawerInitial('');
       await reload();
-      setNotice(result.secondary_review_required?
-        T('Changes saved. Significant changes are awaiting independent review; original values remain protected.',
-          'Perubahan tersimpan. Perubahan penting menunggu pemeriksaan independen; nilai asli tetap terlindungi.'):
-        T('Changes saved successfully. Original provider and AI values remain protected.',
-          'Perubahan berhasil disimpan. Nilai asli penyedia dan AI tetap terlindungi.'));
+      setNotice(T('Changes saved successfully. No additional officer approval is required. Original provider and AI values remain protected.',
+        'Perubahan berhasil disimpan. Tidak diperlukan persetujuan petugas lain. Nilai asli penyedia dan AI tetap terlindungi.'));
       onPendingChange?.(false);
       onSaved?.(false);
     }catch(e){
@@ -587,11 +584,8 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
       });
       setPendingDraft({});onPendingChange?.(false);
       await reload();
-      setNotice(result.secondary_review_required?
-        T('Draft saved. Significant changes are awaiting independent review; original values remain protected.',
-          'Draf tersimpan. Perubahan penting menunggu pemeriksaan independen; nilai asli tetap terlindungi.'):
-        T('Draft saved. Original provider and AI values remain protected.',
-          'Draf tersimpan. Nilai asli penyedia dan AI tetap terlindungi.'));
+      setNotice(T('Draft saved. No additional officer approval is required. Original provider and AI values remain protected.',
+        'Draf tersimpan. Tidak diperlukan persetujuan petugas lain. Nilai asli penyedia dan AI tetap terlindungi.'));
       onSaved?.(next);
     }catch(e){
       setError(e.message||T('Unable to save draft. Your staged changes have been kept.','Gagal menyimpan draf. Perubahan yang disiapkan tetap dipertahankan.'));
@@ -776,27 +770,6 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
     {notice&&<p className="text-xs rounded bg-slate-50 border p-2" role="status">{notice}</p>}
     {!view?<p className="text-xs border rounded p-3" role="status">{error?T('Current values unavailable. Refresh to retry.','Nilai saat ini tidak tersedia. Muat ulang.'):T('Loading current values…','Memuat nilai…')}</p>:snapshotMismatch?<p role="alert" data-testid="gate1-snapshot-mismatch" className="text-xs border rounded p-3">{T('Review snapshot changed. Refresh the page before editing.','Cuplikan tinjauan berubah. Muat ulang halaman sebelum mengubah.')}</p>:<>
       {view.stale&&<p className="text-xs rounded border border-amber-200 bg-amber-50 p-2">{T('The source changed; refresh before editing.','Sumber berubah; muat ulang sebelum mengubah.')}</p>}
-      {view.secondary_review_required&&view.secondary_review?.status==='PENDING'&&
-        <details className="rounded-lg border border-amber-200 p-3" data-testid="gate1-secondary-review">
-          <summary className="cursor-pointer text-sm font-medium">
-            {T('Independent review required','Pemeriksaan independen diperlukan')}
-          </summary>
-          <p className="text-xs text-slate-600 mt-2">
-            {T('An authorized second officer must review the current set of significant changes. Original data remains protected.',
-              'Petugas kedua yang berwenang perlu meninjau perubahan penting. Data asli terlindungi.')}
-          </p>
-          {view.can_secondary_review&&<div className="space-y-2 pt-2">
-            <textarea rows={2} className={INPUT} value={reviewerNote}
-              onChange={e=>setReviewerNote(e.target.value)}
-              placeholder={T('Independent review basis (10+ characters)','Dasar pemeriksaan independen (10+ karakter)')}/>
-            <div className="flex gap-2 flex-wrap">
-              <button type="button" className="intel-ghost text-xs" disabled={busy||reviewerNote.trim().length<10}
-                onClick={()=>secondary('APPROVED')}>{T('Approve change','Setujui perubahan')}</button>
-              <button type="button" className="intel-ghost text-xs" disabled={busy||reviewerNote.trim().length<10}
-                onClick={()=>secondary('REJECTED')}>{T('Reject change','Tolak perubahan')}</button>
-            </div>
-          </div>}
-        </details>}
       <details className="rounded-lg border border-slate-200 p-3" data-testid="gate1-variable-audit-history">
         <summary className="cursor-pointer text-sm font-medium">{T('Value changes & audit history',
           'Perubahan nilai & riwayat audit')}</summary>

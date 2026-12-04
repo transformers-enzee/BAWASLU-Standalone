@@ -83,14 +83,13 @@ def get_officer_decision(campaign_id: int, result_id: int,
     officer = _grant(db, user, "view_intelligence")
     campaign = _campaign(db, officer, campaign_id)
     source = _source(db, officer, campaign_id, result_id)
-    assessment = _latest_assessment(db, campaign_id, result_id)
     events = _decision_events(db, campaign_id, result_id).limit(50).all()
     latest = events[0] if events else None
     current = audit_payload(latest) if latest else {}
+    # Officer decisions are grounded in original evidence, not the AI output.
+    # A later AI assessment/version must not invalidate an unchanged source.
     decision_current = bool(
         latest is not None
-        and assessment is not None
-        and current.get("assessment_id") == assessment.id
         and current.get("source_integrity_digest") == source_integrity_digest(source)
         and current.get("canonical_ai_assessment_preserved") is True
     )

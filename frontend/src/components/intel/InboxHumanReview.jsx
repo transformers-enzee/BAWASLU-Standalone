@@ -223,9 +223,6 @@ export default function InboxHumanReview(){
   async function saveIncidentJurisdiction(){
     if(!detail||!jurisdictionRecord||jurisdictionSaving)return;
     const value={...jurisdictionDraft};
-    if(!value.country.trim()||!value.province.trim()){
-      setError(T('Country and Province are required to mark this review Completed. You may still save the decision as Pending.','Negara dan Provinsi wajib diisi agar tinjauan berstatus Selesai. Keputusan tetap dapat disimpan dengan status Tertunda.'));
-    }
     setJurisdictionSaving(true);setError('');setSuccess('');
     try{
       const result=await base44.inboxHumanReview.saveFullReview(campaignId,detail.result_id,{

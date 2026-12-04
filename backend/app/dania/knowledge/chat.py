@@ -24,7 +24,7 @@ def matches(db,args,q,*,public_check=False):
     # read here, and no other officer's titles or identifiers are queried.
     title_intent=public_check or bool(TITLE_INTENT.search(q) or EXPLICIT_LABEL.search(q) or QUOTED_TITLE.search(q))
     rows=db.execute(text("""SELECT d.id AS document_id,d.title,d.document_number,v.id AS version_id,v.filename,
-        ("""+governance.CURRENT+""") AS eligible
+        ("""+governance.current(args)+""") AS eligible
         FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id
         WHERE """+governance.GEO+" AND "+governance.OWNER+"""
         AND (strpos(lower(:q),lower(v.filename))>0 OR
@@ -80,7 +80,7 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
     except HTTPException:
         if explicit or generic or TITLE_INTENT.search(q) and QUOTED_TITLE.search(q):raise
         return None
-    args=api.params(user,grant)
+    args=api.params(user,grant,db)
     groups,unknown=matches(db,args,q)
     if not (explicit or groups or generic or unknown):return None
     if not groups:

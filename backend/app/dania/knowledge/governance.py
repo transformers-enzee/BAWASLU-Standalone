@@ -26,6 +26,16 @@ CURRENT="""v.review_status='APPROVED' AND v.ai_processing_allowed IS TRUE
  AND (v.effective_date IS NULL OR v.effective_date<=:today)
  AND (v.expires_on IS NULL OR v.expires_on>=:today)"""
 
+# Use the old human-review constraint on pre-191.5 databases. Never
+# authorize an automatic decision without the new provenance schema.
+LEGACY_PROVENANCE="(NOT :qa_auto AND v.reviewed_by IS NOT NULL AND v.reviewed_by<>v.uploaded_by AND v.reviewed_at IS NOT NULL)"
+
+def provenance(args):
+    return PROVENANCE if args.get("approval_schema_ready",False) else LEGACY_PROVENANCE
+
+def current(args):
+    return CURRENT.replace(PROVENANCE,provenance(args))
+
 def today():
     return datetime.now(ZoneInfo("Asia/Jakarta")).date()
 
@@ -103,7 +113,7 @@ def review(db,args,vid,body,*,one_click=False):
             audit(db,did,old,args["uid"],"SUPERSEDED_BY_REVIEW",vid)
         db.execute(text("""UPDATE public.dania_knowledge_versions SET review_status='APPROVED',
           authority_rank=:rank,ai_processing_allowed=:consent,reviewed_by=:uid,
-          approval_method='HUMAN',processed_at=now(),reviewed_at=now(),review_note=:note,effective_date=:effective,expires_on=:expiry WHERE id=:vid"""),
+          """+("approval_method='HUMAN',processed_at=now()," if args.get("approval_schema_ready") else "")+"""reviewed_at=now(),review_note=:note,effective_date=:effective,expires_on=:expiry WHERE id=:vid"""),
           {"vid":vid,"rank":rank,"consent":consent,"uid":args["uid"],"note":note.strip(),"effective":effective,"expiry":expiry})
     audit(db,did,vid,args["uid"],decision,note.strip())
     result={"version_id":vid,"review_status":{"APPROVE":"APPROVED","REJECT":"REJECTED","WITHDRAW":"WITHDRAWN"}[decision]}
@@ -123,7 +133,7 @@ def is_library_overview(question):
     return bool(LIBRARY_OVERVIEW.fullmatch(question))
 
 def has_eligible_documents(db,args):
-    return bool(db.execute(text("SELECT EXISTS (SELECT 1 FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE "+GEO+" AND "+OWNER+" AND "+CURRENT+")"),dict(args,today=today())).scalar())
+    return bool(db.execute(text("SELECT EXISTS (SELECT 1 FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE "+GEO+" AND "+OWNER+" AND "+current(args)+")"),dict(args,today=today())).scalar())
 
 def retrieve(db,args,question,version_ids=None,historical=False,limit=16):
     """Current consented passages by default. Explicit historical comparison only."""
@@ -133,12 +143,12 @@ def retrieve(db,args,question,version_ids=None,historical=False,limit=16):
     terms=[x for x in tokens if x not in stop][:24]
     overview=not ids and not historical and is_library_overview(question)
     query="" if overview else " | ".join(terms)
-    scope=GEO+" AND "+OWNER+" AND "+CURRENT
+    scope=GEO+" AND "+OWNER+" AND "+current(args)
     if historical:
         if not ids:raise HTTPException(422,"Select specific versions for historical comparison")
         scope=GEO+" AND "+OWNER+""" AND v.review_status IN ('APPROVED','SUPERSEDED') AND
             v.ai_processing_allowed IS TRUE AND v.classification<>'RESTRICTED'
-            AND v.authority_rank IS NOT NULL AND """+PROVENANCE
+            AND v.authority_rank IS NOT NULL AND """+provenance(args)
     args=dict(args,today=today(),query=query,ids=ids,lim=limit)
     if ids:
         eligible=db.execute(text("SELECT count(DISTINCT v.id) FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE "+scope+" AND v.id=ANY(CAST(:ids AS varchar[]))"),args).scalar()

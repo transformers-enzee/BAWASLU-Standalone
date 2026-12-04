@@ -79,8 +79,6 @@ def pg(monkeypatch):
         conn.commit()
         conn.connection.driver_connection.execute(migration.with_name('202612030004_dania_knowledge_database_originals.sql').read_text(),prepare=False)
         conn.commit()
-        conn.connection.driver_connection.execute(migration.with_name('202612040001_dania_knowledge_qa_auto_approval.sql').read_text(),prepare=False)
-        conn.commit()
     with Session(eng) as db:
         for name,role,scope,province,permissions in [
           ("national","National Administrator","Nationwide","",{"view_intelligence":True,"upload_evidence":True,"add_intelligence":True,"human_validation":True}),
@@ -125,6 +123,8 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert created.status_code==201,created.text
     record=created.json();vid=record["version_id"]
     assert record["review_status"]=="PENDING_REVIEW" and not record["ai_processing_allowed"]
+    legacy_list=client.get(base+"/documents",headers=auth("west")).json()
+    assert legacy_list["approval_schema_ready"] is False and legacy_list["can_upload"] is True and legacy_list["qa_auto_approval"] is False
     assert client.get(base+"/documents?q=uniquekeyword",headers=auth("west")).json()["documents"][0]["version_id"]==vid
     assert client.get(base+"/documents",headers=auth("east")).json()["documents"]==[]
     assert client.get(base+"/documents",headers=auth("viewer")).json()["documents"]==[]
@@ -436,6 +436,25 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     monkeypatch.setenv("DANIA_QA_AUTO_APPROVAL_PROJECT_REF","b"*20)
     assert client.get(base+"/documents",headers=auth("east")).status_code==503
     monkeypatch.setenv("DANIA_QA_AUTO_APPROVAL_PROJECT_REF","a"*20)
+    # QA requested against the pre-migration database: keep private reads
+    # available, but no auto approval, reviewer bypass or QA fixture writes.
+    paused=client.get(base+"/documents",headers=auth("east"))
+    assert paused.status_code==200,paused.text
+    state=paused.json()
+    assert state["qa_auto_requested"] and not state["qa_auto_approval"] and not state["can_upload"]
+    assert any(d["version_id"]==dbvid for d in state["documents"])
+    assert client.get(base+"/documents",headers=auth("national")).json()["documents"]==[]
+    assert client.get(base+"/versions/"+dbvid+"/download",headers=auth("east")).status_code==200
+    assert approve("national",dbvid).status_code==403
+    assert ask("east","summarize",version_ids=[dbvid]).status_code==403
+    assert client.post(base+"/upload",headers=auth("east"),files={"file":("QA-1915-A.pdf",qa_approval.FIXTURES["QA-1915-A.pdf"],"application/pdf")}).status_code==503
+    # Migrate only the disposable CI database, after exercising legacy
+    # uploads, downloads, reviews, citations and retrieval on the old schema.
+    migration=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612040001_dania_knowledge_qa_auto_approval.sql"
+    with eng.connect() as conn:
+        conn.connection.driver_connection.execute(migration.read_text(),prepare=False)
+        conn.commit()
+    assert client.get(base+"/documents",headers=auth("east")).json()["qa_auto_approval"]
     # Reactivate synthetic west account only in disposable CI.
     with eng.begin() as conn:
         conn.execute(text("UPDATE public.access_grants SET status='Active' WHERE user_id=(SELECT id FROM public.users WHERE email='west@example.invalid')"))

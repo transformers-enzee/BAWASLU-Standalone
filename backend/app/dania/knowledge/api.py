@@ -46,6 +46,13 @@ def can_upload(p):
     try:own_scope(p);return True
     except HTTPException:return False
 
+def approval_schema_ready(db):
+    if db.bind.dialect.name!="postgresql":return False
+    count=db.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='dania_knowledge_versions' AND column_name IN ('approval_method','processed_at','validation_results')")).scalar()
+    if count not in (0,3):
+        raise HTTPException(503,"Incomplete automatic approval migration; administrator must repair it")
+    return count==3
+
 def ensure_schema(db):
     # Separate from Base.metadata: no startup DDL, no automatic migration.
     if db.bind.dialect.name!="postgresql":
@@ -57,20 +64,20 @@ def ensure_schema(db):
         raise HTTPException(503,"Knowledge Storage migration has not been applied")
     if db.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='dania_knowledge_versions' AND column_name IN ('classification','reviewed_by','uploaded_by')")).scalar()!=3:
         raise HTTPException(503,"Knowledge Governance migration has not been applied")
-    if db.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='dania_knowledge_versions' AND column_name IN ('approval_method','processed_at','validation_results')")).scalar()!=3:
-        raise HTTPException(503,"DANIA automatic approval provenance migration has not been applied")
+    approval_schema_ready(db)
     qa_approval.verify_target(db)
     if storage.configured_backend()=="DATABASE":
         storage.verify_database_target(db)
         if not db.execute(text("SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.dania_knowledge_versions'::regclass AND conname='dania_knowledge_original_location_v2' AND convalidated)")).scalar():
             raise HTTPException(503,"Database original-file compatibility migration has not been applied")
 
-def params(user,p):
+def params(user,p,db=None):
+    ready=approval_schema_ready(db) if db is not None else False
     return {"uid":user.id,"nation":p.get("geographic_scope")=="Nationwide",
             "pc":p.get("province_code") or "","rc":p.get("regency_city_code") or "",
             "province_scope":p.get("geographic_scope")=="Province",
             "review":has(p,"human_validation") and not qa_approval.requested(),
-            "qa_auto":qa_approval.requested(),"qa_hashes":list(qa_approval.HASHES) if qa_approval.requested() else []}
+            "approval_schema_ready":ready,"qa_auto":qa_approval.requested(),"qa_hashes":list(qa_approval.HASHES) if qa_approval.requested() else []}
 
 VISIBLE=governance.VISIBLE
 META="""d.id,d.title,d.document_type,d.issuer,d.document_number,d.scope,d.province_code,d.regency_city_code,
@@ -85,12 +92,16 @@ META="""d.id,d.title,d.document_type,d.issuer,d.document_number,d.scope,d.provin
  (SELECT count(*) FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id) AS indexed_chunks"""
 JOIN=" FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id "
 
+def metadata(args):
+    if args["approval_schema_ready"]:return META
+    return META.replace(governance.PROVENANCE,governance.LEGACY_PROVENANCE).replace("v.approval_method,v.processed_at,v.validation_results,", "CASE WHEN v.reviewed_by IS NOT NULL AND v.review_status IN ('APPROVED','SUPERSEDED','WITHDRAWN') THEN 'HUMAN' ELSE NULL END AS approval_method,v.reviewed_at AS processed_at,'{}'::jsonb AS validation_results,")
+
 @router.get("/documents")
 def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
               user:User=Depends(current_user),db:Session=Depends(get_db)):
     p=grant(db,user);ensure_schema(db)
-    args=params(user,p);args.update({"q":q.strip(),"offset":offset})
-    rows=db.execute(text("SELECT "+META+JOIN+" WHERE "+VISIBLE+
+    args=params(user,p,db);args.update({"q":q.strip(),"offset":offset})
+    rows=db.execute(text("SELECT "+metadata(args)+JOIN+" WHERE "+VISIBLE+
        """ AND (:q='' OR strpos(lower(d.title),lower(:q))>0 OR strpos(lower(d.issuer),lower(:q))>0
        OR strpos(lower(d.document_number),lower(:q))>0 OR strpos(lower(v.filename),lower(:q))>0 OR EXISTS
        (SELECT 1 FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id
@@ -98,9 +109,10 @@ def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
        ORDER BY d.created_at DESC,d.id,v.created_at DESC,v.id LIMIT 51 OFFSET :offset"""),args).mappings().all()
     backend=storage.configured_backend()
     return {"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50,
-            "can_upload":can_upload(p) and bool(backend),"upload_scope":own_scope(p)[0] if can_upload(p) else None,
+            "can_upload":can_upload(p) and bool(backend) and (not args["qa_auto"] or args["approval_schema_ready"]),"upload_scope":own_scope(p)[0] if can_upload(p) else None,
             "storage_enabled":bool(backend),"storage_backend":backend,
-            "qa_auto_approval":args["qa_auto"],"assistant_ready":orchestrator.enabled() and orchestrator.processing_allowed()}
+            "qa_auto_approval":args["qa_auto"] and args["approval_schema_ready"],
+            "qa_auto_requested":args["qa_auto"],"approval_schema_ready":args["approval_schema_ready"],"assistant_ready":orchestrator.enabled() and orchestrator.processing_allowed()}
 
 @router.post("/upload",status_code=201)
 def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("OTHER"),
@@ -110,6 +122,8 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
     p=grant(db,user)
     if not can_upload(p):raise HTTPException(403,"Document upload permission required")
     ensure_schema(db)
+    if qa_approval.requested() and not approval_schema_ready(db):
+        raise HTTPException(503,"Automatic QA approval is not ready. Existing documents are preserved; apply the QA migration before uploading test fixtures.")
     backend=storage.configured_backend()
     if not backend:raise HTTPException(503,"Private Knowledge original-file storage is not enabled; new uploads are paused")
     store=storage.store_for(db) if backend=="PRIVATE_BUCKET" else None
@@ -145,7 +159,7 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
         if existing:raise HTTPException(409,"You already uploaded this exact file in your assigned scope")
         did=str(uuid.uuid4());vid=str(uuid.uuid4());previous=None
         if previous_version_id:
-            family=governance.revise_family(db,params(user,p),previous_version_id)
+            family=governance.revise_family(db,params(user,p,db),previous_version_id)
             if (scope,pc,rc)!=(family["scope"],family["province_code"],family["regency_city_code"]):raise HTTPException(403,"Revision jurisdiction differs from assignment")
             if (title,issuer,document_number,document_type)!=(family["title"],family["issuer"],family["document_number"],family["document_type"]):raise HTTPException(422,"A revision must retain the document family metadata")
             if classification!=family["classification"]:raise HTTPException(422,"Revision must retain document classification")
@@ -189,7 +203,7 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
 @router.get("/versions/{version_id}/download")
 def download(version_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
     p=grant(db,user);ensure_schema(db)
-    args=params(user,p);args["vid"]=version_id
+    args=params(user,p,db);args["vid"]=version_id
     row=db.execute(text("SELECT v.filename,v.content_bytes,v.storage_path,v.file_size_bytes,v.content_sha256,v.file_format"+JOIN+" WHERE "+VISIBLE+" AND v.id=:vid"),args).mappings().first()
     if row is None:raise HTTPException(404,"Document unavailable")
     if row["storage_path"]:
@@ -207,7 +221,7 @@ def download(version_id:str,user:User=Depends(current_user),db:Session=Depends(g
 def approve_version(version_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
     p=grant(db,user);ensure_schema(db)
     try:
-        result=governance.review(db,params(user,p),version_id,{},one_click=True)
+        result=governance.review(db,params(user,p,db),version_id,{},one_click=True)
         db.commit()
         return result
     except HTTPException:
@@ -219,7 +233,7 @@ def approve_version(version_id:str,user:User=Depends(current_user),db:Session=De
 def review_version(version_id:str,body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     p=grant(db,user);ensure_schema(db)
     try:
-        result=governance.review(db,params(user,p),version_id,body)
+        result=governance.review(db,params(user,p,db),version_id,body)
         db.commit()
         return result
     except HTTPException:
@@ -240,7 +254,7 @@ def ask(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     p=grant(db,user)
     if not orchestrator.enabled():raise HTTPException(503,"Unified Intelligence Orchestrator is not enabled")
     if qa_approval.requested():ensure_schema(db)
-    result=orchestrator.answer(db,user,p,body,params(user,p),ensure_schema)
+    result=orchestrator.answer(db,user,p,body,params(user,p,db),ensure_schema)
     from fastapi.responses import JSONResponse
     from fastapi.encoders import jsonable_encoder
     return JSONResponse(jsonable_encoder(result),headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
@@ -248,7 +262,7 @@ def ask(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
 @router.get("/versions/{version_id}/audit")
 def version_audit(version_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
     p=grant(db,user);ensure_schema(db)
-    args=params(user,p);args["vid"]=version_id
+    args=params(user,p,db);args["vid"]=version_id
     row=db.execute(text("SELECT v.id"+JOIN+" WHERE v.id=:vid AND "+governance.GEO+" AND ("+governance.OWNER+" OR "+governance.REVIEW_SCOPE+")"),args).first()
     if not row:raise HTTPException(404,"Document audit unavailable")
     events=db.execute(text("""SELECT action,note,created_at,actor_user_id FROM public.dania_knowledge_audit_events

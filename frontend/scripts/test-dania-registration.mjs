@@ -25,7 +25,8 @@ assert.ok(page.indexOf('data-testid="dania-reviewer-login"')>page.indexOf('<head
 assert.ok(!integrated.includes('DANIAUnifiedResearch'));
 assert.ok(!integrated.includes('Unified Intelligence — Auto'));
 assert.ok(page.includes('PrivateKnowledgeAnswer'));
-assert.ok(page.includes('DANIA_PUBLIC_QUERY_REQUIRED'));
+assert.ok(!page.includes('DANIA_PUBLIC_QUERY_REQUIRED'));
+assert.ok(page.includes('DANIA AI · Document-based answering'));
 assert.ok(!page.includes('DANIA_UNIFIED_REQUIRED'));
 const knowledge=read('../src/pages/DANIAKnowledgeDepository.jsx');
 assert.ok(!knowledge.includes('BAWASLU Knowledge Assistant'));

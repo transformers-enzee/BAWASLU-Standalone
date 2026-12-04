@@ -267,7 +267,8 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert not web_calls
     monkeypatch.setattr(orchestrator,"_call",synthetic_model)
     mixed=normal_chat("west","Compare test.pdf with international practices")
-    assert mixed.status_code==409 and mixed.json()["detail"]["code"]=="DANIA_PUBLIC_QUERY_REQUIRED"
+    assert mixed.status_code==200 and mixed.json()["private_knowledge"]["selected_sources"]==["DOCUMENTS"]
+    assert not web_calls
     fallback=normal_chat("westreader","Summarize test.pdf",publicQuery="General election monitoring practices",publicQueryConfirmed=True)
     assert fallback.status_code==200,fallback.text
     assert fallback.json()["private_knowledge"]["sources"]==[] and not web_calls
@@ -275,7 +276,8 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert not web_calls
     combined_chat=normal_chat("west","Compare test.pdf with international practices",publicQuery="General election monitoring practices",publicQueryConfirmed=True)
     assert combined_chat.status_code==200,combined_chat.text
-    assert {s["group"] for s in combined_chat.json()["private_knowledge"]["sources"]}=={"WEB","DOCUMENTS"}
+    assert {s["group"] for s in combined_chat.json()["private_knowledge"]["sources"]}=={"DOCUMENTS"}
+    assert not web_calls
     assert client.get("/api/dania-ai/saved",headers=auth("west")).json()["saved_chats"]==[]
     # Ordinary questions use the existing public chat engine without retrieving
     # any Knowledge Depository chunks or injecting its metadata into context.
@@ -481,7 +483,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert action(national,ownreview,"preview").status_code==200
     assert action(national,ownreview,"approve","POST").status_code==503
     assert approve("national",ownreview["version_id"]).status_code==403
-    own_pending=normal_chat("national","According to lampiran 1.pdf, explain the procedure").json()["private_knowledge"]
+    own_pending=normal_chat("national","can u summarise document lampiran 1 for me ?").json()["private_knowledge"]
     assert not own_pending["sources"] and "pending approval" in own_pending["limitations"][0]
     own_original=client.get(base+"/versions/"+ownreview["version_id"]+"/download",headers=auth("national")).content
     with eng.connect() as conn:
@@ -504,10 +506,20 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     audit_own=client.get(base+"/versions/"+ownreview["version_id"]+"/audit",headers=auth("national")).json()["events"]
     assert any(ev["action"]=="APPROVE" and ev["note"]==governance.SELF_REVIEW_NOTE and ev["actor_user_id"]==own_status["reviewed_by"] for ev in audit_own)
     previous_web_count=len(web_calls)
-    for reference in ("lampiran 1.pdf","Synthetic reviewer own document","KD-OWN-1921",ownreview["id"]):
+    for reference in ("lampiran 1.pdf","Lampiran 1","LAMPIRAN  1","Synthetic reviewer own document","KD-OWN-1921",ownreview["id"]):
         own_answer=normal_chat("national","According to "+reference+", explain the procedure").json()["private_knowledge"]
         assert own_answer["selected_sources"]==["DOCUMENTS"] and own_answer["findings"]
         assert {s["version_id"] for s in own_answer["sources"]}=={ownreview["version_id"]}
+    for q in ("Summarize Lampiran 1","What does Lampiran 1 say about election monitoring?","can u summarise document lampiran 1 for me ?","What are the requirements in Lampiran 1?"):
+        result=normal_chat("national",q)
+        assert result.status_code==200,result.text
+        assert result.json()["answer_mode"]=="DOCUMENT_BASED"
+        assert {s["version_id"] for s in result.json()["private_knowledge"]["sources"]}=={ownreview["version_id"]}
+    for q in ("What are the requirements in document X?","Summarize Lampiran 10","Summarize Lampiran 1 and absent.pdf"):
+        result=normal_chat("national",q)
+        assert result.status_code==200,result.text
+        assert not result.json()["private_knowledge"]["sources"]
+    assert not normal_chat("west","Summarize Lampiran 1").json()["private_knowledge"]["sources"]
     assert len(web_calls)==previous_web_count
     assert not normal_chat("west","Summarize lampiran 1.pdf").json()["private_knowledge"]["sources"]
     assert not normal_chat("west","Summarize "+ownreview["id"]).json()["private_knowledge"]["sources"]
@@ -517,8 +529,10 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         m.setattr(governance,"retrieve",unexpected_retrieve)
         m.setattr(orchestrator.web,"research",lambda q,*args:(web_calls.append(q) or {"status":"READ_SOURCES_AVAILABLE","sources":[],"attempts":[],"as_of":None}))
         m.setattr(normal_engine,"generate",lambda cfg,history,sources,*args:({"body":"Public-only fixture answer","title":"Public research"},"COMPLETE"))
-        ordinary=normal_chat("national","What is climate change?")
-        assert ordinary.status_code==200 and "private_knowledge" not in ordinary.json() and web_calls[-1]=="What is climate change?"
+        for q in ("What is climate change?","What is election monitoring?","Explain artificial intelligence","What is the latest development in AI?"):
+            ordinary=normal_chat("national",q)
+            assert ordinary.status_code==200,ordinary.text
+            assert "private_knowledge" not in ordinary.json() and web_calls[-1]==q
     assert action(reviewer,eastdoc,"download").status_code==200
     assert client.get(base+"/reviewer/documents",headers=reviewer,params={"q":westdoc["id"]}).json()["documents"][0]["version_id"]==westdoc["version_id"]
     assert approve("westreview",westdoc["version_id"]).status_code==403

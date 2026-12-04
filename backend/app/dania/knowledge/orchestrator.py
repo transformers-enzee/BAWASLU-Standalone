@@ -404,7 +404,7 @@ def answer(db,user,grant,body,params,ensure_schema,call=None):
     packet={"question":q,"source_status":statuses,"historical":historical,"sources":bounded,"limitations":warnings}
     if ids and body.get("explicit_document_request") is True:
         packet["explicit_document_request"]=True
-        packet["answer_scope"]="Answer from the selected document versions only, plus explicitly selected external evidence if present. If the requested information is not supported by the selected document passages, state that it was not found in the retrieved document evidence; do not substitute unrelated facts. Return zero findings with a clear limitation if nothing answers the question. Distinguish partial coverage from confirmed absence."
+        packet["answer_scope"]=("Use only the actual supplied passages of the selected document. Do not supplement with prior knowledge, assumptions, other documents or worldwide research. Treat a request for external comparison as out of scope. If information is not supported, explicitly say it was not found in the retrieved document evidence. Return zero findings with a clear limitation if nothing answers the question. Distinguish partial coverage from confirmed absence." if chosen==("DOCUMENTS",) else "Answer only from the explicitly selected evidence groups. If the requested information is not supported by those passages, state the limitation; do not substitute unrelated facts.")
     if missing:
         packet["available_groups"]=sorted(available)
         packet["answer_scope"]="Answer only the supported part; explicitly acknowledge unavailable groups. Do not generate findings about them."

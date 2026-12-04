@@ -343,7 +343,7 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
  const r=item.private_knowledge||{},labels={WEB:'World Wide Web',DOCUMENTS:'Knowledge Depository',INTERNAL:'BAWASLU Internal Data',COMPARISON:'Cross-source comparison'};
  const id=s=>'dania-private-'+item.turn_id+'-'+s;
  return <article data-testid="dania-private-answer" className="dania-response space-y-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
-  <strong className="flex items-center gap-2 text-sm text-[#173950]"><Sparkles size={17}/> DANIA AI</strong>
+  <strong className="flex items-center gap-2 text-sm text-[#173950]"><Sparkles size={17}/> DANIA AI · Document-based answering</strong>
   <p className="text-xs text-slate-600">{r.status==='COMPLETE'?'Evidence-grounded answer':r.status==='PARTIAL'?'Partial evidence-grounded answer':'No verified synthesis available'} · Private session only</p>
   {['DOCUMENTS','WEB','INTERNAL','COMPARISON'].map(group=>{const findings=(r.findings||[]).filter(f=>f.group===group);return findings.length>0&&<section key={group}><h3 className="font-bold text-[#173950]">{labels[group]}</h3>{findings.map((f,i)=><div key={i} className="my-2 text-sm"><Markdown value={f.text}/><span>{[...new Set((f.evidence||[]).map(e=>e.id))].map(s=><a key={s} className="mr-2 text-blue-800 underline" href={'#'+id(s)}>[{s}]</a>)}</span></div>)}</section>})}
   {(r.limitations||[]).map((v,i)=><p key={i} className="rounded bg-amber-50 p-2 text-xs text-amber-900">{v}</p>)}
@@ -361,7 +361,6 @@ export default function DANIAAssistant({workspace='OPERATIONAL',reviewerEnabled=
  const [actionMode,setActionMode]=useState(workspace==='MANAGEMENT'?'MANAGEMENT':'OPERATIONAL');
  const [sourceMode,setSourceMode]=useState('WEB_ONLY');
  const [question,setQuestion]=useState(new URLSearchParams(window.location.search).get('q')||'');
- const [publicTopicOpen,setPublicTopicOpen]=useState(false),[publicTopic,setPublicTopic]=useState(''),[publicConfirmed,setPublicConfirmed]=useState(false);
  const sessionToken=window.localStorage.getItem('bawaslu_access_token')||'';
  const previousToken=useRef(sessionToken);
  const [messages,setMessages]=useState([]);
@@ -396,7 +395,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',reviewerEnabled=
  const openLock=useRef(false);
  const latestAnswer=[...messages].reverse().find(m=>m.role==='assistant')?.data;
  const hasPrivate=messages.some(m=>m.data?.private_knowledge);
- useEffect(()=>{if(previousToken.current!==sessionToken){previousToken.current=sessionToken;setMessages([]);setQuestion('');setCurrentSavedId(null);setSaveStatus('');setPublicTopicOpen(false);setPublicTopic('');setPublicConfirmed(false);const next=makeId();activeConversation.current=next;setConversationId(next)}},[sessionToken]);
+ useEffect(()=>{if(previousToken.current!==sessionToken){previousToken.current=sessionToken;setMessages([]);setQuestion('');setCurrentSavedId(null);setSaveStatus('');const next=makeId();activeConversation.current=next;setConversationId(next)}},[sessionToken]);
  const activeTitle=savedChats.find(c=>c.id===currentSavedId)?.title||latestAnswer?.answer?.title||'New conversation';
  const suggestions=latestAnswer?.conversation_id===conversationId&&Array.isArray(latestAnswer.answer?.follow_up_suggestions)?latestAnswer.answer.follow_up_suggestions.filter(q=>typeof q==='string'&&q.trim()).slice(0,4):[];
  const missingAttachment=!!latestAnswer?.research_trail?.sources?.some(s=>String(s.type||'').startsWith('ATTACHMENT_'))&&!!reopenNote;
@@ -458,7 +457,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',reviewerEnabled=
    if(last){setMode(last.mode||'GENERAL_RESEARCH');setSourceMode(last.source_mode||'WEB_ONLY');
     setActionMode(last.action_mode||'OPERATIONAL')}
    setQuestion('');setRefTurn(null);setEditedRefDraft('');setLinkOpen(false);setLinkValue('');setShareDialog(null);
-   setDraftRevisions({});setReopenNote(r.attachments_note||'');setPublicTopicOpen(false);setPublicTopic('');setPublicConfirmed(false);
+   setDraftRevisions({});setReopenNote(r.attachments_note||'');
     if(!window.matchMedia('(min-width: 1200px)').matches)setHistoryOpen(false);
     if(threadRef.current)threadRef.current.scrollTop=0;
   }catch(e){setError(e.message)}
@@ -504,7 +503,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',reviewerEnabled=
   const nextId=makeId();activeConversation.current=nextId;
   setConversationId(nextId);setMessages([]);setAttachments([]);setQuestion('');setLinkOpen(false);setLinkValue('');setShareDialog(null);
   setMode('GENERAL_RESEARCH');setSourceMode('WEB_ONLY');setRefTurn(null);setEditedRefDraft('');setError('');
-  setCurrentSavedId(null);setSaveStatus('');setDraftRevisions({});setReopenNote('');setPublicTopicOpen(false);setPublicTopic('');setPublicConfirmed(false);
+  setCurrentSavedId(null);setSaveStatus('');setDraftRevisions({});setReopenNote('');
  }
  async function upload(event){
   const items=Array.from(event.target.files||[]);event.target.value='';
@@ -537,11 +536,11 @@ export default function DANIAAssistant({workspace='OPERATIONAL',reviewerEnabled=
    const r=await request('/api/dania-ai/chat',{method:'POST',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({question:q,mode,actionMode,sourceMode,conversationId,
-      referenceTurnId:refTurn,editedDraft:editedRefDraft,publicQuery:publicTopicOpen?publicTopic:'',publicQueryConfirmed:publicTopicOpen&&publicConfirmed})});
+      referenceTurnId:refTurn,editedDraft:editedRefDraft})});
    if(activeConversation.current!==target||(window.localStorage.getItem('bawaslu_access_token')||'')!==requestToken)return;
    if(r.conversation_id!==target)throw Error('Answer belongs to a different conversation. Please retry.');
    setMessages([...old,{role:'user',text:q},{role:'assistant',data:r}]);
-   setRefTurn(null);setEditedRefDraft('');setPublicTopicOpen(false);setPublicTopic('');setPublicConfirmed(false);
+   setRefTurn(null);setEditedRefDraft('');
    if(r.private_knowledge){setSaveStatus('Private session');return;}
    if(r.save_status==='SAVED'&&r.saved_chat_id){
     // The first completed answer creates its owner-private history record.
@@ -554,8 +553,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',reviewerEnabled=
   }catch(e){
    if(activeConversation.current===target){
     setMessages(old);setSaveStatus(previousSaveStatus);
-    if(e.code==='DANIA_PUBLIC_QUERY_REQUIRED'){setQuestion(q);setPublicTopicOpen(true);setError(e.message);}
-    else{setQuestion(q);setError(e.message);}
+    setQuestion(q);setError(e.message);
    }
   }finally{setBusy(false)}
  }
@@ -705,7 +703,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',reviewerEnabled=
       <strong className="block text-sm">{name}</strong><span className="sr-only">{caption}</span>
      </button>)}
     </div>
-    <p className="mt-2 text-[11px] text-slate-500">{MODES.find(([value])=>value===sourceMode)?.[2]}. Web only excludes saved SmartRadar records, including earlier mixed-source evidence.</p>
+    <p className="mt-2 text-[11px] text-slate-500">{MODES.find(([value])=>value===sourceMode)?.[2]}. Web only excludes saved SmartRadar records, including earlier mixed-source evidence. Explicitly name your uploaded document (filename, title, ID or filename without extension) to answer from that document only.</p>
    </div>
   </section>
   <div className="dania-thread" ref={threadRef} aria-label="Conversation messages" aria-busy={!!openingChat}>
@@ -758,7 +756,6 @@ export default function DANIAAssistant({workspace='OPERATIONAL',reviewerEnabled=
     {suggestions.length>0&&!missingAttachment&&sourceMode!==latestAnswer.source_mode&&<p className="mt-1 text-xs text-slate-600">Return to the answer’s source mode to use these suggestions.</p>}
    </section>}
    <form className="space-y-2" onSubmit={e=>{e.preventDefault();submit()}}>
-    {publicTopicOpen&&<div className="space-y-2 rounded border border-slate-300 p-2 text-xs"><label className="block">Separate public-safe research topic<input className="block w-full rounded border p-2" value={publicTopic} maxLength={1000} onChange={e=>{setPublicTopic(e.target.value);setPublicConfirmed(false)}}/></label><label className="flex gap-2"><input type="checkbox" checked={publicConfirmed} onChange={e=>setPublicConfirmed(e.target.checked)}/> Confirm this topic contains public information only.</label><button type="button" className="intel-ghost" onClick={()=>{setPublicTopicOpen(false);setPublicTopic('');setPublicConfirmed(false)}}>Cancel public comparison</button></div>}
     <textarea ref={composerInput} rows={3} maxLength={3200} aria-label="Ask DANIA AI" value={question}
      onChange={e=>setQuestion(e.target.value)}
      placeholder="Ask anything, challenge a finding, return to an earlier draft, or request a document…"
@@ -770,7 +767,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',reviewerEnabled=
       <button type="button" className="intel-ghost text-xs" disabled={busy||processing} onClick={()=>setLinkOpen(x=>!x)}><Link2 size={14}/> Add link</button>
       <button type="button" className="intel-ghost text-xs" disabled={busy||processing} onClick={reset}><Plus size={14}/> New conversation</button>
      </div>
-     <button type="submit" className="intel-button" disabled={busy||processing||!question.trim()||(publicTopicOpen&&(!publicTopic.trim()||!publicConfirmed))}>
+     <button type="submit" className="intel-button" disabled={busy||processing||!question.trim()}>
       {busy?<Loader2 size={16} className="animate-spin"/>:<ArrowRight size={16}/>}
       {busy?'Researching…':'Ask DANIA AI'}
      </button>

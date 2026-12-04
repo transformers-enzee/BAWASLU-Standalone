@@ -35,7 +35,7 @@ function wiringChecks(source,ui){
   source.includes("import AssessmentReviewProjection from './AssessmentReviewProjection';"),
   source.includes('<AssessmentReviewProjection record={item} language={language} compact/>'),
   source.includes('<AssessmentReviewProjection record={detail} language={language}/>'),
-  source.includes("item.requires_human_attention?"),
+  !source.includes("item.requires_human_attention?"),
   source.includes("expected_source_digest:detail.source_integrity_digest"),
   source.includes("detail.can_review_information"),
   source.includes("Content Type")&&source.includes("Incident Date")&&source.includes("Location Basis")&&source.includes("Observed Handle"),

@@ -5,15 +5,20 @@ import os
 import uuid
 from datetime import date
 from urllib.parse import quote
-from fastapi import APIRouter,Depends,File,Form,HTTPException,UploadFile,Query
-from fastapi.responses import Response
+from fastapi import APIRouter,Depends,File,Form,HTTPException,UploadFile,Query,Header
+from fastapi.responses import Response,JSONResponse
+from fastapi.encoders import jsonable_encoder
+from datetime import datetime,timedelta
+import secrets
+import hmac
+from pydantic import BaseModel,Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
-from app.auth import current_user
+from app.auth import current_user,verify_password
 from app.access import profile,has
 from app.db import get_db
-from app.models import User
+from app.models import User,SessionToken
 from .ingestion import MAX_BYTES,extract_document
 from . import storage,governance,orchestrator,internal,qa_approval,private_processing
 
@@ -76,13 +81,13 @@ def private_mode():
     return True
 
 def qa_requested():
-    return qa_approval.requested() and not private_processing.requested()
+    return False
 
 def params(user,p,db=None):
     ready=approval_schema_ready(db) if db is not None else False
     active,reason=qa_approval.availability(db,ready) if db is not None and qa_requested() else (False,"")
     system_schema=ready and db is not None and private_processing.schema_ready(db)
-    system_active,system_reason=private_processing.availability(db,system_schema,orchestrator.enabled() and orchestrator.processing_allowed()) if db is not None else (False,"")
+    system_active,system_reason=False,""
     return {"uid":user.id,"nation":p.get("geographic_scope")=="Nationwide",
             "pc":p.get("province_code") or "","rc":p.get("regency_city_code") or "",
             "province_scope":p.get("geographic_scope")=="Province",
@@ -125,7 +130,7 @@ def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
             "storage_enabled":bool(backend),"storage_backend":backend,
             "qa_auto_approval":args["qa_auto_active"],"qa_auto_reason":args["qa_auto_reason"],
             "qa_auto_requested":args["qa_auto"],"approval_schema_ready":args["approval_schema_ready"],
-            "private_mode":args["private_mode"],"system_auto_approval":args["system_active"],"system_auto_reason":args["system_reason"],"assistant_ready":orchestrator.enabled() and orchestrator.processing_allowed()}
+            "private_mode":args["private_mode"],"reviewer_workflow":args["private_mode"],"system_auto_approval":args["system_active"],"system_auto_reason":args["system_reason"],"assistant_ready":orchestrator.enabled() and orchestrator.processing_allowed()}
 
 @router.post("/upload",status_code=201)
 def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("OTHER"),
@@ -149,23 +154,13 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
     except ValueError:raise HTTPException(422,"Invalid effective date")
     raw=file.file.read(MAX_BYTES+1)
     settings=params(user,p,db)
-    qa_enabled=qa_requested()
-    qa_mode,qa_reason=settings["qa_auto_active"],settings["qa_auto_reason"]
-    system_mode=settings["system_active"]
-    if qa_mode and (not orchestrator.enabled() or not orchestrator.processing_allowed()):
-        qa_mode=False;qa_reason="Authorized AI model processing is disabled."
-    validation={}
-    if (settings["private_mode"] or qa_enabled) and previous_version_id:raise HTTPException(422,"Upload a new private document; revisions are not enabled in this workflow")
-    if qa_mode:
-        validation=qa_approval.preflight(user.id,raw,filename,classification,document_type,title,issuer,document_number,version_label,effective,previous_version_id)
-    try:parsed=extract_document(filename,raw)
-    except HTTPException:
-        if qa_mode:qa_approval.fail(user.id,"technical extraction validation failed")
-        raise
-    digest=hashlib.sha256(raw).hexdigest();fmt=parsed['file_format']
-    if qa_mode:validation=qa_approval.complete(user.id,parsed,validation)
+    if settings["private_mode"] and previous_version_id:raise HTTPException(422,"Upload a new private document")
+    parsed=extract_document(filename,raw)
+    digest=hashlib.sha256(raw).hexdigest();fmt=parsed["file_format"]
     vectors=None
-    if system_mode:vectors,validation=private_processing.validate(parsed,classification,document_type,effective,governance.today())
+    if settings["system_schema"] and classification!="RESTRICTED":
+        vectors=[private_processing.embedding(c["text_content"]) for c in parsed["chunks"]]
+        if any(not any(v) for v in vectors):vectors=None
     # Serialize same-scope uploads for a digest; duplicate checks never disclose
     # the existence of records outside the uploader's own account.
     lock=str(user.id)+":"+scope+":"+pc+":"+rc+":"+digest
@@ -192,7 +187,7 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
         VALUES (:id,:did,:version,:filename,:digest,:content,:pages,:readable,:chars,:effective,:fmt,:path,:size,:uid,:classification,:previous)"""),
         {"id":vid,"did":did,"version":version_label,"filename":filename,"digest":digest,"fmt":fmt,"path":path,"size":len(raw),"content":None if store is not None else raw,
          "pages":parsed["pages"],"readable":parsed["readable_pages"],"chars":parsed["extracted_chars"],"effective":effective,"uid":user.id,"classification":classification,"previous":previous})
-        if system_mode:
+        if vectors is not None:
             db.execute(text("""INSERT INTO public.dania_knowledge_chunks(id,version_id,page,sequence,section_label,text_content,locator_kind,embedding)
               VALUES (:id,:vid,:page,:sequence,:section_label,:text_content,:locator_kind,CAST(:embedding AS real[]))"""),
               [dict(c,id=str(uuid.uuid4()),vid=vid,embedding=vector) for c,vector in zip(parsed["chunks"],vectors)])
@@ -206,33 +201,14 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
         # An ambiguous network or commit error may leave an orphan. Do not
         # delete automatically: reconcile with committed DB references first.
         if store is not None:store.put(path,raw,fmt)
-        if qa_mode:
-            db.execute(text("""UPDATE public.dania_knowledge_versions SET review_status='APPROVED',
-                ai_processing_allowed=true,authority_rank=7,approval_method='AUTO_QA',processed_at=now(),
-                validation_results=CAST(:validation AS jsonb) WHERE id=:vid AND uploaded_by=:uid"""),
-                {"vid":vid,"uid":user.id,"validation":json.dumps(validation)})
-            governance.audit(db,did,vid,user.id,"AUTO_QA_APPROVED","System policy "+qa_approval.POLICY+"; actor ID is uploader, not a human reviewer.")
-        if system_mode:
-            count=db.execute(text("SELECT count(*) FROM public.dania_knowledge_chunks WHERE version_id=:vid AND embedding IS NOT NULL"),{"vid":vid}).scalar()
-            if count!=len(parsed["chunks"]):raise HTTPException(503,"Document processing failed: embedding index is incomplete")
-            result=db.execute(text("""UPDATE public.dania_knowledge_versions SET review_status='APPROVED',
-                ai_processing_allowed=true,approval_method='SYSTEM_AUTO',processed_at=now(),
-                validation_results=CAST(:validation AS jsonb) WHERE id=:vid AND uploaded_by=:uid"""),
-                {"vid":vid,"uid":user.id,"validation":json.dumps(validation)})
-            if result.rowcount!=1:raise HTTPException(503,"Document processing failed: approval record not confirmed")
-            governance.audit(db,did,vid,user.id,"SYSTEM_AUTO_APPROVED","System policy "+settings["system_policy"]+"; uploader is not a reviewer.")
         # Database originals, index, metadata and audit commit atomically.
         db.commit()
     except HTTPException:
         db.rollback();raise
     except SQLAlchemyError:
         db.rollback();raise HTTPException(503,"Document record could not be confirmed; contact administrator before retrying")
-    approved=qa_mode or system_mode
-    return {"id":did,"version_id":vid,"review_status":"APPROVED" if approved else "PENDING_REVIEW","ai_processing_allowed":approved,
-            "processing_status":"APPROVED" if approved else "AI_PROCESSING_BLOCKED",
-            "approval_method":"SYSTEM_AUTO" if system_mode else "AUTO_QA" if qa_mode else None,"validation_results":validation,
-            "qa_auto_reason":qa_reason if qa_enabled and not qa_mode else "",
-            "system_auto_reason":settings["system_reason"] if settings["private_mode"] and not approved else "",
+    return {"id":did,"version_id":vid,"review_status":"PENDING_REVIEW","ai_processing_allowed":False,
+            "processing_status":"PENDING_APPROVAL","approval_method":None,"validation_results":{},
             "pages":parsed["pages"],"readable_pages":parsed["readable_pages"],"indexed_chunks":len(parsed["chunks"]),"file_format":fmt,"storage_backend":backend}
 
 @router.get("/versions/{version_id}/download")
@@ -241,6 +217,9 @@ def download(version_id:str,user:User=Depends(current_user),db:Session=Depends(g
     args=params(user,p,db);args["vid"]=version_id
     row=db.execute(text("SELECT v.filename,v.content_bytes,v.storage_path,v.file_size_bytes,v.content_sha256,v.file_format"+JOIN+" WHERE "+VISIBLE+" AND v.id=:vid"),args).mappings().first()
     if row is None:raise HTTPException(404,"Document unavailable")
+    return original_response(db,row)
+
+def original_response(db,row):
     if row["storage_path"]:
         if not storage.enabled():raise HTTPException(503,"Private Knowledge Storage is not enabled")
         raw=storage.store_for(db).get(row["storage_path"],row["file_size_bytes"],row["content_sha256"])
@@ -305,3 +284,114 @@ def version_audit(version_id:str,user:User=Depends(current_user),db:Session=Depe
     from fastapi.responses import JSONResponse
     from fastapi.encoders import jsonable_encoder
     return JSONResponse(jsonable_encoder({"events":[dict(x) for x in events]}),headers={"Cache-Control":"private, no-store"})
+
+# Dedicated reviewer sessions: reuse existing credentials and session storage,
+# without replacing the officer's normal browser token or changing shared auth.
+REVIEWER_TTL=timedelta(hours=1)
+class ReviewerCredentials(BaseModel):
+    email:str=Field(min_length=3,max_length=255)
+    password:str=Field(min_length=1,max_length=1024)
+
+def private_json(data):
+    return JSONResponse(jsonable_encoder(data),headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
+
+def reviewer_grant(db,user):
+    p=grant(db,user)
+    if not has(p,"human_validation"):raise HTTPException(403,"Authorized Reviewer access required")
+    own_scope(p)
+    return p
+
+def reviewer_key(user,nonce):
+    # Server-only password verifier binds a distinct, revocable token key to
+    # this account. The stored key is never sent as a normal application bearer.
+    return "dania-reviewer:"+hmac.new(user.password_hash.encode(),("dania-reviewer-v1:"+nonce).encode(),hashlib.sha256).hexdigest()
+
+def reviewer_session(authorization:str|None=Header(default=None),db:Session=Depends(get_db)):
+    supplied=authorization[7:] if authorization and authorization.startswith("Bearer ") else ""
+    parts=supplied.split(".")
+    if len(parts)!=3 or parts[0]!="dania-reviewer" or not parts[1].isdigit() or len(parts[1])>10 or not 40<=len(parts[2])<=80:
+        raise HTTPException(401,"Reviewer login required")
+    user=db.get(User,int(parts[1]))
+    if not user:raise HTTPException(401,"Reviewer login required")
+    session=db.get(SessionToken,reviewer_key(user,parts[2]))
+    if not session or session.user_id!=user.id or datetime.utcnow()-session.created_at>=REVIEWER_TTL:
+        raise HTTPException(401,"Reviewer session expired or invalid")
+    return user,session
+
+def reviewer_access(identity=Depends(reviewer_session),db:Session=Depends(get_db)):
+    user,_=identity
+    p=reviewer_grant(db,user);ensure_schema(db)
+    args=params(user,p,db);args.update(review=True,private_mode=False,qa_auto=False,qa_auto_active=False,system_active=False)
+    return user,args
+
+# Existing automatic approvals remain stored but require human authorization.
+REVIEW_PENDING="(v.review_status='PENDING_REVIEW' OR (v.review_status='APPROVED' AND v.reviewed_by IS NULL))"
+REVIEW_VISIBLE=governance.GEO+" AND "+governance.REVIEW_SCOPE+" AND d.uploaded_by<>:uid AND v.uploaded_by<>:uid AND "+REVIEW_PENDING
+
+@router.post("/reviewer/login")
+def reviewer_login(body:ReviewerCredentials,db:Session=Depends(get_db)):
+    user=db.query(User).filter(User.email==body.email.strip().lower()).first()
+    if not user or not verify_password(body.password,user.password_hash):raise HTTPException(401,"Invalid email or password")
+    p=reviewer_grant(db,user)
+    nonce=secrets.token_urlsafe(40)
+    # Clean up only this account's expired dedicated reviewer sessions.
+    db.query(SessionToken).filter(SessionToken.user_id==user.id,SessionToken.token.like("dania-reviewer:%"),
+        SessionToken.created_at<datetime.utcnow()-REVIEWER_TTL).delete(synchronize_session=False)
+    db.add(SessionToken(token=reviewer_key(user,nonce),user_id=user.id));db.commit()
+    return private_json({"access_token":"dania-reviewer."+str(user.id)+"."+nonce,
+        "reviewer":{"name":user.full_name,"scope":p["geographic_scope"]},"expires_in":3600})
+
+@router.post("/reviewer/logout")
+def reviewer_logout(identity=Depends(reviewer_session),db:Session=Depends(get_db)):
+    _,session=identity;db.delete(session);db.commit()
+    return private_json({"ok":True})
+
+@router.get("/reviewer/documents")
+def reviewer_documents(offset:int=Query(0,ge=0,le=100000),identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    _,args=identity
+    rows=db.execute(text("SELECT "+metadata(args)+",v.created_at AS uploaded_at"+JOIN+" WHERE "+REVIEW_VISIBLE+
+        " ORDER BY v.created_at DESC,v.id LIMIT 51 OFFSET :offset"),dict(args,offset=offset)).mappings().all()
+    return private_json({"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50})
+
+def review_row(db,args,vid,lock=False):
+    row=db.execute(text("SELECT v.filename,v.content_bytes,v.storage_path,v.file_size_bytes,v.content_sha256,v.file_format,v.classification,v.pages,v.readable_pages,d.title"+JOIN+
+        " WHERE "+REVIEW_VISIBLE+" AND v.id=:vid"+(" FOR UPDATE OF d,v" if lock else "")),dict(args,vid=vid)).mappings().first()
+    if not row:raise HTTPException(404,"Document unavailable for review")
+    return row
+
+@router.get("/reviewer/documents/{version_id}/preview")
+def reviewer_preview(version_id:str,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    _,args=identity
+    row=review_row(db,args,version_id)
+    chunks=db.execute(text("SELECT c.page,c.sequence,c.locator_kind,c.section_label,c.text_content"+JOIN+
+        " JOIN public.dania_knowledge_chunks c ON c.version_id=v.id WHERE "+REVIEW_VISIBLE+
+        " AND v.id=:vid ORDER BY c.page,c.sequence LIMIT 1001"),dict(args,vid=version_id)).mappings().all()
+    if not chunks:raise HTTPException(409,"No indexed passages available for review")
+    return private_json({"title":row["title"],"pages":row["pages"],"readable_pages":row["readable_pages"],
+        "passages":[dict(c) for c in chunks[:1000]],"truncated":len(chunks)>1000})
+
+@router.get("/reviewer/documents/{version_id}/download")
+def reviewer_download(version_id:str,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    _,args=identity
+    return original_response(db,review_row(db,args,version_id))
+
+@router.post("/reviewer/documents/{version_id}/approve")
+def reviewer_approve(version_id:str,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    user,args=identity
+    try:
+        row=review_row(db,args,version_id,lock=True)
+        if row["classification"]=="RESTRICTED":raise HTTPException(422,"Restricted documents are not eligible for AI approval")
+        if not orchestrator.enabled() or not orchestrator.processing_allowed():raise HTTPException(503,"Institutional AI processing must be authorized at system level")
+        if row["file_format"]=="PDF" and row["readable_pages"]!=row["pages"]:raise HTTPException(422,"Incomplete PDF extraction; upload a fully readable file")
+        original_response(db,row)
+        if not db.execute(text("SELECT EXISTS(SELECT 1 FROM public.dania_knowledge_chunks WHERE version_id=:vid)"),{"vid":version_id}).scalar():
+            raise HTTPException(422,"No indexed passages available for approval")
+        # Re-read active reviewer grant before the consequential write.
+        db.expire(user)
+        reviewer_grant(db,user)
+        result=governance.review(db,dict(args,dedicated_reviewer=True),version_id,{},one_click=True)
+        db.commit();return private_json(result)
+    except HTTPException:
+        db.rollback();raise
+    except SQLAlchemyError:
+        db.rollback();raise HTTPException(503,"Approval could not be confirmed")

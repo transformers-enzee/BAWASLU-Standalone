@@ -40,7 +40,7 @@ SYSTEM_PROVENANCE="""(:system_active AND v.approval_method='SYSTEM_AUTO' AND v.r
 
 def provenance(args):
     if not args.get("approval_schema_ready",False):return LEGACY_PROVENANCE
-    return "("+PROVENANCE+" OR "+SYSTEM_PROVENANCE+")" if args.get("system_schema") else PROVENANCE
+    return PROVENANCE
 
 def current(args):
     return CURRENT.replace(PROVENANCE,provenance(args))
@@ -80,7 +80,7 @@ def review(db,args,vid,body,*,one_click=False):
     if not args["review"]:raise HTTPException(403,"Human validation permission required")
     row=db.execute(text("""SELECT d.id,d.document_type,d.uploaded_by AS owner,
      v.id AS version_id,v.uploaded_by,v.review_status,v.classification,v.effective_date,
-     v.expires_on,v.supersedes_version_id FROM public.dania_knowledge_documents d
+     v.expires_on,v.supersedes_version_id,v.reviewed_by FROM public.dania_knowledge_documents d
      JOIN public.dania_knowledge_versions v ON v.document_id=d.id
      WHERE v.id=:vid AND """+GEO+" AND "+REVIEW_SCOPE+" FOR UPDATE OF d,v"),
      dict(args,vid=vid)).mappings().first()
@@ -88,10 +88,11 @@ def review(db,args,vid,body,*,one_click=False):
     if row["uploaded_by"]==args["uid"] or row["owner"]==args["uid"]:
         raise HTTPException(403,"Independent reviewer required; self-review is prohibited")
     status=row["review_status"];did=row["id"]
+    if args.get("dedicated_reviewer") and row["classification"]=="RESTRICTED":raise HTTPException(422,"Restricted documents are not eligible for AI approval")
     if decision=="WITHDRAW":
         if status not in ("APPROVED","SUPERSEDED"):raise HTTPException(409,"Only reviewed versions can be withdrawn")
         db.execute(text("UPDATE public.dania_knowledge_versions SET review_status='WITHDRAWN',ai_processing_allowed=false,review_note=:note WHERE id=:vid"),{"vid":vid,"note":note.strip()})
-    elif status!="PENDING_REVIEW":
+    elif status!="PENDING_REVIEW" and not (one_click and args.get("dedicated_reviewer") and status=="APPROVED" and row["reviewed_by"] is None):
         raise HTTPException(409,"Only pending versions can be approved or rejected")
     elif decision=="REJECT":
         db.execute(text("""UPDATE public.dania_knowledge_versions SET review_status='REJECTED',ai_processing_allowed=false,
@@ -115,9 +116,9 @@ def review(db,args,vid,body,*,one_click=False):
         if (effective and effective>today()) or (expiry and expiry<today()) or (expiry and effective and expiry<effective):
             raise HTTPException(422,"Approve only currently applicable versions; verify dates")
         old=db.execute(text("SELECT id FROM public.dania_knowledge_versions WHERE document_id=:did AND review_status='APPROVED' FOR UPDATE"),{"did":did}).scalar()
-        if old and old!=row["supersedes_version_id"]:
+        if old and old!=row["supersedes_version_id"] and not (args.get("dedicated_reviewer") and old==vid and row["reviewed_by"] is None):
             raise HTTPException(409,"Current version changed; create a revision from the current version")
-        if old:
+        if old and old!=vid:
             db.execute(text("UPDATE public.dania_knowledge_versions SET review_status='SUPERSEDED' WHERE id=:id"),{"id":old})
             audit(db,did,old,args["uid"],"SUPERSEDED_BY_REVIEW",vid)
         db.execute(text("""UPDATE public.dania_knowledge_versions SET review_status='APPROVED',

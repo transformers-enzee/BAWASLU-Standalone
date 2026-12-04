@@ -110,7 +110,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     # Exercise historical migration/reviewer compatibility explicitly in CI only.
     # The actual 191.8 runtime always returns True from private_mode().
     runtime_private_mode=api.private_mode
-    monkeypatch.setattr(api,'private_mode',lambda:qa_approval.requested())
+    monkeypatch.setattr(api,'private_mode',lambda:False)
     def auth(who):return {"Authorization":"Bearer synthetic-"+who}
     base="/api/dania-knowledge"
     fields={"title":"Synthetic West regulation","issuer":"Synthetic office","version_label":"v1","document_type":"REGULATION","document_number":"KD-QA-014"}
@@ -434,145 +434,97 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert ask("east","databasemodekeyword").json()["status"]=="COMPLETE"
     monkeypatch.setenv("DANIA_KNOWLEDGE_SUPABASE_URL","https://"+("b"*20)+".supabase.co")
     assert client.get(base+"/documents",headers=auth("east")).status_code==503
-    # Fully isolated synthetic QA mode: two uploaders, no independent reviewer.
+    # Actual runtime: normal accounts (including administrators) see only
+    # their own files. Dedicated reviewers have independent scoped sessions.
+    monkeypatch.setattr(api,"private_mode",runtime_private_mode)
     monkeypatch.setenv("DANIA_KNOWLEDGE_SUPABASE_URL","https://"+("a"*20)+".supabase.co")
     monkeypatch.setenv("DANIA_QA_AUTO_APPROVAL_ENABLED","true")
-    # A stale duplicate QA reference must not disable the existing repository.
-    monkeypatch.setenv("DANIA_QA_AUTO_APPROVAL_PROJECT_REF","b"*20)
-    assert client.get(base+"/documents",headers=auth("east")).status_code==200
-    # QA requested against the pre-migration database: keep private reads
-    # available, but no auto approval, reviewer bypass or QA fixture writes.
-    paused=client.get(base+"/documents",headers=auth("east"))
-    assert paused.status_code==200,paused.text
-    state=paused.json()
-    assert state["qa_auto_requested"] and not state["qa_auto_approval"] and state["can_upload"]
-    assert any(d["version_id"]==dbvid for d in state["documents"])
-    assert client.get(base+"/documents",headers=auth("national")).json()["documents"]==[]
-    assert client.get(base+"/versions/"+dbvid+"/download",headers=auth("east")).status_code==200
-    assert approve("national",dbvid).status_code==403
-    assert ask("east","summarize",version_ids=[dbvid]).status_code==403
-    pending_upload=client.post(base+"/upload",headers=auth("east"),files={"file":("pre-migration-recovery.csv",b"topic,recoveryfixture","text/csv")})
-    assert pending_upload.status_code==201,pending_upload.text
-    pending_record=pending_upload.json()
-    assert pending_record["review_status"]=="PENDING_REVIEW" and not pending_record["ai_processing_allowed"] and pending_record["qa_auto_reason"]
-    assert client.get(base+"/documents",headers=auth("east"),params={"q":"recoveryfixture"}).json()["documents"][0]["version_id"]==pending_record["version_id"]
-    assert client.get(base+"/versions/"+pending_record["version_id"]+"/download",headers=auth("east")).content==b"topic,recoveryfixture"
-    assert ask("east","summarize",version_ids=[pending_record["version_id"]]).status_code==403
-    # Migrate only the disposable CI database, after exercising legacy
-    # uploads, downloads, reviews, citations and retrieval on the old schema.
+    monkeypatch.setenv("DANIA_PRIVATE_AUTO_APPROVAL_POLICY","OLD-AUTO-POLICY")
+    from app.auth import hash_password
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.access_grants SET status='Active' WHERE user_id=(SELECT id FROM public.users WHERE email='west@example.invalid')"))
+        conn.execute(text("UPDATE public.users SET password_hash=:pw"),{"pw":hash_password("Synthetic-reviewer-QA-password")})
+    def login(who,password="Synthetic-reviewer-QA-password"):
+        return client.post(base+"/reviewer/login",json={"email":who+"@example.invalid","password":password})
+    def rh(response):
+        assert response.status_code==200,response.text
+        return {"Authorization":"Bearer "+response.json()["access_token"]}
+    assert login("west").status_code==403
+    assert login("westreader").status_code==403
+    assert login("westreview","wrong").status_code==401
+    reviewer=rh(login("westreview")); east_reviewer=rh(login("east")); national=rh(login("national"))
+    assert client.get(base+"/reviewer/documents",headers=auth("westreview")).status_code==401
+    assert client.get(base+"/documents",headers=reviewer).status_code==401
+    assert not client.get(base+"/documents",headers=auth("national")).json()["documents"]
+    def pending(who,name,**fields):
+        out=client.post(base+"/upload",headers=auth(who),data=fields,files={"file":(name,pdf(),"application/pdf")})
+        assert out.status_code==201,out.text
+        d=out.json()
+        assert d["review_status"]=="PENDING_REVIEW" and not d["ai_processing_allowed"]
+        return d
+    westdoc=pending("west","reviewer-west.pdf",title="Reviewer QA west",document_number="KD-REVIEW-WEST")
+    eastdoc=pending("east","reviewer-east.pdf")
+    ownreview=pending("national","reviewer-own.pdf")
+    restricted=pending("west","restricted-reviewer.pdf",classification="RESTRICTED")
+    def queue(headers):
+        response=client.get(base+"/reviewer/documents",headers=headers)
+        assert response.status_code==200,response.text
+        return {d["version_id"] for d in response.json()["documents"]}
+    def action(headers,doc,verb="preview",method="GET"):
+        return client.request(method,base+"/reviewer/documents/"+doc["version_id"]+"/"+verb,headers=headers)
+    assert westdoc["version_id"] in queue(reviewer) and eastdoc["version_id"] not in queue(reviewer)
+    assert eastdoc["version_id"] not in queue(east_reviewer) # self-review
+    assert ownreview["version_id"] not in queue(national)
+    assert {westdoc["version_id"],eastdoc["version_id"]}<=queue(national)
+    for headers,doc in ((reviewer,eastdoc),(east_reviewer,westdoc),(national,ownreview)):
+        for verb in ("preview","download","approve"):
+            assert action(headers,doc,verb,"POST" if verb=="approve" else "GET").status_code==404
+    assert approve("westreview",westdoc["version_id"]).status_code==403
+    assert client.get(base+"/versions/"+westdoc["version_id"]+"/download",headers=auth("westreview")).status_code==404
+    assert client.get(base+"/documents",headers=auth("westreview")).json()["documents"]==[]
+    before=normal_chat("west","Summarize reviewer-west.pdf").json()["private_knowledge"]
+    assert not before["sources"]
+    preview=action(reviewer,westdoc)
+    assert preview.status_code==200 and "uniquekeyword" in preview.text
+    assert preview.headers["cache-control"]=="private, no-store"
+    original=action(reviewer,westdoc,"download")
+    assert original.status_code==200 and original.content.startswith(b"%PDF-")
+    assert action(reviewer,restricted,"approve","POST").status_code==422
+    result=action(reviewer,westdoc,"approve","POST")
+    assert result.status_code==200,result.text
+    approved=result.json();assert approved["ai_processing_allowed"] and approved["reviewed_by"] and approved["reviewed_at"]
+    assert westdoc["version_id"] not in queue(reviewer)
+    assert action(reviewer,westdoc,"approve","POST").status_code==404
+    for reference in ("reviewer-west.pdf","Reviewer QA west","KD-REVIEW-WEST",westdoc["id"]):
+        result=normal_chat("west","Summarize "+reference)
+        assert result.status_code==200,result.text
+        assert {s["version_id"] for s in result.json()["private_knowledge"]["sources"]}=={westdoc["version_id"]}
+        denied=normal_chat("east","Summarize "+reference if reference!="Reviewer QA west" else 'Summarize document titled "Reviewer QA west"')
+        assert denied.status_code==200 and not denied.json()["private_knowledge"]["sources"]
+    assert ask("westreview","summarize",version_ids=[westdoc["version_id"]]).status_code==403
+    assert ask("east","summarize",version_ids=[westdoc["version_id"]]).status_code==403
+    events=client.get(base+"/versions/"+westdoc["version_id"]+"/audit",headers=auth("west")).json()["events"]
+    assert any(ev["action"]=="APPROVE" and ev["actor_user_id"]==approved["reviewed_by"] for ev in events)
+    assert client.post(base+"/reviewer/logout",headers=reviewer).status_code==200
+    assert client.get(base+"/reviewer/documents",headers=reviewer).status_code==401
+    assert client.get(base+"/documents",headers=auth("westreview")).status_code==200
+    # Revoking reviewer permission affects a currently logged-in reviewer.
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.access_grants SET status='Inactive' WHERE user_id=(SELECT id FROM public.users WHERE email='national@example.invalid')"))
+    assert client.get(base+"/reviewer/documents",headers=national).status_code==403
+    # Optional 191.8 schema still works; stale auto flags do not authorize uploads.
     migration=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612040002_dania_private_system_processing.sql"
     with eng.connect() as conn:
         conn.connection.driver_connection.execute(migration.read_text(),prepare=False)
         conn.commit()
-    assert client.get(base+"/documents",headers=auth("east")).json()["qa_auto_approval"]
-    monkeypatch.delenv("DANIA_QA_AUTO_APPROVAL_PROJECT_REF",raising=False)
-    assert client.get(base+"/documents",headers=auth("east")).json()["qa_auto_approval"]
-    # Reactivate synthetic west account only in disposable CI.
-    with eng.begin() as conn:
-        conn.execute(text("UPDATE public.access_grants SET status='Active' WHERE user_id=(SELECT id FROM public.users WHERE email='west@example.invalid')"))
-        prior=conn.execute(text("SELECT id,review_status,uploaded_by FROM public.dania_knowledge_versions ORDER BY id")).all()
-    records={}
-    for who,name in (("east","QA-1915-A.pdf"),("west","QA-1915-B.pdf")):
-        raw=qa_approval.FIXTURES[name]
-        res=client.post(base+"/upload",headers=auth(who),files={"file":(name,raw,"application/pdf")})
-        assert res.status_code==201,res.text
-        record=res.json();records[who]=record
-        assert record["review_status"]=="APPROVED" and record["ai_processing_allowed"] is True
-        assert record["approval_method"]=="AUTO_QA" and record["validation_results"]["fixture_hash"]=="PASS"
-        own=client.get(base+"/documents",headers=auth(who)).json()
-        assert own["qa_auto_approval"] and all(not d["can_review"] for d in own["documents"])
-        item=next(d for d in own["documents"] if d["version_id"]==record["version_id"])
-        assert item["reviewed_by"] is None and item["processed_at"] and item["ai_processing_allowed"]
-        assert client.get(base+"/versions/"+record["version_id"]+"/download",headers=auth(who)).content==raw
-        assert any(ev["action"]=="AUTO_QA_APPROVED" for ev in client.get(base+"/versions/"+record["version_id"]+"/audit",headers=auth(who)).json()["events"])
-        reply=normal_chat(who,"Summarize "+name)
-        assert reply.status_code==200,reply.text
-        assert {s["version_id"] for s in reply.json()["private_knowledge"]["sources"]}=={record["version_id"]}
-        assert reply.json()["private_knowledge"]["findings"]
-        assert ask(who,"summarize",version_ids=[record["version_id"]]).status_code==200
-        assert ask(who,"Summarize approved documents").status_code==422
-    for who,other,name in (("east","west","QA-1915-B.pdf"),("west","east","QA-1915-A.pdf")):
-        foreign=records[other]
-        assert not client.get(base+"/documents",headers=auth(who),params={"q":name}).json()["documents"]
-        for endpoint in ("download","audit"):
-            assert client.get(base+"/versions/"+foreign["version_id"]+"/"+endpoint,headers=auth(who)).status_code==404
-        assert approve(who,foreign["version_id"]).status_code==403
-        assert ask(who,"summarize",version_ids=[foreign["version_id"]]).status_code==403
-        for reference in (name,foreign["id"],foreign["version_id"]):
-            denied=normal_chat(who,"Summarize "+reference)
-            assert denied.status_code==200 and not denied.json()["private_knowledge"]["sources"]
-    assert client.get(base+"/documents",headers=auth("national")).json()["documents"]==[]
-    assert approve("national",records["east"]["version_id"]).status_code==403
-    assert ask("national","summarize",version_ids=[records["east"]["version_id"]]).status_code==403
-    for raw,name,fields in [(b"%PDF-broken","broken.pdf",{}),(qa_approval.FIXTURES["QA-1915-A.pdf"],"QA-1915-A.pdf",{"classification":"RESTRICTED"}),(b"secret,unknown","unlisted.csv",{})]:
-        res=client.post(base+"/upload",headers=auth("national"),data=fields,files={"file":(name,raw,"application/pdf")})
-        assert res.status_code==422 and "Processing failed" in res.json()["detail"]
+    extra=pending("west","after-migration-review.pdf")
+    assert client.get(base+"/documents",headers=auth("west")).json()["approval_schema_ready"]
+    reviewer=rh(login("westreview"))
+    assert action(reviewer,extra,"approve","POST").status_code==200
     with eng.connect() as conn:
-        after=conn.execute(text("SELECT id,review_status,uploaded_by FROM public.dania_knowledge_versions WHERE id<>ALL(CAST(:ids AS varchar[])) ORDER BY id"),{"ids":[r["version_id"] for r in records.values()]}).all()
-        assert prior==after
-    # Turning off the QA gate disables AI retrieval for automatic approvals.
-    monkeypatch.setenv("DANIA_QA_AUTO_APPROVAL_ENABLED","false")
-    assert ask("east","summarize",version_ids=[records["east"]["version_id"]]).status_code==403
-    # Actual 191.8 default: owner-only, no reviewer workflow even when policy
-    # is absent. The system policy below is a synthetic disposable CI policy.
-    monkeypatch.setattr(api,"private_mode",runtime_private_mode)
-    assert client.get(base+"/documents",headers=auth("national")).json()["documents"]==[]
-    assert approve("national",dbvid).status_code==403
-    assert not client.get(base+"/documents",headers=auth("east")).json()["system_auto_approval"]
-    monkeypatch.setenv("DANIA_PRIVATE_AUTO_APPROVAL_POLICY","SYNTHETIC-CI-POLICY-1918")
-    assert client.get(base+"/documents",headers=auth("east")).json()["system_auto_approval"]
-    routine={}
-    for who,filename in (("east","routine-east.pdf"),("west","routine-west.pdf")):
-        raw=pdf()
-        response=client.post(base+"/upload",headers=auth(who),files={"file":(filename,raw,"application/pdf")})
-        assert response.status_code==201,response.text
-        rec=response.json();routine[who]=rec
-        assert rec["approval_method"]=="SYSTEM_AUTO" and rec["review_status"]=="APPROVED" and rec["ai_processing_allowed"]
-        assert rec["validation_results"]["embedded_passages"]==2
-        with eng.connect() as conn:
-            row=conn.execute(text("SELECT reviewed_by,reviewed_at,authority_rank,processed_at FROM public.dania_knowledge_versions WHERE id=:v"),{"v":rec["version_id"]}).mappings().one()
-            assert row["reviewed_by"] is None and row["reviewed_at"] is None and row["authority_rank"] is None and row["processed_at"]
-            assert conn.execute(text("SELECT count(*) FROM public.dania_knowledge_chunks WHERE version_id=:v AND cardinality(embedding)=128"),{"v":rec["version_id"]}).scalar()==2
-        assert client.get(base+"/versions/"+rec["version_id"]+"/download",headers=auth(who)).content==raw
-        assert client.get(base+"/documents",headers=auth(who),params={"q":filename}).json()["documents"][0]["id"]==rec["id"]
-        for ref in (filename,rec["id"],rec["version_id"]):
-            reply=normal_chat(who,"Summarize "+ref)
-            assert reply.status_code==200,reply.text
-            assert {s["version_id"] for s in reply.json()["private_knowledge"]["sources"]}=={rec["version_id"]}
-        assert ask(who,"summarize",version_ids=[rec["version_id"]]).status_code==200
-        assert ask(who,"Summarize approved documents").status_code==422
-    for who,other,filename in (("east","west","routine-west.pdf"),("west","east","routine-east.pdf")):
-        rec=routine[other]
-        assert not client.get(base+"/documents",headers=auth(who),params={"q":filename}).json()["documents"]
-        assert client.get(base+"/versions/"+rec["version_id"]+"/download",headers=auth(who)).status_code==404
-        assert client.get(base+"/versions/"+rec["version_id"]+"/audit",headers=auth(who)).status_code==404
-        assert ask(who,"summarize",version_ids=[rec["version_id"]]).status_code==403
-        for ref in (filename,rec["id"]):
-            denied=normal_chat(who,"Summarize "+ref)
-            assert denied.status_code==200 and denied.json()["private_knowledge"]["sources"]==[]
-    assert client.get(base+"/documents",headers=auth("national")).json()["documents"]==[]
-    assert approve("national",routine["east"]["version_id"]).status_code==403
-    # Simulate renewed authenticated session for the original officer.
-    with eng.begin() as conn:
-        conn.execute(text("UPDATE public.session_tokens SET token='synthetic-east-renewed' WHERE token='synthetic-east'"))
-    renewed={"Authorization":"Bearer synthetic-east-renewed"}
-    assert client.get(base+"/documents",headers=auth("east")).status_code==401
-    assert any(d["id"]==routine["east"]["id"] for d in client.get(base+"/documents",headers=renewed).json()["documents"])
-    with eng.connect() as conn:
-        before=conn.execute(text("SELECT count(*) FROM public.dania_knowledge_versions")).scalar()
-    bad=client.post(base+"/upload",headers=renewed,files={"file":("bad.pdf",b"%PDF-bad","application/pdf")})
-    assert bad.status_code==422
-    blocked=client.post(base+"/upload",headers=renewed,data={"classification":"RESTRICTED"},files={"file":("restricted-routine.pdf",pdf(),"application/pdf")})
-    assert blocked.status_code==422
-    with monkeypatch.context() as m:
-        m.setattr(private_processing,"embedding",lambda value:[0.0]*128)
-        bad_index=client.post(base+"/upload",headers=renewed,files={"file":("failed-index.pdf",pdf(),"application/pdf")})
-        assert bad_index.status_code==422
-    with eng.connect() as conn:
-        assert conn.execute(text("SELECT count(*) FROM public.dania_knowledge_versions")).scalar()==before
-    monkeypatch.delenv("DANIA_PRIVATE_AUTO_APPROVAL_POLICY",raising=False)
-    blocked=client.post(base+"/ask",headers=renewed,json={"question":"summarize","source_mode":"DOCUMENTS_ONLY","version_ids":[routine["east"]["version_id"]]})
-    assert blocked.status_code==403
+        row=conn.execute(text("SELECT approval_method,reviewed_by FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":extra["version_id"]}).mappings().one()
+        assert row["approval_method"]=="HUMAN" and row["reviewed_by"]
+        assert conn.execute(text("SELECT count(*) FROM public.dania_knowledge_chunks WHERE version_id=:vid AND embedding IS NOT NULL"),{"vid":extra["version_id"]}).scalar()==2
 
 def test_private_local_embeddings_are_deterministic_and_nonzero():
     v=private_processing.embedding("verification period 37 hours")

@@ -28,6 +28,7 @@ import UnifiedAIAssistant from '@/pages/UnifiedAIAssistant';
 import AI4Assistant from '@/pages/AI4Assistant';
 import AI5Assistant from '@/pages/AI5Assistant';
 import DANIAWorkspace from '@/pages/DANIAWorkspace';
+import DANIAReviewer from '@/pages/DANIAReviewer';
 import OfficerDecisionAssistant from '@/pages/OfficerDecisionAssistant';
 import ManagementHome from '@/pages/ManagementHome';
 // Legacy /casework links are redirected into Intelligence Inbox.
@@ -79,6 +80,7 @@ const AuthenticatedApp = () => {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      {knowledgeEnabled && <Route path="/dania-reviewer" element={<DANIAReviewer />} />}
       <Route path="/register" element={<Register />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />

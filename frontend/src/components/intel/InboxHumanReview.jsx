@@ -635,7 +635,7 @@ export default function InboxHumanReview(){
     <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(310px,.78fr)_minmax(0,1.55fr)]">
       <section className="intel-card flex min-h-[560px] min-w-0 flex-col gap-3 p-3" aria-label="Human Review source queue">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="font-bold text-base">{T('Review Queue','Antrean Tinjauan')} ({loaded.length})</h3>
+          <h3 className="font-bold text-base">{T('Review Queue','Antrean Tinjauan')} ({queueItems.length})</h3>
           <span className="text-[10px] text-slate-500">{T('Loaded page','Halaman dimuat')}</span>
         </div>
         <div className="flex items-center gap-2">

@@ -27,7 +27,7 @@ export default function DocumentAccessManager({document:doc,token,request,onClos
  }
  async function load(){
   const [p,h]=await Promise.all([request(policyUrl,token).then(r=>r.json()),request(base,token).then(r=>r.json())]);
-  if(valid()){setPolicy(p);setDraft(p.active.map(audience));setHistory(h);setReason('');setConfirm(false);setReview(null)}
+  if(valid()){setPolicy(p);setKnownUsers(old=>({...old,...Object.fromEntries(p.active.filter(a=>a.recipient_name).map(a=>[a.recipient_user_id,a.recipient_name]))}));setDraft(p.active.map(audience));setHistory(h);setReason('');setConfirm(false);setReview(null)}
  }
  useEffect(()=>{
   alive.current=true;const g=++generation.current;
@@ -74,8 +74,8 @@ export default function DocumentAccessManager({document:doc,token,request,onClos
    // Use the committed response immediately. A failed history refresh must
    // never turn a successful save into a repeated write.
    setPolicy(old=>({...old,active:result.active,revision:result.revision}));
-   setDraft(result.active.map(audience));setReview(null);setReason('');setConfirm(false);
-   setNotice('Permissions updated. Original uploader access remains unchanged.');onChanged();
+   setKnownUsers(old=>({...old,...Object.fromEntries(result.active.filter(a=>a.recipient_name).map(a=>[a.recipient_user_id,a.recipient_name]))}));setDraft(result.active.map(audience));setReview(null);setReason('');setConfirm(false);
+   setNotice('Permissions updated. Original uploader access remains unchanged.');onChanged(result.active);
    try{const h=await(await request(base,token)).json();if(valid())setHistory(h)}catch(err){if(valid())fail(err)}
   })
  }

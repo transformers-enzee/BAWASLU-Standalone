@@ -418,7 +418,19 @@ def reviewer_documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le
           FROM public.dania_knowledge_intake i WHERE :review AND :nation AND i.status<>'LINKED'"""
     rows=db.execute(text("SELECT * FROM ("+query+""") queue WHERE (:q='' OR strpos(lower(concat_ws(' ',id,version_id,title,filename,document_type,classification,scope,issuer,document_number,processing_status,approval_status)),lower(:q))>0)
       ORDER BY uploaded_at DESC,id,version_id LIMIT 51 OFFSET :offset"""),dict(args,q=q.strip(),offset=offset)).mappings().all()
-    return private_json({"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50,"intake_tracking_ready":ready,"self_approval_ready":args["self_approval_ready"],"assignment_schema_ready":args["assignment_schema_ready"],
+    documents=[dict(x) for x in rows[:50]]
+    if args["assignment_schema_ready"]:
+        version_ids=[d["version_id"] for d in documents if d["version_id"]]
+        summaries={}
+        if version_ids:
+            for row in db.execute(text("""SELECT version_id,audience_kind,count(*) AS total
+              FROM public.dania_knowledge_assignments WHERE revoked_at IS NULL
+              AND version_id=ANY(CAST(:ids AS varchar[])) GROUP BY version_id,audience_kind"""),{"ids":version_ids}).mappings():
+                summaries.setdefault(row["version_id"],{})[row["audience_kind"]]=row["total"]
+        for d in documents:
+            if d["version_id"]:
+                d["saved_access_counts"]=summaries.get(d["version_id"],{})
+    return private_json({"documents":documents,"has_more":len(rows)>50,"intake_tracking_ready":ready,"self_approval_ready":args["self_approval_ready"],"assignment_schema_ready":args["assignment_schema_ready"],
       "department_schema_ready":args["department_schema_ready"],"can_manage_departments":can_manage_departments})
 
 def review_row(db,args,vid,lock=False):
@@ -720,7 +732,12 @@ def policy_active(db,args,version_id):
       FROM public.dania_knowledge_assignments WHERE version_id=:vid AND revoked_at IS NULL ORDER BY id LIMIT 501"""),
       {"vid":version_id}).mappings().all()
     if len(rows)>500:raise HTTPException(409,"Too many active assignments for policy editing; use individual revocation first")
-    return [dict(r) for r in rows]
+    result=[dict(r) for r in rows]
+    ids={r["recipient_user_id"] for r in result if r["recipient_user_id"] is not None}
+    names={u.id:u.full_name or u.email for u in db.query(User).filter(User.id.in_(ids)).all()} if ids else {}
+    for r in result:
+        if r["audience_kind"]=="USER":r["recipient_name"]=names.get(r["recipient_user_id"])
+    return result
 
 def policy_revision(version_id,active):
     return hashlib.sha256(json.dumps([version_id,sorted(str(x["id"]) for x in active)],separators=(",",":")).encode()).hexdigest()
@@ -753,6 +770,55 @@ def policy_payload(db,args,version_id,doc,body,active):
     additions=[a for a in audiences if policy_key(a) not in existing]
     removals=[a for a in active if policy_row_key(a) not in set(keys)]
     return reason,audiences,additions,removals
+
+@router.get("/reviewer/documents/{version_id}/assignments/effective")
+def reviewer_effective_access(version_id:str,q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    user,args=identity
+    args=reviewer_refresh(db,user,args);assignment_required(args)
+    doc=assignment_document(db,args,version_id)
+    if not private_mode() or qa_requested():
+        raise HTTPException(409,"Effective access requires private document mode")
+    args=dict(args,private_mode=True)
+    # Same active-officer directory and identity attributes as assignment
+    # preview. Review authority alone is not an ordinary access path.
+    profiles=[]
+    for account,access in db.query(User,AccessGrant).join(AccessGrant,AccessGrant.user_id==User.id).filter(AccessGrant.status=="Active").order_by(User.id).yield_per(500):
+        try:permissions=json.loads(access.permissions_json)
+        except (ValueError,TypeError):continue
+        if not isinstance(permissions,dict) or permissions.get("view_intelligence") is not True:continue
+        pc,rc=profile_region_codes(access.province,access.regency_city)
+        profiles.append({"uid":account.id,"name":account.full_name or account.email,"nation":access.geographic_scope=="Nationwide","pc":pc or "","rc":rc or ""})
+    import re
+    def candidate(sql):
+        return re.sub(r":(uid|nation|pc|rc)\b",lambda m:"candidate."+m.group(1),sql)
+    flags=[("owner",governance.owner_access(args)),("individual",governance.assigned_access(args,"USER")),
+      ("region",governance.assigned_access(args,"REGION")),("department",governance.assigned_access(args,"DEPARTMENT")),
+      ("organization",governance.assigned_access(args,"ALL_USERS"))]
+    fields=",".join("("+candidate(sql)+") AS "+label for label,sql in flags)
+    # Keep visibility distinct from AI eligibility for pending or expired
+    # owner documents; match the existing retrieval policy for each account.
+    draft_args=dict(args,owner_draft_chat=True)
+    ai=candidate(governance.chat_eligible(draft_args))
+    query="""WITH evaluation AS (
+      SELECT candidate.uid AS user_id,candidate.name,candidate.pc,candidate.rc,candidate.nation,"""+fields+""",
+      ("""+ai+""") AS ai_eligible"""+JOIN+"""
+      CROSS JOIN jsonb_to_recordset(CAST(:profiles AS jsonb)) AS candidate(uid integer,name text,nation boolean,pc text,rc text)
+      WHERE v.id=:vid AND ("""+candidate(governance.document_access(args))+""")
+    ), filtered AS (
+      SELECT * FROM evaluation WHERE :q='' OR strpos(lower(concat_ws(' ',name,user_id)),lower(:q))>0
+    )
+    SELECT (SELECT count(*) FROM evaluation) AS total,
+      (SELECT count(*) FROM filtered) AS matching,
+      COALESCE((SELECT jsonb_agg(to_jsonb(sample) ORDER BY sample.user_id) FROM
+        (SELECT * FROM filtered ORDER BY user_id LIMIT 50 OFFSET :offset) sample),'[]'::jsonb) AS accounts"""
+    result=dict(db.execute(text(query),dict(args,profiles=json.dumps(profiles),vid=version_id,q=q.strip(),offset=offset)).mappings().one())
+    labels={"owner":"OWNER","individual":"USER","region":"REGION","department":"DEPARTMENT","organization":"ALL_USERS"}
+    for row in result["accounts"]:
+        row["access_paths"]=[value for field,value in labels.items() if row.pop(field,False)]
+        row["province_name"]=PROVINCE_BY_CODE.get(row.pop("pc",""),{}).get("name","")
+        row["district_name"]=REGENCY_BY_CODE.get(row.pop("rc",""),{}).get("name","")
+    result.update(version_id=version_id,eligible=bool(doc["eligible"]),has_more=offset+50<result["matching"],offset=offset,snapshot_only=True)
+    return private_json(result)
 
 @router.get("/reviewer/documents/{version_id}/assignments/policy")
 def reviewer_policy(version_id:str,identity=Depends(reviewer_access),db:Session=Depends(get_db)):

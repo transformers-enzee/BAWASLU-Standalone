@@ -261,3 +261,30 @@ test('reviewers without department administrative permissions cannot see members
  await expect(page.getByRole('button',{name:'Manage departments',exact:true})).toHaveCount(0);
  expect(departmentReads).toBe(0);
 });
+
+test('reviewer sees saved scopes and current effective access separately',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
+ let calls=0;
+ await page.route('**/api/dania-knowledge/reviewer/**',route=>{
+  const u=new URL(route.request().url()),p=u.pathname;
+  if(p.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA',scope:'Nationwide'}}});
+  if(p.endsWith('/documents'))return route.fulfill({json:{documents:[{id:'d',version_id:'v',title:'Approved policy',approval_status:'APPROVED',processing_status:'PROCESSED',saved_access_counts:{USER:1,REGION:1}}],assignment_schema_ready:true}});
+  if(p.endsWith('/effective')){calls++;const q=u.searchParams.get('q');return route.fulfill({json:{total:2,matching:q?1:2,offset:0,has_more:false,accounts:[...(!q?[{user_id:1,name:'Owner',nation:true,access_paths:['OWNER'],ai_eligible:true}]:[]),{user_id:2,name:'Recipient',province_name:'Jawa Barat',access_paths:['USER','REGION'],ai_eligible:true}]}})}
+  return route.fulfill({status:404,json:{detail:'Unexpected route'}});
+ });
+ await page.goto('/e2e/dania-reviewer-fixture.html');
+ await expect(page.getByText('Controlled access',{exact:true})).toBeVisible();
+ await expect(page.getByText('1 specific users · 0 departments · 1 regions',{exact:true})).toBeVisible();
+ expect(calls).toBe(0);
+ await page.getByRole('button',{name:'Who has access?'}).click();
+ const panel=page.getByRole('region',{name:'Effective document access'});
+ await expect(panel.getByText('2 authorized accounts',{exact:true})).toBeVisible();
+ await expect(panel.getByText('Specific user',{exact:true})).toBeVisible();
+ await expect(panel.getByText('Region',{exact:true})).toBeVisible();
+ await panel.getByLabel('Search authorized accounts').fill('Recipient');
+ await panel.getByRole('button',{name:'Search accounts'}).click();
+ await expect(panel.getByText('Owner · Account 1',{exact:true})).toHaveCount(0);
+ await expect(panel.getByText('Recipient · Account 2',{exact:true})).toBeVisible();
+ await panel.getByRole('button',{name:'Close effective access'}).click();
+ await expect(panel).toHaveCount(0);
+});

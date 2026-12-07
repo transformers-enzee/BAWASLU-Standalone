@@ -1065,6 +1065,18 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     saved=saved.json()
     assert len(saved["active"])==2 and saved["revision"]!=initial["revision"]
     assert visible_to("east") and visible_to("westreader") and visible_to("west")
+    effective_url=assignment_url+"/effective"
+    assert client.get(effective_url,headers=auth("west")).status_code==403
+    snapshot=client.get(effective_url,headers=reviewer_auth)
+    assert snapshot.status_code==200,snapshot.text
+    snapshot=snapshot.json()
+    accounts={r["user_id"]:r for r in snapshot["accounts"]}
+    assert accounts[recipient]["access_paths"]==["USER"] and accounts[recipient]["ai_eligible"]
+    assert snapshot["total"]==proposed.json()["resulting_access_count"]
+    assert any("OWNER" in r["access_paths"] for r in accounts.values())
+    assert client.get(effective_url,headers=reviewer_auth,params={"q":str(recipient)}).json()["matching"]>=1
+    queue=client.get(base+"/reviewer/documents",headers=reviewer_auth).json()["documents"]
+    assert next(d for d in queue if d["version_id"]==vid)["saved_access_counts"]=={"USER":1,"REGION":1}
     assert client.post(policy_url,headers=reviewer_auth,json={**desired,"audiences":[]}).status_code==409
     invalid_policy={**invalid,"expected_revision":saved["revision"]}
     assert client.post(policy_url,headers=reviewer_auth,json=invalid_policy).status_code==422
@@ -1126,6 +1138,9 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert visible_to("east") and visible_to("viewer")
     assert access_metadata("westreader")["access_paths"]==["REGION","ALL_USERS"]
     assert access_metadata("east")["access_paths"]==["ALL_USERS"]
+    effective=client.get(effective_url,headers=reviewer_auth).json()
+    assert any(r["access_paths"]==["REGION","ALL_USERS"] for r in effective["accounts"])
+    assert effective["total"]==nationwide_preview["resulting_access_count"]
     for grant_record in (all_api,regional_api):
         assert client.post(assignment_url+"/"+grant_record.json()["id"]+"/revoke",headers=reviewer_auth,json={"reason":"Synthetic revoke"}).status_code==200
     assert visible_to("west") and not visible_to("east") and not visible_to("westreader") and not visible_to("viewer")
@@ -1188,6 +1203,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     daid=department_grant.json()["id"]
     assert visible_to("east") and downloadable("east")==200 and not visible_to("viewer")
     assert access_metadata("east")["access_paths"]==["DEPARTMENT"]
+    assert next(r for r in client.get(effective_url,headers=reviewer_auth).json()["accounts"] if r["user_id"]==recipient)["access_paths"]==["DEPARTMENT"]
     exact=normal_chat("east","Based on document version ID "+vid+", summarize the requirements.")
     assert exact.status_code==200,exact.text
     assert {s["version_id"] for s in exact.json()["private_knowledge"]["sources"]}=={vid}
@@ -1210,6 +1226,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     revoked_followup=normal_chat("east","Can you explain the second requirement?",privateContextTurnId=exact.json()["turn_id"])
     assert revoked_followup.status_code==200 and not revoked_followup.json()["private_knowledge"]["sources"]
     assert preview_assignment(department_payload)["audience_count"]==0
+    assert recipient not in {r["user_id"] for r in client.get(effective_url,headers=reviewer_auth).json()["accounts"]}
     assert not normal_chat("east","Based on document version ID "+vid+", summarize the requirements.").json()["private_knowledge"]["sources"]
     assert not normal_chat("east","Summarize reviewer-west.pdf").json()["private_knowledge"]["sources"]
     hist=client.get(membership_url,headers=admin).json()["memberships"]

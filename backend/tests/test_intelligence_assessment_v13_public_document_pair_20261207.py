@@ -25,3 +25,27 @@ class PairContract(unittest.TestCase):
         self.assertEqual(result["layer2_score"]["correct"],5)
         self.assertEqual(result["value_disagreements"],1)
         self.assertEqual(result["review_required"],1)
+
+    def test_prepared_diagnostics_shared_error_and_reference_context(self):
+        from app.assessment_public_document_pair_diagnostics_20261207 import prepared_diagnostics
+        d=prepared_diagnostics("validation")
+        self.assertEqual(d["basis"],"PREPARED_EXAMPLES")
+        self.assertEqual(d["outcomes"],{"BOTH_CORRECT":3,"LAYER1_ONLY":1,"LAYER2_ONLY":1,"BOTH_INCORRECT":1})
+        self.assertEqual(d["shared_wrong_value_count"],1)
+        self.assertEqual(d["errors"]["MISSED_FACT"]["layer1"],1)
+        self.assertEqual(d["errors"]["MISSED_FACT"]["layer2"],1)
+        self.assertFalse(d["reference_context"]["used_in_model_prompt"])
+        self.assertEqual(d["reference_context"]["document_examples"][0]["document"]["id"],"PKPU-17-2024")
+        self.assertEqual(d["new_provider_requests"],0)
+    def test_saved_diagnostics_checks_fixture_identity(self):
+        from app.assessment_public_document_pair_diagnostics_20261207 import saved_diagnostics
+        cases=[c for c in load_cases()["cases"] if c["split"]=="validation"]
+        a={c["id"]:{"value":c["expected"],"quote":c["quote"]} for c in cases}
+        _,plan=prepare("validation")
+        score=evaluate(a,split="validation")
+        result={**{k:plan[k] for k in ("pair_digest","dataset_digest","version")},
+            "actual_provider_requests":2,"comparison":compare("validation",[(a,score),(a,score)])}
+        d=saved_diagnostics("validation",result,plan)
+        self.assertEqual(d["outcomes"]["BOTH_CORRECT"],6)
+        result["comparison"]["cases"][0]["text"]="changed"
+        with self.assertRaises(ValueError):saved_diagnostics("validation",result,plan)

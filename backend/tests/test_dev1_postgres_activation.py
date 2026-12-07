@@ -784,6 +784,8 @@ class PostgreSQLActivationProof(unittest.TestCase):
                 self.assertEqual(result["receipt"]["result"]["comparison"]["layer2_score"]["correct"],6)
                 receipt=action(db,p,{"mode":"preview","split":"validation"})
                 self.assertEqual(receipt["receipt"]["status"],"COMPLETED")
+                self.assertEqual(receipt["diagnostics"]["outcomes"]["BOTH_CORRECT"],6)
+                self.assertEqual(receipt["diagnostics"]["basis"],"SAVED_MODEL_FIXTURES")
                 self.assertFalse(receipt["run_available"])
                 with self.assertRaises(PermissionError):action(db,p,args)
                 self.assertEqual(sender.call_count,2)

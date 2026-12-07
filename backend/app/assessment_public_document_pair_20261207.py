@@ -11,6 +11,7 @@ from .assessment_public_document_model_eval_20261207 import build_request,parse_
 from .assessment_public_document_benchmark_20261207 import load_cases
 from .assessment_registry_snapshot_20261207 import canonical_json,digest_text
 from .assessment_provider_v13 import usage_summary
+from .assessment_public_document_pair_diagnostics_20261207 import prepared_diagnostics,saved_diagnostics,reference_context
 
 FLAG="BAWASLU_DEV1_SYNTHETIC_PAIR_EVAL_ENABLED"
 KIND="DEV1_SYNTHETIC_DOCUMENT_PAIR_QA"
@@ -111,7 +112,7 @@ def action(db,p,data):
     if not isinstance(data,dict) or not set(data)<={"mode","split","confirmed","pair_digest"}:
         raise ValueError("Only fixed synthetic fixture options accepted")
     mode=data.get("mode","preview")
-    if mode not in ("preview","run"):raise ValueError("Invalid mode")
+    if mode not in ("preview","run","diagnostics"):raise ValueError("Invalid mode")
     requests,plan=prepare(data.get("split","validation"))
     ident=plan["pair_digest"]
     receipt=_read(db,ident)
@@ -124,6 +125,17 @@ def action(db,p,data):
         "execution_enabled":enabled,"budget":budget,"receipt":receipt,
         "real_world_accuracy_measured":False,"fixture_validation_is_blinded":False,
         "reference_labels_independently_reviewed":False,"publication_allowed":False}
+    out["reference_context"]=reference_context(plan["split"])
+    if receipt["status"]=="COMPLETED":
+        try:out["diagnostics"]=saved_diagnostics(plan["split"],receipt["result"],plan)
+        except (ValueError,TypeError,KeyError,AttributeError):
+            out["receipt"]={"status":"RECEIPT_REVIEW_REQUIRED","result":None}
+            out["run_available"]=False
+    if mode=="diagnostics":
+        if set(data)-{"mode","split"}:raise ValueError("Diagnostic preview accepts only a fixture split")
+        out["prepared_diagnostics"]=prepared_diagnostics(plan["split"])
+        out["run_available"]=False
+        return out
     if mode=="preview":return out
     if not available or data.get("confirmed") is not True or data.get("pair_digest")!=ident:
         raise PermissionError("Enabled execution and exact paid-pair confirmation required")
@@ -146,4 +158,5 @@ def action(db,p,data):
         db.rollback()
         raise ValueError("Fixture pair receipt uncertain; do not retry.") from None
     return {**out,"status":"FIXTURE_PAIR_EVALUATED","actual_provider_requests":attempted,"run_available":False,
-        "receipt":{"status":"COMPLETED","result":result},"budget":_budget(db)}
+        "receipt":{"status":"COMPLETED","result":result},"budget":_budget(db),
+        "diagnostics":saved_diagnostics(plan["split"],result,plan)}

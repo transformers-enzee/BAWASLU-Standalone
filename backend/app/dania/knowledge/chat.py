@@ -81,28 +81,32 @@ def matches(db,args,q):
 # Explicit, independently worded public subquestion only. Never construct a
 # web query from private excerpts or pass the full mixed question to web.
 # The final source-separation instruction is not part of the public query.
-MIXED_SPLIT=re.compile(r"[.!?]\s+(?:then|separately|next)\s+(?=(?:explain|describe|research|summari[sz]e|what|how|why)\b)",re.I)
-MIXED_ATTRIBUTION=re.compile(r"(?:clearly\s+)?(?:separate|distinguish)\b[^.!?\n]{0,160}\b(?:general knowledge|general research|public sources|worldwide|web sources)\b",re.I)
+MIXED_SPLIT=re.compile(r"[.!?]\s+(?:then|separately|next|also)\s+(?=(?:(?:use|using)\s+(?:the\s+)?(?:www|worldwide web|public web|public sources)\s+(?:to\s+)?|(?:explain|describe|research|summari[sz]e|what|how|why)\b))",re.I)
+PUBLIC_PREFIX=re.compile(r"^(?:use|using)\s+(?:the\s+)?(?:www|worldwide web|public web|public sources)\s+(?:to\s+)?(?=(?:explain|describe|research|summari[sz]e|what|how|why)\b)",re.I)
+MIXED_ATTRIBUTION=re.compile(r"(?:clearly\s+)?(?:separate|distinguish)\b[^.!?\n]{0,160}\b(?:general knowledge|general research|public sources|worldwide(?: web)?|web sources|www)\b",re.I)
 PUBLIC_DEPENDENCY=re.compile(r"\b(?:this|that|these|those|above|aforementioned|our|my|the document|the file|according to|based on|as stated|confidential|restricted|private|internal|bawaslu|lampiran|appendix|annex|attachment|document|dokumen|file|berkas)\b",re.I)
 
 def split_mixed_question(q):
     # This is a deliberately narrow opt-in: a standalone second question plus
     # explicit source separation. Ambiguous comparisons remain document-only.
     q=normalize(q)
-    if not MIXED_ATTRIBUTION.search(q):return None
     splits=list(MIXED_SPLIT.finditer(q))
     if len(splits)!=1:return None
     split=splits[0]
     doc=q[:split.start()+1].strip()
     suffix=q[split.end():].strip()
     marker=MIXED_ATTRIBUTION.search(suffix)
-    if not marker:return None
-    public=suffix[:marker.start()].strip()
+    prefix=PUBLIC_PREFIX.match(suffix)
+    # Accept a clearly independent, expressly public second task even when
+    # the user does not repeat a source-separation instruction.
+    if not marker and not prefix:return None
+    public=suffix[:marker.start() if marker else len(suffix)].strip()
+    if prefix:public=public[prefix.end():].strip()
     if not 8<=len(public)<=1000 or not safe_for_public(public) or explicit_reference(public) or PUBLIC_DEPENDENCY.search(public) or orchestrator.PRIVATE_HINT.search(public) or orchestrator.DOC_HINT.search(public) or orchestrator.INTERNAL_HINT.search(public):
         return None
     if re.search(r'["“”\x27]|https?://',public,re.I):return None
     # Attribution instructions cannot silently name additional documents.
-    if explicit_reference(suffix[marker.start():]):return None
+    if marker and explicit_reference(suffix[marker.start():]):return None
     return {"DOCUMENTS":doc,"WEB":public}
 
 # In an explicitly scoped multipart request, a leading quoted filename is
@@ -189,9 +193,9 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
             return unavailable(cfg,body,"Your document is pending approval and is not yet approved for AI retrieval. No document content was accessed and no worldwide search was performed.")
         LOG.info("DANIA private reference unavailable for account %s",user.id)
         return unavailable(cfg,body,"The requested document is unavailable, ambiguous or not authorized for AI retrieval. No document content was accessed and no worldwide search was performed.")
-    # Explicit source separation with a standalone public question is the
-    # only new exception to document-only routing. Authorization above remains
-    # mandatory; raw client flags cannot activate this server-only path.
+    # A standalone, expressly public subquestion is the only exception to
+    # document-only routing. Source attribution is always separated by the
+    # server, and raw client flags cannot activate this path.
     request={"question":q,"source_mode":"DOCUMENTS_ONLY","version_ids":ids,"explicit_document_request":True}
     if sections:
         request.update(source_mode="WEB_DOCUMENTS",public_query=sections["WEB"],public_query_confirmed=True)

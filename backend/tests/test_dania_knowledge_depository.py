@@ -265,6 +265,27 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert missing["status"]=="NO_EVIDENCE" and not missing["findings"]
     assert any("not found" in warning for warning in missing["limitations"])
     assert not web_calls
+    # Whole-answer audit rejection must not discard independently verified
+    # document findings. No public call, invented citation, or foreign evidence.
+    recovery_calls=[]
+    def document_recovery_model(system,packet,schema,name,credentials):
+        recovery_calls.append(name)
+        if name=="dania_unified_review":return {"supported":False,"reason":"Synthetic whole-answer rejection"}
+        if name=="dania_mixed_section_answer":
+            assert packet["source_group"]=="DOCUMENTS"
+            passage=packet["passages"][0]
+            return {"findings":[{"text":passage["text"],"passage_ids":[passage["id"]]},
+                {"text":"Unsupported synthetic extra claim","passage_ids":[passage["id"]]}]}
+        if name=="dania_mixed_section_review":
+            return {"reviews":[{"id":"F1","supported":True},{"id":"F2","supported":False}],"complete":False}
+        return synthetic_model(system,packet,schema,name,credentials)
+    monkeypatch.setattr(orchestrator,"_call",document_recovery_model)
+    recovered=normal_chat("west","Explain the requirements in test.pdf").json()["private_knowledge"]
+    assert recovered["status"]=="PARTIAL" and len(recovered["findings"])==1
+    assert recovered["findings"][0]["group"]=="DOCUMENTS"
+    assert all(f["text"]!="Unsupported synthetic extra claim" for f in recovered["findings"])
+    assert recovery_calls==["dania_unified_answer","dania_unified_review","dania_mixed_section_answer","dania_mixed_section_review"]
+    assert not web_calls
     monkeypatch.setattr(orchestrator,"_call",synthetic_model)
     mixed=normal_chat("west","Compare test.pdf with international practices")
     assert mixed.status_code==200 and mixed.json()["private_knowledge"]["selected_sources"]==["DOCUMENTS"]
@@ -1217,3 +1238,15 @@ def test_int006_quoted_filename_scope_ignores_incidental_topic_stem_only():
         multiple="Based on 'Policy.pdf', "+task
         assert chat.mixed_document_selector(multiple)==multiple
     assert chat.mixed_document_selector("Summarize Lampiran 1")=="Summarize Lampiran 1"
+
+
+def test_v21_public_enrichment_accepts_explicit_www_without_private_query():
+    from app.dania.knowledge import chat
+    q="Based on 'Policy.pdf', explain the requirements. Then use WWW to explain general misinformation monitoring methods."
+    assert chat.split_mixed_question(q)=={"DOCUMENTS":q.split(" Then ")[0],"WEB":"explain general misinformation monitoring methods."}
+    q2="Based on 'Policy.pdf', explain the requirements. Also explain general misinformation monitoring methods. Clearly separate information from the document and WWW."
+    assert chat.split_mixed_question(q2)=={"DOCUMENTS":q2.split(" Also ")[0],"WEB":"explain general misinformation monitoring methods."}
+    for unsafe in ("explain what this document requires.","explain our internal procedures.","explain private.pdf.","explain the above requirements.","explain BAWASLU internal records."):
+        assert chat.split_mixed_question(q.replace("explain general misinformation monitoring methods.",unsafe)) is None
+    assert chat.split_mixed_question("Explain Policy.pdf. Then explain misinformation.") is None
+    assert chat.split_mixed_question("Explain general misinformation monitoring methods.") is None

@@ -70,7 +70,11 @@ assert.ok(inbox.includes("Completed — Ready for Command Centre"), 'Completed d
 assert.ok(inbox.includes("QA only: saved decisions are audited and do not publish or route cases to Command Centre."), 'QA build must clearly distinguish readiness from actual routing');
 assert.ok(inbox.includes('gate1-officer-involved-parties'), 'Involved Parties summary must be part of Officer Decision');
 assert.ok(inbox.includes('gate1-officer-involved-parties-panel'), 'Involved Parties must open in a separate panel');
-assert.ok(inbox.includes("T('Clear Involved Parties','Hapus Pihak Terkait')"), 'Officer must be able to clear AI-suggested parties');
+assert.ok(inbox.includes("for(const key of changedPartyKeys)")&&inbox.includes("JSON.stringify(rows)"), 'Save only changed party categories, including empty arrays to clear');
+assert.ok(inbox.includes("T('Save Involved Parties','Simpan Pihak Terkait')")&&!inbox.includes("T('Clear Involved Parties','Hapus Pihak Terkait')"), 'Use consistent save action even when all parties are removed');
+assert.ok(inbox.includes("const savedParties={...involvedPartiesRecord.value,"), 'Preserve unchanged party categories');
+assert.ok(inbox.includes("setInvolvedPartiesDraft(Object.fromEntries(partyKeys.map"), 'Open panel with fresh saved values rather than stale draft');
+assert.ok(!inbox.includes("setInvolvedPartiesDraft(parties);")&&!inbox.includes("setJurisdictionDraft(normalized);"), 'Background reload must not overwrite active drafts');
 assert.ok(inbox.includes("value:JSON.stringify(rows)"), 'Empty party lists must be persisted as explicit cleared values');
 assert.ok(inbox.includes('async function saveInvolvedParties()'), 'Involved Parties must save independently');
 assert.ok(inbox.includes("involvedPartiesRecord?.hasSaved&&Object.values(involvedPartiesRecord?.value||{})"), 'Involved Parties completion must depend only on persisted party values');
@@ -79,7 +83,7 @@ assert.ok(inbox.includes("const hasSavedParty=Object.values(savedParties).some")
 
 assert.ok(inbox.includes('!jurisdictionComplete||!involvedPartiesComplete'), 'Completed requires jurisdiction and at least one involved party');
 
-assert.ok(inbox.includes("!Object.values(jurisdictionDraft).some(value=>String(value||'').trim())"), 'Jurisdiction may be saved partially; do not require Country and Province to save');
+assert.ok(inbox.includes("!jurisdictionChanged")&&!inbox.includes("!Object.values(jurisdictionDraft).some"), 'Jurisdiction can be saved partially or cleared entirely when changed');
 for(const field of ["country","province","city","district","specific_location"])assert.ok(inbox.includes("['"+field+"'"), 'Jurisdiction panel missing '+field+' input');
 assert.ok(inbox.includes("Pending — Review Details Incomplete"), 'Incomplete jurisdiction or involved parties must remain pending after save');
 for(const marker of [

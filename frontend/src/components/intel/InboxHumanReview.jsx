@@ -292,7 +292,6 @@ export default function InboxHumanReview(){
           specific_location:String(parsed.specific_location||parsed.location||'')
         };
         setJurisdictionRecord({revision:result.revision||0,assessmentId:detail.assessment_id,digest:detail.source_integrity_digest,hasSaved:Boolean(raw),value:normalized});
-        setJurisdictionDraft(normalized);
       })
       .catch(e=>{if(active)setError(e.message||T('Unable to load incident jurisdiction','Tidak dapat memuat wilayah kejadian'));})
       .finally(()=>{if(active)setJurisdictionLoading(false);});
@@ -303,7 +302,6 @@ export default function InboxHumanReview(){
         const parties={candidate_names:parseRows('candidate_names'),political_parties:parseRows('political_parties'),organizations:parseRows('organizations')};
         const hasParty=Object.values(parties).some(rows=>rows.some(row=>row.name.trim()&&row.role.trim()));
         setInvolvedPartiesRecord({revision:result.revision||0,assessmentId:detail.assessment_id,digest:detail.source_integrity_digest,hasSaved:hasParty,value:parties});
-        setInvolvedPartiesDraft(parties);
       })
       .catch(e=>{if(active)setError(e.message||T('Unable to load involved parties','Tidak dapat memuat pihak terkait'));})
       .finally(()=>{if(active)setInvolvedPartiesLoading(false);});
@@ -314,6 +312,12 @@ export default function InboxHumanReview(){
   }
   const jurisdictionComplete=Boolean(jurisdictionRecord?.value?.country?.trim()&&jurisdictionRecord?.value?.province?.trim());
   const involvedPartiesComplete=Boolean(involvedPartiesRecord?.hasSaved&&Object.values(involvedPartiesRecord?.value||{}).some(rows=>Array.isArray(rows)&&rows.some(row=>String(row.name||'').trim()&&String(row.role||'').trim())));
+  const normalizeJurisdiction=value=>Object.fromEntries(['country','province','city','district','specific_location'].map(key=>[key,String(value?.[key]||'').trim()]));
+  const normalizePartyRows=rows=>(rows||[]).map(x=>({name:String(x.name||'').trim(),role:String(x.role||'').trim(),notes:String(x.notes||'').trim()})).filter(x=>x.name||x.role||x.notes);
+  const jurisdictionChanged=Boolean(jurisdictionRecord&&JSON.stringify(normalizeJurisdiction(jurisdictionDraft))!==JSON.stringify(normalizeJurisdiction(jurisdictionRecord.value)));
+  const partyKeys=['candidate_names','political_parties','organizations'];
+  const changedPartyKeys=partyKeys.filter(key=>JSON.stringify(normalizePartyRows(involvedPartiesDraft[key]))!==JSON.stringify(normalizePartyRows(involvedPartiesRecord?.value?.[key])));
+  const invalidPartyDraft=partyKeys.some(key=>normalizePartyRows(involvedPartiesDraft[key]).some(row=>!row.name||!row.role));
   const correctionBasisOptions=[
     ['SOURCE_MISMATCH',T('Source differs from saved value','Sumber berbeda dari nilai tersimpan')],
     ['WRONG_ATTRIBUTION',T('Incorrect identity or jurisdiction','Identitas atau yurisdiksi tidak tepat')],
@@ -325,8 +329,8 @@ export default function InboxHumanReview(){
     ['OTHER',T('Other','Lainnya')],
   ];
   async function saveIncidentJurisdiction(){
-    if(!detail?.can_review_information||!detail.can_correct_relevance||!jurisdictionRecord||jurisdictionSaving)return;
-    const value={...jurisdictionDraft};
+    if(!detail?.can_review_information||!detail.can_correct_relevance||!jurisdictionRecord||jurisdictionSaving||jurisdictionLoading||!jurisdictionChanged)return;
+    const value=normalizeJurisdiction(jurisdictionDraft);
     setJurisdictionSaving(true);setError('');setSuccess('');
     try{
       const result=await base44.inboxHumanReview.saveFullReview(campaignId,detail.result_id,{
@@ -340,18 +344,15 @@ export default function InboxHumanReview(){
       setJurisdictionRecord(next);
       setJurisdictionPanelOpen(false);setAuditPage(1);setAuditRefresh(v=>v+1);
       setSuccess(T('Incident jurisdiction saved.','Wilayah kejadian berhasil disimpan.'));
-      if(officerDecision?.decision){
-        setOfficerDecision(previous=>({...previous,decision:{...previous.decision,incident_jurisdiction:value,review_status:value.country.trim()&&value.province.trim()?'COMPLETED':'PENDING'}}));
-      }
     }catch(e){setError(e.message||T('Unable to save incident jurisdiction','Tidak dapat menyimpan wilayah kejadian'));}
     finally{setJurisdictionSaving(false);}
   }
   async function saveInvolvedParties(){
-    if(!detail?.can_review_information||!detail.can_correct_relevance||!involvedPartiesRecord||involvedPartiesSaving)return;
+    if(!detail?.can_review_information||!detail.can_correct_relevance||!involvedPartiesRecord||involvedPartiesSaving||involvedPartiesLoading||!changedPartyKeys.length)return;
     const fields=[];
-    for(const key of ['candidate_names','political_parties','organizations']){
-      const rows=(involvedPartiesDraft[key]||[]).map(x=>({name:String(x.name||'').trim(),role:String(x.role||'').trim(),notes:String(x.notes||'').trim()})).filter(x=>x.name);
-      if(rows.some(x=>!x.role)){setError(T('Each involved party needs a role or type.','Setiap pihak terkait memerlukan peran atau jenis.'));return;}
+    for(const key of changedPartyKeys){
+      const rows=normalizePartyRows(involvedPartiesDraft[key]);
+      if(rows.some(x=>!x.name||!x.role)){setError(T('Each involved party needs a role or type.','Setiap pihak terkait memerlukan peran atau jenis.'));return;}
       fields.push({field:key,value:JSON.stringify(rows),mode:'CORRECTED',verification:'UNVERIFIED',field_reason:'Officer recorded involved parties for review completion.',correction_basis:'MISSING_CONTEXT'});
     }
     // Empty arrays are valid corrections: they explicitly clear AI-suggested parties.
@@ -361,7 +362,7 @@ export default function InboxHumanReview(){
         fields,expected_revision:involvedPartiesRecord.revision,expected_assessment_id:involvedPartiesRecord.assessmentId,
         expected_source_digest:involvedPartiesRecord.digest,reason:'Officer recorded involved parties for review completion.'
       });
-      const savedParties=Object.fromEntries(fields.map(field=>[field.field,JSON.parse(field.value)]));
+      const savedParties={...involvedPartiesRecord.value,...Object.fromEntries(fields.map(field=>[field.field,JSON.parse(field.value)]))};
       const hasSavedParty=Object.values(savedParties).some(rows=>rows.some(row=>row.name.trim()&&row.role.trim()));
       setInvolvedPartiesRecord({...involvedPartiesRecord,revision:result.revision||involvedPartiesRecord.revision+1,hasSaved:hasSavedParty,value:savedParties});
       setInvolvedPartiesDraft(savedParties);
@@ -907,7 +908,7 @@ export default function InboxHumanReview(){
               <div className="flex items-center justify-between gap-2"><div><h4 className="text-xs font-semibold text-slate-800">{T('5. Involved Parties','5. Pihak Terkait')}</h4><p className="text-[11px] text-slate-500">{T('At least one involved party is required for a Completed review.','Minimal satu pihak terkait wajib diisi agar tinjauan Selesai.')}</p></div>
                 {involvedPartiesComplete?<span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-800">{T('Complete','Lengkap')}</span>:<span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800">{T('Incomplete','Belum lengkap')}</span>}</div>
               <div className="rounded-lg border border-slate-200 p-3 flex items-center justify-between gap-3"><p className="text-xs text-slate-700">{involvedPartiesLoading?T('Loading involved parties…','Memuat pihak terkait…'):involvedPartiesComplete?T('At least one involved party is recorded.','Minimal satu pihak terkait sudah dicatat.'):T('No complete involved-party entry is recorded. Add at least one name and role/type.','Belum ada pihak terkait lengkap yang dicatat. Tambahkan minimal satu nama dan peran/jenis.')}</p>
-                <button type="button" className="intel-ghost shrink-0 text-xs" disabled={!canEditOfficerDecision||involvedPartiesLoading||involvedPartiesSaving} onClick={()=>setInvolvedPartiesPanelOpen(true)}>{T('Open Involved Parties','Buka Pihak Terkait')} →</button></div>
+                <button type="button" className="intel-ghost shrink-0 text-xs" disabled={!canEditOfficerDecision||involvedPartiesLoading||involvedPartiesSaving} onClick={()=>{setError('');setInvolvedPartiesDraft(Object.fromEntries(partyKeys.map(key=>[key,(involvedPartiesRecord?.value?.[key]||[]).map(row=>({...row}))])));setInvolvedPartiesPanelOpen(true);}}>{T('Open Involved Parties','Buka Pihak Terkait')} →</button></div>
             </section>}
             {(officerRelevance&&(!['RELEVANT'].includes(officerRelevance)||officerViolation))&&<label className="block text-xs font-semibold border-t border-slate-100 pt-3">{T('Additional Information (optional)','Informasi Tambahan (opsional)')}
               <textarea data-testid="gate1-officer-additional-information" disabled={!canEditOfficerDecision} className="intel-input mt-1 w-full" rows={3} maxLength={1500} value={additionalInformation} onChange={e=>setAdditionalInformation(e.target.value)} placeholder={T('Add any context, explanation or notes that may help future reviewers…','Tambahkan konteks, penjelasan, atau catatan untuk membantu pemeriksa berikutnya…')}/>
@@ -928,7 +929,7 @@ export default function InboxHumanReview(){
                   </section>)}
                   <p className="text-[11px] text-slate-500">{T('At least one complete entry with a name and role/type is required. Do not infer a person’s role or allegation from a mention alone.','Minimal satu entri lengkap dengan nama dan peran/jenis wajib diisi. Jangan menyimpulkan peran atau tuduhan hanya dari penyebutan nama.')}</p>
                 </div>
-                <footer className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4"><button type="button" className="intel-ghost text-xs" onClick={()=>setInvolvedPartiesPanelOpen(false)}>{T('Cancel','Batal')}</button><button type="button" className="rounded-md bg-[#801b24] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50" disabled={!canEditOfficerDecision||involvedPartiesSaving||!involvedPartiesRecord} onClick={saveInvolvedParties}>{involvedPartiesSaving?T('Saving…','Menyimpan…'):Object.values(involvedPartiesDraft).some(rows=>rows.some(x=>String(x.name||'').trim()))?T('Save Involved Parties','Simpan Pihak Terkait'):T('Clear Involved Parties','Hapus Pihak Terkait')}</button></footer>
+                <footer className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4"><button type="button" className="intel-ghost text-xs" onClick={()=>setInvolvedPartiesPanelOpen(false)}>{T('Cancel','Batal')}</button><button type="button" className="rounded-md bg-[#801b24] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50" disabled={!canEditOfficerDecision||involvedPartiesSaving||involvedPartiesLoading||!involvedPartiesRecord||!changedPartyKeys.length||invalidPartyDraft} onClick={saveInvolvedParties}>{involvedPartiesSaving?T('Saving…','Menyimpan…'):T('Save Involved Parties','Simpan Pihak Terkait')}</button></footer>
               </aside>
             </div>}
             {jurisdictionPanelOpen&&<div className="fixed inset-0 z-[100] flex justify-end" data-testid="gate1-officer-jurisdiction-panel">
@@ -951,7 +952,7 @@ export default function InboxHumanReview(){
                 </div>
                 <footer className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4">
                   <button type="button" className="intel-ghost text-xs" onClick={()=>setJurisdictionPanelOpen(false)}>{T('Cancel','Batal')}</button>
-                  <button type="button" className="rounded-md bg-[#801b24] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50" disabled={!canEditOfficerDecision||jurisdictionSaving||!jurisdictionRecord||!Object.values(jurisdictionDraft).some(value=>String(value||'').trim())}
+                  <button type="button" className="rounded-md bg-[#801b24] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50" disabled={!canEditOfficerDecision||jurisdictionSaving||!jurisdictionRecord||jurisdictionLoading||!jurisdictionChanged}
                     onClick={saveIncidentJurisdiction}>{jurisdictionSaving?T('Saving…','Menyimpan…'):T('Save Jurisdiction','Simpan Wilayah')}</button>
                 </footer>
               </aside>

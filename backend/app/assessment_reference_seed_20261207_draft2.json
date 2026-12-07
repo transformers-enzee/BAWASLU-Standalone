@@ -1,0 +1,1714 @@
+{
+  "version": "20261207-draft.2",
+  "status": "DRAFT_NOT_APPROVED",
+  "active": false,
+  "methodology": "BAWASLU AI Assessment Decision Methodology 20261207",
+  "relevance": [
+    {
+      "id": "ER01",
+      "label": "Electoral Processes",
+      "definition": "Substantive electoral procedure or process",
+      "name_id": "Proses Pemilu",
+      "name_en": "Electoral Processes"
+    },
+    {
+      "id": "ER02",
+      "label": "Electoral Activities",
+      "definition": "Electoral or campaign activity",
+      "name_id": "Kegiatan Elektoral",
+      "name_en": "Electoral Activities"
+    },
+    {
+      "id": "ER03",
+      "label": "Electoral Regulations & Governance",
+      "definition": "Electoral rules, governance or disputes",
+      "name_id": "Regulasi dan Tata Kelola Pemilu",
+      "name_en": "Electoral Regulations & Governance"
+    },
+    {
+      "id": "ER04",
+      "label": "Electoral Violations & Integrity",
+      "definition": "Reported or discussed electoral misconduct or integrity",
+      "name_id": "Pelanggaran dan Integritas Pemilu",
+      "name_en": "Electoral Violations & Integrity"
+    },
+    {
+      "id": "ER05",
+      "label": "Electoral Public Concerns",
+      "definition": "Public concerns about election fairness, accessibility or transparency",
+      "name_id": "Kekhawatiran Publik tentang Pemilu",
+      "name_en": "Electoral Public Concerns"
+    },
+    {
+      "id": "ER06",
+      "label": "Electoral Information & Announcements",
+      "definition": "Election schedules, results or voter education",
+      "name_id": "Informasi dan Pengumuman Pemilu",
+      "name_en": "Electoral Information & Announcements"
+    },
+    {
+      "id": "BR01",
+      "label": "BAWASLU Operations",
+      "definition": "Institutional supervision, prevention or complaint handling",
+      "name_id": "Operasional Bawaslu",
+      "name_en": "BAWASLU Operations"
+    },
+    {
+      "id": "BR02",
+      "label": "BAWASLU Decisions & Policies",
+      "definition": "Institutional decisions, policies or official statements",
+      "name_id": "Keputusan dan Kebijakan Bawaslu",
+      "name_en": "BAWASLU Decisions & Policies"
+    },
+    {
+      "id": "BR03",
+      "label": "BAWASLU Performance",
+      "definition": "Institutional effectiveness or responsiveness",
+      "name_id": "Kinerja Bawaslu",
+      "name_en": "BAWASLU Performance"
+    },
+    {
+      "id": "BR04",
+      "label": "BAWASLU Public Reputation",
+      "definition": "Institutional public trust, criticism or praise",
+      "name_id": "Reputasi Publik Bawaslu",
+      "name_en": "BAWASLU Public Reputation"
+    },
+    {
+      "id": "BR05",
+      "label": "BAWASLU Personnel & Official Conduct",
+      "definition": "Personnel in relation to official duties",
+      "name_id": "Personel dan Perilaku Resmi Bawaslu",
+      "name_en": "BAWASLU Personnel & Official Conduct"
+    },
+    {
+      "id": "BR06",
+      "label": "BAWASLU Public Engagement",
+      "definition": "Institutional education, outreach or collaboration",
+      "name_id": "Keterlibatan Publik Bawaslu",
+      "name_en": "BAWASLU Public Engagement"
+    }
+  ],
+  "registries": {
+    "R01": {
+      "name": "Candidate Registry",
+      "source": "existing candidate_registry.py and candidate_references_v13.py",
+      "status": "EXISTING_SOURCE_AUDIT_REQUIRED",
+      "records": [],
+      "name_id": "Daftar Calon",
+      "name_en": "Candidate Registry",
+      "reuse_contract": {
+        "canonical_source": "candidate_registry.py",
+        "participation_source": "candidate_references_v13.py",
+        "status": "DB_AUDIT_PENDING_NO_DUPLICATE_RECORDS"
+      }
+    },
+    "R02": {
+      "name": "Geographic Registry",
+      "source": "existing backend/app/regions.json and geography.py",
+      "status": "EXISTING_SOURCE_AUDIT_REQUIRED",
+      "records": [],
+      "name_id": "Daftar Wilayah",
+      "name_en": "Geographic Registry",
+      "reuse_contract": {
+        "canonical_source": "regions.json",
+        "lookup_source": "geography.py",
+        "status": "SOURCE_VERSION_AND_DB_AUDIT_PENDING"
+      }
+    },
+    "R03": {
+      "name": "Violation Registry",
+      "status": "DRAFT_NOT_APPROVED",
+      "records": [
+        {
+          "id": "V01",
+          "label": "Misinformation / Hoax",
+          "definition": "Specific factual electoral claim potentially inconsistent with reliable evidence",
+          "exclusion": "Unverified claims, opinions and satire alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V01-C01",
+              "kind": "CORE",
+              "question_id": "Apakah klaim faktual yang spesifik dapat diverifikasi?",
+              "question_en": "What specific factual claim is verifiable?"
+            },
+            {
+              "id": "V01-C02",
+              "kind": "CORE",
+              "question_id": "Apakah bukti tepercaya mengenai peristiwa yang sama bertentangan dengan klaim?",
+              "question_en": "Does reliable evidence about the same event contradict the claim?"
+            },
+            {
+              "id": "V01-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V01-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V01-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Informasi Keliru / Hoaks",
+          "name_en": "Misinformation / Hoax",
+          "definition_id": "Klaim faktual tentang pemilu yang diduga bertentangan dengan bukti tepercaya.",
+          "definition_en": "Specific factual electoral claim potentially inconsistent with reliable evidence",
+          "exclusion_id": "Klaim belum terverifikasi, opini, atau satire saja.",
+          "exclusion_en": "Unverified claims, opinions and satire alone",
+          "classification_reason_guidance_en": "Identify the exact claim and comparison source; without a reliable contradiction retain uncertainty.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V02",
+          "label": "Hate Speech",
+          "definition": "Specific reported expression potentially constituting prohibited group-targeted hate",
+          "exclusion": "Criticism of a policy or public institution alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V02-C01",
+              "kind": "CORE",
+              "question_id": "Apakah ungkapan yang relevan dapat dikutip secara tepat?",
+              "question_en": "What exact expression is reported?"
+            },
+            {
+              "id": "V02-C02",
+              "kind": "CORE",
+              "question_id": "Apakah konteks menunjukkan serangan terhadap kelompok, bukan kritik kebijakan?",
+              "question_en": "Does context show group-directed abuse rather than policy criticism?"
+            },
+            {
+              "id": "V02-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V02-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V02-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Ujaran Kebencian",
+          "name_en": "Hate Speech",
+          "definition_id": "Ungkapan yang diduga mengandung kebencian terhadap kelompok dalam konteks pemilu.",
+          "definition_en": "Specific reported expression potentially constituting prohibited group-targeted hate",
+          "exclusion_id": "Kritik kebijakan, kutipan untuk pelaporan, atau opini saja.",
+          "exclusion_en": "Criticism of a policy or public institution alone",
+          "classification_reason_guidance_en": "Explain the expression and contextual meaning; do not infer the author's beliefs or group membership.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V03",
+          "label": "SARA-based Incitement",
+          "definition": "Specific reported incitement involving ethnicity, religion, race or intergroup identity",
+          "exclusion": "Identity references alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V03-C01",
+              "kind": "CORE",
+              "question_id": "Apakah terdapat ungkapan hasutan yang spesifik?",
+              "question_en": "Is a specific inciting expression reported?"
+            },
+            {
+              "id": "V03-C02",
+              "kind": "CORE",
+              "question_id": "Apakah konteks menunjukkan ajakan permusuhan atau tindakan merugikan terhadap kelompok?",
+              "question_en": "Does context show incitement to hostility or harmful conduct toward a group?"
+            },
+            {
+              "id": "V03-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V03-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V03-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Hasutan Berbasis SARA",
+          "name_en": "SARA-based Incitement",
+          "definition_id": "Dugaan hasutan terkait suku, agama, ras, atau antargolongan dalam konteks pemilu.",
+          "definition_en": "Specific reported incitement involving ethnicity, religion, race or intergroup identity",
+          "exclusion_id": "Penyebutan identitas atau diskusi kerukunan saja.",
+          "exclusion_en": "Identity references alone",
+          "classification_reason_guidance_en": "Identify reported expression and context, not anyone's inferred identity or affiliation.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V04",
+          "label": "Coordinated Inauthentic Behaviour / Cybertroopers",
+          "definition": "Specific documented indication of deceptive coordinated conduct",
+          "exclusion": "Similar opinions, repetition or legitimate collective advocacy alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V04-C01",
+              "kind": "CORE",
+              "question_id": "Apakah terdapat bukti independen mengenai koordinasi yang menipu?",
+              "question_en": "Is there independent evidence of deceptive coordination?"
+            },
+            {
+              "id": "V04-C02",
+              "kind": "CORE",
+              "question_id": "Apakah bukti menunjukkan ketidakautentikan, bukan sekadar kesamaan pendapat?",
+              "question_en": "Does evidence establish deceptive inauthenticity rather than similar opinions?"
+            },
+            {
+              "id": "V04-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V04-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V04-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Perilaku Tidak Autentik Terkoordinasi / Cybertrooper",
+          "name_en": "Coordinated Inauthentic Behaviour / Cybertroopers",
+          "definition_id": "Dugaan koordinasi yang disertai bukti spesifik mengenai penipuan atau ketidakautentikan.",
+          "definition_en": "Specific documented indication of deceptive coordinated conduct",
+          "exclusion_id": "Kesamaan opini, tagar, unggahan berulang, atau advokasi kolektif yang sah saja.",
+          "exclusion_en": "Similar opinions, repetition or legitimate collective advocacy alone",
+          "classification_reason_guidance_en": "Require independently documented deceptive conduct; do not identify or profile individual supporters or infer networks from posting patterns.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V05",
+          "label": "Deepfake / Deceptive Media Manipulation",
+          "definition": "Specific indication of deceptively manipulated media",
+          "exclusion": "Clearly labelled parody or editing alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V05-C01",
+              "kind": "CORE",
+              "question_id": "Apakah media dan klaim yang terkait tersedia?",
+              "question_en": "Is the media and associated claim available?"
+            },
+            {
+              "id": "V05-C02",
+              "kind": "CORE",
+              "question_id": "Apakah bukti asal media atau pemeriksaan yang andal menunjukkan manipulasi yang menyesatkan?",
+              "question_en": "Does reliable media provenance or examination indicate deceptive manipulation?"
+            },
+            {
+              "id": "V05-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V05-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V05-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Deepfake / Manipulasi Media Menyesatkan",
+          "name_en": "Deepfake / Deceptive Media Manipulation",
+          "definition_id": "Dugaan manipulasi media yang menyesatkan mengenai peristiwa atau identitas publik dalam konteks pemilu.",
+          "definition_en": "Specific indication of deceptively manipulated media",
+          "exclusion_id": "Parodi berlabel atau penyuntingan biasa saja.",
+          "exclusion_en": "Clearly labelled parody or editing alone",
+          "classification_reason_guidance_en": "Describe the specific discrepancy and verification source; AI-generated appearance alone is not proof.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V06",
+          "label": "Deceptive Impersonation",
+          "definition": "Specific indication of deceptive misrepresentation of an official public identity",
+          "exclusion": "Clearly disclosed parody or fan account alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V06-C01",
+              "kind": "CORE",
+              "question_id": "Apakah terdapat representasi sebagai identitas resmi?",
+              "question_en": "Is an official identity being represented?"
+            },
+            {
+              "id": "V06-C02",
+              "kind": "CORE",
+              "question_id": "Apakah rujukan resmi dan konteks menunjukkan representasi yang menyesatkan?",
+              "question_en": "Do official references and context indicate deceptive representation?"
+            },
+            {
+              "id": "V06-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V06-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V06-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Peniruan Identitas yang Menyesatkan",
+          "name_en": "Deceptive Impersonation",
+          "definition_id": "Dugaan penyamaran yang menyesatkan sebagai identitas publik resmi dalam konteks pemilu.",
+          "definition_en": "Specific indication of deceptive misrepresentation of an official public identity",
+          "exclusion_id": "Akun penggemar atau parodi yang jelas diungkapkan.",
+          "exclusion_en": "Clearly disclosed parody or fan account alone",
+          "classification_reason_guidance_en": "Identify the representation and verified comparison, without deanonymizing private individuals.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V07",
+          "label": "False Allegations / Prohibited Campaign Insults",
+          "definition": "Specific reported potentially prohibited false allegation or campaign insult",
+          "exclusion": "Lawful criticism or unverified allegation alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V07-C01",
+              "kind": "CORE",
+              "question_id": "Apakah ungkapan spesifik merupakan klaim faktual atau jenis pernyataan lain?",
+              "question_en": "Is the specific statement factual or another type of expression?"
+            },
+            {
+              "id": "V07-C02",
+              "kind": "CORE",
+              "question_id": "Apakah bukti dan ketentuan yang berlaku mendukung dugaan pelanggaran?",
+              "question_en": "Do evidence and applicable rules support the alleged prohibited conduct?"
+            },
+            {
+              "id": "V07-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V07-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V07-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Tuduhan Palsu / Penghinaan Kampanye yang Dilarang",
+          "name_en": "False Allegations / Prohibited Campaign Insults",
+          "definition_id": "Dugaan tuduhan faktual palsu atau penghinaan kampanye yang mungkin dilarang oleh ketentuan yang berlaku.",
+          "definition_en": "Specific reported potentially prohibited false allegation or campaign insult",
+          "exclusion_id": "Kritik sah, opini, atau tuduhan belum terverifikasi saja.",
+          "exclusion_en": "Lawful criticism or unverified allegation alone",
+          "classification_reason_guidance_en": "Separate verifiable factual assertions from criticism; require applicable approved legal conditions.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V08",
+          "label": "Money Politics",
+          "definition": "Reported money or material benefit with a potentially prohibited electoral connection",
+          "exclusion": "Ordinary lawful transactions without electoral inducement",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V08-C01",
+              "kind": "CORE",
+              "question_id": "Apakah uang atau manfaat material dilaporkan?",
+              "question_en": "Is money or a material benefit reported?"
+            },
+            {
+              "id": "V08-C02",
+              "kind": "CORE",
+              "question_id": "Apakah terdapat dugaan hubungan dengan upaya memengaruhi pilihan pemilih secara terlarang?",
+              "question_en": "Is a potentially prohibited electoral inducement reported?"
+            },
+            {
+              "id": "V08-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V08-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V08-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Politik Uang",
+          "name_en": "Money Politics",
+          "definition_id": "Dugaan pemberian, penawaran, atau janji uang atau manfaat material untuk memengaruhi pilihan pemilih secara terlarang.",
+          "definition_en": "Reported money or material benefit with a potentially prohibited electoral connection",
+          "exclusion_id": "Transaksi biasa, bantuan rutin, atau sumbangan sah tanpa hubungan terlarang dengan pilihan pemilih.",
+          "exclusion_en": "Ordinary lawful transactions without electoral inducement",
+          "classification_reason_guidance_en": "Explain the alleged benefit and electoral inducement separately; verify election regime, actor conditions and exceptions.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V09",
+          "label": "Politicization of Government Assistance",
+          "definition": "Reported use of public assistance with a potentially prohibited electoral connection",
+          "exclusion": "Routine public assistance alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V09-C01",
+              "kind": "CORE",
+              "question_id": "Apakah bantuan atau program pemerintah yang spesifik dilaporkan?",
+              "question_en": "Is a specific public assistance program or benefit reported?"
+            },
+            {
+              "id": "V09-C02",
+              "kind": "CORE",
+              "question_id": "Apakah ada bukti hubungan elektoral yang berpotensi dilarang?",
+              "question_en": "Is there evidence of a potentially prohibited electoral connection?"
+            },
+            {
+              "id": "V09-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V09-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V09-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Politisasi Bantuan Pemerintah",
+          "name_en": "Politicization of Government Assistance",
+          "definition_id": "Dugaan penggunaan bantuan pemerintah yang berkaitan dengan upaya elektoral yang berpotensi dilarang.",
+          "definition_en": "Reported use of public assistance with a potentially prohibited electoral connection",
+          "exclusion_id": "Penyaluran bantuan rutin tanpa bukti hubungan elektoral terlarang.",
+          "exclusion_en": "Routine public assistance alone",
+          "classification_reason_guidance_en": "Identify the program and specific alleged electoral condition, not the recipient's political preference.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V10",
+          "label": "Misuse of Government Resources or Authority",
+          "definition": "Reported use of public resources or authority potentially contrary to electoral rules",
+          "exclusion": "Routine official activity alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V10-C01",
+              "kind": "CORE",
+              "question_id": "Apakah sumber daya atau wewenang publik yang spesifik dilaporkan?",
+              "question_en": "Is a specific public resource or authority reported?"
+            },
+            {
+              "id": "V10-C02",
+              "kind": "CORE",
+              "question_id": "Apakah penggunaan tersebut berpotensi bertentangan dengan aturan pemilu yang berlaku?",
+              "question_en": "Could the reported use conflict with applicable electoral rules?"
+            },
+            {
+              "id": "V10-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V10-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V10-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Penyalahgunaan Sumber Daya atau Wewenang Pemerintah",
+          "name_en": "Misuse of Government Resources or Authority",
+          "definition_id": "Dugaan penggunaan fasilitas, anggaran, personel, atau wewenang publik yang bertentangan dengan aturan pemilu.",
+          "definition_en": "Reported use of public resources or authority potentially contrary to electoral rules",
+          "exclusion_id": "Kegiatan kedinasan rutin atau penggunaan yang diizinkan.",
+          "exclusion_en": "Routine official activity alone",
+          "classification_reason_guidance_en": "Identify the resource, reported use and applicable restriction; official duties alone are insufficient.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V11",
+          "label": "Campaign Financing Violations",
+          "definition": "Specific reported irregularity concerning campaign funding or reporting",
+          "exclusion": "Lawful campaign expenditure alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V11-C01",
+              "kind": "CORE",
+              "question_id": "Apakah transaksi atau kewajiban pelaporan dana kampanye yang spesifik teridentifikasi?",
+              "question_en": "Is a specific campaign finance transaction or reporting duty identified?"
+            },
+            {
+              "id": "V11-C02",
+              "kind": "CORE",
+              "question_id": "Apakah bukti dan aturan yang berlaku menunjukkan dugaan penyimpangan?",
+              "question_en": "Do evidence and applicable rules indicate a possible irregularity?"
+            },
+            {
+              "id": "V11-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V11-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V11-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Pelanggaran Dana Kampanye",
+          "name_en": "Campaign Financing Violations",
+          "definition_id": "Dugaan penyimpangan dalam sumber, penggunaan, batas, atau pelaporan dana kampanye.",
+          "definition_en": "Specific reported irregularity concerning campaign funding or reporting",
+          "exclusion_id": "Pengeluaran kampanye sah atau dugaan tanpa rincian transaksi.",
+          "exclusion_en": "Lawful campaign expenditure alone",
+          "classification_reason_guidance_en": "Identify transaction or reporting duty and the applicable rule, period and evidence.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V12",
+          "label": "ASN Neutrality Violation",
+          "definition": "Specific reported conduct potentially violating applicable civil-service neutrality duties",
+          "exclusion": "Official status alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V12-C01",
+              "kind": "CORE",
+              "question_id": "Apakah status resmi yang relevan didukung oleh sumber yang sah?",
+              "question_en": "Is the relevant official role supported by authorized evidence?"
+            },
+            {
+              "id": "V12-C02",
+              "kind": "CORE",
+              "question_id": "Apakah tindakan spesifik dalam konteks resmi terkait dengan ketentuan netralitas yang berlaku?",
+              "question_en": "Does the specific reported official conduct relate to an applicable neutrality obligation?"
+            },
+            {
+              "id": "V12-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V12-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V12-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Pelanggaran Netralitas ASN",
+          "name_en": "ASN Neutrality Violation",
+          "definition_id": "Dugaan tindakan dalam kapasitas resmi ASN yang mungkin melanggar kewajiban netralitas yang berlaku.",
+          "definition_en": "Specific reported conduct potentially violating applicable civil-service neutrality duties",
+          "exclusion_id": "Status ASN, opini pribadi, atau dugaan afiliasi saja.",
+          "exclusion_en": "Official status alone",
+          "classification_reason_guidance_en": "Describe only documented official conduct and applicable duties; never infer private political affiliation.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V13",
+          "label": "TNI / Polri Neutrality Violation",
+          "definition": "Specific reported conduct potentially violating applicable military or police neutrality duties",
+          "exclusion": "Official status alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V13-C01",
+              "kind": "CORE",
+              "question_id": "Apakah kapasitas resmi yang relevan didukung bukti?",
+              "question_en": "Is the relevant official capacity supported?"
+            },
+            {
+              "id": "V13-C02",
+              "kind": "CORE",
+              "question_id": "Apakah tindakan resmi yang spesifik berpotensi bertentangan dengan kewajiban netralitas yang berlaku?",
+              "question_en": "Could the specific official conduct conflict with applicable neutrality duties?"
+            },
+            {
+              "id": "V13-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V13-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V13-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Pelanggaran Netralitas TNI / Polri",
+          "name_en": "TNI / Polri Neutrality Violation",
+          "definition_id": "Dugaan tindakan dalam kapasitas resmi TNI atau Polri yang mungkin melanggar kewajiban netralitas.",
+          "definition_en": "Specific reported conduct potentially violating applicable military or police neutrality duties",
+          "exclusion_id": "Status anggota, pelaksanaan tugas rutin, atau dugaan preferensi politik saja.",
+          "exclusion_en": "Official status alone",
+          "classification_reason_guidance_en": "Describe documented official conduct and applicable duties; do not infer political beliefs.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V14",
+          "label": "Village Official Neutrality Violation",
+          "definition": "Specific reported conduct potentially violating applicable village-official neutrality duties",
+          "exclusion": "Official status alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V14-C01",
+              "kind": "CORE",
+              "question_id": "Apakah jabatan resmi yang relevan didukung bukti?",
+              "question_en": "Is the relevant official role supported?"
+            },
+            {
+              "id": "V14-C02",
+              "kind": "CORE",
+              "question_id": "Apakah tindakan resmi yang dilaporkan berkaitan dengan larangan yang berlaku?",
+              "question_en": "Does the reported official conduct relate to an applicable restriction?"
+            },
+            {
+              "id": "V14-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V14-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V14-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Pelanggaran Netralitas Perangkat Desa",
+          "name_en": "Village Official Neutrality Violation",
+          "definition_id": "Dugaan tindakan dalam kapasitas resmi perangkat desa yang berpotensi melanggar kewajiban netralitas.",
+          "definition_en": "Specific reported conduct potentially violating applicable village-official neutrality duties",
+          "exclusion_id": "Jabatan, tugas rutin, atau opini pribadi saja.",
+          "exclusion_en": "Official status alone",
+          "classification_reason_guidance_en": "Separate official capacity and reported conduct from private political preferences.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V15",
+          "label": "Prohibited Campaign Participation",
+          "definition": "Reported campaign participation potentially prohibited by applicable role or status rules",
+          "exclusion": "Attendance without evidence of a prohibited role",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V15-C01",
+              "kind": "CORE",
+              "question_id": "Apakah kegiatan kampanye dan bentuk keterlibatan yang spesifik terlaporkan?",
+              "question_en": "Are a specific campaign activity and form of participation reported?"
+            },
+            {
+              "id": "V15-C02",
+              "kind": "CORE",
+              "question_id": "Apakah ketentuan yang disetujui membatasi peran resmi atau bentuk kegiatan tersebut?",
+              "question_en": "Does an approved rule restrict the official role or form of activity?"
+            },
+            {
+              "id": "V15-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V15-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V15-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Keterlibatan Kampanye yang Dilarang",
+          "name_en": "Prohibited Campaign Participation",
+          "definition_id": "Dugaan keterlibatan dalam kegiatan kampanye yang mungkin dilarang oleh ketentuan mengenai peran atau status.",
+          "definition_en": "Reported campaign participation potentially prohibited by applicable role or status rules",
+          "exclusion_id": "Kehadiran, penyebutan, atau opini tanpa bukti tindakan terlarang.",
+          "exclusion_en": "Attendance without evidence of a prohibited role",
+          "classification_reason_guidance_en": "Describe the reported conduct and applicable restriction without inferring private affiliations.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V16",
+          "label": "Campaign Outside Permitted Schedule",
+          "definition": "Reported campaign activity potentially outside its applicable permitted period",
+          "exclusion": "Publication date alone or unrelated public activity",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V16-C01",
+              "kind": "CORE",
+              "question_id": "Apakah kegiatan dan tanggal kejadiannya diketahui?",
+              "question_en": "Are the reported activity and incident date established?"
+            },
+            {
+              "id": "V16-C02",
+              "kind": "CORE",
+              "question_id": "Apakah jadwal resmi yang berlaku menunjukkan waktu di luar periode yang diizinkan?",
+              "question_en": "Does the applicable official schedule establish timing outside the permitted period?"
+            },
+            {
+              "id": "V16-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V16-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V16-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Kampanye di Luar Jadwal",
+          "name_en": "Campaign Outside Permitted Schedule",
+          "definition_id": "Dugaan kegiatan kampanye di luar periode yang diizinkan untuk pemilihan terkait.",
+          "definition_en": "Reported campaign activity potentially outside its applicable permitted period",
+          "exclusion_id": "Tanggal publikasi saja, unggahan ulang historis, atau kegiatan nonkampanye.",
+          "exclusion_en": "Publication date alone or unrelated public activity",
+          "classification_reason_guidance_en": "Compare actual incident date to the applicable schedule; check exceptions and contest.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V17",
+          "label": "Quiet Period Campaigning",
+          "definition": "Reported campaign activity potentially within an applicable quiet period",
+          "exclusion": "Historical repost or publication date alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V17-C01",
+              "kind": "CORE",
+              "question_id": "Apakah aktivitas dan waktu kejadian kampanye didukung bukti?",
+              "question_en": "Are the campaign activity and incident time supported?"
+            },
+            {
+              "id": "V17-C02",
+              "kind": "CORE",
+              "question_id": "Apakah jadwal resmi untuk pemilihan terkait menetapkan masa tenang pada waktu itu?",
+              "question_en": "Does the applicable official schedule establish a quiet period at that time?"
+            },
+            {
+              "id": "V17-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V17-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V17-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Kampanye pada Masa Tenang",
+          "name_en": "Quiet Period Campaigning",
+          "definition_id": "Dugaan kegiatan kampanye yang terjadi dalam masa tenang yang berlaku.",
+          "definition_en": "Reported campaign activity potentially within an applicable quiet period",
+          "exclusion_id": "Unggahan historis atau tanggal publikasi saja.",
+          "exclusion_en": "Historical repost or publication date alone",
+          "classification_reason_guidance_en": "Explain actual timing, applicable schedule and exception; distinguish repost from current conduct.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V18",
+          "label": "Prohibited Campaign Location",
+          "definition": "Reported campaign activity at a potentially restricted site",
+          "exclusion": "A venue name without relevant activity or applicable restrictions",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V18-C01",
+              "kind": "CORE",
+              "question_id": "Apakah lokasi dan kegiatan kampanye yang sebenarnya didukung bukti?",
+              "question_en": "Are actual venue and campaign activity supported?"
+            },
+            {
+              "id": "V18-C02",
+              "kind": "CORE",
+              "question_id": "Apakah larangan lokasi yang berlaku serta pengecualiannya telah diperiksa?",
+              "question_en": "Have applicable venue restrictions and exceptions been checked?"
+            },
+            {
+              "id": "V18-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V18-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V18-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Kampanye di Lokasi yang Dilarang",
+          "name_en": "Prohibited Campaign Location",
+          "definition_id": "Dugaan kegiatan kampanye di lokasi yang mungkin dibatasi ketentuan pemilu.",
+          "definition_en": "Reported campaign activity at a potentially restricted site",
+          "exclusion_id": "Nama tempat saja atau aktivitas yang diizinkan.",
+          "exclusion_en": "A venue name without relevant activity or applicable restrictions",
+          "classification_reason_guidance_en": "Link actual event venue to applicable rules; never substitute publisher location.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V19",
+          "label": "Social Media Campaign & Advertising Violations",
+          "definition": "Specific reported online campaign or advertising conduct potentially contrary to applicable electoral rules",
+          "exclusion": "Ordinary online advocacy alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V19-C01",
+              "kind": "CORE",
+              "question_id": "Apakah tindakan kampanye atau iklan daring yang spesifik dilaporkan?",
+              "question_en": "Is a specific online campaign or advertising practice reported?"
+            },
+            {
+              "id": "V19-C02",
+              "kind": "CORE",
+              "question_id": "Apakah ketentuan elektoral yang berlaku membatasi tindakan tersebut?",
+              "question_en": "Does an applicable electoral rule restrict the practice?"
+            },
+            {
+              "id": "V19-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V19-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V19-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Pelanggaran Kampanye dan Iklan Media Sosial",
+          "name_en": "Social Media Campaign & Advertising Violations",
+          "definition_id": "Dugaan pelanggaran aturan khusus kampanye atau iklan elektoral di media sosial.",
+          "definition_en": "Specific reported online campaign or advertising conduct potentially contrary to applicable electoral rules",
+          "exclusion_id": "Advokasi daring yang sah, opini, atau unggahan biasa saja.",
+          "exclusion_en": "Ordinary online advocacy alone",
+          "classification_reason_guidance_en": "Distinguish statutory advertising obligations from platform policy; ordinary expression is not a violation.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V20",
+          "label": "Campaign Material Violations",
+          "definition": "Specific reported irregularity involving electoral campaign materials",
+          "exclusion": "Campaign material presence alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V20-C01",
+              "kind": "CORE",
+              "question_id": "Apakah alat peraga atau bahan kampanye serta tindakan terkait teridentifikasi?",
+              "question_en": "Are the material and related conduct identified?"
+            },
+            {
+              "id": "V20-C02",
+              "kind": "CORE",
+              "question_id": "Apakah ketentuan yang berlaku membatasi cara, waktu atau tempat penggunaannya?",
+              "question_en": "Do applicable rules restrict its manner, timing or placement?"
+            },
+            {
+              "id": "V20-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V20-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V20-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Pelanggaran Alat Peraga dan Bahan Kampanye",
+          "name_en": "Campaign Material Violations",
+          "definition_id": "Dugaan penyimpangan terkait pemasangan, distribusi, atau penggunaan bahan kampanye.",
+          "definition_en": "Specific reported irregularity involving electoral campaign materials",
+          "exclusion_id": "Keberadaan bahan kampanye saja.",
+          "exclusion_en": "Campaign material presence alone",
+          "classification_reason_guidance_en": "Describe the material and reported conduct; cite applicable rule and exceptions.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V21",
+          "label": "Voter Intimidation, Coercion or Electoral Violence",
+          "definition": "Specific reported coercion, intimidation or violence with an electoral connection",
+          "exclusion": "Peaceful protest or disagreement alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V21-C01",
+              "kind": "CORE",
+              "question_id": "Apakah tindakan intimidasi, pemaksaan atau kekerasan yang spesifik dilaporkan?",
+              "question_en": "Is specific intimidation, coercion or violence reported?"
+            },
+            {
+              "id": "V21-C02",
+              "kind": "CORE",
+              "question_id": "Apakah hubungan dengan proses pemilu didukung bukti?",
+              "question_en": "Is a connection to the electoral process supported?"
+            },
+            {
+              "id": "V21-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V21-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V21-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Intimidasi, Pemaksaan Pemilih atau Kekerasan Elektoral",
+          "name_en": "Voter Intimidation, Coercion or Electoral Violence",
+          "definition_id": "Dugaan intimidasi, pemaksaan, atau kekerasan yang memiliki hubungan dengan pemilu.",
+          "definition_en": "Specific reported coercion, intimidation or violence with an electoral connection",
+          "exclusion_id": "Protes damai, perbedaan pendapat, atau kritik saja.",
+          "exclusion_en": "Peaceful protest or disagreement alone",
+          "classification_reason_guidance_en": "Describe reported coercive or violent conduct and electoral context; protect private identities.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V22",
+          "label": "Voter Registration & Voting Irregularities",
+          "definition": "Specific reported irregularity in voter registration, polling or voting access",
+          "exclusion": "General dissatisfaction without a specific irregularity",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V22-C01",
+              "kind": "CORE",
+              "question_id": "Apakah proses atau hak pemilih yang terdampak teridentifikasi?",
+              "question_en": "Is the affected voting procedure or right identified?"
+            },
+            {
+              "id": "V22-C02",
+              "kind": "CORE",
+              "question_id": "Apakah bukti menunjukkan penyimpangan dari prosedur yang berlaku?",
+              "question_en": "Does evidence indicate a departure from applicable procedure?"
+            },
+            {
+              "id": "V22-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V22-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V22-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Penyimpangan Pendaftaran dan Pemungutan Suara",
+          "name_en": "Voter Registration & Voting Irregularities",
+          "definition_id": "Dugaan penyimpangan spesifik dalam daftar pemilih, akses, logistik, atau tata cara pemungutan suara.",
+          "definition_en": "Specific reported irregularity in voter registration, polling or voting access",
+          "exclusion_id": "Ketidakpuasan umum atau masalah tanpa rincian yang dapat diperiksa.",
+          "exclusion_en": "General dissatisfaction without a specific irregularity",
+          "classification_reason_guidance_en": "Identify affected procedure and evidence; do not expose voter identifiers.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V23",
+          "label": "Vote Counting & Result Manipulation",
+          "definition": "Specific reported counting, tabulation or result irregularity",
+          "exclusion": "Unverified numerical difference alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V23-C01",
+              "kind": "CORE",
+              "question_id": "Apakah penghitungan atau dokumen hasil yang spesifik teridentifikasi?",
+              "question_en": "Is a specific count or results record identified?"
+            },
+            {
+              "id": "V23-C02",
+              "kind": "CORE",
+              "question_id": "Apakah perbandingan dokumen yang sepadan menunjukkan penyimpangan yang belum dijelaskan?",
+              "question_en": "Does comparison of equivalent records show an unexplained irregularity?"
+            },
+            {
+              "id": "V23-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V23-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V23-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Manipulasi Penghitungan Suara dan Hasil Pemilu",
+          "name_en": "Vote Counting & Result Manipulation",
+          "definition_id": "Dugaan penyimpangan penghitungan, rekapitulasi, atau perubahan hasil pemilu.",
+          "definition_en": "Specific reported counting, tabulation or result irregularity",
+          "exclusion_id": "Selisih angka tanpa pemeriksaan periode, sumber, atau tahapan yang sama.",
+          "exclusion_en": "Unverified numerical difference alone",
+          "classification_reason_guidance_en": "Compare corresponding records, stage and scope; an unexplained difference is not proof of manipulation.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V24",
+          "label": "Election Organizer Misconduct",
+          "definition": "Specific reported misconduct by an election organizer in official duties",
+          "exclusion": "Institutional criticism or official status alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V24-C01",
+              "kind": "CORE",
+              "question_id": "Apakah tindakan resmi dan peran yang relevan didukung bukti?",
+              "question_en": "Are reported official conduct and relevant role supported?"
+            },
+            {
+              "id": "V24-C02",
+              "kind": "CORE",
+              "question_id": "Apakah kewajiban atau ketentuan resmi yang berlaku teridentifikasi?",
+              "question_en": "Is an applicable official obligation or rule identified?"
+            },
+            {
+              "id": "V24-C03",
+              "kind": "CONTEXTUAL",
+              "question_id": "Apakah rezim pemilu, periode, dan ketentuan yang berlaku teridentifikasi?",
+              "question_en": "Are the applicable election regime, period and rules established?"
+            },
+            {
+              "id": "V24-C04",
+              "kind": "CONDITIONAL",
+              "question_id": "Apakah kondisi tindakan dan peran yang diwajibkan aturan berlaku didukung bukti?",
+              "question_en": "Are the conduct and role conditions required by the applicable rules supported?"
+            },
+            {
+              "id": "V24-C05",
+              "kind": "EXCLUSION",
+              "question_id": "Apakah pengecualian atau konteks yang diizinkan meniadakan dugaan kategori ini?",
+              "question_en": "Does an applicable exception or permitted context exclude the proposed category?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Pelanggaran oleh Penyelenggara Pemilu",
+          "name_en": "Election Organizer Misconduct",
+          "definition_id": "Dugaan tindakan penyelenggara pemilu dalam pelaksanaan tugas resmi yang berpotensi melanggar ketentuan.",
+          "definition_en": "Specific reported misconduct by an election organizer in official duties",
+          "exclusion_id": "Kritik institusi, status jabatan, atau ketidakpuasan saja.",
+          "exclusion_en": "Institutional criticism or official status alone",
+          "classification_reason_guidance_en": "Describe official conduct and applicable duty without inferring personal political alignment.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        },
+        {
+          "id": "V99",
+          "label": "Others — To Be Specified",
+          "definition": "Specific plausible in-scope conduct not covered by named types",
+          "exclusion": "Uncertainty about a known type, ordinary criticism or absent evidence",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [
+            {
+              "id": "V99-C01",
+              "kind": "CORE",
+              "question_id": "Apakah terdapat dugaan tindakan spesifik yang berada dalam ruang lingkup?",
+              "question_en": "Is specific plausible in-scope conduct reported?"
+            },
+            {
+              "id": "V99-C02",
+              "kind": "CORE",
+              "question_id": "Mengapa tidak ada kategori bernama yang sesuai?",
+              "question_en": "Why does no named category adequately cover the conduct?"
+            }
+          ],
+          "legal_mappings": [],
+          "name_id": "Lainnya — Perlu Dijelaskan",
+          "name_en": "Others — To Be Specified",
+          "definition_id": "Dugaan tindakan spesifik dalam ruang lingkup pengawasan yang tidak tercakup oleh 24 jenis bernama.",
+          "definition_en": "Specific plausible in-scope conduct not covered by named types",
+          "exclusion_id": "Ketidakpastian pada kategori yang sudah dikenal, kritik biasa, atau ketiadaan bukti.",
+          "exclusion_en": "Uncertainty about a known type, ordinary criticism or absent evidence",
+          "classification_reason_guidance_en": "Describe specific conduct and explain taxonomy gap; never use as a catch-all for uncertainty.",
+          "criterion_status": "DRAFT_OPERATIONAL_QUESTIONS_NOT_LEGAL_TEST",
+          "decision_rule_status": "NOT_APPROVED_NO_EXECUTABLE_LEGAL_RULE",
+          "evidence_requirements": [
+            "Exact source excerpt or reference to available original media",
+            "Specific in-scope conduct and contextual connection",
+            "Separate reported allegation from independent corroboration",
+            "Record unresolved material conditions and applicable exclusions"
+          ]
+        }
+      ],
+      "name_id": "Daftar Jenis Dugaan Pelanggaran",
+      "name_en": "Violation Registry"
+    },
+    "R04": {
+      "name": "Legal & Regulatory Registry",
+      "status": "DRAFT_NOT_APPROVED",
+      "records": [
+        {
+          "id": "LEG01",
+          "label": "Administrative Violation",
+          "status": "DRAFT_NOT_APPROVED",
+          "provisions": [],
+          "authority_mappings": [],
+          "name_id": "Pelanggaran Administratif",
+          "name_en": "Administrative Violation"
+        },
+        {
+          "id": "LEG02",
+          "label": "Electoral Criminal Offence",
+          "status": "DRAFT_NOT_APPROVED",
+          "provisions": [],
+          "authority_mappings": [],
+          "name_id": "Tindak Pidana Pemilu / Pemilihan",
+          "name_en": "Electoral Criminal Offence"
+        },
+        {
+          "id": "LEG03",
+          "label": "Code of Ethics Violation",
+          "status": "DRAFT_NOT_APPROVED",
+          "provisions": [],
+          "authority_mappings": [],
+          "name_id": "Pelanggaran Kode Etik",
+          "name_en": "Code of Ethics Violation"
+        },
+        {
+          "id": "LEG04",
+          "label": "Other Legal Violations",
+          "status": "DRAFT_NOT_APPROVED",
+          "provisions": [],
+          "authority_mappings": [],
+          "name_id": "Pelanggaran Hukum Lainnya",
+          "name_en": "Other Legal Violations"
+        }
+      ],
+      "name_id": "Daftar Hukum dan Regulasi",
+      "name_en": "Legal & Regulatory Registry",
+      "source_documents": [
+        {
+          "id": "UU-7-2017",
+          "name_id": "Undang-Undang Nomor 7 Tahun 2017 tentang Pemilihan Umum",
+          "name_en": "Law No. 7 of 2017 on General Elections",
+          "url": "https://peraturan.bpk.go.id/details/37644/uu-no-7-tahun-2017",
+          "regime": "PEMILU",
+          "status": "SOURCE_METADATA_CHECKED_APPLICABILITY_PENDING",
+          "note": "Review amendments and Constitutional Court decisions before mapping individual provisions."
+        },
+        {
+          "id": "PERBAWASLU-7-2022",
+          "name_id": "Perbawaslu Nomor 7 Tahun 2022 tentang Penanganan Temuan dan Laporan Pelanggaran Pemilu",
+          "name_en": "BAWASLU Regulation No. 7 of 2022 on Handling General Election Findings and Reports",
+          "url": "https://jdih.bawaslu.go.id/peraturan/view/40022902",
+          "regime": "PEMILU",
+          "status": "SOURCE_METADATA_CHECKED_APPLICABILITY_PENDING"
+        },
+        {
+          "id": "PERBAWASLU-9-2024",
+          "name_id": "Perbawaslu Nomor 9 Tahun 2024 tentang Perubahan atas Perbawaslu Nomor 8 Tahun 2020",
+          "name_en": "BAWASLU Regulation No. 9 of 2024 amending Regulation No. 8 of 2020 on Regional Election Violation Handling",
+          "url": "https://jdih.bawaslu.go.id/peraturan/view/1859856958",
+          "regime": "PILKADA",
+          "status": "SOURCE_METADATA_CHECKED_APPLICABILITY_PENDING"
+        }
+      ]
+    },
+    "R05": {
+      "name": "Social Media Policy Registry",
+      "source": "existing platform_policy_screening.py",
+      "status": "POLICY_VERSION_REVIEW_REQUIRED",
+      "records": [
+        {
+          "id": "tiktok",
+          "name_id": "TikTok",
+          "name_en": "TikTok",
+          "url": "https://www.tiktok.com/community-guidelines/en/",
+          "source": "Existing platform_policy_screening.py entrypoint; not reverified in this release",
+          "status": "POLICY_VERSION_REVIEW_REQUIRED",
+          "provisions": []
+        },
+        {
+          "id": "instagram",
+          "name_id": "Instagram",
+          "name_en": "Instagram",
+          "url": "https://www.meta.com/safety/topics/safety-basics/policies/",
+          "source": "Existing platform_policy_screening.py entrypoint; not reverified in this release",
+          "status": "POLICY_VERSION_REVIEW_REQUIRED",
+          "provisions": []
+        },
+        {
+          "id": "facebook",
+          "name_id": "Facebook",
+          "name_en": "Facebook",
+          "url": "https://www.meta.com/safety/topics/safety-basics/policies/",
+          "source": "Existing platform_policy_screening.py entrypoint; not reverified in this release",
+          "status": "POLICY_VERSION_REVIEW_REQUIRED",
+          "provisions": []
+        },
+        {
+          "id": "threads",
+          "name_id": "Threads",
+          "name_en": "Threads",
+          "url": "https://www.meta.com/safety/topics/safety-basics/policies/",
+          "source": "Existing platform_policy_screening.py entrypoint; not reverified in this release",
+          "status": "POLICY_VERSION_REVIEW_REQUIRED",
+          "provisions": []
+        },
+        {
+          "id": "twitter",
+          "name_id": "X",
+          "name_en": "X",
+          "url": "https://help.x.com/en/rules-and-policies/x-rules",
+          "source": "Existing platform_policy_screening.py entrypoint; not reverified in this release",
+          "status": "POLICY_VERSION_REVIEW_REQUIRED",
+          "provisions": []
+        },
+        {
+          "id": "youtube",
+          "name_id": "YouTube",
+          "name_en": "YouTube",
+          "url": "https://support.google.com/youtube/answer/2802268?hl=en",
+          "source": "Existing platform_policy_screening.py entrypoint; not reverified in this release",
+          "status": "POLICY_VERSION_REVIEW_REQUIRED",
+          "provisions": []
+        },
+        {
+          "id": "reddit",
+          "name_id": "Reddit",
+          "name_en": "Reddit",
+          "url": "https://redditinc.com/policies/reddit-rules",
+          "source": "Existing platform_policy_screening.py entrypoint; not reverified in this release",
+          "status": "POLICY_VERSION_REVIEW_REQUIRED",
+          "provisions": []
+        },
+        {
+          "id": "linkedin",
+          "name_id": "LinkedIn",
+          "name_en": "LinkedIn",
+          "url": "https://www.linkedin.com/legal/professional-community-policies",
+          "source": "Existing platform_policy_screening.py entrypoint; not reverified in this release",
+          "status": "POLICY_VERSION_REVIEW_REQUIRED",
+          "provisions": []
+        },
+        {
+          "id": "telegram",
+          "name_id": "Telegram",
+          "name_en": "Telegram",
+          "url": "https://telegram.org/tos",
+          "source": "Existing platform_policy_screening.py entrypoint; not reverified in this release",
+          "status": "POLICY_VERSION_REVIEW_REQUIRED",
+          "provisions": []
+        }
+      ],
+      "name_id": "Daftar Kebijakan Media Sosial",
+      "name_en": "Social Media Policy Registry"
+    },
+    "R06": {
+      "name": "Election Registry",
+      "status": "DRAFT_NOT_APPROVED",
+      "records": [
+        {
+          "id": "PEMILU-2024",
+          "regime": "PEMILU",
+          "year": 2024,
+          "source_document": "PKPU 3/2022",
+          "source_url": "https://jdih.kpu.go.id/peraturan-kpu/detail/eUFJacDlnuxP2MG_pjt6ky9CdmtQaGdSYzlUOW5sTW5VUkIyUWc9PQ",
+          "status": "DRAFT_NOT_APPROVED",
+          "note": "Official source lists partial revocation; confirm amendments and contest-specific applicability.",
+          "stages": [],
+          "name_id": "Pemilihan Umum 2024",
+          "name_en": "2024 General Election",
+          "source_metadata_checked": true
+        },
+        {
+          "id": "PILKADA-2024",
+          "regime": "PILKADA",
+          "year": 2024,
+          "source_document": "PKPU 2/2024",
+          "source_url": "https://jdih.kpu.go.id/peraturan-kpu/detail/DHfFZ_K3puhb2hv98zhe-lphaXVWRWhlQ0VvYjdhMnBkcWJhVUE9PQ",
+          "status": "DRAFT_NOT_APPROVED",
+          "note": "Original national schedule reference; verify applicable amendments and local exceptions.",
+          "stages": [],
+          "name_id": "Pemilihan Kepala Daerah 2024",
+          "name_en": "2024 Regional Elections",
+          "source_metadata_checked": true
+        }
+      ],
+      "name_id": "Daftar Pemilu dan Pemilihan",
+      "name_en": "Election Registry"
+    }
+  },
+  "previous_version": "20261207-draft.1",
+  "finding_explanation_contract": {
+    "status": "DRAFT_NOT_ACTIVE",
+    "required": [
+      "violation_id",
+      "registry_version",
+      "criterion_results",
+      "evidence_references",
+      "reason_en",
+      "reason_id",
+      "evidence_status",
+      "unresolved_conditions"
+    ],
+    "criterion_states": [
+      "MET",
+      "NOT_MET",
+      "UNKNOWN",
+      "NOT_APPLICABLE"
+    ],
+    "evidence_status": [
+      "REPORTED",
+      "ALLEGED",
+      "CORROBORATED",
+      "CONTRADICTED",
+      "UNVERIFIED"
+    ],
+    "rules": [
+      "Quote or reference the specific evidence for each supported condition; an exact quote is not factual proof.",
+      "Explain why the evidence matches the category and why applicable exclusions do or do not resolve the finding.",
+      "No legal finding or attribution of guilt from the registry alone.",
+      "Ordinary political criticism, lawful advocacy, inferred affiliation and private identity are not misconduct indicators.",
+      "Only approved versioned legal rules may be executed; drafts are for content review."
+    ]
+  }
+}

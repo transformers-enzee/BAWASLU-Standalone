@@ -1,7 +1,7 @@
 """Bounded independent model comparison for fixed fictional document fixtures.
 No captured posts, arbitrary prompts, identity data or production routing.
-Default off. Two reserved requests per pair, one pair/day, two pairs lifetime
-in the same backend database. Separate allowance from other QA paths.
+Default off. Two reserved requests per pair, configurable bounded daily and
+lifetime limits in the same backend database. Separate from other QA paths.
 """
 import os
 import json
@@ -11,6 +11,7 @@ from .assessment_public_document_model_eval_20261207 import build_request,parse_
 from .assessment_public_document_benchmark_20261207 import load_cases
 from .assessment_registry_snapshot_20261207 import canonical_json,digest_text
 from .assessment_provider_v13 import usage_summary
+from .assessment_public_document_quota_20261207 import pair_limits
 from .assessment_public_document_pair_diagnostics_20261207 import prepared_diagnostics,saved_diagnostics,reference_context
 
 FLAG="BAWASLU_DEV1_SYNTHETIC_PAIR_EVAL_ENABLED"
@@ -52,8 +53,9 @@ def _budget(db):
     from .models import AuditEvent
     q=_base_query(db).filter_by(action="RESERVED")
     day=datetime.now(timezone.utc).date().isoformat()
-    return {"pairs_remaining_today":max(0,1-q.filter(AuditEvent.occurred_at>=day).count()),
-        "pairs_remaining_total":max(0,2-q.count())}
+    limits=pair_limits()
+    return {"pairs_remaining_today":max(0,limits["daily"]-q.filter(AuditEvent.occurred_at>=day).count()),
+        "pairs_remaining_total":max(0,limits["total"]-q.count())}
 
 def _read(db,ident):
     from .models import AuditEvent
@@ -120,7 +122,9 @@ def action(db,p,data):
     budget=_budget(db)
     enabled=os.getenv(FLAG,"").lower()=="true" and (plan["split"]!="challenge" or os.getenv(CHALLENGE_FLAG,"").lower()=="true")
     key=os.getenv("OPENAI_API_KEY","").strip()
+    limits=pair_limits()
     blockers=[]
+    if not limits["valid"]:blockers.append("INVALID_QUOTA_CONFIGURATION")
     if not enabled:blockers.append("EXECUTION_DISABLED")
     if not key:blockers.append("PROVIDER_KEY_NOT_CONFIGURED")
     if db.get_bind().dialect.name!="postgresql":blockers.append("PROTECTED_ACCOUNTING_REQUIRED")
@@ -129,7 +133,7 @@ def action(db,p,data):
     if not budget["pairs_remaining_total"]:blockers.append("TOTAL_ALLOWANCE_EXHAUSTED")
     available=not blockers
     out={**plan,"status":"FIXTURE_PAIR_PREVIEW","actual_provider_requests":0,"run_available":available,
-        "execution_enabled":enabled,"budget":budget,"receipt":receipt,"execution_blockers":blockers,"budget_day_timezone":"UTC",
+        "execution_enabled":enabled,"budget":budget,"quota_limits":limits,"receipt":receipt,"execution_blockers":blockers,"budget_day_timezone":"UTC",
         "real_world_accuracy_measured":False,"fixture_validation_is_blinded":False,
         "reference_labels_independently_reviewed":False,"publication_allowed":False}
     out["reference_context"]=reference_context(plan["split"])

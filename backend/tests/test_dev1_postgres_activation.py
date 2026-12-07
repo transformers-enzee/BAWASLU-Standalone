@@ -797,6 +797,17 @@ class PostgreSQLActivationProof(unittest.TestCase):
                 self.assertIn("EXISTING_RECEIPT",receipt["execution_blockers"])
                 self.assertIn("UTC_DAILY_ALLOWANCE_EXHAUSTED",receipt["execution_blockers"])
                 with self.assertRaises(PermissionError):action(db,p,args)
+                from app.assessment_public_document_quota_20261207 import PAIR_DAILY,PAIR_TOTAL
+                with patch.dict(os.environ,{PAIR_DAILY:"10",PAIR_TOTAL:"50","BAWASLU_DEV1_SYNTHETIC_CHALLENGE_EVAL_ENABLED":"true"}):
+                    next_plan=action(db,p,{"mode":"preview","split":"challenge"})
+                    self.assertTrue(next_plan["run_available"])
+                    self.assertEqual(next_plan["budget"],{"pairs_remaining_today":9,"pairs_remaining_total":49})
+                    self.assertFalse(action(db,p,{"mode":"preview","split":"validation"})["run_available"])
+                    with self.assertRaises(PermissionError):action(db,p,args)
+                with patch.dict(os.environ,{PAIR_DAILY:"unlimited"}):
+                    bad=action(db,p,{"mode":"preview","split":"refine"})
+                    self.assertIn("INVALID_QUOTA_CONFIGURATION",bad["execution_blockers"])
+                    self.assertFalse(bad["run_available"])
                 self.assertEqual(sender.call_count,2)
 
     def test_advanced_fictional_phase2_runtime(self):
@@ -854,6 +865,12 @@ class PostgreSQLActivationProof(unittest.TestCase):
                 self.assertEqual(saved["actual_provider_requests"],0)
                 self.assertEqual(saved["comparison"],result["comparison"])
                 with self.assertRaises(PermissionError):action(db,p,args)
+                from app.assessment_public_document_quota_20261207 import PHASE2_TOTAL
+                with patch.dict(os.environ,{PHASE2_TOTAL:"50"}):
+                    raised=action(db,p,{"mode":"preview"})
+                    self.assertEqual(raised["batches_remaining"],49)
+                    self.assertFalse(raised["run_available"])
+                    with self.assertRaises(PermissionError):action(db,p,args)
                 self.assertEqual(sender.call_count,2)
 
 if __name__=='__main__':unittest.main()

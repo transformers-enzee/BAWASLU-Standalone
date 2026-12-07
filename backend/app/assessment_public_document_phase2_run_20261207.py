@@ -1,5 +1,5 @@
 """Optional paid Phase 2 QA of completed advanced fictional document receipts.
-Default disabled, one separately authorized batch lifetime, at most two calls.
+Default disabled, configurable bounded lifetime allowance, at most two calls per batch.
 No live captures, arbitrary evidence, political classification or routing.
 """
 import json
@@ -11,6 +11,7 @@ from .assessment_public_document_model_eval_20261207 import _send,_unique_object
 from .assessment_public_document_pair_diagnostics_20261207 import saved_diagnostics
 from .assessment_registry_snapshot_20261207 import canonical_json,digest_text
 from .assessment_provider_v13 import usage_summary
+from .assessment_public_document_quota_20261207 import phase2_limits
 
 FLAG="BAWASLU_DEV1_SYNTHETIC_PHASE2_EVAL_ENABLED"
 KIND="DEV1_SYNTHETIC_DOCUMENT_PHASE2_QA"
@@ -22,7 +23,7 @@ def _query(db):
     return db.query(AuditEvent).filter_by(subject_type=KIND)
 
 def _remaining(db):
-    return max(0,1-_query(db).filter_by(action="RESERVED").count())
+    return max(0,phase2_limits()["total"]-_query(db).filter_by(action="RESERVED").count())
 
 def _read(db,ident):
     from .models import AuditEvent
@@ -99,14 +100,15 @@ def action(db,p,data):
     source,originals=_originals(db)
     enabled=os.getenv(FLAG,"").lower()=="true"
     remaining=_remaining(db)
+    limits=phase2_limits()
     out={"version":VERSION,"split":"challenge","phase1_pair_digest":source["pair_digest"],
         "execution_enabled":enabled,"actual_provider_requests":0,"run_available":False,
-        "batches_remaining":remaining,"planned_requests":0,"output_token_cap":0,
+        "batches_remaining":remaining,"quota_limits":limits,"planned_requests":0,"output_token_cap":0,
         "real_world_accuracy_measured":False,"publication_allowed":False}
     if originals is None:
         if mode=="run":raise PermissionError("Completed advanced fictional benchmark required")
         return {**out,"status":"ADVANCED_PHASE1_REQUIRED","receipt":None,
-            "execution_blockers":["ADVANCED_PHASE1_REQUIRED"]+([] if enabled else ["EXECUTION_DISABLED"])}
+            "execution_blockers":["ADVANCED_PHASE1_REQUIRED"]+([] if enabled else ["EXECUTION_DISABLED"])+([] if limits["valid"] else ["INVALID_QUOTA_CONFIGURATION"])}
     plans=[plan("challenge",originals[l],l) for l in ("layer1","layer2")]
     count=sum(x["planned_requests"] for x in plans)
     ident=digest_text(canonical_json({"version":VERSION,"phase1":source["pair_digest"],
@@ -114,6 +116,7 @@ def action(db,p,data):
     receipt=_read(db,ident)
     key=os.getenv("OPENAI_API_KEY","").strip()
     blockers=[]
+    if not limits["valid"]:blockers.append("INVALID_QUOTA_CONFIGURATION")
     if not enabled:blockers.append("EXECUTION_DISABLED")
     if not key:blockers.append("PROVIDER_KEY_NOT_CONFIGURED")
     if not count:blockers.append("NO_FOLLOWUP_REQUIRED")
@@ -165,4 +168,4 @@ def action(db,p,data):
         raise ValueError("Phase 2 receipt uncertain; do not retry.") from None
     return {**out,"status":"PHASE2_COMPLETED","run_available":False,"batches_remaining":_remaining(db),
         "actual_provider_requests":attempted,"receipt":{"status":"COMPLETED","result":packet},"comparison":comparison,
-        "execution_blockers":["EXISTING_RECEIPT","TOTAL_ALLOWANCE_EXHAUSTED"]}
+        "execution_blockers":["EXISTING_RECEIPT"]+([] if _remaining(db) else ["TOTAL_ALLOWANCE_EXHAUSTED"])}

@@ -23,6 +23,7 @@ export default function SyntheticPairEvaluation({isEnglish}){
     <p>{data.case_count} {t('fictional cases · 2 planned requests','contoh fiktif · 2 permintaan direncanakan')}</p>
     <p>{t('Output token cap','Batas token keluaran')}: {data.output_token_ceiling}</p>
     <p>{t('Pairs remaining today / total','Sisa pasangan hari ini / total')}: {data.budget.pairs_remaining_today} / {data.budget.pairs_remaining_total}</p>
+    {data.quota_limits&&<p>{t('Configured pair limits (daily / lifetime)','Batas pasangan (harian / total)')}: {data.quota_limits.daily} / {data.quota_limits.total}</p>}
     <p>{t('Receipt','Tanda terima')}: {receipt?.status}</p>
     <p>{t('New provider requests in this response','Permintaan penyedia baru dalam respons ini')}: {data.actual_provider_requests}</p>
     {!data.execution_enabled&&<p>{t('Paid fixture execution disabled.','Eksekusi contoh berbayar dinonaktifkan.')}</p>}

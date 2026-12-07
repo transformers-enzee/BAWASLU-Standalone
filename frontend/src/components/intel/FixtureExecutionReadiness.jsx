@@ -1,5 +1,6 @@
 import React from 'react';
 const messages={
+ INVALID_QUOTA_CONFIGURATION:['Invalid quota configuration; execution blocked.','Konfigurasi kuota tidak valid; eksekusi diblokir.'],
  EXECUTION_DISABLED:['Paid execution is disabled by configuration.','Eksekusi berbayar dinonaktifkan oleh konfigurasi.'],
  PROVIDER_KEY_NOT_CONFIGURED:['Provider configuration required.','Konfigurasi penyedia diperlukan.'],
  PROTECTED_ACCOUNTING_REQUIRED:['Protected request accounting required.','Akuntansi permintaan terlindungi diperlukan.'],

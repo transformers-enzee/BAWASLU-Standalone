@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {Link} from 'react-router-dom';
-import {ChevronDown,ChevronRight,X,ShieldCheck,ClipboardList,RefreshCw} from 'lucide-react';
+import {ChevronDown,ChevronRight,X,ShieldCheck,ClipboardList,History} from 'lucide-react';
 import {useLanguage} from '@/lib/LanguageContext';
 
 // Interface-only milestone. No legacy analytics, mock findings, or API calls
@@ -22,6 +22,7 @@ const definitions={
 export default function CommandCentreBlueprint({access,onLegacy}){
  const {language}=useLanguage();const T=(en,id)=>language==='id'?id:en;const L=pair=>T(...pair);
  const [view,setView]=useState('operations'),[period,setPeriod]=useState('7d'),[from,setFrom]=useState(''),[to,setTo]=useState('');
+ const [welcomeOpen,setWelcomeOpen]=useState(false);
  const [expanded,setExpanded]=useState({}),[drawer,setDrawer]=useState(null);
  const model=definitions[view],operations=view==='operations';
  const unavailable=T('Data integration pending','Integrasi data belum tersedia');
@@ -43,6 +44,19 @@ export default function CommandCentreBlueprint({access,onLegacy}){
   <button type="button" onClick={()=>detail(T('Action Desk','Meja Tindakan'),T('Assignment and follow-up will be integrated in D2.5–D2.6. The existing workspace remains available via the previous dashboard.','Penugasan dan tindak lanjut akan diintegrasikan pada D2.5–D2.6. Ruang kerja lama tetap tersedia melalui dasbor sebelumnya.'))} className="rounded-md border border-white/50 px-3 py-2 text-sm flex items-center gap-2"><ClipboardList size={16}/>Action Desk</button>
  </header>
  <div role="note" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600"><span>{T('New interface · Data integration pending. No operational findings are displayed.','Antarmuka baru · Integrasi data belum tersedia. Tidak ada temuan operasional ditampilkan.')}</span><button type="button" onClick={onLegacy} className="font-semibold text-[#236e64] underline">{T('Open previous dashboard','Buka dasbor sebelumnya')}</button></div>
+ <section className="intel-card p-4 space-y-3" aria-label={T('Welcome Back','Selamat Datang Kembali')} data-testid="cc-welcome-back">
+ <div className="flex items-center gap-3"><History size={21} className="text-[#236e64] shrink-0"/><div className="flex-1"><h2 className="font-semibold">{T('Welcome Back','Selamat Datang Kembali')}</h2><p className="text-xs text-slate-500">{T('Since your last visit','Sejak kunjungan terakhir')} · {T('Last-visit baseline unavailable','Data kunjungan terakhir belum tersedia')}</p></div></div>
+ <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+ {[
+  ['New Issues','Isu Baru','Newly eligible reviewed source cases require verified visit history.','Kasus sumber baru yang memenuhi syarat memerlukan riwayat kunjungan terverifikasi.'],
+  ['Important Updates','Pembaruan Penting','Decision revisions require verified visit history and a defined change comparison.','Revisi keputusan memerlukan riwayat kunjungan terverifikasi dan perbandingan perubahan yang jelas.'],
+  ['Follow-up Due','Tindak Lanjut Jatuh Tempo','Due dates and assignments require Action Desk integration in D2.5–D2.6.','Tenggat dan penugasan memerlukan integrasi Meja Tindakan pada D2.5–D2.6.'],
+  ['New Narratives','Narasi Baru','Narrative changes require verified visit history and comparable narrative data.','Perubahan narasi memerlukan riwayat kunjungan terverifikasi dan data narasi yang dapat dibandingkan.']
+ ].map(([en,id,descriptionEn,descriptionId])=><button key={en} type="button" onClick={()=>detail(T(en,id),T(descriptionEn,descriptionId))} className="rounded-lg border border-slate-200 p-3 text-left hover:border-[#b3c9c4]"><strong className="block text-2xl text-slate-700">—</strong><span className="text-xs font-medium">{T(en,id)}</span></button>)}
+ </div>
+ <button type="button" aria-expanded={welcomeOpen} aria-controls="cc-welcome-details" onClick={()=>setWelcomeOpen(v=>!v)} className="flex items-center justify-between w-full text-left text-sm font-semibold text-[#236e64] border-t pt-3"><span>{T('What You Missed — Details','Rincian yang Terlewat')}</span><ChevronDown size={16} className={welcomeOpen?'rotate-180':''}/></button>
+ {welcomeOpen&&<div id="cc-welcome-details" className="rounded-md bg-slate-50 p-3 text-xs text-slate-600 space-y-2"><p>{T('Last-visit changes cannot be calculated without verified account-specific visit history. Current findings are not last-visit differences.','Perubahan sejak kunjungan terakhir tidak dapat dihitung tanpa riwayat kunjungan akun yang terverifikasi. Temuan saat ini bukan perubahan sejak kunjungan terakhir.')}</p><p>{T('Follow-up due and narrative updates will be available only when their respective data sources are integrated.','Tindak lanjut jatuh tempo dan pembaruan narasi hanya tersedia setelah sumber data masing-masing terintegrasi.')}</p><Link to="/inbox" className="font-semibold text-[#236e64]">{T('Open Intelligence Inbox','Buka Kotak Masuk Intelijen')} →</Link></div>}
+ </section>
  <div role="group" aria-label={T('Intelligence perspective','Perspektif intelijen')} className="grid grid-cols-2 rounded-lg border bg-[#f5f1f2] p-1 gap-1">
  {['operations','reputation'].map(v=><button key={v} type="button" aria-pressed={view===v} onClick={()=>switchView(v)} className={'rounded-md py-2.5 text-sm font-semibold '+(view===v?'bg-[#801b24] text-white':'text-slate-600')}>{v==='operations'?T('Electoral Operations','Operasi Pemilu'):T('BAWASLU Reputation','Reputasi BAWASLU')}</button>)}
  </div>

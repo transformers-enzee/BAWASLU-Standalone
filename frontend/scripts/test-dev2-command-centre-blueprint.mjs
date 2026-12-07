@@ -10,4 +10,9 @@ assert.ok(ui.includes('Data integration pending')&&ui.includes('No operational f
 assert.ok(!/base44|fetch\(|DEMO-0/.test(ui),'Interface must not query legacy data or display synthetic cases');
 assert.ok(ui.includes('aria-expanded')&&ui.includes('role="dialog"'));
 assert.ok(ui.includes("setExpanded({});setDrawer(null)"));
+for(const label of ['Welcome Back','New Issues','Important Updates','Follow-up Due','New Narratives','What You Missed — Details','Last-visit baseline unavailable'])assert.ok(ui.includes(label),label);
+assert.ok(ui.includes('[welcomeOpen,setWelcomeOpen]=useState(false)'));
+assert.ok(ui.indexOf('data-testid="cc-welcome-back"')<ui.indexOf("aria-label={T('Intelligence perspective'"));
+assert.ok(ui.includes('Current findings are not last-visit differences.'));
+assert.ok(!/localStorage|sessionStorage/.test(ui),'No fabricated account visit history');
 console.log('PASS DEV2 Command Centre interface wiring and data isolation');

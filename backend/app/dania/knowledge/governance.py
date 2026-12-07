@@ -74,11 +74,16 @@ def owner_access(args):
     # account's jurisdiction changes. Legacy review mode is unchanged.
     return OWNER if args.get("private_mode") else GEO+" AND "+OWNER
 
-def assigned_access(args):
+def assigned_access(args,kind=None):
     # Fail closed before the optional app-owned schema exists. Reviewer
     # authority is deliberately not an ordinary reading/AI access grant.
     if not args.get("private_mode") or not args.get("assignment_schema_ready"):
         return "FALSE"
+    if kind not in (None,"USER","REGION","DEPARTMENT","ALL_USERS"):
+        raise ValueError("Invalid internal audience kind")
+    if kind=="DEPARTMENT" and not args.get("department_schema_ready"):
+        return "FALSE"
+    kind_clause="" if kind is None else " AND da.audience_kind='"+kind+"'"
     department_clause=""
     if args.get("department_schema_ready"):
         department_clause=""" OR (da.audience_kind='DEPARTMENT' AND EXISTS (
@@ -87,7 +92,7 @@ def assigned_access(args):
           WHERE dm.department_id=da.department_id AND dm.user_id=:uid AND dm.revoked_at IS NULL))"""
     return "(" + current(args) + """ AND EXISTS (
       SELECT 1 FROM public.dania_knowledge_assignments da
-      WHERE da.version_id=v.id AND da.revoked_at IS NULL AND (
+      WHERE da.version_id=v.id AND da.revoked_at IS NULL"""+kind_clause+""" AND (
         (da.audience_kind='USER' AND da.recipient_user_id=:uid)
         OR (da.audience_kind='REGION' AND NOT :nation AND :pc<>'' AND da.region_province_code=:pc
           AND (da.region_regency_code='' OR (:rc<>'' AND da.region_regency_code=:rc)))

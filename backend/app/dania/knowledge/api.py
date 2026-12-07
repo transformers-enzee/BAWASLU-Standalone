@@ -125,14 +125,31 @@ def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
     p=grant(db,user);ensure_schema(db)
     args=params(user,p,db);args.update({"q":q.strip(),"offset":offset})
     audience_filter={"all":"TRUE","mine":governance.OWNER,"assigned":"(NOT "+governance.OWNER+" AND "+governance.assigned_access(args)+")"}[view]
-    rows=db.execute(text("SELECT "+metadata(args)+JOIN+" WHERE "+governance.ordinary_visible(args)+" AND "+audience_filter+
+    # Explain only the current caller's effective access paths. Never return
+    # other recipients, grant reasons, or unrelated audience membership.
+    path_columns=", ".join("("+governance.assigned_access(args,kind)+") AS access_"+kind.lower()
+      for kind in ("USER","REGION","DEPARTMENT","ALL_USERS"))
+    rows=db.execute(text("SELECT "+metadata(args)+", ("+governance.current(args)+") AS ai_version_ready, "+path_columns+JOIN+" WHERE "+governance.ordinary_visible(args)+" AND "+audience_filter+
        """ AND (:q='' OR strpos(lower(d.title),lower(:q))>0 OR strpos(lower(d.issuer),lower(:q))>0
        OR strpos(lower(d.document_number),lower(:q))>0 OR strpos(lower(v.filename),lower(:q))>0 OR EXISTS
        (SELECT 1 FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id
         AND to_tsvector('simple',c.text_content) @@ plainto_tsquery('simple',:q)))
        ORDER BY d.created_at DESC,d.id,v.created_at DESC,v.id LIMIT 51 OFFSET :offset"""),args).mappings().all()
     backend=storage.configured_backend()
-    return private_json({"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50,
+    assistant_ready=orchestrator.enabled() and orchestrator.processing_allowed()
+    documents_out=[]
+    for row in rows[:50]:
+        item=dict(row)
+        paths=["OWNER"] if item["is_owner"] else []
+        for kind in ("USER","REGION","DEPARTMENT","ALL_USERS"):
+            if item.pop("access_"+kind.lower()):paths.append(kind)
+        item["access_paths"]=paths
+        item["can_ask_dania"]=bool(assistant_ready and item.pop("ai_version_ready") and
+            (paths or not args["private_mode"]))
+        # The raw readiness flag is not part of the public response.
+        item.pop("ai_version_ready",None)
+        documents_out.append(item)
+    return private_json({"documents":documents_out,"has_more":len(rows)>50,
             "assignment_schema_ready":args["assignment_schema_ready"],
             "can_upload":can_upload(p) and bool(backend) ,"upload_scope":own_scope(p)[0] if can_upload(p) else None,
             "storage_enabled":bool(backend),"storage_backend":backend,

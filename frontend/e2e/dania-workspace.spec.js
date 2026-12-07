@@ -277,3 +277,36 @@ test('private document answer is displayed inside normal DANIA chat without a se
  await expect(page.getByTestId('dania-share-chat')).toBeDisabled();
  expect(requests[0].question).toBe('Summarize synthetic.pdf');
 });
+
+test('Ask DANIA hands off an authorized exact version without submitting or losing chat history',async({page})=>{
+ const requests=[];await page.setViewportSize({width:1440,height:900});await mock(page,requests);
+ await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
+ const version='12345678-1234-1234-1234-123456789abc';
+ await page.route('**/api/dania-knowledge/documents*',route=>route.fulfill({json:{documents:[
+  {id:'d1',version_id:version,title:'Assigned policy',filename:'policy.pdf',review_status:'APPROVED',ai_processing_allowed:true,can_ask_dania:true,is_owner:false,owner_user_id:2,access_paths:['REGION','DEPARTMENT']},
+  {id:'d2',version_id:'22345678-1234-1234-1234-123456789abc',title:'Pending policy',filename:'pending.pdf',review_status:'PENDING_REVIEW',ai_processing_allowed:false,can_ask_dania:false,is_owner:true,access_paths:['OWNER']}
+ ],assistant_ready:true,private_mode:true,reviewer_workflow:true,has_more:false}}));
+ await page.goto(fixture+'?knowledge=1');
+ await page.getByRole('button',{name:'Open saved chat First research'}).click();
+ await expect(page.getByTestId('dania-answer')).toContainText('Preventive measures answer');
+ const chat=page.getByRole('tab',{name:'GENERAL ASSISTANT (WORLDWIDE)',exact:true}),knowledge=page.getByRole('tab',{name:'KNOWLEDGE DEPOSITORY',exact:true});
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Keep this draft');
+ await knowledge.click();
+ await expect(page.getByText('Access via: Regional assignment · Department assignment')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Ask DANIA about Pending policy'})).toBeDisabled();
+ page.once('dialog',dialog=>dialog.dismiss());
+ await page.getByRole('button',{name:'Ask DANIA about Assigned policy'}).click();
+ await expect(knowledge).toHaveAttribute('aria-selected','true');
+ await chat.click();await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue('Keep this draft');
+ await knowledge.click();page.once('dialog',dialog=>dialog.accept());
+ await page.getByRole('button',{name:'Ask DANIA about Assigned policy'}).click();
+ await expect(chat).toHaveAttribute('aria-selected','true');
+ await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue('Based on document version ID '+version+', please explain the main requirements.');
+ await expect(page.getByTestId('dania-answer')).toContainText('Preventive measures answer');
+ expect(requests.length).toBe(0);
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await expect.poll(()=>requests.length).toBe(1);
+ expect(requests[0].question).toContain(version);
+ expect(requests[0].referenceTurnId).toBeNull();
+ expect(requests[0].conversationId).toBe('first-conversation');
+});

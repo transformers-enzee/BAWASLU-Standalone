@@ -782,6 +782,12 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert created.status_code==201,created.text
     aid=created.json()["id"]
     assert visible_to("east") and downloadable("east")==200 and not visible_to("westreader")
+    def access_metadata(who,version=vid):
+        return next((r for r in client.get(base+"/documents",headers=auth(who)).json()["documents"] if r["version_id"]==version),None)
+    assert access_metadata("east")["access_paths"]==["USER"]
+    assert access_metadata("west")["access_paths"]==["OWNER"]
+    assert access_metadata("east")["can_ask_dania"] is True
+    assert access_metadata("westreader") is None
     assert client.post(assignment_url,headers=reviewer_auth,json=payload).status_code==409
     assert client.get(assignment_url,headers=reviewer_auth).status_code==200
     assert client.post(assignment_url+"/"+aid+"/revoke",headers=auth("east"),json={"reason":"Synthetic"}).status_code==403
@@ -792,9 +798,12 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     regional_api=client.post(assignment_url,headers=reviewer_auth,json={"audience_kind":"REGION","region_province_code":"32","reason":"Synthetic province"})
     assert regional_api.status_code==201,regional_api.text
     assert visible_to("westreader") and not visible_to("east")
+    assert access_metadata("westreader")["access_paths"]==["REGION"]
     all_api=client.post(assignment_url,headers=reviewer_auth,json={"audience_kind":"ALL_USERS","confirm_all":True,"reason":"Synthetic national"})
     assert all_api.status_code==201,all_api.text
     assert visible_to("east") and visible_to("viewer")
+    assert access_metadata("westreader")["access_paths"]==["REGION","ALL_USERS"]
+    assert access_metadata("east")["access_paths"]==["ALL_USERS"]
     for grant_record in (all_api,regional_api):
         assert client.post(assignment_url+"/"+grant_record.json()["id"]+"/revoke",headers=reviewer_auth,json={"reason":"Synthetic revoke"}).status_code==200
     assert visible_to("west") and not visible_to("east") and not visible_to("westreader") and not visible_to("viewer")
@@ -808,6 +817,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert rejected.status_code==200,rejected.text
     assert rejected.json()["review_status"]=="REJECTED" and not rejected.json()["ai_processing_allowed"]
     assert visible_to("west",linked["version_id"]) and not visible_to("viewer",linked["version_id"])
+    assert access_metadata("west",linked["version_id"])["can_ask_dania"] is False
     assert client.post(reject_url,headers=reviewer_auth,json={"reason":"Synthetic"}).status_code==409
     assert client.post(base+"/reviewer/documents/"+vid+"/reject",headers=reviewer_auth,json={"reason":"Synthetic"}).status_code==409
 
@@ -852,6 +862,10 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert department_grant.status_code==201,department_grant.text
     daid=department_grant.json()["id"]
     assert visible_to("east") and downloadable("east")==200 and not visible_to("viewer")
+    assert access_metadata("east")["access_paths"]==["DEPARTMENT"]
+    exact=normal_chat("east","Based on document version ID "+vid+", summarize the requirements.")
+    assert exact.status_code==200,exact.text
+    assert {s["version_id"] for s in exact.json()["private_knowledge"]["sources"]}=={vid}
     def library_ids(who,view):
         response=client.get(base+"/documents",headers=auth(who),params={"view":view})
         assert response.status_code==200,response.text
@@ -863,6 +877,8 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert ask("east","summarize",version_ids=[vid]).status_code==200
     assert client.post(membership_url+"/"+mid+"/revoke",headers=admin,json={"reason":"Synthetic transfer"}).status_code==200
     assert not visible_to("east") and downloadable("east")==404 and ask("east","summarize",version_ids=[vid]).status_code==403
+    assert access_metadata("east") is None
+    assert not normal_chat("east","Based on document version ID "+vid+", summarize the requirements.").json()["private_knowledge"]["sources"]
     assert not normal_chat("east","Summarize reviewer-west.pdf").json()["private_knowledge"]["sources"]
     hist=client.get(membership_url,headers=admin).json()["memberships"]
     assert hist[0]["revoked_at"] and hist[0]["revoke_reason"]=="Synthetic transfer"

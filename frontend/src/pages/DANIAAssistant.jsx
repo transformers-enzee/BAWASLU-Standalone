@@ -353,7 +353,7 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
  </article>;
 }
 
-export default function DANIAAssistant({workspace='OPERATIONAL'}){
+export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffRef}){
  const {access}=useOutletContext()||{};
  const leader=['National Administrator','National Leadership','Provincial Administrator'].includes(access?.role);
  const [conversationId,setConversationId]=useState(makeId);
@@ -396,6 +396,21 @@ export default function DANIAAssistant({workspace='OPERATIONAL'}){
  const latestAnswer=[...messages].reverse().find(m=>m.role==='assistant')?.data;
  const hasPrivate=messages.some(m=>m.data?.private_knowledge);
  useEffect(()=>{if(previousToken.current!==sessionToken){previousToken.current=sessionToken;setMessages([]);setQuestion('');setCurrentSavedId(null);setSaveStatus('');const next=makeId();activeConversation.current=next;setConversationId(next)}},[sessionToken]);
+ // The explicit reference stays in editable question text, not a persistent
+ // hidden document selection. Backend recognition and permissions remain authoritative.
+ useEffect(()=>{
+  if(!documentHandoffRef)return;
+  documentHandoffRef.current=doc=>{
+   if(busy||processing||openingChat||shareToken||(localStorage.getItem('bawaslu_access_token')||'')!==sessionToken)return false;
+   if(doc?.can_ask_dania!==true||!(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(doc.version_id||'')))return false;
+   if(question.trim()&&!window.confirm('Replace the unsent question with a reference to the selected document?'))return false;
+   setQuestion('Based on document version ID '+doc.version_id+', please explain the main requirements.');
+   setRefTurn(null);setEditedRefDraft('');setError('');
+   requestAnimationFrame(()=>composerInput.current?.focus());
+   return true;
+  };
+  return()=>{documentHandoffRef.current=null};
+ },[documentHandoffRef,busy,processing,openingChat,shareToken,sessionToken,question]);
  const activeTitle=savedChats.find(c=>c.id===currentSavedId)?.title||latestAnswer?.answer?.title||'New conversation';
  const suggestions=latestAnswer?.conversation_id===conversationId&&Array.isArray(latestAnswer.answer?.follow_up_suggestions)?latestAnswer.answer.follow_up_suggestions.filter(q=>typeof q==='string'&&q.trim()).slice(0,4):[];
  const missingAttachment=!!latestAnswer?.research_trail?.sources?.some(s=>String(s.type||'').startsWith('ATTACHMENT_'))&&!!reopenNote;

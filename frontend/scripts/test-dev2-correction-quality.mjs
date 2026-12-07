@@ -122,7 +122,7 @@ assert.ok(!inbox.includes('async function checkPilotReadiness'), 'Pilot readines
 assert.ok(inbox.includes("const realQaSelected="), 'Existing controlled QA campaign handling must remain intact');
 
 assert.ok(inbox.includes('data-testid="gate1-officer-audit-history"'), 'Authorized officers must have a case audit history panel');
-assert.ok(inbox.includes("detail&&!detail.qa_audit_only"), 'Officer audit history must not dereference case detail before it has loaded');
+assert.ok(inbox.includes('{detail&&<section className="intel-card p-4 space-y-3" data-testid="gate1-officer-audit-history">'), 'Unified audit history must render for both QA and operational case details');
 assert.ok(inbox.includes('base44.inboxHumanReview.caseAuditEvents(campaignId,detail.result_id,auditPage)'), 'Officer audit history must use the scoped paginated audit endpoint');
 assert.ok(inbox.includes("item.event_kind==='decision_revision'")&&inbox.includes('item.previous_decision'), 'Officer decision revisions must compare previous values');
 assert.ok(inbox.includes('data-testid="gate1-officer-audit-event"'), 'Audit history must render readable timeline events');
@@ -228,3 +228,6 @@ assert.ok(inbox.includes('gate1-audit-pagination')&&inbox.includes('setAuditPage
 
 assert.ok(inbox.includes('compare(previousValue,updatedValue,correctionField)'), 'Information changes must pass both values to the readable comparison');
 assert.ok(inbox.includes('compare(previous[key],payload[key],key)'), 'Decision revisions must pass both values to the readable comparison');
+
+assert.ok(inbox.includes('showLegacyAudit={false}')&&values.includes('{showLegacyAudit&&<details'), 'Unified Human Review must suppress duplicate legacy history');
+assert.ok(inbox.includes('gate1-grouped-audit-fields')&&inbox.includes('compare(x.previous,x.value,x.field)')&&inbox.includes('x.field_reason'), 'Grouped QA corrections must retain field comparisons and officer notes in unified history');

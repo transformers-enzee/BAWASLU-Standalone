@@ -981,7 +981,7 @@ export default function InboxHumanReview(){
             {(!detail.can_review_information||!detail.can_correct_relevance)&&<p className="text-xs text-amber-800">{T('This record is currently read-only for your account or QA configuration.','Catatan ini sedang hanya-baca untuk akun atau konfigurasi QA Anda.')}</p>}
           </>}
         </section>}
-        {detail&&!detail.qa_audit_only&&<section className="intel-card p-4 space-y-3" data-testid="gate1-officer-audit-history">
+        {detail&&<section className="intel-card p-4 space-y-3" data-testid="gate1-officer-audit-history">
             <div className="flex items-center justify-between gap-3">
               <div><h3 className="text-sm font-bold text-slate-900">{T('Value Changes & Audit History','Perubahan Nilai & Riwayat Audit')}</h3>
                 <p className="mt-1 text-xs text-slate-500">{T('Review previous officer decisions and recorded changes to this case. Original AI and source information remain preserved.','Lihat keputusan petugas sebelumnya dan perubahan yang tercatat pada kasus ini. Data AI dan sumber asli tetap dipertahankan.')}</p>
@@ -1004,6 +1004,7 @@ export default function InboxHumanReview(){
                   const previous=item.previous_decision||{};
                   const fields=[['election_relevance',T('Election Relevance','Relevansi Pemilu')],['violation_assessment',T('Violation Assessment','Penilaian Pelanggaran')],['correction_basis',T('Correction Basis','Dasar Koreksi')],['additional_information',T('Additional Information','Informasi Tambahan')],['relevance_rationale',T('Relevance rationale','Alasan relevansi')],['violation_rationale',T('Violation rationale','Alasan pelanggaran')]];
                   const changes=fields.filter(([key])=>isRevision?(previous[key]??'')!==(payload[key]??''):Boolean(payload[key]));
+                  const groupedFields=Array.isArray(item.fields)?item.fields.filter(x=>x&&typeof x.field==='string'):[];
                   const correctionField=payload.field_name||payload.field||item.action||'';
                   const previousValue=payload.old_effective_value??payload.previous_value??payload.old_value;
                   const updatedValue=payload.new_effective_value??payload.value??payload.new_value;
@@ -1018,7 +1019,14 @@ export default function InboxHumanReview(){
                     </div>
                     <p className="text-[10px] text-slate-500">#{item.revision} · {item.occurred_at?new Date(item.occurred_at).toLocaleString(language==='id'?'id-ID':'en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Jakarta'})+' WIB':'—'}</p>
                     <p className="text-[11px] text-slate-500">{T('Officer','Petugas')}: {actor}</p>
-                    {isDecision?<div className="space-y-2">{changes.map(([key,label])=><div key={key}><p className="text-xs font-semibold text-slate-700">{label}</p>{isRevision?compare(previous[key],payload[key],key):<p className="text-xs break-words">{formatCaseAuditValue(payload[key],key,language)}</p>}</div>)}{isRevision&&!changes.length&&<p className="text-xs text-slate-500">{T('Decision revalidated; no decision values changed.','Keputusan divalidasi ulang; nilai keputusan tidak berubah.')}</p>}</div>:<div className="space-y-2">
+                    {isDecision?<div className="space-y-2">{changes.map(([key,label])=><div key={key}><p className="text-xs font-semibold text-slate-700">{label}</p>{isRevision?compare(previous[key],payload[key],key):<p className="text-xs break-words">{formatCaseAuditValue(payload[key],key,language)}</p>}</div>)}{isRevision&&!changes.length&&<p className="text-xs text-slate-500">{T('Decision revalidated; no decision values changed.','Keputusan divalidasi ulang; nilai keputusan tidak berubah.')}</p>}</div>:groupedFields.length?<div className="space-y-3" data-testid="gate1-grouped-audit-fields">{groupedFields.map((x,i)=><div key={x.field+'-'+i} className="space-y-1">
+                      <p className="text-xs font-semibold">{x.field.replaceAll('_',' ')}</p>
+                      {compare(x.previous,x.value,x.field)}
+                      {x.correction_basis&&<p className="text-xs text-slate-600">{T('Correction basis','Dasar koreksi')}: {formatCaseAuditValue(x.correction_basis,'',language)}</p>}
+                      {x.field_reason&&<p className="text-xs break-words">{T('Officer note','Catatan petugas')}: {x.field_reason}</p>}
+                      {x.verification&&<p className="text-xs text-slate-500">{T('Verification','Verifikasi')}: {formatCaseAuditValue(x.verification,'',language)}</p>}
+                      {originalLink(x.evidence_url)&&<a className="text-xs underline break-all" href={originalLink(x.evidence_url)} target="_blank" rel="noopener noreferrer">{T('Supporting reference','Referensi pendukung')}</a>}
+                    </div>)}</div>:<div className="space-y-2">
                       <p className="text-xs font-semibold">{correctionField.replaceAll('_',' ')}</p>
                       {(previousValue!==undefined||updatedValue!==undefined)?compare(previousValue,updatedValue,correctionField):<p className="text-xs text-slate-500">{T('Recorded audit action','Aktivitas audit tercatat')}: {item.action}</p>}
                     </div>}
@@ -1116,7 +1124,7 @@ export default function InboxHumanReview(){
           {!realQaSelected&&<Gate1OperationalRelevance campaignId={campaignId} detail={detail} onSaved={onWorkbenchSaved}/>}
           {realQaSelected&&detail.qa_audit_only?
             <Gate1OfficerValuesV1880 campaignId={campaignId} detail={detail}
-              onNext={nextReviewSource} onSaved={onWorkbenchSaved} onPendingChange={updatePendingCorrections}/>:
+              onNext={nextReviewSource} onSaved={onWorkbenchSaved} onPendingChange={updatePendingCorrections} showLegacyAudit={false}/>:
             <div className="intel-card p-3 space-y-3">
               <h3 className="font-semibold text-sm">{T('Intelligence Values','Nilai Intelijen')}</h3>
               {!(realQaSelected&&detail.qa_audit_only)&& (detail.can_review_information?<div className="border-t pt-3 space-y-3" data-testid="gate1-correction-workbench">

@@ -145,7 +145,7 @@ const formatGeo=(raw)=>{
 };
 
 
-export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNext,onPendingChange}){
+export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNext,onPendingChange,showLegacyAudit=true}){
   const {language}=useLanguage();
   const T=(en,id)=>language==='id'?id:en;
   const [view,setView]=useState(null);
@@ -808,7 +808,7 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
     {notice&&<p className="text-xs rounded bg-slate-50 border p-2" role="status">{notice}</p>}
     {!view?<p className="text-xs border rounded p-3" role="status">{error?T('Current values unavailable. Refresh to retry.','Nilai saat ini tidak tersedia. Muat ulang.'):T('Loading current values…','Memuat nilai…')}</p>:snapshotMismatch?<p role="alert" data-testid="gate1-snapshot-mismatch" className="text-xs border rounded p-3">{T('Review snapshot changed. Refresh the page before editing.','Cuplikan tinjauan berubah. Muat ulang halaman sebelum mengubah.')}</p>:<>
       {view.stale&&<p className="text-xs rounded border border-amber-200 bg-amber-50 p-2">{T('The source changed; refresh before editing.','Sumber berubah; muat ulang sebelum mengubah.')}</p>}
-      <details className="rounded-lg border border-slate-200 p-3" data-testid="gate1-variable-audit-history">
+      {showLegacyAudit&&<details className="rounded-lg border border-slate-200 p-3" data-testid="gate1-variable-audit-history">
         <summary className="cursor-pointer text-sm font-medium">{T('Value changes & audit history',
           'Perubahan nilai & riwayat audit')}</summary>
         <div className="pt-2 space-y-2 text-xs">
@@ -831,7 +831,7 @@ export default function Gate1OfficerValuesV1880({campaignId,detail,onSaved,onNex
           </div>)}
           {!(view.history||[]).length&&<p>{T('No field changes yet','Belum ada perubahan bidang')}</p>}
         </div>
-      </details>
+      </details>}
       {!canEditBase&&<p className="text-xs text-slate-600">{detail?.reason_if_not_actionable||
         T('Read-only review; field editing is not enabled for this record.','Tampilan hanya-baca; edit bidang tidak diaktifkan.')}</p>}
     </>}

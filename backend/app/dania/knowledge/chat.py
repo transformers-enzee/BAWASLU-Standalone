@@ -325,7 +325,7 @@ def pdf_public_query(q,rows,prior=None):
     return None
 
 # Only plausible backward or comparative references enter semantic routing.
-SEMANTIC_BACKWARD=re.compile(r"\b(?:these|those|such)\s+(?:criteria|requirements?|rules?|conditions?|categories|classifications?|steps?|procedures?|findings?|recommendations?)\b|\b(?:the|this|that)\s+(?:same|previous|above|aforementioned)\b|\b(?:this|that)\s+(?:requirement|rule|classification|procedure|finding|criterion|policy)\b|\b(?:in this case)\b|\b(?:ketentuan|kriteria|aturan|kategori|prosedur|temuan|persyaratan|langkah)\s+(?:tersebut|ini|itu|sebelumnya)\b",re.I)
+SEMANTIC_BACKWARD=re.compile(r"\b(?:these|those|such)\s+(?:criteria|requirements?|rules?|conditions?|categories|classifications?|steps?|procedures?|findings?|recommendations?|risks?|vulnerabilit(?:y|ies)|actions?|measures?|issues?)\b|\b(?:the|this|that)\s+(?:same|previous|above|aforementioned)\b|\b(?:this|that)\s+(?:requirement|rule|classification|procedure|finding|criterion|policy)\b|\b(?:in this case)\b|\b(?:ketentuan|kriteria|aturan|kategori|prosedur|temuan|persyaratan|langkah)\s+(?:tersebut|ini|itu|sebelumnya)\b",re.I)
 SEMANTIC_CONTRAST=re.compile(r"^(?:what makes|how (?:does|do|is|are)|what is the difference between|apa perbedaan|bagaimana perbedaan)\b.{1,220}\b(?:different from|differ from|different to|and|versus|vs\.?|dengan|dan)\b",re.I)
 SEMANTIC_PUBLIC=re.compile(r"\b(?:new topic|unrelated question|in general|generally speaking|public web|worldwide web|www|search online|topik baru|secara umum|internet)\b",re.I)
 CONTEXT_SCHEMA=orchestrator._obj({"decision":{"type":"string","enum":["CONTINUE","NEW_TOPIC","UNCERTAIN"]}})
@@ -520,7 +520,7 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
     for row in eligible:governance.audit(db,row["document_id"],row["version_id"],user.id,"AI_RETRIEVAL_COMPLETED",("OWNER_PRIVATE_DRAFT: " if personal_draft else "")+result["status"])
     db.commit()
     turn_id=secrets.token_hex(16)
-    if any(f["group"]=="DOCUMENTS" for f in result["findings"]) or (prior and result.get("document_gap")):
+    if any(f["group"]=="DOCUMENTS" for f in result["findings"]) or result.get("document_gap"):
         block_web=personal_draft or auto_web_blocked(q) or bool(prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior["question"])))
         topic=automatic or (automatic_public_query(sections["WEB"],[]) if sections else None)
         state.remember_private(user,conversation_id,grant,turn_id,ids[0],q,result["findings"],web_enrichment_blocked=block_web,web_topic=topic if topic in PUBLIC_TOPICS and not block_web else None,prior=prior)

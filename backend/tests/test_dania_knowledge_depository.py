@@ -566,7 +566,18 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         fallback=normal_chat("west",auto_q).json()["private_knowledge"]
         assert fallback["status"]=="PARTIAL" and {f["group"] for f in fallback["findings"]}=={"DOCUMENTS"}
     # Natural follow-ups use the same approved PDF and safe public topic, including after a verified document gap.
-    voting_q="Based on BAWASLU ONLINE MONITORING POLICY.pdf, what are the six potential vulnerabilities during voting and vote counting?"
+    voting_filename="SYNTHETIC VOTING VULNERABILITIES QA.pdf"
+    vulnerability_lines=["Synthetic vulnerability 1: Missing checklist.","Synthetic vulnerability 2: Incomplete records.",
+        "Synthetic vulnerability 3: Unclear reporting.","Synthetic vulnerability 4: Delayed escalation.",
+        "Synthetic vulnerability 5: Inconsistent documentation.","Synthetic vulnerability 6: Unverified summaries."]
+    voting_file=io.BytesIO();voting_pdf=canvas.Canvas(voting_file)
+    for index,line in enumerate(vulnerability_lines):voting_pdf.drawString(50,700-index*22,line)
+    voting_pdf.save()
+    voting_upload=client.post(base+"/upload",headers=auth("west"),files={"file":(voting_filename,voting_file.getvalue(),"application/pdf")})
+    assert voting_upload.status_code==201,voting_upload.text
+    voting_version=voting_upload.json()["version_id"]
+    assert approve("westreview",voting_version).json()["ai_processing_allowed"]
+    voting_q="Based on "+voting_filename+", what are the six potential vulnerabilities during voting and vote counting?"
     voting_topic=private_chat.VOTING_TOPIC_EN
     voting_events=[]
     def voting_web(q,*args):
@@ -576,9 +587,13 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     gap_question="What actions should be taken?"
     def voting_model(system,packet,schema,name,credentials):
         if name=="dania_unified_answer":
-            assert all(x["version_id"]==policy_version for x in packet["sources"])
+            assert all(x["version_id"]==voting_version for x in packet["sources"])
             if "Previous discussion" in packet["question"]:assert "six potential vulnerabilities" in packet["question"]
             if packet["question"].startswith(gap_question):return {"findings":[],"limitations":["The requested actions were not found in the retrieved passages."]}
+            if packet["question"]==voting_q:
+                src=packet["sources"][0]
+                assert all(line in src["excerpt"] for line in vulnerability_lines)
+                return {"findings":[{"group":"DOCUMENTS","text":line,"evidence":[{"id":src["id"],"quote":line}]} for line in vulnerability_lines],"limitations":[]}
         if name=="dania_unified_review":voting_events.append(("DOCUMENT_REVIEW",None))
         if name=="dania_mixed_section_answer":
             assert packet["source_group"]=="WEB" and packet["question"].startswith(voting_topic)
@@ -591,6 +606,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         m.setattr(orchestrator,"_call",voting_model)
         first=normal_chat("west",voting_q).json()
         assert first["private_knowledge"]["automatic_enrichment"]
+        assert [f["text"] for f in first["private_knowledge"]["findings"] if f["group"]=="DOCUMENTS"]==vulnerability_lines
         assert [e[0] for e in voting_events]==["DOCUMENT_REVIEW","WEB"]
         previous=first
         for question in ("How can Election Supervisors prevent these vulnerabilities?","Why?","Can you explain further?",gap_question,"Give me practical examples."):
@@ -599,12 +615,14 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
             previous=normal_chat("west",question).json()
             data=previous["private_knowledge"]
             assert data["context_continued"] and data["context_available"] and data["automatic_enrichment"]
-            assert {x["version_id"] for x in data["sources"] if x["group"]=="DOCUMENTS"}=={policy_version}
+            assert {x["version_id"] for x in data["sources"] if x["group"]=="DOCUMENTS"}=={voting_version}
             assert [e[0] for e in voting_events]==["DOCUMENT_REVIEW","WEB"]
             assert [x["group"] for x in data["findings"]]==(["WEB"] if question==gap_question else ["DOCUMENTS","WEB"])
             assert bool(data.get("document_gap"))==(question==gap_question)
             assert all(e["id"].startswith("D" if x["group"]=="DOCUMENTS" else "W") for x in data["findings"] for e in x["evidence"])
         assert voting_events[-1][1].endswith("practical examples for election observers")
+    # Keep the later shared integration fixture unaffected by the new test PDF.
+    assert review("westreview",voting_version,"WITHDRAW").status_code==200
     web_calls.clear();model_calls.clear()
     public_lines=["AI can classify content and detect potentially misleading information.","AI can detect emerging trends and prioritize content for review.","Human verification remains necessary before further action."]
     def mixed_web(q,*args):

@@ -245,13 +245,13 @@ def gate1_pilot_readiness(campaign_id:int,user:User=Depends(current_user),
 def review_queue(campaign_id:int, page_size:int=40, cursor:int|None=None,
                  category:str="all", review_status:str="all",
                  user:User=Depends(current_user), db:Session=Depends(get_db),
-                 focus:str="all"):
+                 focus:str="all", decision_status:str="all"):
     """Full ordinary-evidence Gate 1 queue; read-only, cursor-paginated, scoped."""
     _read_enabled()
     officer=_grant(db,user,"view_intelligence")
     _campaign(db,officer,campaign_id)
-    result = paginated_review_queue(db,officer,campaign_id,page_size,cursor,category,review_status,focus)
+    result = paginated_review_queue(db,officer,campaign_id,page_size,cursor,category,review_status,focus,decision_status)
     result["decision_status_counts"] = campaign_decision_status_counts(
-        db, officer, campaign_id, category=category, review_status=review_status
+        db, officer, campaign_id, category=category, review_status=review_status, focus=focus
     )
     return result

@@ -91,6 +91,7 @@ export default function InboxHumanReview(){
   const [queueSearch,setQueueSearch]=useState('');
   const [queueSort,setQueueSort]=useState('newest');
   const [decisionFilter,setDecisionFilter]=useState('all');
+  const queueRequestGeneration=useRef(0);
   const currentCampaign=useRef(initialCampaign);
   const currentSelectedId=useRef(initialSource);
   const currentCategory=useRef('all');
@@ -186,24 +187,26 @@ export default function InboxHumanReview(){
   useEffect(()=>{
     if(!campaignId){setSample(null);setNextCursor(null);setHasMore(false);return}
     let active=true;
-    setSample(null);setNextCursor(null);setHasMore(false);
+    const generation=++queueRequestGeneration.current;
+    setSample(previous=>previous&&String(previous.campaign_id)===String(campaignId)?{...previous,items:[]}:null);setNextCursor(null);setHasMore(false);
     setSampleLoading(true);setError('');
-    base44.inboxHumanReview.queue(campaignId,{category,reviewStatus,focus}).then(r=>{
-      if(!active)return;
+    base44.inboxHumanReview.queue(campaignId,{category,reviewStatus,focus,decisionStatus:decisionFilter}).then(r=>{
+      if(!active||generation!==queueRequestGeneration.current)return;
       setSample(r);setNextCursor(r.next_cursor||null);setHasMore(Boolean(r.has_more));
     }).catch(e=>{if(active){setSample(null);setError(e.message||'Review queue unavailable')}})
       .finally(()=>{if(active)setSampleLoading(false)});
     return ()=>{active=false};
-  },[campaignId,category,reviewStatus,focus,version]);
+  },[campaignId,category,reviewStatus,focus,version,decisionFilter]);
   async function loadMore(){
     if(!campaignId||!hasMore||!nextCursor||loadingMore||sampleLoading)return;
     setLoadingMore(true);setError('');
     try{
+      const generation=queueRequestGeneration.current;
       const cursor=nextCursor, activeCampaign=campaignId, activeCategory=category, activeStatus=reviewStatus, activeFocus=focus;
-      const r=await base44.inboxHumanReview.queue(activeCampaign,{category:activeCategory,reviewStatus:activeStatus,focus:activeFocus,cursor});
+      const r=await base44.inboxHumanReview.queue(activeCampaign,{category:activeCategory,reviewStatus:activeStatus,focus:activeFocus,cursor,decisionStatus:decisionFilter});
       // Navigation during an in-flight request must not append another campaign's records.
-      if(activeCampaign!==currentCampaign.current||activeCategory!==currentCategory.current||activeStatus!==currentReviewStatus.current||activeFocus!==currentFocus.current)return;
-      setSample(previous=>({...r,items:[...(previous?.items||[]),...(r.items||[])]}));
+      if(generation!==queueRequestGeneration.current||activeCampaign!==currentCampaign.current||activeCategory!==currentCategory.current||activeStatus!==currentReviewStatus.current||activeFocus!==currentFocus.current)return;
+      setSample(previous=>({...r,decision_status_counts:previous?.decision_status_counts||r.decision_status_counts,items:[...(previous?.items||[]),...(r.items||[])]}));
       setNextCursor(r.next_cursor||null);setHasMore(Boolean(r.has_more));
     }catch(e){setError(e.message||'Unable to load more sources')}
     finally{setLoadingMore(false)}
@@ -405,7 +408,7 @@ export default function InboxHumanReview(){
     reviewGeneration.current+=1;
     setError('');setTriageReason('');
     currentCampaign.current=String(id);currentSelectedId.current='';
-    setCampaignId(String(id));setSelectedId('');setDetail(null);setSourceModalOpen(false);setSourceMetadata(null);setSuccess('');setRationale('');setHistory(null);
+    queueRequestGeneration.current+=1;setSample(null);setDecisionFilter('all');setCampaignId(String(id));setSelectedId('');setDetail(null);setSourceModalOpen(false);setSourceMetadata(null);setSuccess('');setRationale('');setHistory(null);
     setPilotStatus(null);setPilotError('');setFeedbackQueue(null);setHandoff(null);setFeedback(null);
     const q=new URLSearchParams(window.location.search);
     q.set('gate1','1');q.set('campaign_id',String(id));q.delete('result_id');
@@ -545,6 +548,7 @@ export default function InboxHumanReview(){
   const statusCounts=loaded.reduce((acc,item)=>({...acc,[item.information_review_status||'NEEDS_REVIEW']:(acc[item.information_review_status||'NEEDS_REVIEW']||0)+1}),{});
   const selectedQueueItem=loaded.find(item=>String(item.result_id)===String(selectedId));
   const decisionStatusFor=item=>{
+    if(item?.decision_status)return item.decision_status;
     const hasDecision=Boolean(item?.officer_decision);
     if(hasDecision&&!item.officer_decision_current)return 'pending';
     const decision=item?.officer_decision_current?item.officer_decision:null;
@@ -568,26 +572,18 @@ export default function InboxHumanReview(){
     pending:{label:T('Pending','Tertunda'),tone:'bg-amber-100 text-amber-900'}
   };
   const decisionStatusOrder={unreviewed:0,completed_non_violation:1,completed_violation:2,completed_not_relevant:3,pending:4};
-  // Human Review statistics are scoped to the exact records currently loaded
-  // into this campaign's Review Queue, not every CampaignEvidence row.
-  const decisionStatusCounts=loaded.reduce((acc,item)=>{
-    const status=decisionStatusFor(item);
-    acc[status]=(acc[status]||0)+1;
-    acc.all=(acc.all||0)+1;
-    return acc;
-  },{});
-  // The queue request is reset whenever campaignId changes; once sample exists,
-  // loaded is the current campaign's Human Review page. Do not gate counts on
-  // an optional campaign_id echo in the response.
-  const decisionStatusCountsAreTotals=Boolean(sample);
-  const displayCount=value=>decisionStatusCountsAreTotals?Number(value||0):'—';
+  // Population totals are independent of the selected decision filter and cursor.
+  const decisionStatusCounts=String(sample?.campaign_id??'')===String(campaignId)&&sample?.decision_status_counts?.is_population_total
+    ?sample.decision_status_counts:{};
+  const decisionStatusCountsAreTotals=decisionStatusCounts.is_population_total===true;
+  const displayCount=value=>decisionStatusCountsAreTotals?Number(value??0):'—';
   const decisionStatusFilterOptions=[
-    ['all',T('All','Semua'),displayCount(decisionStatusCounts.all)],
-    ['unreviewed',T('Unreviewed','Belum Ditinjau'),displayCount(decisionStatusCounts.unreviewed)],
-    ['completed_non_violation',T('Completed — Non-Violation','Selesai — Bukan Pelanggaran'),displayCount(decisionStatusCounts.completed_non_violation)],
-    ['completed_violation',T('Completed — Violation','Selesai — Pelanggaran'),displayCount(decisionStatusCounts.completed_violation)],
-    ['completed_not_relevant',T('Completed — Not Relevant','Selesai — Tidak Relevan'),displayCount(decisionStatusCounts.completed_not_relevant)],
-    ['pending',T('Pending','Tertunda'),displayCount(decisionStatusCounts.pending)]
+    ['all',T('All','Semua')],
+    ['unreviewed',T('Unreviewed','Belum Ditinjau')],
+    ['completed_non_violation',T('Completed — Non-Violation','Selesai — Bukan Pelanggaran')],
+    ['completed_violation',T('Completed — Violation','Selesai — Pelanggaran')],
+    ['completed_not_relevant',T('Completed — Not Relevant','Selesai — Tidak Relevan')],
+    ['pending',T('Pending','Tertunda')]
   ];
   const queueItems=loaded.filter(item=>{
     if(decisionFilter!=='all'&&decisionStatusFor(item)!==decisionFilter)return false;
@@ -694,7 +690,7 @@ export default function InboxHumanReview(){
               <div className="text-lg font-bold tabular-nums text-amber-800">{displayCount(decisionStatusCounts.pending)}</div>
             </div>
           </div>
-          <div className="mt-1 text-[10px] text-slate-500">{decisionStatusCountsAreTotals?T('Campaign-wide totals','Total seluruh kampanye'):T('Loading campaign totals…','Memuat total kampanye…')}</div>
+          <div className="mt-1 text-[10px] text-slate-500">{decisionStatusCountsAreTotals?T('All Human Review cases','Seluruh kasus Human Review'):T('Loading campaign totals…','Memuat total kampanye…')}</div>
         </div>
       </div>
       {loading&&<p role="status" className="text-xs text-slate-500">{T('Loading authorized campaigns…','Memuat kampanye yang diizinkan…')}</p>}
@@ -711,10 +707,10 @@ export default function InboxHumanReview(){
           <h3 className="font-bold text-base">{T('Review Queue','Antrean Tinjauan')}</h3>
         </div>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label={T('Officer decision status filter','Filter status keputusan petugas')} data-testid="gate1-decision-status-filters">
-          {decisionStatusFilterOptions.map(([value,label,count])=>
-            <button key={value} type="button" aria-pressed={decisionFilter===value} onClick={()=>setDecisionFilter(value)}
+          {decisionStatusFilterOptions.map(([value,label])=>
+            <button key={value} type="button" aria-pressed={decisionFilter===value} onClick={()=>{if(value!==decisionFilter){queueRequestGeneration.current+=1;setDecisionFilter(value);}}}
               className={'rounded-md border px-2.5 py-1.5 text-[11px] font-semibold '+(decisionFilter===value?'border-[#801b24] bg-[#fff4f2] text-[#801b24]':'border-slate-200 bg-white text-slate-600')}>
-              {label} <span className="opacity-70">({count})</span>
+              {label} <span data-i18n-exempt="" data-testid={'gate1-count-'+value} className="opacity-70">{'('+displayCount(decisionStatusCounts[value])+')'}</span>
             </button>)}
         </div>
         <div className="flex items-center gap-2">
@@ -759,7 +755,7 @@ export default function InboxHumanReview(){
           {sample?.scan_limited&&<p className="text-xs text-amber-800">{T('Search continues on the next request; results are not complete yet.','Pencarian berlanjut pada permintaan berikutnya; hasil belum lengkap.')}</p>}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-          <span className="text-[10px] text-slate-500">{T('Showing','Menampilkan')} {queueItems.length} {T('of','dari')} {loaded.length} {T('loaded records','catatan yang dimuat')}</span>
+          <span className="text-[10px] text-slate-500">{T('Showing','Menampilkan')} {queueItems.length} {T('of','dari')} {displayCount(decisionStatusCounts[decisionFilter])} {T('cases','kasus')}</span>
           {hasMore&&<button data-testid="gate1-load-more" type="button" className="intel-ghost text-xs"
             disabled={loadingMore||sampleLoading} onClick={loadMore}>
             {loadingMore?T('Loading more…','Memuat lagi…'):T('Load more','Muat lainnya')}

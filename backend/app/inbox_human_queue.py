@@ -189,7 +189,22 @@ def _officer_decision_status(entry):
     return "pending"
 
 
-def campaign_decision_status_counts(db, officer, campaign_id, category="all", review_status="all"):
+def _queue_eligible(entry, category, review_status, focus):
+    return (
+        entry is not None
+        and (category == "all" or entry["action"] in CATEGORY_ACTIONS[category])
+        and review_status_matches(entry, review_status)
+        and (focus == "all" or entry.get("requires_human_attention", False))
+    )
+
+
+DECISION_FILTERS = frozenset({
+    "all", "unreviewed", "completed_non_violation", "completed_violation",
+    "completed_not_relevant", "pending",
+})
+
+
+def campaign_decision_status_counts(db, officer, campaign_id, category="all", review_status="all", focus="all"):
     """Count all authorized ordinary campaign evidence, independent of UI pagination."""
     if category not in CATEGORIES:
         raise HTTPException(422, "Unsupported review category")
@@ -219,11 +234,7 @@ def campaign_decision_status_counts(db, officer, campaign_id, category="all", re
                 continue
             seen_result_ids.add(result_id)
             entry = classified.get(result_id)
-            if entry is None:
-                continue
-            if category != "all" and entry["action"] not in CATEGORY_ACTIONS[category]:
-                continue
-            if not review_status_matches(entry, review_status):
+            if not _queue_eligible(entry, category, review_status, focus):
                 continue
             counts[_officer_decision_status(entry)] += 1
             counts["all"] += 1
@@ -242,7 +253,7 @@ def campaign_decision_status_counts(db, officer, campaign_id, category="all", re
 
 
 def paginated_review_queue(db, officer, campaign_id, page_size=DEFAULT_PAGE_SIZE,
-                           cursor=None, category="all", review_status="all", focus="all"):
+                           cursor=None, category="all", review_status="all", focus="all", decision_status="all"):
     """Keyset pagination through ALL ordinary campaign links, not latest 120.
 
     Processing is capped per HTTP request for safety; a continuation cursor
@@ -256,6 +267,8 @@ def paginated_review_queue(db, officer, campaign_id, page_size=DEFAULT_PAGE_SIZE
         raise HTTPException(422, "Unsupported information QA status")
     if focus not in ("all", "attention"):
         raise HTTPException(422, "Unsupported review focus")
+    if decision_status not in DECISION_FILTERS:
+        raise HTTPException(422, "Unsupported officer decision status")
     if not isinstance(page_size, int) or not 1 <= page_size <= MAX_PAGE_SIZE:
         raise HTTPException(422, "page_size must be between 1 and 100")
     if cursor is not None and (not isinstance(cursor, int) or cursor <= 0):
@@ -281,15 +294,12 @@ def paginated_review_queue(db, officer, campaign_id, page_size=DEFAULT_PAGE_SIZE
         for link in links:
             position = link.id  # advance only over examined links, never whole batch
             entry = labels.get(link.result_id)
-            if entry is None:
+            if not _queue_eligible(entry, category, review_status, focus):
                 continue
-            if category != "all" and entry["action"] not in CATEGORY_ACTIONS[category]:
+            status = _officer_decision_status(entry)
+            if decision_status != "all" and status != decision_status:
                 continue
-            if not review_status_matches(entry, review_status):
-                continue
-            if focus == "attention" and not entry.get("requires_human_attention", False):
-                continue
-            selected.append(entry)
+            selected.append({**entry, "decision_status": status})
             if len(selected) >= page_size:
                 break
         if len(selected) >= page_size:
@@ -313,6 +323,7 @@ def paginated_review_queue(db, officer, campaign_id, page_size=DEFAULT_PAGE_SIZE
         "campaign_id": str(campaign_id),
         "queue_name": "NEEDS_ATTENTION" if focus == "attention" else "ALL_INFORMATION",
         "filter_focus": focus,
+        "filter_decision_status": decision_status,
         "attention_is_not_review_status": True,
         "items": selected,
         "page_count": len(selected),

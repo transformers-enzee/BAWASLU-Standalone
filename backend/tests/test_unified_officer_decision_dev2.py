@@ -61,6 +61,15 @@ class UnifiedOfficerDecisionValidationTests(unittest.TestCase):
         self.assertIn("if result_id in seen_result_ids:", source)
         self.assertIn("seen_result_ids.add(result_id)", source)
 
+    def test_queue_population_eligibility_shared_by_filter_and_counts(self):
+        from app.inbox_human_queue import _queue_eligible
+        with patch("app.inbox_human_queue.review_status_matches", return_value=True):
+            self.assertFalse(_queue_eligible(None, "all", "all", "all"))
+            entry = {"action": "CHECK_RELEVANT_EVIDENCE", "requires_human_attention": False}
+            self.assertTrue(_queue_eligible(entry, "all", "all", "all"))
+            self.assertFalse(_queue_eligible(entry, "excluded", "all", "all"))
+            self.assertFalse(_queue_eligible(entry, "all", "all", "attention"))
+
     def test_campaign_count_status_mapping_covers_all_five_outcomes(self):
         def entry(decision=None, current=False, review_status="NEEDS_REVIEW"):
             return {

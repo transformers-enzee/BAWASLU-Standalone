@@ -24,6 +24,43 @@ async function request(url,options={}){
  if(!res.ok){const error=Error(typeof data.detail==='string'?data.detail:data.detail?.message||'Request failed ('+res.status+')');error.code=data.detail?.code;throw error;}
  return data;
 }
+// DANIA-only simple pipe tables, using the existing Markdown parser.
+// Convert only complete paragraph blocks with an explicit delimiter row.
+// Fenced code, malformed tables and ambiguous pipes remain ordinary Markdown.
+function daniaPipeTables(){
+ const parser=this;
+ const cells=line=>{
+  const value=line.trim();
+  if(!value.startsWith('|')||!value.endsWith('|')||value.includes('\\|')||value.includes('\x60'))return null;
+  return value.slice(1,-1).split('|').map(x=>x.trim());
+ };
+ const element=(tag,children,props={})=>({type:'daniaTableElement',data:{hName:tag,hProperties:props},children});
+ return (tree,file)=>{
+  const source=String(file.value||'');
+  function visit(parent){
+   if(!Array.isArray(parent.children))return;
+   parent.children=parent.children.map(node=>{
+    if(node.type!=='paragraph'){visit(node);return node}
+    const start=node.position?.start?.offset,end=node.position?.end?.offset;
+    if(!Number.isInteger(start)||!Number.isInteger(end))return node;
+    const lines=source.slice(start,end).split(/\r?\n/);
+    if(lines.length<3||lines.length>121)return node;
+    const rows=lines.map(cells);
+    if(rows.some(r=>!r)||rows[0].length<2||rows[0].length>10||rows.some(r=>r.length!==rows[0].length))return node;
+    if(!rows[1].every(c=>/^:?-{3,}:?$/.test(c)))return node;
+    const align=rows[1].map(c=>c.endsWith(':')?(c.startsWith(':')?'center':'right'):'left');
+    function inline(value){
+     if(!value)return [];
+     const parsed=parser.parse(value);
+     return parsed.children.length===1&&parsed.children[0].type==='paragraph'?parsed.children[0].children:[{type:'text',value}];
+    }
+    const row=(values,header)=>element('tr',values.map((value,i)=>element(header?'th':'td',inline(value),{align:align[i],...(header?{scope:'col'}:{})})));
+    return element('table',[element('thead',[row(rows[0],true)]),element('tbody',rows.slice(2).map(r=>row(r,false)))]);
+   });
+  }
+  visit(tree);
+ };
+}
 function Markdown({value,trail}){
  const rows=trail?.sources||[];
  const byId=new Map(rows.map(s=>[s.id,s]));
@@ -34,18 +71,20 @@ function Markdown({value,trail}){
   const label=String((s.title||s.id)+(s.published_at?' ('+String(s.published_at).slice(0,10)+')':'')).replace(/[\[\]]/g,'').slice(0,118);
   return '['+label+']('+dest+')';
  });
- return <div className="prose prose-sm max-w-none text-slate-900 prose-headings:text-[#173950]">
-  <ReactMarkdown components={{
+ return <div className="dania-rich-answer">
+  <ReactMarkdown remarkPlugins={[daniaPipeTables]} components={{
    a:({href,children})=>{
     const ok=urls.has(href)||(href?.startsWith('#dania-source-')&&byId.has(href.slice('#dania-source-'.length)));
     return ok?<a href={href} target={href.startsWith('#')?undefined:'_blank'}
-      rel={href.startsWith('#')?undefined:'noopener noreferrer'} className="break-all text-blue-800 underline">{children}</a>:<span>{children}</span>;
+      rel={href.startsWith('#')?undefined:'noopener noreferrer'} className="dania-citation">{children}</a>:<span>{children}</span>;
    },
-   h1:({children})=><h2 className="mt-4 text-lg font-bold">{children}</h2>,
-   h2:({children})=><h3 className="mt-3 text-base font-bold">{children}</h3>,
-   p:({children})=><p className="my-2 whitespace-pre-wrap leading-6">{children}</p>,
-   ul:({children})=><ul className="my-2 list-disc space-y-1 pl-5">{children}</ul>,
-   ol:({children})=><ol className="my-2 list-decimal space-y-1 pl-5">{children}</ol>,
+   h1:({children})=><h2>{children}</h2>,
+   h2:({children})=><h3>{children}</h3>,
+   h3:({children})=><h4>{children}</h4>,
+   ol:({children,start})=><ol start={start}>{children}</ol>,
+   table:({children})=><div className="dania-table-scroll" role="region" aria-label="Answer table" tabIndex={0}><table className="dania-answer-table">{children}</table></div>,
+   th:({children,align})=><th scope="col" style={{textAlign:align||'left'}}>{children}</th>,
+   td:({children,align})=><td style={{textAlign:align||'left'}}>{children}</td>,
   }}>{safe}</ReactMarkdown>
  </div>;
 }
@@ -139,11 +178,11 @@ function Response({item,conversationId,sourceMode,activeSourceMode,savedChatId,a
   <div data-testid="dania-answer" className="dania-answer-text"><Markdown value={variant?variant.text:a.body} trail={t}/></div>
   {!variant&&!!table.columns?.length&&<section className="space-y-2">
    <h3 className="text-sm font-bold">{table.title||'Structured comparison'}</h3>
-   <div className="overflow-x-auto rounded-lg border border-slate-200">
-    <table className="w-full text-left text-xs"><thead><tr className="bg-slate-100">
-     {table.columns.map((x,i)=><th key={i} className="p-2">{x}</th>)}</tr></thead>
-     <tbody>{(table.rows||[]).map((row,i)=><tr key={i} className="border-t border-slate-200">
-      {table.columns.map((_,j)=><td key={j} className="p-2 align-top"><Markdown value={row[j]||''} trail={t}/></td>)}</tr>)}</tbody>
+   <div className="dania-table-scroll" role="region" aria-label="Structured comparison table" tabIndex={0}>
+    <table className="dania-answer-table"><thead><tr>
+     {table.columns.map((x,i)=><th key={i} scope="col">{x}</th>)}</tr></thead>
+     <tbody>{(table.rows||[]).map((row,i)=><tr key={i}>
+      {table.columns.map((_,j)=><td key={j}><Markdown value={row[j]||''} trail={t}/></td>)}</tr>)}</tbody>
     </table>
    </div>
   </section>}
@@ -342,16 +381,17 @@ function SharedReadOnly({token}){
 function PrivateKnowledgeAnswer({item,onFollowUp}){
  const r=item.private_knowledge||{},mixed=r.mixed_sections===true,labels={WEB:mixed?'Part B — General Research':'World Wide Web',DOCUMENTS:mixed?'Part A — Information from Knowledge Depository':'Knowledge Depository',INTERNAL:'BAWASLU Internal Data',COMPARISON:'Cross-source comparison'};
  const id=s=>'dania-private-'+item.turn_id+'-'+s;
+ const citations=f=><span className="dania-evidence-links">{[...new Set((f.evidence||[]).map(e=>e.id))].filter(key=>(r.sources||[]).some(s=>s.id===key)).map(key=><a key={key} className="dania-citation" href={'#'+id(key)} onClick={()=>{const target=document.getElementById(id(key));if(target){target.open=true;const parent=target.parentElement;if(parent?.tagName==='DETAILS')parent.open=true;}}}>[{key}]</a>)}</span>;
  return <article data-testid="dania-private-answer" className="dania-response space-y-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
   <strong className="flex items-center gap-2 text-sm text-[#173950]"><Sparkles size={17}/> {mixed?'DANIA AI · Document + General Research':'DANIA AI · Document-based answering'}</strong>
   <p className="text-xs text-slate-600">{r.status==='COMPLETE'?'Evidence-grounded answer':r.status==='PARTIAL'?'Partial evidence-grounded answer':'No verified synthesis available'} · Private session only</p>
-  {['DOCUMENTS','WEB','INTERNAL','COMPARISON'].map(group=>{const findings=(r.findings||[]).filter(f=>f.group===group);return (findings.length>0||(mixed&&['DOCUMENTS','WEB'].includes(group)))&&<section key={group}><h3 className="font-bold text-[#173950]">{labels[group]}</h3>{!findings.length&&<p className="text-sm text-slate-600">No independently supported findings available for this section.</p>}{findings.map((f,i)=><div key={i} className="my-2 text-sm"><Markdown value={f.text}/><span>{[...new Set((f.evidence||[]).map(e=>e.id))].map(s=><a key={s} className="mr-2 text-blue-800 underline" href={'#'+id(s)}>[{s}]</a>)}</span></div>)}</section>})}
+  {['DOCUMENTS','WEB','INTERNAL','COMPARISON'].map(group=>{const findings=(r.findings||[]).filter(f=>f.group===group);return (findings.length>0||(mixed&&['DOCUMENTS','WEB'].includes(group)))&&<section key={group} className="dania-evidence-section"><h3 className="dania-evidence-heading">{labels[group]}</h3>{!findings.length&&<p className="text-sm text-slate-600">No independently supported findings available for this section.</p>}{findings.map((f,i)=><div key={i} className="dania-evidence-finding"><Markdown value={f.text}/>{citations(f)}</div>)}</section>})}
   {r.source_comparison&&<section aria-label="Source comparison" className="space-y-2 border-t border-slate-200 pt-3">
     <h3 className="font-semibold text-[#802536]">Source comparison</h3>
     {(r.source_comparison.comparisons||[]).map((f,i)=><div key={i} className="rounded-lg border border-slate-200 p-3 text-sm space-y-2">
      <p className={f.relation==='CONFLICT'?'font-semibold text-amber-900':'font-semibold text-[#802536]'}>{{CONFLICT:'Potential source conflict',AGREEMENT:'Corroborating information',ADDITIONAL_CONTEXT:'Additional context',DIFFERENT_SCOPE:'Different scope or applicability'}[f.relation]}</p>
      <Markdown value={f.text}/>
-     <div>{[...new Set((f.evidence||[]).map(e=>e.id))].map(s=><a key={s} className="mr-2 text-blue-800 underline" href={'#'+id(s)}>[{s}]</a>)}</div>
+     <div>{citations(f)}</div>
      <details className="text-xs"><summary>Supporting evidence</summary>{(f.evidence||[]).map((ev,j)=><blockquote key={j} className="my-2 border-l-2 border-slate-300 pl-2 whitespace-pre-wrap">[{ev.id}] {ev.quote}</blockquote>)}</details>
      {f.relation==='CONFLICT'&&<p className="text-xs text-amber-900">Confirm applicability with an authorized reviewer before relying on conflicting guidance.</p>}
     </div>)}

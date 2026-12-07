@@ -392,3 +392,44 @@ test('private follow-up suggestions use latest answer, prepare a scoped draft an
  await expect(panel.getByRole('button',{name:'What evidence is required for verification?',exact:true})).toBeVisible();
  await expect(suggestion).toHaveCount(0);
 });
+
+
+test('professional DANIA answer renders headings, numbered lists, pipe tables and safe citations on mobile',async({page})=>{
+ const requests=[];await page.setViewportSize({width:390,height:844});await mock(page,requests);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON();const data=answer(body);
+  data.answer.body=['## Monitoring priorities','A clear explanation with **important evidence**.','5. First requirement','6. Second requirement','','| Risk | Priority |','| --- | --- |','| **High** | Verify first |','| Low | Routine monitoring |','','Verified source [[WEB-TEST-1]]. [Unverified link](https://unverified.example/).','','~~~','| Code | Remains |','| --- | --- |','| x | y |','~~~'].join('\n');
+  data.answer.table={title:'Additional comparison',columns:['Source','Status'],rows:[['Document','Approved']]};
+  return route.fulfill({json:data});
+ });
+ await page.goto(fixture);await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain monitoring priorities');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const main=page.getByTestId('dania-answer');
+ await expect(main.getByRole('heading',{name:'Monitoring priorities'})).toBeVisible();
+ await expect(main.locator('ol')).toHaveAttribute('start','5');
+ await expect(main.locator('ol > li')).toHaveCount(2);
+ await expect(main.getByRole('table')).toHaveCount(1);
+ await expect(main.getByRole('columnheader',{name:'Risk'})).toBeVisible();
+ await expect(main.getByRole('cell',{name:'High',exact:true}).locator('strong')).toHaveText('High');
+ await expect(main.locator('pre')).toContainText('| Code | Remains |');
+ await expect(main.getByRole('link',{name:'Synthetic source'})).toHaveAttribute('href','https://example.org/report');
+ await expect(main.getByRole('link',{name:'Unverified link'})).toHaveCount(0);
+ await expect(page.getByRole('region',{name:'Structured comparison table'}).getByRole('columnheader',{name:'Source'})).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+});
+
+test('private DANIA answers use consistent typography and evidence links open exact source',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON();
+  return route.fulfill({json:{conversation_id:body.conversationId,turn_id:'9'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{status:'COMPLETE',findings:[{group:'DOCUMENTS',text:'## Requirements\n\n1. Verify evidence.\n2. Review findings.',evidence:[{id:'D1',quote:'Synthetic evidence'}]}],sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 2',excerpt:'Synthetic evidence'}],limitations:[]}}});
+ });
+ await page.goto(fixture+'?knowledge=1');await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain policy.pdf');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const main=page.getByTestId('dania-private-answer');
+ await expect(main.getByRole('heading',{name:'Requirements'})).toBeVisible();
+ await expect(main.locator('.dania-rich-answer ol > li')).toHaveCount(2);
+ await main.getByRole('link',{name:'[D1]',exact:true}).click();
+ await expect(main.locator('details[id="dania-private-'+'9'.repeat(32)+'-D1"]')).toHaveAttribute('open','');
+ await expect(main.getByText('Synthetic evidence',{exact:true})).toBeVisible();
+});

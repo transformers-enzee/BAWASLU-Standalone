@@ -55,3 +55,43 @@
  /* Keep normal page flow on small/short screens; no nested composer scroll. */
  .dania-workspace .dania-composer textarea[aria-label="Ask DANIA AI"]{height:68px;min-height:68px}
 }
+
+
+/* Response-only typography. Keep navigation, composer and AI-5 unchanged. */
+.dania-rich-answer{min-width:0;max-width:100%;font-size:15px;line-height:1.7;color:#253242;text-align:left;overflow-wrap:anywhere}
+.dania-rich-answer > :first-child{margin-top:0}
+.dania-rich-answer > :last-child{margin-bottom:0}
+.dania-rich-answer p{margin:0 0 .8em;white-space:normal;font-size:inherit;line-height:inherit}
+.dania-rich-answer h2,.dania-rich-answer h3,.dania-rich-answer h4,.dania-rich-answer h5,.dania-rich-answer h6{font-weight:650;color:#802536;line-height:1.4;margin:1.15em 0 .45em}
+.dania-rich-answer h2{font-size:1.25em}
+.dania-rich-answer h3{font-size:1.12em}
+.dania-rich-answer h4,.dania-rich-answer h5,.dania-rich-answer h6{font-size:1em}
+.dania-rich-answer strong{font-weight:650}
+.dania-rich-answer ul,.dania-rich-answer ol{margin:.6em 0 .85em;padding-inline-start:1.65em;list-style-position:outside}
+.dania-rich-answer ul{list-style-type:disc}
+.dania-rich-answer ol{list-style-type:decimal}
+.dania-rich-answer li{padding-inline-start:.2em;margin:.3em 0}
+.dania-rich-answer li::marker{color:#802536;font-weight:600}
+.dania-rich-answer li > p{margin:0 0 .35em}
+.dania-rich-answer li > ul,.dania-rich-answer li > ol{margin:.3em 0 .45em}
+.dania-rich-answer blockquote{border-inline-start:3px solid #d9b9c0;padding:.35em .85em;margin:.85em 0;color:#475569;background:#fcf8f9}
+.dania-rich-answer blockquote > :last-child{margin-bottom:0}
+.dania-rich-answer pre{background:#f6f7f9;border:1px solid #e2e8f0;border-radius:8px;padding:12px;overflow-x:auto;white-space:pre;max-width:100%;margin:.85em 0;font-size:.88em}
+.dania-rich-answer :not(pre)>code{background:#f4f1f2;border-radius:3px;padding:.1em .25em;font-size:.9em}
+.dania-rich-answer hr{border:0;border-top:1px solid #e5dadd;margin:1.1em 0}
+.dania-table-scroll{max-width:100%;min-width:0;overflow-x:auto;border:1px solid #e2d7da;border-radius:8px;margin:.85em 0}
+.dania-table-scroll:focus-visible{outline:2px solid #802536;outline-offset:2px}
+.dania-answer-table{width:100%;border-collapse:collapse;text-align:left;font-size:14px;line-height:1.55}
+.dania-answer-table th,.dania-answer-table td{padding:10px 12px;vertical-align:top;min-width:100px;overflow-wrap:anywhere;border-bottom:1px solid #eae4e6}
+.dania-answer-table th{background:#f7eff1;color:#702031;font-weight:650}
+.dania-answer-table tbody tr:nth-child(even){background:#fcfafb}
+.dania-answer-table tbody tr:last-child td{border-bottom:0}
+.dania-answer-table .dania-rich-answer{font-size:inherit;line-height:inherit}
+.dania-answer-table .dania-rich-answer > :last-child{margin-bottom:0}
+.dania-citation{color:#802536;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px;overflow-wrap:anywhere}
+.dania-evidence-section{min-width:0}
+.dania-evidence-heading{font-size:16px;line-height:1.4;font-weight:650;color:#802536;margin:0 0 .65rem}
+.dania-evidence-finding{margin:.65rem 0 1rem;min-width:0}
+.dania-evidence-links{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px;font-size:12px;line-height:1.45}
+.dania-evidence-links .dania-citation{padding:2px 6px;background:#f8f0f2;border-radius:4px}
+@media(max-width:600px){.dania-rich-answer{font-size:14px}.dania-answer-table{font-size:13px}.dania-answer-table th,.dania-answer-table td{padding:8px 9px}}

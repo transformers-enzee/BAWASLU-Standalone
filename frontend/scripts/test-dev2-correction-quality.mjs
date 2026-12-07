@@ -193,4 +193,28 @@ assert.ok(unifiedQueue.includes("if(hasDecision&&!item.officer_decision_current)
 assert.ok(unifiedQueue.includes("officerDecision?.decision_current?officerDecision.decision:null"), 'Case Overview must only treat a current source-bound officer decision as completed');
 assert.ok(unifiedQueue.includes("savedOfficerDecisionStale"), 'Case Overview must surface stale officer decisions as pending revalidation');
 console.log('PASS DEV2 decision status queue: unreviewed, completed outcomes and pending filters');
+const {fetchReviewPage,reviewPageRange}=await import('../src/components/intel/reviewQueuePagination.mjs');
+const fixture=Array.from({length:227},(_,i)=>({result_id:i+1}));
+const request=async(cursor,size)=>{
+  const start=Number(cursor||0),items=fixture.slice(start,start+size),end=start+items.length;
+  return {items,next_cursor:end<fixture.length?String(end):null,has_more:end<fixture.length,decision_status_counts:{all:227,is_population_total:true}};
+};
+const first=await fetchReviewPage(request);
+assert.equal(first.items.length,10);
+assert.deepEqual(reviewPageRange(0,first.items.length,227),{first:1,last:10,total:227});
+const second=await fetchReviewPage(request,first.next_cursor);
+assert.deepEqual(second.items.map(x=>x.result_id),[11,12,13,14,15,16,17,18,19,20]);
+assert.deepEqual(reviewPageRange(10,second.items.length,227),{first:11,last:20,total:227});
+const previous=await fetchReviewPage(request,null);
+assert.deepEqual(previous.items,first.items);
+const last=await fetchReviewPage(request,'220');
+assert.equal(last.items.length,7);
+assert.equal(last.has_more,false);
+assert.deepEqual(reviewPageRange(220,7,227),{first:221,last:227,total:227});
+assert.deepEqual(reviewPageRange(0,0,0),{first:0,last:0,total:0});
+const sparse=await fetchReviewPage(async(cursor,size)=>cursor===null?{items:[],next_cursor:'2000',has_more:true}:{items:fixture.slice(0,size),next_cursor:null,has_more:false});
+assert.equal(sparse.items.length,10);
+assert.equal(await fetchReviewPage(request,null,()=>false),null);
+assert.ok(unifiedQueue.includes('gate1-page-prev')&&unifiedQueue.includes('gate1-page-next')&&!unifiedQueue.includes('gate1-load-more'));
+console.log('PASS DEV2 ten-case pagination, ranges, previous/next cursors, last page and sparse scan continuation');
 

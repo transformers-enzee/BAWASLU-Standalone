@@ -1,10 +1,11 @@
 import {useEffect,useRef,useState} from 'react';
+import {fetchReviewPage,reviewPageRange} from './reviewQueuePagination.mjs';
 import {base44} from '@/api/base44Client';
 import Gate1FullWorkbench from './Gate1FullWorkbench';
 import Gate1OfficerValuesV1880 from './Gate1OfficerValuesV1880';
 import Gate1OperationalRelevance from './Gate1OperationalRelevance';
 import {useLanguage} from '@/lib/LanguageContext';
-import {Layers3,AlertTriangle,UserRound,Search,ArrowUpDown,SlidersHorizontal,CalendarDays,CheckCircle2,FileText,ExternalLink} from 'lucide-react';
+import {Layers3,AlertTriangle,UserRound,Search,ArrowUpDown,ChevronLeft,ChevronRight,SlidersHorizontal,CalendarDays,CheckCircle2,FileText,ExternalLink} from 'lucide-react';
 import {captureReviewScope,readScopedReview,completeScopedReview} from './reviewRequestScope.mjs';
 import AssessmentReviewProjection from './AssessmentReviewProjection';
 
@@ -109,9 +110,10 @@ export default function InboxHumanReview(){
   currentCategory.current=category;
   currentReviewStatus.current=reviewStatus;
   currentFocus.current=focus;
-  const [nextCursor,setNextCursor]=useState(null);
-  const [hasMore,setHasMore]=useState(false);
-  const [loadingMore,setLoadingMore]=useState(false);
+  const [pageHistory,setPageHistory]=useState([{cursor:null,offset:0}]);
+  const [pageIndex,setPageIndex]=useState(0);
+  const pageRequestBusy=useRef(false);
+  const queueScrollRef=useRef(null);
   const [detail,setDetail]=useState(null);
   const [officerDecision,setOfficerDecision]=useState(null);
   const [officerDecisionLoading,setOfficerDecisionLoading]=useState(false);
@@ -185,31 +187,41 @@ export default function InboxHumanReview(){
     return ()=>{active=false};
   },[]);
   useEffect(()=>{
-    if(!campaignId){setSample(null);setNextCursor(null);setHasMore(false);return}
-    let active=true;
     const generation=++queueRequestGeneration.current;
-    setSample(previous=>previous&&String(previous.campaign_id)===String(campaignId)?{...previous,items:[]}:null);setNextCursor(null);setHasMore(false);
+    pageRequestBusy.current=false;
+    setPageIndex(0);setPageHistory([{cursor:null,offset:0}]);
+    if(!campaignId){setSample(null);setSampleLoading(false);return}
+    let active=true;
+    const isCurrent=()=>active&&generation===queueRequestGeneration.current;
+    setSample(previous=>previous&&String(previous.campaign_id)===String(campaignId)?{...previous,items:[]}:null);
     setSampleLoading(true);setError('');
-    base44.inboxHumanReview.queue(campaignId,{category,reviewStatus,focus,decisionStatus:decisionFilter}).then(r=>{
-      if(!active||generation!==queueRequestGeneration.current)return;
-      setSample(r);setNextCursor(r.next_cursor||null);setHasMore(Boolean(r.has_more));
-    }).catch(e=>{if(active){setSample(null);setError(e.message||'Review queue unavailable')}})
-      .finally(()=>{if(active)setSampleLoading(false)});
+    fetchReviewPage((cursor,pageSize)=>base44.inboxHumanReview.queue(campaignId,{category,reviewStatus,focus,decisionStatus:decisionFilter,cursor,pageSize}),null,isCurrent).then(r=>{
+      if(!isCurrent()||!r)return;
+      setSample(r);
+      if(queueScrollRef.current)queueScrollRef.current.scrollTop=0;
+    }).catch(e=>{if(isCurrent()){setSample(null);setError(e.message||'Review queue unavailable')}})
+      .finally(()=>{if(isCurrent())setSampleLoading(false)});
     return ()=>{active=false};
   },[campaignId,category,reviewStatus,focus,version,decisionFilter]);
-  async function loadMore(){
-    if(!campaignId||!hasMore||!nextCursor||loadingMore||sampleLoading)return;
-    setLoadingMore(true);setError('');
+  async function moveReviewPage(direction){
+    if(!campaignId||sampleLoading||pageRequestBusy.current||!sample)return;
+    const target=pageIndex+direction;
+    if(target<0||direction>0&&(!sample.has_more||!sample.next_cursor))return;
+    const current=pageHistory[pageIndex];
+    const destination=direction<0?pageHistory[target]:{cursor:sample.next_cursor,offset:current.offset+sample.items.length};
+    if(!destination)return;
+    const generation=++queueRequestGeneration.current;
+    const isCurrent=()=>generation===queueRequestGeneration.current;
+    pageRequestBusy.current=true;setSampleLoading(true);setError('');
     try{
-      const generation=queueRequestGeneration.current;
-      const cursor=nextCursor, activeCampaign=campaignId, activeCategory=category, activeStatus=reviewStatus, activeFocus=focus;
-      const r=await base44.inboxHumanReview.queue(activeCampaign,{category:activeCategory,reviewStatus:activeStatus,focus:activeFocus,cursor,decisionStatus:decisionFilter});
-      // Navigation during an in-flight request must not append another campaign's records.
-      if(generation!==queueRequestGeneration.current||activeCampaign!==currentCampaign.current||activeCategory!==currentCategory.current||activeStatus!==currentReviewStatus.current||activeFocus!==currentFocus.current)return;
-      setSample(previous=>({...r,decision_status_counts:previous?.decision_status_counts||r.decision_status_counts,items:[...(previous?.items||[]),...(r.items||[])]}));
-      setNextCursor(r.next_cursor||null);setHasMore(Boolean(r.has_more));
-    }catch(e){setError(e.message||'Unable to load more sources')}
-    finally{setLoadingMore(false)}
+      const r=await fetchReviewPage((cursor,pageSize)=>base44.inboxHumanReview.queue(campaignId,{category,reviewStatus,focus,decisionStatus:decisionFilter,cursor,pageSize}),destination.cursor,isCurrent);
+      if(!isCurrent()||!r)return;
+      setSample(previous=>({...r,decision_status_counts:previous?.decision_status_counts||r.decision_status_counts}));
+      if(direction>0)setPageHistory(previous=>[...previous.slice(0,target),destination]);
+      setPageIndex(target);
+      if(queueScrollRef.current)queueScrollRef.current.scrollTop=0;
+    }catch(e){if(isCurrent())setError(e.message||'Unable to load review page')}
+    finally{if(isCurrent()){pageRequestBusy.current=false;setSampleLoading(false)}}
   }
   useEffect(()=>{
     if(!campaignId||!selectedId){setDetail(null);return}
@@ -598,6 +610,9 @@ export default function InboxHumanReview(){
     const bd=Date.parse(b.published_at||'')||Number(b.result_id)||0;
     return queueSort==='newest'?bd-ad:ad-bd;
   });
+  const pageOffset=pageHistory[pageIndex]?.offset||0;
+  const pageTotal=displayCount(decisionStatusCounts[decisionFilter]);
+  const pageRange=reviewPageRange(pageOffset,loaded.length,pageTotal);
   async function openSourceDetails(){
     if(!detail)return;
     setSourceModalOpen(true);
@@ -716,7 +731,7 @@ export default function InboxHumanReview(){
         <div className="flex items-center gap-2">
           <label className="relative min-w-0 flex-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"/>
-            <input aria-label="Search loaded review records" data-testid="gate1-queue-search"
+            <input aria-label="Search current review page" data-testid="gate1-queue-search"
               className="intel-input w-full pl-9" value={queueSearch} onChange={e=>setQueueSearch(e.target.value)}
               placeholder={T('Search case ID, keyword, or content…','Cari ID kasus, kata kunci, atau konten…')}/>
           </label>
@@ -725,8 +740,8 @@ export default function InboxHumanReview(){
             <ArrowUpDown className="h-4 w-4"/>
           </button>
         </div>
-        <p className="text-[10px] text-slate-500">{T('Search applies to currently loaded records.','Pencarian berlaku pada catatan yang sudah dimuat.')}</p>
-       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1" data-testid="gate1-review-queue-items">
+        <p className="text-[10px] text-slate-500">{T('Search applies to the current page.','Pencarian berlaku pada halaman saat ini.')}</p>
+       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1" data-testid="gate1-review-queue-items" ref={queueScrollRef}>
           {queueItems.map(item=><button type="button" key={item.result_id}
             onClick={()=>selectSource(item.result_id)}
             className={'block w-full rounded-lg border p-3 text-left transition-colors '+(String(selectedId)===String(item.result_id)?'border-[#b45d63] bg-[#fff8f7] shadow-sm':'border-slate-200 bg-white hover:bg-slate-50')}>
@@ -755,11 +770,16 @@ export default function InboxHumanReview(){
           {sample?.scan_limited&&<p className="text-xs text-amber-800">{T('Search continues on the next request; results are not complete yet.','Pencarian berlanjut pada permintaan berikutnya; hasil belum lengkap.')}</p>}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-          <span className="text-[10px] text-slate-500">{T('Showing','Menampilkan')} {queueItems.length} {T('of','dari')} {displayCount(decisionStatusCounts[decisionFilter])} {T('cases','kasus')}</span>
-          {hasMore&&<button data-testid="gate1-load-more" type="button" className="intel-ghost text-xs"
-            disabled={loadingMore||sampleLoading} onClick={loadMore}>
-            {loadingMore?T('Loading more…','Memuat lagi…'):T('Load more','Muat lainnya')}
-          </button>}
+          <span data-i18n-exempt="" data-testid="gate1-page-range" className="text-[10px] text-slate-500" aria-live="polite">
+            {sampleLoading?T('Loading page…','Memuat halaman…'):queueSearch.trim()
+              ?T('Matches on this page: ','Cocok di halaman ini: ')+queueItems.length
+              :T('Showing','Menampilkan')+' '+(pageRange.first===0?'0':pageRange.first+'–'+pageRange.last)+' '+T('of','dari')+' '+pageRange.total+' '+T('cases','kasus')}
+          </span>
+          <div className="flex items-center gap-1">
+            <button type="button" data-testid="gate1-page-prev" aria-label={T('Previous page','Halaman sebelumnya')} className="intel-ghost px-2 py-1 disabled:opacity-40" disabled={sampleLoading||pageIndex===0} onClick={()=>moveReviewPage(-1)}><ChevronLeft className="h-4 w-4"/></button>
+            <span data-i18n-exempt="" className="text-[10px] tabular-nums text-slate-500">{pageIndex+1}{typeof pageTotal==='number'?' / '+Math.max(1,Math.ceil(pageTotal/10)):''}</span>
+            <button type="button" data-testid="gate1-page-next" aria-label={T('Next page','Halaman berikutnya')} className="intel-ghost px-2 py-1 disabled:opacity-40" disabled={sampleLoading||!sample?.has_more||!sample?.next_cursor||(typeof pageTotal==='number'&&pageRange.last>=pageTotal)} onClick={()=>moveReviewPage(1)}><ChevronRight className="h-4 w-4"/></button>
+          </div>
         </div>
       </section>
 

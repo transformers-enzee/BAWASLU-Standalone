@@ -339,7 +339,7 @@ export default function InboxHumanReview(){
       });
       const next={...jurisdictionRecord,revision:result.revision||jurisdictionRecord.revision+1,hasSaved:true,value};
       setJurisdictionRecord(next);
-      setJurisdictionPanelOpen(false);
+      setJurisdictionPanelOpen(false);setAuditPage(1);setAuditRefresh(v=>v+1);
       setSuccess(T('Incident jurisdiction saved.','Wilayah kejadian berhasil disimpan.'));
       if(officerDecision?.decision){
         setOfficerDecision(previous=>({...previous,decision:{...previous.decision,incident_jurisdiction:value,review_status:value.country.trim()&&value.province.trim()?'COMPLETED':'PENDING'}}));
@@ -366,7 +366,7 @@ export default function InboxHumanReview(){
       const hasSavedParty=Object.values(savedParties).some(rows=>rows.some(row=>row.name.trim()&&row.role.trim()));
       setInvolvedPartiesRecord({...involvedPartiesRecord,revision:result.revision||involvedPartiesRecord.revision+1,hasSaved:hasSavedParty,value:savedParties});
       setInvolvedPartiesDraft(savedParties);
-      setInvolvedPartiesPanelOpen(false);
+      setInvolvedPartiesPanelOpen(false);setAuditPage(1);setAuditRefresh(v=>v+1);
       setSuccess(hasSavedParty?T('Involved parties saved.','Pihak terkait berhasil disimpan.'):T('Involved parties cleared. Review remains Pending until at least one party is recorded.','Pihak terkait dihapus. Tinjauan tetap Tertunda sampai minimal satu pihak dicatat.'));
     }catch(e){setError(e.message||T('Unable to save involved parties','Tidak dapat menyimpan pihak terkait'));}
     finally{setInvolvedPartiesSaving(false);}
@@ -986,12 +986,10 @@ export default function InboxHumanReview(){
               <div><h3 className="text-sm font-bold text-slate-900">{T('Value Changes & Audit History','Perubahan Nilai & Riwayat Audit')}</h3>
                 <p className="mt-1 text-xs text-slate-500">{T('Review previous officer decisions and recorded changes to this case. Original AI and source information remain preserved.','Lihat keputusan petugas sebelumnya dan perubahan yang tercatat pada kasus ini. Data AI dan sumber asli tetap dipertahankan.')}</p>
               </div>
-              <button type="button" className="intel-ghost shrink-0 text-xs" disabled={caseAuditHistoryLoading} onClick={()=>{setAuditPage(1);setAuditRefresh(v=>v+1)}}>{caseAuditHistoryLoading?T('Refreshing…','Memuat…'):T('Refresh','Muat ulang')}</button>
             </div>
             <details className="rounded-lg border border-slate-200 p-3" data-testid="gate1-officer-audit-history-details">
               <summary className="cursor-pointer text-sm font-semibold flex items-center justify-between gap-2">
                 <span>{T('View history','Lihat riwayat')}</span>
-                <span className="text-[11px] font-normal text-slate-500">{caseAuditHistory.total} {T('events','aktivitas')}</span>
               </summary>
               <div className="pt-3 space-y-3">
                 {caseAuditHistoryLoading&&<p role="status" className="text-xs text-slate-500">{T('Loading case history…','Memuat riwayat kasus…')}</p>}

@@ -231,3 +231,6 @@ assert.ok(inbox.includes('compare(previous[key],payload[key],key)'), 'Decision r
 
 assert.ok(inbox.includes('showLegacyAudit={false}')&&values.includes('{showLegacyAudit&&<details'), 'Unified Human Review must suppress duplicate legacy history');
 assert.ok(inbox.includes('gate1-grouped-audit-fields')&&inbox.includes('compare(x.previous,x.value,x.field)')&&inbox.includes('x.field_reason'), 'Grouped QA corrections must retain field comparisons and officer notes in unified history');
+
+assert.ok(!inbox.includes("caseAuditHistoryLoading?T('Refreshing…'"), 'Audit history must not show a manual refresh button');
+assert.ok(!inbox.includes("{caseAuditHistory.total} {T('events','aktivitas')}</span>\n              </summary>"), 'Audit accordion header must not show redundant event count');

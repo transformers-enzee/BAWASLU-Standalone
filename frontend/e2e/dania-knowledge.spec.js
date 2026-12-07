@@ -90,7 +90,10 @@ test('library views and embedded reviewer entry use server authorization',async(
  await expect(page.getByRole('heading',{name:'Owned PDF'})).toHaveCount(0);
  await expect(page.getByText('Assigned to you · Owner account 22')).toBeVisible();
  await expect(page.getByRole('button',{name:'Audit history'})).toHaveCount(0);
- await page.getByRole('button',{name:'Manage documents'}).click();
+ const entry=page.getByRole('button',{name:'Reviewer Management',exact:true});
+ await expect(page.locator('#dania-reviewer-header-slot').getByRole('button',{name:'Reviewer Management',exact:true})).toBeVisible();
+ await expect(page.getByRole('region',{name:'BAWASLU Knowledge Depository'}).getByRole('button',{name:'Reviewer Management',exact:true})).toHaveCount(0);
+ await entry.click();
  await expect(page.getByRole('heading',{name:'Document Management'})).toBeVisible();
  await expect(page.getByText('No matching uploaded documents.')).toBeVisible();
  await page.getByRole('button',{name:'Back to Knowledge Depository'}).click();
@@ -104,7 +107,8 @@ test('ordinary account cannot open reviewer management',async({page})=>{
  });
  await page.goto(fixture);
  await expect(page.getByText('No accessible matching documents.')).toBeVisible();
- await expect(page.getByRole('button',{name:'Manage documents'})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Reviewer Management',exact:true})).toHaveCount(0);
+ await expect(page.locator('#dania-reviewer-header-slot button')).toHaveCount(0);
  await page.goto('/e2e/dania-reviewer-fixture.html');
  await expect(page.getByRole('alert')).toContainText('Authorized Reviewer');
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);

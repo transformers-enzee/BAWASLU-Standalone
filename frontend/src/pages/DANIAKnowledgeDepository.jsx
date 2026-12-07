@@ -1,4 +1,5 @@
 import {useEffect,useState,useRef} from 'react';
+import {createPortal} from 'react-dom';
 import {BookOpen,Upload,Search,Download,ShieldCheck,FileText,RefreshCw} from 'lucide-react';
 import '../components/dania/knowledge.css';
 import DANIAReviewer from './DANIAReviewer.jsx';
@@ -98,11 +99,14 @@ export default function DANIAKnowledgeDepository({active=true,onAskDania}){
    const url=URL.createObjectURL(await res.blob());const a=document.createElement('a');a.href=url;a.download=doc.filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }catch(e){if(alive.current)setError(e.message);}finally{if(alive.current)setBusy(false);}
  }
+ const reviewerHeader=active&&reviewAuthorized?document.getElementById('dania-reviewer-header-slot'):null;
+ const reviewerEntry=active&&reviewAuthorized?<button type="button" aria-label="Reviewer Management" title="Reviewer Management" className={reviewerHeader?'intel-ghost !text-[#802536] shrink-0':'dk-button'} onClick={()=>setManage(true)}><ShieldCheck size={16}/><span className={reviewerHeader?'hidden sm:inline whitespace-nowrap':'whitespace-nowrap'}>Reviewer Management</span></button>:null;
  if(manage&&active&&reviewAuthorized)return <DANIAReviewer onClose={closeManagement}/>;
  return <section aria-label="BAWASLU Knowledge Depository" data-i18n-exempt="true" className="dania-knowledge max-w-6xl mx-auto space-y-4">
+  {reviewerHeader&&reviewerEntry&&createPortal(reviewerEntry,reviewerHeader)}
   <header className="dk-header"><div className="flex items-start gap-3"><BookOpen size={28} className="shrink-0"/><div><h1>BAWASLU Knowledge Depository</h1><p>Institutional documents · Built into DANIA AI</p></div></div>
    <div className="flex flex-wrap gap-2 items-center">
-    {reviewAuthorized&&<button type="button" className="dk-button" onClick={()=>setManage(true)}><ShieldCheck size={16}/> Manage documents</button>}
+    {!reviewerHeader&&reviewerEntry}
     {permissions?.can_upload&&<button type="button" className="dk-button dk-primary" disabled={busy||loading} onClick={()=>{setForm(initial);setFile(null);if(fileInput.current)fileInput.current.value="";setShowUpload(v=>!v)}} aria-expanded={showUpload}><Upload size={17}/> Upload document</button>}
    </div>
   </header>

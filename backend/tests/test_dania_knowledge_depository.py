@@ -1558,6 +1558,8 @@ def test_v21_expanded_enrichment_and_followup_privacy():
     prior={"question":"Explain risk classification in Policy.pdf","findings":["Synthetic private secret data protection"]}
     assert automatic_public_query("Explain access control in more detail.",rows,prior=prior).startswith("General role based")
     assert automatic_public_query("Tell me more.",rows,prior=prior) is None
+    assert automatic_public_query("What does Policy.pdf say about election monitoring?",rows) is None
+    assert automatic_public_query("Explain election monitoring in Policy.pdf.",rows).startswith("General nonpartisan election monitoring")
     assert automatic_public_query("Explain access control.",rows,prior=dict(prior,web_enrichment_blocked=True)) is None
     assert automatic_public_query("Explain access control.",rows,prior=dict(prior,question="Use only the document.")) is None
     assert automatic_public_query("Explain access control and risk classification.",rows).startswith("General role based")

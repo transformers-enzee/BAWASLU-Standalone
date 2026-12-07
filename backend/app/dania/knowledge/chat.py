@@ -211,6 +211,10 @@ AUTO_TOPICS=(
      "Prinsip umum keamanan informasi kerahasiaan integritas ketersediaan dan tata kelola"),
 )
 
+# Requests asking what a named source says about a topic are evidence
+# extraction, not a request for a broader explanatory research answer.
+AUTO_SOURCE_CONTENT=re.compile(r"\bwhat does\b.{1,220}\bsay about\b",re.I)
+
 def auto_web_blocked(question):
     q=normalize(question)
     return bool(AUTO_OPTOUT.search(q) or AUTO_SENSITIVE.search(q))
@@ -223,7 +227,7 @@ def automatic_public_query(question,rows,*,prior=None):
     # a previous question. Prior context can only prohibit enrichment.
     if prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior["question"])):
         return None
-    if auto_web_blocked(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q) or orchestrator.PUBLIC_HINT.search(q) or re.search(r"\b(?:www|compare|versus|bandingkan)\b",q,re.I):
+    if auto_web_blocked(q) or AUTO_SOURCE_CONTENT.search(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q) or orchestrator.PUBLIC_HINT.search(q) or re.search(r"\b(?:www|compare|versus|bandingkan)\b",q,re.I):
         return None
     spans=set()
     for row in rows:

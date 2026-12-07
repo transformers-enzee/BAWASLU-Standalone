@@ -86,3 +86,23 @@ class NoticeContractTests(unittest.TestCase):
         self.assertEqual(execution_blockers(**{**ready,"receipt_status":"RESERVED_OR_UNCERTAIN"}),["EXISTING_RECEIPT"])
         self.assertEqual(execution_blockers(**{**ready,"enabled":False,"key_configured":False,"protected_accounting":False}),
             ["EXECUTION_DISABLED","PROVIDER_KEY_NOT_CONFIGURED","PROTECTED_ACCOUNTING_REQUIRED"])
+
+    def test_receipt_projection_and_failure_metadata(self):
+        from app.assessment_public_notice_eval_20261207 import receipt_metadata
+        from app.assessment_public_notice_reference_20261207 import result_receipt
+        _,digest=build_notice_request(ROW)
+        summary=result_receipt([{"field":f,"status":"MATCH"} for f in ROW["expected"]],ROW,digest)
+        raw={"evaluation_summary":{**summary,"extra":"private text"},"token_usage":{"input_tokens":10,"output_tokens":5,"extra":"private text"},
+             "failure_stage":"RESPONSE_VALIDATION","extra":"private text"}
+        clean=receipt_metadata(raw,ROW,digest)
+        self.assertEqual(clean["evaluation_summary"],summary)
+        self.assertEqual(clean["failure_stage"],"RESPONSE_VALIDATION")
+        self.assertEqual(clean["token_usage"]["input_tokens"],10)
+        self.assertNotIn("private text",json.dumps(clean))
+        for change in ({"matched_fields":2},{"field_count":4},{"reference_digest":"wrong"},{"fields":{"event_date":"MATCH"}}):
+            self.assertIsNone(receipt_metadata({**raw,"evaluation_summary":{**summary,**change}},ROW,digest)["evaluation_summary"])
+        self.assertIsNone(receipt_metadata({**raw,"failure_stage":"raw provider response"},ROW,digest)["failure_stage"])
+        self.assertIsNone(receipt_metadata(raw,{**ROW,"result_id":"3"},digest)["evaluation_summary"])
+        legacy=receipt_metadata({"input_tokens":20,"output_tokens":10},ROW,digest)
+        self.assertEqual(legacy["token_usage"]["input_tokens"],20)
+        self.assertIsNone(legacy["evaluation_summary"])

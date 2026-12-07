@@ -178,6 +178,30 @@ def _reserve(db,digest):
         db.rollback()
         raise
 
+FAILURE_CODES=("PROVIDER_REQUEST","RESPONSE_VALIDATION","SUMMARY_VALIDATION")
+
+def receipt_metadata(raw,approval,digest):
+    """Project only non-content receipt fields; never expose arbitrary saved data."""
+    if not isinstance(raw,dict):raise ValueError("Invalid receipt")
+    usage=raw.get("token_usage",raw if "input_tokens" in raw else None)
+    usage=usage_summary(usage) if isinstance(usage,dict) else None
+    summary=raw.get("evaluation_summary")
+    clean=None
+    if isinstance(summary,dict) and summary.get("evaluation_digest")==evaluation_identity(approval,digest):
+        fields=summary.get("fields")
+        ref=reference_match(None)
+        if (isinstance(fields,dict) and set(fields)==set(FIELDS) and
+            all(s in ("MATCH","REVIEW_REQUIRED") for s in fields.values()) and
+            type(summary.get("matched_fields")) is int and summary["matched_fields"]==sum(s=="MATCH" for s in fields.values()) and
+            type(summary.get("field_count")) is int and summary["field_count"]==len(FIELDS) and
+            summary.get("reference_version")==ref["version"] and summary.get("reference_digest")==ref["digest"]):
+            clean={"evaluation_digest":summary["evaluation_digest"],"reference_version":ref["version"],
+                "reference_digest":ref["digest"],"fields":dict(fields),"matched_fields":summary["matched_fields"],
+                "field_count":len(FIELDS),"real_world_accuracy_measured":False}
+    failure=raw.get("failure_stage")
+    return {"token_usage":usage,"evaluation_summary":clean,
+        "failure_stage":failure if failure in FAILURE_CODES else None}
+
 def _read_receipt(db,digest,approval):
     from .models import AuditEvent
     rows=db.query(AuditEvent).filter_by(subject_type=KIND,subject_id=digest).order_by(AuditEvent.id).limit(4).all()
@@ -188,19 +212,16 @@ def _read_receipt(db,digest,approval):
         return {"status":"RECEIPT_REVIEW_REQUIRED","token_usage":None,"evaluation_summary":None}
     try:
         raw=json.loads(rows[1].changes_json or "{}")
-        if not isinstance(raw,dict):raise ValueError("Invalid receipt")
-        summary=raw.get("evaluation_summary")
-        usage=raw.get("token_usage",raw if "input_tokens" in raw else None)
-        if summary is not None and summary.get("evaluation_digest")!=evaluation_identity(approval,digest):
-            summary=None
-        return {"status":rows[1].action,"token_usage":usage,"evaluation_summary":summary}
+        meta=receipt_metadata(raw,approval,digest)
+        return {"status":rows[1].action,**meta}
     except (ValueError,TypeError,AttributeError):
         return {"status":"RECEIPT_REVIEW_REQUIRED","token_usage":None,"evaluation_summary":None}
 
-def _receipt(db,digest,status,usage,summary=None):
+def _receipt(db,digest,status,usage,summary=None,*,failure_stage=None):
     from .models import AuditEvent
     db.add(AuditEvent(subject_type=KIND,subject_id=digest,action=status,actor_id="system",
-        actor_name="Public notice QA",changes_json=canonical_json({"token_usage":usage,"evaluation_summary":summary}),occurred_at=datetime.now(timezone.utc).isoformat()))
+        actor_name="Public notice QA",changes_json=canonical_json({"token_usage":usage,"evaluation_summary":summary,
+            "failure_stage":failure_stage if failure_stage in FAILURE_CODES else None}),occurred_at=datetime.now(timezone.utc).isoformat()))
     db.commit()
 
 def _approved_catalog(db,p,cid):
@@ -294,15 +315,18 @@ def action(db,p,campaign_id,data):
         raise PermissionError("Enabled execution and exact request confirmation required")
     _reserve(db,digest)
     usage=None
+    stage="PROVIDER_REQUEST"
     try:
         raw=_send(req,key)
         usage=usage_summary(raw.get("usage") if isinstance(raw,dict) else None)
+        stage="RESPONSE_VALIDATION"
         results=parse_notice(raw,approval)
+        stage="SUMMARY_VALIDATION"
         summary=result_receipt(results,approval,digest)
         extracted_reference=reference_match(next(r["value"] for r in results if r["field"]=="regulation_id"))
         extracted_reference["basis"]="MODEL_EXTRACTED_REGULATION_ID"
     except Exception:
-        try:_receipt(db,digest,"FAILED_OR_UNCERTAIN",usage)
+        try:_receipt(db,digest,"FAILED_OR_UNCERTAIN",usage,failure_stage=stage)
         except Exception:db.rollback()
         raise ValueError("Model request failed or was uncertain; do not retry") from None
     try:_receipt(db,digest,"COMPLETED",usage,summary)

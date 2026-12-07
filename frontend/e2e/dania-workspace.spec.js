@@ -358,3 +358,34 @@ test('private follow-up selects prior turn without repeating the previous questi
  await expect(page.getByTestId('dania-private-answer')).toHaveCount(2);
  await expect(page.getByText('Continuing selected private document answer')).toHaveCount(0);
 });
+
+
+test('private follow-up suggestions use latest answer, prepare a scoped draft and do not auto-send',async({page})=>{
+ const requests=[];await mock(page,requests);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON();requests.push(body);
+  const first=requests.length===1;
+  return route.fulfill({json:{conversation_id:body.conversationId,source_mode:'WEB_ONLY',turn_id:first?'e'.repeat(32):'f'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{status:'COMPLETE',context_available:true,follow_up_suggestions:first?['What does this rule mean in practice?']:['What evidence is required for verification?'],findings:[{group:'DOCUMENTS',text:'Synthetic private finding',evidence:[{id:'D1',quote:'Synthetic evidence'}]}],sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 2',excerpt:'Synthetic evidence'}],limitations:[]}}});
+ });
+ await page.goto(fixture+'?knowledge=1');
+ const composer=page.getByLabel('Ask DANIA AI',{exact:true});
+ const send=page.getByRole('button',{name:'Ask DANIA AI',exact:true});
+ await composer.fill('Explain policy.pdf');await send.click();
+ const panel=page.getByTestId('dania-follow-up-suggestions');
+ const suggestion=panel.getByRole('button',{name:'What does this rule mean in practice?',exact:true});
+ await expect(suggestion).toBeVisible();
+ await composer.fill('Existing draft');
+ page.once('dialog',d=>d.dismiss());await suggestion.click();
+ await expect(composer).toHaveValue('Existing draft');
+ page.once('dialog',d=>d.accept());await suggestion.click();
+ await expect(composer).toHaveValue('What does this rule mean in practice?');
+ expect(requests.length).toBe(1);
+ await page.getByRole('button',{name:'Clear reference',exact:true}).click();
+ await expect(composer).toHaveValue('');
+ await suggestion.click();await send.click();
+ await expect.poll(()=>requests.length).toBe(2);
+ expect(requests[1].referenceTurnId).toBe('e'.repeat(32));
+ expect(requests[1].privateContextTurnId).toBe('e'.repeat(32));
+ await expect(panel.getByRole('button',{name:'What evidence is required for verification?',exact:true})).toBeVisible();
+ await expect(suggestion).toHaveCount(0);
+});

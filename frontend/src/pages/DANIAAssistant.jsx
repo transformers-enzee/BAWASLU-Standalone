@@ -423,7 +423,17 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
   return()=>{documentHandoffRef.current=null};
  },[documentHandoffRef,busy,processing,openingChat,shareToken,sessionToken,question]);
  const activeTitle=savedChats.find(c=>c.id===currentSavedId)?.title||latestAnswer?.answer?.title||'New conversation';
- const suggestions=latestAnswer?.conversation_id===conversationId&&Array.isArray(latestAnswer.answer?.follow_up_suggestions)?latestAnswer.answer.follow_up_suggestions.filter(q=>typeof q==='string'&&q.trim()).slice(0,4):[];
+ const privateLatest=latestAnswer?.private_knowledge;
+ const rawSuggestions=privateLatest?(privateLatest.context_available?privateLatest.follow_up_suggestions:[]):latestAnswer?.answer?.follow_up_suggestions;
+ const suggestions=latestAnswer?.conversation_id===conversationId&&Array.isArray(rawSuggestions)?rawSuggestions.filter(q=>typeof q==='string'&&q.trim()).slice(0,4):[];
+ const selectedPrivate=!!refTurn&&messages.some(m=>m.data?.turn_id===refTurn&&m.data?.private_knowledge);
+ function chooseSuggestion(q){
+  if(privateLatest){
+   if(!privateLatest.context_available||sourceMode!=='WEB_ONLY'||busy||processing)return;
+   if(question.trim()&&question!==q&&!window.confirm('Replace your unsent question with this document follow-up?'))return;
+   followup(q,latestAnswer.turn_id,'');
+  }else followup(q,latestAnswer.turn_id,draftRevisions[latestAnswer.turn_id]??latestAnswer.answer?.draft??'');
+ }
  const missingAttachment=!!latestAnswer?.research_trail?.sources?.some(s=>String(s.type||'').startsWith('ATTACHMENT_'))&&!!reopenNote;
  useEffect(()=>{if(threadRef.current)threadRef.current.scrollTop=0;},[conversationId]);
  useEffect(()=>{if(busy&&lastUserRef.current)lastUserRef.current.scrollIntoView({block:'start'});},[busy]);
@@ -725,7 +735,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
     <h2 className="mb-2 text-xs font-bold uppercase tracking-wide">Source access</h2>
     <div data-testid="dania-source-modes" role="group" aria-label="DANIA AI source mode" className="grid gap-2 sm:grid-cols-3">
      {MODES.map(([value,name,caption])=><button type="button" key={value} disabled={busy}
-      aria-pressed={sourceMode===value} onClick={()=>{setSourceMode(value);setRefTurn(null);setEditedRefDraft('')}}
+      aria-pressed={sourceMode===value} onClick={()=>{if(selectedPrivate&&value!==sourceMode){setQuestion('')}setSourceMode(value);setRefTurn(null);setEditedRefDraft('')}}
       className={'rounded-lg border px-2.5 py-2 text-left '+(sourceMode===value?'border-red-800 bg-red-50':'border-slate-200 bg-slate-50')}>
       <strong className="block text-sm">{name}</strong><span className="sr-only">{caption}</span>
      </button>)}
@@ -777,12 +787,13 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
       Retry save
      </button>}
     </div>}
-   {!!latestAnswer&&!latestAnswer.private_knowledge&&!busy&&!openingChat&&<section data-testid="dania-follow-up-suggestions" aria-label="Suggested follow-up questions" className="mb-2 border-b border-slate-200 pb-2">
+   {!!latestAnswer&&(!privateLatest||suggestions.length>0)&&!busy&&!openingChat&&<section data-testid="dania-follow-up-suggestions" aria-label="Suggested follow-up questions" className="mb-2 border-b border-slate-200 pb-2">
     <h3 className="mb-1 flex items-center gap-2 text-xs font-semibold text-[#173950]"><Sparkles size={14}/> Explore further</h3>
-    {missingAttachment?<p className="text-xs text-slate-600">This answer used a previously uploaded file. Reattach the document and ask a fresh question to continue.</p>:suggestions.length?<div className="grid gap-1 sm:grid-cols-2">{suggestions.map((q,i)=><button key={latestAnswer.turn_id+":"+i} type="button" disabled={processing||sourceMode!==latestAnswer.source_mode} onClick={()=>followup(q,latestAnswer.turn_id,draftRevisions[latestAnswer.turn_id]??latestAnswer.answer?.draft??"")} className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-left text-xs leading-4 text-[#173950] hover:border-slate-500">{q}</button>)}</div>:<p data-testid="dania-suggestions-empty" className="text-xs text-slate-600">No follow-up suggestions were saved for this answer. Ask a new question to generate relevant suggestions.</p>}
-    {suggestions.length>0&&!missingAttachment&&sourceMode!==latestAnswer.source_mode&&<p className="mt-1 text-xs text-slate-600">Return to the answer’s source mode to use these suggestions.</p>}
+    {privateLatest&&<p className="mb-2 text-xs text-slate-600">Based on this private document answer. Access is checked again when you send.</p>}
+    {missingAttachment?<p className="text-xs text-slate-600">This answer used a previously uploaded file. Reattach the document and ask a fresh question to continue.</p>:suggestions.length?<div className="grid gap-1 sm:grid-cols-2">{suggestions.map((q,i)=><button key={latestAnswer.turn_id+":"+i} type="button" disabled={processing||sourceMode!==(privateLatest?'WEB_ONLY':latestAnswer.source_mode)} onClick={()=>chooseSuggestion(q)} className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-left text-xs leading-4 text-[#173950] hover:border-slate-500">{q}</button>)}</div>:<p data-testid="dania-suggestions-empty" className="text-xs text-slate-600">No follow-up suggestions were saved for this answer. Ask a new question to generate relevant suggestions.</p>}
+    {suggestions.length>0&&!missingAttachment&&sourceMode!==(privateLatest?'WEB_ONLY':latestAnswer.source_mode)&&<p className="mt-1 text-xs text-slate-600">Return to the answer’s source mode to use these suggestions.</p>}
    </section>}
-   {refTurn&&messages.some(m=>m.data?.turn_id===refTurn&&m.data?.private_knowledge)&&<div className="mb-2 flex items-center justify-between gap-2 rounded-md border border-[#dfd4d7] px-3 py-2 text-xs text-[#802536]"><span>Continuing selected private document answer</span><button type="button" className="underline" onClick={()=>setRefTurn(null)}>Clear reference</button></div>}
+   {refTurn&&messages.some(m=>m.data?.turn_id===refTurn&&m.data?.private_knowledge)&&<div className="mb-2 flex items-center justify-between gap-2 rounded-md border border-[#dfd4d7] px-3 py-2 text-xs text-[#802536]"><span>Continuing selected private document answer</span><button type="button" className="underline" onClick={()=>{setRefTurn(null);setQuestion('');setEditedRefDraft('')}}>Clear reference</button></div>}
    <form className="space-y-2" onSubmit={e=>{e.preventDefault();submit()}}>
     <textarea ref={composerInput} rows={3} maxLength={3200} aria-label="Ask DANIA AI" value={question}
      onChange={e=>setQuestion(e.target.value)}

@@ -171,6 +171,9 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     model_calls=[];web_calls=[];internal_calls=[]
     def synthetic_model(system,packet,schema,name,credentials):
         model_calls.append((name,packet))
+        if name=="dania_private_followups":
+            assert packet["findings"] and all(f["id"].startswith("F") for f in packet["findings"])
+            return {"suggestions":[{"question":"What does this requirement mean in practice?","finding_id":"F1"}]}
         if name=="dania_unified_review":return {"supported":True,"reason":"Synthetic fixture"}
         if name=="dania_knowledge_query_expansion":return {"terms":["uniquekeyword"] if packet["question"]=="Equivalent phrasing fixture" else []}
         sources=packet["sources"];findings=[]
@@ -248,15 +251,17 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert direct.json()["private_knowledge"]["sources"][0]["filename"]=="test.pdf"
     first_turn=direct.json()["turn_id"]
     assert direct.json()["private_knowledge"]["context_available"] is True
+    assert direct.json()["private_knowledge"]["follow_up_suggestions"]==["What does this requirement mean in practice?"]
     continued=normal_chat("west","Can you explain the second requirement?")
     assert continued.status_code==200,continued.text
     assert continued.json()["private_knowledge"]["context_continued"] is True
     assert {s["version_id"] for s in continued.json()["private_knowledge"]["sources"]}=={vid}
-    assert "Previous discussion (reference only, not evidence)" in model_calls[-2][1]["question"]
+    assert "Previous discussion (reference only, not evidence)" in [p for name,p in model_calls if name=="dania_unified_answer"][-1]["question"]
     selected_context=normal_chat("west","Please expand the practical implications",referenceTurnId=first_turn,privateContextTurnId=first_turn)
     assert selected_context.status_code==200 and selected_context.json()["private_knowledge"]["context_continued"]
     foreign=normal_chat("east","Can you explain the second requirement?",privateContextTurnId=first_turn)
     assert foreign.status_code==200 and not foreign.json()["private_knowledge"]["sources"]
+    assert not foreign.json()["private_knowledge"].get("follow_up_suggestions")
     expired=normal_chat("west","Can you explain the second requirement?",privateContextTurnId=first_turn,conversationId="bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb")
     assert expired.status_code==200 and not expired.json()["private_knowledge"]["sources"]
     assert not web_calls
@@ -277,6 +282,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     monkeypatch.setattr(orchestrator,"_call",missing_model)
     missing=normal_chat("west","What is the payroll figure in test.pdf?").json()["private_knowledge"]
     assert missing["status"]=="NO_EVIDENCE" and not missing["findings"]
+    assert not missing.get("follow_up_suggestions")
     assert any("not found" in warning for warning in missing["limitations"])
     assert not web_calls
     # Whole-answer audit rejection must not discard independently verified
@@ -298,7 +304,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert recovered["status"]=="PARTIAL" and len(recovered["findings"])==1
     assert recovered["findings"][0]["group"]=="DOCUMENTS"
     assert all(f["text"]!="Unsupported synthetic extra claim" for f in recovered["findings"])
-    assert recovery_calls==["dania_unified_answer","dania_unified_review","dania_mixed_section_answer","dania_mixed_section_review"]
+    assert recovery_calls==["dania_unified_answer","dania_unified_review","dania_mixed_section_answer","dania_mixed_section_review","dania_private_followups"]
     assert not web_calls
     monkeypatch.setattr(orchestrator,"_call",synthetic_model)
     mixed=normal_chat("west","Compare test.pdf with international practices")
@@ -560,6 +566,18 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         partial=normal_chat("west",int006).json()["private_knowledge"]
         assert partial["status"]=="PARTIAL" and {f["group"] for f in partial["findings"]}=={"DOCUMENTS"}
     web_calls.clear();model_calls.clear()
+    # Optional suggestion generation cannot bypass release-time authorization.
+    def revoke_on_suggestion(system,packet,schema,name,credentials):
+        if name=="dania_private_followups":
+            with eng.begin() as conn:
+                conn.execute(text("UPDATE public.access_grants SET status='Inactive' WHERE user_id=(SELECT id FROM public.users WHERE email='west@example.invalid')"))
+        return synthetic_model(system,packet,schema,name,credentials)
+    monkeypatch.setattr(orchestrator,"_call",revoke_on_suggestion)
+    denied_suggestions=normal_chat("west","Summarize test.pdf")
+    assert denied_suggestions.status_code==403
+    assert "follow_up_suggestions" not in denied_suggestions.text
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.access_grants SET status='Active' WHERE user_id=(SELECT id FROM public.users WHERE email='west@example.invalid')"))
     # Revocation is checked after model reasoning, not only before retrieval.
     def revoke_on_model(system,packet,schema,name,credentials):
         if name=="dania_unified_review":
@@ -1418,3 +1436,25 @@ def test_v21_private_context_recognizes_clear_backward_references():
         assert related_followup(q),q
     for q in ("Explain risk classification","What is artificial intelligence?","Explain the election monitoring process","How do elections work?","Summarize classification","Explain this year's election"):
         assert not related_followup(q),q
+
+
+def test_v21_private_followup_suggestions_are_bounded_and_document_scoped():
+    from app.dania.knowledge.chat import private_followups
+    result={"status":"COMPLETE","findings":[{"group":"DOCUMENTS","text":"Verified synthetic rule."},{"group":"WEB","text":"Public fixture not for private suggestions."}]}
+    creds=("synthetic","private-model","https://example.invalid")
+    def model(system,packet,schema,name,credentials):
+        assert name=="dania_private_followups" and credentials==creds
+        assert packet["findings"]==[{"id":"F1","text":"Verified synthetic rule."}]
+        return {"suggestions":[
+            {"question":"How does this rule apply?","finding_id":"F1"},
+            {"question":"How does this rule apply?","finding_id":"F1"},
+            {"question":"What evidence supports this rule?","finding_id":"F9"},
+            {"question":"Summarize unrelated.pdf?","finding_id":"F1"},
+            {"question":"Can you search online for more?","finding_id":"F1"},
+            {"question":"What are the limitations of this rule?","finding_id":"F1"},
+            {"question":"Explain this rule?","finding_id":"F1"}]}
+    assert private_followups("Explain this rule?",result,model,creds)==["How does this rule apply?","What are the limitations of this rule?"]
+    assert private_followups("Explain this rule?",result,lambda *a:None,creds)==[]
+    def forbidden(*a):pytest.fail("Suggestions generated without verified document findings")
+    assert private_followups("Question?",dict(result,findings=result["findings"][1:]),forbidden,creds)==[]
+    assert private_followups("Question?",dict(result,status="NO_EVIDENCE"),forbidden,creds)==[]

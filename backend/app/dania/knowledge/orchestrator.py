@@ -434,7 +434,7 @@ def compare_verified_sources(result,question,call,credentials):
     if not accepted:return outcome("NOT_VERIFIED")
     return outcome("VERIFIED" if audit["complete"] and len(accepted)==len(raw["comparisons"]) else "PARTIAL",accepted)
 
-def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=None,automatic_query=None):
+def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=None,automatic_query=None,followup_builder=None):
     call=call or _call
     if not has(grant,"view_intelligence"):raise HTTPException(403,"Active officer access required")
     q=body.get("question")
@@ -533,6 +533,16 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
         if versions:governance.retrieve(db,params,q,versions,historical,limit=1)
         if "INTERNAL" in chosen:internal.verify(grant,body.get("internal_token"))
         return result
+    def finish(result):
+        result=release(result)
+        if followup_builder and any(f.get("group")=="DOCUMENTS" for f in result.get("findings",[])):
+            # A failed optional model call must not discard the answer. Recheck
+            # current access after suggestions and before returning any content.
+            try:suggestions=followup_builder(result,call,creds)
+            except (httpx.HTTPError,ValueError,TypeError,KeyError):suggestions=[]
+            result=dict(result,follow_up_suggestions=suggestions)
+            return release(result)
+        return result
     if mixed_sections:envelope["mixed_sections"]=True
     if not bounded:return release(dict(envelope,status="NO_EVIDENCE"))
     if not key:return release(dict(envelope,status="MODEL_NOT_CONFIGURED"))
@@ -542,7 +552,7 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
         warnings.append("Selected source groups without eligible evidence: "+", ".join(missing)+". Findings are partial; no comparison with those groups is possible.")
     if mixed_sections:
         result=release(mixed_synthesis(mixed_sections,envelope,call,creds))
-        return release(compare_verified_sources(result,q,call,creds))
+        return finish(compare_verified_sources(result,q,call,creds))
     packet={"question":q,"source_status":statuses,"historical":historical,"sources":bounded,"limitations":warnings}
     if ids and body.get("explicit_document_request") is True:
         packet["explicit_document_request"]=True
@@ -615,4 +625,4 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
     if document_result.get("mixed_sections"):
         release(document_result)
         document_result=compare_verified_sources(document_result,q,call,creds)
-    return release(document_result)
+    return finish(document_result)

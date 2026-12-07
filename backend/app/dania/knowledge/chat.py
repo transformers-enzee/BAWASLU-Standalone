@@ -1,4 +1,4 @@
-"""Owner-scoped, explicitly referenced Knowledge Depository questions in normal DANIA chat.
+"""Permission-scoped, explicitly referenced Knowledge Depository questions in normal DANIA chat.
 Private results intentionally remain outside ordinary saved/shared chat context.
 """
 import re
@@ -35,8 +35,8 @@ def explicit_reference(q):
     return bool(REFERENCE.search(q) or EXPLICIT_LABEL.search(q) or NUMBERED_REFERENCE.search(q) or NAMED_REQUEST.search(q))
 
 def matches(db,args,q):
-    # Only authenticated owner's metadata is queried. No chunks, embeddings,
-    # model classification, semantic matching or foreign metadata.
+    # Only metadata the authenticated user may read is queried. No chunks,
+    # embeddings, model classification, semantic matching or unauthorized metadata.
     q=normalize(q)
     title_intent=bool(TITLE_INTENT.search(q) or explicit_reference(q)
                       or QUOTED_TITLE.search(q) or QUESTION_REFERENCE.search(q))
@@ -46,7 +46,7 @@ def matches(db,args,q):
     rows=db.execute(text("""SELECT d.id AS document_id,d.title,d.document_number,v.id AS version_id,v.filename,v.review_status,
         ("""+governance.current(args)+""") AS eligible
         FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id
-        WHERE """+governance.GEO+" AND "+governance.OWNER+"""
+        WHERE """+governance.document_access(args)+"""
         AND (strpos(lower(:q),lower("""+filename_sql+"""))>0 OR
         strpos(lower(:q),lower(d.id))>0 OR strpos(lower(:q),lower(v.id))>0 OR
         (d.document_number<>'' AND strpos(lower(:q),lower(d.document_number))>0) OR

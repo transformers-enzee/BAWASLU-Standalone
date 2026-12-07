@@ -89,6 +89,7 @@ def params(user,p,db=None):
     system_schema=db is not None and private_processing.schema_ready(db)
     system_active,system_reason=False,""
     return {"uid":user.id,"nation":p.get("geographic_scope")=="Nationwide",
+            "today":governance.today(),"assignment_schema_ready":governance.assignment_schema_ready(db) if db is not None else False,
             "pc":p.get("province_code") or "","rc":p.get("regency_city_code") or "",
             "province_scope":p.get("geographic_scope")=="Province",
             "review":has(p,"human_validation") and not private_mode() and not qa_requested(),
@@ -99,7 +100,8 @@ def params(user,p,db=None):
 
 VISIBLE=governance.VISIBLE
 META="""d.id,d.title,d.document_type,d.issuer,d.document_number,d.scope,d.province_code,d.regency_city_code,
- d.created_at,v.id AS version_id,v.version_label,v.filename,v.pages,v.readable_pages,v.extracted_chars,
+ d.created_at,d.uploaded_by AS owner_user_id,("""+governance.OWNER+""") AS is_owner,
+ v.id AS version_id,v.version_label,v.filename,v.pages,v.readable_pages,v.extracted_chars,
  v.review_status,(v.ai_processing_allowed AND """+governance.PROVENANCE+""") AS ai_processing_allowed,v.effective_date,v.expires_on,v.authority_rank,v.classification,v.file_format,v.file_size_bytes,
  v.reviewed_by,v.reviewed_at,v.approval_method,v.processed_at,v.validation_results,
  CASE WHEN """+governance.OWNER+" OR "+governance.REVIEW_SCOPE+""" THEN v.review_note ELSE '' END AS review_note,
@@ -119,19 +121,20 @@ def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
               user:User=Depends(current_user),db:Session=Depends(get_db)):
     p=grant(db,user);ensure_schema(db)
     args=params(user,p,db);args.update({"q":q.strip(),"offset":offset})
-    rows=db.execute(text("SELECT "+metadata(args)+JOIN+" WHERE "+VISIBLE+
+    rows=db.execute(text("SELECT "+metadata(args)+JOIN+" WHERE "+governance.ordinary_visible(args)+
        """ AND (:q='' OR strpos(lower(d.title),lower(:q))>0 OR strpos(lower(d.issuer),lower(:q))>0
        OR strpos(lower(d.document_number),lower(:q))>0 OR strpos(lower(v.filename),lower(:q))>0 OR EXISTS
        (SELECT 1 FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id
         AND to_tsvector('simple',c.text_content) @@ plainto_tsquery('simple',:q)))
        ORDER BY d.created_at DESC,d.id,v.created_at DESC,v.id LIMIT 51 OFFSET :offset"""),args).mappings().all()
     backend=storage.configured_backend()
-    return {"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50,
+    return private_json({"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50,
+            "assignment_schema_ready":args["assignment_schema_ready"],
             "can_upload":can_upload(p) and bool(backend) ,"upload_scope":own_scope(p)[0] if can_upload(p) else None,
             "storage_enabled":bool(backend),"storage_backend":backend,
             "qa_auto_approval":args["qa_auto_active"],"qa_auto_reason":args["qa_auto_reason"],
             "qa_auto_requested":args["qa_auto"],"approval_schema_ready":args["approval_schema_ready"],
-            "private_mode":args["private_mode"],"reviewer_workflow":args["private_mode"],"system_auto_approval":args["system_active"],"system_auto_reason":args["system_reason"],"assistant_ready":orchestrator.enabled() and orchestrator.processing_allowed()}
+            "private_mode":args["private_mode"],"reviewer_workflow":args["private_mode"],"system_auto_approval":args["system_active"],"system_auto_reason":args["system_reason"],"assistant_ready":orchestrator.enabled() and orchestrator.processing_allowed()})
 
 def intake_ready(db):
     return db.execute(text("SELECT to_regclass('public.dania_knowledge_intake') IS NOT NULL")).scalar() is True
@@ -257,7 +260,7 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
 def download(version_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
     p=grant(db,user);ensure_schema(db)
     args=params(user,p,db);args["vid"]=version_id
-    row=db.execute(text("SELECT v.filename,v.content_bytes,v.storage_path,v.file_size_bytes,v.content_sha256,v.file_format"+JOIN+" WHERE "+VISIBLE+" AND v.id=:vid"),args).mappings().first()
+    row=db.execute(text("SELECT v.filename,v.content_bytes,v.storage_path,v.file_size_bytes,v.content_sha256,v.file_format"+JOIN+" WHERE "+governance.ordinary_visible(args)+" AND v.id=:vid"),args).mappings().first()
     if row is None:raise HTTPException(404,"Document unavailable")
     return original_response(db,row)
 
@@ -319,7 +322,9 @@ def ask(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
 def version_audit(version_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
     p=grant(db,user);ensure_schema(db)
     args=params(user,p,db);args["vid"]=version_id
-    row=db.execute(text("SELECT v.id"+JOIN+" WHERE v.id=:vid AND "+governance.GEO+" AND ("+governance.OWNER+" OR "+governance.REVIEW_SCOPE+")"),args).first()
+    # Distribution grants are read/AI grants, not access to private audit notes.
+    audit_scope=governance.OWNER if args["private_mode"] else governance.VISIBLE
+    row=db.execute(text("SELECT v.id"+JOIN+" WHERE v.id=:vid AND "+audit_scope),args).first()
     if not row:raise HTTPException(404,"Document audit unavailable")
     events=db.execute(text("""SELECT action,note,created_at,actor_user_id FROM public.dania_knowledge_audit_events
        WHERE version_id=:vid ORDER BY created_at DESC,id LIMIT 100"""),args).mappings().all()

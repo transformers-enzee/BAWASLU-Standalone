@@ -694,6 +694,71 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         assert row["approval_method"]=="HUMAN" and row["reviewed_by"]
         assert conn.execute(text("SELECT count(*) FROM public.dania_knowledge_chunks WHERE version_id=:vid AND embedding IS NOT NULL"),{"vid":extra["version_id"]}).scalar()==2
 
+    # V2.1 access policy foundation: migrate only the disposable CI database.
+    # Simulate future reviewer-created assignments at the storage boundary.
+    assignment_migration=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612070001_dania_document_assignments.sql"
+    with eng.connect() as conn:
+        conn.connection.driver_connection.execute(assignment_migration.read_text(),prepare=False)
+        conn.commit()
+        assert conn.execute(text("SELECT relrowsecurity FROM pg_class WHERE oid=to_regclass('public.dania_knowledge_assignments')")).scalar()
+        for role in ("anon","authenticated","service_role"):
+            for privilege in ("SELECT","INSERT","UPDATE","DELETE"):
+                assert not conn.execute(text("SELECT has_table_privilege(:role,'public.dania_knowledge_assignments',:privilege)"),{"role":role,"privilege":privilege}).scalar()
+    from uuid import uuid4
+    vid=westdoc["version_id"]
+    with eng.connect() as conn:
+        actor=conn.execute(text("SELECT id FROM public.users WHERE email='westreview@example.invalid'")).scalar_one()
+        recipient=conn.execute(text("SELECT id FROM public.users WHERE email='east@example.invalid'")).scalar_one()
+    def assigned(kind,user_id=None,pc="",rc="",version=vid):
+        aid=str(uuid4())
+        with eng.begin() as conn:
+            conn.execute(text("""INSERT INTO public.dania_knowledge_assignments
+              (id,version_id,audience_kind,recipient_user_id,region_province_code,region_regency_code,granted_by,grant_reason)
+              VALUES (:id,:vid,:kind,:recipient,:pc,:rc,:actor,'Synthetic CI grant')"""),
+              {"id":aid,"vid":version,"kind":kind,"recipient":user_id,"pc":pc,"rc":rc,"actor":actor})
+        return aid
+    def revoke(aid):
+        with eng.begin() as conn:
+            conn.execute(text("""UPDATE public.dania_knowledge_assignments
+              SET revoked_at=now(),revoked_by=:actor,revoke_reason='Synthetic CI revocation' WHERE id=:id"""),{"id":aid,"actor":actor})
+    def visible_to(who,version=vid):
+        result=client.get(base+"/documents",headers=auth(who))
+        assert result.status_code==200,result.text
+        return version in {r["version_id"] for r in result.json()["documents"]}
+    def downloadable(who,version=vid):
+        return client.get(base+"/versions/"+version+"/download",headers=auth(who)).status_code
+    assert visible_to("west") and not visible_to("east") and not visible_to("westreader")
+    individual=assigned("USER",recipient)
+    assert visible_to("east") and downloadable("east")==200
+    assert not visible_to("westreader") and downloadable("westreader")==404
+    result=normal_chat("east","Summarize reviewer-west.pdf")
+    assert result.status_code==200,result.text
+    assert {s["version_id"] for s in result.json()["private_knowledge"]["sources"]}=={vid}
+    revoke(individual)
+    assert not visible_to("east") and downloadable("east")==404
+    assert ask("east","summarize",version_ids=[vid]).status_code==403
+    assert not normal_chat("east","Summarize reviewer-west.pdf").json()["private_knowledge"]["sources"]
+    regional=assigned("REGION",pc="32")
+    assert visible_to("westreader") and not visible_to("east")
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.access_grants SET province='Jawa Timur' WHERE user_id=(SELECT id FROM public.users WHERE email='westreader@example.invalid')"))
+    assert not visible_to("westreader") and downloadable("westreader")==404
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.access_grants SET province='Jawa Barat' WHERE user_id=(SELECT id FROM public.users WHERE email='westreader@example.invalid')"))
+    nationwide=assigned("ALL_USERS")
+    assert all(visible_to(who) for who in ("west","east","westreader","viewer"))
+    revoke(nationwide)
+    assert visible_to("westreader") and not visible_to("east") and not visible_to("viewer")
+    revoke(regional)
+    assert visible_to("west") and not visible_to("westreader")
+    # Even a stored assignment must not grant an unapproved/restricted version.
+    pending_grant=assigned("ALL_USERS",version=linked["version_id"])
+    assert not visible_to("viewer",linked["version_id"]) and downloadable("viewer",linked["version_id"])==404
+    revoke(pending_grant)
+    restricted_grant=assigned("ALL_USERS",version=restricted["version_id"])
+    assert not visible_to("viewer",restricted["version_id"])
+    revoke(restricted_grant)
+
 def test_private_local_embeddings_are_deterministic_and_nonzero():
     v=private_processing.embedding("verification period 37 hours")
     assert len(v)==128 and any(v) and v==private_processing.embedding("verification period 37 hours")

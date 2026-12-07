@@ -58,6 +58,35 @@ def provenance(args):
 def current(args):
     return CURRENT.replace(PROVENANCE,provenance(args))
 
+def assignment_schema_ready(db):
+    if db.bind.dialect.name!="postgresql":return False
+    return bool(db.execute(text("SELECT to_regclass('public.dania_knowledge_assignments') IS NOT NULL")).scalar())
+
+def owner_access(args):
+    # The original uploader retains ordinary access even after an authorized
+    # account's jurisdiction changes. Legacy review mode is unchanged.
+    return OWNER if args.get("private_mode") else GEO+" AND "+OWNER
+
+def assigned_access(args):
+    # Fail closed before the optional app-owned schema exists. Reviewer
+    # authority is deliberately not an ordinary reading/AI access grant.
+    if not args.get("private_mode") or not args.get("assignment_schema_ready"):
+        return "FALSE"
+    return "(" + current(args) + """ AND EXISTS (
+      SELECT 1 FROM public.dania_knowledge_assignments da
+      WHERE da.version_id=v.id AND da.revoked_at IS NULL AND (
+        (da.audience_kind='USER' AND da.recipient_user_id=:uid)
+        OR (da.audience_kind='REGION' AND NOT :nation AND :pc<>'' AND da.region_province_code=:pc
+          AND (da.region_regency_code='' OR (:rc<>'' AND da.region_regency_code=:rc)))
+        OR da.audience_kind='ALL_USERS'
+      )))"""
+
+def document_access(args):
+    return "(" + owner_access(args) + " OR " + assigned_access(args) + ")"
+
+def ordinary_visible(args):
+    return document_access(args) if args.get("private_mode") else VISIBLE
+
 def today():
     return datetime.now(ZoneInfo("Asia/Jakarta")).date()
 
@@ -163,7 +192,7 @@ def is_library_overview(question):
     return bool(LIBRARY_OVERVIEW.fullmatch(question))
 
 def has_eligible_documents(db,args):
-    return bool(db.execute(text("SELECT EXISTS (SELECT 1 FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE "+GEO+" AND "+OWNER+" AND "+current(args)+")"),dict(args,today=today())).scalar())
+    return bool(db.execute(text("SELECT EXISTS (SELECT 1 FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE "+document_access(args)+" AND "+current(args)+")"),dict(args,today=today())).scalar())
 
 def retrieve(db,args,question,version_ids=None,historical=False,limit=16):
     """Current consented passages by default. Explicit historical comparison only."""
@@ -173,10 +202,12 @@ def retrieve(db,args,question,version_ids=None,historical=False,limit=16):
     terms=[x for x in tokens if x not in stop][:24]
     overview=not ids and not historical and is_library_overview(question)
     query="" if overview else " | ".join(terms)
-    scope=GEO+" AND "+OWNER+" AND "+current(args)
+    scope=document_access(args)+" AND "+current(args)
     if historical:
         if not ids:raise HTTPException(422,"Select specific versions for historical comparison")
-        scope=GEO+" AND "+OWNER+""" AND v.review_status IN ('APPROVED','SUPERSEDED') AND
+        # Sharing is version-specific and current-only; historical access
+        # remains owner-only.
+        scope=owner_access(args)+""" AND v.review_status IN ('APPROVED','SUPERSEDED') AND
             v.ai_processing_allowed IS TRUE AND v.classification<>'RESTRICTED'
             AND """+provenance(args)
     args=dict(args,today=today(),query=query,ids=ids,lim=limit)

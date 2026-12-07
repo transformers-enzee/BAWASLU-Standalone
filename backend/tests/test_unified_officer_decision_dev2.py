@@ -409,3 +409,18 @@ class PublicationGateFinalRegressionTests(unittest.TestCase):
                 routing_eligibility(21,7,user=object(),db=db)
             events.assert_not_called()
         db.query.assert_not_called()
+
+
+class QueueCountEfficiencyTests(unittest.TestCase):
+    def test_page_only_skips_population_scan_but_preserves_authorization(self):
+        from unittest.mock import Mock
+        from app.inbox_human_gate import review_queue
+        db=Mock()
+        with patch("app.inbox_human_gate._read_enabled"), patch("app.inbox_human_gate._grant",return_value={"id":1}), patch("app.inbox_human_gate._campaign") as campaign, patch("app.inbox_human_gate.paginated_review_queue",return_value={"items":[]}), patch("app.inbox_human_gate.campaign_decision_status_counts",return_value={"all":10}) as counts:
+            result=review_queue(21,user=object(),db=db,include_counts=False)
+            self.assertNotIn("decision_status_counts",result)
+            counts.assert_not_called()
+            campaign.assert_called_once()
+            result=review_queue(21,user=object(),db=db)
+            self.assertEqual(result["decision_status_counts"]["all"],10)
+            counts.assert_called_once()

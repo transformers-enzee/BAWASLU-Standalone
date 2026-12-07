@@ -199,7 +199,7 @@ export default function InboxHumanReview(){
     const isCurrent=()=>active&&generation===queueRequestGeneration.current;
     setSample(previous=>previous&&String(previous.campaign_id)===String(campaignId)?{...previous,items:[]}:null);
     setSampleLoading(true);setError('');
-    fetchReviewPage((cursor,pageSize)=>base44.inboxHumanReview.queue(campaignId,{category,reviewStatus,focus,decisionStatus:decisionFilter,cursor,pageSize}),null,isCurrent).then(r=>{
+    fetchReviewPage((cursor,pageSize,includeCounts)=>base44.inboxHumanReview.queue(campaignId,{category,reviewStatus,focus,decisionStatus:decisionFilter,cursor,pageSize,includeCounts}),null,isCurrent).then(r=>{
       if(!isCurrent()||!r)return;
       setSample(r);
       if(queueScrollRef.current)queueScrollRef.current.scrollTop=0;
@@ -218,7 +218,7 @@ export default function InboxHumanReview(){
     const isCurrent=()=>generation===queueRequestGeneration.current;
     pageRequestBusy.current=true;setSampleLoading(true);setError('');
     try{
-      const r=await fetchReviewPage((cursor,pageSize)=>base44.inboxHumanReview.queue(campaignId,{category,reviewStatus,focus,decisionStatus:decisionFilter,cursor,pageSize}),destination.cursor,isCurrent);
+      const r=await fetchReviewPage((cursor,pageSize,includeCounts)=>base44.inboxHumanReview.queue(campaignId,{category,reviewStatus,focus,decisionStatus:decisionFilter,cursor,pageSize,includeCounts}),destination.cursor,isCurrent,false);
       if(!isCurrent()||!r)return;
       setSample(previous=>({...r,decision_status_counts:previous?.decision_status_counts||r.decision_status_counts}));
       if(direction>0)setPageHistory(previous=>[...previous.slice(0,target),destination]);

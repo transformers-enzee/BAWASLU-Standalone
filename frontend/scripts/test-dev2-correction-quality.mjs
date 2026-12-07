@@ -240,3 +240,15 @@ assert.ok(!inbox.includes("caseAuditHistoryLoading?T('Refreshing…'"), 'Audit h
 assert.ok(!inbox.includes("{caseAuditHistory.total} {T('events','aktivitas')}</span>\n              </summary>"), 'Audit accordion header must not show redundant event count');
 
 for(const marker of ['gate1-officer-election-relevance','gate1-officer-violation-assessment','gate1-officer-correction-basis','gate1-officer-additional-information','gate1-revision-justification'])assert.ok(inbox.includes('data-testid="'+marker+'" disabled={!canEditOfficerDecision}'), 'Read-only decision controls must be disabled: '+marker);
+
+// Counts are requested once per initial snapshot, never on continuation or page navigation.
+const countFlags=[];
+const sparseCounts=await fetchReviewPage(async(cursor,size,includeCounts)=>{
+  countFlags.push(includeCounts);
+  return cursor===null?{items:[],next_cursor:'2000',has_more:true,decision_status_counts:{all:227,is_population_total:true}}:{items:fixture.slice(0,size),next_cursor:null,has_more:false};
+});
+assert.deepEqual(countFlags,[true,false]);
+assert.equal(sparseCounts.decision_status_counts.all,227);
+countFlags.length=0;
+await fetchReviewPage(async(cursor,size,includeCounts)=>{countFlags.push(includeCounts);return {items:fixture.slice(0,size),has_more:false};},null,()=>true,false);
+assert.deepEqual(countFlags,[false]);

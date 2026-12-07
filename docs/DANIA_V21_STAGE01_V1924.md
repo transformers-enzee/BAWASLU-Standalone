@@ -1,0 +1,5 @@
+# DANIA V2.1 Stage 01 candidate — Build 192.4
+
+Source-only first increment: reviewer endpoints now accept an existing DANIA officer session, subject to the unchanged active View Intelligence, Human Validation and Nationwide reviewer grant on every request. A normal-session `/reviewer/access` endpoint provides the future embedded UI with backend-authorized reviewer status. Ordinary and scoped unauthorized accounts remain denied. Legacy reviewer tokens are temporarily supported for existing UI compatibility; removal of the separate login follows the embedded reviewer UI transition. Owner-only ordinary reads, approval policy, classification rules and shared authentication remain unchanged.
+
+Integration regression cases cover normal-session access, unauthorized users, protected preview/download/approve endpoints and revoked reviewer grants. No distribution schema or policy changes, no production database changes, no shared authentication or deployment configuration changes, no AI-5 changes. CI candidate only; runtime and independent DANIA database isolation remain unverified. No deployment authorization.

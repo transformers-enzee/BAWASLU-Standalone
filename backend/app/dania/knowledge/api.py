@@ -360,8 +360,20 @@ def reviewer_session(authorization:str|None=Header(default=None),db:Session=Depe
         raise HTTPException(401,"Reviewer session expired or invalid")
     return user,session
 
-def reviewer_access(identity=Depends(reviewer_session),db:Session=Depends(get_db)):
-    user,_=identity
+def reviewer_identity(authorization:str|None=Header(default=None),db:Session=Depends(get_db)):
+    # Stage 01: the existing DANIA session is sufficient. Legacy reviewer
+    # tokens remain temporarily supported until the embedded UI is migrated.
+    if authorization and authorization.startswith("Bearer dania-reviewer."):
+        user,_=reviewer_session(authorization,db)
+        return user
+    return current_user(authorization,db)
+
+@router.get("/reviewer/access")
+def reviewer_access_status(user:User=Depends(current_user),db:Session=Depends(get_db)):
+    p=reviewer_grant(db,user)
+    return private_json({"authorized":True,"reviewer":{"name":user.full_name,"scope":p["geographic_scope"]}})
+
+def reviewer_access(user:User=Depends(reviewer_identity),db:Session=Depends(get_db)):
     p=reviewer_grant(db,user);ensure_schema(db)
     args=params(user,p,db);args.update(review=True,private_mode=False,qa_auto=False,qa_auto_active=False,system_active=False)
     return user,args

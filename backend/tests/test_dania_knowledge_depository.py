@@ -532,10 +532,17 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert login("westreview","wrong").status_code==401
     assert login("westreview").status_code==403
     assert login("east").status_code==403
+    # The same active officer session must still satisfy reviewer authorization.
+    assert client.get(base+"/reviewer/access").status_code==401
+    for ordinary in ("west","westreader","viewer","westreview","east"):
+        assert client.get(base+"/reviewer/access",headers=auth(ordinary)).status_code==403
+        assert client.get(base+"/reviewer/documents",headers=auth(ordinary)).status_code==403
+    assert client.get(base+"/reviewer/access",headers=auth("national")).json()["authorized"] is True
     with eng.begin() as conn:
         conn.execute(text("UPDATE public.access_grants SET geographic_scope='Nationwide' WHERE user_id=(SELECT id FROM public.users WHERE email='westreview@example.invalid')"))
     reviewer=rh(login("westreview")); national=rh(login("national"))
-    assert client.get(base+"/reviewer/documents",headers=auth("westreview")).status_code==401
+    assert client.get(base+"/reviewer/access",headers=auth("westreview")).json()["authorized"] is True
+    assert client.get(base+"/reviewer/documents",headers=auth("westreview")).status_code==200
     assert client.get(base+"/documents",headers=reviewer).status_code==401
     assert not client.get(base+"/documents",headers=auth("national")).json()["documents"]
     def pending(who,name,**fields):
@@ -557,6 +564,11 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert {westdoc["version_id"],eastdoc["version_id"],ownreview["version_id"],restricted["version_id"]}<=queue(reviewer)
     assert {westdoc["version_id"],eastdoc["version_id"],ownreview["version_id"],restricted["version_id"]}<=queue(national)
     assert action(national,ownreview,"preview").status_code==200
+    assert action(auth("national"),ownreview,"preview").status_code==200
+    assert action(auth("national"),westdoc,"download").status_code==200
+    assert action(auth("westreader"),westdoc,"preview").status_code==403
+    assert action(auth("westreader"),westdoc,"download").status_code==403
+    assert action(auth("westreader"),westdoc,"approve","POST").status_code==403
     assert action(national,ownreview,"approve","POST").status_code==503
     assert approve("national",ownreview["version_id"]).status_code==403
     own_pending=normal_chat("national","can u summarise document lampiran 1 for me ?").json()["private_knowledge"]
@@ -645,6 +657,8 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     with eng.begin() as conn:
         conn.execute(text("UPDATE public.access_grants SET status='Inactive' WHERE user_id=(SELECT id FROM public.users WHERE email='national@example.invalid')"))
     assert client.get(base+"/reviewer/documents",headers=national).status_code==403
+    assert client.get(base+"/reviewer/access",headers=auth("national")).status_code==403
+    assert client.get(base+"/reviewer/documents",headers=auth("national")).status_code==403
     # Additive intake tracking is independently compatible with the legacy schema.
     migration=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612040003_dania_central_review_intake.sql"
     with eng.connect() as conn:

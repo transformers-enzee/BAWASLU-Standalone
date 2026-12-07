@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
+const ui=read('../src/components/intel/CommandCentreBlueprint.jsx'),route=read('../src/pages/SmartRadar.jsx');
+assert.ok(route.includes('<CommandCentreBlueprint access={access} onLegacy='));
+assert.ok(route.includes('<ManagementBriefings/>')&&route.includes('<SmartRadarViolationIntelligence access={access}/>'));
+assert.ok(route.includes("setMode('legacy')")&&route.includes('/ui-freeze/smart-radar-v6_2.html'));
+for(const label of ['Operational Intelligence Overview','Action Priorities','Violation Intelligence','Geographic Intelligence','Reputation Intelligence Overview','Management Priorities','Public Concerns & Narratives','Sentiment & Media Intelligence','Intelligence Coverage & Reliability'])assert.ok(ui.includes(label),label);
+assert.ok(ui.includes('Data integration pending')&&ui.includes('No operational findings are displayed'));
+assert.ok(!/base44|fetch\(|DEMO-0/.test(ui),'Interface must not query legacy data or display synthetic cases');
+assert.ok(ui.includes('aria-expanded')&&ui.includes('role="dialog"'));
+assert.ok(ui.includes("setExpanded({});setDrawer(null)"));
+console.log('PASS DEV2 Command Centre interface wiring and data isolation');

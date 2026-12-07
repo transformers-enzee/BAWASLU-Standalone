@@ -44,13 +44,22 @@ def evaluate_eligibility(campaign_id, result_id, decision, *, current=False,
     }
 
 
+def is_routing_qa(campaign, source):
+    """Recognize reserved campaign identities and synthetic evidence even if relinked."""
+    from .inbox_human_corrections import PILOT_QA_CAMPAIGN_NAME, PILOT_QA_PROVIDER, PILOT_QA_SOURCE_PREFIX
+    return bool(str(campaign.id) == "9"
+                or getattr(campaign, "name", "") == PILOT_QA_CAMPAIGN_NAME
+                or getattr(source, "provider", None) == PILOT_QA_PROVIDER
+                or str(getattr(source, "provider_result_id", "") or "").startswith(PILOT_QA_SOURCE_PREFIX))
+
+
 def latest_snapshot_eligibility(campaign, source, event, *, operational_complete=False):
     payload = audit_payload(event)
     result = evaluate_eligibility(
         campaign.id, source.id, payload.get("decision"),
         current=bool(event and officer_decision_is_current(payload, source)),
         operational_complete=operational_complete,
-        qa_only=bool(payload.get("qa_audit_only")),
+        qa_only=bool(payload.get("qa_audit_only") or is_routing_qa(campaign, source)),
     )
     result["decision_revision"] = event.id if event else 0
     return result
@@ -98,14 +107,10 @@ def operational_completeness(fields):
 
 
 def resolve_operational_completeness(db, campaign, source):
-    """Use existing persisted QA effective fields, never unsaved frontend state.
-
-    Ordinary campaigns currently have no supported full-field persistence.
-    Fail closed rather than substituting campaign geography or AI guesses.
-    """
+    """Use persisted case-specific fields, never unsaved frontend state or AI guesses."""
     from .inbox_gate_real_qa_v1867 import is_qa_campaign
     if not is_qa_campaign(campaign):
-        if campaign.id == 9:
+        if is_routing_qa(campaign, source):
             return {"resolved": False, "basis": "QA_RESERVED", **operational_completeness({})}
         snapshot = operational_fields(db, campaign, source)
         return {"resolved": True, "basis": "OPERATIONAL_OFFICER_FIELDS",
@@ -153,8 +158,8 @@ def save_operational_fields(db, officer, campaign, source, body, user):
     from .models import AuditEvent
     from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, source_integrity_digest
     from .inbox_human_corrections import _lock_current_source, _latest_assessment
-    if campaign.id == 9:
-        raise HTTPException(403, "QA campaign is reserved")
+    if is_routing_qa(campaign, source):
+        raise HTTPException(403, "QA campaign or synthetic source is reserved")
     source = _lock_current_source(db, officer, source)
     assessment = _latest_assessment(db, campaign.id, source.id)
     digest = source_integrity_digest(source)

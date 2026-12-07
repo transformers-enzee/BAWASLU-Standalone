@@ -346,3 +346,66 @@ class ReputationSentimentTests(unittest.TestCase):
             result=routing_eligibility(21,7,user=object(),db=Mock())
             self.assertIsNone(result["reputation_sentiment"])
             sentiment.assert_not_called()
+
+
+class PublicationGateFinalRegressionTests(unittest.TestCase):
+    def test_qa_identity_and_synthetic_relink_are_never_operational(self):
+        from types import SimpleNamespace as NS
+        from app.inbox_publication_gate import latest_snapshot_eligibility
+        import json
+        event=NS(id=10,changes_json=json.dumps({"decision":{"election_relevance":"RELEVANT","violation_assessment":"POTENTIAL_VIOLATION"}}))
+        for campaign,source in [
+            (NS(id=9),NS(id=7)),
+            (NS(id=21,name="BAWASLU Gate 1 QA Pilot"),NS(id=7)),
+            (NS(id=21),NS(id=7,provider="GATE1_QA_SYNTHETIC")),
+            (NS(id=21),NS(id=7,provider_result_id="GATE1-QA-example")),
+        ]:
+            with patch("app.inbox_publication_gate.officer_decision_is_current",return_value=True):
+                result=latest_snapshot_eligibility(campaign,source,event,operational_complete=True)
+            self.assertTrue(result["qa_simulation"])
+            self.assertFalse(any(result["operational_eligibility"].values()))
+
+    def test_scoped_endpoint_recomputes_revision_completeness_and_sentiment(self):
+        from types import SimpleNamespace as NS
+        from unittest.mock import Mock
+        from app.inbox_human_decisions import routing_eligibility
+        import json
+        campaign,source=NS(id=21),NS(id=7)
+        db=Mock()
+        def event(revision,relevance,violation):
+            return NS(id=revision,changes_json=json.dumps({"decision":{"election_relevance":relevance,"violation_assessment":violation}}))
+        with patch("app.inbox_human_decisions._authorize",return_value=({},campaign,source)), patch("app.inbox_human_decisions._decision_events") as events, patch("app.inbox_publication_gate.officer_decision_is_current",return_value=True), patch("app.inbox_publication_gate.resolve_operational_completeness") as completeness, patch("app.inbox_publication_gate.resolve_reputation_sentiment") as sentiment:
+            events.return_value.first.return_value=event(1,"RELEVANT","POTENTIAL_VIOLATION")
+            completeness.return_value={"resolved":True,"complete":False}
+            sentiment.return_value={"label":"NEGATIVE"}
+            first=routing_eligibility(21,7,user=object(),db=db)
+            self.assertEqual(first["operational_eligibility"],{"electoral_operations":False,"reputation":True})
+            completeness.return_value={"resolved":True,"complete":True}
+            sentiment.return_value={"label":"POSITIVE"}
+            second=routing_eligibility(21,7,user=object(),db=db)
+            self.assertEqual(second["operational_eligibility"],{"electoral_operations":True,"reputation":True})
+            self.assertEqual(second["reputation_sentiment"]["label"],"POSITIVE")
+            self.assertEqual(first["case_key"],second["case_key"])
+            events.return_value.first.return_value=event(2,"RELEVANT","NON_VIOLATION")
+            third=routing_eligibility(21,7,user=object(),db=db)
+            self.assertEqual(third["decision_revision"],2)
+            self.assertFalse(third["operational_eligibility"]["electoral_operations"])
+            events.return_value.first.return_value=event(3,"NOT_RELEVANT",None)
+            fourth=routing_eligibility(21,7,user=object(),db=db)
+            self.assertFalse(any(fourth["operational_eligibility"].values()))
+            self.assertIsNone(fourth["reputation_sentiment"])
+            self.assertEqual(completeness.call_count,2)
+            self.assertEqual(sentiment.call_count,3)
+        db.add.assert_not_called()
+        db.commit.assert_not_called()
+
+    def test_authorization_denial_prevents_all_routing_reads(self):
+        from fastapi import HTTPException
+        from unittest.mock import Mock
+        from app.inbox_human_decisions import routing_eligibility
+        db=Mock()
+        with patch("app.inbox_human_decisions._authorize",side_effect=HTTPException(403,"Denied")), patch("app.inbox_human_decisions._decision_events") as events:
+            with self.assertRaises(HTTPException):
+                routing_eligibility(21,7,user=object(),db=db)
+            events.assert_not_called()
+        db.query.assert_not_called()

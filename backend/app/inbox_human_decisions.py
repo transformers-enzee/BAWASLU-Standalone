@@ -211,7 +211,8 @@ def save_officer_decision(campaign_id: int, result_id: int, body: OfficerDecisio
         )
     except ValueError as exc:
         raise HTTPException(422, str(exc))
-    qa_only = campaign.id == 9
+    from .inbox_publication_gate import is_routing_qa
+    qa_only = is_routing_qa(campaign, source)
     event = AuditEvent(
         subject_type=GATE1_AUDIT_SUBJECT,
         subject_id=f"{campaign_id}:{result_id}",

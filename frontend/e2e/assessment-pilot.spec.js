@@ -113,3 +113,8 @@ test('public document regression demonstration uses prepared answers only', asyn
  await page.getByRole('button',{name:'Social Media Policy Registry',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Supplementary platform documentation'})).toBeVisible();
 });
+
+test('official notice assessment endpoint denies unauthenticated requests', async({request})=>{
+ const r=await request.post('/api/functions/socialListening',{data:{action:'campaignPublicNoticeEvaluation',id:1,data:{result_id:'1',mode:'preview'}}});
+ expect([401,403]).toContain(r.status());
+});

@@ -181,7 +181,10 @@ def action(db,p,campaign_id,data):
         "run_available":False,"publication_allowed":False,"scope":"INSTITUTIONAL_PUBLIC_FACTS_ONLY"}
     if not approval:
         if mode=="run":raise PermissionError("No exact approved institutional notice")
-        return {**out,"status":"SOURCE_APPROVAL_REQUIRED"}
+        return {**out,"status":"SOURCE_APPROVAL_REQUIRED" if out["eligible_official_url"] else "OUTSIDE_DOCUMENT_SCOPE",
+            "approval_readiness":{"direct_institutional_url":out["eligible_official_url"],
+                "exact_reviewed_excerpt":False,"reviewer_reference_answers":False,
+                "deployment_approval":False,"requires_independent_source_review":True}}
     req,digest=build_notice_request(approval)
     out.update({"request_digest":digest,"approved_excerpt":approval["excerpt"],"model":MODEL,"planned_requests":1,
         "status":"READY" if enabled and key and db.get_bind().dialect.name=="postgresql" else "EXECUTION_DISABLED",
@@ -191,6 +194,9 @@ def action(db,p,campaign_id,data):
         out["run_available"]=False
         out["status"]=out["receipt"]["status"]
     out["reference_review"]=reference_match(approval["expected"]["regulation_id"]["value"])
+    out["reference_review"]["basis"]="REVIEWER_REFERENCE_ANSWER"
+    out["approval_readiness"]={"direct_institutional_url":True,"exact_reviewed_excerpt":True,
+        "reviewer_reference_answers":True,"deployment_approval":True,"requires_independent_source_review":False}
     if mode=="preview":return out
     if not out["run_available"] or data.get("confirmed") is not True or data.get("request_digest")!=digest:
         raise PermissionError("Enabled execution and exact request confirmation required")
@@ -201,6 +207,8 @@ def action(db,p,campaign_id,data):
         usage=usage_summary(raw.get("usage") if isinstance(raw,dict) else None)
         results=parse_notice(raw,approval)
         summary=result_receipt(results,approval,digest)
+        extracted_reference=reference_match(next(r["value"] for r in results if r["field"]=="regulation_id"))
+        extracted_reference["basis"]="MODEL_EXTRACTED_REGULATION_ID"
     except Exception:
         try:_receipt(db,digest,"FAILED_OR_UNCERTAIN",usage)
         except Exception:db.rollback()
@@ -211,5 +219,5 @@ def action(db,p,campaign_id,data):
         raise ValueError("Request receipt uncertain; do not retry") from None
     return {**out,"status":"MODEL_DOCUMENT_EVALUATION","actual_provider_requests":1,
         "run_available":False,"results":results,"token_usage":usage,"real_world_accuracy_measured":False,
-        "results_persisted":False,"evaluation_summary_persisted":True,
+        "results_persisted":False,"evaluation_summary_persisted":True,"model_reference_review":extracted_reference,
         "receipt":{"status":"COMPLETED","token_usage":usage,"evaluation_summary":summary}}

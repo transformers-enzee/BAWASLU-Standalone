@@ -710,4 +710,46 @@ class PostgreSQLActivationProof(unittest.TestCase):
             changed={**approval,"result_id":"3"}
             self.assertIsNone(_read_receipt(db,digest,changed)["evaluation_summary"])
 
+    def test_public_notice_saved_capture_readiness(self):
+        from app.models import MonitoringCampaign,SocialListeningRun,SocialListeningResult,CampaignEvidence
+        from app.assessment_public_notice_eval_20261207 import action,APPROVALS,FLAG
+        from app.assessment_registry_snapshot_20261207 import digest_text
+        p={"id":"1","role":"National Administrator","geographic_scope":"Nationwide","status":"Active",
+            "permissions":{"administration":True,"view_intelligence":True}}
+        source="Fictional institutional QA example: Pemungutan suara 14 Februari 2024."
+        url="https://jdih.kpu.go.id/fictional-qa-only"
+        with Session(self.engine) as db,patch.dict(os.environ,{FLAG:"false",APPROVALS:"[]","OPENAI_API_KEY":""}),patch("app.assessment_public_notice_eval_20261207._send",side_effect=AssertionError("No provider call")) as sender:
+            c=MonitoringCampaign(name="Fictional public document QA",created_by="1",status="DRAFT")
+            other=MonitoringCampaign(name="Unlinked public document QA",created_by="1",status="DRAFT")
+            run=SocialListeningRun(provider="SOCIALCRAWL_PRISM",status="COMPLETED",query_json="{}")
+            db.add_all([c,other,run]);db.flush()
+            item=SocialListeningResult(run_id=run.id,platform="online_news",canonical_url=url,text_content=source)
+            ordinary=SocialListeningResult(run_id=run.id,platform="facebook",canonical_url="https://www.facebook.com/fictional-qa",text_content="Fictional ordinary post")
+            db.add_all([item,ordinary]);db.flush()
+            db.add_all([CampaignEvidence(campaign_id=c.id,result_id=item.id),CampaignEvidence(campaign_id=c.id,result_id=ordinary.id)])
+            db.commit()
+            cid,rid=str(c.id),str(item.id)
+            args={"result_id":rid}
+            blocked=action(db,p,cid,args)
+            self.assertEqual(blocked["status"],"SOURCE_APPROVAL_REQUIRED")
+            self.assertFalse(blocked["run_available"])
+            self.assertEqual(action(db,p,cid,{"result_id":str(ordinary.id)})["status"],"OUTSIDE_DOCUMENT_SCOPE")
+            with self.assertRaises(PermissionError):action(db,p,str(other.id),args)
+            with self.assertRaises(PermissionError):action(db,{**p,"role":"Provincial Administrator"},cid,args)
+            approval={"campaign_id":cid,"result_id":rid,"source_url":url,"source_digest":digest_text(source),"excerpt":source,
+                "scope":"REVIEWED_INSTITUTIONAL_NOTICE_NO_PERSON_DATA","expected":{
+                    "event_date":{"value":"2024-02-14","quote":"14 Februari 2024"},
+                    "administrative_location":{"value":None,"quote":None},
+                    "regulation_id":{"value":None,"quote":None}}}
+            with patch.dict(os.environ,{APPROVALS:json.dumps([approval])}):
+                ready=action(db,p,cid,args)
+                self.assertTrue(ready["source_approved"])
+                self.assertEqual(ready["status"],"EXECUTION_DISABLED")
+                self.assertEqual(ready["reference_review"]["basis"],"REVIEWER_REFERENCE_ANSWER")
+                self.assertFalse(ready["run_available"])
+                self.assertEqual(ready["actual_provider_requests"],0)
+                with self.assertRaises(PermissionError):
+                    action(db,p,cid,{**args,"mode":"run","confirmed":True,"request_digest":ready["request_digest"]})
+            sender.assert_not_called()
+
 if __name__=='__main__':unittest.main()

@@ -438,7 +438,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
             assert ordinary.status_code==200,ordinary.text
             assert "private_knowledge" not in ordinary.json() and web_calls[-1]==q
     web_calls.clear();model_calls.clear()
-    exact_policy=normal_chat("west","Based on BAWASLU ONLINE MONITORING POLICY.pdf, explain the risk classification.")
+    exact_policy=normal_chat("west","Based on BAWASLU ONLINE MONITORING POLICY.pdf, explain the risk classification using only the document.")
     assert exact_policy.status_code==200,exact_policy.text
     assert {s["version_id"] for s in exact_policy.json()["private_knowledge"]["sources"]}=={policy_version}
     assert not web_calls
@@ -446,6 +446,46 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert named_policy.status_code==200,named_policy.text
     assert {s["version_id"] for s in named_policy.json()["private_knowledge"]["sources"]}=={policy_version}
     assert not web_calls
+    # Automatic public context uses a fixed query and runs only after a
+    # supported document answer. The public model receives no private packet.
+    auto_q="Based on BAWASLU ONLINE MONITORING POLICY.pdf, explain the risk classification."
+    auto_public="General risk assessment and risk classification principles for monitoring and human review"
+    auto_events=[]
+    def auto_web(q,*args):
+        assert q==auto_public
+        auto_events.append("WEB")
+        return {"status":"READ_SOURCES_AVAILABLE","sources":[{"title":"Synthetic public context","url":"https://example.invalid/risk","read_status":"READ","excerpt":"General risk classification can support prioritization."}]}
+    def auto_model(system,packet,schema,name,credentials):
+        if name=="dania_mixed_section_answer":
+            assert packet["question"]==auto_public and packet["source_group"]=="WEB"
+            assert all(p["source_id"].startswith("W") for p in packet["passages"])
+            return {"findings":[{"text":packet["passages"][0]["text"],"passage_ids":[packet["passages"][0]["id"]]}]}
+        if name=="dania_mixed_section_review":
+            assert packet["question"]==auto_public and all(s["group"]=="WEB" for s in packet["sources"])
+            return {"reviews":[{"id":f["id"],"supported":True} for f in packet["candidates"]],"complete":True}
+        if name=="dania_unified_review":auto_events.append("DOCUMENT_REVIEW")
+        return synthetic_model(system,packet,schema,name,credentials)
+    with monkeypatch.context() as m:
+        m.setattr(orchestrator.web,"research",auto_web)
+        m.setattr(orchestrator,"_call",auto_model)
+        denied_auto=normal_chat("east",auto_q).json()["private_knowledge"]
+        assert not denied_auto["sources"] and not auto_events
+        auto=normal_chat("west",auto_q).json()["private_knowledge"]
+        assert auto["automatic_enrichment"] and auto["status"]=="COMPLETE"
+        assert [f["group"] for f in auto["findings"]]==["DOCUMENTS","WEB"]
+        assert auto["selected_sources"]==["DOCUMENTS","WEB"] and auto_events==["DOCUMENT_REVIEW","WEB"]
+        auto_events.clear()
+        def empty_doc(system,packet,schema,name,credentials):
+            if name=="dania_unified_answer":return {"findings":[],"limitations":["No supported answer."]}
+            return auto_model(system,packet,schema,name,credentials)
+        m.setattr(orchestrator,"_call",empty_doc)
+        no_doc=normal_chat("west",auto_q).json()["private_knowledge"]
+        assert not no_doc["findings"] and "WEB" not in auto_events
+        m.setattr(orchestrator,"_call",auto_model)
+        m.setattr(orchestrator.web,"research",lambda *a:{"status":"UNAVAILABLE","sources":[]})
+        fallback=normal_chat("west",auto_q).json()["private_knowledge"]
+        assert fallback["status"]=="PARTIAL" and {f["group"] for f in fallback["findings"]}=={"DOCUMENTS"}
+    web_calls.clear();model_calls.clear()
     public_lines=["AI can classify content and detect potentially misleading information.","AI can detect emerging trends and prioritize content for review.","Human verification remains necessary before further action."]
     def mixed_web(q,*args):
         web_calls.append(q)
@@ -1293,3 +1333,19 @@ def test_v21_only_locally_named_aliases_are_document_selectors():
           ("Explain document titled Policy and discuss classification","classification",False),
           ("Summarize classification","classification",False)):
         assert chat.explicitly_named_span(q,(q.index(alias),q.index(alias)+len(alias))) is expected
+
+
+def test_v21_automatic_enrichment_uses_fixed_public_topics_only():
+    from app.dania.knowledge import chat
+    row={"filename":"Confidential_Project_2026.pdf","title":"Confidential_Project_2026"}
+    plain={"filename":"Policy.pdf","title":"Policy"}
+    q="Based on Policy.pdf, explain risk classification"
+    expected="General risk assessment and risk classification principles for monitoring and human review"
+    assert chat.automatic_public_query(q,[plain])==expected
+    assert chat.automatic_public_query("Berdasarkan Policy.pdf, jelaskan klasifikasi risiko",[plain]).startswith("Prinsip umum")
+    assert chat.automatic_public_query("Explain Risk Classification.pdf",[{"filename":"Risk Classification.pdf"}]) is None
+    assert chat.automatic_public_query("Explain the requirements in Policy.pdf",[plain]) is None
+    for question in (q+" using only the document",q+" without web",q+". Then explain what this document says.",q+" and confidential information",q+" with case number 123456",q+" and use WWW",q+" and compare international practices"):
+        assert chat.automatic_public_query(question,[plain]) is None
+    # An arbitrary string in the user's question never becomes a public query.
+    assert chat.automatic_public_query("Explain risk classification in Confidential_Project_2026.pdf",[row])==expected

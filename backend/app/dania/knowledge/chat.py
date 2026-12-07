@@ -148,6 +148,53 @@ def mixed_sections(db,args,q):
     if groups or unknown:return None
     return sections
 
+# Automatic enrichment uses only fixed, pre-reviewed public query strings.
+# Neither the filename nor document excerpts become public search terms.
+AUTO_EXPLAIN=re.compile(r"\b(?:explain|describe|elaborate|understand|jelaskan|uraikan|terangkan)\b",re.I)
+AUTO_OPTOUT=re.compile(r"\b(?:only|solely|exclusively|without (?:the )?(?:web|internet|external)|no (?:web|internet|external)|do not (?:search|browse|use)|don't (?:search|browse|use)|hanya|tanpa|jangan)\b",re.I)
+AUTO_SENSITIVE=re.compile(r"\b(?:confidential|restricted|private|internal|rahasia|terbatas|personal|personnel|payroll|password|case number|nama pelapor|identitas|investigation|investigasi)\b",re.I)
+AUTO_TOPICS=(
+    (r"\b(?:risk classification|risk assessment|risk categorization|klasifikasi risiko|penilaian risiko)\b",
+     "General risk assessment and risk classification principles for monitoring and human review",
+     "Prinsip umum penilaian dan klasifikasi risiko untuk pemantauan dan verifikasi manusia"),
+    (r"\b(?:misinformation|disinformation|misinformasi|disinformasi|hoaks)\b",
+     "General misinformation verification and evidence assessment methods",
+     "Metode umum verifikasi misinformasi dan penilaian bukti"),
+    (r"\b(?:evidence verification|source verification|verifikasi bukti|verifikasi sumber)\b",
+     "General evidence verification and source credibility assessment methods",
+     "Metode umum verifikasi bukti dan penilaian kredibilitas sumber"),
+    (r"\b(?:artificial intelligence|kecerdasan buatan)\b",
+     "General artificial intelligence capabilities limitations and human oversight",
+     "Kemampuan keterbatasan dan pengawasan manusia dalam kecerdasan buatan"),
+    (r"\b(?:election monitoring|electoral oversight|pengawasan pemilu|pemantauan pemilu)\b",
+     "General nonpartisan election monitoring principles and evidence verification",
+     "Prinsip umum pengawasan pemilu yang imparsial dan verifikasi bukti"),
+)
+
+def automatic_public_query(question,rows):
+    q=normalize(question)
+    # An attempted explicit multipart request that failed the public-safety
+    # checks must not silently acquire a different automatic web request.
+    if AUTO_OPTOUT.search(q) or AUTO_SENSITIVE.search(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q) or orchestrator.PUBLIC_HINT.search(q) or re.search(r"\b(?:www|compare|versus|bandingkan)\b",q,re.I):
+        return None
+    spans=set()
+    for row in rows:
+        for ref in (row.get("filename"),row.get("title"),row.get("document_number"),row.get("document_id"),row.get("version_id")):
+            if ref:spans.update(literal_spans(q,normalize(ref)))
+    # Remove overlapping exact metadata matches from the intent text.
+    chars=list(q)
+    for start,end in spans:chars[start:end]=" "*(end-start)
+    task="".join(chars)
+    if not AUTO_EXPLAIN.search(task) or explicit_reference(task) and REFERENCE.search(task):
+        return None
+    if re.search(r"https?://|[\w.+-]+@[\w.-]+|[0-9]{5,}",task,re.I) or not safe_for_public(task):
+        return None
+    indonesian=bool(re.search(r"\b(?:jelaskan|uraikan|terangkan|berdasarkan|menurut)\b",task,re.I))
+    for pattern,english,indonesia in AUTO_TOPICS:
+        if re.search(pattern,task,re.I):
+            return indonesia if indonesian else english
+    return None
+
 def response(cfg,body,result):
     return JSONResponse(jsonable_encoder({
         "assistant":"DANIA AI","conversation_id":body.get("conversationId"),
@@ -207,13 +254,13 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
             return unavailable(cfg,body,"Your document is pending approval and is not yet approved for AI retrieval. No document content was accessed and no worldwide search was performed.")
         LOG.info("DANIA private reference unavailable for account %s",user.id)
         return unavailable(cfg,body,"The requested document is unavailable, ambiguous or not authorized for AI retrieval. No document content was accessed and no worldwide search was performed.")
-    # A standalone, expressly public subquestion is the only exception to
-    # document-only routing. Source attribution is always separated by the
-    # server, and raw client flags cannot activate this path.
+    # Explicit mixed research and bounded automatic context are separate
+    # server-controlled paths. Neither accepts raw client routing overrides.
     request={"question":q,"source_mode":"DOCUMENTS_ONLY","version_ids":ids,"explicit_document_request":True}
     if sections:
         request.update(source_mode="WEB_DOCUMENTS",public_query=sections["WEB"],public_query_confirmed=True)
-    result=orchestrator.answer(db,user,grant,request,args,api.ensure_schema,mixed_sections=sections)
+    automatic=automatic_public_query(q,eligible) if not sections and cfg["source_mode"]=="WEB_ONLY" else None
+    result=orchestrator.answer(db,user,grant,request,args,api.ensure_schema,mixed_sections=sections,automatic_query=automatic)
     for row in eligible:governance.audit(db,row["document_id"],row["version_id"],user.id,"AI_RETRIEVAL_COMPLETED",result["status"])
     db.commit()
     return response(cfg,body,result)

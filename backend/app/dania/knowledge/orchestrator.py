@@ -366,7 +366,7 @@ def mixed_synthesis(sections,envelope,call,credentials):
     return dict(envelope,mixed_sections=True,findings=findings,limitations=warnings,
         status="COMPLETE" if complete else "PARTIAL" if findings else "EVIDENCE_ONLY")
 
-def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=None):
+def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=None,automatic_query=None):
     call=call or _call
     if not has(grant,"view_intelligence"):raise HTTPException(403,"Active officer access required")
     q=body.get("question")
@@ -514,4 +514,33 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
     if recovered:
         warnings.append(("Document" if explicit_doc_only else "Public")+" findings recovered using server-assigned evidence passages and independent finding-level verification.")
         if not coverage_complete:warnings.append("Some requested content could not be independently supported and was omitted.")
-    return release(dict(envelope,status="PARTIAL" if missing or not coverage_complete else "COMPLETE",findings=validated["findings"],limitations=warnings+validated["limitations"]))
+    document_result=dict(envelope,status="PARTIAL" if missing or not coverage_complete else "COMPLETE",findings=validated["findings"],limitations=warnings+validated["limitations"])
+    if automatic_query and explicit_doc_only and document_result["findings"]:
+        # Verify access before doing supplementary research and again before
+        # release. The public call receives only the fixed public topic, not
+        # the document answer, source metadata, private question, or excerpts.
+        release(document_result)
+        public_creds=_credentials(public_only=True)
+        extra_warnings=list(document_result["limitations"])
+        extra_warnings.append("General Research is supplementary public context, not a statement of the document's requirements.")
+        web_rows=[];accepted=None;covered=False
+        try:
+            extra=public_evidence(automatic_query,*public_creds,governance.today().isoformat())
+            web_status=extra["status"]
+            extra_warnings.extend(extra["warnings"])
+            web_rows=[dict(s,id="W"+str(n)) for n,s in enumerate(extra["sources"][:12],1) if s["group"]=="WEB"]
+            if web_rows and public_creds[0]:
+                accepted,covered=mixed_section(automatic_query,"WEB",web_rows,call,public_creds)
+        except (httpx.HTTPError,ValueError,TypeError,KeyError,HTTPException):
+            web_status="UNAVAILABLE"
+            web_rows=[]
+        if not accepted:
+            extra_warnings.append("Supplementary public context could not be independently supported; the verified document answer is retained.")
+        elif not covered:
+            extra_warnings.append("Some supplementary public findings were not independently supported and were omitted.")
+        document_result=dict(document_result,selected_sources=["DOCUMENTS","WEB"],
+            source_status=dict(statuses,WEB=web_status),sources=bounded+web_rows,
+            findings=document_result["findings"]+(accepted or []),limitations=extra_warnings,
+            mixed_sections=True,automatic_enrichment=True,
+            status="COMPLETE" if document_result["status"]=="COMPLETE" and accepted and covered else "PARTIAL")
+    return release(document_result)

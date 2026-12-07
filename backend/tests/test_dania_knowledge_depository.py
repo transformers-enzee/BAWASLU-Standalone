@@ -456,6 +456,9 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         auto_events.append("WEB")
         return {"status":"READ_SOURCES_AVAILABLE","sources":[{"title":"Synthetic public context","url":"https://example.invalid/risk","read_status":"READ","excerpt":"General risk classification can support prioritization."}]}
     def auto_model(system,packet,schema,name,credentials):
+        if name=="dania_source_relationships":
+            assert {s["group"] for s in packet["sources"]}=={"DOCUMENTS","WEB"}
+            return {"comparisons":[]}
         if name=="dania_mixed_section_answer":
             assert packet["question"]==auto_public and packet["source_group"]=="WEB"
             assert all(p["source_id"].startswith("W") for p in packet["passages"])
@@ -472,6 +475,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         assert not denied_auto["sources"] and not auto_events
         auto=normal_chat("west",auto_q).json()["private_knowledge"]
         assert auto["automatic_enrichment"] and auto["status"]=="COMPLETE"
+        assert auto["source_comparison"]["status"]=="NO_COMPARISON_IDENTIFIED"
         assert [f["group"] for f in auto["findings"]]==["DOCUMENTS","WEB"]
         assert auto["selected_sources"]==["DOCUMENTS","WEB"] and auto_events==["DOCUMENT_REVIEW","WEB"]
         auto_events.clear()
@@ -493,6 +497,8 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         return {"status":"READ_SOURCES_AVAILABLE","sources":[{"title":"Synthetic public AI monitoring research","url":"https://example.invalid/public-ai","read_status":"READ","excerpt":" ".join(public_lines)}]}
     reject_group=None;reviewed=[]
     def mixed_model(system,packet,schema,name,credentials):
+        if name=="dania_source_relationships":
+            return {"comparisons":[]}
         if name=="dania_mixed_section_answer":
             group=packet["source_group"];assert all(x["source_id"].startswith("D" if group=="DOCUMENTS" else "W") for x in packet["passages"])
             lines=risk_lines if group=="DOCUMENTS" else public_lines
@@ -515,6 +521,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         assert resp.json()["answer_mode"]=="MIXED_SOURCES" and resp.json()["save_status"]=="PRIVATE_SESSION_ONLY",resp.text
         combined=resp.json()["private_knowledge"]
         assert combined["status"]=="COMPLETE" and combined["mixed_sections"]
+        assert combined["source_comparison"]["status"]=="NO_COMPARISON_IDENTIFIED"
         assert combined["selected_sources"]==["WEB","DOCUMENTS"]
         assert {s["id"] for s in combined["sources"]}=={"D1","W1"}
         assert next(s for s in combined["sources"] if s["id"]=="D1")["version_id"]==policy_version
@@ -1349,3 +1356,41 @@ def test_v21_automatic_enrichment_uses_fixed_public_topics_only():
         assert chat.automatic_public_query(question,[plain]) is None
     # An arbitrary string in the user's question never becomes a public query.
     assert chat.automatic_public_query("Explain risk classification in Confidential_Project_2026.pdf",[row])==expected
+
+
+def test_v21_verified_source_relationships_are_bounded_and_independently_reviewed():
+    from app.dania.knowledge import orchestrator as o
+    doc="Synthetic rule requires review within 24 hours."
+    public="Synthetic public rule requires review within 48 hours."
+    result={"mixed_sections":True,"status":"COMPLETE","findings":[
+        {"group":"DOCUMENTS","text":doc,"evidence":[{"id":"D1","quote":doc}]},
+        {"group":"WEB","text":public,"evidence":[{"id":"W1","quote":public}]}],
+        "sources":[{"id":"D1","group":"DOCUMENTS","excerpt":doc,"locator":"Page 2"},
+                   {"id":"W1","group":"WEB","excerpt":public,"url":"https://example.invalid/rule"}]}
+    proposed={"document_finding":"DF1","web_finding":"WF2","relation":"CONFLICT",
+        "explanation":"The document specifies 24 hours, while the public source specifies 48 hours. Confirm applicability before acting."}
+    calls=[]
+    def model(system,packet,schema,name,credentials):
+        calls.append(name)
+        assert credentials==("key","private-model","base")
+        if name=="dania_source_relationships":return {"comparisons":[proposed]}
+        assert packet["candidates"][0]["finding"]["evidence"]==[result["findings"][0]["evidence"][0],result["findings"][1]["evidence"][0]]
+        return {"reviews":[{"id":"C1","supported":True}],"complete":True}
+    def compare(fn,res=result):
+        return o.compare_verified_sources(res,"Explain the synthetic review rule",fn,("key","private-model","base"))
+    out=compare(model)
+    assert calls==["dania_source_relationships","dania_source_relationship_review"]
+    assert out["findings"]==result["findings"] and out["status"]=="COMPLETE"
+    assert out["source_comparison"]["status"]=="VERIFIED"
+    assert out["source_comparison"]["comparisons"][0]["relation"]=="CONFLICT"
+    assert {x["id"] for x in out["source_comparison"]["comparisons"][0]["evidence"]}=={"D1","W1"}
+    for bad in (dict(proposed,web_finding="DF1"),dict(proposed,web_finding="W999"),dict(proposed,relation="SUPERSEDED")):
+        denied=compare(lambda *a:{"comparisons":[bad]})
+        assert denied["source_comparison"]=={"status":"NOT_VERIFIED","comparisons":[]}
+    rejected=compare(lambda *a:{"comparisons":[proposed]} if a[3]=="dania_source_relationships" else {"reviews":[{"id":"C1","supported":False}],"complete":False})
+    assert rejected["source_comparison"]["status"]=="NOT_VERIFIED" and rejected["findings"]==result["findings"]
+    empty=compare(lambda *a:{"comparisons":[]})
+    assert empty["source_comparison"]["status"]=="NO_COMPARISON_IDENTIFIED"
+    assert compare(lambda *a:None)["source_comparison"]["status"]=="NOT_VERIFIED"
+    def forbidden(*a):pytest.fail("Comparison invoked without both verified source groups")
+    assert compare(forbidden,dict(result,findings=result["findings"][:1]))["source_comparison"]["status"]=="INSUFFICIENT_EVIDENCE"

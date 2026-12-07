@@ -310,3 +310,27 @@ test('Ask DANIA hands off an authorized exact version without submitting or losi
  expect(requests[0].referenceTurnId).toBeNull();
  expect(requests[0].conversationId).toBe('first-conversation');
 });
+
+
+test('private mixed answer presents independently verified conflict and both evidence references',async({page})=>{
+ const requests=[];await mock(page,requests);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON();requests.push(body);
+  const d={id:'D1',quote:'Synthetic policy requires 24 hours.'},w={id:'W1',quote:'Public guidance specifies 48 hours.'};
+  return route.fulfill({json:{conversation_id:body.conversationId,turn_id:'b'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{
+   status:'COMPLETE',mixed_sections:true,findings:[{group:'DOCUMENTS',text:d.quote,evidence:[d]},{group:'WEB',text:w.quote,evidence:[w]}],
+   sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 2',excerpt:d.quote},{id:'W1',group:'WEB',title:'Public guidance',locator:'Read public page',url:'https://example.invalid/guidance',excerpt:w.quote}],
+   source_comparison:{status:'VERIFIED',comparisons:[{relation:'CONFLICT',group:'COMPARISON',text:'The two sources specify different review periods.',evidence:[d,w]}]},limitations:[]}}});
+ });
+ await page.goto(fixture+'?knowledge=1');
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain policy.pdf');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const comparison=page.getByRole('region',{name:'Source comparison'});
+ await expect(comparison).toContainText('Potential source conflict');
+ await expect(comparison.getByRole('link',{name:'[D1]',exact:true})).toHaveAttribute('href','#dania-private-'+'b'.repeat(32)+'-D1');
+ await expect(comparison.getByRole('link',{name:'[W1]',exact:true})).toHaveAttribute('href','#dania-private-'+'b'.repeat(32)+'-W1');
+ await comparison.getByText('Supporting evidence',{exact:true}).click();
+ await expect(comparison).toContainText('Synthetic policy requires 24 hours.');
+ await expect(comparison).toContainText('Public guidance specifies 48 hours.');
+ await expect(page.getByTestId('dania-share-chat')).toBeDisabled();
+});

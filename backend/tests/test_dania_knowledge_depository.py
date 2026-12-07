@@ -247,7 +247,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert direct.json()["private_knowledge"]["sources"][0]["version_id"]==vid
     assert direct.json()["private_knowledge"]["sources"][0]["filename"]=="test.pdf"
     for reference in ("Synthetic West regulation",record["id"],vid,"KD-QA-014"):
-        selected=normal_chat("west","Summarize "+reference)
+        selected=normal_chat("west",'Summarize document titled "'+reference+'"' if reference=="Synthetic West regulation" else "Summarize "+reference)
         assert selected.status_code==200,selected.text
         assert {s["version_id"] for s in selected.json()["private_knowledge"]["sources"]}=={vid}
     denied=normal_chat("westreader","Summarize test.pdf")
@@ -425,6 +425,27 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     policy_only=normal_chat("west","Summarize BAWASLU ONLINE MONITORING POLICY.pdf")
     assert policy_only.status_code==200 and policy_only.json()["private_knowledge"]["findings"],policy_only.text
     assert {s["version_id"] for s in policy_only.json()["private_knowledge"]["sources"]}=={policy_version}
+    # A real, approved classification.xlsx exists. Topical questions about
+    # classification must use WWW without even looking up private metadata.
+    def unexpected_lookup(*args,**kwargs):pytest.fail("General question inspected the private document directory")
+    with monkeypatch.context() as m:
+        m.setattr(private_chat,"matches",unexpected_lookup)
+        m.setattr(governance,"retrieve",unexpected_retrieve)
+        m.setattr(orchestrator.web,"research",lambda q,*args:(web_calls.append(q) or {"status":"READ_SOURCES_AVAILABLE","sources":[],"attempts":[],"as_of":None}))
+        m.setattr(normal_engine,"generate",lambda cfg,history,sources,*args:({"body":"Public-only fixture answer","title":"Public research"},"COMPLETE"))
+        for q in ("Summarize classification","Explain classification in detail","What are the requirements in classification?","Analyze the concept of classification","Explain \"classification\""):
+            ordinary=normal_chat("west",q)
+            assert ordinary.status_code==200,ordinary.text
+            assert "private_knowledge" not in ordinary.json() and web_calls[-1]==q
+    web_calls.clear();model_calls.clear()
+    exact_policy=normal_chat("west","Based on BAWASLU ONLINE MONITORING POLICY.pdf, explain the risk classification.")
+    assert exact_policy.status_code==200,exact_policy.text
+    assert {s["version_id"] for s in exact_policy.json()["private_knowledge"]["sources"]}=={policy_version}
+    assert not web_calls
+    named_policy=normal_chat("west",'Explain document titled "BAWASLU ONLINE MONITORING POLICY"')
+    assert named_policy.status_code==200,named_policy.text
+    assert {s["version_id"] for s in named_policy.json()["private_knowledge"]["sources"]}=={policy_version}
+    assert not web_calls
     public_lines=["AI can classify content and detect potentially misleading information.","AI can detect emerging trends and prioritize content for review.","Human verification remains necessary before further action."]
     def mixed_web(q,*args):
         web_calls.append(q)
@@ -625,7 +646,8 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert any(ev["action"]=="APPROVE" and ev["note"]==governance.SELF_REVIEW_NOTE and ev["actor_user_id"]==own_status["reviewed_by"] for ev in audit_own)
     previous_web_count=len(web_calls)
     for reference in ("lampiran 1.pdf","Lampiran 1","LAMPIRAN  1","Synthetic reviewer own document","KD-OWN-1921",ownreview["id"]):
-        own_answer=normal_chat("national","According to "+reference+", explain the procedure").json()["private_knowledge"]
+        source='document titled "'+reference+'"' if reference=="Synthetic reviewer own document" else reference
+        own_answer=normal_chat("national","According to "+source+", explain the procedure").json()["private_knowledge"]
         assert own_answer["selected_sources"]==["DOCUMENTS"] and own_answer["findings"]
         assert {s["version_id"] for s in own_answer["sources"]}=={ownreview["version_id"]}
     for q in ("Summarize Lampiran 1","What does Lampiran 1 say about election monitoring?","can u summarise document lampiran 1 for me ?","What are the requirements in Lampiran 1?"):
@@ -671,7 +693,8 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert client.get(base+"/reviewer/documents",headers=reviewer,params={"q":westdoc["id"]}).json()["documents"][0]["approval_status"]=="APPROVED"
     assert action(reviewer,westdoc,"approve","POST").status_code==409
     for reference in ("reviewer-west.pdf","Reviewer QA west","KD-REVIEW-WEST",westdoc["id"]):
-        result=normal_chat("west","Summarize "+reference)
+        query='Summarize document titled "'+reference+'"' if reference=="Reviewer QA west" else "Summarize "+reference
+        result=normal_chat("west",query)
         assert result.status_code==200,result.text
         assert {s["version_id"] for s in result.json()["private_knowledge"]["sources"]}=={westdoc["version_id"]}
         denied=normal_chat("east","Summarize "+reference if reference!="Reviewer QA west" else 'Summarize document titled "Reviewer QA west"')
@@ -1250,3 +1273,23 @@ def test_v21_public_enrichment_accepts_explicit_www_without_private_query():
         assert chat.split_mixed_question(q.replace("explain general misinformation monitoring methods.",unsafe)) is None
     assert chat.split_mixed_question("Explain Policy.pdf. Then explain misinformation.") is None
     assert chat.split_mixed_question("Explain general misinformation monitoring methods.") is None
+
+
+def test_v21_general_questions_bypass_private_schema_and_metadata(monkeypatch):
+    from app.dania.knowledge import chat
+    def forbidden(*args,**kwargs):pytest.fail("General question touched the private library")
+    monkeypatch.setattr(chat.api,"knowledge_enabled",forbidden)
+    monkeypatch.setattr(chat.api,"ensure_schema",forbidden)
+    monkeypatch.setattr(chat,"matches",forbidden)
+    for question in ("Summarize classification","Analyze election monitoring","Explain \"risk classification\"",
+                     "What are the requirements in public policy?","According to international practice, how does verification work?"):
+        assert chat.maybe_answer(None,None,None,{"question":question},{}) is None
+
+def test_v21_only_locally_named_aliases_are_document_selectors():
+    from app.dania.knowledge import chat
+    for q,alias,expected in (('Explain document titled "Risk classification"',"Risk classification",True),
+          ("Summarize Lampiran 1","Lampiran 1",True),
+          ("Explain policy.pdf and the risk classification","classification",False),
+          ("Explain document titled Policy and discuss classification","classification",False),
+          ("Summarize classification","classification",False)):
+        assert chat.explicitly_named_span(q,(q.index(alias),q.index(alias)+len(alias))) is expected

@@ -34,12 +34,24 @@ def literal_spans(query,reference):
 def explicit_reference(q):
     return bool(REFERENCE.search(q) or EXPLICIT_LABEL.search(q) or NUMBERED_REFERENCE.search(q) or NAMED_REQUEST.search(q))
 
-def matches(db,args,q):
+# A title or filename stem is not a source selector merely because it
+# occurs in a topical question. Require local, explicit source wording.
+ALIAS_PREFIX=re.compile(r"""\b(?:document|file|pdf|dokumen|berkas)\s+(?:(?:titled|named|title|id|number|reference|berjudul|bernama|nomor)\s+)?["'“]?\s*$|\b(?:judul dokumen|nomor dokumen|id dokumen|reference number)\s+["'“]?\s*$""",re.I)
+
+def explicitly_named_span(q,span):
+    start,end=span
+    return bool(NUMBERED_REFERENCE.fullmatch(q[start:end]) or
+                ALIAS_PREFIX.search(q[:start]))
+
+def matches(db,args,q,*,metadata_guard=False):
     # Only metadata the authenticated user may read is queried. No chunks,
     # embeddings, model classification, semantic matching or unauthorized metadata.
     q=normalize(q)
-    title_intent=bool(TITLE_INTENT.search(q) or explicit_reference(q)
-                      or QUOTED_TITLE.search(q) or QUESTION_REFERENCE.search(q))
+    # The public-clause confidentiality guard intentionally keeps the older,
+    # broader metadata check. It cannot authorize document retrieval.
+    title_intent=bool(EXPLICIT_LABEL.search(q) or NAMED_REQUEST.search(q) or NUMBERED_REFERENCE.search(q)
+        or (metadata_guard and (TITLE_INTENT.search(q) or explicit_reference(q)
+                      or QUOTED_TITLE.search(q) or QUESTION_REFERENCE.search(q))))
     alias_sql="regexp_replace(regexp_replace(v.filename,'[[:space:]]+',' ','g'),'[.](pdf|docx|xlsx|csv)$','','i')"
     title_sql="regexp_replace(d.title,'[[:space:]]+',' ','g')"
     filename_sql="regexp_replace(v.filename,'[[:space:]]+',' ','g')"
@@ -58,13 +70,15 @@ def matches(db,args,q):
     if len(rows)>100:raise HTTPException(422,"Too many matching document versions; specify the document ID.")
     candidates={}
     for row in rows:
-        refs=[row["filename"],row["document_number"],row["document_id"],row["version_id"]]
+        refs=[(row["filename"],True),(row["document_id"],True),(row["version_id"],True),
+              (row["document_number"],bool(row["document_number"] and REFERENCE.fullmatch(row["document_number"])))]
         for ref in (row["title"],FILE_EXT.sub("",row["filename"])):
-            if ref and (title_intent or normalize(ref).casefold()==q.casefold()):
-                refs.append(ref)
-        for ref in refs:
+            if ref and (title_intent or (metadata_guard and normalize(ref).casefold()==q.casefold())):
+                refs.append((ref,False))
+        for ref,strong in refs:
             if not ref:continue
             for span in literal_spans(q,normalize(ref)):
+                if not (strong or metadata_guard or explicitly_named_span(q,span)):continue
                 candidates.setdefault(span,{})[row["version_id"]]=dict(row)
     spans=[s for s in candidates if not any(x!=s and x[0]<=s[0] and x[1]>=s[1] for x in candidates)]
     groups=[list(candidates[s].values()) for s in spans]
@@ -130,7 +144,7 @@ def mixed_sections(db,args,q):
     if not sections:return None
     # Reject even literal owner metadata in the candidate public clause.
     # No document text or foreign records are read during this check.
-    groups,unknown=matches(db,args,sections["WEB"])
+    groups,unknown=matches(db,args,sections["WEB"],metadata_guard=True)
     if groups or unknown:return None
     return sections
 
@@ -153,18 +167,18 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
     # A request for an unspecified private library is not authorization to
     # retrieve its contents. Ask for a reference without enumerating files.
     generic=not skip_generic and bool(governance.is_library_overview(q))
+    # Default general research must not inspect the private library, even
+    # if a topic happens to be an exact title or filename stem.
+    if not (explicit or generic):return None
     if not api.knowledge_enabled():
         if explicit or generic:raise HTTPException(503,"Knowledge Depository is disabled; no private reference was sent to public search.")
         return None
-    try:api.ensure_schema(db)
-    except HTTPException:
-        if explicit or generic or TITLE_INTENT.search(q) or QUOTED_TITLE.search(q) or QUESTION_REFERENCE.search(q):raise
-        return None
+    api.ensure_schema(db)
     args=api.params(user,grant,db)
     sections=mixed_sections(db,args,q)
     # Resolve the private reference solely in the document subquestion.
     # If a split is unsafe or ambiguous, the original fail-closed route applies.
-    groups,unknown=matches(db,args,mixed_document_selector(sections["DOCUMENTS"]) if sections else q)
+    groups,unknown=matches(db,args,mixed_document_selector(sections["DOCUMENTS"] if sections else q))
     if not (explicit or groups or generic or unknown):return None
     if not groups:
         if explicit or unknown:

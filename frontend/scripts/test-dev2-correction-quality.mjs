@@ -234,3 +234,5 @@ assert.ok(inbox.includes('gate1-grouped-audit-fields')&&inbox.includes('compare(
 
 assert.ok(!inbox.includes("caseAuditHistoryLoading?T('Refreshing…'"), 'Audit history must not show a manual refresh button');
 assert.ok(!inbox.includes("{caseAuditHistory.total} {T('events','aktivitas')}</span>\n              </summary>"), 'Audit accordion header must not show redundant event count');
+
+for(const marker of ['gate1-officer-election-relevance','gate1-officer-violation-assessment','gate1-officer-correction-basis','gate1-officer-additional-information','gate1-revision-justification'])assert.ok(inbox.includes('data-testid="'+marker+'" disabled={!canEditOfficerDecision}'), 'Read-only decision controls must be disabled: '+marker);

@@ -93,9 +93,7 @@ def _decision_events(db, campaign_id, result_id):
 @router.get("/campaign/{campaign_id}/source/{result_id}/officer-decision")
 def get_officer_decision(campaign_id: int, result_id: int,
                          user: User = Depends(current_user), db: Session = Depends(get_db)):
-    officer = _grant(db, user, "view_intelligence")
-    campaign = _campaign(db, officer, campaign_id)
-    source = _source(db, officer, campaign_id, result_id)
+    officer, campaign, source = _authorize(db, user, campaign_id, result_id)
     events = _decision_events(db, campaign_id, result_id).limit(50).all()
     latest = events[0] if events else None
     current = audit_payload(latest) if latest else {}

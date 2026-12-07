@@ -75,6 +75,10 @@ test('50-post assessment pilot preview reads campaign captures without paid prov
   await expect(assessment.getByTestId('actual-fictional-phase2')).toContainText('Paid Phase 2 execution disabled.');
   await expect(assessment.getByTestId('actual-fictional-phase2').getByTestId('fixture-execution-readiness')).toContainText('A completed actual advanced Phase 1 receipt is required.');
   await assessment.getByRole('button',{name:'Preview error diagnostics (free)',exact:true}).click();
+  await assessment.getByText('Consolidated neutral review readiness (free)',{exact:true}).click();
+  await expect(assessment.getByTestId('neutral-notice-readiness')).toContainText('5/5 local checks passed');
+  await expect(assessment.getByTestId('neutral-notice-readiness')).toContainText('12/12 draft labels awaiting independent review');
+  await expect(assessment.getByTestId('neutral-notice-readiness')).toContainText('Local software checks are not model accuracy.');
   await assessment.getByText('New fictional notice review set (free)',{exact:true}).click();
   await expect(assessment.getByTestId('neutral-notice-review-pack')).toContainText('12 draft examples — independent review pending.');
   await expect(assessment.getByTestId('neutral-notice-review-pack')).toContainText('NR12');

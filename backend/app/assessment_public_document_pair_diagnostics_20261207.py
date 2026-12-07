@@ -8,6 +8,7 @@ from .assessment_public_notice_reference_20261207 import reference_match
 from .assessment_public_document_followup_20261207 import followup
 from .assessment_public_document_evidence_review_20261207 import evidence_review
 from .assessment_neutral_notice_review_20261207 import review_pack,prepared_scoring_demo
+from .assessment_neutral_notice_readiness_20261207 import readiness as neutral_readiness
 from .assessment_public_document_phase2_preview_20261207 import preview as phase2_preview,prepared_revision_demo
 from .assessment_registry_snapshot_20261207 import canonical_json,digest_text
 
@@ -76,6 +77,7 @@ def diagnose(split,a,b,*,basis):
         "evidence_review":evidence_review(split,a,b,basis=basis),
         "neutral_notice_review_pack":review_pack() if split=="challenge" else None,
         "neutral_notice_scoring_demo":prepared_scoring_demo() if split=="challenge" else None,
+        "neutral_notice_readiness":neutral_readiness() if split=="challenge" else None,
         "phase2_preview":phase2_preview(split,a,b,basis=basis),
         "prepared_revision_demo":prepared_revision_demo(split,a,b) if basis=="PREPARED_EXAMPLES" else None,
         "new_provider_requests":0,"real_world_accuracy_measured":False}

@@ -151,11 +151,11 @@ def mixed_sections(db,args,q):
 
 # Automatic enrichment uses only fixed, pre-reviewed public query strings.
 # Neither the filename nor document excerpts become public search terms.
-AUTO_EXPLAIN=re.compile(r"\b(?:explain|describe|elaborate|understand|jelaskan|uraikan|terangkan)\b",re.I)
+AUTO_EXPLAIN=re.compile(r"\b(?:explain|describe|elaborate|understand|what (?:is|are|does|do)|how (?:does|do|can|should|would)|why (?:is|are|does|do)|jelaskan|uraikan|terangkan|apa (?:itu|arti|manfaat)|bagaimana|mengapa)\b",re.I)
 AUTO_OPTOUT=re.compile(r"\b(?:only|solely|exclusively|without (?:the )?(?:web|internet|external)|no (?:web|internet|external)|do not (?:search|browse|use)|don't (?:search|browse|use)|hanya|tanpa|jangan)\b",re.I)
 AUTO_SENSITIVE=re.compile(r"\b(?:confidential|restricted|private|internal|rahasia|terbatas|personal|personnel|payroll|password|case number|nama pelapor|identitas|investigation|investigasi)\b",re.I)
 AUTO_TOPICS=(
-    (r"\b(?:risk classification|risk assessment|risk categorization|klasifikasi risiko|penilaian risiko)\b",
+    (r"\b(?:risk classification|risk assessment|risk categorization|risk prioritization|risk matrix|klasifikasi risiko|penilaian risiko|matriks risiko)\b",
      "General risk assessment and risk classification principles for monitoring and human review",
      "Prinsip umum penilaian dan klasifikasi risiko untuk pemantauan dan verifikasi manusia"),
     (r"\b(?:misinformation|disinformation|misinformasi|disinformasi|hoaks)\b",
@@ -170,13 +170,60 @@ AUTO_TOPICS=(
     (r"\b(?:election monitoring|electoral oversight|pengawasan pemilu|pemantauan pemilu)\b",
      "General nonpartisan election monitoring principles and evidence verification",
      "Prinsip umum pengawasan pemilu yang imparsial dan verifikasi bukti"),
+    (r"\b(?:data protection|data privacy|privacy principles|perlindungan data|privasi data)\b",
+     "General data protection privacy principles and information governance",
+     "Prinsip umum perlindungan data privasi dan tata kelola informasi"),
+    (r"\b(?:access control|role-based access|attribute-based access|least privilege|kontrol akses|hak akses berbasis peran)\b",
+     "General role based and attribute based access control least privilege principles",
+     "Prinsip umum kontrol akses berbasis peran dan atribut serta hak akses minimum"),
+    (r"\b(?:document management|records management|document version control|manajemen dokumen|pengelolaan arsip|kontrol versi dokumen)\b",
+     "General document and records management version control and retention principles",
+     "Prinsip umum pengelolaan dokumen arsip kontrol versi dan retensi"),
+    (r"\b(?:audit trails?|audit logging|audit records|jejak audit|pencatatan audit)\b",
+     "General audit trail accountability and record integrity principles",
+     "Prinsip umum jejak audit akuntabilitas dan integritas catatan"),
+    (r"\b(?:quality assurance|quality control|quality management|jaminan mutu|pengendalian mutu|manajemen mutu)\b",
+     "General quality assurance review processes and continuous improvement principles",
+     "Prinsip umum jaminan mutu proses peninjauan dan perbaikan berkelanjutan"),
+    (r"\b(?:conflict of interest|conflicts of interest|benturan kepentingan|konflik kepentingan)\b",
+     "General conflict of interest prevention disclosure and impartial decision making principles",
+     "Prinsip umum pencegahan pengungkapan benturan kepentingan dan pengambilan keputusan imparsial"),
+    (r"\b(?:public communication|crisis communication|komunikasi publik|komunikasi krisis)\b",
+     "General public communication accuracy transparency and crisis communication principles",
+     "Prinsip umum komunikasi publik akurasi transparansi dan komunikasi krisis"),
+    (r"\b(?:digital literacy|media literacy|literasi digital|literasi media)\b",
+     "General digital and media literacy critical evaluation of online information",
+     "Prinsip umum literasi digital dan media serta evaluasi kritis informasi daring"),
+    (r"\b(?:data quality|data validation|data integrity|kualitas data|validasi data|integritas data)\b",
+     "General data quality validation completeness and integrity principles",
+     "Prinsip umum kualitas validasi kelengkapan dan integritas data"),
+    (r"\b(?:incident management|incident reporting|incident response|manajemen insiden|pelaporan insiden|penanganan insiden)\b",
+     "General incident management reporting triage and review principles",
+     "Prinsip umum manajemen insiden pelaporan penentuan prioritas dan peninjauan"),
+    (r"\b(?:project management|performance indicators|key performance indicators|manajemen proyek|indikator kinerja)\b",
+     "General project management performance indicators and progress monitoring principles",
+     "Prinsip umum manajemen proyek indikator kinerja dan pemantauan kemajuan"),
+    (r"\b(?:statistical sampling|sampling methods|sampling methodology|metode sampling|pengambilan sampel)\b",
+     "General statistical sampling methods representativeness and sampling limitations",
+     "Prinsip umum metode pengambilan sampel statistik keterwakilan dan keterbatasan sampling"),
+    (r"\b(?:information security|cybersecurity|cyber security|keamanan informasi|keamanan siber)\b",
+     "General information security confidentiality integrity availability and governance principles",
+     "Prinsip umum keamanan informasi kerahasiaan integritas ketersediaan dan tata kelola"),
 )
 
-def automatic_public_query(question,rows):
+def auto_web_blocked(question):
+    q=normalize(question)
+    return bool(AUTO_OPTOUT.search(q) or AUTO_SENSITIVE.search(q))
+
+def automatic_public_query(question,rows,*,prior=None):
     q=normalize(question)
     # An attempted explicit multipart request that failed the public-safety
     # checks must not silently acquire a different automatic web request.
-    if AUTO_OPTOUT.search(q) or AUTO_SENSITIVE.search(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q) or orchestrator.PUBLIC_HINT.search(q) or re.search(r"\b(?:www|compare|versus|bandingkan)\b",q,re.I):
+    # Never derive a search topic from prior findings, private excerpts or
+    # a previous question. Prior context can only prohibit enrichment.
+    if prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior["question"])):
+        return None
+    if auto_web_blocked(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q) or orchestrator.PUBLIC_HINT.search(q) or re.search(r"\b(?:www|compare|versus|bandingkan)\b",q,re.I):
         return None
     spans=set()
     for row in rows:
@@ -190,11 +237,14 @@ def automatic_public_query(question,rows):
         return None
     if re.search(r"https?://|[\w.+-]+@[\w.-]+|[0-9]{5,}",task,re.I) or not safe_for_public(task):
         return None
-    indonesian=bool(re.search(r"\b(?:jelaskan|uraikan|terangkan|berdasarkan|menurut)\b",task,re.I))
-    for pattern,english,indonesia in AUTO_TOPICS:
-        if re.search(pattern,task,re.I):
-            return indonesia if indonesian else english
-    return None
+    indonesian=bool(re.search(r"\b(?:jelaskan|uraikan|terangkan|berdasarkan|menurut|bagaimana|mengapa|apa)\b",task,re.I))
+    # One bounded public request: choose the earliest explicit topic in the
+    # current task. Catalogue order breaks ties; no private query expansion.
+    matches=[]
+    for index,(pattern,english,indonesia) in enumerate(AUTO_TOPICS):
+        hit=re.search(pattern,task,re.I)
+        if hit:matches.append((hit.start(),index,indonesia if indonesian else english))
+    return min(matches)[2] if matches else None
 
 def response(cfg,body,result,turn_id=None):
     return JSONResponse(jsonable_encoder({
@@ -383,14 +433,15 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
     request={"question":reasoning_question,"source_mode":"DOCUMENTS_ONLY","version_ids":ids,"explicit_document_request":True}
     if sections:
         request.update(source_mode="WEB_DOCUMENTS",public_query=sections["WEB"],public_query_confirmed=True)
-    automatic=automatic_public_query(q,eligible) if not prior and not sections and cfg["source_mode"]=="WEB_ONLY" else None
+    automatic=automatic_public_query(q,eligible,prior=prior) if not sections and cfg["source_mode"]=="WEB_ONLY" else None
     result=orchestrator.answer(db,user,grant,request,args,api.ensure_schema,mixed_sections=sections,automatic_query=automatic,
         followup_builder=(lambda result,call,credentials:private_followups(q,result,call,credentials)) if conversation_id and cfg["source_mode"]=="WEB_ONLY" else None)
     for row in eligible:governance.audit(db,row["document_id"],row["version_id"],user.id,"AI_RETRIEVAL_COMPLETED",result["status"])
     db.commit()
     turn_id=secrets.token_hex(16)
     if any(f["group"]=="DOCUMENTS" for f in result["findings"]):
-        state.remember_private(user,conversation_id,grant,turn_id,ids[0],q,result["findings"])
+        block_web=auto_web_blocked(q) or bool(prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior["question"])))
+        state.remember_private(user,conversation_id,grant,turn_id,ids[0],q,result["findings"],web_enrichment_blocked=block_web)
         result["context_available"]=bool(conversation_id)
     if prior:result["context_continued"]=True
     if semantic:result["context_resolution"]="SEMANTIC"

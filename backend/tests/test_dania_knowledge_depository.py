@@ -518,11 +518,26 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         m.setattr(orchestrator,"_call",auto_model)
         denied_auto=normal_chat("east",auto_q).json()["private_knowledge"]
         assert not denied_auto["sources"] and not auto_events
-        auto=normal_chat("west",auto_q).json()["private_knowledge"]
+        auto_response=normal_chat("west",auto_q).json()
+        auto=auto_response["private_knowledge"]
         assert auto["automatic_enrichment"] and auto["status"]=="COMPLETE"
         assert auto["source_comparison"]["status"]=="NO_COMPARISON_IDENTIFIED"
         assert [f["group"] for f in auto["findings"]]==["DOCUMENTS","WEB"]
         assert auto["selected_sources"]==["DOCUMENTS","WEB"] and auto_events==["DOCUMENT_REVIEW","WEB"]
+        auto_events.clear()
+        follow_q="Explain risk classification in more detail."
+        follow=normal_chat("west",follow_q,referenceTurnId=auto_response["turn_id"],privateContextTurnId=auto_response["turn_id"]).json()
+        assert follow["private_knowledge"]["context_continued"] and follow["private_knowledge"]["automatic_enrichment"]
+        assert {s["version_id"] for s in follow["private_knowledge"]["sources"] if s["group"]=="DOCUMENTS"}=={policy_version}
+        assert auto_events==["DOCUMENT_REVIEW","WEB"]
+        auto_events.clear()
+        only=normal_chat("west",auto_q+" Use only the document.").json()
+        assert only["private_knowledge"]["selected_sources"]==["DOCUMENTS"]
+        next_only=normal_chat("west",follow_q,referenceTurnId=only["turn_id"],privateContextTurnId=only["turn_id"]).json()
+        assert next_only["private_knowledge"]["context_continued"] and next_only["private_knowledge"]["selected_sources"]==["DOCUMENTS"]
+        third_only=normal_chat("west",follow_q,referenceTurnId=next_only["turn_id"],privateContextTurnId=next_only["turn_id"]).json()
+        assert third_only["private_knowledge"]["context_continued"] and third_only["private_knowledge"]["selected_sources"]==["DOCUMENTS"]
+        assert "WEB" not in auto_events
         auto_events.clear()
         def empty_doc(system,packet,schema,name,credentials):
             if name=="dania_unified_answer":return {"findings":[],"limitations":["No supported answer."]}
@@ -1522,3 +1537,29 @@ def test_v21_semantic_candidates_and_decisions_are_bounded():
     for bad in (None,{},{"decision":"INVALID"},{"decision":["CONTINUE"]}):
         assert semantic_decision("Question?",prior,lambda *a:bad,creds)=="UNCERTAIN"
     assert semantic_decision("Question?",prior,model,("","private-model",""))=="UNCERTAIN"
+
+
+def test_v21_expanded_enrichment_and_followup_privacy():
+    from app.dania.knowledge.chat import AUTO_TOPICS,automatic_public_query
+    rows=[{"filename":"Policy.pdf","title":"Policy"}]
+    assert len(AUTO_TOPICS)==18
+    cases={
+        "Explain data protection in Policy.pdf":"General data protection",
+        "How does access control work in Policy.pdf?":"General role based",
+        "Describe document management in Policy.pdf":"General document and records",
+        "Explain audit trails in Policy.pdf":"General audit trail",
+        "Bagaimana kualitas data diatur dalam Policy.pdf?":"Prinsip umum kualitas",
+        "Explain statistical sampling in Policy.pdf":"General statistical sampling",
+        "Explain information security in Policy.pdf":"General information security",
+    }
+    # Singular/plural variants are explicitly bounded in the catalogue.
+    for q,prefix in cases.items():
+        assert (automatic_public_query(q,rows) or "").startswith(prefix),q
+    prior={"question":"Explain risk classification in Policy.pdf","findings":["Synthetic private secret data protection"]}
+    assert automatic_public_query("Explain access control in more detail.",rows,prior=prior).startswith("General role based")
+    assert automatic_public_query("Tell me more.",rows,prior=prior) is None
+    assert automatic_public_query("Explain access control.",rows,prior=dict(prior,web_enrichment_blocked=True)) is None
+    assert automatic_public_query("Explain access control.",rows,prior=dict(prior,question="Use only the document.")) is None
+    assert automatic_public_query("Explain access control and risk classification.",rows).startswith("General role based")
+    assert automatic_public_query("Explain confidential audit records.",rows) is None
+    assert automatic_public_query("Explain data protection in Policy.pdf. Then explain this document's details.",rows) is None

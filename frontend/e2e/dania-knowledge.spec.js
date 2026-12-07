@@ -288,3 +288,29 @@ test('reviewer sees saved scopes and current effective access separately',async(
  await panel.getByRole('button',{name:'Close effective access'}).click();
  await expect(panel).toHaveCount(0);
 });
+
+test('reviewer opens version access history and filters recorded events',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
+ let queries=[];
+ await page.route('**/api/dania-knowledge/reviewer/**',route=>{
+  const u=new URL(route.request().url()),p=u.pathname;
+  if(p.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA',scope:'Nationwide'}}});
+  if(p.endsWith('/documents'))return route.fulfill({json:{documents:[{id:'d',version_id:'v1',title:'Approved policy',approval_status:'APPROVED',processing_status:'PROCESSED'}],assignment_schema_ready:true}});
+  if(p.endsWith('/access-history')){queries.push(Object.fromEntries(u.searchParams));const k=u.searchParams.get('event_type');return route.fulfill({json:{offset:0,has_more:false,assignment_history_ready:true,events:[...(k==='ALL'?[{event_id:'upload',action:'UPLOADED_PRIVATE',occurred_at:'2026-12-07T01:00:00Z',actor_id:2,actor_name:'Owner'}]:[]),{event_id:'revoke:a',action:'ACCESS_REVOKED',occurred_at:'2026-12-07T02:00:00Z',actor_id:1,actor_name:'Reviewer QA',audience_kind:'USER',recipient_user_id:3,recipient_name:'Recipient',reason:'Synthetic access change',assignment_id:'a'}]}})}
+  return route.fulfill({status:404,json:{detail:'Unexpected route'}});
+ });
+ await page.goto('/e2e/dania-reviewer-fixture.html');
+ await page.getByRole('button',{name:'Access History',exact:true}).click();
+ const panel=page.getByRole('region',{name:'Document access history'});
+ await expect(panel.getByText('Document uploaded privately',{exact:true})).toBeVisible();
+ await expect(panel.getByText('Access revoked',{exact:true})).toBeVisible();
+ await expect(panel.getByText('Specific user: Recipient',{exact:true})).toBeVisible();
+ await panel.getByLabel('Event type').selectOption('REVOKED');
+ await panel.getByLabel('Search history').fill('Synthetic');
+ await panel.getByRole('button',{name:'Search history',exact:true}).click();
+ await expect(panel.getByText('Document uploaded privately',{exact:true})).toHaveCount(0);
+ await expect(panel.getByText('Reason / record: Synthetic access change',{exact:true})).toBeVisible();
+ expect(queries.at(-1)).toEqual({q:'Synthetic',event_type:'REVOKED',offset:'0'});
+ await panel.getByRole('button',{name:'Close access history'}).click();
+ await expect(panel).toHaveCount(0);
+});

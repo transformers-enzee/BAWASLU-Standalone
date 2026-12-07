@@ -1100,6 +1100,22 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert visible_to("west") and not visible_to("east") and downloadable("east")==404
     assert ask("east","summarize",version_ids=[vid]).status_code==403
     assert client.post(policy_url,headers=reviewer_auth,json=private_policy).status_code==409
+    history_url=base+"/reviewer/documents/"+vid+"/access-history"
+    assert client.get(history_url,headers=auth("west")).status_code==403
+    assert client.get(history_url,headers=auth("east")).status_code==403
+    response=client.get(history_url,headers=reviewer_auth)
+    assert response.status_code==200,response.text
+    assert response.headers["cache-control"]=="private, no-store"
+    timeline=response.json()
+    assert timeline["assignment_history_ready"] and timeline["names_are_current"]
+    assert {"UPLOAD","REVIEW","GRANTED","REVOKED","POLICY"}.issubset({r["event_type"] for r in timeline["events"]})
+    assert len({r["event_id"] for r in timeline["events"]})==len(timeline["events"])
+    assert len([r for r in timeline["events"] if r["event_type"]=="POLICY"])==3
+    revoked=client.get(history_url,headers=reviewer_auth,params={"event_type":"REVOKED","q":"Synthetic combined QA"}).json()["events"]
+    assert len(revoked)==2 and all(r["actor_id"]==actor and r["actor_name"] and r["reason"]=="Synthetic combined QA" for r in revoked)
+    assert any(r["recipient_user_id"]==recipient and r["recipient_name"] for r in revoked)
+    assert client.get(history_url,headers=reviewer_auth,params={"event_type":"INVALID"}).status_code==422
+    assert client.get(history_url,headers=reviewer_auth,params={"offset":50}).json()["events"]==[]
     created=client.post(assignment_url,headers=reviewer_auth,json=payload)
     assert created.status_code==201,created.text
     aid=created.json()["id"]

@@ -564,6 +564,54 @@ def assignment_audiences(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,
       "assignment_schema_ready":args["assignment_schema_ready"],"department_ready":args["department_schema_ready"],
       "departments":department_directory(db) if args["department_schema_ready"] else []})
 
+@router.get("/reviewer/documents/{version_id}/access-history")
+def reviewer_access_history(version_id:str,q:str=Query("",max_length=200),event_type:str=Query("ALL"),offset:int=Query(0,ge=0,le=100000),identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    user,args=identity
+    args=reviewer_refresh(db,user,args)
+    doc=assignment_document(db,args,version_id)
+    if event_type not in ("ALL","GRANTED","REVOKED","POLICY","REVIEW","UPLOAD"):
+        raise HTTPException(422,"Invalid history event type")
+    # Lifecycle entries are available even before the assignment migration.
+    # Individual permission events use the original assignment rows, which
+    # contain the full reason and actor; audit IDs are not counted twice.
+    events="""SELECT 'audit:'||ae.id AS event_id,ae.created_at AS occurred_at,
+      CASE WHEN ae.action='ACCESS_POLICY_UPDATED' THEN 'POLICY'
+           WHEN ae.action IN ('UPLOADED_PRIVATE','UPLOADED_PENDING_REVIEW') THEN 'UPLOAD'
+           ELSE 'REVIEW' END AS event_type,
+      ae.action,ae.actor_user_id AS actor_id,ae.note AS reason,
+      NULL::varchar AS audience_kind,NULL::integer AS recipient_user_id,
+      ''::varchar AS province_code,''::varchar AS district_code,NULL::varchar AS department_id,
+      NULL::varchar AS assignment_id
+      FROM public.dania_knowledge_audit_events ae WHERE ae.version_id=:vid
+      AND ae.action IN ('UPLOADED_PRIVATE','UPLOADED_PENDING_REVIEW','APPROVE','REJECT','WITHDRAW','SUPERSEDED_BY_REVIEW','ACCESS_POLICY_UPDATED')"""
+    if args["assignment_schema_ready"]:
+        department="da.department_id" if args["department_schema_ready"] else "NULL::varchar"
+        events+=""" UNION ALL SELECT 'grant:'||da.id,da.granted_at,'GRANTED','ACCESS_GRANTED',da.granted_by,da.grant_reason,
+          da.audience_kind,da.recipient_user_id,da.region_province_code,da.region_regency_code,"""+department+""",da.id
+          FROM public.dania_knowledge_assignments da WHERE da.version_id=:vid
+          UNION ALL SELECT 'revoke:'||da.id,da.revoked_at,'REVOKED','ACCESS_REVOKED',da.revoked_by,da.revoke_reason,
+          da.audience_kind,da.recipient_user_id,da.region_province_code,da.region_regency_code,"""+department+""",da.id
+          FROM public.dania_knowledge_assignments da WHERE da.version_id=:vid AND da.revoked_at IS NOT NULL"""
+    department_name="dd.name" if args["department_schema_ready"] else "NULL::varchar"
+    department_join=" LEFT JOIN public.dania_knowledge_departments dd ON dd.id=ev.department_id" if args["department_schema_ready"] else ""
+    query="""WITH events AS ("""+events+"""), named AS (
+      SELECT ev.*,COALESCE(NULLIF(actor.full_name,''),actor.email) AS actor_name,
+      COALESCE(NULLIF(recipient.full_name,''),recipient.email) AS recipient_name,"""+department_name+""" AS department_name
+      FROM events ev LEFT JOIN public.users actor ON actor.id=ev.actor_id
+      LEFT JOIN public.users recipient ON recipient.id=ev.recipient_user_id"""+department_join+"""
+    ) SELECT * FROM named WHERE (:kind='ALL' OR event_type=:kind)
+      AND (:q='' OR strpos(lower(concat_ws(' ',action,event_type,reason,actor_id,actor_name,recipient_user_id,recipient_name,department_name,audience_kind,province_code,district_code,department_id)),lower(:q))>0)
+      ORDER BY occurred_at DESC,event_id DESC LIMIT 51 OFFSET :offset"""
+    rows=db.execute(text(query),{"vid":version_id,"kind":event_type,"q":q.strip(),"offset":offset}).mappings().all()
+    result=[]
+    for record in rows[:50]:
+        item=dict(record)
+        item["province_name"]=PROVINCE_BY_CODE.get(item["province_code"],{}).get("name","")
+        item["district_name"]=REGENCY_BY_CODE.get(item["district_code"],{}).get("name","")
+        result.append(item)
+    return private_json({"version_id":version_id,"events":result,"offset":offset,"has_more":len(rows)>50,
+       "assignment_history_ready":args["assignment_schema_ready"],"names_are_current":True})
+
 @router.get("/reviewer/documents/{version_id}/assignments")
 def reviewer_assignments(version_id:str,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
     _,args=identity;assignment_required(args)
@@ -859,6 +907,12 @@ def reviewer_policy_update(version_id:str,body:dict,identity=Depends(reviewer_ac
         for audience in additions:
             insert_assignment(db,args,user,doc,version_id,reason,audience)
         final=policy_active(db,args,version_id)
+        if additions or removals:
+            # Explicit transaction summary for future policy updates. Full
+            # reasons remain in each grant/revoke record; no guessed grouping
+            # or duplicated user reasons in this bounded audit note.
+            governance.audit(db,doc["id"],version_id,user.id,"ACCESS_POLICY_UPDATED",
+                "Added "+str(len(additions))+" assignment(s); revoked "+str(len(removals))+" assignment(s).")
         result={"active":final,"revision":policy_revision(version_id,final),"additions_count":len(additions),"removals_count":len(removals)}
         db.commit()
         return private_json(result)

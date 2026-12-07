@@ -33,7 +33,7 @@ async function regression(view){
 function wiringChecks(source,ui){
  const checks=[
   source.includes("import AssessmentReviewProjection from './AssessmentReviewProjection';"),
-  source.includes('<AssessmentReviewProjection record={item} language={language} compact/>'),
+  !source.includes('<AssessmentReviewProjection record={item} language={language} compact/>') && source.includes('queueRelevance(item.relevance)') && source.includes('queueDate(item.published_at)'),
   source.includes('<AssessmentReviewProjection record={detail} language={language}/>'),
   !source.includes("item.requires_human_attention?"),
   source.includes("expected_source_digest:detail.source_integrity_digest"),

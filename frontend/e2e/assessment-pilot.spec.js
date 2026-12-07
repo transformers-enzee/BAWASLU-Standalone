@@ -54,6 +54,9 @@ test('50-post assessment pilot preview reads campaign captures without paid prov
   await assessment.getByRole('button',{name:'Approved documents',exact:true}).click();
   await expect(assessment.getByText('0 approved documents',{exact:true})).toBeVisible();
   await expect(assessment.getByText('No approved documents in this project. No AI request made.',{exact:true})).toBeVisible();
+  await expect(assessment.getByTestId('approved-notice-review-next-steps')).toContainText('Independent review');
+  await expect(assessment.getByTestId('approved-notice-review-next-steps')).toContainText('No general post scanning');
+  await expect(assessment.getByRole('button',{name:'Run AI Assessment (1 request)',exact:true})).toHaveCount(0);
   await assessment.getByRole('button',{name:'Two-layer model QA',exact:true}).click();
   await assessment.getByRole('button',{name:'Preview two-layer request (free)',exact:true}).click();
   await expect(assessment.getByText('6 fictional cases · 2 planned requests',{exact:true})).toBeVisible();

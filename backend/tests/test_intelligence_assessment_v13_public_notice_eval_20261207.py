@@ -74,3 +74,15 @@ class NoticeContractTests(unittest.TestCase):
             self.assertIsNone(approved_source(**params))
         with self.assertRaises(ValueError):
             validate_approval({**ROW,"source_url":social},**params)
+
+    def test_execution_preflight_preserves_existing_limits(self):
+        from app.assessment_public_notice_eval_20261207 import execution_blockers,DAILY_LIMIT,TOTAL_LIMIT
+        self.assertEqual((DAILY_LIMIT,TOTAL_LIMIT),(2,4))
+        ready=dict(enabled=True,key_configured=True,protected_accounting=True,
+            budget={"remaining_today":1,"remaining_total":1},receipt_status="NOT_RESERVED")
+        self.assertEqual(execution_blockers(**ready),[])
+        self.assertEqual(execution_blockers(**{**ready,"budget":{"remaining_today":0,"remaining_total":1}}),["DAILY_ALLOWANCE_EXHAUSTED"])
+        self.assertEqual(execution_blockers(**{**ready,"budget":{"remaining_today":1,"remaining_total":0}}),["TOTAL_ALLOWANCE_EXHAUSTED"])
+        self.assertEqual(execution_blockers(**{**ready,"receipt_status":"RESERVED_OR_UNCERTAIN"}),["EXISTING_RECEIPT"])
+        self.assertEqual(execution_blockers(**{**ready,"enabled":False,"key_configured":False,"protected_accounting":False}),
+            ["EXECUTION_DISABLED","PROVIDER_KEY_NOT_CONFIGURED","PROTECTED_ACCOUNTING_REQUIRED"])

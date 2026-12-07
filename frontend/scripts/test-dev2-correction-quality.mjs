@@ -130,8 +130,8 @@ assert.ok(inbox.includes("const formatCaseAuditValue="), 'Audit values must be n
 assert.ok(inbox.includes("labels[i]+': '+value[key]"), 'Jurisdiction JSON must be displayed as readable location labels');
 assert.ok(inbox.includes("Previous value"), 'Audit corrections must label previous values clearly');
 assert.ok(inbox.includes("Updated value"), 'Audit corrections must label updated values clearly');
-assert.ok(inbox.includes("formatCaseAuditValue(previousValue,correctionField,language)"), 'Previous audit values must use the readable formatter');
-assert.ok(inbox.includes("formatCaseAuditValue(updatedValue,correctionField,language)"), 'Updated audit values must use the readable formatter');
+assert.ok(inbox.includes("formatCaseAuditValue(before,field,language)"), 'Previous audit values must use the readable formatter');
+assert.ok(inbox.includes("formatCaseAuditValue(after,field,language)"), 'Updated audit values must use the readable formatter');
 assert.ok(inbox.includes('History is read-only and limited to records available to your account.'), 'Audit history must be read-only and access-scoped');
 assert.ok(!values.includes('gate1-secondary-review'), 'No second-officer approval panel must be shown');
 assert.ok(!values.includes('Independent review required'), 'Officer changes must not require independent approval');
@@ -225,3 +225,6 @@ assert.ok(unifiedQueue.includes('revision_justification:revisionRequired?revisio
 console.log('PASS DEV2 revision justification and no-change guard wiring');
 
 assert.ok(inbox.includes('gate1-audit-pagination')&&inbox.includes('setAuditPage(1)'), 'Audit pagination must reset for each case');
+
+assert.ok(inbox.includes('compare(previousValue,updatedValue,correctionField)'), 'Information changes must pass both values to the readable comparison');
+assert.ok(inbox.includes('compare(previous[key],payload[key],key)'), 'Decision revisions must pass both values to the readable comparison');

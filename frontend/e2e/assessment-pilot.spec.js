@@ -61,7 +61,10 @@ test('50-post assessment pilot preview reads campaign captures without paid prov
   await expect(assessment.getByRole('button',{name:'Run two-layer model QA (2 requests)',exact:true})).toHaveCount(0);
   await assessment.getByRole('button',{name:'Preview error diagnostics (free)',exact:true}).click();
   await expect(assessment.getByTestId('pair-error-diagnostics')).toBeVisible();
-  await expect(assessment.getByText('3/6 both correct · 1 both incorrect · 1 shared wrong values',{exact:true})).toBeVisible();
+  await assessment.getByText('Value and evidence review (free)',{exact:true}).click();
+  await expect(assessment.getByTestId('fictional-evidence-review')).toContainText('Strict scores unchanged.');
+  await expect(assessment.getByTestId('fictional-evidence-review')).toContainText('Shared genuinely incorrect values');
+  await expect(assessment.getByText('3/6 both correct · 1 both incorrect · 1 shared failed answers with matching values',{exact:true})).toBeVisible();
   await assessment.getByLabel('Fixture split').selectOption('challenge');
   await assessment.getByRole('button',{name:'Preview two-layer request (free)',exact:true}).click();
   await expect(assessment.getByText('12 fictional cases · 2 planned requests',{exact:true})).toBeVisible();
@@ -72,6 +75,9 @@ test('50-post assessment pilot preview reads campaign captures without paid prov
   await expect(assessment.getByTestId('actual-fictional-phase2')).toContainText('Paid Phase 2 execution disabled.');
   await expect(assessment.getByTestId('actual-fictional-phase2').getByTestId('fixture-execution-readiness')).toContainText('A completed actual advanced Phase 1 receipt is required.');
   await assessment.getByRole('button',{name:'Preview error diagnostics (free)',exact:true}).click();
+  await assessment.getByText('New fictional notice review set (free)',{exact:true}).click();
+  await expect(assessment.getByTestId('neutral-notice-review-pack')).toContainText('12 draft examples — independent review pending.');
+  await expect(assessment.getByTestId('neutral-notice-review-pack')).toContainText('NR12');
   await assessment.getByText('Conditional factual follow-up (free)',{exact:true}).click();
   await expect(assessment.getByTestId('fictional-reference-followup')).toContainText('No new model requests.');
   await expect(assessment.getByTestId('fictional-reference-followup')).toContainText('ABSTENTION WITH EXPLICIT CLUES CONTEXT REVIEW');
@@ -118,6 +124,15 @@ test('geographic registry loads province list and scoped administrative children
  await page.getByRole('textbox',{name:/Search province/i}).fill('Aceh');
  await page.getByRole('button',{name:/11 — Aceh/}).click();
  await expect(page.getByText(/11\.01 — Kabupaten Aceh Selatan/)).toBeVisible();
+ const downloadPromise=page.waitForEvent('download');
+ await page.getByRole('button',{name:'Download draft reference CSV',exact:true}).click();
+ const download=await downloadPromise;
+ expect(download.suggestedFilename()).toBe('BAWASLU-draft-R02.csv');
+ const {readFile}=await import('node:fs/promises');
+ const csv=await readFile(await download.path(),'utf8');
+ expect(csv).toContain('"reviewer_comment"');
+ expect(csv).toContain('Kabupaten Aceh Selatan');
+ expect(csv).not.toContain('Kabupaten Sleman');
  await page.getByRole('textbox',{name:/Search Kabupaten/i}).fill('Selatan');
  await expect(page.getByText(/11\.01 — Kabupaten Aceh Selatan/)).toBeVisible();
  await page.getByRole('button',{name:/Back to provinces/}).click();
@@ -156,4 +171,12 @@ test('public document regression demonstration uses prepared answers only', asyn
 test('official notice assessment endpoint denies unauthenticated requests', async({request})=>{
  const r=await request.post('/api/functions/socialListening',{data:{action:'campaignPublicNoticeEvaluation',id:1,data:{result_id:'1',mode:'preview'}}});
  expect([401,403]).toContain(r.status());
+});
+
+test('draft reference CSV protects spreadsheet cells', async()=>{
+ const {csvCell,referenceCsv}=await import('../src/lib/referenceReviewCsv.mjs');
+ expect(csvCell('=1+1')).toBe('"\'=1+1"');
+ expect(csvCell('  +1')).toBe('"\'  +1"');
+ expect(csvCell('a"b')).toBe('"a""b"');
+ expect(referenceCsv([{id:'11.01',name_id:'Kabupaten Aceh Selatan'}])).toContain('"11.01"');
 });

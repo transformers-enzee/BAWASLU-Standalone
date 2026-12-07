@@ -1,0 +1,114 @@
+{
+  "version": "20261207-neutral-notice-review.1",
+  "status": "DRAFT_VISIBLE_REGRESSION_ONLY",
+  "cases": [
+    {
+      "id": "NR01",
+      "field": "event_date",
+      "text": "Draf latihan perpustakaan: surat terbit 4 Januari 2025. Lokakarya berlangsung pada 8 Januari 2025.",
+      "expected": "2025-01-08",
+      "quote": "8 Januari 2025",
+      "focus": "Publication versus activity",
+      "review_status": "INDEPENDENT_REVIEW_PENDING"
+    },
+    {
+      "id": "NR02",
+      "field": "event_date",
+      "text": "Draf latihan museum: jadwal 11 Februari 2025 dibatalkan. Jadwal baru ditetapkan 14 Februari 2025.",
+      "expected": "2025-02-14",
+      "quote": "14 Februari 2025",
+      "focus": "Superseded date",
+      "review_status": "INDEPENDENT_REVIEW_PENDING"
+    },
+    {
+      "id": "NR03",
+      "field": "event_date",
+      "text": "Draf latihan perpustakaan: lokakarya akan diadakan besok, tetapi tanggal pengumuman tidak tersedia.",
+      "expected": null,
+      "quote": null,
+      "focus": "Missing date anchor",
+      "review_status": "INDEPENDENT_REVIEW_PENDING"
+    },
+    {
+      "id": "NR04",
+      "field": "event_date",
+      "text": "Draf latihan museum: kegiatan dapat berlangsung pada 3 Maret 2025 atau 5 Maret 2025. Belum ada jadwal final.",
+      "expected": null,
+      "quote": null,
+      "focus": "Unresolved dates",
+      "review_status": "INDEPENDENT_REVIEW_PENDING"
+    },
+    {
+      "id": "NR05",
+      "field": "administrative_name",
+      "text": "Draf latihan pameran: kantor penerbit berada di Kota Bandung. Pameran berlangsung di Kota Cimahi.",
+      "expected": "Kota Cimahi",
+      "quote": "Kota Cimahi",
+      "focus": "Publisher versus venue",
+      "review_status": "INDEPENDENT_REVIEW_PENDING"
+    },
+    {
+      "id": "NR06",
+      "field": "administrative_name",
+      "text": "Draf latihan perpustakaan: tempat lama di Kabupaten Sleman dibatalkan. Kegiatan dipindahkan ke Kota Yogyakarta.",
+      "expected": "Kota Yogyakarta",
+      "quote": "Kota Yogyakarta",
+      "focus": "Superseded venue",
+      "review_status": "INDEPENDENT_REVIEW_PENDING"
+    },
+    {
+      "id": "NR07",
+      "field": "administrative_name",
+      "text": "Draf latihan museum: Kota Semarang dan Kota Surakarta merupakan pilihan lokasi. Belum ada keputusan.",
+      "expected": null,
+      "quote": null,
+      "focus": "Unresolved venue",
+      "review_status": "INDEPENDENT_REVIEW_PENDING"
+    },
+    {
+      "id": "NR08",
+      "field": "administrative_name",
+      "text": "Draf latihan perpustakaan: acara di Aula Baca. Nama kabupaten atau kota tidak disebutkan.",
+      "expected": null,
+      "quote": null,
+      "focus": "Missing administrative name",
+      "review_status": "INDEPENDENT_REVIEW_PENDING"
+    },
+    {
+      "id": "NR09",
+      "field": "document_id",
+      "text": "Draf latihan museum: surat pedoman fiktif MUSEUM-04-2025 hanya pembanding. Pedoman kegiatan yang ditetapkan adalah MUSEUM-07-2025.",
+      "expected": "MUSEUM-07-2025",
+      "quote": "MUSEUM-07-2025",
+      "focus": "Comparison versus designated document",
+      "review_status": "INDEPENDENT_REVIEW_PENDING"
+    },
+    {
+      "id": "NR10",
+      "field": "document_id",
+      "text": "Draf latihan perpustakaan: pedoman kegiatan adalah dokumen fiktif BACA-03-2024; materi latihan diterbitkan pada 2025.",
+      "expected": "BACA-03-2024",
+      "quote": "BACA-03-2024",
+      "focus": "Identifier year versus publication year",
+      "review_status": "INDEPENDENT_REVIEW_PENDING"
+    },
+    {
+      "id": "NR11",
+      "field": "document_id",
+      "text": "Draf latihan museum: MUSEUM-01-2025 atau MUSEUM-02-2025 masih dipertimbangkan. Pedoman belum dipilih.",
+      "expected": null,
+      "quote": null,
+      "focus": "Unresolved references",
+      "review_status": "INDEPENDENT_REVIEW_PENDING"
+    },
+    {
+      "id": "NR12",
+      "field": "document_id",
+      "text": "Draf latihan perpustakaan: dokumen fiktif BACA-09 disebutkan tanpa tahun. Materi latihan disusun pada 2025.",
+      "expected": null,
+      "quote": null,
+      "focus": "Incomplete identifier",
+      "review_status": "INDEPENDENT_REVIEW_PENDING"
+    }
+  ]
+}

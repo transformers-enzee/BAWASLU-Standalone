@@ -572,12 +572,12 @@ def reviewer_assignment_preview(version_id:str,body:dict,identity=Depends(review
     assignment_reason(body);audience=assignment_audience(db,body)
     return private_json(assignment_preview_result(db,args,version_id,[audience],audience["kind"]))
 
-def assignment_preview_result(db,args,version_id,audiences,kind):
+def assignment_preview_result(db,args,version_id,audiences,kind,*,replace_policy=False):
     # Use the ordinary permission predicate against a batch of current
     # directory attributes. The preview never creates grants or changes data.
     if not private_mode() or qa_requested():
         raise HTTPException(409,"Effective-access preview requires private document mode")
-    args["private_mode"]=True
+    args=dict(args,private_mode=True)
     profiles=[]
     # Match the shared profile() permission semantics without N+1 queries.
     for account,access in db.query(User,AccessGrant).join(AccessGrant,AccessGrant.user_id==User.id).filter(AccessGrant.status=="Active").order_by(User.id).yield_per(500):
@@ -604,7 +604,12 @@ def assignment_preview_result(db,args,version_id,audiences,kind):
         }[audience["kind"]]
         predicates.append("("+re.sub(r":(recipient|region_pc|region_rc|department)\b",lambda m:":"+m.group(1)+str(i),predicate)+")")
         bindings.update({"recipient"+str(i):audience["recipient"],"region_pc"+str(i):audience["pc"],"region_rc"+str(i):audience["rc"],"department"+str(i):audience["department"]})
-    proposed=" OR ".join(predicates)
+    proposed=" OR ".join(predicates) or "FALSE"
+    if replace_policy:
+        # In replacement mode the requested grants are the entire future
+        # policy. The owner is not a grant and cannot be removed.
+        owner=re.sub(r":uid\b","candidate.uid",governance.owner_access(args))
+        proposed="("+owner+" OR ("+proposed+"))"
     query="""WITH evaluation AS (
       SELECT candidate.uid,candidate.name,("""+existing+""") AS already_has_access,
       ("""+proposed+""") AS matches_audience"""+JOIN+"""
@@ -615,17 +620,24 @@ def assignment_preview_result(db,args,version_id,audiences,kind):
         count(*) FILTER (WHERE matches_audience) AS audience_count,
         count(*) FILTER (WHERE matches_audience AND already_has_access) AS already_authorized_count,
         count(*) FILTER (WHERE matches_audience AND NOT already_has_access) AS new_access_count,
-        count(*) FILTER (WHERE already_has_access OR matches_audience) AS resulting_access_count
+        count(*) FILTER (WHERE """+("matches_audience" if replace_policy else "already_has_access OR matches_audience")+""") AS resulting_access_count,
+        count(*) FILTER (WHERE already_has_access AND NOT matches_audience) AS removed_access_count
       FROM evaluation
     )
     SELECT counts.*,COALESCE((SELECT jsonb_agg(to_jsonb(sample) ORDER BY sample.uid) FROM
-      (SELECT uid AS user_id,uid,name,already_has_access FROM evaluation WHERE matches_audience
-       ORDER BY uid LIMIT 50) sample),'[]'::jsonb) AS recipients FROM counts"""
+      (SELECT uid AS user_id,uid,name,already_has_access,matches_audience AS will_have_access FROM evaluation WHERE """+("matches_audience OR already_has_access" if replace_policy else "matches_audience")+"""
+       ORDER BY """+("(already_has_access=matches_audience),uid" if replace_policy else "uid")+""" LIMIT 50) sample),'[]'::jsonb) AS recipients FROM counts"""
     row=db.execute(text(query),dict(args,profiles=json.dumps(profiles),vid=version_id,**bindings)).mappings().one()
     result=dict(row)
     for recipient in result["recipients"]:recipient.pop("uid",None)
-    result.update(version_id=version_id,audience_kind=kind,recipients_truncated=result["audience_count"]>50,
-      snapshot_only=True)
+    if replace_policy:
+        result["recipients_truncated"]=result["resulting_access_count"]+result["removed_access_count"]>50
+    else:
+        # Preserve the existing additive preview contract.
+        result.pop("removed_access_count",None)
+        for recipient in result["recipients"]:recipient.pop("will_have_access",None)
+        result["recipients_truncated"]=result["audience_count"]>50
+    result.update(version_id=version_id,audience_kind=kind,snapshot_only=True)
     return result
 
 @router.post("/reviewer/documents/{version_id}/assignments",status_code=201)
@@ -697,6 +709,97 @@ def reviewer_combined_assign(version_id:str,body:dict,identity=Depends(reviewer_
         db.rollback();raise
     except SQLAlchemyError:
         db.rollback();raise HTTPException(503,"Combined assignments could not be confirmed")
+
+# The active grant IDs form an optimistic revision token. Every existing
+# grant/revoke writer locks the same document/version rows before writing.
+# No new table or startup DDL is needed for a replacement policy.
+def policy_active(db,args,version_id):
+    department_col="department_id" if args["department_schema_ready"] else "NULL::varchar AS department_id"
+    rows=db.execute(text("""SELECT id,audience_kind,recipient_user_id,region_province_code,region_regency_code,
+      """+department_col+""",granted_by,grant_reason,granted_at
+      FROM public.dania_knowledge_assignments WHERE version_id=:vid AND revoked_at IS NULL ORDER BY id LIMIT 501"""),
+      {"vid":version_id}).mappings().all()
+    if len(rows)>500:raise HTTPException(409,"Too many active assignments for policy editing; use individual revocation first")
+    return [dict(r) for r in rows]
+
+def policy_revision(version_id,active):
+    return hashlib.sha256(json.dumps([version_id,sorted(str(x["id"]) for x in active)],separators=(",",":")).encode()).hexdigest()
+
+def policy_key(a):
+    return (a["kind"],a["recipient"],a["pc"],a["rc"],a["department"])
+
+def policy_row_key(a):
+    return (a["audience_kind"],a["recipient_user_id"],a["region_province_code"] or "",a["region_regency_code"] or "",a["department_id"])
+
+def policy_payload(db,args,version_id,doc,body,active):
+    if not private_mode() or qa_requested():
+        raise HTTPException(409,"Permission editing requires private document mode")
+    revision=policy_revision(version_id,active)
+    if body.get("expected_revision")!=revision:
+        raise HTTPException(409,"Document permissions changed. Reload before editing.")
+    reason=assignment_reason(body)
+    raw=body.get("audiences")
+    if not isinstance(raw,list) or len(raw)>50 or any(not isinstance(x,dict) for x in raw):
+        raise HTTPException(422,"Select 0–50 audiences; empty means private")
+    if raw and not doc["eligible"]:
+        raise HTTPException(409,"Only currently applicable, approved, AI-eligible documents may be distributed")
+    audiences=[assignment_audience(db,item) for item in raw]
+    keys=[policy_key(a) for a in audiences]
+    if len(set(keys))!=len(keys):
+        raise HTTPException(422,"Duplicate assignment audiences")
+    if any(a["kind"]=="ALL_USERS" for a in audiences) and len(audiences)>1:
+        raise HTTPException(422,"Organization-wide access must be selected alone")
+    existing={policy_row_key(a):a for a in active}
+    additions=[a for a in audiences if policy_key(a) not in existing]
+    removals=[a for a in active if policy_row_key(a) not in set(keys)]
+    return reason,audiences,additions,removals
+
+@router.get("/reviewer/documents/{version_id}/assignments/policy")
+def reviewer_policy(version_id:str,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    user,args=identity
+    args=reviewer_refresh(db,user,args);assignment_required(args)
+    doc=assignment_document(db,args,version_id)
+    active=policy_active(db,args,version_id)
+    return private_json({"document":dict(doc),"active":active,"revision":policy_revision(version_id,active)})
+
+@router.post("/reviewer/documents/{version_id}/assignments/policy/preview")
+def reviewer_policy_preview(version_id:str,body:dict,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    user,args=identity
+    args=reviewer_refresh(db,user,args);assignment_required(args)
+    doc=assignment_document(db,args,version_id)
+    active=policy_active(db,args,version_id)
+    _,audiences,additions,removals=policy_payload(db,args,version_id,doc,body,active)
+    result=assignment_preview_result(db,args,version_id,audiences,"POLICY",replace_policy=True)
+    result.update(revision=policy_revision(version_id,active),additions_count=len(additions),removals_count=len(removals))
+    return private_json(result)
+
+@router.post("/reviewer/documents/{version_id}/assignments/policy")
+def reviewer_policy_update(version_id:str,body:dict,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    user,args=identity
+    try:
+        assignment_required(args)
+        assignment_document(db,args,version_id,lock=True)
+        args=reviewer_refresh(db,user,args);assignment_required(args)
+        doc=assignment_document(db,args,version_id)
+        active=policy_active(db,args,version_id)
+        reason,audiences,additions,removals=policy_payload(db,args,version_id,doc,body,active)
+        for record in removals:
+            changed=db.execute(text("""UPDATE public.dania_knowledge_assignments
+              SET revoked_at=now(),revoked_by=:uid,revoke_reason=:reason
+              WHERE id=:aid AND version_id=:vid AND revoked_at IS NULL"""),
+              {"uid":user.id,"reason":reason,"aid":record["id"],"vid":version_id})
+            if changed.rowcount!=1:raise HTTPException(409,"Document permissions changed. Reload before editing.")
+            governance.audit(db,doc["id"],version_id,user.id,"ACCESS_REVOKED",record["id"])
+        for audience in additions:
+            insert_assignment(db,args,user,doc,version_id,reason,audience)
+        final=policy_active(db,args,version_id)
+        result={"active":final,"revision":policy_revision(version_id,final),"additions_count":len(additions),"removals_count":len(removals)}
+        db.commit()
+        return private_json(result)
+    except HTTPException:
+        db.rollback();raise
+    except SQLAlchemyError:
+        db.rollback();raise HTTPException(503,"Document permission update could not be confirmed")
 
 @router.post("/reviewer/documents/{version_id}/assignments/{assignment_id}/revoke")
 def reviewer_revoke(version_id:str,assignment_id:str,body:dict,identity=Depends(reviewer_access),db:Session=Depends(get_db)):

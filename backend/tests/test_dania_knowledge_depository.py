@@ -1046,6 +1046,48 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     for record in batch.json()["assignments"]:
         assert client.post(assignment_url+"/"+record["id"]+"/revoke",headers=reviewer_auth,json={"reason":"Synthetic batch cleanup"}).status_code==200
     assert not visible_to("east") and not visible_to("westreader") and visible_to("west")
+    # Full hybrid policy replacement preserves the owner, supports private,
+    # rejects stale edits and leaves the existing policy intact on failure.
+    policy_url=assignment_url+"/policy"
+    assert client.get(policy_url,headers=auth("west")).status_code==403
+    initial=client.get(policy_url,headers=reviewer_auth).json()
+    assert initial["active"]==[]
+    desired={**combined,"expected_revision":initial["revision"]}
+    assert client.post(policy_url,headers=auth("west"),json=desired).status_code==403
+    assert client.post(policy_url+"/preview",headers=auth("west"),json=desired).status_code==403
+    proposed=client.post(policy_url+"/preview",headers=reviewer_auth,json=desired)
+    assert proposed.status_code==200,proposed.text
+    assert proposed.json()["new_access_count"]>=2 and proposed.json()["removed_access_count"]==0
+    assert proposed.json()["additions_count"]==2
+    assert not visible_to("east")
+    saved=client.post(policy_url,headers=reviewer_auth,json=desired)
+    assert saved.status_code==200,saved.text
+    saved=saved.json()
+    assert len(saved["active"])==2 and saved["revision"]!=initial["revision"]
+    assert visible_to("east") and visible_to("westreader") and visible_to("west")
+    assert client.post(policy_url,headers=reviewer_auth,json={**desired,"audiences":[]}).status_code==409
+    invalid_policy={**invalid,"expected_revision":saved["revision"]}
+    assert client.post(policy_url,headers=reviewer_auth,json=invalid_policy).status_code==422
+    assert client.get(policy_url,headers=reviewer_auth).json()["revision"]==saved["revision"]
+    # Retain the direct user, remove the regional access path.
+    narrowed={**desired,"expected_revision":saved["revision"],"audiences":[combined["audiences"][0]]}
+    narrower_preview=client.post(policy_url+"/preview",headers=reviewer_auth,json=narrowed)
+    assert narrower_preview.status_code==200,narrower_preview.text
+    assert narrower_preview.json()["removed_access_count"]>=1 and narrower_preview.json()["new_access_count"]==0
+    narrower=client.post(policy_url,headers=reviewer_auth,json=narrowed)
+    assert narrower.status_code==200,narrower.text
+    assert narrower.json()["removals_count"]==1 and narrower.json()["additions_count"]==0
+    assert visible_to("east") and not visible_to("westreader") and visible_to("west")
+    private_policy={**narrowed,"expected_revision":narrower.json()["revision"],"audiences":[]}
+    private_preview=client.post(policy_url+"/preview",headers=reviewer_auth,json=private_policy)
+    assert private_preview.status_code==200,private_preview.text
+    assert private_preview.json()["resulting_access_count"]==1 and private_preview.json()["removed_access_count"]==1
+    private_saved=client.post(policy_url,headers=reviewer_auth,json=private_policy)
+    assert private_saved.status_code==200,private_saved.text
+    assert private_saved.json()["active"]==[]
+    assert visible_to("west") and not visible_to("east") and downloadable("east")==404
+    assert ask("east","summarize",version_ids=[vid]).status_code==403
+    assert client.post(policy_url,headers=reviewer_auth,json=private_policy).status_code==409
     created=client.post(assignment_url,headers=reviewer_auth,json=payload)
     assert created.status_code==201,created.text
     aid=created.json()["id"]

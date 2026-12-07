@@ -124,6 +124,8 @@ test('reviewer assigns and revokes explicit audiences with confirmation',async({
   if(p.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA',scope:'Nationwide'}}});
   if(p.endsWith('/documents'))return route.fulfill({json:{documents:[doc],assignment_schema_ready:true}});
   if(p.endsWith('/assignment-audiences'))return route.fulfill({json:{users:[{id:2,name:'Recipient',email:'qa@example.invalid'}],regions:[{code:'32',name:'Jawa Barat'}],districts:[{code:'3201',province_code:'32',name:'Bogor'}],departments:[{id:'dep',name:'Synthetic Legal',code:'SYNTH'}],department_ready:true}});
+  if(p.endsWith('/assignments/batch/preview')&&m==='POST'){previews.push(route.request().postDataJSON());return route.fulfill({json:{audience_count:2,already_authorized_count:1,new_access_count:1,current_access_count:1,resulting_access_count:2,recipients:[{user_id:2,name:'Recipient',already_has_access:false}]}})}
+  if(p.endsWith('/assignments/batch')&&m==='POST'){const body=route.request().postDataJSON();writes.push(body);const created=body.audiences.map((a,i)=>({...a,id:'batch'+i,grant_reason:body.reason,granted_by:1,granted_at:'2026-12-07'}));records.push(...created);return route.fulfill({status:201,json:{assignments:created}})}
   if(p.endsWith('/assignments/preview')&&m==='POST'){previews.push(route.request().postDataJSON());return route.fulfill({json:{audience_count:2,already_authorized_count:1,new_access_count:1,current_access_count:1,resulting_access_count:2,recipients:[{user_id:2,name:'Recipient',already_has_access:false}],snapshot_only:true}})}
   if(p.endsWith('/assignments')&&m==='GET')return route.fulfill({json:{document:{eligible:true,owner_user_id:1},assignments:records}});
   if(p.endsWith('/assignments')&&m==='POST'){const body=route.request().postDataJSON();writes.push(body);records.push({...body,id:'a'+writes.length,granted_by:1,granted_at:'2026-12-07',grant_reason:body.reason});return route.fulfill({status:201,json:records.at(-1)})}
@@ -172,6 +174,20 @@ test('reviewer assigns and revokes explicit audiences with confirmation',async({
  await page.getByRole('button',{name:'Confirm assignment'}).click();
  await expect(page.getByText('Active assignments (3)')).toBeVisible();
  expect(writes[3]).toEqual({audience_kind:'ALL_USERS',confirm_all:true,reason:'National QA'});
+ expect(previews).toEqual(writes);
+ await page.getByLabel('Audience type').selectOption('USER');
+ await page.getByLabel('Recipient user').selectOption('2');
+ await page.getByRole('button',{name:'Add to selection'}).click();
+ await page.getByLabel('Audience type').selectOption('REGION');
+ await page.getByRole('combobox',{name:'Province',exact:true}).selectOption('32');
+ await page.getByRole('button',{name:'Add to selection'}).click();
+ await page.getByLabel('Assignment reason').fill('Combined QA');
+ await expect(page.getByText('Combined audience selection (2)',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Review combined assignment'}).click();
+ expect(writes.length).toBe(4);
+ await page.getByRole('button',{name:'Confirm assignment'}).click();
+ await expect(page.getByText('Active assignments (5)',{exact:true})).toBeVisible();
+ expect(writes[4]).toEqual({reason:'Combined QA',audiences:[{audience_kind:'USER',recipient_user_id:2},{audience_kind:'REGION',region_province_code:'32',region_regency_code:''}]});
  expect(previews).toEqual(writes);
 });
 test('reviewer rejection requires reason and preserves private state',async({page})=>{

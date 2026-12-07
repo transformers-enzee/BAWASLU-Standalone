@@ -8,6 +8,7 @@ export default function DocumentAccessManager({document:doc,token,request,onClos
  const [directory,setDirectory]=useState(empty),[history,setHistory]=useState(null);
  const [kind,setKind]=useState('USER'),[recipient,setRecipient]=useState(''),[province,setProvince]=useState(''),[district,setDistrict]=useState(''),[department,setDepartment]=useState('');
  const [query,setQuery]=useState(''),[searched,setSearched]=useState(''),[reason,setReason]=useState(''),[confirm,setConfirm]=useState(false);
+ const [queued,setQueued]=useState([]);
  const [review,setReview]=useState(null),[revoking,setRevoking]=useState(''),[revokeReason,setRevokeReason]=useState('');
  const [busy,setBusy]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const alive=useRef(false),working=useRef(false),generation=useRef(0);
@@ -30,7 +31,18 @@ export default function DocumentAccessManager({document:doc,token,request,onClos
  function selectKind(next){setKind(next);setRecipient('');setProvince('');setDistrict('');setDepartment('');setConfirm(false);setReview(null)}
  const selection=kind==='USER'?directory.users.find(u=>String(u.id)===recipient):kind==='REGION'?directory.regions.find(u=>String(u.code)===province):kind==='DEPARTMENT'?directory.departments.find(u=>String(u.id)===department):null;
  const label=kind==='ALL_USERS'?'All authorized DANIA users':kind==='REGION'&&district?directory.districts.find(d=>String(d.code)===district)?.name:selection?.name;
- const ready=Boolean(history?.document?.eligible&&reason.trim()&&(kind==='ALL_USERS'?confirm:selection&&label));
+ const selected=Boolean(kind==='ALL_USERS'?confirm:selection&&label);
+ const ready=Boolean(history?.document?.eligible&&reason.trim()&&(queued.length||selected));
+ const keyOf=b=>[b.audience_kind,b.recipient_user_id??'',b.region_province_code??'',b.region_regency_code??'',b.department_id??''].join(':');
+ const currentLabel=kind==='REGION'&&district?selection?.name+' / '+label:label;
+ function queueAudience(){
+  if(!selected||busy||queued.length>=50)return;
+  const {reason:ignored,...body}=assignmentBody();
+  if(queued.some(x=>keyOf(x.body)===keyOf(body)))return;
+  if(queued.length&&(kind==='ALL_USERS'||queued.some(x=>x.body.audience_kind==='ALL_USERS'))){setError('All authorized users must be assigned separately.');return}
+  setQueued(old=>[...old,{body,label:currentLabel}]);setReview(null);setError('');setRecipient('');setProvince('');setDistrict('');setDepartment('');setConfirm(false);
+ }
+ function requestBody(){return queued.length?{reason:reason.trim(),audiences:queued.map(x=>x.body)}:assignmentBody()}
  function audienceLabel(a){
   if(a.audience_kind==='ALL_USERS')return 'All authorized users';
   if(a.audience_kind==='USER')return directory.users.find(u=>u.id===a.recipient_user_id)?.name||'User account '+a.recipient_user_id;
@@ -50,15 +62,15 @@ export default function DocumentAccessManager({document:doc,token,request,onClos
   if(!ready)return;
   setRevoking('');setReview(null);
   await perform(async()=>{
-   const snapshot=await(await request(base+'/preview',token,post(assignmentBody()))).json();
+   const snapshot=await(await request(base+(queued.length?'/batch/preview':'/preview'),token,post(requestBody()))).json();
    if(valid())setReview(snapshot);
   })
  }
  async function grant(){
   if(!ready||!review)return;
   await perform(async()=>{
-   await request(base,token,post(assignmentBody()));if(!valid())return;
-   onChanged();setReview(null);setReason('');setConfirm(false);setNotice('Assignment saved. Owner access remains unchanged.');await getHistory();
+   await request(base+(queued.length?'/batch':''),token,post(requestBody()));if(!valid())return;
+   onChanged();setReview(null);setQueued([]);setReason('');setConfirm(false);setNotice('Assignment saved. Owner access remains unchanged.');await getHistory();
   })
  }
  async function revoke(id){
@@ -88,8 +100,15 @@ export default function DocumentAccessManager({document:doc,token,request,onClos
     {kind==='REGION'&&<div className="dk-fields"><label>Province<select aria-label="Province" value={province} disabled={busy} onChange={e=>{setProvince(e.target.value);setDistrict('');setReview(null)}}><option value="">Select province</option>{directory.regions.map(u=><option key={u.code} value={u.code}>{u.name||u.code}</option>)}</select></label><label>Kabupaten/Kota<select aria-label="Kabupaten/Kota" value={district} disabled={busy||!province} onChange={e=>{setDistrict(e.target.value);setReview(null)}}><option value="">Entire province</option>{directory.districts.filter(d=>String(d.province_code)===province).map(d=><option key={d.code} value={d.code}>{d.name||d.code}</option>)}</select></label></div>}
     {kind==='DEPARTMENT'&&<label className="dk-stack">Department<select aria-label="Department" value={department} disabled={busy} onChange={e=>{setDepartment(e.target.value);setReview(null)}}><option value="">Select registered department</option>{directory.departments.map(d=><option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}</select>{!directory.departments.length&&<span className="dk-muted">No registered departments. An authorized administrator must establish membership first.</span>}</label>}
     {kind==='ALL_USERS'&&<label className="flex gap-2 items-start"><input type="checkbox" disabled={busy} checked={confirm} onChange={e=>{setConfirm(e.target.checked);setReview(null)}}/>I confirm institution-wide access for all authorized DANIA users.</label>}
+    <div className="space-y-2 rounded-lg border border-slate-200 p-3">
+     <p className="font-semibold">Combined audience selection ({queued.length})</p>
+     <p className="dk-muted">Select an account, region or department above and add it to the selection. Repeat across audience types. Queued audiences are saved together; a selection not added to the queue is not included.</p>
+     <button type="button" className="dk-button" disabled={busy||!selected||queued.length>=50||queued.some(x=>keyOf(x.body)===keyOf(assignmentBody()))} onClick={queueAudience}>Add to selection</button>
+     {queued.map(x=><div className="flex items-center justify-between gap-2" key={keyOf(x.body)}><span>{x.label} · {x.body.audience_kind}</span><button type="button" className="dk-button" aria-label={'Remove '+x.label} disabled={busy} onClick={()=>{setQueued(old=>old.filter(y=>keyOf(y.body)!==keyOf(x.body)));setReview(null)}}>Remove</button></div>)}
+     {!!queued.length&&<button type="button" className="dk-button" disabled={busy} onClick={()=>{setQueued([]);setReview(null)}}>Clear selection</button>}
+    </div>
     <label className="dk-stack">Assignment reason<textarea disabled={busy} value={reason} maxLength={1000} onChange={e=>{setReason(e.target.value);setReview(null)}} required/></label>
-    {review?<div className="dk-note flex-col"><strong>Confirm assignment: {label}</strong><p>Audience: {kinds.find(([id])=>id===kind)?.[1]}. Current backend permission snapshot.</p><dl className="grid grid-cols-2 gap-2"><dt>Selected eligible accounts</dt><dd>{review.audience_count}</dd><dt>Already authorized in audience</dt><dd>{review.already_authorized_count}</dd><dt>Newly authorized accounts</dt><dd>{review.new_access_count}</dd><dt>Current total access</dt><dd>{review.current_access_count}</dd><dt>Resulting total access</dt><dd>{review.resulting_access_count}</dd></dl><details><summary>Eligible account preview</summary>{review.recipients?.map(u=><p key={u.user_id}>{u.name} (account {u.user_id}) · {u.already_has_access?'Already authorized':'New access'}</p>)}{review.recipients_truncated&&<p>First 50 accounts shown; counts include all matching accounts.</p>}</details><p>Membership and permissions can change after this preview. The backend validates the assignment again at confirmation. Owner access is retained.</p><div className="flex flex-wrap gap-2"><button type="button" className="dk-button dk-primary" disabled={busy||!ready} onClick={grant}>Confirm assignment</button><button type="button" className="dk-button" disabled={busy} onClick={()=>setReview(null)}>Edit assignment</button></div></div>:<button type="button" className="dk-button dk-primary" disabled={busy||!ready} onClick={previewAssignment}>Review assignment</button>}
+    {review?<div className="dk-note flex-col"><strong>Confirm assignment: {queued.length?queued.length+' selected audiences':label}</strong><p>Audience: {queued.length?'Combined selection':kinds.find(([id])=>id===kind)?.[1]}. Current backend permission snapshot. Overlapping recipients are counted once.</p><dl className="grid grid-cols-2 gap-2"><dt>Selected eligible accounts</dt><dd>{review.audience_count}</dd><dt>Already authorized in audience</dt><dd>{review.already_authorized_count}</dd><dt>Newly authorized accounts</dt><dd>{review.new_access_count}</dd><dt>Current total access</dt><dd>{review.current_access_count}</dd><dt>Resulting total access</dt><dd>{review.resulting_access_count}</dd></dl><details><summary>Eligible account preview</summary>{review.recipients?.map(u=><p key={u.user_id}>{u.name} (account {u.user_id}) · {u.already_has_access?'Already authorized':'New access'}</p>)}{review.recipients_truncated&&<p>First 50 accounts shown; counts include all matching accounts.</p>}</details><p>Membership and permissions can change after this preview. The backend validates the assignment again at confirmation. Owner access is retained.</p><div className="flex flex-wrap gap-2"><button type="button" className="dk-button dk-primary" disabled={busy||!ready} onClick={grant}>Confirm assignment</button><button type="button" className="dk-button" disabled={busy} onClick={()=>setReview(null)}>Edit assignment</button></div></div>:<button type="button" className="dk-button dk-primary" disabled={busy||!ready} onClick={previewAssignment}>{queued.length?'Review combined assignment':'Review assignment'}</button>}
    </div>}
   </>}
  </section>

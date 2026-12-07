@@ -565,6 +565,9 @@ def reviewer_assignment_preview(version_id:str,body:dict,identity=Depends(review
     doc=assignment_document(db,args,version_id)
     if not doc["eligible"]:raise HTTPException(409,"Only currently applicable, approved, AI-eligible documents may be distributed")
     assignment_reason(body);audience=assignment_audience(db,body)
+    return private_json(assignment_preview_result(db,args,version_id,[audience],audience["kind"]))
+
+def assignment_preview_result(db,args,version_id,audiences,kind):
     # Use the ordinary permission predicate against a batch of current
     # directory attributes. The preview never creates grants or changes data.
     if not private_mode() or qa_requested():
@@ -582,14 +585,21 @@ def reviewer_assignment_preview(version_id:str,body:dict,identity=Depends(review
     # candidate-column references for the caller's identity bind parameters.
     import re
     existing=re.sub(r":(uid|nation|pc|rc)\b",lambda m:"candidate."+m.group(1),governance.document_access(args))
-    proposed={
-      "USER":"candidate.uid=:recipient",
-      "REGION":"NOT candidate.nation AND candidate.pc<>'' AND candidate.pc=:region_pc AND (:region_rc='' OR (candidate.rc<>'' AND candidate.rc=:region_rc))",
-      "ALL_USERS":"TRUE",
-      "DEPARTMENT":"""EXISTS (SELECT 1 FROM public.dania_knowledge_department_memberships dm
-          JOIN public.dania_knowledge_departments dd ON dd.id=dm.department_id
-          WHERE dm.department_id=:department AND dm.user_id=candidate.uid AND dm.revoked_at IS NULL)"""
-    }[audience["kind"]]
+    # Only static predicates and server-generated integer parameter suffixes.
+    # Every actual account is evaluated once, including overlapping audiences.
+    predicates=[];bindings={}
+    for i,audience in enumerate(audiences):
+        predicate={
+          "USER":"candidate.uid=:recipient",
+          "REGION":"NOT candidate.nation AND candidate.pc<>'' AND candidate.pc=:region_pc AND (:region_rc='' OR (candidate.rc<>'' AND candidate.rc=:region_rc))",
+          "ALL_USERS":"TRUE",
+          "DEPARTMENT":"""EXISTS (SELECT 1 FROM public.dania_knowledge_department_memberships dm
+              JOIN public.dania_knowledge_departments dd ON dd.id=dm.department_id
+              WHERE dm.department_id=:department AND dm.user_id=candidate.uid AND dm.revoked_at IS NULL)"""
+        }[audience["kind"]]
+        predicates.append("("+re.sub(r":(recipient|region_pc|region_rc|department)\b",lambda m:":"+m.group(1)+str(i),predicate)+")")
+        bindings.update({"recipient"+str(i):audience["recipient"],"region_pc"+str(i):audience["pc"],"region_rc"+str(i):audience["rc"],"department"+str(i):audience["department"]})
+    proposed=" OR ".join(predicates)
     query="""WITH evaluation AS (
       SELECT candidate.uid,candidate.name,("""+existing+""") AS already_has_access,
       ("""+proposed+""") AS matches_audience"""+JOIN+"""
@@ -606,13 +616,12 @@ def reviewer_assignment_preview(version_id:str,body:dict,identity=Depends(review
     SELECT counts.*,COALESCE((SELECT jsonb_agg(to_jsonb(sample) ORDER BY sample.uid) FROM
       (SELECT uid AS user_id,uid,name,already_has_access FROM evaluation WHERE matches_audience
        ORDER BY uid LIMIT 50) sample),'[]'::jsonb) AS recipients FROM counts"""
-    row=db.execute(text(query),dict(args,profiles=json.dumps(profiles),vid=version_id,
-      recipient=audience["recipient"],region_pc=audience["pc"],region_rc=audience["rc"],department=audience["department"])).mappings().one()
+    row=db.execute(text(query),dict(args,profiles=json.dumps(profiles),vid=version_id,**bindings)).mappings().one()
     result=dict(row)
     for recipient in result["recipients"]:recipient.pop("uid",None)
-    result.update(version_id=version_id,audience_kind=audience["kind"],recipients_truncated=result["audience_count"]>50,
+    result.update(version_id=version_id,audience_kind=kind,recipients_truncated=result["audience_count"]>50,
       snapshot_only=True)
-    return private_json(result)
+    return result
 
 @router.post("/reviewer/documents/{version_id}/assignments",status_code=201)
 def reviewer_assign(version_id:str,body:dict,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
@@ -624,21 +633,65 @@ def reviewer_assign(version_id:str,body:dict,identity=Depends(reviewer_access),d
         doc=assignment_document(db,args,version_id)
         if not doc["eligible"]:raise HTTPException(409,"Only currently applicable, approved, AI-eligible documents may be distributed")
         reason=assignment_reason(body);audience=assignment_audience(db,body)
-        aid=str(uuid.uuid4())
-        department_col=",department_id" if args["department_schema_ready"] else ""
-        department_val=",:department" if args["department_schema_ready"] else ""
-        row=db.execute(text("""INSERT INTO public.dania_knowledge_assignments
-          (id,version_id,audience_kind,recipient_user_id,region_province_code,region_regency_code,granted_by,grant_reason"""+department_col+""")
-          VALUES (:aid,:vid,:kind,:recipient,:pc,:rc,:uid,:reason"""+department_val+""") ON CONFLICT DO NOTHING
-          RETURNING id,version_id,audience_kind,recipient_user_id,region_province_code,region_regency_code,granted_by,grant_reason,granted_at"""+department_col),
-          dict(audience,aid=aid,vid=version_id,uid=user.id,reason=reason)).mappings().first()
-        if not row:raise HTTPException(409,"An active assignment already exists for this audience")
-        governance.audit(db,doc["id"],version_id,user.id,"ACCESS_GRANTED",aid)
-        result=dict(row);db.commit();return JSONResponse(jsonable_encoder(result),status_code=201,headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
+        result=insert_assignment(db,args,user,doc,version_id,reason,audience)
+        db.commit();return JSONResponse(jsonable_encoder(result),status_code=201,headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
     except HTTPException:
         db.rollback();raise
     except SQLAlchemyError:
         db.rollback();raise HTTPException(503,"Document assignment could not be confirmed")
+
+def insert_assignment(db,args,user,doc,version_id,reason,audience):
+    aid=str(uuid.uuid4())
+    department_col=",department_id" if args["department_schema_ready"] else ""
+    department_val=",:department" if args["department_schema_ready"] else ""
+    row=db.execute(text("""INSERT INTO public.dania_knowledge_assignments
+      (id,version_id,audience_kind,recipient_user_id,region_province_code,region_regency_code,granted_by,grant_reason"""+department_col+""")
+      VALUES (:aid,:vid,:kind,:recipient,:pc,:rc,:uid,:reason"""+department_val+""") ON CONFLICT DO NOTHING
+      RETURNING id,version_id,audience_kind,recipient_user_id,region_province_code,region_regency_code,granted_by,grant_reason,granted_at"""+department_col),
+      dict(audience,aid=aid,vid=version_id,uid=user.id,reason=reason)).mappings().first()
+    if not row:raise HTTPException(409,"An active assignment already exists for this audience")
+    governance.audit(db,doc["id"],version_id,user.id,"ACCESS_GRANTED",aid)
+    return dict(row)
+
+def combined_audiences(db,body):
+    reason=assignment_reason(body)
+    raw=body.get("audiences")
+    if not isinstance(raw,list) or not 1<=len(raw)<=50 or any(not isinstance(x,dict) for x in raw):
+        raise HTTPException(422,"Select 1–50 assignment audiences")
+    audiences=[assignment_audience(db,item) for item in raw]
+    if len({tuple(a.values()) for a in audiences})!=len(audiences):
+        raise HTTPException(422,"Duplicate assignment audiences")
+    if any(a["kind"]=="ALL_USERS" for a in audiences) and len(audiences)>1:
+        raise HTTPException(422,"All authorized users must be assigned separately")
+    return reason,audiences
+
+@router.post("/reviewer/documents/{version_id}/assignments/batch/preview")
+def reviewer_combined_preview(version_id:str,body:dict,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    user,args=identity
+    assignment_required(args)
+    args=reviewer_refresh(db,user,args);assignment_required(args)
+    doc=assignment_document(db,args,version_id)
+    if not doc["eligible"]:raise HTTPException(409,"Only currently applicable, approved, AI-eligible documents may be distributed")
+    _,audiences=combined_audiences(db,body)
+    return private_json(assignment_preview_result(db,args,version_id,audiences,"BATCH"))
+
+@router.post("/reviewer/documents/{version_id}/assignments/batch",status_code=201)
+def reviewer_combined_assign(version_id:str,body:dict,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    user,args=identity
+    try:
+        assignment_required(args)
+        assignment_document(db,args,version_id,lock=True)
+        args=reviewer_refresh(db,user,args);assignment_required(args)
+        doc=assignment_document(db,args,version_id)
+        if not doc["eligible"]:raise HTTPException(409,"Only currently applicable, approved, AI-eligible documents may be distributed")
+        reason,audiences=combined_audiences(db,body)
+        results=[insert_assignment(db,args,user,doc,version_id,reason,audience) for audience in audiences]
+        db.commit()
+        return JSONResponse(jsonable_encoder({"assignments":results}),status_code=201,headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
+    except HTTPException:
+        db.rollback();raise
+    except SQLAlchemyError:
+        db.rollback();raise HTTPException(503,"Combined assignments could not be confirmed")
 
 @router.post("/reviewer/documents/{version_id}/assignments/{assignment_id}/revoke")
 def reviewer_revoke(version_id:str,assignment_id:str,body:dict,identity=Depends(reviewer_access),db:Session=Depends(get_db)):

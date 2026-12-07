@@ -991,6 +991,31 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert pre["already_authorized_count"]==0 and pre["resulting_access_count"]==2
     assert pre["recipients"][0]["user_id"]==recipient and pre["snapshot_only"]
     assert not visible_to("east")
+    combined={"reason":"Synthetic combined QA","audiences":[{"audience_kind":"USER","recipient_user_id":recipient},{"audience_kind":"REGION","region_province_code":"32"}]}
+    batch_url=assignment_url+"/batch"
+    assert client.post(batch_url,headers=auth("west"),json=combined).status_code==403
+    assert client.post(batch_url+"/preview",headers=auth("west"),json=combined).status_code==403
+    batch_preview=client.post(batch_url+"/preview",headers=reviewer_auth,json=combined)
+    assert batch_preview.status_code==200,batch_preview.text
+    assert batch_preview.json()["new_access_count"]>=2
+    assert not visible_to("east") and not visible_to("westreader")
+    invalid={**combined,"audiences":[combined["audiences"][0],{"audience_kind":"USER","recipient_user_id":99999999}]}
+    assert client.post(batch_url,headers=reviewer_auth,json=invalid).status_code==422
+    assert not visible_to("east")
+    batch=client.post(batch_url,headers=reviewer_auth,json=combined)
+    assert batch.status_code==201,batch.text
+    assert len(batch.json()["assignments"])==2
+    assert visible_to("east") and visible_to("westreader") and visible_to("west")
+    # First audience is new; second conflicts. Whole transaction rolls back.
+    duplicate={**combined,"audiences":[{"audience_kind":"ALL_USERS","confirm_all":True},combined["audiences"][0]]}
+    assert client.post(batch_url,headers=reviewer_auth,json=duplicate).status_code==422
+    rollback_batch={**combined,"audiences":[{"audience_kind":"REGION","region_province_code":"35"},combined["audiences"][0]]}
+    before_batch=client.get(assignment_url,headers=reviewer_auth).json()["assignments"]
+    assert client.post(batch_url,headers=reviewer_auth,json=rollback_batch).status_code==409
+    assert client.get(assignment_url,headers=reviewer_auth).json()["assignments"]==before_batch
+    for record in batch.json()["assignments"]:
+        assert client.post(assignment_url+"/"+record["id"]+"/revoke",headers=reviewer_auth,json={"reason":"Synthetic batch cleanup"}).status_code==200
+    assert not visible_to("east") and not visible_to("westreader") and visible_to("west")
     created=client.post(assignment_url,headers=reviewer_auth,json=payload)
     assert created.status_code==201,created.text
     aid=created.json()["id"]

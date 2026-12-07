@@ -303,7 +303,7 @@ test('reviewer opens version access history and filters recorded events',async({
  await page.getByRole('button',{name:'Access History',exact:true}).click();
  const panel=page.getByRole('region',{name:'Document access history'});
  await expect(panel.getByText('Document uploaded privately',{exact:true})).toBeVisible();
- await expect(panel.getByText('Access revoked',{exact:true})).toBeVisible();
+ await expect(panel.getByRole('article').getByText('Access revoked',{exact:true})).toBeVisible();
  await expect(panel.getByText('Specific user: Recipient',{exact:true})).toBeVisible();
  await panel.getByLabel('Event type').selectOption('REVOKED');
  await panel.getByLabel('Search history').fill('Synthetic');
@@ -313,4 +313,36 @@ test('reviewer opens version access history and filters recorded events',async({
  expect(queries.at(-1)).toEqual({q:'Synthetic',event_type:'REVOKED',offset:'0'});
  await panel.getByRole('button',{name:'Close access history'}).click();
  await expect(panel).toHaveCount(0);
+});
+
+test('reviewer sees access controls before assignment database activation without bypassing security',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
+ let assignmentCalls=0,historyCalls=0;
+ await page.route('**/api/dania-knowledge/reviewer/**',route=>{
+  const p=new URL(route.request().url()).pathname;
+  if(p.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA',scope:'Nationwide'}}});
+  if(p.endsWith('/documents'))return route.fulfill({json:{documents:[{id:'d',version_id:'v1',title:'Existing policy',approval_status:'APPROVED',processing_status:'PROCESSED'},{id:'i',version_id:null,title:'Failed intake',approval_status:'PENDING APPROVAL',processing_status:'PROCESSING FAILED'}],assignment_schema_ready:false,department_schema_ready:false,intake_tracking_ready:false}});
+  if(p.endsWith('/access-history')){historyCalls++;return route.fulfill({json:{offset:0,has_more:false,assignment_history_ready:false,events:[{event_id:'upload',action:'UPLOADED_PRIVATE',occurred_at:'2026-12-07T01:00:00Z',actor_id:1}]}})}
+  if(p.includes('/assignments'))assignmentCalls++;
+  return route.fulfill({status:503,json:{detail:'Unavailable'}});
+ });
+ await page.goto('/e2e/dania-reviewer-fixture.html');
+ const existing=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Existing policy',exact:true})});
+ const failed=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Failed intake',exact:true})});
+ await expect(existing.getByRole('button',{name:'Manage access',exact:true})).toBeVisible();
+ await expect(failed.getByRole('button',{name:'Manage access',exact:true})).toBeDisabled();
+ await expect(failed.getByRole('button',{name:'Access History',exact:true})).toBeDisabled();
+ await existing.getByRole('button',{name:'Manage access',exact:true}).click();
+ const blocker=page.getByRole('region',{name:'Document access unavailable'});
+ await expect(blocker).toBeVisible();
+ await expect(blocker.getByText(/Permission management is unavailable/)).toBeVisible();
+ await expect(page.getByRole('button',{name:'Save / Update Permissions'})).toHaveCount(0);
+ expect(assignmentCalls).toBe(0);
+ await blocker.getByRole('button',{name:'Close access manager'}).click();
+ await existing.getByRole('button',{name:'Access History',exact:true}).click();
+ const history=page.getByRole('region',{name:'Document access history'});
+ await expect(history.getByText('Document uploaded privately',{exact:true})).toBeVisible();
+ await expect(history.getByText(/Assignment history unavailable/)).toBeVisible();
+ expect(historyCalls).toBe(1);
+ expect(assignmentCalls).toBe(0);
 });

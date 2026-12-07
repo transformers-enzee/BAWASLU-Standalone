@@ -119,7 +119,7 @@ SYSTEM=(
  "let users challenge conclusions or change topics mid-conversation. "
  "Only ask a focused question when a genuinely missing fact blocks an answer; "
  "otherwise state a reasonable assumption and make progress. "
- "Use Markdown paragraphs/headings/lists where helpful. For a useful structured "
+ "Use Markdown paragraphs/headings/lists where helpful. Separate paragraphs and lists with a blank line, and use consistent list indentation and numbering. For a useful structured "
  "comparison or spreadsheet, use the 'table' field with columns and rows; "
  "do not repeat the same material as a second Markdown table. "
  "There are TWO independent controls: conversation mode and source mode. "

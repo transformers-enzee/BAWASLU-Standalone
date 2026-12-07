@@ -398,7 +398,7 @@ test('professional DANIA answer renders headings, numbered lists, pipe tables an
  const requests=[];await page.setViewportSize({width:390,height:844});await mock(page,requests);
  await page.route('**/api/dania-ai/chat',route=>{
   const body=route.request().postDataJSON();const data=answer(body);
-  data.answer.body=['## Monitoring priorities','A clear explanation with **important evidence**.','5. First requirement','6. Second requirement','','| Risk | Priority |','| --- | --- |','| **High** | Verify first |','| Low | Routine monitoring |','','Verified source [[WEB-TEST-1]]. [Unverified link](https://unverified.example/).','','~~~','| Code | Remains |','| --- | --- |','| x | y |','~~~'].join('\n');
+  data.answer.body=['## Monitoring priorities','A clear explanation with **important evidence**.','5. First requirement','6. Second requirement','','| Risk | Priority |','| --- | --- |','| **High** | Verify first |','| Low | Routine monitoring |','','Additional numbered requirements:','','8. Third requirement','9. Fourth requirement','','Verified source [[WEB-TEST-1]]. [Unverified link](https://unverified.example/).','','~~~','| Code | Remains |','| --- | --- |','| x | y |','~~~'].join('\n');
   data.answer.table={title:'Additional comparison',columns:['Source','Status'],rows:[['Document','Approved']]};
   return route.fulfill({json:data});
  });
@@ -406,8 +406,12 @@ test('professional DANIA answer renders headings, numbered lists, pipe tables an
  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
  const main=page.getByTestId('dania-answer');
  await expect(main.getByRole('heading',{name:'Monitoring priorities'})).toBeVisible();
- await expect(main.locator('ol')).toHaveAttribute('start','5');
- await expect(main.locator('ol > li')).toHaveCount(2);
+ await expect(main.locator('ol')).toHaveCount(2);
+ await expect(main.locator('ol').nth(0)).toHaveAttribute('start','5');
+ await expect(main.locator('ol').nth(1)).toHaveAttribute('start','8');
+ await expect(main.locator('ol').nth(0).locator('li')).toHaveCount(2);
+ await expect(main.locator('ol').nth(1).locator('li')).toHaveCount(2);
+ await expect(main.getByText('A clear explanation with important evidence.',{exact:true})).toBeVisible();
  await expect(main.getByRole('table')).toHaveCount(1);
  await expect(main.getByRole('columnheader',{name:'Risk'})).toBeVisible();
  await expect(main.getByRole('cell',{name:'High',exact:true}).locator('strong')).toHaveText('High');

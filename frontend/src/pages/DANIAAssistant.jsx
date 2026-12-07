@@ -39,11 +39,25 @@ function daniaPipeTables(){
   const source=String(file.value||'');
   function visit(parent){
    if(!Array.isArray(parent.children))return;
-   parent.children=parent.children.map(node=>{
+   parent.children=parent.children.flatMap(node=>{
     if(node.type!=='paragraph'){visit(node);return node}
     const start=node.position?.start?.offset,end=node.position?.end?.offset;
     if(!Number.isInteger(start)||!Number.isInteger(end))return node;
     const lines=source.slice(start,end).split(/\r?\n/);
+    // CommonMark requires a blank line before an ordered list starting at
+    // a number other than 1. Repair only a root paragraph consisting of
+    // one introduction line followed by a consecutive, single-line list.
+    // Do not rewrite source text, nested content, code or ambiguous numbers.
+    if(parent===tree&&lines.length>=3&&lines.length<=21){
+     const markers=lines.slice(1).map(line=>/^([1-9]\d?)\. +\S/.exec(line));
+     if(markers.every(Boolean)&&Number(markers[0][1])>1&&
+        markers.every((m,i)=>Number(m[1])===Number(markers[0][1])+i)){
+      const parsed=parser.parse(lines[0]+'\n\n'+lines.slice(1).join('\n')).children;
+      if(parsed.length===2&&parsed[0].type==='paragraph'&&parsed[1].type==='list'&&
+         parsed[1].ordered&&parsed[1].start===Number(markers[0][1])&&parsed[1].children.length===markers.length)
+       return parsed;
+     }
+    }
     if(lines.length<3||lines.length>121)return node;
     const rows=lines.map(cells);
     if(rows.some(r=>!r)||rows[0].length<2||rows[0].length>10||rows.some(r=>r.length!==rows[0].length))return node;

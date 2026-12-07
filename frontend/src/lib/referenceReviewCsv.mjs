@@ -6,7 +6,7 @@ export function csvCell(value){
  return '"'+safe.replaceAll('"','""')+'"';
 }
 export function referenceCsv(rows){
- const columns=['review_version','review_status','id','name_id','name_en','province_code','source_url','start_date','end_date','source_document','reviewer_comment'];
+ const columns=['review_version','review_status','id','name_id','name_en','province_code','source_url','start_date','end_date','source_document','review_digest','source_digest','record_digest','metadata_origin','recorded_review_date','promulgated_on','document_effective_date','metadata_gaps','reviewer_comment'];
  return '\uFEFF'+[columns.map(csvCell).join(','),...rows.map(row=>columns.map(k=>csvCell(row[k])).join(','))].join('\r\n');
 }
 export function downloadReferenceCsv(rows,section){

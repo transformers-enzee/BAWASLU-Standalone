@@ -175,6 +175,10 @@ test('public document regression demonstration uses prepared answers only', asyn
  await page.goto('/administration/reference-registry');
  await page.getByRole('button',{name:'Legal & Regulatory Registry',exact:true}).click();
  await expect(page.getByText('PKPU-25-2023',{exact:true})).toBeVisible();
+ await page.getByText('Bibliographic metadata audit / Audit metadata bibliografi',{exact:true}).click();
+ await expect(page.getByTestId('reference-metadata-audit')).toContainText('8 draft documents');
+ await expect(page.getByTestId('reference-metadata-audit')).toContainText('No external sources checked by this audit.');
+ await expect(page.getByTestId('reference-metadata-audit')).toContainText('Review digest:');
  await page.getByRole('button',{name:'Social Media Policy Registry',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Supplementary platform documentation'})).toBeVisible();
 });

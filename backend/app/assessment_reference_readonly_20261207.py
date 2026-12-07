@@ -8,6 +8,7 @@ from .assessment_public_document_addendum_20261207 import load_addendum,review_m
 from .assessment_registry_snapshot_20261207 import canonical_json,digest_text
 from .assessment_registry_projection_20261207 import detailed_review
 from .assessment_geographic_directory_20261207 import geographic_directory
+from .assessment_reference_metadata_audit_20261207 import metadata_audit
 
 @lru_cache(maxsize=1)
 def _cache():
@@ -71,6 +72,7 @@ def reference_review(profile,data):
     elif section=="R04":
         out["classifications"]=regs["R04"]["records"]
         out["records"]=legal
+        out["metadata_audit"]=metadata_audit(snapshot,manifest,addendum,versioned)
     elif section=="R05":
         out["records"]=regs["R05"]["records"]
         out["documentation"]=[{**r,"status":"METADATA_REVIEW_ONLY"} for r in addendum["policy_documentation"]]

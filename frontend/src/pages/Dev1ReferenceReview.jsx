@@ -27,12 +27,19 @@ export default function Dev1ReferenceReview(){
  function choose(s){setCode('');setProvince('');setSearch('');setSection(s)}
  const selected=data?.section===section?data:null;
  const detail=selected?.record;
+ const audit=selected?.metadata_audit;
+ const auditById=new Map((audit?.documents||[]).map(r=>[r.id,r]));
  const exportRows=section==='R02'?(selected?.directory?.provinces||selected?.directory?.regencies_cities||[]):
    section==='R04'?(selected?.records||[]):section==='R06'?[...(selected?.records||[]),...(selected?.stages||[])]:[];
  function exportCurrent(){
    downloadReferenceCsv(exportRows.map(r=>({review_version:selected.version,review_status:r.status||'DRAFT_NOT_APPROVED',
      id:r.id||r.code,name_id:r.name_id||r.name||r.label,name_en:r.name_en||'',province_code:r.province_code||'',
-     source_url:r.source_url||r.url||'',start_date:r.start_date,end_date:r.end_date,source_document:r.source_document})),section);
+     source_url:r.source_url||r.url||'',start_date:r.start_date,end_date:r.end_date,source_document:r.source_document,
+     review_digest:selected.digest,source_digest:section==='R02'?selected.directory?.source_digest:'',
+     record_digest:auditById.get(r.id)?.record_digest||'',metadata_origin:auditById.get(r.id)?.origin||'',
+     recorded_review_date:auditById.get(r.id)?.reviewed_on||'',promulgated_on:auditById.get(r.id)?.promulgated_on||'',
+     document_effective_date:auditById.get(r.id)?.document_effective_date||'',
+     metadata_gaps:(auditById.get(r.id)?.missing_or_invalid||[]).join('; ')})),section);
  }
  const list=(selected?.records||[]).filter(r=>[r.id,r.name_id,r.name_en,r.label].join(' ').toLowerCase().includes(search.toLowerCase()));
  return <main data-testid="dev1-reference-review" data-i18n-exempt="true" className="max-w-6xl mx-auto space-y-5 pb-8">
@@ -46,6 +53,7 @@ export default function Dev1ReferenceReview(){
  {selected&&<section className={panel}>
  {['R02','R04','R06'].includes(section)&&exportRows.length>0&&<div className="rounded border p-3 space-y-1"><button type="button" className="intel-ghost" onClick={exportCurrent}>Download draft reference CSV</button><p className={caption}>Current directory or reference section only. Draft metadata, not approved legal guidance. Includes a reviewer comment column. Share only with authorized reviewers.</p></div>}
  {section==='overview'&&<div className="grid grid-cols-2 sm:grid-cols-4 gap-3">{Object.entries(selected.counts||{}).map(([k,v])=><div key={k} className="rounded-lg border p-3"><p className="text-xs text-slate-600">{k.replaceAll('_',' ')}</p><p className="text-xl font-semibold">{v}</p></div>)}</div>}
+ {section==='R04'&&audit&&<details className="rounded border p-3 space-y-2" data-testid="reference-metadata-audit"><summary className="cursor-pointer font-medium">Bibliographic metadata audit / Audit metadata bibliografi</summary><p>{audit.document_count} draft documents · {audit.documents_with_metadata_gaps} with metadata gaps</p><p className={caption}>Local metadata checks only. No external sources checked by this audit. Legal applicability and approval remain pending.</p><dl className="grid gap-1 text-xs">{Object.entries(audit.checks_present).map(([k,v])=><div key={k} className="flex justify-between"><dt>{k.replaceAll('_',' ')}</dt><dd>{v}/{audit.document_count}</dd></div>)}</dl><p className="text-xs break-all">Review digest: {audit.review_digest}</p>{audit.documents.map(r=><div key={r.id} className="border-t pt-2 text-xs"><strong>{r.id} · {r.origin}</strong><p>{r.source_host||'Source format review required'} · Review date: {r.reviewed_on||'Not recorded'}</p><p>Metadata gaps: {r.missing_or_invalid.join(', ')||'None in checked fields'}</p><p className="break-all">Record digest: {r.record_digest}</p></div>)}</details>}
  {section==='R01'&&<><h2 className="font-semibold">Candidate reference coverage / Cakupan referensi calon</h2><p>{selected.note_en}</p><p className={caption}>{selected.note_id}</p><p className="font-semibold">{selected.readiness?.draft_records??0} populated draft records</p><h3 className="font-semibold">Source review requirements / Persyaratan tinjauan sumber</h3>{selected.readiness?.reference_requirements.map(r=><div key={r.name_en} className="border rounded-lg p-3"><p>{r.name_id}</p><p className={caption}>{r.name_en} · {readable(r.status)}</p></div>)}</>}
  {section==='R02'&&<><h2 className="font-semibold">Administrative reference directory / Daftar wilayah</h2><p>{selected.inventory?.province_count} provinces · {selected.inventory?.regency_city_count} Kabupaten/Kota</p><p className={caption}>Existing dataset · official source approval pending.</p>
  {province&&<button type="button" className="text-sm underline" onClick={()=>{setProvince('');setSearch('')}}>Back to provinces / Kembali ke provinsi</button>}

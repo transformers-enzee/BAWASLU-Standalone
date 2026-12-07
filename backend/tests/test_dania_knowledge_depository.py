@@ -827,6 +827,13 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         conn.execute(text("UPDATE public.access_grants SET status='Active',permissions_json=:p WHERE user_id=(SELECT id FROM public.users WHERE email='national@example.invalid')"),
           {"p":json.dumps({"view_intelligence":True,"human_validation":True,"manage_users":True,"administration":True})})
     admin=auth("national")
+    admin_queue=client.get(base+"/reviewer/documents",headers=admin)
+    assert admin_queue.status_code==200 and admin_queue.json()["can_manage_departments"] is True
+    assert admin_queue.json()["department_schema_ready"] is True
+    reviewer_queue=client.get(base+"/reviewer/documents",headers=reviewer_auth)
+    assert reviewer_queue.status_code==200 and reviewer_queue.json()["can_manage_departments"] is False
+    assert client.get(departments,headers=admin).json()["can_manage"] is True
+    assert client.get(departments,headers=reviewer_auth).json()["can_manage"] is False
     created=client.post(departments,headers=admin,json=department_payload)
     assert created.status_code==201,created.text
     did=created.json()["id"]

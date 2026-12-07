@@ -184,3 +184,57 @@ test('reviewer rejection requires reason and preserves private state',async({pag
  await expect(page.getByText('PROCESSED · REJECTED',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Reject',exact:true})).toHaveCount(0);
 });
+
+test('department administrators register and manage verified memberships',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
+ let departments=[],members=[],writes=[];
+ await page.route('**/api/dania-knowledge/reviewer/**',route=>{
+  const p=new URL(route.request().url()).pathname,m=route.request().method();
+  expect(route.request().headers().authorization).toBe('Bearer normal-dania-test');
+  if(p.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'Admin',scope:'Nationwide'}}});
+  if(p.endsWith('/documents'))return route.fulfill({json:{documents:[],assignment_schema_ready:true,department_schema_ready:true,can_manage_departments:true}});
+  if(p.endsWith('/departments')&&m==='GET')return route.fulfill({json:{departments,can_manage:true}});
+  if(p.endsWith('/departments')&&m==='POST'){const b=route.request().postDataJSON();writes.push(b);const d={...b,id:'dep',code:b.code.toUpperCase()};departments.push(d);return route.fulfill({status:201,json:d})}
+  if(p.endsWith('/assignment-audiences'))return route.fulfill({json:{users:[{id:2,name:'Recipient',email:'qa@example.invalid'}],has_more:false}});
+  if(p.endsWith('/memberships')&&m==='GET')return route.fulfill({json:{memberships:members,has_more:false}});
+  if(p.endsWith('/memberships')&&m==='POST'){const b=route.request().postDataJSON();writes.push(b);const record={id:'m1',user_id:b.user_id,granted_by:1,granted_at:'2026-12-07',grant_reason:b.reason};members.push(record);return route.fulfill({status:201,json:record})}
+  if(p.endsWith('/revoke')){const b=route.request().postDataJSON();writes.push(b);Object.assign(members[0],{revoked_at:'2026-12-07',revoked_by:1,revoke_reason:b.reason});return route.fulfill({json:members[0]})}
+  return route.fulfill({status:404,json:{detail:'Unexpected route'}});
+ });
+ await page.goto('/e2e/dania-reviewer-fixture.html');
+ await page.getByRole('button',{name:'Manage departments',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Department Administration'})).toBeVisible();
+ await page.getByLabel('Department code',{exact:true}).fill('QA-LEGAL');
+ await page.getByLabel('Department name',{exact:true}).fill('Synthetic Legal');
+ await page.getByLabel('Registration reason').fill('Verified QA directory');
+ await page.getByRole('button',{name:'Register department',exact:true}).click();
+ await expect(page.getByRole('combobox',{name:'Manage department',exact:true})).toHaveValue('dep');
+ await page.getByRole('combobox',{name:'Membership user',exact:true}).selectOption('2');
+ await page.getByLabel('Membership reason').fill('Verified QA member');
+ await expect(page.getByRole('button',{name:'Grant membership'})).toBeDisabled();
+ await page.getByLabel('I verified this officer belongs to the selected department.').check();
+ await page.getByRole('button',{name:'Grant membership'}).click();
+ await expect(page.getByText('Recipient · Active',{exact:true})).toBeVisible();
+ expect(writes[1]).toEqual({user_id:2,reason:'Verified QA member'});
+ await page.getByRole('button',{name:'Revoke membership',exact:true}).click();
+ await page.getByLabel('Membership revocation reason').fill('QA transfer');
+ await page.getByRole('button',{name:'Confirm membership revocation'}).click();
+ await expect(page.getByText('Recipient · Revoked',{exact:true})).toBeVisible();
+ expect(writes[2]).toEqual({reason:'QA transfer'});
+ await page.getByRole('button',{name:'Close departments'}).click();
+ await expect(page.getByRole('heading',{name:'Department Administration'})).toHaveCount(0);
+});
+test('reviewers without department administrative permissions cannot see membership controls',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
+ let departmentReads=0;
+ await page.route('**/api/dania-knowledge/reviewer/**',route=>{
+  const p=new URL(route.request().url()).pathname;
+  if(p.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'Reviewer',scope:'Nationwide'}}});
+  if(p.endsWith('/documents'))return route.fulfill({json:{documents:[],assignment_schema_ready:true,department_schema_ready:true,can_manage_departments:false}});
+  departmentReads++;return route.fulfill({status:403,json:{detail:'Denied'}});
+ });
+ await page.goto('/e2e/dania-reviewer-fixture.html');
+ await expect(page.getByText('No matching uploaded documents.')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Manage departments',exact:true})).toHaveCount(0);
+ expect(departmentReads).toBe(0);
+});

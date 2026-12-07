@@ -411,7 +411,9 @@ def reviewer_logout(identity=Depends(reviewer_session),db:Session=Depends(get_db
 
 @router.get("/reviewer/documents")
 def reviewer_documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),identity=Depends(reviewer_access),db:Session=Depends(get_db)):
-    _,args=identity
+    user,args=identity
+    p=profile(db,user)
+    can_manage_departments=has(p,"manage_users") and has(p,"administration")
     # All persisted versions, including the reviewer's own and approved/history.
     # The global privilege is explicitly checked on every dedicated request.
     ready=intake_ready(db)
@@ -437,7 +439,8 @@ def reviewer_documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le
           FROM public.dania_knowledge_intake i WHERE :review AND :nation AND i.status<>'LINKED'"""
     rows=db.execute(text("SELECT * FROM ("+query+""") queue WHERE (:q='' OR strpos(lower(concat_ws(' ',id,version_id,title,filename,document_type,classification,scope,issuer,document_number,processing_status,approval_status)),lower(:q))>0)
       ORDER BY uploaded_at DESC,id,version_id LIMIT 51 OFFSET :offset"""),dict(args,q=q.strip(),offset=offset)).mappings().all()
-    return private_json({"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50,"intake_tracking_ready":ready,"self_approval_ready":args["self_approval_ready"],"assignment_schema_ready":args["assignment_schema_ready"]})
+    return private_json({"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50,"intake_tracking_ready":ready,"self_approval_ready":args["self_approval_ready"],"assignment_schema_ready":args["assignment_schema_ready"],
+      "department_schema_ready":args["department_schema_ready"],"can_manage_departments":can_manage_departments})
 
 def review_row(db,args,vid,lock=False):
     row=db.execute(text("SELECT v.filename,v.content_bytes,v.storage_path,v.file_size_bytes,v.content_sha256,v.file_format,v.classification,v.pages,v.readable_pages,d.title,v.review_status,v.reviewed_by,d.uploaded_by AS owner,v.uploaded_by"+JOIN+

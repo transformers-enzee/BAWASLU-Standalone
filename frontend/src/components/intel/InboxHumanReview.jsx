@@ -146,6 +146,7 @@ export default function InboxHumanReview(){
 
 
   const [sourceModalOpen,setSourceModalOpen]=useState(false);
+  const fullReviewRead=useRef(null);
   const [sourceMetadata,setSourceMetadata]=useState(null);
   const [sourceMetadataLoading,setSourceMetadataLoading]=useState(false);
   const [hasPendingCorrections,setHasPendingCorrections]=useState(false);
@@ -275,10 +276,13 @@ export default function InboxHumanReview(){
     return ()=>{active=false;};
   },[campaignId,selectedId,detail?.result_id,version,auditPage,auditRefresh]);
   useEffect(()=>{
-    if(!campaignId||!selectedId||!detail){setJurisdictionRecord(null);setInvolvedPartiesRecord(null);return undefined;}
+    if(!campaignId||!selectedId||!detail||String(detail.result_id)!==String(selectedId)){fullReviewRead.current=null;setJurisdictionRecord(null);setInvolvedPartiesRecord(null);return undefined;}
     let active=true;
     setJurisdictionLoading(true);setInvolvedPartiesLoading(true);
     const fieldRequest=base44.inboxHumanReview.fullReview(campaignId,selectedId);
+    const entry={campaignId:String(campaignId),resultId:String(selectedId),assessmentId:detail.assessment_id,digest:detail.source_integrity_digest,promise:fieldRequest};
+    fullReviewRead.current=entry;
+    fieldRequest.catch(()=>{if(fullReviewRead.current===entry)fullReviewRead.current=null;});
     fieldRequest.then(result=>{
         if(!active)return;
         const raw=result?.fields?.incident_jurisdiction?.effective||'';
@@ -417,7 +421,7 @@ export default function InboxHumanReview(){
     updatePendingCorrections(false);
     reviewGeneration.current+=1;
     currentSelectedId.current=String(id);
-    setDetail(null);setSourceModalOpen(false);setSourceMetadata(null);setError('');setTriageReason('');
+    setDetail(null);setSourceModalOpen(false);setSourceMetadata(null);setSourceMetadataLoading(false);setError('');setTriageReason('');
     setSelectedId(String(id));
     setSuccess('');setRationale('');setHistory(null);setHandoff(null);setFeedback(null);
     const q=new URLSearchParams(window.location.search);
@@ -438,7 +442,7 @@ export default function InboxHumanReview(){
     reviewGeneration.current+=1;
     setError('');setTriageReason('');
     currentCampaign.current=String(id);currentSelectedId.current='';
-    queueRequestGeneration.current+=1;setSample(null);setDecisionFilter('all');setCampaignId(String(id));setSelectedId('');setDetail(null);setSourceModalOpen(false);setSourceMetadata(null);setSuccess('');setRationale('');setHistory(null);
+    queueRequestGeneration.current+=1;setSample(null);setDecisionFilter('all');setCampaignId(String(id));setSelectedId('');setDetail(null);setSourceModalOpen(false);setSourceMetadata(null);setSourceMetadataLoading(false);setSuccess('');setRationale('');setHistory(null);
     setPilotStatus(null);setPilotError('');setFeedbackQueue(null);setHandoff(null);setFeedback(null);
     const q=new URLSearchParams(window.location.search);
     q.set('gate1','1');q.set('campaign_id',String(id));q.delete('result_id');
@@ -634,11 +638,17 @@ export default function InboxHumanReview(){
   async function openSourceDetails(){
     if(!detail)return;
     setSourceModalOpen(true);
-    if(sourceMetadata||sourceMetadataLoading||String(campaignId)!=='9'||!detail.qa_audit_only)return;
+    if(sourceMetadata||String(campaignId)!=='9'||!detail.qa_audit_only)return;
+    const scope=reviewScope();
+    const isCurrent=()=>scope.campaignId===currentCampaign.current&&String(scope.resultId)===String(currentSelectedId.current)&&scope.generation===reviewGeneration.current;
+    const entry=fullReviewRead.current;
+    const reusable=entry&&entry.campaignId===String(campaignId)&&entry.resultId===String(detail.result_id)&&entry.assessmentId===detail.assessment_id&&entry.digest===detail.source_integrity_digest;
     setSourceMetadataLoading(true);
-    try{setSourceMetadata(await base44.inboxHumanReview.fullReview(campaignId,detail.result_id))}
-    catch(e){setError(e.message||T('Unable to load source metadata','Tidak dapat memuat metadata sumber'))}
-    finally{setSourceMetadataLoading(false)}
+    try{
+      const result=await (reusable?entry.promise:base44.inboxHumanReview.fullReview(campaignId,detail.result_id));
+      if(isCurrent())setSourceMetadata(result);
+    }catch(e){if(isCurrent())setError(e.message||T('Unable to load source metadata','Tidak dapat memuat metadata sumber'))}
+    finally{if(isCurrent())setSourceMetadataLoading(false)}
   }
   function closeSourceDetails(){setSourceModalOpen(false)}
   const sourceText=String(detail?.text_content||'').trim();

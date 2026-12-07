@@ -51,8 +51,18 @@ def _classified_batch(db, officer, campaign_id, links):
         .options(defer(SocialListeningResult.raw_payload_json))
         .filter(SocialListeningResult.id.in_(ids)).all()
     }
-    scoped = [sid for sid in ids if sid in sources and
-              _result_in_scope(db, officer, sources[sid])]
+    # Geographic authorization depends on the collection run, not individual
+    # posts. Memoize only inside this batch for this authenticated officer.
+    run_scope = {}
+    scoped = []
+    for sid in ids:
+        source = sources.get(sid)
+        if source is None:
+            continue
+        if source.run_id not in run_scope:
+            run_scope[source.run_id] = _result_in_scope(db, officer, source)
+        if run_scope[source.run_id]:
+            scoped.append(sid)
     if not scoped:
         return {}
     assessments = _latest_per_source(db, EvidenceAssessment, campaign_id, scoped, "result_id")

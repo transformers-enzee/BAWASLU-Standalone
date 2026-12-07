@@ -252,3 +252,6 @@ assert.equal(sparseCounts.decision_status_counts.all,227);
 countFlags.length=0;
 await fetchReviewPage(async(cursor,size,includeCounts)=>{countFlags.push(includeCounts);return {items:fixture.slice(0,size),has_more:false};},null,()=>true,false);
 assert.deepEqual(countFlags,[false]);
+
+assert.ok(inbox.includes("reusable?entry.promise:base44.inboxHumanReview.fullReview"), 'Original metadata shares the current full review request');
+assert.ok(inbox.includes("entry.digest===detail.source_integrity_digest")&&inbox.includes("if(isCurrent())setSourceMetadata(result)"), 'Metadata reuse must be scoped to current source and integrity');

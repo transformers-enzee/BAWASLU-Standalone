@@ -445,3 +445,14 @@ class QueueBatchEfficiencyTests(unittest.TestCase):
         self.assertIn("defer(SocialListeningResult.raw_payload_json)",source)
         self.assertIn("load_only(EvidenceReview.id, EvidenceReview.assessment_id, EvidenceReview.decision)",source)
         self.assertIn("officer_decision_is_current",source)
+
+
+class QueueRequestEfficiencyTests(unittest.TestCase):
+    def test_scope_memo_is_local_and_run_based(self):
+        import inspect
+        from app.inbox_human_queue import _classified_batch
+        source=inspect.getsource(_classified_batch)
+        self.assertIn("run_scope = {}",source)
+        self.assertIn("if source.run_id not in run_scope:",source)
+        self.assertIn("run_scope[source.run_id] = _result_in_scope(db, officer, source)",source)
+        self.assertIn("if run_scope[source.run_id]:",source)

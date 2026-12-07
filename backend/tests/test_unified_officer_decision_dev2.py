@@ -235,7 +235,7 @@ class PublicationGateEligibilityTests(unittest.TestCase):
         latest=SimpleNamespace(id=123,changes_json=json.dumps({"decision":{"election_relevance":"RELEVANT","violation_assessment":"POTENTIAL_VIOLATION"}}))
         with patch("app.inbox_human_decisions._authorize",return_value=({},campaign,source)) as auth, \
              patch("app.inbox_human_decisions._decision_events") as events, \
-             patch("app.inbox_publication_gate.officer_decision_is_current",return_value=True), patch("app.inbox_publication_gate.resolve_operational_completeness",return_value={"resolved":False,"complete":False}):
+             patch("app.inbox_publication_gate.officer_decision_is_current",return_value=True), patch("app.inbox_publication_gate.resolve_operational_completeness",return_value={"resolved":False,"complete":False}), patch("app.inbox_publication_gate.resolve_reputation_sentiment",return_value={"label":"NEUTRAL","basis":"SAVED_ASSESSMENT"}):
             events.return_value.first.return_value=latest
             db=Mock()
             result=routing_eligibility(21,7,user=object(),db=db)
@@ -311,3 +311,38 @@ class OperationalSnapshotTests(unittest.TestCase):
         self.assertEqual(result["fields"]["incident_jurisdiction"]["effective"],"")
         with self.assertRaises(ValueError):
             operational_fields(db,SimpleNamespace(id=9),SimpleNamespace(id=7))
+
+
+
+class ReputationSentimentTests(unittest.TestCase):
+    def test_officer_correction_precedence_and_unclassified(self):
+        from types import SimpleNamespace
+        from app.inbox_publication_gate import reputation_sentiment
+        assessment=SimpleNamespace(id=8,sentiment="NEGATIVE")
+        correction=SimpleNamespace(id=11,sentiment="positive")
+        self.assertEqual(reputation_sentiment(assessment,correction)["label"],"POSITIVE")
+        self.assertEqual(reputation_sentiment(assessment,None)["label"],"NEGATIVE")
+        self.assertEqual(reputation_sentiment(None,None)["label"],"UNCLASSIFIED")
+        correction.sentiment="UNKNOWN"
+        self.assertEqual(reputation_sentiment(assessment,correction)["label"],"NEGATIVE")
+        self.assertEqual(reputation_sentiment(None,correction)["label"],"UNCLASSIFIED")
+
+    def test_qa_override_precedence(self):
+        from types import SimpleNamespace
+        from app.inbox_publication_gate import reputation_sentiment
+        correction=SimpleNamespace(id=11,sentiment="POSITIVE")
+        qa={"sentiment_basis":"QA_OFFICER_OVERRIDE","effective_sentiment":"NEGATIVE","qa_sentiment_event":14}
+        self.assertEqual(reputation_sentiment(None,correction,qa)["label"],"NEGATIVE")
+        qa["sentiment_basis"]="SAVED_ASSESSMENT"
+        self.assertEqual(reputation_sentiment(None,correction,qa)["label"],"POSITIVE")
+
+    def test_pending_case_skips_sentiment_queries(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from app.inbox_human_decisions import routing_eligibility
+        campaign,source=SimpleNamespace(id=21),SimpleNamespace(id=7)
+        with patch("app.inbox_human_decisions._authorize",return_value=({},campaign,source)), patch("app.inbox_human_decisions._decision_events") as events, patch("app.inbox_publication_gate.resolve_reputation_sentiment") as sentiment:
+            events.return_value.first.return_value=None
+            result=routing_eligibility(21,7,user=object(),db=Mock())
+            self.assertIsNone(result["reputation_sentiment"])
+            sentiment.assert_not_called()

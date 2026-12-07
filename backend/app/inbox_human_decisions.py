@@ -135,7 +135,7 @@ def audit_event_projection(row, latest_id, decision_current):
 def routing_eligibility(campaign_id: int, result_id: int,
                         user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Scoped, read-only eligibility preview; no Command Centre dispatch."""
-    from .inbox_publication_gate import latest_snapshot_eligibility, resolve_operational_completeness
+    from .inbox_publication_gate import latest_snapshot_eligibility, resolve_operational_completeness, resolve_reputation_sentiment
     officer, campaign, source = _authorize(db, user, campaign_id, result_id)
     latest = _decision_events(db, campaign_id, result_id).first()
     result = latest_snapshot_eligibility(campaign, source, latest)
@@ -149,6 +149,8 @@ def routing_eligibility(campaign_id: int, result_id: int,
         completeness = {"resolved": False, "basis": "NOT_REQUIRED", "complete": False}
     result["operational_completeness_resolved"] = completeness["resolved"]
     result["operational_completeness"] = completeness
+    result["reputation_sentiment"] = (resolve_reputation_sentiment(db, campaign, source)
+                                      if result["eligibility"]["reputation"] else None)
     return result
 
 

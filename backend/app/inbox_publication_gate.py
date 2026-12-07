@@ -205,3 +205,36 @@ def save_operational_fields(db, officer, campaign, source, body, user):
     db.add(event)
     db.commit()
     return {"saved":True,"revision":event.id,"fields_saved":len(changes),"qa_audit_only":False,"automatic_publication":False}
+
+
+VALID_SENTIMENTS = frozenset(("POSITIVE", "NEUTRAL", "NEGATIVE"))
+
+
+def reputation_sentiment(assessment, correction, qa_projection=None):
+    """Preserve unknown sentiment rather than silently counting it as neutral."""
+    def label(value):
+        value = str(value or "").strip().upper()
+        return value if value in VALID_SENTIMENTS else None
+    qa = qa_projection or {}
+    if qa.get("sentiment_basis") == "QA_OFFICER_OVERRIDE" and label(qa.get("effective_sentiment")):
+        return {"label": label(qa["effective_sentiment"]), "basis": "QA_OFFICER_OVERRIDE",
+                "correction_revision": qa.get("qa_sentiment_event")}
+    if correction is not None and label(correction.sentiment):
+        return {"label": label(correction.sentiment), "basis": "OFFICER_CORRECTION",
+                "correction_revision": correction.id}
+    ai = label(getattr(assessment, "sentiment", None))
+    return {"label": ai or "UNCLASSIFIED", "basis": "SAVED_ASSESSMENT" if ai else "UNCLASSIFIED",
+            "assessment_id": getattr(assessment, "id", None)}
+
+
+def resolve_reputation_sentiment(db, campaign, source):
+    """Bounded latest-row reads for a single authorized campaign/source pair."""
+    from .models import EvidenceAssessment
+    from .inbox_human_corrections import _latest_sentiment
+    from .inbox_gate_real_qa_v1867 import projection
+    assessment = (db.query(EvidenceAssessment)
+                  .filter_by(campaign_id=campaign.id, result_id=source.id)
+                  .order_by(EvidenceAssessment.assessment_version.desc(), EvidenceAssessment.id.desc()).first())
+    correction = _latest_sentiment(db, campaign.id, source.id)
+    qa = projection(db, campaign.id, source.id, assessment, correction, source) if campaign.id == 9 else None
+    return reputation_sentiment(assessment, correction, qa)

@@ -4,9 +4,10 @@ No live captures, arbitrary evidence, political classification or routing.
 """
 import json
 import os
+import logging
 from datetime import datetime,timezone
 from sqlalchemy import text
-from .assessment_public_document_phase2_preview_20261207 import plan,validate_revisions
+from .assessment_public_document_phase2_preview_20261207 import plan,validate_revisions,review_revisions
 from .assessment_public_document_model_eval_20261207 import _send,_unique_object,MAX_REQUEST_BYTES
 from .assessment_public_document_pair_diagnostics_20261207 import saved_diagnostics
 from .assessment_registry_snapshot_20261207 import canonical_json,digest_text
@@ -17,6 +18,8 @@ FLAG="BAWASLU_DEV1_SYNTHETIC_PHASE2_EVAL_ENABLED"
 KIND="DEV1_SYNTHETIC_DOCUMENT_PHASE2_QA"
 LOCK=18382076
 VERSION="FICTIONAL_DOCUMENT_PHASE2_RUN_20261207_V1"
+RESULT_VERSION="FICTIONAL_PHASE2_RECEIPT_V2"
+log=logging.getLogger(__name__)
 
 def _query(db):
     from .models import AuditEvent
@@ -31,7 +34,7 @@ def _read(db,ident):
     if not rows:return {"status":"NOT_RESERVED","result":None}
     if len(rows)==1 and rows[0].action=="RESERVED":
         return {"status":"RESERVED_OR_UNCERTAIN","result":None}
-    if len(rows)!=2 or rows[0].action!="RESERVED" or rows[1].action not in ("COMPLETED","FAILED_OR_UNCERTAIN"):
+    if len(rows)!=2 or rows[0].action!="RESERVED" or rows[1].action not in ("COMPLETED","PARTIAL_COMPLETED","FAILED_OR_UNCERTAIN"):
         return {"status":"RECEIPT_REVIEW_REQUIRED","result":None}
     try:
         packet=json.loads(rows[1].changes_json,object_pairs_hook=_unique_object)
@@ -84,9 +87,64 @@ def _originals(db):
     return p,{layer:{r["id"]:{k:r[layer][k] for k in ("value","quote")} for r in rows}
         for layer in ("layer1","layer2")}
 
-def _comparison(originals,plans,revisions):
+def _comparison(originals,plans,revisions,*,partial=False):
     return [{"layer":p["layer"],**validate_revisions("challenge",originals[p["layer"]],p["layer"],
-        p["plan_digest"],revisions[p["layer"]])} for p in plans]
+        p["plan_digest"],revisions.get(p["layer"],{}),allow_partial=partial)} for p in plans]
+
+def failure_info(receipt):
+    if receipt["status"] not in ("FAILED_OR_UNCERTAIN","PARTIAL_COMPLETED"):return None
+    packet=receipt.get("result") or {}
+    attempted=packet.get("attempted_requests",packet.get("actual_provider_requests"))
+    if type(attempted) is not int or attempted not in (0,1,2):attempted=None
+    rows=packet.get("token_usage",[])
+    if not isinstance(rows,list):rows=[]
+    usage=[]
+    for row in rows[:2]:
+        if not isinstance(row,dict) or row.get("layer") not in ("layer1","layer2"):continue
+        usage.append({k:row.get(k) if type(row.get(k)) is int and row[k]>=0 else None for k in ("input_tokens","output_tokens")}|{"layer":row["layer"]})
+    stage=packet.get("failure_stage")
+    if stage not in ("PROVIDER_REQUEST","RESPONSE_PARSE","REVISION_VALIDATION","COMPARISON","CASE_VALIDATION"):stage="NOT_RECORDED"
+    layer=packet.get("failure_layer")
+    return {"attempted_requests":attempted,"token_usage":usage,"stage":stage,
+        "layer":layer if layer in ("layer1","layer2") else None,
+        "reason":packet.get("failure_code") if packet.get("failure_code") in ("PROVIDER_HTTP_ERROR","PROVIDER_TRANSPORT_OR_UNKNOWN","INVALID_RESPONSE_CONTRACT","UNEXPECTED_REVISION_IDS_OR_VALIDATION_ERROR","COMPARISON_ERROR","REVISIONS_REJECTED") else "NOT_RECORDED"}
+
+def execute_plans(originals,plans,key,sender):
+    attempted=0;usage=[];revisions={};issues={}
+    stage="PROVIDER_REQUEST";layer=None
+    try:
+        for p2 in plans:
+            layer=p2["layer"]
+            if p2["request"] is None:
+                revisions[layer]={};issues[layer]={}
+                continue
+            stage="PROVIDER_REQUEST"
+            attempted+=1
+            raw=sender(p2["request"],key)
+            usage.append({"layer":layer,**usage_summary(raw.get("usage") if isinstance(raw,dict) else None)})
+            stage="RESPONSE_PARSE"
+            proposed=parse_revision_response(raw)
+            stage="REVISION_VALIDATION"
+            accepted,rejected=review_revisions("challenge",originals[layer],layer,p2["plan_digest"],proposed)
+            revisions[layer]=accepted
+            issues[layer]=rejected
+        stage="COMPARISON"
+        comparison=_comparison(originals,plans,revisions,partial=True)
+    except Exception as exc:
+        import httpx
+        code={"PROVIDER_REQUEST":"PROVIDER_HTTP_ERROR" if isinstance(exc,httpx.HTTPStatusError) else "PROVIDER_TRANSPORT_OR_UNKNOWN",
+              "RESPONSE_PARSE":"INVALID_RESPONSE_CONTRACT","REVISION_VALIDATION":"UNEXPECTED_REVISION_IDS_OR_VALIDATION_ERROR",
+              "COMPARISON":"COMPARISON_ERROR"}[stage]
+        # Do not log response text, credentials, headers or arbitrary exception strings.
+        log.warning("Fictional Phase 2 failed: stage=%s layer=%s code=%s attempted=%d",stage,layer,code,attempted)
+        return "FAILED_OR_UNCERTAIN",{"receipt_version":RESULT_VERSION,"attempted_requests":attempted,
+            "token_usage":usage,"revisions":revisions,"revision_issues":issues,
+            "failure_stage":stage,"failure_layer":layer,"failure_code":code}
+    partial=any(issues.values())
+    return ("PARTIAL_COMPLETED" if partial else "COMPLETED"),{"receipt_version":RESULT_VERSION,
+        "attempted_requests":attempted,"actual_provider_requests":attempted,"token_usage":usage,
+        "revisions":revisions,"revision_issues":issues,
+        **({"failure_stage":"CASE_VALIDATION","failure_code":"REVISIONS_REJECTED"} if partial else {})}
 
 def action(db,p,data):
     from .access import has
@@ -127,14 +185,23 @@ def action(db,p,data):
     out.update({"execution_digest":ident,"planned_requests":count,"output_token_cap":sum(x["output_token_cap"] for x in plans),
         "selected_counts":{x["layer"]:x["selected_count"] for x in plans},"receipt":receipt,
         "status":"NO_FOLLOWUP_REQUIRED" if not count else "PHASE2_PREVIEW","run_available":available,"execution_blockers":blockers})
-    if receipt["status"]=="COMPLETED":
+    if receipt["status"] in ("COMPLETED","PARTIAL_COMPLETED","FAILED_OR_UNCERTAIN"):
         try:
             packet=receipt["result"]
-            if packet["phase1_pair_digest"]!=source["pair_digest"] or packet["actual_provider_requests"]!=count:
-                raise ValueError("Incompatible Phase 2 receipt")
-            if set(packet["revisions"])!={"layer1","layer2"}:
-                raise ValueError("Incompatible layers")
-            out["comparison"]=_comparison(originals,plans,packet["revisions"])
+            if receipt["status"]!="COMPLETED":out["failure_info"]=failure_info(receipt)
+            if packet.get("receipt_version")==RESULT_VERSION:
+                if packet["phase1_pair_digest"]!=source["pair_digest"]:raise ValueError("Incompatible source")
+                if not isinstance(packet["revisions"],dict) or not set(packet["revisions"])<={"layer1","layer2"}:
+                    raise ValueError("Incompatible layers")
+                if receipt["status"]!="FAILED_OR_UNCERTAIN" and (packet["actual_provider_requests"]!=count or set(packet["revisions"])!={"layer1","layer2"}):
+                    raise ValueError("Incompatible completion receipt")
+                if receipt["status"]=="COMPLETED" or any(packet["revisions"].values()):
+                    out["comparison"]=_comparison(originals,plans,packet["revisions"],partial=receipt["status"]!="COMPLETED")
+                out["revision_issues"]=packet["revision_issues"]
+            elif receipt["status"]=="COMPLETED":
+                if packet["phase1_pair_digest"]!=source["pair_digest"] or packet["actual_provider_requests"]!=count or set(packet["revisions"])!={"layer1","layer2"}:
+                    raise ValueError("Incompatible Phase 2 receipt")
+                out["comparison"]=_comparison(originals,plans,packet["revisions"])
         except (ValueError,TypeError,KeyError,AttributeError):
             out["receipt"]={"status":"RECEIPT_REVIEW_REQUIRED","result":None}
             out["run_available"]=False
@@ -142,30 +209,14 @@ def action(db,p,data):
     if not available or data.get("confirmed") is not True or data.get("execution_digest")!=ident:
         raise PermissionError("Separately enabled execution and exact paid confirmation required")
     _reserve(db,ident)
-    attempted=0;usage=[];revisions={}
-    try:
-        for p2 in plans:
-            layer=p2["layer"]
-            if p2["request"] is None:
-                revisions[layer]={}
-                continue
-            attempted+=1
-            raw=_send(p2["request"],key)
-            usage.append({"layer":layer,**usage_summary(raw.get("usage") if isinstance(raw,dict) else None)})
-            revised=parse_revision_response(raw)
-            validate_revisions("challenge",originals[layer],layer,p2["plan_digest"],revised)
-            revisions[layer]=revised
-        comparison=_comparison(originals,plans,revisions)
-        packet={"execution_digest":ident,"phase1_pair_digest":source["pair_digest"],
-            "actual_provider_requests":attempted,"token_usage":usage,"revisions":revisions}
-    except Exception:
-        try:_write(db,ident,"FAILED_OR_UNCERTAIN",{"execution_digest":ident,"attempted_requests":attempted,"token_usage":usage})
-        except Exception:db.rollback()
-        raise ValueError("Phase 2 request failed or uncertain; reserved batch remains consumed. Do not retry.") from None
-    try:_write(db,ident,"COMPLETED",packet)
+    status,packet=execute_plans(originals,plans,key,_send)
+    packet.update({"execution_digest":ident,"phase1_pair_digest":source["pair_digest"]})
+    try:_write(db,ident,status,packet)
     except Exception:
         db.rollback()
         raise ValueError("Phase 2 receipt uncertain; do not retry.") from None
-    return {**out,"status":"PHASE2_COMPLETED","run_available":False,"batches_remaining":_remaining(db),
-        "actual_provider_requests":attempted,"receipt":{"status":"COMPLETED","result":packet},"comparison":comparison,
-        "execution_blockers":["EXISTING_RECEIPT"]+([] if _remaining(db) else ["TOTAL_ALLOWANCE_EXHAUSTED"])}
+    # Re-read the durable receipt through the same path as a subsequent preview.
+    result=action(db,p,{"mode":"preview"})
+    result["actual_provider_requests"]=packet["attempted_requests"]
+    result["status"]="PHASE2_"+status
+    return result

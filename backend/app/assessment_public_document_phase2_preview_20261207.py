@@ -66,23 +66,45 @@ def plan(split,original,layer):
         "request_bytes":len(canonical_json(request).encode("utf-8")) if request else 0,
         "output_token_cap":2400 if selected else 0,"request":request,"execution_allowed":False}
 
-def validate_revisions(split,original,layer,plan_digest,revisions):
+def revision_issue(case,pred):
+    if not isinstance(pred,dict) or set(pred)!={"value","quote"}:return "INVALID_REVISION_SHAPE"
+    value,quote=pred["value"],pred["quote"]
+    if value is None and quote is None:return None
+    if not isinstance(value,str) or not value.strip() or len(value)>200 or not isinstance(quote,str) or not quote.strip() or len(quote)>1200 or quote not in case["text"]:
+        return "EXACT_SOURCE_EVIDENCE_REQUIRED"
+    checked=check_fact(case,pred)
+    if checked["reason"] in ("DATE_NOT_SUPPORTED_BY_QUOTE","DOCUMENT_ID_NOT_SUPPORTED_BY_QUOTE","LOCATION_NOT_VERBATIM","EXACT_QUOTE_REQUIRED"):
+        return checked["reason"]
+    return None
+
+def review_revisions(split,original,layer,plan_digest,revisions):
     p=plan(split,original,layer)
     if p["plan_digest"]!=plan_digest:raise ValueError("Stale Phase 2 plan")
-    if not isinstance(revisions,dict) or set(revisions)!=set(p["selected_ids"]):
+    if not isinstance(revisions,dict) or not set(revisions)<=set(p["selected_ids"]):
+        raise ValueError("Unexpected revision IDs")
+    _,cases=_cases(split)
+    by={c["id"]:c for c in cases}
+    accepted={};issues={}
+    for ident in p["selected_ids"]:
+        if ident not in revisions:
+            issues[ident]="MISSING_REVISION"
+            continue
+        reason=revision_issue(by[ident],revisions[ident])
+        if reason:issues[ident]=reason
+        else:accepted[ident]=dict(revisions[ident])
+    return accepted,issues
+
+def validate_revisions(split,original,layer,plan_digest,revisions,*,allow_partial=False):
+    p=plan(split,original,layer)
+    if p["plan_digest"]!=plan_digest:raise ValueError("Stale Phase 2 plan")
+    if not isinstance(revisions,dict) or not set(revisions)<=set(p["selected_ids"]) or (not allow_partial and set(revisions)!=set(p["selected_ids"])):
         raise ValueError("Exactly selected revision IDs required")
     _,cases=_cases(split)
     by={c["id"]:c for c in cases}
     combined={k:dict(v) for k,v in original.items()}
     for ident,pred in revisions.items():
-        if not isinstance(pred,dict) or set(pred)!={"value","quote"}:raise ValueError("Invalid revision shape")
-        value,quote=pred["value"],pred["quote"]
-        if value is not None or quote is not None:
-            if not isinstance(value,str) or not isinstance(quote,str) or not quote or quote not in by[ident]["text"]:
-                raise ValueError("Revision requires exact source evidence or paired abstention")
-            checked=check_fact(by[ident],pred)
-            if checked["reason"] in ("DATE_NOT_SUPPORTED_BY_QUOTE","DOCUMENT_ID_NOT_SUPPORTED_BY_QUOTE","LOCATION_NOT_VERBATIM","EXACT_QUOTE_REQUIRED"):
-                raise ValueError("Revised value unsupported by quotation")
+        issue=revision_issue(by[ident],pred)
+        if issue:raise ValueError(issue)
         combined[ident]=dict(pred)
     before=evaluate(original,split=split);after=evaluate(combined,split=split)
     changes=[]
@@ -90,7 +112,7 @@ def validate_revisions(split,original,layer,plan_digest,revisions):
         l=x["status"] in GOOD;r=y["status"] in GOOD
         changes.append({"id":x["id"],"before_status":x["status"],"after_status":y["status"],
             "change":"UNCHANGED_CORRECT" if l and r else "IMPROVED" if r else "REGRESSED" if l else "STILL_INCORRECT",
-            "original":dict(original[x["id"]]),"revised":dict(combined[x["id"]]),"selected":x["id"] in revisions})
+            "original":dict(original[x["id"]]),"revised":dict(combined[x["id"]]),"selected":x["id"] in p["selected_ids"],"revision_applied":x["id"] in revisions})
     return {"before":before["summary"],"after":after["summary"],"changes":changes,
         "improved":sum(c["change"]=="IMPROVED" for c in changes),"regressed":sum(c["change"]=="REGRESSED" for c in changes),
         "original_digest":p["original_digest"],"plan_digest":p["plan_digest"],"original_answers_modified":False}

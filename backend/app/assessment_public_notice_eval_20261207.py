@@ -13,6 +13,7 @@ from sqlalchemy import text
 from .assessment_registry_snapshot_20261207 import canonical_json,digest_text
 from .assessment_public_document_model_eval_20261207 import _send,_unique_object
 from .assessment_provider_v13 import usage_summary
+from .assessment_public_notice_reference_20261207 import reference_match,evaluation_identity,result_receipt
 
 HOSTS={"kpu.go.id","www.kpu.go.id","jdih.kpu.go.id","bawaslu.go.id","www.bawaslu.go.id","jdih.bawaslu.go.id"}
 FIELDS=("event_date","administrative_location","regulation_id")
@@ -131,10 +132,29 @@ def _reserve(db,digest):
         db.rollback()
         raise
 
-def _receipt(db,digest,status,usage):
+def _read_receipt(db,digest,approval):
+    from .models import AuditEvent
+    rows=db.query(AuditEvent).filter_by(subject_type=KIND,subject_id=digest).order_by(AuditEvent.id).limit(4).all()
+    if not rows:return {"status":"NOT_RESERVED","token_usage":None,"evaluation_summary":None}
+    if len(rows)==1 and rows[0].action=="RESERVED":
+        return {"status":"RESERVED_OR_UNCERTAIN","token_usage":None,"evaluation_summary":None}
+    if len(rows)!=2 or rows[0].action!="RESERVED" or rows[1].action not in ("COMPLETED","FAILED_OR_UNCERTAIN"):
+        return {"status":"RECEIPT_REVIEW_REQUIRED","token_usage":None,"evaluation_summary":None}
+    try:
+        raw=json.loads(rows[1].changes_json or "{}")
+        if not isinstance(raw,dict):raise ValueError("Invalid receipt")
+        summary=raw.get("evaluation_summary")
+        usage=raw.get("token_usage",raw if "input_tokens" in raw else None)
+        if summary is not None and summary.get("evaluation_digest")!=evaluation_identity(approval,digest):
+            summary=None
+        return {"status":rows[1].action,"token_usage":usage,"evaluation_summary":summary}
+    except (ValueError,TypeError,AttributeError):
+        return {"status":"RECEIPT_REVIEW_REQUIRED","token_usage":None,"evaluation_summary":None}
+
+def _receipt(db,digest,status,usage,summary=None):
     from .models import AuditEvent
     db.add(AuditEvent(subject_type=KIND,subject_id=digest,action=status,actor_id="system",
-        actor_name="Public notice QA",changes_json=canonical_json(usage or {}),occurred_at=datetime.now(timezone.utc).isoformat()))
+        actor_name="Public notice QA",changes_json=canonical_json({"token_usage":usage,"evaluation_summary":summary}),occurred_at=datetime.now(timezone.utc).isoformat()))
     db.commit()
 
 def action(db,p,campaign_id,data):
@@ -166,6 +186,11 @@ def action(db,p,campaign_id,data):
     out.update({"request_digest":digest,"approved_excerpt":approval["excerpt"],"model":MODEL,"planned_requests":1,
         "status":"READY" if enabled and key and db.get_bind().dialect.name=="postgresql" else "EXECUTION_DISABLED",
         "run_available":bool(enabled and key and db.get_bind().dialect.name=="postgresql")})
+    out["receipt"]=_read_receipt(db,digest,approval)
+    if out["receipt"]["status"]!="NOT_RESERVED":
+        out["run_available"]=False
+        out["status"]=out["receipt"]["status"]
+    out["reference_review"]=reference_match(approval["expected"]["regulation_id"]["value"])
     if mode=="preview":return out
     if not out["run_available"] or data.get("confirmed") is not True or data.get("request_digest")!=digest:
         raise PermissionError("Enabled execution and exact request confirmation required")
@@ -175,14 +200,16 @@ def action(db,p,campaign_id,data):
         raw=_send(req,key)
         usage=usage_summary(raw.get("usage") if isinstance(raw,dict) else None)
         results=parse_notice(raw,approval)
+        summary=result_receipt(results,approval,digest)
     except Exception:
         try:_receipt(db,digest,"FAILED_OR_UNCERTAIN",usage)
         except Exception:db.rollback()
         raise ValueError("Model request failed or was uncertain; do not retry") from None
-    try:_receipt(db,digest,"COMPLETED",usage)
+    try:_receipt(db,digest,"COMPLETED",usage,summary)
     except Exception:
         db.rollback()
         raise ValueError("Request receipt uncertain; do not retry") from None
     return {**out,"status":"MODEL_DOCUMENT_EVALUATION","actual_provider_requests":1,
         "run_available":False,"results":results,"token_usage":usage,"real_world_accuracy_measured":False,
-        "results_persisted":False}
+        "results_persisted":False,"evaluation_summary_persisted":True,
+        "receipt":{"status":"COMPLETED","token_usage":usage,"evaluation_summary":summary}}

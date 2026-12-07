@@ -691,4 +691,23 @@ class PostgreSQLActivationProof(unittest.TestCase):
         with self.engine.connect() as c:
             self.assertEqual(c.execute(text("SELECT count(*) FROM dev1_document_qa.attempts")).scalar_one(),2)
 
+    def test_notice_receipt_reuse_guard(self):
+        from app.assessment_public_notice_eval_20261207 import _reserve,_receipt,_read_receipt
+        from app.assessment_public_notice_reference_20261207 import result_receipt
+        from app.assessment_registry_snapshot_20261207 import digest_text
+        approval={"campaign_id":"1","result_id":"2","source_digest":digest_text("fictional institutional notice"),"expected":{}}
+        digest="d"*64
+        with Session(self.engine) as db:
+            self.assertEqual(_read_receipt(db,digest,approval)["status"],"NOT_RESERVED")
+            _reserve(db,digest)
+            self.assertEqual(_read_receipt(db,digest,approval)["status"],"RESERVED_OR_UNCERTAIN")
+            with self.assertRaises(PermissionError):_reserve(db,digest)
+            summary=result_receipt([{"field":f,"status":"MATCH"} for f in ("event_date","administrative_location","regulation_id")],approval,digest)
+            _receipt(db,digest,"COMPLETED",{"input_tokens":20,"output_tokens":10},summary)
+            result=_read_receipt(db,digest,approval)
+            self.assertEqual(result["status"],"COMPLETED")
+            self.assertEqual(result["evaluation_summary"]["matched_fields"],3)
+            changed={**approval,"result_id":"3"}
+            self.assertIsNone(_read_receipt(db,digest,changed)["evaluation_summary"])
+
 if __name__=='__main__':unittest.main()

@@ -32,3 +32,22 @@ class NoticeContractTests(unittest.TestCase):
         bad={**ROW["expected"],"event_date":{"value":"2024-02-14","quote":"fabricated"}}
         raw["choices"][0]["message"]["content"]=json.dumps(bad)
         with self.assertRaises(ValueError):parse_notice(raw,ROW)
+
+    def test_reference_identity_and_noncontent_receipt(self):
+        from app.assessment_public_notice_reference_20261207 import reference_match,evaluation_identity,result_receipt
+        from copy import deepcopy
+        match=reference_match("PKPU-25-2023")
+        self.assertEqual(match["status"],"DRAFT_METADATA_MATCH")
+        self.assertEqual(match["legal_applicability"],"NOT_ESTABLISHED")
+        self.assertIsNone(reference_match("PKPU-999-2024")["document"])
+        self.assertIsNone(reference_match(None)["document"])
+        req,digest=build_notice_request(ROW)
+        raw={"choices":[{"finish_reason":"stop","message":{"content":json.dumps(ROW["expected"])}}]}
+        results=parse_notice(raw,ROW)
+        receipt=result_receipt(results,ROW,digest)
+        self.assertEqual(receipt["matched_fields"],3)
+        self.assertNotIn("quote",json.dumps(receipt))
+        self.assertNotIn(SOURCE,json.dumps(receipt))
+        revised=deepcopy(ROW)
+        revised["expected"]["regulation_id"]={"value":None,"quote":None}
+        self.assertNotEqual(evaluation_identity(ROW,digest),evaluation_identity(revised,digest))

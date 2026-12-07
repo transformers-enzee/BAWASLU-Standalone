@@ -255,3 +255,7 @@ assert.deepEqual(countFlags,[false]);
 
 assert.ok(inbox.includes("reusable?entry.promise:base44.inboxHumanReview.fullReview"), 'Original metadata shares the current full review request');
 assert.ok(inbox.includes("entry.digest===detail.source_integrity_digest")&&inbox.includes("if(isCurrent())setSourceMetadata(result)"), 'Metadata reuse must be scoped to current source and integrity');
+
+assert.ok(!inbox.includes('<AssessmentReviewProjection record={item} language={language} compact/>'), 'Queue cards omit detailed assessment projection');
+assert.ok(inbox.includes('queueRelevance(item.relevance)')&&inbox.includes('queueDate(item.published_at)'),'Queue cards use concise relevance and publication date');
+assert.ok(inbox.includes('record={detail} language={language} humanReview'),'Detailed assessment remains available inside selected case');

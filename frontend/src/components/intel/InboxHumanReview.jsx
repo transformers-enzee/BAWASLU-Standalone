@@ -5,7 +5,7 @@ import Gate1FullWorkbench from './Gate1FullWorkbench';
 import Gate1OfficerValuesV1880 from './Gate1OfficerValuesV1880';
 import Gate1OperationalRelevance from './Gate1OperationalRelevance';
 import {useLanguage} from '@/lib/LanguageContext';
-import {Layers3,AlertTriangle,UserRound,Search,ArrowUpDown,ChevronLeft,ChevronRight,SlidersHorizontal,CalendarDays,CheckCircle2,FileText,ExternalLink} from 'lucide-react';
+import {Layers3,AlertTriangle,UserRound,Search,ArrowUpDown,ChevronLeft,ChevronRight,SlidersHorizontal,CalendarDays,CheckCircle2,FileText,ExternalLink,Youtube,Instagram,Facebook,Music2,Globe,Twitter} from 'lucide-react';
 import {captureReviewScope,readScopedReview,completeScopedReview} from './reviewRequestScope.mjs';
 import AssessmentReviewProjection from './AssessmentReviewProjection';
 
@@ -600,9 +600,9 @@ export default function InboxHumanReview(){
   };
   const decisionStatusMeta={
     unreviewed:{label:T('Unreviewed','Belum Ditinjau'),tone:'bg-slate-100 text-slate-700'},
-    completed_non_violation:{label:T('Completed — Non-Violation','Selesai — Bukan Pelanggaran'),tone:'bg-emerald-100 text-emerald-900'},
-    completed_violation:{label:T('Completed — Violation','Selesai — Pelanggaran'),tone:'bg-emerald-100 text-emerald-900'},
-    completed_not_relevant:{label:T('Completed — Not Relevant','Selesai — Tidak Relevan'),tone:'bg-slate-100 text-slate-700'},
+    completed_non_violation:{label:T('Non-Violation','Bukan Pelanggaran'),tone:'bg-emerald-100 text-emerald-900'},
+    completed_violation:{label:T('Violation','Pelanggaran'),tone:'bg-emerald-100 text-emerald-900'},
+    completed_not_relevant:{label:T('Not Relevant','Tidak Relevan'),tone:'bg-slate-100 text-slate-700'},
     pending:{label:T('Pending','Tertunda'),tone:'bg-amber-100 text-amber-900'}
   };
   const decisionStatusOrder={unreviewed:0,completed_non_violation:1,completed_violation:2,completed_not_relevant:3,pending:4};
@@ -619,6 +619,29 @@ export default function InboxHumanReview(){
     ['completed_not_relevant',T('Not Relevant','Tidak Relevan')],
     ['pending',T('Pending','Tertunda')]
   ];
+  const queuePlatform=raw=>{
+    const key=String(raw||'').trim().toLowerCase();
+    return ({
+      youtube:{label:'YouTube',Icon:Youtube,tone:'text-red-600'},
+      instagram:{label:'Instagram',Icon:Instagram,tone:'text-pink-600'},
+      facebook:{label:'Facebook',Icon:Facebook,tone:'text-blue-600'},
+      tiktok:{label:'TikTok',Icon:Music2,tone:'text-slate-700'},
+      twitter:{label:'X / Twitter',Icon:Twitter,tone:'text-slate-700'},
+      x:{label:'X',Icon:Twitter,tone:'text-slate-700'}
+    })[key]||{label:raw||T('Social','Sosial'),Icon:Globe,tone:'text-slate-500'};
+  };
+  const queueRelevance=raw=>({
+    RELEVANT:T('Relevant','Relevan'),
+    HIGHLY_RELEVANT:T('Highly relevant','Sangat relevan'),
+    IRRELEVANT:T('Not relevant','Tidak relevan'),
+    UNCERTAIN:T('Uncertain','Tidak pasti'),
+    UNASSESSED:T('Not assessed','Belum dinilai')
+  })[String(raw||'').toUpperCase()]||T('Undetermined','Belum ditentukan');
+  const queueDate=raw=>{
+    if(!raw)return T('Date unavailable','Tanggal tidak tersedia');
+    const date=new Date(raw);
+    return Number.isNaN(date.getTime())?T('Date unavailable','Tanggal tidak tersedia'):new Intl.DateTimeFormat(language==='id'?'id-ID':'en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(date);
+  };
   const queueItems=loaded.filter(item=>{
     if(decisionFilter!=='all'&&decisionStatusFor(item)!==decisionFilter)return false;
     const q=queueSearch.trim().toLowerCase();
@@ -770,7 +793,7 @@ export default function InboxHumanReview(){
         </div>
         <p className="text-[10px] text-slate-500">{T('Search applies to the current page.','Pencarian berlaku pada halaman saat ini.')}</p>
        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1" data-testid="gate1-review-queue-items" ref={queueScrollRef}>
-          {queueItems.map(item=><button type="button" key={item.result_id}
+          {queueItems.map(item=>{const {label:platformLabel,Icon:PlatformIcon,tone:platformTone}=queuePlatform(item.platform);return <button type="button" key={item.result_id}
             onClick={()=>selectSource(item.result_id)}
             className={'block w-full rounded-lg border p-3 text-left transition-colors '+(String(selectedId)===String(item.result_id)?'border-[#b45d63] bg-[#fff8f7] shadow-sm':'border-slate-200 bg-white hover:bg-slate-50')}>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -780,17 +803,16 @@ export default function InboxHumanReview(){
                   {decisionStatusMeta[decisionStatusFor(item)].label}
                 </span>
               </div>
-              <span className="rounded-md bg-slate-50 px-2 py-1 text-[10px] font-medium text-slate-700">{item.platform||'Social'}</span>
+              <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-600"><PlatformIcon aria-hidden="true" className={'h-3.5 w-3.5 '+platformTone}/>{platformLabel}</span>
             </div>
             <p className="mt-2 line-clamp-2 text-xs font-semibold leading-5 text-slate-900">
               {item.text_preview||actionLabels[item.action]||T('Source content unavailable','Konten sumber tidak tersedia')}
             </p>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
-              <span>{T('Category','Kategori')}: {item.category||T('Undetermined','Belum ditentukan')}</span>
-              <span className="flex items-center gap-1"><CalendarDays className="h-3 w-3"/>{item.published_at||T('Date unavailable','Tanggal tidak tersedia')}</span>
+              <span>{T('AI relevance','Relevansi AI')}: {queueRelevance(item.relevance)}</span>
+              <span className="flex items-center gap-1"><CalendarDays className="h-3 w-3"/>{queueDate(item.published_at)}</span>
             </div>
-            <AssessmentReviewProjection record={item} language={language} compact/>
-          </button>)}
+          </button>})}
           {!sampleLoading&&queueItems.length===0&&<p className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
             {queueSearch?T('No loaded records match this search.','Tidak ada catatan yang dimuat cocok dengan pencarian ini.'):
               T('No eligible campaign evidence matches the current filters.','Tidak ada bukti kampanye yang cocok dengan filter saat ini.')}

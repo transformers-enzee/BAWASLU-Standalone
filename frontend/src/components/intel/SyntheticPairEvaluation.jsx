@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import {registry} from './useIntel';
+import SyntheticPhase2Evaluation from './SyntheticPhase2Evaluation';
 export default function SyntheticPairEvaluation({isEnglish}){
  const t=(en,id)=>isEnglish?en:id;
  const [split,setSplit]=useState('validation'),[data,setData]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -15,6 +16,7 @@ export default function SyntheticPairEvaluation({isEnglish}){
   <label className="block">{t('Fixture split','Kelompok contoh')}<select className="intel-input ml-2" value={split} disabled={busy} onChange={e=>{setSplit(e.target.value);setData(null);setError('')}}><option value="validation">{t('Validation','Validasi')}</option><option value="refine">{t('Refinement','Penyempurnaan')}</option><option value="challenge">{t('Advanced challenge (12 cases)','Tantangan lanjutan (12 contoh)')}</option></select></label>
   <button type="button" className="intel-ghost" disabled={busy} onClick={()=>call('preview')}>{t('Preview two-layer request (free)','Pratinjau permintaan dua lapis (gratis)')}</button>
   <button type="button" className="intel-ghost" disabled={busy} onClick={()=>call('diagnostics')}>{t('Preview error diagnostics (free)','Pratinjau diagnostik kesalahan (gratis)')}</button>
+  {split==='challenge'&&<SyntheticPhase2Evaluation key={data?.receipt?.status||'unloaded'} isEnglish={isEnglish}/>}
   {error&&<p role="alert">{error}</p>}{busy&&<p role="status">{t('Checking…','Memeriksa…')}</p>}
   {data&&<div className="rounded border p-3 space-y-2">
     <p>{data.case_count} {t('fictional cases · 2 planned requests','contoh fiktif · 2 permintaan direncanakan')}</p>

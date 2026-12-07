@@ -121,6 +121,9 @@ def registry_action(db:Session,p,action,data,id=None):
     if action=='myAccess': return {'access':p}
     # Protect every Watchlist, source and account listing action at the API boundary.
     if not has(p,'view_intelligence'): raise PermissionError('Not permitted')
+    if action=='dev1PublicDocumentPhase2Evaluation':
+        from .assessment_public_document_phase2_run_20261207 import action as phase2_action
+        return phase2_action(db,p,data or {})
     if action=='dev1PublicDocumentPairEvaluation':
         from .assessment_public_document_pair_20261207 import action as pair_action
         return pair_action(db,p,data or {})

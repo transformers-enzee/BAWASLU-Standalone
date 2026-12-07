@@ -795,4 +795,48 @@ class PostgreSQLActivationProof(unittest.TestCase):
                 with self.assertRaises(PermissionError):action(db,p,args)
                 self.assertEqual(sender.call_count,2)
 
+    def test_advanced_fictional_phase2_runtime(self):
+        from app.assessment_public_document_pair_20261207 import prepare,compare,_reserve as reserve_pair,_finish as finish_pair
+        from app.assessment_public_document_phase2_run_20261207 import action,FLAG
+        from app.assessment_public_document_benchmark_20261207 import load_cases,evaluate
+        p={"role":"National Administrator","geographic_scope":"Nationwide","status":"Active",
+            "permissions":{"administration":True,"view_intelligence":True}}
+        gold={c["id"]:{"value":c["expected"],"quote":c["quote"]} for c in load_cases("challenge")["cases"]}
+        a={k:dict(v) for k,v in gold.items()}
+        a["AD01"]={"value":None,"quote":None}
+        def fake(req,key):
+            rows=json.loads(req["messages"][1]["content"])["cases"]
+            return {"choices":[{"finish_reason":"stop","message":{"content":json.dumps({"predictions":{c["id"]:gold[c["id"]] for c in rows}})}}],
+                "usage":{"prompt_tokens":50,"completion_tokens":25}}
+        with Session(self.engine) as db,patch.dict(os.environ,{FLAG:"false","OPENAI_API_KEY":"mock-only"}),patch("app.assessment_public_document_phase2_run_20261207._send",side_effect=fake) as sender:
+            self.assertEqual(action(db,p,{"mode":"preview"})["status"],"ADVANCED_PHASE1_REQUIRED")
+            with self.assertRaises(PermissionError):action(db,p,{"mode":"run","confirmed":True,"execution_digest":"wrong"})
+            _,source=prepare("challenge")
+            result={**{k:source[k] for k in ("pair_digest","dataset_digest","version")},
+                "actual_provider_requests":2,"comparison":compare("challenge",[(a,evaluate(a,split="challenge")),(gold,evaluate(gold,split="challenge"))])}
+            reserve_pair(db,source["pair_digest"])
+            finish_pair(db,source["pair_digest"],"COMPLETED",result)
+            preview=action(db,p,{"mode":"preview"})
+            self.assertFalse(preview["run_available"])
+            self.assertEqual(preview["planned_requests"],2)
+            args={"mode":"run","confirmed":True,"execution_digest":preview["execution_digest"]}
+            with self.assertRaises(PermissionError):action(db,p,args)
+            sender.assert_not_called()
+            with patch.dict(os.environ,{FLAG:"true"}):
+                self.assertTrue(action(db,p,{"mode":"preview"})["run_available"])
+                with self.assertRaises(PermissionError):action(db,p,{**args,"confirmed":False})
+                with self.assertRaises(PermissionError):action(db,p,{**args,"execution_digest":"stale"})
+                with self.assertRaises(ValueError):action(db,p,{**args,"text":"arbitrary"})
+                result=action(db,p,args)
+                self.assertEqual(sender.call_count,2)
+                self.assertEqual(result["comparison"][0]["before"]["correct"],11)
+                self.assertEqual(result["comparison"][0]["after"]["correct"],12)
+                self.assertEqual(result["batches_remaining"],0)
+                saved=action(db,p,{"mode":"preview"})
+                self.assertEqual(saved["receipt"]["status"],"COMPLETED")
+                self.assertEqual(saved["actual_provider_requests"],0)
+                self.assertEqual(saved["comparison"],result["comparison"])
+                with self.assertRaises(PermissionError):action(db,p,args)
+                self.assertEqual(sender.call_count,2)
+
 if __name__=='__main__':unittest.main()

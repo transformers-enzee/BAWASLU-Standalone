@@ -8,7 +8,7 @@ from collections import Counter
 
 from fastapi import HTTPException
 from sqlalchemy import func
-from sqlalchemy.orm import defer
+from sqlalchemy.orm import defer, load_only
 
 from .governance_information_qa import _latest_per_source, classify_information
 from .models import CampaignEvidence, EvidenceAssessment, EvidenceReview, SocialListeningResult, AuditEvent
@@ -26,6 +26,11 @@ DEFAULT_PAGE_SIZE = 40
 MAX_PAGE_SIZE = 100
 FETCH_BATCH = 200
 MAX_SCAN_PER_REQUEST = 2000
+
+
+def queue_batch_size(page_size, scanned):
+    """Start small for normal pages; grow only after sparse matches."""
+    return min(FETCH_BATCH, max(20, page_size * 2) * (2 ** min(4, scanned // max(20, page_size * 2))), MAX_SCAN_PER_REQUEST - scanned)
 CATEGORIES = frozenset({"all", "unassessed", "uncertain", "excluded", "relevant", "other"})
 CATEGORY_ACTIONS = {
     "unassessed": frozenset({"VERIFY_UNASSESSED"}),
@@ -65,7 +70,7 @@ def _classified_batch(db, officer, campaign_id, links):
             .subquery())
         reviews = {
             row.assessment_id: row for row in
-            db.query(EvidenceReview).join(ranked, EvidenceReview.id == ranked.c.record_id)
+            db.query(EvidenceReview).options(load_only(EvidenceReview.id, EvidenceReview.assessment_id, EvidenceReview.decision)).join(ranked, EvidenceReview.id == ranked.c.record_id)
             .filter(ranked.c.position == 1).all()
         }
     # A single scoped audit query provides latest record-level QA states without
@@ -217,7 +222,7 @@ def campaign_decision_status_counts(db, officer, campaign_id, category="all", re
     seen_result_ids = set()
     position = None
     while True:
-        query = db.query(CampaignEvidence).filter(
+        query = db.query(CampaignEvidence).options(load_only(CampaignEvidence.id, CampaignEvidence.result_id)).filter(
             CampaignEvidence.campaign_id == campaign_id,
             CampaignEvidence.match_method != "WATCHLIST_ACCOUNT"
         )
@@ -278,8 +283,8 @@ def paginated_review_queue(db, officer, campaign_id, page_size=DEFAULT_PAGE_SIZE
     scanned = 0
     exhausted = False
     while len(selected) < page_size and scanned < MAX_SCAN_PER_REQUEST:
-        batch_size = min(FETCH_BATCH, MAX_SCAN_PER_REQUEST - scanned)
-        query = db.query(CampaignEvidence).filter(
+        batch_size = queue_batch_size(page_size, scanned)
+        query = db.query(CampaignEvidence).options(load_only(CampaignEvidence.id, CampaignEvidence.result_id)).filter(
             CampaignEvidence.campaign_id == campaign_id,
             CampaignEvidence.match_method != "WATCHLIST_ACCOUNT"
         )

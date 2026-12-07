@@ -424,3 +424,24 @@ class QueueCountEfficiencyTests(unittest.TestCase):
             result=review_queue(21,user=object(),db=db)
             self.assertEqual(result["decision_status_counts"]["all"],10)
             counts.assert_called_once()
+
+
+class QueueBatchEfficiencyTests(unittest.TestCase):
+    def test_adaptive_batch_limits(self):
+        from app.inbox_human_queue import queue_batch_size, MAX_SCAN_PER_REQUEST, FETCH_BATCH
+        self.assertEqual(queue_batch_size(10,0),20)
+        self.assertEqual(queue_batch_size(10,20),40)
+        self.assertEqual(queue_batch_size(10,40),80)
+        self.assertLessEqual(queue_batch_size(10,500),FETCH_BATCH)
+        self.assertEqual(queue_batch_size(10,MAX_SCAN_PER_REQUEST-3),3)
+        self.assertEqual(queue_batch_size(100,0),200)
+
+    def test_payload_projection_retains_integrity(self):
+        import inspect
+        from app.inbox_human_queue import _classified_batch, paginated_review_queue, campaign_decision_status_counts
+        for fn in (paginated_review_queue,campaign_decision_status_counts):
+            self.assertIn("load_only(CampaignEvidence.id, CampaignEvidence.result_id)",inspect.getsource(fn))
+        source=inspect.getsource(_classified_batch)
+        self.assertIn("defer(SocialListeningResult.raw_payload_json)",source)
+        self.assertIn("load_only(EvidenceReview.id, EvidenceReview.assessment_id, EvidenceReview.decision)",source)
+        self.assertIn("officer_decision_is_current",source)

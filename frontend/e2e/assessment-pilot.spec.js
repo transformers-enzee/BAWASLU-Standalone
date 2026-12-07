@@ -44,6 +44,17 @@ test('50-post assessment pilot preview reads campaign captures without paid prov
   const sections=page.getByRole('navigation',{name:'Selected project sections'});
   await sections.getByRole('button',{name:'Collected Posts',exact:true}).click();
   await expect(page.getByRole('region',{name:'Captured posts list',exact:true})).toBeVisible();
+  const assessment=page.getByTestId('project-document-assessment');
+  await assessment.getByRole('button',{name:'AI Assessment',exact:true}).click();
+  await assessment.getByRole('button',{name:'Run Quick QA',exact:true}).click();
+  await expect(assessment.getByText('6/6 prepared answers correct',{exact:true})).toBeVisible();
+  await assessment.getByRole('button',{name:'Regression QA (free)',exact:true}).click();
+  await assessment.getByRole('button',{name:'Run Regression QA',exact:true}).click();
+  await expect(assessment.getByText('3/6 → 6/6 prepared answers correct',{exact:true})).toBeVisible();
+  await assessment.getByRole('button',{name:'Approved documents',exact:true}).click();
+  await expect(assessment.getByText('0 approved documents',{exact:true})).toBeVisible();
+  await expect(assessment.getByText('No approved documents in this project. No AI request made.',{exact:true})).toBeVisible();
+  await assessment.getByRole('button',{name:'Close assessment',exact:true}).click();
   await expect(sections.getByRole('button',{name:/Candidate Watchlist|Candidate Tracking/i})).toHaveCount(0);
   await expect(page.getByRole('navigation',{name:'Social Listening workspaces'}).getByRole('link',{name:'Watchlist',exact:true})).toBeVisible();
   expect(paid).toEqual([]);

@@ -730,6 +730,9 @@ class PostgreSQLActivationProof(unittest.TestCase):
             db.commit()
             cid,rid=str(c.id),str(item.id)
             args={"result_id":rid}
+            empty=action(db,p,cid,{"mode":"catalog"})
+            self.assertEqual(empty["documents"],[])
+            self.assertEqual(empty["actual_provider_requests"],0)
             blocked=action(db,p,cid,args)
             self.assertEqual(blocked["status"],"SOURCE_APPROVAL_REQUIRED")
             self.assertFalse(blocked["run_available"])
@@ -743,6 +746,10 @@ class PostgreSQLActivationProof(unittest.TestCase):
                     "administrative_location":{"value":None,"quote":None},
                     "regulation_id":{"value":None,"quote":None}}}
             with patch.dict(os.environ,{APPROVALS:json.dumps([approval])}):
+                catalog=action(db,p,cid,{"mode":"catalog"})
+                self.assertEqual([r["id"] for r in catalog["documents"]],[rid])
+                self.assertEqual(action(db,p,str(other.id),{"mode":"catalog"})["documents"],[])
+                with self.assertRaises(ValueError):action(db,p,cid,{"mode":"catalog","result_id":rid})
                 ready=action(db,p,cid,args)
                 self.assertTrue(ready["source_approved"])
                 self.assertEqual(ready["status"],"EXECUTION_DISABLED")

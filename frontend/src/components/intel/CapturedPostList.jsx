@@ -2,7 +2,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {ExternalLink,Smile,Meh,Frown,CircleHelp} from 'lucide-react';
 import {base44} from '@/api/base44Client';
 import SentimentCorrection from './SentimentCorrection';
-import PublicNoticeEvaluation from './PublicNoticeEvaluation';
+import ProjectDocumentAssessment from './ProjectDocumentAssessment';
 import {compileBooleanPostSearch} from '@/lib/booleanPostSearch.mjs';
 import {useLanguage} from '@/lib/LanguageContext';
 import {correctedSentimentPost,overlaySentimentCorrections,sentimentCorrectionKey} from '@/lib/sentimentFeedState';
@@ -24,7 +24,6 @@ function Post({post,campaignId,onCorrected,isEnglish}){
    <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><strong className="text-sm text-[#19324a]">{post.author_display||(isEnglish?'Source author unavailable':'Nama akun tidak tersedia')}</strong><span className="text-xs text-[#60768c]">{platformName(post.platform)} · {post.published_at?String(post.published_at).slice(0,10):(isEnglish?'Undated':'Tanpa tanggal')}</span></div>
    <p data-i18n-exempt className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-[#33475b]">{post.text_content||(isEnglish?'No source text available':'Teks sumber tidak tersedia')}</p>
    <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-[#60768c]"><span>{post.content_type||(isEnglish?'Post':'Unggahan')} · #{post.id}</span>{url&&<a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-[#9f3033] hover:underline" >{isEnglish?'Original source':'Sumber asli'} <ExternalLink size={12}/></a>}</div>
-   <PublicNoticeEvaluation post={post} campaignId={campaignId} isEnglish={isEnglish}/>
    {currentRelevance&&<div className="mt-2 text-xs"><span className="rounded bg-slate-100 px-2 py-1">{isEnglish?'AI relevance: ':'Relevansi AI: '}{relevanceNames[currentRelevance.label]||currentRelevance.label}</span>{currentRelevance.state==='COMPATIBLE_SAVED_ASSESSMENT'&&<details className="mt-2" onToggle={e=>{if(e.currentTarget.open&&!reason&&!reasonBusy)readReason()}}><summary className="cursor-pointer text-[#087564]">{isEnglish?'View AI reasoning':'Lihat alasan AI'}</summary>{reasonBusy&&<p>{isEnglish?'Loading saved assessment…':'Memuat penilaian…'}</p>}{reasonError&&<p role="alert">{reasonError}</p>}{reason&&<div className="space-y-2 rounded border p-2">{Object.entries(reason.relevance_dimensions||{}).filter(([k,v])=>k!=='routing'&&v.label!=='NOT_APPLICABLE').map(([k,v])=><div key={k}><strong>{k==='bawaslu'?'BAWASLU':k}: {relevanceNames[v.label]||v.label}</strong><p>1 · {v.primary?.label}: {v.primary?.reason}</p>{v.primary?.quote&&<p className="text-slate-600">{v.primary.quote}</p>}<p>2 · {v.verifier?.label||'—'}: {v.verifier?.reason}</p>{v.verifier?.quote&&<p className="text-slate-600">{v.verifier.quote}</p>}</div>)}<p className="text-slate-500">{isEnglish?'Advisory AI findings only. Officer correction integration is not enabled.':'Temuan AI bersifat saran. Integrasi koreksi petugas belum aktif.'}</p></div>}</details>}</div>}
   </div>
   <div className="flex shrink-0 max-w-[180px] flex-col gap-1 items-end">
@@ -124,6 +123,7 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
  },[campaignId,refreshKey,queryKey,cursor,correctionRevision,booleanSearch.error,centralFilter]);
  const visible=posts;
  return <section data-i18n-exempt aria-label={t('Captured posts list','Daftar unggahan tersimpan')} lang={isEnglish?'en':'id'} className="rounded-[13px] border border-[#dce5ed] bg-white px-5 py-4">
+  <ProjectDocumentAssessment key={String(campaignId)} campaignId={campaignId} isEnglish={isEnglish}/>
   <div className="mb-4 space-y-2" data-testid="social-listening-search-modes">
    {showModeTabs&&<div className="flex flex-wrap gap-2" role="group" aria-label={t('Saved-post search mode','Mode pencarian unggahan tersimpan')}>
         <button type="button" aria-pressed={searchMode==='standard'} onClick={()=>setSearchMode('standard')} className={searchMode==='standard'?'intel-button text-xs':'intel-ghost text-xs'}>{t('Standard search','Pencarian standar')}</button>

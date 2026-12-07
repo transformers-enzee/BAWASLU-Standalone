@@ -182,6 +182,39 @@ def _receipt(db,digest,status,usage,summary=None):
         actor_name="Public notice QA",changes_json=canonical_json({"token_usage":usage,"evaluation_summary":summary}),occurred_at=datetime.now(timezone.utc).isoformat()))
     db.commit()
 
+def _approved_catalog(db,p,cid):
+    """List only already configured, exactly reviewed documents in this project.
+    No scan of general captured posts, source discovery or automatic approvals.
+    """
+    from .models import CampaignEvidence,SocialListeningResult
+    from .socialcrawl import _result_in_scope
+    try:
+        raw=os.getenv(APPROVALS,"[]")
+        if len(raw)>100000:raise ValueError("Invalid approval catalogue")
+        rows=json.loads(raw,object_pairs_hook=_unique_object)
+        if not isinstance(rows,list) or len(rows)>20:raise ValueError("Invalid approval catalogue")
+    except (ValueError,TypeError):
+        return {"campaign_id":cid,"documents":[],"status":"APPROVAL_CONFIGURATION_INVALID","actual_provider_requests":0}
+    ids=set()
+    for row in rows:
+        if not isinstance(row,dict) or str(row.get("campaign_id"))!=cid:continue
+        try:ids.add(int(_id(row.get("result_id"))))
+        except ValueError:continue
+    docs=[]
+    if ids:
+        linked=(db.query(SocialListeningResult)
+            .join(CampaignEvidence,CampaignEvidence.result_id==SocialListeningResult.id)
+            .filter(CampaignEvidence.campaign_id==int(cid),CampaignEvidence.match_method!="WATCHLIST_ACCOUNT",
+                    SocialListeningResult.id.in_(ids)).order_by(SocialListeningResult.id).all())
+        for item in linked:
+            if not _result_in_scope(db,p,item):continue
+            approval=approved_source(campaign_id=cid,result_id=str(item.id),url=item.canonical_url,source=item.text_content)
+            if not approval:continue
+            docs.append({"id":str(item.id),"canonical_url":item.canonical_url,
+                "official_document_url":approval.get("official_document_url",approval["source_url"])})
+    return {"campaign_id":cid,"documents":docs,"status":"APPROVED_DOCUMENTS_ONLY",
+        "actual_provider_requests":0,"publication_allowed":False}
+
 def action(db,p,campaign_id,data):
     from .access import has,allowed
     from .models import MonitoringCampaign,CampaignEvidence,SocialListeningResult
@@ -191,10 +224,14 @@ def action(db,p,campaign_id,data):
     if not isinstance(data,dict) or not set(data)<={"result_id","mode","confirmed","request_digest"}:
         raise ValueError("Invalid document evaluation request")
     mode=data.get("mode","preview")
-    if mode not in ("preview","run"):raise ValueError("Invalid mode")
-    cid,rid=_id(campaign_id),_id(data.get("result_id"))
+    if mode not in ("preview","run","catalog"):raise ValueError("Invalid mode")
+    cid=_id(campaign_id)
     c=db.get(MonitoringCampaign,int(cid))
     if not c or not allowed(p,c):raise PermissionError("Project unavailable")
+    if mode=="catalog":
+        if set(data)!={"mode"}:raise ValueError("Catalogue accepts no source selection")
+        return _approved_catalog(db,p,cid)
+    rid=_id(data.get("result_id"))
     item=db.get(SocialListeningResult,int(rid))
     link=db.query(CampaignEvidence.id).filter(CampaignEvidence.campaign_id==int(cid),CampaignEvidence.result_id==int(rid),CampaignEvidence.match_method!="WATCHLIST_ACCOUNT").first()
     if not item or not link or not _result_in_scope(db,p,item):raise PermissionError("Saved document unavailable")

@@ -57,7 +57,8 @@ def matches(db,args,q,*,metadata_guard=False):
     title_sql="regexp_replace(d.title,'[[:space:]]+',' ','g')"
     filename_sql="regexp_replace(v.filename,'[[:space:]]+',' ','g')"
     rows=db.execute(text("""SELECT d.id AS document_id,d.title,d.document_number,v.id AS version_id,v.filename,v.review_status,
-        ("""+governance.current(args)+""") AS eligible
+        ("""+(governance.current(args) if metadata_guard else governance.chat_eligible(args))+""") AS eligible,
+        ("""+governance.owner_draft(args)+""") AS owner_draft
         FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id
         WHERE """+governance.document_access(args)+"""
         AND (strpos(lower(:q),lower("""+filename_sql+"""))>0 OR
@@ -429,6 +430,9 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
         return unavailable(cfg,body,"The requested document is unavailable, ambiguous or not authorized for AI retrieval. No document content was accessed and no worldwide search was performed.")
     # Explicit mixed research and bounded automatic context are separate
     # server-controlled paths. Neither accepts raw client routing overrides.
+    personal_draft=bool(eligible[0]["owner_draft"])
+    if personal_draft and sections:
+        return unavailable(cfg,body,"This document is pending institutional approval. Ask about it privately without worldwide research.")
     reasoning_question=q
     if prior:
         hint="Previous discussion (reference only, not evidence): "+prior["question"]
@@ -437,14 +441,16 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
     request={"question":reasoning_question,"source_mode":"DOCUMENTS_ONLY","version_ids":ids,"explicit_document_request":True}
     if sections:
         request.update(source_mode="WEB_DOCUMENTS",public_query=sections["WEB"],public_query_confirmed=True)
-    automatic=automatic_public_query(q,eligible,prior=prior) if not sections and cfg["source_mode"]=="WEB_ONLY" else None
+    automatic=automatic_public_query(q,eligible,prior=prior) if not personal_draft and not sections and cfg["source_mode"]=="WEB_ONLY" else None
+    if personal_draft:
+        args=dict(args,owner_draft_chat=True)
     result=orchestrator.answer(db,user,grant,request,args,api.ensure_schema,mixed_sections=sections,automatic_query=automatic,
         followup_builder=(lambda result,call,credentials:private_followups(q,result,call,credentials)) if conversation_id and cfg["source_mode"]=="WEB_ONLY" else None)
-    for row in eligible:governance.audit(db,row["document_id"],row["version_id"],user.id,"AI_RETRIEVAL_COMPLETED",result["status"])
+    for row in eligible:governance.audit(db,row["document_id"],row["version_id"],user.id,"AI_RETRIEVAL_COMPLETED",("OWNER_PRIVATE_DRAFT: " if personal_draft else "")+result["status"])
     db.commit()
     turn_id=secrets.token_hex(16)
     if any(f["group"]=="DOCUMENTS" for f in result["findings"]):
-        block_web=auto_web_blocked(q) or bool(prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior["question"])))
+        block_web=personal_draft or auto_web_blocked(q) or bool(prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior["question"])))
         state.remember_private(user,conversation_id,grant,turn_id,ids[0],q,result["findings"],web_enrichment_blocked=block_web)
         result["context_available"]=bool(conversation_id)
     if prior:result["context_continued"]=True

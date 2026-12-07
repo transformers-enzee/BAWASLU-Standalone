@@ -125,7 +125,7 @@ def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
     # other recipients, grant reasons, or unrelated audience membership.
     path_columns=", ".join("("+governance.assigned_access(args,kind)+") AS access_"+kind.lower()
       for kind in ("USER","REGION","DEPARTMENT","ALL_USERS"))
-    rows=db.execute(text("SELECT "+metadata(args)+", ("+governance.current(args)+") AS ai_version_ready, "+path_columns+JOIN+" WHERE "+governance.ordinary_visible(args)+" AND "+audience_filter+
+    rows=db.execute(text("SELECT "+metadata(args)+", ("+governance.current(args)+") AS ai_version_ready, ("+governance.owner_draft(args)+") AS owner_draft_ready, "+path_columns+JOIN+" WHERE "+governance.ordinary_visible(args)+" AND "+audience_filter+
        """ AND (:q='' OR strpos(lower(d.title),lower(:q))>0 OR strpos(lower(d.issuer),lower(:q))>0
        OR strpos(lower(d.document_number),lower(:q))>0 OR strpos(lower(v.filename),lower(:q))>0 OR EXISTS
        (SELECT 1 FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id
@@ -140,7 +140,9 @@ def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
         for kind in ("USER","REGION","DEPARTMENT","ALL_USERS"):
             if item.pop("access_"+kind.lower()):paths.append(kind)
         item["access_paths"]=paths
-        item["can_ask_dania"]=bool(assistant_ready and item.pop("ai_version_ready") and
+        draft_ready=item.pop("owner_draft_ready")
+        item["can_ask_privately"]=bool(assistant_ready and draft_ready)
+        item["can_ask_dania"]=bool(assistant_ready and (item.pop("ai_version_ready") or draft_ready) and
             (paths or not args["private_mode"]))
         # The raw readiness flag is not part of the public response.
         item.pop("ai_version_ready",None)
@@ -205,8 +207,11 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
     try:
         parsed=extract_document(filename,raw)
         fmt=parsed["file_format"]
-        if receipt and parsed["readable_pages"]!=parsed["pages"]:
-            raise HTTPException(422,"Incomplete document extraction")
+        # Retain partly readable private uploads for owner-only analysis.
+        # Reviewer approval still requires full extraction; empty/invalid PDFs
+        # are rejected by extract_document and tracked as failed intake.
+        if receipt and parsed["readable_pages"]!=parsed["pages"] and classification=="RESTRICTED":
+            raise HTTPException(422,"Incomplete restricted document extraction")
         vectors=None
         if settings["system_schema"] and classification!="RESTRICTED":
             vectors=[private_processing.embedding(c["text_content"]) for c in parsed["chunks"]]

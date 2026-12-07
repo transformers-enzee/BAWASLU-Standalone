@@ -448,6 +448,10 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
     historical=body.get("historical",False)
     if type(historical) is not bool or (historical and not ids):raise HTTPException(422,"Historical comparison requires explicit version selection")
     chosen=select_sources(q,mode,ids)
+    personal_draft=bool(params.get("owner_draft_chat"))
+    if personal_draft and (chosen!=("DOCUMENTS",) or len(ids)!=1 or historical or body.get("explicit_document_request") is not True):
+        raise HTTPException(403,"Personal draft analysis requires one explicitly selected private document")
+    if personal_draft:automatic_query=None
     if (params.get("private_mode") or params.get("qa_auto")) and "DOCUMENTS" in chosen and not ids:
         raise HTTPException(422,"Specify an authorized private document")
     # Never send a mixed/private question or excerpts to public search. The
@@ -543,6 +547,9 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
             result=dict(result,follow_up_suggestions=suggestions)
             return release(result)
         return result
+    if personal_draft:
+        envelope["owner_private_draft"]=True
+        warnings.append("Private owner analysis of an unapproved document. Not verified institutional guidance; only retrieved readable text is used. Distribution and worldwide enrichment remain blocked until approval.")
     if mixed_sections:envelope["mixed_sections"]=True
     if not bounded:return release(dict(envelope,status="NO_EVIDENCE"))
     if not key:return release(dict(envelope,status="MODEL_NOT_CONFIGURED"))
@@ -593,7 +600,7 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
     if recovered:
         warnings.append(("Document" if explicit_doc_only else "Public")+" findings recovered using server-assigned evidence passages and independent finding-level verification.")
         if not coverage_complete:warnings.append("Some requested content could not be independently supported and was omitted.")
-    document_result=dict(envelope,status="PARTIAL" if missing or not coverage_complete else "COMPLETE",findings=validated["findings"],limitations=warnings+validated["limitations"])
+    document_result=dict(envelope,status="PARTIAL" if personal_draft and any(x.get("readable_pages",0)<x.get("pages",0) for x in docs) or missing or not coverage_complete else "COMPLETE",findings=validated["findings"],limitations=warnings+validated["limitations"])
     if automatic_query and explicit_doc_only and document_result["findings"]:
         # Verify access before doing supplementary research and again before
         # release. The public call receives only the fixed public topic, not

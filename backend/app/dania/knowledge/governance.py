@@ -58,6 +58,19 @@ def provenance(args):
 def current(args):
     return CURRENT.replace(PROVENANCE,provenance(args))
 
+def owner_draft(args):
+    # Personal analysis is not an approval or a distribution grant.
+    # Only the explicit normal-chat path may opt into this predicate.
+    if not args.get("private_mode") or args.get("qa_auto"):return "FALSE"
+    return "("+OWNER+""" AND v.review_status='PENDING_REVIEW'
+        AND v.classification IN ('INTERNAL','PUBLIC_REFERENCE')
+        AND v.readable_pages>0 AND v.extracted_chars>0
+        AND EXISTS(SELECT 1 FROM public.dania_knowledge_chunks dc
+            WHERE dc.version_id=v.id AND length(trim(dc.text_content))>0))"""
+
+def chat_eligible(args):
+    return "("+current(args)+" OR "+owner_draft(args)+")"
+
 def assignment_schema_ready(db):
     if db.bind.dialect.name!="postgresql":return False
     return bool(db.execute(text("SELECT to_regclass('public.dania_knowledge_assignments') IS NOT NULL")).scalar())
@@ -221,6 +234,8 @@ def retrieve(db,args,question,version_ids=None,historical=False,limit=16):
     overview=not ids and not historical and is_library_overview(question)
     query="" if overview else " | ".join(terms)
     scope=document_access(args)+" AND "+current(args)
+    if args.get("owner_draft_chat") and ids and not historical:
+        scope=document_access(args)+" AND "+chat_eligible(args)
     if historical:
         if not ids:raise HTTPException(422,"Select specific versions for historical comparison")
         # Sharing is version-specific and current-only; historical access

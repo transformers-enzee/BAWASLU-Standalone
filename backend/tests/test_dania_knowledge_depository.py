@@ -759,7 +759,13 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert action(national,ownreview,"approve","POST").status_code==503
     assert approve("national",ownreview["version_id"]).status_code==403
     own_pending=normal_chat("national","can u summarise document lampiran 1 for me ?").json()["private_knowledge"]
-    assert not own_pending["sources"] and "pending approval" in own_pending["limitations"][0]
+    assert own_pending["owner_private_draft"] and own_pending["findings"]
+    assert {s["version_id"] for s in own_pending["sources"]}=={ownreview["version_id"]}
+    assert own_pending["selected_sources"]==["DOCUMENTS"]
+    owner_draft_list=client.get(base+"/documents",headers=national,params={"q":ownreview["id"]}).json()["documents"][0]
+    assert owner_draft_list["can_ask_privately"] and owner_draft_list["can_ask_dania"] and not owner_draft_list["ai_processing_allowed"]
+    assert not normal_chat("west","Summarize lampiran 1.pdf").json()["private_knowledge"]["sources"]
+    assert ask("national","summarize",version_ids=[ownreview["version_id"]]).status_code==403
     own_original=client.get(base+"/versions/"+ownreview["version_id"]+"/download",headers=auth("national")).content
     with eng.connect() as conn:
         before_chunks=conn.execute(text("SELECT id,text_content FROM public.dania_knowledge_chunks WHERE version_id=:vid ORDER BY id"),{"vid":ownreview["version_id"]}).all()
@@ -815,7 +821,10 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert client.get(base+"/versions/"+westdoc["version_id"]+"/download",headers=auth("westreview")).status_code==404
     assert client.get(base+"/documents",headers=auth("westreview")).json()["documents"]==[]
     before=normal_chat("west","Summarize reviewer-west.pdf").json()["private_knowledge"]
-    assert not before["sources"]
+    assert before["owner_private_draft"] and before["findings"] and before["selected_sources"]==["DOCUMENTS"]
+    assert not normal_chat("east","Summarize reviewer-west.pdf").json()["private_knowledge"]["sources"]
+    assert not normal_chat("westreview","Summarize reviewer-west.pdf").json()["private_knowledge"]["sources"]
+    assert not normal_chat("west","Summarize restricted-reviewer.pdf").json()["private_knowledge"]["sources"]
     preview=action(reviewer,westdoc)
     assert preview.status_code==200 and "uniquekeyword" in preview.text
     assert preview.headers["cache-control"]=="private, no-store"
@@ -869,6 +878,23 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     failed=client.get(base+"/reviewer/documents",headers=reviewer,params={"q":"failed-central.pdf"}).json()["documents"]
     assert len(failed)==1 and failed[0]["processing_status"]=="PROCESSING FAILED" and not failed[0]["can_approve"] and failed[0]["version_id"] is None
     assert action(reviewer,{"version_id":failed[0]["id"]},"approve","POST").status_code==404
+    # A real partly readable upload stays private and cannot be approved.
+    buffer=io.BytesIO();canvas_partial=canvas.Canvas(buffer)
+    canvas_partial.drawString(50,700,"Synthetic partial document evidence");canvas_partial.showPage()
+    canvas_partial.showPage();canvas_partial.save()
+    upload_partial=client.post(base+"/upload",headers=auth("west"),files={"file":("partial-owner.pdf",buffer.getvalue(),"application/pdf")})
+    assert upload_partial.status_code==201,upload_partial.text
+    partial_doc=upload_partial.json()
+    assert partial_doc["readable_pages"]==1 and partial_doc["pages"]==2
+    assert not partial_doc["ai_processing_allowed"]
+    count_before=len(web_calls)
+    partial_answer=normal_chat("west","Explain risk assessment in partial-owner.pdf").json()["private_knowledge"]
+    assert partial_answer["owner_private_draft"] and partial_answer["status"]=="PARTIAL"
+    assert partial_answer["selected_sources"]==["DOCUMENTS"] and partial_answer["findings"]
+    assert any("1/2" in x for x in partial_answer["limitations"])
+    assert len(web_calls)==count_before
+    assert action(reviewer,partial_doc,"approve","POST").status_code==422
+    assert not normal_chat("east","Summarize partial-owner.pdf").json()["private_knowledge"]["sources"]
     linked=pending("west","linked-central.pdf",classification="PUBLIC")
     results=client.get(base+"/reviewer/documents",headers=reviewer,params={"q":"linked-central.pdf"}).json()["documents"]
     assert len(results)==1 and results[0]["classification"]=="PUBLIC_REFERENCE" and results[0]["version_id"]==linked["version_id"]

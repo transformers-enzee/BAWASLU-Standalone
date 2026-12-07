@@ -760,4 +760,32 @@ class PostgreSQLActivationProof(unittest.TestCase):
                     action(db,p,cid,{**args,"mode":"run","confirmed":True,"request_digest":ready["request_digest"]})
             sender.assert_not_called()
 
+    def test_synthetic_pair_paid_gate_and_mocked_execution(self):
+        from app.assessment_public_document_pair_20261207 import action,FLAG
+        from app.assessment_public_document_benchmark_20261207 import load_cases
+        p={"role":"National Administrator","geographic_scope":"Nationwide","status":"Active",
+            "permissions":{"administration":True,"view_intelligence":True}}
+        pred={c["id"]:{"value":c["expected"],"quote":c["quote"]} for c in load_cases()["cases"] if c["split"]=="validation"}
+        fake={"choices":[{"finish_reason":"stop","message":{"content":json.dumps({"predictions":pred})}}],"usage":{"prompt_tokens":50,"completion_tokens":25}}
+        with Session(self.engine) as db,patch.dict(os.environ,{FLAG:"false","OPENAI_API_KEY":"mock-only"}),patch("app.assessment_public_document_pair_20261207._send",return_value=fake) as sender:
+            plan=action(db,p,{"mode":"preview","split":"validation"})
+            self.assertFalse(plan["run_available"])
+            self.assertEqual(plan["actual_provider_requests"],0)
+            args={"mode":"run","split":"validation","confirmed":True,"pair_digest":plan["pair_digest"]}
+            with self.assertRaises(PermissionError):action(db,p,args)
+            with self.assertRaises(PermissionError):action(db,{**p,"role":"Other"},{"mode":"preview"})
+            sender.assert_not_called()
+            with patch.dict(os.environ,{FLAG:"true"}):
+                with self.assertRaises(PermissionError):action(db,p,{**args,"confirmed":False})
+                with self.assertRaises(PermissionError):action(db,p,{**args,"pair_digest":"wrong"})
+                result=action(db,p,args)
+                self.assertEqual(sender.call_count,2)
+                self.assertEqual(result["receipt"]["result"]["comparison"]["layer1_score"]["correct"],6)
+                self.assertEqual(result["receipt"]["result"]["comparison"]["layer2_score"]["correct"],6)
+                receipt=action(db,p,{"mode":"preview","split":"validation"})
+                self.assertEqual(receipt["receipt"]["status"],"COMPLETED")
+                self.assertFalse(receipt["run_available"])
+                with self.assertRaises(PermissionError):action(db,p,args)
+                self.assertEqual(sender.call_count,2)
+
 if __name__=='__main__':unittest.main()

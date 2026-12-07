@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {base44} from '@/api/base44Client';
 import {registry} from './useIntel';
 import PublicNoticeEvaluation from './PublicNoticeEvaluation';
+import SyntheticPairEvaluation from './SyntheticPairEvaluation';
 const button='intel-ghost text-xs';
 export default function ProjectDocumentAssessment({campaignId,isEnglish}){
  const [open,setOpen]=useState(false),[mode,setMode]=useState('quick'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[data,setData]=useState(null),[catalog,setCatalog]=useState(null),[selected,setSelected]=useState('');
@@ -22,10 +23,11 @@ export default function ProjectDocumentAssessment({campaignId,isEnglish}){
   <div className="flex items-center justify-between gap-2"><div><h2 className="font-semibold text-sm">{t('AI Assessment — development','Penilaian AI — pengembangan')}</h2><p className="text-xs text-slate-500">{t('Controlled institutional document evaluation','Evaluasi dokumen kelembagaan terkontrol')}</p></div><button type="button" className="intel-button text-xs" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{open?t('Close assessment','Tutup penilaian'):t('AI Assessment','Penilaian AI')}</button></div>
   {open&&<div className="border-t pt-3 space-y-3">
    <div className="flex flex-wrap gap-2" role="group" aria-label={t('Development evaluation mode','Mode evaluasi pengembangan')}>
-    {[['quick',t('Quick QA (free)','QA cepat (gratis)')],['actual',t('Approved documents','Dokumen disetujui')],['regression',t('Regression QA (free)','QA regresi (gratis)')]].map(([v,label])=><button type="button" key={v} disabled={busy} aria-pressed={mode===v} className={mode===v?'intel-button text-xs':button} onClick={()=>{setMode(v);setError('');setData(null);if(v==='actual')load()}}>{label}</button>)}
+    {[['quick',t('Quick QA (free)','QA cepat (gratis)')],['actual',t('Approved documents','Dokumen disetujui')],['regression',t('Regression QA (free)','QA regresi (gratis)')],['pair',t('Two-layer model QA','QA model dua lapis')]].map(([v,label])=><button type="button" key={v} disabled={busy} aria-pressed={mode===v} className={mode===v?'intel-button text-xs':button} onClick={()=>{setMode(v);setError('');setData(null);if(v==='actual')load()}}>{label}</button>)}
    </div>
    {mode==='quick'&&<div className="space-y-2"><p className="text-sm">{t('Six fictional reference examples. Tests the scoring pipeline without paid requests.','Enam contoh referensi fiktif. Menguji alur penilaian tanpa permintaan berbayar.')}</p><button type="button" className="intel-button text-xs" disabled={busy} onClick={()=>runDemo('reference')}>{t('Run Quick QA','Jalankan QA cepat')}</button></div>}
    {mode==='regression'&&<div className="space-y-2"><p className="text-sm">{t('Compare prepared correct and incorrect answers. Not actual model accuracy.','Bandingkan jawaban benar dan salah yang disiapkan. Bukan akurasi model aktual.')}</p><button type="button" className="intel-button text-xs" disabled={busy} onClick={()=>runDemo('compare_prepared')}>{t('Run Regression QA','Jalankan QA regresi')}</button></div>}
+   {mode==='pair'&&<SyntheticPairEvaluation isEnglish={isEnglish}/>}
    {mode==='actual'&&<div className="space-y-2"><p className="text-sm">{t('Only independently reviewed, exactly approved institutional notices from this project. No automatic selection or assessment of general social posts.','Hanya pengumuman kelembagaan yang ditinjau independen dan disetujui secara tepat dalam proyek ini. Tanpa pemilihan atau penilaian otomatis unggahan umum.')}</p>
     <button type="button" className={button} disabled={busy} onClick={load}>{t('Refresh approved documents','Muat ulang dokumen disetujui')}</button>
     {catalog?.status==='APPROVAL_CONFIGURATION_INVALID'&&<p role="alert">{t('Approval configuration invalid.','Konfigurasi persetujuan tidak valid.')}</p>}

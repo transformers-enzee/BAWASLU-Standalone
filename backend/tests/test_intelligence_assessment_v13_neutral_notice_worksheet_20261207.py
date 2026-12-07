@@ -29,3 +29,31 @@ class NeutralWorksheetTests(unittest.TestCase):
         rows=self.rows()
         with self.assertRaises(ValueError):compare_worksheet(self.render(rows[:-1]))
         with self.assertRaises(ValueError):compare_worksheet(self.render(rows+[rows[0]]))
+
+    def test_report_and_cli(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from app.assessment_neutral_notice_worksheet_cli_20261207 import main
+        rows=self.rows()
+        rows[0].update(reviewer_value="2025-01-04",reviewer_quote="4 Januari 2025",reviewer_comment="not included in report")
+        rows[2].update(reviewer_decision="NEEDS_REVIEW")
+        payload=self.render(list(reversed(rows)))
+        out=compare_worksheet(payload)
+        self.assertEqual(out["adjudication_required_ids"],["NR01","NR03"])
+        self.assertEqual(out["by_field"]["event_date"],{"AGREES":2,"DIFFERENT":1,"UNRESOLVED":1})
+        self.assertEqual(out["cases"][0]["id"],"NR01")
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/"review.csv"
+            path.write_bytes(payload.encode("utf-8"))
+            stdout=io.StringIO();stderr=io.StringIO()
+            self.assertEqual(main([str(path)],stdout=stdout,stderr=stderr),0)
+            self.assertEqual(json.loads(stdout.getvalue()),out)
+            self.assertNotIn("not included in report",stdout.getvalue())
+            self.assertEqual(stderr.getvalue(),"")
+            for raw in (b"bad header",b"\xff",b"a"*64001):
+                path.write_bytes(raw)
+                stdout=io.StringIO();stderr=io.StringIO()
+                self.assertEqual(main([str(path)],stdout=stdout,stderr=stderr),2)
+                self.assertEqual(stdout.getvalue(),"")
+                self.assertIn("Worksheet rejected",stderr.getvalue())

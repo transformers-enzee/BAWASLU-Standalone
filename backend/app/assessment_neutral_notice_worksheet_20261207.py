@@ -5,7 +5,8 @@ A returned worksheet is a reviewer declaration, not proof of independence.
 """
 import csv
 import io
-from .assessment_neutral_notice_review_20261207 import review_pack
+from .assessment_neutral_notice_review_20261207 import review_pack,FIELDS
+from .assessment_registry_snapshot_20261207 import digest_text
 
 COLUMNS=("dataset_version","dataset_digest","id","field","text","source_digest",
          "reviewer_decision","reviewer_value","reviewer_quote","reviewer_comment")
@@ -43,9 +44,15 @@ def compare_worksheet(payload):
         else:
             if value or quote:raise ValueError("Non-fact declaration must leave value and quote blank")
             outcome="UNRESOLVED" if decision=="NEEDS_REVIEW" else "AGREES" if c["expected"] is None else "DIFFERENT"
-        results.append({"id":ident,"decision":decision,"comparison":outcome})
+        results.append({"id":ident,"field":c["field"],"decision":decision,"comparison":outcome})
     if seen!=set(by):raise ValueError("All 12 fixed worksheet rows required")
-    return {"dataset_digest":pack["digest"],"case_count":len(results),
-            "counts":{k:sum(r["comparison"]==k for r in results) for k in ("AGREES","DIFFERENT","UNRESOLVED")},
+    results.sort(key=lambda r:r["id"])
+    def counts(items):
+        return {k:sum(r["comparison"]==k for r in items) for k in ("AGREES","DIFFERENT","UNRESOLVED")}
+    return {"report_version":"NEUTRAL_WORKSHEET_COMPARISON_V1",
+            "dataset_version":pack["version"],"dataset_digest":pack["digest"],
+            "worksheet_text_digest":digest_text(payload),"case_count":len(results),
+            "counts":counts(results),"by_field":{f:counts([r for r in results if r["field"]==f]) for f in FIELDS},
+            "adjudication_required_ids":[r["id"] for r in results if r["comparison"]!="AGREES"],
             "cases":results,"status":"DECLARATIONS_COMPARED_NOT_APPROVED",
             "independence_verified":False,"execution_allowed":False,"actual_provider_requests":0}

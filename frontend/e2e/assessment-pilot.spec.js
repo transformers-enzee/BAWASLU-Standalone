@@ -67,3 +67,22 @@ test('draft reference registry is authorized, read-only and lazy loads bilingual
  await expect(page.getByText('V08-C01 · CORE',{exact:true})).toBeVisible();
  await expect(page.getByText('Legal mappings and approval pending. No executable legal rule.')).toBeVisible();
 });
+
+test('geographic registry loads province list and scoped administrative children', async({page})=>{
+ await page.goto('/login');
+ await page.getByLabel(/email/i).fill(email);
+ await page.getByLabel(/^password$/i).fill(password);
+ await page.getByRole('button',{name:/log in|masuk/i}).click();
+ await page.waitForURL(url=>!url.pathname.startsWith('/login'));
+ await page.goto('/administration/reference-registry');
+ await page.getByRole('button',{name:'Geographic Registry',exact:true}).click();
+ await page.getByRole('textbox',{name:/Search province/i}).fill('Aceh');
+ await page.getByRole('button',{name:/11 — Aceh/}).click();
+ await expect(page.getByText(/11\.01 — Kabupaten Aceh Selatan/)).toBeVisible();
+ await page.getByRole('textbox',{name:/Search Kabupaten/i}).fill('Selatan');
+ await expect(page.getByText(/11\.01 — Kabupaten Aceh Selatan/)).toBeVisible();
+ await page.getByRole('button',{name:/Back to provinces/}).click();
+ await expect(page.getByRole('textbox',{name:/Search province/i})).toBeVisible();
+ await page.getByRole('button',{name:'Candidate Registry',exact:true}).click();
+ await expect(page.getByText('0 populated draft records',{exact:true})).toBeVisible();
+});

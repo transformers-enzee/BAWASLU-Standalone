@@ -5,6 +5,7 @@ from functools import lru_cache
 from .assessment_registry_cache_20261207 import DraftRegistryCache,read_bundled_review
 from .assessment_registry_manifest_20261207 import build_manifest,manifest_identity
 from .assessment_registry_projection_20261207 import detailed_review
+from .assessment_geographic_directory_20261207 import geographic_directory
 
 @lru_cache(maxsize=1)
 def _cache():
@@ -13,7 +14,7 @@ def _cache():
 def reference_review(profile,data):
     if profile.get("status")!="Active" or profile.get("permissions",{}).get("view_intelligence") is not True or profile.get("permissions",{}).get("administration") is not True:
         raise PermissionError("Reference review requires active administration access")
-    if not isinstance(data,dict) or not set(data)<= {"section","violation_id"}:
+    if not isinstance(data,dict) or not set(data)<= {"section","violation_id","province_code"}:
         raise ValueError("Invalid reference review request")
     section=data.get("section","overview")
     code=data.get("violation_id")
@@ -21,6 +22,9 @@ def reference_review(profile,data):
         raise ValueError("Unknown reference section")
     if code is not None and (section!="R03" or not isinstance(code,str)):
         raise ValueError("Invalid reference ID")
+    province_code=data.get("province_code")
+    if province_code is not None and (section!="R02" or not isinstance(province_code,str)):
+        raise ValueError("Invalid province selection")
     cache=_cache()
     snapshot=read_bundled_review(cache);catalog=snapshot["catalog"];regs=catalog["registries"]
     manifest=build_manifest(cache);version,digest=manifest_identity(cache)
@@ -39,10 +43,18 @@ def reference_review(profile,data):
     elif section=="relevance":
         out["records"]=catalog["relevance"]
     elif section=="R01":
-        out["note_en"]="Existing canonical reference foundation; audit pending. No person records are exposed in this review."
-        out["note_id"]="Dasar referensi kanonis tersedia; audit tertunda. Data individu tidak ditampilkan."
+        out["note_en"]="The draft Candidate Registry has no populated reference records. Existing source integration and approval are pending. Individual records are not exposed in this review."
+        out["note_id"]="Registri calon draf belum berisi referensi. Integrasi dan persetujuan sumber tertunda. Data individu tidak ditampilkan."
+        out["readiness"]={"draft_records":len(regs["R01"]["records"]),
+            "source_status":"EXISTING_SOURCE_AUDIT_REQUIRED",
+            "reference_requirements":[
+                {"name_en":"Official election nomination document","name_id":"Dokumen pencalonan resmi","status":"REVIEW_PENDING"},
+                {"name_en":"Election type and year","name_id":"Jenis dan tahun pemilihan","status":"REVIEW_PENDING"},
+                {"name_en":"Official constituency and contest","name_id":"Daerah dan jenis pemilihan resmi","status":"REVIEW_PENDING"},
+                {"name_en":"Source date and amendment history","name_id":"Tanggal sumber dan riwayat perubahan","status":"REVIEW_PENDING"}]}
     elif section=="R02":
         out["inventory"]=snapshot["geographic_inventory"]
+        out["directory"]=geographic_directory(out["inventory"],province_code)
     elif section=="R03":
         if code is None:
             out["records"]=[{k:r[k] for k in ("id","name_id","name_en","status")} for r in regs["R03"]["records"]]

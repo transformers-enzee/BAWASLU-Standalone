@@ -142,6 +142,12 @@ def operational_fields(db, campaign, source):
     event = (db.query(AuditEvent).filter_by(subject_type=GATE1_AUDIT_SUBJECT,
              subject_id=f"{campaign.id}:{source.id}", action=OPERATIONAL_ACTION)
              .order_by(AuditEvent.id.desc()).first())
+    return operational_fields_from_event(event, source)
+
+
+def operational_fields_from_event(event, source):
+    """Shared snapshot validation for single-case and batched consumers."""
+    from .inbox_gate_integrity import source_integrity_digest
     payload = audit_payload(event)
     valid = bool(event and payload.get("source_integrity_digest") == source_integrity_digest(source)
                  and payload.get("qa_audit_only") is False)

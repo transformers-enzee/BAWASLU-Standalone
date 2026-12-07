@@ -661,4 +661,34 @@ class PostgreSQLActivationProof(unittest.TestCase):
             self.assertEqual(db.query(CampaignEvidence).filter_by(campaign_id=national.id).count(),1)
             self.assertEqual(db.query(CampaignEvidence).filter_by(campaign_id=regional.id).count(),2)
 
+    def test_document_fixture_shared_budget(self):
+        from app.assessment_public_document_shared_budget_20261207 import reserve,finish
+        with self.engine.begin() as c:
+            c.exec_driver_sql((ARCH/'PROPOSED-DEV1-DOCUMENT-QA-BUDGET.sql').read_text(encoding='utf-8'))
+            self.assertTrue(c.execute(text("SELECT relrowsecurity FROM pg_class WHERE oid=to_regclass('dev1_document_qa.attempts')")).scalar_one())
+            for role in ('anon','authenticated','service_role'):
+                self.assertFalse(c.execute(text("SELECT has_schema_privilege(:r,'dev1_document_qa','USAGE')"),{'r':role}).scalar_one())
+                for privilege in ('SELECT','INSERT','UPDATE','DELETE'):
+                    self.assertFalse(c.execute(text("SELECT has_table_privilege(:r,'dev1_document_qa.attempts',:p)"),{'r':role,'p':privilege}).scalar_one())
+        gate=Barrier(3)
+        def attempt():
+            gate.wait(timeout=10)
+            try:
+                return reserve(self.engine,request_digest='a'*64,dataset_digest='b'*64,model='gpt-4o-mini',split='validation')
+            except PermissionError:
+                return None
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            futures=[pool.submit(attempt) for _ in range(3)]
+            ids=[f.result(timeout=20) for f in futures]
+        ids=[x for x in ids if x]
+        self.assertEqual(len(ids),2)
+        finish(self.engine,ids[0],status='COMPLETED',input_tokens=300,output_tokens=120,response_digest='c'*64)
+        finish(self.engine,ids[1],status='FAILED_OR_UNCERTAIN')
+        with self.assertRaises(ValueError):
+            finish(self.engine,ids[1],status='FAILED_OR_UNCERTAIN')
+        with self.assertRaises(PermissionError):
+            reserve(self.engine,request_digest='a'*64,dataset_digest='b'*64,model='gpt-4o-mini',split='validation')
+        with self.engine.connect() as c:
+            self.assertEqual(c.execute(text("SELECT count(*) FROM dev1_document_qa.attempts")).scalar_one(),2)
+
 if __name__=='__main__':unittest.main()

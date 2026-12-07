@@ -3,6 +3,8 @@ No user-supplied documents, person data, provider execution, storage or routing.
 """
 from .assessment_public_document_benchmark_20261207 import load_cases,evaluate
 from .assessment_registry_snapshot_20261207 import canonical_json,digest_text
+from .assessment_public_document_model_eval_20261207 import preview
+from .assessment_public_document_comparison_20261207 import compare_prepared
 
 def public_document_demo(profile,data):
     if profile.get("status")!="Active" or profile.get("permissions",{}).get("view_intelligence") is not True or profile.get("permissions",{}).get("administration") is not True:
@@ -11,7 +13,7 @@ def public_document_demo(profile,data):
         raise ValueError("Only bundled synthetic demo options accepted")
     mode=data.get("mode","catalog")
     split=data.get("split","validation")
-    if mode not in ("catalog","reference","example_errors") or split not in ("refine","validation"):
+    if mode not in ("catalog","reference","example_errors","request_preview","compare_prepared") or split not in ("refine","validation"):
         raise ValueError("Invalid demonstration option")
     dataset=load_cases()
     rows=[c for c in dataset["cases"] if c["split"]==split]
@@ -23,8 +25,14 @@ def public_document_demo(profile,data):
         "counts":{s:sum(c["split"]==s for c in dataset["cases"]) for s in ("refine","validation")}}
     if mode=="catalog":
         return out
+    if mode=="request_preview":
+        out["preview"]=preview(split,"gpt-4o-mini")
+        out["shared_accounting_status"]="PROPOSED_NOT_PROVISIONED"
+        out["browser_paid_execution_enabled"]=False
+        return out
     predictions={c["id"]:{"value":c["expected"],"quote":c["quote"]} for c in rows}
-    if mode=="example_errors":
+    reference_predictions={k:dict(v) for k,v in predictions.items()}
+    if mode in ("example_errors","compare_prepared"):
         positives=[c for c in rows if c["expected"] is not None]
         negatives=[c for c in rows if c["expected"] is None]
         if positives:
@@ -34,6 +42,9 @@ def public_document_demo(profile,data):
         if negatives:
             c=negatives[0]
             predictions[c["id"]]={"value":"Illustrative unsupported value","quote":c["text"]}
+    if mode=="compare_prepared":
+        out["comparison"]=compare_prepared(predictions,reference_predictions,split=split)
+        return out
     out["result"]=evaluate(predictions,split=split)
     out["predictions"]=predictions
     return out

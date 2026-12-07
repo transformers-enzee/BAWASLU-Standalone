@@ -102,6 +102,11 @@ test('public document regression demonstration uses prepared answers only', asyn
  await page.getByRole('button',{name:'Run example-error demo'}).click();
  await expect(page.getByText('3/6 correct',{exact:true})).toBeVisible();
  await expect(page.getByText('Actual provider requests: 0 · Live execution disabled',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Preview model request (free)'}).click();
+ await expect(page.getByRole('heading',{name:'Free model request preview'})).toBeVisible();
+ await expect(page.getByText('Shared accounting proposed; not provisioned. Paid browser execution remains disabled.')).toBeVisible();
+ await page.getByRole('button',{name:'Compare prepared examples'}).click();
+ await expect(page.getByText('3/6 → 6/6 correct',{exact:true})).toBeVisible();
  await page.goto('/administration/reference-registry');
  await page.getByRole('button',{name:'Legal & Regulatory Registry',exact:true}).click();
  await expect(page.getByText('PKPU-25-2023',{exact:true})).toBeVisible();

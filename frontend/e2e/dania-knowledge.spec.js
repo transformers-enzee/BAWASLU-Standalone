@@ -347,14 +347,14 @@ test('reviewer sees access controls before assignment database activation withou
  expect(assignmentCalls).toBe(0);
 });
 
-test('authorized reviewer sees blocked approve and can retry then approve',async({page})=>{
+test('authorized reviewer has no manual retry and can approve after processing completes',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
  let recovered=false,approved=false,retries=0,approvals=0;
  await page.route('**/api/dania-knowledge/reviewer/**',route=>{
   const p=new URL(route.request().url()).pathname;
   if(p.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA',scope:'Nationwide'}}});
   if(p.endsWith('/documents'))return route.fulfill({json:{self_approval_ready:true,assignment_schema_ready:true,documents:[{id:'d',version_id:'v',title:'Partial PDF',filename:'partial.pdf',own_upload:true,file_format:'PDF',pages:2,readable_pages:recovered?2:1,classification:'INTERNAL',review_status:approved?'APPROVED':'PENDING_REVIEW',approval_status:approved?'APPROVED':'PENDING APPROVAL',processing_status:recovered?'PROCESSED':'PROCESSING FAILED',can_approve:recovered&&!approved,can_retry_processing:!recovered,approval_blocker:recovered?'':'Complete PDF extraction and indexed content are required.'}]}});
-  if(p.endsWith('/retry-processing')){retries++;recovered=true;return route.fulfill({json:{added_passages:1,blank_pages:[],ocr_pages:[2]}})}
+  if(p.endsWith('/retry-processing')){retries++;return route.fulfill({status:403,json:{detail:'Manual reviewer retry is not expected'}})}
   if(p.endsWith('/approve')){approvals++;approved=true;return route.fulfill({json:{ai_processing_allowed:true}})}
   return route.fulfill({status:404,json:{detail:'Unexpected route'}});
  });
@@ -363,9 +363,13 @@ test('authorized reviewer sees blocked approve and can retry then approve',async
  await expect(approve).toBeVisible();await expect(approve).toBeDisabled();
  await expect(page.getByRole('button',{name:'Reject',exact:true})).toBeEnabled();
  await expect(page.getByRole('button',{name:'Preview original PDF'})).toBeEnabled();
- await page.getByRole('button',{name:'Retry Processing'}).click();
- await expect(approve).toBeEnabled();expect(retries).toBe(1);expect(approvals).toBe(0);
- await expect(page.getByRole('button',{name:'Retry Processing'})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Retry Processing',exact:true})).toHaveCount(0);
+ expect(retries).toBe(0);expect(approvals).toBe(0);
+ // Simulate an externally completed recovery; the reviewer only refreshes status.
+ recovered=true;
+ await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await expect(approve).toBeEnabled();expect(retries).toBe(0);expect(approvals).toBe(0);
+ await expect(page.getByRole('button',{name:'Retry Processing',exact:true})).toHaveCount(0);
  await approve.click();await expect(page.getByText('PROCESSED · APPROVED',{exact:true})).toBeVisible();
  expect(approvals).toBe(1);
  await expect(page.getByRole('button',{name:'Manage access',exact:true})).toBeEnabled();

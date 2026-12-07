@@ -567,17 +567,34 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         assert partial["status"]=="PARTIAL" and {f["group"] for f in partial["findings"]}=={"DOCUMENTS"}
     web_calls.clear();model_calls.clear()
     # Optional suggestion generation cannot bypass release-time authorization.
+    # The original test.pdf was superseded earlier in this scenario. Use the
+    # approved policy's exact version and first establish a positive control.
+    suggestion_question="Summarize document version ID "+policy_version
+    preflight=normal_chat("west",suggestion_question)
+    assert preflight.status_code==200,preflight.text
+    preflight_data=preflight.json()["private_knowledge"]
+    assert {s["version_id"] for s in preflight_data["sources"]}=={policy_version}
+    assert preflight_data["findings"] and preflight_data["follow_up_suggestions"]
+    suggestion_revocations=[]
     def revoke_on_suggestion(system,packet,schema,name,credentials):
         if name=="dania_private_followups":
+            assert packet["findings"]
             with eng.begin() as conn:
-                conn.execute(text("UPDATE public.access_grants SET status='Inactive' WHERE user_id=(SELECT id FROM public.users WHERE email='west@example.invalid')"))
+                changed=conn.execute(text("UPDATE public.access_grants SET status='Inactive' WHERE user_id=(SELECT id FROM public.users WHERE email='west@example.invalid') AND status='Active'"))
+                assert changed.rowcount==1
+            suggestion_revocations.append(name)
         return synthetic_model(system,packet,schema,name,credentials)
     monkeypatch.setattr(orchestrator,"_call",revoke_on_suggestion)
-    denied_suggestions=normal_chat("west","Summarize test.pdf")
-    assert denied_suggestions.status_code==403
-    assert "follow_up_suggestions" not in denied_suggestions.text
-    with eng.begin() as conn:
-        conn.execute(text("UPDATE public.access_grants SET status='Active' WHERE user_id=(SELECT id FROM public.users WHERE email='west@example.invalid')"))
+    try:
+        denied_suggestions=normal_chat("west",suggestion_question)
+        assert suggestion_revocations==["dania_private_followups"]
+        assert denied_suggestions.status_code==403,denied_suggestions.text
+        assert "follow_up_suggestions" not in denied_suggestions.text
+        assert "private_knowledge" not in denied_suggestions.text
+        assert risk_lines[0] not in denied_suggestions.text
+    finally:
+        with eng.begin() as conn:
+            conn.execute(text("UPDATE public.access_grants SET status='Active' WHERE user_id=(SELECT id FROM public.users WHERE email='west@example.invalid')"))
     # Revocation is checked after model reasoning, not only before retrieval.
     def revoke_on_model(system,packet,schema,name,credentials):
         if name=="dania_unified_review":

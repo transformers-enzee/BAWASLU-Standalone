@@ -380,6 +380,9 @@ test('private follow-up suggestions use latest answer, prepare a scoped draft an
  page.once('dialog',d=>d.accept());await suggestion.click();
  await expect(composer).toHaveValue('What does this rule mean in practice?');
  expect(requests.length).toBe(1);
+ await page.locator('button[aria-pressed="true"]').filter({hasText:/Web only/i}).click();
+ await expect(composer).toHaveValue('What does this rule mean in practice?');
+ await expect(page.getByText('Continuing selected private document answer')).toBeVisible();
  await page.getByRole('button',{name:'Clear reference',exact:true}).click();
  await expect(composer).toHaveValue('');
  await suggestion.click();await send.click();

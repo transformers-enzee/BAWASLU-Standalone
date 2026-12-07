@@ -735,7 +735,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
     <h2 className="mb-2 text-xs font-bold uppercase tracking-wide">Source access</h2>
     <div data-testid="dania-source-modes" role="group" aria-label="DANIA AI source mode" className="grid gap-2 sm:grid-cols-3">
      {MODES.map(([value,name,caption])=><button type="button" key={value} disabled={busy}
-      aria-pressed={sourceMode===value} onClick={()=>{if(selectedPrivate&&value!==sourceMode){setQuestion('')}setSourceMode(value);setRefTurn(null);setEditedRefDraft('')}}
+      aria-pressed={sourceMode===value} onClick={()=>{if(value===sourceMode&&selectedPrivate)return;if(selectedPrivate)setQuestion('');setSourceMode(value);setRefTurn(null);setEditedRefDraft('')}}
       className={'rounded-lg border px-2.5 py-2 text-left '+(sourceMode===value?'border-red-800 bg-red-50':'border-slate-200 bg-slate-50')}>
       <strong className="block text-sm">{name}</strong><span className="sr-only">{caption}</span>
      </button>)}

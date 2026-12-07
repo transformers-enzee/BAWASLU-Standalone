@@ -35,17 +35,18 @@ identity, wrongdoing, political opinions or legal applicability. Return the
 required object with exactly one value and quote for each case ID."""
 
 def build_request(split, model):
-    if split not in ("refine","validation") or model not in MODEL_ALLOWLIST:
+    if split not in ("refine","validation","challenge") or model not in MODEL_ALLOWLIST:
         raise ValueError("Only configured fixture splits and supported models allowed")
-    data=load_cases()
+    data=load_cases(split)
     rows=[c for c in data["cases"] if c["split"]==split]
-    if len(rows)!=6:
+    output_limit=2400 if split=="challenge" else OUTPUT_LIMIT
+    if len(rows)!=(12 if split=="challenge" else 6):
         raise ValueError("Unexpected fixture batch size")
     def obj(p):
         return {"type":"object","properties":p,"required":list(p),"additionalProperties":False}
     item=obj({"value":{"type":["string","null"]},"quote":{"type":["string","null"]}})
     schema=obj({"predictions":obj({c["id"]:item for c in rows})})
-    request={"model":model,"temperature":0,"max_tokens":OUTPUT_LIMIT,
+    request={"model":model,"temperature":0,"max_tokens":output_limit,
         "messages":[{"role":"system","content":SYSTEM},
             {"role":"user","content":canonical_json({"cases":[{k:c[k] for k in ("id","field","text")} for c in rows]})}],
         "response_format":{"type":"json_schema","json_schema":{"name":"public_document_fixture_extraction","strict":True,"schema":schema}}}
@@ -54,7 +55,7 @@ def build_request(split, model):
         raise ValueError("Request byte limit exceeded")
     return request,{"split":split,"model":model,"prompt_version":PROMPT_VERSION,
         "dataset_digest":digest_text(canonical_json(data)),"request_digest":digest_text(encoded.decode("utf-8")),
-        "case_count":len(rows),"request_bytes":len(encoded),"output_token_cap":OUTPUT_LIMIT}
+        "case_count":len(rows),"request_bytes":len(encoded),"output_token_cap":output_limit}
 
 def preview(split,model):
     _,meta=build_request(split,model)
@@ -138,6 +139,7 @@ def parse_response(raw,split):
     return packet["predictions"],scored
 
 def run_paid(*,split,model,ledger,confirm=False,sender=None):
+    if split not in ("refine","validation"):raise ValueError("Challenge not enabled for local CLI")
     request,meta=build_request(split,model)
     if confirm is not True:
         raise PermissionError("Explicit paid-fixture confirmation required")

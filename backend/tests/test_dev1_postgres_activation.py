@@ -775,7 +775,12 @@ class PostgreSQLActivationProof(unittest.TestCase):
             with self.assertRaises(PermissionError):action(db,p,args)
             with self.assertRaises(PermissionError):action(db,{**p,"role":"Other"},{"mode":"preview"})
             sender.assert_not_called()
-            with patch.dict(os.environ,{FLAG:"true"}):
+            with patch.dict(os.environ,{FLAG:"true","BAWASLU_DEV1_SYNTHETIC_CHALLENGE_EVAL_ENABLED":"false"}):
+                challenge=action(db,p,{"mode":"preview","split":"challenge"})
+                self.assertFalse(challenge["run_available"])
+                self.assertEqual(challenge["case_count"],12)
+                with self.assertRaises(PermissionError):action(db,p,{"mode":"run","split":"challenge","confirmed":True,"pair_digest":challenge["pair_digest"]})
+                sender.assert_not_called()
                 with self.assertRaises(PermissionError):action(db,p,{**args,"confirmed":False})
                 with self.assertRaises(PermissionError):action(db,p,{**args,"pair_digest":"wrong"})
                 result=action(db,p,args)

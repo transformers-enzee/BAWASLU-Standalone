@@ -19,18 +19,31 @@ GUIDANCE={
 }
 
 def reference_context(split):
-    data=load_cases()
+    data=load_cases(split)
     cases=[c for c in data["cases"] if c["split"]==split]
     if not cases:raise ValueError("Unknown fixture split")
     manifest=reference_match(None)
     rows=[]
+    geography=[]
+    from .assessment_geographic_directory_20261207 import _load
+    provinces,grouped,geo_digest=_load()
     for c in cases:
         if c["field"]=="document_id" and c["expected"] is not None:
             match=reference_match(c["expected"])
             rows.append({"id":c["id"],"document":match["document"],"status":match["status"]})
+        if c["field"]=="administrative_name" and c["expected"] is not None:
+            # Exact match after explicit Kabupaten abbreviation expansion only.
+            # No fuzzy search or inference from publisher or venue.
+            name=c["expected"].strip()
+            if name.startswith("Kab. "):name="Kabupaten "+name[5:]
+            matches=[{"code":code,"name":n,"province_code":parent,"province_name":provinces[parent]}
+                for parent,children in grouped.items() for code,n in children if n.casefold()==name.casefold()]
+            geography.append({"id":c["id"],"status":"UNIQUE_DRAFT_NAME_MATCH" if len(matches)==1 else "NO_UNIQUE_DRAFT_MATCH",
+                "reference":matches[0] if len(matches)==1 else None})
     return {"version":manifest["version"],"digest":manifest["digest"],
         "status":"DRAFT_METADATA_ONLY","used_in_model_prompt":False,
-        "legal_applicability":"NOT_ESTABLISHED","document_examples":rows}
+        "legal_applicability":"NOT_ESTABLISHED","document_examples":rows,
+        "geographic_examples":geography,"geographic_source_digest":geo_digest,"geographic_source_status":"SOURCE_APPROVAL_PENDING"}
 
 def diagnose(split,a,b,*,basis):
     if basis not in ("PREPARED_EXAMPLES","SAVED_MODEL_FIXTURES"):
@@ -58,7 +71,7 @@ def diagnose(split,a,b,*,basis):
         "new_provider_requests":0,"real_world_accuracy_measured":False}
 
 def prepared_diagnostics(split):
-    cases=[c for c in load_cases()["cases"] if c["split"]==split]
+    cases=[c for c in load_cases(split)["cases"] if c["split"]==split]
     a={c["id"]:{"value":c["expected"],"quote":c["quote"]} for c in cases}
     b={k:dict(v) for k,v in a.items()}
     pos=[c for c in cases if c["expected"] is not None]
@@ -76,7 +89,7 @@ def saved_diagnostics(split,result,plan):
         result.get("dataset_digest")!=plan["dataset_digest"] or result.get("version")!=plan["version"] or
         result.get("actual_provider_requests")!=2):
         raise ValueError("Incompatible saved fictional result")
-    cases=[c for c in load_cases()["cases"] if c["split"]==split]
+    cases=[c for c in load_cases(split)["cases"] if c["split"]==split]
     rows=result["comparison"]["cases"]
     if not isinstance(rows,list) or len(rows)!=len(cases):raise ValueError("Incompatible fixture rows")
     a={};b={}

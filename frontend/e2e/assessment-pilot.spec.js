@@ -62,6 +62,11 @@ test('50-post assessment pilot preview reads campaign captures without paid prov
   await assessment.getByRole('button',{name:'Preview error diagnostics (free)',exact:true}).click();
   await expect(assessment.getByTestId('pair-error-diagnostics')).toBeVisible();
   await expect(assessment.getByText('3/6 both correct · 1 both incorrect · 1 shared wrong values',{exact:true})).toBeVisible();
+  await assessment.getByLabel('Fixture split').selectOption('challenge');
+  await assessment.getByRole('button',{name:'Preview two-layer request (free)',exact:true}).click();
+  await expect(assessment.getByText('12 fictional cases · 2 planned requests',{exact:true})).toBeVisible();
+  await expect(assessment.getByText('Output token cap: 4800',{exact:true})).toBeVisible();
+  await expect(assessment.getByText('Paid fixture execution disabled.',{exact:true})).toBeVisible();
   await assessment.getByRole('button',{name:'Close assessment',exact:true}).click();
   await expect(sections.getByRole('button',{name:/Candidate Watchlist|Candidate Tracking/i})).toHaveCount(0);
   await expect(page.getByRole('navigation',{name:'Social Listening workspaces'}).getByRole('link',{name:'Watchlist',exact:true})).toBeVisible();

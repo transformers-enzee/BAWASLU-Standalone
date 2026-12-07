@@ -49,3 +49,31 @@ class PairContract(unittest.TestCase):
         self.assertEqual(d["outcomes"]["BOTH_CORRECT"],6)
         result["comparison"]["cases"][0]["text"]="changed"
         with self.assertRaises(ValueError):saved_diagnostics("validation",result,plan)
+
+    def test_advanced_challenge_preserves_baseline_and_balances_fields(self):
+        from app.assessment_public_document_pair_diagnostics_20261207 import reference_context,prepared_diagnostics
+        baseline=load_cases()
+        self.assertEqual(len(baseline["cases"]),12)
+        self.assertEqual(load_cases("validation"),baseline)
+        self.assertEqual(prepare("validation")[1]["output_token_ceiling"],2400)
+        advanced=load_cases("challenge")
+        self.assertEqual(len(advanced["cases"]),12)
+        self.assertTrue(set(c["id"] for c in baseline["cases"]).isdisjoint(c["id"] for c in advanced["cases"]))
+        a,plan=prepare("challenge")
+        self.assertEqual(plan["case_count"],12)
+        self.assertEqual(plan["output_token_ceiling"],4800)
+        self.assertEqual(a[0]["messages"][1],a[1]["messages"][1])
+        self.assertNotEqual(plan["dataset_digest"],prepare("validation")[1]["dataset_digest"])
+        pred={c["id"]:{"value":c["expected"],"quote":c["quote"]} for c in advanced["cases"]}
+        scored=evaluate(pred,split="challenge")
+        self.assertEqual(scored["summary"]["correct"],12)
+        for field,v in scored["by_field"].items():
+            self.assertEqual(v["count"],4)
+        d=prepared_diagnostics("challenge")
+        self.assertEqual(d["outcomes"]["BOTH_CORRECT"],9)
+        context=reference_context("challenge")
+        self.assertFalse(context["used_in_model_prompt"])
+        self.assertEqual(len(context["document_examples"]),2)
+        self.assertEqual(len(context["geographic_examples"]),2)
+        self.assertEqual(context["geographic_examples"][0]["reference"]["name"],"Kabupaten Aceh Selatan")
+        self.assertEqual(context["geographic_examples"][0]["reference"]["province_code"],"11")

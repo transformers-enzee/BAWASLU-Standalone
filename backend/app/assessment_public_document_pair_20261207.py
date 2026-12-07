@@ -14,6 +14,7 @@ from .assessment_provider_v13 import usage_summary
 from .assessment_public_document_pair_diagnostics_20261207 import prepared_diagnostics,saved_diagnostics,reference_context
 
 FLAG="BAWASLU_DEV1_SYNTHETIC_PAIR_EVAL_ENABLED"
+CHALLENGE_FLAG="BAWASLU_DEV1_SYNTHETIC_CHALLENGE_EVAL_ENABLED"
 KIND="DEV1_SYNTHETIC_DOCUMENT_PAIR_QA"
 LOCK=18382075
 MODEL="gpt-4o-mini"
@@ -90,7 +91,7 @@ def _finish(db,ident,status,result):
     db.commit()
 
 def compare(split,layers):
-    cases=[c for c in load_cases()["cases"] if c["split"]==split]
+    cases=[c for c in load_cases(split)["cases"] if c["split"]==split]
     result=[]
     for c in cases:
         row={"id":c["id"],"field":c["field"],"text":c["text"],"reference":c["expected"],"reference_quote":c["quote"]}
@@ -117,7 +118,7 @@ def action(db,p,data):
     ident=plan["pair_digest"]
     receipt=_read(db,ident)
     budget=_budget(db)
-    enabled=os.getenv(FLAG,"").lower()=="true"
+    enabled=os.getenv(FLAG,"").lower()=="true" and (plan["split"]!="challenge" or os.getenv(CHALLENGE_FLAG,"").lower()=="true")
     key=os.getenv("OPENAI_API_KEY","").strip()
     available=bool(enabled and key and db.get_bind().dialect.name=="postgresql" and
                    receipt["status"]=="NOT_RESERVED" and min(budget.values())>0)

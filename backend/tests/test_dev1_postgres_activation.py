@@ -770,6 +770,8 @@ class PostgreSQLActivationProof(unittest.TestCase):
         with Session(self.engine) as db,patch.dict(os.environ,{FLAG:"false","OPENAI_API_KEY":"mock-only"}),patch("app.assessment_public_document_pair_20261207._send",return_value=fake) as sender:
             plan=action(db,p,{"mode":"preview","split":"validation"})
             self.assertFalse(plan["run_available"])
+            self.assertIn("EXECUTION_DISABLED",plan["execution_blockers"])
+            self.assertNotIn("UTC_DAILY_ALLOWANCE_EXHAUSTED",plan["execution_blockers"])
             self.assertEqual(plan["actual_provider_requests"],0)
             args={"mode":"run","split":"validation","confirmed":True,"pair_digest":plan["pair_digest"]}
             with self.assertRaises(PermissionError):action(db,p,args)
@@ -792,12 +794,25 @@ class PostgreSQLActivationProof(unittest.TestCase):
                 self.assertEqual(receipt["diagnostics"]["outcomes"]["BOTH_CORRECT"],6)
                 self.assertEqual(receipt["diagnostics"]["basis"],"SAVED_MODEL_FIXTURES")
                 self.assertFalse(receipt["run_available"])
+                self.assertIn("EXISTING_RECEIPT",receipt["execution_blockers"])
+                self.assertIn("UTC_DAILY_ALLOWANCE_EXHAUSTED",receipt["execution_blockers"])
                 with self.assertRaises(PermissionError):action(db,p,args)
                 self.assertEqual(sender.call_count,2)
 
     def test_advanced_fictional_phase2_runtime(self):
-        from app.assessment_public_document_pair_20261207 import prepare,compare,_reserve as reserve_pair,_finish as finish_pair
-        from app.assessment_public_document_phase2_run_20261207 import action,FLAG
+        from app.assessment_public_document_pair_20261207 import prepare,compare,_reserve as reserve_pair,_finish as finish_pair,KIND as PAIR_KIND
+        from app.assessment_public_document_phase2_run_20261207 import action,FLAG,KIND as PHASE2_KIND
+        from app.models import AuditEvent
+        # Only these test-owned fictional receipts are cleaned up, on the
+        # explicitly verified disposable loopback CI database in setUpClass.
+        # Preserve the real shared-budget rules within each test.
+        _,owned_plan=prepare("challenge")
+        def cleanup_fixture_receipts():
+            with Session(self.engine) as cleanup:
+                cleanup.query(AuditEvent).filter_by(subject_type=PAIR_KIND,subject_id=owned_plan["pair_digest"]).delete(synchronize_session=False)
+                cleanup.query(AuditEvent).filter_by(subject_type=PHASE2_KIND).delete(synchronize_session=False)
+                cleanup.commit()
+        self.addCleanup(cleanup_fixture_receipts)
         from app.assessment_public_document_benchmark_20261207 import load_cases,evaluate
         p={"role":"National Administrator","geographic_scope":"Nationwide","status":"Active",
             "permissions":{"administration":True,"view_intelligence":True}}
@@ -809,7 +824,9 @@ class PostgreSQLActivationProof(unittest.TestCase):
             return {"choices":[{"finish_reason":"stop","message":{"content":json.dumps({"predictions":{c["id"]:gold[c["id"]] for c in rows}})}}],
                 "usage":{"prompt_tokens":50,"completion_tokens":25}}
         with Session(self.engine) as db,patch.dict(os.environ,{FLAG:"false","OPENAI_API_KEY":"mock-only"}),patch("app.assessment_public_document_phase2_run_20261207._send",side_effect=fake) as sender:
-            self.assertEqual(action(db,p,{"mode":"preview"})["status"],"ADVANCED_PHASE1_REQUIRED")
+            blocked=action(db,p,{"mode":"preview"})
+            self.assertEqual(blocked["status"],"ADVANCED_PHASE1_REQUIRED")
+            self.assertIn("ADVANCED_PHASE1_REQUIRED",blocked["execution_blockers"])
             with self.assertRaises(PermissionError):action(db,p,{"mode":"run","confirmed":True,"execution_digest":"wrong"})
             _,source=prepare("challenge")
             result={**{k:source[k] for k in ("pair_digest","dataset_digest","version")},

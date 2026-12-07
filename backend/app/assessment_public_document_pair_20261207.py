@@ -120,10 +120,16 @@ def action(db,p,data):
     budget=_budget(db)
     enabled=os.getenv(FLAG,"").lower()=="true" and (plan["split"]!="challenge" or os.getenv(CHALLENGE_FLAG,"").lower()=="true")
     key=os.getenv("OPENAI_API_KEY","").strip()
-    available=bool(enabled and key and db.get_bind().dialect.name=="postgresql" and
-                   receipt["status"]=="NOT_RESERVED" and min(budget.values())>0)
+    blockers=[]
+    if not enabled:blockers.append("EXECUTION_DISABLED")
+    if not key:blockers.append("PROVIDER_KEY_NOT_CONFIGURED")
+    if db.get_bind().dialect.name!="postgresql":blockers.append("PROTECTED_ACCOUNTING_REQUIRED")
+    if receipt["status"]!="NOT_RESERVED":blockers.append("EXISTING_RECEIPT")
+    if not budget["pairs_remaining_today"]:blockers.append("UTC_DAILY_ALLOWANCE_EXHAUSTED")
+    if not budget["pairs_remaining_total"]:blockers.append("TOTAL_ALLOWANCE_EXHAUSTED")
+    available=not blockers
     out={**plan,"status":"FIXTURE_PAIR_PREVIEW","actual_provider_requests":0,"run_available":available,
-        "execution_enabled":enabled,"budget":budget,"receipt":receipt,
+        "execution_enabled":enabled,"budget":budget,"receipt":receipt,"execution_blockers":blockers,"budget_day_timezone":"UTC",
         "real_world_accuracy_measured":False,"fixture_validation_is_blinded":False,
         "reference_labels_independently_reviewed":False,"publication_allowed":False}
     out["reference_context"]=reference_context(plan["split"])
@@ -159,5 +165,5 @@ def action(db,p,data):
         db.rollback()
         raise ValueError("Fixture pair receipt uncertain; do not retry.") from None
     return {**out,"status":"FIXTURE_PAIR_EVALUATED","actual_provider_requests":attempted,"run_available":False,
-        "receipt":{"status":"COMPLETED","result":result},"budget":_budget(db),
+        "receipt":{"status":"COMPLETED","result":result},"budget":_budget(db),"execution_blockers":["EXISTING_RECEIPT"],
         "diagnostics":saved_diagnostics(plan["split"],result,plan)}

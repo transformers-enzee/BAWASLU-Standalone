@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {registry} from './useIntel';
 import SyntheticPhase2Evaluation from './SyntheticPhase2Evaluation';
+import FixtureExecutionReadiness from './FixtureExecutionReadiness';
 export default function SyntheticPairEvaluation({isEnglish}){
  const t=(en,id)=>isEnglish?en:id;
  const [split,setSplit]=useState('validation'),[data,setData]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -25,6 +26,7 @@ export default function SyntheticPairEvaluation({isEnglish}){
     <p>{t('Receipt','Tanda terima')}: {receipt?.status}</p>
     <p>{t('New provider requests in this response','Permintaan penyedia baru dalam respons ini')}: {data.actual_provider_requests}</p>
     {!data.execution_enabled&&<p>{t('Paid fixture execution disabled.','Eksekusi contoh berbayar dinonaktifkan.')}</p>}
+    <FixtureExecutionReadiness blockers={data.execution_blockers} isEnglish={isEnglish}/>
     {split==='challenge'&&<p className="text-xs">{t('Advanced challenge: four examples per field; six facts and six abstentions. Separate execution approval required. Baseline receipts are unchanged.','Tantangan lanjutan: empat contoh per bidang; enam fakta dan enam abstensi. Persetujuan eksekusi terpisah diperlukan. Tanda terima dasar tidak berubah.')}</p>}
     {data.run_available&&<button type="button" className="intel-button" disabled={busy} onClick={()=>{if(window.confirm(t('Run exactly two paid requests on the selected fictional documents?','Jalankan tepat dua permintaan berbayar pada dokumen fiktif terpilih?')))call('run')}}>{t('Run two-layer model QA (2 requests)','Jalankan QA model dua lapis (2 permintaan)')}</button>}
     {diagnostics&&<section className="rounded border p-3 space-y-2" data-testid="pair-error-diagnostics">

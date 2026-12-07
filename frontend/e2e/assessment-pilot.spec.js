@@ -69,6 +69,7 @@ test('50-post assessment pilot preview reads campaign captures without paid prov
   await assessment.getByRole('button',{name:'Check Phase 2 execution readiness (free)',exact:true}).click();
   await expect(assessment.getByTestId('actual-fictional-phase2')).toContainText('Complete the actual advanced benchmark first.');
   await expect(assessment.getByTestId('actual-fictional-phase2')).toContainText('Paid Phase 2 execution disabled.');
+  await expect(assessment.getByTestId('actual-fictional-phase2').getByTestId('fixture-execution-readiness')).toContainText('A completed actual advanced Phase 1 receipt is required.');
   await assessment.getByRole('button',{name:'Preview error diagnostics (free)',exact:true}).click();
   await assessment.getByText('Conditional factual follow-up (free)',{exact:true}).click();
   await expect(assessment.getByTestId('fictional-reference-followup')).toContainText('No new model requests.');

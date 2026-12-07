@@ -105,17 +105,25 @@ def action(db,p,data):
         "real_world_accuracy_measured":False,"publication_allowed":False}
     if originals is None:
         if mode=="run":raise PermissionError("Completed advanced fictional benchmark required")
-        return {**out,"status":"ADVANCED_PHASE1_REQUIRED","receipt":None}
+        return {**out,"status":"ADVANCED_PHASE1_REQUIRED","receipt":None,
+            "execution_blockers":["ADVANCED_PHASE1_REQUIRED"]+([] if enabled else ["EXECUTION_DISABLED"])}
     plans=[plan("challenge",originals[l],l) for l in ("layer1","layer2")]
     count=sum(x["planned_requests"] for x in plans)
     ident=digest_text(canonical_json({"version":VERSION,"phase1":source["pair_digest"],
         "plans":[x["plan_digest"] for x in plans]}))
     receipt=_read(db,ident)
     key=os.getenv("OPENAI_API_KEY","").strip()
-    available=bool(enabled and key and count and remaining and db.get_bind().dialect.name=="postgresql" and receipt["status"]=="NOT_RESERVED")
+    blockers=[]
+    if not enabled:blockers.append("EXECUTION_DISABLED")
+    if not key:blockers.append("PROVIDER_KEY_NOT_CONFIGURED")
+    if not count:blockers.append("NO_FOLLOWUP_REQUIRED")
+    if not remaining:blockers.append("TOTAL_ALLOWANCE_EXHAUSTED")
+    if db.get_bind().dialect.name!="postgresql":blockers.append("PROTECTED_ACCOUNTING_REQUIRED")
+    if receipt["status"]!="NOT_RESERVED":blockers.append("EXISTING_RECEIPT")
+    available=not blockers
     out.update({"execution_digest":ident,"planned_requests":count,"output_token_cap":sum(x["output_token_cap"] for x in plans),
         "selected_counts":{x["layer"]:x["selected_count"] for x in plans},"receipt":receipt,
-        "status":"NO_FOLLOWUP_REQUIRED" if not count else "PHASE2_PREVIEW","run_available":available})
+        "status":"NO_FOLLOWUP_REQUIRED" if not count else "PHASE2_PREVIEW","run_available":available,"execution_blockers":blockers})
     if receipt["status"]=="COMPLETED":
         try:
             packet=receipt["result"]
@@ -156,4 +164,5 @@ def action(db,p,data):
         db.rollback()
         raise ValueError("Phase 2 receipt uncertain; do not retry.") from None
     return {**out,"status":"PHASE2_COMPLETED","run_available":False,"batches_remaining":_remaining(db),
-        "actual_provider_requests":attempted,"receipt":{"status":"COMPLETED","result":packet},"comparison":comparison}
+        "actual_provider_requests":attempted,"receipt":{"status":"COMPLETED","result":packet},"comparison":comparison,
+        "execution_blockers":["EXISTING_RECEIPT","TOTAL_ALLOWANCE_EXHAUSTED"]}

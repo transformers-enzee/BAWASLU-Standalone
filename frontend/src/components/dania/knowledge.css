@@ -24,3 +24,5 @@
 @media(max-width:600px){.dania-knowledge .dk-header,.dania-knowledge .dk-card{padding:12px}.dania-knowledge .dk-fields{grid-template-columns:minmax(0,1fr)}}
 
 .dania-knowledge .dk-library-tabs{display:flex;flex-wrap:wrap;gap:8px}.dania-knowledge .dk-library-tabs button[aria-pressed=true]{background:#f5e7ea;border-color:#802536;color:#802536}.dania-knowledge .dk-access{font-size:12px;color:#802536;font-weight:600;overflow-wrap:anywhere}
+
+.dania-knowledge .dk-access-panel{border:1px solid #dfd4d7;border-radius:10px;background:#fcf9fa;padding:16px;min-width:0}.dania-knowledge .dk-assignment-row{background:white;border:1px solid #e8dfe1;border-radius:8px;padding:12px;overflow-wrap:anywhere}.dania-knowledge .dk-stack{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600}.dania-knowledge textarea{width:100%;min-height:72px;border:1px solid #dfd4d7;border-radius:6px;padding:8px;background:white;color:#292929;font-weight:400;resize:vertical}.dania-knowledge textarea:focus-visible{outline:2px solid #bc641e;outline-offset:2px}

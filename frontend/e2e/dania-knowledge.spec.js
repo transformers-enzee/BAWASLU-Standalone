@@ -109,3 +109,75 @@ test('ordinary account cannot open reviewer management',async({page})=>{
  await expect(page.getByRole('alert')).toContainText('Authorized Reviewer');
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
 });
+
+test('reviewer assigns and revokes explicit audiences with confirmation',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
+ const doc={id:'d',version_id:'v1',title:'Approved policy',filename:'policy.pdf',review_status:'APPROVED',approval_status:'APPROVED',processing_status:'PROCESSED',owner_user_id:1};
+ let records=[],writes=[];
+ await page.route('**/api/dania-knowledge/reviewer/**',route=>{
+  const p=new URL(route.request().url()).pathname,m=route.request().method();
+  expect(route.request().headers().authorization).toBe('Bearer normal-dania-test');
+  if(p.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA',scope:'Nationwide'}}});
+  if(p.endsWith('/documents'))return route.fulfill({json:{documents:[doc],assignment_schema_ready:true}});
+  if(p.endsWith('/assignment-audiences'))return route.fulfill({json:{users:[{id:2,name:'Recipient',email:'qa@example.invalid'}],regions:[{code:'32',name:'Jawa Barat'}],districts:[{code:'3201',province_code:'32',name:'Bogor'}],departments:[{id:'dep',name:'Synthetic Legal',code:'SYNTH'}],department_ready:true}});
+  if(p.endsWith('/assignments')&&m==='GET')return route.fulfill({json:{document:{eligible:true,owner_user_id:1},assignments:records}});
+  if(p.endsWith('/assignments')&&m==='POST'){const body=route.request().postDataJSON();writes.push(body);records.push({...body,id:'a'+writes.length,granted_by:1,granted_at:'2026-12-07',grant_reason:body.reason});return route.fulfill({status:201,json:records.at(-1)})}
+  if(p.endsWith('/revoke')){const id=p.split('/').at(-2);const a=records.find(r=>r.id===id);a.revoked_at='2026-12-07';a.revoked_by=1;a.revoke_reason=route.request().postDataJSON().reason;return route.fulfill({json:a})}
+  return route.fulfill({status:404,json:{detail:'Unexpected route'}});
+ });
+ await page.goto('/e2e/dania-reviewer-fixture.html');
+ await page.getByRole('button',{name:'Manage access',exact:true}).click();
+ await expect(page.getByText('No active distribution assignments. Owner access only.')).toBeVisible();
+ await page.getByLabel('Recipient user').selectOption('2');
+ await page.getByLabel('Assignment reason').fill('Individual QA');
+ await page.getByRole('button',{name:'Review assignment'}).click();
+ expect(writes.length).toBe(0);
+ await page.getByRole('button',{name:'Confirm assignment'}).click();
+ await expect(page.getByText('Active assignments (1)')).toBeVisible();
+ expect(writes[0]).toEqual({audience_kind:'USER',recipient_user_id:2,reason:'Individual QA'});
+ await page.getByRole('button',{name:'Revoke access',exact:true}).click();
+ await page.getByLabel('Revocation reason').fill('Remove access QA');
+ await page.getByRole('button',{name:'Confirm revocation'}).click();
+ await expect(page.getByText('Revoked assignment history (1)')).toBeVisible();
+ await page.getByLabel('Audience type').selectOption('REGION');
+ await page.getByLabel('Province',{exact:true}).selectOption('32');
+ await page.getByLabel('Kabupaten/Kota').selectOption('3201');
+ await page.getByLabel('Assignment reason').fill('Regional QA');
+ await page.getByRole('button',{name:'Review assignment'}).click();
+ await page.getByRole('button',{name:'Confirm assignment'}).click();
+ await expect(page.getByText('Active assignments (1)')).toBeVisible();
+ expect(writes[1].region_regency_code).toBe('3201');
+ await page.getByLabel('Audience type').selectOption('DEPARTMENT');
+ await page.getByLabel('Department',{exact:true}).selectOption('dep');
+ await page.getByLabel('Assignment reason').fill('Department QA');
+ await page.getByRole('button',{name:'Review assignment'}).click();
+ await page.getByRole('button',{name:'Confirm assignment'}).click();
+ await expect(page.getByText('Active assignments (2)')).toBeVisible();
+ expect(writes[2].department_id).toBe('dep');
+ await page.getByLabel('Audience type').selectOption('ALL_USERS');
+ await page.getByLabel('Assignment reason').fill('National QA');
+ await expect(page.getByRole('button',{name:'Review assignment'})).toBeDisabled();
+ await page.getByLabel('I confirm institution-wide access for all authorized DANIA users.').check();
+ await page.getByRole('button',{name:'Review assignment'}).click();
+ await page.getByRole('button',{name:'Confirm assignment'}).click();
+ await expect(page.getByText('Active assignments (3)')).toBeVisible();
+ expect(writes[3].confirm_all).toBe(true);
+});
+test('reviewer rejection requires reason and preserves private state',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
+ let rejected=false;
+ await page.route('**/api/dania-knowledge/reviewer/**',route=>{
+  const p=new URL(route.request().url()).pathname;
+  if(p.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA',scope:'Nationwide'}}});
+  if(p.endsWith('/documents'))return route.fulfill({json:{documents:[{id:'d',version_id:'v',title:'Pending policy',review_status:rejected?'REJECTED':'PENDING_REVIEW',approval_status:rejected?'REJECTED':'PENDING APPROVAL',processing_status:'PROCESSED',can_approve:!rejected}],assignment_schema_ready:false}});
+  if(p.endsWith('/reject')){expect(route.request().postDataJSON().reason).toBe('QA correction');rejected=true;return route.fulfill({json:{review_status:'REJECTED',ai_processing_allowed:false}})}
+  return route.fulfill({status:404,json:{detail:'Unexpected route'}});
+ });
+ await page.goto('/e2e/dania-reviewer-fixture.html');
+ await page.getByRole('button',{name:'Reject',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Confirm rejection'})).toBeDisabled();
+ await page.getByLabel('Rejection reason').fill('QA correction');
+ await page.getByRole('button',{name:'Confirm rejection'}).click();
+ await expect(page.getByText('PROCESSED · REJECTED',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Reject',exact:true})).toHaveCount(0);
+});

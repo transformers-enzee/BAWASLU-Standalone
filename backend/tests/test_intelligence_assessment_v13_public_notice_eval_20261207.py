@@ -1,0 +1,34 @@
+import unittest
+import json
+from unittest.mock import patch
+from app.assessment_public_notice_eval_20261207 import official_url,validate_approval,approved_source,build_notice_request,parse_notice,APPROVALS
+from app.assessment_registry_snapshot_20261207 import digest_text
+
+SOURCE="Contoh latihan: Pemungutan suara berlangsung pada 14 Februari 2024. Rujukan PKPU Nomor 25 Tahun 2023."
+URL="https://jdih.kpu.go.id/example"
+ROW={"campaign_id":"1","result_id":"2","source_url":URL,"source_digest":digest_text(SOURCE),"excerpt":SOURCE,
+ "scope":"REVIEWED_INSTITUTIONAL_NOTICE_NO_PERSON_DATA","expected":{"event_date":{"value":"2024-02-14","quote":"14 Februari 2024"},
+ "administrative_location":{"value":None,"quote":None},"regulation_id":{"value":"PKPU-25-2023","quote":"PKPU Nomor 25 Tahun 2023"}}}
+KW={"campaign_id":"1","result_id":"2","url":URL,"source":SOURCE}
+
+class NoticeContractTests(unittest.TestCase):
+    def test_approval_exact_scope_and_excerpt(self):
+        self.assertEqual(validate_approval(ROW,**KW),ROW)
+        for invalid in ("https://facebook.com/KPU","https://jdih.kpu.go.id.evil.test/a","http://jdih.kpu.go.id/a","https://jdih.kpu.go.id@evil.test/a"):
+            self.assertFalse(official_url(invalid))
+        with patch.dict("os.environ",{APPROVALS:json.dumps([ROW])}):
+            self.assertIsNotNone(approved_source(**KW))
+            self.assertIsNone(approved_source(**{**KW,"source":SOURCE+" changed"}))
+            self.assertIsNone(approved_source(**{**KW,"result_id":"3"}))
+        with patch.dict("os.environ",{APPROVALS:json.dumps([ROW,ROW])}):
+            self.assertIsNone(approved_source(**KW))
+    def test_request_and_exact_output(self):
+        req,digest=build_notice_request(ROW)
+        self.assertEqual(json.loads(req["messages"][1]["content"]),{"notice":SOURCE})
+        self.assertEqual(req["max_tokens"],600)
+        self.assertEqual(len(digest),64)
+        raw={"choices":[{"finish_reason":"stop","message":{"content":json.dumps(ROW["expected"])}}]}
+        self.assertTrue(all(r["status"]=="MATCH" for r in parse_notice(raw,ROW)))
+        bad={**ROW["expected"],"event_date":{"value":"2024-02-14","quote":"fabricated"}}
+        raw["choices"][0]["message"]["content"]=json.dumps(bad)
+        with self.assertRaises(ValueError):parse_notice(raw,ROW)

@@ -555,6 +555,9 @@ def campaign_action(db:Session,p,action,data,id=None):
     if action=='campaignCentralAssessmentStart':
         from .project_assessment_dispatch_v13 import start_action
         return start_action(db,p,id or (data or {}).get('campaign_id'),data or {})
+    if action=='campaignPublicNoticeEvaluation':
+        from .assessment_public_notice_eval_20261207 import action as notice_action
+        return notice_action(db,p,id,data or {})
     if action=='campaignCentralAssessmentReadiness':
         from .project_assessment_queue_v13 import project_queue_action
         return project_queue_action(db,p,id or (data or {}).get('campaign_id'),data or {})

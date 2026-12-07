@@ -14,3 +14,15 @@ export function downloadReferenceCsv(rows,section){
  const url=URL.createObjectURL(new Blob([referenceCsv(rows)],{type:'text/csv;charset=utf-8'}));
  const a=document.createElement('a');a.href=url;a.download='BAWASLU-draft-'+section+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+
+export function neutralReviewCsv(pack){
+ if(pack?.status!=='DRAFT_VISIBLE_REGRESSION_ONLY'||!Array.isArray(pack.cases)||pack.cases.length!==12)throw Error('Invalid neutral draft review pack');
+ const columns=['dataset_version','dataset_digest','id','field','text','source_digest','draft_expected','draft_quote','review_status','reviewer_expected','reviewer_quote','reviewer_comment'];
+ const rows=pack.cases.map(c=>({dataset_version:pack.version,dataset_digest:pack.digest,id:c.id,field:c.field,text:c.text,
+   source_digest:c.source_digest,draft_expected:c.expected,draft_quote:c.quote,review_status:c.review_status}));
+ return '\uFEFF'+[columns.map(csvCell).join(','),...rows.map(r=>columns.map(k=>csvCell(r[k])).join(','))].join('\r\n');
+}
+export function downloadNeutralReviewCsv(pack){
+ const url=URL.createObjectURL(new Blob([neutralReviewCsv(pack)],{type:'text/csv;charset=utf-8'}));
+ const a=document.createElement('a');a.href=url;a.download='neutral-notice-draft-review.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}

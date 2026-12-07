@@ -78,6 +78,17 @@ test('50-post assessment pilot preview reads campaign captures without paid prov
   await assessment.getByText('New fictional notice review set (free)',{exact:true}).click();
   await expect(assessment.getByTestId('neutral-notice-review-pack')).toContainText('12 draft examples — independent review pending.');
   await expect(assessment.getByTestId('neutral-notice-review-pack')).toContainText('NR12');
+  await expect(assessment.getByTestId('neutral-notice-scoring-demo')).toContainText('Reference examples: 12/12 · Deliberate errors: 8/12');
+  await expect(assessment.getByTestId('neutral-notice-scoring-demo')).toContainText('No model execution.');
+  const reviewDownloadPromise=page.waitForEvent('download');
+  await assessment.getByRole('button',{name:'Download draft notice review CSV',exact:true}).click();
+  const reviewDownload=await reviewDownloadPromise;
+  expect(reviewDownload.suggestedFilename()).toBe('neutral-notice-draft-review.csv');
+  const {readFile:readReviewCsv}=await import('node:fs/promises');
+  const reviewCsv=await readReviewCsv(await reviewDownload.path(),'utf8');
+  expect(reviewCsv).toContain('"source_digest"');
+  expect(reviewCsv).toContain('"reviewer_expected"');
+  expect(reviewCsv).toContain('"NR12"');
   await assessment.getByText('Conditional factual follow-up (free)',{exact:true}).click();
   await expect(assessment.getByTestId('fictional-reference-followup')).toContainText('No new model requests.');
   await expect(assessment.getByTestId('fictional-reference-followup')).toContainText('ABSTENTION WITH EXPLICIT CLUES CONTEXT REVIEW');

@@ -18,7 +18,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.auth import current_user,verify_password
 from app.access import profile,has
 from app.db import get_db
-from app.models import User,SessionToken
+from app.models import User,SessionToken,AccessGrant
+from app.geography import PROVINCE_BY_CODE,REGENCY_BY_CODE
 from .ingestion import MAX_BYTES,extract_document
 from . import storage,governance,orchestrator,internal,qa_approval,private_processing
 
@@ -419,7 +420,7 @@ def reviewer_documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le
         THEN 'PROCESSING FAILED' ELSE 'PROCESSED' END AS processing_status,
       CASE WHEN v.review_status='APPROVED' AND v.reviewed_by IS NOT NULL THEN 'APPROVED'
            WHEN """+REVIEW_PENDING+""" THEN 'PENDING APPROVAL' ELSE replace(v.review_status,'_',' ') END AS approval_status,
-      (d.uploaded_by=:uid OR v.uploaded_by=:uid) AS own_upload,
+      d.uploaded_by AS owner_user_id,(d.uploaded_by=:uid OR v.uploaded_by=:uid) AS own_upload,
       ("""+REVIEW_PENDING+"""
        AND v.classification<>'RESTRICTED' AND v.readable_pages=v.pages AND EXISTS
          (SELECT 1 FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id)) AS can_approve,
@@ -429,11 +430,11 @@ def reviewer_documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le
         query+=""" UNION ALL SELECT i.id,NULL::varchar AS version_id,i.title,i.filename,i.document_type,i.classification,i.scope,
           ''::varchar,''::varchar,i.issuer,i.document_number,''::varchar,0,0,i.created_at,NULL::integer,NULL::timestamptz,
           NULL::varchar,0::bigint,CASE WHEN i.status='PROCESSING' THEN 'PROCESSING' ELSE 'PROCESSING FAILED' END,
-          'NOT ELIGIBLE',i.uploaded_by=:uid,false,i.failure_reason
+          'NOT ELIGIBLE',i.uploaded_by,i.uploaded_by=:uid,false,i.failure_reason
           FROM public.dania_knowledge_intake i WHERE :review AND :nation AND i.status<>'LINKED'"""
     rows=db.execute(text("SELECT * FROM ("+query+""") queue WHERE (:q='' OR strpos(lower(concat_ws(' ',id,version_id,title,filename,document_type,classification,scope,issuer,document_number,processing_status,approval_status)),lower(:q))>0)
       ORDER BY uploaded_at DESC,id,version_id LIMIT 51 OFFSET :offset"""),dict(args,q=q.strip(),offset=offset)).mappings().all()
-    return private_json({"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50,"intake_tracking_ready":ready,"self_approval_ready":args["self_approval_ready"]})
+    return private_json({"documents":[dict(x) for x in rows[:50]],"has_more":len(rows)>50,"intake_tracking_ready":ready,"self_approval_ready":args["self_approval_ready"],"assignment_schema_ready":args["assignment_schema_ready"]})
 
 def review_row(db,args,vid,lock=False):
     row=db.execute(text("SELECT v.filename,v.content_bytes,v.storage_path,v.file_size_bytes,v.content_sha256,v.file_format,v.classification,v.pages,v.readable_pages,d.title,v.review_status,v.reviewed_by,d.uploaded_by AS owner,v.uploaded_by"+JOIN+
@@ -485,3 +486,147 @@ def reviewer_approve(version_id:str,identity=Depends(reviewer_access),db:Session
         db.rollback();raise
     except SQLAlchemyError:
         db.rollback();raise HTTPException(503,"Approval could not be confirmed")
+
+
+# V2.1 Stage 02: centralized reviewers manage version-specific distribution.
+# Existing normal-session authentication is sufficient; legacy reviewer UI
+# compatibility remains in reviewer_access until the UI transition.
+def assignment_required(args):
+    if not args["assignment_schema_ready"]:
+        raise HTTPException(503,"DANIA assignment database update required")
+
+def assignment_document(db,args,vid,*,lock=False):
+    row=db.execute(text("SELECT d.id,d.uploaded_by AS owner_user_id,v.id AS version_id,v.review_status,("+governance.current(args)+") AS eligible"+JOIN+
+        " WHERE "+REVIEW_VISIBLE+" AND v.id=:vid"+(" FOR UPDATE OF d,v" if lock else "")),dict(args,vid=vid)).mappings().first()
+    if not row:raise HTTPException(404,"Document unavailable for review")
+    return row
+
+def assignment_reason(body):
+    reason=body.get("reason")
+    if not isinstance(reason,str) or not 1<=len(reason.strip())<=1000:
+        raise HTTPException(422,"Assignment reason required (1–1000 characters)")
+    return reason.strip()
+
+def assignment_audience(db,body):
+    kind=body.get("audience_kind")
+    if kind not in ("USER","REGION","ALL_USERS"):
+        raise HTTPException(422,"Select USER, REGION or ALL_USERS; department membership is not configured")
+    recipient=body.get("recipient_user_id")
+    pc=body.get("region_province_code","")
+    rc=body.get("region_regency_code","")
+    if not isinstance(pc,str) or not isinstance(rc,str):
+        raise HTTPException(422,"Use canonical region codes")
+    if kind=="USER":
+        if type(recipient) is not int or recipient<=0 or pc or rc:
+            raise HTTPException(422,"Select exactly one recipient user")
+        account=db.get(User,recipient)
+        if not account or not has(profile(db,account),"view_intelligence"):
+            raise HTTPException(422,"Recipient is not an active authorized officer")
+    elif kind=="REGION":
+        if recipient is not None or pc not in PROVINCE_BY_CODE or (rc and (rc not in REGENCY_BY_CODE or str(REGENCY_BY_CODE[rc].get("province_code"))!=pc)):
+            raise HTTPException(422,"Select a valid province or district within it")
+    elif recipient is not None or pc or rc or body.get("confirm_all") is not True:
+        raise HTTPException(422,"Explicit all-users confirmation required without other audience selectors")
+    return {"kind":kind,"recipient":recipient,"pc":pc,"rc":rc}
+
+def reviewer_refresh(db,user,args):
+    db.expire_all()
+    p=reviewer_grant(db,user)
+    fresh=params(user,p,db)
+    if any(fresh[k]!=args[k] for k in ("uid","nation","pc","rc","province_scope")):
+        raise HTTPException(403,"Reviewer jurisdiction changed")
+    fresh.update(review=True,private_mode=False,qa_auto=False,qa_auto_active=False,system_active=False)
+    return fresh
+
+@router.get("/reviewer/assignment-audiences")
+def assignment_audiences(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    _,args=identity
+    # Directory is visible only to authorized nationwide reviewers. Return
+    # a bounded page of eligible users, never password/session data.
+    rows=db.query(User).join(AccessGrant,AccessGrant.user_id==User.id).filter(AccessGrant.status=="Active")
+    if q.strip():
+        value=q.strip()
+        rows=rows.filter(User.full_name.icontains(value,autoescape=True)|User.email.icontains(value,autoescape=True))
+    accounts=rows.order_by(User.id).offset(offset).limit(51).all()
+    recipients=[]
+    for account in accounts[:50]:
+        p=profile(db,account)
+        if has(p,"view_intelligence"):
+            recipients.append({"id":account.id,"name":p["name"],"email":p["email"],"province_code":p["province_code"],
+              "regency_city_code":p["regency_city_code"],"geographic_scope":p["geographic_scope"]})
+    return private_json({"users":recipients,"has_more":len(accounts)>50,"next_offset":offset+50,
+      "regions":[{"code":code,"name":row.get("name","")} for code,row in PROVINCE_BY_CODE.items()],
+      "districts":[{"code":code,"name":row.get("name",""),"province_code":str(row.get("province_code",""))} for code,row in REGENCY_BY_CODE.items()],
+      "assignment_schema_ready":args["assignment_schema_ready"],"department_ready":False})
+
+@router.get("/reviewer/documents/{version_id}/assignments")
+def reviewer_assignments(version_id:str,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    _,args=identity;assignment_required(args)
+    doc=assignment_document(db,args,version_id)
+    rows=db.execute(text("""SELECT id,version_id,audience_kind,recipient_user_id,region_province_code,region_regency_code,
+      granted_by,grant_reason,granted_at,revoked_at,revoked_by,revoke_reason
+      FROM public.dania_knowledge_assignments WHERE version_id=:vid ORDER BY granted_at DESC,id DESC LIMIT 501"""),{"vid":version_id}).mappings().all()
+    return private_json({"document":dict(doc),"assignments":[dict(r) for r in rows[:500]],"truncated":len(rows)>500})
+
+@router.post("/reviewer/documents/{version_id}/assignments",status_code=201)
+def reviewer_assign(version_id:str,body:dict,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    user,args=identity
+    try:
+        assignment_required(args)
+        doc=assignment_document(db,args,version_id,lock=True)
+        args=reviewer_refresh(db,user,args);assignment_required(args)
+        doc=assignment_document(db,args,version_id)
+        if not doc["eligible"]:raise HTTPException(409,"Only currently applicable, approved, AI-eligible documents may be distributed")
+        reason=assignment_reason(body);audience=assignment_audience(db,body)
+        aid=str(uuid.uuid4())
+        row=db.execute(text("""INSERT INTO public.dania_knowledge_assignments
+          (id,version_id,audience_kind,recipient_user_id,region_province_code,region_regency_code,granted_by,grant_reason)
+          VALUES (:aid,:vid,:kind,:recipient,:pc,:rc,:uid,:reason) ON CONFLICT DO NOTHING
+          RETURNING id,version_id,audience_kind,recipient_user_id,region_province_code,region_regency_code,granted_by,grant_reason,granted_at"""),
+          dict(audience,aid=aid,vid=version_id,uid=user.id,reason=reason)).mappings().first()
+        if not row:raise HTTPException(409,"An active assignment already exists for this audience")
+        governance.audit(db,doc["id"],version_id,user.id,"ACCESS_GRANTED",aid)
+        result=dict(row);db.commit();return JSONResponse(jsonable_encoder(result),status_code=201,headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
+    except HTTPException:
+        db.rollback();raise
+    except SQLAlchemyError:
+        db.rollback();raise HTTPException(503,"Document assignment could not be confirmed")
+
+@router.post("/reviewer/documents/{version_id}/assignments/{assignment_id}/revoke")
+def reviewer_revoke(version_id:str,assignment_id:str,body:dict,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    user,args=identity
+    try:
+        assignment_required(args)
+        doc=assignment_document(db,args,version_id,lock=True)
+        args=reviewer_refresh(db,user,args);assignment_required(args)
+        reason=assignment_reason(body)
+        row=db.execute(text("""UPDATE public.dania_knowledge_assignments SET revoked_at=now(),revoked_by=:uid,revoke_reason=:reason
+          WHERE id=:aid AND version_id=:vid AND revoked_at IS NULL
+          RETURNING id,version_id,revoked_at,revoked_by,revoke_reason"""),
+          {"aid":assignment_id,"vid":version_id,"uid":user.id,"reason":reason}).mappings().first()
+        if not row:raise HTTPException(404,"Active assignment unavailable")
+        governance.audit(db,doc["id"],version_id,user.id,"ACCESS_REVOKED",assignment_id)
+        result=dict(row);db.commit();return private_json(result)
+    except HTTPException:
+        db.rollback();raise
+    except SQLAlchemyError:
+        db.rollback();raise HTTPException(503,"Document revocation could not be confirmed")
+
+@router.post("/reviewer/documents/{version_id}/reject")
+def reviewer_reject(version_id:str,body:dict,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    user,args=identity
+    try:
+        doc=assignment_document(db,args,version_id,lock=True)
+        args=reviewer_refresh(db,user,args)
+        reason=assignment_reason(body)
+        if doc["review_status"]!="PENDING_REVIEW":raise HTTPException(409,"Only pending documents can be rejected")
+        # Rejecting (including restricted uploads) does not confer AI consent.
+        db.execute(text("""UPDATE public.dania_knowledge_versions SET review_status='REJECTED',
+          ai_processing_allowed=false,reviewed_by=:uid,reviewed_at=now(),review_note=:reason
+          WHERE id=:vid"""),{"uid":user.id,"vid":version_id,"reason":reason})
+        governance.audit(db,doc["id"],version_id,user.id,"REJECT",reason)
+        db.commit();return private_json({"version_id":version_id,"review_status":"REJECTED","ai_processing_allowed":False})
+    except HTTPException:
+        db.rollback();raise
+    except SQLAlchemyError:
+        db.rollback();raise HTTPException(503,"Document rejection could not be confirmed")

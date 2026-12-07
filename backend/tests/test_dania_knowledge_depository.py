@@ -759,6 +759,58 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert not visible_to("viewer",restricted["version_id"])
     revoke(restricted_grant)
 
+    # V2.1 Stage 02: exercise real reviewer APIs, not direct grant writes.
+    reviewer_auth=auth("westreview")
+    assignment_url=base+"/reviewer/documents/"+vid+"/assignments"
+    payload={"audience_kind":"USER","recipient_user_id":recipient,"reason":"Synthetic assignment API QA"}
+    assert client.get(base+"/reviewer/assignment-audiences",headers=auth("westreader")).status_code==403
+    directory=client.get(base+"/reviewer/assignment-audiences",headers=reviewer_auth,params={"q":"east@example.invalid"})
+    assert directory.status_code==200,directory.text
+    assert directory.json()["users"][0]["id"]==recipient
+    assert directory.json()["department_ready"] is False
+    assert client.get(assignment_url,headers=auth("west")).status_code==403
+    assert client.post(assignment_url,headers=auth("west"),json=payload).status_code==403
+    assert client.post(assignment_url,headers=reviewer_auth,json={**payload,"reason":""}).status_code==422
+    assert client.post(assignment_url,headers=reviewer_auth,json={**payload,"recipient_user_id":99999999}).status_code==422
+    assert client.post(assignment_url,headers=reviewer_auth,json={"audience_kind":"REGION","region_province_code":"invalid","reason":"Synthetic"}).status_code==422
+    assert client.post(assignment_url,headers=reviewer_auth,json={"audience_kind":"ALL_USERS","reason":"Synthetic"}).status_code==422
+    assert client.post(assignment_url,headers=reviewer_auth,json={"audience_kind":"DEPARTMENT","reason":"Synthetic"}).status_code==422
+    for denied_version in (linked["version_id"],restricted["version_id"]):
+        assert client.post(base+"/reviewer/documents/"+denied_version+"/assignments",headers=reviewer_auth,json=payload).status_code==409
+    assert not visible_to("east")
+    created=client.post(assignment_url,headers=reviewer_auth,json=payload)
+    assert created.status_code==201,created.text
+    aid=created.json()["id"]
+    assert visible_to("east") and downloadable("east")==200 and not visible_to("westreader")
+    assert client.post(assignment_url,headers=reviewer_auth,json=payload).status_code==409
+    assert client.get(assignment_url,headers=reviewer_auth).status_code==200
+    assert client.post(assignment_url+"/"+aid+"/revoke",headers=auth("east"),json={"reason":"Synthetic"}).status_code==403
+    assert client.post(assignment_url+"/"+aid+"/revoke",headers=reviewer_auth,json={"reason":"Synthetic revoke"}).status_code==200
+    assert not visible_to("east") and downloadable("east")==404 and ask("east","summarize",version_ids=[vid]).status_code==403
+    history=client.get(assignment_url,headers=reviewer_auth).json()["assignments"]
+    assert any(r["id"]==aid and r["revoked_by"]==actor and r["revoke_reason"]=="Synthetic revoke" for r in history)
+    regional_api=client.post(assignment_url,headers=reviewer_auth,json={"audience_kind":"REGION","region_province_code":"32","reason":"Synthetic province"})
+    assert regional_api.status_code==201,regional_api.text
+    assert visible_to("westreader") and not visible_to("east")
+    all_api=client.post(assignment_url,headers=reviewer_auth,json={"audience_kind":"ALL_USERS","confirm_all":True,"reason":"Synthetic national"})
+    assert all_api.status_code==201,all_api.text
+    assert visible_to("east") and visible_to("viewer")
+    for grant_record in (all_api,regional_api):
+        assert client.post(assignment_url+"/"+grant_record.json()["id"]+"/revoke",headers=reviewer_auth,json={"reason":"Synthetic revoke"}).status_code==200
+    assert visible_to("west") and not visible_to("east") and not visible_to("westreader") and not visible_to("viewer")
+    with eng.connect() as conn:
+        actions=conn.execute(text("SELECT action FROM public.dania_knowledge_audit_events WHERE version_id=:vid AND note=:aid"),{"vid":vid,"aid":aid}).scalars().all()
+        assert set(actions)=={"ACCESS_GRANTED","ACCESS_REVOKED"}
+    reject_url=base+"/reviewer/documents/"+linked["version_id"]+"/reject"
+    assert client.post(reject_url,headers=auth("west"),json={"reason":"Synthetic rejection"}).status_code==403
+    assert client.post(reject_url,headers=reviewer_auth,json={"reason":""}).status_code==422
+    rejected=client.post(reject_url,headers=reviewer_auth,json={"reason":"Synthetic rejection"})
+    assert rejected.status_code==200,rejected.text
+    assert rejected.json()["review_status"]=="REJECTED" and not rejected.json()["ai_processing_allowed"]
+    assert visible_to("west",linked["version_id"]) and not visible_to("viewer",linked["version_id"])
+    assert client.post(reject_url,headers=reviewer_auth,json={"reason":"Synthetic"}).status_code==409
+    assert client.post(base+"/reviewer/documents/"+vid+"/reject",headers=reviewer_auth,json={"reason":"Synthetic"}).status_code==409
+
 def test_private_local_embeddings_are_deterministic_and_nonzero():
     v=private_processing.embedding("verification period 37 hours")
     assert len(v)==128 and any(v) and v==private_processing.embedding("verification period 37 hours")

@@ -93,6 +93,17 @@ test('50-post assessment pilot preview reads campaign captures without paid prov
   expect(reviewCsv).toContain('"source_digest"');
   expect(reviewCsv).toContain('"reviewer_expected"');
   expect(reviewCsv).toContain('"NR12"');
+  const independentDownloadPromise=page.waitForEvent('download');
+  await assessment.getByRole('button',{name:'Download independent first-pass worksheet',exact:true}).click();
+  const independentDownload=await independentDownloadPromise;
+  expect(independentDownload.suggestedFilename()).toBe('neutral-notice-independent-first-pass.csv');
+  const independentCsv=await readReviewCsv(await independentDownload.path(),'utf8');
+  expect(independentCsv).toContain('"reviewer_decision"');
+  expect(independentCsv).toContain('"source_digest"');
+  expect(independentCsv).not.toContain('"draft_expected"');
+  expect(independentCsv).not.toContain('"draft_quote"');
+  expect(independentCsv).not.toContain('"2025-01-08"');
+  expect(independentCsv).not.toContain('Publication versus activity');
   await assessment.getByText('Conditional factual follow-up (free)',{exact:true}).click();
   await expect(assessment.getByTestId('fictional-reference-followup')).toContainText('No new model requests.');
   await expect(assessment.getByTestId('fictional-reference-followup')).toContainText('ABSTENTION WITH EXPLICIT CLUES CONTEXT REVIEW');

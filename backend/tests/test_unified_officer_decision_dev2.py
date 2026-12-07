@@ -235,7 +235,7 @@ class PublicationGateEligibilityTests(unittest.TestCase):
         latest=SimpleNamespace(id=123,changes_json=json.dumps({"decision":{"election_relevance":"RELEVANT","violation_assessment":"POTENTIAL_VIOLATION"}}))
         with patch("app.inbox_human_decisions._authorize",return_value=({},campaign,source)) as auth, \
              patch("app.inbox_human_decisions._decision_events") as events, \
-             patch("app.inbox_publication_gate.officer_decision_is_current",return_value=True):
+             patch("app.inbox_publication_gate.officer_decision_is_current",return_value=True), patch("app.inbox_publication_gate.resolve_operational_completeness",return_value={"resolved":False,"complete":False}):
             events.return_value.first.return_value=latest
             db=Mock()
             result=routing_eligibility(21,7,user=object(),db=db)
@@ -245,6 +245,47 @@ class PublicationGateEligibilityTests(unittest.TestCase):
             self.assertFalse(result["eligibility"]["electoral_operations"])
             self.assertFalse(result["operational_completeness_resolved"])
             db.commit.assert_not_called()
+
+
+class OperationalCompletenessTests(unittest.TestCase):
+    def test_required_fields_and_explicit_role(self):
+        from app.inbox_publication_gate import operational_completeness
+        fields={
+            "incident_jurisdiction":{"effective":'{"country":"Indonesia","province":"Jawa Barat"}'},
+            "candidate_names":{"effective":'[{"name":"Example","role":"Candidate"}]'},
+        }
+        self.assertTrue(operational_completeness(fields)["complete"])
+        for bad in ('{}','{"country":"Indonesia"}','{"country":"Indonesia","province":"Unknown"}','invalid'):
+            self.assertFalse(operational_completeness({**fields,"incident_jurisdiction":{"effective":bad}})["complete"])
+        for bad in ('[]','["Example"]','[{"name":"Example"}]','[{"name":"Example","role":" "}]'):
+            self.assertFalse(operational_completeness({**fields,"candidate_names":{"effective":bad}})["complete"])
+        self.assertFalse(operational_completeness({**fields,"candidate_names":{"effective":fields["candidate_names"]["effective"],"mode":"UNAVAILABLE"}})["complete"])
+        self.assertTrue(operational_completeness({**fields,"candidate_names":{"effective":"[]"},"organizations":{"effective":[{"label":"Example organization","type":"Observer"}]}})["complete"])
+
+    def test_operational_storage_gap_fails_closed_without_query(self):
+        from app.inbox_publication_gate import resolve_operational_completeness
+        from unittest.mock import Mock
+        db=Mock()
+        with patch("app.inbox_gate_real_qa_v1867.is_qa_campaign",return_value=False):
+            result=resolve_operational_completeness(db,object(),object())
+        self.assertFalse(result["resolved"])
+        self.assertFalse(result["complete"])
+        db.query.assert_not_called()
+
+    def test_qa_resolver_uses_persisted_fields_and_isolates_routing(self):
+        from app.inbox_publication_gate import resolve_operational_completeness, evaluate_eligibility
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        campaign,source=SimpleNamespace(id=9),SimpleNamespace(id=7)
+        fields={"incident_jurisdiction":{"effective":{"country":"Indonesia","province":"Jawa Barat"}},"political_parties":{"effective":[{"name":"Example","type":"Party"}]}}
+        with patch("app.inbox_gate_real_qa_v1867.is_qa_campaign",return_value=True), patch("app.inbox_human_corrections._latest_assessment",return_value=object()), patch("app.inbox_human_full_review_v1868.full_projection",return_value={"fields":fields}) as projection:
+            complete=resolve_operational_completeness(Mock(),campaign,source)
+            self.assertTrue(complete["complete"])
+            projection.return_value={"fields":fields,"history_truncated":True}
+            self.assertFalse(resolve_operational_completeness(Mock(),campaign,source)["complete"])
+        result=evaluate_eligibility(9,7,{"election_relevance":"RELEVANT","violation_assessment":"POTENTIAL_VIOLATION"},current=True,operational_complete=complete["complete"])
+        self.assertTrue(result["eligibility"]["electoral_operations"])
+        self.assertFalse(any(result["operational_eligibility"].values()))
 
 
 if __name__ == "__main__":

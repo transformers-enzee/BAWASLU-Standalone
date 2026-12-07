@@ -1,0 +1,155 @@
+"""Offline contextual and transition contract for the draft 20261207 methodology.
+No provider, network, DB writes, routing, personal profiling or live execution.
+Only source-reported public events and administrative geography are supported.
+"""
+import copy
+from .assessment_phase1_contract_20261207 import (
+    phase1_schema, validate_phase1, _object, _keys, _answer,
+)
+from .assessment_methodology_20261207 import ER, BR, VIOLATIONS
+from .incident_context_v13 import clean_context, LOCATION_ROLES, ACTIVITY_TYPES
+from .assessment_registry_cache_20261207 import read_bundled_review
+from .assessment_registry_projection_20261207 import detailed_review
+
+CONTEXT_CONTRACT="PHASE1_CONTEXT_20261207_DRAFT_1"
+CLUE_TYPES=("RELEVANCE","GEOGRAPHY","ELECTION_PERIOD","EVIDENCE_VERIFICATION")
+CLUE_REGISTRIES={"RELEVANCE":("R06",),"GEOGRAPHY":("R02",),
+                 "ELECTION_PERIOD":("R06",),"EVIDENCE_VERIFICATION":("R04","R06")}
+MAX_CLUES=8
+
+def contextual_schema():
+    s={"type":"string"}
+    nullable={"type":["string","null"]}
+    def array(item):
+        return {"type":"array","items":item}
+    quote_value=_object({"value":s,"quote":s})
+    location=_object({"mention":s,"quote":s,"role":{"type":"string","enum":sorted(LOCATION_ROLES)},"province":s})
+    activity=_object({"mention":s,"quote":s,"activity_type":{"type":"string","enum":sorted(ACTIVITY_TYPES)},"activity_quote":s})
+    clue=_object({"kind":{"type":"string","enum":list(CLUE_TYPES)},"quote":s,"question":s})
+    return _object({"contract":{"type":"string","enum":[CONTEXT_CONTRACT]},
+        "assessment":phase1_schema(),
+        "context":_object({"locations":array(location),"activities":array(activity),
+            "incident_date":{"anyOf":[quote_value,{"type":"null"}]},
+            "event_anchor":{"anyOf":[quote_value,{"type":"null"}]},
+            "summary_en":s,"summary_id":s,
+            "clues":array(clue)})})
+
+def _text(value,max_length=1200):
+    if not isinstance(value,str) or not value.strip() or len(value)>max_length:
+        raise ValueError("Missing or excessive text")
+    return value
+
+def _quote(value,source):
+    if _text(value) not in source:
+        raise ValueError("Exact original source excerpt required")
+    return value
+
+def _validate_context(raw,source):
+    _keys(raw,("locations","activities","incident_date","event_anchor","summary_en","summary_id","clues"))
+    for key,fields in (("locations",("mention","quote","role","province")),
+                       ("activities",("mention","quote","activity_type","activity_quote"))):
+        rows=raw[key]
+        if not isinstance(rows,list) or len(rows)>20:
+            raise ValueError("Context list exceeds bounded contract")
+        for row in rows:
+            _keys(row,fields)
+            _quote(row["quote"],source)
+            for f in fields:
+                if f=="province" and row[f]=="":
+                    continue
+                _text(row[f])
+    for key in ("incident_date","event_anchor"):
+        row=raw[key]
+        if row is not None:
+            _keys(row,("value","quote"))
+            _quote(row["quote"],source)
+            _text(row["value"])
+    cleaned=clean_context(raw,source)
+    if cleaned["rejected"]:
+        raise ValueError("Unsupported contextual proposal")
+    clues=raw["clues"]
+    if not isinstance(clues,list) or len(clues)>MAX_CLUES:
+        raise ValueError("Too many retrieval clues")
+    seen=set()
+    for c in clues:
+        _keys(c,("kind","quote","question"))
+        if not isinstance(c["kind"],str) or c["kind"] not in CLUE_TYPES:
+            raise ValueError("Unknown retrieval clue kind")
+        _quote(c["quote"],source)
+        _text(c["question"],400)
+        key=(c["kind"],c["quote"],c["question"])
+        if key in seen:
+            raise ValueError("Duplicate retrieval clue")
+        seen.add(key)
+    # Source-quoted administrative matches are proposals, not verified facts.
+    # Publisher and mention-only geography cannot establish incident location.
+    options=[r for r in cleaned["locations"] if r["role"]=="INCIDENT"]
+    keys={(o["province_code"],o["regency_city_code"]) for r in options for o in r["options"]}
+    resolved=None
+    if options and all(r["options"] for r in options):
+        provinces={p for p,_ in keys}
+        if len(provinces)==1:
+            regencies={r for _,r in keys if r is not None}
+            resolved={"province_code":next(iter(provinces)),
+                      "regency_city_code":next(iter(regencies)) if len(regencies)==1 and all(len(r["options"])==1 for r in options) else None,
+                      "status":"SOURCE_REPORTED_REFERENCE_MATCH_UNVERIFIED"}
+    return {"locations":cleaned["locations"],"activities":cleaned["activities"],
+            "incident_date":cleaned["incident_date"],"event_anchor":cleaned["event_anchor"],
+            "incident_geography":resolved,
+            "summary_en":_text(raw["summary_en"],800),"summary_id":_text(raw["summary_id"],800),
+            "clues":copy.deepcopy(clues)}
+
+def prepare_phase2(result,cache):
+    """Generate a bounded review plan, never execute it or grant permission."""
+    if result.get("active") is not False or result.get("status")!="DRAFT_OFFLINE_ONLY":
+        raise ValueError("Offline assessment required")
+    assessment=result["assessment"]; context=result["context"]
+    relevant=assessment["relevance"]["relevance"]
+    possible=assessment["possible_types"]
+    needs=assessment["context_review_types"]
+    conflict=assessment["scope_consistency_required"]
+    clues=context["clues"]
+    kinds={c["kind"] for c in clues}
+    scope_clue="RELEVANCE" in kinds
+    if conflict or (relevant=="IRRELEVANT" and needs):
+        # Do not silently discard a contradictory indication. No detailed
+        # legal evaluation until the scope question is resolved.
+        return {"status":"SCOPE_CONSISTENCY_REQUIRED","active":False,
+                "triggers":["P201"],"lookup_registries":[],"targeted_types":[],
+                "phase2_ai_candidate":False,"execution_allowed":False,
+                "unresolved_types":list(possible)+list(needs)}
+    eligible=relevant=="RELEVANT" or (relevant=="UNDETERMINED" and (scope_clue or bool(possible)))
+    triggers=[];registries=set();selected=[]
+    if eligible:
+        if (relevant=="UNDETERMINED" or assessment["relevance"]["pending"]) and scope_clue:
+            triggers.append("P201");registries.update(CLUE_REGISTRIES["RELEVANCE"])
+        if "GEOGRAPHY" in kinds and (not context["incident_geography"] or not context["incident_geography"]["regency_city_code"]):
+            triggers.append("P202");registries.add("R02")
+        if "ELECTION_PERIOD" in kinds:
+            if "P202" not in triggers:triggers.append("P202")
+            registries.add("R06")
+        selected=list(possible)
+        # NEEDS_CONTEXT types remain unresolved; no blanket promotion to detailed assessment.
+        if selected:
+            triggers.append("P203");registries.add("R03")
+        if "EVIDENCE_VERIFICATION" in kinds:
+            triggers.append("P204");registries.update(CLUE_REGISTRIES["EVIDENCE_VERIFICATION"])
+    refs=detailed_review(read_bundled_review(cache),selected) if selected else None
+    return {"status":"TARGETED_REVIEW_PLANNED" if triggers else "NO_TARGETED_REVIEW_PLANNED",
+            "active":False,"triggers":triggers,"lookup_registries":sorted(registries),
+            "targeted_types":selected,"unresolved_types":list(needs),
+            "draft_violation_references":refs,
+            "phase2_ai_candidate":bool(selected or "P201" in triggers or "P204" in triggers),
+            "execution_allowed":False}
+
+def validate_contextual_phase1(raw,source,cache):
+    _keys(raw,("contract","assessment","context"))
+    if raw["contract"]!=CONTEXT_CONTRACT:
+        raise ValueError("Wrong contextual contract")
+    a=validate_phase1(raw["assessment"],source)
+    c=_validate_context(raw["context"],source)
+    result={"status":"DRAFT_OFFLINE_ONLY","active":False,"assessment":a,"context":c,
+            "registry_version":cache.identity[0],"registry_digest":cache.identity[1],
+            "publication_allowed":False}
+    result["phase2_plan"]=prepare_phase2(result,cache)
+    return result

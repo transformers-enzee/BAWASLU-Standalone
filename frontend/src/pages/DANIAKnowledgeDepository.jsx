@@ -1,6 +1,7 @@
 import {useEffect,useState,useRef} from 'react';
 import {BookOpen,Upload,Search,Download,ShieldCheck,FileText,RefreshCw} from 'lucide-react';
 import '../components/dania/knowledge.css';
+import DANIAReviewer from './DANIAReviewer.jsx';
 
 const BASE='/api/dania-knowledge';
 const token=()=>window.localStorage.getItem('bawaslu_access_token')||'';
@@ -17,13 +18,15 @@ export default function DANIAKnowledgeDepository({active=true}){
  const [form,setForm]=useState(initial),[file,setFile]=useState(null);
  const [showUpload,setShowUpload]=useState(false),[reviewTarget,setReviewTarget]=useState(null);
  const [audit,setAudit]=useState(null);
+ const [libraryView,setLibraryView]=useState('all'),[reviewAuthorized,setReviewAuthorized]=useState(false),[manage,setManage]=useState(false);
+ const viewRef=useRef('all');
  const [reviewForm,setReviewForm]=useState({note:''});
  const seq=useRef(0),fileInput=useRef(null),alive=useRef(true),lastSearch=useRef({q:'',offset:0}),isActive=useRef(active);
  isActive.current=active;
- async function load(q='',start=0){
+ async function load(q='',start=0,view=viewRef.current){
   const ticket=++seq.current;setLoading(true);setError('');
   try{
-   const data=await (await request('/documents?'+new URLSearchParams({q,offset:String(start)}))).json();
+   const data=await (await request('/documents?'+new URLSearchParams({q,offset:String(start),view}))).json();
    if(!alive.current||!isActive.current||ticket!==seq.current)return;
    if(!Array.isArray(data.documents))throw Error('Invalid document list');
    setDocs(data.documents);setPermissions(data);setHasMore(data.has_more===true);setSearched(q);setOffset(start);lastSearch.current={q,offset:start};
@@ -32,7 +35,22 @@ export default function DANIAKnowledgeDepository({active=true}){
  }
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;seq.current++}},[]);
  // Revalidate current access each time the officer opens the embedded panel.
- useEffect(()=>{if(active)load(lastSearch.current.q,lastSearch.current.offset);else{seq.current++;setLoading(true);setPermissions(null);setDocs([]);setHasMore(false);setReviewTarget(null);setAudit(null);}},[active]);
+ useEffect(()=>{if(active)load(lastSearch.current.q,lastSearch.current.offset);else{seq.current++;setLoading(true);setPermissions(null);setDocs([]);setHasMore(false);setReviewTarget(null);setAudit(null);setManage(false);}},[active]);
+ useEffect(()=>{
+  if(!active){setReviewAuthorized(false);return}
+  let current=true;let generation=0;
+  async function check(){
+   const captured=token(),g=++generation;
+   if(!captured){setReviewAuthorized(false);setManage(false);return}
+   try{const result=await(await request('/reviewer/access')).json();if(current&&g===generation&&captured===token())setReviewAuthorized(result.authorized===true)}
+   catch{if(current&&g===generation){setReviewAuthorized(false);setManage(false)}}
+  }
+  const changed=event=>{if(event.key==='bawaslu_access_token'||event.key===null){setReviewAuthorized(false);setManage(false);setDocs([]);setAudit(null);check();load('',0)}};
+  check();window.addEventListener('focus',check);window.addEventListener('storage',changed);
+  return()=>{current=false;generation++;window.removeEventListener('focus',check);window.removeEventListener('storage',changed)};
+ },[active]);
+ function changeView(view){viewRef.current=view;setLibraryView(view);setAudit(null);load(query,0,view)}
+ function closeManagement(){setManage(false);load(searched,offset)}
  // Refresh the authoritative owner-scoped records after a separate reviewer tab commits approval.
  useEffect(()=>{if(!active)return;const refresh=()=>{if(alive.current&&isActive.current&&!document.hidden)load(lastSearch.current.q,lastSearch.current.offset)};const changed=event=>{if(event.key==="dania-knowledge-review-changed")refresh()};window.addEventListener("focus",refresh);window.addEventListener("storage",changed);document.addEventListener("visibilitychange",refresh);return()=>{window.removeEventListener("focus",refresh);window.removeEventListener("storage",changed);document.removeEventListener("visibilitychange",refresh)}},[active]);
  function field(name,value){setForm(f=>({...f,[name]:value}));}
@@ -79,13 +97,15 @@ export default function DANIAKnowledgeDepository({active=true}){
    const url=URL.createObjectURL(await res.blob());const a=document.createElement('a');a.href=url;a.download=doc.filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }catch(e){if(alive.current)setError(e.message);}finally{if(alive.current)setBusy(false);}
  }
+ if(manage&&active&&reviewAuthorized)return <DANIAReviewer onClose={closeManagement}/>;
  return <section aria-label="BAWASLU Knowledge Depository" data-i18n-exempt="true" className="dania-knowledge max-w-6xl mx-auto space-y-4">
   <header className="dk-header"><div className="flex items-start gap-3"><BookOpen size={28} className="shrink-0"/><div><h1>BAWASLU Knowledge Depository</h1><p>Institutional documents · Built into DANIA AI</p></div></div>
    <div className="flex flex-wrap gap-2 items-center">
+    {reviewAuthorized&&<button type="button" className="dk-button" onClick={()=>setManage(true)}><ShieldCheck size={16}/> Manage documents</button>}
     {permissions?.can_upload&&<button type="button" className="dk-button dk-primary" disabled={busy||loading} onClick={()=>{setForm(initial);setFile(null);if(fileInput.current)fileInput.current.value="";setShowUpload(v=>!v)}} aria-expanded={showUpload}><Upload size={17}/> Upload document</button>}
    </div>
   </header>
-  <div className="dk-note"><ShieldCheck size={19} className="shrink-0"/><div><strong>D3.2 — Secure document intake</strong><p>{permissions?.reviewer_workflow?'Your uploads are private, validated and indexed automatically. A separate authorized reviewer must approve eligible documents before General Assistant can retrieve them.':permissions?.system_auto_approval?'Your own eligible documents are automatically validated, embedded, indexed and approved. No human approval is required.':permissions?.private_mode&&!permissions?.qa_auto_requested?'Your files are private. Automatic processing is unavailable; stored documents remain accessible, but new AI authorization is blocked.':permissions?.qa_auto_requested&&!permissions?.qa_auto_approval?'Automatic approval is unavailable. Your existing private documents, search and uploads remain available. New uploads are saved and indexed but AI retrieval is not authorized until the system approval policy is ready.':permissions?.qa_auto_approval?'Synthetic QA only: exact pre-approved test files are automatically validated and approved. Only your own authorized documents are accessible; restricted or unlisted files are blocked. Existing pending documents are preserved and are not automatically promoted.':'Original files are kept in the authorized private DANIA backend and indexed in the database. New uploads remain pending review and cannot be used by any AI assistant. An independent authorized reviewer approves applicable versions with one click; AI processing is automatically authorized for eligible documents. Restricted files are never processed by AI.'}</p></div></div>
+  <div className="dk-note"><ShieldCheck size={19} className="shrink-0"/><div><strong>D3.2 — Secure document intake</strong><p>{permissions?.reviewer_workflow?'Uploads remain private by default. An authorized reviewer must approve eligible documents for AI retrieval; approval does not distribute them.':permissions?.system_auto_approval?'Your own eligible documents are automatically validated, embedded, indexed and approved. No human approval is required.':permissions?.private_mode&&!permissions?.qa_auto_requested?'Your files are private. Automatic processing is unavailable; stored documents remain accessible, but new AI authorization is blocked.':permissions?.qa_auto_requested&&!permissions?.qa_auto_approval?'Automatic approval is unavailable. Your existing private documents, search and uploads remain available. New uploads are saved and indexed but AI retrieval is not authorized until the system approval policy is ready.':permissions?.qa_auto_approval?'Synthetic QA only: exact pre-approved test files are automatically validated and approved. Only your own authorized documents are accessible; restricted or unlisted files are blocked. Existing pending documents are preserved and are not automatically promoted.':'Original files are kept in the authorized private DANIA backend and indexed in the database. New uploads remain pending review and cannot be used by any AI assistant. An independent authorized reviewer approves applicable versions with one click; AI processing is automatically authorized for eligible documents. Restricted files are never processed by AI.'}</p></div></div>
   {!permissions?.reviewer_workflow&&permissions?.private_mode&&!permissions?.qa_auto_requested&&!permissions?.system_auto_approval&&permissions?.system_auto_reason&&<p className="dk-note">{permissions.system_auto_reason}</p>}
   {permissions?.qa_auto_requested&&!permissions?.qa_auto_approval&&permissions?.qa_auto_reason&&<p className="dk-note">{permissions.qa_auto_reason}</p>}
   {permissions?.storage_enabled===false&&<p className="dk-note">Private file storage is not enabled. New uploads are paused; existing database-backed documents remain available within your permissions.</p>}
@@ -109,11 +129,12 @@ export default function DANIAKnowledgeDepository({active=true}){
    <div className="flex flex-wrap gap-2"><button className="dk-button dk-primary" disabled={busy||!file} type="submit">{busy?'Saving…':'Upload & index document'}</button><button className="dk-button" type="button" disabled={busy} onClick={()=>setShowUpload(false)}>Cancel</button></div>
   </form>}
   <section className="dk-card space-y-3" aria-label="Knowledge documents">
-   <div className="flex flex-wrap gap-2 items-center justify-between"><div><h2>Institutional documents</h2><p className="dk-muted">To ask about an approved document, mention its filename, exact title, document ID or reference number in General Assistant.</p><p className="dk-muted">{permissions?.private_mode||permissions?.qa_auto_approval||permissions?.qa_auto_requested?'Your private uploads only. No other account can access these documents.':'Your private uploads and documents within your assigned review authority. Approval does not share documents.'}</p></div><button type="button" className="dk-button" disabled={busy||loading} onClick={()=>load(searched,offset)}><RefreshCw size={15}/> Refresh</button></div>
+   <div className="flex flex-wrap gap-2 items-center justify-between"><div><h2>Institutional documents</h2><p className="dk-muted">To ask about an approved document, mention its filename, exact title, document ID or reference number in General Assistant.</p><p className="dk-muted">Your owned documents and documents explicitly assigned to you. Approval does not share documents.</p></div><button type="button" className="dk-button" disabled={busy||loading} onClick={()=>load(searched,offset)}><RefreshCw size={15}/> Refresh</button></div>
+   <div className="dk-library-tabs" aria-label="Document library views">{[['all','All My Knowledge'],['mine','My Documents'],['assigned','Assigned to Me']].map(([id,label])=><button key={id} type="button" className="dk-button" aria-pressed={libraryView===id} onClick={()=>changeView(id)}>{label}</button>)}</div>
    <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();load(query,0)}}><label className="dk-search"><Search size={16}/><input aria-label="Search documents" placeholder="Search title, issuer, number or indexed text" maxLength={200} value={query} onChange={e=>setQuery(e.target.value)}/></label><button type="submit" className="dk-button" disabled={loading||busy}>Search</button></form>
    {loading?<p role="status" className="dk-muted">Loading documents…</p>:!permissions?<p className="dk-muted">Document list could not be loaded. Use Refresh to retry.</p>:docs.length===0?<p className="dk-muted">No accessible matching documents.</p>:<div className="dk-list">{docs.map(doc=><article key={doc.version_id} className="dk-document">
     <FileText size={21} className="shrink-0 text-[#801b24] mt-1"/>
-    <div className="min-w-0 flex-1 space-y-1"><h3>{doc.title}</h3><p className="dk-muted">Filename: {doc.filename}</p><p className="dk-muted break-all">Document ID: {doc.id}{doc.document_number?' · Reference: '+doc.document_number:''}</p><p className="dk-muted">{labels[doc.document_type]||doc.document_type} · {doc.issuer} · {doc.scope}{doc.province_code?' / '+doc.province_code:''}{doc.regency_city_code?' / '+doc.regency_city_code:''}</p>
+    <div className="min-w-0 flex-1 space-y-1"><h3>{doc.title}</h3><p className="dk-access">{doc.is_owner===false?'Assigned to you · Owner account '+(doc.owner_user_id??'unknown'):doc.is_owner===true?'Owned by you':'Authorized document'}</p><p className="dk-muted">Filename: {doc.filename}</p><p className="dk-muted break-all">Document ID: {doc.id}{doc.document_number?' · Reference: '+doc.document_number:''}</p><p className="dk-muted">{labels[doc.document_type]||doc.document_type} · {doc.issuer} · {doc.scope}{doc.province_code?' / '+doc.province_code:''}{doc.regency_city_code?' / '+doc.regency_city_code:''}</p>
      <p className="dk-muted">Version {doc.version_label} · {doc.file_format||'PDF'} · {(doc.file_format||'PDF')==='PDF'?doc.readable_pages+'/'+doc.pages+' readable pages':'Section / row references'} · {doc.indexed_chunks} indexed passages</p>
      <p className="dk-muted">{['LEGACY_DATABASE','DATABASE'].includes(doc.storage_backend)?'Private DANIA database':doc.storage_backend==='PRIVATE_BUCKET'?'Private Storage':''}</p>
      {doc.classification&&<p className="dk-muted">Classification: {doc.classification} </p>}
@@ -126,7 +147,7 @@ export default function DANIAKnowledgeDepository({active=true}){
     <button type="button" className="dk-button" disabled={busy||loading} aria-label={'Download '+doc.title} onClick={()=>download(doc)}><Download size={15}/> Original file</button>
     {!permissions?.private_mode&&!permissions?.qa_auto_approval&&doc.can_review&&doc.review_status==='PENDING_REVIEW'&&<button type="button" className="dk-button dk-primary" disabled={busy||loading} onClick={()=>approve(doc)}>Approve</button>}
     {!permissions?.private_mode&&!permissions?.qa_auto_approval&&doc.can_review&&['APPROVED','SUPERSEDED'].includes(doc.review_status)&&<button type="button" className="dk-button" disabled={busy||loading} onClick={()=>startReview(doc)}>Withdraw version</button>}
-    {(permissions?.private_mode||permissions?.qa_auto_approval||doc.can_review||doc.can_revise)&&<button type="button" className="dk-button" disabled={busy||loading} onClick={()=>showAudit(doc)}>Audit history</button>}
+    {(doc.is_owner!==false&&(permissions?.private_mode||permissions?.qa_auto_approval||doc.can_review||doc.can_revise))&&<button type="button" className="dk-button" disabled={busy||loading} onClick={()=>showAudit(doc)}>Audit history</button>}
     {!permissions?.private_mode&&!permissions?.qa_auto_approval&&doc.can_revise&&permissions?.can_upload&&<button type="button" className="dk-button" disabled={busy||loading} onClick={()=>startRevision(doc)}>Upload revision</button>}
     </div>
    </article>)}</div>}

@@ -353,7 +353,7 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
  </article>;
 }
 
-export default function DANIAAssistant({workspace='OPERATIONAL',reviewerEnabled=false}){
+export default function DANIAAssistant({workspace='OPERATIONAL'}){
  const {access}=useOutletContext()||{};
  const leader=['National Administrator','National Leadership','Provincial Administrator'].includes(access?.role);
  const [conversationId,setConversationId]=useState(makeId);
@@ -564,7 +564,6 @@ export default function DANIAAssistant({workspace='OPERATIONAL',reviewerEnabled=
   <header className="dania-workspace-header rounded-2xl bg-[#173950] px-4 py-3 text-white sm:px-5">
    <div className="flex items-center gap-3"><span className="rounded-xl bg-white/10 p-2.5"><Sparkles size={22}/></span><div><h1 className="text-xl font-bold sm:text-2xl">DANIA AI Assistant</h1><p className="text-xs text-sky-100">Research · Reasoning · Writing</p></div></div>
    <div className="flex flex-wrap items-center gap-2">
-    {reviewerEnabled&&<Link to="/dania-reviewer" target="_blank" rel="noopener noreferrer" data-testid="dania-reviewer-login" className="inline-flex items-center gap-2 rounded-lg border border-white/40 px-3 py-2 text-xs font-semibold text-white"><ShieldCheck size={16}/> Reviewer Login</Link>}
     <button type="button" data-testid="dania-history-toggle" aria-expanded={historyOpen} aria-controls="dania-history-panel" onClick={()=>setHistoryOpen(v=>!v)} className="inline-flex items-center gap-2 rounded-lg border border-white/40 px-3 py-2 text-xs font-semibold text-white"><History size={16}/> {historyOpen?'Hide history':'Show history'}</button>
     <button type="button" data-testid="dania-new-chat-header" disabled={busy||processing}
      onClick={reset} className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-bold text-[#173950] shadow-sm transition hover:bg-sky-50">

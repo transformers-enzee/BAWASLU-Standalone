@@ -42,28 +42,22 @@ test('normal private repository shows pending approval and no review controls',a
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
 });
 
-test('dedicated reviewer login, preview, approval and logout',async({page})=>{
- let approved=false;let denied=true;const doc={version_id:'review-1',title:'Synthetic review PDF',filename:'review.pdf',uploaded_at:'2026-12-04T00:00:00Z',classification:'INTERNAL',scope:'NATIONAL',file_format:'PDF',pages:1,readable_pages:1,indexed_chunks:1,id:'doc-1',processing_status:'PROCESSED'};
+test('reviewer uses existing session, preview and approval',async({page})=>{
+ let approved=false;const doc={version_id:'review-1',title:'Synthetic review PDF',filename:'review.pdf',uploaded_at:'2026-12-04T00:00:00Z',classification:'INTERNAL',scope:'NATIONAL',file_format:'PDF',pages:1,readable_pages:1,indexed_chunks:1,id:'doc-1',processing_status:'PROCESSED'};
+ await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
  await page.route('**/api/dania-knowledge/reviewer/**',route=>{
   const path=new URL(route.request().url()).pathname;
-  if(path.endsWith('/login')){if(denied){denied=false;return route.fulfill({status:403,json:{detail:'Authorized Reviewer access required'}})}return route.fulfill({json:{access_token:'dedicated-reviewer-test',reviewer:{name:'QA reviewer',scope:'Nationwide'}}})}
-  expect(route.request().headers().authorization).toBe('Bearer dedicated-reviewer-test');
+  expect(route.request().headers().authorization).toBe('Bearer normal-dania-test');
+  if(path.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA reviewer',scope:'Nationwide'}}});
   if(path.endsWith('/documents'))return route.fulfill({json:{documents:[{...doc,own_upload:true,can_approve:!approved,approval_status:approved?'APPROVED':'PENDING APPROVAL'}],has_more:false,intake_tracking_ready:true,self_approval_ready:true}});
   if(path.endsWith('/preview'))return route.fulfill({json:{title:doc.title,passages:[{page:1,locator_kind:'PDF_PAGE',text_content:'Synthetic QA marker 37 hours'}]}});
   if(path.endsWith('/download'))return route.fulfill({contentType:'application/pdf',body:'%PDF-1.4\n%%EOF'});
   if(path.endsWith('/approve')){approved=true;return route.fulfill({json:{review_status:'APPROVED',ai_processing_allowed:true}})}
-  if(path.endsWith('/logout'))return route.fulfill({json:{ok:true}});
   return route.fulfill({status:404,json:{detail:'Unexpected route'}});
  });
  await page.goto('/e2e/dania-reviewer-fixture.html');
- await page.getByLabel('Email address').fill('qa@example.invalid');
- await page.getByLabel('Password').fill('test-password');
- await page.getByRole('button',{name:'Reviewer Login',exact:true}).click();
- await expect(page.getByRole('alert')).toContainText('Authorized Reviewer');
- await expect(page.getByRole('heading',{name:'BAWASLU Reviewer Dashboard'})).toHaveCount(0);
- await page.getByLabel('Password').fill('test-password');
- await page.getByRole('button',{name:'Reviewer Login',exact:true}).click();
- await expect(page.getByRole('heading',{name:'BAWASLU Reviewer Dashboard'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Document Management'})).toBeVisible();
+ await expect(page.getByLabel('Password')).toHaveCount(0);
  await page.getByRole('button',{name:'View document'}).click();
  await expect(page.getByText('Synthetic QA marker 37 hours')).toBeVisible();
  await page.getByRole('button',{name:'Preview original PDF'}).click();
@@ -76,7 +70,42 @@ test('dedicated reviewer login, preview, approval and logout',async({page})=>{
  await page.getByLabel('Search reviewer documents').fill('doc-1');
  await page.getByRole('button',{name:'Search',exact:true}).click();
  await expect(page.getByText('PROCESSED · APPROVED',{exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Reviewer logout'}).click();
- await expect(page.getByRole('heading',{name:'Reviewer Login'})).toBeVisible();
- await expect(page.getByText('Synthetic QA marker 37 hours')).toHaveCount(0);
+ expect(await page.evaluate(()=>localStorage.getItem('bawaslu_access_token'))).toBe('normal-dania-test');
+});
+test('library views and embedded reviewer entry use server authorization',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
+ const base={id:'d1',version_id:'v1',title:'Owned PDF',filename:'owned.pdf',document_type:'OTHER',version_label:'v1',scope:'NATIONAL',review_status:'APPROVED',ai_processing_allowed:true,is_owner:true,reviewed_by:1};
+ const assigned={...base,id:'d2',version_id:'v2',title:'Assigned PDF',filename:'assigned.pdf',is_owner:false,owner_user_id:22};
+ await page.route('**/api/dania-knowledge/**',route=>{
+  const url=new URL(route.request().url());
+  if(url.pathname.endsWith('/reviewer/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA reviewer',scope:'Nationwide'}}});
+  if(url.pathname.endsWith('/reviewer/documents'))return route.fulfill({json:{documents:[],has_more:false}});
+  const view=url.searchParams.get('view');
+  return route.fulfill({json:{documents:view==='mine'?[base]:view==='assigned'?[assigned]:[base,assigned],private_mode:true,reviewer_workflow:true,has_more:false}});
+ });
+ await page.goto(fixture);
+ await expect(page.getByRole('heading',{name:'Owned PDF'})).toBeVisible();
+ await page.getByRole('button',{name:'Assigned to Me'}).click();
+ await expect(page.getByRole('heading',{name:'Assigned PDF'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Owned PDF'})).toHaveCount(0);
+ await expect(page.getByText('Assigned to you · Owner account 22')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Audit history'})).toHaveCount(0);
+ await page.getByRole('button',{name:'Manage documents'}).click();
+ await expect(page.getByRole('heading',{name:'Document Management'})).toBeVisible();
+ await expect(page.getByText('No matching uploaded documents.')).toBeVisible();
+ await page.getByRole('button',{name:'Back to Knowledge Depository'}).click();
+ await expect(page.getByRole('heading',{name:'Assigned PDF'})).toBeVisible();
+});
+test('ordinary account cannot open reviewer management',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','ordinary-dania-test'));
+ await page.route('**/api/dania-knowledge/**',route=>{
+  if(new URL(route.request().url()).pathname.endsWith('/reviewer/access'))return route.fulfill({status:403,json:{detail:'Authorized Reviewer access required'}});
+  return route.fulfill({json:{documents:[],has_more:false}});
+ });
+ await page.goto(fixture);
+ await expect(page.getByText('No accessible matching documents.')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Manage documents'})).toHaveCount(0);
+ await page.goto('/e2e/dania-reviewer-fixture.html');
+ await expect(page.getByRole('alert')).toContainText('Authorized Reviewer');
+ await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
 });

@@ -845,6 +845,14 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert department_grant.status_code==201,department_grant.text
     daid=department_grant.json()["id"]
     assert visible_to("east") and downloadable("east")==200 and not visible_to("viewer")
+    def library_ids(who,view):
+        response=client.get(base+"/documents",headers=auth(who),params={"view":view})
+        assert response.status_code==200,response.text
+        return {d["version_id"] for d in response.json()["documents"]}
+    assert vid in library_ids("east","assigned") and vid not in library_ids("east","mine")
+    assert vid in library_ids("west","mine") and vid not in library_ids("west","assigned")
+    assert vid not in library_ids("viewer","assigned")
+    assert client.get(base+"/documents",headers=auth("east"),params={"view":"invalid"}).status_code==422
     assert ask("east","summarize",version_ids=[vid]).status_code==200
     assert client.post(membership_url+"/"+mid+"/revoke",headers=admin,json={"reason":"Synthetic transfer"}).status_code==200
     assert not visible_to("east") and downloadable("east")==404 and ask("east","summarize",version_ids=[vid]).status_code==403

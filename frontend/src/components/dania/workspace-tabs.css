@@ -1,15 +1,15 @@
 /* DANIA feature tabs only. No global workspace navigation styles. */
 .dania-integrated-workspace{max-width:1440px;margin:0 auto;min-width:0}
 .dania-integrated-workspace [hidden]{display:none!important}
-.dania-integrated-workspace .dania-feature-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:6px;padding:5px;border:1px solid #dce5ec;border-radius:12px;background:#edf2f6;margin-bottom:12px}
+.dania-integrated-workspace .dania-feature-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:6px;padding:5px;border:1px solid #e8dfe1;border-radius:12px;background:#f8f4f5;margin-bottom:12px}
 .dania-integrated-workspace .dania-feature-tabs button{display:flex;align-items:center;justify-content:center;gap:9px;min-width:0;min-height:46px;padding:10px 12px;border-radius:8px;color:#526578;font-weight:700;font-size:13px;line-height:1.4;text-align:center;border:1px solid transparent;overflow-wrap:anywhere}
 .dania-integrated-workspace .dania-feature-tabs button svg{flex:none}
-.dania-integrated-workspace .dania-feature-tabs button[aria-selected=true]{background:#173950;border-color:#173950;color:#fff;box-shadow:0 1px 3px #17395020}
-.dania-integrated-workspace .dania-feature-tabs button:not([aria-selected=true]):hover{color:#173950;background:white}
-.dania-integrated-workspace .dania-feature-tabs button:focus-visible,.dania-integrated-workspace .dania-knowledge-unavailable button:focus-visible{outline:2px solid #2675a5;outline-offset:2px}
+.dania-integrated-workspace .dania-feature-tabs button[aria-selected=true]{background:#802536;border-color:#802536;color:#fff;box-shadow:0 1px 3px #80253620}
+.dania-integrated-workspace .dania-feature-tabs button:not([aria-selected=true]):hover{color:#802536;background:white}
+.dania-integrated-workspace .dania-feature-tabs button:focus-visible,.dania-integrated-workspace .dania-knowledge-unavailable button:focus-visible{outline:2px solid #bc641e;outline-offset:2px}
 .dania-integrated-workspace [role=tabpanel]{min-width:0}
 .dania-integrated-workspace .dania-knowledge{max-width:none;padding-top:0}
-.dania-integrated-workspace .dania-knowledge-unavailable{display:flex;align-items:flex-start;gap:14px;padding:24px;border:1px solid #dce5ec;border-radius:14px;background:#fff;color:#173950;min-width:0}
+.dania-integrated-workspace .dania-knowledge-unavailable{display:flex;align-items:flex-start;gap:14px;padding:24px;border:1px solid #e8dfe1;border-radius:14px;background:#fff;color:#802536;min-width:0}
 .dania-integrated-workspace .dania-knowledge-unavailable>svg{flex:none}
 .dania-integrated-workspace .dania-knowledge-unavailable h2{font-size:18px;font-weight:700}
 .dania-integrated-workspace .dania-knowledge-unavailable p{margin-top:8px;color:#526578;font-size:14px;line-height:1.6;overflow-wrap:anywhere}

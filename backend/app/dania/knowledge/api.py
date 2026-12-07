@@ -120,10 +120,12 @@ def metadata(args):
 
 @router.get("/documents")
 def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
+              view:str=Query("all",pattern="^(all|mine|assigned)$"),
               user:User=Depends(current_user),db:Session=Depends(get_db)):
     p=grant(db,user);ensure_schema(db)
     args=params(user,p,db);args.update({"q":q.strip(),"offset":offset})
-    rows=db.execute(text("SELECT "+metadata(args)+JOIN+" WHERE "+governance.ordinary_visible(args)+
+    audience_filter={"all":"TRUE","mine":governance.OWNER,"assigned":"(NOT "+governance.OWNER+" AND "+governance.assigned_access(args)+")"}[view]
+    rows=db.execute(text("SELECT "+metadata(args)+JOIN+" WHERE "+governance.ordinary_visible(args)+" AND "+audience_filter+
        """ AND (:q='' OR strpos(lower(d.title),lower(:q))>0 OR strpos(lower(d.issuer),lower(:q))>0
        OR strpos(lower(d.document_number),lower(:q))>0 OR strpos(lower(v.filename),lower(:q))>0 OR EXISTS
        (SELECT 1 FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id

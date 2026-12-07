@@ -531,6 +531,20 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         assert {s["version_id"] for s in follow["private_knowledge"]["sources"] if s["group"]=="DOCUMENTS"}=={policy_version}
         assert auto_events==["DOCUMENT_REVIEW","WEB"]
         auto_events.clear()
+        implicit=normal_chat("west",follow_q,privateContextTurnId=follow["turn_id"]).json()
+        assert implicit["private_knowledge"]["context_continued"] and implicit["private_knowledge"]["automatic_enrichment"]
+        assert {s["version_id"] for s in implicit["private_knowledge"]["sources"] if s["group"]=="DOCUMENTS"}=={policy_version}
+        assert auto_events==["DOCUMENT_REVIEW","WEB"]
+        auto_events.clear()
+        for question in ("Tell me more.","Give me practical examples."):
+            implicit=normal_chat("west",question,privateContextTurnId=implicit["turn_id"]).json()
+            data=implicit["private_knowledge"]
+            assert data["context_continued"] and data["automatic_enrichment"]
+            assert [f["group"] for f in data["findings"]]==["DOCUMENTS","WEB"]
+            assert {s["version_id"] for s in data["sources"] if s["group"]=="DOCUMENTS"}=={policy_version}
+            assert all(e["id"].startswith("D" if f["group"]=="DOCUMENTS" else "W") for f in data["findings"] for e in f["evidence"])
+            assert auto_events==["DOCUMENT_REVIEW","WEB"]
+            auto_events.clear()
         only=normal_chat("west",auto_q+" Use only the document.").json()
         assert only["private_knowledge"]["selected_sources"]==["DOCUMENTS"]
         next_only=normal_chat("west",follow_q,referenceTurnId=only["turn_id"],privateContextTurnId=only["turn_id"]).json()
@@ -554,6 +568,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     def mixed_web(q,*args):
         web_calls.append(q)
         assert q==public006
+        assert reviewed and reviewed[-1]=="DOCUMENTS", "PDF section must be verified before web research"
         return {"status":"READ_SOURCES_AVAILABLE","sources":[{"title":"Synthetic public AI monitoring research","url":"https://example.invalid/public-ai","read_status":"READ","excerpt":" ".join(public_lines)}]}
     reject_group=None;reviewed=[]
     def mixed_model(system,packet,schema,name,credentials):
@@ -582,7 +597,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         combined=resp.json()["private_knowledge"]
         assert combined["status"]=="COMPLETE" and combined["mixed_sections"]
         assert combined["source_comparison"]["status"]=="NO_COMPARISON_IDENTIFIED"
-        assert combined["selected_sources"]==["WEB","DOCUMENTS"]
+        assert combined["selected_sources"]==["DOCUMENTS","WEB"]
         assert {s["id"] for s in combined["sources"]}=={"D1","W1"}
         assert next(s for s in combined["sources"] if s["id"]=="D1")["version_id"]==policy_version
         assert [f["text"] for f in combined["findings"]]==risk_lines+public_lines
@@ -1732,3 +1747,23 @@ def test_dania_pdf_recovery_ocr_scanned_page():
     assert recovered["ocr_pages"]==[2]
     assert recovered["chunks"] and all(x["page"]==2 for x in recovered["chunks"])
     assert "monitoring" in " ".join(x["text_content"] for x in recovered["chunks"]).lower()
+
+
+def test_pdf_first_public_topic_continuation_and_title_resolution():
+    from app.dania.knowledge import chat
+    rows=[{"filename":"BAWASLU ONLINE MONITORING POLICY.pdf","title":"BAWASLU ONLINE MONITORING POLICY"}]
+    q="Based on BAWASLU ONLINE MONITORING POLICY, explain risk classification."
+    assert chat.explicit_reference(q)
+    title=rows[0]["title"];span=(q.index(title),q.index(title)+len(title))
+    assert chat.explicitly_named_span(q,span)
+    public=chat.pdf_public_query(q,rows)
+    assert public=="General risk assessment and risk classification principles for monitoring and human review"
+    prior={"question":q,"web_topic":public,"findings":["Private excerpt must not reach public research"]}
+    for follow in ("Tell me more.","Give me practical examples.","What about High risk?"):
+        assert chat.related_followup(follow)
+        assert chat.pdf_public_query(follow,rows,prior)==public
+    assert chat.topic_followup("Explain risk classification in more detail.",prior)
+    assert not chat.topic_followup("Explain data privacy in more detail.",prior)
+    assert chat.pdf_public_query("Give me practical examples.",rows,dict(prior,web_enrichment_blocked=True)) is None
+    assert chat.pdf_public_query("Tell me more.",rows,dict(prior,web_topic="private title or arbitrary query")) is None
+    assert chat.pdf_public_query("Explain confidential audit records.",rows,prior) is None

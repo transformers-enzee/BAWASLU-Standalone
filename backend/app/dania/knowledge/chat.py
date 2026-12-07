@@ -32,8 +32,14 @@ def literal_spans(query,reference):
     if not reference:return []
     return [m.span() for m in re.finditer(r"(?<![\w.-])"+re.escape(reference)+r"(?![\w-]|\.[\w])",query,re.I)]
 
+# Recognize an explicitly source-qualified multiword title even without a file
+# extension. Do not scan the private library for ordinary topical questions.
+SOURCE_TITLE=re.compile(r"""(?i:\b(?:based on|according to|berdasarkan|menurut)\s+)(?:['"“](?P<quoted>[^'"”\n]{3,220})['"”]|(?P<upper>[A-Z][A-Z0-9&/-]*(?:[ \t]+[A-Z][A-Z0-9&/-]*){2,}))""")
+def source_title_spans(q):
+    return [m.span("quoted" if m.group("quoted") else "upper") for m in SOURCE_TITLE.finditer(q)
+            if m.group("upper") or len(m.group("quoted").split())>=2]
 def explicit_reference(q):
-    return bool(REFERENCE.search(q) or EXPLICIT_LABEL.search(q) or NUMBERED_REFERENCE.search(q) or NAMED_REQUEST.search(q))
+    return bool(REFERENCE.search(q) or EXPLICIT_LABEL.search(q) or NUMBERED_REFERENCE.search(q) or NAMED_REQUEST.search(q) or source_title_spans(q))
 
 # A title or filename stem is not a source selector merely because it
 # occurs in a topical question. Require local, explicit source wording.
@@ -42,7 +48,7 @@ ALIAS_PREFIX=re.compile(r"""\b(?:document|file|pdf|dokumen|berkas)\s+(?:(?:title
 def explicitly_named_span(q,span):
     start,end=span
     return bool(NUMBERED_REFERENCE.fullmatch(q[start:end]) or
-                ALIAS_PREFIX.search(q[:start]))
+                ALIAS_PREFIX.search(q[:start]) or span in source_title_spans(q))
 
 def matches(db,args,q,*,metadata_guard=False):
     # Only metadata the authenticated user may read is queried. No chunks,
@@ -50,7 +56,7 @@ def matches(db,args,q,*,metadata_guard=False):
     q=normalize(q)
     # The public-clause confidentiality guard intentionally keeps the older,
     # broader metadata check. It cannot authorize document retrieval.
-    title_intent=bool(EXPLICIT_LABEL.search(q) or NAMED_REQUEST.search(q) or NUMBERED_REFERENCE.search(q)
+    title_intent=bool(EXPLICIT_LABEL.search(q) or NAMED_REQUEST.search(q) or NUMBERED_REFERENCE.search(q) or source_title_spans(q)
         or (metadata_guard and (TITLE_INTENT.search(q) or explicit_reference(q)
                       or QUOTED_TITLE.search(q) or QUESTION_REFERENCE.search(q))))
     alias_sql="regexp_replace(regexp_replace(v.filename,'[[:space:]]+',' ','g'),'[.](pdf|docx|xlsx|csv)$','','i')"
@@ -85,6 +91,8 @@ def matches(db,args,q,*,metadata_guard=False):
     spans=[s for s in candidates if not any(x!=s and x[0]<=s[0] and x[1]>=s[1] for x in candidates)]
     groups=[list(candidates[s].values()) for s in spans]
     uncovered=any(not any(m.start()>=s and m.end()<=e for s,e in spans) for m in REFERENCE.finditer(q))
+    # Unknown source-qualified titles must also fail closed.
+    if any(not any(s<=start and end<=e for s,e in spans) for start,end in source_title_spans(q)):uncovered=True
     # Unknown numbered labels fail closed without checking other users' metadata.
     for m in NUMBERED_REFERENCE.finditer(q):
         if not any(m.start()<e and s<m.end() for s,e in spans):uncovered=True
@@ -268,8 +276,30 @@ def unavailable(cfg,body,message):
 FOLLOWUP_REFERENCE=re.compile(r"^(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:explain|elaborate on|expand on|clarify|summari[sz]e|describe|what (?:does|is|are)|jelaskan|uraikan|apa (?:arti|maksud))\s+(?:further\s+)?(?:the\s+)?(?:(?:first|second|third|fourth|fifth|sixth|seventh|eighth|last|next|\d+(?:st|nd|rd|th))\s+(?:one|point|requirement|item|classification|category|step)|(?:point|requirement|item|classification|category|step)\s+(?:number\s+)?[1-8]|(?:this|that|these|those|it|them|above|previous answer|previous requirement|same document|document|previous point)|(?:poin|ketentuan|persyaratan|kategori|langkah)\s+(?:pertama|kedua|ketiga|keempat|[1-8])|(?:hal|bagian|poin|ketentuan|dokumen)\s+(?:ini|itu|tersebut|sebelumnya))(?:\s+(?:further|again|in more detail|in detail|lebih lanjut|secara rinci))?[?.!\s]*$",re.I)
 MORE_REFERENCE=re.compile(r"^(?:can you |could you |please )?(?:explain further|elaborate further|tell me more|jelaskan lebih lanjut|uraikan lebih lanjut)[?.!\s]*$",re.I)
 
+PRACTICAL_FOLLOWUP=re.compile(r"^(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:(?:give|provide|show)(?:\s+me|\s+us)?\s+(?:some\s+|more\s+|a few\s+)?(?:(?:practical|concrete|real-world|specific)\s+)?examples(?:\s+of (?:this|that|these|those|the above))?|what about (?:the )?(?:high|medium|low)(?: risk| category| classification)?|(?:berikan|beri) (?:beberapa )?contoh(?: praktis)?)[?.!\s]*$",re.I)
+DETAIL_CUE=re.compile(r"\b(?:more detail|further|elaborate|expand on|examples?|in practice|lebih lanjut|secara rinci|contoh)\b",re.I)
 def related_followup(q):
-    return bool(FOLLOWUP_REFERENCE.fullmatch(q) or MORE_REFERENCE.fullmatch(q))
+    return bool(FOLLOWUP_REFERENCE.fullmatch(q) or MORE_REFERENCE.fullmatch(q) or PRACTICAL_FOLLOWUP.fullmatch(q))
+
+# Keep only a server-owned public topic string across private turns, not a
+# previous question, filename, document content or model-generated query.
+PUBLIC_TOPICS=frozenset(topic for _,english,indonesia in AUTO_TOPICS for topic in (english,indonesia))
+def topic_followup(q,prior):
+    if not prior or not DETAIL_CUE.search(q) or SEMANTIC_PUBLIC.search(q):return False
+    topic=prior.get("web_topic")
+    if topic not in PUBLIC_TOPICS:return False
+    return automatic_public_query(q,[])==topic
+
+def pdf_public_query(q,rows,prior=None):
+    current=automatic_public_query(q,rows,prior=prior)
+    if current:return current
+    if not any(str(r.get("filename","")).lower().endswith(".pdf") for r in rows):return None
+    if auto_web_blocked(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q) or explicit_reference(q) or SEMANTIC_PUBLIC.search(q):return None
+    if not prior or prior.get("web_enrichment_blocked") or auto_web_blocked(prior.get("question","")):return None
+    topic=prior.get("web_topic")
+    if topic not in PUBLIC_TOPICS:return None
+    if related_followup(q) or topic_followup(q,prior) or semantic_candidate(q):return topic
+    return None
 
 # Only plausible backward or comparative references enter semantic routing.
 SEMANTIC_BACKWARD=re.compile(r"\b(?:these|those|such)\s+(?:criteria|requirements?|rules?|conditions?|categories|classifications?|steps?|procedures?|findings?|recommendations?)\b|\b(?:the|this|that)\s+(?:same|previous|above|aforementioned)\b|\b(?:this|that)\s+(?:requirement|rule|classification|procedure|finding|criterion|policy)\b|\b(?:in this case)\b|\b(?:ketentuan|kriteria|aturan|kategori|prosedur|temuan|persyaratan|langkah)\s+(?:tersebut|ini|itu|sebelumnya)\b",re.I)
@@ -355,6 +385,12 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
         prior=state.private_context(user,conversation_id,grant,ref or private_hint)
         if private_hint and not prior and (not ref or ref==private_hint):
             return unavailable(cfg,body,"The private conversation context is unavailable or expired. Select the authorized document again; no public search was performed.")
+    if not explicit and not ref and not prior and conversation_id and DETAIL_CUE.search(q) and cfg["source_mode"]=="WEB_ONLY":
+        active=state.private_context(user,conversation_id,grant)
+        if active and topic_followup(q,active):
+            if private_hint and private_hint!=active["turn_id"]:
+                return unavailable(cfg,body,"The private conversation reference is no longer current. Select the document again; no public search was performed.")
+            prior=active
     semantic=False
     # Explicit new documents and selected turns take precedence. Automatic
     # classification uses the active server turn, never an older client hint.
@@ -441,17 +477,23 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
     request={"question":reasoning_question,"source_mode":"DOCUMENTS_ONLY","version_ids":ids,"explicit_document_request":True}
     if sections:
         request.update(source_mode="WEB_DOCUMENTS",public_query=sections["WEB"],public_query_confirmed=True)
-    automatic=automatic_public_query(q,eligible,prior=prior) if not personal_draft and not sections and cfg["source_mode"]=="WEB_ONLY" else None
+    automatic=pdf_public_query(q,eligible,prior=prior) if not personal_draft and not sections and cfg["source_mode"]=="WEB_ONLY" else None
     if personal_draft:
         args=dict(args,owner_draft_chat=True)
     result=orchestrator.answer(db,user,grant,request,args,api.ensure_schema,mixed_sections=sections,automatic_query=automatic,
         followup_builder=(lambda result,call,credentials:private_followups(q,result,call,credentials)) if conversation_id and cfg["source_mode"]=="WEB_ONLY" else None)
+    if (not personal_draft and not sections and not automatic and cfg["source_mode"]=="WEB_ONLY"
+        and any(str(r.get("filename","")).lower().endswith(".pdf") for r in eligible)
+        and not auto_web_blocked(q) and not (prior and prior.get("web_enrichment_blocked"))
+        and any(f.get("group")=="DOCUMENTS" for f in result["findings"])):
+        result["limitations"].append("Worldwide support was not searched because no independent public-safe topic could be resolved. The approved PDF answer is retained; specify a general topic for supplementary research.")
     for row in eligible:governance.audit(db,row["document_id"],row["version_id"],user.id,"AI_RETRIEVAL_COMPLETED",("OWNER_PRIVATE_DRAFT: " if personal_draft else "")+result["status"])
     db.commit()
     turn_id=secrets.token_hex(16)
     if any(f["group"]=="DOCUMENTS" for f in result["findings"]):
         block_web=personal_draft or auto_web_blocked(q) or bool(prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior["question"])))
-        state.remember_private(user,conversation_id,grant,turn_id,ids[0],q,result["findings"],web_enrichment_blocked=block_web)
+        topic=automatic or (automatic_public_query(sections["WEB"],[]) if sections else None)
+        state.remember_private(user,conversation_id,grant,turn_id,ids[0],q,result["findings"],web_enrichment_blocked=block_web,web_topic=topic if topic in PUBLIC_TOPICS and not block_web else None)
         result["context_available"]=bool(conversation_id)
     if prior:result["context_continued"]=True
     if semantic:result["context_resolution"]="SEMANTIC"

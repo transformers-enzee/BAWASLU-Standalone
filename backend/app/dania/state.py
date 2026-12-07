@@ -190,13 +190,13 @@ def latest_relevant(prior,source_mode,valid_attachment_ids):
 
 
 # Private context is never part of the ordinary turn or saved/shared history.
-def remember_private(user,conversation_id,grant,turn_id,version_id,question,findings,*,web_enrichment_blocked=False):
+def remember_private(user,conversation_id,grant,turn_id,version_id,question,findings,*,web_enrichment_blocked=False,web_topic=None):
     if not conversation_id:return
     with storage.LOCK:
         record=conversation(user,conversation_id,grant,True)
         history=record.setdefault("dania_private_context",{})
         history[turn_id]={"turn_id":turn_id,"version_id":version_id,"question":question[:600],
-            "web_enrichment_blocked":bool(web_enrichment_blocked),
+            "web_enrichment_blocked":bool(web_enrichment_blocked),"web_topic":web_topic,
             "findings":[f["text"][:240] for f in findings if f.get("group")=="DOCUMENTS"][:8]}
         while len(history)>8:history.pop(next(iter(history)))
         record["dania_private_active"]=turn_id

@@ -795,7 +795,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
       <strong className="block text-sm">{name}</strong><span className="sr-only">{caption}</span>
      </button>)}
     </div>
-    <p className="mt-2 text-[11px] text-slate-500">{MODES.find(([value])=>value===sourceMode)?.[2]}. Web only excludes saved SmartRadar records, including earlier mixed-source evidence. Explicitly name your uploaded document (filename, title, ID or filename without extension) to answer from that document only.</p>
+    <p className="mt-2 text-[11px] text-slate-500">{MODES.find(([value])=>value===sourceMode)?.[2]}. Web only excludes saved SmartRadar records, including earlier mixed-source evidence. Explicitly name your approved document (filename, title or reference) for a document-first answer, with separate public research when a safe general topic is available. Say “use only the document” to exclude WWW.</p>
    </div>
   </section>
   <div className="dania-thread" ref={threadRef} aria-label="Conversation messages" aria-busy={!!openingChat}>

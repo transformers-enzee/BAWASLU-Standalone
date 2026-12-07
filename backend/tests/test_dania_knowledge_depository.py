@@ -558,11 +558,53 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
             return auto_model(system,packet,schema,name,credentials)
         m.setattr(orchestrator,"_call",empty_doc)
         no_doc=normal_chat("west",auto_q).json()["private_knowledge"]
-        assert not no_doc["findings"] and "WEB" not in auto_events
+        assert no_doc["document_gap"] and no_doc["status"]=="PARTIAL"
+        assert {f["group"] for f in no_doc["findings"]}=={"WEB"}
+        assert "WEB" in auto_events and any("not found" in w for w in no_doc["limitations"])
         m.setattr(orchestrator,"_call",auto_model)
         m.setattr(orchestrator.web,"research",lambda *a:{"status":"UNAVAILABLE","sources":[]})
         fallback=normal_chat("west",auto_q).json()["private_knowledge"]
         assert fallback["status"]=="PARTIAL" and {f["group"] for f in fallback["findings"]}=={"DOCUMENTS"}
+    # Natural follow-ups use the same approved PDF and safe public topic, including after a verified document gap.
+    voting_q="Based on BAWASLU ONLINE MONITORING POLICY.pdf, what are the six potential vulnerabilities during voting and vote counting?"
+    voting_topic=private_chat.VOTING_TOPIC_EN
+    voting_events=[]
+    def voting_web(q,*args):
+        assert q in (voting_topic,voting_topic+" practical prevention measures for election supervisors",voting_topic+" practical examples for election observers")
+        voting_events.append(("WEB",q))
+        return {"status":"READ_SOURCES_AVAILABLE","sources":[{"title":"Synthetic public election guidance","url":"https://example.invalid/voting","read_status":"READ","excerpt":"Observers can record and report irregularities using authorized channels."}]}
+    gap_question="What actions should be taken?"
+    def voting_model(system,packet,schema,name,credentials):
+        if name=="dania_unified_answer":
+            assert all(x["version_id"]==policy_version for x in packet["sources"])
+            if "Previous discussion" in packet["question"]:assert "six potential vulnerabilities" in packet["question"]
+            if packet["question"].startswith(gap_question):return {"findings":[],"limitations":["The requested actions were not found in the retrieved passages."]}
+        if name=="dania_unified_review":voting_events.append(("DOCUMENT_REVIEW",None))
+        if name=="dania_mixed_section_answer":
+            assert packet["source_group"]=="WEB" and packet["question"].startswith(voting_topic)
+            return {"findings":[{"text":packet["passages"][0]["text"],"passage_ids":[packet["passages"][0]["id"]]}]}
+        if name=="dania_mixed_section_review":return {"reviews":[{"id":c["id"],"supported":True} for c in packet["candidates"]],"complete":True}
+        if name=="dania_source_relationships":return {"comparisons":[]}
+        return synthetic_model(system,packet,schema,name,credentials)
+    with monkeypatch.context() as m:
+        m.setattr(orchestrator.web,"research",voting_web)
+        m.setattr(orchestrator,"_call",voting_model)
+        first=normal_chat("west",voting_q).json()
+        assert first["private_knowledge"]["automatic_enrichment"]
+        assert [e[0] for e in voting_events]==["DOCUMENT_REVIEW","WEB"]
+        previous=first
+        for question in ("How can Election Supervisors prevent these vulnerabilities?","Why?","Can you explain further?",gap_question,"Give me practical examples."):
+            voting_events.clear()
+            # No filename, referenceTurnId or client privateContextTurnId.
+            previous=normal_chat("west",question).json()
+            data=previous["private_knowledge"]
+            assert data["context_continued"] and data["context_available"] and data["automatic_enrichment"]
+            assert {x["version_id"] for x in data["sources"] if x["group"]=="DOCUMENTS"}=={policy_version}
+            assert [e[0] for e in voting_events]==["DOCUMENT_REVIEW","WEB"]
+            assert [x["group"] for x in data["findings"]]==(["WEB"] if question==gap_question else ["DOCUMENTS","WEB"])
+            assert bool(data.get("document_gap"))==(question==gap_question)
+            assert all(e["id"].startswith("D" if x["group"]=="DOCUMENTS" else "W") for x in data["findings"] for e in x["evidence"])
+        assert voting_events[-1][1].endswith("practical examples for election observers")
     web_calls.clear();model_calls.clear()
     public_lines=["AI can classify content and detect potentially misleading information.","AI can detect emerging trends and prioritize content for review.","Human verification remains necessary before further action."]
     def mixed_web(q,*args):
@@ -1704,7 +1746,7 @@ def test_v21_semantic_candidates_and_decisions_are_bounded():
 def test_v21_expanded_enrichment_and_followup_privacy():
     from app.dania.knowledge.chat import AUTO_TOPICS,automatic_public_query
     rows=[{"filename":"Policy.pdf","title":"Policy"}]
-    assert len(AUTO_TOPICS)==18
+    assert len(AUTO_TOPICS)==19
     cases={
         "Explain data protection in Policy.pdf":"General data protection",
         "How does access control work in Policy.pdf?":"General role based",
@@ -1767,3 +1809,20 @@ def test_pdf_first_public_topic_continuation_and_title_resolution():
     assert chat.pdf_public_query("Give me practical examples.",rows,dict(prior,web_enrichment_blocked=True)) is None
     assert chat.pdf_public_query("Tell me more.",rows,dict(prior,web_topic="private title or arbitrary query")) is None
     assert chat.pdf_public_query("Explain confidential audit records.",rows,prior) is None
+
+
+def test_natural_document_followups_and_safe_voting_intent():
+    from app.dania.knowledge import chat
+    topic=chat.VOTING_TOPIC_EN
+    rows=[{"filename":"Policy.pdf","title":"Policy"}]
+    initial="Based on Policy.pdf, what are the six potential vulnerabilities during voting and vote counting?"
+    assert chat.pdf_public_query(initial,rows)==topic
+    prior={"question":initial,"web_topic":topic,"findings":["Private example never sent to public search"]}
+    for q in ("Why?","Can you explain further?","What actions should be taken?","How can Election Supervisors prevent these vulnerabilities?","Based on the PDF, what are the six potential vulnerabilities during voting and vote counting?"):
+        assert chat.related_followup(q),q
+        assert chat.pdf_public_query(q,rows,prior)==topic,q
+    assert chat.public_research_request(topic,"What actions should be taken?").endswith("practical prevention measures for election supervisors")
+    assert chat.public_research_request(topic,"Give me practical examples.").endswith("practical examples for election observers")
+    assert chat.pdf_public_query("Why?",rows,dict(prior,web_enrichment_blocked=True)) is None
+    assert chat.pdf_public_query("Why?",rows,dict(prior,web_topic="secret")) is None
+    assert not chat.related_followup("What is climate change?")

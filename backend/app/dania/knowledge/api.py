@@ -15,7 +15,7 @@ from app.auth import current_user
 from app.access import profile,has
 from app.db import get_db
 from app.models import User,AccessGrant
-from app.geography import PROVINCE_BY_CODE,REGENCY_BY_CODE
+from app.geography import PROVINCE_BY_CODE,REGENCY_BY_CODE,profile_region_codes
 from .ingestion import MAX_BYTES,extract_document
 from . import storage,governance,orchestrator,internal,qa_approval,private_processing
 
@@ -556,6 +556,63 @@ def reviewer_assignments(version_id:str,identity=Depends(reviewer_access),db:Ses
       """+department_col+""",granted_by,grant_reason,granted_at,revoked_at,revoked_by,revoke_reason
       FROM public.dania_knowledge_assignments WHERE version_id=:vid ORDER BY granted_at DESC,id DESC LIMIT 501"""),{"vid":version_id}).mappings().all()
     return private_json({"document":dict(doc),"assignments":[dict(r) for r in rows[:500]],"truncated":len(rows)>500})
+
+@router.post("/reviewer/documents/{version_id}/assignments/preview")
+def reviewer_assignment_preview(version_id:str,body:dict,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    user,args=identity
+    assignment_required(args)
+    args=reviewer_refresh(db,user,args)
+    doc=assignment_document(db,args,version_id)
+    if not doc["eligible"]:raise HTTPException(409,"Only currently applicable, approved, AI-eligible documents may be distributed")
+    assignment_reason(body);audience=assignment_audience(db,body)
+    # Use the ordinary permission predicate against a batch of current
+    # directory attributes. The preview never creates grants or changes data.
+    if not private_mode() or qa_requested():
+        raise HTTPException(409,"Effective-access preview requires private document mode")
+    args["private_mode"]=True
+    profiles=[]
+    # Match the shared profile() permission semantics without N+1 queries.
+    for account,access in db.query(User,AccessGrant).join(AccessGrant,AccessGrant.user_id==User.id).filter(AccessGrant.status=="Active").order_by(User.id).yield_per(500):
+        try:permissions=json.loads(access.permissions_json)
+        except (ValueError,TypeError):continue
+        if not isinstance(permissions,dict) or permissions.get("view_intelligence") is not True:continue
+        pc,rc=profile_region_codes(access.province,access.regency_city)
+        profiles.append({"uid":account.id,"name":account.full_name or account.email,"nation":access.geographic_scope=="Nationwide","pc":pc or "","rc":rc or ""})
+    # Reuse the actual SQL access policy, substituting only trusted static
+    # candidate-column references for the caller's identity bind parameters.
+    import re
+    existing=re.sub(r":(uid|nation|pc|rc)\b",lambda m:"candidate."+m.group(1),governance.document_access(args))
+    proposed={
+      "USER":"candidate.uid=:recipient",
+      "REGION":"NOT candidate.nation AND candidate.pc<>'' AND candidate.pc=:region_pc AND (:region_rc='' OR (candidate.rc<>'' AND candidate.rc=:region_rc))",
+      "ALL_USERS":"TRUE",
+      "DEPARTMENT":"""EXISTS (SELECT 1 FROM public.dania_knowledge_department_memberships dm
+          JOIN public.dania_knowledge_departments dd ON dd.id=dm.department_id
+          WHERE dm.department_id=:department AND dm.user_id=candidate.uid AND dm.revoked_at IS NULL)"""
+    }[audience["kind"]]
+    query="""WITH evaluation AS (
+      SELECT candidate.uid,candidate.name,("""+existing+""") AS already_has_access,
+      ("""+proposed+""") AS matches_audience"""+JOIN+"""
+      CROSS JOIN jsonb_to_recordset(CAST(:profiles AS jsonb)) AS candidate(uid integer,name text,nation boolean,pc text,rc text)
+      WHERE v.id=:vid
+    ), counts AS (
+      SELECT count(*) FILTER (WHERE already_has_access) AS current_access_count,
+        count(*) FILTER (WHERE matches_audience) AS audience_count,
+        count(*) FILTER (WHERE matches_audience AND already_has_access) AS already_authorized_count,
+        count(*) FILTER (WHERE matches_audience AND NOT already_has_access) AS new_access_count,
+        count(*) FILTER (WHERE already_has_access OR matches_audience) AS resulting_access_count
+      FROM evaluation
+    )
+    SELECT counts.*,COALESCE((SELECT jsonb_agg(to_jsonb(sample) ORDER BY sample.uid) FROM
+      (SELECT uid AS user_id,uid,name,already_has_access FROM evaluation WHERE matches_audience
+       ORDER BY uid LIMIT 50) sample),'[]'::jsonb) AS recipients FROM counts"""
+    row=db.execute(text(query),dict(args,profiles=json.dumps(profiles),vid=version_id,
+      recipient=audience["recipient"],region_pc=audience["pc"],region_rc=audience["rc"],department=audience["department"])).mappings().one()
+    result=dict(row)
+    for recipient in result["recipients"]:recipient.pop("uid",None)
+    result.update(version_id=version_id,audience_kind=audience["kind"],recipients_truncated=result["audience_count"]>50,
+      snapshot_only=True)
+    return private_json(result)
 
 @router.post("/reviewer/documents/{version_id}/assignments",status_code=201)
 def reviewer_assign(version_id:str,body:dict,identity=Depends(reviewer_access),db:Session=Depends(get_db)):

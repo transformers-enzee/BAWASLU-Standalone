@@ -113,13 +113,14 @@ test('ordinary account cannot open reviewer management',async({page})=>{
 test('reviewer assigns and revokes explicit audiences with confirmation',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
  const doc={id:'d',version_id:'v1',title:'Approved policy',filename:'policy.pdf',review_status:'APPROVED',approval_status:'APPROVED',processing_status:'PROCESSED',owner_user_id:1};
- let records=[],writes=[];
+ let records=[],writes=[],previews=[];
  await page.route('**/api/dania-knowledge/reviewer/**',route=>{
   const p=new URL(route.request().url()).pathname,m=route.request().method();
   expect(route.request().headers().authorization).toBe('Bearer normal-dania-test');
   if(p.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA',scope:'Nationwide'}}});
   if(p.endsWith('/documents'))return route.fulfill({json:{documents:[doc],assignment_schema_ready:true}});
   if(p.endsWith('/assignment-audiences'))return route.fulfill({json:{users:[{id:2,name:'Recipient',email:'qa@example.invalid'}],regions:[{code:'32',name:'Jawa Barat'}],districts:[{code:'3201',province_code:'32',name:'Bogor'}],departments:[{id:'dep',name:'Synthetic Legal',code:'SYNTH'}],department_ready:true}});
+  if(p.endsWith('/assignments/preview')&&m==='POST'){previews.push(route.request().postDataJSON());return route.fulfill({json:{audience_count:2,already_authorized_count:1,new_access_count:1,current_access_count:1,resulting_access_count:2,recipients:[{user_id:2,name:'Recipient',already_has_access:false}],snapshot_only:true}})}
   if(p.endsWith('/assignments')&&m==='GET')return route.fulfill({json:{document:{eligible:true,owner_user_id:1},assignments:records}});
   if(p.endsWith('/assignments')&&m==='POST'){const body=route.request().postDataJSON();writes.push(body);records.push({...body,id:'a'+writes.length,granted_by:1,granted_at:'2026-12-07',grant_reason:body.reason});return route.fulfill({status:201,json:records.at(-1)})}
   if(p.endsWith('/revoke')){const id=p.split('/').at(-2);const a=records.find(r=>r.id===id);a.revoked_at='2026-12-07';a.revoked_by=1;a.revoke_reason=route.request().postDataJSON().reason;return route.fulfill({json:a})}
@@ -131,7 +132,9 @@ test('reviewer assigns and revokes explicit audiences with confirmation',async({
  await page.getByLabel('Recipient user').selectOption('2');
  await page.getByLabel('Assignment reason').fill('Individual QA');
  await page.getByRole('button',{name:'Review assignment'}).click();
+ await expect(page.getByText('Newly authorized accounts',{exact:true})).toBeVisible();
  expect(writes.length).toBe(0);
+ expect(previews[0]).toEqual({audience_kind:'USER',recipient_user_id:2,reason:'Individual QA'});
  await page.getByRole('button',{name:'Confirm assignment'}).click();
  await expect(page.getByText('Active assignments (1)')).toBeVisible();
  expect(writes[0]).toEqual({audience_kind:'USER',recipient_user_id:2,reason:'Individual QA'});
@@ -165,6 +168,7 @@ test('reviewer assigns and revokes explicit audiences with confirmation',async({
  await page.getByRole('button',{name:'Confirm assignment'}).click();
  await expect(page.getByText('Active assignments (3)')).toBeVisible();
  expect(writes[3]).toEqual({audience_kind:'ALL_USERS',confirm_all:true,reason:'National QA'});
+ expect(previews).toEqual(writes);
 });
 test('reviewer rejection requires reason and preserves private state',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));

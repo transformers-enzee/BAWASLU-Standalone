@@ -795,12 +795,31 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     for denied_version in (linked["version_id"],restricted["version_id"]):
         assert client.post(base+"/reviewer/documents/"+denied_version+"/assignments",headers=reviewer_auth,json=payload).status_code==409
     assert not visible_to("east")
+    preview_url=assignment_url+"/preview"
+    def preview_assignment(body):
+        response=client.post(preview_url,headers=reviewer_auth,json=body)
+        assert response.status_code==200,response.text
+        assert response.headers["cache-control"]=="private, no-store"
+        return response.json()
+    assert client.post(preview_url,headers=auth("west"),json=payload).status_code==403
+    assert client.post(preview_url,headers=reviewer_auth,json={**payload,"recipient_user_id":99999999}).status_code==422
+    assert client.post(preview_url,headers=reviewer_auth,json={"audience_kind":"ALL_USERS","reason":"Synthetic"}).status_code==422
+    for denied_version in (linked["version_id"],restricted["version_id"]):
+        assert client.post(base+"/reviewer/documents/"+denied_version+"/assignments/preview",headers=reviewer_auth,json=payload).status_code==409
+    pre=preview_assignment(payload)
+    assert pre["audience_count"]==1 and pre["current_access_count"]==1 and pre["new_access_count"]==1
+    assert pre["already_authorized_count"]==0 and pre["resulting_access_count"]==2
+    assert pre["recipients"][0]["user_id"]==recipient and pre["snapshot_only"]
+    assert not visible_to("east")
     created=client.post(assignment_url,headers=reviewer_auth,json=payload)
     assert created.status_code==201,created.text
     aid=created.json()["id"]
     assert visible_to("east") and downloadable("east")==200 and not visible_to("westreader")
     def access_metadata(who,version=vid):
         return next((r for r in client.get(base+"/documents",headers=auth(who)).json()["documents"] if r["version_id"]==version),None)
+    overlap=preview_assignment(payload)
+    assert overlap["audience_count"]==1 and overlap["already_authorized_count"]==1 and overlap["new_access_count"]==0
+    assert overlap["current_access_count"]==2 and overlap["resulting_access_count"]==2
     assert access_metadata("east")["access_paths"]==["USER"]
     assert access_metadata("west")["access_paths"]==["OWNER"]
     assert access_metadata("east")["can_ask_dania"] is True
@@ -812,11 +831,20 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert not visible_to("east") and downloadable("east")==404 and ask("east","summarize",version_ids=[vid]).status_code==403
     history=client.get(assignment_url,headers=reviewer_auth).json()["assignments"]
     assert any(r["id"]==aid and r["revoked_by"]==actor and r["revoke_reason"]=="Synthetic revoke" for r in history)
-    regional_api=client.post(assignment_url,headers=reviewer_auth,json={"audience_kind":"REGION","region_province_code":"32","reason":"Synthetic province"})
+    region_payload={"audience_kind":"REGION","region_province_code":"32","reason":"Synthetic province"}
+    regional_preview=preview_assignment(region_payload)
+    assert regional_preview["new_access_count"]>=1
+    assert recipient not in {r["user_id"] for r in regional_preview["recipients"]}
+    regional_api=client.post(assignment_url,headers=reviewer_auth,json=region_payload)
     assert regional_api.status_code==201,regional_api.text
     assert visible_to("westreader") and not visible_to("east")
     assert access_metadata("westreader")["access_paths"]==["REGION"]
-    all_api=client.post(assignment_url,headers=reviewer_auth,json={"audience_kind":"ALL_USERS","confirm_all":True,"reason":"Synthetic national"})
+    all_payload={"audience_kind":"ALL_USERS","confirm_all":True,"reason":"Synthetic national"}
+    nationwide_preview=preview_assignment(all_payload)
+    assert nationwide_preview["already_authorized_count"]==regional_preview["resulting_access_count"]
+    assert nationwide_preview["resulting_access_count"]==nationwide_preview["audience_count"]
+    assert nationwide_preview["new_access_count"]>=1
+    all_api=client.post(assignment_url,headers=reviewer_auth,json=all_payload)
     assert all_api.status_code==201,all_api.text
     assert visible_to("east") and visible_to("viewer")
     assert access_metadata("westreader")["access_paths"]==["REGION","ALL_USERS"]
@@ -875,7 +903,10 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert not visible_to("east")  # membership alone is not a document grant
     directory=client.get(base+"/reviewer/assignment-audiences",headers=reviewer_auth).json()
     assert directory["department_ready"] and any(d["id"]==did for d in directory["departments"])
-    department_grant=client.post(assignment_url,headers=reviewer_auth,json={"audience_kind":"DEPARTMENT","department_id":did,"reason":"Synthetic department assignment"})
+    department_payload={"audience_kind":"DEPARTMENT","department_id":did,"reason":"Synthetic department assignment"}
+    dp=preview_assignment(department_payload)
+    assert dp["audience_count"]==1 and dp["new_access_count"]==1 and dp["recipients"][0]["user_id"]==recipient
+    department_grant=client.post(assignment_url,headers=reviewer_auth,json=department_payload)
     assert department_grant.status_code==201,department_grant.text
     daid=department_grant.json()["id"]
     assert visible_to("east") and downloadable("east")==200 and not visible_to("viewer")
@@ -895,6 +926,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert client.post(membership_url+"/"+mid+"/revoke",headers=admin,json={"reason":"Synthetic transfer"}).status_code==200
     assert not visible_to("east") and downloadable("east")==404 and ask("east","summarize",version_ids=[vid]).status_code==403
     assert access_metadata("east") is None
+    assert preview_assignment(department_payload)["audience_count"]==0
     assert not normal_chat("east","Based on document version ID "+vid+", summarize the requirements.").json()["private_knowledge"]["sources"]
     assert not normal_chat("east","Summarize reviewer-west.pdf").json()["private_knowledge"]["sources"]
     hist=client.get(membership_url,headers=admin).json()["memberships"]

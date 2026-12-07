@@ -811,6 +811,55 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert client.post(reject_url,headers=reviewer_auth,json={"reason":"Synthetic"}).status_code==409
     assert client.post(base+"/reviewer/documents/"+vid+"/reject",headers=reviewer_auth,json={"reason":"Synthetic"}).status_code==409
 
+    # DANIA-only department attributes: no shared user/auth schema changes.
+    dept_migration=assignment_migration.with_name("202612070002_dania_departments.sql")
+    with eng.connect() as conn:
+        conn.connection.driver_connection.execute(dept_migration.read_text(),prepare=False)
+        conn.commit()
+        for table in ("dania_knowledge_departments","dania_knowledge_department_memberships"):
+            assert conn.execute(text("SELECT relrowsecurity FROM pg_class WHERE oid=to_regclass(:tbl)"),{"tbl":"public."+table}).scalar()
+            for role in ("anon","authenticated","service_role"):
+                assert not conn.execute(text("SELECT has_table_privilege(:r,:tbl,'SELECT,INSERT,UPDATE,DELETE')"),{"r":role,"tbl":"public."+table}).scalar()
+    departments=base+"/reviewer/departments"
+    department_payload={"code":"SYNTH-LEGAL","name":"Synthetic Legal Department","reason":"Synthetic verified directory"}
+    assert client.post(departments,headers=reviewer_auth,json=department_payload).status_code==403
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.access_grants SET status='Active',permissions_json=:p WHERE user_id=(SELECT id FROM public.users WHERE email='national@example.invalid')"),
+          {"p":json.dumps({"view_intelligence":True,"human_validation":True,"manage_users":True,"administration":True})})
+    admin=auth("national")
+    created=client.post(departments,headers=admin,json=department_payload)
+    assert created.status_code==201,created.text
+    did=created.json()["id"]
+    assert client.post(departments,headers=admin,json=department_payload).status_code==409
+    membership_url=departments+"/"+did+"/memberships"
+    assert client.post(membership_url,headers=reviewer_auth,json={"user_id":recipient,"reason":"Synthetic"}).status_code==403
+    assert client.post(membership_url,headers=auth("east"),json={"user_id":recipient,"reason":"Synthetic"}).status_code==403
+    assert client.post(membership_url,headers=admin,json={"user_id":99999999,"reason":"Synthetic"}).status_code==422
+    member=client.post(membership_url,headers=admin,json={"user_id":recipient,"reason":"Synthetic verified membership"})
+    assert member.status_code==201,member.text
+    mid=member.json()["id"]
+    assert not visible_to("east")  # membership alone is not a document grant
+    directory=client.get(base+"/reviewer/assignment-audiences",headers=reviewer_auth).json()
+    assert directory["department_ready"] and any(d["id"]==did for d in directory["departments"])
+    department_grant=client.post(assignment_url,headers=reviewer_auth,json={"audience_kind":"DEPARTMENT","department_id":did,"reason":"Synthetic department assignment"})
+    assert department_grant.status_code==201,department_grant.text
+    daid=department_grant.json()["id"]
+    assert visible_to("east") and downloadable("east")==200 and not visible_to("viewer")
+    assert ask("east","summarize",version_ids=[vid]).status_code==200
+    assert client.post(membership_url+"/"+mid+"/revoke",headers=admin,json={"reason":"Synthetic transfer"}).status_code==200
+    assert not visible_to("east") and downloadable("east")==404 and ask("east","summarize",version_ids=[vid]).status_code==403
+    assert not normal_chat("east","Summarize reviewer-west.pdf").json()["private_knowledge"]["sources"]
+    hist=client.get(membership_url,headers=admin).json()["memberships"]
+    assert hist[0]["revoked_at"] and hist[0]["revoke_reason"]=="Synthetic transfer"
+    assert client.post(membership_url,headers=admin,json={"user_id":recipient,"reason":"Synthetic reassignment"}).status_code==201
+    assert visible_to("east")
+    assert client.post(assignment_url+"/"+daid+"/revoke",headers=reviewer_auth,json={"reason":"Synthetic department grant revoked"}).status_code==200
+    assert not visible_to("east") and visible_to("west")
+    # Old audience types remain functional after the additive migration.
+    individual_again=client.post(assignment_url,headers=reviewer_auth,json=payload)
+    assert individual_again.status_code==201,individual_again.text
+    assert client.post(assignment_url+"/"+individual_again.json()["id"]+"/revoke",headers=reviewer_auth,json={"reason":"Synthetic cleanup"}).status_code==200
+
 def test_private_local_embeddings_are_deterministic_and_nonzero():
     v=private_processing.embedding("verification period 37 hours")
     assert len(v)==128 and any(v) and v==private_processing.embedding("verification period 37 hours")

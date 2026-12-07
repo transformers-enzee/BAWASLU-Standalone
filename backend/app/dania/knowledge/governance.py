@@ -62,6 +62,13 @@ def assignment_schema_ready(db):
     if db.bind.dialect.name!="postgresql":return False
     return bool(db.execute(text("SELECT to_regclass('public.dania_knowledge_assignments') IS NOT NULL")).scalar())
 
+def department_schema_ready(db):
+    if not assignment_schema_ready(db):return False
+    return bool(db.execute(text("""SELECT to_regclass('public.dania_knowledge_departments') IS NOT NULL
+      AND to_regclass('public.dania_knowledge_department_memberships') IS NOT NULL
+      AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public'
+        AND table_name='dania_knowledge_assignments' AND column_name='department_id')""")).scalar())
+
 def owner_access(args):
     # The original uploader retains ordinary access even after an authorized
     # account's jurisdiction changes. Legacy review mode is unchanged.
@@ -72,13 +79,19 @@ def assigned_access(args):
     # authority is deliberately not an ordinary reading/AI access grant.
     if not args.get("private_mode") or not args.get("assignment_schema_ready"):
         return "FALSE"
+    department_clause=""
+    if args.get("department_schema_ready"):
+        department_clause=""" OR (da.audience_kind='DEPARTMENT' AND EXISTS (
+          SELECT 1 FROM public.dania_knowledge_department_memberships dm
+          JOIN public.dania_knowledge_departments dd ON dd.id=dm.department_id
+          WHERE dm.department_id=da.department_id AND dm.user_id=:uid AND dm.revoked_at IS NULL))"""
     return "(" + current(args) + """ AND EXISTS (
       SELECT 1 FROM public.dania_knowledge_assignments da
       WHERE da.version_id=v.id AND da.revoked_at IS NULL AND (
         (da.audience_kind='USER' AND da.recipient_user_id=:uid)
         OR (da.audience_kind='REGION' AND NOT :nation AND :pc<>'' AND da.region_province_code=:pc
           AND (da.region_regency_code='' OR (:rc<>'' AND da.region_regency_code=:rc)))
-        OR da.audience_kind='ALL_USERS'
+        OR da.audience_kind='ALL_USERS' """+department_clause+"""
       )))"""
 
 def document_access(args):

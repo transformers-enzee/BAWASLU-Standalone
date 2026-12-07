@@ -91,6 +91,7 @@ def params(user,p,db=None):
     system_active,system_reason=False,""
     return {"uid":user.id,"nation":p.get("geographic_scope")=="Nationwide",
             "today":governance.today(),"assignment_schema_ready":governance.assignment_schema_ready(db) if db is not None else False,
+            "department_schema_ready":governance.department_schema_ready(db) if db is not None else False,
             "pc":p.get("province_code") or "","rc":p.get("regency_city_code") or "",
             "province_scope":p.get("geographic_scope")=="Province",
             "review":has(p,"human_validation") and not private_mode() and not qa_requested(),
@@ -509,8 +510,11 @@ def assignment_reason(body):
 
 def assignment_audience(db,body):
     kind=body.get("audience_kind")
-    if kind not in ("USER","REGION","ALL_USERS"):
-        raise HTTPException(422,"Select USER, REGION or ALL_USERS; department membership is not configured")
+    if kind not in ("USER","REGION","DEPARTMENT","ALL_USERS"):
+        raise HTTPException(422,"Select a valid assignment audience")
+    department=body.get("department_id")
+    if kind!="DEPARTMENT" and department is not None:
+        raise HTTPException(422,"Department cannot be combined with another audience")
     recipient=body.get("recipient_user_id")
     pc=body.get("region_province_code","")
     rc=body.get("region_regency_code","")
@@ -525,9 +529,14 @@ def assignment_audience(db,body):
     elif kind=="REGION":
         if recipient is not None or pc not in PROVINCE_BY_CODE or (rc and (rc not in REGENCY_BY_CODE or str(REGENCY_BY_CODE[rc].get("province_code"))!=pc)):
             raise HTTPException(422,"Select a valid province or district within it")
+    elif kind=="DEPARTMENT":
+        if not governance.department_schema_ready(db):
+            raise HTTPException(422,"Department membership is not configured")
+        if recipient is not None or pc or rc or not isinstance(department,str) or not db.execute(text("SELECT id FROM public.dania_knowledge_departments WHERE id=:id"),{"id":department}).scalar():
+            raise HTTPException(422,"Select a registered department")
     elif recipient is not None or pc or rc or body.get("confirm_all") is not True:
         raise HTTPException(422,"Explicit all-users confirmation required without other audience selectors")
-    return {"kind":kind,"recipient":recipient,"pc":pc,"rc":rc}
+    return {"kind":kind,"recipient":recipient,"pc":pc,"rc":rc,"department":department}
 
 def reviewer_refresh(db,user,args):
     db.expire_all()
@@ -557,14 +566,16 @@ def assignment_audiences(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,
     return private_json({"users":recipients,"has_more":len(accounts)>50,"next_offset":offset+50,
       "regions":[{"code":code,"name":row.get("name","")} for code,row in PROVINCE_BY_CODE.items()],
       "districts":[{"code":code,"name":row.get("name",""),"province_code":str(row.get("province_code",""))} for code,row in REGENCY_BY_CODE.items()],
-      "assignment_schema_ready":args["assignment_schema_ready"],"department_ready":False})
+      "assignment_schema_ready":args["assignment_schema_ready"],"department_ready":args["department_schema_ready"],
+      "departments":department_directory(db) if args["department_schema_ready"] else []})
 
 @router.get("/reviewer/documents/{version_id}/assignments")
 def reviewer_assignments(version_id:str,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
     _,args=identity;assignment_required(args)
     doc=assignment_document(db,args,version_id)
+    department_col="department_id" if args["department_schema_ready"] else "NULL::varchar AS department_id"
     rows=db.execute(text("""SELECT id,version_id,audience_kind,recipient_user_id,region_province_code,region_regency_code,
-      granted_by,grant_reason,granted_at,revoked_at,revoked_by,revoke_reason
+      """+department_col+""",granted_by,grant_reason,granted_at,revoked_at,revoked_by,revoke_reason
       FROM public.dania_knowledge_assignments WHERE version_id=:vid ORDER BY granted_at DESC,id DESC LIMIT 501"""),{"vid":version_id}).mappings().all()
     return private_json({"document":dict(doc),"assignments":[dict(r) for r in rows[:500]],"truncated":len(rows)>500})
 
@@ -579,10 +590,12 @@ def reviewer_assign(version_id:str,body:dict,identity=Depends(reviewer_access),d
         if not doc["eligible"]:raise HTTPException(409,"Only currently applicable, approved, AI-eligible documents may be distributed")
         reason=assignment_reason(body);audience=assignment_audience(db,body)
         aid=str(uuid.uuid4())
+        department_col=",department_id" if args["department_schema_ready"] else ""
+        department_val=",:department" if args["department_schema_ready"] else ""
         row=db.execute(text("""INSERT INTO public.dania_knowledge_assignments
-          (id,version_id,audience_kind,recipient_user_id,region_province_code,region_regency_code,granted_by,grant_reason)
-          VALUES (:aid,:vid,:kind,:recipient,:pc,:rc,:uid,:reason) ON CONFLICT DO NOTHING
-          RETURNING id,version_id,audience_kind,recipient_user_id,region_province_code,region_regency_code,granted_by,grant_reason,granted_at"""),
+          (id,version_id,audience_kind,recipient_user_id,region_province_code,region_regency_code,granted_by,grant_reason"""+department_col+""")
+          VALUES (:aid,:vid,:kind,:recipient,:pc,:rc,:uid,:reason"""+department_val+""") ON CONFLICT DO NOTHING
+          RETURNING id,version_id,audience_kind,recipient_user_id,region_province_code,region_regency_code,granted_by,grant_reason,granted_at"""+department_col),
           dict(audience,aid=aid,vid=version_id,uid=user.id,reason=reason)).mappings().first()
         if not row:raise HTTPException(409,"An active assignment already exists for this audience")
         governance.audit(db,doc["id"],version_id,user.id,"ACCESS_GRANTED",aid)
@@ -630,3 +643,99 @@ def reviewer_reject(version_id:str,body:dict,identity=Depends(reviewer_access),d
         db.rollback();raise
     except SQLAlchemyError:
         db.rollback();raise HTTPException(503,"Document rejection could not be confirmed")
+
+
+# Department membership is an authoritative DANIA-only administrative attribute.
+# Review authority alone is insufficient to create departments or change membership.
+def department_admin(db,user,args):
+    args=reviewer_refresh(db,user,args)
+    p=profile(db,user)
+    if not has(p,"manage_users") or not has(p,"administration"):
+        raise HTTPException(403,"Department directory administration requires authorized user administration")
+    if not args["department_schema_ready"]:
+        raise HTTPException(503,"DANIA department database update required")
+    return args
+
+def department_directory(db):
+    return [dict(row) for row in db.execute(text("""SELECT id,code,name,created_by,created_at
+      FROM public.dania_knowledge_departments ORDER BY name,id LIMIT 1000""")).mappings().all()]
+
+def department_record(db,did,lock=False):
+    row=db.execute(text("SELECT id FROM public.dania_knowledge_departments WHERE id=:did"+(" FOR UPDATE" if lock else "")),{"did":did}).first()
+    if not row:raise HTTPException(404,"Department unavailable")
+
+@router.get("/reviewer/departments")
+def reviewer_departments(identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    user,args=identity
+    if not args["department_schema_ready"]:raise HTTPException(503,"DANIA department database update required")
+    p=profile(db,user)
+    return private_json({"departments":department_directory(db),"can_manage":has(p,"manage_users") and has(p,"administration")})
+
+@router.post("/reviewer/departments",status_code=201)
+def create_department(body:dict,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    user,args=identity
+    try:
+        department_admin(db,user,args)
+        code=body.get("code");name=body.get("name");reason=assignment_reason(body)
+        if not isinstance(code,str) or not isinstance(name,str) or not 1<=len(code.strip())<=64 or not 1<=len(name.strip())<=200:
+            raise HTTPException(422,"Department code and name required")
+        row=db.execute(text("""INSERT INTO public.dania_knowledge_departments
+          (id,code,name,created_by,creation_reason) VALUES (:id,:code,:name,:uid,:reason)
+          ON CONFLICT DO NOTHING RETURNING id,code,name,created_by,created_at"""),
+          {"id":str(uuid.uuid4()),"code":code.strip().upper(),"name":name.strip(),"uid":user.id,"reason":reason}).mappings().first()
+        if not row:raise HTTPException(409,"Department code already exists")
+        result=dict(row);db.commit()
+        return JSONResponse(jsonable_encoder(result),status_code=201,headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
+    except HTTPException:
+        db.rollback();raise
+    except SQLAlchemyError:
+        db.rollback();raise HTTPException(503,"Department creation could not be confirmed")
+
+@router.get("/reviewer/departments/{department_id}/memberships")
+def department_memberships(department_id:str,offset:int=Query(0,ge=0,le=100000),identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    user,args=identity
+    department_admin(db,user,args);department_record(db,department_id)
+    rows=db.execute(text("""SELECT id,department_id,user_id,granted_by,grant_reason,granted_at,revoked_at,revoked_by,revoke_reason
+      FROM public.dania_knowledge_department_memberships WHERE department_id=:did
+      ORDER BY granted_at DESC,id DESC LIMIT 51 OFFSET :offset"""),{"did":department_id,"offset":offset}).mappings().all()
+    return private_json({"memberships":[dict(row) for row in rows[:50]],"has_more":len(rows)>50})
+
+@router.post("/reviewer/departments/{department_id}/memberships",status_code=201)
+def grant_department_membership(department_id:str,body:dict,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    user,args=identity
+    try:
+        department_admin(db,user,args);department_record(db,department_id,True)
+        department_admin(db,user,args)
+        uid=body.get("user_id");reason=assignment_reason(body)
+        account=db.get(User,uid) if type(uid) is int and uid>0 else None
+        if not account or not has(profile(db,account),"view_intelligence"):
+            raise HTTPException(422,"Select an active authorized officer")
+        row=db.execute(text("""INSERT INTO public.dania_knowledge_department_memberships
+          (id,department_id,user_id,granted_by,grant_reason) VALUES (:id,:did,:uid,:actor,:reason)
+          ON CONFLICT DO NOTHING RETURNING id,department_id,user_id,granted_by,grant_reason,granted_at"""),
+          {"id":str(uuid.uuid4()),"did":department_id,"uid":uid,"actor":user.id,"reason":reason}).mappings().first()
+        if not row:raise HTTPException(409,"Active department membership already exists")
+        result=dict(row);db.commit()
+        return JSONResponse(jsonable_encoder(result),status_code=201,headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
+    except HTTPException:
+        db.rollback();raise
+    except SQLAlchemyError:
+        db.rollback();raise HTTPException(503,"Department membership could not be confirmed")
+
+@router.post("/reviewer/departments/{department_id}/memberships/{membership_id}/revoke")
+def revoke_department_membership(department_id:str,membership_id:str,body:dict,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    user,args=identity
+    try:
+        department_admin(db,user,args);department_record(db,department_id,True)
+        department_admin(db,user,args);reason=assignment_reason(body)
+        row=db.execute(text("""UPDATE public.dania_knowledge_department_memberships
+          SET revoked_at=now(),revoked_by=:actor,revoke_reason=:reason
+          WHERE id=:id AND department_id=:did AND revoked_at IS NULL
+          RETURNING id,department_id,user_id,revoked_by,revoked_at,revoke_reason"""),
+          {"id":membership_id,"did":department_id,"actor":user.id,"reason":reason}).mappings().first()
+        if not row:raise HTTPException(404,"Active membership unavailable")
+        result=dict(row);db.commit();return private_json(result)
+    except HTTPException:
+        db.rollback();raise
+    except SQLAlchemyError:
+        db.rollback();raise HTTPException(503,"Department membership revocation could not be confirmed")

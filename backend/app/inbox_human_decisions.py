@@ -131,6 +131,20 @@ def audit_event_projection(row, latest_id, decision_current):
     }
 
 
+@router.get("/campaign/{campaign_id}/source/{result_id}/routing-eligibility")
+def routing_eligibility(campaign_id: int, result_id: int,
+                        user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Scoped, read-only eligibility preview; no Command Centre dispatch."""
+    from .inbox_publication_gate import latest_snapshot_eligibility
+    officer, campaign, source = _authorize(db, user, campaign_id, result_id)
+    latest = _decision_events(db, campaign_id, result_id).first()
+    # Fail closed for Operations until the effective completeness resolver
+    # is integrated. No client-supplied completeness or QA override.
+    result = latest_snapshot_eligibility(campaign, source, latest)
+    result["operational_completeness_resolved"] = False
+    return result
+
+
 @router.get("/campaign/{campaign_id}/source/{result_id}/audit-events")
 def case_audit_events(campaign_id: int, result_id: int,
                       page: int = Query(1, ge=1),

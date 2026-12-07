@@ -193,5 +193,59 @@ class UnifiedOfficerDecisionValidationTests(unittest.TestCase):
             validate_officer_decision(self.payload(election_relevance="MAYBE"))
 
 
+class PublicationGateEligibilityTests(unittest.TestCase):
+    def test_routing_matrix(self):
+        from app.inbox_publication_gate import evaluate_eligibility
+        cases = [
+            (None, False, False, False, False),
+            ({"election_relevance":"NOT_RELEVANT"}, True, True, False, False),
+            ({"election_relevance":"UNCERTAIN"}, True, True, False, False),
+            ({"election_relevance":"INSUFFICIENT_INFORMATION"}, True, True, False, False),
+            ({"election_relevance":"RELEVANT","violation_assessment":"INSUFFICIENT_INFORMATION"}, True, True, False, False),
+            ({"election_relevance":"RELEVANT","violation_assessment":"NON_VIOLATION"}, True, False, False, True),
+            ({"election_relevance":"RELEVANT","violation_assessment":"POTENTIAL_VIOLATION"}, True, False, False, True),
+            ({"election_relevance":"RELEVANT","violation_assessment":"POTENTIAL_VIOLATION"}, True, True, True, True),
+            ({"election_relevance":"RELEVANT","violation_assessment":"POTENTIAL_VIOLATION"}, False, True, False, False),
+        ]
+        for decision,current,complete,operations,reputation in cases:
+            with self.subTest(decision=decision,current=current,complete=complete):
+                result=evaluate_eligibility(21,7,decision,current=current,operational_complete=complete)
+                self.assertEqual(result["operational_eligibility"],{"electoral_operations":operations,"reputation":reputation})
+                self.assertFalse(result["dispatch_performed"])
+                self.assertFalse(result["automatic_publication"])
+
+    def test_qa_simulation_and_campaign_identity(self):
+        from app.inbox_publication_gate import evaluate_eligibility
+        decision={"election_relevance":"RELEVANT","violation_assessment":"POTENTIAL_VIOLATION"}
+        qa=evaluate_eligibility(9,7,decision,current=True,operational_complete=True)
+        self.assertTrue(qa["qa_simulation"])
+        self.assertTrue(qa["eligibility"]["electoral_operations"])
+        self.assertFalse(any(qa["operational_eligibility"].values()))
+        first=evaluate_eligibility(21,7,decision,current=True)
+        second=evaluate_eligibility(22,7,decision,current=True)
+        self.assertNotEqual(first["case_key"],second["case_key"])
+        self.assertEqual(first,evaluate_eligibility(21,7,decision,current=True))
+
+    def test_endpoint_uses_latest_authorized_snapshot(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from app.inbox_human_decisions import routing_eligibility
+        import json
+        campaign,source=SimpleNamespace(id=21),SimpleNamespace(id=7)
+        latest=SimpleNamespace(id=123,changes_json=json.dumps({"decision":{"election_relevance":"RELEVANT","violation_assessment":"POTENTIAL_VIOLATION"}}))
+        with patch("app.inbox_human_decisions._authorize",return_value=({},campaign,source)) as auth, \
+             patch("app.inbox_human_decisions._decision_events") as events, \
+             patch("app.inbox_publication_gate.officer_decision_is_current",return_value=True):
+            events.return_value.first.return_value=latest
+            db=Mock()
+            result=routing_eligibility(21,7,user=object(),db=db)
+            auth.assert_called_once()
+            self.assertEqual(result["decision_revision"],123)
+            self.assertTrue(result["eligibility"]["reputation"])
+            self.assertFalse(result["eligibility"]["electoral_operations"])
+            self.assertFalse(result["operational_completeness_resolved"])
+            db.commit.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

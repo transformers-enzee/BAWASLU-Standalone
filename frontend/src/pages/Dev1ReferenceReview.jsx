@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {Link} from 'react-router-dom';
 import {registry} from '@/components/intel/useIntel';
+import {downloadReferenceCsv} from '@/lib/referenceReviewCsv.mjs';
 const panel='intel-card p-4 sm:p-5 space-y-3';
 const caption='text-sm text-slate-600';
 const readable=s=>({'DRAFT_NOT_APPROVED':'Draft — approval pending','POLICY_VERSION_REVIEW_REQUIRED':'Policy version review required','DRAFT_HISTORICAL_REFERENCE':'Historical draft reference','SOURCE_METADATA_CHECKED_APPLICABILITY_PENDING':'Source metadata checked — applicability pending','APPLICABILITY_PENDING':'Applicability pending','REVIEW_PENDING':'Review pending','METADATA_REVIEW_ONLY':'Documentation metadata reviewed — policy provisions not approved'}[s]||String(s||'').replaceAll('_',' ').toLowerCase());
@@ -26,6 +27,13 @@ export default function Dev1ReferenceReview(){
  function choose(s){setCode('');setProvince('');setSearch('');setSection(s)}
  const selected=data?.section===section?data:null;
  const detail=selected?.record;
+ const exportRows=section==='R02'?(selected?.directory?.provinces||selected?.directory?.regencies_cities||[]):
+   section==='R04'?(selected?.records||[]):section==='R06'?[...(selected?.records||[]),...(selected?.stages||[])]:[];
+ function exportCurrent(){
+   downloadReferenceCsv(exportRows.map(r=>({review_version:selected.version,review_status:r.status||'DRAFT_NOT_APPROVED',
+     id:r.id||r.code,name_id:r.name_id||r.name||r.label,name_en:r.name_en||'',province_code:r.province_code||'',
+     source_url:r.source_url||r.url||'',start_date:r.start_date,end_date:r.end_date,source_document:r.source_document})),section);
+ }
  const list=(selected?.records||[]).filter(r=>[r.id,r.name_id,r.name_en,r.label].join(' ').toLowerCase().includes(search.toLowerCase()));
  return <main data-testid="dev1-reference-review" data-i18n-exempt="true" className="max-w-6xl mx-auto space-y-5 pb-8">
  <header className="space-y-2"><Link to="/administration/assessment-qa" className="underline text-sm">Back to Testing Centre</Link>
@@ -36,6 +44,7 @@ export default function Dev1ReferenceReview(){
  {[{id:'overview',name_en:'Overview'},{id:'relevance',name_en:'Relevance criteria'},...(overview?.sections||[])].map(r=><button key={r.id} type="button" aria-pressed={section===r.id} className={'rounded-lg border px-3 py-2 text-sm '+(section===r.id?'border-[#851b29] bg-red-50':'bg-white')} onClick={()=>choose(r.id)}>{r.name_en}</button>)}</nav>
  {loading&&<p role="status">Loading references…</p>}{error&&<p role="alert">{error}</p>}
  {selected&&<section className={panel}>
+ {['R02','R04','R06'].includes(section)&&exportRows.length>0&&<div className="rounded border p-3 space-y-1"><button type="button" className="intel-ghost" onClick={exportCurrent}>Download draft reference CSV</button><p className={caption}>Current directory or reference section only. Draft metadata, not approved legal guidance. Includes a reviewer comment column. Share only with authorized reviewers.</p></div>}
  {section==='overview'&&<div className="grid grid-cols-2 sm:grid-cols-4 gap-3">{Object.entries(selected.counts||{}).map(([k,v])=><div key={k} className="rounded-lg border p-3"><p className="text-xs text-slate-600">{k.replaceAll('_',' ')}</p><p className="text-xl font-semibold">{v}</p></div>)}</div>}
  {section==='R01'&&<><h2 className="font-semibold">Candidate reference coverage / Cakupan referensi calon</h2><p>{selected.note_en}</p><p className={caption}>{selected.note_id}</p><p className="font-semibold">{selected.readiness?.draft_records??0} populated draft records</p><h3 className="font-semibold">Source review requirements / Persyaratan tinjauan sumber</h3>{selected.readiness?.reference_requirements.map(r=><div key={r.name_en} className="border rounded-lg p-3"><p>{r.name_id}</p><p className={caption}>{r.name_en} · {readable(r.status)}</p></div>)}</>}
  {section==='R02'&&<><h2 className="font-semibold">Administrative reference directory / Daftar wilayah</h2><p>{selected.inventory?.province_count} provinces · {selected.inventory?.regency_city_count} Kabupaten/Kota</p><p className={caption}>Existing dataset · official source approval pending.</p>

@@ -6,6 +6,7 @@ displayed after scoring only; reference answers are never supplied to either AI.
 from .assessment_public_document_benchmark_20261207 import load_cases,evaluate,FIELDS
 from .assessment_public_notice_reference_20261207 import reference_match
 from .assessment_public_document_followup_20261207 import followup
+from .assessment_public_document_evidence_review_20261207 import evidence_review
 from .assessment_public_document_phase2_preview_20261207 import preview as phase2_preview,prepared_revision_demo
 from .assessment_registry_snapshot_20261207 import canonical_json,digest_text
 
@@ -71,6 +72,7 @@ def diagnose(split,a,b,*,basis):
             "layer1_correct":scores[0]["by_field"][f]["correct"],"layer2_correct":scores[1]["by_field"][f]["correct"]} for f in FIELDS},
         "errors":errors,"cases":cases,"reference_context":reference_context(split),
         "followup":followup(split,a,b,basis=basis),
+        "evidence_review":evidence_review(split,a,b,basis=basis),
         "phase2_preview":phase2_preview(split,a,b,basis=basis),
         "prepared_revision_demo":prepared_revision_demo(split,a,b) if basis=="PREPARED_EXAMPLES" else None,
         "new_provider_requests":0,"real_world_accuracy_measured":False}

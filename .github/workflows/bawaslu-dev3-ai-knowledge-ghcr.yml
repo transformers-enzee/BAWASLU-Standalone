@@ -58,6 +58,8 @@ jobs:
       - name: Install backend dependencies for DANIA QA
         working-directory: backend
         run: python3 -m pip install -r requirements.txt
+      - name: Install local PDF recovery tools for DANIA QA
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng tesseract-ocr-ind
       - name: Run DANIA baseline and AI5 regression tests
         working-directory: backend
         env:
@@ -121,7 +123,7 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
-          target: runtime
+          target: dania-runtime
           platforms: linux/amd64
           push: true
           build-args: |

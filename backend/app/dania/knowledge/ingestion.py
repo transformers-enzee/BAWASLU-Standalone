@@ -1,5 +1,10 @@
 """DANIA-only bounded PDF, Word, Excel and CSV ingestion. No model, network, OCR or shared cache."""
 import io
+import shutil
+import subprocess
+import tempfile
+import time
+from pathlib import Path
 import csv
 import zipfile
 import re
@@ -39,6 +44,83 @@ def extract_pdf(filename, raw):
     except HTTPException:raise
     except Exception as exc:
         raise HTTPException(422,"Invalid or unreadable PDF") from exc
+
+# Recovery is deliberately separate from the upload path. It runs locally,
+# never sends the original to an external model or web service.
+def recovery_tools_ready():
+    return all(shutil.which(x) for x in ("pdftotext","pdftoppm","tesseract"))
+
+def _structurally_blank(page):
+    # Only confidently non-painting operators, no interactive annotations.
+    # Unknown operations, images, paths, text-showing operators and forms
+    # are not classified as blank.
+    if page.get("/Annots"):return False
+    stream=page.get_contents()
+    if stream is None:return True
+    allowed={b"q",b"Q",b"cm",b"BT",b"ET",b"Tf",b"TL",b"Tc",b"Tw",b"Tz",b"Ts",b"Tr",b"Td",b"TD",b"Tm",b"T*"}
+    return all(op in allowed for _,op in stream.operations)
+
+def _recover_page(path,number,deadline,folder):
+    def run(command):
+        remaining=deadline-time.monotonic()
+        if remaining<=0:raise HTTPException(422,"PDF recovery time limit reached; split or OCR the PDF locally")
+        try:
+            result=subprocess.run(command,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                timeout=min(10,remaining),check=True)
+            if len(result.stdout)>MAX_CHARS*4:raise HTTPException(422,"Recovered page exceeds text limit")
+            return " ".join(result.stdout.decode("utf-8",errors="replace").split())
+        except (subprocess.SubprocessError,OSError):
+            return ""
+    value=run(["pdftotext","-f",str(number),"-l",str(number),"-enc","UTF-8",str(path),"-"])
+    if value:return value,"PDF text recovery"
+    prefix=str(folder/"page")
+    run(["pdftoppm","-f",str(number),"-l",str(number),"-scale-to", "1800","-gray","-singlefile",str(path),prefix])
+    raster=Path(prefix+".pgm")
+    if not raster.is_file():return "",""
+    try:
+        value=run(["tesseract",str(raster),"stdout","-l","ind+eng","--psm","3"])
+        return value,"OCR text - verify original"
+    finally:
+        raster.unlink(missing_ok=True)
+
+def recover_pdf(filename,raw,existing_pages,expected_pages,existing_chars):
+    # Add only missing pages; preserve all existing passage IDs and evidence.
+    # Commit nothing unless the entire missing coverage can be accounted for.
+    from pypdf import PdfReader
+    if not filename.lower().endswith(".pdf") or not raw.startswith(b"%PDF-") or len(raw)>MAX_BYTES:
+        raise HTTPException(422,"Invalid stored PDF")
+    deadline=time.monotonic()+45
+    try:
+        reader=PdfReader(io.BytesIO(raw),strict=False)
+        if reader.is_encrypted or len(reader.pages)!=expected_pages or not 1<=expected_pages<=MAX_PAGES:
+            raise HTTPException(422,"Stored PDF page count or encryption prevents recovery")
+        chunks=[];blank=[];ocr=[];failed=[];total=existing_chars
+        with tempfile.TemporaryDirectory(prefix="dania-pdf-") as tmp:
+            folder=Path(tmp);path=folder/"original.pdf";path.write_bytes(raw)
+            for number,page in enumerate(reader.pages,1):
+                if number in existing_pages:continue
+                if time.monotonic()>deadline:raise HTTPException(422,"PDF recovery time limit reached; split or OCR the PDF locally")
+                stream=page.get_contents()
+                if stream is not None and len(stream.get_data())>8*1024*1024:
+                    raise HTTPException(422,"PDF page content is too large")
+                value=" ".join((page.extract_text() or "").split());label=""
+                if not value and _structurally_blank(page):
+                    blank.append(number);continue
+                if not value and recovery_tools_ready():
+                    value,label=_recover_page(path,number,deadline,folder)
+                if not value or not any(c.isalnum() for c in value):
+                    failed.append(number);continue
+                if label.startswith("OCR"):ocr.append(number)
+                total+=len(value)
+                if total>MAX_CHARS:raise HTTPException(422,"Recovered PDF exceeds 160,000 characters; split the document")
+                for seq,start in enumerate(range(0,len(value),1400),1):
+                    chunks.append({"page":number,"sequence":seq,"section_label":label,"text_content":value[start:start+1600],"locator_kind":"PDF_PAGE"})
+        if failed:
+            raise HTTPException(422,"Could not recover pages "+", ".join(map(str,failed))+". Original and existing index unchanged. OCR the PDF locally and contact support if retry still fails.")
+        return {"chunks":chunks,"extracted_chars":total,"blank_pages":blank,"ocr_pages":ocr,"pages":expected_pages}
+    except HTTPException:raise
+    except Exception:
+        raise HTTPException(422,"Stored PDF could not be reprocessed; original and existing index unchanged") from None
 
 # Non-paginated formats use page=1 as an internal compatibility sentinel,
 # never a citation; locator_kind and section_label identify real coordinates.

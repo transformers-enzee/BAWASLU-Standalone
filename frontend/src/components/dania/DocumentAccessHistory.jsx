@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-const titles={UPLOADED_PRIVATE:'Document uploaded privately',UPLOADED_PENDING_REVIEW:'Document uploaded',APPROVE:'Document approved',REJECT:'Document rejected',WITHDRAW:'Document withdrawn',SUPERSEDED_BY_REVIEW:'Version superseded',ACCESS_POLICY_UPDATED:'Permissions updated',ACCESS_GRANTED:'Access granted',ACCESS_REVOKED:'Access revoked'};
+const titles={PDF_REPROCESSED:'PDF processing recovered',UPLOADED_PRIVATE:'Document uploaded privately',UPLOADED_PENDING_REVIEW:'Document uploaded',APPROVE:'Document approved',REJECT:'Document rejected',WITHDRAW:'Document withdrawn',SUPERSEDED_BY_REVIEW:'Version superseded',ACCESS_POLICY_UPDATED:'Permissions updated',ACCESS_GRANTED:'Access granted',ACCESS_REVOKED:'Access revoked'};
 const filters=[['ALL','All events'],['GRANTED','Access granted'],['REVOKED','Access revoked'],['POLICY','Permission updates'],['REVIEW','Review decisions'],['UPLOAD','Upload events']];
 function audience(a){
  if(a.audience_kind==='USER')return 'Specific user: '+(a.recipient_name||'Account '+a.recipient_user_id);

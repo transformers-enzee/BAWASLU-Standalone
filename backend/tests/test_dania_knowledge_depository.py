@@ -899,6 +899,23 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert len(web_calls)==count_before
     assert action(reviewer,partial_doc,"approve","POST").status_code==422
     assert not normal_chat("east","Summarize partial-owner.pdf").json()["private_knowledge"]["sources"]
+    retry_url=base+"/reviewer/documents/"+partial_doc["version_id"]+"/retry-processing"
+    assert client.post(retry_url,headers=auth("west")).status_code==403
+    assert client.post(retry_url,headers=auth("east")).status_code==403
+    partial_queue=client.get(base+"/reviewer/documents",headers=reviewer,params={"q":"partial-owner.pdf"}).json()["documents"][0]
+    assert partial_queue["can_retry_processing"] and not partial_queue["can_approve"]
+    with eng.connect() as conn:
+        prior_chunks=conn.execute(text("SELECT id,text_content FROM public.dania_knowledge_chunks WHERE version_id=:vid"),{"vid":partial_doc["version_id"]}).all()
+    recovered=client.post(retry_url,headers=reviewer)
+    assert recovered.status_code==200,recovered.text
+    assert recovered.json()["blank_pages"]==[2] and recovered.json()["added_passages"]==0
+    new_queue=client.get(base+"/reviewer/documents",headers=reviewer,params={"q":"partial-owner.pdf"}).json()["documents"][0]
+    assert new_queue["can_approve"] and not new_queue["can_retry_processing"] and new_queue["review_status"]=="PENDING_REVIEW"
+    with eng.connect() as conn:
+        assert conn.execute(text("SELECT id,text_content FROM public.dania_knowledge_chunks WHERE version_id=:vid"),{"vid":partial_doc["version_id"]}).all()==prior_chunks
+    assert client.post(retry_url,headers=reviewer).status_code==409
+    assert action(reviewer,partial_doc,"approve","POST").status_code==200
+    assert not normal_chat("east","Summarize partial-owner.pdf").json()["private_knowledge"]["sources"]
     linked=pending("west","linked-central.pdf",classification="PUBLIC")
     results=client.get(base+"/reviewer/documents",headers=reviewer,params={"q":"linked-central.pdf"}).json()["documents"]
     assert len(results)==1 and results[0]["classification"]=="PUBLIC_REFERENCE" and results[0]["version_id"]==linked["version_id"]
@@ -1695,3 +1712,23 @@ def test_v21_expanded_enrichment_and_followup_privacy():
     assert automatic_public_query("Explain access control and risk classification.",rows).startswith("General role based")
     assert automatic_public_query("Explain confidential audit records.",rows) is None
     assert automatic_public_query("Explain data protection in Policy.pdf. Then explain this document's details.",rows) is None
+
+def test_dania_pdf_recovery_ocr_scanned_page():
+    if not ingestion.recovery_tools_ready():
+        pytest.skip("Local OCR executables unavailable outside DANIA CI")
+    from PIL import Image,ImageDraw,ImageFont
+    from reportlab.lib.utils import ImageReader
+    img=Image.new("RGB",(1200,400),"white")
+    draw=ImageDraw.Draw(img)
+    font=ImageFont.truetype("DejaVuSans.ttf",48)
+    draw.text((40,80),"Synthetic election monitoring",fill="black",font=font)
+    draw.text((40,180),"Evidence review procedure",fill="black",font=font)
+    b=io.BytesIO();c=canvas.Canvas(b)
+    c.drawString(50,700,"Synthetic first page");c.showPage()
+    c.drawImage(ImageReader(img),40,450,width=530,height=177);c.showPage();c.save()
+    original=ingestion.extract_pdf("scan.pdf",b.getvalue())
+    assert original["readable_pages"]==1
+    recovered=ingestion.recover_pdf("scan.pdf",b.getvalue(),{1},2,original["extracted_chars"])
+    assert recovered["ocr_pages"]==[2]
+    assert recovered["chunks"] and all(x["page"]==2 for x in recovered["chunks"])
+    assert "monitoring" in " ".join(x["text_content"] for x in recovered["chunks"]).lower()

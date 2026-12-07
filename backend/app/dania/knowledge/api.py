@@ -16,7 +16,7 @@ from app.access import profile,has
 from app.db import get_db
 from app.models import User,AccessGrant
 from app.geography import PROVINCE_BY_CODE,REGENCY_BY_CODE,profile_region_codes
-from .ingestion import MAX_BYTES,extract_document
+from .ingestion import MAX_BYTES,extract_document,recover_pdf
 from . import storage,governance,orchestrator,internal,qa_approval,private_processing
 
 def knowledge_enabled():
@@ -419,6 +419,17 @@ def reviewer_documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le
     rows=db.execute(text("SELECT * FROM ("+query+""") queue WHERE (:q='' OR strpos(lower(concat_ws(' ',id,version_id,title,filename,document_type,classification,scope,issuer,document_number,processing_status,approval_status)),lower(:q))>0)
       ORDER BY uploaded_at DESC,id,version_id LIMIT 51 OFFSET :offset"""),dict(args,q=q.strip(),offset=offset)).mappings().all()
     documents=[dict(x) for x in rows[:50]]
+    for d in documents:
+        pending=bool(d["version_id"] and d["approval_status"]=="PENDING APPROVAL")
+        d["can_retry_processing"]=bool(pending and d["review_status"]=="PENDING_REVIEW" and d["file_format"]=="PDF" and d["classification"]!="RESTRICTED" and d["processing_status"]=="PROCESSING FAILED")
+        reasons=[]
+        if pending:
+            if d["classification"]=="RESTRICTED":reasons.append("Restricted documents are not eligible for AI approval.")
+            if d["processing_status"]=="PROCESSING FAILED":reasons.append("Complete PDF extraction and indexed content are required. Retry Processing, then review the recovered text.")
+            if d["own_upload"] and not args["self_approval_ready"]:reasons.append("Reviewer self-approval database update is required.")
+            if not orchestrator.enabled() or not orchestrator.processing_allowed():reasons.append("Institutional AI processing is not authorized at system level.")
+            d["can_approve"]=bool(d["can_approve"] and not reasons)
+        d["approval_blocker"]=" ".join(reasons)
     if args["assignment_schema_ready"]:
         version_ids=[d["version_id"] for d in documents if d["version_id"]]
         summaries={}
@@ -455,6 +466,57 @@ def reviewer_download(version_id:str,identity=Depends(reviewer_access),db:Sessio
     _,args=identity
     return original_response(db,review_row(db,args,version_id))
 
+@router.post("/reviewer/documents/{version_id}/retry-processing")
+def reviewer_retry_processing(version_id:str,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    user,args=identity
+    try:
+        row=review_row(db,args,version_id)
+        if row["review_status"]!="PENDING_REVIEW" or row["file_format"]!="PDF" or row["classification"]=="RESTRICTED":
+            raise HTTPException(409,"Only eligible pending PDFs can be reprocessed")
+        if row["readable_pages"]>=row["pages"]:
+            raise HTTPException(409,"This PDF does not have incomplete page coverage")
+        raw=original_response(db,row).body
+        existing=db.execute(text("SELECT DISTINCT page FROM public.dania_knowledge_chunks WHERE version_id=:vid"),{"vid":version_id}).scalars().all()
+        original_chars=db.execute(text("SELECT extracted_chars FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":version_id}).scalar()
+        if len(existing)!=row["readable_pages"] or not existing or not set(existing)<=set(range(1,row["pages"]+1)):
+            raise HTTPException(409,"Existing PDF index is inconsistent; contact administrator")
+        baseline=(row["content_sha256"],row["pages"],row["readable_pages"],row["classification"],row["owner"],row["uploaded_by"])
+        filename=row["filename"];pages=row["pages"]
+        # Release the read transaction while local extraction runs.
+        db.rollback()
+        recovered=recover_pdf(filename,raw,set(existing),pages,original_chars)
+        locked=review_row(db,args,version_id,lock=True)
+        args=reviewer_refresh(db,user,args)
+        current=(locked["content_sha256"],locked["pages"],locked["readable_pages"],locked["classification"],locked["owner"],locked["uploaded_by"])
+        current_pages=db.execute(text("SELECT DISTINCT page FROM public.dania_knowledge_chunks WHERE version_id=:vid"),{"vid":version_id}).scalars().all()
+        current_chars=db.execute(text("SELECT extracted_chars FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":version_id}).scalar()
+        if locked["review_status"]!="PENDING_REVIEW" or current!=baseline or set(current_pages)!=set(existing) or current_chars!=original_chars:
+            raise HTTPException(409,"Document changed during recovery; refresh before retrying")
+        chunks=recovered["chunks"]
+        if args["system_schema"]:
+            vectors=[private_processing.embedding(c["text_content"]) for c in chunks]
+            if any(len(vec)!=128 or not any(vec) for vec in vectors):raise HTTPException(422,"Recovered passages could not be indexed")
+            if chunks:db.execute(text("""INSERT INTO public.dania_knowledge_chunks(id,version_id,page,sequence,section_label,text_content,locator_kind,embedding)
+                VALUES (:id,:vid,:page,:sequence,:section_label,:text_content,:locator_kind,CAST(:embedding AS real[]))"""),
+                [dict(c,id=str(uuid.uuid4()),vid=version_id,embedding=vec) for c,vec in zip(chunks,vectors)])
+        elif chunks:
+            db.execute(text("""INSERT INTO public.dania_knowledge_chunks(id,version_id,page,sequence,section_label,text_content,locator_kind)
+                VALUES (:id,:vid,:page,:sequence,:section_label,:text_content,:locator_kind)"""),
+                [dict(c,id=str(uuid.uuid4()),vid=version_id) for c in chunks])
+        # readable_pages is the existing coverage gate. Structurally blank
+        # pages are accounted for, but never become artificial text passages.
+        db.execute(text("""UPDATE public.dania_knowledge_versions SET readable_pages=pages,extracted_chars=:chars
+            WHERE id=:vid"""),{"vid":version_id,"chars":recovered["extracted_chars"]})
+        doc=assignment_document(db,args,version_id)
+        note="PDF coverage completed; added "+str(len(chunks))+" passages; verified blank pages: "+(",".join(map(str,recovered["blank_pages"])) or "none")+"; OCR pages: "+(",".join(map(str,recovered["ocr_pages"])) or "none")+". Pending human review."
+        governance.audit(db,doc["id"],version_id,user.id,"PDF_REPROCESSED",note)
+        db.commit()
+        return private_json({"version_id":version_id,"processing_status":"PROCESSED","review_status":"PENDING_REVIEW","added_passages":len(chunks),"blank_pages":recovered["blank_pages"],"ocr_pages":recovered["ocr_pages"],"pages":pages})
+    except HTTPException:
+        db.rollback();raise
+    except SQLAlchemyError:
+        db.rollback();raise HTTPException(503,"PDF recovery could not be confirmed")
+
 @router.post("/reviewer/documents/{version_id}/approve")
 def reviewer_approve(version_id:str,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
     user,args=identity
@@ -465,7 +527,7 @@ def reviewer_approve(version_id:str,identity=Depends(reviewer_access),db:Session
         if row["review_status"]!="PENDING_REVIEW" and not (row["review_status"]=="APPROVED" and row["reviewed_by"] is None):raise HTTPException(409,"Document is not pending approval")
         if row["classification"]=="RESTRICTED":raise HTTPException(422,"Restricted documents are not eligible for AI approval")
         if not orchestrator.enabled() or not orchestrator.processing_allowed():raise HTTPException(503,"Institutional AI processing must be authorized at system level")
-        if row["file_format"]=="PDF" and row["readable_pages"]!=row["pages"]:raise HTTPException(422,"Incomplete PDF extraction; upload a fully readable file")
+        if row["file_format"]=="PDF" and row["readable_pages"]!=row["pages"]:raise HTTPException(422,"Incomplete PDF extraction; use Retry Processing before approval")
         original_response(db,row)
         if not db.execute(text("SELECT EXISTS(SELECT 1 FROM public.dania_knowledge_chunks WHERE version_id=:vid)"),{"vid":version_id}).scalar():
             raise HTTPException(422,"No indexed passages available for approval")
@@ -583,7 +645,7 @@ def reviewer_access_history(version_id:str,q:str=Query("",max_length=200),event_
       ''::varchar AS province_code,''::varchar AS district_code,NULL::varchar AS department_id,
       NULL::varchar AS assignment_id
       FROM public.dania_knowledge_audit_events ae WHERE ae.version_id=:vid
-      AND ae.action IN ('UPLOADED_PRIVATE','UPLOADED_PENDING_REVIEW','APPROVE','REJECT','WITHDRAW','SUPERSEDED_BY_REVIEW','ACCESS_POLICY_UPDATED')"""
+      AND ae.action IN ('UPLOADED_PRIVATE','UPLOADED_PENDING_REVIEW','APPROVE','REJECT','WITHDRAW','SUPERSEDED_BY_REVIEW','ACCESS_POLICY_UPDATED','PDF_REPROCESSED')"""
     if args["assignment_schema_ready"]:
         department="da.department_id" if args["department_schema_ready"] else "NULL::varchar"
         events+=""" UNION ALL SELECT 'grant:'||da.id,da.granted_at,'GRANTED','ACCESS_GRANTED',da.granted_by,da.grant_reason,

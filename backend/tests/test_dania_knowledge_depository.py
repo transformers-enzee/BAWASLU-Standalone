@@ -171,6 +171,9 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     model_calls=[];web_calls=[];internal_calls=[]
     def synthetic_model(system,packet,schema,name,credentials):
         model_calls.append((name,packet))
+        if name=="dania_private_context_decision":
+            assert packet["previous_findings"]
+            return {"decision":"CONTINUE" if packet["question"]=="How would officers apply these criteria in practice?" else "NEW_TOPIC"}
         if name=="dania_private_followups":
             assert packet["findings"] and all(f["id"].startswith("F") for f in packet["findings"])
             return {"suggestions":[{"question":"What does this requirement mean in practice?","finding_id":"F1"}]}
@@ -462,6 +465,28 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert exact_policy.status_code==200,exact_policy.text
     assert {s["version_id"] for s in exact_policy.json()["private_knowledge"]["sources"]}=={policy_version}
     assert not web_calls
+    semantic_q="How would officers apply these criteria in practice?"
+    semantic=normal_chat("west",semantic_q,privateContextTurnId=exact_policy.json()["turn_id"])
+    assert semantic.status_code==200,semantic.text
+    semantic_data=semantic.json()["private_knowledge"]
+    assert semantic_data["context_resolution"]=="SEMANTIC" and semantic_data["context_continued"]
+    assert {s["version_id"] for s in semantic_data["sources"]}=={policy_version}
+    assert [p for n,p in model_calls if n=="dania_private_context_decision"][-1]["question"]==semantic_q
+    assert not web_calls
+    with monkeypatch.context() as m:
+        m.setattr(orchestrator,"_call",lambda system,packet,schema,name,credentials:
+            {"decision":"UNCERTAIN"} if name=="dania_private_context_decision" else synthetic_model(system,packet,schema,name,credentials))
+        unclear=normal_chat("west","How does this requirement apply?")
+        assert unclear.status_code==200 and not unclear.json()["private_knowledge"]["sources"]
+        assert not web_calls
+    with monkeypatch.context() as m:
+        m.setattr(orchestrator.web,"research",lambda q,*args:(web_calls.append(q) or {"status":"READ_SOURCES_AVAILABLE","sources":[],"attempts":[],"as_of":None}))
+        m.setattr(normal_engine,"generate",lambda cfg,history,sources,*args:({"body":"Public-only fixture answer","title":"Public research"},"COMPLETE"))
+        unrelated="What is the difference between machine learning and deep learning?"
+        ordinary=normal_chat("west",unrelated)
+        assert ordinary.status_code==200,ordinary.text
+        assert "private_knowledge" not in ordinary.json() and web_calls==[unrelated]
+    web_calls.clear()
     named_policy=normal_chat("west",'Explain document titled "BAWASLU ONLINE MONITORING POLICY"')
     assert named_policy.status_code==200,named_policy.text
     assert {s["version_id"] for s in named_policy.json()["private_knowledge"]["sources"]}=={policy_version}
@@ -1066,6 +1091,10 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert client.post(membership_url+"/"+mid+"/revoke",headers=admin,json={"reason":"Synthetic transfer"}).status_code==200
     assert not visible_to("east") and downloadable("east")==404 and ask("east","summarize",version_ids=[vid]).status_code==403
     assert access_metadata("east") is None
+    before_semantic=len([1 for n,p in model_calls if n=="dania_private_context_decision"])
+    revoked_semantic=normal_chat("east","How would officers apply these criteria in practice?",privateContextTurnId=exact.json()["turn_id"])
+    assert revoked_semantic.status_code==200 and not revoked_semantic.json()["private_knowledge"]["sources"]
+    assert len([1 for n,p in model_calls if n=="dania_private_context_decision"])==before_semantic
     revoked_followup=normal_chat("east","Can you explain the second requirement?",privateContextTurnId=exact.json()["turn_id"])
     assert revoked_followup.status_code==200 and not revoked_followup.json()["private_knowledge"]["sources"]
     assert preview_assignment(department_payload)["audience_count"]==0
@@ -1475,3 +1504,21 @@ def test_v21_private_followup_suggestions_are_bounded_and_document_scoped():
     def forbidden(*a):pytest.fail("Suggestions generated without verified document findings")
     assert private_followups("Question?",dict(result,findings=result["findings"][1:]),forbidden,creds)==[]
     assert private_followups("Question?",dict(result,status="NO_EVIDENCE"),forbidden,creds)==[]
+
+
+def test_v21_semantic_candidates_and_decisions_are_bounded():
+    from app.dania.knowledge.chat import semantic_candidate,semantic_decision
+    for q in ("How would officers apply these criteria in practice?","What makes Medium different from High?","Bagaimana kriteria tersebut diterapkan?"):
+        assert semantic_candidate(q),q
+    for q in ("Explain risk classification","What is artificial intelligence?","Summarize classification","Explain policy.pdf","In general, what is the difference between AI and ML?"):
+        assert not semantic_candidate(q),q
+    prior={"question":"Synthetic previous question","findings":["Synthetic supported finding"]}
+    creds=("synthetic","private-model","https://example.invalid")
+    def model(system,packet,schema,name,credentials):
+        assert name=="dania_private_context_decision" and credentials==creds
+        assert packet=={"question":"Question?","previous_question":prior["question"],"previous_findings":prior["findings"]}
+        return {"decision":"CONTINUE"}
+    assert semantic_decision("Question?",prior,model,creds)=="CONTINUE"
+    for bad in (None,{},{"decision":"INVALID"},{"decision":["CONTINUE"]}):
+        assert semantic_decision("Question?",prior,lambda *a:bad,creds)=="UNCERTAIN"
+    assert semantic_decision("Question?",prior,model,("","private-model",""))=="UNCERTAIN"

@@ -614,9 +614,9 @@ export default function InboxHumanReview(){
   const decisionStatusFilterOptions=[
     ['all',T('All','Semua')],
     ['unreviewed',T('Unreviewed','Belum Ditinjau')],
-    ['completed_non_violation',T('Completed — Non-Violation','Selesai — Bukan Pelanggaran')],
-    ['completed_violation',T('Completed — Violation','Selesai — Pelanggaran')],
-    ['completed_not_relevant',T('Completed — Not Relevant','Selesai — Tidak Relevan')],
+    ['completed_non_violation',T('Non-Violation','Bukan Pelanggaran')],
+    ['completed_violation',T('Violation','Pelanggaran')],
+    ['completed_not_relevant',T('Not Relevant','Tidak Relevan')],
     ['pending',T('Pending','Tertunda')]
   ];
   const queueItems=loaded.filter(item=>{

@@ -181,9 +181,9 @@ assert.ok(unifiedQueue.includes("completed_non_violation"), 'Non-Violation has i
 assert.ok(unifiedQueue.includes("completed_violation"), 'Violation has its own completed category');
 assert.ok(unifiedQueue.includes("decisionFilter"), 'Officer decision status filter state exists');
 assert.ok(unifiedQueue.includes("T('Unreviewed','Belum Ditinjau')"), 'Unreviewed filter label exists');
-assert.ok(unifiedQueue.includes("T('Completed — Non-Violation','Selesai — Bukan Pelanggaran')"), 'Completed Non-Violation filter label exists');
-assert.ok(unifiedQueue.includes("T('Completed — Violation','Selesai — Pelanggaran')"), 'Completed Violation filter label exists');
-assert.ok(unifiedQueue.includes("T('Completed — Not Relevant','Selesai — Tidak Relevan')"), 'Completed Not Relevant filter label exists');
+assert.ok(unifiedQueue.includes("['completed_non_violation',T('Non-Violation','Bukan Pelanggaran')]")&&!unifiedQueue.includes("['completed_non_violation',T('Completed — Non-Violation','Selesai — Bukan Pelanggaran')]"), 'Non-Violation filter label omits redundant completion prefix');
+assert.ok(unifiedQueue.includes("['completed_violation',T('Violation','Pelanggaran')]")&&!unifiedQueue.includes("['completed_violation',T('Completed — Violation','Selesai — Pelanggaran')]"), 'Violation filter label omits redundant completion prefix');
+assert.ok(unifiedQueue.includes("['completed_not_relevant',T('Not Relevant','Tidak Relevan')]")&&!unifiedQueue.includes("['completed_not_relevant',T('Completed — Not Relevant','Selesai — Tidak Relevan')]"), 'Not Relevant filter label omits redundant completion prefix');
 assert.ok(unifiedQueue.includes("T('Pending','Tertunda')"), 'Pending filter label exists');
 assert.ok(unifiedQueue.includes("sample?.decision_status_counts?.is_population_total"), 'Counts come from the full authorized Human Review population');
 assert.ok(!unifiedQueue.includes("const decisionStatusCounts=loaded.reduce"), 'Pagination must not determine totals');

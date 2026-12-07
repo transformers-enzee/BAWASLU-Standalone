@@ -5,16 +5,17 @@ A cap breach returns unavailable totals instead of misleading partial counts.
 """
 from collections import Counter
 from datetime import date, datetime, timezone
-from sqlalchemy import String, cast, func, literal
+from sqlalchemy import String, cast, func, literal, tuple_
 from sqlalchemy.orm import load_only
 from fastapi import HTTPException
 from .access import allowed
-from .models import AuditEvent, CampaignEvidence, MonitoringCampaign, SocialListeningResult
+from .models import AuditEvent, CampaignEvidence, MonitoringCampaign, SocialListeningResult, EvidenceAssessment
+from .officer_sentiment import OfficerSentimentCorrection
 from .socialcrawl import _result_in_scope
 from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, INFORMATION_SOURCE_FIELDS
 from .inbox_publication_gate import (
     OPERATIONAL_ACTION, is_routing_qa, latest_snapshot_eligibility,
-    operational_fields_from_event, operational_completeness, _structured,
+    operational_fields_from_event, operational_completeness, _structured, reputation_sentiment,
 )
 
 MAX_CAMPAIGNS = 1000
@@ -64,6 +65,18 @@ def unavailable_summary(reason):
             "counting_unit": "CAMPAIGN_SOURCE_PAIR", "paid_provider_called": False}
 
 
+def latest_pair_rows(db, model, pairs, assessment=False):
+    if not pairs:
+        return {}
+    ordering = (model.assessment_version.desc(), model.id.desc()) if assessment else (model.id.desc(),)
+    ranked = (db.query(model.id.label("row_id"), func.row_number().over(
+        partition_by=(model.campaign_id, model.result_id), order_by=ordering).label("position"))
+        .filter(tuple_(model.campaign_id, model.result_id).in_(pairs)).subquery())
+    rows = db.query(model).options(load_only(model.id, model.campaign_id, model.result_id, model.sentiment)).join(
+        ranked, model.id == ranked.c.row_id).filter(ranked.c.position == 1).all()
+    return {(row.campaign_id, row.result_id): row for row in rows}
+
+
 def reviewed_summary(db, officer, date_from=None, date_to=None):
     start, end = date_bounds(date_from, date_to)
     candidates = db.query(MonitoringCampaign).options(load_only(
@@ -92,6 +105,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None):
         return unavailable_summary("REVIEWED_PAIR_SCAN_LIMIT")
     operations = reputation = 0
     provinces, operation_days, reputation_days, platforms = Counter(), Counter(), Counter(), Counter()
+    sentiments = Counter({k:0 for k in ('POSITIVE','NEUTRAL','NEGATIVE','UNCLASSIFIED')})
     run_scope = {}
     for offset in range(0,len(pairs),BATCH):
         batch = pairs[offset:offset+BATCH]
@@ -117,10 +131,15 @@ def reviewed_summary(db, officer, date_from=None, date_to=None):
             AuditEvent.id, AuditEvent.changes_json
         )).filter(AuditEvent.id.in_([p.decision_id for p,_,_ in scoped])).all()}
         needs_fields = []
+        eligible_pairs = []
         for pair,source,day in scoped:
             route = latest_snapshot_eligibility(campaigns[pair.campaign_id],source,events.get(pair.decision_id))
-            if route["operational_eligibility"]["reputation"] and route["reason"] == "OPERATIONAL_INFORMATION_INCOMPLETE":
-                needs_fields.append(f"{pair.campaign_id}:{source.id}")
+            if route["operational_eligibility"]["reputation"]:
+                eligible_pairs.append((pair.campaign_id,source.id))
+                if route["reason"] == "OPERATIONAL_INFORMATION_INCOMPLETE":
+                    needs_fields.append(f"{pair.campaign_id}:{source.id}")
+        assessments = latest_pair_rows(db, EvidenceAssessment, eligible_pairs, assessment=True)
+        corrections = latest_pair_rows(db, OfficerSentimentCorrection, eligible_pairs)
         fields = {}
         if needs_fields:
             latest = (db.query(func.max(AuditEvent.id).label("event_id"))
@@ -137,6 +156,8 @@ def reviewed_summary(db, officer, date_from=None, date_to=None):
             if item is None:
                 continue
             reputation += 1
+            key = (pair.campaign_id,source.id)
+            sentiments[reputation_sentiment(assessments.get(key),corrections.get(key))["label"]] += 1
             platforms[source.platform or "Unclassified"] += 1
             if day:
                 reputation_days[day.isoformat()] += 1
@@ -152,5 +173,6 @@ def reviewed_summary(db, officer, date_from=None, date_to=None):
                            "provinces": dict(provinces)},
             "reputation": {"eligible_cases": reputation,
                            "daily": dict(sorted(reputation_days.items())),
-                           "platforms": dict(platforms)},
+                           "platforms": dict(platforms), "sentiments": dict(sentiments)},
+            "generated_at": datetime.now(timezone.utc).isoformat(),
             "date_from": date_from, "date_to": date_to, "paid_provider_called": False}

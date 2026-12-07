@@ -77,6 +77,7 @@ export const base44 = {
     }
   },
   inboxHumanReview:{
+    commandCentreSummary:(params,signal)=>request('/api/inbox/human-review/command-centre/summary?'+new URLSearchParams(params),{cache:'no-store',signal}),
     campaigns:()=>request('/api/inbox/human-review/campaigns',{cache:'no-store'}),
     pilotReadiness:campaignId=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/pilot-readiness',{cache:'no-store'}),
     gate2Readiness:(campaignId,resultId)=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/source/'+encodeURIComponent(resultId)+'/gate2-readiness',{cache:'no-store'}),

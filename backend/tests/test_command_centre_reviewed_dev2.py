@@ -61,3 +61,8 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             with self.assertRaises(HTTPException):
                 command_centre_summary(user=object(),db=object())
             read.assert_not_called()
+
+    def test_sentiment_precedence_and_unknown(self):
+        from app.inbox_publication_gate import reputation_sentiment
+        self.assertEqual(reputation_sentiment(SimpleNamespace(id=1,sentiment="NEGATIVE"),SimpleNamespace(id=2,sentiment="POSITIVE"))["label"],"POSITIVE")
+        self.assertEqual(reputation_sentiment(None,None)["label"],"UNCLASSIFIED")

@@ -19,6 +19,7 @@ import SmartRadar from '@/pages/SmartRadar';
 import SmartRadarQA from '@/pages/SmartRadarQA';
 import AssessmentQAWorkbench from '@/pages/AssessmentQAWorkbench';
 import Dev1ReferenceReview from '@/pages/Dev1ReferenceReview';
+import Dev1PublicDocumentDemo from '@/pages/Dev1PublicDocumentDemo';
 import AssessmentQADiagnostics from '@/pages/AssessmentQADiagnostics';
 import Watchlist from '@/pages/Watchlist';
 import WatchlistProfile from '@/pages/WatchlistProfile';
@@ -127,6 +128,7 @@ const AuthenticatedApp = () => {
             <Route path="/administration/governance-review" element={<GovernanceReview />} />
             <Route path="/administration/assessment-qa" element={<AssessmentQAWorkbench />} />
             <Route path="/administration/reference-registry" element={<Dev1ReferenceReview />} />
+            <Route path="/administration/public-document-evaluation" element={<Dev1PublicDocumentDemo />} />
             <Route path="/administration/assessment-qa/diagnostics" element={<AssessmentQADiagnostics />} />
             <Route path="/administration/acceptance-review" element={<AcceptanceReview />} />
           </Route>

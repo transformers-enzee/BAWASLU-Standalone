@@ -1,0 +1,7 @@
+# Dev1-207.1 — consolidated reference review and public-document regression UI
+
+207.0 combined automated QA/GHCR verified (47766755622). The reference UI now uses 20261207-public-document-review.1 with the base immutable manifest and versioned addendum digest, displays 8 legal document metadata leads and 2 supplementary platform documentation records alongside 9 platform leads. These are not operative provisions or approvals. Older snapshots and manifests are unchanged.
+
+New Administration / Testing Centre / Public-document evaluation (free) page uses the existing authorized registry API boundary with active view_intelligence and administration required. Fixed bundled synthetic examples only, no arbitrary documents, prediction submissions, real posts or person records. Two visible splits of six examples each. Reference-answer demo yields 6/6, intentionally erroneous demo yields 3/6 with one missed fact, unsupported excerpt and false assertion; these are deliberately prepared inputs, not measured model accuracy. No provider calls, training, saved results, approval, monitoring or live routing. Tests verify permissions, counts, version consistency and demo scorer behavior. Existing provider schema and request limits unchanged; live token accounting and independently labelled blind benchmark remain pending. No shared database changes.
+
+Manual QA after existing combined QA/GHCR passes for user-visible changes. No staging PR. D1.4 reference UI and D1.7 synthetic evaluation preparation advanced; live assessment acceptance not achieved.

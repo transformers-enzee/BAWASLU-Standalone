@@ -86,3 +86,25 @@ test('geographic registry loads province list and scoped administrative children
  await page.getByRole('button',{name:'Candidate Registry',exact:true}).click();
  await expect(page.getByText('0 populated draft records',{exact:true})).toBeVisible();
 });
+
+test('public document regression demonstration uses prepared answers only', async({page,request})=>{
+ const denied=await request.post('/api/functions/registry',{data:{action:'dev1PublicDocumentDemo',data:{}}});
+ expect([401,403]).toContain(denied.status());
+ await page.goto('/login');
+ await page.getByLabel(/email/i).fill(email);
+ await page.getByLabel(/^password$/i).fill(password);
+ await page.getByRole('button',{name:/log in|masuk/i}).click();
+ await page.waitForURL(url=>!url.pathname.startsWith('/login'));
+ await page.goto('/administration/public-document-evaluation');
+ await expect(page.getByTestId('dev1-public-document-demo')).toBeVisible();
+ await page.getByRole('button',{name:'Run reference-answer demo'}).click();
+ await expect(page.getByText('6/6 correct',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Run example-error demo'}).click();
+ await expect(page.getByText('3/6 correct',{exact:true})).toBeVisible();
+ await expect(page.getByText('Actual provider requests: 0 · Live execution disabled',{exact:true})).toBeVisible();
+ await page.goto('/administration/reference-registry');
+ await page.getByRole('button',{name:'Legal & Regulatory Registry',exact:true}).click();
+ await expect(page.getByText('PKPU-25-2023',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Social Media Policy Registry',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Supplementary platform documentation'})).toBeVisible();
+});

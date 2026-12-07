@@ -3,7 +3,9 @@ Only bundled draft reference content; no approval, publication or AI execution.
 """
 from functools import lru_cache
 from .assessment_registry_cache_20261207 import DraftRegistryCache,read_bundled_review
-from .assessment_registry_manifest_20261207 import build_manifest,manifest_identity
+from .assessment_registry_manifest_20261207 import build_manifest
+from .assessment_public_document_addendum_20261207 import load_addendum,review_manifest
+from .assessment_registry_snapshot_20261207 import canonical_json,digest_text
 from .assessment_registry_projection_20261207 import detailed_review
 from .assessment_geographic_directory_20261207 import geographic_directory
 
@@ -27,7 +29,13 @@ def reference_review(profile,data):
         raise ValueError("Invalid province selection")
     cache=_cache()
     snapshot=read_bundled_review(cache);catalog=snapshot["catalog"];regs=catalog["registries"]
-    manifest=build_manifest(cache);version,digest=manifest_identity(cache)
+    manifest=build_manifest(cache);addendum=load_addendum()
+    versioned=review_manifest(cache)
+    version,digest=versioned["version"],digest_text(canonical_json(versioned))
+    legal=list(manifest["legal_document_leads"])+[
+        {**r,"status":"SOURCE_METADATA_CHECKED_APPLICABILITY_PENDING"} for r in addendum["legal_documents"]]
+    if len({r["id"] for r in legal})!=len(legal):
+        raise ValueError("Duplicate legal document reference")
     out={"section":section,"version":version,"digest":digest,
          "status":"DRAFT_NOT_APPROVED","active":False,"paid_provider_called":False,
          "production_reference_allowed":False}
@@ -35,7 +43,7 @@ def reference_review(profile,data):
         out["sections"]=[{"id":key,"name_id":r["name_id"],"name_en":r["name_en"],
           "status":r["status"]} for key,r in regs.items()]
         out["counts"]={"relevance":len(catalog["relevance"]),"violations":len(regs["R03"]["records"]),
-            "legal_documents":len(manifest["legal_document_leads"]),
+            "legal_documents":len(legal),"policy_documentation":len(addendum["policy_documentation"]),
             "platforms":len(regs["R05"]["records"]),
             "election_stages":len(snapshot["historical_schedules"]["records"]),
             "provinces":snapshot["geographic_inventory"]["province_count"],
@@ -62,9 +70,10 @@ def reference_review(profile,data):
             out["record"]=detailed_review(snapshot,[code])["records"][0]
     elif section=="R04":
         out["classifications"]=regs["R04"]["records"]
-        out["records"]=manifest["legal_document_leads"]
+        out["records"]=legal
     elif section=="R05":
         out["records"]=regs["R05"]["records"]
+        out["documentation"]=[{**r,"status":"METADATA_REVIEW_ONLY"} for r in addendum["policy_documentation"]]
     elif section=="R06":
         out["records"]=regs["R06"]["records"]
         out["stages"]=snapshot["historical_schedules"]["records"]

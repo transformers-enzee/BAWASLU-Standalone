@@ -12,7 +12,7 @@ class ReferenceReadonlyTests(unittest.TestCase):
         overview=reference_review(ADMIN,{})
         self.assertEqual(len(overview["sections"]),6)
         self.assertEqual(overview["counts"]["violations"],25)
-        self.assertEqual(overview["counts"]["legal_documents"],6)
+        self.assertEqual(overview["counts"]["legal_documents"],8)
         self.assertFalse(overview["active"])
         self.assertFalse(overview["production_reference_allowed"])
         rows=reference_review(ADMIN,{"section":"R03"})["records"]

@@ -32,6 +32,7 @@ class OfficerDecisionIn(BaseModel):
     violation_rationale: str = Field(default="", max_length=1500)
     correction_basis: str = Field(default="", max_length=64)
     additional_information: str = Field(default="", max_length=1500)
+    revision_justification: str = Field(default="", max_length=1500)
     expected_decision_revision: int = Field(ge=0)
     expected_assessment_id: int = Field(gt=0)
     expected_source_digest: str = Field(min_length=64, max_length=64)
@@ -69,6 +70,18 @@ def validate_officer_decision(payload):
     }
 
 
+def validate_decision_revision(previous, decision, justification, current=True):
+    """Require a reason for amendments, including explicit source revalidation."""
+    reason = str(justification or "").strip()
+    if previous is None:
+        return ""
+    if current and previous == decision:
+        raise ValueError("No decision changes to submit")
+    if len(reason) < 10:
+        raise ValueError("Revision justification must contain at least 10 characters")
+    return reason
+
+
 def _decision_events(db, campaign_id, result_id):
     return (db.query(AuditEvent)
             .filter_by(subject_type=GATE1_AUDIT_SUBJECT,
@@ -98,7 +111,7 @@ def get_officer_decision(campaign_id: int, result_id: int,
         "reviewer_id": latest.actor_id if latest else None,
         "reviewed_at": latest.occurred_at if latest else None,
         "history": [{
-            "revision": row.id, "reviewer_id": row.actor_id,
+            "revision": row.id, "reviewer_id": row.actor_id, "reviewer_name": row.actor_name,
             "reviewed_at": row.occurred_at, **audit_payload(row)
         } for row in events],
         "qa_audit_only": campaign.id == 9,
@@ -136,6 +149,13 @@ def save_officer_decision(campaign_id: int, result_id: int, body: OfficerDecisio
         raise HTTPException(422, str(exc))
 
     previous = audit_payload(latest) if latest else {}
+    try:
+        revision_reason = validate_decision_revision(
+            previous.get("decision") if latest else None, decision,
+            body.revision_justification, officer_decision_is_current(previous, source)
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
     qa_only = campaign.id == 9
     event = AuditEvent(
         subject_type=GATE1_AUDIT_SUBJECT,
@@ -148,6 +168,9 @@ def save_officer_decision(campaign_id: int, result_id: int, body: OfficerDecisio
             "result_id": result_id,
             "decision": decision,
             "previous_decision": previous.get("decision"),
+            "previous_decision_revision": current_revision,
+            "revision_justification": revision_reason,
+            "submission_type": "REVISION" if latest else "INITIAL",
             "decision_version": current_revision + 1,
             "assessment_id": assessment.id,
             "assessment_version": assessment.assessment_version,
@@ -169,6 +192,8 @@ def save_officer_decision(campaign_id: int, result_id: int, body: OfficerDecisio
     return {
         "saved": True,
         "decision": decision,
+        "revision_justification": revision_reason,
+        "submission_type": "REVISION" if latest else "INITIAL",
         "decision_revision": event.id,
         "reviewer_id": str(user.id),
         "reviewed_at": event.occurred_at,

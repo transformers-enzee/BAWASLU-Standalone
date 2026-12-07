@@ -138,6 +138,8 @@ export default function InboxHumanReview(){
   const [involvedPartiesDraft,setInvolvedPartiesDraft]=useState({candidate_names:[],political_parties:[],organizations:[]});
   const [correctionBasis,setCorrectionBasis]=useState('');
   const [additionalInformation,setAdditionalInformation]=useState('');
+  const [revisionJustification,setRevisionJustification]=useState('');
+  const decisionSaveBusy=useRef(false);
 
 
 
@@ -234,7 +236,7 @@ export default function InboxHumanReview(){
     return ()=>{active=false};
   },[campaignId,selectedId,version]);
   useEffect(()=>{
-    if(!campaignId||!selectedId||!detail){setOfficerDecision(null);return undefined;}
+    if(!campaignId||!selectedId||!detail){setOfficerDecision(null);setRevisionJustification('');return undefined;}
     let active=true;
     setOfficerDecisionLoading(true);
     base44.inboxHumanReview.officerDecision(campaignId,selectedId)
@@ -248,6 +250,7 @@ export default function InboxHumanReview(){
         setViolationRationale(saved.violation_rationale||'');
         setCorrectionBasis(saved.correction_basis||'');
         setAdditionalInformation(saved.additional_information||'');
+        setRevisionJustification('');
       })
       .catch(e=>{if(active)setError(e.message||T('Unable to load officer decision','Tidak dapat memuat keputusan petugas'));})
       .finally(()=>{if(active)setOfficerDecisionLoading(false);});
@@ -368,30 +371,44 @@ export default function InboxHumanReview(){
     }catch(e){setError(e.message||T('Unable to save involved parties','Tidak dapat menyimpan pihak terkait'));}
     finally{setInvolvedPartiesSaving(false);}
   }
+  const decisionDraft={
+    election_relevance:officerRelevance,
+    violation_assessment:officerRelevance==='RELEVANT'?officerViolation||null:null,
+    relevance_rationale:relevanceRationale.trim(),
+    violation_rationale:violationRationale.trim(),
+    correction_basis:officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'?correctionBasis||null:null,
+    additional_information:additionalInformation.trim()
+  };
+  const previousDecision=officerDecision?.decision;
+  const isDecisionRevision=Boolean(officerDecision?.decision_revision);
+  const decisionChanged=Boolean(previousDecision&&Object.keys(decisionDraft).some(key=>(previousDecision[key]??'')!==(decisionDraft[key]??'')));
+  const revisionRequired=isDecisionRevision&&(decisionChanged||!officerDecision?.decision_current);
+  const revisionBlocked=isDecisionRevision&&(!revisionRequired||revisionJustification.trim().length<10);
+  const decisionReady=Boolean(officerDecision&&!officerDecisionLoading&&String(officerDecision.result_id)===String(detail?.result_id)&&String(officerDecision.campaign_id)===String(campaignId));
   async function saveUnifiedOfficerDecision(){
-    if(!detail||!officerRelevance||officerDecisionSaving)return;
+    if(!detail||!officerRelevance||officerDecisionSaving||decisionSaveBusy.current||!decisionReady||revisionBlocked||!detail.can_review_information||!detail.can_correct_relevance)return;
     if(officerRelevance==='RELEVANT'&&!officerViolation)return;
     if(officerViolation==='POTENTIAL_VIOLATION'&&!correctionBasis)return;
-    setOfficerDecisionSaving(true);setError('');setSuccess('');
+    const scope=reviewScope();
+    const isCurrent=()=>scope.campaignId===currentCampaign.current&&String(scope.resultId)===String(currentSelectedId.current)&&scope.generation===reviewGeneration.current;
+    decisionSaveBusy.current=true;setOfficerDecisionSaving(true);setError('');setSuccess('');
     try{
       const result=await base44.inboxHumanReview.saveOfficerDecision(campaignId,detail.result_id,{
-        election_relevance:officerRelevance,
-        violation_assessment:officerRelevance==='RELEVANT'?officerViolation:null,
-        relevance_rationale:'',
-        violation_rationale:'',
-        correction_basis:officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'?correctionBasis:'',
-        additional_information:additionalInformation.trim(),
+        ...decisionDraft,correction_basis:decisionDraft.correction_basis||'',
+        revision_justification:revisionRequired?revisionJustification.trim():'',
         expected_decision_revision:officerDecision?.decision_revision||0,
         expected_assessment_id:detail.assessment_id,
         expected_source_digest:detail.source_integrity_digest
       });
+      if(!isCurrent()){setVersion(v=>v+1);return;}
       setOfficerDecision(previous=>({...previous,...result,decision:result.decision,decision_revision:result.decision_revision,decision_current:true,decision_stale:false}));
+      setRevisionJustification('');
       setCorrectionBasis(result.decision?.correction_basis||correctionBasis);
       setAdditionalInformation(result.decision?.additional_information||additionalInformation);
       setSuccess(T('Officer decision saved. This QA build does not publish or route the case.','Keputusan petugas tersimpan. Build QA ini tidak menerbitkan atau meneruskan case.'));
       setVersion(v=>v+1);
-    }catch(e){setError(e.message||T('Unable to save officer decision','Tidak dapat menyimpan keputusan petugas'));}
-    finally{setOfficerDecisionSaving(false);}
+    }catch(e){if(isCurrent())setError(e.message||T('Unable to save officer decision','Tidak dapat menyimpan keputusan petugas'));}
+    finally{decisionSaveBusy.current=false;setOfficerDecisionSaving(false);}
   }
   function selectSource(id){
     if(String(id)===currentSelectedId.current)return;
@@ -939,14 +956,26 @@ export default function InboxHumanReview(){
                 </footer>
               </aside>
             </div>}
+            {revisionRequired&&<section className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2" data-testid="gate1-decision-revision">
+              <h4 className="text-xs font-semibold">{T('Decision Revision','Revisi Keputusan')}</h4>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div><p className="text-slate-500">{T('Previous decision','Keputusan sebelumnya')}</p><p className="font-medium">{formatCaseAuditValue(previousDecision?.election_relevance,'',language)} · {formatCaseAuditValue(previousDecision?.violation_assessment,'',language)}</p></div>
+                <div><p className="text-slate-500">{T('New decision','Keputusan baru')}</p><p className="font-medium">{formatCaseAuditValue(decisionDraft.election_relevance,'',language)} · {formatCaseAuditValue(decisionDraft.violation_assessment,'',language)}</p></div>
+              </div>
+              <label className="block text-xs font-semibold">{T('Revision Justification *','Alasan Revisi *')}
+                <textarea data-testid="gate1-revision-justification" className="intel-input mt-1 w-full" rows={3} maxLength={1500} value={revisionJustification} onChange={e=>setRevisionJustification(e.target.value)} placeholder={T('Explain why this decision is being revised (minimum 10 characters)…','Jelaskan alasan revisi keputusan ini (minimal 10 karakter)…')}/>
+              </label>
+              <p className="text-[11px] text-slate-500">{T('The revised decision takes effect immediately. Previous decisions remain in audit history.','Keputusan revisi langsung berlaku. Keputusan sebelumnya tetap tersimpan dalam riwayat audit.')}</p>
+            </section>}
+            {isDecisionRevision&&!revisionRequired&&<p className="text-xs text-slate-500">{T('No changes to the saved decision.','Tidak ada perubahan pada keputusan tersimpan.')}</p>}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
               <p className="text-[11px] text-slate-500">{T('QA only: saved decisions are audited and do not publish or route cases to Command Centre.','Khusus QA: keputusan tersimpan dalam audit dan tidak menerbitkan atau meneruskan kasus ke Command Centre.')}</p>
               <button type="button" data-testid="gate1-save-unified-officer-decision" className="rounded-md border border-[#801b24] bg-[#801b24] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#68151d] hover:border-[#68151d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#801b24] disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-300 disabled:text-slate-600 disabled:shadow-none"
-                disabled={officerDecisionSaving||!detail.can_review_information||!detail.can_correct_relevance||!officerRelevance||
+                disabled={officerDecisionSaving||!decisionReady||revisionBlocked||!detail.can_review_information||!detail.can_correct_relevance||!officerRelevance||
                   (officerRelevance==='RELEVANT'&&!officerViolation)||
                   (officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'&&!correctionBasis)}
                 onClick={saveUnifiedOfficerDecision}>
-                {officerDecisionSaving?T('Saving…','Menyimpan…'):T('Submit Officer Decision','Kirim Keputusan Petugas')}
+                {officerDecisionSaving?T('Saving…','Menyimpan…'):isDecisionRevision?T('Submit Revised Decision','Kirim Revisi Keputusan'):T('Submit Officer Decision','Kirim Keputusan Petugas')}
               </button>
             </div>
             {(!detail.can_review_information||!detail.can_correct_relevance)&&<p className="text-xs text-amber-800">{T('This record is currently read-only for your account or QA configuration.','Catatan ini sedang hanya-baca untuk akun atau konfigurasi QA Anda.')}</p>}
@@ -969,7 +998,7 @@ export default function InboxHumanReview(){
                 {caseAuditHistoryError&&<p role="alert" className="rounded-md border border-rose-200 bg-rose-50 p-2 text-xs text-rose-800">{caseAuditHistoryError}</p>}
                 {[...caseAuditHistory.decisions.map(item=>({...item,_kind:'decision',_at:item.reviewed_at||item.occurred_at})),...caseAuditHistory.corrections.map(item=>({...item,_kind:'correction',_at:item.created_at||item.occurred_at}))].sort((a,b)=>String(b._at||'').localeCompare(String(a._at||''))).map((item,index)=>{
                   const payload=item.decision||item;
-                  const actor=item.reviewer_id||item.actor_id||payload.reviewer_id||'—';
+                  const actor=item.reviewer_name||item.actor_name||item.reviewer_id||item.actor_id||payload.reviewer_id||'—';
                   const isDecision=item._kind==='decision';
                   const changes=isDecision?[
                     ['Election relevance',payload.election_relevance],
@@ -994,6 +1023,7 @@ export default function InboxHumanReview(){
                           <div className="rounded-md bg-blue-50 px-3 py-2"><p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">{T('Updated value','Nilai terbaru')}</p><p className="mt-1 text-xs font-medium text-slate-800">{formatCaseAuditValue(updatedValue,correctionField,language)}</p></div>
                         </div>
                       </div>}
+                    {isDecision&&item.revision_justification&&<p className="border-t border-slate-100 pt-2 text-xs text-slate-600">{T('Revision Justification','Alasan Revisi')}: {item.revision_justification}</p>}
                     {(payload.reason||payload.rationale)&&<p className="border-t border-slate-100 pt-2 text-xs text-slate-600">{T('Reason','Alasan')}: {payload.reason||payload.rationale}</p>}
                   </article>;
                 })}

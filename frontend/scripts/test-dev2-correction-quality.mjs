@@ -218,3 +218,7 @@ assert.equal(await fetchReviewPage(request,null,()=>false),null);
 assert.ok(unifiedQueue.includes('gate1-page-prev')&&unifiedQueue.includes('gate1-page-next')&&!unifiedQueue.includes('gate1-load-more'));
 console.log('PASS DEV2 ten-case pagination, ranges, previous/next cursors, last page and sparse scan continuation');
 
+
+assert.ok(unifiedQueue.includes('gate1-revision-justification')&&unifiedQueue.includes('revisionBlocked'), 'Revision reason and duplicate guard must be wired');
+assert.ok(unifiedQueue.includes('revision_justification:revisionRequired?revisionJustification.trim()'), 'Revision justification must reach backend');
+console.log('PASS DEV2 revision justification and no-change guard wiring');

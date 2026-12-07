@@ -159,6 +159,18 @@ class UnifiedOfficerDecisionValidationTests(unittest.TestCase):
         ))
         self.assertEqual(result["violation_assessment"], "INSUFFICIENT_INFORMATION")
 
+    def test_revision_requires_justification_and_rejects_duplicates(self):
+        from app.inbox_human_decisions import validate_decision_revision
+        previous = validate_officer_decision(self.payload())
+        revised = validate_officer_decision(self.payload(election_relevance="NOT_RELEVANT", violation_assessment=None))
+        self.assertEqual(validate_decision_revision(None, previous, ""), "")
+        with self.assertRaisesRegex(ValueError, "No decision changes"):
+            validate_decision_revision(previous, previous, "Already reviewed")
+        with self.assertRaisesRegex(ValueError, "Revision justification"):
+            validate_decision_revision(previous, revised, "short")
+        self.assertEqual(validate_decision_revision(previous, revised, "New source context"), "New source context")
+        self.assertEqual(validate_decision_revision(previous, previous, "Source revalidated", False), "Source revalidated")
+
     def test_invalid_relevance_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Invalid election relevance"):
             validate_officer_decision(self.payload(election_relevance="MAYBE"))

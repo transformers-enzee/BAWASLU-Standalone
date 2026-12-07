@@ -28,9 +28,14 @@ def reference_match(document_id):
 
 def evaluation_identity(approval,request_digest):
     version,digest,_=_catalog()
-    return digest_text(canonical_json({"request_digest":request_digest,"source_digest":approval["source_digest"],
+    identity={"request_digest":request_digest,"source_digest":approval["source_digest"],
         "campaign_id":str(approval["campaign_id"]),"result_id":str(approval["result_id"]),
-        "expected":approval["expected"],"reference_version":version,"reference_digest":digest}))
+        "expected":approval["expected"],"reference_version":version,"reference_digest":digest}
+    if approval.get("official_document_url"):
+        identity["official_document_url"]=approval["official_document_url"]
+        identity["independent_review_date"]=approval["independent_review_date"]
+        identity["document_kind"]=approval["document_kind"]
+    return digest_text(canonical_json(identity))
 
 def result_receipt(results,approval,request_digest):
     if len(results)!=3 or {r["field"] for r in results}!={"event_date","administrative_location","regulation_id"}:

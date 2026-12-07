@@ -1,10 +1,12 @@
 import {useState} from 'react';
 import {base44} from '@/api/base44Client';
 const HOSTS=new Set(['kpu.go.id','www.kpu.go.id','jdih.kpu.go.id','bawaslu.go.id','www.bawaslu.go.id','jdih.bawaslu.go.id']);
-function eligible(value){try{const u=new URL(value);return u.protocol==='https:'&&HOSTS.has(u.host)&&!u.username&&!u.password&&!u.hash&&u.pathname!=='/'}catch{return false}}
+const SOCIAL_HOSTS=new Set(['x.com','www.x.com','twitter.com','www.twitter.com','instagram.com','www.instagram.com','facebook.com','www.facebook.com','tiktok.com','www.tiktok.com']);
+function sourceType(value){try{const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.hash||u.pathname==='/')return null;return HOSTS.has(u.host)?'direct':SOCIAL_HOSTS.has(u.host)?'reproduction':null}catch{return null}}
 export default function PublicNoticeEvaluation({post,campaignId,isEnglish}){
  const [open,setOpen]=useState(false),[data,setData]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
- if(!eligible(post.canonical_url))return null;
+ const type=sourceType(post.canonical_url);
+ if(!type)return null;
  const t=(en,id)=>isEnglish?en:id;
  async function request(mode){
   setBusy(true);setError('');
@@ -16,13 +18,13 @@ export default function PublicNoticeEvaluation({post,campaignId,isEnglish}){
   }catch(e){setData(null);setError(mode==='run'?t('Request unavailable or uncertain. Do not repeat without checking the receipt.','Permintaan tidak tersedia atau belum pasti. Jangan ulangi sebelum memeriksa tanda terima.'):t('Document readiness unavailable.','Kesiapan dokumen tidak tersedia.'))}finally{setBusy(false)}
  }
  return <div className="mt-2 text-xs" data-testid="public-notice-assessment">
-  <button type="button" className="intel-ghost" aria-expanded={open} onClick={()=>{setOpen(v=>!v);if(!open&&!data&&!busy)request('preview')}}>{t('AI Assessment — official notice','Penilaian AI — pengumuman resmi')}</button>
+  <button type="button" className="intel-ghost" aria-expanded={open} onClick={()=>{setOpen(v=>!v);if(!open&&!data&&!busy)request('preview')}}>{type==='direct'?t('AI Assessment — official notice','Penilaian AI — pengumuman resmi'):t('Check official notice eligibility','Periksa kelayakan pengumuman resmi')}</button>
   {open&&<div className="mt-2 border rounded-lg p-3 space-y-2">
    <p>{t('Manual public institutional fact evaluation only. No automatic publication or changes to existing assessments.','Evaluasi fakta kelembagaan publik secara manual. Tanpa publikasi otomatis atau perubahan penilaian yang ada.')}</p>
    {busy&&<p role="status">{t('Checking…','Memeriksa…')}</p>}
    {error&&<p role="alert">{error}</p>}
-   {data&&!data.source_approved&&<div className="space-y-1"><p className="font-medium">{t('Exact source approval required before any model request.','Persetujuan sumber yang tepat diperlukan sebelum permintaan model.')}</p><p>{t('Review the original institutional document, choose an excerpt without personal data, and establish reference answers before deployment approval.','Tinjau dokumen kelembagaan asli, pilih kutipan tanpa data pribadi, dan tetapkan jawaban referensi sebelum persetujuan deployment.')}</p><p>{t('No request has been made.','Belum ada permintaan.')}</p></div>}
-   {data?.source_approved&&<><p className="whitespace-pre-wrap">{data.approved_excerpt}</p><p>{t('Actual AI requests:','Permintaan AI aktual:')} {data.actual_provider_requests}</p></>}
+   {data&&!data.source_approved&&<div className="space-y-1"><p className="font-medium">{data.status==='OFFICIAL_DOCUMENT_REVIEW_REQUIRED'?t('Not approved: exact matching official website document required.','Belum disetujui: diperlukan dokumen situs resmi yang sama persis.'):t('Exact source approval required before any model request.','Persetujuan sumber yang tepat diperlukan sebelum permintaan model.')}</p>{data.status==='OFFICIAL_DOCUMENT_REVIEW_REQUIRED'&&<p>{t('An account name or social platform link does not establish institutional provenance. Only independently reviewed reproductions of public institutional educational or procedural text are eligible.','Nama akun atau tautan platform sosial tidak membuktikan asal kelembagaan. Hanya reproduksi teks edukasi atau prosedur kelembagaan publik yang ditinjau secara independen yang memenuhi syarat.')}</p>}<p>{t('Review the original institutional document, choose an excerpt without personal data, and establish reference answers before deployment approval.','Tinjau dokumen kelembagaan asli, pilih kutipan tanpa data pribadi, dan tetapkan jawaban referensi sebelum persetujuan deployment.')}</p><p>{t('No request has been made.','Belum ada permintaan.')}</p></div>}
+   {data?.source_approved&&<><p>{t('Reviewed institutional document:','Dokumen kelembagaan yang ditinjau:')} <a className="underline" href={data.official_document_url} target="_blank" rel="noreferrer">{t('Open source','Buka sumber')}</a></p><p className="whitespace-pre-wrap">{data.approved_excerpt}</p><p>{t('Actual AI requests:','Permintaan AI aktual:')} {data.actual_provider_requests}</p></>}
    {data?.source_approved&&!data.run_available&&!data.results&&data.receipt?.status==='NOT_RESERVED'&&<p>{t('Paid evaluation is disabled or not configured.','Evaluasi berbayar dinonaktifkan atau belum dikonfigurasi.')}</p>}
    {data?.source_approved&&<button type="button" className="intel-ghost" disabled={busy} onClick={()=>request('preview')}>{t('Refresh request receipt','Muat ulang tanda terima')}</button>}
    {data?.receipt&&data.receipt.status!=='NOT_RESERVED'&&<div className="border rounded p-2 space-y-1"><strong>{t('Saved request receipt','Tanda terima tersimpan')}: {data.receipt.status.replaceAll('_',' ')}</strong>{data.receipt.evaluation_summary&&<p>{data.receipt.evaluation_summary.matched_fields}/{data.receipt.evaluation_summary.field_count} {t('fields match reviewer references','bidang cocok dengan referensi peninjau')}</p>}{data.receipt.token_usage&&<p>{t('Input / output tokens','Token masukan / keluaran')}: {data.receipt.token_usage.input_tokens??'—'} / {data.receipt.token_usage.output_tokens??'—'}</p>}<p>{t('Receipt only; full model answers are not stored. Repeated requests are blocked.','Hanya tanda terima; jawaban model lengkap tidak disimpan. Permintaan berulang diblokir.')}</p></div>}

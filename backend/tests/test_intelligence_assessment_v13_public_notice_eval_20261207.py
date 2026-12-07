@@ -51,3 +51,26 @@ class NoticeContractTests(unittest.TestCase):
         revised=deepcopy(ROW)
         revised["expected"]["regulation_id"]={"value":None,"quote":None}
         self.assertNotEqual(evaluation_identity(ROW,digest),evaluation_identity(revised,digest))
+
+    def test_reviewed_document_reproduction_is_exact_and_not_account_based(self):
+        from app.assessment_public_notice_eval_20261207 import REPRODUCED_SCOPE
+        social="https://x.com/fictional-institution/status/123"
+        params={**KW,"url":social}
+        row={**ROW,"source_url":social,"scope":REPRODUCED_SCOPE,
+            "official_document_url":URL,"official_excerpt":SOURCE,
+            "independent_review_date":"2024-01-01","document_kind":"PUBLIC_ADMINISTRATIVE_PROCEDURE"}
+        with patch.dict("os.environ",{APPROVALS:json.dumps([row])}):
+            approved=approved_source(**params)
+            self.assertEqual(approved,row)
+            request,_=build_notice_request(approved)
+            self.assertEqual(json.loads(request["messages"][1]["content"]),{"notice":SOURCE})
+            self.assertNotIn(social,json.dumps(request))
+        for changed in ({"official_excerpt":SOURCE+" different"},{"official_document_url":social},
+                        {"document_kind":"OTHER"},{"independent_review_date":"invalid"},
+                        {"source_digest":"a"*64}):
+            with self.assertRaises(ValueError):
+                validate_approval({**row,**changed},**params)
+        with patch.dict("os.environ",{APPROVALS:"[]"}):
+            self.assertIsNone(approved_source(**params))
+        with self.assertRaises(ValueError):
+            validate_approval({**ROW,"source_url":social},**params)

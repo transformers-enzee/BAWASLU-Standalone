@@ -2,6 +2,9 @@
 Not general social-post assessment. No identity, sentiment, political affiliation,
 allegation, person-level classification, watchlist or inbox routing.
 Only exact administrator-reviewed excerpts from direct institutional URLs.
+For reproduced notices, the evaluated text must be independently reviewed
+against an exact excerpt on an official institutional website. A social account
+name, post URL, or reviewer assertion of account ownership is not sufficient.
 Disabled by default; no deployment approvals are shipped.
 """
 import json
@@ -16,6 +19,8 @@ from .assessment_provider_v13 import usage_summary
 from .assessment_public_notice_reference_20261207 import reference_match,evaluation_identity,result_receipt
 
 HOSTS={"kpu.go.id","www.kpu.go.id","jdih.kpu.go.id","bawaslu.go.id","www.bawaslu.go.id","jdih.bawaslu.go.id"}
+REPRODUCED_SCOPE="REVIEWED_OFFICIAL_DOCUMENT_REPRODUCTION_NO_PERSON_DATA"
+SOCIAL_HOSTS={"x.com","www.x.com","twitter.com","www.twitter.com","instagram.com","www.instagram.com","facebook.com","www.facebook.com","tiktok.com","www.tiktok.com"}
 FIELDS=("event_date","administrative_location","regulation_id")
 MODEL="gpt-4o-mini"
 FLAG="BAWASLU_DEV1_PUBLIC_NOTICE_EVAL_ENABLED"
@@ -33,6 +38,13 @@ def official_url(value):
     try:
         u=urlsplit(value)
         return u.scheme=="https" and u.netloc in HOSTS and bool(u.path.strip("/")) and not u.fragment
+    except ValueError:return False
+
+def reproduction_url(value):
+    if not isinstance(value,str) or len(value)>1500:return False
+    try:
+        u=urlsplit(value)
+        return u.scheme=="https" and u.netloc in SOCIAL_HOSTS and bool(u.path.strip("/")) and not u.fragment
     except ValueError:return False
 
 def _id(v):
@@ -58,11 +70,24 @@ def _validate_value(field,item,excerpt):
 
 def validate_approval(row,*,campaign_id,result_id,url,source):
     required={"campaign_id","result_id","source_url","source_digest","excerpt","expected","scope"}
-    if not isinstance(row,dict) or set(row)!=required or row["scope"]!="REVIEWED_INSTITUTIONAL_NOTICE_NO_PERSON_DATA":
+    if not isinstance(row,dict):
+        raise ValueError("Explicit institutional document approval required")
+    reproduced=row.get("scope")==REPRODUCED_SCOPE
+    extra={"official_document_url","official_excerpt","independent_review_date","document_kind"}
+    if reproduced:
+        if set(row)!=required|extra or not reproduction_url(url) or not official_url(row["official_document_url"]):
+            raise ValueError("Reviewed official document reproduction required")
+        if row["document_kind"] not in ("PUBLIC_CIVIC_EDUCATION","PUBLIC_ADMINISTRATIVE_PROCEDURE"):
+            raise ValueError("Only institutional educational or procedural text")
+        if not isinstance(row["independent_review_date"],str) or date.fromisoformat(row["independent_review_date"]).isoformat()!=row["independent_review_date"] or date.fromisoformat(row["independent_review_date"])>date.today():
+            raise ValueError("Valid independent review date required")
+        if row["official_excerpt"]!=row["excerpt"]:
+            raise ValueError("Exact reviewed official document excerpt required")
+    elif set(row)!=required or row.get("scope")!="REVIEWED_INSTITUTIONAL_NOTICE_NO_PERSON_DATA" or not official_url(url):
         raise ValueError("Explicit institutional document approval required")
     if (_id(row["campaign_id"]),_id(row["result_id"]))!=(_id(campaign_id),_id(result_id)):
         raise ValueError("Approval scope mismatch")
-    if not official_url(url) or row["source_url"]!=url or not isinstance(source,str) or row["source_digest"]!=digest_text(source):
+    if row["source_url"]!=url or not isinstance(source,str) or row["source_digest"]!=digest_text(source):
         raise ValueError("Exact official source and version required")
     excerpt=row["excerpt"]
     if not isinstance(excerpt,str) or not excerpt.strip() or len(excerpt)>1200 or excerpt not in source:
@@ -74,7 +99,7 @@ def validate_approval(row,*,campaign_id,result_id,url,source):
     return row
 
 def approved_source(*,campaign_id,result_id,url,source):
-    if not official_url(url):return None
+    if not (official_url(url) or reproduction_url(url)):return None
     try:
         raw=os.getenv(APPROVALS,"[]")
         if len(raw)>100000:return None
@@ -177,14 +202,17 @@ def action(db,p,campaign_id,data):
     enabled=os.getenv(FLAG,"").lower()=="true"
     key=os.getenv("OPENAI_API_KEY","").strip()
     out={"campaign_id":cid,"result_id":rid,"eligible_official_url":official_url(item.canonical_url),
+        "reproduction_review_possible":reproduction_url(item.canonical_url),
         "source_approved":approval is not None,"enabled":enabled,"actual_provider_requests":0,
         "run_available":False,"publication_allowed":False,"scope":"INSTITUTIONAL_PUBLIC_FACTS_ONLY"}
     if not approval:
         if mode=="run":raise PermissionError("No exact approved institutional notice")
-        return {**out,"status":"SOURCE_APPROVAL_REQUIRED" if out["eligible_official_url"] else "OUTSIDE_DOCUMENT_SCOPE",
+        return {**out,"status":"SOURCE_APPROVAL_REQUIRED" if out["eligible_official_url"] else "OFFICIAL_DOCUMENT_REVIEW_REQUIRED" if out["reproduction_review_possible"] else "OUTSIDE_DOCUMENT_SCOPE",
             "approval_readiness":{"direct_institutional_url":out["eligible_official_url"],
                 "exact_reviewed_excerpt":False,"reviewer_reference_answers":False,
                 "deployment_approval":False,"requires_independent_source_review":True}}
+    out["source_basis"]="REVIEWED_OFFICIAL_DOCUMENT_REPRODUCTION" if approval["scope"]==REPRODUCED_SCOPE else "REVIEWED_DIRECT_INSTITUTIONAL_DOCUMENT"
+    out["official_document_url"]=approval.get("official_document_url",approval["source_url"])
     req,digest=build_notice_request(approval)
     out.update({"request_digest":digest,"approved_excerpt":approval["excerpt"],"model":MODEL,"planned_requests":1,
         "status":"READY" if enabled and key and db.get_bind().dialect.name=="postgresql" else "EXECUTION_DISABLED",
@@ -195,7 +223,7 @@ def action(db,p,campaign_id,data):
         out["status"]=out["receipt"]["status"]
     out["reference_review"]=reference_match(approval["expected"]["regulation_id"]["value"])
     out["reference_review"]["basis"]="REVIEWER_REFERENCE_ANSWER"
-    out["approval_readiness"]={"direct_institutional_url":True,"exact_reviewed_excerpt":True,
+    out["approval_readiness"]={"direct_institutional_url":out["eligible_official_url"],"exact_reviewed_excerpt":True,
         "reviewer_reference_answers":True,"deployment_approval":True,"requires_independent_source_review":False}
     if mode=="preview":return out
     if not out["run_available"] or data.get("confirmed") is not True or data.get("request_digest")!=digest:

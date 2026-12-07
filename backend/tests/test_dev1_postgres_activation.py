@@ -733,7 +733,8 @@ class PostgreSQLActivationProof(unittest.TestCase):
             blocked=action(db,p,cid,args)
             self.assertEqual(blocked["status"],"SOURCE_APPROVAL_REQUIRED")
             self.assertFalse(blocked["run_available"])
-            self.assertEqual(action(db,p,cid,{"result_id":str(ordinary.id)})["status"],"OUTSIDE_DOCUMENT_SCOPE")
+            self.assertEqual(action(db,p,cid,{"result_id":str(ordinary.id)})["status"],"OFFICIAL_DOCUMENT_REVIEW_REQUIRED")
+            self.assertFalse(action(db,p,cid,{"result_id":str(ordinary.id)})["run_available"])
             with self.assertRaises(PermissionError):action(db,p,str(other.id),args)
             with self.assertRaises(PermissionError):action(db,{**p,"role":"Provincial Administrator"},cid,args)
             approval={"campaign_id":cid,"result_id":rid,"source_url":url,"source_digest":digest_text(source),"excerpt":source,

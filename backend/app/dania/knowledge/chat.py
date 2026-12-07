@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from . import api, governance, orchestrator
 from app.unified_ai.contract import safe_for_public
+from app.dania import state
 
 LOG=logging.getLogger(__name__)
 REFERENCE=re.compile(r"(?<![\w.])[\w-][\w.-]*\.(?:pdf|docx|xlsx|csv)(?![\w])|\bKD-[\w-]+\b|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b",re.I)
@@ -195,10 +196,10 @@ def automatic_public_query(question,rows):
             return indonesia if indonesian else english
     return None
 
-def response(cfg,body,result):
+def response(cfg,body,result,turn_id=None):
     return JSONResponse(jsonable_encoder({
         "assistant":"DANIA AI","conversation_id":body.get("conversationId"),
-        "turn_id":secrets.token_hex(16),"mode":cfg["mode"],"action_mode":cfg["action_mode"],
+        "turn_id":turn_id or secrets.token_hex(16),"mode":cfg["mode"],"action_mode":cfg["action_mode"],
         "source_mode":cfg["source_mode"],"answer_mode":"MIXED_SOURCES" if result.get("mixed_sections") else "DOCUMENT_BASED","private_knowledge":result,
         "save_status":"PRIVATE_SESSION_ONLY","actions_executed":False,
     }),headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
@@ -208,9 +209,31 @@ def unavailable(cfg,body,message):
         "source_status":{"DOCUMENTS":"NO_ELIGIBLE_PASSAGES","WEB":"NOT_SELECTED","INTERNAL":"NOT_SELECTED"},
         "findings":[],"sources":[],"limitations":[message]})
 
+# Conservative automatic continuation: clear backward references only.
+FOLLOWUP_REFERENCE=re.compile(r"^(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:explain|elaborate on|expand on|clarify|summari[sz]e|describe|what (?:does|is|are)|jelaskan|uraikan|apa (?:arti|maksud))\s+(?:further\s+)?(?:the\s+)?(?:(?:first|second|third|fourth|fifth|sixth|seventh|eighth|last|next|\d+(?:st|nd|rd|th))\s+(?:one|point|requirement|item|classification|category|step)|(?:point|requirement|item|classification|category|step)\s+(?:number\s+)?[1-8]|(?:this|that|these|those|it|them|above|previous answer|previous requirement|same document|document|previous point)|(?:poin|ketentuan|persyaratan|kategori|langkah)\s+(?:pertama|kedua|ketiga|keempat|[1-8])|(?:hal|bagian|poin|ketentuan|dokumen)\s+(?:ini|itu|tersebut|sebelumnya))(?:\s+(?:further|again|in more detail|in detail|lebih lanjut|secara rinci))?[?.!\s]*$",re.I)
+MORE_REFERENCE=re.compile(r"^(?:can you |could you |please )?(?:explain further|elaborate further|tell me more|jelaskan lebih lanjut|uraikan lebih lanjut)[?.!\s]*$",re.I)
+
+def related_followup(q):
+    return bool(FOLLOWUP_REFERENCE.fullmatch(q) or MORE_REFERENCE.fullmatch(q))
+
 def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
     q=cfg["question"]
     explicit=explicit_reference(q)
+    conversation_id=body.get("conversationId")
+    private_hint=body.get("privateContextTurnId")
+    if private_hint is not None and (not isinstance(private_hint,str) or not re.fullmatch(r"[0-9a-f]{32}",private_hint)):
+        raise HTTPException(422,"Invalid private conversation reference")
+    prior=None
+    ref=cfg.get("reference_turn_id")
+    if not explicit and conversation_id and (ref or related_followup(q)):
+        prior=state.private_context(user,conversation_id,grant,ref or private_hint)
+        if private_hint and not prior and (not ref or ref==private_hint):
+            return unavailable(cfg,body,"The private conversation context is unavailable or expired. Select the authorized document again; no public search was performed.")
+    if prior and cfg["source_mode"]!="WEB_ONLY":
+        return unavailable(cfg,body,"Return to General Assistant (Worldwide) to continue this private document discussion.")
+    if prior:explicit=True
+    if not explicit and ref and private_hint==ref:
+        return unavailable(cfg,body,"The private conversation context is unavailable or expired. Select the authorized document again; no public search was performed.")
     # A request for an unspecified private library is not authorization to
     # retrieve its contents. Ask for a reference without enumerating files.
     generic=not skip_generic and bool(governance.is_library_overview(q))
@@ -222,10 +245,10 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
         return None
     api.ensure_schema(db)
     args=api.params(user,grant,db)
-    sections=mixed_sections(db,args,q)
-    # Resolve the private reference solely in the document subquestion.
-    # If a split is unsafe or ambiguous, the original fail-closed route applies.
-    groups,unknown=matches(db,args,mixed_document_selector(sections["DOCUMENTS"] if sections else q))
+    sections=None if prior else mixed_sections(db,args,q)
+    selector=prior["version_id"] if prior else mixed_document_selector(sections["DOCUMENTS"] if sections else q)
+    groups,unknown=matches(db,args,selector)
+    state.clear_private_active(user,conversation_id,grant)
     if not (explicit or groups or generic or unknown):return None
     if not groups:
         if explicit or unknown:
@@ -256,11 +279,21 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
         return unavailable(cfg,body,"The requested document is unavailable, ambiguous or not authorized for AI retrieval. No document content was accessed and no worldwide search was performed.")
     # Explicit mixed research and bounded automatic context are separate
     # server-controlled paths. Neither accepts raw client routing overrides.
-    request={"question":q,"source_mode":"DOCUMENTS_ONLY","version_ids":ids,"explicit_document_request":True}
+    reasoning_question=q
+    if prior:
+        hint="Previous discussion (reference only, not evidence): "+prior["question"]
+        hint+="\n"+"\n".join(prior["findings"])
+        if len(q)<3199:reasoning_question=q+"\n"+hint[:3199-len(q)]
+    request={"question":reasoning_question,"source_mode":"DOCUMENTS_ONLY","version_ids":ids,"explicit_document_request":True}
     if sections:
         request.update(source_mode="WEB_DOCUMENTS",public_query=sections["WEB"],public_query_confirmed=True)
-    automatic=automatic_public_query(q,eligible) if not sections and cfg["source_mode"]=="WEB_ONLY" else None
+    automatic=automatic_public_query(q,eligible) if not prior and not sections and cfg["source_mode"]=="WEB_ONLY" else None
     result=orchestrator.answer(db,user,grant,request,args,api.ensure_schema,mixed_sections=sections,automatic_query=automatic)
     for row in eligible:governance.audit(db,row["document_id"],row["version_id"],user.id,"AI_RETRIEVAL_COMPLETED",result["status"])
     db.commit()
-    return response(cfg,body,result)
+    turn_id=secrets.token_hex(16)
+    if any(f["group"]=="DOCUMENTS" for f in result["findings"]):
+        state.remember_private(user,conversation_id,grant,turn_id,ids[0],q,result["findings"])
+        result["context_available"]=bool(conversation_id)
+    if prior:result["context_continued"]=True
+    return response(cfg,body,result,turn_id)

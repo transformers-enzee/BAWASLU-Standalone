@@ -242,6 +242,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     if edited_draft and not cfg["reference_turn_id"]:
         raise HTTPException(422,"Edited draft requires a referenced DANIA AI turn")
     state.conversation(user,conversation_id,grant,True)
+    state.clear_private_active(user,conversation_id,grant)
     before=state.turns(user,conversation_id,grant)
     attached=state.attachments_for(user,conversation_id,grant)
     attached_ids={s["id"] for s in attached}

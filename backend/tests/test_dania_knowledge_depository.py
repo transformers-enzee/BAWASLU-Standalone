@@ -246,6 +246,20 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert direct.json()["save_status"]=="PRIVATE_SESSION_ONLY"
     assert direct.json()["private_knowledge"]["sources"][0]["version_id"]==vid
     assert direct.json()["private_knowledge"]["sources"][0]["filename"]=="test.pdf"
+    first_turn=direct.json()["turn_id"]
+    assert direct.json()["private_knowledge"]["context_available"] is True
+    continued=normal_chat("west","Can you explain the second requirement?")
+    assert continued.status_code==200,continued.text
+    assert continued.json()["private_knowledge"]["context_continued"] is True
+    assert {s["version_id"] for s in continued.json()["private_knowledge"]["sources"]}=={vid}
+    assert "Previous discussion (reference only, not evidence)" in model_calls[-2][1]["question"]
+    selected_context=normal_chat("west","Please expand the practical implications",referenceTurnId=first_turn,privateContextTurnId=first_turn)
+    assert selected_context.status_code==200 and selected_context.json()["private_knowledge"]["context_continued"]
+    foreign=normal_chat("east","Can you explain the second requirement?",privateContextTurnId=first_turn)
+    assert foreign.status_code==200 and not foreign.json()["private_knowledge"]["sources"]
+    expired=normal_chat("west","Can you explain the second requirement?",privateContextTurnId=first_turn,conversationId="bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb")
+    assert expired.status_code==200 and not expired.json()["private_knowledge"]["sources"]
+    assert not web_calls
     for reference in ("Synthetic West regulation",record["id"],vid,"KD-QA-014"):
         selected=normal_chat("west",'Summarize document titled "'+reference+'"' if reference=="Synthetic West regulation" else "Summarize "+reference)
         assert selected.status_code==200,selected.text
@@ -1017,6 +1031,8 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert client.post(membership_url+"/"+mid+"/revoke",headers=admin,json={"reason":"Synthetic transfer"}).status_code==200
     assert not visible_to("east") and downloadable("east")==404 and ask("east","summarize",version_ids=[vid]).status_code==403
     assert access_metadata("east") is None
+    revoked_followup=normal_chat("east","Can you explain the second requirement?",privateContextTurnId=exact.json()["turn_id"])
+    assert revoked_followup.status_code==200 and not revoked_followup.json()["private_knowledge"]["sources"]
     assert preview_assignment(department_payload)["audience_count"]==0
     assert not normal_chat("east","Based on document version ID "+vid+", summarize the requirements.").json()["private_knowledge"]["sources"]
     assert not normal_chat("east","Summarize reviewer-west.pdf").json()["private_knowledge"]["sources"]
@@ -1394,3 +1410,11 @@ def test_v21_verified_source_relationships_are_bounded_and_independently_reviewe
     assert compare(lambda *a:None)["source_comparison"]["status"]=="NOT_VERIFIED"
     def forbidden(*a):pytest.fail("Comparison invoked without both verified source groups")
     assert compare(forbidden,dict(result,findings=result["findings"][:1]))["source_comparison"]["status"]=="INSUFFICIENT_EVIDENCE"
+
+
+def test_v21_private_context_recognizes_clear_backward_references():
+    from app.dania.knowledge.chat import related_followup
+    for q in ("Can you explain the second requirement?","Explain the first one further.","Please explain that further.","Jelaskan poin kedua","Jelaskan lebih lanjut","Tell me more"):
+        assert related_followup(q),q
+    for q in ("Explain risk classification","What is artificial intelligence?","Explain the election monitoring process","How do elections work?","Summarize classification","Explain this year's election"):
+        assert not related_followup(q),q

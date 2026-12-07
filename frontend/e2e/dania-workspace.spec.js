@@ -334,3 +334,27 @@ test('private mixed answer presents independently verified conflict and both evi
  await expect(comparison).toContainText('Public guidance specifies 48 hours.');
  await expect(page.getByTestId('dania-share-chat')).toBeDisabled();
 });
+
+
+test('private follow-up selects prior turn without repeating the previous question',async({page})=>{
+ const requests=[];await mock(page,requests);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON();requests.push(body);
+  return route.fulfill({json:{conversation_id:body.conversationId,turn_id:requests.length===1?'c'.repeat(32):'d'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{status:'COMPLETE',context_available:true,findings:[{group:'DOCUMENTS',text:'Synthetic private finding',evidence:[{id:'D1',quote:'Synthetic evidence'}]}],sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 2',excerpt:'Synthetic evidence'}],limitations:[]}}});
+ });
+ await page.goto(fixture+'?knowledge=1');
+ const composer=page.getByLabel('Ask DANIA AI',{exact:true});
+ await composer.fill('Explain policy.pdf');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByRole('button',{name:'Ask a follow-up',exact:true}).click();
+ await expect(composer).toHaveValue('');
+ await expect(page.getByText('Continuing selected private document answer')).toBeVisible();
+ await composer.fill('Can you explain the second requirement?');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await expect.poll(()=>requests.length).toBe(2);
+ expect(requests[1].question).toBe('Can you explain the second requirement?');
+ expect(requests[1].referenceTurnId).toBe('c'.repeat(32));
+ expect(requests[1].privateContextTurnId).toBe('c'.repeat(32));
+ await expect(page.getByTestId('dania-private-answer')).toHaveCount(2);
+ await expect(page.getByText('Continuing selected private document answer')).toHaveCount(0);
+});

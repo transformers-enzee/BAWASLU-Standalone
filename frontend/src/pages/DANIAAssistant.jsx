@@ -359,8 +359,8 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
    </section>}
   {(r.limitations||[]).map((v,i)=><p key={i} className="rounded bg-amber-50 p-2 text-xs text-amber-900">{v}</p>)}
   {!!r.sources?.length&&<details open className="rounded-lg border p-3"><summary className="font-semibold">Sources and evidence</summary>{r.sources.map(s=><details key={s.id} id={id(s.id)} className="my-2 rounded border p-2 text-xs"><summary>[{s.id}] {s.filename||s.title} · {s.locator}</summary><p>{s.publisher} {s.version?' · Version '+s.version:''}</p><p className="whitespace-pre-wrap">{s.excerpt}</p>{s.group==='WEB'&&/^https?:\/\//i.test(s.url||'')&&<a className="text-blue-800 underline" href={s.url} target="_blank" rel="noopener noreferrer">Open original source</a>}</details>)}</details>}
-  <p className="text-xs text-slate-600">Document-based answers are not saved or shared in ordinary chat history. Ask a follow-up with the document reference to revalidate access.</p>
-  <button type="button" className="intel-ghost text-xs" onClick={onFollowUp}>Ask a follow-up</button>
+  <p className="text-xs text-slate-600">Document-based answers remain private to this session. Related follow-ups use fresh permission checks and evidence.</p>
+  {r.context_available&&<button type="button" className="intel-ghost text-xs" onClick={onFollowUp}>Ask a follow-up</button>}
  </article>;
 }
 
@@ -556,13 +556,15 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
  async function submit(){
   const q=question.trim();if(!q||busy||processing)return;
   const old=messages,previousSaveStatus=saveStatus,target=conversationId,requestToken=sessionToken;
+  const prior=refTurn?old.find(m=>m.data?.turn_id===refTurn)?.data:[...old].reverse().find(m=>m.role==='assistant')?.data;
+  const privateContextTurnId=prior?.private_knowledge?prior.turn_id:null;
   setMessages([...old,{role:'user',text:q}]);setBusy(true);
   setSaveStatus('Saving…');setQuestion('');setError('');
   try{
    const r=await request('/api/dania-ai/chat',{method:'POST',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({question:q,mode,actionMode,sourceMode,conversationId,
-      referenceTurnId:refTurn,editedDraft:editedRefDraft})});
+      referenceTurnId:refTurn,editedDraft:editedRefDraft,...(privateContextTurnId?{privateContextTurnId}:{})})});
    if(activeConversation.current!==target||(window.localStorage.getItem('bawaslu_access_token')||'')!==requestToken)return;
    if(r.conversation_id!==target)throw Error('Answer belongs to a different conversation. Please retry.');
    setMessages([...old,{role:'user',text:q},{role:'assistant',data:r}]);
@@ -735,7 +737,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
   {!messages.length&&<WelcomeScreen disabled={busy||processing} onChoose={q=>{setQuestion(q);composerInput.current?.focus()}}/>}
   <div className="space-y-4">{messages.map((m,i)=>m.role==='user'?
    <div key={i} ref={i===messages.length-1?lastUserRef:null} className="ml-auto max-w-[88%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-[#e9eff5] px-4 py-3 text-sm text-slate-900">{m.text}</div>:
-   m.data.private_knowledge?<PrivateKnowledgeAnswer key={conversationId+':private:'+i} item={m.data} onFollowUp={()=>{setQuestion((messages[i-1]?.text||'')+'\nFollow-up: ');setRefTurn(null);composerInput.current?.focus()}}/>:
+   m.data.private_knowledge?<PrivateKnowledgeAnswer key={conversationId+':private:'+i} item={m.data} onFollowUp={()=>{if(busy||processing)return;setQuestion('');setRefTurn(m.data.turn_id);setEditedRefDraft('');composerInput.current?.focus()}}/>:
    <Response key={conversationId+":"+i+":"+(m.data.turn_id||i)} item={m.data} conversationId={conversationId}
     sourceMode={m.data.source_mode||sourceMode} activeSourceMode={sourceMode} savedChatId={currentSavedId} actionsDisabled={busy||processing} onFollowUp={followup}
     onShare={id=>setShareDialog({scope:'ANSWER',turnId:id})}
@@ -780,6 +782,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
     {missingAttachment?<p className="text-xs text-slate-600">This answer used a previously uploaded file. Reattach the document and ask a fresh question to continue.</p>:suggestions.length?<div className="grid gap-1 sm:grid-cols-2">{suggestions.map((q,i)=><button key={latestAnswer.turn_id+":"+i} type="button" disabled={processing||sourceMode!==latestAnswer.source_mode} onClick={()=>followup(q,latestAnswer.turn_id,draftRevisions[latestAnswer.turn_id]??latestAnswer.answer?.draft??"")} className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-left text-xs leading-4 text-[#173950] hover:border-slate-500">{q}</button>)}</div>:<p data-testid="dania-suggestions-empty" className="text-xs text-slate-600">No follow-up suggestions were saved for this answer. Ask a new question to generate relevant suggestions.</p>}
     {suggestions.length>0&&!missingAttachment&&sourceMode!==latestAnswer.source_mode&&<p className="mt-1 text-xs text-slate-600">Return to the answer’s source mode to use these suggestions.</p>}
    </section>}
+   {refTurn&&messages.some(m=>m.data?.turn_id===refTurn&&m.data?.private_knowledge)&&<div className="mb-2 flex items-center justify-between gap-2 rounded-md border border-[#dfd4d7] px-3 py-2 text-xs text-[#802536]"><span>Continuing selected private document answer</span><button type="button" className="underline" onClick={()=>setRefTurn(null)}>Clear reference</button></div>}
    <form className="space-y-2" onSubmit={e=>{e.preventDefault();submit()}}>
     <textarea ref={composerInput} rows={3} maxLength={3200} aria-label="Ask DANIA AI" value={question}
      onChange={e=>setQuestion(e.target.value)}

@@ -762,7 +762,11 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert own_pending["owner_private_draft"] and own_pending["findings"]
     assert {s["version_id"] for s in own_pending["sources"]}=={ownreview["version_id"]}
     assert own_pending["selected_sources"]==["DOCUMENTS"]
-    owner_draft_list=client.get(base+"/documents",headers=national,params={"q":ownreview["id"]}).json()["documents"][0]
+    draft_list=client.get(base+"/documents",headers=national,params={"q":"lampiran 1.pdf"})
+    assert draft_list.status_code==200,draft_list.text
+    draft_rows=draft_list.json()["documents"]
+    assert len(draft_rows)==1 and draft_rows[0]["version_id"]==ownreview["version_id"]
+    owner_draft_list=draft_rows[0]
     assert owner_draft_list["can_ask_privately"] and owner_draft_list["can_ask_dania"] and not owner_draft_list["ai_processing_allowed"]
     assert not normal_chat("west","Summarize lampiran 1.pdf").json()["private_knowledge"]["sources"]
     assert ask("national","summarize",version_ids=[ownreview["version_id"]]).status_code==403

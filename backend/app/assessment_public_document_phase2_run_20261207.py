@@ -87,9 +87,9 @@ def _originals(db):
     return p,{layer:{r["id"]:{k:r[layer][k] for k in ("value","quote")} for r in rows}
         for layer in ("layer1","layer2")}
 
-def _comparison(originals,plans,revisions,*,partial=False):
+def _comparison(originals,plans,revisions,*,partial=False,variant="original"):
     return [{"layer":p["layer"],**validate_revisions("challenge",originals[p["layer"]],p["layer"],
-        p["plan_digest"],revisions.get(p["layer"],{}),allow_partial=partial)} for p in plans]
+        p["plan_digest"],revisions.get(p["layer"],{}),allow_partial=partial,variant=variant)} for p in plans]
 
 def failure_info(receipt):
     if receipt["status"] not in ("FAILED_OR_UNCERTAIN","PARTIAL_COMPLETED"):return None
@@ -109,7 +109,7 @@ def failure_info(receipt):
         "layer":layer if layer in ("layer1","layer2") else None,
         "reason":packet.get("failure_code") if packet.get("failure_code") in ("PROVIDER_HTTP_ERROR","PROVIDER_TRANSPORT_OR_UNKNOWN","INVALID_RESPONSE_CONTRACT","UNEXPECTED_REVISION_IDS_OR_VALIDATION_ERROR","COMPARISON_ERROR","REVISIONS_REJECTED") else "NOT_RECORDED"}
 
-def execute_plans(originals,plans,key,sender):
+def execute_plans(originals,plans,key,sender,*,variant="original"):
     attempted=0;usage=[];revisions={};issues={}
     stage="PROVIDER_REQUEST";layer=None
     try:
@@ -125,11 +125,11 @@ def execute_plans(originals,plans,key,sender):
             stage="RESPONSE_PARSE"
             proposed=parse_revision_response(raw)
             stage="REVISION_VALIDATION"
-            accepted,rejected=review_revisions("challenge",originals[layer],layer,p2["plan_digest"],proposed)
+            accepted,rejected=review_revisions("challenge",originals[layer],layer,p2["plan_digest"],proposed,variant=variant)
             revisions[layer]=accepted
             issues[layer]=rejected
         stage="COMPARISON"
-        comparison=_comparison(originals,plans,revisions,partial=True)
+        comparison=_comparison(originals,plans,revisions,partial=True,variant=variant)
     except Exception as exc:
         import httpx
         code={"PROVIDER_REQUEST":"PROVIDER_HTTP_ERROR" if isinstance(exc,httpx.HTTPStatusError) else "PROVIDER_TRANSPORT_OR_UNKNOWN",
@@ -146,20 +146,26 @@ def execute_plans(originals,plans,key,sender):
         "revisions":revisions,"revision_issues":issues,
         **({"failure_stage":"CASE_VALIDATION","failure_code":"REVISIONS_REJECTED"} if partial else {})}
 
+def _execution_identity(source,plans):
+    return digest_text(canonical_json({"version":VERSION,"phase1":source["pair_digest"],
+        "plans":[x["plan_digest"] for x in plans]}))
+
 def action(db,p,data):
     from .access import has
     if p.get("role")!="National Administrator" or p.get("geographic_scope")!="Nationwide" or not has(p,"administration") or not has(p,"view_intelligence"):
         raise PermissionError("National administrator access required")
-    if not isinstance(data,dict) or not set(data)<={"mode","confirmed","execution_digest"}:
+    if not isinstance(data,dict) or not set(data)<={"mode","confirmed","execution_digest","variant"}:
         raise ValueError("Only the saved advanced fictional benchmark is supported")
     mode=data.get("mode","preview")
     if mode not in ("preview","run"):raise ValueError("Invalid mode")
-    if mode=="preview" and set(data)-{"mode"}:raise ValueError("Preview accepts no execution arguments")
+    if mode=="preview" and set(data)-{"mode","variant"}:raise ValueError("Preview accepts no execution arguments")
+    variant=data.get("variant","original")
+    if variant not in ("original","recovery"):raise ValueError("Unknown evaluation version")
     source,originals=_originals(db)
     enabled=os.getenv(FLAG,"").lower()=="true"
     remaining=_remaining(db)
     limits=phase2_limits()
-    out={"version":VERSION,"split":"challenge","phase1_pair_digest":source["pair_digest"],
+    out={"version":VERSION,"variant":variant,"split":"challenge","phase1_pair_digest":source["pair_digest"],
         "execution_enabled":enabled,"actual_provider_requests":0,"run_available":False,
         "batches_remaining":remaining,"quota_limits":limits,"planned_requests":0,"output_token_cap":0,
         "real_world_accuracy_measured":False,"publication_allowed":False}
@@ -167,13 +173,20 @@ def action(db,p,data):
         if mode=="run":raise PermissionError("Completed advanced fictional benchmark required")
         return {**out,"status":"ADVANCED_PHASE1_REQUIRED","receipt":None,
             "execution_blockers":["ADVANCED_PHASE1_REQUIRED"]+([] if enabled else ["EXECUTION_DISABLED"])+([] if limits["valid"] else ["INVALID_QUOTA_CONFIGURATION"])}
-    plans=[plan("challenge",originals[l],l) for l in ("layer1","layer2")]
+    original_plans=[plan("challenge",originals[l],l) for l in ("layer1","layer2")]
+    original_ident=_execution_identity(source,original_plans)
+    original_receipt=_read(db,original_ident)
+    # Recovery is a fixed new prompt version, not a reset or arbitrary retry.
+    recovery_allowed=original_receipt["status"]=="FAILED_OR_UNCERTAIN"
+    plans=original_plans if variant=="original" else [plan("challenge",originals[l],l,variant=variant) for l in ("layer1","layer2")]
     count=sum(x["planned_requests"] for x in plans)
-    ident=digest_text(canonical_json({"version":VERSION,"phase1":source["pair_digest"],
-        "plans":[x["plan_digest"] for x in plans]}))
+    ident=_execution_identity(source,plans)
     receipt=_read(db,ident)
+    out.update({"recovery_allowed":recovery_allowed,"original_receipt_status":original_receipt["status"],
+        "original_failure_info":failure_info(original_receipt) if variant=="recovery" else None})
     key=os.getenv("OPENAI_API_KEY","").strip()
     blockers=[]
+    if variant=="recovery" and not recovery_allowed:blockers.append("ORIGINAL_FAILURE_REQUIRED")
     if not limits["valid"]:blockers.append("INVALID_QUOTA_CONFIGURATION")
     if not enabled:blockers.append("EXECUTION_DISABLED")
     if not key:blockers.append("PROVIDER_KEY_NOT_CONFIGURED")
@@ -196,12 +209,12 @@ def action(db,p,data):
                 if receipt["status"]!="FAILED_OR_UNCERTAIN" and (packet["actual_provider_requests"]!=count or set(packet["revisions"])!={"layer1","layer2"}):
                     raise ValueError("Incompatible completion receipt")
                 if receipt["status"]=="COMPLETED" or any(packet["revisions"].values()):
-                    out["comparison"]=_comparison(originals,plans,packet["revisions"],partial=receipt["status"]!="COMPLETED")
+                    out["comparison"]=_comparison(originals,plans,packet["revisions"],partial=receipt["status"]!="COMPLETED",variant=variant)
                 out["revision_issues"]=packet["revision_issues"]
             elif receipt["status"]=="COMPLETED":
                 if packet["phase1_pair_digest"]!=source["pair_digest"] or packet["actual_provider_requests"]!=count or set(packet["revisions"])!={"layer1","layer2"}:
                     raise ValueError("Incompatible Phase 2 receipt")
-                out["comparison"]=_comparison(originals,plans,packet["revisions"])
+                out["comparison"]=_comparison(originals,plans,packet["revisions"],variant=variant)
         except (ValueError,TypeError,KeyError,AttributeError):
             out["receipt"]={"status":"RECEIPT_REVIEW_REQUIRED","result":None}
             out["run_available"]=False
@@ -209,14 +222,14 @@ def action(db,p,data):
     if not available or data.get("confirmed") is not True or data.get("execution_digest")!=ident:
         raise PermissionError("Separately enabled execution and exact paid confirmation required")
     _reserve(db,ident)
-    status,packet=execute_plans(originals,plans,key,_send)
+    status,packet=execute_plans(originals,plans,key,_send,variant=variant)
     packet.update({"execution_digest":ident,"phase1_pair_digest":source["pair_digest"]})
     try:_write(db,ident,status,packet)
     except Exception:
         db.rollback()
         raise ValueError("Phase 2 receipt uncertain; do not retry.") from None
     # Re-read the durable receipt through the same path as a subsequent preview.
-    result=action(db,p,{"mode":"preview"})
+    result=action(db,p,{"mode":"preview","variant":variant})
     result["actual_provider_requests"]=packet["attempted_requests"]
     result["status"]="PHASE2_"+status
     return result

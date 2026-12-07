@@ -844,6 +844,9 @@ class PostgreSQLActivationProof(unittest.TestCase):
                 "actual_provider_requests":2,"comparison":compare("challenge",[(a,evaluate(a,split="challenge")),(gold,evaluate(gold,split="challenge"))])}
             reserve_pair(db,source["pair_digest"])
             finish_pair(db,source["pair_digest"],"COMPLETED",result)
+            recovery=action(db,p,{"mode":"preview","variant":"recovery"})
+            self.assertIn("ORIGINAL_FAILURE_REQUIRED",recovery["execution_blockers"])
+            self.assertFalse(recovery["run_available"])
             preview=action(db,p,{"mode":"preview"})
             self.assertFalse(preview["run_available"])
             self.assertEqual(preview["planned_requests"],2)
@@ -872,5 +875,30 @@ class PostgreSQLActivationProof(unittest.TestCase):
                     self.assertFalse(raised["run_available"])
                     with self.assertRaises(PermissionError):action(db,p,args)
                 self.assertEqual(sender.call_count,2)
+                recovery=action(db,p,{"mode":"preview","variant":"recovery"})
+                self.assertFalse(recovery["run_available"])
+                self.assertIn("ORIGINAL_FAILURE_REQUIRED",recovery["execution_blockers"])
+                # Exercise a separate failed-original scenario only on the disposable CI DB.
+                cleanup_fixture_receipts()
+                reserve_pair(db,source["pair_digest"])
+                finish_pair(db,source["pair_digest"],"COMPLETED",{**{k:source[k] for k in ("pair_digest","dataset_digest","version")},
+                    "actual_provider_requests":2,"comparison":compare("challenge",[(a,evaluate(a,split="challenge")),(gold,evaluate(gold,split="challenge"))])})
+                from app.assessment_public_document_phase2_run_20261207 import _reserve,_write
+                legacy=action(db,p,{"mode":"preview"})
+                _reserve(db,legacy["execution_digest"])
+                _write(db,legacy["execution_digest"],"FAILED_OR_UNCERTAIN",{"execution_digest":legacy["execution_digest"],"attempted_requests":1,"token_usage":[]})
+                with patch.dict(os.environ,{PHASE2_TOTAL:"2"}):
+                    recovery=action(db,p,{"mode":"preview","variant":"recovery"})
+                    self.assertTrue(recovery["run_available"])
+                    self.assertEqual(recovery["batches_remaining"],1)
+                    self.assertEqual(recovery["original_receipt_status"],"FAILED_OR_UNCERTAIN")
+                    self.assertNotEqual(recovery["execution_digest"],legacy["execution_digest"])
+                    rargs={"mode":"run","variant":"recovery","confirmed":True,"execution_digest":recovery["execution_digest"]}
+                    recovered=action(db,p,rargs)
+                    self.assertEqual(recovered["receipt"]["status"],"COMPLETED")
+                    self.assertEqual(recovered["batches_remaining"],0)
+                    self.assertEqual(sender.call_count,4)
+                    self.assertEqual(action(db,p,{"mode":"preview"})["receipt"]["status"],"FAILED_OR_UNCERTAIN")
+                    with self.assertRaises(PermissionError):action(db,p,rargs)
 
 if __name__=='__main__':unittest.main()

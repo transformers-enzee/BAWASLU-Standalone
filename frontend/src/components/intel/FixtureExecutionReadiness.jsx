@@ -1,5 +1,6 @@
 import React from 'react';
 const messages={
+ ORIGINAL_FAILURE_REQUIRED:['Recovery requires a recorded failed original evaluation.','Pemulihan memerlukan evaluasi asli yang tercatat gagal.'],
  INVALID_QUOTA_CONFIGURATION:['Invalid quota configuration; execution blocked.','Konfigurasi kuota tidak valid; eksekusi diblokir.'],
  EXECUTION_DISABLED:['Paid execution is disabled by configuration.','Eksekusi berbayar dinonaktifkan oleh konfigurasi.'],
  PROVIDER_KEY_NOT_CONFIGURED:['Provider configuration required.','Konfigurasi penyedia diperlukan.'],

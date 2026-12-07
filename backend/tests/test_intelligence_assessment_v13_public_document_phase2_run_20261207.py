@@ -46,3 +46,22 @@ class Phase2ResponseTests(unittest.TestCase):
         self.assertEqual(packet["failure_layer"],"layer2")
         self.assertIn("AD01",packet["revisions"]["layer1"])
         self.assertNotIn("layer2",packet["revisions"])
+
+    def test_recovery_prompt_identity_and_revision_validation(self):
+        from app.assessment_public_document_phase2_preview_20261207 import plan,review_revisions,validate_revisions
+        from app.assessment_public_document_benchmark_20261207 import load_cases
+        from app.assessment_public_document_phase2_run_20261207 import _execution_identity
+        gold={c["id"]:{"value":c["expected"],"quote":c["quote"]} for c in load_cases("challenge")["cases"]}
+        a={**gold,"AD01":{"value":None,"quote":None}}
+        old=plan("challenge",a,"layer1")
+        new=plan("challenge",a,"layer1",variant="recovery")
+        self.assertNotEqual(old["plan_digest"],new["plan_digest"])
+        self.assertEqual(old["selected_ids"],new["selected_ids"])
+        self.assertEqual(old["request"]["messages"][1],new["request"]["messages"][1])
+        self.assertIn("number AND regulation year",new["request"]["messages"][0]["content"])
+        self.assertNotEqual(_execution_identity({"pair_digest":"fixture"},[old]),_execution_identity({"pair_digest":"fixture"},[new]))
+        revisions={i:gold[i] for i in new["selected_ids"]}
+        accepted,issues=review_revisions("challenge",a,"layer1",new["plan_digest"],revisions,variant="recovery")
+        self.assertFalse(issues)
+        self.assertEqual(validate_revisions("challenge",a,"layer1",new["plan_digest"],accepted,variant="recovery")["after"]["correct"],12)
+        with self.assertRaises(ValueError):validate_revisions("challenge",a,"layer1",new["plan_digest"],accepted)

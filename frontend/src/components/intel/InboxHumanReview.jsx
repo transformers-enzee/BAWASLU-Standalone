@@ -117,7 +117,9 @@ export default function InboxHumanReview(){
   const [detail,setDetail]=useState(null);
   const [officerDecision,setOfficerDecision]=useState(null);
   const [officerDecisionLoading,setOfficerDecisionLoading]=useState(false);
-  const [caseAuditHistory,setCaseAuditHistory]=useState({corrections:[],decisions:[]});
+  const [caseAuditHistory,setCaseAuditHistory]=useState({items:[],total:0,page:1});
+  const [auditPage,setAuditPage]=useState(1);
+  const [auditRefresh,setAuditRefresh]=useState(0);
   const [caseAuditHistoryLoading,setCaseAuditHistoryLoading]=useState(false);
   const [caseAuditHistoryError,setCaseAuditHistoryError]=useState('');
 
@@ -257,23 +259,21 @@ export default function InboxHumanReview(){
     return ()=>{active=false;};
   },[campaignId,selectedId,detail?.assessment_id,version]);
   useEffect(()=>{
-    if(!campaignId||!selectedId||!detail?.result_id){setCaseAuditHistory({corrections:[],decisions:[]});return undefined;}
+    setAuditPage(1);setCaseAuditHistory({items:[],total:0,page:1});
+  },[campaignId,selectedId,version]);
+  useEffect(()=>{
+    if(!campaignId||!selectedId||!detail?.result_id||String(detail.result_id)!==String(selectedId))return undefined;
     let active=true;
     setCaseAuditHistoryLoading(true);setCaseAuditHistoryError('');
-    Promise.all([
-      base44.inboxHumanReview.history(campaignId,detail.result_id),
-      base44.inboxHumanReview.officerDecision(campaignId,detail.result_id)
-    ]).then(([corrections,decisions])=>{
+    base44.inboxHumanReview.caseAuditEvents(campaignId,detail.result_id,auditPage).then(result=>{
       if(!active)return;
-      setCaseAuditHistory({
-        corrections:Array.isArray(corrections?.audit_history)?corrections.audit_history:[],
-        decisions:Array.isArray(decisions?.history)?decisions.history:[]
-      });
+      setCaseAuditHistory(result);
+      if(result.page!==auditPage)setAuditPage(result.page);
     }).catch(error=>{
       if(active)setCaseAuditHistoryError(error.message||T('Unable to load case history.','Tidak dapat memuat riwayat kasus.'));
     }).finally(()=>{if(active)setCaseAuditHistoryLoading(false);});
     return ()=>{active=false;};
-  },[campaignId,selectedId,detail?.result_id,version]);
+  },[campaignId,selectedId,detail?.result_id,version,auditPage,auditRefresh]);
   useEffect(()=>{
     if(!campaignId||!selectedId||!detail||!detail.qa_audit_only){setJurisdictionRecord(null);return undefined;}
     let active=true;
@@ -986,48 +986,55 @@ export default function InboxHumanReview(){
               <div><h3 className="text-sm font-bold text-slate-900">{T('Value Changes & Audit History','Perubahan Nilai & Riwayat Audit')}</h3>
                 <p className="mt-1 text-xs text-slate-500">{T('Review previous officer decisions and recorded changes to this case. Original AI and source information remain preserved.','Lihat keputusan petugas sebelumnya dan perubahan yang tercatat pada kasus ini. Data AI dan sumber asli tetap dipertahankan.')}</p>
               </div>
-              <button type="button" className="intel-ghost shrink-0 text-xs" disabled={caseAuditHistoryLoading} onClick={()=>setVersion(v=>v+1)}>{caseAuditHistoryLoading?T('Refreshing…','Memuat…'):T('Refresh','Muat ulang')}</button>
+              <button type="button" className="intel-ghost shrink-0 text-xs" disabled={caseAuditHistoryLoading} onClick={()=>{setAuditPage(1);setAuditRefresh(v=>v+1)}}>{caseAuditHistoryLoading?T('Refreshing…','Memuat…'):T('Refresh','Muat ulang')}</button>
             </div>
             <details className="rounded-lg border border-slate-200 p-3" data-testid="gate1-officer-audit-history-details">
               <summary className="cursor-pointer text-sm font-semibold flex items-center justify-between gap-2">
                 <span>{T('View history','Lihat riwayat')}</span>
-                <span className="text-[11px] font-normal text-slate-500">{caseAuditHistory.corrections.length+caseAuditHistory.decisions.length} {T('events','aktivitas')}</span>
+                <span className="text-[11px] font-normal text-slate-500">{caseAuditHistory.total} {T('events','aktivitas')}</span>
               </summary>
               <div className="pt-3 space-y-3">
                 {caseAuditHistoryLoading&&<p role="status" className="text-xs text-slate-500">{T('Loading case history…','Memuat riwayat kasus…')}</p>}
                 {caseAuditHistoryError&&<p role="alert" className="rounded-md border border-rose-200 bg-rose-50 p-2 text-xs text-rose-800">{caseAuditHistoryError}</p>}
-                {[...caseAuditHistory.decisions.map(item=>({...item,_kind:'decision',_at:item.reviewed_at||item.occurred_at})),...caseAuditHistory.corrections.map(item=>({...item,_kind:'correction',_at:item.created_at||item.occurred_at}))].sort((a,b)=>String(b._at||'').localeCompare(String(a._at||''))).map((item,index)=>{
+                {!caseAuditHistoryLoading&&!caseAuditHistoryError&&caseAuditHistory.items.map(item=>{
                   const payload=item.decision||item;
-                  const actor=item.reviewer_name||item.actor_name||item.reviewer_id||item.actor_id||payload.reviewer_id||'—';
-                  const isDecision=item._kind==='decision';
-                  const changes=isDecision?[
-                    ['Election relevance',payload.election_relevance],
-                    ['Violation assessment',payload.violation_assessment],
-                    ['Correction basis',payload.correction_basis],
-                    ['Additional information',payload.additional_information]
-                  ].filter(([,value])=>value):null;
+                  const actor=item.reviewer_name||item.reviewer_id||'—';
+                  const isDecision=item.event_kind==='initial_decision'||item.event_kind==='decision_revision';
+                  const isRevision=item.event_kind==='decision_revision';
+                  const previous=item.previous_decision||{};
+                  const fields=[['election_relevance',T('Election Relevance','Relevansi Pemilu')],['violation_assessment',T('Violation Assessment','Penilaian Pelanggaran')],['correction_basis',T('Correction Basis','Dasar Koreksi')],['additional_information',T('Additional Information','Informasi Tambahan')],['relevance_rationale',T('Relevance rationale','Alasan relevansi')],['violation_rationale',T('Violation rationale','Alasan pelanggaran')]];
+                  const changes=fields.filter(([key])=>isRevision?(previous[key]??'')!==(payload[key]??''):Boolean(payload[key]));
                   const correctionField=payload.field_name||payload.field||item.action||'';
                   const previousValue=payload.old_effective_value??payload.previous_value??payload.old_value;
                   const updatedValue=payload.new_effective_value??payload.value??payload.new_value;
-                  return <article key={String(item._kind)+'-'+String(item.revision||index)} className="rounded-lg border border-slate-200 bg-white p-3 space-y-2" data-testid="gate1-officer-audit-event">
+                  const compare=(before,after,field)=><div className="grid gap-2 sm:grid-cols-2">
+                    <div className="rounded-md bg-slate-50 px-3 py-2"><p className="text-[10px] font-semibold text-slate-500">{T('Previous value','Nilai sebelumnya')}</p><p className="mt-1 text-xs break-words">{formatCaseAuditValue(before,field,language)}</p></div>
+                    <div className="rounded-md bg-blue-50 px-3 py-2"><p className="text-[10px] font-semibold text-blue-700">{T('Updated value','Nilai terbaru')}</p><p className="mt-1 text-xs break-words font-medium">{formatCaseAuditValue(after,field,language)}</p></div>
+                  </div>;
+                  return <article key={item.revision} className="rounded-lg border border-slate-200 bg-white p-3 space-y-2" data-testid="gate1-officer-audit-event">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-800">{isDecision?T('Officer decision','Keputusan petugas'):T('Information correction','Koreksi informasi')}</span>
-                      <span className="text-[10px] text-slate-500">#{item.revision||'—'} · {item._at?new Date(item._at).toLocaleString():'—'}</span>
+                      <span className="text-xs font-semibold text-slate-800">{isRevision?T('Decision Revision','Revisi Keputusan'):isDecision?T('Initial Officer Decision','Keputusan Petugas Awal'):T('Information change','Perubahan informasi')}</span>
+                      {item.is_current_decision&&<span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] text-emerald-800">{T('Current decision','Keputusan aktif')}</span>}
                     </div>
+                    <p className="text-[10px] text-slate-500">#{item.revision} · {item.occurred_at?new Date(item.occurred_at).toLocaleString(language==='id'?'id-ID':'en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Jakarta'})+' WIB':'—'}</p>
                     <p className="text-[11px] text-slate-500">{T('Officer','Petugas')}: {actor}</p>
-                    {isDecision?<div className="space-y-1">{changes.map(([label,value])=><div key={label} className="grid grid-cols-[minmax(105px,.65fr)_minmax(0,1fr)] gap-2 text-xs"><span className="text-slate-500">{T(label,label)}</span><strong className="break-words font-medium text-slate-800">{formatCaseAuditValue(value,'',language)}</strong></div>)}</div>:
-                      <div className="space-y-2">
-                        <p className="text-xs font-semibold text-slate-800">{T(correctionField.replaceAll('_',' ').replace(/\b\w/g,ch=>ch.toUpperCase()),correctionField.replaceAll('_',' ').replace(/\b\w/g,ch=>ch.toUpperCase()))}</p>
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          <div className="rounded-md bg-slate-50 px-3 py-2"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{T('Previous value','Nilai sebelumnya')}</p><p className="mt-1 text-xs text-slate-700">{formatCaseAuditValue(previousValue,correctionField,language)}</p></div>
-                          <div className="rounded-md bg-blue-50 px-3 py-2"><p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">{T('Updated value','Nilai terbaru')}</p><p className="mt-1 text-xs font-medium text-slate-800">{formatCaseAuditValue(updatedValue,correctionField,language)}</p></div>
-                        </div>
-                      </div>}
-                    {isDecision&&item.revision_justification&&<p className="border-t border-slate-100 pt-2 text-xs text-slate-600">{T('Revision Justification','Alasan Revisi')}: {item.revision_justification}</p>}
-                    {(payload.reason||payload.rationale)&&<p className="border-t border-slate-100 pt-2 text-xs text-slate-600">{T('Reason','Alasan')}: {payload.reason||payload.rationale}</p>}
+                    {isDecision?<div className="space-y-2">{changes.map(([key,label])=><div key={key}><p className="text-xs font-semibold text-slate-700">{label}</p>{isRevision?compare(previous[key],payload[key],key):<p className="text-xs break-words">{formatCaseAuditValue(payload[key],key,language)}</p>}</div>)}{isRevision&&!changes.length&&<p className="text-xs text-slate-500">{T('Decision revalidated; no decision values changed.','Keputusan divalidasi ulang; nilai keputusan tidak berubah.')}</p>}</div>:<div className="space-y-2">
+                      <p className="text-xs font-semibold">{correctionField.replaceAll('_',' ')}</p>
+                      {(previousValue!==undefined||updatedValue!==undefined)?compare(previousValue,updatedValue,correctionField):<p className="text-xs text-slate-500">{T('Recorded audit action','Aktivitas audit tercatat')}: {item.action}</p>}
+                    </div>}
+                    {item.revision_justification&&<p className="border-t border-slate-100 pt-2 text-xs break-words">{T('Revision Justification','Alasan Revisi')}: {item.revision_justification}</p>}
+                    {(payload.reason||payload.rationale)&&<p className="border-t border-slate-100 pt-2 text-xs break-words">{T('Justification','Alasan')}: {payload.reason||payload.rationale}</p>}
                   </article>;
                 })}
-                {!caseAuditHistoryLoading&&!caseAuditHistoryError&&!caseAuditHistory.decisions.length&&!caseAuditHistory.corrections.length&&<p className="text-xs text-slate-500">{T('No previous officer changes have been recorded for this case.','Belum ada perubahan petugas yang tercatat untuk kasus ini.')}</p>}
+                {!caseAuditHistoryLoading&&!caseAuditHistoryError&&!caseAuditHistory.total&&<p className="text-xs text-slate-500">{T('No previous officer changes have been recorded for this case.','Belum ada perubahan petugas yang tercatat untuk kasus ini.')}</p>}
+                {!caseAuditHistoryLoading&&!caseAuditHistoryError&&caseAuditHistory.total>0&&<div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3" data-testid="gate1-audit-pagination">
+                  <span data-i18n-exempt="" className="text-[10px] text-slate-500">{T('Showing','Menampilkan')} {(caseAuditHistory.page-1)*10+1}–{(caseAuditHistory.page-1)*10+caseAuditHistory.items.length} {T('of','dari')} {caseAuditHistory.total} {T('events','aktivitas')}</span>
+                  <div className="flex items-center gap-1">
+                    <button type="button" aria-label={T('Previous audit page','Halaman audit sebelumnya')} className="intel-ghost px-2 py-1 disabled:opacity-40" disabled={auditPage<=1} onClick={()=>setAuditPage(p=>p-1)}><ChevronLeft className="h-4 w-4"/></button>
+                    <span className="text-[10px] tabular-nums">{caseAuditHistory.page} / {Math.ceil(caseAuditHistory.total/10)}</span>
+                    <button type="button" aria-label={T('Next audit page','Halaman audit berikutnya')} className="intel-ghost px-2 py-1 disabled:opacity-40" disabled={auditPage>=Math.ceil(caseAuditHistory.total/10)} onClick={()=>setAuditPage(p=>p+1)}><ChevronRight className="h-4 w-4"/></button>
+                  </div>
+                </div>}
                 <p className="text-[10px] text-slate-400">{T('History is read-only and limited to records available to your account. Original AI assessments and source evidence are not overwritten.','Riwayat hanya-baca dan terbatas pada catatan yang dapat diakses akun Anda. Penilaian AI dan bukti sumber asli tidak ditimpa.')}</p>
               </div>
             </details>

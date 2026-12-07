@@ -6,7 +6,7 @@ evidence or canonical AI assessments and do not publish or route cases.
 import json
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -117,6 +117,40 @@ def get_officer_decision(campaign_id: int, result_id: int,
         "qa_audit_only": campaign.id == 9,
         "original_source_preserved": True,
         "automatic_publication": False,
+    }
+
+
+def audit_event_projection(row, latest_id, decision_current):
+    payload = audit_payload(row)
+    is_decision = row.action == DECISION_ACTION
+    return {
+        **payload, "revision": row.id, "action": row.action,
+        "reviewer_id": row.actor_id, "reviewer_name": row.actor_name,
+        "occurred_at": row.occurred_at,
+        "event_kind": ("decision_revision" if payload.get("previous_decision") is not None
+                       else "initial_decision") if is_decision else "information_event",
+        "is_current_decision": bool(is_decision and row.id == latest_id and decision_current),
+    }
+
+
+@router.get("/campaign/{campaign_id}/source/{result_id}/audit-events")
+def case_audit_events(campaign_id: int, result_id: int,
+                      page: int = Query(1, ge=1),
+                      user: User = Depends(current_user), db: Session = Depends(get_db)):
+    officer, campaign, source = _authorize(db, user, campaign_id, result_id)
+    query = db.query(AuditEvent).filter_by(
+        subject_type=GATE1_AUDIT_SUBJECT, subject_id=f"{campaign_id}:{result_id}")
+    total = query.count()
+    latest = _decision_events(db, campaign_id, result_id).first()
+    current = bool(latest and officer_decision_is_current(audit_payload(latest), source))
+    page_size = 10
+    page = min(page, max(1, (total + page_size - 1) // page_size))
+    rows = query.order_by(AuditEvent.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    return {
+        "campaign_id": str(campaign_id), "result_id": str(result_id),
+        "page": page, "page_size": page_size, "total": total,
+        "items": [audit_event_projection(row, latest.id if latest else None, current) for row in rows],
+        "original_source_preserved": True, "read_only": True,
     }
 
 

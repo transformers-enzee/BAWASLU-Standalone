@@ -123,8 +123,8 @@ assert.ok(inbox.includes("const realQaSelected="), 'Existing controlled QA campa
 
 assert.ok(inbox.includes('data-testid="gate1-officer-audit-history"'), 'Authorized officers must have a case audit history panel');
 assert.ok(inbox.includes("detail&&!detail.qa_audit_only"), 'Officer audit history must not dereference case detail before it has loaded');
-assert.ok(inbox.includes('base44.inboxHumanReview.history(campaignId,detail.result_id)'), 'Officer audit history must use the authorized correction-history endpoint');
-assert.ok(inbox.includes('base44.inboxHumanReview.officerDecision(campaignId,detail.result_id)'), 'Officer decision revisions must be included in case history');
+assert.ok(inbox.includes('base44.inboxHumanReview.caseAuditEvents(campaignId,detail.result_id,auditPage)'), 'Officer audit history must use the scoped paginated audit endpoint');
+assert.ok(inbox.includes("item.event_kind==='decision_revision'")&&inbox.includes('item.previous_decision'), 'Officer decision revisions must compare previous values');
 assert.ok(inbox.includes('data-testid="gate1-officer-audit-event"'), 'Audit history must render readable timeline events');
 assert.ok(inbox.includes("const formatCaseAuditValue="), 'Audit values must be normalized before display');
 assert.ok(inbox.includes("labels[i]+': '+value[key]"), 'Jurisdiction JSON must be displayed as readable location labels');
@@ -223,3 +223,5 @@ console.log('PASS DEV2 ten-case pagination, ranges, previous/next cursors, last 
 assert.ok(unifiedQueue.includes('gate1-revision-justification')&&unifiedQueue.includes('revisionBlocked'), 'Revision reason and duplicate guard must be wired');
 assert.ok(unifiedQueue.includes('revision_justification:revisionRequired?revisionJustification.trim()'), 'Revision justification must reach backend');
 console.log('PASS DEV2 revision justification and no-change guard wiring');
+
+assert.ok(inbox.includes('gate1-audit-pagination')&&inbox.includes('setAuditPage(1)'), 'Audit pagination must reset for each case');

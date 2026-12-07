@@ -171,6 +171,23 @@ class UnifiedOfficerDecisionValidationTests(unittest.TestCase):
         self.assertEqual(validate_decision_revision(previous, revised, "New source context"), "New source context")
         self.assertEqual(validate_decision_revision(previous, previous, "Source revalidated", False), "Source revalidated")
 
+    def test_audit_event_projection_distinguishes_revisions_and_current_decision(self):
+        from types import SimpleNamespace
+        import json
+        from app.inbox_human_decisions import audit_event_projection, DECISION_ACTION
+        row = SimpleNamespace(id=123, action=DECISION_ACTION, actor_id="7", actor_name="Officer", occurred_at="2026-12-07T00:00:00Z", changes_json=json.dumps({"decision":{"election_relevance":"RELEVANT"}, "previous_decision":{"election_relevance":"NOT_RELEVANT"}}))
+        result = audit_event_projection(row, 123, True)
+        self.assertEqual(result["event_kind"], "decision_revision")
+        self.assertTrue(result["is_current_decision"])
+        self.assertEqual(result["reviewer_name"], "Officer")
+        self.assertFalse(audit_event_projection(row, 124, True)["is_current_decision"])
+        self.assertFalse(audit_event_projection(row, 123, False)["is_current_decision"])
+        row.changes_json = "{}"
+        self.assertEqual(audit_event_projection(row, 123, True)["event_kind"], "initial_decision")
+        row.action = "GATE1_FIELD_CORRECTED"
+        self.assertEqual(audit_event_projection(row, 123, True)["event_kind"], "information_event")
+        self.assertFalse(audit_event_projection(row, 123, True)["is_current_decision"])
+
     def test_invalid_relevance_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Invalid election relevance"):
             validate_officer_decision(self.payload(election_relevance="MAYBE"))

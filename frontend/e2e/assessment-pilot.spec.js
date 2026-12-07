@@ -72,6 +72,10 @@ test('50-post assessment pilot preview reads campaign captures without paid prov
   await expect(assessment.getByTestId('fictional-reference-followup')).toContainText('ABSTENTION WITH EXPLICIT CLUES CONTEXT REVIEW');
   await expect(assessment.getByTestId('fictional-reference-followup')).toContainText('2025-05-12');
   await expect(assessment.getByTestId('fictional-reference-followup')).toContainText('Review count is not an error count.');
+  await assessment.getByText('Phase 2 verification plan (free)',{exact:true}).click();
+  await expect(assessment.getByTestId('fictional-phase2-preview')).toContainText('2 proposed requests · execution disabled');
+  await assessment.getByText('Prepared revision comparison (free)',{exact:true}).click();
+  await expect(assessment.getByTestId('fictional-revision-demo')).toContainText('Layer 1: 10/12 → 12/12');
   await expect(assessment.getByText('Paid fixture execution disabled.',{exact:true})).toBeVisible();
   await assessment.getByRole('button',{name:'Close assessment',exact:true}).click();
   await expect(sections.getByRole('button',{name:/Candidate Watchlist|Candidate Tracking/i})).toHaveCount(0);

@@ -140,20 +140,23 @@ test('reviewer assigns and revokes explicit audiences with confirmation',async({
  await page.getByRole('button',{name:'Confirm revocation'}).click();
  await expect(page.getByText('Revoked assignment history (1)')).toBeVisible();
  await page.getByLabel('Audience type').selectOption('REGION');
- await page.getByLabel('Province',{exact:true}).selectOption('32');
- await page.getByLabel('Kabupaten/Kota').selectOption('3201');
+ await expect(page.getByRole('combobox',{name:'Province',exact:true})).toBeVisible();
+ await page.getByRole('combobox',{name:'Province',exact:true}).selectOption('32');
+ await expect(page.getByRole('combobox',{name:'Kabupaten/Kota',exact:true})).toBeEnabled();
+ await page.getByRole('combobox',{name:'Kabupaten/Kota',exact:true}).selectOption('3201');
  await page.getByLabel('Assignment reason').fill('Regional QA');
  await page.getByRole('button',{name:'Review assignment'}).click();
  await page.getByRole('button',{name:'Confirm assignment'}).click();
  await expect(page.getByText('Active assignments (1)')).toBeVisible();
- expect(writes[1].region_regency_code).toBe('3201');
+ expect(writes[1]).toEqual({audience_kind:'REGION',region_province_code:'32',region_regency_code:'3201',reason:'Regional QA'});
  await page.getByLabel('Audience type').selectOption('DEPARTMENT');
- await page.getByLabel('Department',{exact:true}).selectOption('dep');
+ await expect(page.getByRole('combobox',{name:'Department',exact:true})).toBeVisible();
+ await page.getByRole('combobox',{name:'Department',exact:true}).selectOption('dep');
  await page.getByLabel('Assignment reason').fill('Department QA');
  await page.getByRole('button',{name:'Review assignment'}).click();
  await page.getByRole('button',{name:'Confirm assignment'}).click();
  await expect(page.getByText('Active assignments (2)')).toBeVisible();
- expect(writes[2].department_id).toBe('dep');
+ expect(writes[2]).toEqual({audience_kind:'DEPARTMENT',department_id:'dep',reason:'Department QA'});
  await page.getByLabel('Audience type').selectOption('ALL_USERS');
  await page.getByLabel('Assignment reason').fill('National QA');
  await expect(page.getByRole('button',{name:'Review assignment'})).toBeDisabled();
@@ -161,7 +164,7 @@ test('reviewer assigns and revokes explicit audiences with confirmation',async({
  await page.getByRole('button',{name:'Review assignment'}).click();
  await page.getByRole('button',{name:'Confirm assignment'}).click();
  await expect(page.getByText('Active assignments (3)')).toBeVisible();
- expect(writes[3].confirm_all).toBe(true);
+ expect(writes[3]).toEqual({audience_kind:'ALL_USERS',confirm_all:true,reason:'National QA'});
 });
 test('reviewer rejection requires reason and preserves private state',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));

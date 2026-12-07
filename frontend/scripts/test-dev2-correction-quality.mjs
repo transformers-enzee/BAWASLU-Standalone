@@ -57,7 +57,8 @@ assert.ok(inbox.includes("Boolean(jurisdictionRecord?.value?.country?.trim()&&ju
 assert.ok(inbox.includes("Pending — Review Details Incomplete"), 'Missing jurisdiction or involved parties must produce Pending status');
 assert.ok(inbox.includes("Save Jurisdiction"), 'Jurisdiction panel must have its own save action');
 assert.ok(inbox.includes('gate1-officer-correction-basis'), 'Potential Violation must require a correction basis');
-assert.ok(inbox.includes("correction_basis:officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'?correctionBasis:''"), 'Correction basis must be submitted with the officer decision');
+assert.ok(inbox.includes("correction_basis:officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'?correctionBasis||null:null"), 'Correction basis must be normalized in the decision draft only for Relevant + Potential Violation');
+assert.ok(inbox.includes("...decisionDraft,correction_basis:decisionDraft.correction_basis||''"), 'Correction basis must be submitted with the officer decision');
 assert.ok(inbox.includes("Additional Information (optional)"), 'Decision rationale must be replaced by optional Additional Information');
 assert.ok(inbox.includes('data-testid="gate1-officer-additional-information"'), 'Optional additional information field missing');
 const decisionOrder=['gate1-officer-election-relevance','gate1-officer-violation-assessment','gate1-officer-correction-basis','gate1-officer-jurisdiction','gate1-officer-involved-parties','gate1-officer-additional-information'].map(marker=>inbox.indexOf(marker));

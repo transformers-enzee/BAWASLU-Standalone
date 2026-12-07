@@ -121,6 +121,9 @@ def registry_action(db:Session,p,action,data,id=None):
     if action=='myAccess': return {'access':p}
     # Protect every Watchlist, source and account listing action at the API boundary.
     if not has(p,'view_intelligence'): raise PermissionError('Not permitted')
+    if action=='dev1ReferenceReview':
+        from .assessment_reference_readonly_20261207 import reference_review
+        return reference_review(p,data or {})
     if action=='watchlistSummary':
         # Lightweight, permission-scoped registry context for Command Centre.
         # Priority is officer-assigned monitoring priority, never AI risk.

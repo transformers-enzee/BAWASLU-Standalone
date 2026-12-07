@@ -48,3 +48,22 @@ test('50-post assessment pilot preview reads campaign captures without paid prov
   await expect(page.getByRole('navigation',{name:'Social Listening workspaces'}).getByRole('link',{name:'Watchlist',exact:true})).toBeVisible();
   expect(paid).toEqual([]);
 });
+
+test('draft reference registry is authorized, read-only and lazy loads bilingual criteria', async({page,request})=>{
+ const denied=await request.post('/api/functions/registry',{data:{action:'dev1ReferenceReview',data:{}}});
+ expect([401,403]).toContain(denied.status());
+ await page.goto('/login');
+ await page.getByLabel(/email/i).fill(email);
+ await page.getByLabel(/^password$/i).fill(password);
+ await page.getByRole('button',{name:/log in|masuk/i}).click();
+ await page.waitForURL(url=>!url.pathname.startsWith('/login'));
+ await page.goto('/administration/reference-registry');
+ await expect(page.getByTestId('dev1-reference-review')).toBeVisible();
+ await expect(page.getByText('Draft · Read-only / Draf · Hanya baca.',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Violation Registry',exact:true}).click();
+ await page.getByRole('textbox',{name:/Search by ID or name/i}).fill('V08');
+ await page.getByRole('button',{name:/V08.*Politik Uang/i}).click();
+ await expect(page.getByRole('heading',{name:'V08 — Politik Uang'})).toBeVisible();
+ await expect(page.getByText('V08-C01 · CORE',{exact:true})).toBeVisible();
+ await expect(page.getByText('Legal mappings and approval pending. No executable legal rule.')).toBeVisible();
+});

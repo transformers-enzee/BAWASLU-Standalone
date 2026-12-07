@@ -1,0 +1,59 @@
+"""Authorized, read-only reference-document review. No evidence or identity data.
+Only bundled draft reference content; no approval, publication or AI execution.
+"""
+from functools import lru_cache
+from .assessment_registry_cache_20261207 import DraftRegistryCache,read_bundled_review
+from .assessment_registry_manifest_20261207 import build_manifest,manifest_identity
+from .assessment_registry_projection_20261207 import detailed_review
+
+@lru_cache(maxsize=1)
+def _cache():
+    return DraftRegistryCache()
+
+def reference_review(profile,data):
+    if profile.get("status")!="Active" or profile.get("permissions",{}).get("view_intelligence") is not True or profile.get("permissions",{}).get("administration") is not True:
+        raise PermissionError("Reference review requires active administration access")
+    if not isinstance(data,dict) or not set(data)<= {"section","violation_id"}:
+        raise ValueError("Invalid reference review request")
+    section=data.get("section","overview")
+    code=data.get("violation_id")
+    if not isinstance(section,str) or section not in ("overview","relevance","R01","R02","R03","R04","R05","R06"):
+        raise ValueError("Unknown reference section")
+    if code is not None and (section!="R03" or not isinstance(code,str)):
+        raise ValueError("Invalid reference ID")
+    cache=_cache()
+    snapshot=read_bundled_review(cache);catalog=snapshot["catalog"];regs=catalog["registries"]
+    manifest=build_manifest(cache);version,digest=manifest_identity(cache)
+    out={"section":section,"version":version,"digest":digest,
+         "status":"DRAFT_NOT_APPROVED","active":False,"paid_provider_called":False,
+         "production_reference_allowed":False}
+    if section=="overview":
+        out["sections"]=[{"id":key,"name_id":r["name_id"],"name_en":r["name_en"],
+          "status":r["status"]} for key,r in regs.items()]
+        out["counts"]={"relevance":len(catalog["relevance"]),"violations":len(regs["R03"]["records"]),
+            "legal_documents":len(manifest["legal_document_leads"]),
+            "platforms":len(regs["R05"]["records"]),
+            "election_stages":len(snapshot["historical_schedules"]["records"]),
+            "provinces":snapshot["geographic_inventory"]["province_count"],
+            "regencies_cities":snapshot["geographic_inventory"]["regency_city_count"]}
+    elif section=="relevance":
+        out["records"]=catalog["relevance"]
+    elif section=="R01":
+        out["note_en"]="Existing canonical reference foundation; audit pending. No person records are exposed in this review."
+        out["note_id"]="Dasar referensi kanonis tersedia; audit tertunda. Data individu tidak ditampilkan."
+    elif section=="R02":
+        out["inventory"]=snapshot["geographic_inventory"]
+    elif section=="R03":
+        if code is None:
+            out["records"]=[{k:r[k] for k in ("id","name_id","name_en","status")} for r in regs["R03"]["records"]]
+        else:
+            out["record"]=detailed_review(snapshot,[code])["records"][0]
+    elif section=="R04":
+        out["classifications"]=regs["R04"]["records"]
+        out["records"]=manifest["legal_document_leads"]
+    elif section=="R05":
+        out["records"]=regs["R05"]["records"]
+    elif section=="R06":
+        out["records"]=regs["R06"]["records"]
+        out["stages"]=snapshot["historical_schedules"]["records"]
+    return out

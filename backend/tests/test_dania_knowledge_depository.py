@@ -513,25 +513,28 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     monkeypatch.setenv("DANIA_KNOWLEDGE_SUPABASE_URL","https://"+("b"*20)+".supabase.co")
     assert client.get(base+"/documents",headers=auth("east")).status_code==503
     # Actual runtime: normal accounts (including administrators) see only
-    # their own files. Dedicated reviewers have independent scoped sessions.
+    # their own files unless explicitly assigned. Reviewer operations use the
+    # same normal officer session and distinct backend privileges.
     monkeypatch.setattr(api,"private_mode",runtime_private_mode)
     monkeypatch.setenv("DANIA_KNOWLEDGE_SUPABASE_URL","https://"+("a"*20)+".supabase.co")
     monkeypatch.setenv("DANIA_QA_AUTO_APPROVAL_ENABLED","true")
     monkeypatch.setenv("DANIA_PRIVATE_AUTO_APPROVAL_POLICY","OLD-AUTO-POLICY")
-    from app.auth import hash_password
+    import hashlib as legacy_hashlib
+    import hmac as legacy_hmac
     with eng.begin() as conn:
         conn.execute(text("UPDATE public.access_grants SET status='Active' WHERE user_id=(SELECT id FROM public.users WHERE email='west@example.invalid')"))
-        conn.execute(text("UPDATE public.users SET password_hash=:pw"),{"pw":hash_password("Synthetic-reviewer-QA-password")})
-    def login(who,password="Synthetic-reviewer-QA-password"):
-        return client.post(base+"/reviewer/login",json={"email":who+"@example.invalid","password":password})
-    def rh(response):
-        assert response.status_code==200,response.text
-        return {"Authorization":"Bearer "+response.json()["access_token"]}
-    assert login("west").status_code==403
-    assert login("westreader").status_code==403
-    assert login("westreview","wrong").status_code==401
-    assert login("westreview").status_code==403
-    assert login("east").status_code==403
+        legacy_user=conn.execute(text("SELECT id,password_hash FROM public.users WHERE email='national@example.invalid'")).mappings().one()
+        legacy_nonce="x"*54
+        legacy_key="dania-reviewer:"+legacy_hmac.new(legacy_user["password_hash"].encode(),("dania-reviewer-v1:"+legacy_nonce).encode(),legacy_hashlib.sha256).hexdigest()
+        conn.execute(text("INSERT INTO public.session_tokens(token,user_id,created_at) VALUES (:token,:uid,now())"),{"token":legacy_key,"uid":legacy_user["id"]})
+    legacy={"Authorization":"Bearer dania-reviewer."+str(legacy_user["id"])+"."+legacy_nonce}
+    legacy_stored={"Authorization":"Bearer "+legacy_key}
+    for retired in ("login","logout"):
+        assert client.post(base+"/reviewer/"+retired,headers=auth("national"),json={"email":"national@example.invalid","password":"Synthetic"}).status_code==404
+    for old_token in (legacy,legacy_stored):
+        assert client.get(base+"/reviewer/access",headers=old_token).status_code==401
+        assert client.get(base+"/reviewer/documents",headers=old_token).status_code==401
+        assert client.get(base+"/reviewer/assignment-audiences",headers=old_token).status_code==401
     # The same active officer session must still satisfy reviewer authorization.
     assert client.get(base+"/reviewer/access").status_code==401
     for ordinary in ("west","westreader","viewer","westreview","east"):
@@ -540,10 +543,11 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert client.get(base+"/reviewer/access",headers=auth("national")).json()["authorized"] is True
     with eng.begin() as conn:
         conn.execute(text("UPDATE public.access_grants SET geographic_scope='Nationwide' WHERE user_id=(SELECT id FROM public.users WHERE email='westreview@example.invalid')"))
-    reviewer=rh(login("westreview")); national=rh(login("national"))
+    reviewer=auth("westreview"); national=auth("national")
     assert client.get(base+"/reviewer/access",headers=auth("westreview")).json()["authorized"] is True
     assert client.get(base+"/reviewer/documents",headers=auth("westreview")).status_code==200
-    assert client.get(base+"/documents",headers=reviewer).status_code==401
+    assert client.get(base+"/documents",headers=reviewer).status_code==200
+    assert client.get(base+"/documents",headers=reviewer).json()["documents"]==[]
     assert not client.get(base+"/documents",headers=auth("national")).json()["documents"]
     def pending(who,name,**fields):
         out=client.post(base+"/upload",headers=auth(who),data=fields,files={"file":(name,pdf(),"application/pdf")})
@@ -569,6 +573,11 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert action(auth("westreader"),westdoc,"preview").status_code==403
     assert action(auth("westreader"),westdoc,"download").status_code==403
     assert action(auth("westreader"),westdoc,"approve","POST").status_code==403
+    for old_token in (legacy,legacy_stored):
+        assert action(old_token,westdoc,"preview").status_code==401
+        assert action(old_token,westdoc,"download").status_code==401
+        assert action(old_token,westdoc,"approve","POST").status_code==401
+        assert client.post(base+"/reviewer/documents/"+westdoc["version_id"]+"/assignments",headers=old_token,json={"audience_kind":"ALL_USERS","confirm_all":True,"reason":"Synthetic denied"}).status_code==401
     assert action(national,ownreview,"approve","POST").status_code==503
     assert approve("national",ownreview["version_id"]).status_code==403
     own_pending=normal_chat("national","can u summarise document lampiran 1 for me ?").json()["private_knowledge"]
@@ -611,7 +620,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert len(web_calls)==previous_web_count
     assert not normal_chat("west","Summarize lampiran 1.pdf").json()["private_knowledge"]["sources"]
     assert not normal_chat("west","Summarize "+ownreview["id"]).json()["private_knowledge"]["sources"]
-    assert client.get(base+"/reviewer/documents",headers=rh(login("national")),params={"q":ownreview["id"]}).json()["documents"][0]["approval_status"]=="APPROVED"
+    assert client.get(base+"/reviewer/documents",headers=national,params={"q":ownreview["id"]}).json()["documents"][0]["approval_status"]=="APPROVED"
     # General question must not invoke private retrieval after approval.
     with monkeypatch.context() as m:
         m.setattr(governance,"retrieve",unexpected_retrieve)
@@ -650,9 +659,17 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert ask("east","summarize",version_ids=[westdoc["version_id"]]).status_code==403
     events=client.get(base+"/versions/"+westdoc["version_id"]+"/audit",headers=auth("west")).json()["events"]
     assert any(ev["action"]=="APPROVE" and ev["actor_user_id"]==approved["reviewed_by"] for ev in events)
-    assert client.post(base+"/reviewer/logout",headers=reviewer).status_code==200
-    assert client.get(base+"/reviewer/documents",headers=reviewer).status_code==401
-    assert client.get(base+"/documents",headers=auth("westreview")).status_code==200
+    assert client.post(base+"/reviewer/logout",headers=reviewer).status_code==404
+    assert client.get(base+"/reviewer/documents",headers=reviewer).status_code==200
+    assert client.get(base+"/documents",headers=reviewer).status_code==200
+    # Removing the reviewer privilege does not terminate normal officer access.
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.access_grants SET geographic_scope='Provincial' WHERE user_id=(SELECT id FROM public.users WHERE email='westreview@example.invalid')"))
+    assert client.get(base+"/reviewer/documents",headers=reviewer).status_code==403
+    assert client.get(base+"/documents",headers=reviewer).status_code==200
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.access_grants SET geographic_scope='Nationwide' WHERE user_id=(SELECT id FROM public.users WHERE email='westreview@example.invalid')"))
+    assert client.get(base+"/reviewer/documents",headers=reviewer).status_code==200
     # Revoking reviewer permission affects a currently logged-in reviewer.
     with eng.begin() as conn:
         conn.execute(text("UPDATE public.access_grants SET status='Inactive' WHERE user_id=(SELECT id FROM public.users WHERE email='national@example.invalid')"))
@@ -666,7 +683,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         conn.commit()
         assert conn.execute(text("SELECT relrowsecurity FROM pg_class WHERE oid=to_regclass('public.dania_knowledge_intake')")).scalar()
         assert not conn.execute(text("SELECT has_table_privilege('authenticated','public.dania_knowledge_intake','SELECT')")).scalar()
-    reviewer=rh(login("westreview"))
+    reviewer=auth("westreview")
     broken=client.post(base+"/upload",headers=auth("west"),files={"file":("failed-central.pdf",b"%PDF-invalid","application/pdf")})
     assert broken.status_code==422
     failed=client.get(base+"/reviewer/documents",headers=reviewer,params={"q":"failed-central.pdf"}).json()["documents"]
@@ -687,7 +704,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         conn.commit()
     extra=pending("west","after-migration-review.pdf")
     assert client.get(base+"/documents",headers=auth("west")).json()["approval_schema_ready"]
-    reviewer=rh(login("westreview"))
+    reviewer=auth("westreview")
     assert action(reviewer,extra,"approve","POST").status_code==200
     with eng.connect() as conn:
         row=conn.execute(text("SELECT approval_method,reviewed_by FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":extra["version_id"]}).mappings().one()

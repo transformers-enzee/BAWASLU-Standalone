@@ -8,17 +8,13 @@ from urllib.parse import quote
 from fastapi import APIRouter,Depends,File,Form,HTTPException,UploadFile,Query,Header
 from fastapi.responses import Response,JSONResponse
 from fastapi.encoders import jsonable_encoder
-from datetime import datetime,timedelta
-import secrets
-import hmac
-from pydantic import BaseModel,Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
-from app.auth import current_user,verify_password
+from app.auth import current_user
 from app.access import profile,has
 from app.db import get_db
-from app.models import User,SessionToken,AccessGrant
+from app.models import User,AccessGrant
 from app.geography import PROVINCE_BY_CODE,REGENCY_BY_CODE
 from .ingestion import MAX_BYTES,extract_document
 from . import storage,governance,orchestrator,internal,qa_approval,private_processing
@@ -353,12 +349,8 @@ def version_audit(version_id:str,user:User=Depends(current_user),db:Session=Depe
     from fastapi.encoders import jsonable_encoder
     return JSONResponse(jsonable_encoder({"events":[dict(x) for x in events]}),headers={"Cache-Control":"private, no-store"})
 
-# Dedicated reviewer sessions: reuse existing credentials and session storage,
-# without replacing the officer's normal browser token or changing shared auth.
-REVIEWER_TTL=timedelta(hours=1)
-class ReviewerCredentials(BaseModel):
-    email:str=Field(min_length=3,max_length=255)
-    password:str=Field(min_length=1,max_length=1024)
+# Reviewer management uses only the existing DANIA officer session.
+# No dedicated reviewer credentials or session issuance are supported.
 
 def private_json(data):
     return JSONResponse(jsonable_encoder(data),headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
@@ -369,33 +361,16 @@ def reviewer_grant(db,user):
     if p.get("geographic_scope")!="Nationwide":raise HTTPException(403,"Centralized Reviewer access requires Nationwide review authority")
     return p
 
-def reviewer_key(user,nonce):
-    # Server-only password verifier binds a distinct, revocable token key to
-    # this account. The stored key is never sent as a normal application bearer.
-    return "dania-reviewer:"+hmac.new(user.password_hash.encode(),("dania-reviewer-v1:"+nonce).encode(),hashlib.sha256).hexdigest()
-
-def reviewer_session(authorization:str|None=Header(default=None),db:Session=Depends(get_db)):
-    supplied=authorization[7:] if authorization and authorization.startswith("Bearer ") else ""
-    parts=supplied.split(".")
-    if len(parts)!=3 or parts[0]!="dania-reviewer" or not parts[1].isdigit() or len(parts[1])>10 or not 40<=len(parts[2])<=80:
-        raise HTTPException(401,"Reviewer login required")
-    user=db.get(User,int(parts[1]))
-    if not user:raise HTTPException(401,"Reviewer login required")
-    session=db.get(SessionToken,reviewer_key(user,parts[2]))
-    if not session or session.user_id!=user.id or datetime.utcnow()-session.created_at>=REVIEWER_TTL:
-        raise HTTPException(401,"Reviewer session expired or invalid")
-    return user,session
-
 def reviewer_identity(authorization:str|None=Header(default=None),db:Session=Depends(get_db)):
-    # Stage 01: the existing DANIA session is sufficient. Legacy reviewer
-    # tokens remain temporarily supported until the embedded UI is migrated.
-    if authorization and authorization.startswith("Bearer dania-reviewer."):
-        user,_=reviewer_session(authorization,db)
-        return user
+    # Reject both legacy wire tokens and their stored-key namespace here.
+    # Do not modify the shared authentication implementation or session table.
+    supplied=authorization[7:] if authorization and authorization.startswith("Bearer ") else ""
+    if supplied.startswith(("dania-reviewer.","dania-reviewer:")):
+        raise HTTPException(401,"Use your existing DANIA session")
     return current_user(authorization,db)
 
 @router.get("/reviewer/access")
-def reviewer_access_status(user:User=Depends(current_user),db:Session=Depends(get_db)):
+def reviewer_access_status(user:User=Depends(reviewer_identity),db:Session=Depends(get_db)):
     p=reviewer_grant(db,user)
     return private_json({"authorized":True,"reviewer":{"name":user.full_name,"scope":p["geographic_scope"]}})
 
@@ -408,31 +383,13 @@ def reviewer_access(user:User=Depends(reviewer_identity),db:Session=Depends(get_
 REVIEW_PENDING="(v.review_status='PENDING_REVIEW' OR (v.review_status='APPROVED' AND v.reviewed_by IS NULL))"
 REVIEW_VISIBLE="(:review AND :nation)"
 
-@router.post("/reviewer/login")
-def reviewer_login(body:ReviewerCredentials,db:Session=Depends(get_db)):
-    user=db.query(User).filter(User.email==body.email.strip().lower()).first()
-    if not user or not verify_password(body.password,user.password_hash):raise HTTPException(401,"Invalid email or password")
-    p=reviewer_grant(db,user)
-    nonce=secrets.token_urlsafe(40)
-    # Clean up only this account's expired dedicated reviewer sessions.
-    db.query(SessionToken).filter(SessionToken.user_id==user.id,SessionToken.token.like("dania-reviewer:%"),
-        SessionToken.created_at<datetime.utcnow()-REVIEWER_TTL).delete(synchronize_session=False)
-    db.add(SessionToken(token=reviewer_key(user,nonce),user_id=user.id));db.commit()
-    return private_json({"access_token":"dania-reviewer."+str(user.id)+"."+nonce,
-        "reviewer":{"name":user.full_name,"scope":p["geographic_scope"]},"expires_in":3600})
-
-@router.post("/reviewer/logout")
-def reviewer_logout(identity=Depends(reviewer_session),db:Session=Depends(get_db)):
-    _,session=identity;db.delete(session);db.commit()
-    return private_json({"ok":True})
-
 @router.get("/reviewer/documents")
 def reviewer_documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),identity=Depends(reviewer_access),db:Session=Depends(get_db)):
     user,args=identity
     p=profile(db,user)
     can_manage_departments=has(p,"manage_users") and has(p,"administration")
     # All persisted versions, including the reviewer's own and approved/history.
-    # The global privilege is explicitly checked on every dedicated request.
+    # The global privilege is explicitly checked on every reviewer request.
     ready=intake_ready(db)
     query="""SELECT d.id,v.id AS version_id,d.title,v.filename,d.document_type,v.classification,d.scope,
       d.province_code,d.regency_city_code,d.issuer,d.document_number,v.file_format,v.pages,v.readable_pages,
@@ -512,8 +469,7 @@ def reviewer_approve(version_id:str,identity=Depends(reviewer_access),db:Session
 
 
 # V2.1 Stage 02: centralized reviewers manage version-specific distribution.
-# Existing normal-session authentication is sufficient; legacy reviewer UI
-# compatibility remains in reviewer_access until the UI transition.
+# Existing DANIA session authentication and reviewer authorization are mandatory.
 def assignment_required(args):
     if not args["assignment_schema_ready"]:
         raise HTTPException(503,"DANIA assignment database update required")

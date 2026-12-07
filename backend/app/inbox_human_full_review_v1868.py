@@ -347,6 +347,12 @@ def _scope(db,user,campaign_id,result_id=None,write=False):
 
 @router.get("/campaign/{campaign_id}/source/{result_id}/full-review")
 def full_review(campaign_id:int,result_id:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    if campaign_id != QA_ID:
+        from .inbox_human_corrections import _authorize, can_edit_gate1
+        from .inbox_publication_gate import operational_fields
+        officer,campaign,source=_authorize(db,user,campaign_id,result_id)
+        return {**operational_fields(db,campaign,source),"qa_audit_only":False,
+                "can_edit":bool(can_edit_gate1(officer,campaign) and source.promoted_intelligence_id is None)}
     officer,campaign,source=_scope(db,user,campaign_id,result_id)
     from .inbox_human_corrections import _latest_assessment,can_edit_gate1
     a=_latest_assessment(db,campaign_id,result_id)
@@ -401,6 +407,11 @@ def full_review(campaign_id:int,result_id:int,user:User=Depends(current_user),db
 @router.post("/campaign/{campaign_id}/source/{result_id}/full-review")
 def save_full_review(campaign_id:int,result_id:int,body:FullReviewBatch,
                      user:User=Depends(current_user),db:Session=Depends(get_db)):
+    if campaign_id != QA_ID:
+        from .inbox_human_corrections import _authorize
+        from .inbox_publication_gate import save_operational_fields
+        officer,campaign,source=_authorize(db,user,campaign_id,result_id,True)
+        return save_operational_fields(db,officer,campaign,source,body,user)
     officer,campaign,source=_scope(db,user,campaign_id,result_id,True)
     # Shared real evidence may receive only the narrowly scoped assessment
     # fields declared below. All source/provider and broader enrichment remains

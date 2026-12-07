@@ -275,11 +275,11 @@ export default function InboxHumanReview(){
     return ()=>{active=false;};
   },[campaignId,selectedId,detail?.result_id,version,auditPage,auditRefresh]);
   useEffect(()=>{
-    if(!campaignId||!selectedId||!detail||!detail.qa_audit_only){setJurisdictionRecord(null);return undefined;}
+    if(!campaignId||!selectedId||!detail){setJurisdictionRecord(null);setInvolvedPartiesRecord(null);return undefined;}
     let active=true;
     setJurisdictionLoading(true);setInvolvedPartiesLoading(true);
-    base44.inboxHumanReview.fullReview(campaignId,selectedId)
-      .then(result=>{
+    const fieldRequest=base44.inboxHumanReview.fullReview(campaignId,selectedId);
+    fieldRequest.then(result=>{
         if(!active)return;
         const raw=result?.fields?.incident_jurisdiction?.effective||'';
         let parsed={};
@@ -296,11 +296,10 @@ export default function InboxHumanReview(){
       })
       .catch(e=>{if(active)setError(e.message||T('Unable to load incident jurisdiction','Tidak dapat memuat wilayah kejadian'));})
       .finally(()=>{if(active)setJurisdictionLoading(false);});
-    base44.inboxHumanReview.fullReview(campaignId,selectedId)
-      .then(result=>{
+    fieldRequest.then(result=>{
         if(!active)return;
         const fields=result?.fields||{};
-        const parseRows=key=>{try{const x=JSON.parse(fields[key]?.effective||'[]');return Array.isArray(x)?x.map(item=>typeof item==='string'?{name:item,role:'Mentioned',notes:''}:{name:String(item.name||item.label||''),role:String(item.role||item.type||'Mentioned'),notes:String(item.notes||'')}):[];}catch{return [];}};
+        const parseRows=key=>{try{const x=JSON.parse(fields[key]?.effective||'[]');return Array.isArray(x)?x.map(item=>typeof item==='string'?{name:item,role:'',notes:''}:{name:String(item.name||item.label||''),role:String(item.role||item.type||''),notes:String(item.notes||'')}):[];}catch{return [];}};
         const parties={candidate_names:parseRows('candidate_names'),political_parties:parseRows('political_parties'),organizations:parseRows('organizations')};
         const hasParty=Object.values(parties).some(rows=>rows.some(row=>row.name.trim()&&row.role.trim()));
         setInvolvedPartiesRecord({revision:result.revision||0,assessmentId:detail.assessment_id,digest:detail.source_integrity_digest,hasSaved:hasParty,value:parties});
@@ -309,7 +308,7 @@ export default function InboxHumanReview(){
       .catch(e=>{if(active)setError(e.message||T('Unable to load involved parties','Tidak dapat memuat pihak terkait'));})
       .finally(()=>{if(active)setInvolvedPartiesLoading(false);});
     return ()=>{active=false;};
-  },[campaignId,selectedId,detail?.assessment_id,detail?.source_integrity_digest,detail?.qa_audit_only]);
+  },[campaignId,selectedId,detail?.assessment_id,detail?.source_integrity_digest,detail?.qa_audit_only,auditRefresh]);
   function parseJurisdiction(raw){
     try{return raw?JSON.parse(raw):{};}catch{return {};}
   }

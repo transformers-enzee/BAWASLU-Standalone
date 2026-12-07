@@ -105,8 +105,11 @@ def resolve_operational_completeness(db, campaign, source):
     """
     from .inbox_gate_real_qa_v1867 import is_qa_campaign
     if not is_qa_campaign(campaign):
-        return {"resolved": False, "basis": "OPERATIONAL_FIELD_STORAGE_NOT_AVAILABLE",
-                **operational_completeness({})}
+        if campaign.id == 9:
+            return {"resolved": False, "basis": "QA_RESERVED", **operational_completeness({})}
+        snapshot = operational_fields(db, campaign, source)
+        return {"resolved": True, "basis": "OPERATIONAL_OFFICER_FIELDS",
+                **operational_completeness(snapshot["fields"])}
     from .inbox_human_corrections import _latest_assessment
     from .inbox_human_full_review_v1868 import full_projection
     assessment = _latest_assessment(db, campaign.id, source.id)
@@ -119,3 +122,86 @@ def resolve_operational_completeness(db, campaign, source):
                 **operational_completeness({})}
     return {"resolved": True, "basis": "QA_EFFECTIVE_FIELDS",
             **operational_completeness(projection.get("fields"))}
+
+
+OPERATIONAL_FIELDS = ("incident_jurisdiction", "candidate_names", "political_parties", "organizations")
+OPERATIONAL_ACTION = "GATE1_OPERATIONAL_ROUTING_FIELDS"
+
+
+def operational_fields(db, campaign, source):
+    """One latest full snapshot per case; never read QA events."""
+    from .models import AuditEvent
+    from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, source_integrity_digest
+    if campaign.id == 9:
+        raise ValueError("QA campaign is reserved")
+    event = (db.query(AuditEvent).filter_by(subject_type=GATE1_AUDIT_SUBJECT,
+             subject_id=f"{campaign.id}:{source.id}", action=OPERATIONAL_ACTION)
+             .order_by(AuditEvent.id.desc()).first())
+    payload = audit_payload(event)
+    valid = bool(event and payload.get("source_integrity_digest") == source_integrity_digest(source)
+                 and payload.get("qa_audit_only") is False)
+    snapshot = payload.get("snapshot") if valid else {}
+    snapshot = snapshot if isinstance(snapshot, dict) else {}
+    return {"revision": event.id if event else 0, "stale": bool(event and not valid),
+            "fields": {key: {"effective": snapshot.get(key, ""), "mode": "CORRECTED" if key in snapshot else "ORIGINAL"} for key in OPERATIONAL_FIELDS}}
+
+
+def save_operational_fields(db, officer, campaign, source, body, user):
+    import json
+    from datetime import datetime, timezone
+    from fastapi import HTTPException
+    from .models import AuditEvent
+    from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, source_integrity_digest
+    from .inbox_human_corrections import _lock_current_source, _latest_assessment
+    if campaign.id == 9:
+        raise HTTPException(403, "QA campaign is reserved")
+    source = _lock_current_source(db, officer, source)
+    assessment = _latest_assessment(db, campaign.id, source.id)
+    digest = source_integrity_digest(source)
+    if assessment is None or assessment.id != body.expected_assessment_id or digest != body.expected_source_digest:
+        raise HTTPException(409, "Review snapshot changed; refresh")
+    old = operational_fields(db, campaign, source)
+    if old["revision"] != body.expected_revision:
+        raise HTTPException(409, "Field changes conflict; refresh")
+    if len(body.reason.strip()) < 10:
+        raise HTTPException(422, "Review reason required")
+    snapshot = {key: value["effective"] for key, value in old["fields"].items()}
+    changes = []
+    seen = set()
+    for entry in body.fields:
+        key = entry.field
+        if key not in OPERATIONAL_FIELDS or key in seen:
+            raise HTTPException(422, "Unsupported or duplicate operational field")
+        seen.add(key)
+        if entry.mode not in ("CORRECTED", "SUPPLEMENTED", "UNAVAILABLE") or len(entry.field_reason.strip()) < 10:
+            raise HTTPException(422, "Valid correction mode and reason required")
+        if entry.mode == "UNAVAILABLE":
+            value = {} if key == "incident_jurisdiction" else []
+        else:
+            try:
+                value = json.loads(entry.value)
+            except (TypeError, ValueError):
+                raise HTTPException(422, "Invalid structured field")
+        if key == "incident_jurisdiction":
+            if not isinstance(value, dict) or any(k not in ("country","province","city","district","specific_location") or not isinstance(v,str) or len(v)>500 for k,v in value.items()):
+                raise HTTPException(422, "Invalid jurisdiction")
+        elif not isinstance(value,list) or any(not isinstance(row,dict) or not _present(row.get("name")) or not _present(row.get("role") or row.get("type")) or any(k not in ("name","role","type","notes") or not isinstance(v,str) or len(v)>500 for k,v in row.items()) for row in value):
+            raise HTTPException(422, "Invalid involved parties")
+        normalized = json.dumps(value, ensure_ascii=False, sort_keys=True)
+        if normalized != snapshot[key]:
+            changes.append({"field":key,"previous":snapshot[key],"value":normalized,
+                            "field_reason":entry.field_reason.strip(),"correction_basis":entry.correction_basis,
+                            "verification":"UNVERIFIED"})
+            snapshot[key] = normalized
+    if not changes:
+        raise HTTPException(422, "No field changes")
+    event = AuditEvent(subject_type=GATE1_AUDIT_SUBJECT,subject_id=f"{campaign.id}:{source.id}",
+        action=OPERATIONAL_ACTION,actor_id=str(user.id),actor_name=str(officer.get("name") or "")[:255],
+        changes_json=json.dumps({"campaign_id":campaign.id,"result_id":source.id,"snapshot":snapshot,
+            "fields":changes,"reason":body.reason.strip(),"source_integrity_digest":digest,
+            "assessment_id":assessment.id,"previous_revision":old["revision"],"qa_audit_only":False,
+            "original_source_preserved":True,"automatic_publication":False},ensure_ascii=False),
+        occurred_at=datetime.now(timezone.utc).isoformat())
+    db.add(event)
+    db.commit()
+    return {"saved":True,"revision":event.id,"fields_saved":len(changes),"qa_audit_only":False,"automatic_publication":False}

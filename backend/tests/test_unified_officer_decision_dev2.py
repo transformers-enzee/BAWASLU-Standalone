@@ -266,9 +266,10 @@ class OperationalCompletenessTests(unittest.TestCase):
         from app.inbox_publication_gate import resolve_operational_completeness
         from unittest.mock import Mock
         db=Mock()
-        with patch("app.inbox_gate_real_qa_v1867.is_qa_campaign",return_value=False):
-            result=resolve_operational_completeness(db,object(),object())
-        self.assertFalse(result["resolved"])
+        from types import SimpleNamespace
+        with patch("app.inbox_gate_real_qa_v1867.is_qa_campaign",return_value=False), patch("app.inbox_publication_gate.operational_fields",return_value={"fields":{}}):
+            result=resolve_operational_completeness(db,SimpleNamespace(id=21),object())
+        self.assertTrue(result["resolved"])
         self.assertFalse(result["complete"])
         db.query.assert_not_called()
 
@@ -290,3 +291,23 @@ class OperationalCompletenessTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class OperationalSnapshotTests(unittest.TestCase):
+    def test_latest_snapshot_only_and_stale_source(self):
+        import json
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from app.inbox_publication_gate import operational_fields
+        db=Mock()
+        event=SimpleNamespace(id=11,changes_json=json.dumps({"source_integrity_digest":"a","qa_audit_only":False,"snapshot":{"incident_jurisdiction":"{}"}}))
+        db.query.return_value.filter_by.return_value.order_by.return_value.first.return_value=event
+        with patch("app.inbox_gate_integrity.source_integrity_digest",return_value="a"):
+            result=operational_fields(db,SimpleNamespace(id=21),SimpleNamespace(id=7))
+        self.assertEqual(result["fields"]["incident_jurisdiction"]["effective"],"{}")
+        self.assertEqual(result["revision"],11)
+        with patch("app.inbox_gate_integrity.source_integrity_digest",return_value="b"):
+            result=operational_fields(db,SimpleNamespace(id=21),SimpleNamespace(id=7))
+        self.assertTrue(result["stale"])
+        self.assertEqual(result["fields"]["incident_jurisdiction"]["effective"],"")
+        with self.assertRaises(ValueError):
+            operational_fields(db,SimpleNamespace(id=9),SimpleNamespace(id=7))

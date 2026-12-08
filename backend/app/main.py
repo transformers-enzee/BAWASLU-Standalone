@@ -322,7 +322,7 @@ def social_listening(body:FunctionIn,background_tasks:BackgroundTasks,user:User=
         else:
             # Evict when any campaign/source/assessment action may alter data.
             # Some actions are read-only, but conservative eviction is safe.
-            if body.action not in ('campaignDashboard','campaignEvidence',
+            if body.action not in ('campaignDashboard','campaignEvidence','campaignClassificationSummary',
                                   'campaignFindingGroupsPreview','campaignFindingGroupsList','campaignPublicNoticeEvaluation'):
                 invalidate_inbox()
             result=social_listening_action(db,p,body.action,body.data,body.id)

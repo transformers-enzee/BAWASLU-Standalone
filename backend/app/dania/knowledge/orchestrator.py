@@ -746,7 +746,8 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
         # Synthesize across verified sources in one private reasoning step.
         # Preserve the original supported findings if synthesis fails or omits a group.
         if automatic_query and {f["group"] for f in document_result["findings"]} >= {"DOCUMENTS","WEB"}:
-            combined_sources=document_result["sources"]
+            referenced={e["id"] for finding in document_result["findings"] for e in finding["evidence"]}
+            combined_sources=[source for source in document_result["sources"] if source["id"] in referenced]
             combined_packet={"question":q,"sources":combined_sources,
                 "verified_findings":document_result["findings"],
                 "answer_scope":"Answer the current question directly in one coherent response, entirely in the current question language. Lead with the answer, organize by practical themes with headings and steps where helpful. Integrate document requirements and relevant public research within those themes. Exclude tangential general information, especially unrelated AI capabilities or foreign institutional arrangements. Clearly distinguish recommendations from legal obligations. Cite both groups accurately, do not expose diagnostics. Previous discussion is context, not evidence."}
@@ -754,7 +755,7 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
                 lambda system,payload,schema,name,credentials:call(system,payload,schema,"dania_combined_"+name,credentials),creds,max_attempts=1)
             if merged:
                 groups={e["id"][0] for finding in merged["findings"] for e in finding["evidence"]}
-                if {"D","W"}.issubset(groups):
+                if {"D","W"}.issubset(groups) and {"DOCUMENTS","WEB"}.issubset({f["group"] for f in merged["findings"]}):
                     document_result["findings"]=merged["findings"]
     if automatic_query and document_result.get("findings"):
         document_result["findings"]=normalize_finding_language(q,document_result["findings"],document_result["sources"],call,creds)

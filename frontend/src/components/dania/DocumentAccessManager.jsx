@@ -16,14 +16,19 @@ export default function DocumentAccessManager({document:doc,token,request,onClos
  const base='/documents/'+enc(doc.version_id)+'/assignments',policyUrl=base+'/policy';
  const [directory,setDirectory]=useState(empty),[knownUsers,setKnownUsers]=useState({}),[history,setHistory]=useState(null),[policy,setPolicy]=useState(null),[draft,setDraft]=useState([]);
  const [kind,setKind]=useState('USER'),[query,setQuery]=useState(''),[searched,setSearched]=useState(''),[filter,setFilter]=useState(''),[province,setProvince]=useState('');
+ const [pickerOpen,setPickerOpen]=useState(true),[directoryBusy,setDirectoryBusy]=useState(false),[provinceQuery,setProvinceQuery]=useState('');
  const [reason,setReason]=useState(''),[confirm,setConfirm]=useState(false),[review,setReview]=useState(null);
  const [busy,setBusy]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const alive=useRef(false),working=useRef(false),generation=useRef(0);
+ const alive=useRef(false),working=useRef(false),generation=useRef(0),directorySeq=useRef(0);
  const valid=()=>alive.current&&localStorage.getItem('bawaslu_access_token')===token;
  function fail(err){if(!valid())return;if(err.status===401||err.status===403){onUnauthorized(err);return}setError(err.message)}
  async function getDirectory(q='',offset=0){
-  const data=await(await request('/assignment-audiences?'+new URLSearchParams({q,offset:String(offset)}),token)).json();
-  if(valid()){setDirectory({...empty,...data});setKnownUsers(old=>({...old,...Object.fromEntries((data.users||[]).map(u=>[u.id,u.name]))}));setSearched(q)}
+  const seq=++directorySeq.current;setDirectoryBusy(true);
+  try{
+   const data=await(await request('/assignment-audiences?'+new URLSearchParams({q,offset:String(offset)}),token)).json();
+   if(valid()&&seq===directorySeq.current){setDirectory(old=>({...empty,...data,users:offset?[...new Map([...old.users,...(data.users||[])].map(u=>[u.id,u])).values()]:(data.users||[])}));setKnownUsers(old=>({...old,...Object.fromEntries((data.users||[]).map(u=>[u.id,u.name]))}));setSearched(q)}
+  }catch(err){if(valid()&&seq===directorySeq.current)throw err}
+  finally{if(valid()&&seq===directorySeq.current)setDirectoryBusy(false)}
  }
  async function load(){
   const [p,h]=await Promise.all([request(policyUrl,token).then(r=>r.json()),request(base,token).then(r=>r.json())]);
@@ -32,8 +37,13 @@ export default function DocumentAccessManager({document:doc,token,request,onClos
  useEffect(()=>{
   alive.current=true;const g=++generation.current;
   Promise.all([load(),getDirectory()]).catch(err=>{if(g===generation.current)fail(err)}).finally(()=>{if(valid()&&g===generation.current)setBusy(false)});
-  return()=>{alive.current=false;generation.current++};
+  return()=>{alive.current=false;generation.current++;directorySeq.current++};
  },[base,token]);
+ useEffect(()=>{
+  if(kind!=='USER'||!policy||!pickerOpen||query.trim()===searched)return;
+  const timer=setTimeout(()=>getDirectory(query.trim()).catch(fail),250);
+  return()=>clearTimeout(timer);
+ },[query,kind,pickerOpen,policy,searched]);
  async function perform(fn){
   if(working.current||busy||!valid())return;working.current=true;setBusy(true);setError('');setNotice('');
   try{await fn()}catch(err){fail(err)}finally{working.current=false;if(valid())setBusy(false)}
@@ -48,18 +58,18 @@ export default function DocumentAccessManager({document:doc,token,request,onClos
   if(checked){if(draft.length>=50){setError('Select at most 50 access scopes.');return}if(!draft.some(x=>key(x)===key(a)))change([...draft,a])}
   else change(draft.filter(x=>key(x)!==key(a)));
  }
- function selectKind(next){setKind(next);setFilter('');setConfirm(false);setReview(null)}
+ function selectKind(next){setKind(next);setPickerOpen(true);setFilter('');setProvinceQuery('');setConfirm(false);setReview(null)}
  function audienceLabel(a){
   if(a.audience_kind==='ALL_USERS')return 'All authorized organizational users';
   if(a.audience_kind==='USER')return knownUsers[a.recipient_user_id]||'User account '+a.recipient_user_id;
-  if(a.audience_kind==='DEPARTMENT')return directory.departments.find(d=>d.id===a.department_id)?.name||'Department '+a.department_id;
+  if(a.audience_kind==='DEPARTMENT'){const d=directory.departments.find(d=>d.id===a.department_id);return d?d.code+' — '+d.name:'Department '+a.department_id;}
   const region=directory.regions.find(d=>String(d.code)===String(a.region_province_code))?.name||a.region_province_code;
-  return region+(a.region_regency_code?' / '+(directory.districts.find(d=>String(d.code)===String(a.region_regency_code))?.name||a.region_regency_code):' — Entire province');
+  return a.region_province_code+' — '+region+(a.region_regency_code?' / '+a.region_regency_code+' — '+(directory.districts.find(d=>String(d.code)===String(a.region_regency_code))?.name||a.region_regency_code):' — Entire province');
  }
  const selected=a=>draft.some(x=>key(x)===key(a));
  const match=s=>String(s).toLowerCase().includes(filter.toLowerCase());
  function choice(a,label,detail){
-  return <label className="flex gap-2 items-start py-1" key={key(a)}><input type="checkbox" checked={selected(a)} disabled={busy||all||!policy?.document?.eligible||(!selected(a)&&draft.length>=50)} onChange={ev=>toggle(a,ev.target.checked)}/><span>{label}{detail&&<span className="dk-muted block">{detail}</span>}</span></label>;
+  return <label className="dk-picker-option" key={key(a)}><input type="checkbox" aria-label={label} checked={selected(a)} disabled={busy||all||!policy?.document?.eligible||(kind==='USER'&&(directoryBusy||query.trim()!==searched))||(!selected(a)&&draft.length>=50)} onChange={ev=>toggle(a,ev.target.checked)}/><span>{label}{detail&&<span className="dk-muted block">{detail}</span>}</span></label>;
  }
  async function preview(){
   if(!ready)return;
@@ -93,19 +103,29 @@ export default function DocumentAccessManager({document:doc,token,request,onClos
     kind==='ALL_USERS'?<div className="space-y-2"><p className="dk-muted">Organization-wide replaces narrower scopes. Eligible organizational accounts are determined by the backend.</p><label className="flex gap-2 items-start"><input type="checkbox" checked={confirm} disabled={busy} onChange={ev=>setConfirm(ev.target.checked)}/>Confirm organization-wide access</label><button type="button" className="dk-button" disabled={busy||!confirm||!policy.document.eligible} onClick={()=>change([{audience_kind:'ALL_USERS',confirm_all:true}])}>Set Organization-wide Access</button></div>:
     <div className="space-y-2">
      {all&&<p className="dk-note">Remove the Organization-wide selection before choosing narrower scopes.</p>}
-     <details key={kind} className="dk-assignment-row"><summary className="font-semibold cursor-pointer">Search and select {kind==='USER'?'users':kind==='DEPARTMENT'?'departments':'regions'} ({draft.filter(a=>a.audience_kind===kind).length} selected)</summary>
-      {kind==='USER'?<>
-       <div className="flex flex-wrap gap-2 mt-2"><input aria-label="Search eligible users" placeholder="Name or email" maxLength={200} value={query} disabled={busy} onChange={ev=>setQuery(ev.target.value)}/><button type="button" className="dk-button" disabled={busy} onClick={()=>perform(()=>getDirectory(query.trim()))}>Find users</button>{directory.has_more&&<button type="button" className="dk-button" disabled={busy} onClick={()=>perform(()=>getDirectory(searched,directory.next_offset))}>Next users</button>}</div>
-       <div className="max-h-64 overflow-y-auto mt-2">{directory.users.map(u=>choice({audience_kind:'USER',recipient_user_id:u.id},u.name+' ('+u.email+')',u.geographic_scope))}{!directory.users.length&&<p className="dk-muted">No eligible users on this page.</p>}</div>
-      </>:kind==='DEPARTMENT'?<>
-       <input className="mt-2" aria-label="Search departments" value={filter} disabled={busy} onChange={ev=>setFilter(ev.target.value)} placeholder="Department name or code"/>
-       <div className="max-h-64 overflow-y-auto">{directory.departments.filter(d=>match(d.name+' '+d.code)).map(d=>choice({audience_kind:'DEPARTMENT',department_id:d.id},d.name,d.code))}</div>
-       {!directory.departments.length&&<p className="dk-muted">No registered departments. An authorized administrator must configure memberships.</p>}
-      </>:<>
-       <label className="dk-stack mt-2">Province<select aria-label="Province" value={province} disabled={busy} onChange={ev=>{setProvince(ev.target.value);setFilter('')}}><option value="">Choose province</option>{directory.regions.map(r=><option key={r.code} value={r.code}>{r.name||r.code}</option>)}</select></label>
-       {province&&<><input aria-label="Search districts" value={filter} disabled={busy} onChange={ev=>setFilter(ev.target.value)} placeholder="Search Kabupaten/Kota"/><div className="max-h-64 overflow-y-auto">{choice({audience_kind:'REGION',region_province_code:province,region_regency_code:''},'Entire province')}{directory.districts.filter(d=>String(d.province_code)===province&&match(d.name||d.code)).map(d=>choice({audience_kind:'REGION',region_province_code:province,region_regency_code:String(d.code)},d.name||d.code))}</div></>}
-      </>}
-     </details>
+     <div className="dk-picker" key={kind}>
+      <div className="dk-picker-header">
+       <label className="dk-stack dk-picker-search">{kind==='USER'?'Select users':kind==='DEPARTMENT'?'Select department code and name':'Select region'}
+        {kind==='USER'?<input aria-label="Search eligible users" placeholder="Name, email or account ID" maxLength={200} value={query} disabled={busy} onFocus={()=>setPickerOpen(true)} onChange={ev=>{setQuery(ev.target.value);setPickerOpen(true)}}/>:
+         kind==='DEPARTMENT'?<input aria-label="Search departments" value={filter} disabled={busy} onFocus={()=>setPickerOpen(true)} onChange={ev=>{setFilter(ev.target.value);setPickerOpen(true)}} placeholder="Department code or name"/>:
+         <input aria-label="Search provinces" value={provinceQuery} disabled={busy} onFocus={()=>setPickerOpen(true)} onChange={ev=>{setProvinceQuery(ev.target.value);setPickerOpen(true)}} placeholder="Province code or name"/>}
+       </label>
+       <button type="button" className="dk-button dk-picker-arrow" aria-label={pickerOpen?'Collapse selections':'Expand selections'} aria-expanded={pickerOpen} aria-controls="dania-access-picker-options" disabled={busy} onClick={()=>setPickerOpen(v=>!v)}>{pickerOpen?'▴':'▾'}</button>
+      </div>
+      {pickerOpen&&<div id="dania-access-picker-options" className="dk-picker-body">
+       {kind==='USER'?<>
+        {(directoryBusy||query.trim()!==searched)?<p role="status" className="dk-muted">Searching authorized users…</p>:<div className="dk-picker-options">{directory.users.map(u=>choice({audience_kind:'USER',recipient_user_id:u.id},u.name+' ('+u.email+')','Account '+u.id+' · '+(u.geographic_scope||'Authorized account')))}{!directory.users.length&&<p className="dk-muted">No eligible users found.</p>}</div>}
+        {directory.has_more&&query.trim()===searched&&<button type="button" className="dk-button" disabled={busy||directoryBusy} onClick={()=>perform(()=>getDirectory(searched,directory.next_offset))}>Load more users</button>}
+       </>:kind==='DEPARTMENT'?<>
+        <div className="dk-picker-options">{directory.departments.filter(d=>match(d.name+' '+d.code)).map(d=>choice({audience_kind:'DEPARTMENT',department_id:d.id},d.code+' — '+d.name))}</div>
+        {!directory.departments.length?<p className="dk-muted">No verified departments registered yet. Ask an authorized administrator to load BAWASLU's official department codes and memberships. No placeholder departments can grant access.</p>:!directory.departments.some(d=>match(d.name+' '+d.code))&&<p className="dk-muted">No matching departments.</p>}
+       </>:<>
+        <label className="dk-stack">Province<select aria-label="Province" value={province} disabled={busy} onChange={ev=>{setProvince(ev.target.value);setFilter('')}}><option value="">Choose province</option>{directory.regions.filter(r=>String(r.code)===province||(r.code+' '+r.name).toLowerCase().includes(provinceQuery.toLowerCase())).map(r=><option key={r.code} value={r.code}>{r.code} — {r.name||r.code}</option>)}</select></label>
+        {province&&<><input aria-label="Search districts" value={filter} disabled={busy} onChange={ev=>setFilter(ev.target.value)} placeholder="Kabupaten/Kota code or name"/><div className="dk-picker-options">{choice({audience_kind:'REGION',region_province_code:province,region_regency_code:''},'Entire province',province+' — All eligible accounts in province')}{directory.districts.filter(d=>String(d.province_code)===province&&match(d.code+' '+(d.name||''))).map(d=>choice({audience_kind:'REGION',region_province_code:province,region_regency_code:String(d.code)},d.name||d.code,String(d.code)))}</div></>}
+       </>}
+      </div>}
+      <p className="dk-muted dk-picker-count">{draft.filter(a=>a.audience_kind===kind).length} selected · Multiple selections supported</p>
+     </div>
     </div>}
    <div className="space-y-2"><h4 className="font-semibold">Selected permissions ({draft.length})</h4>
     {!draft.length&&<p className="dk-muted">Private — Original uploader only.</p>}

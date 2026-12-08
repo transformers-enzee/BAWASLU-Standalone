@@ -612,7 +612,9 @@ def assignment_audiences(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,
     rows=db.query(User).join(AccessGrant,AccessGrant.user_id==User.id).filter(AccessGrant.status=="Active")
     if q.strip():
         value=q.strip()
-        rows=rows.filter(User.full_name.icontains(value,autoescape=True)|User.email.icontains(value,autoescape=True))
+        match=User.full_name.icontains(value,autoescape=True)|User.email.icontains(value,autoescape=True)
+        if value.isascii() and value.isdecimal() and len(value)<=9:match=match|(User.id==int(value))
+        rows=rows.filter(match)
     accounts=rows.order_by(User.id).offset(offset).limit(51).all()
     recipients=[]
     for account in accounts[:50]:

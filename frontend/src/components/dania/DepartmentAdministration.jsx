@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {BAWASLU_DEPARTMENT_NAMES,BAWASLU_DIRECTORY_SOURCE} from './bawasluDepartmentReference.js';
 const encode=encodeURIComponent;
 const post=body=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 export default function DepartmentAdministration({token,request,onClose,onUnauthorized,onChanged}){
@@ -62,7 +63,9 @@ export default function DepartmentAdministration({token,request,onClose,onUnauth
   {directory&&<>
    <form className="dk-assignment-row space-y-3" onSubmit={create}>
     <h3>Register department</h3>
-    <div className="dk-fields"><label>Department code<input aria-label="Department code" required maxLength={64} disabled={busy} value={code} onChange={e=>setCode(e.target.value)}/></label><label>Department name<input aria-label="Department name" required maxLength={200} disabled={busy} value={name} onChange={e=>setName(e.target.value)}/></label></div>
+    <p className="dk-muted">Choose a published BAWASLU unit name from the reference directory. An authorized administrator must verify its official code once before registration; reference names alone do not grant access. <a href={BAWASLU_DIRECTORY_SOURCE} target="_blank" rel="noopener noreferrer" className="underline">BAWASLU organizational reference</a>.</p>
+    <label className="dk-stack">BAWASLU department reference<select aria-label="BAWASLU department reference" disabled={busy} value={BAWASLU_DEPARTMENT_NAMES.includes(name)?name:''} onChange={e=>{setName(e.target.value);setCode('')}}><option value="">Choose published department</option>{BAWASLU_DEPARTMENT_NAMES.map(n=><option key={n} value={n}>{n}</option>)}</select></label>
+    <div className="dk-fields"><label>Verified department code<input aria-label="Department code" required maxLength={64} disabled={busy} value={code} onChange={e=>setCode(e.target.value)}/></label><label>Department name<input aria-label="Department name" required maxLength={200} disabled={busy} value={name} onChange={e=>setName(e.target.value)} list="dania-bawaslu-names"/><datalist id="dania-bawaslu-names">{BAWASLU_DEPARTMENT_NAMES.map(n=><option key={n} value={n}/>)}</datalist></label></div>
     <label className="dk-stack">Registration reason<textarea required maxLength={1000} disabled={busy} value={creationReason} onChange={e=>setCreationReason(e.target.value)}/></label>
     <button type="submit" className="dk-button dk-primary" disabled={busy||!code.trim()||!name.trim()||!creationReason.trim()}>Register department</button>
    </form>

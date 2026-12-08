@@ -52,3 +52,19 @@
 .dania-reviewer .dk-review-action-group .dk-button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .dania-reviewer .dk-access-panel{max-width:100%;min-width:0}
 @media(max-width:600px){.dania-reviewer .dk-review-document{padding:12px;gap:10px}.dania-reviewer .dk-review-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.dania-reviewer .dk-review-fact{padding:8px}.dania-reviewer .dk-review-action-group .dk-button{flex:1 1 auto}}
+
+/* Direct searchable multi-select, scoped to DANIA document access. */
+.dania-knowledge .dk-picker{border:1px solid #ded5d8;border-radius:10px;background:white;min-width:0;overflow:hidden}
+.dania-knowledge .dk-picker-header{display:flex;align-items:flex-end;gap:8px;padding:12px}
+.dania-knowledge .dk-picker-search{flex:1;min-width:0;color:#173950}
+.dania-knowledge .dk-picker-search input{width:100%;font-size:13px}
+.dania-knowledge .dk-picker-arrow{flex:none;min-width:38px;font-size:16px}
+.dania-knowledge .dk-picker-body{padding:0 12px 12px;display:grid;gap:8px;min-width:0}
+.dania-knowledge .dk-picker-options{max-height:250px;overflow-y:auto;border:1px solid #e8e4e5;border-radius:7px}
+.dania-knowledge .dk-picker-options:empty{display:none}
+.dania-knowledge .dk-picker-option{display:flex;align-items:flex-start;gap:10px;padding:10px;border-bottom:1px solid #eee8ea;color:#25394b;cursor:pointer;overflow-wrap:anywhere}
+.dania-knowledge .dk-picker-option:last-child{border-bottom:0}
+.dania-knowledge .dk-picker-option:hover{background:#faf4f5}
+.dania-knowledge .dk-picker-option input{flex:none;margin-top:3px;accent-color:#802536}
+.dania-knowledge .dk-picker-option>span{min-width:0}
+.dania-knowledge .dk-picker-count{padding:8px 12px;background:#f8f6f7;border-top:1px solid #eee8ea}

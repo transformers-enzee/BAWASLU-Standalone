@@ -45,7 +45,7 @@ class ProjectRelevanceInspection:
         store=AssessmentStore(self.db.get_bind())
         for sid in ids:
             if sid not in present:
-                self.labels[sid]={'label':'UNASSESSED','state':'NOT_ASSESSED'}
+                self.labels[sid]={'label':'UNASSESSED','state':'NOT_ASSESSED','dimensions':{'electoral':'UNASSESSED','bawaslu':'UNASSESSED'}}
                 continue
             try:
                 status=current_project_status(self.db,self.actor,store,campaign_id=self.project.id,result_id=sid,model=self.model)
@@ -55,9 +55,9 @@ class ProjectRelevanceInspection:
                     if row and row['run_id']==status['previous_run_id'] and row['input_key']==status['input_key'] and row['state']=='COMPLETE':
                         a=json.loads(row['result_json'])['shadow']['assessment']
                     else:state='RECONCILIATION_REQUIRED'
-                self.labels[sid]={'label':inspection_label(state,a),'state':state}
+                self.labels[sid]={'label':inspection_label(state,a),'state':state,'dimensions':{name:inspection_label(state,a,name) for name in ('electoral','bawaslu')}}
             except (PermissionError,ValueError,KeyError,TypeError,AttributeError):
-                self.labels[sid]={'label':'UNDETERMINED','state':'INSPECTION_REQUIRED'}
+                self.labels[sid]={'label':'UNDETERMINED','state':'INSPECTION_REQUIRED','dimensions':{'electoral':'UNDETERMINED','bawaslu':'UNDETERMINED'}}
     def match(self,result_id):
         if not self.available:return True
         label=self.labels[str(result_id)]['label']

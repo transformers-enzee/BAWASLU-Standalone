@@ -17,6 +17,7 @@ import CapturedPostList from '@/components/intel/CapturedPostList';
 import AssessmentProgressDialog from '@/components/intel/AssessmentProgressDialog';
 import AssessmentOperationsPanel from '@/components/intel/AssessmentOperationsPanel';
 import ProjectAssessmentReadiness from '@/components/intel/ProjectAssessmentReadiness';
+import ProjectClassificationSummary from '@/components/intel/ProjectClassificationSummary';
 import ProjectMonitoringSummary from '@/components/intel/ProjectMonitoringSummary';
 import {useDev1Tools,Dev1ToolsToggle} from '@/components/intel/Dev1Tools';
 import DemoSocialListeningStats from '@/demo/DemoSocialListeningStats.jsx';
@@ -1079,32 +1080,11 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
 </ResponsiveContainer></div>:<p className="text-xs text-slate-500">No dated posts in this period</p>}
 <p className="text-xs text-slate-500">Click a date to see its hottest posts. Empty dates show zero posts; engagement and views use only stored provider metrics. The rolling range ends today.</p>
 </section>
-    {campaignSection==='overview'&&dashboard&&<section className="v18-classification-card" aria-label="Classification">
-  <div><h5>Classification</h5><p>Saved subject classifications for this project's filtered posts.</p></div>
-  {(()=>{
-   // Existing API has saved primary topics, not full dual ER/BR classifications.
-   // Never manufacture Both or count unsaved assessments.
-   const saved=dashboard.topics_and_themes;
-   const total=Number(saved?.total_mentions||dashboard.statistics?.messages||0);
-   const groups=Array.isArray(saved?.categories)?saved.categories:[];
-   const count=(name)=>groups.filter(x=>x?.name===name).reduce((a,x)=>a+Number(x.count||0),0);
-   const rows=[
-    {label:'Electoral Operations',count:count('Electoral Operations'),color:'#386b93'},
-    {label:'BAWASLU Reputation',count:count('BAWASLU Reputation'),color:'#a52a2f'},
-    {label:'Both',count:null,color:'#7d608f'}
-   ];
-   return <div className="v18-subject-results">
-    <div className="v18-classification-keyline"><strong>{total.toLocaleString()}</strong> captured posts <span>· saved primary-topic labels</span></div>
-    {rows.map(({label,count:amount,color})=><div key={label} className="v18-subject-row">
-     <div className="v18-subject-caption"><span><i style={{backgroundColor:color}}/>{label}</span><strong>{amount===null?'—':amount.toLocaleString()}</strong></div>
-     <div className="v18-subject-track" role={amount===null?undefined:'meter'} aria-label={label} aria-valuemin={amount===null?undefined:0} aria-valuemax={amount===null?undefined:(total||1)} aria-valuenow={amount===null?undefined:amount}>
-      <div style={{backgroundColor:color,width:(amount===null?'0%':(total?Math.min(amount/total,1)*100:0)+'%')}}/>
-     </div>
-    </div>)}
-    <p className="v18-subtle">Counts come from existing saved primary-topic labels, not the final ER/BR assessment. “Both” cannot be determined from these records. No additional collection or AI assessment is triggered.</p>
-   </div>
-  })()}
- </section>}
+    {campaignSection==='overview'&&dashboard&&<ProjectClassificationSummary
+    campaignId={selected.id} expectedTotal={Number(dashboard.statistics?.messages??dashboard.evidence_count??0)}
+    dateFrom={dashboard.date_from||''} dateTo={dashboard.date_to||''}
+    keyword={appliedKeyword} refreshToken={dashboard}
+   />}
 {chartDay&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-3" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setChartDay(null)}}>
  <div className="w-full max-w-xl max-h-[85vh] overflow-hidden rounded-xl bg-white shadow-xl flex flex-col" role="dialog" aria-modal="true" aria-label={'Top posts for '+chartDay.date}>
   <div className="flex items-center justify-between gap-3 border-b p-4">

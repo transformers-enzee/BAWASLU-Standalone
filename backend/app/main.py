@@ -52,8 +52,10 @@ from .inbox_human_corrections import router as inbox_human_corrections_router
 from .inbox_human_handoff import router as inbox_human_handoff_router
 from .inbox_human_full_review_v1868 import router as inbox_human_full_review_router
 from .seed import seed
+from .officer_workspace_images import router as officer_workspace_images_router
 
 app=FastAPI(title='BAWASLU Intelligence Standalone',version='0.1.0')
+app.include_router(officer_workspace_images_router)
 app.include_router(governance_persistence_router)
 app.include_router(inbox_human_gate_router)
 app.include_router(inbox_human_corrections_router)

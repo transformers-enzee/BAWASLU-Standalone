@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { registry, useRegistry } from '@/components/intel/useIntel';
 import MonitoringTabs from '@/components/intel/MonitoringTabs';
+import {useWorkspaceMedia,WorkspaceImage,WorkspaceMediaEditor} from '@/components/intel/WorkspaceMedia';
 import '@/components/intel/officer-v18.css';
 import MonitoringGuide from '@/components/intel/MonitoringGuide';
 import {useLanguage} from '@/lib/LanguageContext';
@@ -67,6 +68,7 @@ export default function Watchlist(){
  const [directoryView,setDirectoryView]=useState('grid'),[directoryProvince,setDirectoryProvince]=useState('ALL');
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[failure,setFailure]=useState('');
  const people=items.filter(x=>x.type==='Candidate'),person=people.find(x=>String(x.id)===id);
+ const media=useWorkspaceMedia('candidate');
  async function create(e){
   e.preventDefault();if(!name.trim()){setWatchStep(0);setFailure('Candidate name is required.');return;}setBusy(true);setFailure('');
   try{const r=await registry('createIndependentWatchlist',{name:name.trim(),candidate_aliases:aliases});await refresh();setCreating(false);setWatchStep(0);setName('');setAliases([]);openPerson(r.item.id);}
@@ -78,7 +80,7 @@ export default function Watchlist(){
   {tools.enabled&&<Dev1ToolsToggle tools={tools}/>}
   {!id&&!creating&&<details className="v18-help"><summary>New to Watchlist? View setup guidance</summary><MonitoringGuide canManage={canManage} onAddPerson={()=>setCreating(true)}/></details>}
   {loading&&!items.length?<p role="status">Loading tracked individuals…</p>:error?<p role="alert" className="text-red-700">{error}</p>:id&&!person?<p role="alert">Profile unavailable. <Link to="/watchlist" className="underline">Return to Watchlist</Link></p>:person?
-    <Profile key={id} initialSection={params.get('view')} person={person} accounts={accounts.filter(a=>String(a.watchlist_id)===id)} canManage={canManage} canAssess={canAssess} developerTools={tools.enabled} refresh={refresh} back={()=>openPerson(null)}/>:
+    <Profile key={id} initialSection={params.get('view')} person={person} media={media} accounts={accounts.filter(a=>String(a.watchlist_id)===id)} canManage={canManage} canAssess={canAssess} developerTools={tools.enabled} refresh={refresh} back={()=>openPerson(null)}/>:
     <>
      <div className="flex flex-wrap justify-between items-center gap-3"><div><h2 className="text-xl font-semibold">Tracked individuals</h2><p className="text-sm text-[#60768c]">Manage candidate listening and registered public accounts in one place. No project prerequisite.</p></div>{canManage&&<button type="button" className="intel-button" onClick={()=>{setCreating(v=>!v);setWatchStep(0);setFailure('')}}>+ Add to Watchlist</button>}</div>
      {creating&&<form noValidate className="v18-wizard-layout v18-candidate-wizard" onSubmit={create} aria-label="Candidate editor">
@@ -129,11 +131,11 @@ export default function Watchlist(){
      <section className={'v18-people-shelf '+(directoryView==='list'?'v18-people-list':'')} aria-label="Candidate watchlist directory">
       {people.filter(p=>(directoryProvince==='ALL'||p.province===directoryProvince)&&[p.name,...(p.candidate_aliases||[])].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(p=>{
        const linked=accounts.filter(a=>String(a.watchlist_id)===String(p.id));
-       const portrait=safeUrl(p.portrait_url||p.photo_url||p.image_url);
        return <article className="v18-person-card" key={p.id}>
         <div className="v18-portrait">
-         {portrait?<img src={portrait} alt={'Portrait recorded for '+p.name} loading="lazy" referrerPolicy="no-referrer"/>:<div className="v18-portrait-placeholder" aria-label="Portrait not available"><span aria-hidden="true">{(p.name||'C').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span><small>Portrait not available</small></div>}
+         <WorkspaceImage kind="candidate" id={p.id} revision={media.assets[String(p.id)]} alt={'Registered candidate portrait: '+p.name} fallback={<div className="v18-portrait-placeholder" aria-label="Portrait not available"><span aria-hidden="true">{(p.name||'C').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span><small>Portrait not available</small></div>}/>
          <span className={'v18-status '+(p.status==='Active'?'v18-status-ready':'v18-status-muted')}>{p.status||'Unspecified'}</span>
+         <WorkspaceMediaEditor kind="candidate" id={p.id} hasPhoto={!!media.assets[String(p.id)]} editable={canManage&&media.available&&media.editableIds.includes(String(p.id))} onChanged={media.refresh}/>
         </div>
         <div className="v18-person-content"><h3>{p.name}</h3><p>{[p.regency_city,p.province].filter(Boolean).join(', ')||'Nationwide'}</p>
          <div className="v18-alias-chips">{(p.candidate_aliases||[]).slice(0,5).map((a,i)=><span key={a+i}>{a}</span>)}{(p.candidate_aliases||[]).length>5&&<span>+{p.candidate_aliases.length-5} more</span>}</div>
@@ -150,7 +152,7 @@ export default function Watchlist(){
  </main>
 }
 
-function Profile({person,accounts,canManage,canAssess,developerTools,refresh,back,initialSection}){
+function Profile({person,accounts,canManage,canAssess,developerTools,refresh,back,initialSection,media}){
  const {language}=useLanguage();
  const id=String(person.id),[tab,setTab]=useState(initialSection==='own'?'Own Posts':initialSection==='related'?'Related Posts':'Overview'),[page,setPage]=useState(1),[tick,setTick]=useState(0);
  const [feed,setFeed]=useState(null),[summary,setSummary]=useState(null),[sync,setSync]=useState(null),[busy,setBusy]=useState(false),[feedBusy,setFeedBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -247,7 +249,7 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
  return <section className="v18-profile-detail space-y-4">
   <button type="button" onClick={back} className="text-sm font-semibold text-[#a52a2f]">← All tracked individuals</button>
   <div className="v18-profile-dossier">
-   <div className="v18-profile-photo">{safeUrl(person.portrait_url||person.photo_url||person.image_url)?<img src={safeUrl(person.portrait_url||person.photo_url||person.image_url)} alt={'Portrait recorded for '+person.name}/>:<div className="v18-portrait-placeholder"><span aria-hidden="true">{(person.name||'C').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span><small>Portrait not available</small></div>}</div>
+   <div className="v18-profile-photo"><WorkspaceImage kind="candidate" id={person.id} revision={media.assets[String(person.id)]} alt={'Registered candidate portrait: '+person.name} fallback={<div className="v18-portrait-placeholder"><span aria-hidden="true">{(person.name||'C').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span><small>Portrait not available</small></div>}/></div>
    <div className="v18-profile-copy"><span className="v18-detail-kicker">CANDIDATE PROFILE</span><h2>{person.name}</h2>
     <p>{person.status} · {[person.regency_city,person.province].filter(Boolean).join(', ')||'National'} · {person.priority} priority</p>
     {(person.candidate_aliases||[]).length>0&&<div className="v18-alias-chips">{person.candidate_aliases.map((a,i)=><span key={a+i}>{a}</span>)}</div>}

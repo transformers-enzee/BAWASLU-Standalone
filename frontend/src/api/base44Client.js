@@ -37,6 +37,21 @@ async function request(path, options={}){
 }
 
 export const base44 = {
+  workspaceImages:{
+    manifest:kind=>request('/api/officer-workspace-images/'+encodeURIComponent(kind)),
+    async read(kind,id){
+      const response=await fetch(API+'/api/officer-workspace-images/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id),{
+        headers:{Authorization:'Bearer '+token()},cache:'no-store'
+      });
+      if(!response.ok)throw apiError(response.status,await response.json().catch(()=>({})));
+      return response.blob();
+    },
+    save(kind,id,file){
+      const form=new FormData();form.append('file',file);
+      return request('/api/officer-workspace-images/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id),{method:'POST',body:form});
+    },
+    remove:(kind,id)=>request('/api/officer-workspace-images/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id),{method:'DELETE'})
+  },
   radar:{
     dashboard:()=>request('/api/smart-radar/dashboard'),
     issueDistribution:()=>request('/api/smart-radar/issue-distribution')

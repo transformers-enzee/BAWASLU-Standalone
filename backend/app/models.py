@@ -589,3 +589,14 @@ class GovernanceInsight(Base):
     review_rationale: Mapped[str] = mapped_column(Text,default='')
     created_at: Mapped[datetime] = mapped_column(DateTime,default=datetime.utcnow,nullable=False)
     reviewed_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
+
+class OfficerWorkspaceImage(Base):
+    """Small, authenticated Officer V18 display asset, never evidence or personal identification."""
+    __tablename__='officer_workspace_images'
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)
+    record_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    image_data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    media_type: Mapped[str] = mapped_column(String(32), default='image/webp')
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    uploaded_by: Mapped[str] = mapped_column(String(128), default='')
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

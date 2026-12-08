@@ -308,6 +308,9 @@ def action(db,p,campaign_id,data):
     else:out["status"]="EXECUTION_DISABLED"
     out["reference_review"]=reference_match(approval["expected"]["regulation_id"]["value"])
     out["reference_review"]["basis"]="REVIEWER_REFERENCE_ANSWER"
+    # Read-only plan for the next architecture. No paid pair route is enabled.
+    from .assessment_public_notice_pair_20261208 import pair_preview
+    out["independent_pair_preview"]=pair_preview(campaign_id=cid,result_id=rid,url=item.canonical_url,source=item.text_content)
     out["approval_readiness"]={"direct_institutional_url":out["eligible_official_url"],"exact_reviewed_excerpt":True,
         "reviewer_reference_answers":True,"deployment_approval":True,"requires_independent_source_review":False}
     if mode=="preview":return out

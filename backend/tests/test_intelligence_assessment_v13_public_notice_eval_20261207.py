@@ -106,3 +106,40 @@ class NoticeContractTests(unittest.TestCase):
         legacy=receipt_metadata({"input_tokens":20,"output_tokens":10},ROW,digest)
         self.assertEqual(legacy["token_usage"]["input_tokens"],20)
         self.assertIsNone(legacy["evaluation_summary"])
+
+    def test_independent_approved_pair_contract(self):
+        from app.assessment_public_notice_pair_20261208 import pair_preview,execute_pair
+        from copy import deepcopy
+        calls=[]
+        # Existing contract fixture, mock transport only; not an accuracy benchmark.
+        def sender(req):
+            calls.append(deepcopy(req))
+            fields=json.loads(req["messages"][1]["content"])["requested_fields"]
+            packet={f:ROW["expected"][f] for f in fields}
+            return {"choices":[{"finish_reason":"stop","message":{"content":json.dumps(packet)}}]}
+        with patch.dict("os.environ",{APPROVALS:json.dumps([ROW])}):
+            preview=pair_preview(**KW)
+            self.assertEqual(preview["maximum_requests"],4)
+            self.assertFalse(preview["execution_available"])
+            self.assertEqual(preview["actual_provider_requests"],0)
+            result=execute_pair(**KW,sender=sender)
+            self.assertEqual(result["sender_calls"],4)
+            self.assertEqual(result["reference_matches"],{"layer1":3,"layer2":3})
+            self.assertEqual(result["reconciled"]["administrative_location"]["status"],"BOTH_ABSTAINED")
+            self.assertEqual(result["reconciled"]["event_date"]["status"],"AGREEMENT_NOT_VERIFIED")
+            self.assertFalse(result["publication_allowed"])
+            a,b=[json.loads(r["messages"][1]["content"]) for r in calls[:2]]
+            self.assertEqual(a,b)
+            self.assertNotEqual(calls[0]["messages"][0]["content"],calls[1]["messages"][0]["content"])
+            self.assertNotIn("own_provisional_answers",a)
+            self.assertNotIn("expected",a)
+            for req in calls[2:]:
+                body=json.loads(req["messages"][1]["content"])
+                self.assertEqual(set(body["own_provisional_answers"]),set(body["requested_fields"]))
+                self.assertEqual(body["notice"],SOURCE)
+            with self.assertRaises(PermissionError):
+                execute_pair(**{**KW,"source":SOURCE+" modified"},sender=sender)
+            self.assertEqual(len(calls),4)
+        with patch.dict("os.environ",{APPROVALS:"[]"}):
+            with self.assertRaises(PermissionError):execute_pair(**KW,sender=sender)
+        self.assertEqual(len(calls),4)

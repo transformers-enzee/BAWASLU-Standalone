@@ -125,6 +125,8 @@ class NoticeContractTests(unittest.TestCase):
             result=execute_pair(**KW,sender=sender)
             self.assertEqual(result["sender_calls"],4)
             self.assertEqual(result["reference_matches"],{"layer1":3,"layer2":3})
+            self.assertEqual(result["reference_phase_comparison"]["layers"]["layer1"]["initial_matches"],3)
+            self.assertEqual(result["reference_phase_comparison"]["layers"]["layer2"]["final_matches"],3)
             self.assertEqual(result["reconciled"]["administrative_location"]["status"],"BOTH_ABSTAINED")
             self.assertEqual(result["reconciled"]["event_date"]["status"],"AGREEMENT_NOT_VERIFIED")
             self.assertFalse(result["publication_allowed"])
@@ -143,6 +145,29 @@ class NoticeContractTests(unittest.TestCase):
         with patch.dict("os.environ",{APPROVALS:"[]"}):
             with self.assertRaises(PermissionError):execute_pair(**KW,sender=sender)
         self.assertEqual(len(calls),4)
+
+    def test_approved_pair_phase_comparison(self):
+        from app.assessment_public_notice_pair_20261208 import reference_phase_comparison
+        from copy import deepcopy
+        original={layer:deepcopy(ROW["expected"]) for layer in ("layer1","layer2")}
+        final=deepcopy(original)
+        original["layer1"]["event_date"]={"value":None,"quote":None}
+        final["layer2"]["event_date"]={"value":None,"quote":None}
+        followups={"layer1":["event_date"],"layer2":["event_date"]}
+        before=deepcopy((original,final,followups))
+        result=reference_phase_comparison(ROW["expected"],original,final,followups)
+        self.assertEqual(result["basis"],"APPROVED_REVIEWER_REFERENCE")
+        self.assertEqual(result["additional_provider_requests"],0)
+        self.assertFalse(result["real_world_accuracy_measured"])
+        first,second=result["layers"]["layer1"],result["layers"]["layer2"]
+        self.assertEqual((first["initial_matches"],first["final_matches"],first["improved"],first["regressed"]),(2,3,1,0))
+        self.assertEqual((second["initial_matches"],second["final_matches"],second["improved"],second["regressed"]),(3,2,0,1))
+        self.assertEqual(first["fields"]["event_date"]["change"],"IMPROVED")
+        self.assertEqual(second["fields"]["event_date"]["change"],"REGRESSED")
+        self.assertFalse(first["fields"]["administrative_location"]["followup_selected"])
+        self.assertEqual(first["fields"]["administrative_location"]["change"],"MATCH_UNCHANGED")
+        self.assertEqual((original,final,followups),before)
+        self.assertNotIn(SOURCE,json.dumps(result))
 
     def test_pair_run_guards_and_summary(self):
         from app.assessment_public_notice_pair_run_20261208 import blockers,_summary,action
@@ -188,4 +213,6 @@ class NoticeContractTests(unittest.TestCase):
             self.assertEqual(result["receipt"]["token_usage"]["input_tokens"],40)
             self.assertFalse(result["execution_available"])
             self.assertNotIn(SOURCE,json.dumps(write.call_args.args[3]))
+            self.assertNotIn("reference_phase_comparison",json.dumps(write.call_args.args[3]))
+            self.assertEqual(result["results"]["reference_phase_comparison"]["additional_provider_requests"],0)
             self.assertEqual(result["remaining_pilot_pairs"],0)

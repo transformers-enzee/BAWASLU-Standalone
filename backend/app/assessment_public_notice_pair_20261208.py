@@ -77,6 +77,40 @@ def followup_fields(excerpt,facts):
     # A clue alone must never be converted into an asserted fact.
     return tuple(f for f in FIELDS if facts[f]["value"] is not None or CLUES[f].search(excerpt))
 
+def reference_phase_comparison(expected, originals, final, followups):
+    """Session-only match diagnostics against the preapproved reviewer answers.
+
+    Called after all model requests. Never used for selecting follow-ups,
+    changing answers, provider inputs, legal conclusions or saved receipts.
+    """
+    def matches(answer, reference):
+        return (answer["value"] == reference["value"] and
+                (reference["quote"] is None or
+                 (answer["quote"] is not None and reference["quote"] in answer["quote"])))
+    report = {}
+    for layer in LAYERS:
+        fields = {}
+        for field in FIELDS:
+            before = matches(originals[layer][field], expected[field])
+            after = matches(final[layer][field], expected[field])
+            fields[field] = {
+                "initial_match": before,
+                "final_match": after,
+                "followup_selected": field in followups[layer],
+                "change": ("IMPROVED" if after else "REGRESSED") if before != after
+                          else ("MATCH_UNCHANGED" if after else "MISMATCH_UNCHANGED"),
+            }
+        report[layer] = {
+            "initial_matches": sum(f["initial_match"] for f in fields.values()),
+            "final_matches": sum(f["final_match"] for f in fields.values()),
+            "improved": sum(f["change"] == "IMPROVED" for f in fields.values()),
+            "regressed": sum(f["change"] == "REGRESSED" for f in fields.values()),
+            "fields": fields,
+        }
+    return {"basis": "APPROVED_REVIEWER_REFERENCE", "field_count": len(FIELDS),
+            "layers": report, "additional_provider_requests": 0,
+            "real_world_accuracy_measured": False}
+
 def execute_pair(*,campaign_id,result_id,url,source,sender):
     """Internal contract only. Caller must provide a separately authorized,
     accounting-protected sender. No route or actual transport is installed.
@@ -104,10 +138,9 @@ def execute_pair(*,campaign_id,result_id,url,source,sender):
         else:
             reconciled[f]={"status":"AGREEMENT_NOT_VERIFIED","value":a["value"],"quotes":list(dict.fromkeys([a["quote"],b["quote"]]))}
     # Reference answers are consulted only after all independent requests.
-    scores={layer:sum(final[layer][f]["value"]==row["expected"][f]["value"] and
-        (row["expected"][f]["quote"] is None or (final[layer][f]["quote"] is not None and row["expected"][f]["quote"] in final[layer][f]["quote"]))
-        for f in FIELDS) for layer in LAYERS}
+    comparison=reference_phase_comparison(row["expected"],originals,final,followups)
+    scores={layer:comparison["layers"][layer]["final_matches"] for layer in LAYERS}
     return {"version":VERSION,"phase1":originals,"final":final,"followup_fields":followups,
-        "reconciled":reconciled,"reference_matches":scores,"field_count":len(FIELDS),
+        "reconciled":reconciled,"reference_matches":scores,"reference_phase_comparison":comparison,"field_count":len(FIELDS),
         "sender_calls":2+sum(bool(fields) for fields in followups.values()),
         "independent_truth_verified":False,"publication_allowed":False}

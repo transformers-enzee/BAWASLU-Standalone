@@ -6,9 +6,11 @@ from unittest.mock import Mock
 from fastapi import HTTPException
 from app.auth import (
     SESSION_MAX_AGE, _session_is_current, current_user,
-    hash_password, verify_password,
+    hash_password, verify_password, create_session,
 )
 from app.models import SessionToken, User
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 
 class SessionSecurityTests(unittest.TestCase):
@@ -58,3 +60,49 @@ class SessionSecurityTests(unittest.TestCase):
         valid=hash_password('test')
         self.assertTrue(verify_password('test',valid))
         self.assertFalse(verify_password('wrong',valid))
+
+    def test_sign_in_removes_only_own_expired_sessions(self):
+        engine=create_engine('sqlite:///:memory:')
+        self.addCleanup(engine.dispose)
+        User.__table__.create(engine)
+        SessionToken.__table__.create(engine)
+        with Session(engine) as db:
+            owner=User(email='owner@example.invalid',password_hash='unused')
+            other=User(email='other@example.invalid',password_hash='unused')
+            db.add_all([owner,other])
+            db.flush()
+            now=datetime.now(timezone.utc).replace(tzinfo=None)
+            db.add_all([
+                SessionToken(token='owner_expired',user_id=owner.id,created_at=now-timedelta(hours=25)),
+                SessionToken(token='owner_fresh',user_id=owner.id,created_at=now-timedelta(hours=1)),
+                SessionToken(token='other_expired',user_id=other.id,created_at=now-timedelta(hours=25)),
+                SessionToken(token='other_fresh',user_id=other.id,created_at=now-timedelta(hours=1)),
+            ])
+            db.commit()
+            issued=create_session(db,owner)
+            remaining={row.token for row in db.query(SessionToken).all()}
+            self.assertEqual(remaining,{'owner_fresh','other_expired','other_fresh',issued})
+            self.assertEqual(current_user('Bearer '+issued,db).id,owner.id)
+
+    def test_sign_in_cleanup_is_rolled_back_if_token_insert_fails(self):
+        from sqlalchemy.exc import IntegrityError
+        from unittest.mock import patch
+        engine=create_engine('sqlite:///:memory:')
+        self.addCleanup(engine.dispose)
+        User.__table__.create(engine)
+        SessionToken.__table__.create(engine)
+        with Session(engine) as db:
+            owner=User(email='owner@example.invalid',password_hash='unused')
+            db.add(owner)
+            db.flush()
+            now=datetime.now(timezone.utc).replace(tzinfo=None)
+            db.add_all([
+                SessionToken(token='expired',user_id=owner.id,created_at=now-timedelta(hours=25)),
+                SessionToken(token='collision',user_id=owner.id,created_at=now),
+            ])
+            db.commit()
+            with patch('app.auth.secrets.token_urlsafe',return_value='collision'):
+                with self.assertRaises(IntegrityError):
+                    create_session(db,owner)
+            db.rollback()
+            self.assertEqual({row.token for row in db.query(SessionToken).all()},{'expired','collision'})

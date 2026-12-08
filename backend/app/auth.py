@@ -28,8 +28,16 @@ def verify_password(password:str, stored:str)->bool:
     return hmac.compare_digest(actual,digest)
 
 def create_session(db:Session,user:User)->str:
+    now=datetime.now(timezone.utc).replace(tzinfo=None)
+    # Remove only this account's expired credentials on successful sign-in.
+    # Keep valid sessions and all other accounts' records unchanged.
+    db.query(SessionToken).filter(
+        SessionToken.user_id==user.id,
+        SessionToken.created_at<=now-SESSION_MAX_AGE,
+    ).delete(synchronize_session=False)
     token=secrets.token_urlsafe(40)
-    db.add(SessionToken(token=token,user_id=user.id)); db.commit()
+    db.add(SessionToken(token=token,user_id=user.id,created_at=now))
+    db.commit()
     return token
 
 def _session_is_current(created_at, now):

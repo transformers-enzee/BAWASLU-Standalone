@@ -5,6 +5,9 @@ a separate model review checks support. Failed review returns evidence, not clai
 import json
 import os
 import re
+import logging
+from time import perf_counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime,timezone
 from fastapi import HTTPException
 import httpx
@@ -79,6 +82,22 @@ def _call(system,payload,schema,name,credentials):
             if data.get("status")=="incomplete":return None
             return json.loads(_text(data))
     except (httpx.HTTPError,ValueError,TypeError,KeyError):return None
+
+LOG=logging.getLogger(__name__)
+
+def parallel_ordered(fn,items,max_workers=4):
+    """Bound concurrent independent I/O; preserve input order and all checks."""
+    items=list(items)
+    if len(items)<2:return [fn(item) for item in items]
+    with ThreadPoolExecutor(max_workers=min(max_workers,len(items))) as pool:
+        return list(pool.map(fn,items))
+
+def timed_model_call(call):
+    def invoke(system,payload,schema,name,credentials):
+        start=perf_counter()
+        try:return call(system,payload,schema,name,credentials)
+        finally:LOG.info("DANIA model stage=%s duration_ms=%.0f",name,(perf_counter()-start)*1000)
+    return invoke
 
 def _obj(props):
     return {"type":"object","properties":props,"required":list(props),"additionalProperties":False}
@@ -363,7 +382,7 @@ def grounded_recovery(question,group,sources,call,credentials):
         {"question":question,"passages":catalog},PASSAGE_ANSWER_SCHEMA,
         "dania_grounded_recovery_answer",credentials)
     if not isinstance(raw,dict) or not isinstance(raw.get("findings"),list):return []
-    out=[];seen=set()
+    candidates=[]
     for f in raw["findings"][:5]:
         if not isinstance(f,dict):continue
         ids=f.get("passage_ids")
@@ -371,14 +390,18 @@ def grounded_recovery(question,group,sources,call,credentials):
         evidence=[{"id":byid[i]["source_id"],"quote":byid[i]["text"]} for i in dict.fromkeys(ids)]
         checked=validate_answer({"findings":[{"group":group,"text":f.get("text"),"evidence":evidence}],"limitations":[]},sources)
         if not checked:continue
-        finding=checked["findings"][0]
+        candidates.append(checked["findings"][0])
+    def review_one(finding):
         audit=call(
             "Check this single finding against the exact cited evidence. Accept supported explanations "
             "and clearly labelled practical recommendations derived from the evidence. Reject invented "
             "facts, legal obligations or irrelevant claims. The finding need not answer every part of the question.",
             {"question":question,"finding":finding},AUDIT_SCHEMA,"dania_grounded_recovery_review",credentials)
-        if isinstance(audit,dict) and audit.get("supported") is True:
-            if finding["text"] not in seen:out.append(finding);seen.add(finding["text"])
+        return finding if isinstance(audit,dict) and audit.get("supported") is True else None
+    out=[];seen=set()
+    for finding in parallel_ordered(review_one,candidates):
+        if finding and finding["text"] not in seen:
+            out.append(finding);seen.add(finding["text"])
     return out
 
 def response_language(question):
@@ -398,24 +421,23 @@ def wrong_language(text,language):
 def normalize_finding_language(question,findings,sources,call,credentials):
     language=response_language(question)
     if not language:return findings
-    out=[]
-    for finding in findings:
+    def translate_one(finding):
         if not wrong_language(finding["text"],language):
-            out.append(finding);continue
+            return finding
         # Private translation only: preserve the original evidence IDs and quotes.
         payload={"question":question,"language":language,"finding":finding,
             "sources":[s for s in sources if s["id"] in {e["id"] for e in finding["evidence"]}]}
         raw=call("Translate the finding completely into the requested language. Preserve meaning, legal names, numbers, limitations and recommendation status. Return only the translated text; do not add facts.",
             payload,_obj({"text":S}),"dania_response_translation",credentials)
         if not isinstance(raw,dict) or not isinstance(raw.get("text"),str) or wrong_language(raw["text"],language):
-            out.append(finding);continue
+            return finding
         candidate=dict(finding,text=raw["text"])
         checked=validate_answer({"findings":[candidate],"limitations":[]},sources)
-        if not checked:out.append(finding);continue
+        if not checked:return finding
         review=call("Verify the translation faithfully preserves the original finding and evidence, with no new claims and the requested language.",
             dict(payload,translation=candidate),AUDIT_SCHEMA,"dania_response_translation_review",credentials)
-        out.append(candidate if isinstance(review,dict) and review.get("supported") is True else finding)
-    return out
+        return candidate if isinstance(review,dict) and review.get("supported") is True else finding
+    return parallel_ordered(translate_one,findings)
 
 def filter_contextual_web_findings(question,findings,sources,call,credentials):
     """Filter optional public guidance against the current task in private reasoning."""
@@ -522,7 +544,7 @@ def compare_verified_sources(result,question,call,credentials):
     return outcome("VERIFIED" if audit["complete"] and len(accepted)==len(raw["comparisons"]) else "PARTIAL",accepted)
 
 def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=None,automatic_query=None,followup_builder=None):
-    call=call or _call
+    call=timed_model_call(call or _call)
     if not has(grant,"view_intelligence"):raise HTTPException(403,"Active officer access required")
     q=body.get("question")
     if not isinstance(q,str) or not 1<=len(q.strip())<=3200:raise HTTPException(422,"Question must contain 1–3200 characters")
@@ -565,7 +587,9 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
     # No previously saved mixed-source conversation is included.
     if "DOCUMENTS" in chosen:
         ensure_schema(db)
+        retrieval_started=perf_counter()
         docs=governance.retrieve(db,params,mixed_sections["DOCUMENTS"] if mixed_sections else q,ids,historical,limit=24)
+        LOG.info("DANIA document retrieval duration_ms=%.0f",(perf_counter()-retrieval_started)*1000)
         if not docs and not ids and not historical and not governance.is_library_overview(q) and key and governance.has_eligible_documents(db,params):
             # Semantic-assisted query expansion uses the existing authorized model
             # only after a keyword miss. The expansion cannot become evidence.
@@ -715,7 +739,9 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
         extra_warnings.append("General Research is supplementary public context, not a statement of the document's requirements.")
         web_rows=[];accepted=None;covered=False
         try:
-            extra=public_evidence(automatic_query,*public_creds,governance.today().isoformat())
+            research_started=perf_counter()
+            try:extra=public_evidence(automatic_query,*public_creds,governance.today().isoformat())
+            finally:LOG.info("DANIA supplementary web retrieval duration_ms=%.0f",(perf_counter()-research_started)*1000)
             web_status=extra["status"]
             extra_warnings.extend(extra["warnings"])
             web_rows=[dict(s,id="W"+str(n)) for n,s in enumerate(extra["sources"][:12],1) if s["group"]=="WEB"]

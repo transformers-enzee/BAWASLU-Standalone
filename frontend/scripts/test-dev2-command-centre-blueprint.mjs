@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {briefingFacts,ranked,leaders,share} from '../src/lib/commandCentreBriefing.mjs';
+import {briefingFacts,ranked,leaders,share,topicComposition,mergeAuditPage} from '../src/lib/commandCentreBriefing.mjs';
 const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
 const ui=read('../src/components/intel/CommandCentreBlueprint.jsx'),route=read('../src/pages/SmartRadar.jsx');
 assert.ok(route.includes('<CommandCentreBlueprint access={access} onLegacy='));
@@ -27,3 +27,11 @@ console.log('PASS reviewed Command Centre redesign, deterministic facts and inte
 
 assert.ok(ui.includes('current.direct_records') && ui.includes('current.reviewed_cases'));
 assert.ok(ui.includes('AI-assessed monitoring records') && ui.includes('officer-reviewed potential violation records'));
+
+assert.deepEqual(topicComposition({A:55,B:45,C:29,D:3}).total,132);
+assert.ok(ui.includes('Reset filters')&&ui.includes('IssueDistribution')&&ui.includes('region_basis'));
+assert.ok(ui.includes('audit_cursor:cursor')&&ui.includes('runAudit'));
+const page={scope:'AUTHORIZED_ACTIVE_CAMPAIGN_SOURCE_PAIRS_IN_PERIOD',reconciled:true,counts:{authorized_period_pairs:2},dispositions:{DIRECT_OPERATIONS_ONLY:1,QA_RESERVED:1},campaigns:[{id:'1',name:'Campaign',dispositions:{DIRECT_OPERATIONS_ONLY:1,QA_RESERVED:1}}],page_pairs_scanned:3};
+const merged=mergeAuditPage(mergeAuditPage(null,page),page);
+assert.equal(merged.counts.authorized_period_pairs,4);assert.equal(merged.dispositions.DIRECT_OPERATIONS_ONLY,2);assert.equal(merged.scanned,6);assert.equal(merged.campaigns[0].dispositions.QA_RESERVED,2);assert.equal(merged.reconciled,true);
+assert.throws(()=>mergeAuditPage(null,{...page,reconciled:false}));

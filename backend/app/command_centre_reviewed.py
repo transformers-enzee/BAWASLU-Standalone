@@ -27,6 +27,7 @@ from .inbox_publication_gate import (
 MAX_CAMPAIGNS = 1000
 MAX_REVIEWED_PAIRS = 2000
 BATCH = 100
+AUDIT_PAGE = 100
 DECISION_ACTION = "GATE1_UNIFIED_OFFICER_DECISION"
 
 
@@ -192,8 +193,9 @@ def direct_exclusion(assessment, source, state, legacy_flag):
     return "OTHER_REVIEW_REQUIRED"
 
 
-def matches_record(record, region="", topic="", detail_kind="", detail_key=""):
-    if region and region not in record["mentions"] and region != record["province"]:
+def matches_record(record, region="", topic="", detail_kind="", detail_key="", region_basis="either"):
+    if region and not (region == record["province"] and region_basis != "mention"
+                       or region in record["mentions"] and region_basis != "jurisdiction"):
         return False
     if topic and topic not in record["topics"]:
         return False
@@ -230,12 +232,23 @@ def add_record(summary, record):
 
 
 def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", topic="",
-                     detail_view="", detail_kind="", detail_key="", detail_offset=0, audit=False):
+                     detail_view="", detail_kind="", detail_key="", detail_offset=0, audit=False,
+                     audit_cursor="", region_basis="either"):
     if (len(region) > 160 or len(topic) > 160 or len(detail_key) > 160
             or detail_view not in ("", "operations", "reputation")
             or detail_kind not in ("", "all", "topic", "concern", "mention", "province", "platform", "date", "sentiment")
             or bool(detail_view) != bool(detail_kind) or not 0 <= detail_offset <= 2000):
         raise HTTPException(422, "Invalid intelligence filter")
+    if region_basis not in ("either", "jurisdiction", "mention") or (audit_cursor and not audit):
+        raise HTTPException(422, "Invalid audit or region filter")
+    cursor = None
+    if audit_cursor:
+        try:
+            cursor = tuple(int(v) for v in audit_cursor.split(":"))
+            if len(cursor) != 2 or min(cursor) <= 0:
+                raise ValueError()
+        except ValueError:
+            raise HTTPException(422, "Invalid audit cursor")
     start, end = date_bounds(date_from, date_to)
     candidates = db.query(MonitoringCampaign).options(load_only(
         MonitoringCampaign.id, MonitoringCampaign.name, MonitoringCampaign.status,
@@ -249,6 +262,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
     # LEFT JOIN preserves unreviewed saved assessments; any existing decision
     # takes precedence even when a later AI assessment becomes irrelevant.
     pairs = []
+    next_cursor = None
     if campaigns:
         key = cast(CampaignEvidence.campaign_id, String) + literal(":") + cast(CampaignEvidence.result_id, String)
         latest = aliased(EvidenceAssessment)
@@ -271,13 +285,20 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                              func.upper(EvidenceAssessment.relevance_label).in_(("RELEVANT", "HIGHLY_RELEVANT")),
                              or_(EvidenceAssessment.model_version.is_(None),
                                  ~func.upper(EvidenceAssessment.model_version).in_(PRELIMINARY_MODELS)))))
+        if cursor:
+            query = query.filter(or_(CampaignEvidence.campaign_id > cursor[0],
+                and_(CampaignEvidence.campaign_id == cursor[0], CampaignEvidence.result_id > cursor[1])))
+        limit = AUDIT_PAGE if audit else MAX_REVIEWED_PAIRS
         pairs = (query.group_by(CampaignEvidence.campaign_id, CampaignEvidence.result_id)
                  .order_by(CampaignEvidence.campaign_id, CampaignEvidence.result_id)
-                 .limit(MAX_REVIEWED_PAIRS+1).all())
-    if len(pairs) > MAX_REVIEWED_PAIRS:
-        return unavailable_summary("INTELLIGENCE_PAIR_SCAN_LIMIT")
+                 .limit(limit+1).all())
+        if len(pairs) > limit:
+            if not audit:
+                return unavailable_summary("INTELLIGENCE_PAIR_SCAN_LIMIT")
+            pairs = pairs[:limit]
+            next_cursor = f"{pairs[-1].campaign_id}:{pairs[-1].result_id}"
     summaries = {view: empty_perspective() for view in ("operations", "reputation")}
-    options = {view: {"regions": set(), "topics": set()} for view in summaries}
+    options = {view: {"regions": set(), "topics": set(), "jurisdictions": set(), "mentions": set()} for view in summaries}
     counts = Counter()
     dispositions = Counter()
     per_campaign = {}
@@ -404,12 +425,14 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                     continue
                 options[view]["topics"].update(topics)
                 options[view]["regions"].update(record["mentions"])
+                options[view]["mentions"].update(record["mentions"])
                 if province:
                     options[view]["regions"].add(province)
-                if not matches_record(record, region, topic):
+                    options[view]["jurisdictions"].add(province)
+                if not matches_record(record, region, topic, region_basis=region_basis):
                     continue
                 add_record(summaries[view], record)
-                if view == detail_view and matches_record(record, region, topic, detail_kind, detail_key):
+                if view == detail_view and matches_record(record, region, topic, detail_kind, detail_key, region_basis):
                     detail_total += 1
                     if detail_offset < detail_total <= detail_offset + 10:
                         details.append({"campaign_id": str(pair.campaign_id), "result_id": str(source.id),
@@ -429,7 +452,13 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
         result["evidence"] = {"total": detail_total, "offset": detail_offset, "items": details,
                               "has_more": detail_offset + len(details) < detail_total}
     if audit:
+        # Page totals are never a completed dashboard summary. Client must
+        # merge every page and explicitly distinguish a live scan from a snapshot.
+        result["complete"] = next_cursor is None and cursor is None
+        result["operations"] = None
+        result["reputation"] = None
         result["audit"] = {"scope": "AUTHORIZED_ACTIVE_CAMPAIGN_SOURCE_PAIRS_IN_PERIOD",
+                           "next_cursor": next_cursor, "page_pairs_scanned": len(pairs),
                            "counts": dict(counts), "dispositions": dict(dispositions),
                            "reconciled": sum(dispositions.values()) == counts["authorized_period_pairs"],
                            "campaigns": [{"id": str(cid), "name": campaigns[cid].name,

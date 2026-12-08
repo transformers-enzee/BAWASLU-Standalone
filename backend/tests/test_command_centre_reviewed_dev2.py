@@ -117,3 +117,10 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             public_concern_signals_json='[{"concern":"Information request"},{"evidence_quote":"not a concern label"}]')
         self.assertEqual(saved_labels(assessment), (["Campaign Rules"], ["Information request"]))
         self.assertEqual(direct_exclusion(None, self.source, {}, None), "NO_SAVED_ASSESSMENT")
+
+    def test_region_basis_separates_mentions_and_jurisdiction(self):
+        record = dict(mentions=["Jawa Barat"], province="Jawa Tengah", topics=["Campaign Rules"])
+        self.assertTrue(matches_record(record, "Jawa Barat", region_basis="mention"))
+        self.assertFalse(matches_record(record, "Jawa Barat", region_basis="jurisdiction"))
+        self.assertTrue(matches_record(record, "Jawa Tengah", region_basis="jurisdiction"))
+        self.assertFalse(matches_record(record, "Jawa Tengah", region_basis="mention"))

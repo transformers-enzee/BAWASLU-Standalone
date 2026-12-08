@@ -8,7 +8,7 @@ from datetime import date
 from urllib.parse import urlsplit
 from .assessment_registry_snapshot_20261207 import canonical_json,digest_text
 
-VERSION="PUBLIC_REFERENCE_METADATA_AUDIT_20261207_V1"
+VERSION="PUBLIC_REFERENCE_METADATA_AUDIT_20261207_V2"
 HOSTS={"peraturan.bpk.go.id","jdih.kpu.go.id","jdih.bawaslu.go.id"}
 
 def _present(v):
@@ -20,10 +20,10 @@ def _valid_date(v):
     except ValueError:return False
 
 def _source_host(url):
-    if not _present(url):return None
+    if not _present(url) or any(c.isspace() or ord(c)<32 or ord(c)==127 for c in url) or "\\" in url:return None
     try:
         u=urlsplit(url)
-        if u.scheme=="https" and u.netloc in HOSTS and u.path not in ("","/"):
+        if u.scheme=="https" and u.netloc in HOSTS and u.path not in ("","/") and not u.fragment:
             return u.netloc
     except ValueError:pass
     return None
@@ -46,6 +46,27 @@ def _row(r,origin,reviewed_on=None):
         "missing_or_invalid":[k for k,v in checks.items() if not v],
         "approval_status":"NOT_APPROVED","external_source_verified":False}
 
+def review_tasks(rows):
+    """Bibliographic completeness tasks only, not legal or case assessment."""
+    fields={
+        "identifier":"Record identifier",
+        "indonesian_title":"Indonesian document title",
+        "english_title":"English document title",
+        "source_url_format":"Official source URL format",
+        "recorded_review_date":"Recorded metadata review date",
+        "recorded_publication_or_effective_date":"Recorded publication or effective date",
+    }
+    groups=[]
+    for key,label in fields.items():
+        ids=sorted(r["id"] for r in rows if not r["checks"][key])
+        if ids:
+            groups.append({"field":key,"label":label,"document_ids":ids,
+                           "missing_count":len(ids)})
+    return {"groups":groups,"missing_field_count":sum(g["missing_count"] for g in groups),
+            "complete_metadata_count":sum(not r["missing_or_invalid"] for r in rows),
+            "metadata_only":True,"source_verification_performed":False,
+            "production_reference_allowed":False}
+
 def metadata_audit(snapshot,manifest,addendum,review_identity):
     """Internal fixed-bundle input only; never accepts officer-supplied records."""
     original=snapshot["catalog"]["registries"]["R04"]["source_documents"]
@@ -62,6 +83,6 @@ def metadata_audit(snapshot,manifest,addendum,review_identity):
         "geographic_source_status":inventory["status"],
         "document_count":len(rows),"documents_with_metadata_gaps":sum(bool(r["missing_or_invalid"]) for r in rows),
         "checks_present":{k:sum(r["checks"][k] for r in rows) for k in rows[0]["checks"]} if rows else {},
-        "documents":rows,"external_sources_checked_in_this_audit":0,
+        "documents":rows,"review_tasks":review_tasks(rows),"external_sources_checked_in_this_audit":0,
         "legal_applicability":"NOT_ESTABLISHED","production_reference_allowed":False,
         "status":"DRAFT_METADATA_AUDIT_ONLY"}

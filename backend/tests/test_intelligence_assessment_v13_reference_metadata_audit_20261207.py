@@ -1,5 +1,5 @@
 import unittest
-from app.assessment_reference_metadata_audit_20261207 import metadata_audit,_source_host,_valid_date
+from app.assessment_reference_metadata_audit_20261207 import metadata_audit,_source_host,_valid_date,review_tasks
 from app.assessment_registry_cache_20261207 import DraftRegistryCache,read_bundled_review
 from app.assessment_registry_manifest_20261207 import build_manifest
 from app.assessment_public_document_addendum_20261207 import load_addendum,review_manifest
@@ -36,3 +36,28 @@ class ReferenceMetadataAuditTests(unittest.TestCase):
         response=reference_review(profile,{"section":"R04"})
         self.assertEqual(response["metadata_audit"]["review_digest"],response["digest"])
         with self.assertRaises(PermissionError):reference_review({"status":"Active","permissions":{}},{"section":"R04"})
+
+    def test_metadata_review_tasks_cover_exact_missing_fields(self):
+        profile={"status":"Active","permissions":{"administration":True,"view_intelligence":True}}
+        audit=reference_review(profile,{"section":"R04"})["metadata_audit"]
+        tasks=audit["review_tasks"]
+        rows=audit["documents"]
+        self.assertEqual(tasks["missing_field_count"],sum(len(r["missing_or_invalid"]) for r in rows))
+        self.assertEqual(tasks["complete_metadata_count"],len(rows)-audit["documents_with_metadata_gaps"])
+        for g in tasks["groups"]:
+            expected=sorted(r["id"] for r in rows if g["field"] in r["missing_or_invalid"])
+            self.assertEqual(g["document_ids"],expected)
+            self.assertEqual(g["missing_count"],len(expected))
+        self.assertFalse(tasks["source_verification_performed"])
+        self.assertFalse(tasks["production_reference_allowed"])
+        self.assertEqual(review_tasks([])["groups"],[])
+
+    def test_url_format_rejects_ambiguous_reference(self):
+        for value in ("https://jdih.kpu.go.id/a#section",
+                      "https://jdih.kpu.go.id/a b",
+                      " https://jdih.kpu.go.id/a",
+                      "https://jdih.kpu.go.id/a\\b",
+                      "https://jdih.kpu.go.id/a\n"):
+            with self.subTest(value=value):
+                self.assertIsNone(_source_host(value))
+        self.assertEqual(_source_host("https://jdih.kpu.go.id/a?lang=id"),"jdih.kpu.go.id")

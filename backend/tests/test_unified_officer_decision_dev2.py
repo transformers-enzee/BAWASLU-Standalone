@@ -137,11 +137,11 @@ class UnifiedOfficerDecisionValidationTests(unittest.TestCase):
     def test_potential_violation_with_correction_basis_and_optional_information_is_valid(self):
         result = validate_officer_decision(self.payload(
             violation_assessment="POTENTIAL_VIOLATION",
-            correction_basis="INSUFFICIENT_EVIDENCE",
+            correction_basis="MONEY_POLITICS",
             additional_information=""
         ))
         self.assertEqual(result["violation_assessment"], "POTENTIAL_VIOLATION")
-        self.assertEqual(result["correction_basis"], "INSUFFICIENT_EVIDENCE")
+        self.assertEqual(result["correction_basis"], "MONEY_POLITICS")
         self.assertEqual(result["additional_information"], "")
 
     def test_additional_information_is_optional_for_non_relevant(self):
@@ -456,3 +456,17 @@ class QueueRequestEfficiencyTests(unittest.TestCase):
         self.assertIn("if source.run_id not in run_scope:",source)
         self.assertIn("run_scope[source.run_id] = _result_in_scope(db, officer, source)",source)
         self.assertIn("if run_scope[source.run_id]:",source)
+
+class OfficerBasisReferenceTests(UnifiedOfficerDecisionValidationTests):
+    def test_all_new_bases_and_legacy_preservation(self):
+        from app.inbox_human_decisions import CORRECTION_BASES
+        self.assertEqual(len(CORRECTION_BASES), 25)
+        for basis in CORRECTION_BASES:
+            result = validate_officer_decision(self.payload(violation_assessment="POTENTIAL_VIOLATION", correction_basis=basis, additional_information="Explanation" if basis == "OTHER_SPECIFIED" else ""))
+            self.assertEqual(result["correction_basis"], basis)
+        legacy = self.payload(violation_assessment="POTENTIAL_VIOLATION", correction_basis="MISSING_CONTEXT")
+        with self.assertRaises(ValueError):
+            validate_officer_decision(legacy)
+        self.assertEqual(validate_officer_decision(legacy, previous_basis="MISSING_CONTEXT")["correction_basis"], "MISSING_CONTEXT")
+        with self.assertRaises(ValueError):
+            validate_officer_decision(self.payload(violation_assessment="POTENTIAL_VIOLATION", correction_basis="OTHER_SPECIFIED"))

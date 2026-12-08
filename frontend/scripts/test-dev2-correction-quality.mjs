@@ -259,3 +259,17 @@ assert.ok(inbox.includes("entry.digest===detail.source_integrity_digest")&&inbox
 assert.ok(!inbox.includes('<AssessmentReviewProjection record={item} language={language} compact/>'), 'Queue cards omit detailed assessment projection');
 assert.ok(inbox.includes('queueRelevance(item.relevance)')&&inbox.includes('queueDate(item.published_at)'),'Queue cards use concise relevance and publication date');
 assert.ok(inbox.includes('record={detail} language={language} humanReview'),'Detailed assessment remains available inside selected case');
+
+const refs=await import('../src/components/intel/officerDecisionReferences.mjs');
+assert.equal(refs.PROVINCES.length,38);
+assert.equal(refs.PROVINCES.flatMap(p=>p.regencies).length,514);
+assert.equal(new Set(refs.PROVINCES.flatMap(p=>p.regencies.map(r=>r.code))).size,514);
+assert.deepEqual(refs.PROVINCES.map(p=>p.regencies.length),[23,33,19,12,11,17,10,15,7,7,6,27,35,5,38,8,9,10,22,14,14,13,10,5,15,13,24,17,6,6,11,10,9,7,4,8,8,6]);
+assert.equal(refs.CORRECTION_BASES.length,25);
+assert.equal(refs.regencyOptions('Jawa Barat').length,27);
+assert.equal(refs.regencyOptions('Bali').length,9);
+assert.equal(refs.filterOptions(refs.provinceOptions(),'West Java')[0].value,'Jawa Barat');
+assert.equal(refs.filterOptions(refs.provinceOptions(),'32')[0].value,'Jawa Barat');
+assert.equal(refs.filterOptions(refs.regencyOptions('Jawa Barat'),'Bogor').length,2);
+assert.deepEqual(refs.changeProvince({country:'Indonesia',province:'Jawa Barat',city:'Kota Bogor',district:'X',specific_location:'Y'},'Bali'),{country:'Indonesia',province:'Bali',city:'',district:'',specific_location:''});
+console.log('PASS 38 provinces, 514 unique regency/city codes, 25 decision categories and dependent selection');

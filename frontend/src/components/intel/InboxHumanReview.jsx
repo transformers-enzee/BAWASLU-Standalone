@@ -8,11 +8,14 @@ import {useLanguage} from '@/lib/LanguageContext';
 import {Layers3,AlertTriangle,UserRound,Search,ArrowUpDown,ChevronLeft,ChevronRight,SlidersHorizontal,CalendarDays,CheckCircle2,FileText,ExternalLink,Youtube,Instagram,Facebook,Music2,Globe,Twitter} from 'lucide-react';
 import {captureReviewScope,readScopedReview,completeScopedReview} from './reviewRequestScope.mjs';
 import AssessmentReviewProjection from './AssessmentReviewProjection';
+import OfficerReferenceDropdown from './OfficerReferenceDropdown';
+import {basisOptions,basisLabel,provinceOptions,regencyOptions,findProvince,changeProvince,changeRegency} from './officerDecisionReferences.mjs';
 
 const copy=(data)=>String(data||'');
 const formatCaseAuditValue=(raw,field,language='en')=>{
   const missing=language==='id'?'Tidak tercatat':'Not recorded';
   if(raw===null||raw===undefined||String(raw).trim()===''||String(raw).trim()==='—')return missing;
+  if(field==='correction_basis')return basisLabel(raw,language).replaceAll('_',' ');
   let value=raw;
   if(typeof raw==='string'){
     const trimmed=raw.trim();
@@ -322,18 +325,14 @@ export default function InboxHumanReview(){
   const partyKeys=['candidate_names','political_parties','organizations'];
   const changedPartyKeys=partyKeys.filter(key=>JSON.stringify(normalizePartyRows(involvedPartiesDraft[key]))!==JSON.stringify(normalizePartyRows(involvedPartiesRecord?.value?.[key])));
   const invalidPartyDraft=partyKeys.some(key=>normalizePartyRows(involvedPartiesDraft[key]).some(row=>!row.name||!row.role));
-  const correctionBasisOptions=[
-    ['SOURCE_MISMATCH',T('Source differs from saved value','Sumber berbeda dari nilai tersimpan')],
-    ['WRONG_ATTRIBUTION',T('Incorrect identity or jurisdiction','Identitas atau yurisdiksi tidak tepat')],
-    ['MISSING_CONTEXT',T('Missing or incomplete information','Informasi hilang atau tidak lengkap')],
-    ['CONTEXT_ERROR',T('Incorrect contextual interpretation','Interpretasi konteks tidak tepat')],
-    ['OUTSIDE_SCOPE',T('Outside electoral supervision scope','Di luar lingkup pengawasan pemilu')],
-    ['FICTION_SATIRE',T('Fictional or satirical context','Konteks fiksi atau satir')],
-    ['INSUFFICIENT_EVIDENCE',T('Insufficient supporting evidence','Bukti pendukung tidak memadai')],
-    ['OTHER',T('Other','Lainnya')],
-  ];
+  const correctionBasisOptions=basisOptions(language);
+  const otherNeedsExplanation=officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'&&correctionBasis==='OTHER_SPECIFIED'&&!additionalInformation.trim();
+  const provinceReference=findProvince(jurisdictionDraft.province);
+  const jurisdictionReferenceInvalid=Boolean(jurisdictionDraft.province&&!provinceReference&&jurisdictionDraft.province!==jurisdictionRecord?.value?.province)||
+    Boolean(jurisdictionDraft.city&&!regencyOptions(jurisdictionDraft.province).some(x=>x.value===jurisdictionDraft.city)&&
+      (jurisdictionDraft.city!==jurisdictionRecord?.value?.city||jurisdictionDraft.province!==jurisdictionRecord?.value?.province));
   async function saveIncidentJurisdiction(){
-    if(!detail?.can_review_information||!detail.can_correct_relevance||!jurisdictionRecord||jurisdictionSaving||jurisdictionLoading||!jurisdictionChanged)return;
+    if(!detail?.can_review_information||!detail.can_correct_relevance||!jurisdictionRecord||jurisdictionSaving||jurisdictionLoading||!jurisdictionChanged||jurisdictionReferenceInvalid)return;
     const value=normalizeJurisdiction(jurisdictionDraft);
     setJurisdictionSaving(true);setError('');setSuccess('');
     try{
@@ -393,7 +392,7 @@ export default function InboxHumanReview(){
   async function saveUnifiedOfficerDecision(){
     if(!detail||!officerRelevance||officerDecisionSaving||decisionSaveBusy.current||!decisionReady||revisionBlocked||!detail.can_review_information||!detail.can_correct_relevance)return;
     if(officerRelevance==='RELEVANT'&&!officerViolation)return;
-    if(officerViolation==='POTENTIAL_VIOLATION'&&!correctionBasis)return;
+    if(officerViolation==='POTENTIAL_VIOLATION'&&(!correctionBasis||otherNeedsExplanation))return;
     const scope=reviewScope();
     const isCurrent=()=>scope.campaignId===currentCampaign.current&&String(scope.resultId)===String(currentSelectedId.current)&&scope.generation===reviewGeneration.current;
     decisionSaveBusy.current=true;setOfficerDecisionSaving(true);setError('');setSuccess('');
@@ -910,12 +909,9 @@ export default function InboxHumanReview(){
                 <option value="POTENTIAL_VIOLATION">{T('Potential Violation','Potensi Pelanggaran')}</option>
                 <option value="INSUFFICIENT_INFORMATION">{T('Insufficient Information','Informasi Tidak Cukup')}</option>
               </select>
-              {officerViolation==='POTENTIAL_VIOLATION'&&<label className="block text-xs font-semibold">{T('3. Correction Basis *','3. Dasar Koreksi *')}
-                <select data-testid="gate1-officer-correction-basis" disabled={!canEditOfficerDecision} className="intel-input mt-1 w-full" value={correctionBasis} onChange={e=>setCorrectionBasis(e.target.value)}>
-                  <option value="">{T('Select correction basis…','Pilih dasar koreksi…')}</option>
-                  {correctionBasisOptions.map(([value,label])=><option key={value} value={value}>{label}</option>)}
-                </select>
-              </label>}
+              {officerViolation==='POTENTIAL_VIOLATION'&&<div className="block text-xs font-semibold">{T('3. Correction Basis *','3. Dasar Koreksi *')}
+                <OfficerReferenceDropdown testId="gate1-officer-correction-basis" label={T('Correction Basis','Dasar Koreksi')} disabled={!canEditOfficerDecision} value={correctionBasis} options={correctionBasisOptions} onChange={setCorrectionBasis} language={language} placeholder={T('Select correction basis…','Pilih dasar koreksi…')}/>
+              </div>}
 
             </fieldset>}
             {officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'&&<section className="space-y-2 border-t border-slate-100 pt-3" data-testid="gate1-officer-jurisdiction">
@@ -942,7 +938,7 @@ export default function InboxHumanReview(){
               <div className="rounded-lg border border-slate-200 p-3 flex items-center justify-between gap-3"><p className="text-xs text-slate-700">{involvedPartiesLoading?T('Loading involved parties…','Memuat pihak terkait…'):involvedPartiesComplete?T('At least one involved party is recorded.','Minimal satu pihak terkait sudah dicatat.'):T('No complete involved-party entry is recorded. Add at least one name and role/type.','Belum ada pihak terkait lengkap yang dicatat. Tambahkan minimal satu nama dan peran/jenis.')}</p>
                 <button type="button" className="intel-ghost shrink-0 text-xs" disabled={!canEditOfficerDecision||involvedPartiesLoading||involvedPartiesSaving} onClick={()=>{setError('');setInvolvedPartiesDraft(Object.fromEntries(partyKeys.map(key=>[key,(involvedPartiesRecord?.value?.[key]||[]).map(row=>({...row}))])));setInvolvedPartiesPanelOpen(true);}}>{T('Open Involved Parties','Buka Pihak Terkait')} →</button></div>
             </section>}
-            {(officerRelevance&&(!['RELEVANT'].includes(officerRelevance)||officerViolation))&&<label className="block text-xs font-semibold border-t border-slate-100 pt-3">{T('Additional Information (optional)','Informasi Tambahan (opsional)')}
+            {(officerRelevance&&(!['RELEVANT'].includes(officerRelevance)||officerViolation))&&<label className="block text-xs font-semibold border-t border-slate-100 pt-3">{officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'&&correctionBasis==='OTHER_SPECIFIED'?T('Additional Information * (specify other basis)','Informasi Tambahan * (jelaskan dasar lainnya)'):T('Additional Information (optional)','Informasi Tambahan (opsional)')}
               <textarea data-testid="gate1-officer-additional-information" disabled={!canEditOfficerDecision} className="intel-input mt-1 w-full" rows={3} maxLength={1500} value={additionalInformation} onChange={e=>setAdditionalInformation(e.target.value)} placeholder={T('Add any context, explanation or notes that may help future reviewers…','Tambahkan konteks, penjelasan, atau catatan untuk membantu pemeriksa berikutnya…')}/>
             </label>}
             {involvedPartiesPanelOpen&&<div className="fixed inset-0 z-[101] flex justify-end" data-testid="gate1-officer-involved-parties-panel">
@@ -969,22 +965,16 @@ export default function InboxHumanReview(){
               <aside role="dialog" aria-modal="true" aria-label={T('Incident Jurisdiction','Wilayah Kejadian')} className="relative z-10 flex h-full w-full max-w-[560px] flex-col border-l border-slate-200 bg-white shadow-2xl">
                 <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4"><div><h3 className="font-semibold">{T('Incident Jurisdiction','Wilayah Kejadian')}</h3><p className="mt-1 text-xs text-slate-500">{T('Enter where the reported incident allegedly occurred.','Masukkan lokasi dugaan kejadian.')}</p></div><button type="button" className="intel-ghost" onClick={()=>setJurisdictionPanelOpen(false)}>{T('Close','Tutup')}</button></header>
                 <div className="min-h-0 flex-1 overflow-y-auto space-y-3 px-5 py-4">
-                  {[
-                    ['country',T('Country *','Negara *')],
-                    ['province',T('Province *','Provinsi *')],
-                    ['city',T('Regency / City','Kabupaten / Kota')],
-                    ['district',T('District','Kecamatan')],
-                    ['specific_location',T('Specific Location','Lokasi Spesifik')]
-                  ].map(([key,label])=><label key={key} className="block text-xs font-semibold">{label}
-                    <input className="intel-input mt-1 w-full" value={jurisdictionDraft[key]||''} maxLength={300}
-                      onChange={e=>setJurisdictionDraft(old=>({...old,[key]:e.target.value}))}
-                      placeholder={T('Enter '+label.replace(' *','').toLowerCase(),'Masukkan '+label.replace(' *','').toLowerCase())}/>
-                  </label>)}
+                  <label className="block text-xs font-semibold">{T('Country *','Negara *')}<input className="intel-input mt-1 w-full" value={jurisdictionDraft.country||''} maxLength={300} onChange={e=>setJurisdictionDraft(old=>({...old,country:e.target.value}))}/></label>
+                  <div className="block text-xs font-semibold">{T('Province *','Provinsi *')}<OfficerReferenceDropdown testId="gate1-jurisdiction-province" label={T('Province','Provinsi')} value={jurisdictionDraft.province||''} options={provinceOptions()} onChange={v=>setJurisdictionDraft(old=>changeProvince(old,v))} searchable language={language} placeholder={T('Select province…','Pilih provinsi…')}/></div>
+                  <div className="block text-xs font-semibold">{T('Regency / City','Kabupaten / Kota')}<OfficerReferenceDropdown key={jurisdictionDraft.province} testId="gate1-jurisdiction-regency" label={T('Regency / City','Kabupaten / Kota')} value={jurisdictionDraft.city||''} options={regencyOptions(jurisdictionDraft.province)} onChange={v=>setJurisdictionDraft(old=>changeRegency(old,v))} searchable disabled={!provinceReference} language={language} placeholder={provinceReference?T('Select regency / city…','Pilih kabupaten / kota…'):T('Select province first','Pilih provinsi terlebih dahulu')}/></div>
+                  {['district','specific_location'].map((key,i)=><label key={key} className="block text-xs font-semibold">{i===0?T('District','Kecamatan'):T('Specific Location','Lokasi Spesifik')}<input className="intel-input mt-1 w-full" value={jurisdictionDraft[key]||''} maxLength={300} onChange={e=>setJurisdictionDraft(old=>({...old,[key]:e.target.value}))}/></label>)}
+                  <p className="text-[11px] text-slate-500">{T('Province and regency reference: supplied draft list, not an approved access registry. Previously saved values remain visible.','Referensi provinsi dan kabupaten/kota: daftar draf yang diberikan, bukan registri akses yang disahkan. Nilai tersimpan sebelumnya tetap terlihat.')}</p>
                   <p className="text-[11px] text-slate-500">{T('Only Country and Province determine review completion. The other fields are optional.','Hanya Negara dan Provinsi yang menentukan kelengkapan tinjauan. Kolom lainnya opsional.')}</p>
                 </div>
                 <footer className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4">
                   <button type="button" className="intel-ghost text-xs" onClick={()=>setJurisdictionPanelOpen(false)}>{T('Cancel','Batal')}</button>
-                  <button type="button" className="rounded-md bg-[#801b24] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50" disabled={!canEditOfficerDecision||jurisdictionSaving||!jurisdictionRecord||jurisdictionLoading||!jurisdictionChanged}
+                  <button type="button" className="rounded-md bg-[#801b24] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50" disabled={!canEditOfficerDecision||jurisdictionSaving||!jurisdictionRecord||jurisdictionLoading||!jurisdictionChanged||jurisdictionReferenceInvalid}
                     onClick={saveIncidentJurisdiction}>{jurisdictionSaving?T('Saving…','Menyimpan…'):T('Save Jurisdiction','Simpan Wilayah')}</button>
                 </footer>
               </aside>
@@ -1006,7 +996,7 @@ export default function InboxHumanReview(){
               <button type="button" data-testid="gate1-save-unified-officer-decision" className="rounded-md border border-[#801b24] bg-[#801b24] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#68151d] hover:border-[#68151d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#801b24] disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-slate-300 disabled:text-slate-600 disabled:shadow-none"
                 disabled={officerDecisionSaving||!decisionReady||revisionBlocked||!detail.can_review_information||!detail.can_correct_relevance||!officerRelevance||
                   (officerRelevance==='RELEVANT'&&!officerViolation)||
-                  (officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'&&!correctionBasis)}
+                  (officerRelevance==='RELEVANT'&&officerViolation==='POTENTIAL_VIOLATION'&&(!correctionBasis||otherNeedsExplanation))}
                 onClick={saveUnifiedOfficerDecision}>
                 {officerDecisionSaving?T('Saving…','Menyimpan…'):isDecisionRevision?T('Submit Revised Decision','Kirim Revisi Keputusan'):T('Submit Officer Decision','Kirim Keputusan Petugas')}
               </button>
@@ -1053,7 +1043,7 @@ export default function InboxHumanReview(){
                     {isDecision?<div className="space-y-2">{changes.map(([key,label])=><div key={key}><p className="text-xs font-semibold text-slate-700">{label}</p>{isRevision?compare(previous[key],payload[key],key):<p className="text-xs break-words">{formatCaseAuditValue(payload[key],key,language)}</p>}</div>)}{isRevision&&!changes.length&&<p className="text-xs text-slate-500">{T('Decision revalidated; no decision values changed.','Keputusan divalidasi ulang; nilai keputusan tidak berubah.')}</p>}</div>:groupedFields.length?<div className="space-y-3" data-testid="gate1-grouped-audit-fields">{groupedFields.map((x,i)=><div key={x.field+'-'+i} className="space-y-1">
                       <p className="text-xs font-semibold">{x.field.replaceAll('_',' ')}</p>
                       {compare(x.previous,x.value,x.field)}
-                      {x.correction_basis&&<p className="text-xs text-slate-600">{T('Correction basis','Dasar koreksi')}: {formatCaseAuditValue(x.correction_basis,'',language)}</p>}
+                      {x.correction_basis&&<p className="text-xs text-slate-600">{T('Correction basis','Dasar koreksi')}: {formatCaseAuditValue(x.correction_basis,'correction_basis',language)}</p>}
                       {x.field_reason&&<p className="text-xs break-words">{T('Officer note','Catatan petugas')}: {x.field_reason}</p>}
                       {x.verification&&<p className="text-xs text-slate-500">{T('Verification','Verifikasi')}: {formatCaseAuditValue(x.verification,'',language)}</p>}
                       {originalLink(x.evidence_url)&&<a className="text-xs underline break-all" href={originalLink(x.evidence_url)} target="_blank" rel="noopener noreferrer">{T('Supporting reference','Referensi pendukung')}</a>}

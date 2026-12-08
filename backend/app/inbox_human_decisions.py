@@ -21,7 +21,8 @@ router = APIRouter(prefix="/api/inbox/human-review", tags=["inbox-human-review"]
 
 RELEVANCE_VALUES = frozenset(("RELEVANT", "NOT_RELEVANT", "UNCERTAIN", "INSUFFICIENT_INFORMATION"))
 VIOLATION_VALUES = frozenset(("NON_VIOLATION", "POTENTIAL_VIOLATION", "INSUFFICIENT_INFORMATION"))
-CORRECTION_BASES = frozenset(("SOURCE_MISMATCH","WRONG_ATTRIBUTION","MISSING_CONTEXT","CONTEXT_ERROR","OUTSIDE_SCOPE","FICTION_SATIRE","INSUFFICIENT_EVIDENCE","OTHER"))
+LEGACY_CORRECTION_BASES = frozenset(("SOURCE_MISMATCH","WRONG_ATTRIBUTION","MISSING_CONTEXT","CONTEXT_ERROR","OUTSIDE_SCOPE","FICTION_SATIRE","INSUFFICIENT_EVIDENCE","OTHER"))
+CORRECTION_BASES = frozenset(("MISINFORMATION_HOAX","HATE_SPEECH","SARA_INCITEMENT","COORDINATED_INAUTHENTIC_BEHAVIOUR","DEEPFAKE_DECEPTIVE_MEDIA","DECEPTIVE_IMPERSONATION","FALSE_ALLEGATIONS_CAMPAIGN_INSULTS","MONEY_POLITICS","POLITICIZATION_GOVERNMENT_ASSISTANCE","MISUSE_GOVERNMENT_RESOURCES_AUTHORITY","CAMPAIGN_FINANCING_VIOLATIONS","ASN_NEUTRALITY_VIOLATION","TNI_POLRI_NEUTRALITY_VIOLATION","VILLAGE_OFFICIAL_NEUTRALITY_VIOLATION","PROHIBITED_CAMPAIGN_PARTICIPATION","CAMPAIGN_OUTSIDE_SCHEDULE","QUIET_PERIOD_CAMPAIGNING","PROHIBITED_CAMPAIGN_LOCATION","SOCIAL_MEDIA_CAMPAIGN_ADVERTISING","CAMPAIGN_MATERIAL_VIOLATIONS","VOTER_INTIMIDATION_COERCION_VIOLENCE","VOTER_REGISTRATION_VOTING_IRREGULARITIES","VOTE_COUNTING_RESULT_MANIPULATION","ELECTION_ORGANIZER_MISCONDUCT","OTHER_SPECIFIED"))
 DECISION_ACTION = "GATE1_UNIFIED_OFFICER_DECISION"
 
 
@@ -38,7 +39,7 @@ class OfficerDecisionIn(BaseModel):
     expected_source_digest: str = Field(min_length=64, max_length=64)
 
 
-def validate_officer_decision(payload):
+def validate_officer_decision(payload, *, previous_basis=None):
     """Validate the sequential decision state and conditional rationale rules."""
     relevance = str(payload.get("election_relevance") or "").strip().upper()
     violation = str(payload.get("violation_assessment") or "").strip().upper() or None
@@ -56,8 +57,10 @@ def validate_officer_decision(payload):
         raise ValueError("Violation assessment must be empty unless election relevance is RELEVANT")
 
     if relevance == "RELEVANT" and violation == "POTENTIAL_VIOLATION":
-        if correction_basis not in CORRECTION_BASES:
+        if correction_basis not in CORRECTION_BASES and not (correction_basis in LEGACY_CORRECTION_BASES and correction_basis == previous_basis):
             raise ValueError("A valid correction basis is required for Potential Violation")
+        if correction_basis == "OTHER_SPECIFIED" and not additional_information:
+            raise ValueError("Additional information is required to specify the other correction basis")
     elif correction_basis:
         raise ValueError("Correction basis is only applicable to Potential Violation")
     return {
@@ -198,12 +201,12 @@ def save_officer_decision(campaign_id: int, result_id: int, body: OfficerDecisio
     if body.expected_decision_revision != current_revision:
         raise HTTPException(409, "Officer decision changed; refresh before submitting")
 
+    previous = audit_payload(latest) if latest else {}
     try:
-        decision = validate_officer_decision(body.dict())
+        decision = validate_officer_decision(body.dict(), previous_basis=(previous.get('decision') or {}).get('correction_basis'))
     except ValueError as exc:
         raise HTTPException(422, str(exc))
 
-    previous = audit_payload(latest) if latest else {}
     try:
         revision_reason = validate_decision_revision(
             previous.get("decision") if latest else None, decision,

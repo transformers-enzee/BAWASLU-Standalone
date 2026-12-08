@@ -46,6 +46,9 @@ test('50-post assessment pilot preview reads campaign captures without paid prov
   await expect(page.getByRole('region',{name:'Captured posts list',exact:true})).toBeVisible();
   const assessment=page.getByTestId('project-document-assessment');
   await assessment.getByRole('button',{name:'AI Assessment',exact:true}).click();
+  await expect(assessment.getByRole('group',{name:'Prepared software checks',exact:true})).toBeVisible();
+  await expect(assessment.getByRole('group',{name:'Fictional model evaluation',exact:true})).toBeVisible();
+  await expect(assessment.getByRole('group',{name:'Reviewed public document evaluation',exact:true})).toBeVisible();
   await assessment.getByRole('button',{name:'Run Quick QA',exact:true}).click();
   await expect(assessment.getByText('6/6 prepared answers correct',{exact:true})).toBeVisible();
   await assessment.getByRole('button',{name:'Regression QA (free)',exact:true}).click();
@@ -58,6 +61,7 @@ test('50-post assessment pilot preview reads campaign captures without paid prov
   await expect(assessment.getByTestId('approved-notice-review-next-steps')).toContainText('No general post scanning');
   await expect(assessment.getByRole('button',{name:'Run AI Assessment (1 request)',exact:true})).toHaveCount(0);
   await assessment.getByRole('button',{name:'Two-layer model QA',exact:true}).click();
+  await expect(assessment.getByTestId('fictional-evaluation-basis')).toContainText('None establishes real-world accuracy.');
   await assessment.getByRole('button',{name:'Preview two-layer request (free)',exact:true}).click();
   await expect(assessment.getByText('6 fictional cases · 2 planned requests',{exact:true})).toBeVisible();
   await expect(assessment.getByText('Paid fixture execution disabled.',{exact:true})).toBeVisible();

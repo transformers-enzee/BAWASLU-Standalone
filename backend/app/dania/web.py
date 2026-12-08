@@ -412,9 +412,13 @@ def focused_research(question,key,model,base,as_of):
     if not safe_for_public(question) or not key or os.getenv("BAWASLU_ASSISTANT_WEB_SEARCH","true").lower() in ("off","false","no","0"):
         return {"status":"UNAVAILABLE","sources":[],"coverage":[]}
     search_model=(os.getenv("OPENAI_WEB_SEARCH_MODEL") or model).strip()
-    result=discover(question,key,search_model,base,as_of,False)
+    search_question=question+"; find substantive full-text official provisions, implementation guidance, practical procedures or primary research, not catalogue entries or title-only records"
+    result=discover(search_question,key,search_model,base,as_of,False)
     rows=result.get("rows") or []
-    candidates=_select_candidates([("supplementary context",rows)],set(),12)
+    # Prefer direct full-text publications over catalogue detail pages, without
+    # rejecting official metadata records that actually contain substantive text.
+    ranked=sorted(rows,key=lambda row: (0 if re.search(r"\.pdf(?:$|[?#])",str(row.get("url","")),re.I) else 1 if not re.search(r"/(?:detail|details|peraturan)/",str(row.get("url","")),re.I) else 2))
+    candidates=_select_candidates([("supplementary context",ranked)],set(),12)
     pages=_read_batch(candidates)
     readable=[p for p in pages if p.get("read_status")=="READ" and p.get("excerpt")]
     return {"status":"READ_SOURCES_AVAILABLE" if readable else "NO_READABLE_PAGES" if pages else result.get("status","NO_ATTRIBUTABLE_URLS"),

@@ -125,6 +125,7 @@ class NoticeContractTests(unittest.TestCase):
             result=execute_pair(**KW,sender=sender)
             self.assertEqual(result["sender_calls"],4)
             self.assertEqual(result["reference_matches"],{"layer1":3,"layer2":3})
+            self.assertEqual(result["public_service_schedule_comparison"]["status"],"NOT_ASSESSED")
             self.assertEqual(result["reference_phase_comparison"]["layers"]["layer1"]["initial_matches"],3)
             self.assertEqual(result["reference_phase_comparison"]["layers"]["layer2"]["final_matches"],3)
             self.assertEqual(result["reconciled"]["administrative_location"]["status"],"BOTH_ABSTAINED")
@@ -186,6 +187,40 @@ class NoticeContractTests(unittest.TestCase):
         self.assertEqual(institutional_location_reference(agreed("Lokasi tidak dikenal"))["status"],"NO_DRAFT_MATCH")
         self.assertIsNone(institutional_location_reference({"status":"UNRESOLVED","value":"Kabupaten Sleman","quotes":[]})["province"])
         self.assertIsNone(institutional_location_reference({"status":"AGREEMENT_NOT_VERIFIED","value":"Kabupaten Sleman","quotes":["Jawa Barat"]})["province"])
+
+    def test_public_service_schedule_comparison(self):
+        from app.assessment_public_service_schedule_20261208 import CONFIG,PURPOSE,public_service_schedule_comparison
+        from app.assessment_public_notice_eval_20261207 import REPRODUCED_SCOPE
+        source="Layanan informasi publik dijadwalkan pada 14 Februari 2024."
+        approval={**ROW,"source_url":"https://x.com/example/status/123",
+                  "source_digest":digest_text(source),"excerpt":source,
+                  "scope":REPRODUCED_SCOPE,"document_kind":"PUBLIC_ADMINISTRATIVE_PROCEDURE",
+                  "official_document_url":URL}
+        reference={"campaign_id":"1","result_id":"2","source_digest":approval["source_digest"],
+                   "approved_excerpt_digest":digest_text(source),"purpose":PURPOSE,
+                   "reference_url":"https://bawaslu.go.id/example-public-service",
+                   "reference_date":"2024-02-15","reference_quote":"Layanan pada 15 Februari 2024.",
+                   "reviewed_on":"2024-02-01","same_public_service_event_reviewed":True}
+        event={"status":"AGREEMENT_NOT_VERIFIED","value":"2024-02-14","quotes":["14 Februari 2024"]}
+        with patch.dict("os.environ",{CONFIG:json.dumps([reference])}):
+            r=public_service_schedule_comparison(approval,event)
+            self.assertEqual(r["status"],"POSSIBLE_DISCREPANCY")
+            self.assertEqual(r["issue_type"],"PUBLIC_SERVICE_SCHEDULE_DATE_MISMATCH")
+            self.assertFalse(r["legal_violation_assessed"])
+            self.assertFalse(r["publication_allowed"])
+            self.assertEqual(public_service_schedule_comparison(ROW,event)["status"],"NOT_ASSESSED")
+            self.assertEqual(public_service_schedule_comparison(approval,{**event,"quotes":["15 Februari 2024"]})["status"],"UNDETERMINED")
+            self.assertEqual(public_service_schedule_comparison(approval,{**event,"status":"UNRESOLVED"})["status"],"UNDETERMINED")
+        same={**reference,"reference_date":"2024-02-14","reference_quote":"14 Februari 2024"}
+        with patch.dict("os.environ",{CONFIG:json.dumps([same])}):
+            self.assertEqual(public_service_schedule_comparison(approval,event)["status"],"NO_DISCREPANCY")
+        for invalid in ({**reference,"source_digest":"wrong"},{**reference,"approved_excerpt_digest":"wrong"},
+                        {**reference,"reference_url":URL},{**reference,"reference_quote":"15 Februari 2024 atau 16 Februari 2024"},
+                        {**reference,"same_public_service_event_reviewed":False}):
+            with patch.dict("os.environ",{CONFIG:json.dumps([invalid])}):
+                self.assertEqual(public_service_schedule_comparison(approval,event)["status"],"NOT_ASSESSED")
+        with patch.dict("os.environ",{CONFIG:"[]"}):
+            self.assertEqual(public_service_schedule_comparison(approval,event)["status"],"NOT_ASSESSED")
 
     def test_pair_run_guards_and_summary(self):
         from app.assessment_public_notice_pair_run_20261208 import blockers,_summary,action

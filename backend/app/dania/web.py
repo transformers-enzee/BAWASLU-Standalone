@@ -407,6 +407,19 @@ def _coverage_pair(dimensions,observation,pages,key,model,base):
         comparative=pool.submit(evaluate_coverage,[observation],pages,key,model,base)
         return ordinary.result(),comparative.result()[0]
 
+def focused_research(question,key,model,base,as_of):
+    """One focused public search for supplementary evidence, not a full standalone audit."""
+    if not safe_for_public(question) or not key or os.getenv("BAWASLU_ASSISTANT_WEB_SEARCH","true").lower() in ("off","false","no","0"):
+        return {"status":"UNAVAILABLE","sources":[],"coverage":[]}
+    search_model=(os.getenv("OPENAI_WEB_SEARCH_MODEL") or model).strip()
+    result=discover(question,key,search_model,base,as_of,False)
+    rows=result.get("rows") or []
+    candidates=_select_candidates([("supplementary context",rows)],set(),12)
+    pages=_read_batch(candidates)
+    readable=[p for p in pages if p.get("read_status")=="READ" and p.get("excerpt")]
+    return {"status":"READ_SOURCES_AVAILABLE" if readable else "NO_READABLE_PAGES" if pages else result.get("status","NO_ATTRIBUTABLE_URLS"),
+            "sources":pages,"coverage":[]}
+
 def research(question,key,model,base,as_of,recent=None):
     now=datetime.now(timezone.utc).isoformat()
     base_result={"status":"PUBLIC_QUERY_BLOCKED","sources":[],"as_of":now,

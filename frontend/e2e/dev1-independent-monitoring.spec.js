@@ -1,5 +1,13 @@
 import {test,expect} from './fixtures/local-admin.js';
 
+// Candidate Listening is embedded in the V18 "Posts about them" tab.
+// Use the officer navigation path instead of the removed standalone opener.
+async function openCandidateListening(page){
+ await page.getByRole('button',{name:'Posts about them',exact:true}).click();
+ await expect(page.getByRole('region',{name:'Candidate Listening'})).toBeVisible();
+}
+
+
 test('Dev1: independent workspaces and direct or guided Boolean search',async({page})=>{
  await page.goto('/social-listening');
  await expect(page.getByRole('heading',{name:'Social Listening',exact:true})).toBeVisible();
@@ -130,7 +138,7 @@ test('Dev1: multiple approved aliases, saved-only related feed and stale feed is
  await page.goto('/watchlist?person=90101');
  await expect(page.getByRole('heading',{name:'Fixture Candidate'})).toBeVisible();
  await expect(page.getByRole('heading',{name:'Candidate Listening',exact:true})).toHaveCount(0);
- await page.getByRole('button',{name:'Open Candidate Listening',exact:true}).click();
+ await openCandidateListening(page);
  await expect(page.getByRole('heading',{name:'Candidate Listening',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Set up Candidate Listening',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Monitoring Settings',exact:true}).click();
@@ -182,7 +190,7 @@ test('Dev1: Candidate Listening uses explicit shared collection preview within W
   return route.continue()
  });
  await page.goto('/watchlist?person=90102');
- await page.getByRole('button',{name:'Open Candidate Listening',exact:true}).click();
+ await openCandidateListening(page);
  await expect(page.getByRole('button',{name:'Review collection cost',exact:true})).toBeVisible();
  expect(calls.filter(x=>x.action==='campaignDiscoverPreview')).toHaveLength(0);
  await page.getByRole('button',{name:'Review collection cost',exact:true}).click();
@@ -211,7 +219,7 @@ test('Dev1: disabled Candidate Listening preview confirms actual selected platfo
   return route.continue();
  });
  await page.goto('/watchlist?person=90109&dev1_qa=1');
- await page.getByRole('button',{name:'Open Candidate Listening',exact:true}).click();
+ await openCandidateListening(page);
  const panel=page.getByRole('region',{name:'Candidate Listening'});
  await panel.getByRole('button',{name:'Preview candidate listening setup (no collection)'}).click();
  await expect(panel.getByRole('checkbox',{name:'X',exact:true})).toHaveCount(1);
@@ -254,7 +262,7 @@ test('Dev1: enabled Candidate Listening draft uses only the confirmed preview co
   return route.continue();
  });
  await page.goto('/watchlist?person=90110&dev1_qa=1');
- await page.getByRole('button',{name:'Open Candidate Listening',exact:true}).click();
+ await openCandidateListening(page);
  const panel=page.getByRole('region',{name:'Candidate Listening'});
  await panel.getByRole('button',{name:'Set up Candidate Listening',exact:true}).click();
  const create=panel.getByRole('button',{name:'Create reviewed listening plan'});
@@ -288,7 +296,7 @@ test('Dev1: normal Candidate Listening uses automatic defaults and preserves pai
   return route.continue();
  });
  await page.goto('/watchlist?person=90110');
- await page.getByRole('button',{name:'Open Candidate Listening',exact:true}).click();
+ await openCandidateListening(page);
  const panel=page.getByRole('region',{name:'Candidate Listening'});
  await panel.getByRole('button',{name:'Set up Candidate Listening',exact:true}).click();
  await expect(panel.getByRole('checkbox')).toHaveCount(0);
@@ -326,7 +334,7 @@ test('Dev1: mixed assessment readiness permits explicitly partial correlation wi
   return route.continue()
  });
  await page.goto('/watchlist?person=90114&dev1_qa=1');
- await page.getByRole('button',{name:'Open Candidate Listening',exact:true}).click();
+ await openCandidateListening(page);
  await expect(page.getByText('Current assessed source',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Check assessment readiness for this page'}).click();
  await expect(page.getByTestId('candidate-assessment-coverage')).toContainText('1 of 2 visible captures');
@@ -375,7 +383,7 @@ test('Dev1: actual local candidate listening lifecycle through browser and backe
  await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
  const id=new URL(page.url()).searchParams.get('person');
  expect(id).toBeTruthy();
- await page.getByRole('button',{name:'Open Candidate Listening',exact:true}).click();
+ await openCandidateListening(page);
  const panel=page.getByRole('region',{name:'Candidate Listening'});
  await panel.getByRole('button',{name:'Set up Candidate Listening',exact:true}).click();
  // Normal officer flow: fixed default coverage is confirmed by the real backend.

@@ -957,7 +957,59 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    </details>}
    {developerTools&&<AssessmentOperationsPanel key={selected.id} campaignId={selected.id} />}
 
-   <details className="rounded-lg border border-teal-200 bg-teal-50/40 p-3 text-xs" aria-label="Human-verified relevance import">
+   
+   </>}
+   <nav className="v18-project-tabs flex flex-wrap gap-5 mt-3" aria-label="Selected project sections">{[['overview','Overview'],['posts','Collected Posts'],['settings','Project Settings'],...(window.__BAWASLU_DEMO_REPLICA__?[['watchlist','Candidate Tracking']]:[])].map(([id,label])=><button type="button" key={id} className={'v18-project-tab '+(campaignSection===id?'is-active':'')} onClick={()=>setCampaignSection(id)}>{label}</button>)}</nav>
+    {campaignSection==='settings'&&<section className="v18-project-settings space-y-5" aria-label="Project settings" data-testid="project-settings-panel">
+     <header className="flex flex-wrap items-start justify-between gap-3">
+      <div className="v18-section-head"><div><span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#a52a2f]">Project management</span><h3 className="mt-1">Project configuration</h3><p>Manage the project, monitoring settings and collection separately from saved evidence.</p></div></div>
+      <span className="rounded-full border border-[#e7dbd8] bg-[#fcf5f2] px-3 py-1 text-xs font-bold text-[#8e3337]">{displayStatus(selected.status)}</span>
+     </header>
+     <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(280px,1fr)]">
+      <div className="space-y-4">
+       <section aria-label="Project information" className="rounded-xl border border-[#e9e5e2] bg-white p-4 sm:p-5"><h4 className="text-base font-bold text-[#273746]">Project information</h4><dl className="v18-settings-list">
+        <div><dt>Project name</dt><dd>{selected.name}</dd></div>
+        <div><dt>Description</dt><dd>{selected.description||'Not specified'}</dd></div>
+        <div><dt>Search method</dt><dd>{selected.search_mode==='BOOLEAN'?'Boolean Search':'Standard Search'}</dd></div>
+        {selected.candidate_project?.watchlist_id&&<div><dt>Candidate</dt><dd><Link to={'/watchlist?person='+encodeURIComponent(selected.candidate_project.watchlist_id)} className="font-bold text-[#a52a2f] underline">Open Watchlist profile</Link></dd></div>}
+       </dl></section>
+       <section aria-label="Project search configuration" className="rounded-xl border border-[#e9e5e2] bg-white p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-2"><div><h4 className="text-base font-bold text-[#273746]">Search configuration</h4><p className="mt-1 text-xs text-[#697580]">Approved query and terms for future collection.</p></div><button type="button" onClick={()=>editCampaign(selected)} className="text-sm font-bold text-[#a52a2f] hover:underline">Edit search terms →</button></div>
+        <dl className="v18-settings-list">
+         {selected.search_mode==='BOOLEAN'?<div><dt>Boolean expression</dt><dd className="whitespace-pre-wrap">{selected.boolean_query||'Not specified'}</dd></div>:<>
+          <div><dt>Main keywords</dt><dd>{(selected.primary_keywords||[]).join(', ')||'None'}</dd></div>
+          <div><dt>Subkeywords</dt><dd>{(selected.secondary_keywords||[]).join(', ')||'None'}</dd></div>
+          <div><dt>Excluded terms</dt><dd>{(selected.excluded_keywords||[]).join(', ')||'None'}</dd></div>
+         </>}
+        </dl>
+       </section>
+      </div>
+      <div className="space-y-4">
+       <section aria-label="Project monitoring settings" className="rounded-xl border border-[#e9e5e2] bg-white p-4 sm:p-5">
+        <h4 className="text-base font-bold text-[#273746]">Monitoring & collection</h4><p className="mt-1 text-xs text-[#697580]">Operating mode and the existing safe collection controls.</p>
+        <dl className="v18-settings-list">
+         <div><dt>Monitoring status</dt><dd>{displayStatus(selected.status)}</dd></div>
+         <div><dt>Platforms</dt><dd>Automatic supported sources</dd></div>
+         <div><dt>Collection mode</dt><dd>Manual · cost confirmation required</dd></div>
+         <div><dt>Start date</dt><dd>{selected.date_from||'Not specified'}</dd></div>
+         <div><dt>End date</dt><dd>{selected.date_to||'Not specified'}</dd></div>
+        </dl>
+        <p className="rounded-lg border border-[#dce8ee] bg-[#f3f8fb] p-3 text-xs leading-relaxed text-[#466073]">No collection starts when you view settings or edit a project. New collections require a separate operator action and cost review.</p>
+       </section>
+       <section aria-label="Project AI assessment settings" className="rounded-xl border border-[#e9e5e2] bg-white p-4 sm:p-5">
+        <h4 className="text-base font-bold text-[#273746]">AI assessment</h4><p className="mt-2 text-sm font-semibold text-[#33475b]">Operator-initiated during development</p>
+        <p className="mt-2 text-xs leading-relaxed text-[#697580]">Assessment actions are separate from collection and project edits. This settings page does not run AI requests; saved assessments are preserved.</p>
+       </section>
+      </div>
+     </div>
+     <div className="rounded-xl border border-[#e9e5e2] bg-[#fbfaf9] p-4 sm:p-5">
+      <h4 className="mb-3 text-sm font-bold text-[#273746]">Project actions</h4>
+      <div className="v18-settings-actions"><button type="button" className="intel-button" onClick={()=>editCampaign(selected)}>Edit project</button>
+       {selected.status==='PAUSED'?<button type="button" className="intel-ghost" disabled={saving} onClick={()=>resumeProject(selected)}>Resume monitoring</button>:<button type="button" className="intel-ghost" disabled={saving} onClick={()=>pause(selected)}>Pause monitoring</button>}
+      </div>
+      <p className="v18-subtle">Editing never starts a collection or AI assessment. Existing captured evidence remains unchanged.</p>
+     </div>
+     <details className="rounded-lg border border-teal-200 bg-teal-50/40 p-3 text-xs" aria-label="Human-verified relevance import">
     <summary className="cursor-pointer font-semibold text-teal-900">Admin · Import human-reviewed source posts (Social Listening → Inbox)</summary>
     <p className="mt-2 text-slate-600">All spreadsheet records enter the selected project's Captured Posts. Only rows marked Relevant appear in Intelligence Inbox. Human labels are preserved, no AI or crawl credits are spent, and repeat imports do not duplicate sample IDs.</p>
     <input type="file" accept=".xlsx" aria-label="Human-verified Excel workbook" className="mt-3 block" onChange={e=>{setHumanVerifiedFile(e.target.files?.[0]||null);setHumanVerifiedPreview(null);setHumanVerifiedResult(null);setHumanVerifiedError('')}}/>
@@ -969,20 +1021,6 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     {humanVerifiedResult&&<p className="mt-2 font-semibold text-teal-900" role="status">Imported: {humanVerifiedResult.inserted} new sources, {humanVerifiedResult.already_present} already present; {humanVerifiedResult.saved_human_assessments} human assessments saved. {humanVerifiedResult.relevant} Relevant / {humanVerifiedResult.irrelevant} Irrelevant.</p>}
     {humanVerifiedError&&<p role="alert" className="mt-2 text-red-700">{humanVerifiedError}</p>}
    </details>
-   </>}
-   <nav className="v18-project-tabs flex flex-wrap gap-5 mt-3" aria-label="Selected project sections">{[['overview','Overview'],['posts','Collected Posts'],['settings','Project Settings'],...(window.__BAWASLU_DEMO_REPLICA__?[['watchlist','Candidate Tracking']]:[])].map(([id,label])=><button type="button" key={id} className={'v18-project-tab '+(campaignSection===id?'is-active':'')} onClick={()=>setCampaignSection(id)}>{label}</button>)}</nav>
-    {campaignSection==='settings'&&<section className="v18-project-settings" aria-label="Project settings" data-testid="project-settings-panel">
-     <div className="v18-section-head"><div><h3>Project configuration</h3><p>Manage search and collection settings separately from saved evidence.</p></div></div>
-     <dl className="v18-settings-list">
-      {[['Project name',selected.name],['Description',selected.description||'Not specified'],['Search method',selected.search_mode==='BOOLEAN'?'Boolean Search':'Standard Search'],['Monitoring status',displayStatus(selected.status)],['Platforms','Automatic supported sources'],['Collection mode','Manual — requires cost confirmation'],['Start date',selected.date_from||'Not specified'],['End date',selected.date_to||'Not specified']].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-      <div><dt>{selected.search_mode==='BOOLEAN'?'Boolean expression':'Main keywords'}</dt><dd>{selected.search_mode==='BOOLEAN'?(selected.boolean_query||'Not specified'):(selected.primary_keywords||[]).join(', ')||'None'}</dd></div>
-      {selected.search_mode!=='BOOLEAN'&&<><div><dt>Subkeywords</dt><dd>{(selected.secondary_keywords||[]).join(', ')||'None'}</dd></div><div><dt>Excluded keywords</dt><dd>{(selected.excluded_keywords||[]).join(', ')||'None'}</dd></div></>}
-     </dl>
-     <div className="v18-settings-actions"><button type="button" className="intel-button" onClick={()=>editCampaign(selected)}>Edit project</button>
-      {selected.status==='PAUSED'?<button type="button" className="intel-ghost" disabled={saving} onClick={()=>resumeProject(selected)}>Resume monitoring</button>:
-      <button type="button" className="intel-ghost" disabled={saving} onClick={()=>pause(selected)}>Pause monitoring</button>}
-     </div>
-     <p className="v18-subtle">Editing the project does not start a collection or request an AI assessment. Previously captured evidence is preserved.</p>
     </section>}
     {campaignSection==='posts'&&<CapturedPostList key={selected.id} campaignId={selected.id} initialSearchMode={selected.search_mode==='BOOLEAN'?'boolean':'standard'} showModeTabs={true} refreshKey={authorRefreshKey}
       onSentimentCorrected={()=>refreshSentimentViews().catch(e=>

@@ -484,3 +484,31 @@ test('unified conversation filters, filenames and document chat reopening across
  await page.getByTestId('dania-saved-navigation').click();
  await expect(page.getByRole('button',{name:'Open saved chat Restricted conversation'})).toBeDisabled();
 });
+
+test('inline document and public enumerations render as actual numbered lists',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON();
+  return route.fulfill({json:{conversation_id:body.conversationId,turn_id:'8'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{status:'COMPLETE',findings:[{group:'DOCUMENTS',text:'Prevention activities: 1) data consolidation; 2) coordination and supervision; 3) public outreach; 4) *community forums*.',evidence:[{id:'D1'}]}],sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 1'}],limitations:[]}}});
+ });
+ await page.goto(fixture+'?knowledge=1');
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('List activities in policy.pdf');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const main=page.getByTestId('dania-private-answer');
+ await expect(main.locator('ol > li')).toHaveCount(4);
+ await expect(main.locator('ol > li').nth(3)).toContainText('community forums.');
+ await expect(main.getByRole('link',{name:'[D1]',exact:true})).toBeVisible();
+});
+test('public answer supports standalone Unicode bullets and simple tables without outer pipes',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const data=answer(route.request().postDataJSON());
+  data.answer.body='Recommended actions:\n• Verify evidence\n• Record findings\n\nRisk | Action\n--- | ---\nHigh | Review promptly\nLow | Routine monitoring';
+  return route.fulfill({json:data});
+ });
+ await page.goto(fixture);await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain actions');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const main=page.getByTestId('dania-answer');
+ await expect(main.locator('ul > li')).toHaveCount(2);
+ await expect(main.getByRole('columnheader',{name:'Risk'})).toBeVisible();
+});

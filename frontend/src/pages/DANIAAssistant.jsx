@@ -31,8 +31,8 @@ function daniaPipeTables(){
  const parser=this;
  const cells=line=>{
   const value=line.trim();
-  if(!value.startsWith('|')||!value.endsWith('|')||value.includes('\\|')||value.includes('\x60'))return null;
-  return value.slice(1,-1).split('|').map(x=>x.trim());
+  if(!value.includes('|')||value.includes('\\|')||value.includes('\x60'))return null;
+  return value.replace(/^\|/,'').replace(/\|$/,'').split('|').map(x=>x.trim());
  };
  const element=(tag,children,props={})=>({type:'daniaTableElement',data:{hName:tag,hProperties:props},children});
  return (tree,file)=>{
@@ -43,7 +43,32 @@ function daniaPipeTables(){
     if(node.type!=='paragraph'){visit(node);return node}
     const start=node.position?.start?.offset,end=node.position?.end?.offset;
     if(!Number.isInteger(start)||!Number.isInteger(end))return node;
-    const lines=source.slice(start,end).split(/\r?\n/);
+    const raw=source.slice(start,end);
+    const lines=raw.split(/\r?\n/);
+    // Repair only clearly enumerated root paragraphs, without changing the
+    // stored answer, citation ownership or legal numbering. Never touch code.
+    if(parent===tree&&lines.length===1&&!raw.includes('\x60')){
+     const markers=[...raw.matchAll(/(?:^|:\s+|;\s+)([1-9]\d?)[.)]\s+(?=\S)/g)];
+     if(markers.length>=2&&markers.length<=40&&markers.every((m,i)=>Number(m[1])===Number(markers[0][1])+i)){
+      const first=markers[0];
+      const intro=raw.slice(0,first.index+(first[0].startsWith(':')?1:0)).trim();
+      if(!first.index||first[0].startsWith(':')){
+       const items=markers.map((m,i)=>raw.slice(m.index+m[0].length,markers[i+1]?.index??raw.length).trim());
+       if(items.every(x=>x.length>0)){
+        const parsed=parser.parse((intro?intro+'\n\n':'')+items.map((x,i)=>(Number(first[1])+i)+'. '+x).join('\n')).children;
+        const list=parsed[parsed.length-1];
+        if(list?.type==='list'&&list.ordered&&list.children.length===items.length)return parsed;
+       }
+      }
+     }
+    }
+    if(parent===tree&&lines.length>=2&&lines.length<=42){
+     const first=lines.findIndex(line=>/^[•●▪]\s+\S/.test(line));
+     if(first>=0&&first<=1&&lines.slice(first).length>=2&&lines.slice(first).every(line=>/^[•●▪]\s+\S/.test(line))){
+      const parsed=parser.parse((first?lines[0]+'\n\n':'')+lines.slice(first).map(line=>line.replace(/^[•●▪]\s+/,'- ')).join('\n')).children;
+      if(parsed[parsed.length-1]?.type==='list')return parsed;
+     }
+    }
     // CommonMark requires a blank line before an ordered list starting at
     // a number other than 1. Repair only a root paragraph consisting of
     // one introduction line followed by a consecutive, single-line list.

@@ -57,6 +57,15 @@ test('reviewer uses existing session, preview and approval',async({page})=>{
  });
  await page.goto('/e2e/dania-reviewer-fixture.html');
  await expect(page.getByRole('heading',{name:'Document Management'})).toBeVisible();
+ const reviewCard=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Synthetic review PDF',exact:true})});
+ await expect(reviewCard).toBeVisible();
+ await expect(reviewCard.getByText('Document files',{exact:true})).toBeVisible();
+ await expect(reviewCard.getByText('Review decision',{exact:true})).toBeVisible();
+ await expect(reviewCard.getByText('Access and audit',{exact:true})).toBeVisible();
+ await reviewCard.getByText('Document details',{exact:true}).click();
+ await expect(reviewCard.getByText('doc-1',{exact:true})).toBeVisible();
+ await reviewCard.getByText('Document details',{exact:true}).click();
+ expect(await reviewCard.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
  await expect(page.getByLabel('Password')).toHaveCount(0);
  await page.getByRole('button',{name:'View document'}).click();
  await expect(page.getByText('Synthetic QA marker 37 hours')).toBeVisible();

@@ -95,3 +95,16 @@
 .dania-evidence-links{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px;font-size:12px;line-height:1.45}
 .dania-evidence-links .dania-citation{padding:2px 6px;background:#f8f0f2;border-radius:4px}
 @media(max-width:600px){.dania-rich-answer{font-size:14px}.dania-answer-table{font-size:13px}.dania-answer-table th,.dania-answer-table td{padding:8px 9px}}
+
+/* Reading rhythm for both web and institutional answers. */
+.dania-rich-answer p{margin-bottom:1em}
+.dania-rich-answer ol,.dania-rich-answer ul{padding-inline-start:1.8em;margin:.8em 0 1em}
+.dania-rich-answer li{margin:.48em 0;padding-inline-start:.3em}
+.dania-rich-answer li::marker{font-variant-numeric:tabular-nums}
+.dania-rich-answer li>ol,.dania-rich-answer li>ul{margin:.35em 0 .55em}
+.dania-answer-table th,.dania-answer-table td{border-inline-end:1px solid #eae4e6}
+.dania-answer-table tr>:last-child{border-inline-end:0}
+.dania-answer-table th{font-size:.95em}
+.dania-workspace .dania-response{padding:clamp(14px,2vw,22px)}
+.dania-evidence-finding{margin:.9rem 0 1.1rem}
+.dania-workspace .dania-response details summary{cursor:pointer}

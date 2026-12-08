@@ -439,14 +439,15 @@ def private_followups(question,result,call,credentials):
         if len(accepted)==4:break
     return accepted
 
-WWW_ONLY_REQUEST=re.compile(r"\b(?:(?:use|search|research|answer (?:using|from))\s+(?:the\s+)?(?:www|worldwide(?: web| search)?|public web|web|internet|public sources)\s+only|(?:www|worldwide(?: web| search)?|public web|web|internet|public sources)\s+only|(?:only|exclusively|solely)\s+(?:use\s+|search\s+|from\s+)?(?:the\s+)?(?:www|worldwide(?: web| search)?|public web|web|internet|public sources)|hanya\s+(?:gunakan\s+)?(?:www|web|internet|sumber publik)|tanpa\s+(?:pdf|dokumen))\b",re.I)
-PDF_ONLY_REQUEST=re.compile(r"\b(?:only\s+(?:use\s+|from\s+)?(?:the\s+)?(?:pdf|document)|(?:pdf|document)\s+only|(?:using|use)\s+only\s+(?:the\s+)?(?:pdf|document)|hanya\s+(?:gunakan\s+)?(?:pdf|dokumen))\b",re.I)
+WWW_ONLY_REQUEST=re.compile(r"\b(?:(?:www|web|worldwide(?: web| search)?)-only|(?:use|search|research|answer (?:using|from))\s+(?:the\s+)?(?:www|worldwide(?: web| search)?|public web|web|internet|public sources)\s+only|(?:www|worldwide(?: web| search)?|public web|web|internet|public sources)\s+only|(?:only|exclusively|solely)\s+(?:use\s+|search\s+|from\s+)?(?:the\s+)?(?:www|worldwide(?: web| search)?|public web|web|internet|public sources)|hanya\s+(?:gunakan\s+)?(?:www|web|internet|sumber publik)|tanpa\s+(?:pdf|dokumen))\b",re.I)
+PDF_ONLY_REQUEST=re.compile(r"\b(?:(?:pdf|document)-only|only\s+(?:use\s+|from\s+)?(?:the\s+)?(?:pdf|document)|(?:pdf|document)\s+only|(?:using|use)\s+only\s+(?:the\s+)?(?:pdf|document)|hanya\s+(?:gunakan\s+)?(?:pdf|dokumen))\b",re.I)
 
 def explicit_public_override(question,prior=None):
     """Return a public-safe query for an explicit web-only private-context switch."""
     if not WWW_ONLY_REQUEST.search(question):return None
     if PDF_ONLY_REQUEST.search(question):raise HTTPException(422,"Choose either PDF-only or WWW-only research.")
-    if explicit_reference(question) or (prior and (related_followup(question) or SEMANTIC_BACKWARD.search(question) or SEMANTIC_CONTRAST.search(question))):
+    task_without_preference=WWW_ONLY_REQUEST.sub("",question).strip(" .,!;:-")
+    if explicit_reference(question) or (prior and (related_followup(task_without_preference) or SEMANTIC_BACKWARD.search(task_without_preference) or SEMANTIC_CONTRAST.search(task_without_preference) or not task_without_preference)):
         # Use only fixed catalogue queries. Never copy a private filename, title,
         # prior question or document text into a public request.
         task=WWW_ONLY_REQUEST.sub("",REFERENCE.sub(" ",question))
@@ -568,7 +569,7 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
     request={"question":reasoning_question,"source_mode":"DOCUMENTS_ONLY","version_ids":ids,"explicit_document_request":True}
     if sections:
         request.update(source_mode="WEB_DOCUMENTS",public_query=sections["WEB"],public_query_confirmed=True)
-    automatic=pdf_public_query(q,eligible,prior=prior) if not personal_draft and not sections and cfg["source_mode"]=="WEB_ONLY" else None
+    automatic=pdf_public_query(q,eligible,prior=prior) if not personal_draft and not sections and not PDF_ONLY_REQUEST.search(q) and cfg["source_mode"]=="WEB_ONLY" else None
     if personal_draft:
         args=dict(args,owner_draft_chat=True)
     result=orchestrator.answer(db,user,grant,request,args,api.ensure_schema,mixed_sections=sections,automatic_query=public_research_request(automatic,q) if automatic else None,
@@ -582,7 +583,7 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
     db.commit()
     turn_id=secrets.token_hex(16)
     if any(orchestrator.has_document_evidence(f) for f in result["findings"]) or result.get("document_gap") or (prior and result.get("status") in ("EVIDENCE_ONLY","NO_EVIDENCE")):
-        block_web=personal_draft or auto_web_blocked(q) or bool(prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior["question"])))
+        block_web=personal_draft or bool(PDF_ONLY_REQUEST.search(q)) or auto_web_blocked(q) or bool(prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior["question"])))
         topic=automatic or (automatic_public_query(sections["WEB"],[]) if sections else None) or (prior.get("web_topic") if prior else None)
         state.remember_private(user,conversation_id,grant,turn_id,ids[0],q,result["findings"],web_enrichment_blocked=block_web,web_topic=topic if topic in PUBLIC_TOPICS and not block_web else None,prior=prior)
         result["context_available"]=bool(conversation_id)

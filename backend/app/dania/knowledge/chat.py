@@ -164,6 +164,9 @@ AUTO_EXPLAIN=re.compile(r"\b(?:explain|describe|elaborate|understand|what (?:is|
 AUTO_OPTOUT=re.compile(r"\b(?:only|solely|exclusively|without (?:the )?(?:web|internet|external)|no (?:web|internet|external)|do not (?:search|browse|use)|don't (?:search|browse|use)|hanya|tanpa|jangan)\b",re.I)
 AUTO_SENSITIVE=re.compile(r"\b(?:confidential|restricted|private|internal|rahasia|terbatas|personal|personnel|payroll|password|case number|nama pelapor|identitas|investigation|investigasi)\b",re.I)
 AUTO_TOPICS=(
+    (r"\b(?:election logistics|electoral logistics|ballot distribution|polling materials|logistik pemilihan|logistik pemilu|distribusi surat suara)\b",
+     "Public election logistics oversight ballot materials distribution inventory and polling readiness best practices",
+     "Praktik umum pengawasan logistik pemilihan distribusi surat suara dan kesiapan pemungutan suara"),
     (r"\b(?:vot(?:ing|e) and (?:vote )?counting|vote counting|polling and counting|polling station(?:s)?|pemungutan (?:dan penghitungan|suara)|penghitungan suara|kerawanan (?:pemungutan|pemilu)|election supervisors?)\b",
      "General nonpartisan voting and vote counting safeguards and election observation practices",
      "Prinsip umum pengawasan imparsial serta pencegahan kerawanan pemungutan dan penghitungan suara"),
@@ -285,14 +288,17 @@ DETAIL_CUE=re.compile(r"\b(?:more detail|further|elaborate|expand on|examples?|i
 # question continues the active, permission-scoped document conversation.
 SHORT_CONTEXT=re.compile(r"^(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:why(?: is that| does it matter)?|how so|what next|what (?:actions?|steps?|measures?|precautions?) should be taken|what should (?:we|i|officers?|election supervisors?) do|how can (?:we|i|officers?|election supervisors?) (?:prevent|address|mitigate|reduce|handle) (?:this|that|these|those|it|them)(?:\s+(?:risks?|vulnerabilit(?:y|ies)|issues?|problems?|violations?))?|mengapa|kenapa|apa yang harus dilakukan|apa langkah selanjutnya|bagaimana cara mencegah(?:nya)?)[?.!\s]*$",re.I)
 DEICTIC_DOCUMENT=re.compile(r"\b(?:based on|according to|from|in|using|refer(?:ring)? to|berdasarkan|menurut|dalam)\s+(?:the |this |same |previous |that )?(?:pdf|document|file|dokumen|berkas)(?![\w.-])(?:\s*[,?:.]|\s*$|\s+(?:what|how|why|explain|describe|apa|bagaimana|jelaskan)\b)",re.I)
+OFFICER_FOLLOWUP=re.compile(r"^(?:as (?:an? |the )?(?:bawaslu )?officer,?\s+)?what should (?:i|we|officers?) do(?: then| next| now| about (?:this|that))?[?.!\s]*$",re.I)
 def related_followup(q):
-    return bool(FOLLOWUP_REFERENCE.fullmatch(q) or MORE_REFERENCE.fullmatch(q) or PRACTICAL_FOLLOWUP.fullmatch(q) or SHORT_CONTEXT.fullmatch(q) or DEICTIC_DOCUMENT.search(q))
+    return bool(OFFICER_FOLLOWUP.fullmatch(q) or FOLLOWUP_REFERENCE.fullmatch(q) or MORE_REFERENCE.fullmatch(q) or PRACTICAL_FOLLOWUP.fullmatch(q) or SHORT_CONTEXT.fullmatch(q) or DEICTIC_DOCUMENT.search(q))
 
 # Keep only a server-owned public topic string across private turns, not a
 # previous question, filename, document content or model-generated query.
 PUBLIC_TOPICS=frozenset(topic for _,english,indonesia in AUTO_TOPICS for topic in (english,indonesia))
-VOTING_TOPIC_EN=AUTO_TOPICS[0][1]
-VOTING_TOPIC_ID=AUTO_TOPICS[0][2]
+VOTING_TOPIC_EN=AUTO_TOPICS[1][1]
+VOTING_TOPIC_ID=AUTO_TOPICS[1][2]
+GENERAL_OFFICER_TOPIC="Public nonpartisan election administration oversight logistics readiness monitoring checklists and incident documentation best practices"
+PUBLIC_TOPICS=PUBLIC_TOPICS | {GENERAL_OFFICER_TOPIC}
 PUBLIC_ACTION=re.compile(r"\b(?:prevent|mitigate|reduce|actions?|steps?|measures?|recommendations?|precautions?|safeguards?|mencegah|pencegahan|tindakan|langkah|rekomendasi)\b",re.I)
 PUBLIC_EXAMPLE=re.compile(r"\b(?:examples?|contoh)\b",re.I)
 def public_research_request(topic,q):
@@ -315,7 +321,10 @@ def pdf_public_query(q,rows,prior=None):
     current=automatic_public_query(q,rows,prior=prior)
     if current:return current
     if not any(str(r.get("filename","")).lower().endswith(".pdf") for r in rows):return None
-    if auto_web_blocked(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q) or explicit_reference(q) or SEMANTIC_PUBLIC.search(q):return None
+    if auto_web_blocked(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q) or SEMANTIC_PUBLIC.search(q):return None
+    # Broad officer guidance uses a fixed public query, never private text.
+    if not prior and explicit_reference(q) and re.search(r"\b(?:officers?|daily work|practical application|apply (?:it|them)|petugas|pengawas|penerapan)\b",q,re.I):return GENERAL_OFFICER_TOPIC
+    if explicit_reference(q):return None
     if not prior or prior.get("web_enrichment_blocked") or auto_web_blocked(prior.get("question","")):return None
     topic=prior.get("web_topic")
     if topic not in PUBLIC_TOPICS:return None
@@ -520,7 +529,7 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
     for row in eligible:governance.audit(db,row["document_id"],row["version_id"],user.id,"AI_RETRIEVAL_COMPLETED",("OWNER_PRIVATE_DRAFT: " if personal_draft else "")+result["status"])
     db.commit()
     turn_id=secrets.token_hex(16)
-    if any(f["group"]=="DOCUMENTS" for f in result["findings"]) or result.get("document_gap"):
+    if any(f["group"]=="DOCUMENTS" for f in result["findings"]) or result.get("document_gap") or (prior and result.get("status") in ("EVIDENCE_ONLY","NO_EVIDENCE")):
         block_web=personal_draft or auto_web_blocked(q) or bool(prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior["question"])))
         topic=automatic or (automatic_public_query(sections["WEB"],[]) if sections else None)
         state.remember_private(user,conversation_id,grant,turn_id,ids[0],q,result["findings"],web_enrichment_blocked=block_web,web_topic=topic if topic in PUBLIC_TOPICS and not block_web else None,prior=prior)

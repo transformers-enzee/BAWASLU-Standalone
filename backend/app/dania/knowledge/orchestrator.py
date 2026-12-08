@@ -699,7 +699,20 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
     # Broad overview questions need a second look even when the first model
     # returns a verified empty result. Specific absent facts remain fail-closed.
     broad_document=bool(automatic_query and explicit_doc_only and re.search(r"\b(?:main things|key points|key takeaways|overview|summari[sz]e|daily work|pokok|ringkas|gambaran umum)\b",q.split("\nPrevious discussion",1)[0],re.I))
-    validated,failure,repaired=synthesize(packet,bounded,call,creds,max_attempts=1 if public_only or explicit_doc_only else 2)
+    prefetched_public=None
+    if broad_document:
+        # The public task receives ONLY the fixed, approved topic and public
+        # credentials. Document authorization has already been checked.
+        release(envelope)
+        public_creds=_credentials(public_only=True)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            retrieval=pool.submit(public_evidence,automatic_query,*public_creds,governance.today().isoformat())
+            validated,failure,repaired=synthesize(packet,bounded,call,creds,max_attempts=1)
+            try:prefetched_public=retrieval.result()
+            except (httpx.HTTPError,ValueError,TypeError,KeyError,HTTPException):
+                prefetched_public={"sources":[],"status":"UNAVAILABLE","warnings":[]}
+    else:
+        validated,failure,repaired=synthesize(packet,bounded,call,creds,max_attempts=1 if public_only or explicit_doc_only else 2)
     recovered=False;coverage_complete=True
     if validated is None and public_only:
         validated,coverage_complete=public_passage_recovery(packet,bounded,call,creds)
@@ -723,7 +736,7 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
     if document_gap and not (automatic_query and explicit_doc_only):
         return release(dict(envelope,status="NO_EVIDENCE",limitations=warnings+["The requested information was not found in the retrieved document evidence. No unsupported answer was substituted."]+validated["limitations"]))
     if document_gap:
-        warnings.append("The retrieved PDF evidence did not yield a verified answer. Worldwide findings below are general guidance, not statements from this document.")
+        warnings.append(("The retrieved PDF evidence did not yield a verified answer." if broad_document else "The requested information was not found in the retrieved PDF evidence.")+" Worldwide findings below are general guidance, not statements from this document.")
     if repaired:warnings.append("Answer revised once and passed independent support verification.")
     if recovered:
         warnings.append(("Document" if explicit_doc_only else "Public")+" findings recovered using server-assigned evidence passages and independent finding-level verification.")
@@ -740,7 +753,7 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
         web_rows=[];accepted=None;covered=False
         try:
             research_started=perf_counter()
-            try:extra=public_evidence(automatic_query,*public_creds,governance.today().isoformat())
+            try:extra=prefetched_public if prefetched_public is not None else public_evidence(automatic_query,*public_creds,governance.today().isoformat())
             finally:LOG.info("DANIA supplementary web retrieval duration_ms=%.0f",(perf_counter()-research_started)*1000)
             web_status=extra["status"]
             extra_warnings.extend(extra["warnings"])

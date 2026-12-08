@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import {Link} from 'react-router-dom';
 import {registry} from '@/components/intel/useIntel';
 import {downloadReferenceCsv} from '@/lib/referenceReviewCsv.mjs';
+import {downloadGeographicReferenceXlsx} from '@/lib/geographicReferenceXlsx.mjs';
 const panel='intel-card p-4 sm:p-5 space-y-3';
 const caption='text-sm text-slate-600';
 const readable=s=>({'DRAFT_NOT_APPROVED':'Draft — approval pending','POLICY_VERSION_REVIEW_REQUIRED':'Policy version review required','DRAFT_HISTORICAL_REFERENCE':'Historical draft reference','SOURCE_METADATA_CHECKED_APPLICABILITY_PENDING':'Source metadata checked — applicability pending','APPLICABILITY_PENDING':'Applicability pending','REVIEW_PENDING':'Review pending','METADATA_REVIEW_ONLY':'Documentation metadata reviewed — policy provisions not approved'}[s]||String(s||'').replaceAll('_',' ').toLowerCase());
@@ -31,15 +32,17 @@ export default function Dev1ReferenceReview(){
  const auditById=new Map((audit?.documents||[]).map(r=>[r.id,r]));
  const exportRows=section==='R02'?(selected?.directory?.provinces||selected?.directory?.regencies_cities||[]):
    section==='R04'?(selected?.records||[]):section==='R06'?[...(selected?.records||[]),...(selected?.stages||[])]:[];
- function exportCurrent(){
-   downloadReferenceCsv(exportRows.map(r=>({review_version:selected.version,review_status:r.status||'DRAFT_NOT_APPROVED',
+ function exportCurrent(format='csv'){
+   const rows=exportRows.map(r=>({review_version:selected.version,review_status:r.status||'DRAFT_NOT_APPROVED',
      id:r.id||r.code,name_id:r.name_id||r.name||r.label,name_en:r.name_en||'',province_code:r.province_code||'',
      source_url:r.source_url||r.url||'',start_date:r.start_date,end_date:r.end_date,source_document:r.source_document,
      review_digest:selected.digest,source_digest:section==='R02'?selected.directory?.source_digest:'',
      record_digest:auditById.get(r.id)?.record_digest||'',metadata_origin:auditById.get(r.id)?.origin||'',
      recorded_review_date:auditById.get(r.id)?.reviewed_on||'',promulgated_on:auditById.get(r.id)?.promulgated_on||'',
      document_effective_date:auditById.get(r.id)?.document_effective_date||'',
-     metadata_gaps:(auditById.get(r.id)?.missing_or_invalid||[]).join('; ')})),section);
+     metadata_gaps:(auditById.get(r.id)?.missing_or_invalid||[]).join('; ')}));
+   if(format==='xlsx'&&section==='R02')downloadGeographicReferenceXlsx(rows);
+   else downloadReferenceCsv(rows,section);
  }
  const list=(selected?.records||[]).filter(r=>[r.id,r.name_id,r.name_en,r.label].join(' ').toLowerCase().includes(search.toLowerCase()));
  return <main data-testid="dev1-reference-review" data-i18n-exempt="true" className="max-w-6xl mx-auto space-y-5 pb-8">
@@ -51,7 +54,7 @@ export default function Dev1ReferenceReview(){
  {[{id:'overview',name_en:'Overview'},{id:'relevance',name_en:'Relevance criteria'},...(overview?.sections||[])].map(r=><button key={r.id} type="button" aria-pressed={section===r.id} className={'rounded-lg border px-3 py-2 text-sm '+(section===r.id?'border-[#851b29] bg-red-50':'bg-white')} onClick={()=>choose(r.id)}>{r.name_en}</button>)}</nav>
  {loading&&<p role="status">Loading references…</p>}{error&&<p role="alert">{error}</p>}
  {selected&&<section className={panel}>
- {['R02','R04','R06'].includes(section)&&exportRows.length>0&&<div className="rounded border p-3 space-y-1"><button type="button" className="intel-ghost" onClick={exportCurrent}>Download draft reference CSV</button><p className={caption}>Current directory or reference section only. Draft metadata, not approved legal guidance. Includes a reviewer comment column. Share only with authorized reviewers.</p></div>}
+ {['R02','R04','R06'].includes(section)&&exportRows.length>0&&<div className="rounded border p-3 space-y-1"><button type="button" className="intel-ghost" onClick={()=>exportCurrent()}>Download draft reference CSV</button>{section==='R02'&&<><button type="button" className="intel-ghost ml-2" onClick={()=>exportCurrent('xlsx')}>Download draft reference Excel</button><p className={caption}>Use Excel (.xlsx) to preserve codes such as 11.10 as text. CSV retains the raw codes but spreadsheet applications may automatically convert them.</p></>}<p className={caption}>Current directory or reference section only. Draft metadata, not approved legal guidance. Includes a reviewer comment column. Share only with authorized reviewers.</p></div>}
  {section==='overview'&&<div className="grid grid-cols-2 sm:grid-cols-4 gap-3">{Object.entries(selected.counts||{}).map(([k,v])=><div key={k} className="rounded-lg border p-3"><p className="text-xs text-slate-600">{k.replaceAll('_',' ')}</p><p className="text-xl font-semibold">{v}</p></div>)}</div>}
  {section==='R04'&&audit&&<details className="rounded border p-3 space-y-2" data-testid="reference-metadata-audit"><summary className="cursor-pointer font-medium">Bibliographic metadata audit / Audit metadata bibliografi</summary><p>{audit.document_count} draft documents · {audit.documents_with_metadata_gaps} with metadata gaps</p><p className={caption}>Local metadata checks only. No external sources checked by this audit. Legal applicability and approval remain pending.</p><dl className="grid gap-1 text-xs">{Object.entries(audit.checks_present).map(([k,v])=><div key={k} className="flex justify-between"><dt>{k.replaceAll('_',' ')}</dt><dd>{v}/{audit.document_count}</dd></div>)}</dl><p className="text-xs break-all">Review digest: {audit.review_digest}</p>{audit.documents.map(r=><div key={r.id} className="border-t pt-2 text-xs"><strong>{r.id} · {r.origin}</strong><p>{r.source_host||'Source format review required'} · Review date: {r.reviewed_on||'Not recorded'}</p><p>Metadata gaps: {r.missing_or_invalid.join(', ')||'None in checked fields'}</p><p className="break-all">Record digest: {r.record_digest}</p></div>)}</details>}
  {section==='R01'&&<><h2 className="font-semibold">Candidate reference coverage / Cakupan referensi calon</h2><p>{selected.note_en}</p><p className={caption}>{selected.note_id}</p><p className="font-semibold">{selected.readiness?.draft_records??0} populated draft records</p><h3 className="font-semibold">Source review requirements / Persyaratan tinjauan sumber</h3>{selected.readiness?.reference_requirements.map(r=><div key={r.name_en} className="border rounded-lg p-3"><p>{r.name_id}</p><p className={caption}>{r.name_en} · {readable(r.status)}</p></div>)}</>}

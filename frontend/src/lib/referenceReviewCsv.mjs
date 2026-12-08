@@ -5,8 +5,9 @@ export function csvCell(value){
  const safe=/^[\s\u0000-\u001f]*[=+@-]/.test(s)? "'"+s:s;
  return '"'+safe.replaceAll('"','""')+'"';
 }
+export const REFERENCE_COLUMNS=Object.freeze(['review_version','review_status','id','name_id','name_en','province_code','source_url','start_date','end_date','source_document','review_digest','source_digest','record_digest','metadata_origin','recorded_review_date','promulgated_on','document_effective_date','metadata_gaps','reviewer_comment']);
 export function referenceCsv(rows){
- const columns=['review_version','review_status','id','name_id','name_en','province_code','source_url','start_date','end_date','source_document','review_digest','source_digest','record_digest','metadata_origin','recorded_review_date','promulgated_on','document_effective_date','metadata_gaps','reviewer_comment'];
+ const columns=REFERENCE_COLUMNS;
  return '\uFEFF'+[columns.map(csvCell).join(','),...rows.map(row=>columns.map(k=>csvCell(row[k])).join(','))].join('\r\n');
 }
 export function downloadReferenceCsv(rows,section){

@@ -166,6 +166,25 @@ test('geographic registry loads province list and scoped administrative children
  expect(csv).toContain('"reviewer_comment"');
  expect(csv).toContain('Kabupaten Aceh Selatan');
  expect(csv).not.toContain('Kabupaten Sleman');
+ expect(csv).toContain('"11.10"');
+ const workbookPromise=page.waitForEvent('download');
+ await page.getByRole('button',{name:'Download draft reference Excel',exact:true}).click();
+ const workbook=await workbookPromise;
+ expect(workbook.suggestedFilename()).toBe('BAWASLU-draft-R02.xlsx');
+ const {execFileSync}=await import('node:child_process');
+ const result=JSON.parse(execFileSync('python',['-c',`import sys,json,zipfile,xml.etree.ElementTree as ET
+with zipfile.ZipFile(sys.argv[1]) as z:
+ assert z.testzip() is None
+ root=ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
+ ns={'s':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+ rows=root.findall('s:sheetData/s:row',ns)
+ cells=[c for r in rows for c in r]
+ assert all(c.attrib.get('t')=='inlineStr' for c in cells)
+ assert not root.findall('.//s:f',ns)
+ print(json.dumps({'rows':len(rows),'codes':[r[2].find('s:is/s:t',ns).text for r in rows[1:]]}))`,await workbook.path()],{encoding:'utf8'}));
+ expect(result.rows).toBe(24);
+ expect(result.codes).toContain('11.10');
+ expect(result.codes).not.toContain('11.1');
  await page.getByRole('textbox',{name:/Search Kabupaten/i}).fill('Selatan');
  await expect(page.getByText(/11\.01 — Kabupaten Aceh Selatan/)).toBeVisible();
  await page.getByRole('button',{name:/Back to provinces/}).click();
@@ -216,4 +235,22 @@ test('draft reference CSV protects spreadsheet cells', async()=>{
  expect(csvCell('  +1')).toBe('"\'  +1"');
  expect(csvCell('a"b')).toBe('"a""b"');
  expect(referenceCsv([{id:'11.01',name_id:'Kabupaten Aceh Selatan'}])).toContain('"11.01"');
+});
+
+test('geographic workbook keeps formula-like values as text and rejects malformed codes',async()=>{
+ const {geographicReferenceXlsx}=await import('../src/lib/geographicReferenceXlsx.mjs');
+ const {execFileSync}=await import('node:child_process');
+ const content=geographicReferenceXlsx([{id:'11.10',name_id:'=1+1 & <test>',province_code:'11'}]);
+ const result=execFileSync('python',['-c',`import sys,io,zipfile,xml.etree.ElementTree as ET
+with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as z:
+ assert z.testzip() is None
+ root=ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
+ ns={'s':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+ assert not root.findall('.//s:f',ns)
+ cell=root.find(".//s:c[@r='D2']",ns)
+ assert cell.attrib['t']=='inlineStr'
+ print(cell.find('s:is/s:t',ns).text)`],{input:content,encoding:'utf8'});
+ expect(result.trim()).toBe('=1+1 & <test>');
+ expect(()=>geographicReferenceXlsx([{id:'11.1'}])).toThrow();
+ expect(()=>geographicReferenceXlsx([{id:'=1+1'}])).toThrow();
 });

@@ -298,7 +298,9 @@ PUBLIC_TOPICS=frozenset(topic for _,english,indonesia in AUTO_TOPICS for topic i
 VOTING_TOPIC_EN=AUTO_TOPICS[1][1]
 VOTING_TOPIC_ID=AUTO_TOPICS[1][2]
 GENERAL_OFFICER_TOPIC="Public nonpartisan election administration oversight logistics readiness monitoring checklists and incident documentation best practices"
-PUBLIC_TOPICS=PUBLIC_TOPICS | {GENERAL_OFFICER_TOPIC}
+AI_LOGISTICS_TOPIC="Public election logistics oversight applications of document OCR inventory reconciliation anomaly detection delivery tracking and report drafting with human review"
+PUBLIC_TOPICS=PUBLIC_TOPICS | {GENERAL_OFFICER_TOPIC,AI_LOGISTICS_TOPIC}
+LOGISTICS_TOPICS=frozenset({GENERAL_OFFICER_TOPIC,AUTO_TOPICS[0][1],AUTO_TOPICS[0][2],AI_LOGISTICS_TOPIC})
 PUBLIC_ACTION=re.compile(r"\b(?:prevent|mitigate|reduce|actions?|steps?|measures?|recommendations?|precautions?|safeguards?|mencegah|pencegahan|tindakan|langkah|rekomendasi)\b",re.I)
 PUBLIC_EXAMPLE=re.compile(r"\b(?:examples?|contoh)\b",re.I)
 def public_research_request(topic,q):
@@ -318,6 +320,13 @@ def topic_followup(q,prior):
     return automatic_public_query(q,[])==topic
 
 def pdf_public_query(q,rows,prior=None):
+    if (prior and prior.get("web_topic") in LOGISTICS_TOPICS
+        and not prior.get("web_enrichment_blocked") and not auto_web_blocked(prior.get("question",""))
+        and not auto_web_blocked(q) and not explicit_reference(q) and not SEMANTIC_PUBLIC.search(q)
+        and not MIXED_SPLIT.search(q) and not MIXED_ATTRIBUTION.search(q)
+        and re.search(r"\b(?:artificial intelligence|AI|kecerdasan buatan|automation)\b",q,re.I)
+        and re.search(r"\b(?:these responsibilities|these duties|these tasks|tugas tersebut)\b",q,re.I)):
+        return AI_LOGISTICS_TOPIC
     current=automatic_public_query(q,rows,prior=prior)
     if current:return current
     if not any(str(r.get("filename","")).lower().endswith(".pdf") for r in rows):return None

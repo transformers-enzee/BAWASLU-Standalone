@@ -191,6 +191,9 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         web_calls.append(q)
         return {"status":"READ_SOURCES_AVAILABLE","sources":[{"title":"Public fixture","url":"https://example.invalid/public","read_status":"READ","excerpt":"Public synthetic research reference."}]}
     monkeypatch.setattr(orchestrator.web,"research",fake_web)
+    monkeypatch.setattr(orchestrator.web,"focused_research",fake_web)
+    monkeypatch.setattr(orchestrator,"_PUBLIC_CACHE",{})
+    monkeypatch.setattr(orchestrator,"supplementary_evidence",lambda q,k,m,b,d:orchestrator.public_evidence(q,k,m,b,d,focused=True))
     monkeypatch.setattr(orchestrator.web,"safe_url",lambda url:url.startswith("https://example.invalid/"))
     def fake_internal(grant,q,token):
         internal_calls.append((grant["email"],q,token))
@@ -515,6 +518,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         return synthetic_model(system,packet,schema,name,credentials)
     with monkeypatch.context() as m:
         m.setattr(orchestrator.web,"research",auto_web)
+        m.setattr(orchestrator.web,"focused_research",auto_web)
         m.setattr(orchestrator,"_call",auto_model)
         denied_auto=normal_chat("east",auto_q).json()["private_knowledge"]
         assert not denied_auto["sources"] and not auto_events
@@ -582,6 +586,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
                 return {"reviews":[{"id":c["id"],"supported":True} for c in packet["candidates"]],"complete":True}
             return auto_model(system,packet,schema,name,credentials)
         m.setattr(orchestrator.web,"research",broad_web)
+        m.setattr(orchestrator.web,"focused_research",broad_web)
         m.setattr(orchestrator,"_call",broad_model)
         recovered_overview=normal_chat("west",broad_q).json()["private_knowledge"]
         assert not recovered_overview["document_gap"]
@@ -589,6 +594,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         assert any(e["id"].startswith("D") for f in recovered_overview["findings"] for e in f["evidence"])
         m.setattr(orchestrator,"_call",auto_model)
         m.setattr(orchestrator.web,"research",lambda *a:{"status":"UNAVAILABLE","sources":[]})
+        m.setattr(orchestrator.web,"focused_research",lambda *a:{"status":"UNAVAILABLE","sources":[]})
         fallback=normal_chat("west",auto_q).json()["private_knowledge"]
         assert fallback["status"]=="PARTIAL" and {f["group"] for f in fallback["findings"]}=={"DOCUMENTS"}
     # Natural follow-ups use the same approved PDF and safe public topic, including after a verified document gap.
@@ -629,6 +635,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         return synthetic_model(system,packet,schema,name,credentials)
     with monkeypatch.context() as m:
         m.setattr(orchestrator.web,"research",voting_web)
+        m.setattr(orchestrator.web,"focused_research",voting_web)
         m.setattr(orchestrator,"_call",voting_model)
         first=normal_chat("west",voting_q).json()
         assert first["private_knowledge"]["automatic_enrichment"]
@@ -704,6 +711,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         assert partial["status"]=="PARTIAL" and {f["group"] for f in partial["findings"]}=={"WEB"}
         reject_group=None
         m.setattr(orchestrator.web,"research",lambda *a:{"status":"UNAVAILABLE","sources":[]})
+        m.setattr(orchestrator.web,"focused_research",lambda *a:{"status":"UNAVAILABLE","sources":[]})
         partial=normal_chat("west",int006).json()["private_knowledge"]
         assert partial["status"]=="PARTIAL" and {f["group"] for f in partial["findings"]}=={"DOCUMENTS"}
     web_calls.clear();model_calls.clear()
@@ -1970,3 +1978,20 @@ def test_1960_public_coverage_checks_overlap(monkeypatch):
     ordinary,comparative=web._coverage_pair([{"name":"ordinary"}],{"name":"comparative"},[],"k","m","b")
     assert ordinary==[{"status":"COVERED","name":"ordinary"}]
     assert comparative=={"status":"COVERED","name":"comparative"}
+
+
+def test_1962_public_supplement_cache_is_bounded_and_copies(monkeypatch):
+    monkeypatch.setattr(orchestrator,"_PUBLIC_CACHE",{})
+    calls=[]
+    def provider(q,k,m,b,d,focused=False):
+        calls.append((q,focused))
+        return {"sources":[{"group":"WEB","excerpt":"Public example."}],"status":"READ_SOURCES_AVAILABLE","warnings":[]}
+    monkeypatch.setattr(orchestrator,"public_evidence",provider)
+    args=("Public election logistics guidance","k","m","b","2026-12-08")
+    first=orchestrator.supplementary_evidence(*args)
+    first["sources"][0]["excerpt"]="mutated"
+    second=orchestrator.supplementary_evidence(*args)
+    assert second["sources"][0]["excerpt"]=="Public example."
+    assert len(calls)==1 and calls[0][1] is True
+    monkeypatch.setenv("BAWASLU_ASSISTANT_WEB_SEARCH","off")
+    assert not orchestrator.supplementary_evidence(*args)["sources"]

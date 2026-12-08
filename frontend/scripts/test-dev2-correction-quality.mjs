@@ -84,7 +84,15 @@ assert.ok(inbox.includes("const hasSavedParty=Object.values(savedParties).some")
 assert.ok(inbox.includes('!jurisdictionComplete||!involvedPartiesComplete'), 'Completed requires jurisdiction and at least one involved party');
 
 assert.ok(inbox.includes("!jurisdictionChanged")&&!inbox.includes("!Object.values(jurisdictionDraft).some"), 'Jurisdiction can be saved partially or cleared entirely when changed');
-for(const field of ["country","province","city","district","specific_location"])assert.ok(inbox.includes("['"+field+"'"), 'Jurisdiction panel missing '+field+' input');
+// Inspect the actual jurisdiction editor, not the obsolete array of free-text inputs.
+const jurisdictionPanel=inbox.slice(inbox.indexOf('data-testid="gate1-officer-jurisdiction-panel"'),inbox.indexOf('{canEditOfficerDecision&&revisionRequired'));
+for(const marker of ['value={jurisdictionDraft.country','testId="gate1-jurisdiction-province"','testId="gate1-jurisdiction-regency"',"['district','specific_location']",'value={jurisdictionDraft[key]'])assert.ok(jurisdictionPanel.includes(marker),'Jurisdiction editor missing '+marker);
+assert.ok(jurisdictionPanel.includes('options={provinceOptions()}')&&jurisdictionPanel.includes('options={regencyOptions(jurisdictionDraft.province)}'));
+assert.ok(jurisdictionPanel.includes('changeProvince(old,v)')&&jurisdictionPanel.includes('changeRegency(old,v)')&&jurisdictionPanel.includes('disabled={!provinceReference}'));
+assert.ok(jurisdictionPanel.includes('!jurisdictionChanged||jurisdictionReferenceInvalid'));
+const referenceDropdown=read('OfficerReferenceDropdown.jsx');
+assert.ok(referenceDropdown.includes('max-h-64 overflow-y-auto')&&referenceDropdown.includes('filterOptions(options,q)'));
+assert.ok(referenceDropdown.includes('disabled={disabled}')&&referenceDropdown.includes('data-testid={testId}'));
 assert.ok(inbox.includes("Pending — Review Details Incomplete"), 'Incomplete jurisdiction or involved parties must remain pending after save');
 for(const marker of [
   'gate1-unified-officer-decision',
@@ -239,7 +247,9 @@ assert.ok(inbox.includes('gate1-grouped-audit-fields')&&inbox.includes('compare(
 assert.ok(!inbox.includes("caseAuditHistoryLoading?T('Refreshing…'"), 'Audit history must not show a manual refresh button');
 assert.ok(!inbox.includes("{caseAuditHistory.total} {T('events','aktivitas')}</span>\n              </summary>"), 'Audit accordion header must not show redundant event count');
 
-for(const marker of ['gate1-officer-election-relevance','gate1-officer-violation-assessment','gate1-officer-correction-basis','gate1-officer-additional-information','gate1-revision-justification'])assert.ok(inbox.includes('data-testid="'+marker+'" disabled={!canEditOfficerDecision}'), 'Read-only decision controls must be disabled: '+marker);
+for(const marker of ['gate1-officer-election-relevance','gate1-officer-violation-assessment','gate1-officer-additional-information','gate1-revision-justification'])assert.ok(inbox.includes('data-testid="'+marker+'" disabled={!canEditOfficerDecision}'), 'Read-only decision controls must be disabled: '+marker);
+const basisControl=inbox.split('<OfficerReferenceDropdown testId="gate1-officer-correction-basis"')[1]?.split('/>')[0]||'';
+assert.ok(basisControl.includes('disabled={!canEditOfficerDecision}')&&basisControl.includes('options={correctionBasisOptions}')&&basisControl.includes('onChange={setCorrectionBasis}'),'Correction Basis must retain permissions and use the new category dropdown');
 
 // Counts are requested once per initial snapshot, never on continuation or page navigation.
 const countFlags=[];

@@ -63,12 +63,13 @@ export default function Watchlist(){
  const tools=useDev1Tools();
  const {items,accounts,loading,error,refresh}=useRegistry();
  const [query,setQuery]=useState(''),[creating,setCreating]=useState(false),[name,setName]=useState(''),[aliases,setAliases]=useState([]);
+ const [watchStep,setWatchStep]=useState(0);
  const [directoryView,setDirectoryView]=useState('grid'),[directoryProvince,setDirectoryProvince]=useState('ALL');
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[failure,setFailure]=useState('');
  const people=items.filter(x=>x.type==='Candidate'),person=people.find(x=>String(x.id)===id);
  async function create(e){
-  e.preventDefault();setBusy(true);setFailure('');
-  try{const r=await registry('createIndependentWatchlist',{name:name.trim(),candidate_aliases:aliases});await refresh();setCreating(false);setName('');setAliases([]);openPerson(r.item.id);}
+  e.preventDefault();if(!name.trim()){setWatchStep(0);setFailure('Candidate name is required.');return;}setBusy(true);setFailure('');
+  try{const r=await registry('createIndependentWatchlist',{name:name.trim(),candidate_aliases:aliases});await refresh();setCreating(false);setWatchStep(0);setName('');setAliases([]);openPerson(r.item.id);}
   catch(e){setFailure(errorText(e))}finally{setBusy(false)}
  }
  return <main className="v18-app v18-watchlist mx-auto max-w-[1460px] text-[#1a2d46] space-y-5">
@@ -79,8 +80,36 @@ export default function Watchlist(){
   {loading&&!items.length?<p role="status">Loading tracked individuals…</p>:error?<p role="alert" className="text-red-700">{error}</p>:id&&!person?<p role="alert">Profile unavailable. <Link to="/watchlist" className="underline">Return to Watchlist</Link></p>:person?
     <Profile key={id} initialSection={params.get('view')} person={person} accounts={accounts.filter(a=>String(a.watchlist_id)===id)} canManage={canManage} canAssess={canAssess} developerTools={tools.enabled} refresh={refresh} back={()=>openPerson(null)}/>:
     <>
-     <div className="flex flex-wrap justify-between items-center gap-3"><div><h2 className="text-xl font-semibold">Tracked individuals</h2><p className="text-sm text-[#60768c]">Manage candidate listening and registered public accounts in one place. No project prerequisite.</p></div>{canManage&&<button type="button" className="intel-button" onClick={()=>setCreating(v=>!v)}>+ Add to Watchlist</button>}</div>
-     {creating&&<form className="intel-card p-4 space-y-3" onSubmit={create}><h3 className="font-semibold">1. Who would you like to monitor?</h3><p className="text-xs text-slate-600">Use the full name to avoid confusing different people. You can add profiles and view saved public mentions after saving.</p><label className="block text-sm">Full name<input className="intel-input mt-1 w-full" required maxLength={255} value={name} onChange={e=>setName(e.target.value)}/></label><AliasEditor value={aliases} onChange={setAliases} canonical={name} disabled={busy}/><p className="text-xs text-slate-500">Only enter names that refer to the same person. The profile uses your authorized geographic scope.</p><h3 className="font-semibold">2. Choose what to monitor after saving</h3><div className="grid gap-2 sm:grid-cols-2"><div className="rounded border p-3"><strong className="text-sm">Posts from their accounts</strong><p className="text-xs text-slate-600">Register public profile URLs, then collect their posts even when their name is not mentioned.</p></div><div className="rounded border p-3"><strong className="text-sm">Posts about them</strong><p className="text-xs text-slate-600">Find saved mentions and set up dedicated candidate listening using approved names. Matches need verification.</p></div></div><p className="text-xs text-slate-500">Viewing related posts never requests a new provider search.</p><div className="flex gap-2"><button className="intel-button" disabled={busy||!name.trim()}>{busy?'Saving…':'Save and open profile'}</button><button type="button" className="intel-ghost" disabled={busy} onClick={()=>setCreating(false)}>Cancel</button></div></form>}
+     <div className="flex flex-wrap justify-between items-center gap-3"><div><h2 className="text-xl font-semibold">Tracked individuals</h2><p className="text-sm text-[#60768c]">Manage candidate listening and registered public accounts in one place. No project prerequisite.</p></div>{canManage&&<button type="button" className="intel-button" onClick={()=>{setCreating(v=>!v);setWatchStep(0);setFailure('')}}>+ Add to Watchlist</button>}</div>
+     {creating&&<form noValidate className="v18-wizard-layout v18-candidate-wizard" onSubmit={create} aria-label="Candidate editor">
+      <aside className="v18-wizard-steps" aria-label="Candidate setup steps">
+       {['Candidate identity','Public post sources','Review and save'].map((label,i)=><div key={label} className={'v18-wizard-step '+(watchStep===i?'is-active':watchStep>i?'is-done':'')}>
+        <span>{watchStep>i?'✓':i+1}</span><div><strong>{label}</strong><small>{watchStep===i?'Current step':watchStep>i?'Completed':'Upcoming'}</small></div>
+       </div>)}
+      </aside>
+      <div className="v18-wizard-panel">
+       {watchStep===0&&<div className="v18-wizard-fields" data-testid="candidate-wizard-identity">
+        <h3>Who would you like to monitor?</h3><p className="v18-subtle">Use the canonical name and record alternative names that refer to the same individual.</p>
+        <label className="block text-sm font-medium">Full name<input className="intel-input mt-2 w-full" required maxLength={255} value={name} onChange={e=>setName(e.target.value)}/></label>
+        <AliasEditor value={aliases} onChange={setAliases} canonical={name} disabled={busy}/>
+        <div className="v18-wizard-source-options"><div><strong>Posts from their accounts</strong><p>Register public account URLs after saving.</p></div><div><strong>Posts about them</strong><p>Reuse existing captured Social Listening evidence.</p></div></div>
+       </div>}
+       {watchStep===1&&<div className="v18-wizard-fields" data-testid="candidate-wizard-sources">
+        <h3>Choose what to monitor</h3><p className="v18-subtle">Both saved-source views become available when the profile is created.</p>
+        <div className="v18-wizard-source-options"><div><strong>Posts from their accounts</strong><p>Register and verify public profiles, then explicitly start collection where supported.</p></div><div><strong>Posts about them</strong><p>Browse saved mentions from Social Listening without initiating an additional provider search.</p></div></div>
+        <div className="v18-wizard-note"><strong>No automatic collection</strong><p>Saving a candidate doesn't collect posts or verify that a public account belongs to them. Register accounts from the profile after saving.</p></div>
+       </div>}
+       {watchStep===2&&<div className="v18-wizard-fields" data-testid="candidate-wizard-review">
+        <h3>Review candidate details</h3><p className="v18-subtle">Confirm names before saving the monitored profile.</p>
+        <dl className="v18-wizard-review"><div><dt>Canonical name</dt><dd>{name||'Not specified'}</dd></div><div><dt>Registered nicknames</dt><dd>{aliases.join(', ')||'None'}</dd></div><div><dt>Saved-source feeds</dt><dd>From their accounts · About them</dd></div><div><dt>Official profile verification</dt><dd>Not yet established</dd></div></dl>
+        <div className="v18-wizard-note"><strong>No paid requests</strong><p>Creating this Watchlist profile does not initiate SocialCrawl collection or an AI assessment.</p></div>
+       </div>}
+       <div className="v18-wizard-actions"><button type="button" className="intel-ghost" disabled={busy} onClick={()=>watchStep===0?setCreating(false):setWatchStep(n=>Math.max(0,n-1))}>{watchStep===0?'Cancel':'Back'}</button>
+        <span className="v18-subtle">Step {watchStep+1} of 3</span>
+        {watchStep<2?<button type="button" className="intel-button" disabled={busy} onClick={()=>{if(watchStep===0&&!name.trim()){setFailure('Candidate name is required.');return}setFailure('');setWatchStep(n=>Math.min(2,n+1))}}>Continue →</button>:<button type="submit" className="intel-button" disabled={busy||!name.trim()}>{busy?'Saving…':'Save and open profile'}</button>}
+       </div>
+      </div>
+     </form>}
      {failure&&<p role="alert" className="text-red-700">{failure}</p>}
      <div className="v18-watch-intro"><div><h2>Candidate watchlist</h2><p>Find monitored candidates and browse their saved public posts.</p></div>
       <div className="v18-watch-intro-facts"><span><strong>{people.length}</strong> profiles</span><span><strong>{accounts.filter(a=>people.some(p=>String(p.id)===String(a.watchlist_id))).length}</strong> public accounts</span></div>

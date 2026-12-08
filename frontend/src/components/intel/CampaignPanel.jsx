@@ -74,6 +74,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const [trackedCount,setTrackedCount]=useState(null);
  const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false);
  const [creating,setCreating]=useState(false),[editing,setEditing]=useState(null);
+ const [wizardStep,setWizardStep]=useState(0);
  const [form,setForm]=useState({...initial}),[selected,setSelected]=useState(null);
  const [query,setQuery]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [expandedCampaignKeywords,setExpandedCampaignKeywords]=useState({});
@@ -626,9 +627,9 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  }
  useEffect(()=>{if(campaignId||candidateCollection)return;let active=true;base44.functions.invoke('registry',{action:'list',data:{}}).then(r=>{if(active)setTrackedCount((r.data.items||[]).filter(x=>String(x.type||'').toLowerCase()==='candidate'&&x.status==='Active').length)}).catch(()=>{if(active)setTrackedCount(null)});return ()=>{active=false}},[campaignId,!!candidateCollection]);
  useEffect(()=>{if(candidateCollection)return;if(!campaignId){refresh();return}let active=true;setLoading(true);base44.functions.invoke('socialListening',{action:'getCampaign',id:campaignId,data:{}}).then(r=>{if(active)viewEvidence(r.data.campaign)}).catch(e=>{if(active)setError(e.response?.data?.detail||e.response?.data?.error||e.message)}).finally(()=>{if(active)setLoading(false)});return ()=>{active=false}},[campaignId,!!candidateCollection]);
- function newCampaign(mode='KEYWORDS'){resetKeywordPreview();clearEstimate();setForm({...initial,search_mode:mode==='BOOLEAN'?'BOOLEAN':'KEYWORDS',platforms:[...campaignPlatforms]});setEditing(null);setCreating(true);setSelected(null);setError('');setNotice('')}
+ function newCampaign(mode='KEYWORDS'){setWizardStep(0);resetKeywordPreview();clearEstimate();setForm({...initial,search_mode:mode==='BOOLEAN'?'BOOLEAN':'KEYWORDS',platforms:[...campaignPlatforms]});setEditing(null);setCreating(true);setSelected(null);setError('');setNotice('')}
  function editCampaign(c){
-  resetKeywordPreview();clearEstimate();setForm({name:c.name,description:c.description||'',
+  setWizardStep(0);resetKeywordPreview();clearEstimate();setForm({name:c.name,description:c.description||'',
    search_mode:c.search_mode||'KEYWORDS',boolean_query:c.boolean_query||'',
    primary_keywords:[...(c.primary_keywords||[])],
    secondary_keywords:[...(c.secondary_keywords||[])],
@@ -639,7 +640,14 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  }
  async function save(e){
   e.preventDefault();
-  if(!form.platforms.length){setError('Select at least one monitoring platform.');return;}
+  if(!form.name.trim()){setWizardStep(0);setError('Project name is required.');return;}
+  if(form.search_mode==='BOOLEAN'?(!form.boolean_query.trim()||Boolean(booleanFormError)):!form.primary_keywords.length){
+   setWizardStep(1);setError('Complete the search terms and check Boolean syntax before saving.');return;
+  }
+  if(form.date_from&&form.date_to&&form.date_from>form.date_to){
+   setWizardStep(1);setError('Start date must not be later than end date.');return;
+  }
+  if(!form.platforms.length){setWizardStep(1);setError('Monitoring source coverage is missing.');return;}
   setSaving(true);setError('');setNotice('');
   // Preserve existing hidden settings; only send explicitly changed fields.
   const fields=['name','description','search_mode','boolean_query','primary_keywords','secondary_keywords','excluded_keywords','language','date_from','date_to'];
@@ -730,48 +738,70 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   </nav>}
   {!creating&&error&&<p role="alert" className="intel-card p-3 text-red-700">{error}</p>}
   {notice&&<p role="status" className="intel-card p-3 text-green-700">{notice}</p>}
-  {creating&&<section className="rounded-xl border border-[#dce5ed] bg-white p-4 sm:p-6">
-   <div className="w-full">
-    <form className="p-5 sm:p-7 space-y-4" onSubmit={save} aria-label="Project editor">
-   <div className="flex items-center justify-between gap-4">
-    <div><h2 id="campaign-modal-title" className="text-xl font-semibold text-[#152c47]">{editing?'Edit monitoring project':'Create a monitoring project'}</h2><p className="text-sm text-[#60768c]">Set up what to monitor, choose how to find posts, then review and save. Saving a draft does not start a paid search.</p></div>
-    <button type="button" aria-label="Close project editor" className="intel-ghost" disabled={saving} onClick={()=>setCreating(false)}>✕</button>
+  {creating&&<section className="v18-wizard-shell" aria-label="Project setup wizard">
+   <div className="v18-wizard-heading">
+    <div><span className="v18-detail-kicker">PROJECT SETUP</span><h2>{editing?'Edit monitoring project':'Create a monitoring project'}</h2>
+     <p>Follow the three steps to set up monitoring. Saving never starts a paid search.</p></div>
+    <button type="button" aria-label="Close project editor" className="intel-ghost" disabled={saving} onClick={()=>setCreating(false)}>Close ×</button>
    </div>
-   <div className="grid gap-3 md:grid-cols-2">
-    <div className="md:col-span-2 space-y-1"><h3 className="font-semibold">1. What do you want to monitor?</h3><label className="block text-sm">Project name *<input className="intel-input mt-1 w-full" placeholder="e.g. Politik Uang, Apple or BAWASLU" value={form.name} maxLength={255} required onChange={e=>set('name',e.target.value)}/></label><p className="text-xs text-slate-500">Give this topic a recognizable name so you can find it again later.</p></div>
-    <div className="md:col-span-2 space-y-2" data-testid="project-creation-search-modes">
-     <h3 className="font-semibold">2. How would you like to search?</h3><p className="text-sm text-slate-600">Choose simple keywords or write your own Boolean expression.</p>
-     <div className="flex flex-wrap gap-2" role="group" aria-label="Project search type">
-      <button type="button" aria-pressed={form.search_mode==='KEYWORDS'} disabled={!!editing?.candidate_project} onClick={()=>set('search_mode','KEYWORDS')} className={form.search_mode==='KEYWORDS'?'intel-button text-sm':'intel-ghost text-sm'}>Simple Search (Keywords)</button>
-      <button type="button" aria-pressed={form.search_mode==='BOOLEAN'} disabled={!!editing?.candidate_project} onClick={()=>set('search_mode','BOOLEAN')} className={form.search_mode==='BOOLEAN'?'intel-button text-sm':'intel-ghost text-sm'}>Advanced Search (Boolean)</button>
-     </div>
-     <p className="text-xs text-slate-600">{form.search_mode==='KEYWORDS'?'Recommended if you are new: add the words or phrases you want to find.':'Use AND, OR and NOT to refine the search. Write an expression directly or use the optional builder.'}</p>
-    </div>
-    {form.search_mode==='BOOLEAN'
-     ?<div className="md:col-span-2 space-y-3">
-       <BooleanQueryGuide onApply={value=>set('boolean_query',value)} currentExpression={form.boolean_query}/>
-       <label className="block text-sm font-medium">Boolean expression *<textarea data-testid="project-boolean-expression" rows={3} className="intel-input mt-1 w-full font-mono text-sm" maxLength={512} required value={form.boolean_query} onChange={e=>set('boolean_query',e.target.value)} placeholder={'Gibran AND (ijazah OR pendidikan) AND NOT hoaks'}/></label>
-       <p className="text-xs text-slate-500">Use AND, OR, NOT, exact phrases in quotation marks, and parentheses. The expression is saved with the project and filters retrieved posts. Provider coverage may vary; collection requires confirmation.</p>
-       {booleanFormError&&<p role="alert" className="text-xs text-red-700">{booleanFormError}</p>}
+   <form noValidate className="v18-wizard-layout" onSubmit={save} aria-label="Project editor">
+    <aside className="v18-wizard-steps" aria-label="Project setup steps">
+     {['Monitoring objective','Search and scope','Review and save'].map((label,i)=><div key={label} className={'v18-wizard-step '+(wizardStep===i?'is-active':wizardStep>i?'is-done':'')}>
+      <span>{wizardStep>i?'✓':i+1}</span><div><strong>{label}</strong><small>{wizardStep===i?'Current step':wizardStep>i?'Completed':'Upcoming'}</small></div>
+     </div>)}
+    </aside>
+    <div className="v18-wizard-panel">
+     {wizardStep===0&&<div className="v18-wizard-fields" data-testid="project-wizard-objective">
+      <h3>What would you like to monitor?</h3><p className="v18-subtle">Give the project a clear name and choose how posts should be searched.</p>
+      <label className="block text-sm font-medium">Project name *<input className="intel-input mt-2 w-full" placeholder="e.g. Election information monitoring" value={form.name} maxLength={255} required onChange={e=>set('name',e.target.value)}/></label>
+      <label className="block text-sm font-medium">Description <textarea rows={3} className="intel-input mt-2 w-full" value={form.description} readOnly={!!editing?.candidate_project} onChange={e=>set('description',e.target.value)} placeholder="What should this project monitor?"/></label>
+      <div className="v18-search-choice" data-testid="project-creation-search-modes">
+       <h4>Search method</h4>
+       <div className="grid gap-3 sm:grid-cols-2" role="group" aria-label="Project search type">
+        <button type="button" aria-pressed={form.search_mode==='KEYWORDS'} disabled={!!editing?.candidate_project} onClick={()=>{set('search_mode','KEYWORDS');setWizardStep(1)}} className={'v18-choice '+(form.search_mode==='KEYWORDS'?'is-active':'')}><strong>Simple Search (Keywords)</strong><span>Use keywords and exclusions to find matching posts.</span></button>
+        <button type="button" aria-pressed={form.search_mode==='BOOLEAN'} disabled={!!editing?.candidate_project} onClick={()=>{set('search_mode','BOOLEAN');setWizardStep(1)}} className={'v18-choice '+(form.search_mode==='BOOLEAN'?'is-active':'')}><strong>Advanced Search (Boolean)</strong><span>Combine search terms with AND, OR and NOT.</span></button>
+       </div>
       </div>
-     :<>
-      <div className="md:col-span-2 space-y-2"><p className="text-xs text-slate-600">Main keywords define the topic. Secondary keywords broaden or refine the search according to the existing matching rules; excluded keywords filter unwanted content.</p>{!editing?.candidate_project&&topicSuggestion(form.name,form.primary_keywords)&&<button type="button" className="intel-ghost text-xs" disabled={form.primary_keywords.length>=120} onClick={()=>set('primary_keywords',[...form.primary_keywords,topicSuggestion(form.name,form.primary_keywords)])}>Use project name as a keyword: {form.name.trim()}</button>}</div>
-      {editing?.candidate_project?<div className="md:col-span-2 rounded border p-3 text-sm"><strong>Keywords owned by Watchlist</strong><p>{form.primary_keywords.join(', ')}</p><p className="text-xs">Update names on the linked candidate profile, then synchronize.</p></div>:<KeywordTags label="Main keywords" maxTags={120} required items={form.primary_keywords} onChange={tags=>set('primary_keywords',tags)} />}
-      {!editing?.candidate_project&&<KeywordTags label="Secondary keywords" items={form.secondary_keywords} onChange={tags=>set('secondary_keywords',tags)} />}
-      {!editing?.candidate_project&&<KeywordTags label="Excluded keywords" items={form.excluded_keywords} onChange={tags=>set('excluded_keywords',tags)}/>}
-     </>}
-    <p className="md:col-span-2 text-xs text-slate-600" data-testid="automatic-platform-coverage">New projects monitor the default supported sources automatically. Existing project coverage is preserved.</p>
-    <div className="md:col-span-2"><h3 className="font-semibold">3. When should monitoring begin?</h3><p className="text-xs text-slate-500">Set a start date if needed. Review available collection options before starting a paid search.</p></div>
-    <label className="text-sm">Start date<input className="intel-input mt-1" type="date" value={form.date_from} onChange={e=>set('date_from',e.target.value)}/></label>
-   </div>
-   <label className="block text-sm">Description<textarea rows={2} className="intel-input mt-1 w-full" value={form.description} readOnly={!!editing?.candidate_project} onChange={e=>set('description',e.target.value)}/></label>
-   {editing&&form.search_mode==='KEYWORDS'&&(form.primary_keywords.length>120||form.secondary_keywords.length>30||form.excluded_keywords.length>30)&&<p className="text-xs text-amber-800">Legacy imported keywords are preserved when unchanged. You can save the project description without deleting them; new edits support 120 main keywords and 30 secondary or excluded keywords.</p>}
-   {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
-   <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1"><h3 className="font-semibold">4. Review and save</h3><p className="text-sm text-slate-600">{form.name.trim()||'Untitled project'} · {form.search_mode==='BOOLEAN'?'Advanced Search':'Simple Search'}</p><p className="text-xs break-words text-slate-600">{form.search_mode==='BOOLEAN'?form.boolean_query:form.primary_keywords.join(', ')||'No main keywords added yet'}</p><p className="text-xs text-slate-500">Save your project and review the estimated collection cost. No paid search starts until you confirm.</p></div>
-   <div className="flex gap-2"><button className="intel-button" disabled={saving||!form.platforms.length||(form.search_mode==='BOOLEAN'?(!form.boolean_query.trim()||Boolean(booleanFormError)):!form.primary_keywords.length)}>{saving?'Saving…':editing?'Save changes':'Save & review collection'}</button>
-    <button type="button" className="intel-ghost" disabled={saving} onClick={()=>setCreating(false)}>Cancel</button></div>
-    </form>
-   </div>
+      <p className="v18-subtle">Existing Project permissions, historical evidence and saved collection settings are retained when editing.</p>
+     </div>}
+     {wizardStep===1&&<div className="v18-wizard-fields" data-testid="project-wizard-search">
+      <div className="flex items-start justify-between gap-3 flex-wrap"><div><h3>Search terms and collection scope</h3><p className="v18-subtle">Define the search. No provider call will run until explicitly confirmed.</p></div>
+       {!editing?.candidate_project&&<button type="button" className="intel-ghost text-xs" onClick={()=>set('search_mode',form.search_mode==='BOOLEAN'?'KEYWORDS':'BOOLEAN')}>{form.search_mode==='BOOLEAN'?'Switch to Standard Search':'Switch to Boolean Search'}</button>}
+      </div>
+      {form.search_mode==='BOOLEAN'?<div className="space-y-3">
+       <BooleanQueryGuide onApply={value=>set('boolean_query',value)} currentExpression={form.boolean_query}/>
+       <label className="block text-sm font-medium">Boolean expression *<textarea data-testid="project-boolean-expression" rows={4} className="intel-input mt-1 w-full font-mono text-sm" maxLength={512} value={form.boolean_query} onChange={e=>set('boolean_query',e.target.value)} placeholder={'"pemilu" AND ("informasi" OR "pengawasan")'}/></label>
+       <p className="v18-subtle">AND, OR, NOT, quoted phrases and parentheses are supported. Provider coverage may vary.</p>
+       {booleanFormError&&<p role="alert" className="text-xs text-red-700">{booleanFormError}</p>}
+      </div>:<div className="space-y-3">
+       <p className="v18-subtle">Primary terms define matching posts; secondary terms broaden context; excluded terms filter unwanted content.</p>
+       {editing?.candidate_project?<div className="rounded border p-3 text-sm"><strong>Keywords owned by Watchlist</strong><p>{form.primary_keywords.join(', ')}</p><p className="v18-subtle">Update nicknames on the candidate profile and synchronize its linked project.</p></div>:<KeywordTags label="Main keywords" maxTags={120} required items={form.primary_keywords} onChange={tags=>set('primary_keywords',tags)} />}
+       {!editing?.candidate_project&&<KeywordTags label="Secondary keywords" items={form.secondary_keywords} onChange={tags=>set('secondary_keywords',tags)} />}
+       {!editing?.candidate_project&&<KeywordTags label="Excluded keywords" items={form.excluded_keywords} onChange={tags=>set('excluded_keywords',tags)}/>}
+       {!editing?.candidate_project&&topicSuggestion(form.name,form.primary_keywords)&&<button type="button" className="intel-ghost text-xs" disabled={form.primary_keywords.length>=120} onClick={()=>set('primary_keywords',[...form.primary_keywords,topicSuggestion(form.name,form.primary_keywords)])}>Add project name as keyword: {form.name.trim()}</button>}
+      </div>}
+      <div className="v18-wizard-coverage" data-testid="automatic-platform-coverage"><strong>Platform coverage</strong><p>Automatic supported sources. Existing project coverage is preserved; there is no per-platform selector in this setup.</p></div>
+      <label className="block text-sm font-medium">Start date (optional)<input className="intel-input mt-2" type="date" value={form.date_from} onChange={e=>set('date_from',e.target.value)}/></label>
+      {editing&&form.search_mode==='KEYWORDS'&&(form.primary_keywords.length>120||form.secondary_keywords.length>30||form.excluded_keywords.length>30)&&<p className="text-xs text-amber-800">Legacy imported keywords are preserved when unchanged; editing term lists applies current limits.</p>}
+     </div>}
+     {wizardStep===2&&<div className="v18-wizard-fields" data-testid="project-wizard-review">
+      <h3>Review your monitoring project</h3><p className="v18-subtle">Verify the saved configuration. Saving is free; collection requires an additional cost review.</p>
+      <dl className="v18-wizard-review">
+       {[['Project name',form.name||'Untitled'],['Description',form.description||'Not specified'],['Search method',form.search_mode==='BOOLEAN'?'Advanced Search (Boolean)':'Simple Search (Keywords)'],['Search terms',form.search_mode==='BOOLEAN'?form.boolean_query:form.primary_keywords.join(', ')],['Secondary terms',form.secondary_keywords.join(', ')||'None'],['Excluded terms',form.excluded_keywords.join(', ')||'None'],['Platform coverage','Automatic supported sources'],['Start date',form.date_from||'Not specified']].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value||'Not specified'}</dd></div>)}
+      </dl><div className="v18-wizard-note"><strong>Collection is under your control</strong><p>Saving does not incur a provider charge. The existing collection-cost preview and confirmation remain mandatory.</p></div>
+     </div>}
+     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
+     <div className="v18-wizard-actions">
+      <button type="button" className="intel-ghost" disabled={saving} onClick={()=>wizardStep===0?setCreating(false):(setWizardStep(n=>Math.max(0,n-1)),setError(''))}>{wizardStep===0?'Cancel':'Back'}</button>
+      <span className="v18-subtle">Step {wizardStep+1} of 3</span>
+      {wizardStep<2?<button type="button" className="intel-button" onClick={()=>{
+       if(wizardStep===0&&!form.name.trim()){setError('Project name is required.');return}
+       if(wizardStep===1&&(form.search_mode==='BOOLEAN'?(!form.boolean_query.trim()||Boolean(booleanFormError)):!form.primary_keywords.length)){setError('Please provide valid search terms before continuing.');return}
+       setError('');setWizardStep(n=>Math.min(2,n+1))
+      }}>Continue →</button>:<button type="submit" className="intel-button" disabled={saving}>{saving?'Saving…':editing?'Save changes':'Save project & review collection'}</button>}
+     </div>
+    </div>
+   </form>
   </section>}
   {!campaignId&&!creating&&<section className="v18-directory" aria-label="Project directory">
     <div className="v18-intro">

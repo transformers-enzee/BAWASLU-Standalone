@@ -510,6 +510,13 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         ordinary=normal_chat("west",unrelated)
         assert ordinary.status_code==200,ordinary.text
         assert "private_knowledge" not in ordinary.json() and web_calls==[unrelated]
+        with monkeypatch.context() as web_only:
+            web_only.setattr(private_chat,"matches",unexpected_lookup)
+            web_only.setattr(governance,"retrieve",unexpected_retrieve)
+            response=normal_chat("west","Based on BAWASLU ONLINE MONITORING POLICY.pdf, explain risk classifications using WWW only.")
+            assert response.status_code==200,response.text
+            assert "private_knowledge" not in response.json()
+            assert web_calls[-1]=="General risk assessment and risk classification principles for monitoring and human review"
     web_calls.clear()
     named_policy=normal_chat("west",'Explain document titled "BAWASLU ONLINE MONITORING POLICY" using only the document.')
     assert named_policy.status_code==200,named_policy.text
@@ -620,6 +627,16 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         assert no_doc["document_gap"] and no_doc["status"]=="PARTIAL"
         assert {f["group"] for f in no_doc["findings"]}=={"WEB"}
         assert "WEB" in auto_events and any("not found" in w for w in no_doc["limitations"])
+        with monkeypatch.context() as zero:
+            real_retrieve=governance.retrieve
+            def empty_passages(db,args,question,version_ids=None,historical=False,limit=16,**kw):
+                if kw.get("verify_only"):return real_retrieve(db,args,question,version_ids,historical,limit,**kw)
+                return []
+            zero.setattr(governance,"retrieve",empty_passages)
+            gap=normal_chat("west",auto_q).json()["private_knowledge"]
+            assert gap["document_gap"] and gap["source_status"]["DOCUMENTS"]=="NO_ELIGIBLE_PASSAGES"
+            assert [f["group"] for f in gap["findings"]]==["WEB"]
+            assert all(e["id"].startswith("W") for f in gap["findings"] for e in f["evidence"])
         # A broad overview must recover a verified-empty first answer.
         # The safe public query may be retrieved concurrently, but no private
         # content or file name is passed to the public provider.
@@ -695,7 +712,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         first=normal_chat("west",voting_q).json()
         assert first["private_knowledge"]["automatic_enrichment"]
         assert [f["text"] for f in first["private_knowledge"]["findings"] if f["group"]=="DOCUMENTS"]==vulnerability_lines
-        assert [e[0] for e in voting_events]==["DOCUMENT_REVIEW","WEB"]
+        assert sorted(e[0] for e in voting_events)==["DOCUMENT_REVIEW","WEB"]
         previous=first
         for question in ("How can Election Supervisors prevent these vulnerabilities?","Why?","Can you explain further?",gap_question,"Give me practical examples."):
             voting_events.clear()
@@ -704,11 +721,11 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
             data=previous["private_knowledge"]
             assert data["context_continued"] and data["context_available"] and data["automatic_enrichment"]
             assert {x["version_id"] for x in data["sources"] if x["group"]=="DOCUMENTS"}=={voting_version}
-            assert [e[0] for e in voting_events]==["DOCUMENT_REVIEW","WEB"]
+            assert sorted(e[0] for e in voting_events)==["DOCUMENT_REVIEW","WEB"]
             assert [x["group"] for x in data["findings"]]==(["WEB"] if question==gap_question else ["DOCUMENTS","WEB"])
             assert bool(data.get("document_gap"))==(question==gap_question)
             assert all(e["id"].startswith("D" if x["group"]=="DOCUMENTS" else "W") for x in data["findings"] for e in x["evidence"])
-        assert voting_events[-1][1].endswith("practical examples for election observers")
+        assert next(value for group,value in voting_events if group=="WEB").endswith("practical examples for election observers")
     # Keep the later shared integration fixture unaffected by the new test PDF.
     assert review("westreview",voting_version,"WITHDRAW").status_code==200
     web_calls.clear();model_calls.clear()

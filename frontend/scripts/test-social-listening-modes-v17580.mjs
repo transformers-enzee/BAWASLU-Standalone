@@ -12,7 +12,7 @@ assert.ok(home.includes('Simple Search (Keywords)'));
 assert.ok(home.includes('Advanced Search (Boolean)'));
 assert.ok(home.includes('Project name *'));
 assert.ok(home.includes('Create a monitoring project'));
-assert.ok(home.includes('Project Dashboard'));
+assert.ok(home.includes('v18-project-heading'),'Officer V18 uses an editorial project heading rather than the old dashboard banner');
 assert.ok(home.includes("form.search_mode==='BOOLEAN'"));
 assert.ok(home.includes('data-testid="project-boolean-expression"'));
 assert.ok(home.includes("set('search_mode','KEYWORDS')"));

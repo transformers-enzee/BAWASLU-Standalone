@@ -347,7 +347,7 @@ def pdf_public_query(q,rows,prior=None):
     if current:return current
     if not any(str(r.get("filename","")).lower().endswith(".pdf") for r in rows):return None
     if auto_web_blocked(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q) or SEMANTIC_PUBLIC.search(q):return None
-    if re.search(r"\\b(?:compare|versus|bandingkan)\\b",q,re.I):return None
+    if re.search(r"\b(?:compare|versus|bandingkan)\b",q,re.I):return None
     # Broad officer guidance uses a fixed public query, never private text.
     if not prior and explicit_reference(q) and re.search(r"\b(?:officers?|daily work|practical application|apply (?:it|them)|petugas|pengawas|penerapan)\b",q,re.I):return GENERAL_OFFICER_TOPIC
     if explicit_reference(q):

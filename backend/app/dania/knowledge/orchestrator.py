@@ -693,7 +693,8 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
             combined_packet={"question":q,"sources":combined_sources,
                 "verified_findings":document_result["findings"],
                 "answer_scope":"Answer the current question directly in one coherent response. Start with document requirements, then integrate relevant public context and practical recommendations. Cite both source groups accurately. Do not separate by source or expose processing diagnostics. Previous discussion is context, not evidence."}
-            merged,_,_=synthesize(combined_packet,combined_sources,\n                lambda system,payload,schema,name,credentials:call(system,payload,schema,"dania_combined_"+name,credentials),creds,max_attempts=1)
+            merged,_,_=synthesize(combined_packet,combined_sources,
+                lambda system,payload,schema,name,credentials:call(system,payload,schema,"dania_combined_"+name,credentials),creds,max_attempts=1)
             if merged:
                 groups={e["id"][0] for finding in merged["findings"] for e in finding["evidence"]}
                 if {"D","W"}.issubset(groups):

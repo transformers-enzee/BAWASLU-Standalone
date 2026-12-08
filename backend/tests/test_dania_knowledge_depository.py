@@ -1860,3 +1860,18 @@ def test_dania_officer_logistics_followup_public_topic():
     assert chat.pdf_public_query(follow,rows,prior)==topic
     assert chat.pdf_public_query(follow,rows,dict(prior,web_enrichment_blocked=True)) is None
     assert chat.pdf_public_query("Based on PERATURAN BAWASLU 2.pdf, only explain what officers should do.",rows) is None
+
+
+def test_1958_grounded_recovery_keeps_supported_findings_for_both_sources():
+    for group,prefix,excerpt in (("DOCUMENTS","D","Officers must check the quantity and quality of ballot materials."),("WEB","W","Inventory checklists help identify discrepancies before distribution.")):
+        sources=[{"id":prefix+"1","group":group,"excerpt":excerpt}]
+        def model(system,packet,schema,name,credentials):
+            if name=="dania_grounded_recovery_answer":
+                pid=packet["passages"][0]["id"]
+                return {"findings":[{"text":excerpt,"passage_ids":[pid]},{"text":"Invented deadline.","passage_ids":[pid]},{"text":"Foreign citation.","passage_ids":["X1-P1"]}]}
+            assert name=="dania_grounded_recovery_review"
+            return {"supported":packet["finding"]["text"]==excerpt,"reason":"Synthetic fixture"}
+        recovered=orchestrator.grounded_recovery("What should an officer do?",group,sources,model,("k","m","b"))
+        assert len(recovered)==1 and recovered[0]["text"]==excerpt
+        assert recovered[0]["evidence"]==[{"id":prefix+"1","quote":excerpt}]
+        assert not orchestrator.grounded_recovery("Unrelated question",group,sources,lambda *a:None,("k","m","b"))

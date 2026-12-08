@@ -25,7 +25,7 @@ test('Dev1: independent workspaces and direct or guided Boolean search',async({p
  page.once('dialog',d=>d.accept());
  await editor.getByRole('button',{name:'Use this expression'}).click();
  await expect(expression).toHaveValue('"politik uang" AND ("Bandung" OR "Jawa Barat")');
- await editor.getByRole('button',{name:'Close project editor'}).click();
+ await page.getByRole('button',{name:'Close project editor'}).click();
  await tabs.getByRole('link',{name:'Watchlist',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Monitored candidates'})).toBeVisible();
  await expect(page.getByRole('navigation',{name:'Social Listening workspaces'}).getByRole('link',{name:'Watchlist',exact:true})).toHaveAttribute('aria-current','page');

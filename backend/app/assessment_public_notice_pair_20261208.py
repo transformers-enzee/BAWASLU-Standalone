@@ -12,6 +12,7 @@ from .assessment_public_notice_eval_20261207 import (
     approved_source,
 )
 from .assessment_registry_snapshot_20261207 import canonical_json, digest_text
+from .assessment_public_notice_location_20261208 import institutional_location_reference
 
 VERSION="APPROVED_INSTITUTIONAL_FACT_PAIR_V1"
 LAYERS=("layer1","layer2")
@@ -141,6 +142,6 @@ def execute_pair(*,campaign_id,result_id,url,source,sender):
     comparison=reference_phase_comparison(row["expected"],originals,final,followups)
     scores={layer:comparison["layers"][layer]["final_matches"] for layer in LAYERS}
     return {"version":VERSION,"phase1":originals,"final":final,"followup_fields":followups,
-        "reconciled":reconciled,"reference_matches":scores,"reference_phase_comparison":comparison,"field_count":len(FIELDS),
+        "reconciled":reconciled,"institutional_location_reference":institutional_location_reference(reconciled["administrative_location"]),"reference_matches":scores,"reference_phase_comparison":comparison,"field_count":len(FIELDS),
         "sender_calls":2+sum(bool(fields) for fields in followups.values()),
         "independent_truth_verified":False,"publication_allowed":False}

@@ -169,6 +169,24 @@ class NoticeContractTests(unittest.TestCase):
         self.assertEqual((original,final,followups),before)
         self.assertNotIn(SOURCE,json.dumps(result))
 
+    def test_institutional_location_reference(self):
+        from app.assessment_public_notice_location_20261208 import institutional_location_reference
+        def agreed(value):
+            return {"status":"AGREEMENT_NOT_VERIFIED","value":value,"quotes":[value]}
+        r=institutional_location_reference(agreed("Kabupaten Sleman"))
+        self.assertEqual(r["status"],"UNIQUE_DRAFT_MATCH")
+        self.assertEqual(r["province"]["code"],"34")
+        self.assertEqual(r["kabupaten_kota"]["name"],"Kabupaten Sleman")
+        self.assertFalse(r["event_location_verified"])
+        self.assertEqual(r["approval_status"],"SOURCE_APPROVAL_PENDING")
+        self.assertEqual(institutional_location_reference(agreed("Kab. Sleman"))["province"]["code"],"34")
+        r=institutional_location_reference(agreed("Provinsi Jawa Barat"))
+        self.assertEqual(r["province"]["code"],"32")
+        self.assertIsNone(r["kabupaten_kota"])
+        self.assertEqual(institutional_location_reference(agreed("Lokasi tidak dikenal"))["status"],"NO_DRAFT_MATCH")
+        self.assertIsNone(institutional_location_reference({"status":"UNRESOLVED","value":"Kabupaten Sleman","quotes":[]})["province"])
+        self.assertIsNone(institutional_location_reference({"status":"AGREEMENT_NOT_VERIFIED","value":"Kabupaten Sleman","quotes":["Jawa Barat"]})["province"])
+
     def test_pair_run_guards_and_summary(self):
         from app.assessment_public_notice_pair_run_20261208 import blockers,_summary,action
         ready=dict(enabled=True,key=True,protected=True,remaining=1,status="NOT_RESERVED")

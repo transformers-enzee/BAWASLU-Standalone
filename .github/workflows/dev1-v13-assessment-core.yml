@@ -47,6 +47,7 @@ jobs:
           node frontend/scripts/test-social-listening-guide-v1904.mjs
           node frontend/scripts/test-social-listening-modes-v17580.mjs
           node frontend/scripts/test-project-boolean-creation-v17581.mjs
+          node frontend/scripts/test-approved-notice-quote-audit-v2106.mjs
 
   playwright:
     if: github.ref == 'refs/heads/feat/dev1-intelligence-engine'

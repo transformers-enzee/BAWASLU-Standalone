@@ -1907,3 +1907,40 @@ def test_1959_language_recovery_and_relevance():
         assert name=="dania_contextual_web_relevance"
         return {"reviews":[{"id":"F1","supported":True},{"id":"F2","supported":False}],"complete":True}
     assert orchestrator.filter_contextual_web_findings("How can AI improve logistics?",[original,useful,other],[source,web],relevance,("k","m","b"))==[original,useful]
+
+
+def test_1960_parallel_recovery_latency_and_order():
+    from threading import Barrier
+    from time import perf_counter,sleep
+    # Deterministic overlap proof: all four independent checks must start.
+    gate=Barrier(4,timeout=3)
+    def task(i):
+        gate.wait()
+        sleep(0.04)
+        return i
+    assert orchestrator.parallel_ordered(task,range(4))==[0,1,2,3]
+    # Simulated provider latency, not a production response-time claim.
+    def delayed(i):
+        sleep(0.08)
+        return i
+    start=perf_counter()
+    expected=[delayed(i) for i in range(4)]
+    serial=perf_counter()-start
+    start=perf_counter()
+    actual=orchestrator.parallel_ordered(delayed,range(4))
+    concurrent=perf_counter()-start
+    assert actual==expected
+    assert concurrent<serial*0.8
+
+
+def test_1960_public_coverage_checks_overlap(monkeypatch):
+    from threading import Barrier
+    from app.dania import web
+    gate=Barrier(2,timeout=3)
+    def coverage(dimensions,pages,key,model,base):
+        gate.wait()
+        return [{"status":"COVERED","name":d["name"]} for d in dimensions]
+    monkeypatch.setattr(web,"evaluate_coverage",coverage)
+    ordinary,comparative=web._coverage_pair([{"name":"ordinary"}],{"name":"comparative"},[],"k","m","b")
+    assert ordinary==[{"status":"COVERED","name":"ordinary"}]
+    assert comparative=={"status":"COVERED","name":"comparative"}

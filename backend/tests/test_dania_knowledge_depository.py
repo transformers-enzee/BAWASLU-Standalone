@@ -1764,7 +1764,8 @@ def test_v21_semantic_candidates_and_decisions_are_bounded():
 def test_v21_expanded_enrichment_and_followup_privacy():
     from app.dania.knowledge.chat import AUTO_TOPICS,automatic_public_query
     rows=[{"filename":"Policy.pdf","title":"Policy"}]
-    assert len(AUTO_TOPICS)==19
+    assert len(AUTO_TOPICS)==20
+    assert automatic_public_query("Explain election logistics in Policy.pdf",rows).startswith("Public election logistics oversight")
     cases={
         "Explain data protection in Policy.pdf":"General data protection",
         "How does access control work in Policy.pdf?":"General role based",

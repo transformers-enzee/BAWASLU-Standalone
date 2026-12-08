@@ -18,7 +18,7 @@ assert.ok(!nav.includes('/dania-knowledge'));
 assert.ok(!nav.includes('dania_knowledge_enabled'));
 assert.ok(app.includes('knowledgeEnabled={knowledgeEnabled}'));
 assert.ok(app.includes('<Navigate to="/dania-ai?panel=knowledge" replace />'));
-assert.ok(integrated.includes('<DANIAAssistant workspace={workspace} documentHandoffRef={documentHandoffRef}/>'));
+assert.ok(integrated.includes('<DANIAAssistant workspace={workspace} documentHandoffRef={documentHandoffRef} activeWorkspace={active}'));
 assert.ok(integrated.includes('onAskDania={askDocument}'));
 assert.ok(!integrated.includes('Reviewer Login'));
 assert.ok(!integrated.includes('DANIAUnifiedResearch'));

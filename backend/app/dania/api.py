@@ -123,14 +123,15 @@ def saved_open(saved_id:str,user:User=Depends(current_user),
 @router.patch("/saved/{saved_id}")
 def saved_rename(saved_id:str,body:dict,user:User=Depends(current_user),
                  db:Session=Depends(get_db)):
-    grant_for(db,user)
-    return persistence.rename_saved(db,user,saved_id,body.get("title"))
+    grant=grant_for(db,user)
+    return persistence.rename_saved(db,user,saved_id,body.get("title"),grant)
 
 
 @router.patch("/saved/{saved_id}/draft")
 def saved_draft(saved_id:str,body:dict,user:User=Depends(current_user),
                 db:Session=Depends(get_db)):
-    grant_for(db,user)
+    grant=grant_for(db,user)
+    persistence._assert_current_scope(persistence._owned(db,user,saved_id),grant,db,user)
     return persistence.save_draft(db,user,saved_id,body.get("turnId"),
                                   body.get("editedDraft"))
 
@@ -528,8 +529,8 @@ def response_action(chat_id:str,body:dict,user:User=Depends(current_user),db:Ses
     if body.get("conversationId")!=cid:raise HTTPException(409,"Conversation identity mismatch")
     action,language,variant_key=response_actions.selection(body)
     turn_id=body.get("turnId")
-    turn=next((t for t in persistence._assert_current_scope(row,grant) if t.get("turn_id")==turn_id),None)
-    if turn is None:raise HTTPException(404,"DANIA response not found")
+    turn=next((t for t in persistence._assert_current_scope(row,grant,db,user) if t.get("turn_id")==turn_id),None)
+    if turn is None or turn.get("private_knowledge"):raise HTTPException(404,"DANIA response not found")
     if body.get("sourceMode")!=turn.get("source_mode"):
         raise HTTPException(409,"Select the original response source mode")
     # Reopening a saved private answer does not re-authorize its expired context.

@@ -63,6 +63,13 @@ def restore(user,conversation_id,grant,saved_turns):
             t["restored_from_saved"]=True
             restored.append(t)
         record["dania_turns"]=restored
+        # The saved-open path checks exact-version authorization before restore.
+        private={t["turn_id"]:copy.deepcopy(t["private_context"])
+                 for t in restored if t.get("private_knowledge") and t.get("private_context")}
+        if private:
+            record["dania_private_context"]=dict(list(private.items())[-8:])
+            last=restored[-1]
+            if last["turn_id"] in private:record["dania_private_active"]=last["turn_id"]
         return len(restored)
 
 def remove_conversation(user,conversation_id,grant):
@@ -78,9 +85,14 @@ def add_turn(user,conversation_id,grant,turn):
         return len(state["dania_turns"])
 
 
-def turns(user,conversation_id,grant):
+def history_turns(user,conversation_id,grant):
     state=conversation(user,conversation_id,grant,False)
     return copy.deepcopy(state.get("dania_turns",[])) if state else []
+
+
+def turns(user,conversation_id,grant):
+    # Ordinary reasoning, export and response actions cannot consume document history.
+    return [t for t in history_turns(user,conversation_id,grant) if not t.get("private_knowledge")]
 
 
 def get_turn(user,conversation_id,grant,turn_id):
@@ -189,7 +201,7 @@ def latest_relevant(prior,source_mode,valid_attachment_ids):
     return None
 
 
-# Private context is never part of the ordinary turn or saved/shared history.
+# Private context is isolated from ordinary reasoning and shared history.
 def remember_private(user,conversation_id,grant,turn_id,version_id,question,findings,*,web_enrichment_blocked=False,web_topic=None,prior=None):
     if not conversation_id:return
     with storage.LOCK:

@@ -4,9 +4,10 @@ All access uses SmartRadar's authenticated User and current AccessGrant. The
 Supabase public tables have RLS enabled and no Data API permissions; only the
 backend database connection can access this application-owned content.
 
-Saved chats are explicit opt-in and snapshots are not new factual evidence.
-Uploaded file bytes/text are NEVER stored here. Shared copies are strictly
-PUBLIC research only; mixed, saved-record, or attachment evidence is blocked.
+Saved chats are owner-private snapshots, not new factual evidence.
+Approved document answers retain derived findings and citation metadata, not
+raw source passages or file bytes. Exact version access is rechecked before
+disclosure. Sharing remains public-research-only.
 """
 import copy
 import hashlib
@@ -17,7 +18,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -114,19 +115,51 @@ def _by_conversation(db,user,conversation_id,lock=False):
 
 
 def _requires_private_scope(turn):
-    return (bool(turn.get("used_saved")) or
+    return (bool(turn.get("private_knowledge")) or bool(turn.get("used_saved")) or
             str(turn.get("source_mode") or "")=="SMARTRADAR_ONLY" or
             any(str(x.get("type") or "").startswith(("SAVED_","ATTACHMENT_"))
                 for x in turn.get("sources",[])))
 
 
-def _assert_current_scope(row,grant):
+def _authorize_document_turns(db,user,grant,turns):
+    """Fail closed on exact-version withdrawal, expiry, or distribution revocation."""
+    private=[t for t in turns if t.get("private_knowledge")]
+    if not private:return
+    if db is None or user is None:
+        raise HTTPException(403,"Document history access is unavailable.")
+    from .knowledge import api as knowledge_api, governance, orchestrator
+    if not knowledge_api.knowledge_enabled() or not orchestrator.enabled():
+        raise HTTPException(403,"Document history access is unavailable.")
+    knowledge_api.ensure_schema(db)
+    fresh=knowledge_api.grant(db,user)
+    if state.fingerprint(fresh)!=state.fingerprint(grant):
+        raise HTTPException(403,"Your access changed.")
+    args=knowledge_api.params(user,fresh,db)
+    ids=set()
+    for turn in private:
+        vid=(turn.get("private_context") or {}).get("version_id")
+        if not isinstance(vid,str) or not UUID_RE.fullmatch(vid):
+            raise HTTPException(403,"Document history access is unavailable.")
+        ids.add(vid)
+        for source in turn["private_knowledge"].get("sources",[]):
+            if source.get("group")=="DOCUMENTS" and source.get("version_id")!=vid:
+                raise HTTPException(403,"Document history access is unavailable.")
+    for vid in ids:
+        eligible=db.execute(text("SELECT 1"+knowledge_api.JOIN+" WHERE v.id=:vid AND "+
+            governance.document_access(args)+" AND "+governance.current(args)),
+            dict(args,vid=vid)).scalar()
+        if not eligible:
+            raise HTTPException(403,"This saved conversation contains a document you can no longer access.")
+
+
+def _assert_current_scope(row,grant,db=None,user=None):
     stored=json.loads(row.turns_json or "[]")
     if any(t.get("conversation_id") and t["conversation_id"]!=row.conversation_id for t in stored):
         raise HTTPException(409,"Saved DANIA turn belongs to another conversation")
     if any(_requires_private_scope(t) for t in stored):
         if row.scope_fingerprint!=state.fingerprint(grant):
             raise HTTPException(403,"Your access changed. This saved chat contains restricted evidence; ask an administrator to review permissions.")
+    _authorize_document_turns(db,user,grant,stored)
     return stored
 
 
@@ -147,6 +180,12 @@ def _durable_turn(source,conversation_id):
 
 def _public_result(turn):
     """Rebuild the chat UI from trusted saved server turns, not client claims."""
+    if turn.get("private_knowledge"):
+        return {"assistant":"DANIA AI","turn_id":turn["turn_id"],
+                "conversation_id":turn.get("conversation_id",""),"mode":turn.get("mode","GENERAL_RESEARCH"),
+                "action_mode":turn.get("action_mode","OPERATIONAL"),"source_mode":turn.get("source_mode","WEB_ONLY"),
+                "private_knowledge":copy.deepcopy(turn["private_knowledge"]),"save_status":"SAVED",
+                "actions_executed":False}
     sources=[{k:s.get(k) for k in (
         "id","type","title","url","resolved_url","read_status","basis",
         "published_at","updated_at","consulted_at","section","reason",
@@ -176,18 +215,46 @@ def _messages(turns,drafts):
         reply=_public_result(t)
         reply["conversation_id"]=t.get("conversation_id","")
         override=drafts.get(t.get("turn_id"))
-        if isinstance(override,str) and reply["answer"].get("draft"):
+        if isinstance(override,str) and (reply.get("answer") or {}).get("draft"):
             reply["answer"]["draft"]=override
         result.append({"role":"assistant","data":reply})
     return result
 
 
-def _view(row,include=False,grant=None):
+def _history_metadata(turns):
+    types=set()
+    names=set()
+    for turn in turns:
+        private=turn.get("private_knowledge")
+        if private:
+            types.add("PDF")
+            for source in private.get("sources",[]):
+                if source.get("group")=="DOCUMENTS":
+                    if source.get("filename"):names.add(source["filename"])
+                elif source.get("group")=="WEB":types.add("WWW")
+        else:
+            if turn.get("used_public") or any(str(s.get("type","")).startswith("PUBLIC_") for s in turn.get("sources",[])):
+                types.add("WWW")
+            if turn.get("used_saved") or turn.get("source_mode")=="SMARTRADAR_ONLY":types.add("SMART_RADAR")
+            if turn.get("used_attachment"):types.add("ATTACHMENT")
+            if turn.get("source_mode","WEB_ONLY")=="WEB_ONLY" and not turn.get("used_public"):
+                types.add("GENERAL")
+    return {"source_types":sorted(types),"document_names":sorted(names)}
+
+
+def _view(row,include=False,grant=None,db=None,user=None):
     obj={"id":row.id,"conversation_id":row.conversation_id,
          "title":row.title,"created_at":row.created_at.isoformat(),
          "updated_at":row.updated_at.isoformat()}
+    turns=json.loads(row.turns_json or "[]")
+    if any(t.get("private_knowledge") for t in turns):
+        try:turns=_assert_current_scope(row,grant,db,user)
+        except HTTPException:
+            if include:raise
+            return dict(obj,title="Restricted conversation",source_types=[],document_names=[],access_blocked=True)
+    obj.update(_history_metadata(turns))
     if include:
-        turns=_assert_current_scope(row,grant)
+        turns=_assert_current_scope(row,grant,db,user)
         drafts=json.loads(row.draft_revisions_json or "{}")
         obj["messages"]=_messages([dict(t,conversation_id=row.conversation_id) for t in turns],drafts)
         obj["message_count"]=len(turns)*2
@@ -198,7 +265,7 @@ def _view(row,include=False,grant=None):
 def list_saved(db,user,grant):
     rows=db.query(DANIASavedChat).filter(DANIASavedChat.owner_user_id==user.id).order_by(
         DANIASavedChat.updated_at.desc()).limit(MAX_SAVED).all()
-    return {"saved_chats":[_view(r) for r in rows]}
+    return {"saved_chats":[_view(r,grant=grant,db=db,user=user) for r in rows]}
 
 
 def create_saved(db,user,grant,conversation_id,title,draft_revisions=None):
@@ -209,11 +276,12 @@ def create_saved(db,user,grant,conversation_id,title,draft_revisions=None):
         # Never overwrite a user-renamed conversation or duplicate turns.
         sync_pending(db,user,grant,existing.id)
         db.refresh(existing)
-        return _view(existing,True,grant)
+        return _view(existing,True,grant,db,user)
     n=db.query(func.count(DANIASavedChat.id)).filter(
         DANIASavedChat.owner_user_id==user.id).scalar() or 0
     if n>=MAX_SAVED:raise HTTPException(409,"Saved-chat limit reached. Delete an old chat.")
-    turns=[_durable_turn(t,cid) for t in state.turns(user,cid,grant)]
+    turns=[_durable_turn(t,cid) for t in state.history_turns(user,cid,grant)]
+    _authorize_document_turns(db,user,grant,turns)
     if not turns:raise HTTPException(409,"Ask DANIA AI a question before saving a chat")
     revisions=_validate_drafts(turns,draft_revisions or {})
     row=DANIASavedChat(id=str(uuid.uuid4()),owner_user_id=user.id,
@@ -221,21 +289,23 @@ def create_saved(db,user,grant,conversation_id,title,draft_revisions=None):
         turns_json=_bounded(turns),draft_revisions_json=_bounded(revisions),
         scope_fingerprint=state.fingerprint(grant))
     db.add(row);db.commit();db.refresh(row)
-    return _view(row,True,grant)
+    return _view(row,True,grant,db,user)
 
 
 def open_saved(db,user,grant,chat_id):
     row=_owned(db,user,chat_id)
-    turns=_assert_current_scope(row,grant)
+    turns=_assert_current_scope(row,grant,db,user)
     # Replace expired/in-process state; never replay extracted attachment text.
     state.restore(user,row.conversation_id,grant,turns[-state.MAX_TURNS:])
-    return _view(row,True,grant)
+    return _view(row,True,grant,db,user)
 
 
-def rename_saved(db,user,chat_id,title):
+def rename_saved(db,user,chat_id,title,grant=None):
     row=_owned(db,user,chat_id)
+    if any(t.get("private_knowledge") for t in json.loads(row.turns_json or "[]")):
+        _assert_current_scope(row,grant,db,user)
     row.title=_title(title);row.updated_at=datetime.utcnow()
-    db.commit();return _view(row)
+    db.commit();return _view(row,grant=grant,db=db,user=user)
 
 
 def delete_saved(db,user,chat_id):
@@ -286,6 +356,7 @@ def auto_append(db,user,grant,conversation_id,turn):
     cid=_validated_id(conversation_id)
     row=_by_conversation(db,user,cid,lock=True)
     record=_durable_turn(turn,cid)
+    _authorize_document_turns(db,user,grant,[record])
     if row is None:
         count=db.query(func.count(DANIASavedChat.id)).filter(
             DANIASavedChat.owner_user_id==user.id).scalar() or 0
@@ -301,7 +372,9 @@ def auto_append(db,user,grant,conversation_id,turn):
         return {"status":"SAVED","saved_chat_id":row.id,
                 "created":True,"title":row.title}
 
-    prior=_assert_current_scope(row,grant)
+    prior=_assert_current_scope(row,grant,db,user)
+    if _requires_private_scope(record) and not any(_requires_private_scope(t) for t in prior):
+        row.scope_fingerprint=state.fingerprint(grant)
     # A retry or network replay must not create a duplicate turn.
     if any(t.get("turn_id")==record.get("turn_id") for t in prior):
         return {"status":"SAVED","saved_chat_id":row.id,
@@ -322,9 +395,13 @@ def sync_pending(db,user,grant,chat_id):
     """Explicit recovery when automatic persistence reported Couldn't save."""
     row=_owned(db,user,chat_id)
     row=_by_conversation(db,user,row.conversation_id,lock=True)
-    prior=_assert_current_scope(row,grant)
+    prior=_assert_current_scope(row,grant,db,user)
     seen={t.get("turn_id") for t in prior}
-    for t in state.turns(user,row.conversation_id,grant):
+    pending=state.history_turns(user,row.conversation_id,grant)
+    _authorize_document_turns(db,user,grant,pending)
+    if any(_requires_private_scope(t) for t in pending) and not any(_requires_private_scope(t) for t in prior):
+        row.scope_fingerprint=state.fingerprint(grant)
+    for t in pending:
         if t.get("turn_id") not in seen:
             prior.append(_durable_turn(t,row.conversation_id))
             seen.add(t.get("turn_id"))
@@ -338,16 +415,18 @@ def sync_pending(db,user,grant,chat_id):
 def _turns_for_share(db,user,grant,conversation_id):
     row=_by_conversation(db,user,conversation_id)
     if row:
-        turns=copy.deepcopy(_assert_current_scope(row,grant))
+        turns=copy.deepcopy(_assert_current_scope(row,grant,db,user))
         edits=json.loads(row.draft_revisions_json or "{}")
         for t in turns:
             if t.get("turn_id") in edits and (t.get("answer") or {}).get("draft"):
                 t["answer"]["draft"]=edits[t["turn_id"]]
         return turns
-    return state.turns(user,conversation_id,grant)
+    return state.history_turns(user,conversation_id,grant)
 
 
 def _shareable(turn):
+    if turn.get("private_knowledge"):
+        return False,"Knowledge Depository answers cannot be shared"
     if turn.get("source_mode")!="WEB_ONLY" or turn.get("used_saved") or turn.get("used_attachment"):
         return False,"Answer uses a non-public source mode or saved SmartRadar evidence"
     sources=turn.get("sources",[])
@@ -517,7 +596,7 @@ def revoke_share(db,user,share_id):
 def store_response_variant(db,user,grant,cid,turn_id,variant):
     row=_by_conversation(db,user,cid,lock=True)
     if row is None:raise HTTPException(404,"Saved DANIA chat unavailable")
-    turns=_assert_current_scope(row,grant)
+    turns=_assert_current_scope(row,grant,db,user)
     turn=next((x for x in turns if x.get("turn_id")==turn_id),None)
     if turn is None:raise HTTPException(404,"DANIA response unavailable")
     variants=turn.setdefault("response_variants",{})

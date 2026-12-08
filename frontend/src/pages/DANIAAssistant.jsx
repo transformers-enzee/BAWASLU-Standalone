@@ -4,7 +4,7 @@ import ReactMarkdown from 'react-markdown';
 import WelcomeScreen from '../components/dania/WelcomeScreen.jsx';
 import ResponseActions from '../components/dania/ResponseActions.jsx';
 import '../components/dania/workspace.css';
-import {canExpandSavedChats,savedChatsForDisplay} from '../lib/daniaSavedChats.js';
+import {canExpandSavedChats,savedChatsForDisplay,historyLabel,HISTORY_FILTERS} from '../lib/daniaSavedChats.js';
 import {ArrowRight,Paperclip,Link2,Trash2,Plus,BriefcaseBusiness,Download,FileText,Loader2,Sparkles,ShieldCheck,Globe2,RotateCcw,Save,Share2,Bookmark,Mail,MessageCircle,Copy,Check,X,Pencil,MessagesSquare,History,Search,ChevronDown,ChevronUp} from 'lucide-react';
 
 const MODES=[['WEB_ONLY','Web only','Public research; no saved SmartRadar records'],
@@ -411,7 +411,7 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
  </article>;
 }
 
-export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffRef}){
+export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffRef,activeWorkspace='chat',integrated=false,knowledgePanel,onOpenConversation}){
  const {access}=useOutletContext()||{};
  const leader=['National Administrator','National Leadership','Provincial Administrator'].includes(access?.role);
  const [conversationId,setConversationId]=useState(makeId);
@@ -437,6 +437,9 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
  const [showSaved,setShowSaved]=useState(false);
  const [historyOpen,setHistoryOpen]=useState(()=>window.matchMedia('(min-width: 1200px)').matches);
  const [savedSearch,setSavedSearch]=useState('');
+ const [historyFilter,setHistoryFilter]=useState(activeWorkspace==='knowledge'?'DOCUMENTS':'ALL');
+ useEffect(()=>{setHistoryFilter(activeWorkspace==='knowledge'?'DOCUMENTS':'ALL');setSavedSearch('');},[activeWorkspace]);
+ const filteredChats=savedChatsForDisplay(savedChats,true,'',historyFilter);
  const [savedLoading,setSavedLoading]=useState(true);
  const [savedLoadError,setSavedLoadError]=useState('');
  const [sharedLinks,setSharedLinks]=useState([]);
@@ -453,7 +456,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
  const openLock=useRef(false);
  const latestAnswer=[...messages].reverse().find(m=>m.role==='assistant')?.data;
  const hasPrivate=messages.some(m=>m.data?.private_knowledge);
- useEffect(()=>{if(previousToken.current!==sessionToken){previousToken.current=sessionToken;setMessages([]);setQuestion('');setCurrentSavedId(null);setSaveStatus('');const next=makeId();activeConversation.current=next;setConversationId(next)}},[sessionToken]);
+ useEffect(()=>{if(previousToken.current!==sessionToken){previousToken.current=sessionToken;setMessages([]);setQuestion('');setCurrentSavedId(null);setSaveStatus('');setSavedChats([]);setSharedLinks([]);setDraftRevisions({});setAttachments([]);setRefTurn(null);setShareDialog(null);const next=makeId();activeConversation.current=next;setConversationId(next)}},[sessionToken]);
  // The explicit reference stays in editable question text, not a persistent
  // hidden document selection. Backend recognition and permissions remain authoritative.
  useEffect(()=>{
@@ -493,7 +496,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
     .finally(()=>{if(active)setSavedLoading(false)});
   request('/api/dania-ai/shared').then(r=>{if(active)setSharedLinks(r.shares||[])}).catch(()=>{});
   return ()=>{active=false};
- },[shareToken]);
+ },[shareToken,sessionToken]);
  async function refreshSaved(){
   setSavedLoadError('');
   try{
@@ -540,7 +543,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
    if(last){setMode(last.mode||'GENERAL_RESEARCH');setSourceMode(last.source_mode||'WEB_ONLY');
     setActionMode(last.action_mode||'OPERATIONAL')}
    setQuestion('');setRefTurn(null);setEditedRefDraft('');setLinkOpen(false);setLinkValue('');setShareDialog(null);
-   setDraftRevisions({});setReopenNote(r.attachments_note||'');
+   setDraftRevisions({});setReopenNote(r.attachments_note||'');onOpenConversation?.();
     if(!window.matchMedia('(min-width: 1200px)').matches)setHistoryOpen(false);
     if(threadRef.current)threadRef.current.scrollTop=0;
   }catch(e){setError(e.message)}
@@ -586,7 +589,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
   const nextId=makeId();activeConversation.current=nextId;
   setConversationId(nextId);setMessages([]);setAttachments([]);setQuestion('');setLinkOpen(false);setLinkValue('');setShareDialog(null);
   setMode('GENERAL_RESEARCH');setSourceMode('WEB_ONLY');setRefTurn(null);setEditedRefDraft('');setError('');
-  setCurrentSavedId(null);setSaveStatus('');setDraftRevisions({});setReopenNote('');
+  setCurrentSavedId(null);setSaveStatus('');setDraftRevisions({});setReopenNote('');onOpenConversation?.();
  }
  async function upload(event){
   const items=Array.from(event.target.files||[]);event.target.value='';
@@ -626,7 +629,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
    if(r.conversation_id!==target)throw Error('Answer belongs to a different conversation. Please retry.');
    setMessages([...old,{role:'user',text:q},{role:'assistant',data:r}]);
    setRefTurn(null);setEditedRefDraft('');
-   if(r.private_knowledge){setSaveStatus('Private session');return;}
+   if(r.private_knowledge&&r.save_status==='PRIVATE_SESSION_ONLY'){setSaveStatus('Private session');return;}
    if(r.save_status==='SAVED'&&r.saved_chat_id){
     // The first completed answer creates its owner-private history record.
     setCurrentSavedId(r.saved_chat_id);
@@ -655,7 +658,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
      <Plus size={17}/> New chat</button>
     <span data-testid="dania-auto-save-indicator"
      className="inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white">
-     <Check size={16}/> {hasPrivate?'Public chat auto-save is on':'Auto-save is on'}
+     <Check size={16}/> Auto-save is on
     </span>
     {saveStatus==='Couldn’t save'&&messages.some(m=>m.role==='assistant')&&
      <button type="button" data-testid="dania-retry-save" disabled={busy||processing}
@@ -688,12 +691,12 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
      </div>
     </div>
     <div className="dania-history-nav-actions">
-     {!savedLoading&&!savedLoadError&&canExpandSavedChats(savedChats.length)&&
+     {!savedLoading&&!savedLoadError&&canExpandSavedChats(filteredChats.length)&&
       <button type="button" data-testid="dania-saved-navigation"
        aria-expanded={showSaved} aria-controls="dania-saved-chat-list"
        onClick={()=>{setShowSaved(v=>!v);setSavedSearch('');if(!showSaved)refreshSaved().catch(()=>{})}}
        className="intel-ghost inline-flex items-center gap-1.5 text-xs font-semibold">
-       {showSaved?'Show recent':`View all chats (${savedChats.length})`}
+       {showSaved?'Show recent':`View all chats (${filteredChats.length})`}
        {showSaved?<ChevronUp size={14}/>:<ChevronDown size={14}/>}
       </button>}
      <button type="button" onClick={()=>{setShowShares(v=>!v);refreshShares().catch(()=>{})}}
@@ -701,6 +704,11 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
       <Share2 size={14}/> Shared links</button>
     </div>
    </div>
+   <label className="mt-3 block text-xs font-semibold text-slate-600">Conversation source
+    <select aria-label="Filter conversations by source" value={historyFilter} onChange={e=>setHistoryFilter(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-200 bg-white p-2 text-xs">
+     {HISTORY_FILTERS.map(([value,label])=><option key={value} value={value}>{label}</option>)}
+    </select>
+   </label>
    {!savedLoading&&!savedLoadError&&savedChats.length>0&&<label className="mt-3 flex items-center gap-2 rounded-lg border border-slate-200 px-3 text-slate-500">
      <Search size={16}/><input value={savedSearch} onChange={e=>setSavedSearch(e.target.value)}
       aria-label="Search saved chats" placeholder="Search chats"
@@ -714,24 +722,25 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
     {!savedLoading&&!savedLoadError&&savedChats.length===0&&<div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-3">
       <p className="text-sm text-slate-600">Your first conversation will appear here automatically after DANIA AI answers.</p>
      </div>}
-    {savedChatsForDisplay(savedChats,showSaved,savedSearch).map(item=>
+    {savedChatsForDisplay(savedChats,showSaved,savedSearch,historyFilter).map(item=>
      <div key={item.id} data-testid="dania-saved-chat-item" className={'dania-history-card rounded-lg border '+(currentSavedId===item.id?'border-sky-400 bg-sky-50':'border-slate-200 bg-white hover:bg-slate-50')}>
-      <button type="button" className="dania-history-open-button" onClick={()=>reopen(item.id)} disabled={processing||busy}
+      <button type="button" className="dania-history-open-button" onClick={()=>reopen(item.id)} disabled={processing||busy||item.access_blocked}
        aria-current={currentSavedId===item.id?'true':undefined} aria-label={'Open saved chat '+item.title} title={item.title}>
        <MessagesSquare size={15} className="shrink-0 text-slate-500"/>
        <span className="dania-history-title">{item.title}</span>
        {currentSavedId===item.id&&<Check size={14} className="shrink-0 text-emerald-800" aria-label="Current chat"/>}
       </button>
       <div className="dania-history-meta">
+       <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">{historyLabel(item)}</span>
        <time dateTime={item.updated_at} title={new Date(item.updated_at).toLocaleString()}>{new Date(item.updated_at).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})}</time>
        <div className="dania-history-actions">
-        <button type="button" aria-label={'Rename '+item.title} title="Rename chat" disabled={busy||processing} onClick={()=>renameChat(item)}><Pencil size={14}/></button>
+        <button type="button" aria-label={'Rename '+item.title} title="Rename chat" disabled={busy||processing||item.access_blocked} onClick={()=>renameChat(item)}><Pencil size={14}/></button>
         <button type="button" aria-label={'Delete '+item.title} title="Delete saved chat" disabled={busy||processing} onClick={()=>deleteChat(item)}><Trash2 size={14}/></button>
        </div>
       </div>
      </div>)}
-    {savedSearch.trim()&&savedChatsForDisplay(savedChats,true,savedSearch).length===0&&
-     <p className="p-3 text-xs text-slate-500">No saved chats match your search.</p>}
+    {!savedLoading&&!savedLoadError&&(savedSearch.trim()||historyFilter!=='ALL')&&savedChatsForDisplay(savedChats,true,savedSearch,historyFilter).length===0&&
+     <p className="p-3 text-xs text-slate-500">No saved chats match this filter.</p>}
 
    </div>
   </nav>
@@ -748,7 +757,8 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
    </div>)}
   </section>}
   </aside>
-  <section className="dania-conversation-panel" aria-label="DANIA conversation workspace">
+  {integrated&&<div id="dania-feature-panel-knowledge" role="tabpanel" aria-labelledby="dania-feature-tab-knowledge" hidden={activeWorkspace!=='knowledge'} className="min-w-0">{knowledgePanel}</div>}
+  <section id={integrated?'dania-feature-panel-chat':undefined} role={integrated?'tabpanel':undefined} aria-labelledby={integrated?'dania-feature-tab-chat':undefined} hidden={activeWorkspace!=='chat'} className="dania-conversation-panel" aria-label="DANIA conversation workspace">
   <div className="flex min-w-0 items-center justify-between gap-2 text-xs text-slate-600"><strong data-testid="dania-active-chat" className="truncate text-sm text-[#173950]" title={activeTitle}>{activeTitle}</strong>{openingChat&&<span role="status">Opening conversation…</span>}</div>
   {!!reopenNote&&<p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{reopenNote}</p>}
   <section className="dania-research-controls rounded-xl border border-slate-200 bg-white p-3">
@@ -859,7 +869,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
      </button>
     </div>
    </form>
-   <p className="mt-2 flex items-center gap-1 text-[11px] text-slate-500"><ShieldCheck size={12}/> PDF/DOCX/TXT up to 5 MB and public HTTPS links. Extracted attachment text is provided to the configured AI model when answering, not to public search. DANIA AI automatically saves ordinary completed chats, drafts and citations to your private history. Knowledge Depository answers remain session-only. Uploaded files themselves are not retained; reattach files if needed.</p>
+   <p className="mt-2 flex items-center gap-1 text-[11px] text-slate-500"><ShieldCheck size={12}/> PDF/DOCX/TXT up to 5 MB and public HTTPS links. Extracted attachment text is provided to the configured AI model when answering, not to public search. DANIA AI automatically saves completed public and approved document answers to your private history. Document access is checked when reopening; pending or unsupported private answers remain session-only. Uploaded files themselves are not retained; reattach files if needed.</p>
   </section>
   </section>
   </div>

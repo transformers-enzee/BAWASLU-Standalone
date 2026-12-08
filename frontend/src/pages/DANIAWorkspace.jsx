@@ -33,13 +33,13 @@ export default function DANIAWorkspace({workspace='OPERATIONAL',knowledgeEnabled
  }
  // Keep feature navigation visible to authorized officers even when repository setup is incomplete.
  // Never mount the repository or issue document requests while its server flag is disabled.
- // Existing assistant remains mounted; no chat or document context is shared.
+ // Existing assistant stays mounted with one conversation manager and shared history.
  const active=allowed?selected:'chat';
  return <div className={allowed?'dania-integrated-workspace':''}>
   {allowed&&<div key="tabs" role="tablist" aria-label="DANIA AI features" className="dania-feature-tabs" data-i18n-exempt="true">
    {tabs.map(({id,label,Icon})=><button key={id} type="button" ref={el=>{refs.current[id]=el}} id={'dania-feature-tab-'+id} role="tab" aria-selected={active===id} aria-controls={'dania-feature-panel-'+id} tabIndex={active===id?0:-1} onClick={()=>select(id)} onKeyDown={e=>keydown(e,id)}><Icon size={16}/>{label}</button>)}
   </div>}
-  <div key="chat" id="dania-feature-panel-chat" role={allowed?'tabpanel':undefined} aria-labelledby={allowed?'dania-feature-tab-chat':undefined} hidden={active!=='chat'}><DANIAAssistant workspace={workspace} documentHandoffRef={documentHandoffRef}/></div>
-  {allowed&&<div key="knowledge" id="dania-feature-panel-knowledge" role="tabpanel" aria-labelledby="dania-feature-tab-knowledge" hidden={active!=='knowledge'}>{knowledgeEnabled ? (visited&&<DANIAKnowledgeDepository active={active==='knowledge'} onAskDania={askDocument}/>) : <section className="dania-knowledge-unavailable" aria-label="Knowledge Depository setup"><BookOpen size={26}/><div><h2>Knowledge Depository</h2><p>Institutional document access is not enabled in this environment.</p><p>Ask your administrator to verify the independent document database setup and enable Knowledge Depository. Until then, no institutional document retrieval or AI processing is performed.</p><button type="button" onClick={()=>select('chat')}>Return to General Assistant</button></div></section>}</div>}
+  <DANIAAssistant workspace={workspace} documentHandoffRef={documentHandoffRef} activeWorkspace={active} integrated={allowed} onOpenConversation={()=>select('chat')}
+   knowledgePanel={allowed&&(knowledgeEnabled ? (visited&&<DANIAKnowledgeDepository active={active==='knowledge'} onAskDania={askDocument}/>) : <section className="dania-knowledge-unavailable" aria-label="Knowledge Depository setup"><BookOpen size={26}/><div><h2>Knowledge Depository</h2><p>Institutional document access is not enabled in this environment.</p><p>Ask your administrator to verify the independent document database setup and enable Knowledge Depository. Until then, no institutional document retrieval or AI processing is performed.</p><button type="button" onClick={()=>select('chat')}>Return to General Assistant</button></div></section>)}/>
  </div>;
 }

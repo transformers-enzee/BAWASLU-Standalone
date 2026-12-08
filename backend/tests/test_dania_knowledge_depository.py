@@ -252,7 +252,19 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         return client.post("/api/dania-ai/chat",headers=auth(who),json={"question":q,"sourceMode":"WEB_ONLY","conversationId":"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",**extra})
     direct=normal_chat("west","Summarize test.pdf using only the document.")
     assert direct.status_code==200,direct.text
-    assert direct.json()["save_status"]=="PRIVATE_SESSION_ONLY"
+    assert direct.json()["save_status"]=="SAVED",direct.text
+    saved_id=direct.json()["saved_chat_id"]
+    history=client.get("/api/dania-ai/saved",headers=auth("west")).json()["saved_chats"]
+    assert history[0]["id"]==saved_id and history[0]["source_types"]==["PDF"]
+    assert history[0]["document_names"]==["test.pdf"]
+    assert client.get("/api/dania-ai/saved/"+saved_id,headers=auth("east")).status_code==404
+    from app.dania import state as history_state
+    with Session(eng) as session:
+        owner=session.query(User).filter_by(email="west@example.invalid").one()
+        history_state.remove_conversation(owner,"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",api.grant(session,owner))
+    restored=client.get("/api/dania-ai/saved/"+saved_id,headers=auth("west"))
+    assert restored.status_code==200 and restored.json()["messages"][1]["data"]["private_knowledge"]["context_available"]
+    assert "excerpt" not in restored.json()["messages"][1]["data"]["private_knowledge"]["sources"][0]
     assert direct.json()["private_knowledge"]["sources"][0]["version_id"]==vid
     assert direct.json()["private_knowledge"]["sources"][0]["filename"]=="test.pdf"
     first_turn=direct.json()["turn_id"]
@@ -325,7 +337,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert combined_chat.status_code==200,combined_chat.text
     assert {s["group"] for s in combined_chat.json()["private_knowledge"]["sources"]}=={"DOCUMENTS"}
     assert not web_calls
-    assert client.get("/api/dania-ai/saved",headers=auth("west")).json()["saved_chats"]==[]
+    assert client.get("/api/dania-ai/saved",headers=auth("west")).json()["saved_chats"][0]["id"]==saved_id
     # Ordinary questions use the existing public chat engine without retrieving
     # any Knowledge Depository chunks or injecting its metadata into context.
     from app.dania import engine as normal_engine
@@ -720,7 +732,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         assert denied.status_code==200 and not denied.json()["private_knowledge"]["sources"] and not web_calls
         resp=normal_chat("west",int006)
         assert resp.status_code==200,resp.text
-        assert resp.json()["answer_mode"]=="MIXED_SOURCES" and resp.json()["save_status"]=="PRIVATE_SESSION_ONLY",resp.text
+        assert resp.json()["answer_mode"]=="MIXED_SOURCES" and resp.json()["save_status"]=="SAVED",resp.text
         combined=resp.json()["private_knowledge"]
         assert combined["status"]=="COMPLETE" and combined["mixed_sections"]
         assert combined["source_comparison"]["status"]=="NO_COMPARISON_IDENTIFIED"

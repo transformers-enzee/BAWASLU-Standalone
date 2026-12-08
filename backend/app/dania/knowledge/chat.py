@@ -265,12 +265,14 @@ def automatic_public_query(question,rows,*,prior=None):
         if hit:matches.append((hit.start(),index,indonesia if indonesian else english))
     return min(matches)[2] if matches else None
 
-def response(cfg,body,result,turn_id=None):
+def response(cfg,body,result,turn_id=None,saving=None):
+    saving=saving or {"status":"PRIVATE_SESSION_ONLY"}
     return JSONResponse(jsonable_encoder({
         "assistant":"DANIA AI","conversation_id":body.get("conversationId"),
         "turn_id":turn_id or secrets.token_hex(16),"mode":cfg["mode"],"action_mode":cfg["action_mode"],
         "source_mode":cfg["source_mode"],"answer_mode":"MIXED_SOURCES" if result.get("mixed_sections") else "DOCUMENT_BASED","private_knowledge":result,
-        "save_status":"PRIVATE_SESSION_ONLY","actions_executed":False,
+        "save_status":saving["status"],"saved_chat_id":saving.get("saved_chat_id"),
+        "save_error":saving.get("reason"),"actions_executed":False,
     }),headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
 
 def unavailable(cfg,body,message):
@@ -566,4 +568,31 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
         result["context_available"]=bool(conversation_id)
     if prior:result["context_continued"]=True
     if semantic:result["context_resolution"]="SEMANTIC"
-    return response(cfg,body,result,turn_id)
+    saving=None
+    # Pending drafts and denied or unsupported requests remain session-only.
+    if not personal_draft and conversation_id and result.get("context_available") and any(
+        orchestrator.has_document_evidence(f) for f in result.get("findings",[])):
+        from .. import persistence
+        ctx=state.private_context(user,conversation_id,grant,turn_id)
+        if ctx:
+            def safe_finding(f):
+                return {**{k:f[k] for k in ("group","text","relation") if k in f},
+                        "evidence":[{"id":e["id"]} for e in f.get("evidence",[]) if e.get("id")]}
+            safe={k:result[k] for k in ("status","selected_sources","source_status","limitations",
+                  "context_available","context_continued","context_resolution","follow_up_suggestions",
+                  "automatic_enrichment") if k in result}
+            safe["findings"]=[safe_finding(f) for f in result.get("findings",[])]
+            safe["sources"]=[{k:s[k] for k in ("id","group","title","filename","locator","version",
+                  "version_id","publisher","date","status","url") if k in s} for s in result.get("sources",[])]
+            comparison=result.get("source_comparison") or {}
+            safe["source_comparison"]={"comparisons":[safe_finding(f) for f in comparison.get("comparisons",[])]}
+            record={"turn_id":turn_id,"question":q,"mode":cfg["mode"],"action_mode":cfg["action_mode"],
+                    "source_mode":cfg["source_mode"],"private_knowledge":safe,"private_context":ctx}
+            state.add_turn(user,conversation_id,grant,record)
+            try:
+                saving=persistence.auto_append(db,user,grant,conversation_id,record)
+            except Exception:
+                db.rollback()
+                LOG.exception("DANIA_DOCUMENT_HISTORY_SAVE_FAILED")
+                saving={"status":"COULD_NOT_SAVE","reason":"Could not save this document answer. Retry while you retain access."}
+    return response(cfg,body,result,turn_id,saving)

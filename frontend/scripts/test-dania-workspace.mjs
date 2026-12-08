@@ -14,3 +14,9 @@ assert.ok(!page.includes('/api/ai-5/'));
 assert.ok(!page.includes('sticky bottom-2'));
 assert.ok(css.includes('.dania-workspace .dania-thread'));
 console.log('PASS DANIA scoped workspace, history search and baseline contracts');
+
+const unified=[{title:'Public',source_types:['WWW']},{title:'Policy analysis',source_types:['PDF'],document_names:['PERATURAN.pdf']},{title:'Combined',source_types:['PDF','WWW']},{title:'Restricted conversation',source_types:[],access_blocked:true}];
+assert.deepEqual(savedChatsForDisplay(unified,true,'','DOCUMENTS'),unified.slice(1,3));
+assert.deepEqual(savedChatsForDisplay(unified,true,'','MIXED'),[unified[2]]);
+assert.deepEqual(savedChatsForDisplay(unified,true,'','GENERAL'),[unified[0]]);
+assert.deepEqual(savedChatsForDisplay(unified,false,'peraturan','ALL'),[unified[1]]);

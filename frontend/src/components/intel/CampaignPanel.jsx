@@ -746,7 +746,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
      <p>Follow the three steps to set up monitoring. Saving never starts a paid search.</p></div>
     <button type="button" aria-label="Close project editor" className="intel-ghost" disabled={saving} onClick={()=>setCreating(false)}>Close ×</button>
    </div>
-   <form noValidate className="v18-wizard-layout" onSubmit={save} aria-label="Project editor">
+   <form noValidate className="v18-wizard-layout" onSubmit={e=>{if(wizardStep!==2){e.preventDefault();setError('Please complete the wizard and review before saving.');return}save(e)}} aria-label="Project editor">
     <aside className="v18-wizard-steps" aria-label="Project setup steps">
      {['Monitoring objective','Search and scope','Review and save'].map((label,i)=><div key={label} className={'v18-wizard-step '+(wizardStep===i?'is-active':wizardStep>i?'is-done':'')}>
       <span>{wizardStep>i?'✓':i+1}</span><div><strong>{label}</strong><small>{wizardStep===i?'Current step':wizardStep>i?'Completed':'Upcoming'}</small></div>

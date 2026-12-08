@@ -83,7 +83,7 @@ export default function Watchlist(){
     <Profile key={id} initialSection={params.get('view')} person={person} media={media} accounts={accounts.filter(a=>String(a.watchlist_id)===id)} canManage={canManage} canAssess={canAssess} developerTools={tools.enabled} refresh={refresh} back={()=>openPerson(null)}/>:
     <>
      <div className="flex flex-wrap justify-between items-center gap-3"><div><h2 className="text-xl font-semibold">Tracked individuals</h2><p className="text-sm text-[#60768c]">Manage candidate listening and registered public accounts in one place. No project prerequisite.</p></div>{canManage&&<button type="button" className="intel-button" onClick={()=>{setCreating(v=>!v);setWatchStep(0);setFailure('')}}>+ Add to Watchlist</button>}</div>
-     {creating&&<form noValidate className="v18-wizard-layout v18-candidate-wizard" onSubmit={create} aria-label="Candidate editor">
+     {creating&&<form noValidate className="v18-wizard-layout v18-candidate-wizard" onSubmit={e=>{if(watchStep!==2){e.preventDefault();setFailure('Please review the candidate details before saving.');return}create(e)}} aria-label="Candidate editor">
       <aside className="v18-wizard-steps" aria-label="Candidate setup steps">
        {['Candidate identity','Public post sources','Review and save'].map((label,i)=><div key={label} className={'v18-wizard-step '+(watchStep===i?'is-active':watchStep>i?'is-done':'')}>
         <span>{watchStep>i?'✓':i+1}</span><div><strong>{label}</strong><small>{watchStep===i?'Current step':watchStep>i?'Completed':'Upcoming'}</small></div>

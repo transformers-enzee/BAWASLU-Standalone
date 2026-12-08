@@ -81,8 +81,12 @@ assert.doesNotMatch(campaign,/<TopicThemes data=\{dashboard\.topics_and_themes\}
   'Officer V18 removes Topics & Themes from the active project dashboard');
 assert.match(campaign,/SourceThumbnail url=\{item\.thumbnail_url\}/,
   'Recent sources must render stored thumbnails, not sample artwork');
-assert.match(campaign,/v18-classification-pending/,
-  'Unavailable classification aggregates must never show fictional counts');
+assert.match(campaign,/dashboard\.topics_and_themes/,
+  'Officer V18 must use the existing saved-topic response, not a new backend field');
+assert.match(campaign,/count:null/,
+  'Both must remain unavailable when the backend lacks dual relevance labels');
+assert.doesNotMatch(campaign,/dashboard\.classification\?\.method/,
+  'Frontend-only V18 must not require a new backend classification field');
 assert.match(themeEngine,/latest_saved_categories/,
   'Existing topic annotation history remains available without visible Topics & Themes');
 assert.match(registry,/CampaignEvidence\.campaign_id==scoped_campaign\.id/);

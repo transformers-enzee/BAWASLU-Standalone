@@ -10,7 +10,8 @@ for(const label of ['Executive Intelligence Briefing','Priority issues & actions
 assert.ok(ui.includes('commandCentreSummary(params,controller.signal)')&&ui.includes('controller.abort()'));
 assert.ok(ui.includes('result?.key===queryKey')&&ui.includes('complete===true'));
 assert.ok(ui.includes('role="dialog"')&&ui.includes('aria-expanded'));
-assert.ok(ui.includes('A filtered supporting evidence registry is not yet connected.'));
+assert.ok(ui.includes('detail_view:view')&&ui.includes('detail_offset:offset')&&ui.includes('Open original source'));
+assert.ok(ui.includes('Run data audit')&&ui.includes('filter_options')&&ui.includes('Regional coverage'));
 assert.ok(!/functions\.invoke|DEMO-0|localStorage|sessionStorage|cc-welcome-back|metricValues|expanded\.briefing/.test(ui));
 assert.equal(briefingFacts(null,true),null);
 assert.equal(briefingFacts({eligible_cases:0},true).total,0);

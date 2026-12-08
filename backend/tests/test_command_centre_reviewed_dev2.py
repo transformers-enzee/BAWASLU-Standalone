@@ -2,7 +2,7 @@ import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
-from app.command_centre_reviewed import classify_pair, direct_intelligence, date_bounds, publication_day, unavailable_summary
+from app.command_centre_reviewed import classify_pair, direct_intelligence, date_bounds, saved_labels, matches_record, empty_perspective, add_record, direct_exclusion, publication_day, unavailable_summary
 from app.inbox_gate_integrity import source_integrity_digest
 from fastapi import HTTPException
 
@@ -95,3 +95,25 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         assessment.potential_issue_signals_json="[]"
         assessment.model_version="PRISM_PENDING_OPENAI"
         self.assertIsNone(direct_intelligence(self.campaign,self.source,assessment))
+
+    def test_aggregate_and_evidence_use_same_record_filter(self):
+        record = dict(reviewed=False, topics=["Campaign Rules", "Campaign Rules"],
+                      concerns=["Information request"], mentions=["Jawa Barat"],
+                      province="", date="2026-12-01", platform="News", sentiment="NEUTRAL")
+        summary = empty_perspective()
+        add_record(summary, record)
+        self.assertEqual(summary["eligible_cases"], 1)
+        self.assertEqual(summary["direct_records"], 1)
+        self.assertEqual(summary["topics"]["Campaign Rules"], 1)
+        self.assertEqual(summary["mentions"]["Jawa Barat"], 1)
+        self.assertFalse(summary["provinces"])
+        self.assertTrue(matches_record(record, "Jawa Barat", "Campaign Rules", "mention", "Jawa Barat"))
+        self.assertFalse(matches_record(record, detail_kind="province", detail_key="Jawa Barat"))
+        self.assertFalse(matches_record(record, topic="Other"))
+        self.assertTrue(matches_record(record, detail_kind="sentiment", detail_key="NEUTRAL"))
+
+    def test_saved_labels_only_and_audit_reason(self):
+        assessment = SimpleNamespace(topic_labels_json='["Campaign Rules","Campaign Rules",null]',
+            public_concern_signals_json='[{"concern":"Information request"},{"evidence_quote":"not a concern label"}]')
+        self.assertEqual(saved_labels(assessment), (["Campaign Rules"], ["Information request"]))
+        self.assertEqual(direct_exclusion(None, self.source, {}, None), "NO_SAVED_ASSESSMENT")

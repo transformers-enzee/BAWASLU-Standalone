@@ -262,9 +262,14 @@ def save_officer_decision(campaign_id: int, result_id: int, body: OfficerDecisio
 
 @router.get("/command-centre/summary")
 def command_centre_summary(date_from: str | None = None, date_to: str | None = None,
-                           user: User = Depends(current_user), db: Session = Depends(get_db)):
+                           user: User = Depends(current_user), db: Session = Depends(get_db),
+                           region: str = "", topic: str = "", detail_view: str = "",
+                           detail_kind: str = "", detail_key: str = "", detail_offset: int = 0,
+                           audit: bool = False):
     from .inbox_human_gate import _read_enabled
     from .command_centre_reviewed import reviewed_summary
     _read_enabled()
     officer = _grant(db, user, "view_intelligence")
-    return reviewed_summary(db, officer, date_from, date_to)
+    return reviewed_summary(db, officer, date_from, date_to, region=region, topic=topic,
+                            detail_view=detail_view, detail_kind=detail_kind,
+                            detail_key=detail_key, detail_offset=detail_offset, audit=audit)

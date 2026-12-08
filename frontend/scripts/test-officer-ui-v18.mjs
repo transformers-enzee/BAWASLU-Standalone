@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const read = path => fs.readFileSync(new URL('../'+path,import.meta.url),'utf8');
+const campaign=read('src/components/intel/CampaignPanel.jsx');
+const watch=read('src/pages/Watchlist.jsx');
+const tabs=read('src/components/intel/MonitoringTabs.jsx');
+const style=read('src/components/intel/officer-v18.css');
+const api=read('../backend/app/campaigns.py');
+
+assert.match(tabs,/data-officer-v18-workspaces/,'Projects and Watchlist remain prominent');
+assert.match(campaign,/v18-project-shelf/,'Real monitoring projects use Officer V18 directory');
+assert.match(campaign,/v18-project-shelf-list/,'Project directory preserves list view');
+assert.match(campaign,/v18-intro-facts/,'Project summary uses live counts');
+assert.match(campaign,/visible\.map\(c=>/,'Directory must render backend projects');
+assert.match(campaign,/projectSearchSummary\(c\)/,'Preserve saved Boolean or keyword search');
+assert.match(campaign,/campaignDiscoverStart|launchDiscover/,'Keep the existing paid collection flow');
+assert.match(campaign,/recoverCollection/,'Keep collection recovery');
+assert.match(campaign,/campaignManualRun|campaignCostPreview/,'Keep manual collection and cost preview');
+assert.match(campaign,/campaignSection==='posts'&&<CapturedPostList/,'Real captured-post feed remains');
+assert.match(campaign,/v18-recent-section/,'Recent posts are visible on the overview');
+assert.match(campaign,/SourceThumbnail url=\{item\.thumbnail_url\}/,'Use stored evidence thumbnails');
+assert.match(campaign,/v18-classification-pending/,'Do not fabricate classification totals');
+assert.doesNotMatch(campaign,/<TopicThemes data=\{dashboard\.topics_and_themes\}/,'Retire visible Topics & Themes chart');
+assert.match(watch,/v18-people-shelf/,'Watchlist uses portrait directory');
+assert.match(watch,/v18-people-list/,'Watchlist supports list view');
+assert.match(watch,/candidate_aliases\|\|\[\]/,'Aliases must come from the registry');
+assert.match(watch,/directoryProvince/,'Province filter available');
+assert.match(watch,/independentWatchlistFeed/,'Preserve scoped candidate feed');
+assert.match(watch,/requestedRelation==='OWN_POST'/,'Separate own-account and related posts');
+assert.match(watch,/requestAccountFetch/,'Keep official account collection');
+assert.match(watch,/v18-profile-dossier/,'Candidate profile matches V18 dossier');
+assert.match(watch,/Registered|registered public/,'Directory uses real account data');
+assert.match(style,/prefers-reduced-motion/,'Respect reduced motion');
+assert.match(style,/max-width:760px/,'Responsive layout maintained');
+assert.match(api,/if action=='campaignCapturedPosts':/,'Real captured-post API remains available');
+console.log('PASS: Officer V18 React layout, real data and operational parity guards');

@@ -11,7 +11,6 @@ const watchRoute=read('src/pages/Watchlist.jsx');
 const monitoringTabs=read('src/components/intel/MonitoringTabs.jsx');
 const social=read('src/pages/SocialListening.jsx');
 const campaign=read('src/components/intel/CampaignPanel.jsx');
-const topicView=read('src/components/intel/TopicThemes.jsx');
 const themeEngine=read('../backend/app/topic_themes.py');
 const captured=read('src/components/intel/CapturedPostList.jsx');
 const campaignsApi=read('../backend/app/campaigns.py');
@@ -72,14 +71,20 @@ assert.doesNotMatch(captured,/Demo citizen|Demo institutional|Export|Find post b
 assert.match(campaignsApi,/if action=='campaignCapturedPosts':/);
 assert.match(socialcrawl,/campaignCapturedPosts/,'The authenticated dispatcher must allow captured feed reads');
 const trendPosition=campaign.indexOf('aria-label="Project trend by platform"');
-const topicsPosition=campaign.indexOf('<TopicThemes data={dashboard.topics_and_themes} campaignId={selected.id}');
+const classificationPosition=campaign.indexOf('aria-label="Classification"');
 const capturedPosition=campaign.indexOf('aria-label="Captured posts"',trendPosition);
-assert.ok(trendPosition>=0 && trendPosition<topicsPosition && topicsPosition<capturedPosition,
-  'Topics & Themes must appear immediately below the platform chart, before captured evidence');
-assert.ok(topicView.includes('lg:col-span-2'),'Topics & Themes must span the dashboard grid');
-assert.ok(topicView.includes('data?.categories'),'Topic categories must come from saved AI annotations');
-assert.ok(!topicView.includes('dashboard.main_keywords'),'Topic view must not use campaign keywords');
-assert.match(themeEngine,/latest_saved_categories/);
+const recentPosition=campaign.indexOf('aria-label="Recent collected posts"');
+assert.ok(trendPosition>=0 && trendPosition<classificationPosition &&
+  classificationPosition<capturedPosition && capturedPosition<recentPosition,
+  'Officer V18: trend, classification, retained captured-post tools, then real recent evidence');
+assert.doesNotMatch(campaign,/<TopicThemes data=\{dashboard\.topics_and_themes\}/,
+  'Officer V18 removes Topics & Themes from the active project dashboard');
+assert.match(campaign,/SourceThumbnail url=\{item\.thumbnail_url\}/,
+  'Recent sources must render stored thumbnails, not sample artwork');
+assert.match(campaign,/v18-classification-pending/,
+  'Unavailable classification aggregates must never show fictional counts');
+assert.match(themeEngine,/latest_saved_categories/,
+  'Existing topic annotation history remains available without visible Topics & Themes');
 assert.match(registry,/CampaignEvidence\.campaign_id==scoped_campaign\.id/);
 assert.match(watchBridge,/campaign_id/);
 assert.match(watchBridge,/watchlistCapturedFeed/,'Candidate Watchlist must use its saved campaign captured-post feed');

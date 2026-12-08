@@ -14,7 +14,6 @@ import {compileBooleanProjectSearch} from '@/lib/booleanPostSearch.mjs';
 import ProvinceHeatmap from '@/components/intel/ProvinceHeatmap';
 import AssessmentPilotPreview from '@/components/intel/AssessmentPilotPreview';
 import CapturedPostList from '@/components/intel/CapturedPostList';
-import TopicThemes from '@/components/intel/TopicThemes';
 import AssessmentProgressDialog from '@/components/intel/AssessmentProgressDialog';
 import AssessmentOperationsPanel from '@/components/intel/AssessmentOperationsPanel';
 import ProjectAssessmentReadiness from '@/components/intel/ProjectAssessmentReadiness';
@@ -786,7 +785,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
      </div>
      <div className="v18-intro-art" aria-hidden="true"><div className="v18-orbit v18-orbit-one"/><div className="v18-orbit v18-orbit-two"/><span>PROJECTS</span></div>
     </div>
-    {window.__BAWASLU_DEMO_REPLICA__&&<DemoSocialListeningStats/>}
+    {window.__BAWASLU_DEMO_REPLICA__?<DemoSocialListeningStats/>:null}
     <div className="v18-entry-head"><div><h2>Monitoring projects</h2><p>{visible.length} {visible.length===1?'project':'projects'} available</p></div></div>
     <div className="v18-entry-toolbar">
      <label className="v18-search-label"><span aria-hidden="true">⌕</span><input type="search" aria-label="Search projects" placeholder="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/></label>

@@ -604,25 +604,39 @@ def reviewer_refresh(db,user,args):
     fresh.update(review=True,private_mode=False,qa_auto=False,qa_auto_active=False,system_active=False)
     return fresh
 
+def eligible_assignment_users(db,q,offset):
+    """Page the actual eligible registered users, not the pre-filtered accounts."""
+    import re
+    rows=db.query(User,AccessGrant).join(AccessGrant,AccessGrant.user_id==User.id).filter(AccessGrant.status=="Active")
+    value=q.strip()
+    if value:
+        match=User.full_name.icontains(value,autoescape=True)|User.email.icontains(value,autoescape=True)
+        account_id=re.fullmatch(r"(?:account(?:\s+id)?\s*[:#]?\s*|#)?([0-9]{1,10})",value,re.I)
+        if account_id and 0<int(account_id[1])<=2147483647:
+            match=match|(User.id==int(account_id[1]))
+        rows=rows.filter(match)
+    recipients=[];eligible_seen=0
+    for account,access in rows.order_by(User.id).yield_per(200):
+        # Match profile()/has() and the existing assignment preview exactly.
+        # Malformed, missing or non-boolean permissions are never elevated.
+        try:permissions=json.loads(access.permissions_json)
+        except (TypeError,ValueError):continue
+        if not isinstance(permissions,dict) or permissions.get("view_intelligence") is not True:continue
+        eligible_seen+=1
+        if eligible_seen<=offset:continue
+        pc,rc=profile_region_codes(access.province,access.regency_city)
+        recipients.append({"id":account.id,"name":account.full_name or account.email,"email":account.email,
+            "province_code":pc,"regency_city_code":rc,"geographic_scope":access.geographic_scope})
+        if len(recipients)==51:break
+    return recipients[:50],len(recipients)>50
+
+
 @router.get("/reviewer/assignment-audiences")
 def assignment_audiences(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),identity=Depends(reviewer_access),db:Session=Depends(get_db)):
     _,args=identity
-    # Directory is visible only to authorized nationwide reviewers. Return
-    # a bounded page of eligible users, never password/session data.
-    rows=db.query(User).join(AccessGrant,AccessGrant.user_id==User.id).filter(AccessGrant.status=="Active")
-    if q.strip():
-        value=q.strip()
-        match=User.full_name.icontains(value,autoescape=True)|User.email.icontains(value,autoescape=True)
-        if value.isascii() and value.isdecimal() and len(value)<=9:match=match|(User.id==int(value))
-        rows=rows.filter(match)
-    accounts=rows.order_by(User.id).offset(offset).limit(51).all()
-    recipients=[]
-    for account in accounts[:50]:
-        p=profile(db,account)
-        if has(p,"view_intelligence"):
-            recipients.append({"id":account.id,"name":p["name"],"email":p["email"],"province_code":p["province_code"],
-              "regency_city_code":p["regency_city_code"],"geographic_scope":p["geographic_scope"]})
-    return private_json({"users":recipients,"has_more":len(accounts)>50,"next_offset":offset+50,
+    # Reviewer authorization and assignment eligibility remain unchanged.
+    recipients,more=eligible_assignment_users(db,q,offset)
+    return private_json({"users":recipients,"has_more":more,"next_offset":offset+len(recipients),
       "regions":[{"code":code,"name":row.get("name","")} for code,row in PROVINCE_BY_CODE.items()],
       "districts":[{"code":code,"name":row.get("name",""),"province_code":str(row.get("province_code",""))} for code,row in REGENCY_BY_CODE.items()],
       "assignment_schema_ready":args["assignment_schema_ready"],"department_ready":args["department_schema_ready"],

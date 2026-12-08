@@ -1197,6 +1197,11 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert directory.status_code==200,directory.text
     assert directory.json()["users"][0]["id"]==recipient
     assert directory.json()["department_ready"] is False
+    for term in ("EAST","east@EXAMPLE.INVALID",str(recipient),"Account ID "+str(recipient)):
+        found=client.get(base+"/reviewer/assignment-audiences",headers=reviewer_auth,params={"q":term})
+        assert found.status_code==200,found.text
+        assert recipient in {u["id"] for u in found.json()["users"]}
+    assert client.get(base+"/reviewer/assignment-audiences",headers=reviewer_auth,params={"q":"not-registered@example.invalid"}).json()["users"]==[]
     assert client.get(assignment_url,headers=auth("west")).status_code==403
     assert client.post(assignment_url,headers=auth("west"),json=payload).status_code==403
     assert client.post(assignment_url,headers=reviewer_auth,json={**payload,"reason":""}).status_code==422
@@ -1247,6 +1252,19 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert client.get(assignment_url,headers=reviewer_auth).json()["assignments"]==before_batch
     for record in batch.json()["assignments"]:
         assert client.post(assignment_url+"/"+record["id"]+"/revoke",headers=reviewer_auth,json={"reason":"Synthetic batch cleanup"}).status_code==200
+    assert not visible_to("east") and not visible_to("westreader") and visible_to("west")
+    # Two individually selected registered accounts, no geographic access path.
+    with Session(eng) as db:
+        second=db.query(User).filter_by(email="westreader@example.invalid").one().id
+    direct_users={"reason":"Specific users QA","audiences":[{"audience_kind":"USER","recipient_user_id":recipient},{"audience_kind":"USER","recipient_user_id":second}]}
+    direct_preview=client.post(batch_url+"/preview",headers=reviewer_auth,json=direct_users)
+    assert direct_preview.status_code==200 and direct_preview.json()["new_access_count"]==2
+    direct_batch=client.post(batch_url,headers=reviewer_auth,json=direct_users)
+    assert direct_batch.status_code==201,direct_batch.text
+    assert visible_to("east") and visible_to("westreader") and visible_to("west") and not visible_to("viewer")
+    assert downloadable("east")==200 and downloadable("westreader")==200 and downloadable("viewer")==404
+    for record in direct_batch.json()["assignments"]:
+        assert client.post(assignment_url+"/"+record["id"]+"/revoke",headers=reviewer_auth,json={"reason":"Specific users QA cleanup"}).status_code==200
     assert not visible_to("east") and not visible_to("westreader") and visible_to("west")
     # Full hybrid policy replacement preserves the owner, supports private,
     # rejects stale edits and leaves the existing policy intact on failure.
@@ -2137,3 +2155,30 @@ def test_1969_public_worker_keeps_search_and_verification_separate(monkeypatch):
     assert status=="READ_SOURCES_AVAILABLE" and covered and findings[0]["evidence"][0]["id"]=="W1"
     assert seen==[("search",topic),("verified",topic)]
     print("Synthetic overlapped public worker duration_ms=%.1f"%(elapsed*1000))
+
+def test_specific_users_directory_search_pages_only_eligible_registered_accounts():
+    eng=create_engine("sqlite://")
+    Base.metadata.create_all(eng,tables=[User.__table__,AccessGrant.__table__])
+    with Session(eng) as db:
+        ids=[]
+        for index in range(112):
+            u=User(email=f"officer{index}@example.invalid",full_name=f"Test Officer {index}",password_hash="unused")
+            db.add(u);db.flush()
+            if index==110:continue # Registered without grant
+            if index<55:permissions={"view_intelligence":False};status="Active"
+            elif index==109:permissions={"view_intelligence":True};status="Inactive"
+            elif index==111:permissions={"view_intelligence":"true"};status="Active"
+            else:permissions={"view_intelligence":True};status="Active";ids.append(u.id)
+            db.add(AccessGrant(user_id=u.id,access_role="Viewer",geographic_scope="Nationwide",status=status,permissions_json=json.dumps(permissions)))
+        db.commit()
+        first,more=api.eligible_assignment_users(db,"",0)
+        second,remaining=api.eligible_assignment_users(db,"",50)
+        assert len(first)==50 and more and not remaining
+        assert [r["id"] for r in first+second]==ids
+        target=ids[-1]
+        for q in ("Test Officer 108","OFFICER108@EXAMPLE.INVALID",str(target),"Account ID "+str(target)):
+            result,more=api.eligible_assignment_users(db,q,0)
+            assert [r["id"] for r in result]==[target] and not more
+        for q in ("officer109@example.invalid","officer110@example.invalid","officer111@example.invalid","unknown@example.invalid","%"):
+            assert api.eligible_assignment_users(db,q,0)==([],False)
+    eng.dispose()

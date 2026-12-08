@@ -17,17 +17,18 @@ export default function DocumentAccessManager({document:doc,token,request,onClos
  const [directory,setDirectory]=useState(empty),[knownUsers,setKnownUsers]=useState({}),[history,setHistory]=useState(null),[policy,setPolicy]=useState(null),[draft,setDraft]=useState([]);
  const [kind,setKind]=useState('USER'),[query,setQuery]=useState(''),[searched,setSearched]=useState(''),[filter,setFilter]=useState(''),[province,setProvince]=useState('');
  const [pickerOpen,setPickerOpen]=useState(true),[directoryBusy,setDirectoryBusy]=useState(false),[provinceQuery,setProvinceQuery]=useState('');
+ const [userSearchError,setUserSearchError]=useState(null);
  const [reason,setReason]=useState(''),[confirm,setConfirm]=useState(false),[review,setReview]=useState(null);
  const [busy,setBusy]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const alive=useRef(false),working=useRef(false),generation=useRef(0),directorySeq=useRef(0);
  const valid=()=>alive.current&&localStorage.getItem('bawaslu_access_token')===token;
  function fail(err){if(!valid())return;if(err.status===401||err.status===403){onUnauthorized(err);return}setError(err.message)}
  async function getDirectory(q='',offset=0){
-  const seq=++directorySeq.current;setDirectoryBusy(true);
+  const seq=++directorySeq.current;setDirectoryBusy(true);setUserSearchError(null);
   try{
    const data=await(await request('/assignment-audiences?'+new URLSearchParams({q,offset:String(offset)}),token)).json();
    if(valid()&&seq===directorySeq.current){setDirectory(old=>({...empty,...data,users:offset?[...new Map([...old.users,...(data.users||[])].map(u=>[u.id,u])).values()]:(data.users||[])}));setKnownUsers(old=>({...old,...Object.fromEntries((data.users||[]).map(u=>[u.id,u.name]))}));setSearched(q)}
-  }catch(err){if(valid()&&seq===directorySeq.current)throw err}
+  }catch(err){if(valid()&&seq===directorySeq.current){setUserSearchError({query:q});throw err}}
   finally{if(valid()&&seq===directorySeq.current)setDirectoryBusy(false)}
  }
  async function load(){
@@ -57,6 +58,13 @@ export default function DocumentAccessManager({document:doc,token,request,onClos
   if(busy||all||!policy?.document?.eligible)return;
   if(checked){if(draft.length>=50){setError('Select at most 50 access scopes.');return}if(!draft.some(x=>key(x)===key(a)))change([...draft,a])}
   else change(draft.filter(x=>key(x)!==key(a)));
+ }
+ function updateUserQuery(value){
+  if(value.trim()!==query.trim()){
+   // Invalidate an in-flight response immediately, before the next debounce.
+   directorySeq.current++;setDirectoryBusy(false);setUserSearchError(null);
+  }
+  setQuery(value);setPickerOpen(true);
  }
  function selectKind(next){setKind(next);setPickerOpen(true);setFilter('');setProvinceQuery('');setConfirm(false);setReview(null)}
  function audienceLabel(a){
@@ -106,7 +114,7 @@ export default function DocumentAccessManager({document:doc,token,request,onClos
      <div className="dk-picker" key={kind}>
       <div className="dk-picker-header">
        <label className="dk-stack dk-picker-search">{kind==='USER'?'Select users':kind==='DEPARTMENT'?'Select department code and name':'Select region'}
-        {kind==='USER'?<input aria-label="Search eligible users" placeholder="Name, email or account ID" maxLength={200} value={query} disabled={busy} onFocus={()=>setPickerOpen(true)} onChange={ev=>{setQuery(ev.target.value);setPickerOpen(true)}}/>:
+        {kind==='USER'?<input aria-label="Search eligible users" placeholder="Name, email or account ID" maxLength={200} value={query} disabled={busy} onFocus={()=>setPickerOpen(true)} onChange={ev=>updateUserQuery(ev.target.value)}/>:
          kind==='DEPARTMENT'?<input aria-label="Search departments" value={filter} disabled={busy} onFocus={()=>setPickerOpen(true)} onChange={ev=>{setFilter(ev.target.value);setPickerOpen(true)}} placeholder="Department code or name"/>:
          <input aria-label="Search provinces" value={provinceQuery} disabled={busy} onFocus={()=>setPickerOpen(true)} onChange={ev=>{setProvinceQuery(ev.target.value);setPickerOpen(true)}} placeholder="Province code or name"/>}
        </label>
@@ -114,8 +122,8 @@ export default function DocumentAccessManager({document:doc,token,request,onClos
       </div>
       {pickerOpen&&<div id="dania-access-picker-options" className="dk-picker-body">
        {kind==='USER'?<>
-        {(directoryBusy||query.trim()!==searched)?<p role="status" className="dk-muted">Searching authorized users…</p>:<div className="dk-picker-options">{directory.users.map(u=>choice({audience_kind:'USER',recipient_user_id:u.id},u.name+' ('+u.email+')','Account '+u.id+' · '+(u.geographic_scope||'Authorized account')))}{!directory.users.length&&<p className="dk-muted">No eligible users found.</p>}</div>}
-        {directory.has_more&&query.trim()===searched&&<button type="button" className="dk-button" disabled={busy||directoryBusy} onClick={()=>perform(()=>getDirectory(searched,directory.next_offset))}>Load more users</button>}
+        {userSearchError?.query===query.trim()?<div className="dk-muted">User search could not be completed. <button type="button" className="dk-button" disabled={busy||directoryBusy} onClick={()=>getDirectory(query.trim()).catch(fail)}>Retry user search</button></div>:(directoryBusy||query.trim()!==searched)?<p role="status" className="dk-muted">Searching authorized users…</p>:<div className="dk-picker-options">{directory.users.map(u=>choice({audience_kind:'USER',recipient_user_id:u.id},u.name+' ('+u.email+')','Account '+u.id+' · '+(u.geographic_scope||'Authorized account')))}{!directory.users.length&&<p className="dk-muted">No eligible users found.</p>}</div>}
+        {!userSearchError&&directory.has_more&&query.trim()===searched&&<button type="button" className="dk-button" disabled={busy||directoryBusy} onClick={()=>perform(()=>getDirectory(searched,directory.next_offset))}>Load more users</button>}
        </>:kind==='DEPARTMENT'?<>
         <div className="dk-picker-options">{directory.departments.filter(d=>match(d.name+' '+d.code)).map(d=>choice({audience_kind:'DEPARTMENT',department_id:d.id},d.code+' — '+d.name))}</div>
         {!directory.departments.length?<p className="dk-muted">No verified departments registered yet. Ask an authorized administrator to load BAWASLU's official department codes and memberships. No placeholder departments can grant access.</p>:!directory.departments.some(d=>match(d.name+' '+d.code))&&<p className="dk-muted">No matching departments.</p>}

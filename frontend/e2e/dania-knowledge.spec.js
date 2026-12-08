@@ -424,3 +424,50 @@ test('reviewer action buttons share fixed columns, height and spacing across doc
  expect(await pending.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
  await expect(approved.getByText('No pending decision',{exact:true})).toBeVisible();
 });
+
+test('specific user search uses name email and account ID and preserves multiple selections',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
+ const doc={id:'d',version_id:'v1',title:'Specific users QA',filename:'policy.pdf',review_status:'APPROVED',approval_status:'APPROVED',processing_status:'PROCESSED',owner_user_id:1};
+ const owner={eligible:true,owner_user_id:1};
+ const users=[{id:1,name:'Administrator',email:'admin@example.invalid'},{id:2,name:'First Officer',email:'first@example.invalid'},{id:3,name:'Second Officer',email:'second@example.invalid'},{id:4,name:'Third Officer',email:'third@example.invalid'}];
+ let active=[],writes=[],queries=[],failOnce=true;
+ await page.route('**/api/dania-knowledge/reviewer/**',async route=>{
+  const url=new URL(route.request().url()),p=url.pathname,m=route.request().method();
+  if(p.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA',scope:'Nationwide'}}});
+  if(p.endsWith('/documents'))return route.fulfill({json:{documents:[doc],assignment_schema_ready:true}});
+  if(p.endsWith('/assignment-audiences')){
+   const q=(url.searchParams.get('q')||'').toLowerCase();queries.push(q);
+   if(q==='third@example.invalid'&&failOnce){failOnce=false;return route.fulfill({status:503,json:{detail:'Temporary search failure'}})}
+   const matching=users.filter(u=>u.name.toLowerCase().includes(q)||u.email.includes(q)||String(u.id)===q);
+   return route.fulfill({json:{users:matching,regions:[],districts:[],departments:[],department_ready:false,has_more:false}});
+  }
+  if(p.endsWith('/assignments/policy/preview')&&m==='POST')return route.fulfill({json:{new_access_count:3,removed_access_count:0,current_access_count:1,resulting_access_count:4,recipients:[]}});
+  if(p.endsWith('/assignments/policy')&&m==='GET')return route.fulfill({json:{document:owner,active,revision:'r1'}});
+  if(p.endsWith('/assignments/policy')&&m==='POST'){const b=route.request().postDataJSON();writes.push(b);active=b.audiences.map((a,i)=>({...a,id:'a'+i}));return route.fulfill({json:{active,revision:'r2'}})}
+  if(p.endsWith('/assignments')&&m==='GET')return route.fulfill({json:{document:owner,assignments:active}});
+  return route.fulfill({status:404,json:{detail:'Unexpected route'}});
+ });
+ await page.goto('/e2e/dania-reviewer-fixture.html');
+ await page.getByRole('button',{name:'Manage access',exact:true}).click();
+ const input=page.getByLabel('Search eligible users');
+ await expect(page.getByRole('checkbox',{name:/First Officer/})).toBeVisible();
+ await input.fill('First Officer');await page.getByRole('checkbox',{name:/First Officer/}).check();
+ await input.fill('3');await page.getByRole('checkbox',{name:/Second Officer/}).check();
+ await input.fill('third@example.invalid');
+ await expect(page.getByRole('button',{name:'Retry user search'})).toBeVisible();
+ await page.getByRole('button',{name:'Retry user search'}).click();
+ await page.getByRole('checkbox',{name:/Third Officer/}).check();
+ await input.fill('unregistered@example.invalid');
+ await expect(page.getByText('No eligible users found.',{exact:true})).toBeVisible();
+ await expect(page.getByText('Selected permissions (3)',{exact:true})).toBeVisible();
+ await input.fill('');
+ await expect(page.getByRole('checkbox',{name:/First Officer/})).toBeChecked();
+ await expect(page.getByRole('checkbox',{name:/Second Officer/})).toBeChecked();
+ await expect(page.getByRole('checkbox',{name:/Third Officer/})).toBeChecked();
+ await page.getByLabel('Reason for permission changes').fill('Specific user QA');
+ await page.getByRole('button',{name:'Save / Update Permissions',exact:true}).click();
+ await page.getByRole('button',{name:'Confirm & Save Permissions'}).click();
+ await expect(page.getByText('Active assignments (3) · Owner access retained',{exact:true})).toBeVisible();
+ expect(writes[0].audiences.map(a=>a.recipient_user_id)).toEqual([2,3,4]);
+ expect(queries).toEqual(expect.arrayContaining(['first officer','3','third@example.invalid','unregistered@example.invalid','']));
+});

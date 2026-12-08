@@ -225,7 +225,7 @@ def is_library_overview(question):
 def has_eligible_documents(db,args):
     return bool(db.execute(text("SELECT EXISTS (SELECT 1 FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE "+document_access(args)+" AND "+current(args)+")"),dict(args,today=today())).scalar())
 
-def retrieve(db,args,question,version_ids=None,historical=False,limit=16):
+def retrieve(db,args,question,version_ids=None,historical=False,limit=16,*,verify_only=False):
     """Current consented passages by default. Explicit historical comparison only."""
     ids=version_ids or []
     tokens=list(dict.fromkeys(re.findall(r"[^\W_]{2,}",question.casefold())))
@@ -248,6 +248,9 @@ def retrieve(db,args,question,version_ids=None,historical=False,limit=16):
     if ids:
         eligible=db.execute(text("SELECT count(DISTINCT v.id) FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE "+scope+" AND v.id=ANY(CAST(:ids AS varchar[]))"),args).scalar()
         if eligible!=len(ids):raise HTTPException(403,"One or more selected versions are unavailable for AI processing")
+    if verify_only:
+        if not ids:raise HTTPException(422,"Explicit versions required for permission verification")
+        return []
     if not terms and not ids and not overview:return []
     query_sql="""SELECT v.id AS version_id,d.id AS document_id,d.title,d.issuer,d.document_number,
       d.document_type,d.scope,d.province_code,d.regency_city_code,v.filename,v.version_label,v.effective_date,

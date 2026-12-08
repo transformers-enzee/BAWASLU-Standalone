@@ -582,18 +582,18 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         assert auto["automatic_enrichment"] and auto["status"]=="COMPLETE"
         assert auto["source_comparison"]["status"]=="NO_COMPARISON_IDENTIFIED"
         assert [f["group"] for f in auto["findings"]]==["DOCUMENTS","WEB"]
-        assert auto["selected_sources"]==["DOCUMENTS","WEB"] and auto_events==["DOCUMENT_REVIEW","WEB"]
+        assert auto["selected_sources"]==["DOCUMENTS","WEB"] and sorted(auto_events)==["DOCUMENT_REVIEW","WEB"]
         auto_events.clear()
         follow_q="Explain risk classification in more detail."
         follow=normal_chat("west",follow_q,referenceTurnId=auto_response["turn_id"],privateContextTurnId=auto_response["turn_id"]).json()
         assert follow["private_knowledge"]["context_continued"] and follow["private_knowledge"]["automatic_enrichment"]
         assert {s["version_id"] for s in follow["private_knowledge"]["sources"] if s["group"]=="DOCUMENTS"}=={policy_version}
-        assert auto_events==["DOCUMENT_REVIEW","WEB"]
+        assert sorted(auto_events)==["DOCUMENT_REVIEW","WEB"]
         auto_events.clear()
         implicit=normal_chat("west",follow_q,privateContextTurnId=follow["turn_id"]).json()
         assert implicit["private_knowledge"]["context_continued"] and implicit["private_knowledge"]["automatic_enrichment"]
         assert {s["version_id"] for s in implicit["private_knowledge"]["sources"] if s["group"]=="DOCUMENTS"}=={policy_version}
-        assert auto_events==["DOCUMENT_REVIEW","WEB"]
+        assert sorted(auto_events)==["DOCUMENT_REVIEW","WEB"]
         auto_events.clear()
         for question in ("Tell me more.","Give me practical examples."):
             implicit=normal_chat("west",question,privateContextTurnId=implicit["turn_id"]).json()
@@ -602,7 +602,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
             assert [f["group"] for f in data["findings"]]==["DOCUMENTS","WEB"]
             assert {s["version_id"] for s in data["sources"] if s["group"]=="DOCUMENTS"}=={policy_version}
             assert all(e["id"].startswith("D" if f["group"]=="DOCUMENTS" else "W") for f in data["findings"] for e in f["evidence"])
-            assert auto_events==["DOCUMENT_REVIEW","WEB"]
+            assert sorted(auto_events)==["DOCUMENT_REVIEW","WEB"]
             auto_events.clear()
         only=normal_chat("west",auto_q+" Use only the document.").json()
         assert only["private_knowledge"]["selected_sources"]==["DOCUMENTS"]
@@ -2084,3 +2084,39 @@ def test_1964_substantive_public_evidence_and_clean_presentation():
     assert orchestrator.wrong_language("Pengawasan pemungutan dan penghitungan suara dilakukan melalui beberapa cara, termasuk pencegahan pelanggaran.", "English")
     assert orchestrator.has_document_evidence({"group":"COMPARISON","evidence":[{"id":"D1"},{"id":"W1"}]})
     assert not orchestrator.has_document_evidence({"group":"WEB","evidence":[{"id":"W1"}]})
+
+def test_1969_screenshot_risk_plural_routes_to_specific_public_topic():
+    from app.dania.knowledge import chat
+    filename="BAWASLU_Penilaian_Risiko_dan_Triage_Laporan.pdf"
+    q="Based on "+filename+", explain the differences between low, medium, and high risk classifications in the reporting assessment process."
+    assert chat.pdf_public_query(q,[{"filename":filename}])=="General risk assessment and risk classification principles for monitoring and human review"
+    assert chat.pdf_public_query(q+" Use only the document.",[{"filename":filename}]) is None
+    assert chat.explicit_public_override(q+" WWW only.")=="General risk assessment and risk classification principles for monitoring and human review"
+    assert chat.explicit_public_override("What is the capital of France? WWW only.") is None
+
+
+def test_1969_public_worker_keeps_search_and_verification_separate(monkeypatch):
+    from threading import Event
+    from time import perf_counter,sleep
+    seen=[]
+    def public(query,*credentials):
+        seen.append(("search",query))
+        sleep(.06)
+        return {"status":"READ_SOURCES_AVAILABLE","sources":[{"group":"WEB","excerpt":"Review risk by impact and likelihood."}],"warnings":[]}
+    def checked(query,group,rows,call,creds):
+        assert group=="WEB" and all(r["id"].startswith("W") for r in rows)
+        seen.append(("verified",query))
+        return [{"group":"WEB","text":"Review risk by impact and likelihood.","evidence":[{"id":"W1"}]}],True
+    monkeypatch.setattr(orchestrator,"supplementary_evidence",public)
+    monkeypatch.setattr(orchestrator,"mixed_section",checked)
+    topic="General risk assessment and risk classification principles for monitoring and human review"
+    start=perf_counter()
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        future=pool.submit(orchestrator.supplementary_findings,topic,None,("key","model","base"))
+        sleep(.06)
+        status,rows,findings,covered,warnings=future.result()
+    elapsed=perf_counter()-start
+    assert status=="READ_SOURCES_AVAILABLE" and covered and findings[0]["evidence"][0]["id"]=="W1"
+    assert seen==[("search",topic),("verified",topic)]
+    print("Synthetic overlapped public worker duration_ms=%.1f"%(elapsed*1000))

@@ -251,6 +251,24 @@ def supplementary_evidence(question,key,model,base,as_of):
             _PUBLIC_CACHE[cache_key]=(monotonic(),deepcopy(result))
     return result
 
+def supplementary_findings(query,call,credentials):
+    """Public-only worker: no database, private prompt, filename or excerpts."""
+    started=perf_counter()
+    try:
+        extra=supplementary_evidence(query,*credentials,governance.today().isoformat())
+        rows=[dict(s,id="W"+str(n)) for n,s in enumerate(extra["sources"][:12],1) if s["group"]=="WEB"]
+        findings=None;covered=False
+        if rows and credentials[0]:
+            findings,covered=mixed_section(query,"WEB",rows,call,credentials)
+            if not findings:
+                findings=grounded_recovery(query,"WEB",rows,call,credentials)
+                covered=False
+        return extra["status"],rows,findings,covered,extra["warnings"]
+    except (httpx.HTTPError,ValueError,TypeError,KeyError,HTTPException):
+        return "UNAVAILABLE",[],None,False,[]
+    finally:LOG.info("DANIA supplementary public research and verification duration_ms=%.0f",(perf_counter()-started)*1000)
+
+
 def synthesize(packet,sources,call,credentials,max_attempts=2):
     """One repair attempt, then fail closed. Every released finding is audited."""
     failure=""
@@ -697,8 +715,8 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
         fresh=profile(db,user)
         if not has(fresh,"view_intelligence") or any(fresh.get(k)!=grant.get(k) for k in ("geographic_scope","province_code","regency_city_code","permissions")):
             raise HTTPException(403,"Officer access changed during reasoning")
-        versions=list(dict.fromkeys(x["version_id"] for x in bounded if x["group"]=="DOCUMENTS"))
-        if versions:governance.retrieve(db,params,q,versions,historical,limit=1)
+        versions=list(dict.fromkeys([x["version_id"] for x in bounded if x["group"]=="DOCUMENTS"]+(ids if "DOCUMENTS" in chosen else [])))
+        if versions:governance.retrieve(db,params,q,versions,historical,limit=1,verify_only=True)
         if "INTERNAL" in chosen:internal.verify(grant,body.get("internal_token"))
         return result
     def finish(result):
@@ -715,7 +733,7 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
         envelope["owner_private_draft"]=True
         warnings.append("Private owner analysis of an unapproved document. Not verified institutional guidance; only retrieved readable text is used. Distribution and worldwide enrichment remain blocked until approval.")
     if mixed_sections:envelope["mixed_sections"]=True
-    if not bounded:return release(dict(envelope,status="NO_EVIDENCE"))
+    if not bounded and not (automatic_query and chosen==("DOCUMENTS",) and ids):return release(dict(envelope,status="NO_EVIDENCE"))
     if not key:return release(dict(envelope,status="MODEL_NOT_CONFIGURED"))
     available={s["group"] for s in bounded}
     missing=[group for group in chosen if group not in available]
@@ -741,22 +759,22 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
     # For public-only evidence, replace the verbatim-quote retry with a
     # passage-ID recovery. Keep the same bounded two-generation budget.
     public_only=available=={"WEB"}
-    explicit_doc_only=available=={"DOCUMENTS"} and chosen==("DOCUMENTS",) and bool(packet.get("explicit_document_request"))
+    explicit_doc_only=chosen==("DOCUMENTS",) and bool(packet.get("explicit_document_request"))
     # Broad overview questions need a second look even when the first model
     # returns a verified empty result. Specific absent facts remain fail-closed.
     broad_document=bool(automatic_query and explicit_doc_only and re.search(r"\b(?:main things|key points|key takeaways|overview|summari[sz]e|daily work|pokok|ringkas|gambaran umum)\b",q.split("\nPrevious discussion",1)[0],re.I))
     prefetched_public=None
-    if broad_document:
-        # The public task receives ONLY the fixed, approved topic and public
-        # credentials. Document authorization has already been checked.
+    if automatic_query and explicit_doc_only:
+        # PDF retrieval and authorization have completed. Run public search,
+        # public generation and independent public review concurrently with
+        # the private document answer. Neither worker receives the other scope.
         release(envelope)
         public_creds=_credentials(public_only=True)
         with ThreadPoolExecutor(max_workers=2) as pool:
-            retrieval=pool.submit(supplementary_evidence,automatic_query,*public_creds,governance.today().isoformat())
-            validated,failure,repaired=synthesize(packet,bounded,call,creds,max_attempts=1)
-            try:prefetched_public=retrieval.result()
-            except (httpx.HTTPError,ValueError,TypeError,KeyError,HTTPException):
-                prefetched_public={"sources":[],"status":"UNAVAILABLE","warnings":[]}
+            retrieval=pool.submit(supplementary_findings,automatic_query,call,public_creds)
+            if bounded:validated,failure,repaired=synthesize(packet,bounded,call,creds,max_attempts=1)
+            else:validated,failure,repaired={"findings":[],"limitations":[]},"",False
+            prefetched_public=retrieval.result()
     else:
         validated,failure,repaired=synthesize(packet,bounded,call,creds,max_attempts=1 if public_only or explicit_doc_only else 2)
     recovered=False;coverage_complete=True
@@ -792,26 +810,12 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
         # Verify access before doing supplementary research and again before
         # release. The public call receives only the fixed public topic, not
         # the document answer, source metadata, private question, or excerpts.
-        release(document_result)
         public_creds=_credentials(public_only=True)
         extra_warnings=list(document_result["limitations"])
         extra_warnings.append("General Research is supplementary public context, not a statement of the document's requirements.")
-        web_rows=[];accepted=None;covered=False
-        try:
-            research_started=perf_counter()
-            try:extra=prefetched_public if prefetched_public is not None else supplementary_evidence(automatic_query,*public_creds,governance.today().isoformat())
-            finally:LOG.info("DANIA supplementary web retrieval duration_ms=%.0f",(perf_counter()-research_started)*1000)
-            web_status=extra["status"]
-            extra_warnings.extend(extra["warnings"])
-            web_rows=[dict(s,id="W"+str(n)) for n,s in enumerate(extra["sources"][:12],1) if s["group"]=="WEB"]
-            if web_rows and public_creds[0]:
-                accepted,covered=mixed_section(automatic_query,"WEB",web_rows,call,public_creds)
-                if not accepted:
-                    accepted=grounded_recovery(automatic_query,"WEB",web_rows,call,public_creds)
-                    covered=False
-        except (httpx.HTTPError,ValueError,TypeError,KeyError,HTTPException):
-            web_status="UNAVAILABLE"
-            web_rows=[]
+        web_status,web_rows,accepted,covered,public_warnings=(
+            prefetched_public if prefetched_public is not None else supplementary_findings(automatic_query,call,public_creds))
+        extra_warnings.extend(public_warnings)
         if not accepted:
             extra_warnings.append("Supplementary public context could not be independently supported; no unsupported public claims are returned." if document_gap else "Supplementary public context could not be independently supported; the verified document answer is retained.")
         elif not covered:

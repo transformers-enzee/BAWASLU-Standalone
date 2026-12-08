@@ -233,8 +233,20 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     from .knowledge.api import knowledge_enabled
     from .knowledge import orchestrator as knowledge_orchestrator
     q=cfg["question"]
-    from .knowledge.chat import maybe_answer
-    private=maybe_answer(db,user,grant,cfg,body,skip_generic=bool(cfg["reference_turn_id"] or REWRITE.search(q) or APPLY.search(q) or ATTACHMENT_ONLY.search(q)))
+    from .knowledge.chat import maybe_answer,WWW_ONLY_REQUEST,PDF_ONLY_REQUEST,explicit_public_override
+    public_override=bool(WWW_ONLY_REQUEST.search(q))
+    if public_override:
+        if PDF_ONLY_REQUEST.search(q):raise HTTPException(422,"Choose either PDF-only or WWW-only research.")
+        prior_private=state.private_context(user,body.get("conversationId"),grant)
+        safe_query=explicit_public_override(q,prior_private)
+        # The ordinary public path does not consume private turns. A fixed
+        # topic replaces any private document reference before web research.
+        if safe_query:cfg["question"]=q=safe_query
+        cfg["source_mode"]="WEB_ONLY"
+        if prior_private and cfg["reference_turn_id"]==prior_private["turn_id"]:cfg["reference_turn_id"]=None
+        private=None
+    else:
+        private=maybe_answer(db,user,grant,cfg,body,skip_generic=bool(cfg["reference_turn_id"] or REWRITE.search(q) or APPLY.search(q) or ATTACHMENT_ONLY.search(q)))
     if private is not None:return private
     if knowledge_enabled():
         if knowledge_orchestrator.INTERNAL_HINT.search(q) and not knowledge_orchestrator.CONCEPTUAL.search(q) and cfg["source_mode"]=="WEB_ONLY" and not cfg["reference_turn_id"]:

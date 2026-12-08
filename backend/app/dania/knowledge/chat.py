@@ -170,7 +170,7 @@ AUTO_TOPICS=(
     (r"\b(?:vot(?:ing|e) and (?:vote )?counting|vote counting|polling and counting|polling station(?:s)?|pemungutan (?:dan penghitungan|suara)|penghitungan suara|kerawanan (?:pemungutan|pemilu)|election supervisors?)\b",
      "General nonpartisan voting and vote counting safeguards and election observation practices",
      "Prinsip umum pengawasan imparsial serta pencegahan kerawanan pemungutan dan penghitungan suara"),
-    (r"\b(?:risk classification|risk assessment|risk categorization|risk prioritization|risk matrix|klasifikasi risiko|penilaian risiko|matriks risiko)\b",
+    (r"\b(?:risk classifications?|risk assessments?|risk categorizations?|risk prioritization|risk matri(?:x|ces)|risk triage|report triage|reporting assessment|klasifikasi risiko|penilaian risiko|matriks risiko|triase laporan)\b",
      "General risk assessment and risk classification principles for monitoring and human review",
      "Prinsip umum penilaian dan klasifikasi risiko untuk pemantauan dan verifikasi manusia"),
     (r"\b(?:misinformation|disinformation|misinformasi|disinformasi|hoaks)\b",
@@ -314,7 +314,7 @@ def default_pdf_topic(q,rows,prior=None):
     if not any(str(r.get("filename","")).lower().endswith(".pdf") for r in rows):return None
     if prior and prior.get("web_topic") in PUBLIC_TOPICS:return prior["web_topic"]
     # Local classification can inspect authorized metadata but cannot copy it to a query.
-    metadata=" ".join(str(r.get(k,"")) for r in rows for k in ("filename","title","issuer"))
+    metadata=" ".join(str(r.get(k,"")) for r in rows for k in ("filename","title","issuer")).replace("_"," ").replace("-"," ")
     if re.search(r"\b(?:bawaslu|kpu|pemilu|pemilihan|election)\b",metadata,re.I):
         return PUBLIC_RULES_TOPIC
     return PUBLIC_PDF_TOPIC
@@ -439,6 +439,26 @@ def private_followups(question,result,call,credentials):
         if len(accepted)==4:break
     return accepted
 
+WWW_ONLY_REQUEST=re.compile(r"\b(?:(?:use|search|research|answer (?:using|from))\s+(?:the\s+)?(?:www|worldwide(?: web| search)?|public web|web|internet|public sources)\s+only|(?:www|worldwide(?: web| search)?|public web|web|internet|public sources)\s+only|(?:only|exclusively|solely)\s+(?:use\s+|search\s+|from\s+)?(?:the\s+)?(?:www|worldwide(?: web| search)?|public web|web|internet|public sources)|hanya\s+(?:gunakan\s+)?(?:www|web|internet|sumber publik)|tanpa\s+(?:pdf|dokumen))\b",re.I)
+PDF_ONLY_REQUEST=re.compile(r"\b(?:only\s+(?:use\s+|from\s+)?(?:the\s+)?(?:pdf|document)|(?:pdf|document)\s+only|(?:using|use)\s+only\s+(?:the\s+)?(?:pdf|document)|hanya\s+(?:gunakan\s+)?(?:pdf|dokumen))\b",re.I)
+
+def explicit_public_override(question,prior=None):
+    """Return a public-safe query for an explicit web-only private-context switch."""
+    if not WWW_ONLY_REQUEST.search(question):return None
+    if PDF_ONLY_REQUEST.search(question):raise HTTPException(422,"Choose either PDF-only or WWW-only research.")
+    if explicit_reference(question) or (prior and (related_followup(question) or SEMANTIC_BACKWARD.search(question) or SEMANTIC_CONTRAST.search(question))):
+        # Use only fixed catalogue queries. Never copy a private filename, title,
+        # prior question or document text into a public request.
+        task=WWW_ONLY_REQUEST.sub("",REFERENCE.sub(" ",question))
+        if AUTO_SENSITIVE.search(task):raise HTTPException(422,"Specify a separate non-confidential public research topic.")
+        for pattern,english,indonesian in AUTO_TOPICS:
+            if re.search(pattern,task,re.I):
+                return indonesian if orchestrator.response_language(task)=="Indonesian" else english
+        if prior and prior.get("web_topic") in PUBLIC_TOPICS and not prior.get("web_enrichment_blocked"):
+            return prior["web_topic"]
+        raise HTTPException(422,"Specify the public topic without a document reference for WWW-only research.")
+    return None
+
 def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
     q=cfg["question"]
     explicit=explicit_reference(q)
@@ -503,7 +523,7 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
         return None
     api.ensure_schema(db)
     args=api.params(user,grant,db)
-    sections=None if prior else mixed_sections(db,args,q)
+    sections=None if prior or PDF_ONLY_REQUEST.search(q) else mixed_sections(db,args,q)
     selector=prior["version_id"] if prior else mixed_document_selector(sections["DOCUMENTS"] if sections else q)
     groups,unknown=matches(db,args,selector)
     state.clear_private_active(user,conversation_id,grant)

@@ -7,6 +7,8 @@ const watch=read('src/pages/Watchlist.jsx');
 const tabs=read('src/components/intel/MonitoringTabs.jsx');
 const style=read('src/components/intel/officer-v18.css');
 const api=read('../backend/app/campaigns.py');
+const classification=read('src/components/intel/ProjectClassificationSummary.jsx');
+const classificationService=read('../backend/app/project_classification_v18.py');
 
 assert.match(tabs,/data-officer-v18-workspaces/,'Projects and Watchlist remain prominent');
 assert.match(campaign,/v18-project-shelf/,'Real monitoring projects use Officer V18 directory');
@@ -20,9 +22,12 @@ assert.match(campaign,/campaignManualRun|campaignCostPreview/,'Keep manual colle
 assert.match(campaign,/campaignSection==='posts'&&<CapturedPostList/,'Real captured-post feed remains');
 assert.match(campaign,/v18-recent-section/,'Recent posts are visible on the overview');
 assert.match(campaign,/SourceThumbnail url=\{item\.thumbnail_url\}/,'Use stored evidence thumbnails');
-assert.match(campaign,/dashboard\.topics_and_themes/,'Use existing saved primary-topic data for visible bars');
-assert.match(campaign,/count:null/,'Unavailable Both classification must never be invented');
-assert.doesNotMatch(campaign,/dashboard\.classification\?\.method/,'No new backend response field should be required');
+assert.match(campaign,/ProjectClassificationSummary/,'Project chart must use current dual relevance assessments');
+assert.match(classification,/campaignClassificationSummary/,'Classification reads the saved dual-assessment summary');
+assert.match(api,/if action=='campaignClassificationSummary'/,'Classification endpoint must remain authenticated');
+assert.match(classificationService,/classification_bucket/,'Classification must require explicit Electoral and BAWASLU dimensions');
+assert.match(classificationService,/ProjectRelevanceInspection/,'Classification must validate current same-actor saved assessments');
+assert.doesNotMatch(campaign,/dashboard\.topics_and_themes/,'Do not present legacy topics as dual relevance classification');
 assert.doesNotMatch(campaign,/<TopicThemes data=\{dashboard\.topics_and_themes\}/,'Retire visible Topics & Themes chart');
 assert.match(watch,/v18-people-shelf/,'Watchlist uses portrait directory');
 assert.match(watch,/v18-people-list/,'Watchlist supports list view');

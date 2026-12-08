@@ -1844,3 +1844,18 @@ def test_natural_document_followups_and_safe_voting_intent():
     assert chat.pdf_public_query("Why?",rows,dict(prior,web_enrichment_blocked=True)) is None
     assert chat.pdf_public_query("Why?",rows,dict(prior,web_topic="secret")) is None
     assert not chat.related_followup("What is climate change?")
+
+
+def test_dania_officer_logistics_followup_public_topic():
+    from app.dania.knowledge import chat
+    rows=[{"filename":"PERATURAN BAWASLU 2.pdf","title":"PERATURAN BAWASLU 2"}]
+    q="Based on PERATURAN BAWASLU 2.pdf, what are the main things I need to know, and how can BAWASLU officers apply them effectively in their daily work?"
+    topic=chat.pdf_public_query(q,rows)
+    assert topic==chat.GENERAL_OFFICER_TOPIC
+    assert "PERATURAN" not in topic and ".pdf" not in topic
+    follow="as an officer, what should i do then?"
+    assert chat.related_followup(follow)
+    prior={"question":q,"web_topic":topic,"findings":["Private evidence must not be sent to web"]}
+    assert chat.pdf_public_query(follow,rows,prior)==topic
+    assert chat.pdf_public_query(follow,rows,dict(prior,web_enrichment_blocked=True)) is None
+    assert chat.pdf_public_query("Based on PERATURAN BAWASLU 2.pdf, only explain what officers should do.",rows) is None

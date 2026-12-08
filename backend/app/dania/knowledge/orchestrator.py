@@ -768,7 +768,6 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
             document_result["status"]="PARTIAL"
     if document_result.get("mixed_sections"):
         release(document_result)
-        document_result=compare_verified_sources(document_result,q,call,creds)
         # Synthesize across verified sources in one private reasoning step.
         # Preserve the original supported findings if synthesis fails or omits a group.
         if automatic_query and {f["group"] for f in document_result["findings"]} >= {"DOCUMENTS","WEB"}:
@@ -777,12 +776,20 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
             combined_packet={"question":q,"sources":combined_sources,
                 "verified_findings":document_result["findings"],
                 "answer_scope":"Answer the current question directly in one coherent response, entirely in the current question language. Lead with the answer, organize by practical themes with headings and steps where helpful. Integrate document requirements and relevant public research within those themes. Exclude tangential general information, especially unrelated AI capabilities or foreign institutional arrangements. Clearly distinguish recommendations from legal obligations. Cite both groups accurately, do not expose diagnostics. Previous discussion is context, not evidence."}
-            merged,_,_=synthesize(combined_packet,combined_sources,
-                lambda system,payload,schema,name,credentials:call(system,payload,schema,"dania_combined_"+name,credentials),creds,max_attempts=1)
+            # Comparison and synthesis consume the same verified input independently.
+            # No database session is used in either worker.
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                comparison=pool.submit(compare_verified_sources,document_result,q,call,creds)
+                synthesis=pool.submit(synthesize,combined_packet,combined_sources,
+                    lambda system,payload,schema,name,credentials:call(system,payload,schema,"dania_combined_"+name,credentials),creds,max_attempts=1)
+                document_result=comparison.result()
+                merged,_,_=synthesis.result()
             if merged:
                 groups={e["id"][0] for finding in merged["findings"] for e in finding["evidence"]}
                 if {"D","W"}.issubset(groups) and {"DOCUMENTS","WEB"}.issubset({f["group"] for f in merged["findings"]}):
                     document_result["findings"]=merged["findings"]
+        else:
+            document_result=compare_verified_sources(document_result,q,call,creds)
     if automatic_query and document_result.get("findings"):
         document_result["findings"]=normalize_finding_language(q,document_result["findings"],document_result["sources"],call,creds)
     return finish(document_result)

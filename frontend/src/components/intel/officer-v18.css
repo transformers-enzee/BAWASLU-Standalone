@@ -266,3 +266,25 @@
 .v18-person-art small{color:#797778}
 .v18-portrait{background:#ebe8e3}
 .v18-portrait::after{content:'';position:absolute;inset:auto 0 0;height:5px;background:#a52a2f26;pointer-events:none}
+
+/* V18 frontend-only design refinement */
+.v18-watch-directory{display:grid;gap:0}
+.v18-watch-heading{padding:6px 0 4px}
+.v18-watch-heading h2{font-size:22px;font-weight:700;color:var(--v18-ink)}
+.v18-directory,.v18-watch-directory{min-width:0}
+.v18-project-card{min-height:450px;box-shadow:0 2px 9px #202a3810}
+.v18-project-cover{min-height:130px}
+.v18-project-cover-words{padding:22px 23px}
+.v18-project-content{min-height:225px}
+.v18-project-footer{margin-top:auto}
+.v18-person-card{box-shadow:0 2px 9px #202a3810}
+.v18-person-content{min-height:150px}
+.v18-feed-links strong{font-weight:700;color:var(--v18-red)}
+.v18-project-detail .v18-detail-banner,.v18-watch-intro{box-shadow:0 5px 15px #801b2410}
+.v18-analytics>div.grid>section{min-width:0}
+.v18-analytics .v18-classification-card{min-width:0}
+.v18-subject-results .v18-subject-track{background:#eeeef1}
+.v18-subject-row:last-of-type .v18-subject-track{background:repeating-linear-gradient(90deg,#f4f0f7 0 8px,#eeeaf2 8px 16px)}
+.v18-subject-results .v18-subtle{font-size:12px;max-width:84ch;line-height:1.5;margin-top:4px}
+.v18-wizard-heading h2{line-height:1.2}
+@media(max-width:760px){.v18-project-card{min-height:0}.v18-project-content{min-height:0}.v18-person-content{min-height:0}}

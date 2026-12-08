@@ -696,7 +696,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   try{await base44.functions.invoke('socialListening',{action:'updateCampaign',id:c.id,data:{status:'DRAFT'}});await refresh();setNotice('Project resumed for manual collection. No crawl started.');}
   catch(e){setError(e.response?.data?.detail||e.response?.data?.error||e.message)}finally{setSaving(false)}
  }
- const visible=generalCampaigns.filter(x=>(statusFilter==='all'||x.status===statusFilter)&&(x.name+' '+x.description+' '+(x.primary_keywords||[]).join(' ')+' '+(x.boolean_query||'')).toLowerCase().includes(query.toLowerCase()));
+ const visible=generalCampaigns.filter(x=>(statusFilter==='all'||(statusFilter==='ACTIVE'?x.status!=='DRAFT'&&x.status!=='PAUSED':x.status===statusFilter))&&(x.name+' '+x.description+' '+(x.primary_keywords||[]).join(' ')+' '+(x.boolean_query||'')).toLowerCase().includes(query.toLowerCase()));
  const collectionDialog=discoverCampaign&&<AssessmentProgressDialog
   title={'Activate · '+discoverCampaign.name}
   preview={discoverPreview} run={discoverRun} error={discoverError} loading={discoverBusy} previewLoading={discoverPreviewBusy}
@@ -758,8 +758,8 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
       <div className="v18-search-choice" data-testid="project-creation-search-modes">
        <h4>Search method</h4>
        <div className="grid gap-3 sm:grid-cols-2" role="group" aria-label="Project search type">
-        <button type="button" aria-pressed={form.search_mode==='KEYWORDS'} aria-label="Simple Search (Keywords)" disabled={!!editing?.candidate_project} onClick={()=>{set('search_mode','KEYWORDS');setWizardStep(1)}} className={'v18-choice '+(form.search_mode==='KEYWORDS'?'is-active':'')}><strong>Simple Search (Keywords)</strong><span>Use keywords and exclusions to find matching posts.</span></button>
-        <button type="button" aria-pressed={form.search_mode==='BOOLEAN'} aria-label="Advanced Search (Boolean)" disabled={!!editing?.candidate_project} onClick={()=>{set('search_mode','BOOLEAN');setWizardStep(1)}} className={'v18-choice '+(form.search_mode==='BOOLEAN'?'is-active':'')}><strong>Advanced Search (Boolean)</strong><span>Combine search terms with AND, OR and NOT.</span></button>
+        <button type="button" aria-pressed={form.search_mode==='KEYWORDS'} aria-label="Simple Search (Keywords)" disabled={!!editing?.candidate_project} onClick={()=>set('search_mode','KEYWORDS')} className={'v18-choice '+(form.search_mode==='KEYWORDS'?'is-active':'')}><strong>Simple Search (Keywords)</strong><span>Use keywords and exclusions to find matching posts.</span></button>
+        <button type="button" aria-pressed={form.search_mode==='BOOLEAN'} aria-label="Advanced Search (Boolean)" disabled={!!editing?.candidate_project} onClick={()=>set('search_mode','BOOLEAN')} className={'v18-choice '+(form.search_mode==='BOOLEAN'?'is-active':'')}><strong>Advanced Search (Boolean)</strong><span>Combine search terms with AND, OR and NOT.</span></button>
        </div>
       </div>
       <p className="v18-subtle">Existing Project permissions, historical evidence and saved collection settings are retained when editing.</p>
@@ -794,11 +794,11 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
      <div className="v18-wizard-actions">
       <button type="button" className="intel-ghost" disabled={saving} onClick={()=>wizardStep===0?setCreating(false):(setWizardStep(n=>Math.max(0,n-1)),setError(''))}>{wizardStep===0?'Cancel':'Back'}</button>
       <span className="v18-subtle">Step {wizardStep+1} of 3</span>
-      {wizardStep<2?<button type="button" className="intel-button" onClick={()=>{
+      {wizardStep<2?<button key={'project-next-'+wizardStep} type="button" className="intel-button" onClick={()=>{
        if(wizardStep===0&&!form.name.trim()){setError('Project name is required.');return}
        if(wizardStep===1&&(form.search_mode==='BOOLEAN'?(!form.boolean_query.trim()||Boolean(booleanFormError)):!form.primary_keywords.length)){setError('Please provide valid search terms before continuing.');return}
        setError('');setWizardStep(n=>Math.min(2,n+1))
-      }}>Continue →</button>:<button type="submit" data-testid="project-wizard-save" className="intel-button" disabled={saving}>{saving?'Saving…':editing?'Save changes':'Save project & review collection'}</button>}
+      }}>Continue →</button>:<button key="project-save" type="submit" data-testid="project-wizard-save" className="intel-button" disabled={saving}>{saving?'Saving…':editing?'Save changes':'Save project & review collection'}</button>}
      </div>
     </div>
    </form>
@@ -820,7 +820,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     <div className="v18-entry-toolbar">
      <label className="v18-search-label"><span aria-hidden="true">⌕</span><input type="search" aria-label="Search projects" placeholder="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/></label>
      <select aria-label="Project status" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}>
-      <option value="all">All statuses</option><option value="DRAFT">Draft</option><option value="PAUSED">Paused</option>
+      <option value="all">All statuses</option><option value="ACTIVE">Active</option><option value="DRAFT">Draft</option><option value="PAUSED">Paused</option>
      </select>
      <div className="v18-view-toggle" role="group" aria-label="Project display mode">
       <button type="button" aria-pressed={directoryView==='grid'} onClick={()=>setDirectoryView('grid')}>Grid</button>
@@ -1012,20 +1012,29 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
 </section>
     {campaignSection==='overview'&&dashboard&&<section className="v18-classification-card" aria-label="Classification">
   <div><h5>Classification</h5><p>Saved subject classifications for this project's filtered posts.</p></div>
-  {dashboard.classification?.method==='EXPLICIT_LATEST_SAVED_TOPIC_LABELS'?(()=>{
-   const c=dashboard.classification;
-   const labels=[['Electoral Operations',Number(c.electoral||0),'#265d8e'],['BAWASLU Reputation',Number(c.bawaslu||0),'#a52a2f'],['Both',Number(c.both||0),'#6a5a95']];
-   const assessed=labels.reduce((n,[,value])=>n+value,0);
+  {(()=>{
+   // Existing API has saved primary topics, not full dual ER/BR classifications.
+   // Never manufacture Both or count unsaved assessments.
+   const saved=dashboard.topics_and_themes;
+   const total=Number(saved?.total_mentions||dashboard.statistics?.messages||0);
+   const groups=Array.isArray(saved?.categories)?saved.categories:[];
+   const count=(name)=>groups.filter(x=>x?.name===name).reduce((a,x)=>a+Number(x.count||0),0);
+   const rows=[
+    {label:'Electoral Operations',count:count('Electoral Operations'),color:'#386b93'},
+    {label:'BAWASLU Reputation',count:count('BAWASLU Reputation'),color:'#a52a2f'},
+    {label:'Both',count:null,color:'#7d608f'}
+   ];
    return <div className="v18-subject-results">
-    <div className="v18-classification-keyline"><strong>{assessed.toLocaleString()}</strong> explicitly classified <span>· {Number(c.not_classified||0).toLocaleString()} not classified</span></div>
-    {labels.map(([label,count,color])=><div key={label} className="v18-subject-row">
-     <div className="v18-subject-caption"><span><i style={{backgroundColor:color}}/>{label}</span><strong>{count.toLocaleString()}</strong></div>
-     <div className="v18-subject-track" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={assessed||1} aria-valuenow={count}><div style={{backgroundColor:color,width:(assessed?count/assessed*100:0)+'%'}}/></div>
+    <div className="v18-classification-keyline"><strong>{total.toLocaleString()}</strong> captured posts <span>· saved primary-topic labels</span></div>
+    {rows.map(({label,count:amount,color})=><div key={label} className="v18-subject-row">
+     <div className="v18-subject-caption"><span><i style={{backgroundColor:color}}/>{label}</span><strong>{amount===null?'—':amount.toLocaleString()}</strong></div>
+     <div className="v18-subject-track" role={amount===null?undefined:'meter'} aria-label={label} aria-valuemin={amount===null?undefined:0} aria-valuemax={amount===null?undefined:(total||1)} aria-valuenow={amount===null?undefined:amount}>
+      <div style={{backgroundColor:color,width:(amount===null?'0%':(total?Math.min(amount/total,1)*100:0)+'%')}}/>
+     </div>
     </div>)}
-    {!assessed&&<p className="v18-subtle">No saved posts have an explicit Electoral Operations or BAWASLU Reputation label for this selection.</p>}
-    <p className="v18-subtle">Only explicitly saved labels are counted. Posts with other topics, no saved subject label, or pending assessment are not assigned to these categories. These are subject labels, not violation findings.</p>
+    <p className="v18-subtle">Counts come from existing saved primary-topic labels, not the final ER/BR assessment. “Both” cannot be determined from these records. No additional collection or AI assessment is triggered.</p>
    </div>
-  })():<div className="v18-classification-pending">Classification totals unavailable. No estimated or fictional counts are displayed.</div>}
+  })()}
  </section>}
 {chartDay&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-3" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setChartDay(null)}}>
  <div className="w-full max-w-xl max-h-[85vh] overflow-hidden rounded-xl bg-white shadow-xl flex flex-col" role="dialog" aria-modal="true" aria-label={'Top posts for '+chartDay.date}>

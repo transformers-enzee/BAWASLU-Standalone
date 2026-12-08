@@ -20,7 +20,9 @@ assert.match(campaign,/campaignManualRun|campaignCostPreview/,'Keep manual colle
 assert.match(campaign,/campaignSection==='posts'&&<CapturedPostList/,'Real captured-post feed remains');
 assert.match(campaign,/v18-recent-section/,'Recent posts are visible on the overview');
 assert.match(campaign,/SourceThumbnail url=\{item\.thumbnail_url\}/,'Use stored evidence thumbnails');
-assert.match(campaign,/v18-classification-pending/,'Do not fabricate classification totals');
+assert.match(campaign,/dashboard\.topics_and_themes/,'Use existing saved primary-topic data for visible bars');
+assert.match(campaign,/count:null/,'Unavailable Both classification must never be invented');
+assert.doesNotMatch(campaign,/dashboard\.classification\?\.method/,'No new backend response field should be required');
 assert.doesNotMatch(campaign,/<TopicThemes data=\{dashboard\.topics_and_themes\}/,'Retire visible Topics & Themes chart');
 assert.match(watch,/v18-people-shelf/,'Watchlist uses portrait directory');
 assert.match(watch,/v18-people-list/,'Watchlist supports list view');
@@ -30,6 +32,7 @@ assert.match(watch,/independentWatchlistFeed/,'Preserve scoped candidate feed');
 assert.match(watch,/requestedRelation==='OWN_POST'/,'Separate own-account and related posts');
 assert.match(watch,/requestAccountFetch/,'Keep official account collection');
 assert.match(watch,/v18-profile-dossier/,'Candidate profile matches V18 dossier');
+assert.doesNotMatch(watch,/SavedCandidateCounts|WorkspaceImage/,'Directory must not add expensive reads or new image APIs');
 assert.match(watch,/Registered|registered public/,'Directory uses real account data');
 assert.match(style,/prefers-reduced-motion/,'Respect reduced motion');
 assert.match(style,/max-width:760px/,'Responsive layout maintained');

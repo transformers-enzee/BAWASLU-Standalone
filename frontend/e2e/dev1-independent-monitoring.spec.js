@@ -13,6 +13,7 @@ test('Dev1: independent workspaces and direct or guided Boolean search',async({p
  await expect(editor.getByRole('group',{name:'Monitoring platforms'})).toHaveCount(0);
  await expect(editor.getByTestId('project-wizard-objective')).toBeVisible();
  await editor.getByRole('button',{name:'Advanced Search (Boolean)'}).click();
+ await editor.getByRole('button',{name:'Continue →'}).click();
  await expect(editor.getByTestId('automatic-platform-coverage')).toBeVisible();
  const expression=editor.getByTestId('project-boolean-expression');
  await expression.fill('"pemilu" AND "Bandung"');
@@ -23,7 +24,7 @@ test('Dev1: independent workspaces and direct or guided Boolean search',async({p
  page.once('dialog',d=>d.accept());
  await editor.getByRole('button',{name:'Use this expression'}).click();
  await expect(expression).toHaveValue('"politik uang" AND ("Bandung" OR "Jawa Barat")');
- await editor.getByRole('button',{name:'Cancel',exact:true}).click();
+ await editor.getByRole('button',{name:'Close project editor'}).click();
  await tabs.getByRole('link',{name:'Watchlist',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Tracked individuals'})).toBeVisible();
  await expect(page.getByRole('navigation',{name:'Social Listening workspaces'}).getByRole('link',{name:'Watchlist',exact:true})).toHaveAttribute('aria-current','page');

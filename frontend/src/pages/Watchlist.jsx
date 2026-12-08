@@ -36,25 +36,6 @@ function AliasEditor({value,onChange,canonical,disabled=false}){
   <button type="button" className="intel-ghost" disabled={disabled||!draft.trim()} onClick={add}>Add nickname</button>
   <p className="text-xs text-slate-500">{value.length}/30 registered alternatives. Enter names individually or separated by commas; press Add before saving.</p>{draft.trim()&&<p className="text-xs text-amber-700">Unadded text is not saved. Press Add nickname first.</p>}{error&&<p role="alert" className="text-xs text-red-700">{error}</p>}</div>
 }
-function SavedCandidateCounts({id,onOpen}){
- const [summary,setSummary]=useState(null),[loading,setLoading]=useState(false),[error,setError]=useState('');
- async function load(){
-  if(loading)return;setLoading(true);setError('');
-  try{
-   const data=await registry('independentWatchlistFeed',{page:1,page_size:1,relation:'ALL'},String(id));
-   if(String(data.watchlist_id)!==String(id))throw new Error('The returned candidate does not match');
-   setSummary({own:Number(data.own_posts||0),about:Number(data.related_posts||0)});
-  }catch(e){setError(errorText(e))}finally{setLoading(false)}
- }
- return <div className="v18-saved-counts">
-  <div className="v18-feed-links">
-   <button type="button" onClick={()=>onOpen('own')}><strong>{summary?summary.own.toLocaleString():'—'}</strong><span>Posts from their accounts</span></button>
-   <button type="button" onClick={()=>onOpen('related')}><strong>{summary?summary.about.toLocaleString():'—'}</strong><span>Posts about them</span></button>
-  </div>
-  {!summary&&<button className="v18-count-load" type="button" disabled={loading} onClick={load}>{loading?'Loading saved counts…':'Show saved post counts (free)'}</button>}
-  {error&&<p className="v18-count-error" role="alert">{error}</p>}
- </div>;
-}
 const displayPlatform=value=>({twitter:'X','twitter-ai-search':'X',x:'X',instagram:'Instagram',facebook:'Facebook',youtube:'YouTube',tiktok:'TikTok',threads:'Threads',reddit:'Reddit'})[String(value||'').toLowerCase()]||value;
 export default function Watchlist(){
  const [params,setParams]=useSearchParams(),id=params.get('person');
@@ -80,7 +61,7 @@ export default function Watchlist(){
   {loading&&!items.length?<p role="status">Loading tracked individuals…</p>:error?<p role="alert" className="text-red-700">{error}</p>:id&&!person?<p role="alert">Profile unavailable. <Link to="/watchlist" className="underline">Return to Watchlist</Link></p>:person?
     <Profile key={id} initialSection={params.get('view')} person={person} accounts={accounts.filter(a=>String(a.watchlist_id)===id)} canManage={canManage} canAssess={canAssess} developerTools={tools.enabled} refresh={refresh} back={()=>openPerson(null)}/>:
     <>
-     <div className="flex flex-wrap justify-between items-center gap-3"><div><h2 className="text-xl font-semibold">Tracked individuals</h2><p className="text-sm text-[#60768c]">Manage candidate listening and registered public accounts in one place. No project prerequisite.</p></div>{canManage&&<button type="button" className="intel-button" onClick={()=>{setCreating(v=>!v);setWatchStep(0);setFailure('')}}>+ Add to Watchlist</button>}</div>
+     <div className="v18-watch-heading flex flex-wrap justify-between items-center gap-3"><div><h2 className="text-xl font-semibold">{creating?'Add to watchlist':'Tracked individuals'}</h2><p className="text-sm text-[#60768c]">{creating?'Create a candidate profile in three guided steps.':'Manage registered candidates and their saved public posts.'}</p></div>{canManage&&<button type="button" className="intel-button" onClick={()=>{setCreating(v=>!v);setWatchStep(0);setFailure('')}}>+ Add to Watchlist</button>}</div>
      {creating&&<form noValidate className="v18-wizard-layout v18-candidate-wizard" onSubmit={e=>{if(watchStep!==2){e.preventDefault();setFailure('Please review the candidate details before saving.');return}create(e)}} aria-label="Candidate editor">
       <aside className="v18-wizard-steps" aria-label="Candidate setup steps">
        {['Candidate identity','Public post sources','Review and save'].map((label,i)=><div key={label} className={'v18-wizard-step '+(watchStep===i?'is-active':watchStep>i?'is-done':'')}>
@@ -106,12 +87,12 @@ export default function Watchlist(){
        </div>}
        <div className="v18-wizard-actions"><button type="button" className="intel-ghost" disabled={busy} onClick={()=>watchStep===0?setCreating(false):setWatchStep(n=>Math.max(0,n-1))}>{watchStep===0?'Cancel':'Back'}</button>
         <span className="v18-subtle">Step {watchStep+1} of 3</span>
-        {watchStep<2?<button type="button" className="intel-button" disabled={busy} onClick={()=>{if(watchStep===0&&!name.trim()){setFailure('Candidate name is required.');return}setFailure('');setWatchStep(n=>Math.min(2,n+1))}}>Continue →</button>:<button type="submit" data-testid="candidate-wizard-save" className="intel-button" disabled={busy||!name.trim()}>{busy?'Saving…':'Save and open profile'}</button>}
+        {watchStep<2?<button key={'candidate-next-'+watchStep} type="button" className="intel-button" disabled={busy} onClick={()=>{if(watchStep===0&&!name.trim()){setFailure('Candidate name is required.');return}setFailure('');setWatchStep(n=>Math.min(2,n+1))}}>Continue →</button>:<button key="candidate-save" type="submit" data-testid="candidate-wizard-save" className="intel-button" disabled={busy}>{busy?'Saving…':'Save and open profile'}</button>}
        </div>
       </div>
      </form>}
      {failure&&<p role="alert" className="text-red-700">{failure}</p>}
-     <div className="v18-watch-intro"><div><h2>Candidate watchlist</h2><p>Find monitored candidates and browse their saved public posts.</p></div>
+     {!creating&&<div className="v18-watch-directory"><div className="v18-watch-intro"><div><h2>Candidate watchlist</h2><p>Find monitored candidates and browse their saved public posts.</p></div>
       <div className="v18-watch-intro-facts"><span><strong>{people.length}</strong> profiles</span><span><strong>{accounts.filter(a=>people.some(p=>String(p.id)===String(a.watchlist_id))).length}</strong> public accounts</span></div>
      </div>
      <div className="v18-entry-head"><div><h2>Monitored candidates</h2><p>{people.length} registered profiles</p></div></div>
@@ -141,13 +122,14 @@ export default function Watchlist(){
          <div className="v18-alias-chips">{(p.candidate_aliases||[]).slice(0,5).map((a,i)=><span key={a+i}>{a}</span>)}{(p.candidate_aliases||[]).length>5&&<span>+{p.candidate_aliases.length-5} more</span>}</div>
          <div className="v18-person-channels"><strong>{linked.length}</strong> registered public {linked.length===1?'account':'accounts'}{linked.length>0&&<span> · {[...new Set(linked.map(a=>displayPlatform(a.platform)))].join(' · ')}</span>}</div>
         </div>
-        <SavedCandidateCounts id={p.id} onOpen={section=>openPerson(p.id,section)}/>
+        <div className="v18-feed-links"><button type="button" onClick={()=>openPerson(p.id,'own')}><strong aria-hidden="true">↗</strong><span>Posts from their accounts</span></button><button type="button" onClick={()=>openPerson(p.id,'related')}><strong aria-hidden="true">↗</strong><span>Posts about them</span></button></div>
         <div className="v18-person-footer"><button type="button" onClick={()=>openPerson(p.id)}>View profile <span aria-hidden="true">→</span></button></div>
        </article>
       })}
      </section>
      {!people.length&&<p className="v18-empty">{canManage?'No tracked individuals yet. Add a candidate to begin monitoring.':'No accessible tracked individuals.'}</p>}
      {people.length>0&&!people.some(p=>(directoryProvince==='ALL'||p.province===directoryProvince)&&[p.name,...(p.candidate_aliases||[])].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase()))&&<p className="v18-empty">No candidates match the selected name, alias or province.</p>}
+     </div>}
     </>}
  </main>
 }

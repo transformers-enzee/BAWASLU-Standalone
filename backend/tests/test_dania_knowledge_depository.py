@@ -515,6 +515,19 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         assert data["automatic_enrichment"]
         assert {f["group"] for f in data["findings"]}=={"DOCUMENTS","WEB"}
         assert {e["id"][0] for f in data["findings"] for e in f["evidence"]}=={"D","W"}
+        def integrated_model(system,packet,schema,name,credentials):
+            if name=="dania_combined_dania_unified_answer":
+                doc=next(s for s in packet["sources"] if s["group"]=="DOCUMENTS")
+                public=next(s for s in packet["sources"] if s["group"]=="WEB")
+                return {"findings":[{"group":"COMPARISON","text":doc["excerpt"]+" "+public["excerpt"],"evidence":[{"id":doc["id"],"quote":doc["excerpt"][:100]},{"id":public["id"],"quote":public["excerpt"][:100]}]}],"limitations":[]}
+            if name=="dania_combined_dania_unified_review":return {"supported":True,"reason":"Synthetic fixture"}
+            return rules_model(system,packet,schema,name,credentials)
+        m.setattr(orchestrator,"_call",integrated_model)
+        answer=normal_chat("west","Based on BAWASLU ONLINE MONITORING POLICY.pdf, give me 3 rules that provide in the document.").json()["private_knowledge"]
+        assert answer["context_available"]
+        assert any(f["group"]=="COMPARISON" for f in answer["findings"])
+        assert answer["follow_up_suggestions"]
+
     # Automatic public context uses a fixed query and runs only after a
     # supported document answer. The public model receives no private packet.
     auto_q="Based on BAWASLU ONLINE MONITORING POLICY.pdf, explain the risk classification."
@@ -2028,3 +2041,15 @@ def test_1963_default_pdf_enrichment():
     assert chat.pdf_public_query("Explain confidential details in PERATURAN BAWASLU.pdf",rows) is None
     assert chat.pdf_public_query("Compare PERATURAN BAWASLU.pdf with international practices",rows) is None
     assert chat.pdf_public_query("Why?",rows,{"question":q,"web_topic":chat.PUBLIC_RULES_TOPIC})==chat.PUBLIC_RULES_TOPIC
+
+
+def test_1964_substantive_public_evidence_and_clean_presentation():
+    listing={"url":"https://example.invalid/peraturan/123","excerpt":"Regulation Number 1 of 2024 concerning supervision of voting and vote counting."}
+    assert not orchestrator.substantive_public_source(listing)
+    assert orchestrator.substantive_public_source(dict(listing,excerpt="Article 4. Officers must record the opening time and report deviations."))
+    assert orchestrator.substantive_public_source({"url":"https://example.invalid/guide.pdf","excerpt":"Record opening times."})
+    text="Officers should document findings.\n\nEvidence (W1): raw excerpt\nSource: publisher, URL: https://example.invalid/guide.pdf\nLocator: Read public page"
+    assert orchestrator.clean_finding_text(text)=="Officers should document findings."
+    assert orchestrator.wrong_language("Pengawasan pemungutan dan penghitungan suara dilakukan melalui beberapa cara, termasuk pencegahan pelanggaran.", "English")
+    assert orchestrator.has_document_evidence({"group":"COMPARISON","evidence":[{"id":"D1"},{"id":"W1"}]})
+    assert not orchestrator.has_document_evidence({"group":"WEB","evidence":[{"id":"W1"}]})

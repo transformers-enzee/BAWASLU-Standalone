@@ -299,7 +299,23 @@ VOTING_TOPIC_EN=AUTO_TOPICS[1][1]
 VOTING_TOPIC_ID=AUTO_TOPICS[1][2]
 GENERAL_OFFICER_TOPIC="Public nonpartisan election administration oversight logistics readiness monitoring checklists and incident documentation best practices"
 AI_LOGISTICS_TOPIC="Public election logistics oversight applications of document OCR inventory reconciliation anomaly detection delivery tracking and report drafting with human review"
-PUBLIC_TOPICS=PUBLIC_TOPICS | {GENERAL_OFFICER_TOPIC,AI_LOGISTICS_TOPIC}
+PUBLIC_RULES_TOPIC="Public Indonesian election oversight regulations and official Bawaslu KPU election supervision guidance voting counting procedures and implementation"
+PUBLIC_PDF_TOPIC="Public authoritative guidance on institutional rules procedures implementation evidence verification and regulatory applicability"
+PUBLIC_TOPICS=PUBLIC_TOPICS | {GENERAL_OFFICER_TOPIC,AI_LOGISTICS_TOPIC,PUBLIC_RULES_TOPIC,PUBLIC_PDF_TOPIC}
+PDF_RULE_REQUEST=re.compile(r"\b(?:rules?|regulations?|requirements?|provisions?|articles?|ketentuan|aturan|pasal|peraturan)\b",re.I)
+PDF_SUMMARY_REQUEST=re.compile(r"\b(?:summari[sz]e|summary|overview|main points|key points|ringkas|ringkasan|gambaran umum)\b",re.I)
+
+def default_pdf_topic(q,rows,prior=None):
+    """Select only prewritten public-safe topics; never transmit private metadata."""
+    if prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior.get("question",""))):return None
+    if auto_web_blocked(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q):return None
+    if not any(str(r.get("filename","")).lower().endswith(".pdf") for r in rows):return None
+    if prior and prior.get("web_topic") in PUBLIC_TOPICS:return prior["web_topic"]
+    # Local classification can inspect authorized metadata but cannot copy it to a query.
+    metadata=" ".join(str(r.get(k,"")) for r in rows for k in ("filename","title","issuer"))
+    if re.search(r"\b(?:bawaslu|kpu|pemilu|pemilihan|election)\b",metadata,re.I):
+        return PUBLIC_RULES_TOPIC
+    return PUBLIC_PDF_TOPIC
 LOGISTICS_TOPICS=frozenset({GENERAL_OFFICER_TOPIC,AUTO_TOPICS[0][1],AUTO_TOPICS[0][2],AI_LOGISTICS_TOPIC})
 PUBLIC_ACTION=re.compile(r"\b(?:prevent|mitigate|reduce|actions?|steps?|measures?|recommendations?|precautions?|safeguards?|mencegah|pencegahan|tindakan|langkah|rekomendasi)\b",re.I)
 PUBLIC_EXAMPLE=re.compile(r"\b(?:examples?|contoh)\b",re.I)
@@ -333,7 +349,12 @@ def pdf_public_query(q,rows,prior=None):
     if auto_web_blocked(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q) or SEMANTIC_PUBLIC.search(q):return None
     # Broad officer guidance uses a fixed public query, never private text.
     if not prior and explicit_reference(q) and re.search(r"\b(?:officers?|daily work|practical application|apply (?:it|them)|petugas|pengawas|penerapan)\b",q,re.I):return GENERAL_OFFICER_TOPIC
-    if explicit_reference(q):return None
+    if explicit_reference(q):
+        # Simple extraction and overview questions now receive supplementary
+        # context by default, unless explicitly opted out or sensitive.
+        if PDF_RULE_REQUEST.search(q) or PDF_SUMMARY_REQUEST.search(q):
+            return default_pdf_topic(q,rows,prior)
+        return None
     if not prior or prior.get("web_enrichment_blocked") or auto_web_blocked(prior.get("question","")):return None
     topic=prior.get("web_topic")
     if topic not in PUBLIC_TOPICS:return None

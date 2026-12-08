@@ -36,6 +36,25 @@ function AliasEditor({value,onChange,canonical,disabled=false}){
   <button type="button" className="intel-ghost" disabled={disabled||!draft.trim()} onClick={add}>Add nickname</button>
   <p className="text-xs text-slate-500">{value.length}/30 registered alternatives. Enter names individually or separated by commas; press Add before saving.</p>{draft.trim()&&<p className="text-xs text-amber-700">Unadded text is not saved. Press Add nickname first.</p>}{error&&<p role="alert" className="text-xs text-red-700">{error}</p>}</div>
 }
+function SavedCandidateCounts({id,onOpen}){
+ const [summary,setSummary]=useState(null),[loading,setLoading]=useState(false),[error,setError]=useState('');
+ async function load(){
+  if(loading)return;setLoading(true);setError('');
+  try{
+   const data=await registry('independentWatchlistFeed',{page:1,page_size:1,relation:'ALL'},String(id));
+   if(String(data.watchlist_id)!==String(id))throw new Error('The returned candidate does not match');
+   setSummary({own:Number(data.own_posts||0),about:Number(data.related_posts||0)});
+  }catch(e){setError(errorText(e))}finally{setLoading(false)}
+ }
+ return <div className="v18-saved-counts">
+  <div className="v18-feed-links">
+   <button type="button" onClick={()=>onOpen('own')}><strong>{summary?summary.own.toLocaleString():'—'}</strong><span>Posts from their accounts</span></button>
+   <button type="button" onClick={()=>onOpen('related')}><strong>{summary?summary.about.toLocaleString():'—'}</strong><span>Posts about them</span></button>
+  </div>
+  {!summary&&<button className="v18-count-load" type="button" disabled={loading} onClick={load}>{loading?'Loading saved counts…':'Show saved post counts (free)'}</button>}
+  {error&&<p className="v18-count-error" role="alert">{error}</p>}
+ </div>;
+}
 const displayPlatform=value=>({twitter:'X','twitter-ai-search':'X',x:'X',instagram:'Instagram',facebook:'Facebook',youtube:'YouTube',tiktok:'TikTok',threads:'Threads',reddit:'Reddit'})[String(value||'').toLowerCase()]||value;
 export default function Watchlist(){
  const [params,setParams]=useSearchParams(),id=params.get('person');
@@ -91,8 +110,7 @@ export default function Watchlist(){
          <div className="v18-alias-chips">{(p.candidate_aliases||[]).slice(0,5).map((a,i)=><span key={a+i}>{a}</span>)}{(p.candidate_aliases||[]).length>5&&<span>+{p.candidate_aliases.length-5} more</span>}</div>
          <div className="v18-person-channels"><strong>{linked.length}</strong> registered public {linked.length===1?'account':'accounts'}{linked.length>0&&<span> · {[...new Set(linked.map(a=>displayPlatform(a.platform)))].join(' · ')}</span>}</div>
         </div>
-        <div className="v18-feed-links"><button type="button" onClick={()=>openPerson(p.id,'own')}><strong>↗</strong><span>Posts from their accounts</span></button>
-         <button type="button" onClick={()=>openPerson(p.id,'related')}><strong>↗</strong><span>Posts about them</span></button></div>
+        <SavedCandidateCounts id={p.id} onOpen={section=>openPerson(p.id,section)}/>
         <div className="v18-person-footer"><button type="button" onClick={()=>openPerson(p.id)}>View profile <span aria-hidden="true">→</span></button></div>
        </article>
       })}

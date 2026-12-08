@@ -978,8 +978,21 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
 <p className="text-xs text-slate-500">Click a date to see its hottest posts. Empty dates show zero posts; engagement and views use only stored provider metrics. The rolling range ends today.</p>
 </section>
     {campaignSection==='overview'&&dashboard&&<section className="v18-classification-card" aria-label="Classification">
-  <div><h5>Classification</h5><p>Electoral Operations, BAWASLU Reputation or Both.</p></div>
-  <div className="v18-classification-pending">Classification statistics are not available from the current saved relevance-only results. No inferred totals are shown.</div>
+  <div><h5>Classification</h5><p>Saved subject classifications for this project's filtered posts.</p></div>
+  {dashboard.classification?.method==='EXPLICIT_LATEST_SAVED_TOPIC_LABELS'?(()=>{
+   const c=dashboard.classification;
+   const labels=[['Electoral Operations',Number(c.electoral||0),'#265d8e'],['BAWASLU Reputation',Number(c.bawaslu||0),'#a52a2f'],['Both',Number(c.both||0),'#6a5a95']];
+   const assessed=labels.reduce((n,[,value])=>n+value,0);
+   return <div className="v18-subject-results">
+    <div className="v18-classification-keyline"><strong>{assessed.toLocaleString()}</strong> explicitly classified <span>· {Number(c.not_classified||0).toLocaleString()} not classified</span></div>
+    {labels.map(([label,count,color])=><div key={label} className="v18-subject-row">
+     <div className="v18-subject-caption"><span><i style={{backgroundColor:color}}/>{label}</span><strong>{count.toLocaleString()}</strong></div>
+     <div className="v18-subject-track" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={assessed||1} aria-valuenow={count}><div style={{backgroundColor:color,width:(assessed?count/assessed*100:0)+'%'}}/></div>
+    </div>)}
+    {!assessed&&<p className="v18-subtle">No saved posts have an explicit Electoral Operations or BAWASLU Reputation label for this selection.</p>}
+    <p className="v18-subtle">Only explicitly saved labels are counted. Posts with other topics, no saved subject label, or pending assessment are not assigned to these categories. These are subject labels, not violation findings.</p>
+   </div>
+  })():<div className="v18-classification-pending">Classification totals unavailable. No estimated or fictional counts are displayed.</div>}
  </section>}
 {chartDay&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-3" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setChartDay(null)}}>
  <div className="w-full max-w-xl max-h-[85vh] overflow-hidden rounded-xl bg-white shadow-xl flex flex-col" role="dialog" aria-modal="true" aria-label={'Top posts for '+chartDay.date}>

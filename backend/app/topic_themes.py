@@ -19,7 +19,9 @@ def category_for_assessment(relevance,topics,concerns):
         if isinstance(topic,str) and topic in CATEGORIES:return topic
     if any(isinstance(c,dict) and c.get('evidence_quote') for c in _list(concerns)):return 'Public Concern'
     return UNCATEGORIZED
-def latest_saved_categories(db,campaign_id):
+def latest_saved_category_views(db,campaign_id):
+    """Read one authoritative latest saved assessment per post. Never infer a
+    classification from keywords, sentiment or alleged violations."""
     rows=(db.query(EvidenceAssessment.result_id,EvidenceAssessment.relevance_label,EvidenceAssessment.model_version,
                    EvidenceAssessment.topic_labels_json,EvidenceAssessment.public_concern_signals_json)
           .filter(EvidenceAssessment.campaign_id==int(campaign_id))
@@ -27,10 +29,24 @@ def latest_saved_categories(db,campaign_id):
               (EvidenceAssessment.model_version.in_(['PRISM_PENDING_OPENAI','PRISM_OPENAI_TOPIC_CLASSIFIER']),1),
               else_=0).asc(),EvidenceAssessment.assessment_version.desc(),EvidenceAssessment.id.desc()).yield_per(1000))
     result={}
+    classifications={}
     for source_id,relevance,model,topics,concerns in rows:
         if source_id in result:continue
         preliminary=str(model or '').upper() in ('PRISM_PENDING_OPENAI','PRISM_OPENAI_TOPIC_CLASSIFIER')
         assessed=str(relevance or '').upper() in ('RELEVANT','HIGHLY_RELEVANT','IRRELEVANT','UNCERTAIN')
         result[source_id] = (PENDING if preliminary or not assessed
                              else category_for_assessment(relevance,topics,concerns))
-    return result
+        # Only explicitly saved subject labels establish one of the UI's
+        # three categories. Other saved topics cannot be mapped by assumption.
+        topic_set={t for t in _list(topics) if isinstance(t,str)}
+        if not preliminary and str(relevance or '').upper() in ('RELEVANT','HIGHLY_RELEVANT'):
+            electoral='Electoral Operations' in topic_set
+            bawaslu='BAWASLU Reputation' in topic_set
+            if electoral and bawaslu:classifications[source_id]='BOTH'
+            elif electoral:classifications[source_id]='ELECTORAL'
+            elif bawaslu:classifications[source_id]='BAWASLU'
+    return result,classifications
+
+def latest_saved_categories(db,campaign_id):
+    # Legacy callers still receive exactly the existing category dictionary.
+    return latest_saved_category_views(db,campaign_id)[0]

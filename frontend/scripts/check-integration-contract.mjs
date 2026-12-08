@@ -71,7 +71,7 @@ assert.doesNotMatch(captured,/Demo citizen|Demo institutional|Export|Find post b
 assert.match(campaignsApi,/if action=='campaignCapturedPosts':/);
 assert.match(socialcrawl,/campaignCapturedPosts/,'The authenticated dispatcher must allow captured feed reads');
 const trendPosition=campaign.indexOf('aria-label="Project trend by platform"');
-const classificationPosition=campaign.indexOf('aria-label="Classification"');
+const classificationPosition=campaign.indexOf('<ProjectClassificationSummary');
 const capturedPosition=campaign.indexOf('aria-label="Captured posts"',trendPosition);
 const recentPosition=campaign.indexOf('aria-label="Recent collected posts"');
 assert.ok(trendPosition>=0 && trendPosition<classificationPosition &&
@@ -81,12 +81,13 @@ assert.doesNotMatch(campaign,/<TopicThemes data=\{dashboard\.topics_and_themes\}
   'Officer V18 removes Topics & Themes from the active project dashboard');
 assert.match(campaign,/SourceThumbnail url=\{item\.thumbnail_url\}/,
   'Recent sources must render stored thumbnails, not sample artwork');
-assert.match(campaign,/dashboard\.topics_and_themes/,
-  'Officer V18 must use the existing saved-topic response, not a new backend field');
-assert.match(campaign,/count:null/,
-  'Both must remain unavailable when the backend lacks dual relevance labels');
-assert.doesNotMatch(campaign,/dashboard\.classification\?\.method/,
-  'Frontend-only V18 must not require a new backend classification field');
+const classificationComponent=read('src/components/intel/ProjectClassificationSummary.jsx');
+const classificationService=read('../backend/app/project_classification_v18.py');
+assert.match(campaign,/<ProjectClassificationSummary/,'Officer V18 must mount the current dual relevance classification');
+assert.match(classificationComponent,/campaignClassificationSummary/,'Classification loads current saved dimension counts');
+assert.match(classificationService,/ProjectRelevanceInspection/,'Current project assessment receipts must be validated');
+assert.match(classificationService,/classification_bucket/,'Both and exclusive categories require two definitive dimensions');
+assert.doesNotMatch(campaign,/dashboard\.topics_and_themes/,'Old topics must not be passed off as dual relevance categories');
 assert.match(themeEngine,/latest_saved_categories/,
   'Existing topic annotation history remains available without visible Topics & Themes');
 assert.match(registry,/CampaignEvidence\.campaign_id==scoped_campaign\.id/);

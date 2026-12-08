@@ -47,11 +47,16 @@
 .dania-reviewer .dk-review-details dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;margin-top:12px}
 .dania-reviewer .dk-review-details dt{font-size:11px;color:#64748b}
 .dania-reviewer .dk-review-details dd{font-size:13px;overflow-wrap:anywhere}
-.dania-reviewer .dk-review-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;border-top:1px solid #e6e9ed;padding-top:12px}
-.dania-reviewer .dk-review-action-group>div{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
-.dania-reviewer .dk-review-action-group .dk-button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.dania-reviewer .dk-review-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;border-top:1px solid #e6e9ed;padding-top:12px;container-type:inline-size;min-width:0}
+.dania-reviewer .dk-review-action-group{min-width:0}
+.dania-reviewer .dk-review-action-group>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:stretch;width:100%;max-width:640px}
+.dania-reviewer .dk-review-action-group>div>.dk-muted{grid-column:1/-1;align-self:center}
+.dania-reviewer .dk-review-action-group>div>.dk-button{box-sizing:border-box;width:100%;min-width:0;max-width:100%;height:40px;min-height:40px;padding:6px 8px;line-height:1.25;white-space:normal;overflow-wrap:anywhere;justify-content:center;align-items:center;text-align:center}
+.dania-reviewer .dk-review-action-group>div>.dk-button svg{flex-shrink:0}
+@container (max-width:420px){.dania-reviewer .dk-review-action-group>div{grid-template-columns:repeat(2,minmax(0,1fr))}.dania-reviewer .dk-review-action-group>div>.dk-button{height:48px;min-height:48px}}
+@container (max-width:235px){.dania-reviewer .dk-review-action-group>div{grid-template-columns:minmax(0,1fr)}}
 .dania-reviewer .dk-access-panel{max-width:100%;min-width:0}
-@media(max-width:600px){.dania-reviewer .dk-review-document{padding:12px;gap:10px}.dania-reviewer .dk-review-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.dania-reviewer .dk-review-fact{padding:8px}.dania-reviewer .dk-review-action-group .dk-button{flex:1 1 auto}}
+@media(max-width:600px){.dania-reviewer .dk-review-document{padding:12px;gap:10px}.dania-reviewer .dk-review-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.dania-reviewer .dk-review-fact{padding:8px}}
 
 /* Direct searchable multi-select, scoped to DANIA document access. */
 .dania-knowledge .dk-picker{border:1px solid #ded5d8;border-radius:10px;background:white;min-width:0;overflow:hidden}

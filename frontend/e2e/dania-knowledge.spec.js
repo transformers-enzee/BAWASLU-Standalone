@@ -390,3 +390,37 @@ test('authorized reviewer has no manual retry and can approve after processing c
  expect(approvals).toBe(1);
  await expect(page.getByRole('button',{name:'Manage access',exact:true})).toBeEnabled();
 });
+
+test('reviewer action buttons share fixed columns, height and spacing across document states',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
+ const common={classification:'INTERNAL',scope:'NATIONAL',processing_status:'PROCESSED',indexed_chunks:1};
+ const docs=[
+  {...common,id:'p',version_id:'p1',title:'Pending alignment PDF',filename:'pending.pdf',file_format:'PDF',review_status:'PENDING_REVIEW',approval_status:'PENDING APPROVAL',can_approve:true},
+  {...common,id:'a',version_id:'a1',title:'Approved alignment DOCX',filename:'approved.docx',file_format:'DOCX',review_status:'APPROVED',approval_status:'APPROVED',can_approve:false}
+ ];
+ await page.route('**/api/dania-knowledge/reviewer/**',route=>{
+  const p=new URL(route.request().url()).pathname;
+  if(p.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA',scope:'Nationwide'}}});
+  if(p.endsWith('/documents'))return route.fulfill({json:{documents:docs,assignment_schema_ready:true,self_approval_ready:true}});
+  return route.fulfill({status:404,json:{detail:'Unexpected route'}});
+ });
+ await page.setViewportSize({width:1440,height:900});
+ await page.goto('/e2e/dania-reviewer-fixture.html');
+ const pending=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Pending alignment PDF',exact:true})});
+ const approved=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Approved alignment DOCX',exact:true})});
+ await expect(pending).toBeVisible();await expect(approved).toBeVisible();
+ const groups=card=>card.locator('.dk-review-action-group > div').evaluateAll(rows=>rows.map(row=>Array.from(row.querySelectorAll(':scope > button')).map(b=>{const r=b.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height}})));
+ const close=(a,b)=>expect(Math.abs(a-b)).toBeLessThan(1);
+ const p=await groups(pending),a=await groups(approved);
+ expect(p.map(r=>r.length)).toEqual([3,2,3]);expect(a.map(r=>r.length)).toEqual([2,0,3]);
+ for(const row of [...p,...a])for(let i=0;i<row.length;i++){
+  close(row[i].x,p[0][i].x);close(row[i].w,p[0][0].w);close(row[i].h,40);close(row[i].y,row[0].y);
+  if(i)close(row[i].x-row[i-1].x-row[i-1].w,8);
+ }
+ await page.setViewportSize({width:390,height:844});
+ const mobile=await groups(pending);
+ for(const row of mobile)for(const b of row){close(b.h,48);close(b.w,mobile[0][0].w)}
+ close(mobile[0][0].x,mobile[1][0].x);close(mobile[0][1].x,mobile[1][1].x);close(mobile[0][2].x,mobile[0][0].x);
+ expect(await pending.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
+ await expect(approved.getByText('No pending decision',{exact:true})).toBeVisible();
+});

@@ -4,13 +4,11 @@ import { useRegistry, registry } from '@/components/intel/useIntel';
 import { Notice } from '@/components/intel/Fields';
 import ActorIntelligence from '@/components/intel/ActorIntelligence';
 import { useLanguage } from '@/lib/LanguageContext';
-import {useWorkspaceMedia,WorkspaceImage,WorkspaceMediaEditor} from '@/components/intel/WorkspaceMedia';
 import '@/components/intel/officer-v18.css';
 
 export default function WatchlistProfile(){
  const {id}=useParams(),navigate=useNavigate(),{access}=useOutletContext();
  const {items,accounts,relationships,loading,error,refresh}=useRegistry(),{t,label}=useLanguage();
- const media=useWorkspaceMedia('candidate',String(id));
  const [confirmStop,setConfirmStop]=useState(false),[stopping,setStopping]=useState(false),[stopError,setStopError]=useState('');
  const canManage=access?.permissions?.manage_watchlist===true;
  async function stopTracking(){
@@ -30,10 +28,7 @@ export default function WatchlistProfile(){
   <section className="rounded-2xl border border-[#dce6e8] overflow-hidden">
    <div className="v18-profile-dossier v18-legacy-profile-dossier">
     <div className="v18-profile-photo">
-     <WorkspaceImage kind="candidate" id={item.id} revision={media.assets[String(item.id)]} alt={'Registered candidate portrait: '+item.name}
-      fallback={<div className="v18-portrait-placeholder"><span aria-hidden="true">{(item.name||'C').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span><small>Portrait not available</small></div>}/>
-     <WorkspaceMediaEditor kind="candidate" id={item.id} hasPhoto={!!media.assets[String(item.id)]}
-      editable={canManage&&media.available&&media.editableIds.includes(String(item.id))} onChanged={media.refresh}/>
+     <div className="v18-portrait-placeholder v18-person-art"><span aria-hidden="true">{(item.name||'C').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span><small>Portrait not recorded</small></div>
     </div>
     <div className="v18-profile-copy"><span className="v18-detail-kicker">CANDIDATE PROFILE</span>
      <h1>{item.name}</h1><p>{label(item.type)} · {[item.regency_city,item.province].filter(Boolean).join(', ')||'National'} · {label(item.status)}</p>

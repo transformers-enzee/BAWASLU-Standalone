@@ -1698,7 +1698,7 @@ def campaign_action(db:Session,p,action,data,id=None):
         from .models import EvidenceAssessment
         from .officer_sentiment import OfficerSentimentCorrection
         from .sentiment_processing import latest_saved_sentiments
-        from .topic_themes import latest_saved_category_views,UNCATEGORIZED,PENDING
+        from .topic_themes import latest_saved_categories,UNCATEGORIZED,PENDING
         from sqlalchemy import func
         evidence_revision=db.query(func.count(CampaignEvidence.id),
             func.max(CampaignEvidence.id)).filter(CampaignEvidence.campaign_id==c.id,
@@ -1726,8 +1726,8 @@ def campaign_action(db:Session,p,action,data,id=None):
         # The original full-entity query was expensive on 40k+ evidence rows.
         from types import SimpleNamespace
         saved_sentiments=latest_saved_sentiments(db,c.id)
-        saved_topics,saved_subject_labels=latest_saved_category_views(db,c.id)
-        theme_counts=Counter();theme_sentiments={};theme_samples={};subject_counts=Counter()
+        saved_topics=latest_saved_categories(db,c.id)
+        theme_counts=Counter();theme_sentiments={};theme_samples={}
         columns=(CampaignEvidence.matched_fields_json,
             SocialListeningResult.run_id,SocialListeningResult.published_at,
             SocialListeningResult.language,SocialListeningResult.geography_json,
@@ -1843,7 +1843,6 @@ def campaign_action(db:Session,p,action,data,id=None):
             if source_day:
                 daily_types.setdefault(source_day,{'posts':0,'comments':0})[content_kind]+=1
             category=saved_topics.get(result_id,PENDING)
-            subject_counts[saved_subject_labels.get(result_id,'NOT_CLASSIFIED')]+=1
             # Topic assessment and sentiment classification are independent.
             # A source can have a saved sentiment while its topic is still pending.
             tone=saved_sentiments.get(result_id,'Pending assessment')
@@ -1892,13 +1891,6 @@ def campaign_action(db:Session,p,action,data,id=None):
                 'sentiment_unclassified_count':int(sentiment.get('Unclassified',0)),
                 'sentiment_pending_count':int(sentiment.get('Pending assessment',0)),
                 'sentiment_method':'SAVED_CAMPAIGN_AI_ASSESSMENTS',
-                'classification':{'electoral':int(subject_counts['ELECTORAL']),
-                                  'bawaslu':int(subject_counts['BAWASLU']),
-                                  'both':int(subject_counts['BOTH']),
-                                  'not_classified':int(subject_counts['NOT_CLASSIFIED']),
-                                  'total':visible,
-                                  'method':'EXPLICIT_LATEST_SAVED_TOPIC_LABELS',
-                                  'note':'Only the two explicitly saved subject labels are counted; no inferred or unsaved AI result.'},
                 'topics_and_themes':{'categories':topic_rows,'total_mentions':visible,
                                      'categorized_mentions':visible-theme_counts.get(UNCATEGORIZED,0)-theme_counts.get(PENDING,0),
                                      'uncategorized_mentions':theme_counts.get(UNCATEGORIZED,0),

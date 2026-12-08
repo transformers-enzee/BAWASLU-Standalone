@@ -252,3 +252,17 @@
 .v18-legacy-profile-dossier h1{font-size:31px;font-weight:700;color:var(--v18-ink)}
 .v18-legacy-profile-dossier .v18-stop-tracking{margin-top:9px;max-width:max-content;color:#922631;border-color:#d7b2b5}
 @media(max-width:600px){.v18-legacy-profile-dossier{grid-template-columns:100px minmax(0,1fr);padding:15px;gap:13px}.v18-legacy-profile-dossier h1{font-size:24px}}
+
+/* UI-only Officer V18 covers / portraits. These are decorative placeholders, not stored photos or evidence. */
+.v18-cover-art{position:relative;isolation:isolate;background:linear-gradient(120deg,#e7edf1 0%,#dce9e7 100%);overflow:hidden}
+.v18-project-card:nth-child(3n+2) .v18-cover-art{background:linear-gradient(120deg,#ece4dc,#f2ede8)}
+.v18-project-card:nth-child(3n+3) .v18-cover-art{background:linear-gradient(120deg,#e7e3ee,#e9e6f1)}
+.v18-cover-art>span,.v18-cover-art>strong{position:relative;z-index:1;text-shadow:0 1px 1px #fff5}
+.v18-cover-ring{position:absolute;border:1px solid #7b869348;border-radius:50%;pointer-events:none;z-index:0}
+.v18-cover-ring-one{width:185px;height:185px;right:-40px;top:-67px}
+.v18-cover-ring-two{width:125px;height:125px;right:-10px;top:-35px}
+.v18-person-art{background:linear-gradient(145deg,#ebe8e3,#d9d7d2)!important}
+.v18-person-art>span{font-family:Georgia,serif;font-size:60px;letter-spacing:-3px;font-weight:500;color:#7a7574}
+.v18-person-art small{color:#797778}
+.v18-portrait{background:#ebe8e3}
+.v18-portrait::after{content:'';position:absolute;inset:auto 0 0;height:5px;background:#a52a2f26;pointer-events:none}

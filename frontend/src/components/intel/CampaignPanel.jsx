@@ -2,7 +2,6 @@ import {monitoringCampaignSummary} from '@/lib/monitoringCampaignSummary';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import MonitoringTabs from './MonitoringTabs';
-import {useWorkspaceMedia,WorkspaceImage,WorkspaceMediaEditor} from './WorkspaceMedia';
 import './officer-v18.css';
 import MonitoringGuide from './MonitoringGuide';
 import BooleanQueryGuide from './BooleanQueryGuide';
@@ -211,7 +210,6 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  }
 
  const generalCampaigns=campaigns.filter(c=>!c.candidate_project);
- const media=useWorkspaceMedia('campaign',generalCampaigns.map(x=>x.id).join(','));
  const summaryStats=monitoringCampaignSummary(generalCampaigns,trackedCount);
  const [sampleText,setSampleText]=useState(''),[keywordPreview,setKeywordPreview]=useState(null),[previewBusy,setPreviewBusy]=useState(false),[previewError,setPreviewError]=useState('');
  const keywordPreviewRequest=useRef(0);
@@ -832,9 +830,11 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     {loading?<p className="v18-empty">Loading projects…</p>:<div className={'v18-project-shelf '+(directoryView==='list'?'v18-project-shelf-list':'')}>
      {visible.map(c=><article key={c.id} className="v18-project-card">
       <div className="v18-project-cover">
-       <WorkspaceImage kind="campaign" id={c.id} revision={media.assets[String(c.id)]} alt={'Project cover for '+c.name} fallback={<div className="v18-project-cover-words"><span>{c.search_mode==='BOOLEAN'?'Boolean Search':'Standard Search'}</span><strong>{c.name}</strong></div>}/>
+       <div className="v18-project-cover-words v18-cover-art" aria-label="Project graphic; not collected evidence">
+        <span>{c.search_mode==='BOOLEAN'?'Boolean Search':'Standard Search'}</span><strong>{c.name}</strong>
+        <i className="v18-cover-ring v18-cover-ring-one" aria-hidden="true"/><i className="v18-cover-ring v18-cover-ring-two" aria-hidden="true"/>
+       </div>
        <span className={'v18-status '+(c.status==='PAUSED'?'v18-status-muted':'v18-status-ready')}>{displayStatus(c.status)}</span>
-       <WorkspaceMediaEditor kind="campaign" id={c.id} hasPhoto={!!media.assets[String(c.id)]} editable={media.available&&media.editableIds.includes(String(c.id))} onChanged={media.refresh}/>
       </div>
       <div className="v18-project-content">
        <h3>{c.name}</h3>{c.candidate_project&&<span className="v18-subtle">Candidate Monitoring Project</span>}

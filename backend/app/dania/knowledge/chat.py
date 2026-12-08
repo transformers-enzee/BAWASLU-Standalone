@@ -290,7 +290,7 @@ SHORT_CONTEXT=re.compile(r"^(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:why(
 DEICTIC_DOCUMENT=re.compile(r"\b(?:based on|according to|from|in|using|refer(?:ring)? to|berdasarkan|menurut|dalam)\s+(?:the |this |same |previous |that )?(?:pdf|document|file|dokumen|berkas)(?![\w.-])(?:\s*[,?:.]|\s*$|\s+(?:what|how|why|explain|describe|apa|bagaimana|jelaskan)\b)",re.I)
 OFFICER_FOLLOWUP=re.compile(r"^(?:as (?:an? |the )?(?:bawaslu )?officer,?\s+)?what should (?:i|we|officers?) do(?: then| next| now| about (?:this|that))?[?.!\s]*$",re.I)
 def related_followup(q):
-    return bool(OFFICER_FOLLOWUP.fullmatch(q) or FOLLOWUP_REFERENCE.fullmatch(q) or MORE_REFERENCE.fullmatch(q) or PRACTICAL_FOLLOWUP.fullmatch(q) or SHORT_CONTEXT.fullmatch(q) or DEICTIC_DOCUMENT.search(q))
+    return bool((re.search(r"\b(?:these responsibilities|these duties|these tasks|tugas tersebut)\b",q,re.I) and not SEMANTIC_PUBLIC.search(q)) or OFFICER_FOLLOWUP.fullmatch(q) or FOLLOWUP_REFERENCE.fullmatch(q) or MORE_REFERENCE.fullmatch(q) or PRACTICAL_FOLLOWUP.fullmatch(q) or SHORT_CONTEXT.fullmatch(q) or DEICTIC_DOCUMENT.search(q))
 
 # Keep only a server-owned public topic string across private turns, not a
 # previous question, filename, document content or model-generated query.
@@ -540,7 +540,7 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
     turn_id=secrets.token_hex(16)
     if any(f["group"]=="DOCUMENTS" for f in result["findings"]) or result.get("document_gap") or (prior and result.get("status") in ("EVIDENCE_ONLY","NO_EVIDENCE")):
         block_web=personal_draft or auto_web_blocked(q) or bool(prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior["question"])))
-        topic=automatic or (automatic_public_query(sections["WEB"],[]) if sections else None)
+        topic=automatic or (automatic_public_query(sections["WEB"],[]) if sections else None) or (prior.get("web_topic") if prior else None)
         state.remember_private(user,conversation_id,grant,turn_id,ids[0],q,result["findings"],web_enrichment_blocked=block_web,web_topic=topic if topic in PUBLIC_TOPICS and not block_web else None,prior=prior)
         result["context_available"]=bool(conversation_id)
     if prior:result["context_continued"]=True

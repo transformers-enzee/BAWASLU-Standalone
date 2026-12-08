@@ -845,7 +845,10 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
                 merged,_,_=synthesis.result()
             if merged:
                 groups={e["id"][0] for finding in merged["findings"] for e in finding["evidence"]}
-                if {"D","W"}.issubset(groups):
+                # Avoid losing verified document requirements during integration.
+                original_d={e["id"] for finding in document_result["findings"] if finding["group"]=="DOCUMENTS" for e in finding["evidence"]}
+                merged_d={e["id"] for finding in merged["findings"] for e in finding["evidence"] if e["id"].startswith("D")}
+                if {"D","W"}.issubset(groups) and original_d.issubset(merged_d):
                     document_result["findings"]=merged["findings"]
         else:
             document_result=compare_verified_sources(document_result,q,call,creds)

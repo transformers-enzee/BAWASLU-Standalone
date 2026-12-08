@@ -7,7 +7,7 @@ import {compileBooleanPostSearch} from '@/lib/booleanPostSearch.mjs';
 import {useLanguage} from '@/lib/LanguageContext';
 import {correctedSentimentPost,overlaySentimentCorrections,sentimentCorrectionKey} from '@/lib/sentimentFeedState';
 const platformName=v=>({tiktok:'TikTok',instagram:'Instagram',youtube:'YouTube',facebook:'Facebook',threads:'Threads',twitter:'X',x:'X',reddit:'Reddit',linkedin:'LinkedIn',online_news:'Online News'}[String(v||'').toLowerCase()]||String(v||'Unknown source'));
-function Post({post,campaignId,onCorrected,isEnglish}){
+function Post({post,campaignId,onCorrected,isEnglish,layout='list'}){
  const [imageError,setImageError]=useState(false),[reason,setReason]=useState(null),[reasonBusy,setReasonBusy]=useState(false),[reasonError,setReasonError]=useState('');
  const currentRelevance=post.central_relevance;
  const relevanceNames={RELEVANT:isEnglish?'Relevant':'Relevan',IRRELEVANT:isEnglish?'Irrelevant':'Tidak relevan',UNDETERMINED:isEnglish?'Undetermined':'Belum pasti',UNASSESSED:isEnglish?'Unassessed':'Belum dinilai'};
@@ -18,15 +18,16 @@ function Post({post,campaignId,onCorrected,isEnglish}){
    sentiment==='negative'?[Frown,'text-red-700',isEnglish?'Negative':'Negatif']:
    [CircleHelp,'text-slate-400',isEnglish?'Unclassified':'Belum diklasifikasikan'];
  const url=/^https:\/\//i.test(post.canonical_url||'')?post.canonical_url:'';
- return <article aria-label={(isEnglish?'Source post ':'Unggahan sumber ')+post.id} className="flex items-start gap-3 border-b border-[#e5ebef] py-4 last:border-0">
-  {post.thumbnail_url&&!imageError&&<div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-slate-100"><img src={post.thumbnail_url} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" onError={()=>setImageError(true)}/></div>}
+ return <article aria-label={(isEnglish?'Source post ':'Unggahan sumber ')+post.id} className={layout==='gallery'?'flex h-full min-w-0 flex-col gap-3 overflow-hidden rounded-xl border border-[#e5e4e2] bg-white p-4 shadow-sm':'flex items-start gap-3 border-b border-[#e5ebef] py-4 last:border-0'}
+  {post.thumbnail_url&&!imageError&&<div className={layout==='gallery'?'h-44 w-full shrink-0 overflow-hidden rounded-lg bg-[#f2f2f0]':'h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-slate-100'}><img src={post.thumbnail_url} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" onError={()=>setImageError(true)}/></div>}
+  {layout==='gallery'&&(!post.thumbnail_url||imageError)&&<div className="flex h-20 w-full items-center justify-center rounded-lg border border-dashed border-[#e4e2de] bg-[#f7f6f3] text-xs font-semibold text-[#7c858d]">Text-only source · {platformName(post.platform)}</div>}
   <div className="min-w-0 flex-1">
    <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><strong className="text-sm text-[#19324a]">{post.author_display||(isEnglish?'Source author unavailable':'Nama akun tidak tersedia')}</strong><span className="text-xs text-[#60768c]">{platformName(post.platform)} · {post.published_at?String(post.published_at).slice(0,10):(isEnglish?'Undated':'Tanpa tanggal')}</span></div>
    <p data-i18n-exempt className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-[#33475b]">{post.text_content||(isEnglish?'No source text available':'Teks sumber tidak tersedia')}</p>
    <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-[#60768c]"><span>{post.content_type||(isEnglish?'Post':'Unggahan')} · #{post.id}</span>{url&&<a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-[#9f3033] hover:underline" >{isEnglish?'Original source':'Sumber asli'} <ExternalLink size={12}/></a>}</div>
    {currentRelevance&&<div className="mt-2 text-xs"><span className="rounded bg-slate-100 px-2 py-1">{isEnglish?'AI relevance: ':'Relevansi AI: '}{relevanceNames[currentRelevance.label]||currentRelevance.label}</span>{currentRelevance.state==='COMPATIBLE_SAVED_ASSESSMENT'&&<details className="mt-2" onToggle={e=>{if(e.currentTarget.open&&!reason&&!reasonBusy)readReason()}}><summary className="cursor-pointer text-[#087564]">{isEnglish?'View AI reasoning':'Lihat alasan AI'}</summary>{reasonBusy&&<p>{isEnglish?'Loading saved assessment…':'Memuat penilaian…'}</p>}{reasonError&&<p role="alert">{reasonError}</p>}{reason&&<div className="space-y-2 rounded border p-2">{Object.entries(reason.relevance_dimensions||{}).filter(([k,v])=>k!=='routing'&&v.label!=='NOT_APPLICABLE').map(([k,v])=><div key={k}><strong>{k==='bawaslu'?'BAWASLU':k}: {relevanceNames[v.label]||v.label}</strong><p>1 · {v.primary?.label}: {v.primary?.reason}</p>{v.primary?.quote&&<p className="text-slate-600">{v.primary.quote}</p>}<p>2 · {v.verifier?.label||'—'}: {v.verifier?.reason}</p>{v.verifier?.quote&&<p className="text-slate-600">{v.verifier.quote}</p>}</div>)}<p className="text-slate-500">{isEnglish?'Advisory AI findings only. Officer correction integration is not enabled.':'Temuan AI bersifat saran. Integrasi koreksi petugas belum aktif.'}</p></div>}</details>}</div>}
   </div>
-  <div className="flex shrink-0 max-w-[180px] flex-col gap-1 items-end">
+  <div className={layout==='gallery'?'mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[#f0efed] pt-3':'flex shrink-0 max-w-[180px] flex-col gap-1 items-end'}>
    <span title={(isEnglish?'Saved sentiment: ':'Sentimen tersimpan: ')+name} className={'flex shrink-0 flex-col items-center gap-1 '+color}><Icon size={22}/><span className="text-[10px]">{name}</span></span>
    {post.sentiment_correction&&<span className="text-[10px] text-green-700" >{isEnglish?'Officer corrected':'Dikoreksi petugas'}</span>}
    <SentimentCorrection campaignId={campaignId} resultId={post.id} value={post.sentiment}
@@ -60,6 +61,7 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
   catch(error){return {test:null,error:error.message||'Invalid Boolean expression'}}
  },[searchMode,booleanQuery]);
  const [platform,setPlatform]=useState([]),[sentiment,setSentiment]=useState([]),[sort,setSort]=useState('newest');
+ const [layout,setLayout]=useState('list');
  const [extra,setExtra]=useState({}),[advanced,setAdvanced]=useState(false),[facets,setFacets]=useState({}),[facetBusy,setFacetBusy]=useState(false),[facetError,setFacetError]=useState(false);
  const [suggest,setSuggest]=useState(false),[datePreset,setDatePreset]=useState('all');
  const [recent,setRecent]=useState([]);
@@ -123,7 +125,14 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
  },[campaignId,refreshKey,queryKey,cursor,correctionRevision,booleanSearch.error,centralFilter]);
  const visible=posts;
  return <section data-i18n-exempt aria-label={t('Captured posts list','Daftar unggahan tersimpan')} lang={isEnglish?'en':'id'} className="rounded-[13px] border border-[#dce5ed] bg-white px-5 py-4">
-  <ProjectDocumentAssessment key={String(campaignId)} campaignId={campaignId} isEnglish={isEnglish}/>
+  <div className="mb-5 flex flex-wrap items-center justify-between gap-4 border-b border-[#eee9e5] pb-4">
+    <div><span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#a52a2f]">{t('Saved evidence','Bukti tersimpan')}</span><h3 className="mt-1 text-xl font-bold text-[#253648]">{t('Collected posts','Unggahan terkumpul')}</h3><p className="mt-1 text-xs text-[#6d7984]">{t('Browse captured source posts. Filters and display mode do not start collection or AI assessment.','Jelajahi unggahan sumber yang tersimpan. Filter dan tampilan tidak memulai pengumpulan atau penilaian AI.')}</p></div>
+    <div role="group" aria-label={t('Captured posts display','Tampilan unggahan')} className="inline-flex gap-1 rounded-lg border border-[#e5e2dd] bg-[#f8f7f5] p-1">
+      <button type="button" aria-pressed={layout==='list'} onClick={()=>setLayout('list')} className={layout==='list'?'rounded-md bg-white px-4 py-2 text-xs font-bold text-[#a52a2f] shadow-sm':'rounded-md px-4 py-2 text-xs font-semibold text-[#69737d]'}>{t('List','Daftar')}</button>
+      <button type="button" aria-pressed={layout==='gallery'} onClick={()=>setLayout('gallery')} className={layout==='gallery'?'rounded-md bg-white px-4 py-2 text-xs font-bold text-[#a52a2f] shadow-sm':'rounded-md px-4 py-2 text-xs font-semibold text-[#69737d]'}>{t('Media','Media')}</button>
+    </div>
+   </div>
+   <ProjectDocumentAssessment key={String(campaignId)} campaignId={campaignId} isEnglish={isEnglish}/>
   <div className="mb-4 space-y-2" data-testid="social-listening-search-modes">
    {showModeTabs&&<div className="flex flex-wrap gap-2" role="group" aria-label={t('Saved-post search mode','Mode pencarian unggahan tersimpan')}>
         <button type="button" aria-pressed={searchMode==='standard'} onClick={()=>setSearchMode('standard')} className={searchMode==='standard'?'intel-button text-xs':'intel-ghost text-xs'}>{t('Standard search','Pencarian standar')}</button>
@@ -175,7 +184,7 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
     {loading ? t(' · Loading…',' · Memuat…'):
       error ? t(' · Search failed',' · Pencarian gagal') : ''}</span><button type="button" className="intel-ghost text-xs" onClick={clear}>{t('Clear filters','Hapus filter')}</button></div>
   {error&&<p role="alert" className="py-3 text-sm text-red-700">{t('Unable to load saved post search:','Gagal memuat pencarian unggahan:')} {error}.</p>}
-  {searchMode==='boolean'&&booleanSearch.error?null:visible.length?visible.map(post=><Post key={post.id} post={post} isEnglish={isEnglish} campaignId={campaignId} onCorrected={correction=>onCorrectionSaved(post,correction)}/>):loading?<p role="status" className="py-6 text-sm text-[#60768c]">{t('Loading captured posts…','Memuat unggahan…')}</p>:<p className="py-6 text-sm text-[#60768c]">{t('No captured posts match these filters.','Tidak ada unggahan yang cocok dengan filter ini.')}</p>}
+  {searchMode==='boolean'&&booleanSearch.error?null:visible.length?<div data-testid="captured-posts-display" data-layout={layout} className={layout==='gallery'?'grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 2xl:grid-cols-3':'block'}>{visible.map(post=><Post key={post.id} post={post} isEnglish={isEnglish} campaignId={campaignId} layout={layout} onCorrected={correction=>onCorrectionSaved(post,correction)}/>)}</div>:loading?<p role="status" className="py-6 text-sm text-[#60768c]">{t('Loading captured posts…','Memuat unggahan…')}</p>:<p className="py-6 text-sm text-[#60768c]">{t('No captured posts match these filters.','Tidak ada unggahan yang cocok dengan filter ini.')}</p>}
   {!loading&&!error&&!booleanSearch.error&&(history.length>0||nextCursor)&&<div className="mt-4 flex items-center justify-between gap-2 text-xs">
    <button type="button" className="intel-ghost" disabled={!history.length} onClick={()=>setPaging({key:pagingKey,history:history.slice(0,-1)})}>{t('Previous page','Halaman sebelumnya')}</button>
    <span>{t('Page','Halaman')} {history.length+1}</span>

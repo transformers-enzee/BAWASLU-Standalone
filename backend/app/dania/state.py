@@ -196,7 +196,7 @@ def remember_private(user,conversation_id,grant,turn_id,version_id,question,find
         record=conversation(user,conversation_id,grant,True)
         history=record.setdefault("dania_private_context",{})
         prior=prior or {}
-        current=[f["text"][:400] for f in findings if f.get("group")=="DOCUMENTS"][:8]
+        current=[f["text"][:400] for f in findings if f.get("group")=="DOCUMENTS" or (f.get("group")=="COMPARISON" and any(e.get("id","").startswith("D") for e in f.get("evidence",[])))][:8]
         history[turn_id]={"turn_id":turn_id,"version_id":version_id,"question":question[:600],
             "anchor_question":prior.get("anchor_question") or prior.get("question") or question[:600],
             "anchor_findings":prior.get("anchor_findings") or prior.get("findings") or current,

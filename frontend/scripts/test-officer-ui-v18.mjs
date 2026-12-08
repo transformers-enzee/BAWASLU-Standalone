@@ -38,3 +38,8 @@ assert.match(style,/prefers-reduced-motion/,'Respect reduced motion');
 assert.match(style,/max-width:760px/,'Responsive layout maintained');
 assert.match(api,/if action=='campaignCapturedPosts':/,'Real captured-post API remains available');
 console.log('PASS: Officer V18 React layout, real data and operational parity guards');
+
+assert.match(campaign,/v18-project-keyword-panel/,'Project keywords must be visible without expanding the search configuration');
+assert.match(campaign,/'settings','Project Settings'/,'Project Settings needs its own project tab');
+assert.match(campaign,/data-testid="project-settings-panel"/,'Project Settings tab requires the saved project edit controls');
+assert.match(style,/\.v18-analytics>section\.v18-overview-banner/,'Hero must override the generic white overview section rule');

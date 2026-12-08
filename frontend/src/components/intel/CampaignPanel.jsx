@@ -872,20 +872,16 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     </div>
    </div>
    <h3 className="v18-screen-reader-heading">{selected.name} — <span>Project Overview</span></h3>
-   <details className="v18-secondary-details" aria-label="Project search configuration">
-    <summary>Search configuration</summary>
-    <div className="flex flex-wrap gap-2 mt-3">
-     {selected.search_mode==='BOOLEAN'&&<div className="w-full rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
-      <strong>Boolean Search</strong><p className="mt-1 whitespace-pre-wrap break-words font-mono text-xs">{selected.boolean_query}</p>
-      <p className="mt-2 text-xs text-slate-600">Collected posts are checked against this expression.</p>
-      {selected.prism_plan_error&&<p role="alert" className="mt-2 text-xs text-amber-800">Prism plan unavailable: {selected.prism_plan_error}</p>}
-     </div>}
-     {selected.search_mode!=='BOOLEAN'&&[['Main keywords',selected.primary_keywords],['Subkeywords',selected.secondary_keywords],['Excluded',selected.excluded_keywords]].map(([label,terms])=><details key={label} className="group min-w-[150px] max-w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-      <summary className="cursor-pointer font-medium text-slate-700">{label} <strong className="ml-1 text-teal-700">{(terms||[]).length}</strong><span className="ml-1 text-slate-400 group-open:hidden">· View</span></summary>
-      <div className="mt-2 flex max-h-44 max-w-[680px] flex-wrap gap-1 overflow-y-auto">{(terms||[]).length?(terms||[]).map((term,i)=><span key={i} className="rounded border border-slate-200 bg-white px-2 py-1 break-words">{term}</span>):<span>None</span>}</div>
-     </details>)}
-    </div>
-   </details>
+   <section className="v18-project-keyword-panel" aria-label="Project search keywords">
+    <div className="v18-keyword-heading"><div><strong>{selected.search_mode==='BOOLEAN'?'Boolean search expression':'Monitoring keywords'}</strong>
+     <span>{selected.search_mode==='BOOLEAN'?'Saved Boolean search':(selected.primary_keywords||[]).length+' main keywords'}</span>
+    </div><button type="button" onClick={()=>setCampaignSection('settings')}>Project settings →</button></div>
+    {selected.search_mode==='BOOLEAN'?<p className="v18-boolean-query">{selected.boolean_query||'No expression saved'}</p>:<>
+     <div className="v18-keyword-chips">{(selected.primary_keywords||[]).map((term,i)=><span key={'main-'+i}>{term}</span>)}{!selected.primary_keywords?.length&&<p>No main keywords saved.</p>}</div>
+     {!!selected.secondary_keywords?.length&&<div className="v18-keyword-additional"><strong>Subkeywords</strong><div className="v18-keyword-chips">{selected.secondary_keywords.map((term,i)=><span key={'secondary-'+i}>{term}</span>)}</div></div>}
+     {!!selected.excluded_keywords?.length&&<div className="v18-keyword-additional"><strong>Excluded terms</strong><div className="v18-keyword-chips">{selected.excluded_keywords.map((term,i)=><span key={'excluded-'+i}>{term}</span>)}</div></div>}
+    </>}
+   </section>
    <details className="v18-secondary-details" aria-label="Monitoring and assessment status">
     <summary>Monitoring and assessment status</summary>
     <div className="mt-3 space-y-3">
@@ -967,7 +963,20 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     {humanVerifiedError&&<p role="alert" className="mt-2 text-red-700">{humanVerifiedError}</p>}
    </details>
    </>}
-   <nav className="v18-project-tabs flex flex-wrap gap-5 mt-3" aria-label="Selected project sections">{[['overview','Overview'],['posts','Collected Posts'],...(window.__BAWASLU_DEMO_REPLICA__?[['watchlist','Candidate Tracking']]:[])].map(([id,label])=><button type="button" key={id} className={'v18-project-tab '+(campaignSection===id?'is-active':'')} onClick={()=>setCampaignSection(id)}>{label}</button>)}</nav>
+   <nav className="v18-project-tabs flex flex-wrap gap-5 mt-3" aria-label="Selected project sections">{[['overview','Overview'],['posts','Collected Posts'],['settings','Project Settings'],...(window.__BAWASLU_DEMO_REPLICA__?[['watchlist','Candidate Tracking']]:[])].map(([id,label])=><button type="button" key={id} className={'v18-project-tab '+(campaignSection===id?'is-active':'')} onClick={()=>setCampaignSection(id)}>{label}</button>)}</nav>
+    {campaignSection==='settings'&&<section className="v18-project-settings" aria-label="Project settings" data-testid="project-settings-panel">
+     <div className="v18-section-head"><div><h3>Project configuration</h3><p>Manage search and collection settings separately from saved evidence.</p></div></div>
+     <dl className="v18-settings-list">
+      {[['Project name',selected.name],['Description',selected.description||'Not specified'],['Search method',selected.search_mode==='BOOLEAN'?'Boolean Search':'Standard Search'],['Monitoring status',displayStatus(selected.status)],['Platforms','Automatic supported sources'],['Collection mode','Manual — requires cost confirmation'],['Start date',selected.date_from||'Not specified'],['End date',selected.date_to||'Not specified']].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+      <div><dt>{selected.search_mode==='BOOLEAN'?'Boolean expression':'Main keywords'}</dt><dd>{selected.search_mode==='BOOLEAN'?(selected.boolean_query||'Not specified'):(selected.primary_keywords||[]).join(', ')||'None'}</dd></div>
+      {selected.search_mode!=='BOOLEAN'&&<><div><dt>Subkeywords</dt><dd>{(selected.secondary_keywords||[]).join(', ')||'None'}</dd></div><div><dt>Excluded keywords</dt><dd>{(selected.excluded_keywords||[]).join(', ')||'None'}</dd></div></>}
+     </dl>
+     <div className="v18-settings-actions"><button type="button" className="intel-button" onClick={()=>editCampaign(selected)}>Edit project</button>
+      {selected.status==='PAUSED'?<button type="button" className="intel-ghost" disabled={saving} onClick={()=>resumeProject(selected)}>Resume monitoring</button>:
+      <button type="button" className="intel-ghost" disabled={saving} onClick={()=>pause(selected)}>Pause monitoring</button>}
+     </div>
+     <p className="v18-subtle">Editing the project does not start a collection or request an AI assessment. Previously captured evidence is preserved.</p>
+    </section>}
     {campaignSection==='posts'&&<CapturedPostList key={selected.id} campaignId={selected.id} initialSearchMode={selected.search_mode==='BOOLEAN'?'boolean':'standard'} showModeTabs={true} refreshKey={authorRefreshKey}
       onSentimentCorrected={()=>refreshSentimentViews().catch(e=>
        setDashboardError(e.response?.data?.detail||e.message||'Sentiment was saved but dashboard refresh failed'))}/>}
@@ -1000,8 +1009,8 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     {allError&&<p role="alert" className="text-sm text-red-700">{allError}</p>}
 {appliedKeyword&&<p className="text-xs font-medium text-teal-700">Showing results containing: “{appliedKeyword}”</p>}
     <section className="v18-overview-banner" aria-label="Project activity and evidence">
-      <div><h3>Project activity and evidence</h3><p>Explore matching collected posts and conversation trends.</p></div>
-      <button type="button" className="v18-overview-open" onClick={()=>setCampaignSection('posts')}>Explore collected posts →</button>
+      <div><h3>Project activity and evidence</h3><p>Browse saved public posts and review their conversation activity.</p></div>
+      <button type="button" className="v18-overview-open" onClick={()=>setCampaignSection('posts')}>View collected posts →</button>
     </section>
     <div className="v18-metric-strip" aria-label="Social Listening statistics">
       {[['Collected posts',dashboard.statistics?.messages],['Engagements',dashboard.statistics?.engagement],['Accounts',dashboard.statistics?.accounts],['Views',dashboard.statistics?.views]].map(([label,value])=><div className="v18-metric" key={label}>

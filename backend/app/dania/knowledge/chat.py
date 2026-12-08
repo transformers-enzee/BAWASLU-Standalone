@@ -447,7 +447,7 @@ def explicit_public_override(question,prior=None):
     if not WWW_ONLY_REQUEST.search(question):return None
     if PDF_ONLY_REQUEST.search(question):raise HTTPException(422,"Choose either PDF-only or WWW-only research.")
     task_without_preference=WWW_ONLY_REQUEST.sub("",question).strip(" .,!;:-")
-    if explicit_reference(question) or (prior and (related_followup(task_without_preference) or SEMANTIC_BACKWARD.search(task_without_preference) or SEMANTIC_CONTRAST.search(task_without_preference) or not task_without_preference)):
+    if explicit_reference(question) or (prior and (related_followup(task_without_preference) or SEMANTIC_BACKWARD.search(task_without_preference) or not task_without_preference)):
         # Use only fixed catalogue queries. Never copy a private filename, title,
         # prior question or document text into a public request.
         task=WWW_ONLY_REQUEST.sub("",REFERENCE.sub(" ",question))

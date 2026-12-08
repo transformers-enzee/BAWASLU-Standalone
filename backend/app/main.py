@@ -304,6 +304,11 @@ def executive_command_center(body:dict,user:User=Depends(current_user),db:Sessio
 def social_listening(body:FunctionIn,background_tasks:BackgroundTasks,user:User=Depends(current_user),db:Session=Depends(get_db)):
     p=profile(db,user)
     try:
+        # Strictly neutral, on-demand research relevance for existing Project posts.
+        # This action cannot enqueue assessments, write findings, or route to Inbox.
+        if body.action in ('campaignRelevanceResearchPreview','campaignRelevanceResearchRun'):
+            from .social_listening_relevance_research import assess_captured_post
+            return assess_captured_post(db,p,body.action,body.data or {},body.id)
         from .inbox_read_cache import read as cached_inbox, invalidate as invalidate_inbox
         if body.action=='campaignIntelligenceInbox':
             result=cached_inbox(p,{'campaign_id':(body.data or {}).get('campaign_id'),

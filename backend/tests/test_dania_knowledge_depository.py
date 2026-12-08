@@ -561,6 +561,32 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         assert no_doc["document_gap"] and no_doc["status"]=="PARTIAL"
         assert {f["group"] for f in no_doc["findings"]}=={"WEB"}
         assert "WEB" in auto_events and any("not found" in w for w in no_doc["limitations"])
+        # A broad overview must recover a verified-empty first answer.
+        # The safe public query may be retrieved concurrently, but no private
+        # content or file name is passed to the public provider.
+        from threading import Event
+        web_started=Event()
+        broad_q="Based on BAWASLU ONLINE MONITORING POLICY.pdf, explain the main things I need to know about risk classification and daily work."
+        def broad_web(query,*args):
+            assert query==auto_public
+            web_started.set()
+            return auto_web(query,*args)
+        def broad_model(system,packet,schema,name,credentials):
+            if name=="dania_unified_answer":
+                assert web_started.wait(3), "Public retrieval must overlap document generation"
+                return {"findings":[],"limitations":["Initial generation returned no findings."]}
+            if name=="dania_mixed_section_answer" and packet["source_group"]=="DOCUMENTS":
+                passages=packet["passages"]
+                return {"findings":[{"text":p["text"],"passage_ids":[p["id"]]} for p in passages[:3]]}
+            if name=="dania_mixed_section_review" and packet["source_group"]=="DOCUMENTS":
+                return {"reviews":[{"id":c["id"],"supported":True} for c in packet["candidates"]],"complete":True}
+            return auto_model(system,packet,schema,name,credentials)
+        m.setattr(orchestrator.web,"research",broad_web)
+        m.setattr(orchestrator,"_call",broad_model)
+        recovered_overview=normal_chat("west",broad_q).json()["private_knowledge"]
+        assert not recovered_overview["document_gap"]
+        assert {f["group"] for f in recovered_overview["findings"]}=={"DOCUMENTS","WEB"}
+        assert any(e["id"].startswith("D") for f in recovered_overview["findings"] for e in f["evidence"])
         m.setattr(orchestrator,"_call",auto_model)
         m.setattr(orchestrator.web,"research",lambda *a:{"status":"UNAVAILABLE","sources":[]})
         fallback=normal_chat("west",auto_q).json()["private_knowledge"]

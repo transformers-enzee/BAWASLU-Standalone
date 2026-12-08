@@ -400,6 +400,13 @@ def fill_answer_gaps(question,missing,key,model,base,as_of,known_urls):
         page["consulted_at"]=now
     return {"sources":pages,"attempts":attempts}
 
+def _coverage_pair(dimensions,observation,pages,key,model,base):
+    if not observation:return evaluate_coverage(dimensions,pages,key,model,base),None
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        ordinary=pool.submit(evaluate_coverage,dimensions,pages,key,model,base)
+        comparative=pool.submit(evaluate_coverage,[observation],pages,key,model,base)
+        return ordinary.result(),comparative.result()[0]
+
 def research(question,key,model,base,as_of,recent=None):
     now=datetime.now(timezone.utc).isoformat()
     base_result={"status":"PUBLIC_QUERY_BLOCKED","sources":[],"as_of":now,
@@ -442,9 +449,7 @@ def research(question,key,model,base,as_of,recent=None):
                    if safe_url(r.get("url"))]})
     initial=_select_candidates(buckets,set(),initial_limit)
     pages=_read_batch(initial)
-    first=evaluate_coverage(dimensions,pages,key,model,base)
-    observed=(evaluate_coverage([observation],pages,key,model,base)[0]
-              if observation else None)
+    first,observed=_coverage_pair(dimensions,observation,pages,key,model,base)
     gaps=[d for d,r in zip(dimensions,first) if r["status"]!="COVERED"]
     gaps=gaps[:MAX_DIMENSIONS]
     known={row["url"].split("#")[0] for row in initial}
@@ -477,10 +482,8 @@ def research(question,key,model,base,as_of,recent=None):
                         if safe_url(r.get("url"))]})
     extra=_select_candidates(follow_buckets,known,total_limit-len(pages))
     pages.extend(_read_batch(extra))
-    coverage=(evaluate_coverage(dimensions,pages,key,model,base)
-              if extra else first)
-    comparative_coverage=(evaluate_coverage([observation],pages,key,model,base)[0]
-                          if observation and extra else observed)
+    coverage,comparative_coverage=(_coverage_pair(dimensions,observation,pages,key,model,base)
+                                   if extra else (first,observed))
     token=secrets.token_hex(3).upper()
     for i,row in enumerate(pages,1):
         row["id"]=f"WEB-{token}-{i}"

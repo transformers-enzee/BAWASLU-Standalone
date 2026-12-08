@@ -143,3 +143,49 @@ class NoticeContractTests(unittest.TestCase):
         with patch.dict("os.environ",{APPROVALS:"[]"}):
             with self.assertRaises(PermissionError):execute_pair(**KW,sender=sender)
         self.assertEqual(len(calls),4)
+
+    def test_pair_run_guards_and_summary(self):
+        from app.assessment_public_notice_pair_run_20261208 import blockers,_summary,action
+        ready=dict(enabled=True,key=True,protected=True,remaining=1,status="NOT_RESERVED")
+        self.assertEqual(blockers(**ready),[])
+        self.assertIn("PAIR_EXECUTION_DISABLED",blockers(**{**ready,"enabled":False}))
+        self.assertIn("PAIR_PILOT_ALLOWANCE_EXHAUSTED",blockers(**{**ready,"remaining":0}))
+        self.assertIn("EXISTING_PAIR_RECEIPT",blockers(**{**ready,"status":"RESERVED_OR_UNCERTAIN"}))
+        with patch.dict("os.environ",{APPROVALS:"[]"}):
+            with self.assertRaises(PermissionError):
+                action(None,**KW,mode="pair_run",data={"confirmed":True,"request_digest":"untrusted"})
+        raw={"evaluation_digest":"test","reference_matches":{"layer1":3,"layer2":2},
+             "reconciliation":{f:"BOTH_ABSTAINED" for f in ROW["expected"]},"attempted_requests":2,"raw":"private"}
+        clean=_summary(raw,"test")
+        self.assertEqual(clean["attempted_requests"],2)
+        self.assertNotIn("raw",clean)
+        self.assertIsNone(_summary({**raw,"attempted_requests":5},"test"))
+        self.assertIsNone(_summary(raw,"other"))
+
+    def test_pair_run_mock_transport_only(self):
+        from unittest.mock import MagicMock
+        from app import assessment_public_notice_pair_run_20261208 as runner
+        db=MagicMock()
+        db.get_bind().dialect.name="postgresql"
+        query=MagicMock()
+        query.filter_by.return_value.count.return_value=0
+        calls=[]
+        def sender(req,key):
+            calls.append(req)
+            fields=json.loads(req["messages"][1]["content"])["requested_fields"]
+            return {"choices":[{"finish_reason":"stop","message":{"content":json.dumps({f:ROW["expected"][f] for f in fields})}}],
+                    "usage":{"prompt_tokens":10,"completion_tokens":5}}
+        with patch.dict("os.environ",{APPROVALS:json.dumps([ROW]),runner.FLAG:"true",runner.PAIR_FLAG:"true","OPENAI_API_KEY":"mock-only"}), patch.object(runner,"_query",return_value=query), patch.object(runner,"_receipt",return_value={"status":"NOT_RESERVED"}), patch.object(runner,"_reserve") as reserve, patch.object(runner,"_write") as write, patch.object(runner,"_send",side_effect=sender):
+            preview=runner.action(db,**KW,mode="pair_preview",data={})
+            self.assertTrue(preview["execution_available"])
+            self.assertEqual(calls,[])
+            with self.assertRaises(PermissionError):runner.action(db,**KW,mode="pair_run",data={"confirmed":True,"request_digest":"wrong"})
+            reserve.assert_not_called()
+            result=runner.action(db,**KW,mode="pair_run",data={"confirmed":True,"request_digest":preview["plan_digest"]})
+            self.assertEqual(len(calls),4)
+            reserve.assert_called_once()
+            self.assertEqual(result["receipt"]["status"],"COMPLETED")
+            self.assertEqual(result["receipt"]["token_usage"]["input_tokens"],40)
+            self.assertFalse(result["execution_available"])
+            self.assertNotIn(SOURCE,json.dumps(write.call_args.args[3]))
+            self.assertEqual(result["remaining_pilot_pairs"],0)

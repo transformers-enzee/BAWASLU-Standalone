@@ -266,7 +266,7 @@ def action(db,p,campaign_id,data):
     if not isinstance(data,dict) or not set(data)<={"result_id","mode","confirmed","request_digest"}:
         raise ValueError("Invalid document evaluation request")
     mode=data.get("mode","preview")
-    if mode not in ("preview","run","catalog"):raise ValueError("Invalid mode")
+    if mode not in ("preview","run","catalog","pair_preview","pair_run"):raise ValueError("Invalid mode")
     cid=_id(campaign_id)
     c=db.get(MonitoringCampaign,int(cid))
     if not c or not allowed(p,c):raise PermissionError("Project unavailable")
@@ -278,6 +278,10 @@ def action(db,p,campaign_id,data):
     link=db.query(CampaignEvidence.id).filter(CampaignEvidence.campaign_id==int(cid),CampaignEvidence.result_id==int(rid),CampaignEvidence.match_method!="WATCHLIST_ACCOUNT").first()
     if not item or not link or not _result_in_scope(db,p,item):raise PermissionError("Saved document unavailable")
     approval=approved_source(campaign_id=cid,result_id=rid,url=item.canonical_url,source=item.text_content)
+    if mode in ("pair_preview","pair_run"):
+        from .assessment_public_notice_pair_run_20261208 import action as pair_action
+        return {"campaign_id":cid,"result_id":rid,**pair_action(db,campaign_id=cid,result_id=rid,
+            url=item.canonical_url,source=item.text_content,mode=mode,data=data)}
     enabled=os.getenv(FLAG,"").lower()=="true"
     key=os.getenv("OPENAI_API_KEY","").strip()
     out={"campaign_id":cid,"result_id":rid,"eligible_official_url":official_url(item.canonical_url),

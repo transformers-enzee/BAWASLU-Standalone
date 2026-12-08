@@ -109,6 +109,11 @@ jobs:
             npx playwright install-deps chromium
             smoke
           fi
+      - name: Session security regression
+        working-directory: backend
+        env:
+          DATABASE_URL: 'sqlite:///:memory:'
+        run: python -m unittest discover -s tests -p 'test_auth_session_security.py' -v
       - name: Isolated project collection regression
         working-directory: backend
         env:

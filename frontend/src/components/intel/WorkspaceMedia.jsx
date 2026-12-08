@@ -28,7 +28,7 @@ export function WorkspaceImage({kind,id,revision,alt='',fallback}){
   let active=true,objectUrl=null;
   setSrc(null);setFailed(false);
   if(revision){
-   base44.workspaceImages.read(kind,id).then(blob=>{
+   base44.workspaceImages.read(kind,id,revision).then(blob=>{
     if(!active)return;
     objectUrl=URL.createObjectURL(blob);
     setSrc(objectUrl);

@@ -2,6 +2,7 @@ const API = import.meta.env.VITE_API_BASE_URL || '';
 const TOKEN_KEY = 'bawaslu_access_token';
 // Bounded per-tab RAM cache: never localStorage, never shared across users.
 const inboxReadCache=new Map();
+const workspaceImageBlobCache=new Map();
 let lastReadToken=null;
 export function invalidateInboxCache(){inboxReadCache.clear();}
 function cachedInboxRead(payload){
@@ -39,18 +40,31 @@ async function request(path, options={}){
 export const base44 = {
   workspaceImages:{
     manifest:kind=>request('/api/officer-workspace-images/'+encodeURIComponent(kind)),
-    async read(kind,id){
-      const response=await fetch(API+'/api/officer-workspace-images/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id),{
-        headers:{Authorization:'Bearer '+token()},cache:'no-store'
-      });
-      if(!response.ok)throw apiError(response.status,await response.json().catch(()=>({})));
-      return response.blob();
+    async read(kind,id,revision){
+      const key=JSON.stringify([token(),kind,String(id),Number(revision)||0]);
+      const cached=workspaceImageBlobCache.get(key);
+      if(cached&&cached.expires>Date.now())return cached.promise;
+      workspaceImageBlobCache.delete(key);
+      const pending=(async()=>{
+       const response=await fetch(API+'/api/officer-workspace-images/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id),{
+         headers:{Authorization:'Bearer '+token()},cache:'no-store'
+       });
+       if(!response.ok)throw apiError(response.status,await response.json().catch(()=>({})));
+       return response.blob();
+      })();
+      workspaceImageBlobCache.set(key,{expires:Date.now()+300000,promise:pending});
+      if(workspaceImageBlobCache.size>24)workspaceImageBlobCache.delete(workspaceImageBlobCache.keys().next().value);
+      try{return await pending}catch(err){workspaceImageBlobCache.delete(key);throw err}
     },
-    save(kind,id,file){
+    async save(kind,id,file){
       const form=new FormData();form.append('file',file);
-      return request('/api/officer-workspace-images/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id),{method:'POST',body:form});
+      const result=await request('/api/officer-workspace-images/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id),{method:'POST',body:form});
+      workspaceImageBlobCache.clear();return result;
     },
-    remove:(kind,id)=>request('/api/officer-workspace-images/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id),{method:'DELETE'})
+    async remove(kind,id){
+      const result=await request('/api/officer-workspace-images/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id),{method:'DELETE'});
+      workspaceImageBlobCache.clear();return result;
+    }
   },
   radar:{
     dashboard:()=>request('/api/smart-radar/dashboard'),
@@ -64,8 +78,8 @@ export const base44 = {
     async register({email,password}){ sessionStorage.setItem('bawaslu_pending_email',email); sessionStorage.setItem('bawaslu_pending_password',password); return request('/api/auth/register',{method:'POST',body:JSON.stringify({email,password})}); },
     async verifyOtp({email}){ const password=sessionStorage.getItem('bawaslu_pending_password')||''; const r=await request('/api/auth/login',{method:'POST',body:JSON.stringify({email,password})}); window.localStorage.setItem(TOKEN_KEY,r.access_token); sessionStorage.removeItem('bawaslu_pending_password'); return r; },
     resendOtp:async()=>({ok:true}),
-    setToken:(v)=>{invalidateInboxCache();window.localStorage.setItem(TOKEN_KEY,v);},
-    async logout(redirect){ try{await request('/api/auth/logout',{method:'POST'});}catch{} window.localStorage.removeItem(TOKEN_KEY);invalidateInboxCache(); if(redirect) window.location.href='/login'; },
+    setToken:(v)=>{invalidateInboxCache();workspaceImageBlobCache.clear();window.localStorage.setItem(TOKEN_KEY,v);},
+    async logout(redirect){ try{await request('/api/auth/logout',{method:'POST'});}catch{} window.localStorage.removeItem(TOKEN_KEY);invalidateInboxCache();workspaceImageBlobCache.clear(); if(redirect) window.location.href='/login'; },
     redirectToLogin:(returnTo='/')=>{ window.location.href=`/login?returnTo=${encodeURIComponent(returnTo)}`; },
     loginWithProvider:()=>{ throw new Error('Google login is not configured in standalone v0.1. Use email/password.'); },
     resetPasswordRequest:async()=>{ throw new Error('Password reset email is not configured in standalone v0.1. Contact an administrator.'); },

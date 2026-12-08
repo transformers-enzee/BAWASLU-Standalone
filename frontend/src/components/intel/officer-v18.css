@@ -235,3 +235,14 @@
 .v18-media-upload input{position:absolute;clip:rect(0,0,0,0);height:1px;width:1px}
 .v18-media-upload.is-busy{opacity:.6;pointer-events:none}
 .v18-media-error{background:#fff;color:#a22;border:1px solid #dbb3b3;border-radius:5px;padding:6px;font-size:11px;width:100%}
+
+.v18-recent-watch{background:#fff;border:1px solid var(--v18-line);border-radius:10px;padding:20px;margin-top:20px}
+.v18-recent-watch h3{font-size:19px;font-weight:700}
+.v18-watch-activity-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.v18-watch-activity{min-width:0;border:1px solid var(--v18-line);border-radius:9px;padding:15px;display:flex;flex-direction:column;gap:9px}
+.v18-watch-activity strong{font-size:13px;color:#25232a}
+.v18-watch-activity p{font-size:13px;line-height:1.45;color:#53515a;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.v18-watch-activity button,.v18-watch-activity a{font-size:12px;font-weight:700;color:var(--v18-red)}
+.v18-watch-activity>div{margin-top:auto}
+@media(max-width:850px){.v18-watch-activity-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:570px){.v18-watch-activity-grid{grid-template-columns:1fr}}

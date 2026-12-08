@@ -6,7 +6,9 @@ import json
 import os
 import re
 import logging
-from time import perf_counter
+from time import perf_counter,monotonic
+from threading import Lock
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime,timezone
 from fastapi import HTTPException
@@ -163,9 +165,9 @@ def validate_answer(raw,sources,allow_empty=False):
     if any(not isinstance(x,str) or len(x)>1000 for x in limitations) or len(limitations)>12:return None
     return {"findings":out,"limitations":limitations}
 
-def public_evidence(question,key,model,base,as_of):
+def public_evidence(question,key,model,base,as_of,focused=False):
     """Reuse DANIA search and bounded gap rescue; never treat leads as evidence."""
-    result=web.research(question,key,model,base,as_of)
+    result=(web.focused_research if focused else web.research)(question,key,model,base,as_of)
     pages=list(result.get("sources") or [])
     rows=[s for row in pages if (s:=web_source(row))]
     status=str(result.get("status","UNAVAILABLE"))
@@ -213,6 +215,31 @@ def public_evidence(question,key,model,base,as_of):
                 f"{label} ({count})" for label,count in sorted(counts.items()))+".")
         if status=="READ_SOURCES_AVAILABLE":status="NO_READABLE_PAGES"
     return {"sources":rows[:12],"status":status,"warnings":warnings}
+
+_PUBLIC_CACHE={}
+_PUBLIC_CACHE_LOCK=Lock()
+
+def supplementary_evidence(question,key,model,base,as_of):
+    """Short-lived cache for public-only, non-current supplementary evidence."""
+    if not safe_for_public(question) or PRIVATE_HINT.search(question) or DOC_HINT.search(question):
+        return {"sources":[],"status":"PUBLIC_QUERY_BLOCKED","warnings":[]}
+    if not key or os.getenv("BAWASLU_ASSISTANT_WEB_SEARCH","true").lower() in ("off","false","no","0"):
+        return {"sources":[],"status":"UNAVAILABLE","warnings":[]}
+    if web.needs_recent(question):
+        return public_evidence(question,key,model,base,as_of)
+    cache_key=(question,model,base,as_of,os.getenv("OPENAI_WEB_SEARCH_MODEL",""))
+    with _PUBLIC_CACHE_LOCK:
+        cached=_PUBLIC_CACHE.get(cache_key)
+        if cached and monotonic()-cached[0]<180:
+            LOG.info("DANIA supplementary public cache hit")
+            return deepcopy(cached[1])
+    result=public_evidence(question,key,model,base,as_of,focused=True)
+    if result.get("sources"):
+        with _PUBLIC_CACHE_LOCK:
+            if len(_PUBLIC_CACHE)>=64:
+                _PUBLIC_CACHE.pop(next(iter(_PUBLIC_CACHE)))
+            _PUBLIC_CACHE[cache_key]=(monotonic(),deepcopy(result))
+    return result
 
 def synthesize(packet,sources,call,credentials,max_attempts=2):
     """One repair attempt, then fail closed. Every released finding is audited."""
@@ -706,7 +733,7 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
         release(envelope)
         public_creds=_credentials(public_only=True)
         with ThreadPoolExecutor(max_workers=2) as pool:
-            retrieval=pool.submit(public_evidence,automatic_query,*public_creds,governance.today().isoformat())
+            retrieval=pool.submit(supplementary_evidence,automatic_query,*public_creds,governance.today().isoformat())
             validated,failure,repaired=synthesize(packet,bounded,call,creds,max_attempts=1)
             try:prefetched_public=retrieval.result()
             except (httpx.HTTPError,ValueError,TypeError,KeyError,HTTPException):
@@ -753,7 +780,7 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
         web_rows=[];accepted=None;covered=False
         try:
             research_started=perf_counter()
-            try:extra=prefetched_public if prefetched_public is not None else public_evidence(automatic_query,*public_creds,governance.today().isoformat())
+            try:extra=prefetched_public if prefetched_public is not None else supplementary_evidence(automatic_query,*public_creds,governance.today().isoformat())
             finally:LOG.info("DANIA supplementary web retrieval duration_ms=%.0f",(perf_counter()-research_started)*1000)
             web_status=extra["status"]
             extra_warnings.extend(extra["warnings"])

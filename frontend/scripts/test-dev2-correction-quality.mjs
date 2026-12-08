@@ -283,3 +283,21 @@ assert.equal(refs.filterOptions(refs.provinceOptions(),'32')[0].value,'Jawa Bara
 assert.equal(refs.filterOptions(refs.regencyOptions('Jawa Barat'),'Bogor').length,2);
 assert.deepEqual(refs.changeProvince({country:'Indonesia',province:'Jawa Barat',city:'Kota Bogor',district:'X',specific_location:'Y'},'Bali'),{country:'Indonesia',province:'Bali',city:'',district:'',specific_location:''});
 console.log('PASS 38 provinces, 514 unique regency/city codes, 25 decision categories and dependent selection');
+
+for(const p of refs.PROVINCES){
+ const option=refs.provinceOptions().find(o=>o.value===p.name);
+ assert.equal(option.label,p.name);
+ assert.equal(refs.selectedOptionLabel(refs.provinceOptions(),p.name,'Select province'),p.name);
+ for(const r of p.regencies){
+   const choices=refs.regencyOptions(p.name);
+   assert.equal(choices.find(o=>o.value===r.name).label,r.name);
+   assert.equal(refs.selectedOptionLabel(choices,r.name,'Select regency'),r.name);
+   assert.ok(refs.filterOptions(choices,r.code).some(o=>o.value===r.name));
+ }
+}
+for(const language of ['id','en'])for(const [value,id,en] of refs.CORRECTION_BASES)
+ assert.equal(refs.selectedOptionLabel(refs.basisOptions(language),value,'Select basis'),language==='id'?id:en);
+assert.equal(refs.selectedOptionLabel(refs.provinceOptions(),'','Select province'),'Select province');
+assert.equal(refs.selectedOptionLabel(refs.provinceOptions(),'Previously saved value','Select province'),'Previously saved value');
+assert.ok(referenceDropdown.includes('data-i18n-exempt="true"')&&referenceDropdown.includes('selectedOptionLabel(options,value,placeholder)')&&referenceDropdown.includes('{selectedText}'));
+console.log('PASS selected option display, name-only jurisdiction labels and retained code search');

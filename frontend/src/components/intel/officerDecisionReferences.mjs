@@ -2454,10 +2454,13 @@ export const CORRECTION_BASES = [
 export const normalizeName=v=>String(v||'').trim().toLowerCase().replace(/\s+/g,' ');
 export const findProvince=v=>PROVINCES.find(p=>[p.code,p.name,p.en].some(x=>normalizeName(x)===normalizeName(v)));
 export const regenciesFor=v=>findProvince(v)?.regencies||[];
-export const provinceOptions=()=>PROVINCES.map(p=>({value:p.name,label:p.code+' — '+p.name,sub:p.en+' · '+p.regencies.length+' Kabupaten/Kota',search:p.en}));
-export const regencyOptions=v=>regenciesFor(v).map(r=>({value:r.name,label:r.code+' — '+r.name,search:r.name}));
+export const provinceOptions=()=>PROVINCES.map(p=>({value:p.name,label:p.name,search:[p.code,p.en].join(' ')}));
+export const regencyOptions=v=>regenciesFor(v).map(r=>({value:r.name,label:r.name,search:[r.code,r.name].join(' ')}));
 export const basisOptions=language=>CORRECTION_BASES.map(([value,id,en])=>({value,label:language==='id'?id:en,sub:language==='id'?en:id}));
 export const basisLabel=(v,language)=>{const row=basisOptions(language).find(x=>x.value===v);return row?.label||v};
 export const changeProvince=(old,province)=>({...old,province,city:old.province===province?old.city:'',district:old.province===province?old.district:'',specific_location:old.province===province?old.specific_location:''});
 export const changeRegency=(old,city)=>({...old,city,district:old.city===city?old.district:'',specific_location:old.city===city?old.specific_location:''});
 export const filterOptions=(options,q)=>{const terms=normalizeName(q).split(' ').filter(Boolean);return options.filter(o=>terms.every(t=>normalizeName([o.label,o.sub,o.search].filter(Boolean).join(' ')).includes(t)))};
+
+// Derive closed control text exclusively from the selected value, never the search query.
+export const selectedOptionLabel=(options,value,placeholder)=>options.find(o=>o.value===value)?.label||(value?String(value):placeholder);

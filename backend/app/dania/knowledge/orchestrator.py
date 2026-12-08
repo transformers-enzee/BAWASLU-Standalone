@@ -686,4 +686,16 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
     if document_result.get("mixed_sections"):
         release(document_result)
         document_result=compare_verified_sources(document_result,q,call,creds)
+        # Synthesize across verified sources in one private reasoning step.
+        # Preserve the original supported findings if synthesis fails or omits a group.
+        if automatic_query and {f["group"] for f in document_result["findings"]} >= {"DOCUMENTS","WEB"}:
+            combined_sources=document_result["sources"]
+            combined_packet={"question":q,"sources":combined_sources,
+                "verified_findings":document_result["findings"],
+                "answer_scope":"Answer the current question directly in one coherent response. Start with document requirements, then integrate relevant public context and practical recommendations. Cite both source groups accurately. Do not separate by source or expose processing diagnostics. Previous discussion is context, not evidence."}
+            merged,_,_=synthesize(combined_packet,combined_sources,\n                lambda system,payload,schema,name,credentials:call(system,payload,schema,"dania_combined_"+name,credentials),creds,max_attempts=1)
+            if merged:
+                groups={e["id"][0] for finding in merged["findings"] for e in finding["evidence"]}
+                if {"D","W"}.issubset(groups):
+                    document_result["findings"]=merged["findings"]
     return finish(document_result)

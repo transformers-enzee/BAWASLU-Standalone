@@ -85,6 +85,7 @@ const classificationComponent=read('src/components/intel/ProjectClassificationSu
 const classificationService=read('../backend/app/project_classification_v18.py');
 assert.match(campaign,/<ProjectClassificationSummary/,'Officer V18 must mount the current dual relevance classification');
 assert.match(classificationComponent,/campaignClassificationSummary/,'Classification loads current saved dimension counts');
+assert.match(socialcrawl,/campaignClassificationSummary/,'Authenticated dispatcher must route read-only classification');
 assert.match(classificationService,/ProjectRelevanceInspection/,'Current project assessment receipts must be validated');
 assert.match(classificationService,/classification_bucket/,'Both and exclusive categories require two definitive dimensions');
 assert.doesNotMatch(campaign,/dashboard\.topics_and_themes/,'Old topics must not be passed off as dual relevance categories');

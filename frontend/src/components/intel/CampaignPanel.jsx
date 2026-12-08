@@ -657,13 +657,18 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    : {...form};
   try{
    if(editing&&!Object.keys(data).length){
-    setNotice('No project changes to save.');setCreating(false);setEditing(null);return;
+    setNotice('No project changes to save.');if(campaignId&&editing){setSelected(editing);setCampaignSection('settings')}setCreating(false);setEditing(null);return;
    }
    const action=editing?'updateCampaign':'createCampaign';
    const saved=await base44.functions.invoke('socialListening',{action,id:editing?.id,data});
    await refresh();
    setNotice('Project saved. No paid collection has started.');
-   setSelected(null);setCreating(false);setEditing(null);
+   if(editing&&campaignId&&String(editing.id)===String(campaignId)){
+    // Keep the in-place Project Settings view open instead of blanking a detail route.
+    setSelected(saved.data?.campaign||editing);
+    setCampaignSection('settings');
+   }else setSelected(null);
+   setCreating(false);setEditing(null);
    if(!editing&&saved.data?.campaign?.id)await checkDiscover(saved.data.campaign);
   }catch(e){setError(e.response?.data?.detail||e.response?.data?.error||e.message||'Project save failed')}
   finally{setSaving(false)}
@@ -687,13 +692,15 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   try{
    await base44.functions.invoke('socialListening',{action:'updateCampaign',id:c.id,data:{status:'PAUSED'}});
    await refresh();setNotice('Project paused');
+   if(campaignId&&String(c.id)===String(campaignId))setSelected(prev=>prev&&String(prev.id)===String(c.id)?{...prev,status:'PAUSED'}:prev);
   }catch(e){setError(e.response?.data?.detail||e.response?.data?.error||e.message)}
   finally{setSaving(false)}
  }
  async function resumeProject(c){
   if(c.status!=='PAUSED'||saving)return;
   setSaving(true);setError('');
-  try{await base44.functions.invoke('socialListening',{action:'updateCampaign',id:c.id,data:{status:'DRAFT'}});await refresh();setNotice('Project resumed for manual collection. No crawl started.');}
+  try{await base44.functions.invoke('socialListening',{action:'updateCampaign',id:c.id,data:{status:'DRAFT'}});await refresh();setNotice('Project resumed for manual collection. No crawl started.');
+   if(campaignId&&String(c.id)===String(campaignId))setSelected(prev=>prev&&String(prev.id)===String(c.id)?{...prev,status:'DRAFT'}:prev);}
   catch(e){setError(e.response?.data?.detail||e.response?.data?.error||e.message)}finally{setSaving(false)}
  }
  const visible=generalCampaigns.filter(x=>(statusFilter==='all'||(statusFilter==='ACTIVE'?x.status!=='DRAFT'&&x.status!=='PAUSED':x.status===statusFilter))&&(x.name+' '+x.description+' '+(x.primary_keywords||[]).join(' ')+' '+(x.boolean_query||'')).toLowerCase().includes(query.toLowerCase()));

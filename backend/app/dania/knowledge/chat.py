@@ -347,17 +347,17 @@ def pdf_public_query(q,rows,prior=None):
     if current:return current
     if not any(str(r.get("filename","")).lower().endswith(".pdf") for r in rows):return None
     if auto_web_blocked(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q) or SEMANTIC_PUBLIC.search(q):return None
+    if re.search(r"\\b(?:compare|versus|bandingkan)\\b",q,re.I):return None
     # Broad officer guidance uses a fixed public query, never private text.
     if not prior and explicit_reference(q) and re.search(r"\b(?:officers?|daily work|practical application|apply (?:it|them)|petugas|pengawas|penerapan)\b",q,re.I):return GENERAL_OFFICER_TOPIC
     if explicit_reference(q):
         # Simple extraction and overview questions now receive supplementary
         # context by default, unless explicitly opted out or sensitive.
-        if PDF_RULE_REQUEST.search(q) or PDF_SUMMARY_REQUEST.search(q):
-            return default_pdf_topic(q,rows,prior)
-        return None
+        return default_pdf_topic(q,rows,prior)
     if not prior or prior.get("web_enrichment_blocked") or auto_web_blocked(prior.get("question","")):return None
     topic=prior.get("web_topic")
-    if topic not in PUBLIC_TOPICS:return None
+    if topic not in PUBLIC_TOPICS:
+        return default_pdf_topic(q,rows,prior) if not topic else None
     # The caller has already resolved and reauthorized this document turn.
     # Reuse the vetted topic for natural continuations, not only regex matches.
     if not explicit_reference(q):return topic

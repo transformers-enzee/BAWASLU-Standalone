@@ -54,39 +54,39 @@ export default function Watchlist(){
  const visiblePeople=people.filter(p=>(directoryProvince==='ALL'||p.province===directoryProvince)&&
   [p.name,...(p.candidate_aliases||[])].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase()));
  const visibleIds=visiblePeople.map(x=>String(x.id)).join(',');
- const totalsCache=useRef(new Map()),pendingCounts=useRef(new Set());
+ const totalsCache=useRef(new Map()),totalsInFlight=useRef(new Map());
  const [directoryTotals,setDirectoryTotals]=useState({});
  useEffect(()=>{
   if(id||creating||!visibleIds)return;
   let active=true;
-  const ids=visibleIds.split(',').filter(Boolean).filter(key=>{
-   const cached=totalsCache.current.get(key);
-   if(cached&&cached.expires>Date.now()){setDirectoryTotals(old=>old[key]?old:{...old,[key]:cached.value});return false}
-   return !pendingCounts.current.has(key);
-  });
+  const ids=visibleIds.split(',').filter(Boolean);
   let cursor=0;
+  function getCount(key){
+   const cached=totalsCache.current.get(key);
+   if(cached&&cached.expires>Date.now())return Promise.resolve(cached.value);
+   const pending=totalsInFlight.current.get(key);
+   if(pending)return pending;
+   const promise=registry('independentWatchlistFeed',{page:1,page_size:1,relation:'ALL'},key).then(result=>{
+    const own=Number(result.own_posts),about=Number(result.related_posts);
+    if(String(result.watchlist_id)!==key||![own,about].every(v=>Number.isSafeInteger(v)&&v>=0))return null;
+    const value={own,about};
+    totalsCache.current.set(key,{value,expires:Date.now()+60000});
+    return value;
+   }).catch(()=>null).finally(()=>totalsInFlight.current.delete(key));
+   totalsInFlight.current.set(key,promise);
+   return promise;
+  }
   async function worker(){
    while(active&&cursor<ids.length){
     const key=ids[cursor++];
-    pendingCounts.current.add(key);
-    try{
-     // This is an existing authorized, read-only saved-evidence feed; no crawl or AI calls.
-     const result=await registry('independentWatchlistFeed',{page:1,page_size:1,relation:'ALL'},key);
-     const own=Number(result.own_posts),about=Number(result.related_posts);
-     if(String(result.watchlist_id)!==key||![own,about].every(v=>Number.isSafeInteger(v)&&v>=0))throw new Error('Unverified count response');
-     const value={own,about};
-     totalsCache.current.set(key,{value,expires:Date.now()+60000});
-     if(active)setDirectoryTotals(old=>({...old,[key]:value}));
-    }catch(e){
-     // Do not substitute zero for inaccessible or unavailable results.
-     if(active)setDirectoryTotals(old=>({...old,[key]:null}));
-    }finally{pendingCounts.current.delete(key)}
+    // Deduplicated even across React StrictMode effect restarts.
+    const value=await getCount(key);
+    if(active)setDirectoryTotals(old=>({...old,[key]:value}));
    }
   }
   Promise.all([worker(),worker()]).catch(()=>{});
   return ()=>{active=false};
  },[id,creating,visibleIds]);
-
  async function create(e){
   e.preventDefault();if(!name.trim()){setWatchStep(0);setFailure('Candidate name is required.');return;}setBusy(true);setFailure('');
   try{const r=await registry('createIndependentWatchlist',{name:name.trim(),candidate_aliases:aliases});await refresh();setCreating(false);setWatchStep(0);setName('');setAliases([]);openPerson(r.item.id);}

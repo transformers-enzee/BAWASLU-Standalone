@@ -4,10 +4,13 @@ import { useRegistry, registry } from '@/components/intel/useIntel';
 import { Notice } from '@/components/intel/Fields';
 import ActorIntelligence from '@/components/intel/ActorIntelligence';
 import { useLanguage } from '@/lib/LanguageContext';
+import {useWorkspaceMedia,WorkspaceImage,WorkspaceMediaEditor} from '@/components/intel/WorkspaceMedia';
+import '@/components/intel/officer-v18.css';
 
 export default function WatchlistProfile(){
  const {id}=useParams(),navigate=useNavigate(),{access}=useOutletContext();
  const {items,accounts,relationships,loading,error,refresh}=useRegistry(),{t,label}=useLanguage();
+ const media=useWorkspaceMedia('candidate',String(id));
  const [confirmStop,setConfirmStop]=useState(false),[stopping,setStopping]=useState(false),[stopError,setStopError]=useState('');
  const canManage=access?.permissions?.manage_watchlist===true;
  async function stopTracking(){
@@ -22,12 +25,22 @@ export default function WatchlistProfile(){
  if(loading)return <p className="text-sm text-[#77899b]">{t('watchlist_profile_loading')}</p>;
  const item=items.find(x=>x.id===id);
  if(!item)return <Notice error={error||t('watchlist_profile_unavailable')}/>;
- return <div className="space-y-5 max-w-[1350px] mx-auto rounded-2xl bg-white p-4 md:p-8 shadow-sm">
+ return <div className="v18-app v18-profile-detail space-y-5 max-w-[1350px] mx-auto rounded-2xl bg-white p-4 md:p-8 shadow-sm">
   <Link to="/watchlist" className="text-sm font-semibold text-[#147b66]">← Back to all tracked candidates</Link>
   <section className="rounded-2xl border border-[#dce6e8] overflow-hidden">
-   <div className="bg-gradient-to-r from-[#132d45] to-[#116b58] text-white p-6 md:p-8 flex flex-wrap items-center justify-between gap-5">
-    <div className="flex items-center gap-4"><div className="h-16 w-16 rounded-full bg-white/20 border border-white/30 grid place-items-center text-3xl font-bold">{(item.name||'C')[0]}</div><div><p className="text-[11px] font-extrabold uppercase tracking-[.18em] text-[#aadbd1]">BAWASLU · Candidate Profile V2.2</p><h1 className="text-2xl md:text-3xl font-bold mt-1">{item.name}</h1><p className="text-sm text-[#d0e8e2] mt-1">{label(item.type)} · {[item.regency_city,item.province].filter(Boolean).join(', ')||'National'} · {label(item.status)}</p></div></div>
-    {canManage&&item.status==='Active'&&<button type="button" onClick={()=>setConfirmStop(true)} className="rounded-lg border border-white/50 bg-white/15 text-white px-4 py-2.5 font-semibold text-sm hover:bg-white/25">Stop Tracking</button>}
+   <div className="v18-profile-dossier v18-legacy-profile-dossier">
+    <div className="v18-profile-photo">
+     <WorkspaceImage kind="candidate" id={item.id} revision={media.assets[String(item.id)]} alt={'Registered candidate portrait: '+item.name}
+      fallback={<div className="v18-portrait-placeholder"><span aria-hidden="true">{(item.name||'C').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span><small>Portrait not available</small></div>}/>
+     <WorkspaceMediaEditor kind="candidate" id={item.id} hasPhoto={!!media.assets[String(item.id)]}
+      editable={canManage&&media.available&&media.editableIds.includes(String(item.id))} onChanged={media.refresh}/>
+    </div>
+    <div className="v18-profile-copy"><span className="v18-detail-kicker">CANDIDATE PROFILE</span>
+     <h1>{item.name}</h1><p>{label(item.type)} · {[item.regency_city,item.province].filter(Boolean).join(', ')||'National'} · {label(item.status)}</p>
+     {(item.candidate_aliases||[]).length>0&&<div className="v18-alias-chips">{item.candidate_aliases.map((a,i)=><span key={a+i}>{a}</span>)}</div>}
+     <p>Registered public profile. Saved mentions and accounts do not establish personal involvement or official ownership.</p>
+     {canManage&&item.status==='Active'&&<button type="button" onClick={()=>setConfirmStop(true)} className="intel-ghost v18-stop-tracking">Stop Tracking</button>}
+    </div>
    </div>
    <div className="p-5 md:p-6 space-y-5">
     <div className="rounded-xl border border-[#cde7dd] bg-[#f0f8f6] p-5"><strong className="text-[#175c4e]">✦ Candidate Activity Summary</strong><p className="text-sm leading-7 mt-2 text-slate-700">{item.description||'No approved narrative summary is recorded for this candidate yet. Review captured source posts and associated intelligence before reaching a conclusion.'}</p><p className="text-xs text-slate-500 mt-2">Registry summary; not a generated or verified AI conclusion.</p></div>

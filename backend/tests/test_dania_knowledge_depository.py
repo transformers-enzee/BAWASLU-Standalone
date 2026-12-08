@@ -1875,3 +1875,35 @@ def test_1958_grounded_recovery_keeps_supported_findings_for_both_sources():
         assert len(recovered)==1 and recovered[0]["text"]==excerpt
         assert recovered[0]["evidence"]==[{"id":prefix+"1","quote":excerpt}]
         assert not orchestrator.grounded_recovery("Unrelated question",group,sources,lambda *a:None,("k","m","b"))
+
+
+def test_1959_contextual_logistics_research():
+    from app.dania.knowledge import chat
+    q="How can artificial intelligence help me perform these responsibilities more efficiently?"
+    prior={"question":"What should an officer do?", "web_topic":chat.GENERAL_OFFICER_TOPIC}
+    rows=[{"filename":"Policy.pdf"}]
+    assert chat.related_followup(q)
+    assert chat.pdf_public_query(q,rows,prior)==chat.AI_LOGISTICS_TOPIC
+    assert chat.pdf_public_query(q,rows,dict(prior,web_enrichment_blocked=True)) is None
+    assert chat.pdf_public_query("Explain confidential information using AI for these responsibilities",rows,prior) is None
+
+
+def test_1959_language_recovery_and_relevance():
+    source={"id":"D1","group":"DOCUMENTS","excerpt":"Petugas harus memeriksa jumlah dan kualitas surat suara."}
+    original={"group":"DOCUMENTS","text":"Petugas harus memeriksa jumlah dan kualitas surat suara sesuai dengan ketentuan.","evidence":[{"id":"D1","quote":source["excerpt"]}]}
+    translated="Officers must check the quantity and quality of ballot papers."
+    def model(system,packet,schema,name,credentials):
+        if name=="dania_response_translation":return {"text":translated}
+        assert name=="dania_response_translation_review"
+        return {"supported":True,"reason":"Synthetic fixture"}
+    assert orchestrator.response_language("What should I do?\nPrevious discussion: bagaimana saya harus bekerja")== "English"
+    assert orchestrator.response_language("Bagaimana saya harus melakukan tugas tersebut?")== "Indonesian"
+    out=orchestrator.normalize_finding_language("What should I do?",[original],[source],model,("k","m","b"))
+    assert out[0]["text"]==translated and out[0]["evidence"]==original["evidence"]
+    web={"id":"W1","group":"WEB","excerpt":"OCR helps inventory reconciliation."}
+    useful={"group":"WEB","text":web["excerpt"],"evidence":[{"id":"W1","quote":web["excerpt"]}]}
+    other=dict(useful,text="Generic unrelated AI background.")
+    def relevance(system,packet,schema,name,credentials):
+        assert name=="dania_contextual_web_relevance"
+        return {"reviews":[{"id":"F1","supported":True},{"id":"F2","supported":False}],"complete":True}
+    assert orchestrator.filter_contextual_web_findings("How can AI improve logistics?",[original,useful,other],[source,web],relevance,("k","m","b"))==[original,useful]

@@ -211,7 +211,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  }
 
  const generalCampaigns=campaigns.filter(c=>!c.candidate_project);
- const media=useWorkspaceMedia('campaign');
+ const media=useWorkspaceMedia('campaign',generalCampaigns.map(x=>x.id).join(','));
  const summaryStats=monitoringCampaignSummary(generalCampaigns,trackedCount);
  const [sampleText,setSampleText]=useState(''),[keywordPreview,setKeywordPreview]=useState(null),[previewBusy,setPreviewBusy]=useState(false),[previewError,setPreviewError]=useState('');
  const keywordPreviewRequest=useRef(0);

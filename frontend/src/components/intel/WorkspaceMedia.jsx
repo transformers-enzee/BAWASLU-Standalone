@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useState} from 'react';
 import {base44} from '@/api/base44Client';
 
-export function useWorkspaceMedia(kind){
+export function useWorkspaceMedia(kind,scopeKey=''){
  const [assets,setAssets]=useState({});
  const [editableIds,setEditableIds]=useState([]);
  const [available,setAvailable]=useState(false);
@@ -16,7 +16,7 @@ export function useWorkspaceMedia(kind){
    setEditableIds(data.editable_ids||[]);
   }).catch(()=>{if(alive){setAvailable(false);setAssets({});setEditableIds([])}});
   return ()=>{alive=false};
- },[kind,revision]);
+ },[kind,revision,scopeKey]);
  const refresh=useCallback(()=>setRevision(n=>n+1),[]);
  return {assets,editableIds,available,refresh};
 }

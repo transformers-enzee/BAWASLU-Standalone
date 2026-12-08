@@ -23,3 +23,6 @@ const r=briefingFacts({eligible_cases:8,provinces:{A:5,B:3},daily:{'2026-12-01':
 assert.equal(r.total,8);assert.deepEqual(r.regionalLeaders,[['A',5]]);assert.equal(r.peakDays.length,2);assert.equal(r.negative,3);
 assert.ok(ui.includes('No simulated findings in live workspace'));
 console.log('PASS reviewed Command Centre redesign, deterministic facts and integration safeguards');
+
+assert.ok(ui.includes('current.direct_records') && ui.includes('current.reviewed_cases'));
+assert.ok(ui.includes('AI-assessed monitoring records') && ui.includes('officer-reviewed potential violation records'));

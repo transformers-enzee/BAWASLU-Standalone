@@ -2,7 +2,7 @@ import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
-from app.command_centre_reviewed import classify_pair, date_bounds, publication_day, unavailable_summary
+from app.command_centre_reviewed import classify_pair, direct_intelligence, date_bounds, publication_day, unavailable_summary
 from app.inbox_gate_integrity import source_integrity_digest
 from fastapi import HTTPException
 
@@ -66,3 +66,32 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         from app.inbox_publication_gate import reputation_sentiment
         self.assertEqual(reputation_sentiment(SimpleNamespace(id=1,sentiment="NEGATIVE"),SimpleNamespace(id=2,sentiment="POSITIVE"))["label"],"POSITIVE")
         self.assertEqual(reputation_sentiment(None,None)["label"],"UNCLASSIFIED")
+
+    def test_direct_monitoring_without_officer_decision(self):
+        assessment = SimpleNamespace(relevance_label="RELEVANT", model_version="SAVED",
+            relevance_confidence="0.9", topic_labels_json='["Electoral Operations"]',
+            potential_issue_signals_json="[]", public_concern_signals_json="[]")
+        self.assertEqual(direct_intelligence(self.campaign,self.source,assessment),
+                         {"operations":True,"reputation":False})
+        assessment.topic_labels_json='["BAWASLU Reputation"]'
+        self.assertEqual(direct_intelligence(self.campaign,self.source,assessment),
+                         {"operations":False,"reputation":True})
+        assessment.topic_labels_json='["Electoral Operations"]'
+        assessment.public_concern_signals_json='[{"concern":"complaint procedure"}]'
+        self.assertEqual(direct_intelligence(self.campaign,self.source,assessment),
+                         {"operations":True,"reputation":True})
+
+    def test_direct_monitoring_never_bypasses_existing_review_or_qa(self):
+        assessment = SimpleNamespace(relevance_label="RELEVANT", model_version="SAVED",
+            relevance_confidence="0.9", topic_labels_json='["Electoral Operations"]',
+            potential_issue_signals_json="[]", public_concern_signals_json="[]")
+        self.assertIsNone(direct_intelligence(self.campaign,self.source,assessment,decision_exists=True))
+        self.assertIsNone(direct_intelligence(self.campaign,self.source,assessment,
+                          review_state={"information_review_status":"HELD"}))
+        self.assertIsNone(direct_intelligence(self.campaign,self.source,assessment,legacy_flag="FLAG_CONFIRMED"))
+        self.assertIsNone(direct_intelligence(SimpleNamespace(id=9,name="Politik Uang"),self.source,assessment))
+        assessment.potential_issue_signals_json='[{"signal_type":"POTENTIAL_VIOLATION","category_id":1,"evidence_quote":"not present in original"}]'
+        self.assertIsNone(direct_intelligence(self.campaign,self.source,assessment))
+        assessment.potential_issue_signals_json="[]"
+        assessment.model_version="PRISM_PENDING_OPENAI"
+        self.assertIsNone(direct_intelligence(self.campaign,self.source,assessment))

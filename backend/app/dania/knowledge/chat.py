@@ -418,7 +418,7 @@ def private_followups(question,result,call,credentials):
     # supported document findings enter the private model call, never WWW.
     if result.get("status") not in ("COMPLETE","PARTIAL") or not credentials[0]:return []
     catalog={"F"+str(i+1):f["text"][:700] for i,f in enumerate(
-        [x for x in result.get("findings",[]) if x.get("group")=="DOCUMENTS" and x.get("text")][:8])}
+        [x for x in result.get("findings",[]) if orchestrator.has_document_evidence(x) and x.get("text")][:8])}
     if not catalog:return []
     packet={"question":question[:1000],"findings":[{"id":k,"text":v} for k,v in catalog.items()]}
     raw=call(FOLLOWUP_SYSTEM,packet,FOLLOWUP_SCHEMA,"dania_private_followups",credentials)
@@ -559,7 +559,7 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
     for row in eligible:governance.audit(db,row["document_id"],row["version_id"],user.id,"AI_RETRIEVAL_COMPLETED",("OWNER_PRIVATE_DRAFT: " if personal_draft else "")+result["status"])
     db.commit()
     turn_id=secrets.token_hex(16)
-    if any(f["group"]=="DOCUMENTS" for f in result["findings"]) or result.get("document_gap") or (prior and result.get("status") in ("EVIDENCE_ONLY","NO_EVIDENCE")):
+    if any(orchestrator.has_document_evidence(f) for f in result["findings"]) or result.get("document_gap") or (prior and result.get("status") in ("EVIDENCE_ONLY","NO_EVIDENCE")):
         block_web=personal_draft or auto_web_blocked(q) or bool(prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior["question"])))
         topic=automatic or (automatic_public_query(sections["WEB"],[]) if sections else None) or (prior.get("web_topic") if prior else None)
         state.remember_private(user,conversation_id,grant,turn_id,ids[0],q,result["findings"],web_enrichment_blocked=block_web,web_topic=topic if topic in PUBLIC_TOPICS and not block_web else None,prior=prior)

@@ -20,3 +20,7 @@ assert.deepEqual(savedChatsForDisplay(unified,true,'','DOCUMENTS'),unified.slice
 assert.deepEqual(savedChatsForDisplay(unified,true,'','MIXED'),[unified[2]]);
 assert.deepEqual(savedChatsForDisplay(unified,true,'','GENERAL'),[unified[0]]);
 assert.deepEqual(savedChatsForDisplay(unified,false,'peraturan','ALL'),[unified[1]]);
+
+const nonPDF={title:'Workbook',source_types:['DOC','WWW'],document_names:['sheet.xlsx']};
+assert.deepEqual(savedChatsForDisplay([nonPDF],true,'','DOCUMENTS'),[nonPDF]);
+assert.deepEqual(savedChatsForDisplay([nonPDF],true,'','MIXED'),[nonPDF]);

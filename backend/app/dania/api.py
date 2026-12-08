@@ -7,7 +7,7 @@ import re
 import secrets
 import logging
 from datetime import datetime,timezone
-from fastapi import APIRouter,Depends,File,Form,UploadFile,HTTPException
+from fastapi import APIRouter,Depends,File,Form,UploadFile,HTTPException,Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -92,13 +92,15 @@ def source_mode_filter(rows,mode,attached):
 
 
 @router.get("/saved")
-def saved_list(user:User=Depends(current_user),db:Session=Depends(get_db)):
+def saved_list(response:Response,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    response.headers['Cache-Control']='private, no-store'
     grant=grant_for(db,user)
     return persistence.list_saved(db,user,grant)
 
 
 @router.post("/saved")
-def saved_create(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
+def saved_create(body:dict,response:Response,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    response.headers['Cache-Control']='private, no-store'
     grant=grant_for(db,user)
     return persistence.create_saved(db,user,grant,body.get("conversationId"),
         body.get("title") or "",body.get("draftRevisions") or {})
@@ -114,15 +116,17 @@ def saved_sync(saved_id:str,user:User=Depends(current_user),
 
 
 @router.get("/saved/{saved_id}")
-def saved_open(saved_id:str,user:User=Depends(current_user),
+def saved_open(saved_id:str,response:Response,user:User=Depends(current_user),
                db:Session=Depends(get_db)):
+    response.headers['Cache-Control']='private, no-store'
     grant=grant_for(db,user)
     return persistence.open_saved(db,user,grant,saved_id)
 
 
 @router.patch("/saved/{saved_id}")
-def saved_rename(saved_id:str,body:dict,user:User=Depends(current_user),
+def saved_rename(saved_id:str,body:dict,response:Response,user:User=Depends(current_user),
                  db:Session=Depends(get_db)):
+    response.headers['Cache-Control']='private, no-store'
     grant=grant_for(db,user)
     return persistence.rename_saved(db,user,saved_id,body.get("title"),grant)
 

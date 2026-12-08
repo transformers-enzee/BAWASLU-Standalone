@@ -248,8 +248,9 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert ask("westreader","summarize",version_ids=[vid]).status_code==403
     assert ask("westreview","summarize",version_ids=[vid]).status_code==403
     assert client.get(base+"/documents",headers=auth("east")).json()["documents"]==[]
+    chat_cid="aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa"
     def normal_chat(who,q,**extra):
-        return client.post("/api/dania-ai/chat",headers=auth(who),json={"question":q,"sourceMode":"WEB_ONLY","conversationId":"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",**extra})
+        return client.post("/api/dania-ai/chat",headers=auth(who),json={"question":q,"sourceMode":"WEB_ONLY","conversationId":chat_cid,**extra})
     direct=normal_chat("west","Summarize test.pdf using only the document.")
     assert direct.status_code==200,direct.text
     assert direct.json()["save_status"]=="SAVED",direct.text
@@ -264,6 +265,8 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         history_state.remove_conversation(owner,"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",api.grant(session,owner))
     restored=client.get("/api/dania-ai/saved/"+saved_id,headers=auth("west"))
     assert restored.status_code==200 and restored.json()["messages"][1]["data"]["private_knowledge"]["context_available"]
+    assert restored.headers["cache-control"]=="private, no-store"
+    assert client.get("/api/dania-ai/saved",headers=auth("west")).headers["cache-control"]=="private, no-store"
     assert "excerpt" not in restored.json()["messages"][1]["data"]["private_knowledge"]["sources"][0]
     assert direct.json()["private_knowledge"]["sources"][0]["version_id"]==vid
     assert direct.json()["private_knowledge"]["sources"][0]["filename"]=="test.pdf"
@@ -409,6 +412,12 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     newvid=revised.json()["version_id"];assert revised.json()["id"]==record["id"]
     assert review("westreview",newvid).status_code==200
     assert ask("west","summarize",version_ids=[vid]).status_code==403
+    restricted_history=client.get("/api/dania-ai/saved",headers=auth("west")).json()["saved_chats"]
+    blocked=next(r for r in restricted_history if r["id"]==saved_id)
+    assert blocked["access_blocked"] and blocked["title"]=="Restricted conversation" and not blocked["document_names"]
+    assert client.get("/api/dania-ai/saved/"+saved_id,headers=auth("west")).status_code==403
+    assert client.patch("/api/dania-ai/saved/"+saved_id,headers=auth("west"),json={"title":"Cannot rename"}).status_code==403
+    chat_cid="cccccccc-cccc-4ccc-accc-cccccccccccc"
     hist=ask("west","Compare both versions",version_ids=[vid,newvid],historical=True)
     assert hist.status_code==200,hist.text
     assert {s["status"] for s in hist.json()["sources"]}=={"APPROVED","SUPERSEDED"}
@@ -730,9 +739,13 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         m.setattr(orchestrator,"_call",mixed_model)
         denied=normal_chat("east",int006)
         assert denied.status_code==200 and not denied.json()["private_knowledge"]["sources"] and not web_calls
-        resp=normal_chat("west",int006)
+        resp=normal_chat("west",int006,conversationId="dddddddd-dddd-4ddd-addd-dddddddddddd")
         assert resp.status_code==200,resp.text
         assert resp.json()["answer_mode"]=="MIXED_SOURCES" and resp.json()["save_status"]=="SAVED",resp.text
+        mixed_id=resp.json()["saved_chat_id"]
+        mixed_history=next(x for x in client.get("/api/dania-ai/saved",headers=auth("west")).json()["saved_chats"] if x["id"]==mixed_id)
+        assert mixed_history["source_types"]==["PDF","WWW"]
+        assert client.get("/api/dania-ai/saved/"+mixed_id,headers=auth("west")).status_code==200
         combined=resp.json()["private_knowledge"]
         assert combined["status"]=="COMPLETE" and combined["mixed_sections"]
         assert combined["source_comparison"]["status"]=="NO_COMPARISON_IDENTIFIED"
@@ -1395,6 +1408,9 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     exact=normal_chat("east","Based on document version ID "+vid+", summarize the requirements.")
     assert exact.status_code==200,exact.text
     assert {s["version_id"] for s in exact.json()["private_knowledge"]["sources"]}=={vid}
+    assert exact.json()["save_status"]=="SAVED",exact.text
+    assigned_history=exact.json()["saved_chat_id"]
+    assert client.get("/api/dania-ai/saved/"+assigned_history,headers=auth("east")).status_code==200
     def library_ids(who,view):
         response=client.get(base+"/documents",headers=auth(who),params={"view":view})
         assert response.status_code==200,response.text
@@ -1407,6 +1423,9 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert client.post(membership_url+"/"+mid+"/revoke",headers=admin,json={"reason":"Synthetic transfer"}).status_code==200
     assert not visible_to("east") and downloadable("east")==404 and ask("east","summarize",version_ids=[vid]).status_code==403
     assert access_metadata("east") is None
+    assert client.get("/api/dania-ai/saved/"+assigned_history,headers=auth("east")).status_code==403
+    blocked_history=next(x for x in client.get("/api/dania-ai/saved",headers=auth("east")).json()["saved_chats"] if x["id"]==assigned_history)
+    assert blocked_history["access_blocked"] and blocked_history["document_names"]==[]
     before_semantic=len([1 for n,p in model_calls if n=="dania_private_context_decision"])
     revoked_semantic=normal_chat("east","How would officers apply these criteria in practice?",privateContextTurnId=exact.json()["turn_id"])
     assert revoked_semantic.status_code==200 and not revoked_semantic.json()["private_knowledge"]["sources"]

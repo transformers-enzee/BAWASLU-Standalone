@@ -446,3 +446,41 @@ test('private DANIA answers use consistent typography and evidence links open ex
  await expect(main.locator('details[id="dania-private-'+'9'.repeat(32)+'-D1"]')).toHaveAttribute('open','');
  await expect(main.getByText('Synthetic evidence',{exact:true})).toBeVisible();
 });
+
+
+test('unified conversation filters, filenames and document chat reopening across tabs',async({page})=>{
+ const requests=[];await page.setViewportSize({width:1440,height:900});await mock(page,requests);
+ const cid='12345678-1234-4234-8234-123456789abc';
+ const privateTurn='b'.repeat(32);
+ const chats=[
+  {id:'1',title:'First research',source_types:['WWW'],updated_at:'2026-12-08T00:00:00Z'},
+  {id:'pdf',title:'Policy discussion',source_types:['PDF'],document_names:['PERATURAN BAWASLU.pdf'],updated_at:'2026-12-08T00:00:00Z'},
+  {id:'mixed',title:'Combined research',source_types:['PDF','WWW'],document_names:['policy.pdf'],updated_at:'2026-12-08T00:00:00Z'},
+  {id:'blocked',title:'Restricted conversation',source_types:[],access_blocked:true,updated_at:'2026-12-08T00:00:00Z'}];
+ await page.route('**/api/dania-ai/saved',route=>route.fulfill({json:{saved_chats:chats}}));
+ await page.route('**/api/dania-ai/saved/pdf',route=>route.fulfill({json:{id:'pdf',conversation_id:cid,messages:[{role:'user',text:'Summarize the policy.'},{role:'assistant',data:{conversation_id:cid,turn_id:privateTurn,mode:'GENERAL_RESEARCH',source_mode:'WEB_ONLY',private_knowledge:{status:'COMPLETE',context_available:true,findings:[{group:'DOCUMENTS',text:'Saved policy answer',evidence:[{id:'D1'}]}],sources:[{id:'D1',group:'DOCUMENTS',filename:'PERATURAN BAWASLU.pdf',locator:'Page 1'}],limitations:[]}}}]}}));
+ await page.route('**/api/dania-knowledge/documents*',route=>route.fulfill({json:{documents:[],can_upload:false,has_more:false}}));
+ await page.goto(fixture+'?knowledge=1');
+ const filter=page.getByLabel('Filter conversations by source');
+ await expect(filter).toHaveValue('ALL');
+ await filter.selectOption('MIXED');
+ await expect(page.getByTestId('dania-saved-chat-item')).toHaveCount(1);
+ await expect(page.getByTestId('dania-saved-chat-item')).toContainText('PDF + WWW');
+ await page.getByRole('tab',{name:'KNOWLEDGE DEPOSITORY',exact:true}).click();
+ await expect(filter).toHaveValue('DOCUMENTS');
+ await expect(page.getByTestId('dania-saved-chat-item')).toHaveCount(2);
+ await page.getByLabel('Search saved chats').fill('PERATURAN');
+ await expect(page.getByTestId('dania-saved-chat-item')).toHaveCount(1);
+ await page.getByRole('button',{name:'Open saved chat Policy discussion'}).click();
+ await expect(page.getByRole('tab',{name:'GENERAL ASSISTANT (WORLDWIDE)',exact:true})).toHaveAttribute('aria-selected','true');
+ await expect(page.getByTestId('dania-private-answer')).toContainText('Saved policy answer');
+ await expect(page.getByTestId('dania-share-chat')).toBeDisabled();
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('What does this mean?');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await expect.poll(()=>requests.length).toBe(1);
+ expect(requests[0].conversationId).toBe(cid);
+ expect(requests[0].privateContextTurnId).toBe(privateTurn);
+ await filter.selectOption('ALL');
+ await page.getByTestId('dania-saved-navigation').click();
+ await expect(page.getByRole('button',{name:'Open saved chat Restricted conversation'})).toBeDisabled();
+});

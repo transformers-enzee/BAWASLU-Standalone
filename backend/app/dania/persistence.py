@@ -227,11 +227,13 @@ def _history_metadata(turns):
     for turn in turns:
         private=turn.get("private_knowledge")
         if private:
-            types.add("PDF")
+            cited={e.get("id") for f in private.get("findings",[]) for e in f.get("evidence",[])}
             for source in private.get("sources",[]):
                 if source.get("group")=="DOCUMENTS":
-                    if source.get("filename"):names.add(source["filename"])
-                elif source.get("group")=="WEB":types.add("WWW")
+                    name=source.get("filename") or ""
+                    if name:names.add(name)
+                    types.add("PDF" if name.lower().endswith(".pdf") else "DOC")
+                elif source.get("group")=="WEB" and source.get("id") in cited:types.add("WWW")
         else:
             if turn.get("used_public") or any(str(s.get("type","")).startswith("PUBLIC_") for s in turn.get("sources",[])):
                 types.add("WWW")
@@ -258,7 +260,8 @@ def _view(row,include=False,grant=None,db=None,user=None):
         drafts=json.loads(row.draft_revisions_json or "{}")
         obj["messages"]=_messages([dict(t,conversation_id=row.conversation_id) for t in turns],drafts)
         obj["message_count"]=len(turns)*2
-        obj["attachments_note"]="Previously uploaded files are not retained. Reattach them before referencing or exporting attachment-backed answers."
+        obj["attachments_note"]=("Previously uploaded chat attachments are not retained. Reattach them before referencing or exporting attachment-backed answers."
+            if any(t.get("used_attachment") for t in turns) else "")
     return obj
 
 

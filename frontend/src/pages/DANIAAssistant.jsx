@@ -535,6 +535,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
   openLock.current=true;setOpeningChat(id);setProcessing(true);setError('');
   try{
    const r=await request('/api/dania-ai/saved/'+encodeURIComponent(id));
+   if((window.localStorage.getItem('bawaslu_access_token')||'')!==sessionToken)return;
    if(r.id!==id||!r.conversation_id||!Array.isArray(r.messages)||r.messages.some(m=>m.role==='assistant'&&m.data?.conversation_id!==r.conversation_id))throw Error('Conversation identity mismatch. Please retry opening this chat.');
    activeConversation.current=r.conversation_id;
    setConversationId(r.conversation_id);setMessages(r.messages);
@@ -546,7 +547,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
    setDraftRevisions({});setReopenNote(r.attachments_note||'');onOpenConversation?.();
     if(!window.matchMedia('(min-width: 1200px)').matches)setHistoryOpen(false);
     if(threadRef.current)threadRef.current.scrollTop=0;
-  }catch(e){setError(e.message)}
+  }catch(e){setError(e.message);refreshSaved().catch(()=>{});}
   finally{openLock.current=false;setOpeningChat(null);setProcessing(false)}
  }
  async function renameChat(item){

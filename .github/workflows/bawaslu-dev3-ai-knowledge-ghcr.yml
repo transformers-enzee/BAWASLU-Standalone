@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/dev3-ai-knowledge
+      - feat/dania-unified-conversation-history
   workflow_dispatch:
 
 permissions:
@@ -16,7 +17,7 @@ concurrency:
 
 jobs:
   build-and-publish:
-    if: github.ref == 'refs/heads/feat/dev3-ai-knowledge'
+    if: github.ref == 'refs/heads/feat/dev3-ai-knowledge' || github.ref == 'refs/heads/feat/dania-unified-conversation-history'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     services:

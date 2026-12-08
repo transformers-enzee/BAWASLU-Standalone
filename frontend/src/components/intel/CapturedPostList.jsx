@@ -18,7 +18,7 @@ function Post({post,campaignId,onCorrected,isEnglish,layout='list'}){
    sentiment==='negative'?[Frown,'text-red-700',isEnglish?'Negative':'Negatif']:
    [CircleHelp,'text-slate-400',isEnglish?'Unclassified':'Belum diklasifikasikan'];
  const url=/^https:\/\//i.test(post.canonical_url||'')?post.canonical_url:'';
- return <article aria-label={(isEnglish?'Source post ':'Unggahan sumber ')+post.id} className={layout==='gallery'?'flex h-full min-w-0 flex-col gap-3 overflow-hidden rounded-xl border border-[#e5e4e2] bg-white p-4 shadow-sm':'flex items-start gap-3 border-b border-[#e5ebef] py-4 last:border-0'}
+ return <article aria-label={(isEnglish?'Source post ':'Unggahan sumber ')+post.id} className={layout==='gallery'?'flex h-full min-w-0 flex-col gap-3 overflow-hidden rounded-xl border border-[#e5e4e2] bg-white p-4 shadow-sm':'flex items-start gap-3 border-b border-[#e5ebef] py-4 last:border-0'}>
   {post.thumbnail_url&&!imageError&&<div className={layout==='gallery'?'h-44 w-full shrink-0 overflow-hidden rounded-lg bg-[#f2f2f0]':'h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-slate-100'}><img src={post.thumbnail_url} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" onError={()=>setImageError(true)}/></div>}
   {layout==='gallery'&&(!post.thumbnail_url||imageError)&&<div className="flex h-20 w-full items-center justify-center rounded-lg border border-dashed border-[#e4e2de] bg-[#f7f6f3] text-xs font-semibold text-[#7c858d]">Text-only source · {platformName(post.platform)}</div>}
   <div className="min-w-0 flex-1">

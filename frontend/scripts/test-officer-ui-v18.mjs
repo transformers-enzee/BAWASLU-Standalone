@@ -43,3 +43,7 @@ assert.match(campaign,/v18-project-keyword-panel/,'Project keywords must be visi
 assert.match(campaign,/'settings','Project Settings'/,'Project Settings needs its own project tab');
 assert.match(campaign,/data-testid="project-settings-panel"/,'Project Settings tab requires the saved project edit controls');
 assert.match(style,/\.v18-analytics>section\.v18-overview-banner/,'Hero must override the generic white overview section rule');
+
+assert.match(watch,/directoryTotals\[String\(p.id\)\]/,'Candidate directory must show saved own-post and related-post totals');
+assert.match(watch,/page_size:1,relation:'ALL'/,'Candidate counts come from existing read-only feed');
+assert.match(watch,/WatchlistPlatformBadge/,'Watchlist must render real registered-platform logo badges');

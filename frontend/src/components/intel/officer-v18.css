@@ -378,3 +378,19 @@
 .v18-analytics>section.v18-overview-banner h3{color:#fff!important}
 .v18-analytics>section.v18-overview-banner p{color:#f8e8ea!important}
 @media(max-width:560px){.v18-settings-list>div{grid-template-columns:1fr;gap:5px}.v18-keyword-heading{flex-wrap:wrap}.v18-project-keyword-panel{padding:15px}}
+
+/* Real saved Watchlist source badges and visible post counts */
+.v18-channel-icons{display:inline-flex;gap:5px;align-items:center;vertical-align:middle;margin-right:7px}
+.v18-platform-badge{display:inline-flex;align-items:center;justify-content:center;flex:none;width:29px;height:29px;border-radius:8px;color:#fff;background:#516575}
+.v18-platform-badge svg{display:block;width:20px;height:20px}
+.v18-platform-facebook{background:#2568c7}
+.v18-platform-instagram{background:linear-gradient(135deg,#8c46bf,#d54f78 60%,#e4a84d)}
+.v18-platform-tiktok{background:#22272e}
+.v18-platform-youtube{background:#c63434}
+.v18-platform-x{background:#20242a}
+.v18-platform-threads{background:#343336}
+.v18-platform-reddit{background:#ef5b2a}
+.v18-platform-online-news{background:#516575}
+.v18-platform-letter{font-size:19px;font-weight:800;line-height:1}
+.v18-person-channels{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.v18-feed-links strong{font-size:26px;line-height:1.2;font-variant-numeric:tabular-nums;color:#25262c}

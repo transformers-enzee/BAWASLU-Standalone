@@ -13,6 +13,8 @@ import WatchlistNativeDiagnostic from '@/components/intel/WatchlistNativeDiagnos
 import {useDev1Tools,Dev1ToolsToggle} from '@/components/intel/Dev1Tools';
 import ManualAssessmentDialog from '@/components/intel/ManualAssessmentDialog';
 import WatchlistRelevanceReason from '@/components/intel/WatchlistRelevanceReason';
+import {useRef} from 'react';
+import WatchlistPlatformBadge from '@/components/intel/WatchlistPlatformBadge';
 
 const errorText=e=>e?.response?.data?.detail||e?.response?.data?.error||e.message||'Request failed';
 const safeUrl=value=>{try{const u=new URL(value);return ['http:','https:'].includes(u.protocol)?u.href:null}catch{return null}};
@@ -48,6 +50,42 @@ export default function Watchlist(){
  const [directoryView,setDirectoryView]=useState('grid'),[directoryProvince,setDirectoryProvince]=useState('ALL');
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[failure,setFailure]=useState('');
  const people=items.filter(x=>x.type==='Candidate'),person=people.find(x=>String(x.id)===id);
+ const visiblePeople=people.filter(p=>(directoryProvince==='ALL'||p.province===directoryProvince)&&
+  [p.name,...(p.candidate_aliases||[])].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+ const visibleIds=visiblePeople.map(x=>String(x.id)).join(',');
+ const totalsCache=useRef(new Map()),pendingCounts=useRef(new Set());
+ const [directoryTotals,setDirectoryTotals]=useState({});
+ useEffect(()=>{
+  if(id||creating||!visibleIds)return;
+  let active=true;
+  const ids=visibleIds.split(',').filter(Boolean).filter(key=>{
+   const cached=totalsCache.current.get(key);
+   if(cached&&cached.expires>Date.now()){setDirectoryTotals(old=>old[key]?old:{...old,[key]:cached.value});return false}
+   return !pendingCounts.current.has(key);
+  });
+  let cursor=0;
+  async function worker(){
+   while(active&&cursor<ids.length){
+    const key=ids[cursor++];
+    pendingCounts.current.add(key);
+    try{
+     // This is an existing authorized, read-only saved-evidence feed; no crawl or AI calls.
+     const result=await registry('independentWatchlistFeed',{page:1,page_size:1,relation:'ALL'},key);
+     const own=Number(result.own_posts),about=Number(result.related_posts);
+     if(String(result.watchlist_id)!==key||![own,about].every(v=>Number.isSafeInteger(v)&&v>=0))throw new Error('Unverified count response');
+     const value={own,about};
+     totalsCache.current.set(key,{value,expires:Date.now()+60000});
+     if(active)setDirectoryTotals(old=>({...old,[key]:value}));
+    }catch(e){
+     // Do not substitute zero for inaccessible or unavailable results.
+     if(active)setDirectoryTotals(old=>({...old,[key]:null}));
+    }finally{pendingCounts.current.delete(key)}
+   }
+  }
+  Promise.all([worker(),worker()]).catch(()=>{});
+  return ()=>{active=false};
+ },[id,creating,visibleIds]);
+
  async function create(e){
   e.preventDefault();if(!name.trim()){setWatchStep(0);setFailure('Candidate name is required.');return;}setBusy(true);setFailure('');
   try{const r=await registry('createIndependentWatchlist',{name:name.trim(),candidate_aliases:aliases});await refresh();setCreating(false);setWatchStep(0);setName('');setAliases([]);openPerson(r.item.id);}
@@ -112,7 +150,7 @@ export default function Watchlist(){
       </div>
      </div>
      <section className={'v18-people-shelf '+(directoryView==='list'?'v18-people-list':'')} aria-label="Candidate watchlist directory">
-      {people.filter(p=>(directoryProvince==='ALL'||p.province===directoryProvince)&&[p.name,...(p.candidate_aliases||[])].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(p=>{
+      {visiblePeople.map(p=>{
        const linked=accounts.filter(a=>String(a.watchlist_id)===String(p.id));
        return <article className="v18-person-card" key={p.id}>
         <div className="v18-portrait">
@@ -124,9 +162,12 @@ export default function Watchlist(){
         </div>
         <div className="v18-person-content"><h3>{p.name}</h3><p>{[p.regency_city,p.province].filter(Boolean).join(', ')||'Nationwide'}</p>
          <div className="v18-alias-chips">{(p.candidate_aliases||[]).slice(0,5).map((a,i)=><span key={a+i}>{a}</span>)}{(p.candidate_aliases||[]).length>5&&<span>+{p.candidate_aliases.length-5} more</span>}</div>
-         <div className="v18-person-channels"><strong>{linked.length}</strong> registered public {linked.length===1?'account':'accounts'}{linked.length>0&&<span> · {[...new Set(linked.map(a=>displayPlatform(a.platform)))].join(' · ')}</span>}</div>
+         <div className="v18-person-channels"><span className="v18-channel-icons">{[...new Set(linked.map(a=>displayPlatform(a.platform)))].map(p=><WatchlistPlatformBadge key={p} platform={p}/>)}</span>
+          <span><strong>{linked.length}</strong> registered public {linked.length===1?'account':'accounts'}</span></div>
         </div>
-        <div className="v18-feed-links"><button type="button" onClick={()=>openPerson(p.id,'own')}><strong aria-hidden="true">↗</strong><span>Posts from their accounts</span></button><button type="button" onClick={()=>openPerson(p.id,'related')}><strong aria-hidden="true">↗</strong><span>Posts about them</span></button></div>
+        <div className="v18-feed-links" aria-label={'Saved post counts for '+p.name}><button type="button" onClick={()=>openPerson(p.id,'own')}>
+          <strong>{directoryTotals[String(p.id)]?.own==null?'—':directoryTotals[String(p.id)].own.toLocaleString()}</strong><span>Posts from their accounts</span></button>
+         <button type="button" onClick={()=>openPerson(p.id,'related')}><strong>{directoryTotals[String(p.id)]?.about==null?'—':directoryTotals[String(p.id)].about.toLocaleString()}</strong><span>Posts about them</span></button></div>
         <div className="v18-person-footer"><button type="button" onClick={()=>openPerson(p.id)}>View profile <span aria-hidden="true">→</span></button></div>
        </article>
       })}
@@ -240,7 +281,7 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
     <p>{person.status} · {[person.regency_city,person.province].filter(Boolean).join(', ')||'National'} · {person.priority} priority</p>
     {(person.candidate_aliases||[]).length>0&&<div className="v18-alias-chips">{person.candidate_aliases.map((a,i)=><span key={a+i}>{a}</span>)}</div>}
     <p>{person.description||'Public profile monitoring; identity and allegations require verification.'}</p>
-    <div className="v18-person-channels">{accounts.length} registered public {accounts.length===1?'account':'accounts'}</div>
+    <div className="v18-person-channels"><span className="v18-channel-icons">{[...new Set(accounts.map(a=>displayPlatform(a.platform)))].map(p=><WatchlistPlatformBadge key={p} platform={p}/>)}</span> {accounts.length} registered public {accounts.length===1?'account':'accounts'}</div>
    </div></div>
   <nav aria-label="Individual profile sections" className="flex flex-wrap gap-2">{['Overview','Own Posts','Related Posts','Channels','Monitoring Settings'].map(t=><button type="button" key={t} aria-pressed={tab===t} className={tab===t?'intel-button':'intel-ghost'} onClick={()=>openTab(t)}>{tabLabels[t]}</button>)}</nav><p className="text-sm text-slate-600">{tabHelp[tab]}</p>
   {error&&<p role="alert" className="text-red-700">{error}</p>}{notice&&<p role="status" className="text-teal-800">{notice}</p>}

@@ -108,7 +108,7 @@ export default function Watchlist(){
        </div>}
        <div className="v18-wizard-actions"><button type="button" className="intel-ghost" disabled={busy} onClick={()=>watchStep===0?setCreating(false):setWatchStep(n=>Math.max(0,n-1))}>{watchStep===0?'Cancel':'Back'}</button>
         <span className="v18-subtle">Step {watchStep+1} of 3</span>
-        {watchStep<2?<button type="button" className="intel-button" disabled={busy} onClick={()=>{if(watchStep===0&&!name.trim()){setFailure('Candidate name is required.');return}setFailure('');setWatchStep(n=>Math.min(2,n+1))}}>Continue →</button>:<button type="submit" className="intel-button" disabled={busy||!name.trim()}>{busy?'Saving…':'Save and open profile'}</button>}
+        {watchStep<2?<button type="button" className="intel-button" disabled={busy} onClick={()=>{if(watchStep===0&&!name.trim()){setFailure('Candidate name is required.');return}setFailure('');setWatchStep(n=>Math.min(2,n+1))}}>Continue →</button>:<button type="submit" data-testid="candidate-wizard-save" className="intel-button" disabled={busy||!name.trim()}>{busy?'Saving…':'Save and open profile'}</button>}
        </div>
       </div>
      </form>}

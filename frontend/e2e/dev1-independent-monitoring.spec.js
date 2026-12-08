@@ -369,7 +369,7 @@ test('Dev1: actual local candidate listening lifecycle through browser and backe
  await expect(page.getByTestId('candidate-wizard-sources')).toBeVisible();
  await page.getByRole('button',{name:'Continue →'}).click();
  await expect(page.getByTestId('candidate-wizard-review')).toBeVisible();
- await page.getByRole('button',{name:'Save and open profile',exact:true}).click();
+ await page.getByTestId('candidate-wizard-save').click();
  await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
  const id=new URL(page.url()).searchParams.get('person');
  expect(id).toBeTruthy();

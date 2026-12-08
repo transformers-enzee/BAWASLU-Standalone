@@ -100,7 +100,7 @@ test('campaign editor keeps fixed default sources and reviews cost without start
  await editor.getByRole('textbox',{name:'Main keywords'}).press('Enter');
  await editor.getByRole('button',{name:'Continue →'}).click();
  await expect(editor.getByTestId('project-wizard-review')).toBeVisible();
- await editor.getByRole('button',{name:'Save project & review collection',exact:true}).click();
+ await editor.getByTestId('project-wizard-save').click();
  await expect.poll(()=>calls.length).toBe(2);
  expect(calls[0].data.platforms).toEqual(['tiktok','instagram','youtube','facebook','twitter-ai-search','threads','online_news']);
  expect(calls[1].action).toBe('campaignDiscoverPreview');

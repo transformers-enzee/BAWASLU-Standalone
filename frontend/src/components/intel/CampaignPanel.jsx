@@ -800,7 +800,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
        if(wizardStep===0&&!form.name.trim()){setError('Project name is required.');return}
        if(wizardStep===1&&(form.search_mode==='BOOLEAN'?(!form.boolean_query.trim()||Boolean(booleanFormError)):!form.primary_keywords.length)){setError('Please provide valid search terms before continuing.');return}
        setError('');setWizardStep(n=>Math.min(2,n+1))
-      }}>Continue →</button>:<button type="submit" className="intel-button" disabled={saving}>{saving?'Saving…':editing?'Save changes':'Save project & review collection'}</button>}
+      }}>Continue →</button>:<button type="submit" data-testid="project-wizard-save" className="intel-button" disabled={saving}>{saving?'Saving…':editing?'Save changes':'Save project & review collection'}</button>}
      </div>
     </div>
    </form>

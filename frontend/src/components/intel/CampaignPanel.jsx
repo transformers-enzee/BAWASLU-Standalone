@@ -2,6 +2,7 @@ import {monitoringCampaignSummary} from '@/lib/monitoringCampaignSummary';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import MonitoringTabs from './MonitoringTabs';
+import './officer-v18.css';
 import MonitoringGuide from './MonitoringGuide';
 import BooleanQueryGuide from './BooleanQueryGuide';
 import {topicSuggestion} from '@/lib/projectSearchGuide.mjs';
@@ -216,6 +217,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  async function checkKeywordPreview(){if(!selected||!sampleText.trim())return;const request=++keywordPreviewRequest.current;setPreviewBusy(true);setPreviewError('');setKeywordPreview(null);try{const response=await base44.functions.invoke('socialListening',{action:'campaignKeywordPreview',id:selected.id,data:{text:sampleText}});if(request===keywordPreviewRequest.current)setKeywordPreview(response.data.screening)}catch(e){if(request===keywordPreviewRequest.current)setPreviewError(e.response?.data?.detail||e.response?.data?.error||e.message)}finally{if(request===keywordPreviewRequest.current)setPreviewBusy(false)}}
  const [campaignSection,setCampaignSection]=useState('overview');
  const [statusFilter,setStatusFilter]=useState('all');
+ const [directoryView,setDirectoryView]=useState('grid');
  const [trendMetric,setTrendMetric]=useState('posts');
  const [trendDays,setTrendDays]=useState('30');
  const [chartDay,setChartDay]=useState(null);
@@ -710,7 +712,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   <p className="text-xs text-slate-600">Review the existing Social Listening collection plan before confirming any paid search.</p>
   {collectionDialog}
  </div>;
- return <section className="v10-campaign space-y-5" aria-label="Monitoring projects">
+ return <section className="v10-campaign v18-app space-y-5" aria-label="Monitoring projects">
   {campaignId&&<style>{`.v10-campaign .intel-card {border-radius:13px}`}</style>}
 
   <header className="flex flex-wrap items-start justify-between gap-4">
@@ -721,12 +723,12 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   </header>
   <MonitoringTabs active={selected?.candidate_project?'watchlist':'projects'}/>
   {developerTools&&<Dev1ToolsToggle tools={tools}/>}
-  {!campaignId&&!creating&&!window.__BAWASLU_DEMO_REPLICA__&&<MonitoringGuide onCreateProject={()=>newCampaign()}/> }
-  <nav className="flex flex-wrap items-center gap-x-3 gap-y-2 py-1" aria-label="Monitoring workflow steps">
+  {!campaignId&&!creating&&!window.__BAWASLU_DEMO_REPLICA__&&<details className="v18-help"><summary>New to monitoring? View setup guidance</summary><MonitoringGuide onCreateProject={()=>newCampaign()}/></details>}
+  {creating&&<nav className="flex flex-wrap items-center gap-x-3 gap-y-2 py-1" aria-label="Monitoring workflow steps">
    {['Set up monitoring','Monitoring Home','Project Dashboard'].map((label,i)=><span key={label} className={'inline-flex items-center gap-2 text-xs '+((creating?i===0:campaignId?i===2:i===1)?'font-bold text-[#9f3033]':'text-[#708394]')}>
     <span className={'grid h-6 w-6 place-items-center rounded-full '+((creating?i===0:campaignId?i===2:i===1)?'bg-[#9f3033] text-white':'bg-[#e3eaee] text-[#708394]')}>{i+1}</span>{label}{i<2&&<span className="ml-2 text-[#a0b1bb]">→</span>}
    </span>)}
-  </nav>
+  </nav>}
   {!creating&&error&&<p role="alert" className="intel-card p-3 text-red-700">{error}</p>}
   {notice&&<p role="status" className="intel-card p-3 text-green-700">{notice}</p>}
   {creating&&<section className="rounded-xl border border-[#dce5ed] bg-white p-4 sm:p-6">
@@ -772,35 +774,71 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     </form>
    </div>
   </section>}
-  {!campaignId&&!creating&&<section className="space-y-4">
-   <div className="flex flex-wrap items-center justify-between gap-3 pt-1"><div><h2 className="text-xl font-semibold text-[#152c47]">Your monitoring projects</h2><p className="text-sm text-[#60768c]">Open a project to see its dashboard and captured posts.</p></div>
-   </div>
-   {window.__BAWASLU_DEMO_REPLICA__?<DemoSocialListeningStats/>:<div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-    {[[summaryStats.campaigns,'Monitoring projects'],[summaryStats.posts,'Project-linked source posts'],[summaryStats.platforms??'—','Configured source platforms']].map(([value,label])=><div key={label} className="rounded-xl border border-[#dce5ed] bg-white px-4 py-5" data-campaign-summary={label}><strong data-i18n-exempt="true" aria-live="polite" className="block text-[26px] font-bold tabular-nums text-[#152c47]">{loading?'—':typeof value==='number'?value.toLocaleString():value}</strong><span className="text-[11px] text-[#60768c]">{label}</span></div>)}
-   </div>}
-   <section className="rounded-[13px] border border-[#dce5ed] bg-white p-5" aria-label="Project list">
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h3 className="font-semibold text-[#19324a]">Monitoring projects</h3><input type="search" className="w-full max-w-[320px] rounded-lg border border-[#ccdae3] bg-white px-3 py-3 text-sm text-[#1a2d46]" placeholder="Search projects" aria-label="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/></div>
-    {loading?<p className="text-sm text-[#60768c]">Loading projects…</p>:<div className="space-y-3">{visible.map(c=><article key={c.id} className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#dce5ed] bg-white px-4 py-5 hover:border-[#90c7bd]">
-      <div className="min-w-0 flex-1"><h4 className="text-base font-semibold text-[#19324a]">{c.name} {c.candidate_project&&<span className="ml-1 text-xs text-slate-600">Candidate Monitoring</span>} <span className="ml-1 rounded-full bg-[#faebea] px-2 py-1 text-[10px] font-bold text-[#9f3033]">{displayStatus(c.status)}</span></h4>
-      <div className="mt-1 flex min-w-0 items-center gap-2 text-xs text-[#60768c]">
-       <span className={expandedCampaignKeywords[c.id]?'min-w-0 break-words':'min-w-0 flex-1 truncate'} title={expandedCampaignKeywords[c.id]?undefined:projectSearchSummary(c)}>
-        {c.search_mode==='BOOLEAN'?'Boolean query: ':'Keywords: '}{projectSearchSummary(c)||'None'}
-       </span>
-       {projectSearchSummary(c).length>95&&<button type="button" className="shrink-0 rounded px-1 font-semibold text-[#9f3033] hover:underline" aria-expanded={Boolean(expandedCampaignKeywords[c.id])} onClick={()=>setExpandedCampaignKeywords(prev=>({...prev,[c.id]:!prev[c.id]}))}>{expandedCampaignKeywords[c.id]?'Show less':'Show more'}</button>}
+  {!campaignId&&!creating&&<section className="v18-directory" aria-label="Project directory">
+    <div className="v18-intro">
+     <div className="v18-intro-copy"><h2>Your monitoring workspace</h2>
+      <p>Open a project to explore public conversations, collected evidence and trends. Existing search settings and saved posts are preserved.</p>
+      <div className="v18-intro-facts">
+       <span><strong>{generalCampaigns.filter(c=>c.status!=='PAUSED').length}</strong> available projects</span>
+       <span><strong>{Number(summaryStats.posts||0).toLocaleString()}</strong> captured project posts</span>
+       <span><strong>{generalCampaigns.filter(c=>c.status==='PAUSED').length}</strong> paused</span>
       </div>
-      <p className="mt-1 text-xs text-[#60768c]">{Number(c.evidence_count||0).toLocaleString()} captured posts</p></div>
-      <div className="flex flex-wrap gap-2"><button type="button" className="rounded-lg border border-[#a52a2f] bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#801b24]" onClick={()=>navigate('/social-listening/campaigns/'+c.id+(developerTools?'?dev1_qa=1':''))}>Open Dashboard →</button><button type="button" className="intel-ghost" disabled={discoverBusy||discoverPreviewBusy||c.status!=='DRAFT'||(!!c.candidate_project&&c.candidate_project.state!=='READY')} onClick={()=>{
-        if(activationSaved&&String(activationSaved.campaign_id)===String(c.id)){
-         setDiscoverCampaign(c);setDiscoverPreview(null);setDiscoverRun({run_id:activationSaved.run_id,status:'RUNNING',stage:'COLLECTING'});setDiscoverError('');
-        }else checkDiscover(c)
-       }}>Start Monitoring</button><button type="button" className="intel-ghost" onClick={()=>editCampaign(c)}>Edit</button>{c.candidate_project?.watchlist_id&&<Link className="intel-ghost" to={'/watchlist?person='+encodeURIComponent(c.candidate_project.watchlist_id)}>Watchlist profile</Link>}<button type="button" className="intel-ghost border-red-200 text-red-700 hover:bg-red-50" aria-label={"Remove project "+c.name} title={"Remove project "+c.name} disabled={saving} onClick={()=>removeCampaign(c)}><Trash2 size={16}/></button>{c.status==='DRAFT'&&<button type="button" className="intel-ghost" disabled={saving} onClick={()=>pause(c)}>Pause</button>}{c.status==='PAUSED'&&<button type="button" className="intel-ghost" disabled={saving} onClick={()=>resumeProject(c)}>Resume project</button>}</div>
-     </article>)}{collectionDialog}{!visible.length&&<p className="rounded-xl border border-dashed border-[#bcd0d5] p-8 text-center text-sm text-[#60768c]">{generalCampaigns.length?'No projects match your search. Try a different name.':'No projects yet. Create a project to start discovering public conversations.'}</p>}</div>}
-   </section>
-   {window.__BAWASLU_DEMO_REPLICA__&&<section className="rounded-xl border border-[#c7e5dc] bg-[#fcf5f4] p-5"><div className="flex flex-wrap items-center justify-between gap-4"><div><h3 className="font-semibold text-[#19324a]">New here? Start with a project.</h3><p className="mt-2 text-xs text-[#60768c]">Create a project using keywords or Boolean Search, then open its dashboard to explore saved posts.</p></div><button type="button" className="rounded-lg bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white" onClick={newCampaign}>＋ Create a project</button></div></section>}
-  </section>}
-  {campaignId&&selected&&!creating&&<div className="v10-detail space-y-4">
+     </div>
+     <div className="v18-intro-art" aria-hidden="true"><div className="v18-orbit v18-orbit-one"/><div className="v18-orbit v18-orbit-two"/><span>PROJECTS</span></div>
+    </div>
+    {window.__BAWASLU_DEMO_REPLICA__&&<DemoSocialListeningStats/>}
+    <div className="v18-entry-head"><div><h2>Monitoring projects</h2><p>{visible.length} {visible.length===1?'project':'projects'} available</p></div></div>
+    <div className="v18-entry-toolbar">
+     <label className="v18-search-label"><span aria-hidden="true">⌕</span><input type="search" aria-label="Search projects" placeholder="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+     <select aria-label="Project status" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}>
+      <option value="all">All statuses</option><option value="DRAFT">Draft</option><option value="PAUSED">Paused</option>
+     </select>
+     <div className="v18-view-toggle" role="group" aria-label="Project display mode">
+      <button type="button" aria-pressed={directoryView==='grid'} onClick={()=>setDirectoryView('grid')}>Grid</button>
+      <button type="button" aria-pressed={directoryView==='list'} onClick={()=>setDirectoryView('list')}>List</button>
+     </div>
+    </div>
+    {loading?<p className="v18-empty">Loading projects…</p>:<div className={'v18-project-shelf '+(directoryView==='list'?'v18-project-shelf-list':'')}>
+     {visible.map(c=><article key={c.id} className="v18-project-card">
+      <div className="v18-project-cover">
+       {/^https:\/\//i.test(c.cover_image_url||'')?<img src={c.cover_image_url} alt="" loading="lazy" referrerPolicy="no-referrer"/>:<div className="v18-project-cover-words"><span>{c.search_mode==='BOOLEAN'?'Boolean Search':'Standard Search'}</span><strong>{c.name}</strong></div>}
+       <span className={'v18-status '+(c.status==='PAUSED'?'v18-status-muted':'v18-status-ready')}>{displayStatus(c.status)}</span>
+      </div>
+      <div className="v18-project-content">
+       <h3>{c.name}</h3>{c.candidate_project&&<span className="v18-subtle">Candidate Monitoring Project</span>}
+       <p className="v18-project-description">{c.description||'Topic monitoring project'}</p>
+       <span className="v18-field-title">{c.search_mode==='BOOLEAN'?'Boolean Search':'Standard Search'}</span>
+       <div className="v18-project-keywords" title={projectSearchSummary(c)}>{projectSearchSummary(c)||'No saved terms'}
+       {projectSearchSummary(c).length>95&&<button type="button" aria-expanded={Boolean(expandedCampaignKeywords[c.id])} onClick={()=>setExpandedCampaignKeywords(p=>({...p,[c.id]:!p[c.id]}))}>{expandedCampaignKeywords[c.id]?'Less':'More'}</button>}</div>
+       {expandedCampaignKeywords[c.id]&&<p className="v18-full-query">{projectSearchSummary(c)}</p>}
+       <div className="v18-project-facts"><div><strong>{Number(c.evidence_count||0).toLocaleString()}</strong><span>Captured posts</span></div><div><strong>{Number(c.run_count||0).toLocaleString()}</strong><span>Collection runs</span></div></div>
+      </div>
+      <div className="v18-project-footer">
+       <button type="button" className="v18-open-button" onClick={()=>navigate('/social-listening/campaigns/'+c.id+(developerTools?'?dev1_qa=1':''))}>Open dashboard <span aria-hidden="true">→</span></button>
+       <div className="v18-project-utilities">
+        <button type="button" disabled={discoverBusy||discoverPreviewBusy||c.status!=='DRAFT'||(!!c.candidate_project&&c.candidate_project.state!=='READY')} onClick={()=>{
+         if(activationSaved&&String(activationSaved.campaign_id)===String(c.id)){
+          setDiscoverCampaign(c);setDiscoverPreview(null);setDiscoverRun({run_id:activationSaved.run_id,status:'RUNNING',stage:'COLLECTING'});setDiscoverError('');
+         }else checkDiscover(c)
+        }}>Start Monitoring</button>
+        <button type="button" onClick={()=>editCampaign(c)}>Edit</button>
+        <details className="v18-card-more"><summary aria-label={'More actions for '+c.name}>More</summary>
+         {c.candidate_project?.watchlist_id&&<Link to={'/watchlist?person='+encodeURIComponent(c.candidate_project.watchlist_id)}>Watchlist profile</Link>}
+         {c.status==='DRAFT'&&<button type="button" disabled={saving} onClick={()=>pause(c)}>Pause</button>}
+         {c.status==='PAUSED'&&<button type="button" disabled={saving} onClick={()=>resumeProject(c)}>Resume project</button>}
+         <button type="button" disabled={saving} aria-label={'Remove project '+c.name} onClick={()=>removeCampaign(c)}>Remove project</button>
+        </details>
+       </div>
+      </div>
+     </article>)}
+     {!visible.length&&<div className="v18-empty">{generalCampaigns.length?'No projects match your search or status.':'No projects yet. Create a project to start monitoring.'}</div>}
+    </div>}
+    {collectionDialog}
+   </section>}
+  {campaignId&&selected&&!creating&&<div className="v10-detail v18-project-detail space-y-4">
    <button type="button" className="intel-ghost" onClick={()=>navigate(selected.candidate_project?(selected.candidate_project.watchlist_id?"/watchlist?person="+encodeURIComponent(selected.candidate_project.watchlist_id):"/watchlist"):"/social-listening?tab=campaigns")}>{selected.candidate_project?"← Back to Watchlist":"← Back to projects"}</button>
-   <h3 className="text-2xl font-bold text-[#152c47]">{selected.name} — <span>Project Overview</span></h3>
+   <div className="v18-detail-banner"><div><span className="v18-detail-kicker">PROJECT DASHBOARD</span><h2>{selected.name}</h2><p>{selected.description||'Public conversations and saved evidence for this monitoring project.'}</p></div><div className="v18-detail-banner-mark" aria-hidden="true">BAWASLU</div></div>
+   <h3 className="v18-screen-reader-heading">{selected.name} — <span>Project Overview</span></h3>
    <div className="flex flex-wrap gap-2" aria-label="Project search configuration">
     {selected.search_mode==='BOOLEAN'&&(
      <div className="w-full rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
@@ -920,7 +958,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    {evidenceLoading&&!dashboard&&<p role="status" className="intel-card p-4 text-sm text-slate-600">Loading monitoring dashboard… Large campaigns can take longer to calculate.</p>}
    {!evidenceLoading&&!dashboard&&<div className="intel-card p-4 flex flex-wrap items-center gap-3" role="status"><span className="text-sm text-amber-800">Dashboard analytics could not load. Project data is still available.</span><button type="button" className="intel-button text-xs" onClick={async()=>{setDashboardError('');setEvidenceLoading(true);try{const response=await base44.functions.invoke('socialListening',{action:'campaignDashboard',id:selected.id,data:{date_from:analyticsFrom,date_to:analyticsTo,keyword:appliedKeyword}});setDashboard(response.data)}catch(e){setDashboardError(e.response?.data?.detail||e.message||'Dashboard request failed')}finally{setEvidenceLoading(false)}}}>Retry dashboard</button></div>}
 
-   {campaignSection==='overview'&&dashboard&&<section aria-label="Project monitoring dashboard" data-active-campaign-tab={campaignSection} className="rounded-[13px] border border-[#dce5ed] bg-white p-5 space-y-4">
+   {campaignSection==='overview'&&dashboard&&<section aria-label="Project monitoring dashboard" data-active-campaign-tab={campaignSection} className="v18-analytics rounded-[13px] border border-[#dce5ed] bg-white p-5 space-y-4">
     <h4 className="text-lg font-semibold text-[#19324a]">Monitoring dashboard</h4><p className="text-sm text-[#60768c]">See how much conversation has been collected, how people are reacting and which topics are emerging. Open Collected Posts to inspect the original evidence.</p>
     {String(selected?.id)==='1'&&<div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 p-3"><button type="button" className="intel-button" disabled={allBusy} onClick={()=>launchAssessAll(true)}>{allBusy?'Preparing…':'Assess imported ZocialEye posts with AI'}</button><span className="text-xs text-slate-600">434 imported records · reviewable AI classifications · token charges may apply · daily budget limits enforced</span></div>}
     {allError&&<p role="alert" className="text-sm text-red-700">{allError}</p>}
@@ -940,7 +978,10 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
 </ResponsiveContainer></div>:<p className="text-xs text-slate-500">No dated posts in this period</p>}
 <p className="text-xs text-slate-500">Click a date to see its hottest posts. Empty dates show zero posts; engagement and views use only stored provider metrics. The rolling range ends today.</p>
 </section>
-    {campaignSection==='overview'&&dashboard&&<TopicThemes data={dashboard.topics_and_themes} campaignId={selected.id} onUpdated={refreshSentimentViews}/>}
+    {campaignSection==='overview'&&dashboard&&<section className="v18-classification-card" aria-label="Classification">
+  <div><h5>Classification</h5><p>Electoral Operations, BAWASLU Reputation or Both.</p></div>
+  <div className="v18-classification-pending">Classification statistics are not available from the current saved relevance-only results. No inferred totals are shown.</div>
+ </section>}
 {chartDay&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-3" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setChartDay(null)}}>
  <div className="w-full max-w-xl max-h-[85vh] overflow-hidden rounded-xl bg-white shadow-xl flex flex-col" role="dialog" aria-modal="true" aria-label={'Top posts for '+chartDay.date}>
   <div className="flex items-center justify-between gap-3 border-b p-4">
@@ -1074,6 +1115,18 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  </section>
     </div>
 <ProvinceHeatmap distribution={dashboard.province_connected_distribution||[]} totalPosts={dashboard.statistics?.messages||0}/>
+ {campaignSection==='overview'&&dashboard&&<section className="v18-recent-section" aria-label="Recent collected posts">
+  <div className="v18-section-head"><div><h4>Recent collected posts</h4><p>Saved source evidence, not fictional sample posts.</p></div><button type="button" onClick={()=>setCampaignSection('posts')}>View all posts <span aria-hidden="true">→</span></button></div>
+  <div className="v18-evidence-grid">
+   {[...evidence].sort((a,b)=>String(b.published_at||'').localeCompare(String(a.published_at||''))).slice(0,3).map(item=><article key={item.id} className="v18-evidence-tile">
+    <div className="v18-source-preview"><SourceThumbnail url={item.thumbnail_url} platform={item.platform}/></div>
+    <div className="v18-evidence-info"><span>{platformLabel(item.platform)} · {item.published_at?String(item.published_at).slice(0,10):'Date unavailable'}</span>
+     <p>{item.text_content||'No source text available'}</p>
+     {/^https:\/\//i.test(item.canonical_url||'')?<a href={item.canonical_url} target="_blank" rel="noopener noreferrer">Open original source ↗</a>:<span className="v18-subtle">Source URL unavailable</span>}
+    </div></article>)}
+   {!evidence.length&&<p className="v18-empty">No saved posts available for this selection.</p>}
+  </div>
+ </section>}
  <section className="rounded-lg border p-4 space-y-3" aria-label="Project word cloud">
  <div className="flex items-center justify-between gap-3"><h5 className="font-semibold">Word cloud</h5><span className="text-xs text-slate-500" title="Larger words occur more often in captured evidence. Common Indonesian, Malay and English filler words are removed.">Term frequency · stored posts</span></div>
  {dashboard.word_cloud?.length?<div className="min-h-64 flex flex-wrap items-center content-center justify-center gap-x-4 gap-y-3 px-3 py-5" aria-label="Word cloud terms">{dashboard.word_cloud.map((term,index)=>{const max=Math.max(...dashboard.word_cloud.map(x=>x.count),1);const ratio=term.count/max;return <span key={term.word} title={term.word+': '+term.count+' occurrences'} className="font-medium leading-tight" style={{fontSize:(12+ratio*27)+'px',color:term.secondary?'#b7791f':['#0c5963','#237e86','#326b88','#426c78'][index%4],fontWeight:term.secondary?700:500}}>{term.word}</span>})}</div>:<p className="min-h-56 flex items-center justify-center text-sm text-slate-500">No configured project keywords appear in the selected evidence.</p>}

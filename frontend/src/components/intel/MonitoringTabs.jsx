@@ -6,7 +6,7 @@ const workspaces=[
  ['watchlist','Watchlist','/watchlist',UsersRound,'Monitor candidates & public figures','Candidate listening and registered account tracking'],
 ];
 export default function MonitoringTabs({active}){
- return <nav aria-label="Social Listening workspaces" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+ return <nav aria-label="Social Listening workspaces" data-officer-v18-workspaces className="grid grid-cols-1 gap-3 sm:grid-cols-2">
   {workspaces.map(([key,label,url,Icon,purpose,detail])=>{
    const selected=active===key;
    return <Link key={key} to={url} aria-label={label} aria-current={selected?'page':undefined}

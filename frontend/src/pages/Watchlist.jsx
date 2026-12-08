@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { registry, useRegistry } from '@/components/intel/useIntel';
 import MonitoringTabs from '@/components/intel/MonitoringTabs';
+import '@/components/intel/officer-v18.css';
 import MonitoringGuide from '@/components/intel/MonitoringGuide';
 import {useLanguage} from '@/lib/LanguageContext';
 import WatchlistReviewPanel from '@/components/intel/WatchlistReviewPanel';
@@ -38,11 +39,12 @@ function AliasEditor({value,onChange,canonical,disabled=false}){
 const displayPlatform=value=>({twitter:'X','twitter-ai-search':'X',x:'X',instagram:'Instagram',facebook:'Facebook',youtube:'YouTube',tiktok:'TikTok',threads:'Threads',reddit:'Reddit'})[String(value||'').toLowerCase()]||value;
 export default function Watchlist(){
  const [params,setParams]=useSearchParams(),id=params.get('person');
- function openPerson(value){const next=new URLSearchParams(params);if(value)next.set('person',String(value));else next.delete('person');setParams(next);}
+ function openPerson(value,section=null){const next=new URLSearchParams(params);if(value)next.set('person',String(value));else next.delete('person');if(value&&section)next.set('view',section);else next.delete('view');setParams(next);}
  const context=useOutletContext()||{},canManage=context.access?.permissions?.manage_watchlist===true,canAssess=context.access?.permissions?.review_ai_suggestions===true;
  const tools=useDev1Tools();
  const {items,accounts,loading,error,refresh}=useRegistry();
  const [query,setQuery]=useState(''),[creating,setCreating]=useState(false),[name,setName]=useState(''),[aliases,setAliases]=useState([]);
+ const [directoryView,setDirectoryView]=useState('grid'),[directoryProvince,setDirectoryProvince]=useState('ALL');
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[failure,setFailure]=useState('');
  const people=items.filter(x=>x.type==='Candidate'),person=people.find(x=>String(x.id)===id);
  async function create(e){
@@ -50,28 +52,60 @@ export default function Watchlist(){
   try{const r=await registry('createIndependentWatchlist',{name:name.trim(),candidate_aliases:aliases});await refresh();setCreating(false);setName('');setAliases([]);openPerson(r.item.id);}
   catch(e){setFailure(errorText(e))}finally{setBusy(false)}
  }
- return <main className="mx-auto max-w-[1460px] text-[#1a2d46] space-y-5">
+ return <main className="v18-app v18-watchlist mx-auto max-w-[1460px] text-[#1a2d46] space-y-5">
   <header><p className="text-[11px] font-extrabold uppercase tracking-wider text-[#6d8994]">Monitoring &amp; Collection</p><h1 className="text-[27px] font-bold text-[#152c47]">Social Listening</h1><p className="text-sm text-[#60768c]">Choose a workspace to monitor topics or individual candidates.</p></header>
   <MonitoringTabs active="watchlist"/>
   {tools.enabled&&<Dev1ToolsToggle tools={tools}/>}
-  {!id&&!creating&&<MonitoringGuide canManage={canManage} onAddPerson={()=>setCreating(true)}/>}
+  {!id&&!creating&&<details className="v18-help"><summary>New to Watchlist? View setup guidance</summary><MonitoringGuide canManage={canManage} onAddPerson={()=>setCreating(true)}/></details>}
   {loading&&!items.length?<p role="status">Loading tracked individuals…</p>:error?<p role="alert" className="text-red-700">{error}</p>:id&&!person?<p role="alert">Profile unavailable. <Link to="/watchlist" className="underline">Return to Watchlist</Link></p>:person?
-    <Profile key={id} person={person} accounts={accounts.filter(a=>String(a.watchlist_id)===id)} canManage={canManage} canAssess={canAssess} developerTools={tools.enabled} refresh={refresh} back={()=>openPerson(null)}/>:
+    <Profile key={id} initialSection={params.get('view')} person={person} accounts={accounts.filter(a=>String(a.watchlist_id)===id)} canManage={canManage} canAssess={canAssess} developerTools={tools.enabled} refresh={refresh} back={()=>openPerson(null)}/>:
     <>
      <div className="flex flex-wrap justify-between items-center gap-3"><div><h2 className="text-xl font-semibold">Tracked individuals</h2><p className="text-sm text-[#60768c]">Manage candidate listening and registered public accounts in one place. No project prerequisite.</p></div>{canManage&&<button type="button" className="intel-button" onClick={()=>setCreating(v=>!v)}>+ Add to Watchlist</button>}</div>
      {creating&&<form className="intel-card p-4 space-y-3" onSubmit={create}><h3 className="font-semibold">1. Who would you like to monitor?</h3><p className="text-xs text-slate-600">Use the full name to avoid confusing different people. You can add profiles and view saved public mentions after saving.</p><label className="block text-sm">Full name<input className="intel-input mt-1 w-full" required maxLength={255} value={name} onChange={e=>setName(e.target.value)}/></label><AliasEditor value={aliases} onChange={setAliases} canonical={name} disabled={busy}/><p className="text-xs text-slate-500">Only enter names that refer to the same person. The profile uses your authorized geographic scope.</p><h3 className="font-semibold">2. Choose what to monitor after saving</h3><div className="grid gap-2 sm:grid-cols-2"><div className="rounded border p-3"><strong className="text-sm">Posts from their accounts</strong><p className="text-xs text-slate-600">Register public profile URLs, then collect their posts even when their name is not mentioned.</p></div><div className="rounded border p-3"><strong className="text-sm">Posts about them</strong><p className="text-xs text-slate-600">Find saved mentions and set up dedicated candidate listening using approved names. Matches need verification.</p></div></div><p className="text-xs text-slate-500">Viewing related posts never requests a new provider search.</p><div className="flex gap-2"><button className="intel-button" disabled={busy||!name.trim()}>{busy?'Saving…':'Save and open profile'}</button><button type="button" className="intel-ghost" disabled={busy} onClick={()=>setCreating(false)}>Cancel</button></div></form>}
      {failure&&<p role="alert" className="text-red-700">{failure}</p>}
-     <div className="grid grid-cols-2 gap-3">{[[people.filter(p=>p.status==='Active').length,'Active profiles'],[accounts.filter(a=>people.some(p=>String(p.id)===String(a.watchlist_id))).length,'Registered channels']].map(([v,l])=><div key={l} className="intel-card p-4"><strong className="text-2xl">{v}</strong><p className="text-xs text-slate-500">{l}</p></div>)}</div>
-     <input className="intel-input w-full" aria-label="Search individuals" placeholder="Search individuals" value={query} onChange={e=>setQuery(e.target.value)}/>
-     <section className="space-y-3">{people.filter(p=>String(p.name).toLowerCase().includes(query.toLowerCase())).map(p=><article key={p.id} className="intel-card p-4 flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">{p.name}</h3><p className="text-xs text-slate-500">{p.status} · {accounts.filter(a=>String(a.watchlist_id)===String(p.id)).length} public channels · {[p.regency_city,p.province].filter(Boolean).join(', ')||'National'}</p></div><button type="button" className="intel-ghost" onClick={()=>openPerson(p.id)}>View profile →</button></article>)}</section>
-     {!people.length&&<p className="text-sm text-slate-500">{canManage?'No tracked individuals yet. Add a person to begin monitoring their public profiles and related posts.':'No accessible tracked individuals. Ask an authorized officer to register a profile.'}</p>}
+     <div className="v18-watch-intro"><div><h2>Candidate watchlist</h2><p>Find monitored candidates and browse their saved public posts.</p></div>
+      <div className="v18-watch-intro-facts"><span><strong>{people.length}</strong> profiles</span><span><strong>{accounts.filter(a=>people.some(p=>String(p.id)===String(a.watchlist_id))).length}</strong> public accounts</span></div>
+     </div>
+     <div className="v18-entry-head"><div><h2>Monitored candidates</h2><p>{people.length} registered profiles</p></div></div>
+     <div className="v18-entry-toolbar">
+      <label className="v18-search-label"><span aria-hidden="true">⌕</span><input aria-label="Search individuals" placeholder="Find a candidate or alias" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+      <select aria-label="Filter watchlist by province" value={directoryProvince} onChange={e=>setDirectoryProvince(e.target.value)}>
+       <option value="ALL">All provinces</option>
+       {[...new Set(people.map(p=>p.province).filter(Boolean))].sort().map(x=><option key={x} value={x}>{x}</option>)}
+      </select>
+      <div className="v18-view-toggle" role="group" aria-label="Candidate display mode">
+       <button type="button" aria-pressed={directoryView==='grid'} onClick={()=>setDirectoryView('grid')}>Grid</button>
+       <button type="button" aria-pressed={directoryView==='list'} onClick={()=>setDirectoryView('list')}>List</button>
+      </div>
+     </div>
+     <section className={'v18-people-shelf '+(directoryView==='list'?'v18-people-list':'')} aria-label="Candidate watchlist directory">
+      {people.filter(p=>(directoryProvince==='ALL'||p.province===directoryProvince)&&[p.name,...(p.candidate_aliases||[])].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(p=>{
+       const linked=accounts.filter(a=>String(a.watchlist_id)===String(p.id));
+       const portrait=safeUrl(p.portrait_url||p.photo_url||p.image_url);
+       return <article className="v18-person-card" key={p.id}>
+        <div className="v18-portrait">
+         {portrait?<img src={portrait} alt={'Portrait recorded for '+p.name} loading="lazy" referrerPolicy="no-referrer"/>:<div className="v18-portrait-placeholder" aria-label="Portrait not available"><span aria-hidden="true">{(p.name||'C').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span><small>Portrait not available</small></div>}
+         <span className={'v18-status '+(p.status==='Active'?'v18-status-ready':'v18-status-muted')}>{p.status||'Unspecified'}</span>
+        </div>
+        <div className="v18-person-content"><h3>{p.name}</h3><p>{[p.regency_city,p.province].filter(Boolean).join(', ')||'Nationwide'}</p>
+         <div className="v18-alias-chips">{(p.candidate_aliases||[]).slice(0,5).map((a,i)=><span key={a+i}>{a}</span>)}{(p.candidate_aliases||[]).length>5&&<span>+{p.candidate_aliases.length-5} more</span>}</div>
+         <div className="v18-person-channels"><strong>{linked.length}</strong> registered public {linked.length===1?'account':'accounts'}{linked.length>0&&<span> · {[...new Set(linked.map(a=>displayPlatform(a.platform)))].join(' · ')}</span>}</div>
+        </div>
+        <div className="v18-feed-links"><button type="button" onClick={()=>openPerson(p.id,'own')}><strong>↗</strong><span>Posts from their accounts</span></button>
+         <button type="button" onClick={()=>openPerson(p.id,'related')}><strong>↗</strong><span>Posts about them</span></button></div>
+        <div className="v18-person-footer"><button type="button" onClick={()=>openPerson(p.id)}>View profile <span aria-hidden="true">→</span></button></div>
+       </article>
+      })}
+     </section>
+     {!people.length&&<p className="v18-empty">{canManage?'No tracked individuals yet. Add a candidate to begin monitoring.':'No accessible tracked individuals.'}</p>}
+     {people.length>0&&!people.some(p=>(directoryProvince==='ALL'||p.province===directoryProvince)&&[p.name,...(p.candidate_aliases||[])].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase()))&&<p className="v18-empty">No candidates match the selected name, alias or province.</p>}
     </>}
  </main>
 }
 
-function Profile({person,accounts,canManage,canAssess,developerTools,refresh,back}){
+function Profile({person,accounts,canManage,canAssess,developerTools,refresh,back,initialSection}){
  const {language}=useLanguage();
- const id=String(person.id),[tab,setTab]=useState('Overview'),[page,setPage]=useState(1),[tick,setTick]=useState(0);
+ const id=String(person.id),[tab,setTab]=useState(initialSection==='own'?'Own Posts':initialSection==='related'?'Related Posts':'Overview'),[page,setPage]=useState(1),[tick,setTick]=useState(0);
  const [feed,setFeed]=useState(null),[summary,setSummary]=useState(null),[sync,setSync]=useState(null),[busy,setBusy]=useState(false),[feedBusy,setFeedBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [pendingAccount,setPendingAccount]=useState(null),[accountNotice,setAccountNotice]=useState(null),[manualAssessmentOpen,setManualAssessmentOpen]=useState(false);
  const [centralFilter,setCentralFilter]=useState('ALL');
@@ -163,9 +197,16 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
  const tabLabels={'Overview':'Overview','Own Posts':'Posts from their accounts','Related Posts':'Posts about them','Channels':'Social Media Profiles','Monitoring Settings':'Monitoring Settings'};
  const tabHelp={'Overview':'Choose the next action for this individual.','Own Posts':'Saved posts matched to registered public profiles.','Related Posts':'Collect new public mentions through Candidate Listening or browse saved evidence for free.','Channels':'Register public profile URLs and collect posts from them.','Monitoring Settings':'Manage names, priority and active or inactive status.'};
  function openTab(t){setManualAssessmentOpen(false);setCentralFilter('ALL');setTab(t);setPage(1)}
- return <section className="space-y-4">
+ return <section className="v18-profile-detail space-y-4">
   <button type="button" onClick={back} className="text-sm font-semibold text-[#a52a2f]">← All tracked individuals</button>
-  <div className="intel-card p-5"><h2 className="text-2xl font-bold">{person.name}</h2><p className="text-sm text-slate-500">{person.status} · {[person.regency_city,person.province].filter(Boolean).join(', ')||'National'} · {person.priority} priority</p><p className="mt-2 text-sm">{person.description||'Public profile monitoring; identity and allegations require verification.'}</p></div>
+  <div className="v18-profile-dossier">
+   <div className="v18-profile-photo">{safeUrl(person.portrait_url||person.photo_url||person.image_url)?<img src={safeUrl(person.portrait_url||person.photo_url||person.image_url)} alt={'Portrait recorded for '+person.name}/>:<div className="v18-portrait-placeholder"><span aria-hidden="true">{(person.name||'C').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span><small>Portrait not available</small></div>}</div>
+   <div className="v18-profile-copy"><span className="v18-detail-kicker">CANDIDATE PROFILE</span><h2>{person.name}</h2>
+    <p>{person.status} · {[person.regency_city,person.province].filter(Boolean).join(', ')||'National'} · {person.priority} priority</p>
+    {(person.candidate_aliases||[]).length>0&&<div className="v18-alias-chips">{person.candidate_aliases.map((a,i)=><span key={a+i}>{a}</span>)}</div>}
+    <p>{person.description||'Public profile monitoring; identity and allegations require verification.'}</p>
+    <div className="v18-person-channels">{accounts.length} registered public {accounts.length===1?'account':'accounts'}</div>
+   </div></div>
   <nav aria-label="Individual profile sections" className="flex flex-wrap gap-2">{['Overview','Own Posts','Related Posts','Channels','Monitoring Settings'].map(t=><button type="button" key={t} aria-pressed={tab===t} className={tab===t?'intel-button':'intel-ghost'} onClick={()=>openTab(t)}>{tabLabels[t]}</button>)}</nav><p className="text-sm text-slate-600">{tabHelp[tab]}</p>
   {error&&<p role="alert" className="text-red-700">{error}</p>}{notice&&<p role="status" className="text-teal-800">{notice}</p>}
   <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">{[[summary?.own_posts??'—','Posts from their accounts'],[summary?.related_posts??'—','Posts about them'],[accounts.length,'Public profiles']].map(([v,l])=><div key={l} className="intel-card p-3"><strong className="text-xl">{v}</strong><p className="text-xs text-slate-500">{l}</p></div>)}</div>

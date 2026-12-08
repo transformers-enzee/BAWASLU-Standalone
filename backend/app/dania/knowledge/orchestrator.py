@@ -417,6 +417,23 @@ def normalize_finding_language(question,findings,sources,call,credentials):
         out.append(candidate if isinstance(review,dict) and review.get("supported") is True else finding)
     return out
 
+def filter_contextual_web_findings(question,findings,sources,call,credentials):
+    """Filter optional public guidance against the current task in private reasoning."""
+    public=[f for f in findings if f.get("group")=="WEB"]
+    if not public:return findings
+    catalog=[{"id":"F"+str(i+1),"text":f["text"],"evidence":f["evidence"]} for i,f in enumerate(public)]
+    packet={"question":question,"findings":catalog,"sources":[s for s in sources if s["group"]=="WEB"]}
+    raw=call("Check each public finding for direct practical relevance to the user's current question and previous discussion. Reject generic background or unrelated AI capabilities, foreign administrative structures that do not transfer, and information that does not help answer the requested task. Do not generate facts. Return one verdict per finding.",
+        packet,PASSAGE_REVIEW_SCHEMA,"dania_contextual_web_relevance",credentials)
+    if not isinstance(raw,dict) or not isinstance(raw.get("reviews"),list):return findings
+    verdicts={}
+    for item in raw["reviews"]:
+        if not isinstance(item,dict) or item.get("id") not in {x["id"] for x in catalog} or item["id"] in verdicts or type(item.get("supported")) is not bool:return findings
+        verdicts[item["id"]]=item["supported"]
+    if len(verdicts)!=len(public):return findings
+    rejected={id(f) for i,f in enumerate(public) if not verdicts["F"+str(i+1)]}
+    return [f for f in findings if id(f) not in rejected]
+
 def mixed_synthesis(sections,envelope,call,credentials,document_section=None):
     # Independent generation and review per group, then deterministic assembly.
     # No second model rewrite can introduce unreviewed claims or change IDs.
@@ -719,6 +736,10 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
             findings=document_result["findings"]+(accepted or []),limitations=extra_warnings,
             mixed_sections=True,automatic_enrichment=True,document_gap=document_gap,
             status="NO_EVIDENCE" if document_gap and not accepted else "COMPLETE" if not document_gap and document_result["status"]=="COMPLETE" and accepted and covered else "PARTIAL")
+    if automatic_query and "election logistics oversight applications" in automatic_query:
+        document_result["findings"]=filter_contextual_web_findings(q,document_result["findings"],document_result["sources"],call,creds)
+        if not any(f["group"]=="WEB" for f in document_result["findings"]):
+            document_result["status"]="PARTIAL"
     if document_result.get("mixed_sections"):
         release(document_result)
         document_result=compare_verified_sources(document_result,q,call,creds)

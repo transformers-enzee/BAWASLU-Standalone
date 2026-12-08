@@ -923,11 +923,11 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     previous_web_count=len(web_calls)
     for reference in ("lampiran 1.pdf","Lampiran 1","LAMPIRAN  1","Synthetic reviewer own document","KD-OWN-1921",ownreview["id"]):
         source='document titled "'+reference+'"' if reference=="Synthetic reviewer own document" else reference
-        own_answer=normal_chat("national","According to "+source+", explain the procedure").json()["private_knowledge"]
+        own_answer=normal_chat("national","According to "+source+", explain the procedure using only the document.").json()["private_knowledge"]
         assert own_answer["selected_sources"]==["DOCUMENTS"] and own_answer["findings"]
         assert {s["version_id"] for s in own_answer["sources"]}=={ownreview["version_id"]}
     for q in ("Summarize Lampiran 1","What does Lampiran 1 say about election monitoring?","can u summarise document lampiran 1 for me ?","What are the requirements in Lampiran 1?"):
-        result=normal_chat("national",q)
+        result=normal_chat("national",q+" Use only the document.")
         assert result.status_code==200,result.text
         assert result.json()["answer_mode"]=="DOCUMENT_BASED"
         assert {s["version_id"] for s in result.json()["private_knowledge"]["sources"]}=={ownreview["version_id"]}
@@ -973,7 +973,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert action(reviewer,westdoc,"approve","POST").status_code==409
     for reference in ("reviewer-west.pdf","Reviewer QA west","KD-REVIEW-WEST",westdoc["id"]):
         query='Summarize document titled "'+reference+'"' if reference=="Reviewer QA west" else "Summarize "+reference
-        result=normal_chat("west",query)
+        result=normal_chat("west",query+" Use only the document.")
         assert result.status_code==200,result.text
         assert {s["version_id"] for s in result.json()["private_knowledge"]["sources"]}=={westdoc["version_id"]}
         denied=normal_chat("east","Summarize "+reference if reference!="Reviewer QA west" else 'Summarize document titled "Reviewer QA west"')

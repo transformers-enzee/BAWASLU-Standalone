@@ -1,6 +1,7 @@
 """Authorized, read-only reference-document review. No evidence or identity data.
 Only bundled draft reference content; no approval, publication or AI execution.
 """
+import json
 from functools import lru_cache
 from .assessment_registry_cache_20261207 import DraftRegistryCache,read_bundled_review
 from .assessment_registry_manifest_20261207 import build_manifest
@@ -14,8 +15,34 @@ from .assessment_reference_metadata_audit_20261207 import metadata_audit
 def _cache():
     return DraftRegistryCache()
 
+@lru_cache(maxsize=1)
+def _bundled_context():
+    """Cache only immutable image-bundled draft metadata, never user responses.
+
+    Deploy a new image to change bundled references. Return serialized data so
+    each authorized request receives a fresh object graph. No DB or network.
+    """
+    cache=_cache()
+    snapshot=read_bundled_review(cache)
+    manifest=build_manifest(cache)
+    addendum=load_addendum()
+    versioned=review_manifest(cache)
+    if (manifest["base_snapshot_digest"]!=digest_text(canonical_json(snapshot))
+            or versioned["base_manifest_digest"]!=digest_text(canonical_json(manifest))
+            or versioned["addendum_digest"]!=digest_text(canonical_json(addendum))):
+        raise ValueError("Bundled reference identity mismatch")
+    if any(x.get("active") is not False for x in (snapshot,manifest,addendum,versioned)):
+        raise ValueError("Only inactive bundled references may be cached")
+    return canonical_json({"snapshot":snapshot,"manifest":manifest,
+                           "addendum":addendum,"versioned":versioned})
+
+
 def reference_review(profile,data):
-    if profile.get("status")!="Active" or profile.get("permissions",{}).get("view_intelligence") is not True or profile.get("permissions",{}).get("administration") is not True:
+    permissions=profile.get("permissions") if isinstance(profile,dict) else None
+    if (not isinstance(profile,dict) or profile.get("status")!="Active"
+            or not isinstance(permissions,dict)
+            or permissions.get("view_intelligence") is not True
+            or permissions.get("administration") is not True):
         raise PermissionError("Reference review requires active administration access")
     if not isinstance(data,dict) or not set(data)<= {"section","violation_id","province_code"}:
         raise ValueError("Invalid reference review request")
@@ -28,10 +55,10 @@ def reference_review(profile,data):
     province_code=data.get("province_code")
     if province_code is not None and (section!="R02" or not isinstance(province_code,str)):
         raise ValueError("Invalid province selection")
-    cache=_cache()
-    snapshot=read_bundled_review(cache);catalog=snapshot["catalog"];regs=catalog["registries"]
-    manifest=build_manifest(cache);addendum=load_addendum()
-    versioned=review_manifest(cache)
+    context=json.loads(_bundled_context())
+    snapshot=context["snapshot"];catalog=snapshot["catalog"];regs=catalog["registries"]
+    manifest=context["manifest"];addendum=context["addendum"]
+    versioned=context["versioned"]
     version,digest=versioned["version"],digest_text(canonical_json(versioned))
     legal=list(manifest["legal_document_leads"])+[
         {**r,"status":"SOURCE_METADATA_CHECKED_APPLICABILITY_PENDING"} for r in addendum["legal_documents"]]

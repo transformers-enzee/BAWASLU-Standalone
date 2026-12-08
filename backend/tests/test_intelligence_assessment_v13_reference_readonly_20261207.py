@@ -1,4 +1,6 @@
 import unittest
+from unittest.mock import patch
+from app import assessment_reference_readonly_20261207 as review_module
 from app.assessment_reference_readonly_20261207 import reference_review
 ADMIN={"status":"Active","permissions":{"view_intelligence":True,"administration":True}}
 
@@ -30,3 +32,49 @@ class ReferenceReadonlyTests(unittest.TestCase):
         self.assertNotIn("records",reference_review(ADMIN,{"section":"R01"}))
         for d in ({"section":"bad"},{"section":"R03","violation_id":"V00"},{"section":"R01","violation_id":"V08"},{"publish":True}):
             with self.assertRaises(ValueError):reference_review(ADMIN,d)
+
+    def test_bundled_context_reused_without_sharing_mutable_responses(self):
+        review_module._bundled_context.cache_clear()
+        self.addCleanup(review_module._bundled_context.cache_clear)
+        with patch.object(review_module,"load_addendum",wraps=review_module.load_addendum) as loader:
+            first=reference_review(ADMIN,{"section":"R04"})
+            first["records"][0]["name_en"]="changed"
+            first["metadata_audit"]["documents"].clear()
+            second=reference_review(ADMIN,{"section":"R04"})
+            overview=reference_review(ADMIN,{})
+            self.assertEqual(loader.call_count,1)
+            self.assertNotEqual(second["records"][0]["name_en"],"changed")
+            self.assertEqual(len(second["metadata_audit"]["documents"]),8)
+            self.assertEqual(second["digest"],overview["digest"])
+            self.assertFalse(second["production_reference_allowed"])
+
+    def test_access_checked_even_after_cache_is_warm(self):
+        reference_review(ADMIN,{})
+        for profile in (None,[],{"status":"Active","permissions":None},
+                        {"status":"Active","permissions":[]},
+                        {"status":"Active","permissions":{"view_intelligence":1,"administration":True}}):
+            with self.subTest(profile=profile),self.assertRaises(PermissionError):
+                reference_review(profile,{"section":"R04"})
+
+    def test_denied_request_does_not_load_context(self):
+        with patch.object(review_module,"_bundled_context") as load:
+            with self.assertRaises(PermissionError):
+                reference_review({},{"section":"R04"})
+            load.assert_not_called()
+            with self.assertRaises(ValueError):
+                reference_review(ADMIN,{"section":"unknown"})
+            load.assert_not_called()
+
+    def test_mismatched_manifest_not_cached(self):
+        review_module._bundled_context.cache_clear()
+        self.addCleanup(review_module._bundled_context.cache_clear)
+        original=review_module.review_manifest
+        def wrong_manifest(cache):
+            result=original(cache)
+            result["addendum_digest"]="0"*64
+            return result
+        with patch.object(review_module,"review_manifest",side_effect=wrong_manifest):
+            with self.assertRaises(ValueError):
+                reference_review(ADMIN,{})
+            self.assertEqual(review_module._bundled_context.cache_info().currsize,0)
+        self.assertEqual(reference_review(ADMIN,{})["counts"]["legal_documents"],8)

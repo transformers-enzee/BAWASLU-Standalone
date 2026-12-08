@@ -12,6 +12,7 @@ test('Dev1: independent workspaces and direct or guided Boolean search',async({p
  await expect(editor.getByRole('button',{name:'Simple Search (Keywords)'})).toBeVisible();
  await expect(editor.getByRole('group',{name:'Monitoring platforms'})).toHaveCount(0);
  await expect(editor.getByTestId('project-wizard-objective')).toBeVisible();
+ await editor.getByLabel('Project name *').fill('Browser Boolean QA project');
  await editor.getByRole('button',{name:'Advanced Search (Boolean)'}).click();
  await editor.getByRole('button',{name:'Continue →'}).click();
  await expect(editor.getByTestId('automatic-platform-coverage')).toBeVisible();

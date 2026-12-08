@@ -3,6 +3,7 @@ import {base44} from '@/api/base44Client';
 import {registry} from './useIntel';
 import PublicNoticeEvaluation from './PublicNoticeEvaluation';
 import SyntheticPairEvaluation from './SyntheticPairEvaluation';
+import InstitutionalPublicServiceReference from './InstitutionalPublicServiceReference';
 const button='intel-ghost text-xs';
 export default function ProjectDocumentAssessment({campaignId,isEnglish}){
  const [open,setOpen]=useState(false),[mode,setMode]=useState('actual'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[data,setData]=useState(null),[catalog,setCatalog]=useState(null),[selected,setSelected]=useState('');
@@ -46,6 +47,7 @@ export default function ProjectDocumentAssessment({campaignId,isEnglish}){
     {catalog&&catalog.status!=='APPROVAL_CONFIGURATION_INVALID'&&!catalog.documents.length&&<><p>{t('No approved documents in this project. No AI request made.','Tidak ada dokumen yang disetujui dalam proyek ini. Tidak ada permintaan AI.')}</p><div className="rounded border p-2 text-xs space-y-1" data-testid="approved-notice-review-next-steps"><strong>{t('Before the first document evaluation','Sebelum evaluasi dokumen pertama')}</strong><p>{t('Independent review and exact source approval are required before evaluating a captured notice. Establish reference answers for a verbatim excerpt without personal data, then refresh.','Tinjauan independen dan persetujuan sumber yang tepat diperlukan sebelum evaluasi. Tetapkan jawaban referensi untuk kutipan persis tanpa data pribadi, lalu muat ulang.')}</p><p>{t('No general post scanning, automatic approval or execution.','Tanpa pemindaian unggahan umum, persetujuan atau eksekusi otomatis.')}</p> </div></>}
     {catalog?.documents.length>0&&<label className="block text-sm">{t('Choose one approved document','Pilih satu dokumen disetujui')}<select className="intel-input block w-full" value={selected} onChange={e=>setSelected(e.target.value)}><option value="">{t('Choose…','Pilih…')}</option>{catalog.documents.map(d=><option key={d.id} value={d.id}>#{d.id} · {d.official_document_url}</option>)}</select></label>}
     {post&&<PublicNoticeEvaluation key={post.id} post={post} campaignId={campaignId} isEnglish={isEnglish}/>}
+    <InstitutionalPublicServiceReference isEnglish={isEnglish}/>
    </div>}
    {busy&&<p role="status">{t('Checking…','Memeriksa…')}</p>}{error&&<p role="alert">{error}</p>}
    {data?.result&&<div className="rounded bg-slate-50 p-3 text-sm"><strong>{data.result.summary.correct}/{data.result.summary.count} {t('prepared answers correct','jawaban disiapkan benar')}</strong><p>{t('Actual provider requests: 0. Not measured model accuracy.','Permintaan penyedia aktual: 0. Bukan akurasi model terukur.')}</p></div>}

@@ -3,6 +3,7 @@ import {base44} from '@/api/base44Client';
 import {registry} from './useIntel';
 import PublicNoticeEvaluation from './PublicNoticeEvaluation';
 import SyntheticPairEvaluation from './SyntheticPairEvaluation';
+import MockIssueRegression from './MockIssueRegression';
 import InstitutionalPublicServiceReference from './InstitutionalPublicServiceReference';
 const button='intel-ghost text-xs';
 export default function ProjectDocumentAssessment({campaignId,isEnglish}){
@@ -39,6 +40,7 @@ export default function ProjectDocumentAssessment({campaignId,isEnglish}){
    </div>}
    {mode==='quick'&&<div className="space-y-2"><p className="text-sm">{t('Six fictional reference examples. Tests the scoring pipeline without paid requests.','Enam contoh referensi fiktif. Menguji alur penilaian tanpa permintaan berbayar.')}</p><button type="button" className="intel-button text-xs" disabled={busy} onClick={()=>runDemo('reference')}>{t('Run Quick QA','Jalankan QA cepat')}</button></div>}
    {mode==='regression'&&<div className="space-y-2"><p className="text-sm">{t('Compare prepared correct and incorrect answers. Not actual model accuracy.','Bandingkan jawaban benar dan salah yang disiapkan. Bukan akurasi model aktual.')}</p><button type="button" className="intel-button text-xs" disabled={busy} onClick={()=>runDemo('compare_prepared')}>{t('Run Regression QA','Jalankan QA regresi')}</button></div>}
+   {mode==='regression'&&<MockIssueRegression isEnglish={isEnglish}/>}
    {mode==='pair'&&<SyntheticPairEvaluation isEnglish={isEnglish}/>}
    {mode==='actual'&&<div className="space-y-2"><p className="text-sm">{t('Evaluate independently reviewed institutional notices already captured in this project.','Evaluasi pengumuman kelembagaan yang ditinjau independen dan telah tersimpan dalam proyek ini.')}</p>
     <button type="button" className={button} disabled={busy} onClick={load}>{t('Refresh approved documents','Muat ulang dokumen disetujui')}</button>

@@ -18,7 +18,7 @@
 [data-officer-v18-workspaces]>a[aria-current=page]{border-color:#a52a2f!important;background:#faf1f1!important;box-shadow:inset 0 -3px 0 #801d25}
 [data-officer-v18-workspaces]>a span>strong{font-size:19px!important;color:var(--v18-ink)}
 [data-officer-v18-workspaces]>a[aria-current=page] span>strong{color:var(--v18-red)}
-[data-officer-v18-workspaces] a span span.text-sm{display:none}
+[data-officer-v18-workspaces] a span span.text-sm{display:block;color:#56626a;font-size:13px;line-height:1.4}
 .v18-directory,.v18-watchlist{font-family:'Segoe UI',Arial,sans-serif}
 .v18-intro{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(230px,1fr);min-height:160px;background:#fff;border:1px solid var(--v18-line);border-radius:11px;overflow:hidden;margin-top:8px}
 .v18-intro-copy{padding:24px 30px;display:flex;flex-direction:column;justify-content:center;gap:10px}

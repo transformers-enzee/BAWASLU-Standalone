@@ -47,3 +47,6 @@ assert.match(style,/\.v18-analytics>section\.v18-overview-banner/,'Hero must ove
 assert.match(watch,/directoryTotals\[String\(p.id\)\]/,'Candidate directory must show saved own-post and related-post totals');
 assert.match(watch,/page_size:1,relation:'ALL'/,'Candidate counts come from existing read-only feed');
 assert.match(watch,/WatchlistPlatformBadge/,'Watchlist must render real registered-platform logo badges');
+
+assert.match(watch,/WatchlistOverview/,'Candidate overview must render the full V18 dashboard');
+assert.match(watch,/pageSize=tab==='Overview'\?50:20/,'Overview must use the existing bounded saved-evidence page');

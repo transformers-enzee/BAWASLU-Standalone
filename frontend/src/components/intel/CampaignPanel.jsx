@@ -760,8 +760,8 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
       <div className="v18-search-choice" data-testid="project-creation-search-modes">
        <h4>Search method</h4>
        <div className="grid gap-3 sm:grid-cols-2" role="group" aria-label="Project search type">
-        <button type="button" aria-pressed={form.search_mode==='KEYWORDS'} disabled={!!editing?.candidate_project} onClick={()=>{set('search_mode','KEYWORDS');setWizardStep(1)}} className={'v18-choice '+(form.search_mode==='KEYWORDS'?'is-active':'')}><strong>Simple Search (Keywords)</strong><span>Use keywords and exclusions to find matching posts.</span></button>
-        <button type="button" aria-pressed={form.search_mode==='BOOLEAN'} disabled={!!editing?.candidate_project} onClick={()=>{set('search_mode','BOOLEAN');setWizardStep(1)}} className={'v18-choice '+(form.search_mode==='BOOLEAN'?'is-active':'')}><strong>Advanced Search (Boolean)</strong><span>Combine search terms with AND, OR and NOT.</span></button>
+        <button type="button" aria-pressed={form.search_mode==='KEYWORDS'} aria-label="Simple Search (Keywords)" disabled={!!editing?.candidate_project} onClick={()=>{set('search_mode','KEYWORDS');setWizardStep(1)}} className={'v18-choice '+(form.search_mode==='KEYWORDS'?'is-active':'')}><strong>Simple Search (Keywords)</strong><span>Use keywords and exclusions to find matching posts.</span></button>
+        <button type="button" aria-pressed={form.search_mode==='BOOLEAN'} aria-label="Advanced Search (Boolean)" disabled={!!editing?.candidate_project} onClick={()=>{set('search_mode','BOOLEAN');setWizardStep(1)}} className={'v18-choice '+(form.search_mode==='BOOLEAN'?'is-active':'')}><strong>Advanced Search (Boolean)</strong><span>Combine search terms with AND, OR and NOT.</span></button>
        </div>
       </div>
       <p className="v18-subtle">Existing Project permissions, historical evidence and saved collection settings are retained when editing.</p>

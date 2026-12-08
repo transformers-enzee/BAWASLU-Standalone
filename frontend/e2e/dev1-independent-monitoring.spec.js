@@ -11,8 +11,9 @@ test('Dev1: independent workspaces and direct or guided Boolean search',async({p
  const editor=page.getByRole('form',{name:'Project editor'});
  await expect(editor.getByRole('button',{name:'Simple Search (Keywords)'})).toBeVisible();
  await expect(editor.getByRole('group',{name:'Monitoring platforms'})).toHaveCount(0);
- await expect(editor.getByTestId('automatic-platform-coverage')).toBeVisible();
+ await expect(editor.getByTestId('project-wizard-objective')).toBeVisible();
  await editor.getByRole('button',{name:'Advanced Search (Boolean)'}).click();
+ await expect(editor.getByTestId('automatic-platform-coverage')).toBeVisible();
  const expression=editor.getByTestId('project-boolean-expression');
  await expression.fill('"pemilu" AND "Bandung"');
  await expect(expression).toHaveValue('"pemilu" AND "Bandung"');
@@ -364,6 +365,10 @@ test('Dev1: actual local candidate listening lifecycle through browser and backe
  await page.getByLabel('Full name',{exact:true}).fill(name);
  await page.getByLabel('Other names or nicknames').fill('Disposable Original Alias');
  await page.getByRole('button',{name:'Add nickname',exact:true}).click();
+ await page.getByRole('button',{name:'Continue →'}).click();
+ await expect(page.getByTestId('candidate-wizard-sources')).toBeVisible();
+ await page.getByRole('button',{name:'Continue →'}).click();
+ await expect(page.getByTestId('candidate-wizard-review')).toBeVisible();
  await page.getByRole('button',{name:'Save and open profile',exact:true}).click();
  await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
  const id=new URL(page.url()).searchParams.get('person');

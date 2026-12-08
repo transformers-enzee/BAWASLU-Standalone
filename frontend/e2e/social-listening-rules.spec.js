@@ -93,11 +93,14 @@ test('campaign editor keeps fixed default sources and reviews cost without start
  await expect(editor.getByLabel('Description')).toBeVisible();
  for(const label of ['Language','End date','Province (optional)','Regency / City'])await expect(editor.getByText(label,{exact:true})).toHaveCount(0);
  await expect(editor.getByRole('group',{name:/platforms/i})).toHaveCount(0);
- await expect(editor.getByTestId('automatic-platform-coverage')).toBeVisible();
  await editor.getByLabel('Project name *').fill('Fixed sources QA');
+ await editor.getByRole('button',{name:'Continue →'}).click();
+ await expect(editor.getByTestId('automatic-platform-coverage')).toBeVisible();
  await editor.getByRole('textbox',{name:'Main keywords'}).fill('pemilu');
  await editor.getByRole('textbox',{name:'Main keywords'}).press('Enter');
- await editor.getByRole('button',{name:'Save & review collection',exact:true}).click();
+ await editor.getByRole('button',{name:'Continue →'}).click();
+ await expect(editor.getByTestId('project-wizard-review')).toBeVisible();
+ await editor.getByRole('button',{name:'Save project & review collection',exact:true}).click();
  await expect.poll(()=>calls.length).toBe(2);
  expect(calls[0].data.platforms).toEqual(['tiktok','instagram','youtube','facebook','twitter-ai-search','threads','online_news']);
  expect(calls[1].action).toBe('campaignDiscoverPreview');

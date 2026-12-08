@@ -35,3 +35,13 @@ const page={scope:'AUTHORIZED_ACTIVE_CAMPAIGN_SOURCE_PAIRS_IN_PERIOD',reconciled
 const merged=mergeAuditPage(mergeAuditPage(null,page),page);
 assert.equal(merged.counts.authorized_period_pairs,4);assert.equal(merged.dispositions.DIRECT_OPERATIONS_ONLY,2);assert.equal(merged.scanned,6);assert.equal(merged.campaigns[0].dispositions.QA_RESERVED,2);assert.equal(merged.reconciled,true);
 assert.throws(()=>mergeAuditPage(null,{...page,reconciled:false}));
+
+const framework=read('../src/components/intel/CommandCentreFramework.jsx'),contract=read('../src/lib/commandCentreFramework.mjs');
+assert.ok(route.includes("useState('framework')")&&route.includes('<CommandCentreFramework access={access} onBaseline='));
+assert.ok(route.includes('<CommandCentreBlueprint access={access} onLegacy='));
+for(const id of ['situation','priorities','discoveries','focus','prepare','progress','basis'])assert.ok(contract.includes("'"+id+"'"));
+for(const label of ['Review for action','View evidence','Reset filters','Prepare briefing','Action Desk','Since your last visit','Prepared materials','Basis and limitations'])assert.ok(framework.includes(label),label);
+assert.ok(framework.includes('No live conclusions are displayed here yet')&&framework.includes('Confirm & send to Action Desk'));
+assert.ok(framework.includes('button disabled')&&framework.includes('onClick={onBaseline}'));
+assert.ok(!/base44|fetch\(|localStorage|sessionStorage|Math\.random|DEMO-0/.test(framework));
+console.log('PASS dual-perspective framework, preserved baseline and unavailable-data safeguards');

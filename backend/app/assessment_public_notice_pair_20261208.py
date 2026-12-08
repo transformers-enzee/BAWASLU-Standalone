@@ -13,7 +13,7 @@ from .assessment_public_notice_eval_20261207 import (
 )
 from .assessment_registry_snapshot_20261207 import canonical_json, digest_text
 from .assessment_public_notice_location_20261208 import institutional_location_reference
-from .assessment_public_service_schedule_20261208 import public_service_schedule_comparison
+from .assessment_public_service_schedule_20261208 import public_service_schedule_comparison, _reviewed_reference
 
 VERSION="APPROVED_INSTITUTIONAL_FACT_PAIR_V1"
 LAYERS=("layer1","layer2")
@@ -34,24 +34,65 @@ def _approved(campaign_id,result_id,url,source):
     if row is None:raise PermissionError("Exact institutional approval required")
     return row
 
+# Extra neutral document facts are permitted only for the exact, separately
+# reviewed PPID public-information service appointment document.
+SERVICE_FIELDS=("public_service_access_method","public_service_hours")
+SERVICE_PROMPT="""For the additional public service fields only, report the notice's explicit generic access method (for example, online form or public service counter) and explicit service hours (not the event date). Return a short verbatim value within an exact supporting quote, or paired null if absent, ambiguous, or identifying a person, account, contact detail or private location. Do not classify conduct, legal compliance, or people."""
+def _initial_fields(row):
+    return FIELDS+SERVICE_FIELDS if _reviewed_reference(row) is not None else FIELDS
+
+def _validate_service_fact(field,item,excerpt):
+    if not isinstance(item,dict) or set(item)!={"value","quote"}:
+        raise ValueError("Invalid public-service fact shape")
+    value,quote=item["value"],item["quote"]
+    if value is None and quote is None:return
+    if (not isinstance(value,str) or not value.strip() or len(value)>100 or
+        not isinstance(quote,str) or not quote.strip() or len(quote)>300 or
+        quote not in excerpt or value not in quote):
+        raise ValueError("Public-service fact requires a verbatim source quote")
+    # Do not extract direct contact details or account identifiers.
+    if re.search(r"@|https?://|www\.|\b[0-9][0-9 .()+-]{6,}[0-9]\b",value,re.I):
+        raise ValueError("Contact details are outside the scope")
+    if field=="public_service_hours" and not re.search(r"\b(?:[01]?[0-9]|2[0-3])[:.][0-5][0-9]\b",value):
+        raise ValueError("Explicit clock time required")
+
+def _service_information(final,fields):
+    if not all(f in fields for f in SERVICE_FIELDS):
+        return None
+    out={}
+    for field in SERVICE_FIELDS:
+        a,b=(final[layer][field] for layer in LAYERS)
+        if a["value"]!=b["value"]:
+            out[field]={"status":"UNRESOLVED","value":None,"quotes":[]}
+        elif a["value"] is None:
+            out[field]={"status":"NOT_ESTABLISHED","value":None,"quotes":[]}
+        else:
+            out[field]={"status":"AGREEMENT_NOT_VERIFIED","value":a["value"],
+                        "quotes":list(dict.fromkeys([a["quote"],b["quote"]]))}
+    return {"fields":out,"legal_compliance_assessed":False,"additional_provider_requests":0}
+
 def _request(row,layer,phase,fields,original=None):
     if layer not in LAYERS or phase not in (1,2):raise ValueError("Invalid layer or phase")
-    if not fields or len(set(fields))!=len(fields) or any(f not in FIELDS for f in fields):raise ValueError("Invalid fields")
+    if not fields or len(set(fields))!=len(fields) or any(f not in (FIELDS+SERVICE_FIELDS if phase==1 and _reviewed_reference(row) is not None else FIELDS) for f in fields):raise ValueError("Invalid fields")
     req,_=build_notice_request(row)
     req["messages"][0]["content"]=PROMPT+"\n"+LAYER_PROMPTS[layer]
+    if any(f in SERVICE_FIELDS for f in fields):
+        req["messages"][0]["content"]+="\n"+SERVICE_PROMPT
     if phase==2:
         req["messages"][0]["content"]+="\nRecheck only the requested facts using your own provisional answers and the same excerpt. Return paired null when unsupported. Never assume that the publisher is the event location. No external search or new facts."
     body={"notice":row["excerpt"],"requested_fields":list(fields)}
     if phase==2:body["own_provisional_answers"]={f:deepcopy(original[f]) for f in fields}
     req["messages"][1]["content"]=canonical_json(body)
     schema=req["response_format"]["json_schema"]["schema"]
-    schema["properties"]={f:schema["properties"][f] for f in fields}
+    item=schema["properties"][FIELDS[0]]
+    schema["properties"]={f:deepcopy(schema["properties"].get(f,item)) for f in fields}
     schema["required"]=list(fields)
     return req
 
 def pair_preview(*,campaign_id,result_id,url,source):
     row=_approved(campaign_id,result_id,url,source)
-    requests={layer:_request(row,layer,1,FIELDS) for layer in LAYERS}
+    fields=_initial_fields(row)
+    requests={layer:_request(row,layer,1,fields) for layer in LAYERS}
     identity=digest_text(canonical_json({"version":VERSION,"campaign_id":str(campaign_id),
         "result_id":str(result_id),"source_digest":row["source_digest"],"scope":row["scope"],
         "requests":requests,"reference_digest":digest_text(canonical_json(row["expected"]))}))
@@ -71,7 +112,9 @@ def parse_facts(raw,excerpt,fields):
     if not isinstance(content,str) or len(content)>10000:raise ValueError("Invalid response content")
     packet=json.loads(content,object_pairs_hook=_unique_object)
     if not isinstance(packet,dict) or set(packet)!=set(fields):raise ValueError("Invalid response fields")
-    for field in fields:_validate_value(field,packet[field],excerpt)
+    for field in fields:
+        if field in SERVICE_FIELDS:_validate_service_fact(field,packet[field],excerpt)
+        else:_validate_value(field,packet[field],excerpt)
     return packet
 
 def followup_fields(excerpt,facts):
@@ -120,8 +163,9 @@ def execute_pair(*,campaign_id,result_id,url,source,sender):
     """
     row=_approved(campaign_id,result_id,url,source)
     originals={}
+    initial_fields=_initial_fields(row)
     for layer in LAYERS:
-        originals[layer]=parse_facts(sender(_request(row,layer,1,FIELDS)),row["excerpt"],FIELDS)
+        originals[layer]=parse_facts(sender(_request(row,layer,1,initial_fields)),row["excerpt"],initial_fields)
     final=deepcopy(originals)
     followups={}
     for layer in LAYERS:
@@ -143,6 +187,6 @@ def execute_pair(*,campaign_id,result_id,url,source,sender):
     comparison=reference_phase_comparison(row["expected"],originals,final,followups)
     scores={layer:comparison["layers"][layer]["final_matches"] for layer in LAYERS}
     return {"version":VERSION,"phase1":originals,"final":final,"followup_fields":followups,
-        "reconciled":reconciled,"public_service_schedule_comparison":public_service_schedule_comparison(row,reconciled["event_date"]),"institutional_location_reference":institutional_location_reference(reconciled["administrative_location"]),"reference_matches":scores,"reference_phase_comparison":comparison,"field_count":len(FIELDS),
+        "reconciled":reconciled,"public_service_information":_service_information(final,initial_fields),"public_service_schedule_comparison":public_service_schedule_comparison(row,reconciled["event_date"]),"institutional_location_reference":institutional_location_reference(reconciled["administrative_location"]),"reference_matches":scores,"reference_phase_comparison":comparison,"field_count":len(FIELDS),
         "sender_calls":2+sum(bool(fields) for fields in followups.values()),
         "independent_truth_verified":False,"publication_allowed":False}

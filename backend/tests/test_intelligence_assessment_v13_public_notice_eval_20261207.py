@@ -222,6 +222,62 @@ class NoticeContractTests(unittest.TestCase):
         with patch.dict("os.environ",{CONFIG:"[]"}):
             self.assertEqual(public_service_schedule_comparison(approval,event)["status"],"NOT_ASSESSED")
 
+    def test_reviewed_service_information_is_extracted_in_existing_pair(self):
+        from app.assessment_public_notice_pair_20261208 import execute_pair,pair_preview
+        from app.assessment_public_service_schedule_20261208 import CONFIG,PURPOSE
+        from app.assessment_public_notice_eval_20261207 import REPRODUCED_SCOPE
+        source="Layanan informasi publik pada 14 Februari 2024. Gunakan formulir daring. Jam layanan 09.00 sampai 12.00."
+        social="https://x.com/example/status/123"
+        row={**ROW,"source_url":social,"source_digest":digest_text(source),"excerpt":source,
+             "scope":REPRODUCED_SCOPE,"document_kind":"PUBLIC_ADMINISTRATIVE_PROCEDURE",
+             "official_document_url":URL,"official_excerpt":source,"independent_review_date":"2024-02-01",
+             "expected":{"event_date":{"value":"2024-02-14","quote":"14 Februari 2024"},
+                         "administrative_location":{"value":None,"quote":None},
+                         "regulation_id":{"value":None,"quote":None}}}
+        ref={"campaign_id":"1","result_id":"2","source_digest":row["source_digest"],
+             "approved_excerpt_digest":digest_text(source),"purpose":PURPOSE,
+             "reference_url":"https://bawaslu.go.id/example-service",
+             "reference_date":"2024-02-14","reference_quote":"Layanan pada 14 Februari 2024.",
+             "reviewed_on":"2024-02-01","same_public_service_event_reviewed":True}
+        args={**KW,"source":source,"url":social}
+        calls=[]
+        def sender(req):
+            body=json.loads(req["messages"][1]["content"])
+            calls.append(body)
+            values={**row["expected"],
+                    "public_service_access_method":{"value":"formulir daring","quote":"Gunakan formulir daring."},
+                    "public_service_hours":{"value":"09.00 sampai 12.00","quote":"Jam layanan 09.00 sampai 12.00."}}
+            return {"choices":[{"finish_reason":"stop","message":{"content":json.dumps({f:values[f] for f in body["requested_fields"]})}}]}
+        with patch.dict("os.environ",{APPROVALS:json.dumps([row]),CONFIG:"[]"}):
+            before=pair_preview(**args)
+        with patch.dict("os.environ",{APPROVALS:json.dumps([row]),CONFIG:json.dumps([ref])}):
+            after=pair_preview(**args)
+            self.assertNotEqual(before["plan_digest"],after["plan_digest"])
+            self.assertEqual(after["maximum_requests"],4)
+            result=execute_pair(**args,sender=sender)
+        self.assertEqual(len(calls),4)
+        self.assertEqual(calls[0],calls[1])
+        self.assertIn("public_service_access_method",calls[0]["requested_fields"])
+        self.assertNotIn("public_service_hours",calls[2]["requested_fields"])
+        self.assertNotIn("expected",calls[0])
+        information=result["public_service_information"]
+        self.assertEqual(information["fields"]["public_service_hours"]["value"],"09.00 sampai 12.00")
+        self.assertEqual(information["fields"]["public_service_access_method"]["status"],"AGREEMENT_NOT_VERIFIED")
+        self.assertFalse(information["legal_compliance_assessed"])
+        self.assertEqual(information["additional_provider_requests"],0)
+        self.assertEqual(result["reference_matches"],{"layer1":3,"layer2":3})
+
+    def test_public_service_fact_validation(self):
+        from app.assessment_public_notice_pair_20261208 import _validate_service_fact
+        source="Formulir daring. Jam 09.00. https://example.test."
+        _validate_service_fact("public_service_access_method",{"value":"Formulir daring","quote":"Formulir daring."},source)
+        _validate_service_fact("public_service_hours",{"value":None,"quote":None},source)
+        for field,item in (
+            ("public_service_access_method",{"value":"other","quote":"Formulir daring."}),
+            ("public_service_access_method",{"value":"https://example.test","quote":"https://example.test."}),
+            ("public_service_hours",{"value":"Formulir daring","quote":"Formulir daring."})):
+            with self.assertRaises(ValueError):_validate_service_fact(field,item,source)
+
     def test_pair_run_guards_and_summary(self):
         from app.assessment_public_notice_pair_run_20261208 import blockers,_summary,action
         ready=dict(enabled=True,key=True,protected=True,remaining=1,status="NOT_RESERVED")

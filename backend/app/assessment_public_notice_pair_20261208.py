@@ -14,6 +14,7 @@ from .assessment_public_notice_eval_20261207 import (
 from .assessment_registry_snapshot_20261207 import canonical_json, digest_text
 from .assessment_public_notice_location_20261208 import institutional_location_reference
 from .assessment_public_service_schedule_20261208 import public_service_schedule_comparison, _reviewed_reference
+from .assessment_public_service_requirements_20261208 import reviewed_requirements, compare_requirements
 
 VERSION="APPROVED_INSTITUTIONAL_FACT_PAIR_V1"
 LAYERS=("layer1","layer2")
@@ -93,9 +94,13 @@ def pair_preview(*,campaign_id,result_id,url,source):
     row=_approved(campaign_id,result_id,url,source)
     fields=_initial_fields(row)
     requests={layer:_request(row,layer,1,fields) for layer in LAYERS}
-    identity=digest_text(canonical_json({"version":VERSION,"campaign_id":str(campaign_id),
+    identity_data={"version":VERSION,"campaign_id":str(campaign_id),
         "result_id":str(result_id),"source_digest":row["source_digest"],"scope":row["scope"],
-        "requests":requests,"reference_digest":digest_text(canonical_json(row["expected"]))}))
+        "requests":requests,"reference_digest":digest_text(canonical_json(row["expected"]))}
+    requirements=reviewed_requirements(row)
+    if requirements is not None:
+        identity_data["service_requirements_digest"]=digest_text(canonical_json(requirements))
+    identity=digest_text(canonical_json(identity_data))
     # Preview does not return raw prompts, expected answers or any paid authorization.
     return {"version":VERSION,"plan_digest":identity,"model":MODEL,"phase1_requests":2,
         "conditional_phase2_requests_max":2,"maximum_requests":MAX_REQUESTS,
@@ -164,6 +169,7 @@ def execute_pair(*,campaign_id,result_id,url,source,sender):
     row=_approved(campaign_id,result_id,url,source)
     originals={}
     initial_fields=_initial_fields(row)
+    requirements=reviewed_requirements(row)
     for layer in LAYERS:
         originals[layer]=parse_facts(sender(_request(row,layer,1,initial_fields)),row["excerpt"],initial_fields)
     final=deepcopy(originals)
@@ -186,7 +192,11 @@ def execute_pair(*,campaign_id,result_id,url,source,sender):
     # Reference answers are consulted only after all independent requests.
     comparison=reference_phase_comparison(row["expected"],originals,final,followups)
     scores={layer:comparison["layers"][layer]["final_matches"] for layer in LAYERS}
+    service_information=_service_information(final,initial_fields)
+    # Fail closed if reviewed requirements changed while requests were in flight.
+    if requirements!=reviewed_requirements(row):requirements=None
     return {"version":VERSION,"phase1":originals,"final":final,"followup_fields":followups,
-        "reconciled":reconciled,"public_service_information":_service_information(final,initial_fields),"public_service_schedule_comparison":public_service_schedule_comparison(row,reconciled["event_date"]),"institutional_location_reference":institutional_location_reference(reconciled["administrative_location"]),"reference_matches":scores,"reference_phase_comparison":comparison,"field_count":len(FIELDS),
+        "reconciled":reconciled,"public_service_information":service_information,
+        "public_service_requirements":compare_requirements(row,service_information,requirements),"public_service_schedule_comparison":public_service_schedule_comparison(row,reconciled["event_date"]),"institutional_location_reference":institutional_location_reference(reconciled["administrative_location"]),"reference_matches":scores,"reference_phase_comparison":comparison,"field_count":len(FIELDS),
         "sender_calls":2+sum(bool(fields) for fields in followups.values()),
         "independent_truth_verified":False,"publication_allowed":False}

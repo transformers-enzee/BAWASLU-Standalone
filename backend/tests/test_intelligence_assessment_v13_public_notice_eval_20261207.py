@@ -278,6 +278,53 @@ class NoticeContractTests(unittest.TestCase):
             ("public_service_hours",{"value":"Formulir daring","quote":"Formulir daring."})):
             with self.assertRaises(ValueError):_validate_service_fact(field,item,source)
 
+    def test_reviewed_public_service_requirements_comparison(self):
+        from app.assessment_public_service_requirements_20261208 import CONFIG,reviewed_requirements,compare_requirements
+        from app.assessment_public_service_schedule_20261208 import CONFIG as SCHEDULE_CONFIG,PURPOSE
+        from app.assessment_public_notice_eval_20261207 import REPRODUCED_SCOPE
+        source="Gunakan formulir daring. Jam layanan 09.00 sampai 12.00."
+        row={**ROW,"source_url":"https://x.com/example/status/123","source_digest":digest_text(source),
+             "excerpt":source,"scope":REPRODUCED_SCOPE,"document_kind":"PUBLIC_ADMINISTRATIVE_PROCEDURE",
+             "official_document_url":URL}
+        schedule={"campaign_id":"1","result_id":"2","source_digest":row["source_digest"],
+                  "approved_excerpt_digest":digest_text(source),"purpose":PURPOSE,
+                  "reference_url":"https://bawaslu.go.id/example-service","reference_date":"2024-02-14",
+                  "reference_quote":"Layanan 14 Februari 2024.","reviewed_on":"2024-02-01",
+                  "same_public_service_event_reviewed":True}
+        rules={"campaign_id":"1","result_id":"2","source_digest":row["source_digest"],
+               "excerpt_digest":digest_text(source),"reviewed_on":"2024-02-01",
+               "reference_url":"https://bawaslu.go.id/example-requirements",
+               "same_notice_requirement_reviewed":True,
+               "requirements":{"public_service_access_method":{"value":"formulir online","quote":"Gunakan formulir online."},
+                               "public_service_hours":{"value":"10:00-12:00","quote":"Jam layanan 10:00-12:00."}}}
+        info={"fields":{"public_service_access_method":{"status":"AGREEMENT_NOT_VERIFIED",
+                   "value":"formulir daring","quotes":["Gunakan formulir daring."]},
+              "public_service_hours":{"status":"AGREEMENT_NOT_VERIFIED","value":"09.00 sampai 12.00",
+                   "quotes":["Jam layanan 09.00 sampai 12.00."]}}}
+        with patch.dict("os.environ",{CONFIG:json.dumps([rules]),SCHEDULE_CONFIG:json.dumps([schedule])}):
+            ref=reviewed_requirements(row)
+            self.assertEqual(ref,rules)
+            result=compare_requirements(row,info,ref)
+            self.assertEqual(result["status"],"POSSIBLE_DISCREPANCY")
+            self.assertEqual({c["field"]:c["status"] for c in result["checks"]},
+                 {"public_service_access_method":"MATCH","public_service_hours":"POSSIBLE_DISCREPANCY"})
+            self.assertFalse(result["legal_violation_assessed"])
+            self.assertFalse(result["publication_allowed"])
+            from copy import deepcopy
+            changed=deepcopy(info)
+            changed["fields"]["public_service_hours"]={"status":"UNRESOLVED","value":None,"quotes":[]}
+            self.assertEqual(compare_requirements(row,changed,ref)["status"],"UNDETERMINED")
+            changed=deepcopy(info)
+            changed["fields"]["public_service_hours"]["quotes"]=["made up"]
+            self.assertEqual(compare_requirements(row,changed,ref)["status"],"UNDETERMINED")
+            self.assertEqual(compare_requirements(row,None,ref)["status"],"NOT_ASSESSED")
+        for invalid in ({**rules,"source_digest":"wrong"},{**rules,"same_notice_requirement_reviewed":False},
+                        {**rules,"requirements":{"unknown":{"value":"x","quote":"x"}}}):
+            with patch.dict("os.environ",{CONFIG:json.dumps([invalid]),SCHEDULE_CONFIG:json.dumps([schedule])}):
+                self.assertIsNone(reviewed_requirements(row))
+        with patch.dict("os.environ",{CONFIG:json.dumps([rules]),SCHEDULE_CONFIG:"[]"}):
+            self.assertIsNone(reviewed_requirements(row))
+
     def test_pair_run_guards_and_summary(self):
         from app.assessment_public_notice_pair_run_20261208 import blockers,_summary,action
         ready=dict(enabled=True,key=True,protected=True,remaining=1,status="NOT_RESERVED")

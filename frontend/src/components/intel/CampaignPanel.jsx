@@ -778,9 +778,9 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
      <div className="v18-intro-copy"><h2>Your monitoring workspace</h2>
       <p>Open a project to explore public conversations, collected evidence and trends. Existing search settings and saved posts are preserved.</p>
       <div className="v18-intro-facts">
-       <span><strong>{generalCampaigns.filter(c=>c.status!=='PAUSED').length}</strong> available projects</span>
-       <span><strong>{Number(summaryStats.posts||0).toLocaleString()}</strong> captured project posts</span>
-       <span><strong>{generalCampaigns.filter(c=>c.status==='PAUSED').length}</strong> paused</span>
+       {[[summaryStats.campaigns,'Monitoring projects'],[summaryStats.posts,'Project-linked source posts'],[summaryStats.platforms??'—','Configured source platforms']].map(([value,label])=><span key={label} data-campaign-summary={label}>
+        <strong data-i18n-exempt="true" aria-live="polite">{loading?'—':typeof value==='number'?value.toLocaleString():value}</strong>{label}
+       </span>)}
       </div>
      </div>
      <div className="v18-intro-art" aria-hidden="true"><div className="v18-orbit v18-orbit-one"/><div className="v18-orbit v18-orbit-two"/><span>PROJECTS</span></div>

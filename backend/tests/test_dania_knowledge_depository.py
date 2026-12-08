@@ -250,7 +250,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert client.get(base+"/documents",headers=auth("east")).json()["documents"]==[]
     def normal_chat(who,q,**extra):
         return client.post("/api/dania-ai/chat",headers=auth(who),json={"question":q,"sourceMode":"WEB_ONLY","conversationId":"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",**extra})
-    direct=normal_chat("west","Summarize test.pdf")
+    direct=normal_chat("west","Summarize test.pdf using only the document.")
     assert direct.status_code==200,direct.text
     assert direct.json()["save_status"]=="PRIVATE_SESSION_ONLY"
     assert direct.json()["private_knowledge"]["sources"][0]["version_id"]==vid
@@ -272,7 +272,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert expired.status_code==200 and not expired.json()["private_knowledge"]["sources"]
     assert not web_calls
     for reference in ("Synthetic West regulation",record["id"],vid,"KD-QA-014"):
-        selected=normal_chat("west",'Summarize document titled "'+reference+'"' if reference=="Synthetic West regulation" else "Summarize "+reference)
+        selected=normal_chat("west",'Summarize document titled "'+reference+'" using only the document.' if reference=="Synthetic West regulation" else "Summarize "+reference+" using only the document.")
         assert selected.status_code==200,selected.text
         assert {s["version_id"] for s in selected.json()["private_knowledge"]["sources"]}=={vid}
     denied=normal_chat("westreader","Summarize test.pdf")
@@ -306,7 +306,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
             return {"reviews":[{"id":"F1","supported":True},{"id":"F2","supported":False}],"complete":False}
         return synthetic_model(system,packet,schema,name,credentials)
     monkeypatch.setattr(orchestrator,"_call",document_recovery_model)
-    recovered=normal_chat("west","Explain the requirements in test.pdf").json()["private_knowledge"]
+    recovered=normal_chat("west","Explain the requirements in test.pdf using only the document.").json()["private_knowledge"]
     assert recovered["status"]=="PARTIAL" and len(recovered["findings"])==1
     assert recovered["findings"][0]["group"]=="DOCUMENTS"
     assert all(f["text"]!="Unsupported synthetic extra claim" for f in recovered["findings"])
@@ -319,7 +319,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     fallback=normal_chat("westreader","Summarize test.pdf",publicQuery="General election monitoring practices",publicQueryConfirmed=True)
     assert fallback.status_code==200,fallback.text
     assert fallback.json()["private_knowledge"]["sources"]==[] and not web_calls
-    assert normal_chat("west","Summarize test.pdf",publicQuery="General election monitoring practices",publicQueryConfirmed=True).json()["private_knowledge"]["selected_sources"]==["DOCUMENTS"]
+    assert normal_chat("west","Summarize test.pdf using only the document.",publicQuery="General election monitoring practices",publicQueryConfirmed=True).json()["private_knowledge"]["selected_sources"]==["DOCUMENTS"]
     assert not web_calls
     combined_chat=normal_chat("west","Compare test.pdf with international practices",publicQuery="General election monitoring practices",publicQueryConfirmed=True)
     assert combined_chat.status_code==200,combined_chat.text
@@ -448,7 +448,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert not web_calls
     policy_approval=approve("westreview",policy_version)
     assert policy_approval.status_code==200 and policy_approval.json()["ai_processing_allowed"],policy_approval.text
-    policy_only=normal_chat("west","Summarize BAWASLU ONLINE MONITORING POLICY.pdf")
+    policy_only=normal_chat("west","Summarize BAWASLU ONLINE MONITORING POLICY.pdf using only the document.")
     assert policy_only.status_code==200 and policy_only.json()["private_knowledge"]["findings"],policy_only.text
     assert {s["version_id"] for s in policy_only.json()["private_knowledge"]["sources"]}=={policy_version}
     # A real, approved classification.xlsx exists. Topical questions about
@@ -490,10 +490,31 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         assert ordinary.status_code==200,ordinary.text
         assert "private_knowledge" not in ordinary.json() and web_calls==[unrelated]
     web_calls.clear()
-    named_policy=normal_chat("west",'Explain document titled "BAWASLU ONLINE MONITORING POLICY"')
+    named_policy=normal_chat("west",'Explain document titled "BAWASLU ONLINE MONITORING POLICY" using only the document.')
     assert named_policy.status_code==200,named_policy.text
     assert {s["version_id"] for s in named_policy.json()["private_knowledge"]["sources"]}=={policy_version}
     assert not web_calls
+    # Default PDF extraction includes actual supplementary public findings.
+    with monkeypatch.context() as m:
+        from app.dania.knowledge import chat as routing
+        def rules_web(query,*args):
+            assert query==routing.PUBLIC_RULES_TOPIC
+            assert ".pdf" not in query
+            return {"status":"READ_SOURCES_AVAILABLE","sources":[{"title":"Public fixture","url":"https://example.invalid/rules","read_status":"READ","excerpt":"Public guidance supports independent election observation."}]}
+        def rules_model(system,packet,schema,name,credentials):
+            if name=="dania_mixed_section_answer" and packet["source_group"]=="WEB":
+                p=packet["passages"][0]
+                return {"findings":[{"text":p["text"],"passage_ids":[p["id"]]}]}
+            if name=="dania_mixed_section_review":
+                return {"reviews":[{"id":c["id"],"supported":True} for c in packet["candidates"]],"complete":True}
+            if name=="dania_source_relationships":return {"comparisons":[]}
+            return synthetic_model(system,packet,schema,name,credentials)
+        m.setattr(orchestrator.web,"focused_research",rules_web)
+        m.setattr(orchestrator,"_call",rules_model)
+        data=normal_chat("west","Based on BAWASLU ONLINE MONITORING POLICY.pdf, give me 3 rules that provide in the document.").json()["private_knowledge"]
+        assert data["automatic_enrichment"]
+        assert {f["group"] for f in data["findings"]}=={"DOCUMENTS","WEB"}
+        assert {e["id"][0] for f in data["findings"] for e in f["evidence"]}=={"D","W"}
     # Automatic public context uses a fixed query and runs only after a
     # supported document answer. The public model receives no private packet.
     auto_q="Based on BAWASLU ONLINE MONITORING POLICY.pdf, explain the risk classification."
@@ -1995,3 +2016,15 @@ def test_1962_public_supplement_cache_is_bounded_and_copies(monkeypatch):
     assert len(calls)==1 and calls[0][1] is True
     monkeypatch.setenv("BAWASLU_ASSISTANT_WEB_SEARCH","off")
     assert not orchestrator.supplementary_evidence(*args)["sources"]
+
+
+def test_1963_default_pdf_enrichment():
+    from app.dania.knowledge import chat
+    rows=[{"filename":"PERATURAN BAWASLU.pdf"}]
+    q="Based on PERATURAN BAWASLU.pdf, give me 3 rules that provide in the document"
+    assert chat.pdf_public_query(q,rows)==chat.PUBLIC_RULES_TOPIC
+    assert chat.pdf_public_query("Summarize Policy.pdf",[{"filename":"Policy.pdf"}])==chat.PUBLIC_PDF_TOPIC
+    assert chat.pdf_public_query(q+" only",rows) is None
+    assert chat.pdf_public_query("Explain confidential details in PERATURAN BAWASLU.pdf",rows) is None
+    assert chat.pdf_public_query("Compare PERATURAN BAWASLU.pdf with international practices",rows) is None
+    assert chat.pdf_public_query("Why?",rows,{"question":q,"web_topic":chat.PUBLIC_RULES_TOPIC})==chat.PUBLIC_RULES_TOPIC

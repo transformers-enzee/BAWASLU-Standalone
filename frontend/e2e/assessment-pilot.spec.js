@@ -134,7 +134,7 @@ test('50-post assessment pilot preview reads campaign captures without paid prov
   await expect(assessment.getByTestId('document-evaluation-modes')).toHaveCount(0);
   await assessment.getByRole('button',{name:'Close assessment',exact:true}).click();
   await expect(sections.getByRole('button',{name:/Candidate Watchlist|Candidate Tracking/i})).toHaveCount(0);
-  await expect(page.getByRole('navigation',{name:'Social Listening workspaces'}).getByRole('link',{name:'Watchlist',exact:true})).toBeVisible();
+  await expect(page.getByRole('navigation',{name:'Project breadcrumb'}).getByRole('button',{name:/Projects/})).toBeVisible();
   expect(paid).toEqual([]);
 });
 

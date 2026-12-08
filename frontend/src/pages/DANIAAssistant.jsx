@@ -393,28 +393,20 @@ function SharedReadOnly({token}){
 
 
 function PrivateKnowledgeAnswer({item,onFollowUp}){
- const r=item.private_knowledge||{},mixed=r.mixed_sections===true,labels={WEB:mixed?'Part B — General Research':'World Wide Web',DOCUMENTS:mixed?'Part A — Information from Knowledge Depository':'Knowledge Depository',INTERNAL:'BAWASLU Internal Data',COMPARISON:'Cross-source comparison'};
+ const r=item.private_knowledge||{},findings=r.findings||[];
+ const selected=r.selected_sources||[],hasDoc=findings.some(f=>f.group==='DOCUMENTS'),hasWeb=findings.some(f=>f.group==='WEB');
+ const conflicts=(r.source_comparison?.comparisons||[]).filter(f=>f.relation==='CONFLICT');
  const id=s=>'dania-private-'+item.turn_id+'-'+s;
  const citations=f=><span className="dania-evidence-links">{[...new Set((f.evidence||[]).map(e=>e.id))].filter(key=>(r.sources||[]).some(s=>s.id===key)).map(key=><a key={key} className="dania-citation" href={'#'+id(key)} onClick={()=>{const target=document.getElementById(id(key));if(target){target.open=true;const parent=target.parentElement;if(parent?.tagName==='DETAILS')parent.open=true;}}}>[{key}]</a>)}</span>;
  return <article data-testid="dania-private-answer" className="dania-response space-y-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
-  <strong className="flex items-center gap-2 text-sm text-[#173950]"><Sparkles size={17}/> {mixed?'DANIA AI · Document + General Research':'DANIA AI · Document-based answering'}</strong>
-  <p className="text-xs text-slate-600">{r.status==='COMPLETE'?'Evidence-grounded answer':r.status==='PARTIAL'?'Partial evidence-grounded answer':'No verified synthesis available'} · Private session only</p>
-  {r.owner_private_draft&&<p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Private owner analysis · Pending institutional approval. Only available indexed evidence is used. Not approved for sharing or institutional reliance.</p>}
-  {['DOCUMENTS','WEB','INTERNAL','COMPARISON'].map(group=>{const findings=(r.findings||[]).filter(f=>f.group===group);return (findings.length>0||(mixed&&['DOCUMENTS','WEB'].includes(group)))&&<section key={group} className="dania-evidence-section"><h3 className="dania-evidence-heading">{labels[group]}</h3>{!findings.length&&<p className="text-sm text-slate-600">{group==='DOCUMENTS'&&r.document_gap?'The requested information was not found in the retrieved PDF evidence. The following Worldwide guidance is not part of the document.':'No independently supported findings available for this section.'}</p>}{findings.map((f,i)=><div key={i} className="dania-evidence-finding"><Markdown value={f.text}/>{citations(f)}</div>)}</section>})}
-  {r.source_comparison&&<section aria-label="Source comparison" className="space-y-2 border-t border-slate-200 pt-3">
-    <h3 className="font-semibold text-[#802536]">Source comparison</h3>
-    {(r.source_comparison.comparisons||[]).map((f,i)=><div key={i} className="rounded-lg border border-slate-200 p-3 text-sm space-y-2">
-     <p className={f.relation==='CONFLICT'?'font-semibold text-amber-900':'font-semibold text-[#802536]'}>{{CONFLICT:'Potential source conflict',AGREEMENT:'Corroborating information',ADDITIONAL_CONTEXT:'Additional context',DIFFERENT_SCOPE:'Different scope or applicability'}[f.relation]}</p>
-     <Markdown value={f.text}/>
-     <div>{citations(f)}</div>
-     <details className="text-xs"><summary>Supporting evidence</summary>{(f.evidence||[]).map((ev,j)=><blockquote key={j} className="my-2 border-l-2 border-slate-300 pl-2 whitespace-pre-wrap">[{ev.id}] {ev.quote}</blockquote>)}</details>
-     {f.relation==='CONFLICT'&&<p className="text-xs text-amber-900">Confirm applicability with an authorized reviewer before relying on conflicting guidance.</p>}
-    </div>)}
-    {r.source_comparison.status!=='VERIFIED'&&<p className="text-xs text-slate-600">{{PARTIAL:'Only independently supported comparisons are shown.',NO_COMPARISON_IDENTIFIED:'No material comparison was identified in the available findings. This does not establish agreement.',INSUFFICIENT_EVIDENCE:'Both source groups need supported findings before comparison.',NOT_VERIFIED:'No comparison passed independent verification. The original supported findings remain available.'}[r.source_comparison.status]}</p>}
-   </section>}
-  {(r.limitations||[]).map((v,i)=><p key={i} className="rounded bg-amber-50 p-2 text-xs text-amber-900">{v}</p>)}
-  {!!r.sources?.length&&<details open className="rounded-lg border p-3"><summary className="font-semibold">Sources and evidence</summary>{r.sources.map(s=><details key={s.id} id={id(s.id)} className="my-2 rounded border p-2 text-xs"><summary>[{s.id}] {s.filename||s.title} · {s.locator}</summary><p>{s.publisher} {s.version?' · Version '+s.version:''}</p><p className="whitespace-pre-wrap">{s.excerpt}</p>{s.group==='WEB'&&/^https?:\/\//i.test(s.url||'')&&<a className="text-blue-800 underline" href={s.url} target="_blank" rel="noopener noreferrer">Open original source</a>}</details>)}</details>}
-  <p className="text-xs text-slate-600">Document-based answers remain private to this session. Related follow-ups use fresh permission checks and evidence.</p>
+  <strong className="flex items-center gap-2 text-sm text-[#173950]"><Sparkles size={17}/> DANIA AI</strong>
+  {r.owner_private_draft&&<p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Private draft · Pending institutional approval. Do not rely on it as approved guidance.</p>}
+  {!hasDoc&&hasWeb&&selected.includes('DOCUMENTS')&&<p className="text-sm">I couldn't establish the answer from the document itself. Here is relevant public guidance.</p>}
+  {findings.map((f,i)=><div key={i} className="dania-evidence-finding"><Markdown value={f.text}/>{citations(f)}</div>)}
+  {conflicts.map((f,i)=><div key={i} className="dania-evidence-finding"><Markdown value={f.text}/>{citations(f)}<p className="text-sm">Please confirm which guidance applies before acting.</p></div>)}
+  {hasDoc&&!hasWeb&&selected.includes('WEB')&&<p className="text-sm">I couldn't find reliable additional public information for this question, so the answer relies on the document.</p>}
+  {!findings.length&&<p className="text-sm">{r.status==='NO_EVIDENCE'&&!r.sources?.length?(r.limitations||[])[0]||"I couldn't locate the requested document.": "I couldn't establish a reliable answer to this question. Try asking about a specific requirement or action."}</p>}
+  {!!r.sources?.length&&<details className="rounded-lg border p-3"><summary className="font-semibold">Sources and evidence</summary>{r.sources.map(s=><details key={s.id} id={id(s.id)} className="my-2 rounded border p-2 text-xs"><summary>[{s.id}] {s.filename||s.title} · {s.locator}</summary><p>{s.publisher} {s.version?' · Version '+s.version:''}</p><p className="whitespace-pre-wrap">{s.excerpt}</p>{s.group==='WEB'&&/^https?:\/\//i.test(s.url||'')&&<a className="text-blue-800 underline" href={s.url} target="_blank" rel="noopener noreferrer">Open original source</a>}</details>)}</details>}
   {r.context_available&&<button type="button" className="intel-ghost text-xs" onClick={onFollowUp}>Ask a follow-up</button>}
  </article>;
 }

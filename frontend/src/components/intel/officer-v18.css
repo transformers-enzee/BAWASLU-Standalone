@@ -288,3 +288,33 @@
 .v18-subject-results .v18-subtle{font-size:12px;max-width:84ch;line-height:1.5;margin-top:4px}
 .v18-wizard-heading h2{line-height:1.2}
 @media(max-width:760px){.v18-project-card{min-height:0}.v18-project-content{min-height:0}.v18-person-content{min-height:0}}
+
+/* Prototype-matched Officer V18 workspace layout (frontend-only). */
+[data-officer-v18-workspaces]{max-width:850px}
+[data-officer-v18-workspaces]>a.v18-workspace-link{min-height:86px!important;align-items:center!important;border-radius:11px!important;box-shadow:0 1px 2px #22222205}
+[data-officer-v18-workspaces] .v18-workspace-icon{width:43px;height:43px}
+[data-officer-v18-workspaces] .v18-workspace-copy strong{font-size:20px;line-height:1.2}
+[data-officer-v18-workspaces] .v18-workspace-copy span{font-size:12px;color:#67707a}
+[data-officer-v18-workspaces]>a[aria-current=page]{box-shadow:inset 0 -3px 0 #861f2a}
+.v18-intro{display:block;min-height:149px;background:#801d25;color:#fff;border:0;border-radius:10px;margin-top:8px}
+.v18-intro-copy{padding:24px 28px;min-height:149px;justify-content:center;gap:5px}
+.v18-intro-copy h2{color:#fff!important;font-size:24px}
+.v18-intro-copy>p{color:#f5e2e4;font-size:14px;max-width:none}
+.v18-intro-facts{margin-top:13px;gap:18px}
+.v18-intro-facts span{color:#f7e4e5;white-space:normal}
+.v18-intro-facts strong{color:#fff;font-size:18px}
+.v18-watch-intro{min-height:112px;background:#801d25;padding:24px 27px;border:0}
+.v18-watch-intro-facts span{color:#f5e2e4}
+.v18-watch-intro-facts strong{font-size:25px}
+.v18-page-head>.intel-button{min-height:46px;padding:10px 20px;font-size:14px}
+.v18-person-art{position:relative;overflow:hidden;isolation:isolate;justify-content:flex-end;padding-bottom:14%;background:#eae6e3!important}
+.v18-person-art::before{content:'';position:absolute;width:36%;aspect-ratio:1;top:16%;left:32%;border-radius:50%;background:#c6c1bc;z-index:0}
+.v18-person-art::after{content:'';position:absolute;width:78%;height:53%;bottom:-11%;left:11%;border-radius:50% 50% 8% 8%;background:#c6c1bc;z-index:0}
+.v18-person-art>span{display:none}
+.v18-person-art small{position:relative;z-index:2;color:#645f5a;font-weight:700;font-size:12px;text-align:center;line-height:1.4}
+.v18-profile-photo .v18-person-art{padding-bottom:17%}
+.v18-profile-photo .v18-person-art small{font-size:10px}
+.v18-person-card{max-width:310px}
+.v18-people-shelf{grid-template-columns:repeat(auto-fill,minmax(238px,1fr))}
+.v18-watch-heading{padding:3px 0 8px}
+@media(max-width:760px){.v18-person-card{max-width:none}.v18-watch-intro{flex-wrap:wrap}.v18-intro-copy{padding:22px}.v18-intro-facts{gap:9px 18px}}

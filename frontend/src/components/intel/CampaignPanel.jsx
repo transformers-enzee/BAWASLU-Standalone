@@ -725,7 +725,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   <header className="flex flex-wrap items-start justify-between gap-4">
     <div><p className="text-[11px] font-extrabold uppercase tracking-[.13em] text-[#6d8994]">Monitoring &amp; Collection</p>
     <h1 className="mt-1 text-[27px] font-bold tracking-tight text-[#152c47]">Social Listening</h1>
-    <p className="mt-1 text-sm text-[#60768c]">Choose a workspace to monitor topics or individual candidates.</p></div>
+    <p className="mt-1 text-sm text-[#60768c]">Monitor topics and public conversations.</p></div>
     {!campaignId&&<button type="button" className="rounded-xl border border-[#a52a2f] bg-[#a52a2f] px-5 py-3 text-sm font-semibold text-white hover:bg-[#801b24]" onClick={newCampaign}>＋ Create project</button>}
   </header>
   <MonitoringTabs active={selected?.candidate_project?'watchlist':'projects'}/>
@@ -813,7 +813,6 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
        </span>)}
       </div>
      </div>
-     <div className="v18-intro-art" aria-hidden="true"><div className="v18-orbit v18-orbit-one"/><div className="v18-orbit v18-orbit-two"/><span>PROJECTS</span></div>
     </div>
     {window.__BAWASLU_DEMO_REPLICA__?<DemoSocialListeningStats/>:null}
     <div className="v18-entry-head"><div><h2>Monitoring projects</h2><p>{visible.length} {visible.length===1?'project':'projects'} available</p></div></div>

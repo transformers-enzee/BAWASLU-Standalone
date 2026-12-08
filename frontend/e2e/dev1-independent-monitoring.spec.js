@@ -5,8 +5,8 @@ test('Dev1: independent workspaces and direct or guided Boolean search',async({p
  await expect(page.getByRole('heading',{name:'Social Listening',exact:true})).toBeVisible();
  const tabs=page.getByRole('navigation',{name:'Social Listening workspaces'});
  await expect(tabs.getByRole('link',{name:'Projects',exact:true})).toHaveAttribute('aria-current','page');
- await expect(tabs.getByText('Monitor topics & issues')).toBeVisible();
- await expect(tabs.getByText('Monitor candidates & public figures')).toBeVisible();
+ await expect(tabs.getByText('Topic & keyword monitoring')).toBeVisible();
+ await expect(tabs.getByText('Candidate profiles & public posts')).toBeVisible();
  await page.getByRole('button',{name:/create project/i}).first().click();
  const editor=page.getByRole('form',{name:'Project editor'});
  await expect(editor.getByRole('button',{name:'Simple Search (Keywords)'})).toBeVisible();
@@ -26,7 +26,7 @@ test('Dev1: independent workspaces and direct or guided Boolean search',async({p
  await expect(expression).toHaveValue('"politik uang" AND ("Bandung" OR "Jawa Barat")');
  await editor.getByRole('button',{name:'Close project editor'}).click();
  await tabs.getByRole('link',{name:'Watchlist',exact:true}).click();
- await expect(page.getByRole('heading',{name:'Tracked individuals'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Monitored candidates'})).toBeVisible();
  await expect(page.getByRole('navigation',{name:'Social Listening workspaces'}).getByRole('link',{name:'Watchlist',exact:true})).toHaveAttribute('aria-current','page');
  await page.getByRole('button',{name:/^\+ Add to Watchlist$/}).click();
  await expect(page.getByLabel('Full name',{exact:true})).toBeVisible();

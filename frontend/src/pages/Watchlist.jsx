@@ -54,14 +54,18 @@ export default function Watchlist(){
   catch(e){setFailure(errorText(e))}finally{setBusy(false)}
  }
  return <main className="v18-app v18-watchlist mx-auto max-w-[1460px] text-[#1a2d46] space-y-5">
-  <header><p className="text-[11px] font-extrabold uppercase tracking-wider text-[#6d8994]">Monitoring &amp; Collection</p><h1 className="text-[27px] font-bold text-[#152c47]">Social Listening</h1><p className="text-sm text-[#60768c]">Choose a workspace to monitor topics or individual candidates.</p></header>
+  <header className="v18-page-head flex flex-wrap items-start justify-between gap-4"><div>
+    <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#6d8994]">Monitoring &amp; Collection</p><h1 className="text-[27px] font-bold text-[#152c47]">Social Listening</h1>
+    <p className="text-sm text-[#60768c]">Monitor topics and registered public candidate accounts.</p></div>
+    {!id&&canManage&&<button type="button" className="intel-button" onClick={()=>{setCreating(v=>!v);setWatchStep(0);setFailure('')}}>{creating?'Close setup':'+ Add to Watchlist'}</button>}
+   </header>
   <MonitoringTabs active="watchlist"/>
   {tools.enabled&&<Dev1ToolsToggle tools={tools}/>}
   {!id&&!creating&&<details className="v18-help"><summary>New to Watchlist? View setup guidance</summary><MonitoringGuide canManage={canManage} onAddPerson={()=>setCreating(true)}/></details>}
   {loading&&!items.length?<p role="status">Loading tracked individuals…</p>:error?<p role="alert" className="text-red-700">{error}</p>:id&&!person?<p role="alert">Profile unavailable. <Link to="/watchlist" className="underline">Return to Watchlist</Link></p>:person?
     <Profile key={id} initialSection={params.get('view')} person={person} accounts={accounts.filter(a=>String(a.watchlist_id)===id)} canManage={canManage} canAssess={canAssess} developerTools={tools.enabled} refresh={refresh} back={()=>openPerson(null)}/>:
     <>
-     <div className="v18-watch-heading flex flex-wrap justify-between items-center gap-3"><div><h2 className="text-xl font-semibold">{creating?'Add to watchlist':'Tracked individuals'}</h2><p className="text-sm text-[#60768c]">{creating?'Create a candidate profile in three guided steps.':'Manage registered candidates and their saved public posts.'}</p></div>{canManage&&<button type="button" className="intel-button" onClick={()=>{setCreating(v=>!v);setWatchStep(0);setFailure('')}}>+ Add to Watchlist</button>}</div>
+     {creating&&<div className="v18-watch-heading"><h2>Add to watchlist</h2><p className="text-sm text-[#60768c]">Create a candidate profile in three guided steps.</p></div>}
      {creating&&<form noValidate className="v18-wizard-layout v18-candidate-wizard" onSubmit={e=>{if(watchStep!==2){e.preventDefault();setFailure('Please review the candidate details before saving.');return}create(e)}} aria-label="Candidate editor">
       <aside className="v18-wizard-steps" aria-label="Candidate setup steps">
        {['Candidate identity','Public post sources','Review and save'].map((label,i)=><div key={label} className={'v18-wizard-step '+(watchStep===i?'is-active':watchStep>i?'is-done':'')}>

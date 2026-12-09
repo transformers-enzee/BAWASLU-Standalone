@@ -320,6 +320,8 @@ def create_pdf(turn,edited="",include_research_trail=False):
     # Audit detail is OPT-IN so a few trail lines never form an orphan final page.
     trace=turn.get("research_trace") or {}
     if include_research_trail and (trace.get("coverage") or trace.get("attempts")):
+        # An explicitly requested audit appendix retains its dedicated page.
+        story.append(PageBreak())
         story.append(Paragraph("Appendix — Research Trail",styles["h1"]))
         story.append(Paragraph(
             "Supporting detail: what was searched, which public pages were "

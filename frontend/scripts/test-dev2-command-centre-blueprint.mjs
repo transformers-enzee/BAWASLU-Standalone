@@ -239,12 +239,12 @@ const campaign={id:'campaign',type:'monitor',basis:'SAVED_AI_TOPIC',label:'Campa
 const selected=priorityGroups([topic,publicInfo,campaign,unlabelled]);
 const summaryBrief=priorityBriefing(selected,'en',true);
 assert.deepEqual(summaryBrief.actions.map(a=>a.id),selected.map(g=>g.id));
-assert.ok(summaryBrief.summary.includes('public concerns')&&summaryBrief.summary.includes('election information')&&summaryBrief.summary.includes('campaign-related matters'));
+assert.ok(summaryBrief.summary.includes('Public concerns')&&summaryBrief.summary.includes('Election information')&&summaryBrief.summary.includes('Campaign-related matters'));
 assert.ok(!summaryBrief.summary.includes('UNCLASSIFIED')&&!summaryBrief.summary.includes('55'));
 assert.equal(summaryBrief.actions[0].text,groupGuidance(topic,'en').steps[0]);
 assert.equal(priorityBriefing([], 'en').summary,'');
 assert.equal(priorityBriefing([unlabelled], 'en').actions.length,0);
-assert.ok(priorityBriefing(selected,'id').summary.includes('perhatian publik'));
+assert.ok(priorityBriefing(selected,'id').summary.includes('Perhatian publik'));
 const officerGroup={id:'officer',type:'verify',basis:'OFFICER_CORRECTION_BASIS',label:'MONEY_POLITICS',total:1};
 const sourceGroup={...topic,sample_annotation:{description:'Source describes a reporting concern.',quote:'Original reporting concern'}};
 const mixedBrief=priorityBriefing([officerGroup,sourceGroup],'en');
@@ -253,3 +253,14 @@ assert.ok(mixedBrief.summary.includes('Money Politics')&&mixedBrief.summary.incl
 assert.equal(priorityGroupLabel(officerGroup,'en'),'Money Politics');
 assert.equal(priorityBriefing([topic],'en',false).actions[0].text,groupGuidance(topic,'en',false).steps[0]);
 console.log('PASS priority summary uses the same selected group IDs and review guidance, bilingual and annotation provenance preserved');
+
+const {prioritySourceSubjects}=await import('../src/lib/commandCentrePriority.mjs');
+const enrichedGroup={...topic,source_themes:{voter_data:7,money_politics:12,complaint_access:9,official_neutrality:1000}};
+assert.deepEqual(prioritySourceSubjects(enrichedGroup,'en',true).map(x=>x.key),['money_politics','voter_data']);
+const enrichedBrief=priorityBriefing([enrichedGroup,publicInfo,campaign],'en',true);
+assert.ok(enrichedBrief.summary.includes('source discussion of money politics and voter registration and data accuracy'));
+assert.ok(enrichedBrief.summary.includes('unanswered information needs')&&enrichedBrief.summary.includes('historical commentary'));
+assert.ok(enrichedBrief.hasSourceSubjects);
+assert.ok(!priorityBriefing([topic],'en').hasSourceSubjects);
+assert.ok(executive.includes('text-base leading-[1.85]')&&executive.includes('text-lg md:text-xl')&&live.includes('cc-priority-source-subjects'));
+console.log('PASS readable briefing, source-subject enrichment with shared card context and no unsupported event inference');

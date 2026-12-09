@@ -1,4 +1,4 @@
-import {ChevronRight} from 'lucide-react';
+import {ChevronRight,ClipboardList} from 'lucide-react';
 import {priorityBriefing} from '@/lib/commandCentrePriority.mjs';
 
 // Executive summary of the exact visible Priority Intelligence cards.
@@ -7,16 +7,16 @@ export default function ExecutiveSituationBriefing({current,status,operations,la
  const T=(en,id)=>language==='id'?id:en;
  const brief=priorityBriefing(groups,language,operations);
  return <article data-testid="cc-executive-briefing" className="rounded-xl border border-slate-200 border-l-4 border-l-[#801b24] bg-white shadow-sm overflow-hidden">
-  <div className="grid lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
-   <div className="px-4 py-4 md:px-5 md:py-4 space-y-2 min-w-0">
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><h3 className="text-[11px] font-bold tracking-[.1em] uppercase text-[#801b24]">{operations?T('Supervision intelligence summary','Ringkasan intelijen pengawasan'):T('Institutional intelligence summary','Ringkasan intelijen institusi')}</h3><span className="text-xs text-slate-500">{T('From Priority Intelligence','Dari Intelijen Prioritas')}{historical?' · '+T('Historical','Historis'):''}</span></div>
-    <p className="text-sm leading-relaxed text-slate-800 break-words" data-testid="cc-priority-derived-summary">{!current?status:brief.summary||T('No classified priority intelligence is available for this selection.','Tidak ada intelijen prioritas terklasifikasi pada pilihan ini.')}</p>
-    {current&&brief.actions.length>0&&<p className="text-xs text-slate-500">{T('Initial overview of saved intelligence; not a new analytical or legal finding.','Ringkasan awal intelijen tersimpan; bukan temuan analitis atau hukum baru.')}</p>}
+  <div className="grid xl:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
+   <div className="p-5 md:p-6 space-y-3 min-w-0">
+    <div className="space-y-1"><h3 className="text-lg md:text-xl font-semibold leading-snug text-[#801b24]">{operations?T('Supervision intelligence summary','Ringkasan intelijen pengawasan'):T('Institutional intelligence summary','Ringkasan intelijen institusi')}</h3><p className="text-sm text-slate-500">{T('From Priority Intelligence','Dari Intelijen Prioritas')}{historical?' · '+T('Historical','Historis'):''}</p></div>
+    <p className="text-base leading-[1.85] text-slate-800 break-words" data-testid="cc-priority-derived-summary">{!current?status:brief.summary||T('No classified priority intelligence is available for this selection.','Tidak ada intelijen prioritas terklasifikasi pada pilihan ini.')}</p>
+    {current&&brief.actions.length>0&&<p className="text-xs leading-relaxed text-slate-500 border-t border-slate-100 pt-3">{brief.hasSourceSubjects?T('Based on recognized source phrases and saved intelligence. Subjects may overlap; they are not verified incidents or legal findings.','Berdasarkan frasa sumber yang dikenali dan intelijen tersimpan. Topik dapat tumpang tindih; bukan kejadian terverifikasi atau temuan hukum.'):T('Based on saved intelligence; specific source circumstances still require review. Not a legal finding.','Berdasarkan intelijen tersimpan; kondisi spesifik sumber masih perlu diperiksa. Bukan temuan hukum.')}</p>}
    </div>
-   {current&&brief.actions.length>0&&<aside data-testid="cc-briefing-action-list" className="border-t lg:border-t-0 lg:border-l border-slate-200 bg-[#f8f9fa] px-4 py-4 space-y-2">
-    <h4 className="text-[11px] font-bold uppercase tracking-[.12em] text-slate-600">{T('What needs attention','Yang perlu diperhatikan')}</h4>
-    {brief.actions.map((item,i)=><a key={item.id} href={'#cc-priority-'+(i+1)} className="group flex items-start gap-2 py-1 text-left hover:text-[#236e64] focus-visible:ring-2 rounded" data-testid="cc-briefing-priority-link"><span className={'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium '+(item.tone==='verify'?'bg-[#f8f0e1] text-[#926c27]':'bg-[#e7efeb] text-[#236e64]')}>{item.label}</span><span className="min-w-0 flex-1 text-xs leading-relaxed text-slate-700"><span className="font-medium">{item.title}: </span>{item.text}</span><ChevronRight size={13} className="shrink-0 mt-0.5 text-slate-400"/></a>)}
-    <p className="text-[11px] text-slate-500">{T('Suggested review, not assigned work.','Usulan pemeriksaan, bukan penugasan.')}</p>
+   {current&&brief.actions.length>0&&<aside data-testid="cc-briefing-action-list" className="border-t xl:border-t-0 xl:border-l border-slate-200 bg-[#f7f9f8] p-5 md:p-6 space-y-3">
+    <h4 className="flex items-center gap-2 text-base font-semibold text-[#236e64]"><ClipboardList size={19} className="shrink-0"/>{T('What needs attention','Yang perlu diperhatikan')}</h4>
+    <div className="divide-y divide-slate-200">{brief.actions.map((item,i)=><a key={item.id} href={'#cc-priority-'+(i+1)} className="group flex items-center gap-3 py-3 first:pt-1 last:pb-1 text-left hover:text-[#236e64] focus-visible:ring-2 rounded" data-testid="cc-briefing-priority-link"><span className="min-w-0 flex-1 space-y-1.5"><span className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className={'inline-flex rounded-md px-2 py-1 text-xs font-semibold '+(item.tone==='verify'?'bg-[#f8f0e1] text-[#926c27]':'bg-[#e7efeb] text-[#236e64]')}>{item.label}</span><span className="text-sm font-semibold text-slate-800">{item.title}</span></span><span className="block text-sm leading-relaxed text-slate-600">{item.text}</span></span><ChevronRight size={17} className="shrink-0 text-slate-400 group-hover:text-[#236e64]"/></a>)}</div>
+    <p className="text-xs leading-relaxed text-slate-500">{T('Suggested review, not assigned work.','Usulan pemeriksaan, bukan penugasan.')}</p>
    </aside>}
   </div>
  </article>

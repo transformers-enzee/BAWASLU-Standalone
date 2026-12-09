@@ -17,7 +17,7 @@ from .officer_sentiment import OfficerSentimentCorrection
 from .socialcrawl import _result_in_scope
 from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, INFORMATION_SOURCE_FIELDS, review_projection, audit_payload
 from .geography import province_code_for
-from .command_centre_executive import empty_briefing, add_briefing_record, finish_briefing
+from .command_centre_executive import empty_briefing, add_briefing_record, finish_briefing, PATTERNS
 from . import command_centre_semantic as semantic
 from .command_centre_saved_briefing import inspect_saved, empty_saved, add_saved
 from .command_centre_regional_context import add_regional, finish_regional
@@ -246,12 +246,15 @@ def evidence_groups(record, view):
              "type":kind, "basis":basis, "label":label} for label in sorted(set(labels))]
 
 
-def add_group(groups, group, record, context=None, case_key=None):
+def add_group(groups, group, record, context=None, case_key=None, source_themes=None):
     entry = groups.setdefault(group["id"], {**group, "total":0, "direct":0, "reviewed":0,
                     "jurisdictions":Counter(), "mentions":Counter(), "sentiments":Counter(),
                     "platforms":Counter(), "publication_days":Counter(), "annotated_records":0,
-                    "sample_annotation":None})
+                    "sample_annotation":None,"source_themes":Counter(),"source_theme_records":0})
     entry["total"] += 1
+    if source_themes:
+        entry["source_themes"].update(set(source_themes))
+        entry["source_theme_records"] += 1
     entry["reviewed" if record["reviewed"] else "direct"] += 1
     if record["province"]:
         entry["jurisdictions"][record["province"]] += 1
@@ -522,8 +525,14 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                     add_regional(regional_context,officer,record,source.text_content,context,case_key,
                                  target_code=regional_target, region_basis=region_basis)
                 record["groups"] = evidence_groups(record, view)
+                # Scan original text once per eligible view, never infer a reported incident
+                # from a phrase match or override the effective officer classification.
+                source_themes = []
+                if semantic_scan and semantic_input is None:
+                    body = str(source.text_content or "")[:50000]
+                    source_themes = [key for key, pattern in PATTERNS[view].items() if pattern.search(body)]
                 for group in record["groups"]:
-                    add_group(groups[view], group, record, context, case_key)
+                    add_group(groups[view], group, record, context, case_key, source_themes)
                 if view == detail_view and matches_record(record, region, topic, detail_kind, detail_key, region_basis):
                     detail_total += 1
                     if detail_offset < detail_total <= detail_offset + 10:

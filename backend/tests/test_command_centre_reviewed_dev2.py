@@ -373,3 +373,15 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         self.assertEqual(row["regencies"]["Kota Bandung"],1)
         self.assertEqual(row["platforms"]["News"],1)
         self.assertEqual(row["undated_records"],1)
+
+    def test_priority_source_subjects_count_only_supplied_group_matches(self):
+        from app.command_centre_reviewed import add_group
+        group={"id":"group","type":"monitor","basis":"SAVED_AI_TOPIC","label":"Public Concern"}
+        record={"reviewed":False,"province":"","mentions":[],"sentiment":"NEUTRAL","platform":"News","date":"2026-12-01"}
+        totals={}
+        add_group(totals,group,record,source_themes=["voter_data","money_politics","voter_data"])
+        add_group(totals,group,record,source_themes=["money_politics"])
+        add_group(totals,group,record)
+        self.assertEqual(totals["group"]["source_themes"],{"voter_data":1,"money_politics":2})
+        self.assertEqual(totals["group"]["source_theme_records"],2)
+        self.assertEqual(totals["group"]["total"],3)

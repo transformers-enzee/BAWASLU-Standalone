@@ -112,7 +112,7 @@ assert.ok(regional.includes('disabled={!current} onClick={()=>current&&onViewRel
 assert.ok(framework.includes("onViewRelatedIntelligence={p=>open('intelligence'")&&framework.includes('{code:p.code,name:p.name}'));
 assert.ok(framework.includes('cc-related-province-filter')&&framework.includes('province:null'));
 assert.ok(framework.includes('canBrowseProvince(access,province.name)'));
-console.log('PASS province-linked intelligence drawer context, filter contract and cross-regional inclusion');
+console.log('PASS province-linked intelligence drawer context and filter contract');
 
 const {validIntelligenceVisual}=await import('../src/lib/commandCentreVisuals.mjs');
 assert.equal(validIntelligenceVisual(null),false);
@@ -218,7 +218,7 @@ console.log('PASS unified map, source mention shading, province-level jurisdicti
 console.log('PASS scoped regional coverage, separate map modes, zoom bounds and deferred analytical modes');
 
 assert.ok(regional.includes('cc-regional-source-focus')&&regional.includes('cc-regional-officer-focus')&&regional.includes('summary?.regional_context?.[current.code]'));
-assert.ok(regional.includes('sourceFocus.records')&&regional.includes('theme.example.quote')&&regional.includes('officerFocus?.officer_bases'));
+assert.ok(regional.includes('themes.slice(0,3)')&&regional.includes('officerFocus?.officer_bases')&&regional.includes('Suggested next step'));
 assert.ok(!regional.includes('Evidence-based priorities not yet assessed.')&&!regional.includes('Suggested review'));
 console.log('PASS region-specific source topic overview and separate officer classification');
 
@@ -269,3 +269,8 @@ assert.ok(framework.includes('data-testid="cc-workflow-section"')&&framework.inc
 assert.deepEqual([...framework.matchAll(/<Section id="[^"]+" title=\{sectionTitle\(\d\)\} step="(\d+)"/g)].map(m=>m[1]),['01','02','03','04','05']);
 assert.ok(executive.includes('border-l-4 border-l-[#801b24]')&&executive.includes('rounded-lg border border-[#dce7e2]'));
 console.log('PASS understated numbered section headers, separate workflow panels and compact briefing layout');
+
+assert.ok(!regional.includes('Cross-regional issues')&&!regional.includes('Isu lintas wilayah'));
+assert.ok(!regionalBrief.includes('Source distribution')&&!regionalBrief.includes('Recorded regency / city distribution')&&!regionalBrief.includes('Source context and examples'));
+for(const title of ['What needs attention?','Why it matters','Suggested next step','Related evidence groups'])assert.ok(regionalBrief.includes(title));
+console.log('PASS simplified regional supervision and evidence-first navigation');

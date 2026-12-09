@@ -227,7 +227,7 @@ def _history_metadata(turns):
     for turn in turns:
         private=turn.get("private_knowledge")
         if private:
-            cited={e.get("id") for f in private.get("findings",[]) for e in f.get("evidence",[])}
+            cited={e.get("id") for f in private.get("findings",[])+private.get("presentation_findings",[]) for e in f.get("evidence",[])}
             for source in private.get("sources",[]):
                 if source.get("group")=="DOCUMENTS":
                     name=source.get("filename") or ""

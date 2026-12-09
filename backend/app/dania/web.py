@@ -123,7 +123,7 @@ _ID_PUBLISHERS=("kompas.com","detik.com","tempo.co","antaranews.com",
     "cnnindonesia.com","cnbcindonesia.com","liputan6.com","tribunnews.com",
     "republika.co.id","thejakartapost.com","hukumonline.com","tirto.id",
     "kumparan.com","katadata.co.id","mediaindonesia.com","bisnis.com",
-    "kontan.co.id","beritasatu.com")
+    "kontan.co.id","beritasatu.com","mkri.id","kompas.id","tempo.id","jakartaglobe.id","setneg.go.id")
 _OTHER_COUNTRIES=r"(?:malaysia|singapore|singapura|thailand|vietnam|philippines|filipina|brunei|australia|japan|jepang|china|tiongkok|india|usa|united states|amerika serikat|uk|united kingdom|inggris|france|prancis|germany|jerman|canada|kanada|another country|other countries|negara lain)"
 _OTHER_SOURCES=re.compile(
     r"\b(?:international|foreign|overseas|non[- ]indonesian)\s+(?:sources?|references?|publications?)\b|"
@@ -131,8 +131,18 @@ _OTHER_SOURCES=re.compile(
     r"\b(?:sources?|references?|publications?|sumber|referensi|publikasi)\s+(?:from|dari)\s+"+_OTHER_COUNTRIES+r"\b|"
     r"\b(?:malaysian|singaporean|thai|filipino|australian|japanese|american|british|chinese|indian)\s+(?:sources?|references?|publications?)\b",re.I)
 
+_DENY_OTHER_SOURCES=re.compile(
+    r"\b(?:avoid|exclude|without|no|do not use|don't use|not using|jangan gunakan|tanpa|hindari|tidak menggunakan)\s+(?:any\s+)?(?:international|foreign|overseas|non[- ]indonesian|sumber internasional|sumber asing|sumber luar negeri)\b|"
+    r"\b(?:indonesian sources only|only indonesian sources|hanya sumber indonesia|sumber indonesia saja)\b",re.I)
+
+def international_source_request(question):
+    text=str(question or "")
+    if _DENY_OTHER_SOURCES.search(text):return ""
+    match=_OTHER_SOURCES.search(text)
+    return match.group(0).lower() if match else ""
+
 def international_sources_requested(question):
-    return bool(_OTHER_SOURCES.search(str(question or "")))
+    return bool(international_source_request(question))
 
 def indonesian_publisher(url):
     try:host=(urlsplit(str(url)).hostname or "").lower().rstrip(".")

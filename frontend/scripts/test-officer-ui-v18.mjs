@@ -123,7 +123,7 @@ assert.ok(dashboardFilterBackend.includes('matches_source'),'Shared filtering is
 const projectOverview=read('src/components/intel/CampaignPanel.jsx');
 assert.ok(projectOverview.includes('dashboardIsConsistent'),'Project summary and platform totals must reconcile');
 assert.ok(projectOverview.includes('dashboardRequestId.current'),'Stale dashboard requests cannot overwrite recent filters');
-assert.ok(projectOverview.includes('Updating the entire dashboard; the figures below reflect the previous selection'),'Dashboard filter scope remains clear during refresh');
+assert.ok(projectOverview.includes('Calculating the selected dataset… Statistics and charts are hidden'),'Dashboard filter scope remains clear during refresh');
 
 const watchlistPage=read('src/pages/Watchlist.jsx');
 assert.ok(watchlistPage.includes('countRefresh'),'Watchlist count retry is available');
@@ -142,3 +142,7 @@ assert.ok(watchlistPage.includes('onTotals={rememberTotals}'),'Candidate feed to
 assert.ok(watchlistPage.includes("registry('independentWatchlistCounts'"),'Directory fetches grouped candidate counts');
 assert.ok(watchlistPage.includes('candidate_ids:batch'),'Directory counts use one authorized request per batch');
 assert.ok(watchlistPage.includes('useRegistry({candidateOnly:true})'),'Watchlist directory avoids unrelated admin registry payloads');
+const watchlistLatest=read('src/pages/Watchlist.jsx');
+assert.ok(watchlistLatest.includes('pos+=8'),'Visible candidate counts use one bounded batch, not repeated full-corpus scans');
+assert.ok(watchlistLatest.includes("linked.length===0?'0'"),'No registered public account means zero account posts');
+assert.ok(watchlistLatest.includes('countsSettled'),'Overview avoids concurrent count and full-feed database scans');

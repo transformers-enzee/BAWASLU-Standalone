@@ -89,7 +89,9 @@ export default function Watchlist(){
    return next;
   });
   const batches=[];
-  for(let pos=0;pos<needed.length;pos+=4)batches.push(needed.slice(pos,pos+4));
+  // One bounded, permission-scoped database scan for the visible directory.
+  // Splitting into smaller batches rescanned the same large saved-post corpus.
+  for(let pos=0;pos<needed.length;pos+=8)batches.push(needed.slice(pos,pos+8));
   for(const batch of batches){
    const batchKey='batch:'+batch.join(',');
    let pending=totalsInFlight.current.get(batchKey);
@@ -200,7 +202,7 @@ export default function Watchlist(){
           <span><strong>{linked.length}</strong> registered public {linked.length===1?'account':'accounts'}</span></div>
         </div>
         <div className="v18-feed-links" aria-label={'Saved post counts for '+p.name}><button type="button" title={directoryTotals[String(p.id)]?.unavailable?'Count unavailable. Use Refresh counts to retry.':directoryTotals[String(p.id)]?.own==null?'Retrieving saved count…':'Open saved account posts'} onClick={()=>openPerson(p.id,'own')}>
-          <strong>{directoryTotals[String(p.id)]?.own!=null?directoryTotals[String(p.id)].own.toLocaleString():directoryTotals[String(p.id)]?.unavailable?'—':'…'}</strong><span>Posts from their accounts</span></button>
+          <strong>{directoryTotals[String(p.id)]?.own!=null?directoryTotals[String(p.id)].own.toLocaleString():linked.length===0?'0':directoryTotals[String(p.id)]?.unavailable?'—':'…'}</strong><span>Posts from their accounts</span></button>
          <button type="button" title={directoryTotals[String(p.id)]?.unavailable?'Count unavailable. Use Refresh counts to retry.':directoryTotals[String(p.id)]?.about==null?'Retrieving saved count…':'Open related posts'} onClick={()=>openPerson(p.id,'related')}><strong>{directoryTotals[String(p.id)]?.about!=null?directoryTotals[String(p.id)].about.toLocaleString():directoryTotals[String(p.id)]?.unavailable?'—':'…'}</strong><span>Posts about them</span></button></div>
         <div className="v18-person-footer"><button type="button" onClick={()=>openPerson(p.id)}>View profile <span aria-hidden="true">→</span></button></div>
        </article>
@@ -216,6 +218,7 @@ export default function Watchlist(){
 function Profile({person,accounts,canManage,canAssess,developerTools,refresh,back,initialSection,initialSummary,onTotals,bannerAssets,onBannerSaved,onBannerRemoved}){
  const {language}=useLanguage();
  const id=String(person.id),[tab,setTab]=useState(initialSection==='own'?'Own Posts':initialSection==='related'?'Related Posts':'Overview'),[page,setPage]=useState(1),[tick,setTick]=useState(0);
+ const [countsSettled,setCountsSettled]=useState(()=>initialSummary?.own!=null&&initialSummary?.about!=null);
  const [feed,setFeed]=useState(null),[summary,setSummary]=useState(()=>initialSummary?.own!=null&&initialSummary?.about!=null?{own_posts:initialSummary.own,related_posts:initialSummary.about}:null),[sync,setSync]=useState(null),[busy,setBusy]=useState(false),[feedBusy,setFeedBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [pendingAccount,setPendingAccount]=useState(null),[accountNotice,setAccountNotice]=useState(null),[manualAssessmentOpen,setManualAssessmentOpen]=useState(false);
  const [centralFilter,setCentralFilter]=useState('ALL');
@@ -239,7 +242,7 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
     setSummary(old=>old||{own_posts:r.own_posts,related_posts:r.related_posts});
     onTotals?.(id,r.own_posts,r.related_posts);
    }
-  }).catch(()=>{}).finally(()=>clearTimeout(timeout));
+  }).catch(()=>{}).finally(()=>{clearTimeout(timeout);if(active)setCountsSettled(true)});
   return ()=>{active=false;clearTimeout(timeout)};
  },[id]);
  useEffect(()=>{setAliasText(JSON.parse(savedAliasKey))},[id,savedAliasKey]);
@@ -249,6 +252,9 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
  const feedKey=JSON.stringify([id,requestedRelation,page,pageSize,tick,relatedDays,savedAliasKey,centralFilter,canAssess]);
  const data=feed?.key===feedKey?feed.data:null;
  useEffect(()=>{let active=true;setFeedBusy(true);setError('');
+  // Avoid competing full-source scans. Resolve the lightweight counts first
+  // on Overview; direct Own/Related feeds still load immediately.
+  if(tab==='Overview'&&!countsSettled)return ()=>{active=false};
   let feedTimeout;
   const boundedFeed=new Promise((resolve,reject)=>{
    feedTimeout=setTimeout(()=>reject(new Error('Saved activity request timed out. Retry this tab.')),25000);
@@ -265,7 +271,7 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
    onTotals?.(id,r.own_posts,r.related_posts)
   }).catch(e=>{if(active){setFeed(null);setError(errorText(e))}}).finally(()=>{clearTimeout(feedTimeout);if(active)setFeedBusy(false)});
   return ()=>{active=false;clearTimeout(feedTimeout)}
- },[feedKey]);
+ },[feedKey,countsSettled]);
  useEffect(()=>{let active=true;registry('watchlistSyncStatus',{},id).then(r=>{if(active)setSync(r)}).catch(e=>{if(active&&['Channels','Own Posts'].includes(tab)){setSync(null);setAccountNotice({message:'Could not refresh collection status: '+errorText(e)})}});return ()=>{active=false}},[id,tick,tab]);
  useEffect(()=>{
   if(!pendingAccount)return;

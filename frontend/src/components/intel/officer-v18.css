@@ -996,3 +996,8 @@
 .v18-entry-head{gap:12px;flex-wrap:wrap}
 .v18-dashboard-filter-pending{font-size:12px;color:#8b3b32;font-weight:650;line-height:1.4}
 .v18-analytics[aria-busy='true'] .v18-metric-strip,.v18-analytics[aria-busy='true'] .v18-sentiment-card,.v18-analytics[aria-busy='true'] .v18-overview-banner{opacity:.53}
+/* Never display prior totals beneath a newly selected filter while computing. */
+.v18-analytics[aria-busy='true'] > :not(.v18-project-overview-title):not(.v18-dashboard-filterbar):not(.v18-dashboard-sync-note){
+ display:none!important;
+}
+.v18-dashboard-sync-note{min-height:100px;padding:28px 20px;border:1px solid #e8dedc;border-radius:9px;background:#fbf9f8;color:#71494c;font-weight:650;font-size:13px}

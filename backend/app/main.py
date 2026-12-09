@@ -284,6 +284,13 @@ def registry(body:FunctionIn,background_tasks:BackgroundTasks,user:User=Depends(
     p=profile(db,user)
     try:
         result=registry_action(db,p,body.action,body.data,body.id)
+        if body.action in ('independentWatchlistCounts','independentWatchlistFeed'):
+            total_ms=(time.perf_counter()-started)*1000
+            if total_ms>1500:
+                logging.getLogger(__name__).warning(
+                    'WATCHLIST_SAVED_READ_LATENCY action=%s total_ms=%.0f candidate_batch=%s',
+                    body.action,total_ms,
+                    len((body.data or {}).get('candidate_ids') or []) if isinstance(body.data,dict) else 1)
         if body.action=='addAccount':
             total_ms=(time.perf_counter()-started)*1000
             if total_ms>1500:

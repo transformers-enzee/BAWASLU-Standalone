@@ -41,11 +41,41 @@ function SentimentBar({values,onSelect}){
  const pending=Number(values?.['Pending assessment']??0);
  return <div className="pt-2 space-y-2" aria-label="Sentiment overview"><div className="flex items-center justify-between gap-2"><h6 className="text-xs font-semibold">Sentiment overview</h6><span className="text-[11px] text-slate-500">{total.toLocaleString()} classified · {unclassified.toLocaleString()} unclassified · {pending.toLocaleString()} pending</span></div><div className="flex h-3 overflow-hidden rounded-full bg-slate-200" role="img" aria-label={total?counts.map(x=>x.name+': '+x.count).join(', '):'No sentiment data available'}>{counts.filter(x=>x.count>0).map(x=><button type="button" key={x.name} className="v18-sentiment-segment" onClick={()=>onSelect?.(x.name.toLowerCase())} aria-label={'Filter dashboard by '+x.name+' sentiment'} style={{width:(x.count/total*100)+'%',backgroundColor:x.color}} title={'Filter '+x.name+': '+x.count}/>)}</div><div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-600">{counts.map(x=><button type="button" key={x.name} className="v18-chart-filter-label" onClick={()=>onSelect?.(x.name.toLowerCase())}><span className="h-2 w-2 rounded-sm" style={{backgroundColor:x.color}}/>{x.name} {x.count.toLocaleString()}{total?' ('+(x.count/total*100).toFixed(1)+'%)':''}</button>)}</div></div>;
 }
-function dashboardIsConsistent(data){
+const normalizedDashboardPlatform=v=>['twitter','twitter-ai-search','x'].includes(String(v||'').toLowerCase())?'x':String(v||'').toLowerCase();
+const canonicalScope=filters=>({
+ date_from:filters?.date_from||'',date_to:filters?.date_to||'',
+ keyword:String(filters?.keyword||'').trim().toLowerCase(),
+ platforms:[...(filters?.platforms||[])].map(normalizedDashboardPlatform).sort(),
+ sentiments:[...(filters?.sentiments||[])].map(v=>String(v).toLowerCase()).sort(),
+ classifications:[...(filters?.classifications||[])].map(v=>String(v).toLowerCase()).sort(),
+ province:filters?.province||'',publisher:String(filters?.publisher||'').trim().toLowerCase(),
+ engagement_min:filters?.engagement_min??null,engagement_max:filters?.engagement_max??null
+});
+function dashboardIsConsistent(data,requested=null){
  const total=Number(data?.statistics?.messages);
  const counts=Object.values(data?.platforms||{});
- return Number.isSafeInteger(total)&&total>=0&&counts.every(x=>Number.isSafeInteger(Number(x))&&Number(x)>=0)
-   &&counts.reduce((n,x)=>n+Number(x),0)===total;
+ const tones=Object.values(data?.sentiment||{});
+ if(!Number.isSafeInteger(total)||total<0||
+   !counts.every(x=>Number.isSafeInteger(Number(x))&&Number(x)>=0)||
+   counts.reduce((n,x)=>n+Number(x),0)!==total||
+   !tones.every(x=>Number.isSafeInteger(Number(x))&&Number(x)>=0)||
+   tones.reduce((n,x)=>n+Number(x),0)!==total)return false;
+ if(requested!==null){
+  if(!data.applied_dashboard_scope||JSON.stringify(canonicalScope(data.applied_dashboard_scope))!==JSON.stringify(canonicalScope(requested)))return false;
+  const choices=canonicalScope(requested).platforms;
+  if(choices.length&&Object.keys(data.platforms||{}).some(p=>!choices.includes(normalizedDashboardPlatform(p))))return false;
+ }
+ const platformKeys=new Set(Object.keys(data.platforms||{}));
+ const daily=data.daily_platform_trend||[];
+ if(!Array.isArray(daily))return false;
+ for(const day of daily){
+  for(const [key,value] of Object.entries(day||{})){
+   if(key==='date')continue;
+   const recognized=[...platformKeys].some(platform=>['posts','engagement','views'].some(metric=>key===platform+'__'+metric));
+   if(!recognized||!Number.isFinite(Number(value))||Number(value)<0)return false;
+  }
+ }
+ return true;
 }
 function ChannelDonut({values,onSelect}){
  // Provider records may contain both "twitter" and "x". Aggregate by canonical
@@ -422,7 +452,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    if(results[0].status==='fulfilled')setEvidence(results[0].value.data.evidence||[]);
    else setEvidenceError(results[0].reason?.response?.data?.detail||results[0].reason?.message||'Unable to load evidence');
    if(requestId!==dashboardRequestId.current)return;
-   if(results[1].status==='fulfilled'&&dashboardIsConsistent(results[1].value.data))setDashboard(results[1].value.data);
+   if(results[1].status==='fulfilled'&&dashboardIsConsistent(results[1].value.data,emptyDashboardFilters()))setDashboard(results[1].value.data);
    else setDashboardError(results[1].status==='fulfilled'?'Dashboard totals and channel counts disagree. No inconsistent statistics were displayed.':results[1].reason?.response?.data?.detail||results[1].reason?.message||'Dashboard request failed');
    if(results[2].status==='fulfilled'){setLatestPrismCollection(results[2].value.data.last_run||null);setLegacyBatch(results[2].value.data.legacy_batch||null)}
   }finally{setEvidenceLoading(false)}
@@ -531,7 +561,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     base44.functions.invoke('socialListening',{action:'campaignEvidence',id:selected.id,
       data:{keyword:appliedKeyword}})
   ]);
-  if(dashboardIsConsistent(d.data)){setDashboard(d.data);setEvidence(e.data.evidence||[])}else setDashboardError('Saved dashboard figures are inconsistent. Refresh the project before comparing counts.');
+  if(dashboardIsConsistent(d.data,dashboardFilters)){setDashboard(d.data);setEvidence(e.data.evidence||[])}else setDashboardError('Saved dashboard figures are inconsistent. Refresh the project before comparing counts.');
  }
  async function checkBatch(){
   if(!selected)return;
@@ -609,11 +639,14 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    const response=await base44.functions.invoke('socialListening',{action:'campaignDashboard',id:selected.id,data:params});
    if(requestId!==dashboardRequestId.current)return;
    if(String(response.data?.campaign_id)!==String(selected.id))throw Error('Filtered dashboard did not match the current project.');
-   if(!dashboardIsConsistent(response.data))throw Error('Filtered totals disagree with platform counts. Previous valid results remain displayed; please refresh.');
+   if(!dashboardIsConsistent(response.data,params))throw Error('Filtered dashboard response was inconsistent with the requested scope. No unverified figures were displayed.');
    setDashboard(response.data);setDashboardFilters(params);setAppliedKeyword(params.keyword);
    setAnalyticsFrom(params.date_from);setAnalyticsTo(params.date_to);setAnalyticsKeyword(params.keyword);
    setChartDay(null);
-  }catch(e){if(requestId===dashboardRequestId.current)setDashboardError(e.response?.data?.detail||e.response?.data?.error||e.message)}
+  }catch(e){if(requestId===dashboardRequestId.current){
+   setDashboardError('The selected filters were not applied. Showing the previous confirmed dataset. '+(e.response?.data?.detail||e.response?.data?.error||e.message||'Request failed.'));
+   setDashboardFilters(current=>({...current}));
+  }}
   finally{if(requestId===dashboardRequestId.current)setAnalyticsBusy(false)}
  }
  async function applyAnalyticsDates(){
@@ -1076,11 +1109,11 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
 
    {dashboardError&&<p role="alert" className="text-sm text-red-700">{dashboardError}</p>}
    {evidenceLoading&&!dashboard&&<p role="status" className="intel-card p-4 text-sm text-slate-600">Loading monitoring dashboard… Large campaigns can take longer to calculate.</p>}
-   {!evidenceLoading&&!dashboard&&<div className="intel-card p-4 flex flex-wrap items-center gap-3" role="status"><span className="text-sm text-amber-800">Dashboard analytics could not load. Project data is still available.</span><button type="button" className="intel-button text-xs" onClick={async()=>{setDashboardError('');setEvidenceLoading(true);try{const response=await base44.functions.invoke('socialListening',{action:'campaignDashboard',id:selected.id,data:dashboardFilters});setDashboard(response.data)}catch(e){setDashboardError(e.response?.data?.detail||e.message||'Dashboard request failed')}finally{setEvidenceLoading(false)}}}>Retry dashboard</button></div>}
+   {!evidenceLoading&&!dashboard&&<div className="intel-card p-4 flex flex-wrap items-center gap-3" role="status"><span className="text-sm text-amber-800">Dashboard analytics could not load. Project data is still available.</span><button type="button" className="intel-button text-xs" onClick={async()=>{setDashboardError('');setEvidenceLoading(true);try{const response=await base44.functions.invoke('socialListening',{action:'campaignDashboard',id:selected.id,data:dashboardFilters});if(!dashboardIsConsistent(response.data,dashboardFilters))throw Error('Dashboard response does not match the selected filter scope.');setDashboard(response.data)}catch(e){setDashboardError(e.response?.data?.detail||e.message||'Dashboard request failed')}finally{setEvidenceLoading(false)}}}>Retry dashboard</button></div>}
 
    {campaignSection==='overview'&&dashboard&&<section aria-label="Project monitoring dashboard" data-active-campaign-tab={campaignSection} aria-busy={analyticsBusy} className="v18-analytics rounded-[13px] border border-[#dce5ed] bg-white p-5 space-y-4">
     <header className="v18-project-overview-title"><h4>Monitoring overview</h4><p>Explore the captured conversation through saved evidence and existing sentiment and relevance assessments.</p></header>
-    {analyticsBusy&&<p className="v18-dashboard-sync-note" role="status">Updating the entire dashboard; the figures below reflect the previous selection until the request completes…</p>}
+    {analyticsBusy&&<p className="v18-dashboard-sync-note" role="status">Calculating the selected dataset… Statistics and charts are hidden until the matching response is verified.</p>}
     <ProjectDashboardFilters active={dashboardFilters} busy={analyticsBusy} onApply={applyProjectFilters}/>
     {String(selected?.id)==='1'&&<div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 p-3"><button type="button" className="intel-button" disabled={allBusy} onClick={()=>launchAssessAll(true)}>{allBusy?'Preparing…':'Assess imported ZocialEye posts with AI'}</button><span className="text-xs text-slate-600">434 imported records · reviewable AI classifications · token charges may apply · daily budget limits enforced</span></div>}
     {allError&&<p role="alert" className="text-sm text-red-700">{allError}</p>}

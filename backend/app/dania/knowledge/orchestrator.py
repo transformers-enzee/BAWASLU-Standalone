@@ -737,7 +737,7 @@ def _sentence_units(text):
     # A conservative boundary: leave abbreviations, decimal values and legal
     # numbering intact. A source row containing several sentences is not a
     # valid sentence-level presentation claim.
-    return [p for p in re.split(r"(?<!\bNo)(?<!\bDr)(?<!\bMr)(?<!\bMs)(?<!\bSt)(?<!\bvs)(?<!\bRp)(?:(?<=[.!?])|(?<=[.!?]\*\*))[ \t]+(?=(?:\*\*)?[A-Z])",text.strip()) if p.strip()]
+    return [p for p in re.split(r"(?<!\bNo\.)(?<!\bDr\.)(?<!\bMr\.)(?<!\bMs\.)(?<!\bSt\.)(?<!\bvs\.)(?<!\bRp\.)(?:(?<=[.!?])|(?<=[.!?]\*\*))[ \t]+(?=(?:\*\*)?[A-Z])",text.strip()) if p.strip()]
 
 
 def _presentation_prose(text,question):
@@ -898,6 +898,8 @@ def present_document_answer(result,question,call,credentials,explicit_public=Fal
                     or re.search(r"(?im)^\s*(?:#{1,6}\s*)?(?:PDF|WWW|Knowledge Depository|General Research|Worldwide Search)\s+(?:findings|results|answer)\b",txt)):break
                 # Reject detached web-first openings before the model audit.
                 if not candidates and has_document and not any(i.startswith("D") for i in selected):break
+                if not explicit_public and _report_management_question(question) and not any(i.startswith("D") for i in selected) and re.search(
+                    r"\b(?:eligible reporters?|eligible complainants?|submission deadline|report may be submitted|calendar days|working days|formal deadline|power of attorney|proof of correction|batas waktu pelaporan|syarat pelapor|surat kuasa)\b",txt,re.I):break
                 txt=_presentation_prose(txt,question)
                 if not txt or len(_sentence_units(txt))!=1 or "\n" in txt:break
                 if not re.search(r'[.!?](?:\*\*)?$',txt):txt=txt.rstrip()+"."

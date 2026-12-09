@@ -790,3 +790,24 @@
 .v18-register-profile-actions{display:flex;gap:9px;justify-content:flex-end;border-top:1px solid #eeece9;padding-top:17px}
 .v18-register-profile-actions button{min-height:42px;padding:0 15px;font-size:12px;font-weight:700}
 @media(max-width:550px){.v18-register-profile-heading{padding:21px 18px}.v18-register-profile-form{padding:19px 18px}}
+
+
+/* Persisted, compressed project/candidate imagery from the dedicated BAWASLU bucket. */
+.v18-project-cover,.v18-portrait,.v18-profile-photo{position:relative}
+.v18-project-cover>.v18-uploaded-banner,.v18-portrait>.v18-uploaded-banner,.v18-profile-photo>.v18-uploaded-banner{
+ position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 25%;z-index:2
+}
+.v18-project-cover>.v18-uploaded-banner{object-position:center center}
+.v18-project-cover>.v18-status,.v18-portrait>.v18-status{z-index:4}
+.v18-banner-upload-button{position:absolute;right:13px;bottom:13px;z-index:5;display:flex;align-items:center;justify-content:center;
+ width:42px;height:42px;background:#fff;border:1px solid #e5e2e0;border-radius:8px;box-shadow:0 2px 9px #0002;
+ font-size:27px;font-weight:400;color:#293641;cursor:pointer;line-height:1}
+.v18-banner-upload-button:hover:not(:disabled){border-color:#982d3a;color:#982d3a;background:#fff9f8}
+.v18-banner-upload-button:disabled{opacity:.7;cursor:progress}
+.v18-banner-remove-button{position:absolute;right:62px;bottom:15px;z-index:5;padding:10px 12px;
+ border:1px solid #ece5e5;border-radius:6px;background:#fffcfcf0;color:#872d36;font-size:11px;font-weight:700;box-shadow:0 2px 6px #0002}
+.v18-banner-upload-error{position:absolute;bottom:62px;left:10px;right:10px;z-index:6;padding:9px 11px;
+ background:#fff3f2;color:#842a32;border:1px solid #ecc2c2;border-radius:7px;font-size:11px;line-height:1.4;box-shadow:0 4px 12px #0001}
+.v18-profile-photo .v18-banner-upload-button{width:37px;height:37px;bottom:8px;right:8px}
+.v18-profile-photo .v18-banner-remove-button{right:50px;bottom:9px;padding:8px}
+@media(max-width:600px){.v18-banner-upload-button{width:38px;height:38px}}

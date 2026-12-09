@@ -102,6 +102,12 @@ export const base44 = {
     qaCampaigns:()=>request('/api/governance/qa/campaigns',{cache:'no-store'}),
     qaSummary:campaignId=>request('/api/governance/qa/campaign/'+encodeURIComponent(campaignId)+'/summary',{cache:'no-store'}),
   },
+  bannerAssets:{
+    list:()=>request('/api/banner-assets'),
+    async upload(kind,id,file){const data=new FormData();data.append('file',file);
+      return request('/api/banner-assets/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id),{method:'POST',body:data});},
+    remove:(kind,id)=>request('/api/banner-assets/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id),{method:'DELETE'})
+  },
   relevanceGates:{
     list:()=>request('/api/relevance-gates'),
     create:data=>request('/api/relevance-gates',{method:'POST',body:JSON.stringify(data)}),

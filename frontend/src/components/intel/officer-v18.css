@@ -761,3 +761,32 @@
 .v18-post-drawer-assessment details[open]{margin-top:8px}
 @media(max-width:1150px){.v18-watchlist-post-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.v18-watchlist-post-grid{grid-template-columns:1fr}}
+
+
+/* Officer V18: consistent room under project tabs and above the overview content. */
+.v18-project-detail .v18-project-tabs-spaced{margin-top:26px!important;margin-bottom:26px!important;padding-top:0!important}
+.v18-project-tabs-spaced + .v18-project-settings-prototype{margin-top:0!important}
+.v18-project-tabs-spaced + .v18-collected-prototype{margin-top:0!important}
+.v18-project-detail .v18-analytics{padding-top:2px!important}
+.v18-project-overview-title{display:flex;flex-direction:column;gap:8px;margin:3px 0 24px}
+.v18-project-overview-title h4{font-size:22px;line-height:1.35;font-weight:800;color:#263442}
+.v18-project-overview-title p{font-size:13px;line-height:1.65;color:#737e89}
+@media(max-width:640px){.v18-project-detail .v18-project-tabs-spaced{margin-top:20px!important;margin-bottom:20px!important}.v18-project-overview-title{margin-bottom:18px}}
+
+/* Officer V18: account registration is a genuine centered, keyboard-accessible dialog. */
+.v18-register-profile-overlay{position:fixed;inset:0;background:rgba(23,29,36,.55);z-index:1200}
+.v18-register-profile-modal{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:1201;display:flex;flex-direction:column;width:min(540px,calc(100vw - 28px));max-height:min(90vh,760px);background:#fff;border-radius:13px;box-shadow:0 18px 65px #1b1e263b;overflow-y:auto;outline:none}
+.v18-register-profile-heading{display:flex;justify-content:space-between;gap:15px;padding:27px 28px 22px;border-bottom:1px solid #ece9e6}
+.v18-register-profile-heading h2{font-size:21px;font-weight:800;color:#293541;letter-spacing:-.25px}
+.v18-register-profile-heading p{color:#77818b;font-size:12px;line-height:1.6;margin-top:8px;max-width:440px}
+.v18-register-close{font-size:27px;line-height:1;align-self:start;color:#5e6670;padding:2px 8px;border-radius:6px}
+.v18-register-close:hover{background:#f7f2f1}
+.v18-register-profile-form{display:grid;gap:17px;padding:23px 28px 26px}
+.v18-register-profile-form label{display:grid;gap:7px;font-size:12px;font-weight:750;color:#394450}
+.v18-register-profile-form .intel-input{width:100%;height:44px;font-size:13px;font-weight:450;background:#fff;border-color:#dcdad8}
+.v18-register-optional{font-weight:400;color:#96969c}
+.v18-register-profile-note{font-size:11px;line-height:1.6;color:#6d767f;background:#f6f8f8;border-radius:8px;padding:11px 13px}
+.v18-register-profile-error{color:#a32333;background:#fff2f2;border:1px solid #edc5cb;border-radius:7px;padding:10px;font-size:12px}
+.v18-register-profile-actions{display:flex;gap:9px;justify-content:flex-end;border-top:1px solid #eeece9;padding-top:17px}
+.v18-register-profile-actions button{min-height:42px;padding:0 15px;font-size:12px;font-weight:700}
+@media(max-width:550px){.v18-register-profile-heading{padding:21px 18px}.v18-register-profile-form{padding:19px 18px}}

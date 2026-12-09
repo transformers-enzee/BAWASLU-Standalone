@@ -68,3 +68,10 @@ assert.match(watch,/v18-watchlist-post-footer/,'Watchlist cards must place a vis
 assert.match(watch,/setSelectedPostId\(String\(p\.id\)\)/,'Post-specific drawer must open on demand');
 assert.match(watch,/<PostDetailsDrawer open=\{true\}/,'Watchlist assessment should be in the detail drawer');
 assert.match(watch,/v18-post-drawer-assessment/,'Saved assessment details must remain accessible after opening the drawer');
+
+assert.match(campaign,/v18-project-tabs-spaced/,'Project tabs must have deliberate spacing before the active panel');
+assert.match(campaign,/v18-project-overview-title/,'Monitoring overview heading needs a clear hierarchy and spacing');
+assert.match(capturedPosts,/<PostDetailsDrawer open=\{expanded\}/,'Social Listening view details must open the shared right-side drawer');
+assert.match(watch,/<Dialog\.Root open=\{showAddProfile\}/,'Public profile registration must use an accessible popup');
+assert.match(watch,/<Dialog\.Portal>/,'Registration form must render above the account listing');
+assert.doesNotMatch(watch,/canManage&&showAddProfile&&<form/,'Do not show the public profile editor inline below accounts');

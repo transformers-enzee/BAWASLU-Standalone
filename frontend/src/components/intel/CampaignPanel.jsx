@@ -968,7 +968,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
 
    
    </>}
-   <nav className="v18-project-tabs flex flex-wrap gap-5 mt-3" aria-label="Selected project sections">{[['overview','Overview'],['posts','Collected Posts'],['settings','Project Settings'],...(window.__BAWASLU_DEMO_REPLICA__?[['watchlist','Candidate Tracking']]:[])].map(([id,label])=><button type="button" key={id} className={'v18-project-tab '+(campaignSection===id?'is-active':'')} onClick={()=>setCampaignSection(id)}>{label}</button>)}</nav>
+   <nav className="v18-project-tabs v18-project-tabs-spaced flex flex-wrap gap-5 mt-3" aria-label="Selected project sections">{[['overview','Overview'],['posts','Collected Posts'],['settings','Project Settings'],...(window.__BAWASLU_DEMO_REPLICA__?[['watchlist','Candidate Tracking']]:[])].map(([id,label])=><button type="button" key={id} className={'v18-project-tab '+(campaignSection===id?'is-active':'')} onClick={()=>setCampaignSection(id)}>{label}</button>)}</nav>
     {campaignSection==='settings'&&<section className="v18-project-settings v18-project-settings-prototype" aria-label="Project settings" data-testid="project-settings-panel">
      <div className="v18-settings-simple-heading">
       <h3>Project configuration</h3>
@@ -1036,7 +1036,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    {!evidenceLoading&&!dashboard&&<div className="intel-card p-4 flex flex-wrap items-center gap-3" role="status"><span className="text-sm text-amber-800">Dashboard analytics could not load. Project data is still available.</span><button type="button" className="intel-button text-xs" onClick={async()=>{setDashboardError('');setEvidenceLoading(true);try{const response=await base44.functions.invoke('socialListening',{action:'campaignDashboard',id:selected.id,data:{date_from:analyticsFrom,date_to:analyticsTo,keyword:appliedKeyword}});setDashboard(response.data)}catch(e){setDashboardError(e.response?.data?.detail||e.message||'Dashboard request failed')}finally{setEvidenceLoading(false)}}}>Retry dashboard</button></div>}
 
    {campaignSection==='overview'&&dashboard&&<section aria-label="Project monitoring dashboard" data-active-campaign-tab={campaignSection} className="v18-analytics rounded-[13px] border border-[#dce5ed] bg-white p-5 space-y-4">
-    <h4 className="text-lg font-semibold text-[#19324a]">Monitoring overview</h4><p className="text-sm text-[#60768c]">Filter saved evidence and its statistics. Open Collected Posts to inspect the original evidence.</p>
+    <header className="v18-project-overview-title"><h4>Monitoring overview</h4><p>Filter saved evidence and its statistics. Open Collected Posts to inspect the original evidence.</p></header>
     {String(selected?.id)==='1'&&<div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 p-3"><button type="button" className="intel-button" disabled={allBusy} onClick={()=>launchAssessAll(true)}>{allBusy?'Preparing…':'Assess imported ZocialEye posts with AI'}</button><span className="text-xs text-slate-600">434 imported records · reviewable AI classifications · token charges may apply · daily budget limits enforced</span></div>}
     {allError&&<p role="alert" className="text-sm text-red-700">{allError}</p>}
 {appliedKeyword&&<p className="text-xs font-medium text-teal-700">Showing results containing: “{appliedKeyword}”</p>}

@@ -100,7 +100,7 @@ function daniaPipeTables(){
   visit(tree);
  };
 }
-function Markdown({value,trail}){
+function Markdown({value,trail,privateLinks}){
  const rows=trail?.sources||[];
  const byId=new Map(rows.map(s=>[s.id,s]));
  const urls=new Set(rows.map(s=>s.resolved_url||s.url).filter(Boolean));
@@ -113,6 +113,7 @@ function Markdown({value,trail}){
  return <div className="dania-rich-answer">
   <ReactMarkdown remarkPlugins={[daniaPipeTables]} components={{
    a:({href,children})=>{
+    if(privateLinks?.has(href))return <a href={href} className="dania-citation dania-inline-citation" onClick={()=>{const target=document.getElementById(href.slice(1));if(target){target.open=true;if(target.parentElement?.tagName==='DETAILS')target.parentElement.open=true;}}}>{children}</a>;
     const ok=urls.has(href)||(href?.startsWith('#dania-source-')&&byId.has(href.slice('#dania-source-'.length)));
     return ok?<a href={href} target={href.startsWith('#')?undefined:'_blank'}
       rel={href.startsWith('#')?undefined:'noopener noreferrer'} className="dania-citation">{children}</a>:<span>{children}</span>;
@@ -418,21 +419,42 @@ function SharedReadOnly({token}){
 
 
 function PrivateKnowledgeAnswer({item,onFollowUp}){
- const r=item.private_knowledge||{},findings=r.presentation_findings?.length?r.presentation_findings:(r.findings||[]);
+ const r=item.private_knowledge||{},findings=r.presentation_findings??(r.findings||[]);
+ const language=r.response_language||'English';
+ const labels=language==='Malay'?{
+  draft:'Draf peribadi · Menunggu kelulusan institusi. Jangan gunakan sebagai panduan yang diluluskan.',missingDoc:'Maklumat ini tidak dapat disahkan daripada dokumen. Berikut ialah panduan awam yang berkaitan.',missingWeb:'Jawapan ini berdasarkan dokumen; maklumat awam tambahan yang boleh dipercayai tidak ditemui.',missing:'Jawapan yang boleh dipercayai tidak dapat disahkan daripada maklumat yang tersedia.',languageGap:'Sebahagian maklumat tidak dapat disahkan dalam bahasa yang diminta.',conflict:'Sahkan panduan yang terpakai sebelum bertindak.',sources:'Sumber dan bukti',version:'Versi',open:'Buka sumber asal',follow:'Tanya soalan susulan'
+ }:language==='Indonesian'?{
+  draft:'Draf pribadi · Menunggu persetujuan institusi. Jangan gunakan sebagai panduan yang disetujui.',missingDoc:'Informasi ini belum dapat dipastikan dari dokumen. Berikut panduan publik yang relevan.',missingWeb:'Jawaban ini berdasarkan dokumen; informasi publik tambahan yang dapat dipercaya tidak ditemukan.',missing:'Jawaban yang dapat dipercaya belum dapat dipastikan dari informasi yang tersedia.',languageGap:'Sebagian informasi belum dapat diverifikasi dalam bahasa yang diminta.',conflict:'Pastikan panduan yang berlaku sebelum bertindak.',sources:'Sumber dan bukti',version:'Versi',open:'Buka sumber asli',follow:'Ajukan pertanyaan lanjutan'
+ }:{
+  draft:'Private draft · Pending institutional approval. Do not rely on it as approved guidance.',missingDoc:"I couldn't establish the answer from the document itself. Here is relevant public guidance.",missingWeb:"I couldn't find reliable additional public information for this question, so the answer relies on the document.",missing:"I couldn't establish a reliable answer from the available information.",languageGap:'Some information could not be verified in the requested language.',conflict:'Please confirm which guidance applies before acting.',sources:'Sources and evidence',version:'Version',open:'Open original source',follow:'Ask a follow-up'
+ };
  const selected=r.selected_sources||[],hasDoc=findings.some(f=>f.group==='DOCUMENTS'||(f.evidence||[]).some(e=>/^D\d+$/.test(e.id))),hasWeb=findings.some(f=>f.group==='WEB'||(f.evidence||[]).some(e=>/^W\d+$/.test(e.id)));
  const conflicts=(r.source_comparison?.comparisons||[]).filter(f=>f.relation==='CONFLICT');
  const id=s=>'dania-private-'+item.turn_id+'-'+s;
- const citations=f=><span className="dania-evidence-links">{[...new Set((f.evidence||[]).map(e=>e.id))].filter(key=>(r.sources||[]).some(s=>s.id===key)).map(key=><a key={key} className="dania-citation" href={'#'+id(key)} onClick={()=>{const target=document.getElementById(id(key));if(target){target.open=true;const parent=target.parentElement;if(parent?.tagName==='DETAILS')parent.open=true;}}}>[{key}]</a>)}</span>;
+ const allowed=new Set((r.sources||[]).map(s=>s.id));
+ const privateLinks=new Set([...allowed].map(key=>'#'+id(key)));
+ const markdownClaim=f=>{
+  const ids=[...new Set((f.evidence||[]).map(e=>e.id))].filter(key=>allowed.has(key)).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+  const links=ids.map(key=>'[\\['+key+'\\]](#'+id(key)+')').join('');
+  return String(f.text||'')+(links?' '+links:'');
+ };
+ const paragraphs=[];
+ findings.forEach((f,i)=>{
+  const last=paragraphs[paragraphs.length-1];
+  if(f.paragraph!=null&&last?.id===f.paragraph&&!/^\s*(?:#{1,6}\s|[-*]\s|\d+\.\s|\|)/m.test(f.text||''))last.claims.push(f);
+  else paragraphs.push({id:f.paragraph??'legacy-'+i,claims:[f]});
+ });
  return <article data-testid="dania-private-answer" className="dania-response space-y-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
   <strong className="flex items-center gap-2 text-sm text-[#173950]"><Sparkles size={17}/> DANIA AI</strong>
-  {r.owner_private_draft&&<p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Private draft · Pending institutional approval. Do not rely on it as approved guidance.</p>}
-  {!hasDoc&&hasWeb&&selected.includes('DOCUMENTS')&&<p className="text-sm">I couldn't establish the answer from the document itself. Here is relevant public guidance.</p>}
-  {findings.map((f,i)=><div key={i} className="dania-evidence-finding"><Markdown value={f.text}/>{citations(f)}</div>)}
-  {conflicts.map((f,i)=><div key={i} className="dania-evidence-finding"><Markdown value={f.text}/>{citations(f)}<p className="text-sm">Please confirm which guidance applies before acting.</p></div>)}
-  {hasDoc&&!hasWeb&&selected.includes('WEB')&&<p className="text-sm">I couldn't find reliable additional public information for this question, so the answer relies on the document.</p>}
-  {!findings.length&&<p className="text-sm">{r.status==='NO_EVIDENCE'&&!r.sources?.length?(r.limitations||[])[0]||"I couldn't locate the requested document.": "I couldn't establish a reliable answer to this question. Try asking about a specific requirement or action."}</p>}
-  {!!r.sources?.length&&<details className="rounded-lg border p-3"><summary className="font-semibold">Sources and evidence</summary>{r.sources.map(s=><details key={s.id} id={id(s.id)} className="my-2 rounded border p-2 text-xs"><summary>[{s.id}] {s.filename||s.title} · {s.locator}</summary><p>{s.publisher} {s.version?' · Version '+s.version:''}</p><p className="whitespace-pre-wrap">{s.excerpt}</p>{s.group==='WEB'&&/^https?:\/\//i.test(s.url||'')&&<a className="text-blue-800 underline" href={s.url} target="_blank" rel="noopener noreferrer">Open original source</a>}</details>)}</details>}
-  {r.context_available&&<button type="button" className="intel-ghost text-xs" onClick={onFollowUp}>Ask a follow-up</button>}
+  {r.owner_private_draft&&<p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{labels.draft}</p>}
+  {!hasDoc&&hasWeb&&selected.includes('DOCUMENTS')&&<p className="text-sm">{labels.missingDoc}</p>}
+  {paragraphs.map((p,i)=><div key={i} className="dania-evidence-finding"><Markdown value={p.claims.map(markdownClaim).join(" ")} privateLinks={privateLinks}/></div>)}
+  {conflicts.map((f,i)=><div key={i} className="dania-evidence-finding"><Markdown value={markdownClaim(f)} privateLinks={privateLinks}/><p className="text-sm">{labels.conflict}</p></div>)}
+  {hasDoc&&!hasWeb&&selected.includes('WEB')&&<p className="text-sm">{labels.missingWeb}</p>}
+  {!findings.length&&<p className="text-sm">{language==='English'&&r.status==='NO_EVIDENCE'&&!r.sources?.length?(r.limitations||[])[0]||labels.missing:labels.missing}</p>}
+  {r.presentation_language_gap&&<p className="text-sm">{labels.languageGap}</p>}
+  {!!r.sources?.length&&<details className="rounded-lg border p-3"><summary className="font-semibold">{labels.sources}</summary>{r.sources.map(s=><details key={s.id} id={id(s.id)} className="my-2 rounded border p-2 text-xs"><summary>[{s.id}] {s.filename||s.title} · {s.locator}</summary><p>{s.publisher} {s.version?' · '+labels.version+' '+s.version:''}</p><p className="whitespace-pre-wrap">{s.excerpt}</p>{s.group==='WEB'&&/^https?:\/\//i.test(s.url||'')&&<a className="text-blue-800 underline" href={s.url} target="_blank" rel="noopener noreferrer">{labels.open}</a>}</details>)}</details>}
+  {r.context_available&&<button type="button" className="intel-ghost text-xs" onClick={onFollowUp}>{labels.follow}</button>}
  </article>;
 }
 

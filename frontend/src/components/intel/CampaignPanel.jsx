@@ -26,7 +26,7 @@ const campaignPlatforms=['tiktok','instagram','youtube','facebook','twitter-ai-s
 const initial={name:'',description:'',search_mode:'KEYWORDS',boolean_query:'',primary_keywords:[],secondary_keywords:[],excluded_keywords:[],platforms:[...campaignPlatforms],language:'',date_from:'',date_to:'',interval_minutes:120};
 const split=v=>String(v||'').split(',').map(s=>s.trim()).filter(Boolean);
 const presentDate=v=>v?new Date(v).toLocaleString('en-GB'):'Not scheduled';
-const displayStatus=s=>s==='PAUSED'?'Paused':'Draft';
+const displayStatus=s=>({PAUSED:'Paused',DRAFT:'Draft',ACTIVE:'Active',INACTIVE:'Inactive',RUNNING:'Active'}[String(s||'').toUpperCase()]||String(s||'Unknown');
 const projectSearchSummary=c=>c?.search_mode==='BOOLEAN'?String(c.boolean_query||''):(c?.primary_keywords||[]).join(', ');
 const platformLabel=value=>({youtube:'YouTube',instagram:'Instagram',tiktok:'TikTok',facebook:'Facebook',threads:'Threads',x:'X',twitter:'X','twitter-ai-search':'X',online_news:'Online news',reddit:'Reddit',linkedin:'LinkedIn'}[String(value||'').toLowerCase()]||String(value||'Unknown'));
 function SentimentBar({values}){
@@ -217,6 +217,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  function resetKeywordPreview(){keywordPreviewRequest.current+=1;setSampleText('');setKeywordPreview(null);setPreviewError('');setPreviewBusy(false)}
  async function checkKeywordPreview(){if(!selected||!sampleText.trim())return;const request=++keywordPreviewRequest.current;setPreviewBusy(true);setPreviewError('');setKeywordPreview(null);try{const response=await base44.functions.invoke('socialListening',{action:'campaignKeywordPreview',id:selected.id,data:{text:sampleText}});if(request===keywordPreviewRequest.current)setKeywordPreview(response.data.screening)}catch(e){if(request===keywordPreviewRequest.current)setPreviewError(e.response?.data?.detail||e.response?.data?.error||e.message)}finally{if(request===keywordPreviewRequest.current)setPreviewBusy(false)}}
  const [campaignSection,setCampaignSection]=useState('overview');
+ const [keywordsExpanded,setKeywordsExpanded]=useState(false);
  const [statusFilter,setStatusFilter]=useState('all');
  const [directoryView,setDirectoryView]=useState('grid');
  const [trendMetric,setTrendMetric]=useState('posts');
@@ -880,14 +881,21 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     </div>
    </div>
    <h3 className="v18-screen-reader-heading">{selected.name} — <span>Project Overview</span></h3>
-   <section className="v18-project-keyword-panel" aria-label="Project search keywords">
-    <div className="v18-keyword-heading"><div><strong>{selected.search_mode==='BOOLEAN'?'Boolean search expression':'Monitoring keywords'}</strong>
-     <span>{selected.search_mode==='BOOLEAN'?'Saved Boolean search':(selected.primary_keywords||[]).length+' main keywords'}</span>
-    </div><button type="button" onClick={()=>setCampaignSection('settings')}>Project settings →</button></div>
-    {selected.search_mode==='BOOLEAN'?<p className="v18-boolean-query">{selected.boolean_query||'No expression saved'}</p>:<>
-     <div className="v18-keyword-chips">{(selected.primary_keywords||[]).map((term,i)=><span key={'main-'+i}>{term}</span>)}{!selected.primary_keywords?.length&&<p>No main keywords saved.</p>}</div>
-     {!!selected.secondary_keywords?.length&&<div className="v18-keyword-additional"><strong>Subkeywords</strong><div className="v18-keyword-chips">{selected.secondary_keywords.map((term,i)=><span key={'secondary-'+i}>{term}</span>)}</div></div>}
-     {!!selected.excluded_keywords?.length&&<div className="v18-keyword-additional"><strong>Excluded terms</strong><div className="v18-keyword-chips">{selected.excluded_keywords.map((term,i)=><span key={'excluded-'+i}>{term}</span>)}</div></div>}
+   <section className="v18-project-keyword-panel v18-keyword-collapsible" aria-label="Project search keywords">
+    <div className="v18-keyword-heading">
+     <div><strong>{selected.search_mode==='BOOLEAN'?'Boolean search expression':'Monitoring keywords'}</strong><span>{selected.search_mode==='BOOLEAN'?'Approved search expression':(selected.primary_keywords||[]).length+' main keywords'}</span></div>
+     <button type="button" onClick={()=>setCampaignSection('settings')}>Project settings →</button>
+    </div>
+    {selected.search_mode==='BOOLEAN'?<>
+     <p className={'v18-boolean-query '+(!keywordsExpanded?'v18-keyword-brief':'')}>{selected.boolean_query||'No expression saved'}</p>
+     {String(selected.boolean_query||'').length>180&&<button type="button" className="v18-keyword-toggle" aria-expanded={keywordsExpanded} onClick={()=>setKeywordsExpanded(v=>!v)}>{keywordsExpanded?'Show less':'Show full expression'} <span aria-hidden="true">{keywordsExpanded?'⌃':'⌄'}</span></button>}
+    </>:<>
+     <div className="v18-keyword-chips">{(selected.primary_keywords||[]).slice(0,keywordsExpanded?undefined:12).map((term,i)=><span key={'main-'+i}>{term}</span>)}{!selected.primary_keywords?.length&&<p>No main keywords saved.</p>}</div>
+     {keywordsExpanded&&<>
+      {!!selected.secondary_keywords?.length&&<div className="v18-keyword-additional"><strong>Subkeywords</strong><div className="v18-keyword-chips">{selected.secondary_keywords.map((term,i)=><span key={'secondary-'+i}>{term}</span>)}</div></div>}
+      {!!selected.excluded_keywords?.length&&<div className="v18-keyword-additional"><strong>Excluded terms</strong><div className="v18-keyword-chips">{selected.excluded_keywords.map((term,i)=><span key={'excluded-'+i}>{term}</span>)}</div></div>}
+     </>}
+     {((selected.primary_keywords||[]).length>12||!!selected.secondary_keywords?.length||!!selected.excluded_keywords?.length)&&<button type="button" className="v18-keyword-toggle" aria-expanded={keywordsExpanded} onClick={()=>setKeywordsExpanded(v=>!v)}>{keywordsExpanded?'Show fewer keywords':('Show all keywords'+((selected.primary_keywords||[]).length>12?' · '+((selected.primary_keywords||[]).length-12)+' more':''))} <span aria-hidden="true">{keywordsExpanded?'⌃':'⌄'}</span></button>}
     </>}
    </section>
    <details className="v18-secondary-details" aria-label="Monitoring and assessment status">
@@ -961,45 +969,33 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    
    </>}
    <nav className="v18-project-tabs flex flex-wrap gap-5 mt-3" aria-label="Selected project sections">{[['overview','Overview'],['posts','Collected Posts'],['settings','Project Settings'],...(window.__BAWASLU_DEMO_REPLICA__?[['watchlist','Candidate Tracking']]:[])].map(([id,label])=><button type="button" key={id} className={'v18-project-tab '+(campaignSection===id?'is-active':'')} onClick={()=>setCampaignSection(id)}>{label}</button>)}</nav>
-    {campaignSection==='settings'&&<section className="v18-project-settings v18-settings-clean" aria-label="Project settings" data-testid="project-settings-panel">
-     <div className="v18-settings-clean-head">
-      <div><span className="v18-settings-kicker">Project settings</span><h3>Project configuration</h3><p>Search, collection and assessment controls for this project.</p></div>
-      <div className="v18-settings-head-actions">
-       <span className="v18-settings-status">{displayStatus(selected.status)}</span>
-       <button type="button" className="intel-button" onClick={()=>editCampaign(selected)}>Edit project</button>
-       {selected.status==='PAUSED'?<button type="button" className="intel-ghost" disabled={saving} onClick={()=>resumeProject(selected)}>Resume monitoring</button>:<button type="button" className="intel-ghost" disabled={saving} onClick={()=>pause(selected)}>Pause monitoring</button>}
-      </div>
+    {campaignSection==='settings'&&<section className="v18-project-settings v18-project-settings-prototype" aria-label="Project settings" data-testid="project-settings-panel">
+     <div className="v18-settings-simple-heading">
+      <h3>Project configuration</h3>
+      <p>Manage collection separately from evidence and assessment.</p>
      </div>
-     <div className="v18-settings-clean-grid">
-      <section aria-label="Project information">
-       <h4>Project information</h4><dl className="v18-settings-list">
-        <div><dt>Project name</dt><dd>{selected.name}</dd></div>
-        <div><dt>Description</dt><dd>{selected.description||'Not specified'}</dd></div>
-        <div><dt>Search method</dt><dd>{selected.search_mode==='BOOLEAN'?'Boolean Search':'Standard Search'}</dd></div>
-        {selected.candidate_project?.watchlist_id&&<div><dt>Candidate</dt><dd><Link to={'/watchlist?person='+encodeURIComponent(selected.candidate_project.watchlist_id)} className="font-semibold text-[#a52a2f] underline">Open Watchlist profile</Link></dd></div>}
-       </dl>
-      </section>
-      <section aria-label="Project monitoring settings">
-       <h4>Monitoring &amp; collection</h4><dl className="v18-settings-list">
-        <div><dt>Monitoring status</dt><dd>{displayStatus(selected.status)}</dd></div>
-        <div><dt>Platforms</dt><dd>Automatic supported sources</dd></div>
-        <div><dt>Collection</dt><dd>Manual · cost confirmation required</dd></div>
-        <div><dt>Timeframe</dt><dd>{selected.date_from||'All dates'}{selected.date_to?' — '+selected.date_to:''}</dd></div>
-        <div><dt>AI assessment</dt><dd>Operator-initiated during development</dd></div>
-       </dl>
-      </section>
-      <section className="v18-settings-search-wide" aria-label="Project search configuration">
-       <div className="v18-settings-search-heading"><h4>Search configuration</h4><button type="button" onClick={()=>editCampaign(selected)}>Edit search terms <span aria-hidden="true">→</span></button></div>
-       <dl className="v18-settings-list">
-        {selected.search_mode==='BOOLEAN'?<div><dt>Boolean expression</dt><dd className="v18-settings-query">{selected.boolean_query||'Not specified'}</dd></div>:<>
-         <div><dt>Main keywords</dt><dd>{(selected.primary_keywords||[]).join(', ')||'None'}</dd></div>
-         <div><dt>Subkeywords</dt><dd>{(selected.secondary_keywords||[]).join(', ')||'None'}</dd></div>
-         <div><dt>Excluded terms</dt><dd>{(selected.excluded_keywords||[]).join(', ')||'None'}</dd></div>
-        </>}
-       </dl>
-      </section>
+     <dl className="v18-settings-simple-list">
+      <div><dt>Project name</dt><dd>{selected.name}</dd></div>
+      {selected.description&&<div><dt>Description</dt><dd>{selected.description}</dd></div>}
+      <div><dt>Search method</dt><dd>{selected.search_mode==='BOOLEAN'?'Boolean Search':'Standard Search'}</dd></div>
+      {selected.search_mode==='BOOLEAN'?<div><dt>Search terms</dt><dd className="v18-settings-long">{selected.boolean_query||'Not specified'}</dd></div>:<>
+       <div><dt>Main keywords</dt><dd className="v18-settings-long">{(selected.primary_keywords||[]).join(', ')||'None'}</dd></div>
+       {!!selected.secondary_keywords?.length&&<div><dt>Subkeywords</dt><dd className="v18-settings-long">{selected.secondary_keywords.join(', ')}</dd></div>}
+       {!!selected.excluded_keywords?.length&&<div><dt>Excluded terms</dt><dd className="v18-settings-long">{selected.excluded_keywords.join(', ')}</dd></div>}
+      </>}
+      {selected.candidate_project?.watchlist_id&&<div><dt>Candidate profile</dt><dd><Link to={'/watchlist?person='+encodeURIComponent(selected.candidate_project.watchlist_id)} className="font-semibold text-[#a52a2f] underline">Open Watchlist profile</Link></dd></div>}
+      <div><dt>Platform coverage</dt><dd>Automatic supported sources</dd></div>
+      <div><dt>Monitoring status</dt><dd>{displayStatus(selected.status)}</dd></div>
+      <div><dt>Collection mode</dt><dd>Manual · cost confirmation required</dd></div>
+      <div><dt>Assessment mode</dt><dd>Operator-initiated during development</dd></div>
+      {(selected.date_from||selected.date_to)&&<div><dt>Collection timeframe</dt><dd>{selected.date_from||'Any start'} — {selected.date_to||'Present'}</dd></div>}
+     </dl>
+     <div className="v18-settings-simple-actions">
+      <button type="button" className="intel-ghost" onClick={()=>editCampaign(selected)}>Edit project</button>
+      {selected.status==='PAUSED'?<button type="button" className="intel-ghost" disabled={saving} onClick={()=>resumeProject(selected)}>Resume monitoring</button>:
+      <button type="button" className="intel-ghost" disabled={saving} onClick={()=>pause(selected)}>Pause monitoring</button>}
      </div>
-     <p className="v18-settings-clean-note">Editing settings does not start collection or AI assessment. Previously captured evidence and saved decisions remain unchanged.</p>
+     <p className="v18-settings-simple-note">Changes do not start new collection or AI assessment. Previously saved evidence is retained.</p>
      <details className="rounded-lg border border-teal-200 bg-teal-50/40 p-3 text-xs" aria-label="Human-verified relevance import">
     <summary className="cursor-pointer font-semibold text-teal-900">Admin · Import human-reviewed source posts (Social Listening → Inbox)</summary>
     <p className="mt-2 text-slate-600">All spreadsheet records enter the selected project's Captured Posts. Only rows marked Relevant appear in Intelligence Inbox. Human labels are preserved, no AI or crawl credits are spent, and repeat imports do not duplicate sample IDs.</p>

@@ -1,9 +1,12 @@
 """Offline banner storage tests: tiny validated images, no network and no paid APIs."""
 import io
+import socket
 import unittest
+from unittest.mock import patch, MagicMock
 from fastapi import HTTPException
 from PIL import Image
-from app.banner_assets import optimize_image, target
+from app.banner_assets import (MAX_INPUT, optimize_image, target,
+    _pinned_remote_url, fetch_public_image)
 
 
 class BannerImageTests(unittest.TestCase):
@@ -35,3 +38,83 @@ class BannerImageTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as bad_id:
             target(None, {}, 'candidate', 0)
         self.assertEqual(bad_id.exception.status_code, 404)
+
+
+class RemoteImageImportTests(unittest.TestCase):
+    def test_rejects_local_ip_and_non_https_before_dns(self):
+        unsafe = (
+            'http://images.example.com/a.png',
+            'https://127.0.0.1/a.png',
+            'https://[::1]/a.png',
+            'https://localhost/a.png',
+            'https://image.local/a.png',
+            'https://user:pass@images.example.com/a.png',
+            'https://images.example.com:8443/a.png',
+            'https://images.example.com/a.png#fragment',
+            'https://169.254.169.254/latest/meta-data/',
+        )
+        with patch('app.banner_assets.socket.getaddrinfo') as resolver:
+            for url in unsafe:
+                with self.subTest(url=url), self.assertRaises(HTTPException):
+                    _pinned_remote_url(url)
+            resolver.assert_not_called()
+
+    def test_rejects_any_private_ip_from_dns(self):
+        answers = [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', 443)),
+                   (socket.AF_INET, socket.SOCK_STREAM, 6, '', ('10.0.0.1', 443))]
+        with patch('app.banner_assets.socket.getaddrinfo', return_value=answers):
+            with self.assertRaises(HTTPException) as denied:
+                _pinned_remote_url('https://images.example.com/test.jpg')
+            self.assertEqual(denied.exception.status_code, 422)
+
+    def test_connects_to_validated_ip_with_host_and_tls_sni(self):
+        dns = [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', 443))]
+        png = io.BytesIO()
+        Image.new('RGB', (2, 2), (20, 30, 40)).save(png, 'PNG')
+        response = MagicMock()
+        response.status_code = 200
+        response.headers = {'content-type': 'image/png', 'content-length': str(len(png.getvalue()))}
+        response.iter_bytes.return_value = [png.getvalue()]
+        stream = MagicMock()
+        stream.__enter__.return_value = response
+        client = MagicMock()
+        client.stream.return_value = stream
+        factory = MagicMock()
+        factory.return_value.__enter__.return_value = client
+        with patch('app.banner_assets.socket.getaddrinfo', return_value=dns), patch(
+            'app.banner_assets.httpx.Client', factory
+        ):
+            data = fetch_public_image('https://images.example.com/portrait.png?v=1')
+        self.assertEqual(data, png.getvalue())
+        args, kwargs = client.stream.call_args
+        self.assertEqual(args[0], 'GET')
+        self.assertEqual(args[1], 'https://8.8.8.8/portrait.png?v=1')
+        self.assertEqual(kwargs['headers']['Host'], 'images.example.com')
+        self.assertEqual(kwargs['extensions']['sni_hostname'], 'images.example.com')
+        self.assertFalse(factory.call_args.kwargs['follow_redirects'])
+        self.assertFalse(factory.call_args.kwargs['trust_env'])
+
+    def test_rejects_redirects_wrong_mime_and_large_stream(self):
+        dns = [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.4.4', 443))]
+        response = MagicMock()
+        stream = MagicMock()
+        stream.__enter__.return_value = response
+        client = MagicMock()
+        client.stream.return_value = stream
+        factory = MagicMock()
+        factory.return_value.__enter__.return_value = client
+        with patch('app.banner_assets.socket.getaddrinfo', return_value=dns), patch(
+            'app.banner_assets.httpx.Client', factory
+        ):
+            cases = [
+                (302, {'content-type': 'image/jpeg'}, [], 422),
+                (200, {'content-type': 'text/html'}, [b'<html />'], 415),
+                (200, {'content-type': 'image/jpeg'}, [b'x' * (MAX_INPUT + 1)], 413),
+                (200, {'content-type': 'image/jpeg', 'content-length': str(MAX_INPUT + 1)}, [], 413),
+            ]
+            for code, headers, chunks, expected in cases:
+                response.status_code, response.headers = code, headers
+                response.iter_bytes.return_value = chunks
+                with self.subTest(code=code, headers=headers), self.assertRaises(HTTPException) as rejected:
+                    fetch_public_image('https://images.example.com/example.jpg')
+                self.assertEqual(rejected.exception.status_code, expected)

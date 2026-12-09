@@ -5,15 +5,19 @@ The target Supabase project is explicitly configured; a GovIntel bucket is never
 """
 from datetime import datetime
 from io import BytesIO
-from pathlib import Path
-from urllib.parse import quote, urlparse
+from ipaddress import ip_address
+from urllib.parse import quote, urlparse, urlsplit, urlunsplit
 from uuid import uuid4
 import os
+import socket
+import re
+import time
 import warnings
 
 import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from .access import allowed, audit, has, profile
@@ -117,6 +121,95 @@ def optimize_image(raw, kind):
         raise HTTPException(422, 'Invalid or unsupported image; use JPEG, PNG, or WebP')
 
 
+
+class RemoteImageRequest(BaseModel):
+    url: str = Field(min_length=1, max_length=2048)
+
+
+def _pinned_remote_url(raw_url):
+    """Resolve public HTTPS host and pin the validated IPv4 for the actual TCP call.
+
+    HTTPX is given the original hostname separately for Host, SNI and TLS cert
+    verification. This prevents the DNS rebinding gap between check and connect.
+    """
+    if not isinstance(raw_url, str) or len(raw_url) > 2048 or raw_url.strip() != raw_url:
+        raise HTTPException(422, 'Enter a direct public HTTPS image URL (maximum 2048 characters)')
+    if any(ord(char) < 32 or ord(char) == 127 for char in raw_url):
+        raise HTTPException(422, 'Image URL contains unsupported characters')
+    try:
+        parts = urlsplit(raw_url)
+        host = parts.hostname
+        port = parts.port
+        if (parts.scheme != 'https' or not host or
+                parts.username is not None or parts.password is not None or
+                parts.fragment or port not in (None, 443)):
+            raise HTTPException(422, 'Only direct public HTTPS image URLs are supported, without credentials or redirects')
+        hostname = host.encode('idna').decode('ascii').lower()
+    except (UnicodeError, ValueError):
+        raise HTTPException(422, 'Enter a valid public HTTPS image URL')
+    # IP literals, local hosts, malformed names and DNS shortcuts never qualify.
+    if (len(hostname) > 253 or '.' not in hostname or
+            hostname.endswith(('.local', '.localhost', '.internal', '.test', '.invalid')) or
+            not re.fullmatch(r'[a-z0-9.-]+', hostname) or
+            any(not label or len(label) > 63 or label[0] == '-' or label[-1] == '-'
+                for label in hostname.split('.'))):
+        raise HTTPException(422, 'Image URL must use a public domain name')
+    try:
+        ip_address(hostname)
+    except ValueError:
+        pass
+    else:
+        raise HTTPException(422, 'Image URL must use a public domain name, not an IP address')
+    try:
+        # IPv4 only: avoids NAT64/IPv4-mapped IPv6 and makes network pinning explicit.
+        answers = socket.getaddrinfo(hostname, 443, socket.AF_INET, socket.SOCK_STREAM,
+                                     socket.IPPROTO_TCP)
+    except OSError:
+        raise HTTPException(422, 'Could not resolve the public image hostname')
+    addresses = sorted({answer[4][0] for answer in answers})
+    if not addresses or any(not ip_address(addr).is_global for addr in addresses):
+        raise HTTPException(422, 'Image URL resolves to a non-public network address')
+    pinned = urlunsplit(('https', addresses[0], parts.path or '/', parts.query, ''))
+    return pinned, hostname
+
+
+def fetch_public_image(url):
+    """One direct HTTPS response; strict MIME, IP, time and decoded-byte limits."""
+    pinned_url, hostname = _pinned_remote_url(url)
+    start = time.monotonic()
+    try:
+        with httpx.Client(trust_env=False, follow_redirects=False,
+                          timeout=httpx.Timeout(connect=4.0, read=5.0, write=5.0, pool=4.0)) as client:
+            with client.stream('GET', pinned_url,
+                               headers={'Host': hostname, 'Accept': 'image/jpeg, image/png, image/webp',
+                                        'Accept-Encoding': 'identity'},
+                               extensions={'sni_hostname': hostname}) as response:
+                if 300 <= response.status_code < 400:
+                    raise HTTPException(422, 'The image URL redirects. Paste the final direct image URL instead')
+                if response.status_code != 200:
+                    raise HTTPException(422, 'The image URL did not return a public image (HTTP request failed)')
+                mime = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
+                if mime not in VALID_INPUTS:
+                    raise HTTPException(415, 'The URL must return a JPEG, PNG, or WebP image')
+                size = response.headers.get('content-length', '').strip()
+                if size.isdecimal() and int(size) > MAX_INPUT:
+                    raise HTTPException(413, 'Remote image is larger than the 4 MB import limit')
+                data = bytearray()
+                for chunk in response.iter_bytes(chunk_size=65536):
+                    data.extend(chunk)
+                    if len(data) > MAX_INPUT:
+                        raise HTTPException(413, 'Remote image is larger than the 4 MB import limit')
+                    if time.monotonic() - start > 12:
+                        raise HTTPException(504, 'Image download exceeded the 12-second limit')
+                if not data:
+                    raise HTTPException(422, 'The image URL returned an empty file')
+                return bytes(data)
+    except httpx.TimeoutException:
+        raise HTTPException(504, 'Image download timed out')
+    except httpx.RequestError:
+        raise HTTPException(502, 'Image URL cannot be securely reached')
+
+
 def _delete_remote(config, object_key):
     base, key = config
     with httpx.Client(timeout=15.0) as client:
@@ -131,36 +224,7 @@ def _view(record):
             'updated_at': record.updated_at.isoformat() if record.updated_at else None}
 
 
-@router.get('')
-def list_banners(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    actor = profile(db, user)
-    if not has(actor, 'view_intelligence'):
-        raise HTTPException(403, 'Access to monitoring imagery denied')
-    config = storage_config(required=False)
-    if not config:
-        return {'assets': [], 'storage_configured': False}
-    assets = []
-    for record in db.query(WorkspaceBannerAsset).all():
-        try:
-            target(db, actor, record.kind, record.entity_id)
-        except HTTPException:
-            continue
-        assets.append(_view(record))
-    return {'assets': assets, 'storage_configured': True}
-
-
-@router.post('/{kind}/{entity_id}')
-async def upload_banner(kind: str, entity_id: int, file: UploadFile = File(...),
-                        user: User = Depends(current_user), db: Session = Depends(get_db)):
-    actor = profile(db, user)
-    target(db, actor, kind, entity_id, write=True)
-    config = storage_config()
-    if (file.content_type or '').lower() not in VALID_INPUTS:
-        raise HTTPException(415, 'Upload a JPEG, PNG, or WebP image')
-    raw = await file.read(MAX_INPUT + 1)
-    if len(raw) > MAX_INPUT:
-        raise HTTPException(413, 'Image must be 4 MB or less')
-    image = optimize_image(raw, kind)
+def _save_banner_image(kind, entity_id, image, actor, db, config, source='file'):
     key_name = kind + '/' + str(entity_id) + '/' + uuid4().hex + '.webp'
     base, secret = config
     try:
@@ -200,8 +264,57 @@ async def upload_banner(kind: str, entity_id: int, file: UploadFile = File(...),
         except httpx.HTTPError:
             pass  # Failed cleanup cannot invalidate the new asset; retain audit.
     audit(db, actor, 'WorkspaceBannerAsset', f'{kind}:{entity_id}', 'BANNER_UPLOADED',
-          {'format': 'WEBP', 'max_upload_mb': 4, 'storage_bytes': len(image)})
+          {'format': 'WEBP', 'max_upload_mb': 4, 'storage_bytes': len(image), 'source': source})
     return {'asset': _view(row), 'saved': True}
+
+
+@router.get('')
+def list_banners(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    actor = profile(db, user)
+    if not has(actor, 'view_intelligence'):
+        raise HTTPException(403, 'Access to monitoring imagery denied')
+    config = storage_config(required=False)
+    if not config:
+        return {'assets': [], 'storage_configured': False}
+    assets = []
+    for record in db.query(WorkspaceBannerAsset).all():
+        try:
+            target(db, actor, record.kind, record.entity_id)
+        except HTTPException:
+            continue
+        assets.append(_view(record))
+    return {'assets': assets, 'storage_configured': True}
+
+
+@router.post('/{kind}/{entity_id}')
+async def upload_banner(kind: str, entity_id: int, file: UploadFile = File(...),
+                        user: User = Depends(current_user), db: Session = Depends(get_db)):
+    actor = profile(db, user)
+    target(db, actor, kind, entity_id, write=True)
+    config = storage_config()
+    if (file.content_type or '').lower() not in VALID_INPUTS:
+        raise HTTPException(415, 'Upload a JPEG, PNG, or WebP image')
+    raw = await file.read(MAX_INPUT + 1)
+    if len(raw) > MAX_INPUT:
+        raise HTTPException(413, 'Image must be 4 MB or less')
+    image = optimize_image(raw, kind)
+    return _save_banner_image(kind, entity_id, image, actor, db, config, source='file')
+
+
+@router.post('/{kind}/{entity_id}/import-url')
+def import_banner_url(kind: str, entity_id: int, payload: RemoteImageRequest,
+                      user: User = Depends(current_user), db: Session = Depends(get_db)):
+    actor = profile(db, user)
+    target(db, actor, kind, entity_id, write=True)
+    config = storage_config()
+    raw = fetch_public_image(payload.url)
+    image = optimize_image(raw, kind)
+    # A remote URL is never used as a saved image URL. Only a verified WebP
+    # stored in the dedicated Supabase bucket will be served to the UI.
+    return _save_banner_image(kind, entity_id, image, actor, db, config, source='url')
+
+
+
 
 
 @router.delete('/{kind}/{entity_id}')

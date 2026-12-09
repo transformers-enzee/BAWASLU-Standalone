@@ -140,3 +140,10 @@ assert.ok(live.includes('Officer reviewed')&&live.includes('AI-assessed monitori
 assert.ok(regional.includes('summary={current}')===false); // summary is passed by parent
 assert.ok(framework.includes('summary={current}')&&regional.includes('Officer-recorded jurisdiction'));
 console.log('PASS live data read, evidence groups, source drawer, and regional summary wiring');
+
+assert.ok(framework.includes('data-testid="cc-filter-toolbar"')&&framework.includes('data-testid="cc-visit-summary"'));
+assert.ok(!framework.includes('Jump to section')&&!framework.includes("go(s[0])"));
+assert.ok(framework.includes('Tracking pending')&&framework.includes('Change tracking is not yet available'));
+assert.ok(framework.includes("onClick={()=>{setPeriod('7d');setFrom('');setTo('');setTopic('')}}"));
+assert.ok(framework.includes('onClick={()=>setReload(r=>r+1)}')&&framework.includes('onChange={e=>setTopic(e.target.value)}'));
+console.log('PASS compact filter toolbar, no panel shortcut row, honest visit summary and preserved controls');

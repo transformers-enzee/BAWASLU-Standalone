@@ -2260,7 +2260,7 @@ def test_1977_document_first_search_and_answer_pipeline(monkeypatch,question,lan
         assert "PERATURAN BAWASLU 2.pdf" not in q and doc_text not in q
         events.append("WWW")
         return {"status":"READ_SOURCES_AVAILABLE" if public_available else "UNAVAILABLE",
-                "sources":[{"title":"Synthetic public evidence","url":"https://example.invalid/logistics-guide",
+                "sources":[{"title":"Synthetic public evidence","url":"https://example.org/logistics-guide",
                            "read_status":"READ","excerpt":public_text}] if public_available else []}
     def model(system,packet,schema,name,credentials):
         if name=="dania_unified_answer":
@@ -2301,5 +2301,5 @@ def test_1977_document_first_search_and_answer_pipeline(monkeypatch,question,lan
     assert result["response_language"]==language
     assert not result["presentation_language_gap"]
     evidence={e["id"] for f in result["presentation_findings"] for e in f["evidence"]}
-    assert evidence==({"D1","W1"} if public_available else {"D1"})
+    assert evidence==({"D1","W1"} if public_available else {"D1"}), (result["source_status"],result["limitations"],result["findings"])
     assert orchestrator.has_document_evidence(result["presentation_findings"][0])

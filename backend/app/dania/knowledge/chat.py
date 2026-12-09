@@ -270,6 +270,7 @@ def automatic_public_query(question,rows,*,prior=None):
 
 def response(cfg,body,result,turn_id=None,saving=None):
     saving=saving or {"status":"PRIVATE_SESSION_ONLY"}
+    result.setdefault("response_language",orchestrator.response_language(body.get("question") or cfg.get("question") or ""))
     return JSONResponse(jsonable_encoder({
         "assistant":"DANIA AI","conversation_id":body.get("conversationId"),
         "turn_id":turn_id or secrets.token_hex(16),"mode":cfg["mode"],"action_mode":cfg["action_mode"],
@@ -444,6 +445,8 @@ def private_followups(question,result,call,credentials):
         if not isinstance(q,str) or not 12<=len(q.strip())<=180 or re.search(r"[\x00-\x1f\x7f<>]|https?://|[\w.+-]+@[\w.-]+|\b\d{5,}\b",q,re.I):continue
         q=normalize(q)
         if not q.endswith("?") or q.count("?")!=1 or explicit_reference(q) or re.search(r"\b(?:www|web|internet|google|search online|public sources|external research|smart\s*radar|action desk|browse|upload|download|send|publish|approve|revoke)\b",q,re.I):continue
+        language=orchestrator.response_language(question)
+        if language and orchestrator.wrong_language(q,language):continue
         key=q.casefold().rstrip("? .!")
         if key in seen:continue
         seen.add(key);accepted.append(q)
@@ -608,11 +611,11 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
         ctx=state.private_context(user,conversation_id,grant,turn_id)
         if ctx:
             def safe_finding(f):
-                return {**{k:f[k] for k in ("group","text","relation") if k in f},
+                return {**{k:f[k] for k in ("group","text","relation","paragraph") if k in f},
                         "evidence":[{"id":e["id"]} for e in f.get("evidence",[]) if e.get("id")]}
             safe={k:result[k] for k in ("status","selected_sources","source_status","limitations",
                   "context_available","context_continued","context_resolution","follow_up_suggestions",
-                  "automatic_enrichment") if k in result}
+                  "automatic_enrichment","response_language","presentation_language_gap") if k in result}
             safe["findings"]=[safe_finding(f) for f in result.get("findings",[])]
             if "presentation_findings" in result:
                 safe["presentation_findings"]=[safe_finding(f) for f in result["presentation_findings"]]

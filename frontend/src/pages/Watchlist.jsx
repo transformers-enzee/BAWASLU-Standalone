@@ -204,7 +204,7 @@ export default function Watchlist(){
      <section className={'v18-people-shelf '+(directoryView==='list'?'v18-people-list':'')} aria-label="Candidate watchlist directory">
       {visiblePeople.map(p=>{
        const linked=accounts.filter(a=>String(a.watchlist_id)===String(p.id));
-       return <article className="v18-person-card" key={p.id}>
+       return <article className="v18-person-card" key={String(p.id)+':'+(directoryTotals[String(p.id)]?.own??'pending')+':'+(directoryTotals[String(p.id)]?.about??'pending')}>
         <div className="v18-portrait">
          <div className="v18-portrait-placeholder v18-person-art" aria-label="Candidate portrait unavailable">
           <span aria-hidden="true">{(p.name||'C').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span>

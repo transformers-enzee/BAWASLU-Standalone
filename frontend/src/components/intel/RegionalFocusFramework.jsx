@@ -7,7 +7,7 @@ import OfficerReferenceDropdown from './OfficerReferenceDropdown';
 const project=([lon,lat])=>[26+((lon-94)/48.5)*950,17+((7.4-lat)/19.5)*390];
 const ringPath=ring=>Array.isArray(ring)&&ring.length>=3?'M'+ring.map(p=>project(p).map(v=>v.toFixed(1)).join(',')).join('L')+'Z':'';
 const featurePath=f=>{const g=f.geometry;return (g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[]).map(p=>p.map(ringPath).join('')).join('')};
-const card='rounded-xl border border-[#e3dcdd] bg-white p-4 md:p-5 min-w-0';
+const card='rounded-xl border border-slate-200 bg-white p-4 md:p-5 min-w-0 shadow-sm';
 const button='rounded-md border border-[#ddd4d5] bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50';
 export default function RegionalFocusFramework({access,language='en',onOpenRegion,onViewRelatedIntelligence}){
  const T=(en,id)=>language==='id'?id:en;
@@ -31,7 +31,7 @@ export default function RegionalFocusFramework({access,language='en',onOpenRegio
   <div><h3 className="font-semibold text-lg">{T('Regional situation and recommended supervision','Situasi wilayah dan arahan pengawasan')}</h3><p className="text-sm text-slate-600 mt-1">{T('Explore a province to see its supervision focus and related work when intelligence is connected.','Pilih provinsi untuk melihat fokus pengawasan dan pekerjaan terkait setelah intelijen terhubung.')}</p></div>
   <div className="grid xl:grid-cols-[minmax(0,1.9fr)_minmax(240px,1fr)] gap-4 items-start">
    <div className="min-w-0 space-y-2">
-    <div className="rounded-xl border border-slate-200 bg-[#f4f8fa] overflow-x-auto">
+    <div className="rounded-lg border border-slate-200 bg-[#f6f8f9] overflow-x-auto">
      {state==='loading'?<p role="status" className="py-16 text-center text-sm text-slate-500">{T('Loading province boundaries…','Memuat batas provinsi…')}</p>:state==='error'?<p role="alert" className="p-6 text-sm text-slate-600">{T('Map boundaries unavailable. Use province selection instead.','Batas peta tidak tersedia. Gunakan pilihan provinsi.')}</p>:<svg viewBox="0 0 1000 430" className="w-full min-w-[530px] h-auto" role="group" aria-label={T('Indonesia province map — selection only','Peta provinsi Indonesia — hanya untuk pemilihan')}>
       {paths.map(p=>{const enabled=allowed.some(a=>a.code===p.code),active=current?.code===p.code;return <path key={p.code} d={p.d} fill={active?'#91bdb3':enabled?'#dce5e8':'#edf1f2'} stroke={active?'#176b68':'#ffffff'} strokeWidth={active?2.6:1} fillRule="evenodd" role={enabled?'button':undefined} tabIndex={enabled?0:undefined} aria-pressed={enabled?active:undefined} aria-label={p.name+(enabled?'':T(' — outside assigned scope',' — di luar cakupan penugasan'))} className={enabled?'cursor-pointer hover:stroke-[#176b68] hover:stroke-[2.5px] focus-visible:stroke-[#176b68] focus-visible:stroke-[3px]':'cursor-default'} onClick={()=>choose(p.code)} onKeyDown={e=>{if(enabled&&(e.key==='Enter'||e.key===' ')){e.preventDefault();choose(p.code)}}}><title>{p.name} — {T('Intelligence not connected','Intelijen belum terhubung')}</title></path>})}
      </svg>}
@@ -40,7 +40,7 @@ export default function RegionalFocusFramework({access,language='en',onOpenRegio
     <p className="text-xs text-slate-500">{T('Neutral map colors do not indicate safe areas or zero incidents. No risk or priority ranking is available yet.','Warna netral tidak berarti wilayah aman atau tanpa kejadian. Belum ada penilaian risiko atau peringkat prioritas.')}</p>
     <p className="text-[10px] text-slate-500">{T('Province boundaries:','Batas provinsi:')} <a className="underline" href="https://github.com/denyherianto/indonesia-geojson-topojson-maps-with-38-provinces" target="_blank" rel="noopener noreferrer">Indonesia GeoJSON (38 provinces)</a> · <a className="underline" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.</p>
    </div>
-   <aside className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+   <aside className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
     <h4 className="font-semibold flex gap-2 items-center"><MapPin size={17} className="text-[#236e64]"/>{T('Top regional priorities','Prioritas wilayah')}</h4>
     <p className="text-sm text-slate-600">{T('Regional priorities will be ranked after verified intelligence is connected.','Prioritas wilayah akan diurutkan setelah intelijen terverifikasi terhubung.')}</p>
     <div className="border-t border-slate-200 pt-3 space-y-2">
@@ -49,7 +49,7 @@ export default function RegionalFocusFramework({access,language='en',onOpenRegio
      {!allowed.length&&<p className="text-xs text-slate-500">{T('Assigned geographic scope is not available for selection.','Cakupan geografis penugasan belum tersedia untuk pemilihan.')}</p>}
     </div>
     <div className="border-t border-slate-200 pt-3 space-y-3" aria-live="polite">
-     <h4 className="font-semibold">{current?.name||T('Select a province on the map','Pilih provinsi pada peta')}</h4>
+     <h4 className="text-lg font-semibold tracking-tight text-slate-800">{current?.name||T('Select a province on the map','Pilih provinsi pada peta')}</h4>
      {current&&access?.geographic_scope==='Regency/City'&&<p className="text-xs text-slate-500">{T('Assigned scope:','Cakupan penugasan:')} {access.regency_city||T('Not available','Belum tersedia')}</p>}
      {[[T('Supervision focus','Fokus pengawasan'),T('Not connected yet','Belum terhubung')],[T('Why it matters','Mengapa penting'),T('Not connected yet','Belum terhubung')],[T('Recommended work','Pekerjaan yang disarankan'),T('Not connected yet','Belum terhubung')]].map(([label,value])=><div key={label}><p className="text-xs font-semibold text-slate-700">{label}</p><p className="text-sm text-slate-500">{value}</p></div>)}
      <button className={button+' w-full text-left'} disabled={!current} onClick={()=>current&&onOpenRegion(current.name)}>{T('View regional details','Lihat rincian wilayah')}<ChevronRight size={14} className="inline ml-1"/></button>

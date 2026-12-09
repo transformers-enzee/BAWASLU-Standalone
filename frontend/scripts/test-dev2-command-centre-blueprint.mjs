@@ -113,3 +113,20 @@ assert.ok(framework.includes("onViewRelatedIntelligence={p=>open('intelligence'"
 assert.ok(framework.includes('cc-related-province-filter')&&framework.includes('province:null'));
 assert.ok(framework.includes('canBrowseProvince(access,province.name)'));
 console.log('PASS province-linked intelligence drawer context, filter contract and cross-regional inclusion');
+
+const {validIntelligenceVisual}=await import('../src/lib/commandCentreVisuals.mjs');
+assert.equal(validIntelligenceVisual(null),false);
+assert.equal(validIntelligenceVisual({kind:'trend',entries:[{label:'a',value:1},{label:'b',value:2}]}),false);
+const comparison={kind:'comparison',source_ref:'test',caption:'Fixture only',unit:'records',entries:[{label:'A',value:1},{label:'B',value:0}]};
+assert.equal(validIntelligenceVisual(comparison),true);
+assert.equal(validIntelligenceVisual({...comparison,kind:'trend'}),false);
+assert.equal(validIntelligenceVisual({...comparison,kind:'trend',comparable_periods:true}),true);
+assert.equal(validIntelligenceVisual({...comparison,entries:[{label:'A',value:-1},{label:'B',value:2}]}),false);
+assert.equal(validIntelligenceVisual({kind:'relationship',source_ref:'test',caption:'Fixture only',connection_label:'Potential connection',entries:[{label:'A',detail:'a'},{label:'B',detail:'b'}]}),true);
+assert.equal(validIntelligenceVisual({kind:'timeline',source_ref:'test',caption:'Fixture only',entries:[{label:'A',date:'1 Dec'},{label:'B',date:'2 Dec'}]}),true);
+const visualComponent=read('../src/components/intel/IntelligenceVisual.jsx');
+assert.ok(framework.includes('<IntelligenceVisual visual={null} language={language}/>'));
+assert.ok(framework.includes('<ActionSteps steps={[]} language={language}/>'));
+assert.ok(visualComponent.includes('validIntelligenceVisual(visual)')&&visualComponent.includes('cc-visual-unavailable'));
+assert.ok(framework.includes('grid xl:grid-cols-3 gap-3'));
+console.log('PASS restrained visual refinement and evidence-gated visual presentation contract');

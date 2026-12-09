@@ -111,3 +111,5 @@
 
 /* Claim citations stay in the prose rather than forming separate source rows. */
 .dania-inline-citation{display:inline;font-size:.78em;white-space:nowrap;vertical-align:baseline;padding:0 1px;text-decoration:underline}
+
+.dania-topic-heading{font-weight:650;font-size:1rem;line-height:1.45;margin:1rem 0 .45rem;color:inherit}

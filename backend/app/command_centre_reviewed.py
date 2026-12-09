@@ -244,9 +244,11 @@ def evidence_groups(record, view):
              "type":kind, "basis":basis, "label":label} for label in sorted(set(labels))]
 
 
-def add_group(groups, group, record):
+def add_group(groups, group, record, context=None, case_key=None):
     entry = groups.setdefault(group["id"], {**group, "total":0, "direct":0, "reviewed":0,
-                    "jurisdictions":Counter(), "mentions":Counter(), "sentiments":Counter()})
+                    "jurisdictions":Counter(), "mentions":Counter(), "sentiments":Counter(),
+                    "platforms":Counter(), "publication_days":Counter(), "annotated_records":0,
+                    "sample_annotation":None})
     entry["total"] += 1
     entry["reviewed" if record["reviewed"] else "direct"] += 1
     if record["province"]:
@@ -254,6 +256,14 @@ def add_group(groups, group, record):
     entry["mentions"].update(set(record["mentions"]))
     if record["sentiment"]:
         entry["sentiments"][record["sentiment"]] += 1
+    if record.get("platform"):entry["platforms"][record["platform"]]+=1
+    if record.get("date"):entry["publication_days"][record["date"]]+=1
+    # One exact source-anchored example, not a synthesis or claim about the whole group.
+    # Only annotations from the already-authorized eligible record scan are used.
+    if context and case_key and not record.get("reviewed"):
+        entry["annotated_records"]+=1
+        if entry["sample_annotation"] is None:
+            entry["sample_annotation"]={**context[0],"case_key":case_key,"publication_date":record.get("date") or None}
 
 
 def empty_perspective():
@@ -488,8 +498,9 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 if not audit:
                     add_briefing_record(briefings[view], view, source.text_content, record,
                                         f"{pair.campaign_id}:{source.id}")
+                context = []
+                case_key = f"{pair.campaign_id}:{source.id}"
                 if semantic_scan:
-                    case_key = f"{pair.campaign_id}:{source.id}"
                     context, coverage = inspect_saved(assessment,source.text_content,record)
                     add_saved(saved_briefings[view],context,record,case_key,coverage)
                     semantic.fingerprint_record(signatures[view],case_key,source.text_content,
@@ -502,7 +513,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                             semantic_input["records"].append(prepared)
                 record["groups"] = evidence_groups(record, view)
                 for group in record["groups"]:
-                    add_group(groups[view], group, record)
+                    add_group(groups[view], group, record, context, case_key)
                 if view == detail_view and matches_record(record, region, topic, detail_kind, detail_key, region_basis):
                     detail_total += 1
                     if detail_offset < detail_total <= detail_offset + 10:

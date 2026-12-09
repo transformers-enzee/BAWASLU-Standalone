@@ -315,3 +315,20 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             s.reject("BUSY","A semantic briefing is already running","operations",1)
         self.assertEqual(error.exception.status_code,409)
         self.assertIn("(BUSY)",error.exception.detail)
+
+    def test_priority_group_saved_example_and_actual_distribution(self):
+        from app.command_centre_reviewed import add_group
+        group={"id":"group","type":"monitor","basis":"SAVED_AI_TOPIC","label":"Public Concern"}
+        record={"reviewed":False,"province":"","mentions":[],"sentiment":"NEUTRAL","platform":"News","date":"2026-12-01"}
+        context=[{"kind":"SAVED_CONCERN","description":"A procedural concern","quote":"Original quoted source"}]
+        totals={}
+        add_group(totals,group,record,context,"1:2")
+        add_group(totals,group,{**record,"platform":"Forum","date":"2026-12-02"},[],"1:3")
+        add_group(totals,group,{**record,"reviewed":True},context,"1:4")
+        g=totals["group"]
+        self.assertEqual(g["total"],3)
+        self.assertEqual(g["annotated_records"],1)
+        self.assertEqual(g["sample_annotation"]["case_key"],"1:2")
+        self.assertEqual(g["sample_annotation"]["quote"],"Original quoted source")
+        self.assertEqual(dict(g["platforms"]),{"News":2,"Forum":1})
+        self.assertEqual(dict(g["publication_days"]),{"2026-12-01":2,"2026-12-02":1})

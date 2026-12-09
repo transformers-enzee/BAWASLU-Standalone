@@ -191,3 +191,19 @@ assert.ok(followUpSection.includes('cc-follow-up-status-cards')&&followUpSection
 assert.ok(followUpSection.includes("open('desk','Action Desk')")&&followUpSection.includes('progressSlots.map')&&followUpSection.includes('aria-label={missing}'));
 assert.ok(!followUpSection.includes('role="progressbar"')&&!followUpSection.includes('Math.random')&&!followUpSection.includes('width:'));
 console.log('PASS compact follow-up visual cards, unavailable progress track, and existing Action Desk navigation');
+
+const {priorityGroups,groupGuidance,groupVisual}=await import('../src/lib/commandCentrePriority.mjs');
+const topic={id:'topic',type:'monitor',basis:'SAVED_AI_TOPIC',label:'Public Concern',total:55};
+const unlabelled={id:'unknown',type:'monitor',basis:'NO_SAVED_LABEL',label:'UNCLASSIFIED',total:100};
+const annotation={...topic,id:'annotated',total:1,sample_annotation:{description:'fixture'}};
+const verified={...topic,id:'verified',type:'verify',total:1};
+assert.deepEqual(priorityGroups([topic,unlabelled,annotation,verified]).map(g=>g.id),['verified','annotated','topic']);
+assert.deepEqual(priorityGroups([unlabelled]),[]);
+assert.notDeepEqual(groupGuidance(topic,'en').steps,groupGuidance({...topic,label:'Public Information'},'en').steps);
+assert.equal(groupGuidance(topic,'en',false).title,null);
+assert.equal(groupVisual(topic,'en'),null);
+assert.equal(groupVisual({...topic,platforms:{News:3,Forum:2}},'en').kind,'comparison');
+assert.equal(groupVisual({...topic,publication_days:{'2026-12-01':1,'2026-12-02':2}},'en').kind,'timeline');
+assert.ok(framework.includes('cc-unlabelled-quality')&&framework.includes('onClick={()=>openGroup(unlabelled)}'));
+assert.ok(live.includes('sample.quote')&&live.includes('hideReference')&&live.includes('not a group-level finding'));
+console.log('PASS evidence-gated priority presentation, topic-specific review guidance, and accessible unlabelled data');

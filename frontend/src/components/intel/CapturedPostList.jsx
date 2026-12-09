@@ -174,7 +174,7 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
        <div>{multi(t('Candidate / actor','Kandidat / tokoh'),optionRows('candidate'),extra.candidate||[],v=>setField('candidate',v))}</div>
        <div>{multi(t('Province','Provinsi'),optionRows('province'),extra.province||[],v=>setField('province',v))}</div>
        <div>{multi('Kabupaten / Kota',optionRows('regency').filter(row=>!extra.province?.length||extra.province.includes(row.value.split(' | ')[0])),extra.regency||[],v=>setField('regency',v),x=>x.split(' | ').slice(1).join(' | '))}</div>
-       <div>{multi(t('Sentiment','Sentimen'),['positive','neutral','negative','unclassified'].map(value=>({value,count:optionRows('sentiment').find(x=>x.value===value)?.count})),sentiment,setSentiment,v=>filterValue('sentiment',v))}</div>
+       <div>{multi(sentiment.length?t('Sentiment','Sentimen'):t('All sentiments','Semua sentimen'),['positive','neutral','negative','unclassified'].map(value=>({value,count:optionRows('sentiment').find(x=>x.value===value)?.count})),sentiment,setSentiment,v=>filterValue('sentiment',v))}</div>
        <div>{multi(t('AI relevance','Relevansi AI'),optionRows('relevance'),extra.relevance||[],v=>setField('relevance',v),v=>filterValue('relevance',v))}</div>
        <div>{multi(t('Potential violation signals','Indikasi potensi pelanggaran'),optionRows('issue'),extra.issue||[],v=>setField('issue',v))}</div>
       </div>

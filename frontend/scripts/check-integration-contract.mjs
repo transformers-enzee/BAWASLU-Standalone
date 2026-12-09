@@ -102,7 +102,7 @@ assert.match(watchBridge,/candidate\.findings=candidate\.posts\.filter/,'Only sa
 assert.match(campaign,/capturedSourceFilter/,'Captured evidence needs real source-type filtering');
 assert.match(captured,/campaignCapturedPosts/,'Captured evidence search uses the scoped server feed');
 assert.match(captured,/Search captured posts/);
-assert.match(captured,/Advanced filters/);
+assert.match(captured,/v18-filter-popup/,'Advanced filters remain accessible through the V18 popover');
 assert.match(campaign,/window\.__BAWASLU_DEMO_REPLICA__\?\['watchlist','posts'\]:\['posts'\]/,'Live project deep links preserve selected project posts; legacy watchlist remains demo-only');
 assert.match(smartBridge,/\/api\/smart-radar\/dashboard/);
 assert.match(smartBridge,/\/api\/smart-radar\/finding/);

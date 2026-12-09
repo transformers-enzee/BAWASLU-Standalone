@@ -42,3 +42,9 @@ export const progressSlots=[
  ['awaiting','Needs confirmation','Perlu konfirmasi'],
  ['completed','Completed','Selesai']
 ];
+
+// Future authorized items carry explicit evidence-linked province codes.
+// Multi-region items remain a single item, included for each linked province.
+export function filterRegionalIntelligence(items,provinceCode,type='all'){
+ return filterIntelligence(items,type).filter(item=>!provinceCode||(Array.isArray(item.province_codes)&&item.province_codes.includes(provinceCode)));
+}

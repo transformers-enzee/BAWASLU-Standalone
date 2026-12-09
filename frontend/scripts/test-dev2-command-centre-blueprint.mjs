@@ -79,7 +79,7 @@ assert.ok(framework.includes('operations?<RegionalFocusFramework')&&framework.in
 assert.ok(regional.includes("fetch('/maps/indonesia-provinces.geojson'")&&regional.includes('controller.abort()'));
 assert.ok(regional.includes('Neutral map colors do not indicate safe areas or zero incidents.')&&regional.includes('Selected province (not a risk rating)'));
 assert.ok(regional.includes('canBrowseProvince(access,p.name)')&&regional.includes('allowed.some(p=>p.code===code)'));
-assert.ok(regional.includes('View regional details')&&regional.includes('Go to Priority Intelligence')&&regional.includes('disabled={!current}'));
+assert.ok(regional.includes('View regional details')&&regional.includes('View Related Intelligence')&&regional.includes('disabled={!current}'));
 assert.equal(canBrowseProvince({geographic_scope:'Nationwide'},'Bali'),true);
 assert.equal(canBrowseProvince({geographic_scope:'Province',province:'Jawa Barat'},'Bali'),false);
 assert.equal(canBrowseProvince({geographic_scope:'Regency/City',province:'Daerah Istimewa Yogyakarta'},'DI Yogyakarta'),true);
@@ -100,3 +100,16 @@ assert.ok(regional.includes('<OfficerReferenceDropdown testId="cc-regional-provi
 assert.ok(regional.includes("value={current?.code||''}")&&regional.includes("onClick={()=>choose(p.code)}"));
 assert.ok(!regional.includes('cc-regional-search')&&!regional.includes('<select'));
 console.log('PASS unified searchable province dropdown, name-only display, scope and shared map selection');
+
+const {filterRegionalIntelligence}=await import('../src/lib/commandCentreFramework.mjs');
+const regionalExamples=[{id:'a',type:'verify',province_codes:['32','36']},{id:'b',type:'prepare',province_codes:['51']},{id:'c',type:'monitor',province_codes:['32']},{id:'d',type:'verify'}];
+assert.deepEqual(filterRegionalIntelligence(regionalExamples,'32').map(x=>x.id),['a','c']);
+assert.deepEqual(filterRegionalIntelligence(regionalExamples,'36','verify').map(x=>x.id),['a']);
+assert.deepEqual(filterRegionalIntelligence(regionalExamples,'51').map(x=>x.id),['b']);
+assert.deepEqual(filterRegionalIntelligence(regionalExamples,'32','prepare'),[]);
+assert.deepEqual(filterRegionalIntelligence(regionalExamples,null),regionalExamples);
+assert.ok(regional.includes('disabled={!current} onClick={()=>current&&onViewRelatedIntelligence(current)}'));
+assert.ok(framework.includes("onViewRelatedIntelligence={p=>open('intelligence'")&&framework.includes('{code:p.code,name:p.name}'));
+assert.ok(framework.includes('cc-related-province-filter')&&framework.includes('province:null'));
+assert.ok(framework.includes('canBrowseProvince(access,province.name)'));
+console.log('PASS province-linked intelligence drawer context, filter contract and cross-regional inclusion');

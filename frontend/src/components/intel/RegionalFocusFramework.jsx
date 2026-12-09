@@ -9,7 +9,7 @@ const ringPath=ring=>Array.isArray(ring)&&ring.length>=3?'M'+ring.map(p=>project
 const featurePath=f=>{const g=f.geometry;return (g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[]).map(p=>p.map(ringPath).join('')).join('')};
 const card='rounded-xl border border-[#e3dcdd] bg-white p-4 md:p-5 min-w-0';
 const button='rounded-md border border-[#ddd4d5] bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50';
-export default function RegionalFocusFramework({access,language='en',onOpenRegion,onViewPriorities}){
+export default function RegionalFocusFramework({access,language='en',onOpenRegion,onViewRelatedIntelligence}){
  const T=(en,id)=>language==='id'?id:en;
  const [features,setFeatures]=useState([]),[state,setState]=useState('loading'),[selected,setSelected]=useState('');
  const allowed=useMemo(()=>PROVINCES.filter(p=>canBrowseProvince(access,p.name)),[access?.geographic_scope,access?.province]);
@@ -53,7 +53,7 @@ export default function RegionalFocusFramework({access,language='en',onOpenRegio
      {current&&access?.geographic_scope==='Regency/City'&&<p className="text-xs text-slate-500">{T('Assigned scope:','Cakupan penugasan:')} {access.regency_city||T('Not available','Belum tersedia')}</p>}
      {[[T('Supervision focus','Fokus pengawasan'),T('Not connected yet','Belum terhubung')],[T('Why it matters','Mengapa penting'),T('Not connected yet','Belum terhubung')],[T('Recommended work','Pekerjaan yang disarankan'),T('Not connected yet','Belum terhubung')]].map(([label,value])=><div key={label}><p className="text-xs font-semibold text-slate-700">{label}</p><p className="text-sm text-slate-500">{value}</p></div>)}
      <button className={button+' w-full text-left'} disabled={!current} onClick={()=>current&&onOpenRegion(current.name)}>{T('View regional details','Lihat rincian wilayah')}<ChevronRight size={14} className="inline ml-1"/></button>
-     <button className={button+' w-full text-left'} onClick={onViewPriorities}>{T('Go to Priority Intelligence','Ke Intelijen Prioritas')}<ChevronRight size={14} className="inline ml-1"/></button>
+     <button data-testid="cc-regional-related-intelligence" className={button+' w-full text-left'} disabled={!current} onClick={()=>current&&onViewRelatedIntelligence(current)}>{T('View Related Intelligence','Lihat Intelijen Terkait')}<ChevronRight size={14} className="inline ml-1"/></button>
      <p className="text-xs text-slate-500">{T('Related work will use the same intelligence item, not a duplicate assignment.','Pekerjaan terkait akan menggunakan intelijen yang sama, bukan penugasan duplikat.')}</p>
     </div>
    </aside>

@@ -179,3 +179,6 @@ assert.ok(executive.includes('Issues described in saved assessments'));
 assert.ok(!executive.includes('briefingPresentation(')&&!executive.includes('theme-matched'));
 assert.ok(framework.includes('records with reusable source-quoted annotations'));
 console.log('PASS decision-oriented briefing, saved annotation fallback and method statistics moved to basis');
+
+assert.ok(executive.includes('View supporting evidence')&&executive.includes('e.quote')&&executive.includes('e.id'));
+console.log('PASS original source excerpts available on demand');

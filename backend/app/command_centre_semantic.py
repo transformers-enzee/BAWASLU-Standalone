@@ -19,7 +19,7 @@ from fastapi import HTTPException
 from .access import has
 from .openai_triage import _response_output_text, OpenAITriageError
 
-VERSION = "cc-decision-summary-v3"
+VERSION = "cc-decision-summary-v4"
 log = logging.getLogger(__name__)
 MAX_RECORDS = 160
 MAX_EXCERPT = 1000
@@ -132,7 +132,8 @@ def obj(props):
     return {"type":"object","properties":props,"required":list(props),"additionalProperties":False}
 
 STR={"type":"string"}
-QUOTE=obj({"id":STR,"quote":STR})
+INT={"type":"integer"}
+QUOTE=obj({"record_number":INT,"segment_number":INT})
 OBS=obj({"title":STR,"finding":STR,"context":STR,"evidence":{"type":"array","items":QUOTE}})
 SCHEMA=obj({"headline":STR,"summary":STR,"observations":{"type":"array","items":OBS},
             "focus":STR,"prevention":STR,"gaps":{"type":"array","items":STR},"direction":STR})
@@ -171,13 +172,19 @@ Respect perspective: Operations covers election supervision and prevention; Repu
 covers institutional feedback, public services and communication directly relevant to
 BAWASLU. Do not treat general political sentiment as BAWASLU reputation.
 No persuasion, targeting, campaigning, voter influence or demographic profiling.
-Use compact text, not long explanations. Select short contiguous verbatim source
-quotations of approximately 20-100 characters, preserving original punctuation
-and language. Do not translate or combine quotations.
+Use compact text, not long explanations. Each input record has an explicit
+record_number and a segments object mapping segment numbers to original source text.
+Read all segments together for context. For every observation cite 1-3 relevant
+source segments using the exact integer record_number and segment_number.
+For example if record_number is 7 and the relevant segments key is "2",
+return {"record_number":7,"segment_number":2}. Do not output copied quotations,
+database IDs, or invented references. The server will attach original source text.
+Do not cite saved_annotation alone. Select distinct records when comparing sources;
+repeated segments from one source do not establish a cross-source pattern.
 Return a short headline and summary; 1-3 substantive observations, each with context
-(report/allegation/discussion/historical or uncertain), and 1-3 exact verbatim quotes
-of 12-240 characters from the provided excerpts with their exact evidence IDs.
-Do not invent links, evidence IDs or quotations. Explain what remains uncertain.
+(report/allegation/discussion/historical or uncertain). If the excerpts contain
+only general commentary, describe that limitation instead of inventing a finding.
+Explain what remains uncertain.
 Focus, prevention and direction are conditional, concrete verification or service
 improvement suggestions tied to those observations, not assignments. Do not assert
 specific unit ownership, timing or official rules absent evidence. If evidence is weak,
@@ -212,9 +219,33 @@ def failure_code(exc):
                 "invalid reference":"EVIDENCE_VALIDATION"}.get(str(exc),"OUTPUT_VALIDATION")
     return "OUTPUT_VALIDATION"
 
+def source_segments(excerpt):
+    """Partition the bounded original excerpt into exact contiguous passages."""
+    body=str(excerpt or "")
+    out=[]
+    pos=0
+    while pos<len(body):
+        end=min(pos+240,len(body))
+        if end<len(body):
+            # Prefer a word boundary in the final 80 characters.
+            breaks=list(re.finditer(r"\s+",body[pos+160:end]))
+            if breaks:end=pos+160+breaks[-1].start()
+        part=body[pos:end]
+        if len(part.strip())>=12:out.append(part.strip())
+        pos=end
+    return out
+
+def provider_records(records):
+    result=[]
+    for i,record in enumerate(records,1):
+        result.append({**{k:v for k,v in record.items() if k not in ("id","excerpt")},
+                       "record_number":i,
+                       "segments":{str(j):text for j,text in enumerate(source_segments(record["excerpt"]),1)}})
+    return result
+
 def validate(raw,records):
     if not isinstance(raw,dict):raise ValueError("invalid briefing")
-    by_id={r["id"]:r["excerpt"] for r in records}
+    segments=[source_segments(r["excerpt"]) for r in records]
     def field(value,limit):
         if not isinstance(value,str) or not 1<=len(value.strip())<=limit:
             raise ValueError("invalid briefing field")
@@ -235,13 +266,13 @@ def validate(raw,records):
         seen=set()
         for ref in refs:
             if not isinstance(ref,dict):raise ValueError("invalid reference")
-            rid=ref.get("id")
-            quote=field(ref.get("quote"),240)
-            exact=original_quote(quote,by_id[rid]) if isinstance(rid,str) and rid in by_id and len(quote)>=12 else None
-            if exact is None or rid in seen:
+            rn=ref.get("record_number")
+            sn=ref.get("segment_number")
+            if type(rn) is not int or not 1<=rn<=len(records) or type(sn) is not int or not 1<=sn<=len(segments[rn-1]):
                 raise ValueError("unrecognized evidence or inexact quote")
-            seen.add(rid)
-            validated.append({"id":rid,"quote":exact})
+            if (rn,sn) in seen:continue
+            seen.add((rn,sn))
+            validated.append({"id":records[rn-1]["id"],"quote":segments[rn-1][sn-1]})
         out["observations"].append({"title":field(item.get("title"),120),
               "finding":field(item.get("finding"),500),"context":field(item.get("context"),500),"evidence":validated})
     return out
@@ -251,10 +282,10 @@ def generate(officer,selection,view,language,signature,records,total):
     if not enabled():raise HTTPException(409,"Semantic briefing is disabled or not configured")
     if view not in VIEWS or language not in LANGUAGES:raise HTTPException(422,"Invalid briefing selection")
     if not 0<total<=MAX_RECORDS or len(records)!=total:raise HTTPException(409,"Selection exceeds semantic briefing limit or has no evidence")
-    if not any(len(r["excerpt"])>=12 for r in records):raise HTTPException(409,"No usable source excerpts")
+    if not any(source_segments(r["excerpt"]) for r in records):raise HTTPException(409,"No usable source excerpts")
     key=cache_key(officer,selection,view,language,signature)
     if cache_read(key):return {"generated":False,"cached":True,"provider_called":False}
-    body=stable({"perspective":view,"language":language,"selection":selection,"records":records})
+    body=stable({"perspective":view,"language":language,"selection":selection,"records":provider_records(records)})
     if len(body)>MAX_PAYLOAD_CHARS:raise HTTPException(409,"Selection exceeds semantic input budget; narrow filters")
     if not LOCK.acquire(blocking=False):raise HTTPException(409,"A semantic briefing is already running")
     try:
@@ -267,7 +298,7 @@ def generate(officer,selection,view,language,signature,records,total):
         ATTEMPTS[today]=ATTEMPTS.get(today,0)+1
         base=os.getenv("OPENAI_BASE_URL","https://api.openai.com/v1").strip().rstrip("/")
         request={"model":model(),"store":False,"input":[{"role":"system","content":SYSTEM},{"role":"user","content":body}],
-                 "text":{"format":{"type":"json_schema","name":"bawaslu_executive_semantic","strict":True,"schema":SCHEMA}},
+                 "text":{"format":{"type":"json_schema","name":"bawaslu_executive_evidence_refs","strict":True,"schema":SCHEMA}},
                  "max_output_tokens":MAX_OUTPUT_TOKENS}
         try:
             with httpx.Client(timeout=75.0) as client:

@@ -174,10 +174,11 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         raw={"headline":"Discussion of reported practices","summary":"Historical discussion needs context.",
              "focus":"Check the source context","prevention":"If relevant, review guidance","direction":"Review original evidence",
              "gaps":["Event date uncertain"],"observations":[{"title":"Historical discussion","finding":"Source discusses money politics.",
-             "context":"Discussion, not confirmed incident","evidence":[{"id":"1:2","quote":"money politics in historical context"}]}]}
-        self.assertEqual(s.validate(raw,records)["observations"][0]["evidence"][0]["id"],"1:2")
-        for id,quote in [("9:9","money politics in historical context"),("1:2","invented quotation")]:
-            bad=deepcopy(raw);bad["observations"][0]["evidence"]=[{"id":id,"quote":quote}]
+             "context":"Discussion, not confirmed incident","evidence":[{"record_number":1,"segment_number":1}]}]}
+        evidence=s.validate(raw,records)["observations"][0]["evidence"][0]
+        self.assertEqual(evidence,{"id":"1:2","quote":records[0]["excerpt"]})
+        for rn,sn in [(9,1),(1,9),(0,1),(1,0),(True,1),(1,"1")]:
+            bad=deepcopy(raw);bad["observations"][0]["evidence"]=[{"record_number":rn,"segment_number":sn}]
             with self.assertRaises(ValueError):s.validate(bad,records)
         first=s.fingerprint_start();second=s.fingerprint_start()
         s.fingerprint_record(first,"1:2","same",{"reviewed":True},1,2,3)
@@ -240,3 +241,27 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         res=httpx.Response(429,request=req)
         self.assertEqual(s.failure_code(httpx.HTTPStatusError("private body",request=req,response=res)),"PROVIDER_HTTP_429")
         self.assertEqual(s.failure_code(ValueError("private content")),"OUTPUT_VALIDATION")
+
+    def test_numbered_source_segments_are_exact_and_scoped(self):
+        from app import command_centre_semantic as s
+        source=("Kalimat sumber asli dengan konteks pemilihan.\n"*24).strip()
+        records=[{"id":"22:70","excerpt":source,"saved_annotation":"AI draft"},
+                 {"id":"22:71","excerpt":"Another authorized source describes a procedural concern."}]
+        sent=s.provider_records(records)
+        self.assertEqual(sent[0]["record_number"],1)
+        self.assertEqual(sent[1]["record_number"],2)
+        self.assertNotIn("id",sent[0])
+        self.assertNotIn("excerpt",sent[0])
+        for segment in sent[0]["segments"].values():
+            self.assertIn(segment,source)
+            self.assertTrue(12<=len(segment)<=240)
+        self.assertEqual(list(sent[0]["segments"].values()),s.source_segments(source))
+        self.assertEqual(s.source_segments("   "),[])
+        raw={"headline":"Procedural concern","summary":"Source raises an issue.",
+             "focus":"Examine the procedure","prevention":"Review guidance","direction":"Confirm the source context",
+             "gaps":["Timing is uncertain"],"observations":[{"title":"Reported issue","finding":"A procedure is discussed.",
+             "context":"Unverified source","evidence":[{"record_number":1,"segment_number":2},{"record_number":2,"segment_number":1}]}]}
+        refs=s.validate(raw,records)["observations"][0]["evidence"]
+        self.assertEqual(refs,[{"id":"22:70","quote":sent[0]["segments"]["2"]},{"id":"22:71","quote":sent[1]["segments"]["1"]}])
+        raw["observations"][0]["evidence"].append({"record_number":3,"segment_number":1})
+        with self.assertRaises(ValueError):s.validate(raw,records)

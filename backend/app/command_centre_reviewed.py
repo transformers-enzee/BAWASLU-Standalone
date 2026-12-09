@@ -20,6 +20,7 @@ from .geography import province_code_for
 from .command_centre_executive import empty_briefing, add_briefing_record, finish_briefing
 from . import command_centre_semantic as semantic
 from .command_centre_saved_briefing import inspect_saved, empty_saved, add_saved
+from .command_centre_regional_context import add_regional, finish_regional
 from .intelligence_assessment_v11 import project_assessment, PRELIMINARY_MODELS
 from .inbox_gate1_attention_v1882 import attention_reasons
 from .inbox_radar import _normalized_platform
@@ -354,6 +355,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
     briefings = {view: empty_briefing() for view in summaries}
     saved_briefings = {view: empty_saved() for view in summaries}
     semantic_scan = not audit and not detail_view and not region
+    regional_context = {}
     signatures = {view: semantic.fingerprint_start() for view in summaries}
     # Bounded dry-run preparation uses the same authorized scan, never another DB read.
     diagnostic_records = {view: [] for view in summaries} if semantic_scan and semantic.can_generate(officer) else None
@@ -511,6 +513,8 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                         diagnostic_records[view].append(prepared)
                         if semantic_input is not None and semantic_input["view"] == view:
                             semantic_input["records"].append(prepared)
+                if semantic_scan and view=="operations" and semantic_input is None:
+                    add_regional(regional_context,officer,record,source.text_content,context,case_key)
                 record["groups"] = evidence_groups(record, view)
                 for group in record["groups"]:
                     add_group(groups[view], group, record, context, case_key)
@@ -540,6 +544,8 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 summaries[view]["semantic"]["available"] = summaries[view]["semantic"]["available"] and diagnostic["ready"]
             if semantic_input is not None and semantic_input["view"] == view:
                 semantic_input["signature"] = signature
+        if semantic_scan and view=="operations" and semantic_input is None:
+            summaries[view]["regional_context"] = finish_regional(regional_context)
         summaries[view]["groups"] = sorted(groups[view].values(),
             key=lambda g: (g["type"] != "verify", -g["total"], g["label"].casefold(), g["id"]))
     result = {"complete": True, "counting_unit": "CAMPAIGN_SOURCE_PAIR",

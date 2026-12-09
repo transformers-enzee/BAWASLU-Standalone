@@ -332,3 +332,26 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         self.assertEqual(g["sample_annotation"]["quote"],"Original quoted source")
         self.assertEqual(dict(g["platforms"]),{"News":2,"Forum":1})
         self.assertEqual(dict(g["publication_days"]),{"2026-12-01":2,"2026-12-02":1})
+
+    def test_regional_context_topics_and_jurisdiction_are_separate_and_scoped(self):
+        from app.command_centre_regional_context import add_regional,finish_regional
+        out={}
+        officer={"geographic_scope":"Nationwide"}
+        add_regional(out,officer,{"mentions":["Jawa Barat","Bali"],"province":"","reviewed":False,"date":"2026-12-01"},
+                     "Jawa Barat dan Bali membahas data pemilih dan politik uang.",[],"1:2")
+        add_regional(out,officer,{"mentions":["Jawa Barat"],"province":"Jawa Barat","reviewed":True,"correction_basis":"MONEY_POLITICS"},
+                     "Laporan politik uang di Jawa Barat.",[],"1:3")
+        add_regional(out,officer,{"mentions":["Jawa Barat"],"province":"","reviewed":False},
+                     "Diskusi umum.",[],"1:4")
+        finish_regional(out)
+        self.assertEqual(out["32"]["mentions"]["records"],3)
+        self.assertEqual(out["32"]["mentions"]["unmatched_records"],1)
+        self.assertEqual(out["32"]["mentions"]["themes"][0]["key"],"money_politics")
+        self.assertEqual(out["32"]["mentions"]["themes"][0]["records"],2)
+        self.assertIn("politik uang",out["32"]["mentions"]["themes"][0]["example"]["quote"])
+        self.assertEqual(out["32"]["jurisdiction"]["officer_bases"]["MONEY_POLITICS"],1)
+        self.assertEqual(out["51"]["jurisdiction"]["records"],0)
+        limited={}
+        add_regional(limited,{"geographic_scope":"Province","province":"Bali"},
+                     {"mentions":["Jawa Barat","Bali"],"province":"","reviewed":False},"data pemilih",[],"1:2")
+        self.assertEqual(set(limited),{"51"})

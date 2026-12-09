@@ -218,7 +218,7 @@ assert.deepEqual(regionalViewBox(1),[0,0,1000,430]);
 assert.deepEqual(regionalViewBox(2,[0,0]),[0,0,500,215]);
 assert.ok(regional.includes('cc-regional-coverage-stats')&&regional.includes('cc-regional-map-controls')&&regional.includes('cc-regional-hover'));
 assert.ok(regional.includes('cc-unified-map-heading')&&regional.includes('cc-jurisdiction-marker')&&regional.includes('counts(summary.mentions,p.name)')&&regional.includes('counts(summary.provinces,p.name)>0'));
-assert.ok(!regional.includes('Map viewing modes')&&!regional.includes('setMode(')&&regional.includes('cc-regional-analysis-pending'));
+assert.ok(!regional.includes('Map viewing modes')&&!regional.includes('setMode(')&&!regional.includes('cc-regional-analysis-pending'));
 const combo=read('../src/components/intel/RegionalProvinceCombobox.jsx');
 assert.ok(combo.includes('role="combobox"')&&combo.includes('role="listbox"')&&combo.includes('aria-activedescendant'));
 assert.ok(combo.includes('absolute left-0 right-0 top-full z-50')&&combo.includes('max-h-60 overflow-y-auto'));
@@ -226,3 +226,8 @@ assert.ok(combo.includes('filterOptions(options,dirty?query:')&&combo.includes("
 assert.equal((combo.match(/<input /g)||[]).length,1);
 console.log('PASS unified map, source mention shading, province-level jurisdiction markers and regional-only floating combobox');
 console.log('PASS scoped regional coverage, separate map modes, zoom bounds and deferred analytical modes');
+
+assert.ok(regional.includes('cc-regional-source-focus')&&regional.includes('cc-regional-officer-focus')&&regional.includes('summary?.regional_context?.[current.code]'));
+assert.ok(regional.includes('sourceFocus.records')&&regional.includes('theme.example.quote')&&regional.includes('officerFocus?.officer_bases'));
+assert.ok(!regional.includes('Evidence-based priorities not yet assessed.')&&!regional.includes('Suggested review'));
+console.log('PASS region-specific source topic overview and separate officer classification');

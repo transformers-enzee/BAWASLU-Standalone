@@ -1,0 +1,45 @@
+name: DANIA 197.5 - exact image startup diagnostic
+on:
+  push:
+    branches: [qa/dania-1975-container-startup]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  startup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      IMAGE: ghcr.io/transformers-enzee/bawaslu-standalone@sha256:0b8ce2b364b00ab8a9cd0699ae2e0d0e2a7d1564cec84e046093458268c1b044
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull the exact published image
+        run: docker pull "$IMAGE"
+      - name: Boot the image with synthetic read-only settings under constrained resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name dania-smoke --memory=512m --memory-swap=512m --cpus=0.1 -p 127.0.0.1:18000:8000 -e PORT=8000 -e DATABASE_URL=sqlite:///:memory: -e BAWASLU_STARTUP_READ_ONLY=1 -e OPENAI_API_KEY= -e DANIA_ENABLED=true -e DANIA_KNOWLEDGE_ENABLED=true -e PYTHONUNBUFFERED=1 "$IMAGE"
+          for i in $(seq 1 90); do
+            if curl --max-time 3 -fsS http://127.0.0.1:18000/api/health > /tmp/dania-health.json; then
+              cat /tmp/dania-health.json
+              python -c 'import json; d=json.load(open("/tmp/dania-health.json")); assert d["ok"] is True and d["build_version"]=="197.5"'
+              exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' dania-smoke)" != true ]; then
+              echo "Container exited before readiness"; exit 1
+            fi
+            sleep 2
+          done
+          echo "Container did not reach health endpoint within the diagnostic window"; exit 1
+      - name: Capture container state and startup output
+        if: always()
+        run: |
+          docker logs --timestamps dania-smoke 2>&1 || true
+          docker inspect -f '{{json .State}}' dania-smoke || true
+          docker stats --no-stream dania-smoke || true
+          docker rm -f dania-smoke || true

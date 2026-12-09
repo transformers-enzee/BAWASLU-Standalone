@@ -146,3 +146,4 @@ const watchlistLatest=read('src/pages/Watchlist.jsx');
 assert.ok(watchlistLatest.includes('pos+=8'),'Visible candidate counts use one bounded batch, not repeated full-corpus scans');
 assert.ok(watchlistLatest.includes("linked.length===0?'0'"),'No registered public account means zero account posts');
 assert.ok(watchlistLatest.includes('countsSettled'),'Overview avoids concurrent count and full-feed database scans');
+assert.ok(watchlistLatest.includes('setCountsSettled(true)'), 'Candidate profile adopts newly delivered directory totals');

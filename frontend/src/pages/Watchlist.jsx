@@ -220,6 +220,13 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
  const id=String(person.id),[tab,setTab]=useState(initialSection==='own'?'Own Posts':initialSection==='related'?'Related Posts':'Overview'),[page,setPage]=useState(1),[tick,setTick]=useState(0);
  const [countsSettled,setCountsSettled]=useState(()=>initialSummary?.own!=null&&initialSummary?.about!=null);
  const [feed,setFeed]=useState(null),[summary,setSummary]=useState(()=>initialSummary?.own!=null&&initialSummary?.about!=null?{own_posts:initialSummary.own,related_posts:initialSummary.about}:null),[sync,setSync]=useState(null),[busy,setBusy]=useState(false),[feedBusy,setFeedBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ useEffect(()=>{
+  if(initialSummary?.own==null||initialSummary?.about==null)return;
+  const own=Number(initialSummary.own),related=Number(initialSummary.about);
+  if(!Number.isSafeInteger(own)||!Number.isSafeInteger(related)||own<0||related<0)return;
+  setSummary({own_posts:own,related_posts:related});
+  setCountsSettled(true);
+ },[id,initialSummary?.own,initialSummary?.about]);
  const [pendingAccount,setPendingAccount]=useState(null),[accountNotice,setAccountNotice]=useState(null),[manualAssessmentOpen,setManualAssessmentOpen]=useState(false);
  const [centralFilter,setCentralFilter]=useState('ALL');
  const [lookback,setLookback]=useState(''),[aliasText,setAliasText]=useState(person.candidate_aliases||[]),[priority,setPriority]=useState(person.priority||'Medium'),[status,setStatus]=useState(person.status||'Active');

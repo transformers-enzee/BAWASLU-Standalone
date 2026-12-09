@@ -16,11 +16,6 @@ const requested=new WeakMap();
 export default function UiLanguageLayer(){
  const {language}=useLanguage();
  useEffect(()=>{
-  // English is already React's authored UI. A global MutationObserver that
-  // rewrites rendered DOM can race with React text reconciliation and leave
-  // old numbers on metrics and Watchlist cards after state changes.
-  // Only the Indonesian locale needs fallback DOM translation.
-  if(language!=='id')return;
   let frame=0,active=true;
   const fallback=window.BAWASLUUiTranslator;
   if(language==='id')fallback?.resetFailures();

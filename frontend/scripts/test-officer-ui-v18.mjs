@@ -180,6 +180,11 @@ assert.ok(countDirectory.includes('directoryMounted.current'),
  'Watchlist count responses survive directory effect cleanup');
 assert.ok(!countDirectory.includes("if(!active)return;\n    const patch={}"),
  'Do not discard completed candidate totals after a harmless rerender');
-const languageLayer=read('src/lib/UiLanguageLayer.jsx');
-assert.ok(languageLayer.includes("if(language!=='id')return;"),
- 'The English React UI must not have an external DOM-translating MutationObserver');
+const snapshotRemount=read('src/components/intel/CampaignPanel.jsx');
+assert.ok(snapshotRemount.includes('data-testid="dashboard-results"'),
+ 'All dashboard results are remounted independently of controls on a verified dataset change');
+assert.ok(snapshotRemount.includes('key={JSON.stringify(canonicalScope(dashboardFilters))}'),
+ 'Dashboard remount must use the entire normalized applied scope');
+const cardRemount=read('src/pages/Watchlist.jsx');
+assert.ok(cardRemount.includes("key={String(p.id)+':'"),'Watchlist cards refresh their text nodes when candidate totals arrive');
+assert.ok(!cardRemount.includes('[dev1-watchlist-state]'),'Temporary debug logging must not ship');

@@ -64,9 +64,6 @@ export default function Watchlist(){
  const visibleIds=visiblePeople.map(x=>String(x.id)).join(',');
  const totalsCache=useRef(new Map()),totalsInFlight=useRef(new Map());
  const [directoryTotals,setDirectoryTotals]=useState({});
- if(import.meta.env.DEV)console.info('[dev1-watchlist-state] render',JSON.stringify({
-  countKeys:Object.keys(directoryTotals),candidate9:directoryTotals['9']||null,
-  candidate8:directoryTotals['8']||null}));
  const directoryMounted=useRef(false),directoryGeneration=useRef(0);
  useEffect(()=>{
   directoryMounted.current=true;
@@ -110,9 +107,6 @@ export default function Watchlist(){
     totalsInFlight.current.set(batchKey,pending);
    }
    pending.then(response=>{
-    if(import.meta.env.DEV)console.info('[dev1-watchlist-state] received',{
-     batch,keys:Object.keys(response?.counts||{}),generation,current:directoryGeneration.current,
-     mounted:directoryMounted.current});
     if(generation!==directoryGeneration.current)return;
     const patch={};
     for(const key of batch){
@@ -123,13 +117,7 @@ export default function Watchlist(){
       patch[key]=value;
      }else patch[key]={unavailable:true};
     }
-    if(import.meta.env.DEV)console.info('[dev1-watchlist-state] commit',JSON.stringify(patch));
-    if(directoryMounted.current)setDirectoryTotals(old=>{
-     const next={...old,...patch};
-     if(import.meta.env.DEV)console.info('[dev1-watchlist-state] updater',JSON.stringify({
-      previous:old['9']||null,next:next['9']||null}));
-     return next;
-    });
+    if(directoryMounted.current)setDirectoryTotals(old=>({...old,...patch}));
    }).catch(()=>{
     if(generation!==directoryGeneration.current||!directoryMounted.current)return;
     setDirectoryTotals(old=>({...old,...Object.fromEntries(batch.map(key=>[key,{unavailable:true}]))}));

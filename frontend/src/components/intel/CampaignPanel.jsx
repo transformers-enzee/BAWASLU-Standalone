@@ -721,7 +721,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   title={'Activate · '+discoverCampaign.name}
   preview={discoverPreview} run={discoverRun} error={discoverError} loading={discoverBusy} previewLoading={discoverPreviewBusy}
 
-  onConfirm={discoverPreview?.paid_collection_blocked?null:launchDiscover} onReuse={reuseDiscover} onRefresh={()=>refreshDiscover()}
+  onConfirm={launchDiscover} onReuse={reuseDiscover} onRefresh={()=>refreshDiscover()}
   showDeveloperTools={developerTools}
   onCollectionOptions={options=>checkDiscover(discoverCampaign,options)}
   onResume={()=>resumeAssessment(discoverRun,discoverCampaign)}

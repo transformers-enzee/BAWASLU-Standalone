@@ -64,7 +64,7 @@ test('Dev1: development cap preview must match the selected budget before activa
  await page.goto('/social-listening');
  await page.getByRole('button',{name:'Start Monitoring',exact:true}).click();
  const blocked=page.getByRole('dialog',{name:'Activation and AI assessment progress'});
- await expect(blocked.getByText(/This development environment requires an administrator-approved collection allowance/)).toBeVisible();
+ await expect(blocked.getByText(/current approved collection budget cannot run this search/)).toBeVisible();
  await expect(blocked.getByRole('button',{name:'Activate',exact:true})).toBeDisabled();
  await expect(blocked.getByLabel('Development SocialCrawl credit cap')).toHaveCount(0);
  await blocked.getByRole('button',{name:'Cancel',exact:true}).click();
@@ -562,7 +562,7 @@ test('Dev1: More is a floating menu and remove confirmation does not resize the 
   return route.continue();
  });
  await page.goto('/social-listening');
- const card=page.getByRole('article').filter({hasText:'Popup Layout Fixture'}).first();
+ const card=page.locator('article.v18-project-card').filter({hasText:'Popup Layout Fixture'}).first();
  await expect(card).toBeVisible();
  const before=await card.boundingBox();
  await card.getByRole('button',{name:'More actions for Popup Layout Fixture'}).click();

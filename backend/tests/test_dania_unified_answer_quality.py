@@ -154,7 +154,7 @@ def test_report_fallback_is_topic_ordered_deduplicated_and_bold():
     assert ids.index("D1")<ids.index("W1")<ids.index("D2")
     assert ids.index("D2")<ids.index("W3")
     assert "W2" not in ids
-    assert all("**" in f["text"] for f in shown)
+    assert all("**" not in f["text"] for f in shown)
     assert all(f["text"].replace("**","")==next(o["text"] for o in result["findings"] if o["evidence"]==f["evidence"]) for f in shown)
 
 
@@ -315,7 +315,7 @@ def test_1974_general_answer_translation_preserves_claims_and_citations(monkeypa
     monkeypatch.setattr(orchestrator,"_call",lambda *a:None)
     out=engine.repair_answer_language(raw,{"question":"What should officers record?"},"k","m","b")
     assert "Setiap tindakan" not in out["body"]
-    assert "requested language" in out["body"]
+    assert "available evidence" in out["body"]
 
 
 
@@ -373,3 +373,22 @@ def test_1975_fallback_keeps_single_source_citations_at_sentence_boundaries():
     out=orchestrator.present_document_answer(result,"What should officers record?",lambda *a:None,("k","m","b"))
     assert [f["text"].replace("**","") for f in out["presentation_findings"]]==["Record the incident time.","Verify supporting evidence."]
     assert all(f["evidence"][0]["id"]=="D1" for f in out["presentation_findings"])
+
+
+def test_1976_natural_multi_sentence_paragraph_and_optional_title():
+    result=_report_presentation_fixture()
+    def model(system,packet,schema,name,creds):
+        if name=="dania_answer_presentation":
+            return {"paragraphs":[
+                {"text":"Reports must record the report number, receipt date, incident time and location, parties and supporting materials. An authorized officer receives reports; a checklist can support report intake and verification.","finding_ids":["F1","F5"],"source_ids":["D1","W1"],"paragraph":1,"heading":"Election supervision reports"},
+                {"text":"Every follow-up action must have an assigned officer, target date, status and outcome note. Assigned follow-up actions should be tracked and verified before closure.","finding_ids":["F3","F7"],"source_ids":["D2","W3"],"paragraph":2,"heading":""},
+                {"text":"Administrative closure does not establish that a violation occurred.","finding_ids":["F4"],"source_ids":["D3"],"paragraph":3,"heading":""}]}
+        assert name=="dania_answer_presentation_review"
+        return {"supported":True,"reason":"fixture"}
+    out=orchestrator.present_document_answer(result,"What should officers record and how should they manage follow-up actions?",model,("k","m","b"))
+    rows=out["presentation_findings"]
+    assert len(rows)==3 and rows[0]["heading"]=="Election supervision reports"
+    assert len(orchestrator._sentence_units(rows[0]["text"]))==2
+    assert {e["id"] for e in rows[0]["evidence"]}=={"D1","W1"}
+    assert all("**" not in f["text"] for f in rows)
+    assert not out["presentation_language_gap"]

@@ -433,17 +433,15 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
  };
  const selected=r.selected_sources||[],hasDoc=findings.some(f=>f.group==='DOCUMENTS'||(f.evidence||[]).some(e=>/^D\d+$/.test(e.id))),hasWeb=findings.some(f=>f.group==='WEB'||(f.evidence||[]).some(e=>/^W\d+$/.test(e.id)));
  const conflicts=(r.source_comparison?.comparisons||[]).filter(f=>f.relation==='CONFLICT');
- const omittedDocumentIds=(r.presentation_omitted_document_ids||[]).filter(key=>/^D\d+$/.test(key));
- const translationNotice=language==='Malay'?'Terjemahan petikan dokumen berikut belum dapat disahkan: ':language==='Indonesian'?'Terjemahan kutipan dokumen berikut belum dapat diverifikasi: ':'A translation of the following document passages could not be verified: ';
  const id=s=>'dania-private-'+item.turn_id+'-'+s;
  const allowed=new Set((r.sources||[]).map(s=>s.id));
  const privateLinks=new Set([...allowed].map(key=>'#'+id(key)));
- const markdownClaim=f=>{
-  const ids=[...new Set((f.evidence||[]).map(e=>e.id))].filter(key=>allowed.has(key)).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+ const markdownParagraph=claims=>{
+  const ids=[...new Set(claims.flatMap(f=>(f.evidence||[]).map(e=>e.id)))].filter(key=>allowed.has(key)).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
   const links=ids.map(key=>'[\\['+key+'\\]](#'+id(key)+')').join('');
   // Source passage enumeration is not part of the answer prose. Do not
   // alter meaningful article/subsection numbers or genuine numbered lists.
-  let prose=String(f.text||'').replace(/([.!?])[ \t]+\(\d{1,3}\)(?=[ \t]*(?:$|\n|\*\*|[A-Z]|\[|[.!?]))/g,'$1').trim();
+  let prose=claims.map(f=>String(f.text||'').replace(/([.!?])[ \t]+\(\d{1,3}\)(?=[ \t]*(?:$|\n|\*\*|[A-Z]|\[|[.!?]))/g,'$1').trim()).filter(Boolean).join(' ');
   if(links&&prose&&!/[.!?](?:\*\*)?$/.test(prose)&&!/\|$/.test(prose))prose+='.';
   return prose+(links?' '+links:'');
  };
@@ -459,11 +457,11 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
   <strong className="flex items-center gap-2 text-sm text-[#173950]"><Sparkles size={17}/> DANIA AI</strong>
   {r.owner_private_draft&&<p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{labels.draft}</p>}
   {!hasDoc&&hasWeb&&selected.includes('DOCUMENTS')&&<p className="text-sm">{labels.missingDoc}</p>}
-  {paragraphs.map((p,i)=><div key={i} className="dania-evidence-finding">{p.heading&&<h3 className="dania-topic-heading">{p.heading}</h3>}<Markdown value={p.claims.map(markdownClaim).join(" ")} privateLinks={privateLinks}/></div>)}
-  {conflicts.map((f,i)=><div key={i} className="dania-evidence-finding"><Markdown value={markdownClaim(f)} privateLinks={privateLinks}/><p className="text-sm">{labels.conflict}</p></div>)}
+  {paragraphs.map((p,i)=><div key={i} className="dania-evidence-finding">{p.heading&&<h3 className="dania-topic-heading">{p.heading}</h3>}<Markdown value={markdownParagraph(p.claims)} privateLinks={privateLinks}/></div>)}
+  {conflicts.map((f,i)=><div key={i} className="dania-evidence-finding"><Markdown value={markdownParagraph([f])} privateLinks={privateLinks}/><p className="text-sm">{labels.conflict}</p></div>)}
   {hasDoc&&!hasWeb&&selected.includes('WEB')&&!r.automatic_enrichment&&<p className="text-sm">{labels.missingWeb}</p>}
-  {!findings.length&&<p className="text-sm">{language==='English'&&r.status==='NO_EVIDENCE'&&!r.sources?.length?(r.limitations||[])[0]||labels.missing:labels.missing}</p>}
-  {!!omittedDocumentIds.length&&<p className="text-sm">{translationNotice}{omittedDocumentIds.join(", ")}.</p>}
+  {!findings.length&&<p className="text-sm">{labels.missing}</p>}
+  {!!findings.length&&!!r.presentation_omitted_document_ids?.length&&<p className="text-sm">{language==='Malay'?'Bukti yang tersedia belum menjawab semua bahagian soalan.':language==='Indonesian'?'Bukti yang tersedia belum menjawab seluruh bagian pertanyaan.':'The available evidence does not establish every part of the question.'}</p>}
   {!!r.sources?.length&&<details className="rounded-lg border p-3"><summary className="font-semibold">{labels.sources}</summary>{r.sources.map(s=><details key={s.id} id={id(s.id)} className="my-2 rounded border p-2 text-xs"><summary>[{s.id}] {s.filename||s.title} · {s.locator}</summary><p>{s.publisher} {s.version?' · '+labels.version+' '+s.version:''}</p><p className="whitespace-pre-wrap">{s.excerpt}</p>{s.group==='WEB'&&/^https?:\/\//i.test(s.url||'')&&<a className="text-blue-800 underline" href={s.url} target="_blank" rel="noopener noreferrer">{labels.open}</a>}</details>)}</details>}
   {r.context_available&&<button type="button" className="intel-ghost text-xs" onClick={onFollowUp}>{labels.follow}</button>}
  </article>;

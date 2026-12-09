@@ -535,7 +535,7 @@ test('1973 private integrated claims share prose paragraphs with exact adjacent 
  const paragraphs=answer.locator('.dania-evidence-finding');
  await expect(paragraphs).toHaveCount(2);
  await expect(paragraphs.first().locator('strong')).toHaveText('incident time and location');
- await expect(paragraphs.first().locator('p')).toHaveText('Record the incident time and location with accessible evidence. [D1][W1] An authorized officer receives reports. [W2]');
+ await expect(paragraphs.first().locator('p')).toHaveText('Record the incident time and location with accessible evidence. An authorized officer receives reports. [D1][W1][W2]');
  await expect(paragraphs.first().getByRole('link',{name:'[D1]',exact:true})).toHaveCount(1);
  await expect(paragraphs.nth(1).getByRole('link',{name:'[W1]',exact:true})).toHaveCount(0);
  await expect(answer).not.toContainText('Raw document finding');
@@ -599,7 +599,7 @@ test('1975 removes source enumerators and renders end-of-sentence citations with
   const body=route.request().postDataJSON();
   return route.fulfill({json:{conversation_id:body.conversationId,turn_id:'4'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{
    status:'COMPLETE',response_language:'English',selected_sources:['DOCUMENTS','WEB'],
-   presentation_language_gap:true,presentation_omitted_document_ids:[],
+   presentation_language_gap:true,presentation_omitted_document_ids:["D1"],
    presentation_findings:[
     {group:'COMPARISON',paragraph:1,text:'Record the **incident details** and verify accessible evidence. (2)',evidence:[{id:'D1'},{id:'W1'}]},
     {group:'DOCUMENTS',paragraph:1,text:'Preserve original evidence under Article 4(2). (4)',evidence:[{id:'D1'}]}],
@@ -609,7 +609,8 @@ test('1975 removes source enumerators and renders end-of-sentence citations with
  await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain policy.pdf');
  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
  const answer=page.getByTestId('dania-private-answer');
- await expect(answer.locator('.dania-evidence-finding p')).toHaveText('Record the incident details and verify accessible evidence. [D1][W1] Preserve original evidence under Article 4(2). [D1]');
+ await expect(answer.locator('.dania-evidence-finding p')).toHaveText('Record the incident details and verify accessible evidence. Preserve original evidence under Article 4(2). [D1][W1]');
  await expect(answer.getByText('Some information could not be verified in the requested language.')).toHaveCount(0);
+ await expect(answer.getByText('A translation of the following document passages could not be verified:',{exact:false})).toHaveCount(0);
  await expect(answer.locator('ol')).toHaveCount(0);
 });

@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from . import api, governance, orchestrator
 from app.unified_ai.contract import safe_for_public
-from app.dania import state
+from app.dania import state, web
 
 LOG=logging.getLogger(__name__)
 REFERENCE=re.compile(r"(?<![\w.])[\w-][\w.-]*\.(?:pdf|docx|xlsx|csv)(?![\w])|\bKD-[\w-]+\b|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b",re.I)
@@ -316,6 +316,11 @@ def default_pdf_topic(q,rows,prior=None):
     # Local classification can inspect authorized metadata but cannot copy it to a query.
     metadata=" ".join(str(r.get(k,"")) for r in rows for k in ("filename","title","issuer")).replace("_"," ").replace("-"," ")
     if re.search(r"\b(?:bawaslu|kpu|pemilu|pemilihan|election)\b",metadata,re.I):
+        # Classify locally into an existing, fixed public topic. Do not copy
+        # filenames, document content, or other private metadata into queries.
+        for pattern,english,indonesia in AUTO_TOPICS:
+            if re.search(pattern,metadata,re.I):
+                return indonesia if re.search(r"\b(?:berdasarkan|menurut|jelaskan|bagaimana|apa|ringkas)\b",q,re.I) else english
         return PUBLIC_RULES_TOPIC
     return PUBLIC_PDF_TOPIC
 LOGISTICS_TOPICS=frozenset({GENERAL_OFFICER_TOPIC,AUTO_TOPICS[0][1],AUTO_TOPICS[0][2],AI_LOGISTICS_TOPIC})
@@ -325,12 +330,15 @@ def public_research_request(topic,q):
     # Only fixed, public-safe strings leave this boundary. Select an intent
     # variant locally without copying user words or any private passages.
     if topic==VOTING_TOPIC_EN:
-        if PUBLIC_ACTION.search(q):return topic+" practical prevention measures for election supervisors"
-        if PUBLIC_EXAMPLE.search(q):return topic+" practical examples for election observers"
+        if PUBLIC_ACTION.search(q):topic+=" practical prevention measures for election supervisors"
+        elif PUBLIC_EXAMPLE.search(q):topic+=" practical examples for election observers"
     if topic==VOTING_TOPIC_ID:
-        if PUBLIC_ACTION.search(q):return topic+" langkah pencegahan praktis untuk pengawas pemilu"
-        if PUBLIC_EXAMPLE.search(q):return topic+" contoh praktis bagi pengawas pemilu"
-    return topic
+        if PUBLIC_ACTION.search(q):topic+=" langkah pencegahan praktis untuk pengawas pemilu"
+        elif PUBLIC_EXAMPLE.search(q):topic+=" contoh praktis bagi pengawas pemilu"
+    # Only an explicitly recognized public source-country phrase is copied.
+    # All document names and contents remain in the private reasoning path.
+    scope=web.international_source_request(q)
+    return topic+("; "+scope if scope else "")
 def topic_followup(q,prior):
     if not prior or not DETAIL_CUE.search(q) or SEMANTIC_PUBLIC.search(q):return False
     topic=prior.get("web_topic")

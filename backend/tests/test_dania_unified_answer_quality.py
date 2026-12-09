@@ -98,3 +98,88 @@ def test_combination_rejects_unverified_or_missing_document_citations():
         raise AssertionError(name)
     result=orchestrator.integrate_verified_sources(original,"What are both requirements?",model,("k","m","b"))
     assert result["findings"]==findings
+
+
+
+def _report_presentation_fixture():
+    rows=[
+        ("D1","DOCUMENTS","Reports must record the report number, receipt date, incident time and location, parties and supporting materials."),
+        ("D2","DOCUMENTS","Every follow-up action must have an assigned officer, target date, status and outcome note."),
+        ("D3","DOCUMENTS","Administrative closure does not establish that a violation occurred."),
+        ("W1","WEB","An authorized officer receives reports; a checklist can support report intake and verification."),
+        ("W2","WEB","Supervision includes prevention and enforcement throughout the election."),
+        ("W3","WEB","Assigned follow-up actions should be tracked and verified before closure."),
+    ]
+    sources=[{"id":i,"group":g,"excerpt":t} for i,g,t in rows]
+    findings=[{"group":g,"text":t,"evidence":[{"id":i,"quote":t}]} for i,g,t in rows]
+    return {"status":"COMPLETE","mixed_sections":True,"sources":sources,
+            "findings":[findings[0],findings[0],*findings[1:]],"limitations":[]}
+
+
+def test_report_answer_presentation_integrates_web_by_topic_with_bold_and_server_citations():
+    result=_report_presentation_fixture()
+    question="What information should be included in an election supervision report, and how should officers manage follow-up actions?"
+    calls=[]
+    def model(system,packet,schema,name,creds):
+        calls.append(name)
+        if name=="dania_answer_presentation":
+            assert packet["language"]=="English"
+            assert "source_ids" in packet["verified_findings"][0]
+            assert "quote" not in packet["verified_findings"][0]
+            return {"paragraphs":[
+                {"text":"**Report contents.** Record the report number, receipt date, incident time and location, parties and supporting materials. Use an authorized receiving officer and a checklist to support intake and verification.","finding_ids":["F1","F2","F5"]},
+                {"text":"**Follow-up management.** Assign an officer, target date, status and outcome note to each action. Track and verify actions before closure.","finding_ids":["F3","F7"]},
+                {"text":"**Closure.** Administrative closure does not establish that a violation occurred.","finding_ids":["F4"]}]}
+        assert name=="dania_answer_presentation_review"
+        assert len(packet["answer"])==3
+        assert all(e["quote"] for f in packet["answer"] for e in f["evidence"])
+        return {"supported":True,"reason":"fixture"}
+    out=orchestrator.present_document_answer(result,question,model,("k","m","b"))
+    shown=out["presentation_findings"]
+    assert len(shown)==3 and all("**" in f["text"] for f in shown)
+    assert [f["group"] for f in shown]==["COMPARISON","COMPARISON","DOCUMENTS"]
+    assert {e["id"] for e in shown[0]["evidence"]}=={"D1","W1"}
+    assert {e["id"] for e in shown[1]["evidence"]}=={"D2","W3"}
+    assert not any(e["id"]=="W2" for f in shown for e in f["evidence"])
+    assert out["findings"]==result["findings"]
+    assert calls==["dania_answer_presentation","dania_answer_presentation_review"]
+
+
+def test_report_fallback_is_topic_ordered_deduplicated_and_bold():
+    result=_report_presentation_fixture()
+    question="What should be recorded in reports and follow-up actions?"
+    shown=orchestrator.present_document_answer(result,question,lambda *a:None,("k","m","b"))["presentation_findings"]
+    ids=[f["evidence"][0]["id"] for f in shown]
+    assert ids.count("D1")==1
+    assert ids.index("D1")<ids.index("W1")<ids.index("D2")
+    assert ids.index("D2")<ids.index("W3")
+    assert "W2" not in ids
+    assert all("**" in f["text"] for f in shown)
+    assert all(f["text"].replace("**","")==next(o["text"] for o in result["findings"] if o["evidence"]==f["evidence"]) for f in shown)
+
+
+def test_presentation_rejects_invented_finding_ids_and_unsupported_rewrite():
+    result=_report_presentation_fixture()
+    q="What should officers record?"
+    for forged in (True,False):
+        def model(system,packet,schema,name,creds):
+            if name=="dania_answer_presentation":
+                return {"paragraphs":[{"text":"**Invented deadline.** File within 24 hours.","finding_ids":["F999" if forged else "F1"]}]}
+            assert name=="dania_answer_presentation_review"
+            return {"supported":False,"reason":"unsupported"}
+        shown=orchestrator.present_document_answer(result,q,model,("k","m","b"))["presentation_findings"]
+        assert not any("24 hours" in f["text"] for f in shown)
+        assert {"D1","D2","D3"}.issubset({e["id"] for f in shown for e in f["evidence"]})
+
+
+def test_presentation_rejects_mixed_language_and_preserves_distinct_conditions():
+    result=_report_presentation_fixture()
+    def model(system,packet,schema,name,creds):
+        if name=="dania_answer_presentation":
+            return {"paragraphs":[{"text":"**Laporan pengawasan** hendaklah dicatat dengan bukti yang sesuai dan lengkap untuk pemeriksaan.","finding_ids":["F1"]}]}
+        raise AssertionError("Wrong-language answer must not reach review")
+    shown=orchestrator.present_document_answer(result,"What should officers record?",model,("k","m","b"))["presentation_findings"]
+    assert all("hendaklah" not in f["text"] for f in shown)
+    distinct=[{"group":"DOCUMENTS","text":"An action must be closed.","evidence":[{"id":"D1","quote":"An action must be closed."}]},
+              {"group":"DOCUMENTS","text":"An action must not be closed.","evidence":[{"id":"D1","quote":"An action must not be closed."}]}]
+    assert len(orchestrator._presentation_fallback({"findings":distinct},"What should we do?"))==2

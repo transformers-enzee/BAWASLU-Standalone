@@ -10,6 +10,8 @@ import re
 import secrets
 from datetime import datetime,timezone
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
+from urllib.parse import urlsplit
 import httpx
 from app.unified_ai.web import safe_url,read_page,official
 from app.unified_ai.contract import safe_for_public
@@ -115,13 +117,46 @@ def _source_rows(payload):
     return calls,list(out.values())
 
 
+# Public publisher selection, independent of the topic or the user's identity.
+_SOURCE_SCOPE=ContextVar("dania_public_source_scope",default=None)
+_ID_PUBLISHERS=("kompas.com","detik.com","tempo.co","antaranews.com",
+    "cnnindonesia.com","cnbcindonesia.com","liputan6.com","tribunnews.com",
+    "republika.co.id","thejakartapost.com","hukumonline.com","tirto.id",
+    "kumparan.com","katadata.co.id","mediaindonesia.com","bisnis.com",
+    "kontan.co.id","beritasatu.com")
+_OTHER_COUNTRIES=r"(?:malaysia|singapore|singapura|thailand|vietnam|philippines|filipina|brunei|australia|japan|jepang|china|tiongkok|india|usa|united states|amerika serikat|uk|united kingdom|inggris|france|prancis|germany|jerman|canada|kanada|another country|other countries|negara lain)"
+_OTHER_SOURCES=re.compile(
+    r"\b(?:international|foreign|overseas|non[- ]indonesian)\s+(?:sources?|references?|publications?)\b|"
+    r"\b(?:sumber|referensi|publikasi)\s+(?:internasional|asing|luar negeri)\b|"
+    r"\b(?:sources?|references?|publications?|sumber|referensi|publikasi)\s+(?:from|dari)\s+"+_OTHER_COUNTRIES+r"\b|"
+    r"\b(?:malaysian|singaporean|thai|filipino|australian|japanese|american|british|chinese|indian)\s+(?:sources?|references?|publications?)\b",re.I)
+
+def international_sources_requested(question):
+    return bool(_OTHER_SOURCES.search(str(question or "")))
+
+def indonesian_publisher(url):
+    try:host=(urlsplit(str(url)).hostname or "").lower().rstrip(".")
+    except ValueError:return False
+    return bool(host.endswith((".go.id",".ac.id",".or.id",".co.id",".web.id")) or
+                any(host==d or host.endswith("."+d) for d in _ID_PUBLISHERS))
+
+def scoped_discover(question,key,model,base,as_of,newest,international):
+    token=_SOURCE_SCOPE.set(international)
+    try:return discover(question,key,model,base,as_of,newest)
+    finally:_SOURCE_SCOPE.reset(token)
+
 def discover(question,key,model,base,as_of,newest=False):
     scope=("Recheck the newest corrections, updates, dates, cancellations and "
            "superseding publications; do not rely on older conflicting results. "
            if newest else
            "Find relevant original articles, primary publications, credible "
            "research and official resources. ")
+    international=_SOURCE_SCOPE.get()
+    if international is None:international=international_sources_requested(question)
+    country_rule=("Use relevant international sources as explicitly requested. " if international else
+        "Find only Indonesian publishers and institutions. Prefer relevant original official Indonesian publications and universities, then credible Indonesian reporting. ")
     instructions=(
+      country_rule+
       "DANIA AI is a GENERAL RESEARCH assistant, not restricted to election oversight. "
       "Today: "+as_of+". "+scope+
       "Search in the language of the question and another language where helpful. "
@@ -150,6 +185,10 @@ def discover(question,key,model,base,as_of,newest=False):
         if response.status_code>=400:return {"status":"PROVIDER_HTTP_"+str(response.status_code),"rows":[]}
         payload=response.json()
         calls,rows=_source_rows(payload)
+        rows=[dict(row,indonesia_only=not international) for row in rows
+              if international or indonesian_publisher(row["url"])]
+        if not international:
+            rows.sort(key=lambda row:0 if (urlsplit(row["url"]).hostname or "").lower().endswith((".go.id",".ac.id")) else 1)
         queries=[]
         for call in calls:
             action=call.get("action") or {}
@@ -269,9 +308,13 @@ def _read_batch(items):
     if not items:return []
     with ThreadPoolExecutor(max_workers=4) as pool:
         pages=list(pool.map(read_page,items))
+    allowed=[]
     for row,item in zip(pages,items):
+        if item.get("indonesia_only") and not indonesian_publisher(row.get("resolved_url") or row.get("url") or item["url"]):
+            continue
         row["search_dimensions"]=item["search_dimensions"]
-    return pages
+        allowed.append(row)
+    return allowed
 
 
 
@@ -375,7 +418,7 @@ def fill_answer_gaps(question,missing,key,model,base,as_of,known_urls):
         if safe_for_public(q) and q not in queries:queries.append(q)
     if not queries:return {"sources":[],"attempts":[]}
     def discover_one(query):
-        return query,discover(query,key,model,base,as_of,False)
+        return query,scoped_discover(query,key,model,base,as_of,False,international_sources_requested(question))
     with ThreadPoolExecutor(max_workers=4) as pool:
         results=list(pool.map(discover_one,queries))
     attempts=[];buckets=[]
@@ -413,7 +456,7 @@ def focused_research(question,key,model,base,as_of):
         return {"status":"UNAVAILABLE","sources":[],"coverage":[]}
     search_model=(os.getenv("OPENAI_WEB_SEARCH_MODEL") or model).strip()
     search_question=question+"; find substantive full-text official provisions, implementation guidance, practical procedures or primary research, not catalogue entries or title-only records"
-    result=discover(search_question,key,search_model,base,as_of,False)
+    result=scoped_discover(search_question,key,search_model,base,as_of,False,international_sources_requested(question))
     rows=result.get("rows") or []
     # Prefer direct full-text publications over catalogue detail pages, without
     # rejecting official metadata records that actually contain substantive text.
@@ -453,7 +496,7 @@ def research(question,key,model,base,as_of,recent=None):
         (x[1],x[2]) in seen_query or seen_query.add((x[1],x[2])))]
     def discover_one(item):
         label,query,newest=item
-        return (label,query,discover(query,key,search_model,base,as_of,newest))
+        return (label,query,scoped_discover(query,key,search_model,base,as_of,newest,international_sources_requested(question)))
     with ThreadPoolExecutor(max_workers=4) as pool:
         findings=list(pool.map(discover_one,planned))
     for label,query,resp in findings:

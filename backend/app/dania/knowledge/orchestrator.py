@@ -1158,11 +1158,13 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
         web_status,web_rows,accepted,covered,public_warnings=(
             prefetched_public if prefetched_public is not None else supplementary_findings(automatic_query,call,public_creds))
         extra_warnings.extend(public_warnings)
+        contextual_public_recovered=False
         if contextual_followup and not accepted and web_rows:
             # Interpret already-read public evidence against the actual followup
             # inside authorized private reasoning; no private data goes to search.
             release(document_result)
             accepted=grounded_recovery(q,"WEB",web_rows,call,creds)
+            contextual_public_recovered=bool(accepted)
             covered=False
         if contextual_followup and not accepted and not document_result["findings"] and not web_rows:
             # Bounded public-only retry with the original fixed safe topic.
@@ -1174,6 +1176,7 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
                     if web_rows:
                         release(document_result)
                         accepted=grounded_recovery(q,"WEB",web_rows,call,creds)
+                        contextual_public_recovered=bool(accepted)
                     covered=False
             except (httpx.HTTPError,ValueError,TypeError,KeyError):
                 LOG.info("DANIA contextual public recovery unavailable")
@@ -1185,6 +1188,7 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
             source_status=dict(statuses,WEB=web_status),sources=bounded+web_rows,
             findings=document_result["findings"]+(accepted or []),limitations=extra_warnings,
             mixed_sections=True,automatic_enrichment=True,document_gap=document_gap,
+            contextual_public_recovered=contextual_public_recovered,
             status="NO_EVIDENCE" if document_gap and not accepted else "COMPLETE" if not document_gap and document_result["status"]=="COMPLETE" and accepted and covered else "PARTIAL")
     if automatic_query and "election logistics oversight applications" in automatic_query:
         document_result["findings"]=filter_contextual_web_findings(q,document_result["findings"],document_result["sources"],call,creds)
@@ -1197,5 +1201,9 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
         document_result["findings"]=normalize_finding_language(q,document_result["findings"],document_result["sources"],call,creds)
         document_result["findings"]=[dict(f,text=clean_finding_text(f["text"]) or f["text"]) for f in document_result["findings"]]
     if explicit_doc_only and document_result.get("findings"):
-        document_result=present_document_answer(document_result,q,call,creds)
+        # Public findings recovered against the actual contextual question have
+        # already passed individual relevance and evidence review. Do not lose
+        # them merely because their vocabulary differs from the PDF findings.
+        document_result=present_document_answer(document_result,q,call,creds,
+            explicit_public=bool(document_result.get("contextual_public_recovered")))
     return finish(document_result)

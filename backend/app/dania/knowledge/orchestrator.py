@@ -758,6 +758,8 @@ def present_document_answer(result,question,call,credentials,explicit_public=Fal
     # consistently styled, and includes actual document/public integration.
     lang=response_language(question)
     has_public=any(e["id"].startswith("W") for f in findings for e in f["evidence"])
+    if not has_public:
+        return dict(result,presentation_findings=_presentation_fallback(result,question,explicit_public))
     has_combined=any(f["group"]=="COMPARISON" for f in findings)
     if (has_combined and has_public and len(findings)<=5 and
         (explicit_public or all(f["group"]!="WEB" for f in findings)) and

@@ -64,6 +64,7 @@ export default function Watchlist(){
  const visibleIds=visiblePeople.map(x=>String(x.id)).join(',');
  const totalsCache=useRef(new Map()),totalsInFlight=useRef(new Map());
  const [directoryTotals,setDirectoryTotals]=useState({});
+ const [countRefresh,setCountRefresh]=useState(0);
  useEffect(()=>{
   if(id||creating||!visibleIds)return;
   let active=true;
@@ -74,13 +75,18 @@ export default function Watchlist(){
    if(cached&&cached.expires>Date.now())return Promise.resolve(cached.value);
    const pending=totalsInFlight.current.get(key);
    if(pending)return pending;
-   const promise=registry('independentWatchlistFeed',{page:1,page_size:1,relation:'ALL',counts_only:true},key).then(result=>{
+   let timer;
+   const bounded=new Promise((resolve,reject)=>{
+    timer=setTimeout(()=>reject(new Error('Saved count request timed out')),15000);
+    registry('independentWatchlistFeed',{page:1,page_size:1,relation:'ALL',counts_only:true},key).then(resolve,reject);
+   });
+   const promise=bounded.then(result=>{
     const own=Number(result.own_posts),about=Number(result.related_posts);
     if(String(result.watchlist_id)!==key||![own,about].every(v=>Number.isSafeInteger(v)&&v>=0))return null;
     const value={own,about};
     totalsCache.current.set(key,{value,expires:Date.now()+60000});
     return value;
-   }).catch(()=>null).finally(()=>totalsInFlight.current.delete(key));
+   }).catch(()=>null).finally(()=>{clearTimeout(timer);totalsInFlight.current.delete(key)});
    totalsInFlight.current.set(key,promise);
    return promise;
   }
@@ -96,9 +102,9 @@ export default function Watchlist(){
    const next={...old};for(const key of ids)if(!next[key]||next[key].unavailable)next[key]={loading:true};
    return next;
   });
-  Promise.all([worker(),worker()]).catch(()=>{});
+  Promise.all([worker(),worker(),worker(),worker()]).catch(()=>{});
   return ()=>{active=false};
- },[id,creating,visibleIds]);
+ },[id,creating,visibleIds,countRefresh]);
  async function create(e){
   e.preventDefault();if(!name.trim()){setWatchStep(0);setFailure('Candidate name is required.');return;}setBusy(true);setFailure('');
   try{const r=await registry('createIndependentWatchlist',{name:name.trim(),candidate_aliases:aliases});await refresh();setCreating(false);setWatchStep(0);setName('');setAliases([]);openPerson(r.item.id);}
@@ -150,7 +156,7 @@ export default function Watchlist(){
      {!creating&&<div className="v18-watch-directory"><div className="v18-watch-intro"><div><h2>Candidate watchlist</h2><p>Find monitored candidates and browse their saved public posts.</p></div>
       <div className="v18-watch-intro-facts"><span><strong>{people.length}</strong> profiles</span><span><strong>{accounts.filter(a=>people.some(p=>String(p.id)===String(a.watchlist_id))).length}</strong> public accounts</span></div>
      </div>
-     <div className="v18-entry-head"><div><h2>Monitored candidates</h2><p>{people.length} registered profiles</p></div></div>
+     <div className="v18-entry-head"><div><h2>Monitored candidates</h2><p>{people.length} registered profiles</p></div><button type="button" className="v18-watch-refresh-counts" onClick={()=>{totalsCache.current.clear();totalsInFlight.current.clear();setDirectoryTotals({});setCountRefresh(n=>n+1)}} title="Recheck saved post counts">↻ Refresh counts</button></div>
      <div className="v18-entry-toolbar">
       <label className="v18-search-label"><span aria-hidden="true">⌕</span><input aria-label="Search individuals" placeholder="Find a candidate or alias" value={query} onChange={e=>setQuery(e.target.value)}/></label>
       <select aria-label="Filter watchlist by province" value={directoryProvince} onChange={e=>setDirectoryProvince(e.target.value)}>
@@ -179,9 +185,9 @@ export default function Watchlist(){
          <div className="v18-person-channels"><span className="v18-channel-icons">{[...new Set(linked.map(a=>displayPlatform(a.platform)))].map(p=><WatchlistPlatformBadge key={p} platform={p}/>)}</span>
           <span><strong>{linked.length}</strong> registered public {linked.length===1?'account':'accounts'}</span></div>
         </div>
-        <div className="v18-feed-links" aria-label={'Saved post counts for '+p.name}><button type="button" onClick={()=>openPerson(p.id,'own')}>
-          <strong>{directoryTotals[String(p.id)]?.own!=null?directoryTotals[String(p.id)].own.toLocaleString():directoryTotals[String(p.id)]?.unavailable?'Unavailable':'Loading…'}</strong><span>Posts from their accounts</span></button>
-         <button type="button" onClick={()=>openPerson(p.id,'related')}><strong>{directoryTotals[String(p.id)]?.about!=null?directoryTotals[String(p.id)].about.toLocaleString():directoryTotals[String(p.id)]?.unavailable?'Unavailable':'Loading…'}</strong><span>Posts about them</span></button></div>
+        <div className="v18-feed-links" aria-label={'Saved post counts for '+p.name}><button type="button" title={directoryTotals[String(p.id)]?.unavailable?'Count unavailable. Use Refresh counts to retry.':directoryTotals[String(p.id)]?.own==null?'Retrieving saved count…':'Open saved account posts'} onClick={()=>openPerson(p.id,'own')}>
+          <strong>{directoryTotals[String(p.id)]?.own!=null?directoryTotals[String(p.id)].own.toLocaleString():directoryTotals[String(p.id)]?.unavailable?'—':'…'}</strong><span>Posts from their accounts</span></button>
+         <button type="button" title={directoryTotals[String(p.id)]?.unavailable?'Count unavailable. Use Refresh counts to retry.':directoryTotals[String(p.id)]?.about==null?'Retrieving saved count…':'Open related posts'} onClick={()=>openPerson(p.id,'related')}><strong>{directoryTotals[String(p.id)]?.about!=null?directoryTotals[String(p.id)].about.toLocaleString():directoryTotals[String(p.id)]?.unavailable?'—':'…'}</strong><span>Posts about them</span></button></div>
         <div className="v18-person-footer"><button type="button" onClick={()=>openPerson(p.id)}>View profile <span aria-hidden="true">→</span></button></div>
        </article>
       })}
@@ -209,11 +215,16 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
  useEffect(()=>{
   if(initialSummary?.own!=null&&initialSummary?.about!=null)return;
   let active=true;
-  registry('independentWatchlistFeed',{page:1,page_size:1,relation:'ALL',counts_only:true},id).then(r=>{
+  let timeout;
+  const limited=new Promise((resolve,reject)=>{
+   timeout=setTimeout(()=>reject(new Error('Candidate counts timed out')),15000);
+   registry('independentWatchlistFeed',{page:1,page_size:1,relation:'ALL',counts_only:true},id).then(resolve,reject);
+  });
+  limited.then(r=>{
    if(active&&String(r.watchlist_id)===id&&Number.isSafeInteger(r.own_posts)&&Number.isSafeInteger(r.related_posts))
     setSummary(old=>old||{own_posts:r.own_posts,related_posts:r.related_posts});
-  }).catch(()=>{});
-  return ()=>{active=false};
+  }).catch(()=>{}).finally(()=>clearTimeout(timeout));
+  return ()=>{active=false;clearTimeout(timeout)};
  },[id]);
  useEffect(()=>{setAliasText(JSON.parse(savedAliasKey))},[id,savedAliasKey]);
  const requestedRelation=tab==='Own Posts'?'OWN_POST':tab==='Related Posts'?'THIRD_PARTY_MENTION':'ALL';
@@ -338,11 +349,11 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
    </div></div>
   <nav aria-label="Individual profile sections" className="flex flex-wrap gap-1 rounded-xl border border-[#e8e4e1] bg-white px-2 pt-2 shadow-sm">{['Overview','Own Posts','Related Posts','Channels','Monitoring Settings'].map(t=><button type="button" key={t} aria-pressed={tab===t} className={tab===t?'border-b-[3px] border-[#a52a2f] bg-[#fcf3f1] px-4 py-3 text-sm font-bold text-[#86282b]':'border-b-[3px] border-transparent px-4 py-3 text-sm font-semibold text-[#57616c] hover:bg-[#f7f5f4]'} onClick={()=>openTab(t)}>{tabLabels[t]}</button>)}</nav>{!['Own Posts','Related Posts'].includes(tab)&&<p className="px-1 text-sm text-slate-600">{tabHelp[tab]}</p>}
   {error&&<p role="alert" className="text-red-700">{error}</p>}{notice&&<p role="status" className="text-teal-800">{notice}</p>}
-  {!['Overview','Own Posts','Related Posts'].includes(tab)&&<div className="grid grid-cols-1 overflow-hidden rounded-xl border border-[#e9e5e2] bg-white sm:grid-cols-3">{[[summary?.own_posts??'Loading…','Posts from their accounts'],[summary?.related_posts??'Loading…','Posts about them'],[accounts.length,'Public profiles']].map(([v,l])=><div key={l} className="flex flex-col gap-1 border-b border-[#e9e5e2] px-5 py-4 last:border-0 sm:border-b-0 sm:border-r"><span className="text-xs font-semibold text-[#66717b]">{l}</span><strong className="text-3xl font-bold tracking-tight text-[#243447]">{v}</strong><span className="text-xs text-[#848992]">Saved monitoring records</span></div>)}</div>}
+  {!['Overview','Own Posts','Related Posts'].includes(tab)&&<div className="grid grid-cols-1 overflow-hidden rounded-xl border border-[#e9e5e2] bg-white sm:grid-cols-3">{[[summary?.own_posts??(feedBusy?'…':'—'),'Posts from their accounts'],[summary?.related_posts??(feedBusy?'…':'—'),'Posts about them'],[accounts.length,'Public profiles']].map(([v,l])=><div key={l} className="flex flex-col gap-1 border-b border-[#e9e5e2] px-5 py-4 last:border-0 sm:border-b-0 sm:border-r"><span className="text-xs font-semibold text-[#66717b]">{l}</span><strong className="text-3xl font-bold tracking-tight text-[#243447]">{v}</strong><span className="text-xs text-[#848992]">Saved monitoring records</span></div>)}</div>}
   {summary&&(!data||feedBusy)&&<p className="text-xs text-slate-500" role="status">Showing last loaded totals while refreshing saved posts.</p>}
   
   {tab==='Overview'&&developerTools&&canAssess&&<CandidateAssessmentInventory key={id} candidateId={id} developerTools={developerTools}/>}
-  {tab==='Overview'&&<WatchlistOverview data={data} summary={summary} accounts={accounts} loading={currentLoading} onNavigate={openTab}/>}
+  {tab==='Overview'&&<WatchlistOverview data={data} summary={summary} accounts={accounts} loading={currentLoading} error={error} onNavigate={openTab}/>}
   {(tab==='Own Posts'||tab==='Related Posts')&&<section key={requestedRelation} data-testid="watchlist-post-feed" data-feed-relation={requestedRelation} aria-busy={currentLoading} className="space-y-4"><header className="v18-watch-feed-heading"><div><h3 data-i18n-exempt>{feedHeading}</h3><p>Browse existing saved evidence.</p></div>{tab==='Own Posts'?<button type="button" className="v18-watch-feed-action" aria-label={accounts.length?"Collect latest posts":"Add public profile"} disabled={!canManage||(accounts.length===1&&!!collectionBlock(accounts[0]))} aria-expanded={accounts.length>1?accountChooserOpen:undefined} onClick={collectOwnLatest}>{accounts.length?'↻  Collect latest posts':'+ Add public profile'}</button>:<button type="button" className="v18-watch-feed-action" aria-label="Refresh saved posts" onClick={()=>setTick(x=>x+1)}>↻  Refresh saved posts</button>}</header>
 {tab==='Own Posts'&&accountChooserOpen&&accounts.length>1&&<div className="v18-watch-account-chooser" aria-label="Choose one registered account"><strong>Choose one account to collect</strong><p>Each source has its own cost confirmation. This does not start a bulk collection.</p>{accounts.map(a=>{const blocked=collectionBlock(a);return <div key={a.id} data-testid={'own-account-collection-'+a.id} className="v18-watch-account-choice"><span><WatchlistPlatformBadge platform={a.platform}/>{displayPlatform(a.platform)} · {a.handle}</span><button className="intel-ghost" type="button" disabled={!!blocked} onClick={()=>{setAccountChooserOpen(false);fetchAccount(a)}}>{'Collect latest · '+displayPlatform(a.platform)}</button>{blocked&&<p role="status">{blocked}</p>}</div>})}</div>}
 {tab==='Own Posts'&&accountNotice&&<p role="status" className="v18-watch-feed-note">{accountNotice.message}</p>}

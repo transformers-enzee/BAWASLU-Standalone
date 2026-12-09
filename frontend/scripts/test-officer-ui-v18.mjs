@@ -120,3 +120,13 @@ assert.ok(campaign.includes('onSelectProvince={value=>applyProjectFilters'),'Pro
 assert.ok(classification.includes('data:{...filters,date_from:dateFrom,date_to:dateTo,keyword}'),'Classification summary must use the same dashboard filters');
 assert.ok(dashboardFilterBar.includes("onApply(draft)"),'Officer applies filters without a crawl or AI request');
 assert.ok(dashboardFilterBackend.includes('matches_source'),'Shared filtering is available to dashboard and classification');
+const projectOverview=read('src/components/intel/CampaignPanel.jsx');
+assert.ok(projectOverview.includes('dashboardIsConsistent'),'Project summary and platform totals must reconcile');
+assert.ok(projectOverview.includes('dashboardRequestId.current'),'Stale dashboard requests cannot overwrite recent filters');
+assert.ok(projectOverview.includes('Applying your filters across every dashboard statistic'),'Dashboard filter scope remains clear during refresh');
+
+const watchlistPage=read('src/pages/Watchlist.jsx');
+assert.ok(watchlistPage.includes('countRefresh'),'Watchlist count retry is available');
+assert.ok(watchlistPage.includes('15000'),'Watchlist count-only requests cannot show loading indefinitely');
+assert.ok(watchlistPage.includes('totalsCache.current.clear()'),'Count refresh clears stale values');
+assert.ok(watchlistPage.includes('error={error}'),'Watchlist overview receives failed-feed state');

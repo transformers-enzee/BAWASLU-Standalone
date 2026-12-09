@@ -31,3 +31,17 @@ class IndependentTests(unittest.TestCase):
     def test_literal_approved_variants_remain_distinct(self):
         self.assertEqual(approved_names('Example Person',['Pak Wowo','Wowo','wowo']),
                          ['Example Person','Pak Wowo','Wowo'])
+
+    def test_count_only_relation_and_dedup_preserves_separate_roles(self):
+        from app.watchlist_independent import count_grouped_sources
+        row=lambda id,**kw:self.row(id=id,**kw)
+        rows=[
+            row(1,observed_handle='@example'),
+            row(2,observed_handle='@example'),  # repeated original source
+            row(3,observed_handle='@news',text_content='Example Person spoke.',canonical_url='https://site.test/a'),
+            row(4,observed_handle='@news',text_content='Example Person spoke.',canonical_url='https://site.test/a'),
+            row(5,observed_handle='@news',text_content='No words',canonical_url='https://site.test/b'),
+            row(6,observed_handle='@news',text_content='Irrelevant text',canonical_url='https://site.test/c')
+        ]
+        counts=count_grouped_sources(rows,{('instagram','example')},['Example Person'],{5:[]},lambda r:r.id!=6)
+        self.assertEqual(counts,{'OWN_POST':1,'THIRD_PARTY_MENTION':2})

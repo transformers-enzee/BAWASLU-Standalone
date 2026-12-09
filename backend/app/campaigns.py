@@ -1931,6 +1931,8 @@ def campaign_action(db:Session,p,action,data,id=None):
                                   for tone in ('Negative','Neutral','Positive','Unclassified','Pending assessment')},
                      'sample_posts':theme_samples.get(key,[])}
                     for key in topic_names]
+        # Reject any split-scope aggregate instead of publishing misleading figures.
+        if sum(platforms.values())!=visible:raise RuntimeError('Dashboard source-count consistency failure')
         result={'campaign_id':str(c.id),'evidence_count':visible,'run_count':runs,
                 'platforms':dict(platforms),'review_states':dict(states),'recent_posts':recent_posts,
                 'dashboard_filters_applied':bool(from_day or to_day or keyword or has_filters(selected_filters)),

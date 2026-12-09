@@ -87,6 +87,23 @@ def publication_in_window(value,cutoff,today):
     except ValueError:return False
     return cutoff<=day<=today
 
+def count_grouped_sources(rows,accounts,names,leads,source_allowed):
+    """Return source-group totals using the same role and dedup rules as profile_feed.
+    Does not deserialize engagement/assessment/media or materialize full ORM objects.
+    """
+    counts={'OWN_POST':0,'THIRD_PARTY_MENTION':0}
+    seen=set()
+    for row in rows:
+        if not source_allowed(row):continue
+        role=relation(row,accounts,names)
+        if not role and row.id in leads:role='THIRD_PARTY_MENTION'
+        if not role:continue
+        key=(source_key(row),role)
+        if key not in seen:
+            seen.add(key)
+            counts[role]+=1
+    return counts
+
 def profile_feed(db,p,id,data):
     from sqlalchemy import func,or_,and_
     from .models import SourceAccount,SocialListeningResult,WatchlistAccountEvidence
@@ -125,6 +142,31 @@ def profile_feed(db,p,id,data):
         conditions.append(and_(func.lower(SocialListeningResult.platform).in_(names_platform),
             func.lower(func.trim(SocialListeningResult.observed_handle)).in_([h,'@'+h])))
     if leads:conditions.append(SocialListeningResult.id.in_(list(leads)))
+    if data.get('counts_only') is True:
+        # Fast count-only projection: preserve original source identity,
+        # authorization and relation semantics, without loading bulky payloads.
+        columns=(SocialListeningResult.id,SocialListeningResult.run_id,
+            SocialListeningResult.platform,SocialListeningResult.content_type,
+            SocialListeningResult.observed_handle,SocialListeningResult.text_content,
+            SocialListeningResult.canonical_url,SocialListeningResult.provider_result_id,
+            SocialListeningResult.provider)
+        run_scope={}
+        def projected_rows():
+            if not conditions:return
+            query=(db.query(*columns).filter(or_(*conditions)))
+            for record in query.yield_per(500):
+                yield SimpleNamespace(**dict(zip((
+                    'id','run_id','platform','content_type','observed_handle',
+                    'text_content','canonical_url','provider_result_id','provider'),record)))
+        def allowed_source(row):
+            if row.run_id not in run_scope:
+                run_scope[row.run_id]=scoped_source(db,p,w,row)
+            return run_scope[row.run_id]
+        count_only=count_grouped_sources(projected_rows(),accounts,names,leads,allowed_source)
+        return {'contract':CONTRACT,'watchlist_id':str(w.id),
+                'own_posts':count_only['OWN_POST'],
+                'related_posts':count_only['THIRD_PARTY_MENTION'],
+                'counts_only':True,'paid_provider_called':False}
     counts={'OWN_POST':0,'THIRD_PARTY_MENTION':0}
     groups={};roles_by_key={}
     # Scope-filtered candidate account links are preferred when choosing an
@@ -173,11 +215,6 @@ def profile_feed(db,p,id,data):
                 group['filtered_order']=(str(row.published_at or ''),row.id)
             elif linked and not group['linked']:
                 group['representative']=row.id;group['linked']=True
-    if data.get('counts_only') is True:
-        # The same authorization, grouping and relation logic, without post enrichment.
-        return {'contract':CONTRACT,'watchlist_id':str(w.id),
-                'own_posts':counts['OWN_POST'],'related_posts':counts['THIRD_PARTY_MENTION'],
-                'counts_only':True,'paid_provider_called':False}
     filtered=[g for g in groups.values() if g['representative'] is not None and (mode=='ALL' or mode==g['role'])]
     filtered.sort(key=lambda g:g['filtered_order'],reverse=True)
     central_view=None

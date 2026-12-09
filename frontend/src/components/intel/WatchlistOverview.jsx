@@ -5,11 +5,11 @@ import WatchlistPlatformBadge from './WatchlistPlatformBadge';
 const platformsOf=post=>({'twitter':'X','twitter-ai-search':'X','x':'X','instagram':'Instagram','facebook':'Facebook','youtube':'YouTube','tiktok':'TikTok','threads':'Threads','reddit':'Reddit','online_news':'Online news'})[String(post.platform||'').toLowerCase()]||post.platform||'Other';
 const validCount=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0?v:null;
 const humanCount=value=>value==null?'—':Number(value).toLocaleString();
-const loadingCount=value=>value==null?'Loading…':humanCount(value);
+const loadingCount=(value,loading)=>value==null?(loading?'…':'—'):humanCount(value);
 const safeLink=value=>{try{const url=new URL(value);return ['https:','http:'].includes(url.protocol)?url.href:null}catch{return null}};
 const colors=['#2f6c8b','#a52a2f','#6d7990','#397d68','#b58b54','#8569a0','#c87964'];
 
-export default function WatchlistOverview({data,summary,accounts,loading,onNavigate}){
+export default function WatchlistOverview({data,summary,accounts,loading,error,onNavigate}){
  const [dateRange,setDateRange]=useState('all');
  const [source,setSource]=useState('ALL');
  const [platform,setPlatform]=useState('ALL');
@@ -63,18 +63,18 @@ export default function WatchlistOverview({data,summary,accounts,loading,onNavig
    {(dateRange!=='all'||source!=='ALL'||platform!=='ALL')&&<button type="button" className="v18-filter-clear" onClick={()=>{setDateRange('all');setSource('ALL');setPlatform('ALL')}}>Clear filters</button>}
   </div>
   <div className="v18-watch-routes">
-   <article><span>Posts from their accounts</span><strong>{loadingCount(summary?.own_posts??data?.own_posts)}</strong>
+   <article><span>Posts from their accounts</span><strong>{loadingCount(summary?.own_posts??data?.own_posts,loading)}</strong>
     <small>Saved posts associated with registered public accounts</small><button type="button" onClick={()=>onNavigate('Own Posts')}>View account posts →</button></article>
-   <article><span>Posts about them</span><strong>{loadingCount(summary?.related_posts??data?.related_posts)}</strong>
+   <article><span>Posts about them</span><strong>{loadingCount(summary?.related_posts??data?.related_posts,loading)}</strong>
     <small>Saved third-party references and mentions</small><button type="button" onClick={()=>onNavigate('Related Posts')}>View related posts →</button></article>
   </div>
   <div className="v18-watch-sample-note">
-   <span>{loading&&!data?'Loading saved activity…':loading?'Refreshing saved activity…':saved.length+' recent saved source groups loaded'+(incomplete?' of '+humanCount(data.total)+' available':'')}</span>
-   <span>Filters apply only to this loaded page, not the full {loadingCount(total)} saved source groups.</span>
+   <span>{loading&&!data?'Retrieving saved activity…':error&&!data?'Saved activity unavailable':loading?'Refreshing saved activity…':saved.length+' recent saved source groups loaded'+(incomplete?' of '+humanCount(data.total)+' available':'')}</span>
+   <span>Filters apply only to this loaded page, not the full {loadingCount(total,loading)} saved source groups.</span>
   </div>
   <div className="v18-watch-kpi-strip" aria-label="Candidate recent saved statistics">
    {[['Posts',stats.visible],['Engagements',stats.engagements],['Identified authors',stats.accounts],['Views',stats.views]].map(([label,value])=>
-    <div key={label} className="v18-watch-kpi"><span>{label}</span><strong>{loading&&!data?'Loading…':humanCount(value)}</strong><small>{label==='Engagements'&&stats.engagements===null||label==='Views'&&stats.views===null?'Provider metric unavailable':'Filtered loaded records'}</small></div>)}
+    <div key={label} className="v18-watch-kpi"><span>{label}</span><strong>{!data?(loading?'…':'—'):humanCount(value)}</strong><small>{label==='Engagements'&&stats.engagements===null||label==='Views'&&stats.views===null?'Provider metric unavailable':'Filtered loaded records'}</small></div>)}
   </div>
   <div className="v18-watch-charts">
    <section className="v18-watch-chart" aria-label="Conversation activity by platform">

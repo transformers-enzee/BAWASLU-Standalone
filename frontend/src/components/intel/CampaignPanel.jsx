@@ -41,6 +41,12 @@ function SentimentBar({values,onSelect}){
  const pending=Number(values?.['Pending assessment']??0);
  return <div className="pt-2 space-y-2" aria-label="Sentiment overview"><div className="flex items-center justify-between gap-2"><h6 className="text-xs font-semibold">Sentiment overview</h6><span className="text-[11px] text-slate-500">{total.toLocaleString()} classified · {unclassified.toLocaleString()} unclassified · {pending.toLocaleString()} pending</span></div><div className="flex h-3 overflow-hidden rounded-full bg-slate-200" role="img" aria-label={total?counts.map(x=>x.name+': '+x.count).join(', '):'No sentiment data available'}>{counts.filter(x=>x.count>0).map(x=><button type="button" key={x.name} className="v18-sentiment-segment" onClick={()=>onSelect?.(x.name.toLowerCase())} aria-label={'Filter dashboard by '+x.name+' sentiment'} style={{width:(x.count/total*100)+'%',backgroundColor:x.color}} title={'Filter '+x.name+': '+x.count}/>)}</div><div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-600">{counts.map(x=><button type="button" key={x.name} className="v18-chart-filter-label" onClick={()=>onSelect?.(x.name.toLowerCase())}><span className="h-2 w-2 rounded-sm" style={{backgroundColor:x.color}}/>{x.name} {x.count.toLocaleString()}{total?' ('+(x.count/total*100).toFixed(1)+'%)':''}</button>)}</div></div>;
 }
+function dashboardIsConsistent(data){
+ const total=Number(data?.statistics?.messages);
+ const counts=Object.values(data?.platforms||{});
+ return Number.isSafeInteger(total)&&total>=0&&counts.every(x=>Number.isSafeInteger(Number(x))&&Number(x)>=0)
+   &&counts.reduce((n,x)=>n+Number(x),0)===total;
+}
 function ChannelDonut({values,onSelect}){
  // Provider records may contain both "twitter" and "x". Aggregate by canonical
  // display platform before building the donut so one source is not split in two.
@@ -243,6 +249,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const [mediaPreviewBusy,setMediaPreviewBusy]=useState(false),[mediaPreview,setMediaPreview]=useState(null),[mediaPreviewError,setMediaPreviewError]=useState('');
  const [topAccountsMetric,setTopAccountsMetric]=useState('engagement');
  const [dashboard,setDashboard]=useState(null),[dashboardError,setDashboardError]=useState('');
+ const dashboardRequestId=useRef(0);
  const [dashboardFilters,setDashboardFilters]=useState(emptyDashboardFilters);
  const [latestPrismCollection,setLatestPrismCollection]=useState(null);
  const [legacyBatch,setLegacyBatch]=useState(null),[legacyBusy,setLegacyBusy]=useState(false),[legacyError,setLegacyError]=useState('');
@@ -416,6 +423,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   return dateOk&&sourceOk&&textOk&&(capturedSentimentFilter==='ALL'||(capturedSentimentFilter==='UNCLASSIFIED'?!['POSITIVE','NEUTRAL','NEGATIVE'].includes(label):label===capturedSentimentFilter));
  }).sort((a,b)=>capturedSentimentSort==='CLASSIFIED_FIRST'?(Number(['POSITIVE','NEUTRAL','NEGATIVE'].includes(String(b.sentiment||'').toUpperCase()))-Number(['POSITIVE','NEUTRAL','NEGATIVE'].includes(String(a.sentiment||'').toUpperCase()))):0);
  async function viewEvidence(c){
+  const requestId=++dashboardRequestId.current;
   setCampaignSection((window.__BAWASLU_DEMO_REPLICA__?['watchlist','posts']:['posts']).includes(new URLSearchParams(window.location.search).get('tab'))?new URLSearchParams(window.location.search).get('tab'):'overview');
   setDashboardFilters(emptyDashboardFilters());setCapturedSentimentFilter('ALL');setCapturedSentimentSort('HOTTEST');setCapturedSourceFilter('ALL');setCapturedTextFilter('');resetKeywordPreview();setManualPreview(null);setManualDuplicate(false);setManualNotice('');setSelected(c);setExternalFile(null);setExternalPreview(null);setHumanVerifiedFile(null);setHumanVerifiedPreview(null);setHumanVerifiedResult(null);setHumanVerifiedError('');setExternalRun(null);setExternalImportError('');setExternalError('');setPostLookup('');setLookupPost(null);setLookupError('');setEvidence([]);setChartDay(null);setDashboard(null);setDashboardError('');setLatestPrismCollection(null);setLegacyBatch(null);setLegacyError('');setAggregateAudit(null);setSearchAudit(null);setSearchAuditError('');setRecoveryMessage('');setAnalyticsFrom('');setAnalyticsTo('');setAnalyticsKeyword('');setAppliedKeyword('');setEvidenceError('');setEvidenceLoading(true);
   try{
@@ -426,8 +434,9 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    ]);
    if(results[0].status==='fulfilled')setEvidence(results[0].value.data.evidence||[]);
    else setEvidenceError(results[0].reason?.response?.data?.detail||results[0].reason?.message||'Unable to load evidence');
-   if(results[1].status==='fulfilled')setDashboard(results[1].value.data);
-   else setDashboardError(results[1].reason?.response?.data?.detail||results[1].reason?.message||'Dashboard request failed');
+   if(requestId!==dashboardRequestId.current)return;
+   if(results[1].status==='fulfilled'&&dashboardIsConsistent(results[1].value.data))setDashboard(results[1].value.data);
+   else setDashboardError(results[1].status==='fulfilled'?'Dashboard totals and channel counts disagree. No inconsistent statistics were displayed.':results[1].reason?.response?.data?.detail||results[1].reason?.message||'Dashboard request failed');
    if(results[2].status==='fulfilled'){setLatestPrismCollection(results[2].value.data.last_run||null);setLegacyBatch(results[2].value.data.legacy_batch||null)}
   }finally{setEvidenceLoading(false)}
  }
@@ -535,7 +544,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     base44.functions.invoke('socialListening',{action:'campaignEvidence',id:selected.id,
       data:{keyword:appliedKeyword}})
   ]);
-  setDashboard(d.data);setEvidence(e.data.evidence||[]);
+  if(dashboardIsConsistent(d.data)){setDashboard(d.data);setEvidence(e.data.evidence||[])}else setDashboardError('Saved dashboard figures are inconsistent. Refresh the project before comparing counts.');
  }
  async function checkBatch(){
   if(!selected)return;
@@ -607,15 +616,18 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   if(!selected)return;
   const params={...emptyDashboardFilters(),...next,keyword:String(next.keyword||'').trim(),publisher:String(next.publisher||'').trim()};
   if(params.date_from&&params.date_to&&params.date_from>params.date_to){setDashboardError('Start date must not be after end date.');return}
+  const requestId=++dashboardRequestId.current;
   setAnalyticsBusy(true);setDashboardError('');
   try{
    const response=await base44.functions.invoke('socialListening',{action:'campaignDashboard',id:selected.id,data:params});
+   if(requestId!==dashboardRequestId.current)return;
    if(String(response.data?.campaign_id)!==String(selected.id))throw Error('Filtered dashboard did not match the current project.');
+   if(!dashboardIsConsistent(response.data))throw Error('Filtered totals disagree with platform counts. Previous valid results remain displayed; please refresh.');
    setDashboard(response.data);setDashboardFilters(params);setAppliedKeyword(params.keyword);
    setAnalyticsFrom(params.date_from);setAnalyticsTo(params.date_to);setAnalyticsKeyword(params.keyword);
    setChartDay(null);
-  }catch(e){setDashboardError(e.response?.data?.detail||e.response?.data?.error||e.message)}
-  finally{setAnalyticsBusy(false)}
+  }catch(e){if(requestId===dashboardRequestId.current)setDashboardError(e.response?.data?.detail||e.response?.data?.error||e.message)}
+  finally{if(requestId===dashboardRequestId.current)setAnalyticsBusy(false)}
  }
  async function applyAnalyticsDates(){
   return applyProjectFilters({...dashboardFilters,date_from:analyticsFrom,date_to:analyticsTo,keyword:analyticsKeyword});
@@ -1081,6 +1093,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
 
    {campaignSection==='overview'&&dashboard&&<section aria-label="Project monitoring dashboard" data-active-campaign-tab={campaignSection} className="v18-analytics rounded-[13px] border border-[#dce5ed] bg-white p-5 space-y-4">
     <header className="v18-project-overview-title"><h4>Monitoring overview</h4><p>Explore the captured conversation through saved evidence and existing sentiment and relevance assessments.</p></header>
+    {analyticsBusy&&<p className="v18-dashboard-sync-note" role="status">Applying your filters across every dashboard statistic and chart…</p>}
     <ProjectDashboardFilters active={dashboardFilters} busy={analyticsBusy} onApply={applyProjectFilters}/>
     {String(selected?.id)==='1'&&<div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 p-3"><button type="button" className="intel-button" disabled={allBusy} onClick={()=>launchAssessAll(true)}>{allBusy?'Preparing…':'Assess imported ZocialEye posts with AI'}</button><span className="text-xs text-slate-600">434 imported records · reviewable AI classifications · token charges may apply · daily budget limits enforced</span></div>}
     {allError&&<p role="alert" className="text-sm text-red-700">{allError}</p>}

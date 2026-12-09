@@ -989,3 +989,8 @@
 .v18-classification-secondary button:hover{border-color:#b97d81;color:#852a35}
 @media(max-width:900px){.v18-dashboard-filter-main{grid-template-columns:minmax(135px,1fr) minmax(180px,2fr)}.v18-dashboard-filter-extras{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.v18-dashboard-filterbar{padding:12px}.v18-dashboard-filter-main{grid-template-columns:1fr 1fr}.v18-dashboard-keyword{grid-column:1/-1;grid-row:2}.v18-dashboard-filter-expanded{grid-template-columns:1fr}.v18-dashboard-filter-extras{grid-template-columns:1fr}.v18-dashboard-filter-head p{max-width:260px}.v18-word-cloud-term{font-size:clamp(12px,4vw,23px)!important}.v18-word-cloud-terms{gap:8px}.v18-dashboard-more,.v18-dashboard-apply{white-space:normal}}
+/* Compact and explicit Watchlist count statuses. */
+.v18-watch-refresh-counts{border:1px solid #e7e1df;border-radius:7px;color:#862b35;background:#fff;padding:7px 12px;font-size:12px;font-weight:700;align-self:center;white-space:nowrap}
+.v18-watch-refresh-counts:hover{border-color:#a66c76;background:#fbf6f5}
+.v18-feed-links strong{font-variant-numeric:tabular-nums;overflow-wrap:normal;word-break:normal}
+.v18-entry-head{gap:12px;flex-wrap:wrap}

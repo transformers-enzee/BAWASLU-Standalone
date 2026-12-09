@@ -36,6 +36,7 @@ def classification_bucket(state, dimensions):
 def project_classification_summary(db, actor, campaign_id, data):
     """Match campaignDashboard's date, keyword, scope and ordinary evidence links."""
     from .campaigns import _iso_date
+    from .dashboard_filters_v18 import parse_filters,matches_source,has_filters
 
     cid = identifier(campaign_id)
     project = db.get(MonitoringCampaign, cid)
@@ -48,6 +49,7 @@ def project_classification_summary(db, actor, campaign_id, data):
     if from_day and to_day and from_day > to_day:
         raise ValueError('Date from cannot be after date to')
     keyword = str(data.get('keyword') or '').strip()[:120].casefold()
+    selected_filters=parse_filters(data)
 
     inspection = ProjectRelevanceInspection(db, actor, project, 'ALL')
     if not inspection.available:
@@ -55,7 +57,10 @@ def project_classification_summary(db, actor, campaign_id, data):
                 'reason': 'CURRENT_DUAL_PROJECT_ASSESSMENTS_NOT_ACCESSIBLE',
                 'paid_provider_called': False, 'publication_authorized': False}
 
-    query = (db.query(CampaignEvidence.result_id, SocialListeningResult.run_id)
+    query = (db.query(CampaignEvidence.result_id, SocialListeningResult.run_id,
+        SocialListeningResult.platform,SocialListeningResult.author_name,
+        SocialListeningResult.observed_handle,SocialListeningResult.text_content,
+        SocialListeningResult.geography_json,SocialListeningResult.engagement_json)
         .join(SocialListeningResult, CampaignEvidence.result_id == SocialListeningResult.id)
         .filter(CampaignEvidence.campaign_id == cid,
                 CampaignEvidence.match_method != 'WATCHLIST_ACCOUNT'))
@@ -70,6 +75,8 @@ def project_classification_summary(db, actor, campaign_id, data):
     counts = Counter({key: 0 for key in BUCKETS})
     total = 0
     pending = []
+    from .sentiment_processing import latest_saved_sentiments
+    tones=latest_saved_sentiments(db,cid) if selected_filters['sentiments'] else {}
 
     def consume_batch():
         nonlocal total
@@ -78,15 +85,22 @@ def project_classification_summary(db, actor, campaign_id, data):
         inspection.inspect_batch(pending)
         for sid in pending:
             state = inspection.labels[str(sid)]
-            counts[classification_bucket(state['state'], state.get('dimensions'))] += 1
+            bucket=classification_bucket(state['state'],state.get('dimensions'))
+            if selected_filters['classifications'] and bucket not in selected_filters['classifications']:
+                continue
+            counts[bucket] += 1
             total += 1
         inspection.labels.clear()
         pending.clear()
 
     # Read bounded source IDs only. The existing inspector validates current
     # source text, creator scope, project search, registry, model and receipt.
-    for result_id, run_id in query.order_by(CampaignEvidence.id.desc()).yield_per(250):
+    for result_id,run_id,platform,author,handle,text,geography,engagement in query.order_by(CampaignEvidence.id.desc()).yield_per(250):
         if not _result_in_scope(db, actor, SimpleNamespace(run_id=run_id)):
+            continue
+        if has_filters({k:v for k,v in selected_filters.items() if k!='classifications'}) and not matches_source(
+            selected_filters,platform=platform,author=author,handle=handle,text=text,
+            geography=geography,sentiment=tones.get(result_id,'Pending assessment'),engagement=engagement):
             continue
         pending.append(int(result_id))
         if len(pending) >= 200:
@@ -98,6 +112,6 @@ def project_classification_summary(db, actor, campaign_id, data):
             'counts': dict(counts), 'classified_count': classified,
             'basis': 'CURRENT_SAME_ACTOR_TWO_LAYER_PROJECT_RELEVANCE',
             'classification_complete': classified + counts['not_relevant'] == total,
-            'date_from': from_day, 'date_to': to_day, 'keyword': keyword,
+            'date_from': from_day, 'date_to': to_day, 'keyword': keyword,'dashboard_filters_applied':bool(from_day or to_day or keyword or has_filters(selected_filters)),
             'legacy_topic_labels_used': False, 'paid_provider_called': False,
             'publication_authorized': False, 'automated_decision': False}

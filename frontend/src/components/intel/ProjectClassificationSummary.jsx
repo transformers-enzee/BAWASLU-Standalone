@@ -6,14 +6,14 @@ const groups=[
  {key:'bawaslu',label:'BAWASLU Reputation',color:'#a52a2f'},
  {key:'both',label:'Both',color:'#7d608f'}
 ];
-export default function ProjectClassificationSummary({campaignId,expectedTotal,dateFrom='',dateTo='',keyword='',refreshToken}){
+export default function ProjectClassificationSummary({campaignId,expectedTotal,dateFrom='',dateTo='',keyword='',filters={},onSelect,refreshToken}){
  const [result,setResult]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
  useEffect(()=>{
   if(!campaignId)return;
   let active=true;
   setLoading(true);setError('');setResult(null);
   base44.functions.invoke('socialListening',{action:'campaignClassificationSummary',id:campaignId,
-   data:{date_from:dateFrom,date_to:dateTo,keyword}})
+   data:{...filters,date_from:dateFrom,date_to:dateTo,keyword}})
    .then(response=>{
     if(!active)return;
     const data=response.data;
@@ -29,7 +29,7 @@ export default function ProjectClassificationSummary({campaignId,expectedTotal,d
    }).catch(e=>{if(active)setError(e?.response?.data?.detail||e.message||'Classification unavailable')})
    .finally(()=>{if(active)setLoading(false)});
   return()=>{active=false};
- },[campaignId,expectedTotal,dateFrom,dateTo,keyword,refreshToken,reload]);
+ },[campaignId,expectedTotal,dateFrom,dateTo,keyword,JSON.stringify(filters),refreshToken,reload]);
  const counts=result?.counts||{},classified=Number(result?.classified_count||0),total=Number(result?.total||0);
  return <section className="v18-classification-card space-y-4" aria-label="Classification" data-testid="project-saved-classification">
   <div className="flex flex-wrap items-start justify-between gap-3"><div><h5>Classification</h5><p>Current saved Electoral / BAWASLU two-layer relevance, not legacy topics.</p></div>
@@ -40,11 +40,11 @@ export default function ProjectClassificationSummary({campaignId,expectedTotal,d
   {!loading&&!error&&result?.available===true&&<div className="v18-subject-results">
    <div className="v18-classification-keyline"><strong>{classified.toLocaleString()}</strong> classified of {total.toLocaleString()} captured posts <span>· compatible saved assessments only</span></div>
    {groups.map(group=>{const amount=Number(counts[group.key]||0);return <div key={group.key} className="v18-subject-row">
-    <div className="v18-subject-caption"><span><i style={{backgroundColor:group.color}}/>{group.label}</span><strong>{amount.toLocaleString()}</strong></div>
+    <button type="button" className="v18-subject-caption v18-dashboard-classification-trigger" onClick={()=>onSelect?.(group.key)} aria-label={'Filter dashboard by '+group.label}><span><i style={{backgroundColor:group.color}}/>{group.label}</span><strong>{amount.toLocaleString()}</strong></button>
     <div className="v18-subject-track" role="progressbar" aria-label={group.label} aria-valuemin={0} aria-valuemax={total||1} aria-valuenow={amount}>
      <div style={{backgroundColor:group.color,width:(total?Math.min(amount/total,1)*100:0)+'%'}}/></div></div>})}
-   <p className="v18-subtle">Not relevant: {Number(counts.not_relevant||0).toLocaleString()} · Unresolved: {Number(counts.unresolved||0).toLocaleString()} · Unassessed: {Number(counts.unassessed||0).toLocaleString()} · Stale or needs review: {Number(counts.needs_review||0).toLocaleString()}.</p>
-   <p className="v18-subtle">Only current, definitive dual relevance dimensions enter the three categories. Every source is retained; no collection, AI charge, human decision or legal finding occurs.</p>
+   <div className="v18-classification-secondary">{[['not_relevant','Not relevant'],['unresolved','Unresolved'],['unassessed','Unassessed'],['needs_review','Stale or needs review']].map(([key,label])=><button type="button" key={key} onClick={()=>onSelect?.(key)}>{label}: {Number(counts[key]||0).toLocaleString()}</button>)}</div>
+   <p className="v18-subtle">Only current compatible assessments determine relevance. All source records remain saved; filtering does not initiate AI, collection or a legal decision.</p>
   </div>}
  </section>;
 }

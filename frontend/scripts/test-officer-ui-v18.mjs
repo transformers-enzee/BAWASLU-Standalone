@@ -111,3 +111,12 @@ assert.ok(watchFeedApi.includes("'thumbnail_url':stored_thumbnail_uri(db,row)"),
 assert.ok(savedEvidence.includes('Total interactions'),'Details contain stored engagement metrics');
 assert.ok(savedEvidence.includes('candidate_attribution_status'),'Candidate provenance remains visible');
 assert.ok(publicSources.includes('Collect latest posts'),'Manual account collection remains available');
+const dashboardFilterBar=read('src/components/intel/ProjectDashboardFilters.jsx');
+const dashboardFilterBackend=read('../backend/app/dashboard_filters_v18.py');
+assert.ok(campaign.includes('<ProjectDashboardFilters active={dashboardFilters}'),'Project overview uses unified filters');
+assert.ok(campaign.includes('dashboard.recent_posts||[]'),'Recent posts must come from the same server-filtered corpus');
+assert.ok(campaign.includes('v18-word-cloud-term'),'Keyword cloud must be clickable and responsive');
+assert.ok(campaign.includes('onSelectProvince={value=>applyProjectFilters'),'Province map must support dashboard filtering');
+assert.ok(classification.includes('data:{...filters,date_from:dateFrom,date_to:dateTo,keyword}'),'Classification summary must use the same dashboard filters');
+assert.ok(dashboardFilterBar.includes("onApply(draft)"),'Officer applies filters without a crawl or AI request');
+assert.ok(dashboardFilterBackend.includes('matches_source'),'Shared filtering is available to dashboard and classification');

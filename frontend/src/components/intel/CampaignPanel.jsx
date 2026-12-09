@@ -21,6 +21,7 @@ import AssessmentProgressDialog from '@/components/intel/AssessmentProgressDialo
 import AssessmentOperationsPanel from '@/components/intel/AssessmentOperationsPanel';
 import ProjectAssessmentReadiness from '@/components/intel/ProjectAssessmentReadiness';
 import ProjectClassificationSummary from '@/components/intel/ProjectClassificationSummary';
+import ProjectDashboardFilters,{emptyDashboardFilters} from '@/components/intel/ProjectDashboardFilters';
 import ProjectMonitoringSummary from '@/components/intel/ProjectMonitoringSummary';
 import {useDev1Tools,Dev1ToolsToggle} from '@/components/intel/Dev1Tools';
 import DemoSocialListeningStats from '@/demo/DemoSocialListeningStats.jsx';
@@ -32,15 +33,15 @@ const presentDate=v=>v?new Date(v).toLocaleString('en-GB'):'Not scheduled';
 const displayStatus=s=>({PAUSED:'Paused',DRAFT:'Draft',ACTIVE:'Active',INACTIVE:'Inactive',RUNNING:'Active'}[String(s||'').toUpperCase()]||String(s||'Unknown'));
 const projectSearchSummary=c=>c?.search_mode==='BOOLEAN'?String(c.boolean_query||''):(c?.primary_keywords||[]).join(', ');
 const platformLabel=value=>({youtube:'YouTube',instagram:'Instagram',tiktok:'TikTok',facebook:'Facebook',threads:'Threads',x:'X',twitter:'X','twitter-ai-search':'X',online_news:'Online news',reddit:'Reddit',linkedin:'LinkedIn'}[String(value||'').toLowerCase()]||String(value||'Unknown'));
-function SentimentBar({values}){
+function SentimentBar({values,onSelect}){
  const categories=[{name:'Negative',color:'#dc4545'},{name:'Neutral',color:'#eab308'},{name:'Positive',color:'#16a34a'}];
  const counts=categories.map(x=>({...x,count:Number(values?.[x.name]??values?.[x.name.toUpperCase()]??values?.[x.name.toLowerCase()]??0)}));
  const total=counts.reduce((sum,x)=>sum+x.count,0);
  const unclassified=Number(values?.Unclassified??values?.UNCLASSIFIED??0);
  const pending=Number(values?.['Pending assessment']??0);
- return <div className="pt-2 space-y-2" aria-label="Sentiment overview"><div className="flex items-center justify-between gap-2"><h6 className="text-xs font-semibold">Sentiment overview</h6><span className="text-[11px] text-slate-500">{total.toLocaleString()} classified · {unclassified.toLocaleString()} unclassified · {pending.toLocaleString()} pending</span></div><div className="flex h-3 overflow-hidden rounded-full bg-slate-200" role="img" aria-label={total?counts.map(x=>x.name+': '+x.count).join(', '):'No sentiment data available'}>{counts.filter(x=>x.count>0).map(x=><div key={x.name} style={{width:(x.count/total*100)+'%',backgroundColor:x.color}} title={x.name+': '+x.count}/>)}</div><div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-600">{counts.map(x=><span key={x.name} className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm" style={{backgroundColor:x.color}}/>{x.name} {x.count.toLocaleString()}{total?' ('+(x.count/total*100).toFixed(1)+'%)':''}</span>)}</div></div>;
+ return <div className="pt-2 space-y-2" aria-label="Sentiment overview"><div className="flex items-center justify-between gap-2"><h6 className="text-xs font-semibold">Sentiment overview</h6><span className="text-[11px] text-slate-500">{total.toLocaleString()} classified · {unclassified.toLocaleString()} unclassified · {pending.toLocaleString()} pending</span></div><div className="flex h-3 overflow-hidden rounded-full bg-slate-200" role="img" aria-label={total?counts.map(x=>x.name+': '+x.count).join(', '):'No sentiment data available'}>{counts.filter(x=>x.count>0).map(x=><button type="button" key={x.name} className="v18-sentiment-segment" onClick={()=>onSelect?.(x.name.toLowerCase())} aria-label={'Filter dashboard by '+x.name+' sentiment'} style={{width:(x.count/total*100)+'%',backgroundColor:x.color}} title={'Filter '+x.name+': '+x.count}/>)}</div><div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-600">{counts.map(x=><button type="button" key={x.name} className="v18-chart-filter-label" onClick={()=>onSelect?.(x.name.toLowerCase())}><span className="h-2 w-2 rounded-sm" style={{backgroundColor:x.color}}/>{x.name} {x.count.toLocaleString()}{total?' ('+(x.count/total*100).toFixed(1)+'%)':''}</button>)}</div></div>;
 }
-function ChannelDonut({values}){
+function ChannelDonut({values,onSelect}){
  // Provider records may contain both "twitter" and "x". Aggregate by canonical
  // display platform before building the donut so one source is not split in two.
  const grouped=new Map();
@@ -56,7 +57,7 @@ function ChannelDonut({values}){
  let offset=0;
  const segments=entries.map(([name,count],i)=>{const start=offset;offset+=count/total*100;return {name,count,percent:count/total*100,color:palette[i%palette.length],start,end:offset}});
  const gradient=total?'conic-gradient('+segments.map(s=>s.color+' '+s.start+'% '+s.end+'%').join(', ')+')':'conic-gradient(#e2e8f0 0% 100%)';
- return <div className="flex flex-col sm:flex-row items-center gap-5"><div aria-label="Channel distribution donut" role="img" className="relative w-40 h-40 shrink-0 rounded-full" style={{background:gradient}}><div className="absolute inset-8 rounded-full bg-white flex flex-col items-center justify-center"><strong className="text-xl">{total}</strong><span className="text-xs text-slate-500">captured</span></div></div><ul className="text-xs flex-1 space-y-2 w-full">{segments.map(s=><li key={s.name} className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded" style={{background:s.color}}/><span className="flex-1 break-words">{platformLabel(s.name)}</span><strong>{s.count} ({s.percent.toFixed(1)}%)</strong></li>)}{!total&&<li>No channel evidence yet</li>}</ul></div>
+ return <div className="flex flex-col sm:flex-row items-center gap-5"><div aria-label="Channel distribution donut" role="img" className="relative w-40 h-40 shrink-0 rounded-full" style={{background:gradient}}><div className="absolute inset-8 rounded-full bg-white flex flex-col items-center justify-center"><strong className="text-xl">{total}</strong><span className="text-xs text-slate-500">captured</span></div></div><ul className="text-xs flex-1 space-y-2 w-full">{segments.map(s=><li key={s.name} className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded" style={{background:s.color}}/><button type="button" className="flex-1 break-words text-left underline-offset-2 hover:underline" onClick={()=>onSelect?.(s.name==='X'?'x':Object.keys(values||{}).find(raw=>platformLabel(raw)===s.name)||s.name)} aria-label={'Filter dashboard to '+s.name}>{platformLabel(s.name)}</button><strong>{s.count} ({s.percent.toFixed(1)}%)</strong></li>)}{!total&&<li>No channel evidence yet</li>}</ul></div>
 }
 
 function SentimentMarker({value,details}){
@@ -242,6 +243,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const [mediaPreviewBusy,setMediaPreviewBusy]=useState(false),[mediaPreview,setMediaPreview]=useState(null),[mediaPreviewError,setMediaPreviewError]=useState('');
  const [topAccountsMetric,setTopAccountsMetric]=useState('engagement');
  const [dashboard,setDashboard]=useState(null),[dashboardError,setDashboardError]=useState('');
+ const [dashboardFilters,setDashboardFilters]=useState(emptyDashboardFilters);
  const [latestPrismCollection,setLatestPrismCollection]=useState(null);
  const [legacyBatch,setLegacyBatch]=useState(null),[legacyBusy,setLegacyBusy]=useState(false),[legacyError,setLegacyError]=useState('');
  const [aggregateAudit,setAggregateAudit]=useState(null);
@@ -415,7 +417,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  }).sort((a,b)=>capturedSentimentSort==='CLASSIFIED_FIRST'?(Number(['POSITIVE','NEUTRAL','NEGATIVE'].includes(String(b.sentiment||'').toUpperCase()))-Number(['POSITIVE','NEUTRAL','NEGATIVE'].includes(String(a.sentiment||'').toUpperCase()))):0);
  async function viewEvidence(c){
   setCampaignSection((window.__BAWASLU_DEMO_REPLICA__?['watchlist','posts']:['posts']).includes(new URLSearchParams(window.location.search).get('tab'))?new URLSearchParams(window.location.search).get('tab'):'overview');
-  setCapturedSentimentFilter('ALL');setCapturedSentimentSort('HOTTEST');setCapturedSourceFilter('ALL');setCapturedTextFilter('');resetKeywordPreview();setManualPreview(null);setManualDuplicate(false);setManualNotice('');setSelected(c);setExternalFile(null);setExternalPreview(null);setHumanVerifiedFile(null);setHumanVerifiedPreview(null);setHumanVerifiedResult(null);setHumanVerifiedError('');setExternalRun(null);setExternalImportError('');setExternalError('');setPostLookup('');setLookupPost(null);setLookupError('');setEvidence([]);setChartDay(null);setDashboard(null);setDashboardError('');setLatestPrismCollection(null);setLegacyBatch(null);setLegacyError('');setAggregateAudit(null);setSearchAudit(null);setSearchAuditError('');setRecoveryMessage('');setAnalyticsFrom('');setAnalyticsTo('');setAnalyticsKeyword('');setAppliedKeyword('');setEvidenceError('');setEvidenceLoading(true);
+  setDashboardFilters(emptyDashboardFilters());setCapturedSentimentFilter('ALL');setCapturedSentimentSort('HOTTEST');setCapturedSourceFilter('ALL');setCapturedTextFilter('');resetKeywordPreview();setManualPreview(null);setManualDuplicate(false);setManualNotice('');setSelected(c);setExternalFile(null);setExternalPreview(null);setHumanVerifiedFile(null);setHumanVerifiedPreview(null);setHumanVerifiedResult(null);setHumanVerifiedError('');setExternalRun(null);setExternalImportError('');setExternalError('');setPostLookup('');setLookupPost(null);setLookupError('');setEvidence([]);setChartDay(null);setDashboard(null);setDashboardError('');setLatestPrismCollection(null);setLegacyBatch(null);setLegacyError('');setAggregateAudit(null);setSearchAudit(null);setSearchAuditError('');setRecoveryMessage('');setAnalyticsFrom('');setAnalyticsTo('');setAnalyticsKeyword('');setAppliedKeyword('');setEvidenceError('');setEvidenceLoading(true);
   try{
    const results=await Promise.allSettled([
     base44.functions.invoke('socialListening',{action:'campaignEvidence',id:c.id,data:{}}),
@@ -529,7 +531,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   if(!selected)return;
   const [d,e]=await Promise.all([
     base44.functions.invoke('socialListening',{action:'campaignDashboard',id:selected.id,
-      data:{date_from:analyticsFrom,date_to:analyticsTo,keyword:appliedKeyword}}),
+      data:dashboardFilters}),
     base44.functions.invoke('socialListening',{action:'campaignEvidence',id:selected.id,
       data:{keyword:appliedKeyword}})
   ]);
@@ -601,13 +603,22 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   }catch(e){setAiError(e.response?.data?.detail||e.response?.data?.error||e.message)}
   finally{setAiBusy(false)}
  }
- async function applyAnalyticsDates(){
+ async function applyProjectFilters(next){
   if(!selected)return;
-  if(analyticsFrom&&analyticsTo&&analyticsFrom>analyticsTo){setDashboardError('Start date must not be after end date.');return}
+  const params={...emptyDashboardFilters(),...next,keyword:String(next.keyword||'').trim(),publisher:String(next.publisher||'').trim()};
+  if(params.date_from&&params.date_to&&params.date_from>params.date_to){setDashboardError('Start date must not be after end date.');return}
   setAnalyticsBusy(true);setDashboardError('');
-  try{const keyword=analyticsKeyword.trim();const params={date_from:analyticsFrom,date_to:analyticsTo,keyword};const [r,e]=await Promise.all([base44.functions.invoke('socialListening',{action:'campaignDashboard',id:selected.id,data:params}),base44.functions.invoke('socialListening',{action:'campaignEvidence',id:selected.id,data:{keyword}})]);setDashboard(r.data);setEvidence(e.data.evidence||[]);setAppliedKeyword(keyword)}
-  catch(e){setDashboardError(e.response?.data?.detail||e.response?.data?.error||e.message)}
+  try{
+   const response=await base44.functions.invoke('socialListening',{action:'campaignDashboard',id:selected.id,data:params});
+   if(String(response.data?.campaign_id)!==String(selected.id))throw Error('Filtered dashboard did not match the current project.');
+   setDashboard(response.data);setDashboardFilters(params);setAppliedKeyword(params.keyword);
+   setAnalyticsFrom(params.date_from);setAnalyticsTo(params.date_to);setAnalyticsKeyword(params.keyword);
+   setChartDay(null);
+  }catch(e){setDashboardError(e.response?.data?.detail||e.response?.data?.error||e.message)}
   finally{setAnalyticsBusy(false)}
+ }
+ async function applyAnalyticsDates(){
+  return applyProjectFilters({...dashboardFilters,date_from:analyticsFrom,date_to:analyticsTo,keyword:analyticsKeyword});
  }
  const [creditEstimate,setCreditEstimate]=useState(null),[estimating,setEstimating]=useState(false),[estimateError,setEstimateError]=useState('');
  const previewRequestId=useRef(0);
@@ -1066,10 +1077,11 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
 
    {dashboardError&&<p role="alert" className="text-sm text-red-700">{dashboardError}</p>}
    {evidenceLoading&&!dashboard&&<p role="status" className="intel-card p-4 text-sm text-slate-600">Loading monitoring dashboard… Large campaigns can take longer to calculate.</p>}
-   {!evidenceLoading&&!dashboard&&<div className="intel-card p-4 flex flex-wrap items-center gap-3" role="status"><span className="text-sm text-amber-800">Dashboard analytics could not load. Project data is still available.</span><button type="button" className="intel-button text-xs" onClick={async()=>{setDashboardError('');setEvidenceLoading(true);try{const response=await base44.functions.invoke('socialListening',{action:'campaignDashboard',id:selected.id,data:{date_from:analyticsFrom,date_to:analyticsTo,keyword:appliedKeyword}});setDashboard(response.data)}catch(e){setDashboardError(e.response?.data?.detail||e.message||'Dashboard request failed')}finally{setEvidenceLoading(false)}}}>Retry dashboard</button></div>}
+   {!evidenceLoading&&!dashboard&&<div className="intel-card p-4 flex flex-wrap items-center gap-3" role="status"><span className="text-sm text-amber-800">Dashboard analytics could not load. Project data is still available.</span><button type="button" className="intel-button text-xs" onClick={async()=>{setDashboardError('');setEvidenceLoading(true);try{const response=await base44.functions.invoke('socialListening',{action:'campaignDashboard',id:selected.id,data:dashboardFilters});setDashboard(response.data)}catch(e){setDashboardError(e.response?.data?.detail||e.message||'Dashboard request failed')}finally{setEvidenceLoading(false)}}}>Retry dashboard</button></div>}
 
    {campaignSection==='overview'&&dashboard&&<section aria-label="Project monitoring dashboard" data-active-campaign-tab={campaignSection} className="v18-analytics rounded-[13px] border border-[#dce5ed] bg-white p-5 space-y-4">
-    <header className="v18-project-overview-title"><h4>Monitoring overview</h4><p>Filter saved evidence and its statistics. Open Collected Posts to inspect the original evidence.</p></header>
+    <header className="v18-project-overview-title"><h4>Monitoring overview</h4><p>Explore the captured conversation through saved evidence and existing sentiment and relevance assessments.</p></header>
+    <ProjectDashboardFilters active={dashboardFilters} busy={analyticsBusy} onApply={applyProjectFilters}/>
     {String(selected?.id)==='1'&&<div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 p-3"><button type="button" className="intel-button" disabled={allBusy} onClick={()=>launchAssessAll(true)}>{allBusy?'Preparing…':'Assess imported ZocialEye posts with AI'}</button><span className="text-xs text-slate-600">434 imported records · reviewable AI classifications · token charges may apply · daily budget limits enforced</span></div>}
     {allError&&<p role="alert" className="text-sm text-red-700">{allError}</p>}
 {appliedKeyword&&<p className="text-xs font-medium text-teal-700">Showing results containing: “{appliedKeyword}”</p>}
@@ -1085,14 +1097,14 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <section className="rounded-lg border p-4 space-y-2 v18-sentiment-card" aria-label="Sentiment distribution">
        <h5 className="font-semibold">Sentiment distribution</h5><p className="text-xs text-slate-600">Saved post sentiments are model assessments, not verified facts.</p>
-       <SentimentBar values={dashboard.sentiment}/>
+       <SentimentBar values={dashboard.sentiment} onSelect={value=>applyProjectFilters({...dashboardFilters,sentiments:[value]})}/>
       </section>
-      <section className="rounded-lg border p-4 space-y-2" aria-label="Channel distribution"><h5 className="font-semibold">Channel distribution</h5><p className="text-xs text-slate-600">See which sources contribute the most collected posts.</p><ChannelDonut values={dashboard.platforms}/></section>
+      <section className="rounded-lg border p-4 space-y-2" aria-label="Channel distribution"><h5 className="font-semibold">Channel distribution</h5><p className="text-xs text-slate-600">See which sources contribute the most collected posts.</p><ChannelDonut values={dashboard.platforms} onSelect={value=>applyProjectFilters({...dashboardFilters,platforms:[value]})}/></section>
       <section className="min-w-0 rounded-lg border p-4 space-y-3 lg:col-span-2" aria-label="Project trend by platform">
 <div className="flex flex-wrap items-center justify-between gap-2"><h5 className="font-semibold">Conversation activity by platform</h5><div className="flex flex-wrap gap-1" role="group" aria-label="Trend date range">{[['7','7D'],['30','30D'],['90','90D'],['all','All']].map(([days,label])=><button key={days} type="button" aria-pressed={trendDays===days} className={trendDays===days?'intel-button text-xs':'intel-ghost text-xs'} onClick={()=>setTrendDays(days)}>{label}</button>)}</div></div>
 <div className="flex gap-2" role="group" aria-label="Trend metric">{['posts','engagement','views'].map(k=><button key={k} type="button" aria-pressed={trendMetric===k} className={trendMetric===k?'intel-button':'intel-ghost'} onClick={()=>setTrendMetric(k)}>{k==='posts'?'Posts':k==='engagement'?'Engagement':'Views'}</button>)}</div>
 {trendChartData.length?<div className="h-80 w-full min-w-0 lg:h-96" role="img" aria-label={trendMetric+' trend by platform'}><ResponsiveContainer width="100%" height="100%">
-<LineChart data={trendChartData} onClick={point=>{if(point?.activeLabel)openChartDate(String(point.activeLabel))}} margin={{top:12,right:14,left:-18,bottom:12}}>
+<LineChart data={trendChartData} onClick={point=>{if(point?.activeLabel)applyProjectFilters({...dashboardFilters,date_from:String(point.activeLabel),date_to:String(point.activeLabel)})}} margin={{top:12,right:14,left:-18,bottom:12}}>
 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="date" tick={{fontSize:10}} minTickGap={26}/><YAxis allowDecimals={false} tick={{fontSize:11}}/><Tooltip/><Legend verticalAlign="bottom"/>
 {Object.keys(dashboard.platforms||{}).map((platform,index)=><Line key={platform} type="monotone" dataKey={platform+'__'+trendMetric} name={platformLabel(platform)} stroke={['#285f82','#bc9b62','#ba6565','#815ca7','#d2735c','#6d84a1','#69865f','#b95b83'][index%8]} dot={{r:3}} activeDot={{r:6}} connectNulls/>)}
 </LineChart>
@@ -1102,12 +1114,12 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     {campaignSection==='overview'&&dashboard&&<ProjectClassificationSummary
     campaignId={selected.id} expectedTotal={Number(dashboard.statistics?.messages??dashboard.evidence_count??0)}
     dateFrom={dashboard.date_from||''} dateTo={dashboard.date_to||''}
-    keyword={appliedKeyword} refreshToken={dashboard}
+    keyword={appliedKeyword} filters={dashboardFilters} onSelect={value=>applyProjectFilters({...dashboardFilters,classifications:[value]})} refreshToken={dashboard}
    />}
  <section className="v18-word-cloud-card rounded-xl border border-[#e9e5e2] bg-white p-5 space-y-3" aria-label="Project word cloud">
  <div className="flex items-center justify-between gap-3"><h5 className="font-semibold">Word cloud</h5><span className="text-xs text-slate-500" title="Larger words occur more often in captured evidence. Common Indonesian, Malay and English filler words are removed.">Term frequency · stored posts</span></div>
- {dashboard.word_cloud?.length?<div className="v18-word-cloud-terms flex flex-wrap items-center content-center justify-center gap-x-3 gap-y-2 px-3 py-4" aria-label="Word cloud terms">{dashboard.word_cloud.slice(0,24).map((term,index)=>{const max=Math.max(...dashboard.word_cloud.map(x=>x.count),1);const ratio=term.count/max;return <span key={term.word} title={term.word+': '+term.count+' occurrences'} className="font-medium leading-tight" style={{fontSize:(12+ratio*27)+'px',color:term.secondary?'#b7791f':['#0c5963','#237e86','#326b88','#426c78'][index%4],fontWeight:term.secondary?700:500}}>{term.word}</span>})}</div>:<p className="min-h-56 flex items-center justify-center text-sm text-slate-500">No configured project keywords appear in the selected evidence.</p>}
- <p className="text-xs text-slate-500">Top saved main and secondary keywords are shown. Sizes reflect recorded mentions in the selected date range. Gold indicates secondary keywords. No additional SocialCrawl or AI calls.</p>
+ {dashboard.word_cloud?.length?<div className="v18-word-cloud-terms flex flex-wrap items-center content-center justify-center gap-x-3 gap-y-3 px-2 py-4" aria-label="Word cloud terms">{dashboard.word_cloud.slice(0,24).map((term,index)=>{const max=Math.max(...dashboard.word_cloud.map(x=>x.count),1);const ratio=term.count/max;return <button type="button" key={term.word} onClick={()=>applyProjectFilters({...dashboardFilters,keyword:term.word})} aria-label={'Filter dashboard to posts containing '+term.word} title={term.word+': '+term.count+' matching saved posts · click to filter'} className="v18-word-cloud-term" style={{fontSize:(12+Math.round(ratio*16))+'px',color:term.secondary?'#a56d1f':['#0c5963','#237e86','#326b88','#426c78'][index%4],fontWeight:term.secondary?750:600}}>{term.word}</button>})}</div>:<p className="v18-word-cloud-empty">No saved project keywords match the selected evidence.</p>}
+ <p className="text-xs text-slate-500">Click any word to filter the dashboard by that saved term. Sizes reflect term frequency in a bounded sample of up to 1,000 matching posts. Gold marks secondary keywords.</p>
  </section>
 
 {chartDay&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-3" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setChartDay(null)}}>
@@ -1242,22 +1254,22 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  <p className="text-xs text-slate-500">Age and gender: unavailable. Not inferred from names, photos, profiles, or post text.</p>
  </section>
     </div>
-<ProvinceHeatmap distribution={dashboard.province_connected_distribution||[]} totalPosts={dashboard.statistics?.messages||0}/>
+<ProvinceHeatmap distribution={dashboard.province_connected_distribution||[]} totalPosts={dashboard.statistics?.messages||0} onSelectProvince={value=>applyProjectFilters({...dashboardFilters,province:value})}/>
  {campaignSection==='overview'&&dashboard&&<section className="v18-recent-section" aria-label="Recent collected posts">
   <div className="v18-section-head"><div><h4>Recent collected posts</h4><p>Saved source evidence, not fictional sample posts.</p></div><button type="button" onClick={()=>setCampaignSection('posts')}>View all posts <span aria-hidden="true">→</span></button></div>
   <div className="v18-evidence-grid">
-   {[...evidence].sort((a,b)=>String(b.published_at||'').localeCompare(String(a.published_at||''))).slice(0,3).map(item=><article key={item.id} className="v18-evidence-tile">
+   {(dashboard.recent_posts||[]).map(item=><article key={item.id} className="v18-evidence-tile">
     <div className="v18-source-preview"><SourceThumbnail url={item.thumbnail_url} platform={item.platform}/></div>
     <div className="v18-evidence-info"><span>{platformLabel(item.platform)} · {item.published_at?String(item.published_at).slice(0,10):'Date unavailable'}</span>
      <p>{item.text_content||'No source text available'}</p>
      {/^https:\/\//i.test(item.canonical_url||'')?<a href={item.canonical_url} target="_blank" rel="noopener noreferrer">Open original source ↗</a>:<span className="v18-subtle">Source URL unavailable</span>}
     </div></article>)}
-   {!evidence.length&&<p className="v18-empty">No saved posts available for this selection.</p>}
+   {!dashboard.recent_posts?.length&&<p className="v18-empty">No saved posts match the selected dashboard filters.</p>}
   </div>
  </section>}
  <section className="rounded-lg border p-4 space-y-3" aria-label="Top social accounts">
   <div className="flex flex-wrap items-center justify-between gap-2"><h5 className="font-semibold">Top accounts</h5><div className="flex gap-1" role="group" aria-label="Rank accounts"><button type="button" className={topAccountsMetric==='engagement'?'intel-button text-xs':'intel-ghost text-xs'} onClick={()=>setTopAccountsMetric('engagement')}>Post engagement</button><button type="button" className={topAccountsMetric==='followers'?'intel-button text-xs':'intel-ghost text-xs'} onClick={()=>setTopAccountsMetric('followers')}>Account followers</button></div></div>
-  {(()=>{const accounts=topAccountsMetric==='engagement'?dashboard.top_accounts_engagement:dashboard.top_accounts_followers;const key=topAccountsMetric==='engagement'?'engagement':'followers';const badges={facebook:'f',instagram:'◎',tiktok:'♪',youtube:'▶',x:'X',threads:'@'};return accounts?.length?<div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-7 gap-2" aria-label="Top accounts, scroll horizontally">{accounts.slice(0,7).map((item,i)=><div key={item.platform+'-'+item.account} className="min-w-0 flex flex-col items-center text-center gap-1.5 py-3"><div className="relative"><div className="w-16 h-16 lg:w-20 lg:h-20 rounded-full border-2 border-slate-200 bg-slate-100 flex items-center justify-center overflow-hidden text-2xl font-semibold text-slate-600" aria-label={'Profile placeholder for '+item.account}>{String(item.account||'?').replace(/^@/,'').slice(0,2).toUpperCase()}</div><span className="absolute -top-1 -right-1 h-7 w-7 rounded-full bg-teal-600 border-2 border-white text-white text-sm font-bold flex items-center justify-center" title={platformLabel(item.platform)}>{badges[String(item.platform).toLowerCase()]||'•'}</span></div><p className="text-sm text-slate-500 w-full truncate" title={item.account}>{item.account}</p><strong className="text-teal-600 tabular-nums">{Number(item[key]||0).toLocaleString()}</strong><span className="text-xs text-slate-400">{topAccountsMetric==='engagement'?'engagements':'followers'}</span></div>)}</div>:<p className="text-sm text-slate-500">{topAccountsMetric==='followers'?'Follower counts are not available for the selected accounts.':'No account engagement available for this selection.'}</p>})()}
+  {(()=>{const accounts=topAccountsMetric==='engagement'?dashboard.top_accounts_engagement:dashboard.top_accounts_followers;const key=topAccountsMetric==='engagement'?'engagement':'followers';const badges={facebook:'f',instagram:'◎',tiktok:'♪',youtube:'▶',x:'X',threads:'@'};return accounts?.length?<div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-7 gap-2" aria-label="Top accounts, scroll horizontally">{accounts.slice(0,7).map((item,i)=><div key={item.platform+'-'+item.account} className="min-w-0 flex flex-col items-center text-center gap-1.5 py-3"><div className="relative"><div className="w-16 h-16 lg:w-20 lg:h-20 rounded-full border-2 border-slate-200 bg-slate-100 flex items-center justify-center overflow-hidden text-2xl font-semibold text-slate-600" aria-label={'Profile placeholder for '+item.account}>{String(item.account||'?').replace(/^@/,'').slice(0,2).toUpperCase()}</div><span className="absolute -top-1 -right-1 h-7 w-7 rounded-full bg-teal-600 border-2 border-white text-white text-sm font-bold flex items-center justify-center" title={platformLabel(item.platform)}>{badges[String(item.platform).toLowerCase()]||'•'}</span></div><button type="button" onClick={()=>applyProjectFilters({...dashboardFilters,publisher:item.account})} aria-label={'Filter dashboard by publisher '+item.account} className="text-sm text-slate-500 w-full truncate hover:underline" title={'Filter publisher: '+item.account}>{item.account}</button><strong className="text-teal-600 tabular-nums">{Number(item[key]||0).toLocaleString()}</strong><span className="text-xs text-slate-400">{topAccountsMetric==='engagement'?'engagements':'followers'}</span></div>)}</div>:<p className="text-sm text-slate-500">{topAccountsMetric==='followers'?'Follower counts are not available for the selected accounts.':'No account engagement available for this selection.'}</p>})()}
   <p className="text-xs text-slate-500">Engagement ranks accounts by summed reported engagement on captured posts, not by account popularity. Followers reflect reported account-level counts when supplied.</p>
  </section>
    </section>}

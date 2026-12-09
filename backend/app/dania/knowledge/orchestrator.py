@@ -463,7 +463,7 @@ def grounded_recovery(question,group,sources,call,credentials):
     return out
 
 _MS_WORDS=re.compile(r"\b(?:bagaimanakah|apakah yang|pilihan raya|kertas undi|pengedaran|pengundian|pengiraan undi|hendaklah|mestilah|tindakan susulan|tarikh|maklumat|pengurusan|mengurus|pegawai|semakan|pengesahan|direkodkan|rekod|bertanggungjawab|semasa|diterima|pasukan|bolehkah|perlukah|terangkan|nyatakan|sekiranya|mengapakah|bukti sokongan|penyeliaan|pengadu|hendak|boleh|merekodkan|dikemas kini|tempoh|butiran|semak|diperlukan|hendaklah|penyelesaian|tertakluk)\b",re.I)
-_ID_WORDS=re.compile(r"\b(?:bagaimana|mengapa|jelaskan|berdasarkan|pemilihan|pemilu|surat suara|petugas|tindak lanjut|penanggung jawab|tanggal|informasi|pengelolaan|mengelola|pemeriksaan|verifikasi|tercatat|terkini|tim|dapatkah|haruskah|sebaiknya|pemungutan|penghitungan|keterangan|pencatatan|dapat|pelapor|tolong|setiap|tindakan lanjut|harus|memiliki|tenggat waktu|catatan hasil|meminta|klarifikasi|memverifikasi|memeriksa|merujuk|terkait|diperbarui|menunggu informasi|dirujuk|ditutup|ditetapkan|dilakukan|terjadi perubahan|menyertakan|mencatat|mencantumkan)\b",re.I)
+_ID_WORDS=re.compile(r"\b(?:bagaimana|mengapa|jelaskan|berdasarkan|petugas|tindak lanjut|penanggung jawab|tanggal|informasi|pengelolaan|mengelola|pemeriksaan|verifikasi|tercatat|terkini|tim|dapatkah|haruskah|sebaiknya|pemungutan|penghitungan|keterangan|pencatatan|dapat|pelapor|tolong|setiap|tindakan lanjut|harus|memiliki|tenggat waktu|catatan hasil|meminta|klarifikasi|memverifikasi|memeriksa|merujuk|terkait|diperbarui|menunggu informasi|dirujuk|ditutup|ditetapkan|dilakukan|terjadi perubahan|menyertakan|mencatat|mencantumkan)\b",re.I)
 _EN_WORDS=re.compile(r"\b(?:what|how|why|should|can|could|explain|please|based|summari[sz]e|describe|compare|recommend|review|outline|identify|analyse|analyze|responsibilities|officers?|the|my|me|do|then|and|must|with|for|from|your|is|are|to|of)\b",re.I)
 _SHARED_WORDS=re.compile(r"\b(?:yang|dan|dengan|untuk|dalam|dari|pada|adalah|secara|oleh|perlu|sesuai|saya|kami|anda|apa|laporan|atau|seperti|jika|belum|sudah|supaya|apabila|antara|termasuk|bahawa|bahwa)\b",re.I)
 
@@ -856,8 +856,6 @@ def present_document_answer(result,question,call,credentials,explicit_public=Fal
                     continue
             sentence_rows.append(f)
         rows=sentence_rows
-        if rows and not re.search(r"(?m)^\s*(?:[-*]\s|\d+[.)]\s|\|)",rows[0]["text"]):
-            rows[0]=dict(rows[0],text=_presentation_bold(rows[0]["text"]))
         missing_ids=sorted({e["id"] for f in omitted_rows for e in f["evidence"] if has_document_evidence(f)})
         return dict(result,presentation_findings=rows,response_language=lang,
                     presentation_language_gap=omitted,presentation_omitted_document_ids=missing_ids)

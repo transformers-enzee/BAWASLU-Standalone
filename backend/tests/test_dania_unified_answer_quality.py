@@ -380,15 +380,18 @@ def test_1976_natural_multi_sentence_paragraph_and_optional_title():
     def model(system,packet,schema,name,creds):
         if name=="dania_answer_presentation":
             return {"paragraphs":[
-                {"text":"Reports must record the report number, receipt date, incident time and location, parties and supporting materials. An authorized officer receives reports; a checklist can support report intake and verification.","finding_ids":["F1","F5"],"source_ids":["D1","W1"],"paragraph":1,"heading":"Election supervision reports"},
-                {"text":"Every follow-up action must have an assigned officer, target date, status and outcome note. Assigned follow-up actions should be tracked and verified before closure.","finding_ids":["F3","F7"],"source_ids":["D2","W3"],"paragraph":2,"heading":""},
+                {"text":"Reports must record the report number, receipt date, incident time and location, parties and supporting materials.","finding_ids":["F1"],"source_ids":["D1"],"paragraph":1,"heading":"Election supervision reports"},
+                {"text":"An authorized officer receives reports; a checklist can support report intake and verification.","finding_ids":["F5"],"source_ids":["W1"],"paragraph":1,"heading":""},
+                {"text":"Every follow-up action must have an assigned officer, target date, status and outcome note.","finding_ids":["F3"],"source_ids":["D2"],"paragraph":2,"heading":""},
+                {"text":"Assigned follow-up actions should be tracked and verified before closure.","finding_ids":["F7"],"source_ids":["W3"],"paragraph":2,"heading":""},
                 {"text":"Administrative closure does not establish that a violation occurred.","finding_ids":["F4"],"source_ids":["D3"],"paragraph":3,"heading":""}]}
         assert name=="dania_answer_presentation_review"
         return {"supported":True,"reason":"fixture"}
     out=orchestrator.present_document_answer(result,"What should officers record and how should they manage follow-up actions?",model,("k","m","b"))
     rows=out["presentation_findings"]
-    assert len(rows)==3 and rows[0]["heading"]=="Election supervision reports"
-    assert len(orchestrator._sentence_units(rows[0]["text"]))==2
-    assert {e["id"] for e in rows[0]["evidence"]}=={"D1","W1"}
+    assert len(rows)==5 and rows[0]["heading"]=="Election supervision reports"
+    assert [r["paragraph"] for r in rows]==[1,1,2,2,3]
+    assert all(len(orchestrator._sentence_units(r["text"]))==1 for r in rows)
+    assert [{e["id"] for e in r["evidence"]} for r in rows]==[{"D1"},{"W1"},{"D2"},{"W3"},{"D3"}]
     assert all("**" not in f["text"] for f in rows)
     assert not out["presentation_language_gap"]

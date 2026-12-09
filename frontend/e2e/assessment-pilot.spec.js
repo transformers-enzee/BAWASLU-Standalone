@@ -44,6 +44,8 @@ test('50-post assessment pilot preview reads campaign captures without paid prov
   const sections=page.getByRole('navigation',{name:'Selected project sections'});
   await sections.getByRole('button',{name:'Collected Posts',exact:true}).click();
   await expect(page.getByRole('region',{name:'Captured posts list',exact:true})).toBeVisible();
+  // V18 keeps specialist document QA accessible without cluttering the main evidence feed.
+  await page.locator('details[aria-label="Document assessment tools"] summary').click();
   const assessment=page.getByTestId('project-document-assessment');
   await assessment.getByRole('button',{name:'AI Assessment',exact:true}).click();
   await expect(assessment.getByText('0 approved documents',{exact:true})).toBeVisible();

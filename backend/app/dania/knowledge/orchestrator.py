@@ -669,7 +669,7 @@ def integrate_verified_sources(result,question,call,credentials):
 # available for evidence traceability, while the officer reads one topical answer.
 PRESENTATION_SCHEMA=_obj({"paragraphs":{"type":"array","items":_obj({
     "text":S,"finding_ids":{"type":"array","items":S},"source_ids":{"type":"array","items":S},
-    "paragraph":{"type":"integer"},"heading":S}})}})
+    "paragraph":{"type":"integer"},"heading":S})}})
 PRESENTATION_SYSTEM=(
     "Write ONE concise, professional officer-facing answer in the language of the user's current question. "
     "Start with a substantive direct answer in a normal paragraph, without a heading or number. For a multi-part explanatory question, follow with two or three short descriptive topic headings (for example, Information to include in the report; Managing follow-up actions), each followed by concise natural paragraphs. Supply heading only on the first claim of a new topical section, otherwise an empty string. Do not place heading text or numbering inside the claim text. Use a numbered list only when the user asks for ordered steps or the evidence actually defines an ordered procedure. Do not use numbering for ordinary findings. "

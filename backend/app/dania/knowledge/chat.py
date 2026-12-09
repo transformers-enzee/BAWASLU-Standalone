@@ -611,7 +611,7 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
         ctx=state.private_context(user,conversation_id,grant,turn_id)
         if ctx:
             def safe_finding(f):
-                return {**{k:f[k] for k in ("group","text","relation","paragraph") if k in f},
+                return {**{k:f[k] for k in ("group","text","relation","paragraph","heading") if k in f},
                         "evidence":[{"id":e["id"]} for e in f.get("evidence",[]) if e.get("id")]}
             safe={k:result[k] for k in ("status","selected_sources","source_status","limitations",
                   "context_available","context_continued","context_resolution","follow_up_suggestions",

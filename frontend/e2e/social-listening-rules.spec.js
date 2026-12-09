@@ -43,6 +43,7 @@ test('V1.3 collected posts stay project-scoped and Watchlist is independent',asy
  await page.getByRole('button',{name:'Filters',exact:true}).click();
  await page.getByRole('button',{name:'Standard search',exact:true}).click();
  await expect(page.getByText('Candidate / actor',{exact:true})).toBeVisible();
+ await page.getByText('Additional evidence filters',{exact:true}).click();
  await expect(page.getByText('Location evidence',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Boolean search',exact:true}).click();
  await expect(page.getByTestId('social-listening-boolean-query')).toBeVisible();

@@ -481,6 +481,41 @@ def follow_up_suggestions(raw, question=""):
     return result
 
 
+def repair_answer_language(raw,cfg,key,model,base):
+    """Repair mixed-language general research without changing source ownership."""
+    from .knowledge import orchestrator
+    language=orchestrator.response_language(cfg["question"])
+    if not isinstance(raw,dict) or not language or not key:return raw
+    def fields(answer):
+        table=answer.get("table") or {}
+        return [answer.get(k,"") for k in ("body","draft","title")]+[table.get("title","")]+list(table.get("columns") or [])+[x for row in table.get("rows",[]) if isinstance(row,list) for x in row]+list(answer.get("follow_up_suggestions") or [])+list(answer.get("open_questions") or [])
+    def mixed(answer):
+        return any(isinstance(t,str) and orchestrator.wrong_language(t,language) for t in fields(answer))
+    if not mixed(raw):return raw
+    payload={"question":cfg["question"],"language":language,"answer":raw}
+    fixed=orchestrator._call("Translate all answer fields into the requested language. Preserve all factual claims, exact numbers, citation tags, source IDs, links, table structure and uncertainty. Never add facts. Preserve official names and document titles.",
+        payload,_schema(),"dania_general_language_repair",(key,model,base))
+    if isinstance(fixed,dict) and not mixed(fixed) and sorted(SOURCE_TAG.findall(json.dumps(raw)))==sorted(SOURCE_TAG.findall(json.dumps(fixed))) and sorted(raw.get("source_ids") or [])==sorted(fixed.get("source_ids") or []):
+        review=orchestrator._call("Independently verify every claim, number, citation association, qualification and structure is preserved in the translation and all prose is in the requested language.",
+            dict(payload,translated=fixed),orchestrator.AUDIT_SCHEMA,"dania_general_language_review",(key,model,base))
+        if isinstance(review,dict) and review.get("supported") is True:return fixed
+    # Do not return untranslated prose as a verified answer. Keep readable
+    # portions and state the specific limitation in the requested language.
+    note={"English":"Some information could not be verified in the requested language.","Indonesian":"Sebagian informasi belum dapat diverifikasi dalam bahasa yang diminta.","Malay":"Sebahagian maklumat tidak dapat disahkan dalam bahasa yang diminta."}[language]
+    repaired=dict(raw)
+    for k in ("body","draft","title"):
+        t=raw.get(k) or ""
+        if isinstance(t,str) and orchestrator.wrong_language(t,language):
+            repaired[k]="\n\n".join(p for p in t.split("\n\n") if p.strip() and not orchestrator.wrong_language(p,language))
+    table=raw.get("table") or {}
+    if any(isinstance(t,str) and orchestrator.wrong_language(t,language) for t in [table.get("title","")]+list(table.get("columns") or [])+[x for row in table.get("rows",[]) if isinstance(row,list) for x in row]):
+        repaired["table"]={"title":"","columns":[],"rows":[]}
+    for k in ("open_questions","follow_up_suggestions"):
+        repaired[k]=[t for t in raw.get(k,[]) if isinstance(t,str) and not orchestrator.wrong_language(t,language)]
+    repaired["body"]=(repaired.get("body") or "").strip()+("\n\n" if repaired.get("body") else "")+note
+    return repaired
+
+
 def sanitize(raw,sources,cfg,web_status):
     raw=raw if isinstance(raw,dict) else {}
     allowed={r["id"]:r for r in sources

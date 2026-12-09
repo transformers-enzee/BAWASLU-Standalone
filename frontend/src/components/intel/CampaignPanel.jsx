@@ -406,7 +406,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   if(!externalRun?.run_id||!['QUEUED','RUNNING'].includes(externalRun.status))return;
   const interval=setInterval(async()=>{
    try{const status=await base44.externalImport.status(externalRun.run_id);setExternalRun(status);
-    if(status.status==='COMPLETED'&&selected){
+    if(status.status==='COMPLETED'&&selected&&!analyticsBusy){
      const projectId=selected.id,requestedScope={...dashboardFilters};
      const requestId=++dashboardRequestId.current;
      const response=await Promise.all([
@@ -425,7 +425,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    catch(e){setExternalImportError(e.message||'Import status unavailable')}
   },5000);
   return()=>clearInterval(interval);
- },[externalRun?.run_id,externalRun?.status,selected?.id,dashboardFilters]);
+ },[externalRun?.run_id,externalRun?.status,selected?.id,dashboardFilters,analyticsBusy]);
  const [externalFile,setExternalFile]=useState(null),[externalPreview,setExternalPreview]=useState(null),[externalBusy,setExternalBusy]=useState(false),[externalError,setExternalError]=useState('');
  async function previewExternalFile(){
   if(!selected||!externalFile||externalBusy)return;
@@ -570,13 +570,16 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  }
  async function refreshSentimentViews(){
   if(!selected)return;
+  const projectId=String(selected.id),scope={...dashboardFilters};
+  const requestId=++dashboardRequestId.current;
   const [d,e]=await Promise.all([
-    base44.functions.invoke('socialListening',{action:'campaignDashboard',id:selected.id,
-      data:dashboardFilters}),
-    base44.functions.invoke('socialListening',{action:'campaignEvidence',id:selected.id,
-      data:{keyword:appliedKeyword}})
+    base44.functions.invoke('socialListening',{action:'campaignDashboard',id:projectId,data:scope}),
+    base44.functions.invoke('socialListening',{action:'campaignEvidence',id:projectId,data:{keyword:scope.keyword}})
   ]);
-  if(dashboardIsConsistent(d.data,dashboardFilters)){setDashboard(d.data);setEvidence(e.data.evidence||[])}else setDashboardError('Saved dashboard figures are inconsistent. Refresh the project before comparing counts.');
+  if(requestId!==dashboardRequestId.current)return;
+  if(String(d.data?.campaign_id)===projectId&&dashboardIsConsistent(d.data,scope)){
+   setDashboard(d.data);setEvidence(e.data.evidence||[]);
+  }else setDashboardError('Saved sentiment refresh did not match the active project filters. Previously verified statistics are preserved.');
  }
  async function checkBatch(){
   if(!selected)return;
@@ -1124,7 +1127,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
 
    {dashboardError&&<p role="alert" className="text-sm text-red-700">{dashboardError}</p>}
    {evidenceLoading&&!dashboard&&<p role="status" className="intel-card p-4 text-sm text-slate-600">Loading monitoring dashboard… Large campaigns can take longer to calculate.</p>}
-   {!evidenceLoading&&!dashboard&&<div className="intel-card p-4 flex flex-wrap items-center gap-3" role="status"><span className="text-sm text-amber-800">Dashboard analytics could not load. Project data is still available.</span><button type="button" className="intel-button text-xs" onClick={async()=>{setDashboardError('');setEvidenceLoading(true);try{const response=await base44.functions.invoke('socialListening',{action:'campaignDashboard',id:selected.id,data:dashboardFilters});if(!dashboardIsConsistent(response.data,dashboardFilters))throw Error('Dashboard response does not match the selected filter scope.');setDashboard(response.data)}catch(e){setDashboardError(e.response?.data?.detail||e.message||'Dashboard request failed')}finally{setEvidenceLoading(false)}}}>Retry dashboard</button></div>}
+   {!evidenceLoading&&!dashboard&&<div className="intel-card p-4 flex flex-wrap items-center gap-3" role="status"><span className="text-sm text-amber-800">Dashboard analytics could not load. Project data is still available.</span><button type="button" className="intel-button text-xs" onClick={async()=>{const projectId=String(selected.id),scope={...dashboardFilters},requestId=++dashboardRequestId.current;setDashboardError('');setEvidenceLoading(true);try{const response=await base44.functions.invoke('socialListening',{action:'campaignDashboard',id:projectId,data:scope});if(requestId!==dashboardRequestId.current)return;if(String(response.data?.campaign_id)!==projectId||!dashboardIsConsistent(response.data,scope))throw Error('Dashboard response does not match the selected filter scope.');setDashboard(response.data)}catch(e){if(requestId===dashboardRequestId.current)setDashboardError(e.response?.data?.detail||e.message||'Dashboard request failed')}finally{if(requestId===dashboardRequestId.current)setEvidenceLoading(false)}}}>Retry dashboard</button></div>}
 
    {campaignSection==='overview'&&dashboard&&<section aria-label="Project monitoring dashboard" data-active-campaign-tab={campaignSection} aria-busy={analyticsBusy} className="v18-analytics rounded-[13px] border border-[#dce5ed] bg-white p-5 space-y-4">
     <header className="v18-project-overview-title"><h4>Monitoring overview</h4><p>Explore the captured conversation through saved evidence and existing sentiment and relevance assessments.</p></header>
@@ -1219,7 +1222,18 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  {batchNotice&&<p role="status" className="text-xs">{batchNotice}</p>}
  {aiError&&<p role="alert" className="text-xs text-red-700">{aiError}</p>}
  <button type="button" className="intel-ghost text-xs" disabled={!evidence.length} onClick={exportEvidenceCsv}>Export top posts to CSV (up to 200)</button> <button type="button" className="intel-ghost text-xs" onClick={async()=>{try{await base44.externalImport.downloadCampaign(selected.id)}catch(e){setEvidenceError(e.message)}}}>Export all campaign records (CSV)</button>
- <button type="button" className="intel-ghost text-xs" disabled={metricRepairBusy} onClick={async()=>{setMetricRepairBusy(true);setMetricRepairError('');setMetricRepairNotice('');try{const response=await base44.externalImport.repairMetrics(selected.id);setMetricRepairNotice('Metrics restored for '+response.repaired+' records. Dashboard refreshed.');const [ev,d]=await Promise.all([base44.functions.invoke('socialListening',{action:'campaignEvidence',id:selected.id,data:{keyword:appliedKeyword}}),base44.functions.invoke('socialListening',{action:'campaignDashboard',id:selected.id,data:{date_from:analyticsFrom,date_to:analyticsTo,keyword:appliedKeyword}})]);setEvidence(ev.data.evidence||[]);setDashboard(d.data)}catch(e){setMetricRepairError(e.response?.data?.error||e.message||'Metric repair failed')}finally{setMetricRepairBusy(false)}}}>{metricRepairBusy?'Restoring metrics…':'Admin: restore imported metrics'}</button>
+ <button type="button" className="intel-ghost text-xs" disabled={metricRepairBusy} onClick={async()=>{setMetricRepairBusy(true);setMetricRepairError('');setMetricRepairNotice('');try{const response=await base44.externalImport.repairMetrics(selected.id);setMetricRepairNotice('Metrics restored for '+response.repaired+' records. Refreshing the active filtered dashboard.');
+ const projectId=String(selected.id),scope={...dashboardFilters},requestId=++dashboardRequestId.current;
+ const [ev,d]=await Promise.all([
+  base44.functions.invoke('socialListening',{action:'campaignEvidence',id:projectId,data:{keyword:scope.keyword}}),
+  base44.functions.invoke('socialListening',{action:'campaignDashboard',id:projectId,data:scope})
+ ]);
+ if(requestId!==dashboardRequestId.current)return;
+ if(String(d.data?.campaign_id)!==projectId||!dashboardIsConsistent(d.data,scope)){
+  setMetricRepairError('Metrics were restored, but the dashboard response did not match the active filters. Previous statistics were preserved.');
+  return;
+ }
+ setEvidence(ev.data.evidence||[]);setDashboard(d.data);setMetricRepairNotice('Metrics restored for '+response.repaired+' records. Filtered dashboard refreshed.')}catch(e){setMetricRepairError(e.response?.data?.error||e.message||'Metric repair failed')}finally{setMetricRepairBusy(false)}}}>{metricRepairBusy?'Restoring metrics…':'Admin: restore imported metrics'}</button>
  {metricRepairNotice&&<p role="status" className="text-xs text-teal-700">{metricRepairNotice}</p>}
  {metricRepairError&&<p role="alert" className="text-xs text-red-700">{metricRepairError}</p>}
  <div className="rounded-lg border border-slate-200 p-3 space-y-2" aria-label="Find project post by ID">

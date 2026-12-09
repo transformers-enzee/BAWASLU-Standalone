@@ -207,3 +207,15 @@ assert.equal(groupVisual({...topic,publication_days:{'2026-12-01':1,'2026-12-02'
 assert.ok(framework.includes('cc-unlabelled-quality')&&framework.includes('onClick={()=>openGroup(unlabelled)}'));
 assert.ok(live.includes('sample.quote')&&live.includes('hideReference')&&live.includes('not a group-level finding'));
 console.log('PASS evidence-gated priority presentation, topic-specific review guidance, and accessible unlabelled data');
+
+const {regionalCount,regionalCoverage,regionalBand,regionalViewBox}=await import('../src/lib/commandCentreRegional.mjs');
+assert.equal(regionalCount({'Daerah Istimewa Yogyakarta':3,'Bali':2},'DI Yogyakarta'),3);
+assert.equal(regionalCount({'Papua Barat':3},'Papua'),0);
+assert.deepEqual(regionalCoverage({mentions:{'Bali':4,'Jawa Barat':6},provinces:{Bali:1}},[{name:'Bali'}]),{mentions:1,jurisdictions:1});
+assert.equal(regionalCoverage(null,[]),null);
+assert.deepEqual([0,1,5,6,15,16].map(regionalBand),[0,1,1,2,2,3]);
+assert.deepEqual(regionalViewBox(1),[0,0,1000,430]);
+assert.deepEqual(regionalViewBox(2,[0,0]),[0,0,500,215]);
+assert.ok(regional.includes('cc-regional-coverage-stats')&&regional.includes('cc-regional-map-controls')&&regional.includes('cc-regional-hover'));
+assert.ok(regional.includes("disabled={id==='connections'||id==='attention'}")&&regional.includes('summary?.mentions:summary?.provinces'));
+console.log('PASS scoped regional coverage, separate map modes, zoom bounds and deferred analytical modes');

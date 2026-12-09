@@ -1,0 +1,3 @@
+# dev1-212.1 — Expired session credential retention
+
+On successful sign-in, delete only the signing-in account's sessions whose creation timestamp is at least 24 hours old, using the existing absolute expiry rule. New session insertion and expiry cleanup share one transaction. Fresh sessions and other users' sessions are untouched. No global cleanup or deletion of source posts, assessment records or audit data is introduced. Expired credentials for inactive accounts remain stored until their next successful login; this is not a complete credential retention policy. No migration, UI change or provider requests. Two isolated SQLite tests exercise ownership isolation and rollback on failed insertion. Existing combined workflow runs these tests. No deployment initiated.

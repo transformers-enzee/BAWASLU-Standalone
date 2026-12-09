@@ -1,0 +1,52 @@
+{
+  "version": "20261207-public-document-addendum.1",
+  "active": false,
+  "status": "METADATA_REVIEW_ONLY",
+  "reviewed_on": "2026-12-07",
+  "legal_documents": [
+    {
+      "id": "PKPU-25-2023",
+      "name_id": "Peraturan KPU Nomor 25 Tahun 2023 tentang Pemungutan dan Penghitungan Suara Dalam Pemilihan Umum",
+      "name_en": "KPU Regulation 25/2023 — General election voting and counting",
+      "regime": "PEMILU",
+      "promulgated_on": "2023-12-21",
+      "source_url": "https://jdih.kpu.go.id/peraturan-kpu/detail/rGM4wswLdpfe9z8QQVLhAzg0eG1XelFqVW1PRTdTbFFtMmRldnc9PQ",
+      "source_status": "METADATA_REVIEWED",
+      "approval_status": "NOT_APPROVED",
+      "note": "Official metadata lists the regulation as in force and records revocation of PKPU 3/2019 and 9/2019. Consolidated text and case applicability not established."
+    },
+    {
+      "id": "PKPU-17-2024",
+      "name_id": "Peraturan KPU Nomor 17 Tahun 2024 tentang Pemungutan dan Penghitungan Suara Dalam Pemilihan Gubernur dan Wakil Gubernur, Bupati dan Wakil Bupati, serta Walikota dan Wakil Walikota",
+      "name_en": "KPU Regulation 17/2024 — Regional election voting and counting",
+      "regime": "PILKADA",
+      "promulgated_on": "2024-11-13",
+      "source_url": "https://jdih.kpu.go.id/peraturan-kpu/detail/dXv5VLCs9vL_SwuuEt8UqnI2RWtKS2lKZkdZWEhjRklTZGFKNXc9PQ",
+      "source_status": "METADATA_REVIEWED",
+      "approval_status": "NOT_APPROVED",
+      "note": "Official metadata records revocation of PKPU 8/2018 and 18/2020. Consolidated text and applicability still require review."
+    }
+  ],
+  "policy_documentation": [
+    {
+      "id": "YOUTUBE-REPORT-CHANGELOG",
+      "platform": "YouTube",
+      "name_en": "Community Guidelines enforcement reporting change log",
+      "name_id": "Riwayat perubahan pelaporan penegakan Pedoman Komunitas",
+      "source_url": "https://support.google.com/transparencyreport/answer/9198203?hl=en-GB",
+      "source_status": "METADATA_REVIEWED",
+      "approval_status": "NOT_APPROVED",
+      "note": "Reporting changes are not necessarily policy effective dates. The September 2026 entry describes a reporting update. No policy violation or legal mapping is inferred."
+    },
+    {
+      "id": "YOUTUBE-REPORT-FAQ",
+      "platform": "YouTube",
+      "name_en": "Community Guidelines enforcement reporting FAQs",
+      "name_id": "Tanya jawab pelaporan penegakan Pedoman Komunitas",
+      "source_url": "https://support.google.com/transparencyreport/answer/9209072?hl=en",
+      "source_status": "METADATA_REVIEWED",
+      "approval_status": "NOT_APPROVED",
+      "note": "The reporting scope excludes legal removals and privacy/copyright removals. Platform reporting is distinct from legal adjudication."
+    }
+  ]
+}

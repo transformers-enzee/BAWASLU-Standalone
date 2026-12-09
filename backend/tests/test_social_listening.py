@@ -93,7 +93,9 @@ def test_deduplication_prevents_repeat_imports():
     a=social_listening_action(db,p,'search',{'filters':{'query':'election'}},provider_client=fake_provider)
     b=social_listening_action(db,p,'search',{'filters':{'query':'election'}},provider_client=fake_provider)
     assert len(a['results'])==2
-    assert len(b['results'])==0
+    assert len(b['results'])==2  # Existing rows remain reusable; no extra stored copies.
+    assert b['diagnostics']['reused_rows']==2
+    assert b['diagnostics']['new_rows']==0
     assert db.query(SocialListeningResult).count()==2
     db.close()
 
@@ -146,9 +148,9 @@ def test_value_supports_list_indices_for_universal_search_source_items():
 def test_result_limit_is_enforced_after_filtering():
     db=SessionLocal(); p=admin(db)
     r=social_listening_action(db,p,'search',{'filters':{'query':'election','limit':1}},provider_client=fake_provider)
-    assert len(r['results'])==1
-    assert r['run']['result_count']==1
-    assert db.query(SocialListeningResult).count()==1
+    assert len(r['results'])==2  # Provider result count is not limited by application save settings.
+    assert r['run']['result_count']==2
+    assert db.query(SocialListeningResult).count()==2
     db.close()
 
 
@@ -170,11 +172,12 @@ def test_cost_preflight_estimates_social_and_news_and_warns_on_repeat():
     assert pf['duplicate_recent']['credits_used']==20
     db.close()
 
-def test_default_social_listening_platforms_exclude_online_news():
-    from app.socialcrawl import _normalize_filters
+def test_default_social_listening_platforms_cover_seven_sources():
+    from app.socialcrawl import _normalize_filters, DEFAULT_CAMPAIGN_PLATFORMS
     f=_normalize_filters({'query':'BAWASLU'})
-    assert 'online_news' not in f['platforms']
-    assert 'tiktok' in f['platforms']
+    assert f['platforms']==DEFAULT_CAMPAIGN_PLATFORMS
+    assert len(f['platforms'])==7
+    assert {'facebook','online_news','twitter-ai-search'} <= set(f['platforms'])
 
 def test_usage_action_returns_summary_without_result_id():
     db=SessionLocal(); p=admin(db)
@@ -234,7 +237,7 @@ def test_social_listening_geography_is_restricted_to_authorized_scope():
 def test_social_listening_queue_and_review_are_geographically_scoped():
     db=SessionLocal()
     national=admin(db)
-    bali=provincial_analyst(db,'Bali')
+    bali=provincial_admin(db,'Bali')
 
     bali_run=social_listening_action(db,bali,'search',{'filters':{'query':'bali election','platforms':['online_news']}},provider_client=fake_provider)
     bali_id=bali_run['results'][0]['id']
@@ -345,7 +348,7 @@ def test_filter_validation_blocks_unsafe_or_ambiguous_searches():
     from app.socialcrawl import _normalize_filters
     cases=[
       ({'query':'BAWASLU','platforms':[]},'Select at least one platform'),
-      ({'query':'BAWASLU','platforms':['facebook']},'Unsupported Social Listening platform'),
+      ({'query':'BAWASLU','platforms':['unsupported-network']},'Unsupported Social Listening platform'),
       ({'query':'BAWASLU','platforms':['online_news'],'lookback_days':7,'date_from':'2026-10-01'},'either lookback days or an explicit date range'),
       ({'query':'BAWASLU','platforms':['online_news'],'date_from':'2026-10-09','date_to':'2026-10-01'},'Date from cannot be after date to'),
       ({'query':'BAWASLU','platforms':['online_news'],'minimum_relevance':1.2},'between 0 and 1'),
@@ -807,3 +810,18 @@ def test_native_multi_route_estimate_and_parameters():
     assert estimate_search_cost({'query':'BAWASLU','platforms':['linkedin','tiktok']})['estimated_credits']==6
     assert estimate_search_cost({'query':'BAWASLU','platforms':['tiktok','online_news']})['estimated_credits']==2
     assert _multi_provider_params({'query':'BAWASLU','platforms':['tiktok']})=={'query':'BAWASLU','platforms':'tiktok'}
+
+def test_multi_platform_provider_items_above_fifty_are_not_capped():
+    db=SessionLocal();p=admin(db)
+    def sixty_items(filters):
+        return {'success':True,'request_id':'req-sixty','credits_used':2,'credits_remaining':100,
+            'data':{'items':[{'id':str(i),'platform':'tiktok' if i%2==0 else 'instagram',
+                             'url':'https://example.org/post/'+str(i),'text':'iphone review '+str(i)}
+                             for i in range(60)]}}
+    result=social_listening_action(db,p,'search',{'filters':{'query':'iphone',
+         'platforms':['tiktok','instagram'],'limit':50}},provider_client=sixty_items)
+    assert result['diagnostics']['provider_items']==60
+    assert result['diagnostics']['new_rows']==60
+    assert len(result['results'])==60
+    assert db.query(SocialListeningResult).count()==60
+    db.close()

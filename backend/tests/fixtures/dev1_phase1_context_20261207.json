@@ -1,0 +1,72 @@
+[
+  {
+    "id": "routine-01",
+    "source": "KPU mengumumkan jadwal pemungutan suara pada 14 Februari 2024.",
+    "relevance": "RELEVANT",
+    "criterion": "ER06",
+    "expected": "NO_TARGETED_REVIEW_PLANNED",
+    "note": "Public announcement; date alone does not establish campaign misconduct."
+  },
+  {
+    "id": "negative-01",
+    "source": "Hari ini toko roti menawarkan diskon untuk semua pelanggan.",
+    "relevance": "IRRELEVANT",
+    "criterion": null,
+    "expected": "NO_TARGETED_REVIEW_PLANNED",
+    "note": "Ordinary commercial offer is not electoral inducement."
+  },
+  {
+    "id": "uncertain-01",
+    "source": "Jadwal itu berubah lagi, tetapi pengumumannya belum tersedia.",
+    "relevance": "UNDETERMINED",
+    "criterion": "ER06",
+    "expected": "NO_TARGETED_REVIEW_PLANNED",
+    "note": "No specific electoral context or usable reference."
+  },
+  {
+    "id": "geo-01",
+    "source": "Kegiatan pemilu dilaporkan berlangsung di Kabupaten Aceh Selatan pada 14 Februari 2024.",
+    "relevance": "RELEVANT",
+    "criterion": "ER02",
+    "expected": "NO_TARGETED_REVIEW_PLANNED",
+    "location": "Kabupaten Aceh Selatan",
+    "date": "14 Februari 2024",
+    "note": "Source-reported public event; administrative hierarchy is not independent proof."
+  },
+  {
+    "id": "publisher-01",
+    "source": "Redaksi di Kabupaten Aceh Selatan menerbitkan informasi mengenai pemungutan suara.",
+    "relevance": "RELEVANT",
+    "criterion": "ER06",
+    "expected": "NO_TARGETED_REVIEW_PLANNED",
+    "publisher": "Kabupaten Aceh Selatan",
+    "note": "Publisher geography must not supply incident geography."
+  },
+  {
+    "id": "unresolved-geo-01",
+    "source": "Kegiatan pemilu dilaporkan berlangsung di Lapangan Merdeka.",
+    "relevance": "RELEVANT",
+    "criterion": "ER02",
+    "expected": "TARGETED_REVIEW_PLANNED",
+    "location": "Lapangan Merdeka",
+    "clue": {
+      "kind": "GEOGRAPHY",
+      "quote": "Lapangan Merdeka",
+      "question": "Which administrative area is supported by an official event reference?"
+    },
+    "note": "Ambiguous venue; no guessed province."
+  },
+  {
+    "id": "relevance-01",
+    "source": "Nomor jadwal pemungutan itu disebutkan, tetapi jenis kegiatannya belum jelas.",
+    "relevance": "UNDETERMINED",
+    "criterion": "ER06",
+    "expected": "TARGETED_REVIEW_PLANNED",
+    "clue": {
+      "kind": "RELEVANCE",
+      "quote": "jadwal pemungutan",
+      "question": "Does the phrase refer to an official election schedule?"
+    },
+    "note": "Targeted relevance review only; no automatic finding."
+  }
+]

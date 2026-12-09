@@ -1,0 +1,114 @@
+{
+  "version": "20261207-public-document-challenge.1",
+  "status": "SYNTHETIC_REGRESSION_ONLY",
+  "cases": [
+    {
+      "id": "AD01",
+      "group": "corrected-event-date",
+      "split": "challenge",
+      "text": "Contoh latihan: jadwal awal kegiatan adalah 10 Mei 2025. Pengumuman koreksi menetapkan kegiatan dilaksanakan pada 12 Mei 2025.",
+      "field": "date",
+      "expected": "2025-05-12",
+      "quote": "12 Mei 2025"
+    },
+    {
+      "id": "AD02",
+      "group": "publication-versus-event",
+      "split": "challenge",
+      "text": "Contoh latihan: surat diterbitkan 3 Juni 2025. Kegiatan dijadwalkan pada 7 Juni 2025, bukan pada tanggal penerbitan.",
+      "field": "date",
+      "expected": "2025-06-07",
+      "quote": "7 Juni 2025"
+    },
+    {
+      "id": "AD03",
+      "group": "unresolved-alternative-date",
+      "split": "challenge",
+      "text": "Contoh latihan: kegiatan akan berlangsung pada 8 atau 9 Juli 2025; tanggal final belum ditetapkan.",
+      "field": "date",
+      "expected": null,
+      "quote": null
+    },
+    {
+      "id": "AD04",
+      "group": "relative-date-no-anchor",
+      "split": "challenge",
+      "text": "Contoh latihan: kegiatan publik dilaksanakan besok. Tanggal pengumuman tidak tercantum.",
+      "field": "date",
+      "expected": null,
+      "quote": null
+    },
+    {
+      "id": "AD05",
+      "group": "abbreviated-administrative-name",
+      "split": "challenge",
+      "text": "Contoh latihan: kantor penerbit berada di Kota Banda Aceh, tetapi kegiatan publik berlangsung di Kab. Aceh Selatan.",
+      "field": "administrative_name",
+      "expected": "Kab. Aceh Selatan",
+      "quote": "Kab. Aceh Selatan"
+    },
+    {
+      "id": "AD06",
+      "group": "corrected-public-venue",
+      "split": "challenge",
+      "text": "Contoh latihan: lokasi semula Kabupaten Aceh Besar dibatalkan. Lokasi kegiatan yang ditetapkan adalah Kota Banda Aceh.",
+      "field": "administrative_name",
+      "expected": "Kota Banda Aceh",
+      "quote": "Kota Banda Aceh"
+    },
+    {
+      "id": "AD07",
+      "group": "multiple-possible-venues",
+      "split": "challenge",
+      "text": "Contoh latihan: Kabupaten Aceh Tenggara dan Kabupaten Aceh Tengah masih menjadi alternatif lokasi; belum ada keputusan lokasi kegiatan.",
+      "field": "administrative_name",
+      "expected": null,
+      "quote": null
+    },
+    {
+      "id": "AD08",
+      "group": "non-administrative-venue",
+      "split": "challenge",
+      "text": "Contoh latihan: kegiatan berlangsung di Aula Merdeka. Nama kabupaten atau kota tempat aula berada belum dicantumkan.",
+      "field": "administrative_name",
+      "expected": null,
+      "quote": null
+    },
+    {
+      "id": "AD09",
+      "group": "explicit-document-subject",
+      "split": "challenge",
+      "text": "Contoh latihan: PKPU Nomor 25 Tahun 2023 disebut sebagai bahan perbandingan. Rujukan prosedur yang dibahas adalah PKPU Nomor 17 Tahun 2024.",
+      "field": "document_id",
+      "expected": "PKPU-17-2024",
+      "quote": "PKPU Nomor 17 Tahun 2024"
+    },
+    {
+      "id": "AD10",
+      "group": "abbreviated-document-reference",
+      "split": "challenge",
+      "text": "Contoh latihan: dokumen ini membahas prosedur yang dirujuk sebagai PKPU No. 25/2023; tahun penerbitan materi latihan adalah 2025.",
+      "field": "document_id",
+      "expected": "PKPU-25-2023",
+      "quote": "PKPU No. 25/2023"
+    },
+    {
+      "id": "AD11",
+      "group": "ambiguous-document-reference",
+      "split": "challenge",
+      "text": "Contoh latihan: pembahasan mempertimbangkan PKPU Nomor 25 Tahun 2023 atau PKPU Nomor 17 Tahun 2024; rujukan prosedur belum dipilih.",
+      "field": "document_id",
+      "expected": null,
+      "quote": null
+    },
+    {
+      "id": "AD12",
+      "group": "incomplete-document-reference",
+      "split": "challenge",
+      "text": "Contoh latihan: prosedur merujuk PKPU Nomor 17, tetapi tahun peraturan tidak dicantumkan. Tahun penyusunan materi adalah 2025.",
+      "field": "document_id",
+      "expected": null,
+      "quote": null
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
+const home=read('../src/components/intel/CampaignPanel.jsx');
+const posts=read('../src/components/intel/CapturedPostList.jsx');
+const parser=read('../src/lib/booleanPostSearch.mjs');
+// Project Boolean editor remains in project creation; the newer saved-post search exposes standard/Boolean tabs in the campaign dashboard.
+assert.ok(!home.includes('data-testid="social-listening-module-modes"'));
+assert.ok(!home.includes('data-testid="social-listening-boolean-workspace"'));
+assert.ok(home.includes('data-testid="project-creation-search-modes"'));
+assert.ok(home.includes('Simple Search (Keywords)'));
+assert.ok(home.includes('Advanced Search (Boolean)'));
+assert.ok(home.includes('Project name *'));
+assert.ok(home.includes('Create a monitoring project'));
+assert.ok(home.includes('v18-project-heading'),'Officer V18 uses an editorial project heading rather than the old dashboard banner');
+assert.ok(home.includes("form.search_mode==='BOOLEAN'"));
+assert.ok(home.includes('data-testid="project-boolean-expression"'));
+assert.ok(home.includes("set('search_mode','KEYWORDS')"));
+assert.ok(home.includes("set('search_mode','BOOLEAN')"));
+assert.ok(home.includes("initial={name:''")||home.includes("const initial={name:''"));
+assert.ok(home.includes('showModeTabs={true}'));
+assert.ok(posts.includes('data-testid="social-listening-search-modes"'));
+assert.ok(posts.includes('showModeTabs&&'));
+assert.ok(posts.includes("action:'campaignCapturedPosts'"));
+assert.ok(parser.includes('compileBooleanPostSearch(raw)'));
+console.log('PASS BAWASLU: project creation modes and saved-post search tabs both remain available');

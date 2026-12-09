@@ -1,0 +1,7 @@
+# BAWASLU V1.3 — D1-M1 collection hardening (dev1-189.1)
+
+Scope: Developer 1 feature branch only. The collector processes all items returned by the first paid public account feed page, validates URL-derived account identity, skips comment/reply rows, distinguishes malformed feeds from empty successful feeds, records credits on unsuccessful envelopes, uses provider post IDs for checkpoints, and recovers stale scheduled claims while excluding inactive candidates. No changes to shared models, migrations, UI, or publication logic.
+
+Offline regression: `pytest backend/tests/test_watchlist_manual_fetch_v1147.py -q` from repository root with backend import path configured (or run `pytest tests/test_watchlist_manual_fetch_v1147.py -q` from backend). Provider responses are injected; do not run a real provider request for these tests.
+
+Remaining D1-M1 work: verify provider pagination and cursor semantics; explicitly persist campaign/monitoring scope for recurring account collection; ensure account evidence reaches the V1.3 assessment pipeline with distinct provenance rather than being conflated with keyword hits; make Boolean Search and Candidate Tracking clearly discoverable in Social Listening. Existing first-page limitations and administrator credit configuration remain. No production changes or spend authorized by this commit. Review cross-module contract before enabling assessment of candidate-channel evidence.

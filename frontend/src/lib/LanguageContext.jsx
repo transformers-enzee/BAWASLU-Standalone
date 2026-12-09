@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 
+import { UI_LABEL_ID } from '@/lib/interfaceUiLabels';
+
 const LanguageContext=createContext(null);
 
 const translations={
@@ -287,13 +289,59 @@ const valueLabels={
   }
 };
 
+// Translate interface literals that newer modules still render directly.
+// The original evidence, source language, user notes and database values are
+// never modified. UI components remain the source of truth for editable data.
+const literalTranslationMap=(()=>{
+ const data=new Map(Object.entries(UI_LABEL_ID));
+ for(const group of [translations,extendedTranslations]){
+  for(const [key,en] of Object.entries(group.en||{})){
+   const id=group.id?.[key];
+   if(typeof en==='string'&&typeof id==='string'&&en!==id)data.set(en,id);
+  }
+ }
+ for(const [en,id] of Object.entries(valueLabels.id||{})){
+  if(typeof id==='string')data.set(en,id);
+ }
+ return data;
+})();
+export function translateInterfaceLiteral(text,language='en'){
+ if(language!=='id'||typeof text!=='string')return text;
+ const translated=literalTranslationMap.get(text.trim());
+ if(translated&&translated!==text.trim()){
+  const initial=text.match(/^\s*/)?.[0]||'';
+  const ending=text.match(/\s*$/)?.[0]||'';
+  return initial+translated+ending;
+ }
+ const trimmed=text.trim();
+ const pagination=trimmed.match(/^(\d+)[–-](\d+)\s+of\s+(\d+)$/i);
+ if(pagination)return text.replace(trimmed,pagination[1]+'–'+pagination[2]+' dari '+pagination[3]);
+ const candidate=trimmed.match(/^(\d[\d.,]*)\s+mentions\s*·\s*(Active|Under Review|Inactive)(?:\s*·\s*Priority:\s*(Low|Medium|High|Critical))?$/i);
+ if(candidate){
+  const states={Active:'Aktif','Under Review':'Dalam Peninjauan',Inactive:'Tidak Aktif'};
+  const priorities={Low:'Rendah',Medium:'Sedang',High:'Tinggi',Critical:'Kritis'};
+  return text.replace(trimmed,candidate[1]+' penyebutan · '+states[candidate[2]]+(candidate[3]?' · Prioritas: '+priorities[candidate[3]]:''));
+ }
+ // Bounded count labels emitted by charts; never translate a full source post.
+ const dynamic=text.trim().match(/^([0-9][0-9.,]*) (posts|mentions|records|supporting posts|issues identified)$/i);
+ if(dynamic){
+  const words={posts:'unggahan',mentions:'penyebutan',records:'catatan',
+   'supporting posts':'unggahan pendukung','issues identified':'isu teridentifikasi'};
+  return text.replace(dynamic[0],dynamic[1]+' '+words[dynamic[2].toLowerCase()]);
+ }
+ return text;
+}
+
 export function LanguageProvider({children}){
-  const [language,setLanguageState]=useState(()=>localStorage.getItem('bawaslu-language')||'en');
+  const isDemo=Boolean(window.__BAWASLU_DEMO_REPLICA__);
+  const [language,setLanguageState]=useState(()=>{const urlLang=isDemo?new URLSearchParams(window.location.search).get('lang'):null;if(urlLang==='en'||urlLang==='id')return urlLang;const saved=localStorage.getItem('bawaslu-language');return saved==='en'||saved==='id'?saved:(isDemo?'id':'en');});
   const setLanguage=next=>setLanguageState(next==='id'?'id':'en');
+  // Synchronize a choice made in another tab; leave evidence and database untouched.
+  useEffect(()=>{if(isDemo)return;const onStorage=event=>{if(event.key==='bawaslu-language')setLanguageState(event.newValue==='id'?'id':'en');};window.addEventListener('storage',onStorage);return()=>window.removeEventListener('storage',onStorage);},[isDemo]);
   useEffect(()=>{
     localStorage.setItem('bawaslu-language',language);
     document.documentElement.lang=language==='id'?'id':'en';
-  },[language]);
+  },[language,isDemo]);
   const api=useMemo(()=>({
     language,
     setLanguage,

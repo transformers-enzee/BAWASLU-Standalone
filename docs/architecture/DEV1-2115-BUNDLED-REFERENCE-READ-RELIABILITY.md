@@ -1,0 +1,5 @@
+# Dev1-211.5 — bundled reference read reliability
+
+The existing authorized read-only reference review now reuses a single serialized immutable image-bundled draft metadata context per process. Every authorized response decodes a fresh object graph. Snapshot, base manifest and addendum digests are checked against the review identity before caching; errors are not cached. Malformed access profiles fail closed, and permissions are checked on every request before the cache is consulted.
+
+The cache is for static packaged reference metadata only, not user data, DB reads, active registries, AI outputs or case decisions. Updating bundled reference files requires a new image/process. Existing section response shapes and draft/approval status remain unchanged. Four regression methods cover reuse, mutation isolation, access checks and digest mismatch recovery. No performance or egress reduction has been measured. No live AI assessment, provider requests, UI changes, shared DB changes, staging merge or deployment.

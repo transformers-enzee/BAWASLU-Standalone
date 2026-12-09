@@ -4,6 +4,7 @@ import httpx
 from .openai_triage import openai_triage_model, OPENAI_DEFAULT_BASE_URL
 from .domain import human_approved_triage, geography_mismatch, triage_review_status
 from .source_retrieval import clean_article_text
+from .assistant_evidence_relevance import formal_source_term_score, exact_formal_source_ids, exact_formal_selection_complete
 
 class AssistantProviderError(RuntimeError):
     def __init__(self, code, message=''):
@@ -25,11 +26,12 @@ ANSWER_SCHEMA={
     'answer_summary':{'type':'string'},
     'key_observations':{'type':'array','items':{'type':'string'},'maxItems':8},
     'evidence_status':{'type':'array','items':{'type':'string'},'maxItems':6},
+    'recommended_actions':{'type':'array','items':{'type':'string'},'maxItems':5},
     'date_basis':{'type':'string'},
     'limitations':{'type':'array','items':{'type':'string'},'maxItems':5},
     'cited_record_ids':{'type':'array','items':{'type':'string'},'maxItems':12}
   },
-  'required':['answer_summary','key_observations','evidence_status','date_basis','limitations','cited_record_ids'],
+  'required':['answer_summary','key_observations','evidence_status','recommended_actions','date_basis','limitations','cited_record_ids'],
   'additionalProperties':False
 }
 
@@ -51,6 +53,12 @@ Mandatory rules:
 13. Keep the answer useful for an analyst: concise, evidence-grounded, and traceable.
 14. When mentioning a human-validation timestamp, copy validated_at_display_utc exactly as supplied. Do not convert, infer, recalculate, or silently change its date/time. All validated_at_display_utc values are UTC.
 15. A record with validation_governance_state=LEGACY_GOVERNANCE_EXCEPTION has a historical validated status but does not satisfy one or more current validation prerequisites. Explicitly label it as a governance exception; do not present it as a clean current-rules validation.
+
+16. AVAILABLE RECORDS are a bounded evidence selection, not necessarily the entire matching database. Never present the selected-record count as full-dataset coverage, population sentiment, prevalence, or complete search results. Do not invent aggregates. Explicitly state that database-wide totals are unavailable if no aggregates are supplied.
+17. For substantive intelligence questions, provide the issue, grounded evidence IDs, operational implication, verification gaps, and feasible next review actions. Do not present recommended tasks as assigned or completed.
+18. recommended_actions must contain at most five specific Bahasa Indonesia recommendations, each describing suggested responsible function, concrete review/verification step, expected output, and urgency only when justified. For narrow factual questions this list may be empty.
+19. Distinguish whole-post sentiment from entity-targeted sentiment. Negative overall sentiment is not necessarily criticism of the entity asked about. Sentiment, political disagreement, demonstrations, and raw AI flags never prove a legal violation.
+20. Distinguish social allegations from verified official legal documents and approved officer findings. Never invent court decisions, legal citations, or dates.
 
 The assistant is read-only and does not validate, verify, modify, or promote intelligence records."""
 
@@ -182,6 +190,18 @@ def _basis_date(item,basis):
         return _collection_date(item)
     return _publication_date(item)
 
+def _legacy_non_election_tech_record(item):
+    """Exclude clearly unrelated legacy technology-search promotions from election summaries.
+
+    This is a narrowly scoped historical-data guard, not a change to saved
+    human review decisions or source records. Explicit technology inquiries can
+    still be handled separately outside the BAWASLU election summary workflow.
+    """
+    title=str(getattr(item,'title','') or '').lower()
+    source=str(getattr(item,'source_id','') or '')
+    return source in {'social:105','social:154'} and ('iphone' in title or 'pixel' in title)
+
+
 def select_assistant_records(question, rows, limit=12):
     q=str(question or '').lower()
     semantics=assistant_query_semantics(q)
@@ -189,12 +209,18 @@ def select_assistant_records(question, rows, limit=12):
     today=datetime.now(timezone.utc).date()
     start=today-timedelta(days=6)
     wants_priority=('highest-priority' in q or 'highest priority' in q or 'high priority' in q or 'priority' in q or 'prioritas' in q)
+    explicit=exact_formal_source_ids(question)
+    if explicit and len(explicit)>limit:return []
 
     scored=[]
     for item in rows:
+        if _legacy_non_election_tech_record(item):
+            continue
         if semantics['requires_validated'] and item.review_status!='Validated as Relevant Intelligence':
             continue
         if semantics['requires_unverified'] and item.verification_status!='UNVERIFIED':
+            continue
+        if explicit and str(getattr(item,'intelligence_id','')).upper() not in explicit:
             continue
 
         basis_date=_basis_date(item,semantics['date_basis'])
@@ -204,13 +230,14 @@ def select_assistant_records(question, rows, limit=12):
             continue
 
         approved=_approved_values(item)
-        hay=' '.join([
-          item.title or '', item.original_content or '', item.province or '', item.regency_city or '',
-          item.platform or '', item.author or '', item.source_name or '', item.review_status or '',
-          item.verification_status or '', json.dumps(approved,ensure_ascii=False)
-        ]).lower()
-        matched=sum(2 for t in tokens if t in hay)
-        if tokens and matched==0:
+        # Whole topical terms only: workflow status is NOT source relevance.
+        matched=formal_source_term_score(
+            tokens,item.title or '',item.original_content or '',
+            ' '.join(x for x in (item.province,item.regency_city,item.platform) if x),
+            ' '.join(x for x in (item.author,item.source_name) if x),approved)
+        # Explicit identity outranks topic terms in the surrounding request.
+        # Authorization, status filters and date windows still apply.
+        if tokens and matched==0 and not explicit:
             continue
 
         score=matched
@@ -228,7 +255,10 @@ def select_assistant_records(question, rows, limit=12):
         scored.append((score,recency,item))
 
     scored.sort(key=lambda x:(x[0],x[1],getattr(x[2],'id',0)),reverse=True)
-    return [x[2] for x in scored[:limit]]
+    selected=[x[2] for x in scored[:limit]]
+    if explicit and not exact_formal_selection_complete(question,selected,limit):
+        return []
+    return selected
 
 def assistant_evidence_record(item):
     approved=human_approved_triage(item) or {}
@@ -236,6 +266,8 @@ def assistant_evidence_record(item):
     source,_=clean_article_text(item.original_content or '')
     return {
       'record_id':item.intelligence_id,
+      'record_type':'FORMAL_INTELLIGENCE',
+      'origin_source_id':item.source_id if isinstance(item.source_id,str) and item.source_id.lower().startswith('social:') else '',
       'title':item.title or '',
       'publication_date':item.publication_date or '',
       'publication_datetime':item.publication_datetime or '',
@@ -278,6 +310,9 @@ def assistant_record_view(item):
       'verification_status':item.verification_status,
       'approved_count':approved.get('approved_count') or 0,
       'source_name':item.observed_publisher_handle or item.source_name or item.author or '',
+      'source_url':item.source_url or '',
+      'platform':item.platform or '',
+      'source_post_id':item.source_id or '',
       'validation_governance_state':governance['state'],
       'validation_governance_blockers':governance['blockers'],
       'validation_governance_note':governance['note']
@@ -305,6 +340,7 @@ def generate_openai_assistant_answer(question, previous_question, records):
       'current_question':str(question or '')[:500],
       'previous_question':str(previous_question or '')[:500],
       'query_semantics':semantics,
+      'evidence_selection':{'selected_record_count':len(records),'coverage':'bounded_evidence_selection_not_full_database','database_wide_aggregates_available':False},
       'available_records':records
     }
     request={
@@ -318,7 +354,9 @@ def generate_openai_assistant_answer(question, previous_question, records):
       'max_output_tokens':2200
     }
     try:
-        with httpx.Client(timeout=60.0) as client:
+        # Keep provider latency within the web gateway budget; the caller returns a
+        # source-grounded deterministic answer on provider timeout.
+        with httpx.Client(timeout=httpx.Timeout(18.0, connect=5.0)) as client:
             response=client.post(base_url+'/responses',headers={'Authorization':'Bearer '+api_key,'Content-Type':'application/json'},json=request)
     except httpx.TimeoutException as exc:
         raise AssistantProviderError('provider_timeout','OpenAI request timed out') from exc
@@ -348,6 +386,7 @@ def format_assistant_answer(result):
       'RINGKASAN INTELIJEN\n'+str(result.get('answer_summary') or 'Tidak ada jawaban yang dapat didukung oleh data yang tersedia.').strip()+
       '\n\nOBSERVASI KUNCI\n'+lines(result.get('key_observations'))+
       '\n\nSTATUS BUKTI\n'+lines(result.get('evidence_status'))+
+      '\n\nREKOMENDASI TINDAK LANJUT (USULAN, BUKAN PENUGASAN)\n'+lines(result.get('recommended_actions'))+
       '\n\nDASAR WAKTU\n'+str(result.get('date_basis') or 'Tidak ada filter waktu khusus.').strip()+
       '\n\nKETERBATASAN\n'+lines(result.get('limitations'))
     )
@@ -357,10 +396,10 @@ def deterministic_assistant_answer(question, records, reason=''):
     if not records:
         return {
           'answer':(
-            'RINGKASAN INTELIJEN\nTidak ada catatan intelijen yang dapat diakses dan cocok dengan pertanyaan.\n\n'
+            'RINGKASAN INTELIJEN\nTidak ada catatan intelijen terpilih yang cocok dalam cakupan tersedia; ini tidak membuktikan database kosong.\n\n'
             'OBSERVASI KUNCI\n- Tidak ada observasi yang didukung oleh catatan yang tersedia.\n\n'
-            'STATUS BUKTI\n- Tidak ada bukti record yang cocok untuk ditampilkan.\n\n'
-            'DASAR WAKTU\n'+semantics['date_basis_note']+'\n\n'
+            'STATUS BUKTI\n- Tidak ada bukti record terpilih yang cocok untuk ditampilkan.\n\n'
+            'REKOMENDASI TINDAK LANJUT (USULAN, BUKAN PENUGASAN)\n- Periksa kembali cakupan, waktu, dan identitas sumber jika diperlukan.\n\nDASAR WAKTU\n'+semantics['date_basis_note']+'\n\n'
             'KETERBATASAN\n- Asisten tidak menyimpulkan fakta di luar catatan BAWASLU yang dapat diakses.'
           ),
           'cited_record_ids':[]
@@ -369,11 +408,60 @@ def deterministic_assistant_answer(question, records, reason=''):
     validated=sum(1 for r in records if r.get('review_status')=='Validated as Relevant Intelligence')
     unverified=sum(1 for r in records if r.get('verification_status')=='UNVERIFIED')
     result={
-      'answer_summary':f'Ditemukan {len(records)} catatan intelijen yang dapat diakses dan relevan dengan pertanyaan. {validated} telah divalidasi sebagai intelijen relevan; {unverified} masih didukung oleh sumber berstatus UNVERIFIED.',
+      'answer_summary':f'Dari {len(records)} rekaman bukti terpilih (bukan total seluruh dataset) yang relevan dengan pertanyaan, {validated} telah divalidasi sebagai intelijen relevan; {unverified} masih didukung oleh sumber berstatus UNVERIFIED.',
       'key_observations':[f"[{r['record_id']}] {r['title']}" for r in records[:5]],
-      'evidence_status':[f'{validated} catatan berstatus Validated as Relevant Intelligence.',f'{unverified} catatan memiliki sumber berstatus UNVERIFIED.'],
+      'evidence_status':[f'{validated} catatan berstatus Validated as Relevant Intelligence (penilaian relevansi manusia, bukan verifikasi kebenaran sumber).',f'{unverified} catatan memiliki sumber berstatus UNVERIFIED; klaim sumber belum terverifikasi.'],
       'date_basis':semantics['date_basis_note'],
-      'limitations':['Sintesis generatif tidak tersedia; jawaban ini adalah ringkasan deterministik dari catatan yang terpilih.'+(f' Status provider: {reason}.' if reason else '')],
+      'recommended_actions':['Petugas penelaah: periksa sumber asli dan konteks rekaman yang dikutip, lalu buat catatan verifikasi terdokumentasi sebelum menentukan eskalasi.'],
+      'limitations':['Jumlah bukti terpilih tidak mewakili seluruh dataset atau distribusi sentimen populasi.','Sintesis generatif tidak tersedia; jawaban ini adalah ringkasan deterministik dari catatan yang terpilih.'+(f' Status provider: {reason}.' if reason else '')],
       'cited_record_ids':ids
     }
     return {'answer':format_assistant_answer(result),'cited_record_ids':ids}
+
+def is_general_knowledge_question(question):
+    """Conservative route: never send election or BAWASLU questions to ungrounded mode."""
+    q=str(question or '').casefold()
+    institutional=('bawaslu','kpu','pemilu','pilkada','pilpres','pemilihan','election','electoral',
+      'vote','voting','ballot','candidate','politic','politik','campaign','kampanye',
+      'intelligence','inbox','watchlist','source','evidence','sumber','bukti',
+      'pengawasan','violation','pelanggaran','public concern','social listening')
+    return not any(term in q for term in institutional)
+
+def generate_general_openai_answer(question, previous_question='', response_depth='DEEP'):
+    """General questions use OpenAI without exporting private system records."""
+    from .assistant_language import language_directive
+    language=language_directive(question)
+    from .assistant_officer_action_contract import officer_response_mode, officer_mode_prompt
+    response_mode=officer_response_mode(response_depth)
+    key=os.getenv('OPENAI_API_KEY','').strip()
+    if not key:raise AssistantProviderError('not_configured','OpenAI is not configured')
+    model=openai_triage_model()
+    base=os.getenv('OPENAI_BASE_URL',OPENAI_DEFAULT_BASE_URL).strip().rstrip('/')
+    request={'model':model,'input':[
+      {'role':'system','content':(
+        'You are a politically neutral BAWASLU internal election-supervision adviser. For election-related topics, explain tentative violation domain, geographical impact only when supported, a reasoned recommendation, and specific officer next steps: reviewer role, evidence, output, and conditional escalation. Never invent guilt, legal provisions, official decisions or current facts. Use professional general '
+        'knowledge and sound reasoning. You have not searched the web or accessed BAWASLU '
+        'records. Do not claim access to current live information or private records. '
+        'Provide useful context and scenario-based recommendations where data is unavailable, clearly distinguish hypotheses from measurements and avoid repetitive no-data statements. Use bold key points and bullets where helpful. Never invent audience percentages as facts. Do not create targeted political persuasion. '
+        'Do not invent citations. Reply in the language of the question with useful depth and clear formatting. '
+        'Without event evidence, recommend conditional processes, not factual or legally confirmed cases. '
+        + officer_mode_prompt(response_depth) + ' ' + language['rule'])},
+      {'role':'user','content':str(question or '')[:500]}
+    ],'max_output_tokens':800 if response_mode=='QUICK_BRIEF' else
+                          2300 if response_mode=='LEGAL_DEEP_DIVE' else 1600}
+    try:
+        with httpx.Client(timeout=httpx.Timeout(90.0, connect=8.0, read=90.0, write=15.0, pool=8.0)) as client:
+            response=client.post(base+'/responses',headers={
+              'Authorization':'Bearer '+key,'Content-Type':'application/json'},json=request)
+    except httpx.TimeoutException as exc:
+        raise AssistantProviderError('provider_timeout') from exc
+    except httpx.HTTPError as exc:
+        raise AssistantProviderError('provider_network') from exc
+    if response.status_code>=400:
+        raise AssistantProviderError('provider_http_'+str(response.status_code))
+    payload=response.json()
+    answer=_response_output_text(payload).strip()
+    if not answer:raise AssistantProviderError('provider_empty_output')
+    return answer,{'mode':'OPENAI_GENERAL_KNOWLEDGE','model':payload.get('model') or model,
+                   'response_id':payload.get('id') or '',
+                   'officer_response_mode':response_mode}

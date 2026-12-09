@@ -14,13 +14,16 @@ def utc_now_naive():
 
 SOCIALCRAWL_BASE_URL=os.getenv('SOCIALCRAWL_BASE_URL','https://www.socialcrawl.dev').rstrip('/')
 SOCIALCRAWL_API_KEY=os.getenv('SOCIALCRAWL_API_KEY','')
-SOCIAL_PLATFORMS=['tiktok','instagram','youtube','twitter-ai-search','threads','reddit','linkedin']
+SOCIAL_PLATFORMS=['tiktok','instagram','youtube','facebook','twitter-ai-search','threads','reddit','linkedin']
 AVAILABLE_PLATFORMS=SOCIAL_PLATFORMS+['online_news']
-DEFAULT_PLATFORMS=list(SOCIAL_PLATFORMS)
-SUPPORTED_EVERYWHERE_SOURCES=set(SOCIAL_PLATFORMS + ['hackernews','polymarket','github','pinterest','perplexity','tavily','rumble','tiktok-hashtag','instagram-hashtag','youtube-hashtag'])
+# Seven always-on campaign discovery sources; direct Social Listening searches
+# use the same default, while still permitting explicit legacy search filters.
+DEFAULT_CAMPAIGN_PLATFORMS=['tiktok','instagram','youtube','facebook','twitter-ai-search','threads','online_news']
+DEFAULT_PLATFORMS=list(DEFAULT_CAMPAIGN_PLATFORMS)
+SUPPORTED_EVERYWHERE_SOURCES=set([x for x in SOCIAL_PLATFORMS if x!='facebook'] + ['hackernews','polymarket','github','pinterest','perplexity','tavily','rumble','tiktok-hashtag','instagram-hashtag','youtube-hashtag'])
 SEARCH_EVERYWHERE_ESTIMATED_CREDITS=20
 GOOGLE_NEWS_ESTIMATED_CREDITS=1
-NATIVE_PLATFORM_CREDIT_CAP={'tiktok':1,'instagram':1,'youtube':1,'reddit':1,'threads':1,'linkedin':5,'twitter-ai-search':1}
+NATIVE_PLATFORM_CREDIT_CAP={'tiktok':1,'instagram':1,'youtube':1,'facebook':1,'reddit':1,'threads':1,'linkedin':5,'twitter-ai-search':1}
 
 ALLOWED_FILTERS={
  'query','exact_phrase','include_terms','exclude_terms','hashtags','accounts','watchlist_ids','issue_category','topics','locations',
@@ -41,7 +44,9 @@ def _normalize_filters(filters):
         if not f['platforms']: raise ValueError('Select at least one platform or Online News')
     else:
         f['platforms']=DEFAULT_PLATFORMS
-    invalid=[x for x in f['platforms'] if x not in AVAILABLE_PLATFORMS]
+    invalid=[x for x in f['platforms'] if x not in AVAILABLE_PLATFORMS+['search_everywhere']]
+    if 'search_everywhere' in f['platforms'] and f['platforms']!=['search_everywhere']:
+        raise ValueError('Search Everywhere cannot be combined with individual platform selections')
     if invalid: raise ValueError('Unsupported Social Listening platform: '+', '.join(invalid))
     if 'limit' not in f: f['limit']=50
     f['limit']=max(1,min(int(f['limit']),200))
@@ -84,15 +89,17 @@ def _result_in_scope(db:Session,p,row):
         return False
     assigned_p=assigned.get('province_code') or province_code_for(assigned.get('province'))
     original_p=original.get('province_code') or province_code_for(query.get('province'))
-    if assigned_p and original_p!=assigned_p:
-        return False
+    if assigned_p and original_p:
+        if original_p!=assigned_p:return False
+    elif not (str(assigned.get('province') or '').strip() and str(assigned.get('province') or '').strip().casefold()==str(original.get('province') or '').strip().casefold()):return False
     if p.get('geographic_scope')=='Regency/City':
         if not query.get('regency_city'):
             return False
         assigned_r=assigned.get('regency_city_code') or regency_code_for(assigned.get('regency_city'),assigned_p)
         original_r=original.get('regency_city_code') or regency_code_for(query.get('regency_city'),original_p)
-        if assigned_r and original_r!=assigned_r:
-            return False
+        if assigned_r and original_r:
+            if assigned_r!=original_r:return False
+        elif not (str(assigned.get('regency_city') or '').strip() and str(assigned.get('regency_city') or '').strip().casefold()==str(original.get('regency_city') or '').strip().casefold()):return False
     return True
 
 def _scope_filters(p,filters):
@@ -132,6 +139,11 @@ def _scope_filters(p,filters):
 def estimate_search_cost(filters):
     f=_normalize_filters(filters)
     selected=f.get('platforms') or DEFAULT_PLATFORMS
+    if selected==['search_everywhere']:
+        return {'estimated_credits':SEARCH_EVERYWHERE_ESTIMATED_CREDITS,
+                'components':[{'endpoint':'/v1/search/everywhere','credits':SEARCH_EVERYWHERE_ESTIMATED_CREDITS,
+                'label':'Search Everywhere: one cross-platform query'}],
+                'result_limit':f.get('limit',50),'result_limit_affects_cost':False,'filters':f}
     social_sources=[x for x in selected if x!='online_news']
     wants_news='online_news' in selected
     components=[]
@@ -154,7 +166,7 @@ def search_preflight(db:Session,p,filters):
     estimate=estimate_search_cost(scoped)
     fingerprint=_filter_fingerprint(estimate['filters'])
     cutoff=utc_now_naive()-timedelta(minutes=10)
-    recent_q=db.query(SocialListeningRun).filter(SocialListeningRun.status=='COMPLETED',SocialListeningRun.executed_at>=cutoff)
+    recent_q=db.query(SocialListeningRun).filter(SocialListeningRun.provider=='SOCIALCRAWL',SocialListeningRun.status=='COMPLETED',SocialListeningRun.executed_at>=cutoff)
     if p.get('role')!='National Administrator':
         recent_q=recent_q.filter(SocialListeningRun.executed_by==p['id'])
     recent=recent_q.order_by(SocialListeningRun.executed_at.desc()).limit(50).all()
@@ -212,7 +224,7 @@ def _query_text(f):
 def _provider_params(filters):
     f=_normalize_filters(filters)
     params={'query':_query_text(f)}
-    social_sources=[x for x in f.get('platforms',[]) if x!='online_news']
+    social_sources=[x for x in f.get('platforms',[]) if x not in ('online_news','search_everywhere')]
     if social_sources:
         params['sources']=','.join(_provider_source_name(x) for x in social_sources)
     if f.get('exclude_sources'):
@@ -235,7 +247,7 @@ def _multi_provider_params(filters):
     f=_normalize_filters(filters)
     selected=[x for x in f['platforms'] if x!='online_news']
     if not selected: raise ValueError('Select at least one social platform')
-    params={'query':_query_text(f),'platforms':','.join('x' if x=='twitter-ai-search' else x for x in selected)}
+    params={'query':_query_text(f),'platforms':','.join('twitter' if x in ('twitter-ai-search','x') else x for x in selected)}
     if f.get('date_from'): params['since']=f['date_from']
     if f.get('minimum_relevance') not in (None,''):
         params['relevance']='filter'
@@ -303,6 +315,8 @@ def _value(item,*paths,default=''):
 def _matches_local_filters(r, filters):
     f=_normalize_filters(filters)
     txt=(r.get('text_content') or '').lower()
+    from .collection_date_scope import publication_in_window
+    if not publication_in_window(r.get('published_at'),f.get('date_from',''),f.get('date_to','')):return False
     if f.get('language') and (r.get('language') or '').lower()!=str(f['language']).lower(): return False
     if f.get('accounts'):
         h=(r.get('observed_handle') or '').lower(); a=(r.get('author_name') or '').lower()
@@ -439,9 +453,29 @@ def _map_result(db,item,default_platform=''):
       'estimated_reach':_value(item,'computed.estimated_reach','post.computed.estimated_reach','source_items.0.engagement.estimated_reach','estimated_reach',default=None),
     }
     fp=hashlib.sha256((platform+'|'+rid+'|'+url+'|'+text[:2000]).encode()).hexdigest()
-    return {'provider_result_id':rid,'platform':platform,'content_type':str(_value(item,'post.content.type','content_type','type',default='')),
-      'canonical_url':url,'author_name':author,'observed_handle':observed or handle,'published_at':str(published or ''),
-      'text_content':text,'language':language,'relevance_score':str(relevance) if relevance not in (None,'') else '','engagement':engagement,'geography':{},'source_identity':identity,
+    from .author_recovery import clean_name, source_candidate
+    kind=str(_value(item,'post.content.type','content_type','type','record_type',default=''))
+    explicit, handle_from_source, provenance=source_candidate(
+        platform,kind,item,identity,observed or handle,url)
+    # Parent post/page names are never assigned to a comment. Existing provider
+    # names from ambiguous metadata must pass through source-role extraction.
+    if explicit:
+        author=explicit
+    elif 'comment' in kind.lower() or 'reply' in kind.lower() or not clean_name(author):
+        author=''
+    if explicit:
+        identity={**identity,'author_attribution':{'method':provenance,
+            'status':'SOURCE_OBSERVED_NOT_IDENTITY_VERIFIED',
+            'subject':'comment' if 'comment' in kind.lower() else 'post',
+            'paid_provider_called':False}}
+    # source_identity may fall back to the hostname for a publisher/domain
+    # label. A domain is not a post-author handle; use source-role evidence.
+    # In particular an Instagram /p/ permalink does not expose its author.
+    return {'provider_result_id':rid,'platform':platform,'content_type':kind,
+      'canonical_url':url,'author_name':author,'observed_handle':handle_from_source or '',
+      'published_at':str(published or ''),'text_content':text,'language':language,
+      'relevance_score':str(relevance) if relevance not in (None,'') else '',
+      'engagement':engagement,'geography':{},'source_identity':identity,
       'watchlist_matches':[],'content_fingerprint':fp,'raw':item}
 
 def filter_options(db:Session,p):
@@ -513,27 +547,70 @@ def ensure_result_id_sequence_ready(db):
             raise ValueError('Social Listening database ID sequence repair verification failed')
     db.commit()
 
-def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confirmed_cost=False):
+def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confirmed_cost=False,legacy_batch_id=None,watchlist_context=None):
     if not has(p,'view_intelligence'): raise PermissionError('Not permitted')
     f=_scope_filters(p,filters)
+    everywhere=f.get('platforms')==['search_everywhere']
+    if everywhere and (not str(f.get('query') or '').strip() or len(str(f['query']))>512):
+        raise ValueError('Search Everywhere query must be 1–512 characters')
     estimate=estimate_search_cost(f)
     if provider_client is None and estimate['estimated_credits']>0 and confirmed_cost:
         ensure_result_id_sequence_ready(db)
     if provider_client is None and estimate['estimated_credits']>0 and not confirmed_cost:
         raise ValueError(f"COST_CONFIRMATION_REQUIRED: estimated maximum {estimate['estimated_credits']} SocialCrawl credits")
-    run=SocialListeningRun(rule_id=rule_id,query_json=_json(f),executed_by=p['id'],status='RUNNING'); db.add(run); db.commit(); db.refresh(run)
+    from . import prism_collection_budget as collection_budget
+    requested=collection_budget.legacy_requested(f)
+    collection_budget.lock(db)
+    collection_budget.assert_capacity(db,requested)
+    receipt={'reserved_posts':requested,'observed_rows':0,'ledger_mapped':0,'submission_uncertain':False}
+    stored_filters={**f,'province':f.get('province',''),'regency_city':f.get('regency_city',''),'legacy_collection':receipt}
+    if watchlist_context is not None:
+        stored_filters['independent_watchlist']={**watchlist_context,'source_ids':[]}
+    if legacy_batch_id is not None:
+        from .legacy_collection_guard import checkpoint
+        parent,parent_meta=checkpoint(db,legacy_batch_id,persist=False)
+        stored_filters['legacy_batch_id']=parent.id
+    run=SocialListeningRun(rule_id=rule_id,query_json=_json(stored_filters),executed_by=p['id'],status='RUNNING'); db.add(run);db.flush()
+    if legacy_batch_id is not None:
+        from .models import CampaignRun
+        db.add(CampaignRun(campaign_id=int(parent_meta['campaign_id']),social_listening_run_id=run.id,triggered_by='MANUAL'))
+    db.commit(); db.refresh(run)
     selected=f.get('platforms') or DEFAULT_PLATFORMS
     wants_news='online_news' in selected
-    social_sources=[x for x in selected if x!='online_news']
+    social_sources=[x for x in selected if x!='online_news' and x!='search_everywhere']
     endpoint='/v1/search/multi + /v1/google_news/search' if social_sources and wants_news else '/v1/google_news/search' if wants_news else '/v1/search/multi'
+    if everywhere: endpoint='/v1/search/everywhere'
+    ledger_id=None
+    def before_submission():
+        if legacy_batch_id is not None:checkpoint(db,legacy_batch_id,persist=False,submitting=True)
+        receipt['submission_uncertain']=True
+        run.query_json=_json(stored_filters);db.commit()
+    def record_receipt(env):
+        # Persist known provider consumption before mapping or a second endpoint.
+        nonlocal ledger_id
+        receipt['observed_rows']+=len(_extract_items(env))
+        receipt['submission_uncertain']=False
+        run.query_json=_json(stored_filters)
+        run.credits_used=int(run.credits_used or 0)+int(env.get('credits_used') or 0)
+        request=str(env.get('request_id') or '')
+        run.provider_request_id=','.join(x for x in [run.provider_request_id,request] if x)[:255]
+        if env.get('credits_remaining') is not None:run.credits_remaining=int(env['credits_remaining'])
+        ledger=db.get(SocialListeningProviderUsage,ledger_id) if ledger_id is not None else None
+        if ledger is None:
+            ledger=SocialListeningProviderUsage(provider='SOCIALCRAWL',endpoint=endpoint,user_id=p['id'],result_count=0)
+            db.add(ledger)
+        ledger.provider_request_id=run.provider_request_id;ledger.credits_used=run.credits_used
+        ledger.credits_remaining=run.credits_remaining
+        db.flush();ledger_id=ledger.id;db.commit()
     try:
         if provider_client:
-            envelope=provider_client(f)
+            before_submission();envelope=provider_client(f);record_receipt(envelope)
         else:
             if not SOCIALCRAWL_API_KEY: raise ValueError('SOCIALCRAWL_API_KEY is not configured in Render')
             headers={'x-api-key':SOCIALCRAWL_API_KEY,'Accept':'application/json'}
             envelopes=[]
             def call_provider(path,params):
+                before_submission()
                 with httpx.Client(timeout=75) as client:
                     res=client.get(SOCIALCRAWL_BASE_URL+path,params=params,headers=headers)
                     try: env=res.json()
@@ -546,7 +623,10 @@ def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confir
                         detail=env.get('error') or env.get('message') or 'SocialCrawl returned success=false'
                         if isinstance(detail,dict): detail=detail.get('message') or detail.get('type') or json.dumps(detail)
                         raise ValueError(f'SocialCrawl request failed: {detail}')
+                    record_receipt(env)
                     return env
+            if everywhere:
+                envelopes.append(call_provider('/v1/search/everywhere',_provider_params(f)))
             if social_sources:
                 sf=dict(f); sf['platforms']=social_sources
                 envelopes.append(call_provider('/v1/search/multi',_multi_provider_params(sf)))
@@ -572,6 +652,9 @@ def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confir
               'data':{'items':[item for x in envelopes for item in _extract_items(x)]}
             }
         items=_extract_items(envelope)
+        if legacy_batch_id is not None:checkpoint(db,legacy_batch_id,persist=False)
+        collection_budget.lock(db)
+        collection_budget.assert_storage(db,len(items),exclude_run_id=run.id)
         mapped=[]
         sample=items[0] if items else {}
         sample_keys=sorted(list(sample.keys()))[:20] if isinstance(sample,dict) else []
@@ -582,8 +665,21 @@ def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confir
                     nested_keys[str(key)]=sorted(list(value.keys()))[:20]
         diagnostics={'provider_items':len(items),'mapped_items':0,'filtered_items':0,'duplicate_items':0,'empty_items':0,'sample_item_keys':sample_keys,'sample_nested_keys':nested_keys}
         default_platform='online_news' if wants_news and not social_sources else ''
+        seen_result_ids=set()
+        from sqlalchemy import or_
+        from .collection_identity_v13 import source_keys,index_rows,pick,ambiguous,explicit_scope,scoped_rows,matches_for
+        current_scope=explicit_scope(stored_filters)
+        scope_cache={}
+        new_rows=0
+        reused_rows=0
         for raw in items:
-            if len(mapped) >= f['limit']: break
+            if everywhere and isinstance(raw,dict):
+                origins=raw.get('source_items')
+                origin=origins[0] if isinstance(origins,list) and origins and isinstance(origins[0],dict) else {}
+                if origin:
+                    raw={**raw,'platform':origin.get('platform') or origin.get('source') or raw.get('platform') or 'unknown',
+                         'url':origin.get('url') or origin.get('canonical_url') or raw.get('url'),
+                         'published_at':origin.get('date') or origin.get('published_at') or raw.get('published_at')}
             m=_map_result(db,raw,default_platform=default_platform)
             if not (m.get('text_content') or m.get('canonical_url') or m.get('author_name')):
                 diagnostics['empty_items']+=1
@@ -592,14 +688,53 @@ def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confir
             if not _matches_local_filters(m,f):
                 diagnostics['filtered_items']+=1
                 continue
-            existing=db.query(SocialListeningResult).filter(SocialListeningResult.content_fingerprint==m['content_fingerprint']).first()
+            keys=source_keys('SOCIALCRAWL',m['platform'],m['content_type'],m['provider_result_id'],m['canonical_url'])
+            exact_filters=[]
+            if m['provider_result_id']:exact_filters.append(SocialListeningResult.provider_result_id==m['provider_result_id'])
+            if m['canonical_url']:exact_filters.append(SocialListeningResult.canonical_url==m['canonical_url'])
+            matches=db.query(SocialListeningResult).filter(or_(*exact_filters)).all() if exact_filters else []
+            compatible=scoped_rows(db,matches,run.id,current_scope,scope_cache)
+            compatible_ids={x.id for x in compatible}
+            identity_index=index_rows(compatible)
+            outside_index=index_rows([x for x in matches if x.id not in compatible_ids])
+            if ambiguous(identity_index,keys,m):
+                diagnostics['identity_conflict_occurrences']=diagnostics.get('identity_conflict_occurrences',0)+1
+            # Fingerprints are useful diagnostics, not proof of source identity.
+            # Preserve a separate source record when no exact unambiguous key exists.
+            existing=pick(identity_index,keys,m)
+            if existing and not _result_in_scope(db,p,existing):existing=None
+            if not existing and matches_for(outside_index,keys):
+                diagnostics['scope_incompatible_reused_rows']=diagnostics.get('scope_incompatible_reused_rows',0)+1
             if existing:
                 diagnostics['duplicate_items']+=1
+                if existing.id in seen_result_ids:continue
+                seen_result_ids.add(existing.id)
+                reused_rows+=1
+                mapped.append(serialize_result(existing))
                 continue
-            row=SocialListeningResult(run_id=run.id,provider_result_id=m['provider_result_id'],platform=m['platform'],content_type=m['content_type'],canonical_url=m['canonical_url'],author_name=m['author_name'],observed_handle=m['observed_handle'],published_at=m['published_at'],text_content=m['text_content'],language=m['language'],relevance_score=m['relevance_score'],engagement_json=_json(m['engagement']),geography_json=_json(m['geography']),source_identity_json=_json(m['source_identity']),watchlist_matches_json='[]',review_state='DISCOVERED',raw_payload_json=_json(m['raw']),content_fingerprint=m['content_fingerprint']); db.add(row); db.flush(); mapped.append(serialize_result(row))
+            row=SocialListeningResult(run_id=run.id,provider_result_id=m['provider_result_id'],platform=m['platform'],content_type=m['content_type'],canonical_url=m['canonical_url'],author_name=m['author_name'],observed_handle=m['observed_handle'],published_at=m['published_at'],text_content=m['text_content'],language=m['language'],relevance_score=m['relevance_score'],engagement_json=_json(m['engagement']),geography_json=_json(m['geography']),source_identity_json=_json(m['source_identity']),watchlist_matches_json='[]',review_state='DISCOVERED',raw_payload_json=_json(m['raw']),content_fingerprint=m['content_fingerprint']); db.add(row); db.flush(); seen_result_ids.add(row.id); mapped.append(serialize_result(row)); new_rows+=1
+            if len(mapped)<=12 and os.getenv('MEDIA_THUMBNAIL_CACHE_ENABLED','true').lower()=='true':
+                from .campaigns import _existing_thumbnail
+                from .thumbnail_cache import cache_thumbnail
+                cache_thumbnail(db,row,_existing_thumbnail(row))
+        diagnostics['new_rows']=new_rows
+        diagnostics['reused_rows']=reused_rows
+        diagnostics['linked_candidates']=len(mapped)
+        diagnostics['provider_page_only']=True
         run.provider_request_id=str(envelope.get('request_id') or ''); run.credits_used=int(envelope.get('credits_used') or 0); run.credits_remaining=int(envelope.get('credits_remaining') or 0); run.cached=bool(envelope.get('cached')); run.result_count=len(mapped); run.status='COMPLETED'
-        db.add(SocialListeningProviderUsage(provider='SOCIALCRAWL',endpoint=endpoint,provider_request_id=run.provider_request_id,credits_used=run.credits_used,credits_remaining=run.credits_remaining,cached=run.cached,result_count=len(mapped),user_id=p['id'])); db.commit()
-        audit(db,p,'SocialListeningRun',run.id,'SOCIAL_LISTENING_SEARCH_EXECUTED',{'filters':{'new':f},'results':{'new':len(mapped)},'diagnostics':{'new':diagnostics}})
+        receipt['ledger_mapped']=len(mapped)
+        if watchlist_context is not None:
+            from .watchlist_independent_contract import collection_association,name_match
+            ids=[r['id'] for r in mapped if name_match(r.get('text_content'),[watchlist_context['alias']])]
+            stored_filters['independent_watchlist']={**watchlist_context,**collection_association(watchlist_context['watchlist_id'],ids)}
+        run.query_json=_json(stored_filters)
+        ledger=db.get(SocialListeningProviderUsage,ledger_id) if ledger_id is not None else None
+        if ledger is None:
+            ledger=SocialListeningProviderUsage(provider='SOCIALCRAWL',endpoint=endpoint,user_id=p['id']);db.add(ledger)
+        ledger.provider_request_id=run.provider_request_id;ledger.credits_used=run.credits_used
+        ledger.credits_remaining=run.credits_remaining;ledger.cached=run.cached;ledger.result_count=len(mapped)
+        db.commit()
+        audit(db,p,'SocialListeningRun',run.id,'SOCIAL_LISTENING_SEARCH_EXECUTED',{'filters':{'new':f},'results':{'new':new_rows,'reused':reused_rows},'diagnostics':{'new':diagnostics}})
         return {'run':serialize_run(run),'results':mapped,'provider':capabilities(),'diagnostics':diagnostics}
     except Exception as e:
         # A failed INSERT invalidates the SQLAlchemy transaction. Roll it back before
@@ -649,9 +784,33 @@ def _visible_rules(db:Session,p):
     return q.filter(SocialListeningRule.created_by==str(p.get('id') or '')).all()
 
 def serialize_run(x): return {'id':str(x.id),'rule_id':str(x.rule_id) if x.rule_id else None,'provider':x.provider,'query':json.loads(x.query_json or '{}'),'provider_request_id':x.provider_request_id,'credits_used':x.credits_used,'credits_remaining':x.credits_remaining,'cached':x.cached,'result_count':x.result_count,'status':x.status,'error_text':x.error_text,'executed_by':x.executed_by,'executed_at':x.executed_at.isoformat()}
-def serialize_result(x): return {'id':str(x.id),'run_id':str(x.run_id),'provider':x.provider,'provider_result_id':x.provider_result_id,'platform':x.platform,'content_type':x.content_type,'canonical_url':x.canonical_url,'author_name':x.author_name,'observed_handle':x.observed_handle,'published_at':x.published_at,'text_content':x.text_content,'language':x.language,'relevance_score':x.relevance_score,'engagement':json.loads(x.engagement_json or '{}'),'geography':json.loads(x.geography_json or '{}'),'source_identity':json.loads(x.source_identity_json or '{}'),'watchlist_matches':json.loads(x.watchlist_matches_json or '[]'),'review_state':x.review_state,'review_notes':x.review_notes,'promoted_intelligence_id':str(x.promoted_intelligence_id) if x.promoted_intelligence_id else None,'collected_at':x.collected_at.isoformat()}
+def serialize_result(x):
+    from .import_quality import social_quality
+    from .source_ids import canonical_source_id
+    quality=social_quality({
+        'id':x.id,'canonical_url':x.canonical_url,'platform':x.platform,
+        'published_at':x.published_at,'text_content':x.text_content,
+        'observed_handle':x.observed_handle,'author_name':x.author_name
+    })
+    record={'id':str(x.id),'canonical_source_id':'social:'+str(x.id),'run_id':str(x.run_id),'provider':x.provider,'provider_result_id':x.provider_result_id,'platform':x.platform,'content_type':x.content_type,'canonical_url':x.canonical_url,'author_name':x.author_name,'observed_handle':x.observed_handle,'published_at':x.published_at,'text_content':x.text_content,'language':x.language,'relevance_score':x.relevance_score,'engagement':json.loads(x.engagement_json or '{}'),'geography':json.loads(x.geography_json or '{}'),'source_identity':json.loads(x.source_identity_json or '{}'),'watchlist_matches':json.loads(x.watchlist_matches_json or '[]'),'review_state':x.review_state,'review_notes':x.review_notes,'promoted_intelligence_id':str(x.promoted_intelligence_id) if x.promoted_intelligence_id else None,'collected_at':x.collected_at.isoformat()}
+    record['canonical_source_id']=canonical_source_id('social',x.id)
+    record['provenance_quality']={
+        'missing_fields':list(quality.missing_fields),
+        'requires_manual_review':quality.requires_manual_review,
+        'provider_id_available':bool(str(x.provider_result_id or '').strip()),
+        'publication_time_verified':bool(str(x.published_at or '').strip())
+    }
+    return record
 
 def social_listening_action(db,p,action,data,id=None,provider_client=None):
+    # Fail closed before routing any collection, inspection or mutation action.
+    if not has(p,'view_intelligence'): raise PermissionError('Not permitted')
+    if action in {'campaignDiscoverPreview','campaignDiscoverStart','campaignDiscoverReuse','campaignDiscoverRecover','campaignDiscoverQuarantine','campaignDiscoverStatus','campaignDiscoverLastRunDiagnostics','campaignCandidateSuggestions'}:
+        from .prism_discover import action as prism_action
+        return prism_action(db,p,action,data,id)
+    if action in {'listCampaigns','createCampaign','updateCampaign','deleteCampaign','getCampaign','campaignSchedulePreview','campaignHistory','campaignCostPreview','campaignKeywordPreview','campaignSearchEvidenceAudit','campaignEvidence','campaignCapturedPosts','campaignPublicNoticeEvaluation','campaignEvidenceById','campaignDateTopPosts','campaignDashboard','campaignClassificationSummary','campaignRunReadiness','campaignManualPreflight','campaignManualRun','campaignLegacyCollectionStatus','campaignLegacyCollectionQuarantine','campaignSentimentClassify','campaignSentimentBatchPreview','campaignTopicRefresh','campaignThumbnailRecovery','campaignAuthorRecoveryPreview','campaignAuthorRecoveryApply','campaignMediaCapabilityPreview','campaignIntelligenceInbox','campaignClassificationBatchPreview','campaignSingleAssessmentPreview','campaignSingleAssessmentStart','campaignSingleReanalysisPreview','campaignSingleReanalysisStart','campaignAssessmentBacklogPreview','campaignAssessmentBacklogStart','campaignAssessmentAudit','campaignAssessmentCorrection','campaignOfficerClassificationCorrection','campaignFlagReview','campaignAssessmentJobReconcile','campaignAssessmentInterruptedPreview','campaignAssessmentInterruptedQuarantine','campaignAssessmentCompletionAudit','campaignAssessmentOperationsOverview','campaignCentralAssessmentReadiness','campaignCentralAssessmentStart','campaignAssessmentSupersededPreview','campaignAssessmentSupersededApply','campaignAIWorkerReadiness','campaignAssessmentPilotPreview','campaignAssessmentPilotStart','campaignAssessmentAllStart','campaignAssessmentAllStatus','campaignAssessmentAllResume','campaignFindingGroupsPreview','campaignFindingGroupsSave','campaignFindingGroupsList','campaignFindingGroupsReview','campaignFindingGroupsReadiness','campaignFindingGroupSources','campaignUsageDiagnostics','campaignQAHistorySummary','campaignAcceptanceSnapshot','campaignSummaryReadiness','campaignJurisdictionPreview','campaignJurisdictionReview'}:
+        from .campaigns import campaign_action
+        return campaign_action(db,p,action,data,id)
     if action=='capabilities': return capabilities()
     if action=='providerStatus': return provider_status()
     if action=='filterOptions': return filter_options(db,p)
@@ -705,6 +864,7 @@ def social_listening_action(db,p,action,data,id=None,provider_client=None):
     if not row: raise ValueError('Social listening result not found')
     if not _result_in_scope(db,p,row): raise PermissionError('Social listening result is outside your authorized geographic scope')
     if action=='review':
+        if not has(p,'human_validation'): raise PermissionError('Reviewer permission required')
         if row.promoted_intelligence_id or row.review_state=='PROMOTED':
             raise ValueError('Promoted Social Listening results are locked from further review changes')
         decision=str(data.get('decision') or '')
@@ -717,6 +877,7 @@ def social_listening_action(db,p,action,data,id=None,provider_client=None):
         if row.promoted_intelligence_id: return {'intelligence_id':str(row.promoted_intelligence_id),'already_promoted':True}
         if row.review_state not in ('RELEVANT','MONITOR'):
             raise ValueError('Human review is required before adding this result to Intelligence')
-        item=create_intelligence(db,p,{'title':(row.text_content[:160] or 'Social listening result'),'original_content':row.text_content,'source_type':'SOCIAL_LISTENING','ingestion_method':'SOCIALCRAWL','observed_publisher_handle':row.observed_handle,'provider_source_metadata':{'provider':'SOCIALCRAWL','run_id':row.run_id,'provider_result_id':row.provider_result_id},'source_identity':json.loads(row.source_identity_json or '{}'),'source_url':row.canonical_url,'source_name':row.author_name,'platform':row.platform,'author':row.author_name,'publication_datetime':row.published_at,'publication_time_precision':('SECOND' if row.published_at and len(row.published_at.strip())>=19 else 'DATE' if row.published_at and len(row.published_at.strip())>=10 else 'UNKNOWN'),'original_language':row.language,'original_language_code':('id' if row.language.strip().lower() in ('indonesian','bahasa indonesia','id') else 'en' if row.language.strip().lower() in ('english','en') else ''),'collection_datetime':_now(),'evidence_state':'UNVERIFIED','review_status':'Pending Review'})
+        from .source_ids import canonical_source_id
+        item=create_intelligence(db,p,{'source_id':canonical_source_id('social',row.id),'title':(row.text_content[:160] or 'Social listening result'),'original_content':row.text_content,'source_type':'SOCIAL_LISTENING','ingestion_method':'SOCIALCRAWL','observed_publisher_handle':row.observed_handle,'provider_source_metadata':{'provider':'SOCIALCRAWL','run_id':row.run_id,'provider_result_id':row.provider_result_id},'source_identity':json.loads(row.source_identity_json or '{}'),'source_url':row.canonical_url,'source_name':row.author_name,'platform':row.platform,'author':row.author_name,'publication_datetime':row.published_at,'publication_time_precision':('SECOND' if row.published_at and len(row.published_at.strip())>=19 else 'DATE' if row.published_at and len(row.published_at.strip())>=10 else 'UNKNOWN'),'original_language':row.language,'original_language_code':('id' if row.language.strip().lower() in ('indonesian','bahasa indonesia','id') else 'en' if row.language.strip().lower() in ('english','en') else ''),'collection_datetime':_now(),'evidence_state':'UNVERIFIED','review_status':'Pending Review'})
         row.promoted_intelligence_id=item.id; row.review_state='PROMOTED'; db.commit(); audit(db,p,'SocialListeningResult',row.id,'SOCIAL_LISTENING_RESULT_PROMOTED',{'intelligence_id':{'new':item.intelligence_id}}); return {'intelligence_id':str(item.id),'intelligence_code':item.intelligence_id}
     raise ValueError('Unknown social listening action')

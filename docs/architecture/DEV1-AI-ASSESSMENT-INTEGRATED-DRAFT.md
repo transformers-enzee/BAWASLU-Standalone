@@ -1,0 +1,11 @@
+# Dev1-206.7 — consolidated offline assessment integration
+
+Previous combined workflow 47747258936 verified successful. One versioned push, existing combined automated QA/GHCR unchanged.
+
+* Lossless compact Phase 1 encoding uses fixed ordering for all 111 answers, interned bilingual reason pairs and source excerpts. Explicit answers remain mandatory; invalid indices, missing entries, extra unused data and invented quotes fail validation. Canonical JSON byte comparison is not token billing. Original provider schema unchanged; no claim of measured production cost reduction.
+* Versioned review manifest combines 6 legal document metadata leads while preserving draft.3 and its digest. This is a separate immutable review manifest, not a new active registry snapshot or approved legal provisions. No approval or publishing mechanism enabled. Registry content still incomplete.
+* Integrated synthetic replay accepts two separately supplied fixture packets, validates each without the other's outputs, pins reference identity, round-trips compact responses, validates optional detailed Phase 2 and relevance revision, reports unresolved steps and compares contract-level differences. No provider dispatch, real-person monitoring, automated merged allegation, Human Review routing, or publication. It cannot prove independence of the supplied fixture answers. Hypothetical request ceiling of 2–4 includes 1 mandatory and at most 1 supplied follow-up per layer; not a live reservation or receipt mechanism. Actual calls always zero.
+* Regression fixtures exercise routine 2-call replay, 3-call revision, 4-call detailed review, budget rejection, lossless reconstruction and version manifest. Synthetic fixtures verify contracts only, not real-world accuracy.
+* Remaining gates: contextual/verification execution, approved legal provisions and Biro/policy mapping, candidate reference audit, role-authorized registry review UI, database approval and activation, provider-safe schema and live request receipts, real labelled benchmark. Do not activate draft material or claim milestone closure. No shared DB changes or paid requests. D1.4 and D1.7 partial integration; D1.5 offline comparison only; D1.6 unchanged.
+
+QA: existing combined workflow test discovery. No manual QA or Render deployment for this isolated release. Review workflow before next push.

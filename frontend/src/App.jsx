@@ -1,7 +1,7 @@
 import { Toaster } from "@/components/ui/toaster"
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
-import { BrowserRouter as Router, Route, Routes } from 'react-router-dom';
+import { BrowserRouter as Router, Route, Routes, useLocation } from 'react-router-dom';
 import PageNotFound from './lib/PageNotFound';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
@@ -15,19 +15,45 @@ import ResetPassword from '@/pages/ResetPassword';
 import Shell from '@/components/intel/Shell';
 import AccessGate from '@/components/intel/AccessGate';
 import Home from '@/pages/Home';
-import CommandCenter from '@/pages/CommandCenter';
 import SmartRadar from '@/pages/SmartRadar';
+import SmartRadarQA from '@/pages/SmartRadarQA';
+import AssessmentQAWorkbench from '@/pages/AssessmentQAWorkbench';
+import Dev1ReferenceReview from '@/pages/Dev1ReferenceReview';
+import Dev1PublicDocumentDemo from '@/pages/Dev1PublicDocumentDemo';
+import AssessmentQADiagnostics from '@/pages/AssessmentQADiagnostics';
 import Watchlist from '@/pages/Watchlist';
 import WatchlistProfile from '@/pages/WatchlistProfile';
+import WatchlistPosts from '@/pages/WatchlistPosts';
 import Inbox from '@/pages/Inbox';
 import IntelligenceAssistant from '@/pages/IntelligenceAssistant';
+import UnifiedAIAssistant from '@/pages/UnifiedAIAssistant';
+import AI4Assistant from '@/pages/AI4Assistant';
+import AI5Assistant from '@/pages/AI5Assistant';
+import OfficerDecisionAssistant from '@/pages/OfficerDecisionAssistant';
+import ManagementHome from '@/pages/ManagementHome';
+// Legacy /casework links are redirected into Intelligence Inbox.
+const LegacyCaseworkRedirect=()=>{
+ const location=useLocation();
+ const qs=new URLSearchParams(location.search);
+ qs.set('casework','1');
+ return <Navigate to={'/inbox?'+qs.toString()} replace/>;
+};
 import AddIntelligence from '@/pages/AddIntelligence';
 import IntelligenceDetail from '@/pages/IntelligenceDetail';
 import DataSources from '@/pages/DataSources';
 import SocialListening from '@/pages/SocialListening';
+import CampaignPanel from '@/components/intel/CampaignPanel';
+import { useParams } from 'react-router-dom';
+const CampaignDashboardPage=()=>{const {id}=useParams();if(/^\/demo(?:\/|$)/.test(window.location.pathname)&&!['DEMO-CAMPAIGN-01','DEMO-CAMPAIGN-04'].includes(id))return <Navigate to="/social-listening" replace/>;return <CampaignPanel campaignId={id}/>};
 import Validation from '@/pages/Validation';
 import Administration from '@/pages/Administration';
+import IntegrationReadiness from '@/pages/IntegrationReadiness';
+import GovernanceReview from '@/pages/GovernanceReview';
+import AcceptanceReview from '@/pages/AcceptanceReview';
 import { LanguageProvider } from '@/lib/LanguageContext';
+import UiLanguageLayer from '@/lib/UiLanguageLayer';
+import IntelligenceOverview from '@/pages/IntelligenceOverview.jsx';
+const demoLocation = /^\/demo(?:\/|$)/.test(window.location.pathname);
 
 const AuthenticatedApp = () => {
   const { isLoadingAuth, isLoadingPublicSettings, authError } = useAuth();
@@ -57,30 +83,54 @@ const AuthenticatedApp = () => {
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route element={<ProtectedRoute unauthenticatedElement={<Navigate to={`/login?returnTo=${encodeURIComponent(window.location.pathname + window.location.search + window.location.hash)}`} replace />} />}>
         <Route element={<Shell />}>
-          <Route path="/" element={<Home />} />
+          <Route element={<AccessGate permission="view_intelligence" />}><Route path="/" element={<IntelligenceOverview />} /></Route>
           <Route element={<AccessGate permission="view_intelligence" />}>
-            <Route path="/command-center" element={<CommandCenter />} />
+            <Route path="/command-center" element={<Home />} />
             <Route path="/smart-radar" element={<SmartRadar />} />
+            <Route path="/smart-radar/qa" element={<SmartRadarQA />} />
           </Route>
-          <Route path="/watchlist" element={<Watchlist />} />
-          <Route path="/watchlist/:id" element={<WatchlistProfile />} />
-          <Route path="/inbox" element={<Inbox />} />
           <Route element={<AccessGate permission="view_intelligence" />}>
-            <Route path="/assistant" element={<IntelligenceAssistant />} />
+            <Route path="/legacy-home" element={<Navigate to="/" replace />} />
+            <Route path="/watchlist" element={<Watchlist />} />
+            <Route path="/watchlist/:id" element={<WatchlistProfile />} />
+            <Route path="/watchlist/:id/posts" element={<WatchlistPosts />} />
+            <Route path="/inbox" element={<Inbox />} />
+            <Route path="/intelligence/:id" element={<IntelligenceDetail />} />
           </Route>
-          <Route path="/add" element={<AddIntelligence />} />
-          <Route path="/intelligence/:id" element={<IntelligenceDetail />} />
+          <Route element={<AccessGate permission="view_intelligence" />}>
+            <Route path="/assistant" element={<IntelligenceAssistant workspace="OPERATIONS" />} />
+            <Route path="/ai-assistant" element={<UnifiedAIAssistant workspace="OPERATIONAL" />} />
+            <Route path="/ai-4" element={<AI4Assistant workspace="OPERATIONAL" />} />
+            <Route path="/ai-5" element={<AI5Assistant workspace="OPERATIONAL" />} />
+            <Route path="/ai-assistant-v2-new" element={<OfficerDecisionAssistant workspace="OPERATIONS" />} />
+             <Route path="/management" element={<ManagementHome />} />
+             <Route path="/management/assistant" element={<IntelligenceAssistant workspace="MANAGEMENT" />} />
+             <Route path="/management/ai-assistant" element={<UnifiedAIAssistant workspace="MANAGEMENT" />} />
+             <Route path="/management/ai-4" element={<AI4Assistant workspace="MANAGEMENT" />} />
+             <Route path="/management/ai-5" element={<AI5Assistant workspace="MANAGEMENT" />} />
+             <Route path="/management/ai-assistant-v2-new" element={<OfficerDecisionAssistant workspace="MANAGEMENT" />} />
+            <Route path="/casework" element={demoLocation?<Navigate to="/social-listening" replace/>:<LegacyCaseworkRedirect/>} />
+          </Route>
+          <Route element={<AccessGate permission="add_intelligence" />}><Route path="/add" element={<AddIntelligence />} /></Route>
           <Route element={<AccessGate permission="administration" />}>
             <Route path="/sources" element={<DataSources />} />
           </Route>
           <Route element={<AccessGate permission="view_intelligence" />}>
             <Route path="/social-listening" element={<SocialListening />} />
+            <Route path="/social-listening/campaigns/:id" element={<CampaignDashboardPage />} />
           </Route>
           <Route element={<AccessGate permission="human_validation" />}>
             <Route path="/validation" element={<Validation />} />
           </Route>
           <Route element={<AccessGate permission="administration" />}>
             <Route path="/administration" element={<Administration />} />
+            <Route path="/administration/integration" element={<IntegrationReadiness />} />
+            <Route path="/administration/governance-review" element={<GovernanceReview />} />
+            <Route path="/administration/assessment-qa" element={<AssessmentQAWorkbench />} />
+            <Route path="/administration/reference-registry" element={<Dev1ReferenceReview />} />
+            <Route path="/administration/public-document-evaluation" element={<Dev1PublicDocumentDemo />} />
+            <Route path="/administration/assessment-qa/diagnostics" element={<AssessmentQADiagnostics />} />
+            <Route path="/administration/acceptance-review" element={<AcceptanceReview />} />
           </Route>
         </Route>
       </Route>
@@ -94,9 +144,10 @@ function App() {
 
   return (
     <LanguageProvider>
+      <UiLanguageLayer />
       <AuthProvider>
       <QueryClientProvider client={queryClientInstance}>
-        <Router>
+        <Router basename={/^\/demo(?:\/|$)/.test(window.location.pathname)?'/demo':undefined}>
           <ScrollToTop />
           <AuthenticatedApp />
         </Router>

@@ -1,0 +1,11 @@
+# Developer 1 — V1.3 incident context and correlation (dev1-189.7)
+
+The explicit shadow assessment now records independent source-supported locations by role, candidate activity proposals, explicit incident date and event anchor. Location matching uses the existing bundled Indonesian registry; bare ambiguous city/regency names remain unresolved and publisher/organization geography never assigns incident jurisdiction. A candidate channel is not proof of personal activity. Both assessors must agree on a candidate's participation for a canonical activity link; all results are advisory.
+
+The pure pairwise incident-link contract proposes duplicate-content or possible same-incident links for same authorized scope, not automatic merging. Same candidate, topic or geography alone is insufficient; distinct assessed sources require matching city/regency, explicit incident date, violation type and distinctive source-reported anchor. No durable incident IDs, clustering or database merges yet. A source digest identifies identical assessed excerpts, not independent corroboration. The caller must supply authorized scope and verify evidence lineage.
+
+Candidate-only evidence has a read-only loader requiring campaign creator permission, an existing campaign link, source scope and a registered account evidence match. It is not an activated queue/paid processing path. Existing legacy worker deliberately excludes candidate-only records until persistence and downstream publication gating are agreed. For ordinary evidence, the shadow pilot now decodes the real saved Boolean query and distinguishes evidence also linked to an account. No new provider calls are enabled by default. No shared schema or other developer module changes.
+
+Output location: attention_assessment_json.v13_shadow.assessment.incident_context; candidate_identity remains backward compatible. Developer 2 and 3 must use authorized read APIs after agreement. Do not derive jurisdiction or published findings from these proposals. Review any future schema and case merge policy with Technical Lead and downstream owners.
+
+QA: run the existing offline V1.3 test pattern. Docker runtime boot gate remains mandatory. Live test requires confirmed isolated database, explicit test evidence, verified candidate account and quotas; do not enable automatic worker or paid processing on shared data.

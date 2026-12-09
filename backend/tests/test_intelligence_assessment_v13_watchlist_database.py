@@ -80,6 +80,11 @@ class IndependentDatabaseTests(unittest.TestCase):
         self.source('Jawa Barat','Unrelated','other','https://instagram.com/p/5')
         result=self.action('independentWatchlistFeed')
         self.assertEqual((result['own_posts'],result['related_posts'],result['total']),(1,1,2))
+        directory=self.action('independentWatchlistCounts',{'candidate_ids':[str(self.w.id)]})
+        self.assertEqual(directory['counts'][str(self.w.id)],{'own_posts':1,'related_posts':1})
+        self.assertFalse(directory['paid_provider_called'])
+        with self.assertRaises(PermissionError):
+            self.action('independentWatchlistCounts',{'candidate_ids':[str(self.other.id)]})
         self.assertFalse(result['paid_provider_called'])
         self.assertFalse(result['publication_authorized'])
         self.assertEqual(self.action('independentWatchlistFeed',{'relation':'THIRD_PARTY_MENTION'})['posts'][0]['id'],str(related))

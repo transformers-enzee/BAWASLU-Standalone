@@ -165,8 +165,8 @@ AUTO_OPTOUT=re.compile(r"\b(?:only|solely|exclusively|without (?:the )?(?:web|in
 AUTO_SENSITIVE=re.compile(r"\b(?:confidential|restricted|private|internal|rahasia|terbatas|personal|personnel|payroll|password|case number|nama pelapor|identitas|investigation|investigasi)\b",re.I)
 AUTO_TOPICS=(
     (r"\b(?:election logistics|electoral logistics|ballot distribution|polling materials|logistik pemilihan|logistik pemilu|logistik pilihan raya|distribusi surat suara|pengedaran kertas undi)\b",
-     "Public election logistics oversight ballot materials distribution inventory and polling readiness best practices",
-     "Praktik umum pengawasan logistik pemilihan distribusi surat suara dan kesiapan pemungutan suara"),
+     "Public election logistics oversight Indonesian regional elections Bawaslu KPU official guidance ballot materials distribution inventory and polling readiness best practices",
+     "Praktik pengawasan logistik pemilihan kepala daerah Indonesia panduan resmi Bawaslu KPU distribusi surat suara jumlah mutu dan kesiapan pemungutan suara"),
     (r"\b(?:vot(?:ing|e) and (?:vote )?counting|vote counting|polling and counting|polling station(?:s)?|pemungutan (?:dan penghitungan|suara)|penghitungan suara|kerawanan (?:pemungutan|pemilu)|election supervisors?)\b",
      "General nonpartisan voting and vote counting safeguards and election observation practices",
      "Prinsip umum pengawasan imparsial serta pencegahan kerawanan pemungutan dan penghitungan suara"),

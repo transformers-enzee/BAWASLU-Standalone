@@ -2222,3 +2222,84 @@ def test_1977_logistics_routes_and_verified_presentation(question,language):
     assert seen==["dania_answer_presentation","dania_answer_presentation_review"]
     pdf_only=orchestrator.present_document_answer({"findings":[document],"sources":[doc]},question,model,("k","m","b"))
     assert {e["id"] for f in pdf_only["presentation_findings"] for e in f["evidence"]}=={"D1"}
+
+@pytest.mark.parametrize("question,language,public_available",[
+ ("Based on PERATURAN BAWASLU 2.pdf, what is the main purpose of supervising election logistics during regional elections?","English",True),
+ ("Berdasarkan PERATURAN BAWASLU 2.pdf, apa tujuan utama pengawasan logistik pemilihan?","Indonesian",True),
+ ("Berdasarkan PERATURAN BAWASLU 2.pdf, apakah tujuan utama pengawasan logistik pilihan raya?","Malay",True),
+ ("Based on PERATURAN BAWASLU 2.pdf, what is the main purpose of supervising election logistics during regional elections?","English",False),
+])
+def test_1977_document_first_search_and_answer_pipeline(monkeypatch,question,language,public_available):
+    # Synthetic evidence and provider responses exercise real orchestration,
+    # not the actual production document or a live external provider.
+    from app.dania.knowledge import chat
+    import app.access as access_module
+    from types import SimpleNamespace
+    vid="11111111-1111-4111-8111-111111111111"
+    doc_text="Pengawasan memastikan surat suara tersedia dan didistribusikan dengan tepat."
+    public_text="Ballot materials must be available and distributed correctly."
+    localized={"English":"Supervision ensures ballot materials are available and distributed correctly.",
+               "Indonesian":doc_text,
+               "Malay":"Pengawasan memastikan kertas undi tersedia dan diedarkan dengan tepat."}[language]
+    doc={"version_id":vid,"document_id":vid,"chunk_id":vid,"title":"Synthetic logistics policy",
+         "filename":"PERATURAN BAWASLU 2.pdf","issuer":"Synthetic issuer","document_number":"",
+         "version_label":"v1","effective_date":None,"expires_on":None,"locator_kind":"PDF_PAGE",
+         "page":1,"review_status":"APPROVED","authority_rank":1,"scope":"NATIONAL",
+         "file_format":"PDF","pages":1,"readable_pages":1,"text_content":doc_text}
+    grant={"status":"Active","permissions":{"view_intelligence":True},"geographic_scope":"Nationwide",
+           "province_code":"","regency_city_code":""}
+    events=[]
+    def retrieve(db,params,q,ids,historical,limit=24,verify_only=False):
+        assert ids==[vid]
+        events.append("authorization" if verify_only else "PDF")
+        return [] if verify_only else [doc]
+    query=chat.pdf_public_query(question,[doc])
+    assert query in chat.LOGISTICS_TOPICS
+    def public_search(q,*args):
+        assert q==query and "PDF" in events
+        assert "PERATURAN BAWASLU 2.pdf" not in q and doc_text not in q
+        events.append("WWW")
+        return {"status":"READ_SOURCES_AVAILABLE" if public_available else "UNAVAILABLE",
+                "sources":[{"title":"Synthetic public evidence","url":"https://example.invalid/logistics-guide",
+                           "read_status":"READ","excerpt":public_text}] if public_available else []}
+    def model(system,packet,schema,name,credentials):
+        if name=="dania_unified_answer":
+            assert packet["response_language"]==language
+            assert {s["group"] for s in packet["sources"]}=={"DOCUMENTS"}
+            return {"findings":[{"group":"DOCUMENTS","text":localized,"evidence":[{"id":"D1","quote":doc_text}]}],"limitations":[]}
+        if name=="dania_unified_review":return {"supported":True}
+        if name=="dania_mixed_section_answer":
+            assert packet["source_group"]=="WEB" and packet["question"]==query
+            return {"findings":[{"text":public_text,"passage_ids":[packet["passages"][0]["id"]]}]}
+        if name=="dania_mixed_section_review":
+            assert all(s["group"]=="WEB" for s in packet["sources"])
+            return {"reviews":[{"id":f["id"],"supported":True} for f in packet["candidates"]],"complete":True}
+        if name=="dania_combined_dania_unified_answer":
+            assert packet["response_language"]==language
+            return {"findings":[{"group":"COMPARISON","text":localized,"evidence":[{"id":"D1","quote":doc_text},{"id":"W1","quote":public_text}]}],"limitations":[]}
+        if name=="dania_combined_dania_unified_review":return {"supported":True}
+        if name=="dania_source_relationships":return {"comparisons":[]}
+        if name=="dania_answer_presentation":
+            assert packet["language"]==language
+            return {"paragraphs":[{"text":localized,"finding_ids":[f["id"] for f in packet["verified_findings"]],
+                    "source_ids":["D1","W1"],"paragraph":1,"heading":""}]}
+        if name=="dania_answer_presentation_review":return {"supported":True}
+        raise AssertionError(name)
+    monkeypatch.setattr(governance,"retrieve",retrieve)
+    monkeypatch.setattr(access_module,"profile",lambda db,user:grant)
+    monkeypatch.setattr(orchestrator,"processing_allowed",lambda:True)
+    monkeypatch.setattr(orchestrator,"_credentials",lambda **kw:("k","m","b"))
+    monkeypatch.setenv("BAWASLU_ASSISTANT_WEB_SEARCH","true")
+    monkeypatch.setattr(orchestrator,"_PUBLIC_CACHE",{})
+    monkeypatch.setattr(orchestrator.web,"focused_research",public_search)
+    db=SimpleNamespace(rollback=lambda:None,expire_all=lambda:None)
+    result=orchestrator.answer(db,SimpleNamespace(id=1),grant,
+        {"question":question,"source_mode":"DOCUMENTS_ONLY","version_ids":[vid],"explicit_document_request":True},
+        {},lambda db:None,call=model,automatic_query=query)
+    assert events.count("PDF")==1 and events.count("WWW")==1
+    assert events.index("PDF")<events.index("WWW")
+    assert result["response_language"]==language
+    assert not result["presentation_language_gap"]
+    evidence={e["id"] for f in result["presentation_findings"] for e in f["evidence"]}
+    assert evidence==({"D1","W1"} if public_available else {"D1"})
+    assert orchestrator.has_document_evidence(result["presentation_findings"][0])

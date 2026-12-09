@@ -104,19 +104,22 @@ function Markdown({value,trail,privateLinks}){
  const rows=trail?.sources||[];
  const byId=new Map(rows.map(s=>[s.id,s]));
  const urls=new Set(rows.map(s=>s.resolved_url||s.url).filter(Boolean));
+ const compactLabel=(s,label)=>{const title=String(label||'');const index=rows.filter(x=>String(x.type||'').startsWith('PUBLIC_')).findIndex(x=>x.id===s?.id);return index>=0&&(!title||/%[0-9a-f]{2}/i.test(title)||/^download(?:\.[a-z]+)?$/i.test(title)||title.length>100)?'[W'+(index+1)+']':title;};
  const safe=String(value||'').replace(/\[\[([A-Z0-9:_-]{3,80})\]\]/g,(_,key)=>{
   const s=byId.get(key);if(!s)return '';
   const dest=s.url?.startsWith('https://')?(s.resolved_url||s.url):'#dania-source-'+s.id;
-  const label=String((s.title||s.id)+(s.published_at?' ('+String(s.published_at).slice(0,10)+')':'')).replace(/[\[\]]/g,'').slice(0,118);
-  return '['+label+']('+dest+')';
+  const label=compactLabel(s,String((s.title||s.id)+(s.published_at?' ('+String(s.published_at).slice(0,10)+')':'')).replace(/[\[\]]/g,'').slice(0,118));
+  return '['+label.replace(/[\[\]]/g,m=>'\\'+m)+']('+dest+')';
  });
  return <div className="dania-rich-answer">
   <ReactMarkdown remarkPlugins={[daniaPipeTables]} components={{
    a:({href,children})=>{
     if(privateLinks?.has(href))return <a href={href} className="dania-citation dania-inline-citation" onClick={()=>{const target=document.getElementById(href.slice(1));if(target){target.open=true;if(target.parentElement?.tagName==='DETAILS')target.parentElement.open=true;}}}>{children}</a>;
     const ok=urls.has(href)||(href?.startsWith('#dania-source-')&&byId.has(href.slice('#dania-source-'.length)));
+    const source=rows.find(s=>(s.resolved_url||s.url)===href);
+    const label=typeof children==='string'?compactLabel(source,children):children;
     return ok?<a href={href} target={href.startsWith('#')?undefined:'_blank'}
-      rel={href.startsWith('#')?undefined:'noopener noreferrer'} className="dania-citation">{children}</a>:<span>{children}</span>;
+      rel={href.startsWith('#')?undefined:'noopener noreferrer'} className="dania-citation">{label}</a>:<span>{children}</span>;
    },
    h1:({children})=><h2>{children}</h2>,
    h2:({children})=><h3>{children}</h3>,
@@ -439,16 +442,18 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
   return String(f.text||'')+(links?' '+links:'');
  };
  const paragraphs=[];
+ const structured=f=>/^\s*(?:#{1,6}\s|[-*]\s|\d+[.)]\s|\|)/m.test(f?.text||'');
  findings.forEach((f,i)=>{
   const last=paragraphs[paragraphs.length-1];
-  if(f.paragraph!=null&&last?.id===f.paragraph&&!/^\s*(?:#{1,6}\s|[-*]\s|\d+\.\s|\|)/m.test(f.text||''))last.claims.push(f);
-  else paragraphs.push({id:f.paragraph??'legacy-'+i,claims:[f]});
+  // Never concatenate a separate list, heading or table with prose.
+  if(f.paragraph!=null&&last?.id===f.paragraph&&!f.heading&&!structured(f)&&!last.claims.some(structured))last.claims.push(f);
+  else paragraphs.push({id:f.paragraph??'legacy-'+i,heading:f.heading,claims:[f]});
  });
  return <article data-testid="dania-private-answer" className="dania-response space-y-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
   <strong className="flex items-center gap-2 text-sm text-[#173950]"><Sparkles size={17}/> DANIA AI</strong>
   {r.owner_private_draft&&<p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{labels.draft}</p>}
   {!hasDoc&&hasWeb&&selected.includes('DOCUMENTS')&&<p className="text-sm">{labels.missingDoc}</p>}
-  {paragraphs.map((p,i)=><div key={i} className="dania-evidence-finding"><Markdown value={p.claims.map(markdownClaim).join(" ")} privateLinks={privateLinks}/></div>)}
+  {paragraphs.map((p,i)=><div key={i} className="dania-evidence-finding">{p.heading&&<h3 className="dania-topic-heading">{p.heading}</h3>}<Markdown value={p.claims.map(markdownClaim).join(" ")} privateLinks={privateLinks}/></div>)}
   {conflicts.map((f,i)=><div key={i} className="dania-evidence-finding"><Markdown value={markdownClaim(f)} privateLinks={privateLinks}/><p className="text-sm">{labels.conflict}</p></div>)}
   {hasDoc&&!hasWeb&&selected.includes('WEB')&&<p className="text-sm">{labels.missingWeb}</p>}
   {!findings.length&&<p className="text-sm">{language==='English'&&r.status==='NO_EVIDENCE'&&!r.sources?.length?(r.limitations||[])[0]||labels.missing:labels.missing}</p>}

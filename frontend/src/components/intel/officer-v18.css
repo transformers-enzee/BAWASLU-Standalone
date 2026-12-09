@@ -705,3 +705,5 @@
 .v18-watch-account-choice>span{display:flex;align-items:center;gap:9px;font-size:12px}.v18-watch-account-choice>p{grid-column:1/-1;font-size:11px;color:#906022}
 .v18-watchlist-lower-section{border-top:1px solid #ebe8e6;padding-top:17px;margin-top:20px}
 @media(max-width:650px){.v18-watch-feed-search{max-width:none;flex-basis:100%}.v18-watch-account-choice{grid-template-columns:1fr}}
+
+.v18-watchlist-assessment-tools{border-top:1px solid #ece8e6;margin-top:18px;padding-top:12px}.v18-watchlist-assessment-tools summary{cursor:pointer;font-size:12px;font-weight:700;color:#626b74}.v18-watchlist-assessment-tools>button{margin-top:11px}.v18-watchlist-assessment-tools p{font-size:11px;color:#777c83;margin-top:6px}

@@ -419,6 +419,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                 if r.get("status")!="COVERED"]
     if incomplete:
         warnings.append("Research coverage remains incomplete: "+", ".join(incomplete[:6]))
+    generated=engine.repair_answer_language(generated,cfg,key,model,base)
     answer=engine.sanitize(generated,combined,cfg,public["status"])
     if answer_audit.get("status")=="GAPS_FOUND":
         gaps=answer_audit.get("missing_requests") or []

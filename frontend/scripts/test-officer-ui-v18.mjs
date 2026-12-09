@@ -180,3 +180,6 @@ assert.ok(countDirectory.includes('directoryMounted.current'),
  'Watchlist count responses survive directory effect cleanup');
 assert.ok(!countDirectory.includes("if(!active)return;\n    const patch={}"),
  'Do not discard completed candidate totals after a harmless rerender');
+const languageLayer=read('src/lib/UiLanguageLayer.jsx');
+assert.ok(languageLayer.includes("if(language!=='id')return;"),
+ 'The English React UI must not have an external DOM-translating MutationObserver');

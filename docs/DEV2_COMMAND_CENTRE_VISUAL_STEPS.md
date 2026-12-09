@@ -1,0 +1,2 @@
+# DEV2-189.123 — Visual workflow section refinement
+Approved restrained mockup: pale teal numbered section headers, descriptive subtitles, larger headings, greater inter-section spacing, soft visit-summary background, distinct briefing summary and attention panel, and clearer follow-up labels. Applies to both perspectives and all existing sections, retaining Intelligence Basis for diagnostics. No new sidebar, decorative imagery, data/AI/backend or action-status logic changes. Existing filters, cards, map, drawers and navigation preserved. CI and live visual QA pending.

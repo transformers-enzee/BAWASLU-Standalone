@@ -264,3 +264,8 @@ assert.ok(enrichedBrief.hasSourceSubjects);
 assert.ok(!priorityBriefing([topic],'en').hasSourceSubjects);
 assert.ok(executive.includes('text-base leading-[1.85]')&&executive.includes('text-lg md:text-xl')&&live.includes('cc-priority-source-subjects'));
 console.log('PASS readable briefing, source-subject enrichment with shared card context and no unsupported event inference');
+
+assert.ok(framework.includes('data-testid="cc-workflow-section"')&&framework.includes('data-testid="cc-step-header"')&&framework.includes('bg-gradient-to-r from-[#dbece6] to-[#f0f6f4]'));
+assert.deepEqual([...framework.matchAll(/<Section id="[^"]+" title=\{sectionTitle\(\d\)\} step="(\d+)"/g)].map(m=>m[1]),['01','02','03','04','05']);
+assert.ok(executive.includes('border-l-4 border-l-[#801b24]')&&executive.includes('rounded-lg border border-[#dce7e2]'));
+console.log('PASS understated numbered section headers, separate workflow panels and compact briefing layout');

@@ -1687,6 +1687,7 @@ def campaign_action(db:Session,p,action,data,id=None):
         from collections import Counter
         from .models import SocialListeningResult
         from .socialcrawl import _result_in_scope
+        from .dashboard_filters_v18 import parse_filters as parse_dashboard_filters,matches_source,has_filters
         c=db.get(MonitoringCampaign,int(id)) if str(id or '').isdigit() else None
         if not c or not allowed(p,c): raise ValueError('Campaign not available')
         from_day=_iso_date((data or {}).get('date_from'),'Date from')
@@ -1702,7 +1703,6 @@ def campaign_action(db:Session,p,action,data,id=None):
         from .models import EvidenceAssessment
         from .officer_sentiment import OfficerSentimentCorrection
         from .sentiment_processing import latest_saved_sentiments
-        from .dashboard_filters_v18 import parse_filters as parse_dashboard_filters,matches_source,has_filters
         from .topic_themes import latest_saved_categories,UNCATEGORIZED,PENDING
         from sqlalchemy import func
         evidence_revision=db.query(func.count(CampaignEvidence.id),

@@ -96,6 +96,60 @@ class Layer1Tests(unittest.TestCase):
         self.assertEqual(out["error"], "JSONDecodeError")
 
 
+class RepairTests(unittest.TestCase):
+    def test_contract_rejection_is_repaired_once(self):
+        bad_relevance = {k: answer() for k in ER + BR}
+        bad_relevance["ER01"] = answer("YES", "teks yang tidak ada di sumber")
+        relevance = {k: answer() for k in ER + BR}
+        relevance["ER01"] = answer("YES", "Kegiatan kampanye pemilu")
+        replies = [json.dumps(packet(relevance=bad_relevance)),
+                   json.dumps(packet(relevance=relevance))]
+        calls = []
+
+        def send(messages):
+            calls.append(messages)
+            return {"choices": [{"message": {"content": replies[len(calls) - 1]}}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 5}}
+
+        out = run_layer1(SOURCE, send)
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["attempts"], 2)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("CORRECTION", calls[1][1]["content"])
+        self.assertEqual(calls[0][0]["content"], SYSTEM_PROMPT)
+        self.assertEqual(out["usage"]["input_tokens"], 20)
+
+    def test_rejected_twice_stays_a_technical_failure(self):
+        relevance = {k: answer() for k in ER + BR}
+        relevance["ER01"] = answer("YES", "teks yang tidak ada di sumber")
+        calls = []
+
+        def send(messages):
+            calls.append(messages)
+            return {"choices": [{"message": {"content": json.dumps(packet(relevance=relevance))}}]}
+
+        out = run_layer1(SOURCE, send)
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "ValueError")
+        self.assertEqual(len(calls), 2)
+
+    def test_provider_failure_is_not_retried(self):
+        calls = []
+
+        def boom(messages):
+            calls.append(messages)
+            raise RuntimeError("provider down")
+
+        out = run_layer1(SOURCE, boom)
+        self.assertFalse(out["ok"])
+        self.assertEqual(len(calls), 1)
+
+    def test_invalid_json_is_technical(self):
+        out = run_layer1(SOURCE, sender("not json"))
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "JSONDecodeError")
+
+
 class NormaliseTests(unittest.TestCase):
     def test_location_mapped_from_incident_geography(self):
         layer = normalise({"assessment": {"relevance": {"relevance": "RELEVANT"}, "screening": {"V08": "POSSIBLE"}},

@@ -17,6 +17,15 @@ from .assessment_registry_projection_20261207 import compact_review
 
 CONTRACT = "LAYER1_20261209_DRAFT_1"
 MAX_POST_CHARS = 20000
+MAX_ATTEMPTS = 2
+
+REPAIR_NOTE = (
+    "\n\nCORRECTION: the previous answer was rejected by the contract validator "
+    "({reason}). Return the complete JSON object again, with the same structure and key "
+    "names. Every quote must be copied character for character from the POST above. A "
+    "location, activity, date or event anchor that cannot be quoted exactly must be "
+    "returned as an empty list or null, never paraphrased or inferred."
+)
 
 SYSTEM_PROMPT = (
     "You are a bounded evidence-screening assistant for Bawaslu. You answer exactly two things: "
@@ -87,21 +96,57 @@ def normalise(result):
             "critical_missing": []}
 
 
+def _combined_usage(usages):
+    """Sum the billable usage of every attempt actually sent."""
+    if not usages:
+        return None
+    if len(usages) == 1:
+        return usages[0]
+    reported = all(u["usage_reported"] for u in usages)
+    return {"input_tokens": sum(u["input_tokens"] for u in usages) if reported else None,
+            "output_tokens": sum(u["output_tokens"] for u in usages) if reported else None,
+            "usage_reported": reported, "cost_usd": None,
+            "cost_status": "NOT_REPORTED_BY_PROVIDER"}
+
+
 def run_layer1(post_text, send, cache=None):
-    """Execute one Layer 1 pass. Returns ok/False with an explicit error on failure."""
+    """Execute one Layer 1 pass. Returns ok/False with an explicit error on failure.
+
+    A provider or transport failure is never retried. A contract or JSON rejection is
+    re-asked once with the rejection reason appended, because the validator's quoting
+    rules are strict and a good answer is otherwise thrown away; the validator itself
+    stays unchanged.
+    """
     cache = cache or DraftRegistryCache()
     messages = build_messages(post_text, cache)
-    try:
-        raw = send(messages)
-        content = raw["choices"][0]["message"]["content"]
-        parsed = json.loads(content) if isinstance(content, str) else content
-        result = validate_contextual_phase1(parsed, post_text, cache)
-    except Exception as exc:  # provider, transport, JSON or contract failure
-        return {"ok": False, "contract": CONTRACT, "error": type(exc).__name__,
-                "detail": str(exc)[:300], "usage": None, "layer": None}
-    return {"ok": True, "contract": CONTRACT, "error": None, "detail": None,
-            "usage": usage_summary(raw.get("usage")), "result": result,
-            "layer": normalise(result)}
+    usages = []
+    for attempt in range(MAX_ATTEMPTS):
+        try:
+            raw = send(messages)
+        except Exception as exc:  # provider or transport failure: never retried
+            return {"ok": False, "contract": CONTRACT, "error": type(exc).__name__,
+                    "detail": str(exc)[:300], "usage": _combined_usage(usages),
+                    "layer": None, "attempts": attempt}
+        usages.append(usage_summary(raw.get("usage")))
+        try:
+            content = raw["choices"][0]["message"]["content"]
+            parsed = json.loads(content) if isinstance(content, str) else content
+            result = validate_contextual_phase1(parsed, post_text, cache)
+        except ValueError as exc:  # JSON or contract failure: repairable once
+            if attempt + 1 >= MAX_ATTEMPTS:
+                return {"ok": False, "contract": CONTRACT, "error": type(exc).__name__,
+                        "detail": str(exc)[:300], "usage": _combined_usage(usages),
+                        "layer": None, "attempts": attempt + 1}
+            messages = [messages[0], {"role": "user",
+                                      "content": messages[1]["content"]
+                                      + REPAIR_NOTE.format(reason=str(exc)[:200])}]
+            continue
+        except Exception as exc:  # unexpected provider response shape
+            return {"ok": False, "contract": CONTRACT, "error": type(exc).__name__,
+                    "detail": str(exc)[:300], "usage": _combined_usage(usages), "layer": None}
+        return {"ok": True, "contract": CONTRACT, "error": None, "detail": None,
+                "usage": _combined_usage(usages), "result": result,
+                "layer": normalise(result), "attempts": len(usages)}
 
 
 def layer_sender(model_env="OPENAI_MODEL"):

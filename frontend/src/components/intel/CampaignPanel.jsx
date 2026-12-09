@@ -286,6 +286,9 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const [desiredDashboardFilters,setDesiredDashboardFilters]=useState(EMPTY_DASHBOARD_SCOPE);
  const desiredDashboardScopeRef=useRef(EMPTY_DASHBOARD_SCOPE);
  const dashboardScopeReady=!!dashboardSnapshot&&sameDashboardScope(dashboardFilters,desiredDashboardFilters)&&String(dashboardSnapshot.projectId)===String(selected?.id);
+ if(import.meta.env.DEV&&dashboard)console.info('[dev1-dashboard-state] render',JSON.stringify({
+  posts:dashboard?.statistics?.messages,applied:dashboardFilters.platforms,
+  desired:desiredDashboardFilters.platforms,ready:dashboardScopeReady}));
  const dashboardRequestId=useRef(0);
  const [analyticsBusy,setAnalyticsBusy]=useState(false);
  function publishDashboard(data,filters,projectId){

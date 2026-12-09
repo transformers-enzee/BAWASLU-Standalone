@@ -27,11 +27,15 @@ assert.ok(page.includes('PrivateKnowledgeAnswer'));
 assert.ok(!page.includes('DANIA_PUBLIC_QUERY_REQUIRED'));
 const privateAnswer=page.slice(page.indexOf('function PrivateKnowledgeAnswer('),page.indexOf('export default function DANIAAssistant'));
 assert.ok(privateAnswer.includes('> DANIA AI</strong>'));
-// Private answers now render grouped prose with claim-specific citations.
+// Private answers render grouped prose with deduplicated paragraph-end citations.
 assert.ok(privateAnswer.includes('r.presentation_findings??(r.findings||[])'));
 assert.ok(privateAnswer.includes('findings.forEach'));
 assert.ok(privateAnswer.includes('paragraphs.map'));
-assert.ok(privateAnswer.includes('p.claims.map(markdownClaim)'));
+assert.ok(privateAnswer.includes('markdownParagraph(p.claims)'));
+assert.ok(privateAnswer.includes('claims.flatMap(f=>(f.evidence||[]).map(e=>e.id))'));
+assert.ok(privateAnswer.includes(".filter(Boolean).join(' ')"));
+assert.ok(!privateAnswer.includes('p.claims.map(markdownClaim)'));
+assert.ok(!privateAnswer.includes('A translation of the following document passages could not be verified'));
 assert.ok(privateAnswer.includes('privateLinks={privateLinks}'));
 assert.ok(privateAnswer.includes('allowed.has(key)'));
 assert.ok(privateAnswer.includes('Sources and evidence'));

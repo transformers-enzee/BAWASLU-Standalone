@@ -2,9 +2,9 @@
 export const perspectives = ['operations','reputation'];
 export const sections = [
  ['situation','Situation briefing','Ringkasan situasi'],
+ ['progress','Follow-up & outcomes','Tindak lanjut dan hasil'],
  ['priorities','Priority Intelligence & Actions','Intelijen Prioritas dan Tindakan'],
  ['focus','Regional supervision focus','Fokus pengawasan wilayah','Service & coordination focus','Fokus pelayanan dan koordinasi'],
- ['progress','Follow-up & outcomes','Tindak lanjut dan hasil'],
  ['basis','Intelligence basis','Dasar intelijen']
 ];
 export const discoverySlots = {
@@ -28,3 +28,17 @@ export function filterIntelligence(items,type='all'){
  if(!intelligenceTypes.some(row=>row[0]===type))return [];
  return items.filter(item=>type==='all'||item.type===type);
 }
+
+// Geographic browsing is presentation-only; it never grants access to intelligence.
+const regionName=v=>String(v||'').trim().toLowerCase().replace(/\s+/g,' ');
+const regionAliases={'daerah istimewa yogyakarta':'di yogyakarta','yogyakarta':'di yogyakarta','jakarta':'dki jakarta','daerah khusus ibukota jakarta':'dki jakarta','kepulauan bangka-belitung':'kepulauan bangka belitung'};
+export function canBrowseProvince(access,province){
+ if(access?.geographic_scope==='Nationwide')return true;
+ const normalize=v=>regionAliases[regionName(v)]||regionName(v);
+ return Boolean(['Province','Regency/City'].includes(access?.geographic_scope)&&normalize(access?.province)&&normalize(access.province)===normalize(province));
+}
+export const progressSlots=[
+ ['in_progress','In progress','Dalam proses'],
+ ['awaiting','Needs confirmation','Perlu konfirmasi'],
+ ['completed','Completed','Selesai']
+];

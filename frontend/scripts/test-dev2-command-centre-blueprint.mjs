@@ -40,7 +40,7 @@ const framework=read('../src/components/intel/CommandCentreFramework.jsx'),contr
 assert.ok(route.includes("useState('framework')")&&route.includes('<CommandCentreFramework access={access} onBaseline='));
 assert.ok(route.includes('<CommandCentreBlueprint access={access} onLegacy='));
 const {sections,intelligenceTypes,priorityRanks,filterIntelligence,canProposeAction,discoverySlots,preparationSlots}=await import('../src/lib/commandCentreFramework.mjs');
-assert.deepEqual(sections.map(s=>s[0]),['situation','priorities','focus','progress','basis']);
+assert.deepEqual(sections.map(s=>s[0]),['situation','progress','priorities','focus','basis']);
 assert.deepEqual(priorityRanks,[1,2,3]);
 assert.deepEqual(intelligenceTypes.map(s=>s[0]),['all','act','verify','prepare','discovery','monitor']);
 for(const view of ['operations','reputation']){
@@ -65,3 +65,23 @@ assert.ok(framework.includes('No live conclusions are displayed here yet')&&fram
 assert.ok(framework.includes('button disabled')&&framework.includes('onClick={onBaseline}'));
 assert.ok(!/base44|fetch\(|localStorage|sessionStorage|Math\.random|DEMO-0/.test(framework));
 console.log('PASS dual-perspective framework, preserved baseline and unavailable-data safeguards');
+
+const {canBrowseProvince,progressSlots}=await import('../src/lib/commandCentreFramework.mjs');
+const regional=read('../src/components/intel/RegionalFocusFramework.jsx');
+const boundary=JSON.parse(read('../public/maps/indonesia-provinces.geojson'));
+const {PROVINCES}=await import('../src/components/intel/officerDecisionReferences.mjs');
+assert.equal(boundary.features.length,38);
+assert.deepEqual(boundary.features.map(f=>String(f.properties.KODE_PROV)).sort(),PROVINCES.map(p=>p.code).sort());
+assert.deepEqual(progressSlots.map(s=>s[0]),['in_progress','awaiting','completed']);
+assert.deepEqual([...framework.matchAll(/<Section id="([^"]+)"/g)].map(m=>m[1]),sections.map(s=>s[0]));
+assert.ok(framework.includes('cc-compact-follow-up')&&framework.includes('Latest important outcome'));
+assert.ok(framework.includes('operations?<RegionalFocusFramework')&&framework.includes('Service needs and coordination priorities'));
+assert.ok(regional.includes("fetch('/maps/indonesia-provinces.geojson'")&&regional.includes('controller.abort()'));
+assert.ok(regional.includes('Neutral map colors do not indicate safe areas or zero incidents.')&&regional.includes('Selected province (not a risk rating)'));
+assert.ok(regional.includes('canBrowseProvince(access,p.name)')&&regional.includes('allowed.some(p=>p.code===code)'));
+assert.ok(regional.includes('View regional details')&&regional.includes('Go to Priority Intelligence')&&regional.includes('disabled={!current}'));
+assert.equal(canBrowseProvince({geographic_scope:'Nationwide'},'Bali'),true);
+assert.equal(canBrowseProvince({geographic_scope:'Province',province:'Jawa Barat'},'Bali'),false);
+assert.equal(canBrowseProvince({geographic_scope:'Regency/City',province:'Daerah Istimewa Yogyakarta'},'DI Yogyakarta'),true);
+assert.equal(canBrowseProvince({},'Bali'),false);
+console.log('PASS reordered follow-up, neutral 38-province map, scope-aware selection and no invented risk');

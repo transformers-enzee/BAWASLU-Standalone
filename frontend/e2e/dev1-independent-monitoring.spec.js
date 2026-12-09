@@ -474,3 +474,34 @@ test('Dev1: own-account collection explains a held Instagram feed and permits el
  await expect(facebook.getByRole('button',{name:'Collect latest · Facebook',exact:true})).toBeEnabled();
  expect(requests).toBe(0);
 });
+
+
+test('Dev1: candidate image can be imported from a URL without browser fetching the remote source',async({page})=>{
+ const person={id:90123,name:'URL Import Fixture',type:'Candidate',status:'Active',priority:'Medium',candidate_aliases:[]};
+ const submitted=[];
+ await page.route('**/api/functions/registry',async route=>{
+  const payload=route.request().postDataJSON();
+  if(payload.action==='list')return route.fulfill({json:{items:[person],accounts:[],relationships:[],sources:[],categories:[]}});
+  if(payload.action==='watchlistSyncStatus')return route.fulfill({json:{accounts:[],manual_fetch_available:false}});
+  if(payload.action==='candidateProjectStatus')return route.fulfill({json:{available:false}});
+  if(payload.action==='independentWatchlistFeed')return route.fulfill({json:{watchlist_id:String(person.id),relation:payload.data.relation,page:payload.data.page,total:0,posts:[],own_posts:0,related_posts:0}});
+  return route.continue();
+ });
+ await page.route('**/api/banner-assets',async route=>route.fulfill({json:{assets:[],storage_configured:true}}));
+ await page.route('**/api/banner-assets/candidate/90123/import-url',async route=>{
+  submitted.push(route.request().postDataJSON());
+  return route.fulfill({json:{saved:true,asset:{kind:'candidate',entity_id:'90123',url:'/brand-icons/instagram.svg',updated_at:'2026-12-09T00:00:00'}}});
+ });
+ await page.goto('/watchlist?person=90123');
+ await expect(page.getByRole('heading',{name:'URL Import Fixture'})).toBeVisible();
+ await page.getByRole('button',{name:'Upload candidate portrait for URL Import Fixture'}).click();
+ const dialog=page.getByRole('dialog',{name:'Add an image'});
+ await expect(dialog).toBeVisible();
+ await expect(dialog.getByRole('tab',{name:'Upload file'})).toHaveAttribute('aria-selected','true');
+ await dialog.getByRole('tab',{name:'Import from URL'}).click();
+ await dialog.getByLabel('Direct image URL').fill('https://images.example.com/approved-portrait.jpg');
+ await dialog.getByRole('button',{name:'Import and save image'}).click();
+ await expect.poll(()=>submitted).toEqual([{url:'https://images.example.com/approved-portrait.jpg'}]);
+ await expect(dialog).toHaveCount(0);
+ await expect(page.getByRole('img',{name:'Uploaded candidate portrait (not independently verified)'})).toHaveAttribute('src','/brand-icons/instagram.svg');
+});

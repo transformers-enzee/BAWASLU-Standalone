@@ -6,7 +6,7 @@ from unittest.mock import patch, MagicMock
 from fastapi import HTTPException
 from PIL import Image
 from app.banner_assets import (MAX_INPUT, optimize_image, target,
-    _pinned_remote_url, fetch_public_image)
+    _pinned_remote_url, fetch_public_image, import_banner_url, RemoteImageRequest)
 
 
 class BannerImageTests(unittest.TestCase):
@@ -118,3 +118,18 @@ class RemoteImageImportTests(unittest.TestCase):
                 with self.subTest(code=code, headers=headers), self.assertRaises(HTTPException) as rejected:
                     fetch_public_image('https://images.example.com/example.jpg')
                 self.assertEqual(rejected.exception.status_code, expected)
+
+
+class UrlImportAuthorizationTests(unittest.TestCase):
+    def test_denied_entity_does_not_fetch_remote_url_or_touch_storage(self):
+        payload = RemoteImageRequest(url='https://images.example.com/portrait.jpg')
+        with patch('app.banner_assets.profile', return_value={}), patch(
+            'app.banner_assets.target', side_effect=HTTPException(403, 'Denied')
+        ), patch('app.banner_assets.fetch_public_image') as remote, patch(
+            'app.banner_assets.storage_config'
+        ) as storage:
+            with self.assertRaises(HTTPException) as denied:
+                import_banner_url('candidate', 1, payload, user=MagicMock(), db=MagicMock())
+            self.assertEqual(denied.exception.status_code, 403)
+            remote.assert_not_called()
+            storage.assert_not_called()

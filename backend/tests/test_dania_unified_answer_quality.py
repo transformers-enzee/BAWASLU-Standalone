@@ -294,3 +294,25 @@ def test_1974_report_management_omits_unrequested_filing_deadline_in_fallback():
     q="What should be included in an election supervision report and how should officers manage follow-up actions?"
     shown=orchestrator._presentation_fallback(result,q)
     assert not any("7 calendar days" in f["text"] for f in shown)
+
+
+
+def test_1974_general_answer_translation_preserves_claims_and_citations(monkeypatch):
+    from app.dania import engine
+    raw={"body":"Setiap tindakan lanjut harus memiliki penanggung jawab, tenggat waktu, status, dan catatan hasil. [[WEB-TEST-1]]",
+         "title":"","draft":"","table":{"title":"","columns":[],"rows":[]},"source_ids":["WEB-TEST-1"],"open_questions":[],"follow_up_suggestions":[]}
+    translated=dict(raw,body="Each follow-up action must have a responsible officer, target date, status and outcome note. [[WEB-TEST-1]]")
+    calls=[]
+    def model(system,packet,schema,name,credentials):
+        calls.append(name)
+        if name=="dania_general_language_repair":return translated
+        assert name=="dania_general_language_review"
+        return {"supported":True,"reason":"fixture"}
+    monkeypatch.setattr(orchestrator,"_call",model)
+    out=engine.repair_answer_language(raw,{"question":"What should officers record?"},"k","m","b")
+    assert out==translated
+    assert calls==["dania_general_language_repair","dania_general_language_review"]
+    monkeypatch.setattr(orchestrator,"_call",lambda *a:None)
+    out=engine.repair_answer_language(raw,{"question":"What should officers record?"},"k","m","b")
+    assert "Setiap tindakan" not in out["body"]
+    assert "requested language" in out["body"]

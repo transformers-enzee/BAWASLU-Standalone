@@ -19,7 +19,7 @@ from fastapi import HTTPException
 from .access import has
 from .openai_triage import _response_output_text, OpenAITriageError
 
-VERSION = "cc-decision-summary-v4"
+VERSION = "cc-decision-summary-v5"
 log = logging.getLogger(__name__)
 MAX_RECORDS = 160
 MAX_EXCERPT = 1000
@@ -277,24 +277,49 @@ def validate(raw,records):
               "finding":field(item.get("finding"),500),"context":field(item.get("context"),500),"evidence":validated})
     return out
 
+def input_body(selection,view,language,records):
+    return stable({"perspective":view,"language":language,"selection":selection,"records":provider_records(records)})
+
+def input_diagnostics(selection,view,records,total):
+    complete=0<total<=MAX_RECORDS and len(records)==total
+    usable=sum(bool(source_segments(r["excerpt"])) for r in records)
+    # Language codes have equal length; en measures the same serialized size as id.
+    chars=len(input_body(selection,view,"en",records)) if complete else None
+    if not total:reason="NO_ELIGIBLE_RECORDS"
+    elif not complete:reason="RECORD_LIMIT_OR_INCOMPLETE"
+    elif not usable:reason="NO_USABLE_EXCERPTS"
+    elif chars>MAX_PAYLOAD_CHARS:reason="PAYLOAD_LIMIT"
+    else:reason="READY"
+    return {"ready":reason=="READY","reason":reason,"eligible_records":total,
+            "prepared_records":len(records),"usable_excerpt_records":usable,
+            "truncated_records":sum(bool(r.get("truncated")) for r in records),
+            "saved_annotation_records":sum(bool(r.get("saved_annotation")) for r in records),
+            "payload_chars":chars,"max_payload_chars":MAX_PAYLOAD_CHARS,
+            "max_records":MAX_RECORDS,"provider_called":False,"complete_measurement":complete}
+
+def reject(code,detail,view,total,status=409):
+    log.warning("Command centre briefing rejected code=%s view=%s records=%s",code,view if view in VIEWS else "invalid",total)
+    raise HTTPException(status,detail+" ("+code+")")
+
 def generate(officer,selection,view,language,signature,records,total):
     if not can_generate(officer):raise HTTPException(403,"National administrator required")
-    if not enabled():raise HTTPException(409,"Semantic briefing is disabled or not configured")
+    if not enabled():reject("DISABLED","Semantic briefing is disabled or not configured",view,total)
     if view not in VIEWS or language not in LANGUAGES:raise HTTPException(422,"Invalid briefing selection")
-    if not 0<total<=MAX_RECORDS or len(records)!=total:raise HTTPException(409,"Selection exceeds semantic briefing limit or has no evidence")
-    if not any(source_segments(r["excerpt"]) for r in records):raise HTTPException(409,"No usable source excerpts")
+    diagnostic=input_diagnostics(selection,view,records,total)
+    if not diagnostic["ready"]:
+        reject(diagnostic["reason"],"Selection not ready for executive analysis",view,total)
     key=cache_key(officer,selection,view,language,signature)
     if cache_read(key):return {"generated":False,"cached":True,"provider_called":False}
-    body=stable({"perspective":view,"language":language,"selection":selection,"records":provider_records(records)})
-    if len(body)>MAX_PAYLOAD_CHARS:raise HTTPException(409,"Selection exceeds semantic input budget; narrow filters")
-    if not LOCK.acquire(blocking=False):raise HTTPException(409,"A semantic briefing is already running")
+    body=input_body(selection,view,language,records)
+    if len(body)>MAX_PAYLOAD_CHARS:reject("PAYLOAD_LIMIT","Selection exceeds semantic input budget; narrow filters",view,total)
+    if not LOCK.acquire(blocking=False):reject("BUSY","A semantic briefing is already running",view,total)
     try:
         if cache_read(key):return {"generated":False,"cached":True,"provider_called":False}
-        if failure_pending(key):raise HTTPException(429,"Semantic analysis temporarily unavailable after a failed request")
+        if failure_pending(key):reject("FAILURE_COOLDOWN","Semantic analysis temporarily unavailable after a failed request",view,total,429)
         today=datetime.now(timezone.utc).date().isoformat()
         for day in list(ATTEMPTS):
             if day!=today:ATTEMPTS.pop(day,None)
-        if ATTEMPTS.get(today,0)>=DAILY_LIMIT:raise HTTPException(429,"Daily semantic pilot request cap reached")
+        if ATTEMPTS.get(today,0)>=DAILY_LIMIT:reject("DAILY_LIMIT","Daily semantic pilot request cap reached",view,total,429)
         ATTEMPTS[today]=ATTEMPTS.get(today,0)+1
         base=os.getenv("OPENAI_BASE_URL","https://api.openai.com/v1").strip().rstrip("/")
         request={"model":model(),"store":False,"input":[{"role":"system","content":SYSTEM},{"role":"user","content":body}],

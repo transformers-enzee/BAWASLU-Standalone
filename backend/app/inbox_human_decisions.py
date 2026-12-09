@@ -298,13 +298,13 @@ def semantic_briefing(body: SemanticBriefingIn, user: User = Depends(current_use
     if not semantic.can_generate(officer):
         raise HTTPException(403,"National administrator required")
     if not semantic.enabled():
-        raise HTTPException(409,"Semantic briefing is disabled or not configured")
+        semantic.reject("DISABLED","Semantic briefing is disabled or not configured",body.view,0)
     if body.view not in semantic.VIEWS or body.language not in semantic.LANGUAGES:
         raise HTTPException(422,"Invalid briefing selection")
     inputs = {"view":body.view,"records":[]}
     result = reviewed_summary(db,officer,body.date_from,body.date_to,topic=body.topic,semantic_input=inputs)
     if not result.get("complete") or "signature" not in inputs:
-        raise HTTPException(409,"Authorized evidence selection unavailable")
+        semantic.reject("SELECTION_UNAVAILABLE","Authorized evidence selection unavailable",body.view,0)
     selection = {"date_from":body.date_from,"date_to":body.date_to,"topic":body.topic}
     total = result[body.view]["eligible_cases"]
     # Release connection before external model call. Only plain scoped data remains.

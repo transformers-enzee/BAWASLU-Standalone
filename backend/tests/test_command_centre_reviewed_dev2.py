@@ -265,3 +265,53 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         self.assertEqual(refs,[{"id":"22:70","quote":sent[0]["segments"]["2"]},{"id":"22:71","quote":sent[1]["segments"]["1"]}])
         raw["observations"][0]["evidence"].append({"record_number":3,"segment_number":1})
         with self.assertRaises(ValueError):s.validate(raw,records)
+
+    def test_v114_saved_production_summary_uses_source_quote_and_hash(self):
+        import hashlib,json
+        from app.command_centre_saved_briefing import inspect_saved,empty_saved,add_saved
+        source="Original Source discusses a procedural concern in an election."
+        draft={"player":"Public Concerns","summary":"A procedural concern is described.",
+               "source_quote":"original source discusses a procedural concern",
+               "source_text_sha256":hashlib.sha256(source.strip().encode("utf-8")).hexdigest(),
+               "provenance":"PRODUCTION_AI_PIPELINE","status":"AI_DRAFT_REQUIRES_HUMAN_REVIEW",
+               "legal_violation_confirmed":False}
+        a=SimpleNamespace(model_version="SAVED",player_summaries_json=json.dumps([draft]),
+                          attention_assessment_json=json.dumps({"evidence_quote":source}),
+                          sentiment_explanation="Saved explanation")
+        items,c=inspect_saved(a,source,{"reviewed":False})
+        self.assertEqual(items[0]["quote"],"Original Source discusses a procedural concern")
+        self.assertTrue(c["fields"]["SAVED_SUMMARY"]["reusable"])
+        self.assertTrue(c["attention_source_anchored"])
+        self.assertTrue(c["sentiment_explanation_present"])
+        out=empty_saved()
+        add_saved(out,items,{},"1:2",c)
+        self.assertEqual(out["coverage"]["fields"]["SAVED_SUMMARY"]["reusable"],1)
+        self.assertEqual(out["coverage"]["eligible_records"],1)
+        self.assertEqual(inspect_saved(a,source,{"reviewed":True})[0],[])
+        self.assertEqual(inspect_saved(a,source+" Changed.",{})[0],[])
+        self.assertTrue(inspect_saved(a,source+" Changed.",{})[1]["summary_fingerprint_mismatch"])
+        a.player_summaries_json=json.dumps([{**draft,"player":"Potential Violations"}])
+        self.assertEqual(inspect_saved(a,source,{})[0],[])
+        self.assertTrue(inspect_saved(a,source,{})[1]["summary_nonreusable_player"])
+        a.player_summaries_json=json.dumps([{**draft,"source_text_sha256":None}])
+        self.assertTrue(inspect_saved(a,source,{})[1]["summary_fingerprint_missing"])
+
+    def test_v114_dry_run_matches_provider_payload_and_no_call(self):
+        from app import command_centre_semantic as s
+        selection={"date_from":None,"date_to":None,"topic":""}
+        records=[s.input_record("1:2","An original source describes a procedural concern.",{})]
+        with patch.object(s.httpx,"Client") as client:
+            d=s.input_diagnostics(selection,"operations",records,1)
+            self.assertTrue(d["ready"])
+            self.assertFalse(d["provider_called"])
+            self.assertEqual(d["payload_chars"],len(s.input_body(selection,"operations","en",records)))
+            self.assertEqual(d["payload_chars"],len(s.input_body(selection,"operations","id",records)))
+            self.assertEqual(s.input_diagnostics(selection,"operations",records,161)["reason"],"RECORD_LIMIT_OR_INCOMPLETE")
+            self.assertEqual(s.input_diagnostics(selection,"operations",[],0)["reason"],"NO_ELIGIBLE_RECORDS")
+            with patch.object(s,"MAX_PAYLOAD_CHARS",10):
+                self.assertEqual(s.input_diagnostics(selection,"operations",records,1)["reason"],"PAYLOAD_LIMIT")
+            client.assert_not_called()
+        with self.assertRaises(HTTPException) as error:
+            s.reject("BUSY","A semantic briefing is already running","operations",1)
+        self.assertEqual(error.exception.status_code,409)
+        self.assertIn("(BUSY)",error.exception.detail)

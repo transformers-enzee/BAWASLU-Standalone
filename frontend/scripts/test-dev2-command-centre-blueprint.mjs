@@ -182,3 +182,6 @@ console.log('PASS decision-oriented briefing, saved annotation fallback and meth
 
 assert.ok(executive.includes('View supporting evidence')&&executive.includes('e.quote')&&executive.includes('e.id'));
 console.log('PASS original source excerpts available on demand');
+
+assert.ok(framework.includes('cc-data-coverage')&&framework.includes('cc-input-diagnostics')&&framework.includes('AI input readiness'));
+console.log('PASS authorized read-only data coverage and input readiness display');

@@ -15,16 +15,25 @@ def _bucket():
 def _theme_matches(body):
     return {k:m for k,p in PATTERNS["operations"].items() if (m:=p.search(body))}
 
-def add_regional(out,officer,record,text,context,case_key):
+def add_regional(out,officer,record,text,context,case_key,*,target_code=None,region_basis="either"):
     # Same eligible campaign/source pairs and geographic associations as overview.
     # A mention is an association with a whole record, never an incident location.
     mention_codes={province_code_for(name) for name in record.get("mentions",[])}
     jurisdiction=province_code_for(record.get("province"))
+    if region_basis=="jurisdiction":mention_codes=set()
+    if region_basis=="mention":jurisdiction=""
     body=str(text or "")[:50000]
     matches=_theme_matches(body)
     for code in sorted(mention_codes|({jurisdiction} if jurisdiction else set())):
-        if not _allowed(code,officer):continue
-        entry=out.setdefault(code,{"mentions":_bucket(),"jurisdiction":_bucket()})
+        if (target_code and code!=target_code) or not _allowed(code,officer):continue
+        entry=out.setdefault(code,{"mentions":_bucket(),"jurisdiction":_bucket(),
+            "related_records":0,"overlap_records":0,"platforms":Counter(),
+            "publication_days":Counter(),"undated_records":0,"regencies":Counter(),"missing_city":0})
+        entry["related_records"]+=1
+        entry["overlap_records"]+=int(code in mention_codes and code==jurisdiction)
+        if record.get("platform"):entry["platforms"][record["platform"]]+=1
+        if record.get("date"):entry["publication_days"][record["date"]]+=1
+        else:entry["undated_records"]+=1
         if code in mention_codes:
             row=entry["mentions"]
             row["records"]+=1
@@ -47,6 +56,9 @@ def add_regional(out,officer,record,text,context,case_key):
             row["records"]+=1
             basis=record.get("correction_basis")
             if basis:row["officer_bases"][basis]+=1
+            city=str(record.get("city") or "").strip()
+            if city:entry["regencies"][city]+=1
+            else:entry["missing_city"]+=1
 
 def finish_regional(out):
     for entry in out.values():

@@ -355,3 +355,21 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         add_regional(limited,{"geographic_scope":"Province","province":"Bali"},
                      {"mentions":["Jawa Barat","Bali"],"province":"","reviewed":False},"data pemilih",[],"1:2")
         self.assertEqual(set(limited),{"51"})
+
+    def test_regional_brief_scoped_counts_overlap_and_recorded_city(self):
+        from app.command_centre_regional_context import add_regional,finish_regional
+        out={}
+        officer={"geographic_scope":"Nationwide"}
+        record={"mentions":["Jawa Barat","Bali"],"province":"Jawa Barat","city":"Kota Bandung","reviewed":True,"correction_basis":"MONEY_POLITICS","platform":"News","date":"2026-12-01"}
+        add_regional(out,officer,record,"politik uang",[],"1:2",target_code="32")
+        add_regional(out,officer,{"mentions":["Jawa Barat"],"province":"","reviewed":False},"data pemilih",[],"1:3",target_code="32")
+        finish_regional(out)
+        self.assertEqual(set(out),{"32"})
+        row=out["32"]
+        self.assertEqual(row["related_records"],2)
+        self.assertEqual(row["overlap_records"],1)
+        self.assertEqual(row["mentions"]["records"],2)
+        self.assertEqual(row["jurisdiction"]["records"],1)
+        self.assertEqual(row["regencies"]["Kota Bandung"],1)
+        self.assertEqual(row["platforms"]["News"],1)
+        self.assertEqual(row["undated_records"],1)

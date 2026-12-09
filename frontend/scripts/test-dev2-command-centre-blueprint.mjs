@@ -231,3 +231,14 @@ assert.ok(regional.includes('cc-regional-source-focus')&&regional.includes('cc-r
 assert.ok(regional.includes('sourceFocus.records')&&regional.includes('theme.example.quote')&&regional.includes('officerFocus?.officer_bases'));
 assert.ok(!regional.includes('Evidence-based priorities not yet assessed.')&&!regional.includes('Suggested review'));
 console.log('PASS region-specific source topic overview and separate officer classification');
+
+const {regionalBriefModel}=await import('../src/lib/commandCentreRegionalBrief.mjs');
+const briefFixture={eligible_cases:2,mentions:{'Jawa Barat':2},provinces:{'Jawa Barat':1},regional_context:{'32':{related_records:2,overlap_records:1,mentions:{records:2,themes:[{key:'money_politics',records:1}],matched_records:1,unmatched_records:1},jurisdiction:{records:1,officer_bases:{MONEY_POLITICS:1}},regencies:{'Kota Bandung':1}}}};
+const brief=regionalBriefModel(briefFixture,{code:'32',name:'Jawa Barat'},'en');
+assert.equal(brief.context.overlap_records,1);
+assert.equal(brief.regencies[0][0],'Kota Bandung');
+assert.ok(brief.guidance.focus);
+assert.equal(regionalBriefModel({...briefFixture,eligible_cases:3},{code:'32',name:'Jawa Barat'}).context,null);
+const regionalBrief=read('../src/components/intel/RegionalIntelligenceBrief.jsx');
+assert.ok(framework.includes('<RegionalIntelligenceBrief summary={drawerCurrent}')&&regionalBrief.includes('cc-regional-intelligence-brief')&&regionalBrief.includes('onGroup(g)')&&regionalBrief.includes('onClick={onRelated}'));
+console.log('PASS scoped regional brief, overlap reconciliation, topic guidance and existing evidence navigation');

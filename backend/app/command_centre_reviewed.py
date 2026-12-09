@@ -71,6 +71,7 @@ def classify_pair(campaign, source, decision, field_event=None):
     jurisdiction = _structured(fields.get("incident_jurisdiction", {}).get("effective"), dict)
     return {"case_key": route["case_key"], "operations": route["operational_eligibility"]["electoral_operations"],
             "province": jurisdiction.get("province") if route["operational_eligibility"]["electoral_operations"] else None,
+            "city": jurisdiction.get("city") if route["operational_eligibility"]["electoral_operations"] else None,
             "correction_basis": (audit_payload(decision).get("decision") or {}).get("correction_basis") or "",
             "violation_assessment": (audit_payload(decision).get("decision") or {}).get("violation_assessment") or ""}
 
@@ -356,6 +357,8 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
     saved_briefings = {view: empty_saved() for view in summaries}
     semantic_scan = not audit and not detail_view and not region
     regional_context = {}
+    regional_scan = not audit and not detail_view and semantic_input is None
+    regional_target = province_code_for(region) if region else None
     signatures = {view: semantic.fingerprint_start() for view in summaries}
     # Bounded dry-run preparation uses the same authorized scan, never another DB read.
     diagnostic_records = {view: [] for view in summaries} if semantic_scan and semantic.can_generate(officer) else None
@@ -482,7 +485,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                       "correction_basis": (item or {}).get("correction_basis", ""),
                       "mentions": matching_source_provinces(source.text_content,
                           getattr(assessment, "geographic_signals_json", None)),
-                      "province": province, "date": day.isoformat() if day else "",
+                      "province": province, "city": str((item or {}).get("city") or "").strip(), "date": day.isoformat() if day else "",
                       "platform": _normalized_platform(source.platform),
                       "sentiment": reputation_sentiment(assessment, correction)["label"]}
             for view, enabled in routes.items():
@@ -513,8 +516,11 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                         diagnostic_records[view].append(prepared)
                         if semantic_input is not None and semantic_input["view"] == view:
                             semantic_input["records"].append(prepared)
-                if semantic_scan and view=="operations" and semantic_input is None:
-                    add_regional(regional_context,officer,record,source.text_content,context,case_key)
+                if regional_scan and view=="operations" and (not region or regional_target):
+                    if not semantic_scan:
+                        context, _ = inspect_saved(assessment,source.text_content,record)
+                    add_regional(regional_context,officer,record,source.text_content,context,case_key,
+                                 target_code=regional_target, region_basis=region_basis)
                 record["groups"] = evidence_groups(record, view)
                 for group in record["groups"]:
                     add_group(groups[view], group, record, context, case_key)
@@ -544,7 +550,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 summaries[view]["semantic"]["available"] = summaries[view]["semantic"]["available"] and diagnostic["ready"]
             if semantic_input is not None and semantic_input["view"] == view:
                 semantic_input["signature"] = signature
-        if semantic_scan and view=="operations" and semantic_input is None:
+        if regional_scan and view=="operations":
             summaries[view]["regional_context"] = finish_regional(regional_context)
         summaries[view]["groups"] = sorted(groups[view].values(),
             key=lambda g: (g["type"] != "verify", -g["total"], g["label"].casefold(), g["id"]))

@@ -93,6 +93,7 @@ class RemoteImageImportTests(unittest.TestCase):
         self.assertEqual(kwargs['extensions']['sni_hostname'], 'images.example.com')
         self.assertFalse(factory.call_args.kwargs['follow_redirects'])
         self.assertFalse(factory.call_args.kwargs['trust_env'])
+        self.assertIn('BAWASLU-Standalone-ImageImport', kwargs['headers']['User-Agent'])
 
     def test_rejects_redirects_wrong_mime_and_large_stream(self):
         dns = [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.4.4', 443))]
@@ -107,7 +108,7 @@ class RemoteImageImportTests(unittest.TestCase):
             'app.banner_assets.httpx.Client', factory
         ):
             cases = [
-                (302, {'content-type': 'image/jpeg'}, [], 422),
+                (404, {'content-type': 'image/jpeg'}, [], 422),
                 (200, {'content-type': 'text/html'}, [b'<html />'], 415),
                 (200, {'content-type': 'image/jpeg'}, [b'x' * (MAX_INPUT + 1)], 413),
                 (200, {'content-type': 'image/jpeg', 'content-length': str(MAX_INPUT + 1)}, [], 413),
@@ -133,3 +134,76 @@ class UrlImportAuthorizationTests(unittest.TestCase):
             self.assertEqual(denied.exception.status_code, 403)
             remote.assert_not_called()
             storage.assert_not_called()
+
+
+class ImageUrlRedirectTests(unittest.TestCase):
+    def test_follow_public_https_redirect_with_fresh_dns_pinning(self):
+        dns = [
+            [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', 443))],
+            [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.4.4', 443))],
+        ]
+        redirect = MagicMock()
+        redirect.status_code = 301
+        redirect.headers = {'location': 'https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/portrait.jpg/250px-portrait.jpg'}
+        ok = MagicMock()
+        ok.status_code = 200
+        ok.headers = {'content-type': 'image/jpeg', 'content-length': '3'}
+        ok.iter_bytes.return_value = [b'jpg']
+        redirect_context = MagicMock()
+        redirect_context.__enter__.return_value = redirect
+        ok_context = MagicMock()
+        ok_context.__enter__.return_value = ok
+        client = MagicMock()
+        client.stream.side_effect = [redirect_context, ok_context]
+        factory = MagicMock()
+        factory.return_value.__enter__.return_value = client
+        with patch('app.banner_assets.socket.getaddrinfo', side_effect=dns) as resolver, patch(
+            'app.banner_assets.httpx.Client', factory
+        ):
+            data = fetch_public_image('https://upload.wikimedia.org/wikipedia/commons/thumb/5/55/portrait.jpg/250px-portrait.jpg')
+        self.assertEqual(data, b'jpg')
+        self.assertEqual(resolver.call_count, 2)
+        self.assertEqual(client.stream.call_args_list[0].kwargs['headers']['Host'], 'upload.wikimedia.org')
+        self.assertEqual(client.stream.call_args_list[1].kwargs['headers']['Host'], 'thumb.wikimedia.org')
+        self.assertIn('User-Agent', client.stream.call_args_list[0].kwargs['headers'])
+        self.assertEqual(client.stream.call_args_list[1].kwargs['extensions']['sni_hostname'], 'thumb.wikimedia.org')
+
+    def test_reject_redirect_to_internal_network_and_http(self):
+        dns = [[(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', 443))]]
+        for location in ('http://images.example.com/portrait.jpg', 'https://127.0.0.1/admin',
+                         'https://10.0.0.1/internal', 'https://localhost/metadata'):
+            redirect = MagicMock()
+            redirect.status_code = 302
+            redirect.headers = {'location': location}
+            redirect_context = MagicMock()
+            redirect_context.__enter__.return_value = redirect
+            client = MagicMock()
+            client.stream.return_value = redirect_context
+            factory = MagicMock()
+            factory.return_value.__enter__.return_value = client
+            with patch('app.banner_assets.socket.getaddrinfo', side_effect=dns), patch(
+                'app.banner_assets.httpx.Client', factory
+            ):
+                with self.subTest(location=location), self.assertRaises(HTTPException) as denied:
+                    fetch_public_image('https://images.example.com/portrait.jpg')
+                self.assertEqual(denied.exception.status_code, 422)
+                self.assertEqual(client.stream.call_count, 1)
+
+    def test_reports_upstream_http_code(self):
+        dns = [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', 443))]
+        for code, phrase in ((403, 'HTTP 403'), (404, 'HTTP 404'), (429, 'HTTP 429')):
+            response = MagicMock()
+            response.status_code = code
+            response.headers = {}
+            cm = MagicMock()
+            cm.__enter__.return_value = response
+            client = MagicMock()
+            client.stream.return_value = cm
+            factory = MagicMock()
+            factory.return_value.__enter__.return_value = client
+            with patch('app.banner_assets.socket.getaddrinfo', return_value=dns), patch(
+                'app.banner_assets.httpx.Client', factory
+            ):
+                with self.subTest(code=code), self.assertRaises(HTTPException) as failed:
+                    fetch_public_image('https://images.example.com/portrait.jpg')
+                self.assertIn(phrase, failed.exception.detail)

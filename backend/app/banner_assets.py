@@ -6,7 +6,7 @@ The target Supabase project is explicitly configured; a GovIntel bucket is never
 from datetime import datetime
 from io import BytesIO
 from ipaddress import ip_address
-from urllib.parse import quote, urlparse, urlsplit, urlunsplit
+from urllib.parse import quote, urlparse, urlsplit, urlunsplit, urljoin
 from uuid import uuid4
 import os
 import socket
@@ -174,40 +174,67 @@ def _pinned_remote_url(raw_url):
 
 
 def fetch_public_image(url):
-    """One direct HTTPS response; strict MIME, IP, time and decoded-byte limits."""
-    pinned_url, hostname = _pinned_remote_url(url)
-    start = time.monotonic()
+    """Download one public image, revalidating/pinning every HTTPS redirect.
+
+    No unvalidated hostname or private/internal IP is ever connected to, even if
+    a public image host redirects to an internal address. Downloads never exceed
+    4 MB and only approved raster MIME types are accepted.
+    """
+    started = time.monotonic()
+    current_url = url
+    # Wikimedia explicitly requires a descriptive User-Agent for programmatic
+    # requests, including thumbnail downloads. Identify this manual-only client.
+    user_agent = 'BAWASLU-Standalone-ImageImport/1.0 (https://bawaslu-standalone-hirz.onrender.com)'
     try:
         with httpx.Client(trust_env=False, follow_redirects=False,
                           timeout=httpx.Timeout(connect=4.0, read=5.0, write=5.0, pool=4.0)) as client:
-            with client.stream('GET', pinned_url,
-                               headers={'Host': hostname, 'Accept': 'image/jpeg, image/png, image/webp',
-                                        'Accept-Encoding': 'identity'},
-                               extensions={'sni_hostname': hostname}) as response:
-                if 300 <= response.status_code < 400:
-                    raise HTTPException(422, 'The image URL redirects. Paste the final direct image URL instead')
-                if response.status_code != 200:
-                    raise HTTPException(422, 'The image URL did not return a public image (HTTP request failed)')
-                mime = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
-                if mime not in VALID_INPUTS:
-                    raise HTTPException(415, 'The URL must return a JPEG, PNG, or WebP image')
-                size = response.headers.get('content-length', '').strip()
-                if size.isdecimal() and int(size) > MAX_INPUT:
-                    raise HTTPException(413, 'Remote image is larger than the 4 MB import limit')
-                data = bytearray()
-                for chunk in response.iter_bytes(chunk_size=65536):
-                    data.extend(chunk)
-                    if len(data) > MAX_INPUT:
+            for hop in range(4):
+                if time.monotonic() - started > 12:
+                    raise HTTPException(504, 'Image download exceeded the 12-second limit')
+                pinned_url, hostname = _pinned_remote_url(current_url)
+                with client.stream('GET', pinned_url,
+                                   headers={'Host': hostname, 'Accept': 'image/jpeg, image/png, image/webp',
+                                            'Accept-Encoding': 'identity', 'User-Agent': user_agent},
+                                   extensions={'sni_hostname': hostname}) as response:
+                    if 300 <= response.status_code < 400:
+                        location = response.headers.get('location', '').strip()
+                        if not location:
+                            raise HTTPException(422, 'Image server redirected without a destination; use a direct image URL')
+                        if hop >= 3:
+                            raise HTTPException(422, 'Image URL has too many redirects; use a direct image link')
+                        # The next hop must pass _pinned_remote_url's own HTTPS,
+                        # credential, DNS, and public-IP checks before connecting.
+                        current_url = urljoin(current_url, location)
+                        continue
+                    if response.status_code != 200:
+                        status = response.status_code
+                        if status in (401, 403):
+                            raise HTTPException(422, 'Image host denied automated download (HTTP ' + str(status) + '). Save the image and use Upload file, or try a different direct image URL.')
+                        if status == 404:
+                            raise HTTPException(422, 'Image not found (HTTP 404). Check the image URL or open its original Wikimedia Commons file page.')
+                        if status == 429:
+                            raise HTTPException(429, 'Image host rate-limited the download (HTTP 429). Try later or use Upload file.')
+                        raise HTTPException(422, 'Image host returned HTTP ' + str(status) + '. Check the link or use Upload file.')
+                    mime = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
+                    if mime not in VALID_INPUTS:
+                        raise HTTPException(415, 'The URL must return a JPEG, PNG, or WebP image')
+                    size = response.headers.get('content-length', '').strip()
+                    if size.isdecimal() and int(size) > MAX_INPUT:
                         raise HTTPException(413, 'Remote image is larger than the 4 MB import limit')
-                    if time.monotonic() - start > 12:
-                        raise HTTPException(504, 'Image download exceeded the 12-second limit')
-                if not data:
-                    raise HTTPException(422, 'The image URL returned an empty file')
-                return bytes(data)
+                    data = bytearray()
+                    for chunk in response.iter_bytes(chunk_size=65536):
+                        data.extend(chunk)
+                        if len(data) > MAX_INPUT:
+                            raise HTTPException(413, 'Remote image is larger than the 4 MB import limit')
+                        if time.monotonic() - started > 12:
+                            raise HTTPException(504, 'Image download exceeded the 12-second limit')
+                    if not data:
+                        raise HTTPException(422, 'The image URL returned an empty file')
+                    return bytes(data)
     except httpx.TimeoutException:
-        raise HTTPException(504, 'Image download timed out')
+        raise HTTPException(504, 'Image download timed out; use a smaller direct image or Upload file')
     except httpx.RequestError:
-        raise HTTPException(502, 'Image URL cannot be securely reached')
+        raise HTTPException(502, 'Image host could not be reached securely; try again or use Upload file')
 
 
 def _delete_remote(config, object_key):

@@ -94,7 +94,7 @@ export default function BannerArtwork({kind,id,label,asset,canEdit=false,onSaved
        </div>:<form className="v18-banner-url-form" onSubmit={importFromUrl}>
         <label>Direct image URL<input type="url" required maxLength={2048} disabled={busy} autoComplete="url"
          placeholder="https://example.com/portrait.jpg" value={imageUrl} onChange={event=>setImageUrl(event.target.value)}/></label>
-        <p>Use a publicly accessible HTTPS link directly to a JPEG, PNG or WebP image. Redirects and private links are not supported. Maximum download: 4 MB.</p>
+        <p>Use a public HTTPS JPEG, PNG or WebP image link. Safe HTTPS redirects are supported; private-network links are blocked. Maximum download: 4 MB.</p>
         <button className="v18-banner-source-submit" type="submit" disabled={busy||!imageUrl.trim()}>{busy?'Importing image…':'Import and save image'}</button>
        </form>}
        {error&&<p role="alert" className="v18-banner-source-error">{error}</p>}

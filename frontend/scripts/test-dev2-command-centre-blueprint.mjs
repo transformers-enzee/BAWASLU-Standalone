@@ -39,7 +39,27 @@ assert.throws(()=>mergeAuditPage(null,{...page,reconciled:false}));
 const framework=read('../src/components/intel/CommandCentreFramework.jsx'),contract=read('../src/lib/commandCentreFramework.mjs');
 assert.ok(route.includes("useState('framework')")&&route.includes('<CommandCentreFramework access={access} onBaseline='));
 assert.ok(route.includes('<CommandCentreBlueprint access={access} onLegacy='));
-for(const id of ['situation','priorities','discoveries','focus','prepare','progress','basis'])assert.ok(contract.includes("'"+id+"'"));
+const {sections,intelligenceTypes,priorityRanks,filterIntelligence,canProposeAction,discoverySlots,preparationSlots}=await import('../src/lib/commandCentreFramework.mjs');
+assert.deepEqual(sections.map(s=>s[0]),['situation','priorities','focus','progress','basis']);
+assert.deepEqual(priorityRanks,[1,2,3]);
+assert.deepEqual(intelligenceTypes.map(s=>s[0]),['all','act','verify','prepare','discovery','monitor']);
+for(const view of ['operations','reputation']){
+ assert.equal(discoverySlots[view].length,4);
+ assert.equal(preparationSlots[view].length,3);
+}
+assert.ok(framework.includes('data-testid="cc-integrated-discovery"')&&framework.includes('data-testid="cc-integrated-preparation"'));
+assert.ok(!framework.includes('<Section id="discoveries"')&&!framework.includes('<Section id="prepare"'));
+assert.ok(framework.includes('View All Intelligence')&&framework.includes('cc-intelligence-filters'));
+assert.ok(framework.includes("setIntelligenceFilter('all')")&&framework.includes('aria-pressed={intelligenceFilter===id}'));
+assert.ok(framework.includes('This is not a zero-result search.'));
+assert.ok(framework.includes("go('priority-'+n)")&&framework.includes("id={'cc-priority-'+n}"));
+assert.ok(framework.includes('Suggested unit')&&framework.includes('Suggested timeframe'));
+const illustrative=[{id:1,type:'verify'},{id:2,type:'discovery'},{id:3,type:'prepare'},{id:4,type:'monitor'},{id:5,type:'act'}];
+assert.deepEqual(filterIntelligence(illustrative,'all'),illustrative);
+for(const item of illustrative)assert.deepEqual(filterIntelligence(illustrative,item.type),[item]);
+assert.deepEqual(filterIntelligence(illustrative,'invalid'),[]);
+assert.deepEqual(intelligenceTypes.slice(1).map(t=>canProposeAction(t[0])),[true,true,true,false,false]);
+console.log('PASS five-section framework, integrated discovery/preparation and full intelligence filter contract');
 for(const label of ['Review for action','View evidence','Reset filters','Prepare briefing','Action Desk','Since your last visit','Prepared materials','Basis and limitations'])assert.ok(framework.includes(label),label);
 assert.ok(framework.includes('No live conclusions are displayed here yet')&&framework.includes('Confirm & send to Action Desk'));
 assert.ok(framework.includes('button disabled')&&framework.includes('onClick={onBaseline}'));

@@ -155,3 +155,8 @@ assert.ok(shellBuild.includes('Reload latest interface'),'Stale frontend shows a
 assert.ok(shellBuild.includes('data-ui-build-version'),'Frontend version can be distinguished from API version');
 assert.ok(dockerBuild.includes('VITE_BUILD_VERSION='),'Image build embeds the UI version');
 assert.ok(runtimeApi.includes("'Cache-Control':'no-store, max-age=0, must-revalidate'"),'SPA HTML cannot preserve stale hashed browser assets');
+
+const panelImportAudit=read('src/components/intel/CampaignPanel.jsx');
+assert.ok(panelImportAudit.includes('const projectId=selected.id,requestedScope={...dashboardFilters}'),'Background import refresh preserves every dashboard filter');
+assert.ok(panelImportAudit.includes('!dashboardIsConsistent(response[1].data,requestedScope)'),'Import refresh cannot replace verified filtered figures with all-post totals');
+assert.ok(!panelImportAudit.includes("data:{date_from:analyticsFrom,date_to:analyticsTo,keyword:appliedKeyword}})]);setEvidence"),'Previously unfiltered import refresh removed');

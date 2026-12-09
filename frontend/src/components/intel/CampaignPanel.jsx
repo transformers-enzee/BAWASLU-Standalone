@@ -1,6 +1,8 @@
 import {monitoringCampaignSummary} from '@/lib/monitoringCampaignSummary';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useOutletContext } from 'react-router-dom';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import * as Dialog from '@radix-ui/react-dialog';
 import MonitoringTabs from './MonitoringTabs';
 import BannerArtwork, {useBannerAssets} from './BannerArtwork';
 import './officer-v18.css';
@@ -86,6 +88,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const [form,setForm]=useState({...initial}),[selected,setSelected]=useState(null);
  const [query,setQuery]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [expandedCampaignKeywords,setExpandedCampaignKeywords]=useState({});
+ const [removingCampaign,setRemovingCampaign]=useState(null),[removeTyped,setRemoveTyped]=useState(''),[removeError,setRemoveError]=useState('');
  const [discoverCampaign,setDiscoverCampaign]=useState(null),[discoverPreview,setDiscoverPreview]=useState(null);
 
  const [discoverRun,setDiscoverRun]=useState(null),[discoverBusy,setDiscoverBusy]=useState(false),[discoverPreviewBusy,setDiscoverPreviewBusy]=useState(false),[discoverError,setDiscoverError]=useState('');
@@ -682,17 +685,18 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   }catch(e){setError(e.response?.data?.detail||e.response?.data?.error||e.message||'Project save failed')}
   finally{setSaving(false)}
  }
- async function removeCampaign(c){
-  if(saving)return;
-  const typed=window.prompt('Remove project "'+c.name+'"? This hides the project while preserving collected posts and audit history. Type the exact project name to confirm:');
-  if(typed===null)return;
-  if(typed!==c.name){setError('Project removal cancelled: name did not match.');return;}
-  setSaving(true);setError('');setNotice('');
+ function openRemoveCampaign(c){setRemovingCampaign(c);setRemoveTyped('');setRemoveError('')}
+ async function removeCampaign(){
+  const c=removingCampaign;
+  if(!c||saving)return;
+  if(removeTyped!==c.name){setRemoveError('Type the exact project name to confirm.');return}
+  setSaving(true);setRemoveError('');setError('');setNotice('');
   try{
-   await base44.functions.invoke('socialListening',{action:'deleteCampaign',id:c.id,data:{confirm_name:typed}});
+   await base44.functions.invoke('socialListening',{action:'deleteCampaign',id:c.id,data:{confirm_name:removeTyped}});
    await refresh();
+   setRemovingCampaign(null);setRemoveTyped('');setRemoveError('');
    setNotice('Project removed. Shared source records and assessment history were preserved.');
-  }catch(e){setError(e.response?.data?.detail||e.response?.data?.error||e.message||'Project removal failed');}
+  }catch(e){setRemoveError(e.response?.data?.detail||e.response?.data?.error||e.message||'Project removal failed')}
   finally{setSaving(false)}
  }
  async function pause(c){
@@ -865,18 +869,39 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
          }else checkDiscover(c)
         }}>Start Monitoring</button>
         <button type="button" onClick={()=>editCampaign(c)}>Edit</button>
-        <details className="v18-card-more"><summary aria-label={'More actions for '+c.name}>More</summary>
-         {c.candidate_project?.watchlist_id&&<Link to={'/watchlist?person='+encodeURIComponent(c.candidate_project.watchlist_id)}>Watchlist profile</Link>}
-         {c.status==='DRAFT'&&<button type="button" disabled={saving} onClick={()=>pause(c)}>Pause</button>}
-         {c.status==='PAUSED'&&<button type="button" disabled={saving} onClick={()=>resumeProject(c)}>Resume project</button>}
-         <button type="button" disabled={saving} aria-label={'Remove project '+c.name} onClick={()=>removeCampaign(c)}>Remove project</button>
-        </details>
+        <DropdownMenu.Root>
+         <DropdownMenu.Trigger asChild><button type="button" className="v18-card-more-trigger" aria-label={'More actions for '+c.name}>More <span aria-hidden="true">⋯</span></button></DropdownMenu.Trigger>
+         <DropdownMenu.Portal><DropdownMenu.Content side="bottom" align="end" sideOffset={6} collisionPadding={12} className="v18-card-more-popup">
+          {c.candidate_project?.watchlist_id&&<DropdownMenu.Item asChild><Link to={'/watchlist?person='+encodeURIComponent(c.candidate_project.watchlist_id)}>Watchlist profile</Link></DropdownMenu.Item>}
+          {c.status==='DRAFT'&&<DropdownMenu.Item asChild><button type="button" disabled={saving} onClick={()=>pause(c)}>Pause monitoring</button></DropdownMenu.Item>}
+          {c.status==='PAUSED'&&<DropdownMenu.Item asChild><button type="button" disabled={saving} onClick={()=>resumeProject(c)}>Resume project</button></DropdownMenu.Item>}
+          <DropdownMenu.Separator className="v18-card-more-separator"/>
+          <DropdownMenu.Item asChild><button type="button" className="v18-card-more-danger" disabled={saving} aria-label={'Remove project '+c.name} onClick={()=>openRemoveCampaign(c)}>Remove project</button></DropdownMenu.Item>
+         </DropdownMenu.Content></DropdownMenu.Portal>
+        </DropdownMenu.Root>
        </div>
       </div>
      </article>)}
      {!visible.length&&<div className="v18-empty">{generalCampaigns.length?'No projects match your search or status.':'No projects yet. Create a project to start monitoring.'}</div>}
     </div>}
     {collectionDialog}
+    {<Dialog.Root open={Boolean(removingCampaign)} onOpenChange={open=>{if(!open&&!saving){setRemovingCampaign(null);setRemoveTyped('');setRemoveError('')}}}>
+      <Dialog.Portal>
+       <Dialog.Overlay className="v18-project-remove-overlay"/>
+       <Dialog.Content className="v18-project-remove-dialog" aria-describedby="v18-project-remove-description">
+        <header className="v18-project-remove-heading"><div><span className="v18-settings-kicker">Project management</span><Dialog.Title>Remove project</Dialog.Title>
+         <Dialog.Description id="v18-project-remove-description">This hides the project from monitoring. Collected posts and audit history will be preserved.</Dialog.Description></div>
+         <Dialog.Close asChild><button type="button" aria-label="Close remove project dialog" disabled={saving}>×</button></Dialog.Close></header>
+        <form className="v18-project-remove-body" onSubmit={event=>{event.preventDefault();removeCampaign()}}>
+         <p>Type the exact project name below to confirm:</p>
+         <div className="v18-project-remove-name">{removingCampaign?.name||''}</div>
+         <label><span>Project name</span><input aria-label="Confirm project name" autoComplete="off" value={removeTyped} onChange={event=>{setRemoveTyped(event.target.value);setRemoveError('')}} placeholder="Enter exact project name" disabled={saving}/></label>
+         {removeError&&<p role="alert" className="v18-project-remove-error">{removeError}</p>}
+         <div className="v18-project-remove-actions"><Dialog.Close asChild><button type="button" className="v18-project-remove-cancel" disabled={saving}>Cancel</button></Dialog.Close><button type="submit" className="v18-project-remove-submit" disabled={saving||!removingCampaign||removeTyped!==removingCampaign.name}>{saving?'Removing…':'Remove project'}</button></div>
+        </form>
+       </Dialog.Content>
+      </Dialog.Portal>
+     </Dialog.Root>}
    </section>}
   {campaignId&&selected&&!creating&&<div className="v10-detail v18-project-detail space-y-4">
    <nav className="v18-project-crumb" aria-label="Project breadcrumb">

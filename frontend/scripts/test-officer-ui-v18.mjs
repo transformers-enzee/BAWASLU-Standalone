@@ -87,3 +87,9 @@ assert.match(banner,/Import from URL/,'Image selector must offer URL as well as 
 assert.match(banner,/Upload file/,'Original file upload option must remain available');
 assert.match(banner,/base44\.bannerAssets\.importUrl/,'The browser must send pasted URLs to the authenticated backend');
 assert.match(banner,/v18-banner-source-modal/,'The image source choice belongs in a compact dialog');
+
+assert.match(campaign,/DropdownMenu\.Portal/,'Project More menu must float outside the card');
+assert.match(campaign,/v18-card-more-popup/,'Card actions must render as a portal');
+assert.match(campaign,/<Dialog\.Root open=\{Boolean\(removingCampaign\)\}/,'Removal must use accessible dialog');
+assert.match(campaign,/removeTyped!==removingCampaign\.name/,'Removing requires exact name');
+assert.doesNotMatch(campaign,/window\.prompt\('Remove project/,'Do not use browser prompt for removal');

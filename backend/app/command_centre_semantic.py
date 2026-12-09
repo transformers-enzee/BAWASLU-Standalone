@@ -6,6 +6,8 @@ registry. Provider output is an analytical draft, not a legal finding.
 """
 import hashlib
 import json
+import logging
+import re
 import os
 import threading
 import time
@@ -17,10 +19,12 @@ from fastapi import HTTPException
 from .access import has
 from .openai_triage import _response_output_text, OpenAITriageError
 
-VERSION = "cc-decision-summary-v2"
+VERSION = "cc-decision-summary-v3"
+log = logging.getLogger(__name__)
 MAX_RECORDS = 160
 MAX_EXCERPT = 1000
 MAX_PAYLOAD_CHARS = 210000
+MAX_OUTPUT_TOKENS = 4500
 MAX_CACHE = 24
 TTL = 3600
 DAILY_LIMIT = 6
@@ -167,6 +171,9 @@ Respect perspective: Operations covers election supervision and prevention; Repu
 covers institutional feedback, public services and communication directly relevant to
 BAWASLU. Do not treat general political sentiment as BAWASLU reputation.
 No persuasion, targeting, campaigning, voter influence or demographic profiling.
+Use compact text, not long explanations. Select short contiguous verbatim source
+quotations of approximately 20-100 characters, preserving original punctuation
+and language. Do not translate or combine quotations.
 Return a short headline and summary; 1-3 substantive observations, each with context
 (report/allegation/discussion/historical or uncertain), and 1-3 exact verbatim quotes
 of 12-240 characters from the provided excerpts with their exact evidence IDs.
@@ -178,6 +185,32 @@ say so and do not manufacture patterns. Do not claim the full original text was 
 Output the requested language except original verbatim quotes. Keep concise:
 headline <=180 chars, summary <=700, observation title <=120, finding/context <=500,
 focus/prevention/direction <=500 each, 1-4 gaps <=350 each."""
+
+def original_quote(quote,excerpt):
+    """Restore the exact source substring if only whitespace was changed."""
+    if quote in excerpt:return quote
+    words=quote.split()
+    if not words:return None
+    match=re.search(r"\s+".join(re.escape(w) for w in words),excerpt)
+    return match.group(0) if match and 12<=len(match.group(0))<=240 else None
+
+def failure_code(exc):
+    # Never log provider bodies, exception text, source excerpts, or credentials.
+    if isinstance(exc,httpx.HTTPStatusError):
+        return "PROVIDER_HTTP_"+str(exc.response.status_code)
+    if isinstance(exc,httpx.TimeoutException):return "PROVIDER_TIMEOUT"
+    if isinstance(exc,httpx.HTTPError):return "PROVIDER_CONNECTION"
+    if isinstance(exc,OpenAITriageError):return "PROVIDER_OUTPUT_UNAVAILABLE"
+    if isinstance(exc,json.JSONDecodeError):return "INVALID_JSON"
+    if isinstance(exc,ValueError):
+        return {"incomplete response":"OUTPUT_INCOMPLETE",
+                "unrecognized evidence or inexact quote":"EVIDENCE_VALIDATION",
+                "invalid briefing field":"FIELD_VALIDATION",
+                "invalid gaps":"GAP_VALIDATION",
+                "invalid observations":"OBSERVATION_VALIDATION",
+                "invalid evidence":"EVIDENCE_VALIDATION",
+                "invalid reference":"EVIDENCE_VALIDATION"}.get(str(exc),"OUTPUT_VALIDATION")
+    return "OUTPUT_VALIDATION"
 
 def validate(raw,records):
     if not isinstance(raw,dict):raise ValueError("invalid briefing")
@@ -204,10 +237,11 @@ def validate(raw,records):
             if not isinstance(ref,dict):raise ValueError("invalid reference")
             rid=ref.get("id")
             quote=field(ref.get("quote"),240)
-            if not isinstance(rid,str) or rid not in by_id or len(quote)<12 or quote not in by_id[rid] or rid in seen:
+            exact=original_quote(quote,by_id[rid]) if isinstance(rid,str) and rid in by_id and len(quote)>=12 else None
+            if exact is None or rid in seen:
                 raise ValueError("unrecognized evidence or inexact quote")
             seen.add(rid)
-            validated.append({"id":rid,"quote":quote})
+            validated.append({"id":rid,"quote":exact})
         out["observations"].append({"title":field(item.get("title"),120),
               "finding":field(item.get("finding"),500),"context":field(item.get("context"),500),"evidence":validated})
     return out
@@ -234,7 +268,7 @@ def generate(officer,selection,view,language,signature,records,total):
         base=os.getenv("OPENAI_BASE_URL","https://api.openai.com/v1").strip().rstrip("/")
         request={"model":model(),"store":False,"input":[{"role":"system","content":SYSTEM},{"role":"user","content":body}],
                  "text":{"format":{"type":"json_schema","name":"bawaslu_executive_semantic","strict":True,"schema":SCHEMA}},
-                 "max_output_tokens":3000}
+                 "max_output_tokens":MAX_OUTPUT_TOKENS}
         try:
             with httpx.Client(timeout=75.0) as client:
                 response=client.post(base+"/responses",headers={"Authorization":"Bearer "+os.environ["OPENAI_API_KEY"].strip()},json=request)
@@ -244,12 +278,15 @@ def generate(officer,selection,view,language,signature,records,total):
             result=validate(json.loads(_response_output_text(payload)),records)
         except (httpx.HTTPError,ValueError,TypeError,KeyError,OpenAITriageError) as exc:
             mark_failure(key)
-            raise HTTPException(502,"Semantic briefing failed validation or provider request; no result saved") from exc
+            code=failure_code(exc)
+            log.warning("Command centre briefing failed code=%s view=%s records=%d language=%s",code,view,total,language)
+            raise HTTPException(502,"Executive analysis unavailable ("+code+"); saved assessments remain available") from None
         result.update({"method":VERSION,"generated_at":datetime.now(timezone.utc).isoformat(),
                        "records":total,"truncated_records":sum(r["truncated"] for r in records),
                        "no_text_records":sum(not r["excerpt"] for r in records),
                        "saved_annotation_records":sum(bool(r.get("saved_annotation")) for r in records)})
         cache_write(key,result)
+        log.info("Command centre briefing generated view=%s records=%d language=%s",view,total,language)
         return {"generated":True,"cached":False,"provider_called":True}
     finally:
         LOCK.release()

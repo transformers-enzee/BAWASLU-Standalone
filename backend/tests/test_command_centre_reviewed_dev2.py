@@ -226,3 +226,17 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         self.assertIn(ctx[0]["quote"],row["excerpt"])
         self.assertEqual(row["saved_annotation"],ctx[0]["description"])
         self.assertTrue(row["truncated"])
+
+    def test_semantic_diagnostics_and_exact_whitespace_recovery(self):
+        import httpx
+        from app import command_centre_semantic as s
+        self.assertEqual(s.original_quote("report describes election concerns","The report describes\n  election concerns today"),"report describes\n  election concerns")
+        self.assertIsNone(s.original_quote("report invents election concerns","The report describes election concerns today"))
+        self.assertIsNone(s.original_quote("report describes, election concerns","The report describes election concerns today"))
+        self.assertEqual(s.failure_code(ValueError("incomplete response")),"OUTPUT_INCOMPLETE")
+        self.assertEqual(s.failure_code(ValueError("unrecognized evidence or inexact quote")),"EVIDENCE_VALIDATION")
+        self.assertEqual(s.failure_code(httpx.ReadTimeout("private content")),"PROVIDER_TIMEOUT")
+        req=httpx.Request("POST","https://example.invalid")
+        res=httpx.Response(429,request=req)
+        self.assertEqual(s.failure_code(httpx.HTTPStatusError("private body",request=req,response=res)),"PROVIDER_HTTP_429")
+        self.assertEqual(s.failure_code(ValueError("private content")),"OUTPUT_VALIDATION")

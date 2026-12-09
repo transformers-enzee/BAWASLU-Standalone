@@ -435,8 +435,11 @@ def test_dev_cap_refused_below_provider_minimum(monkeypatch):
         assert body['dry_run'] and body['max_credits']==20
         return {'valid':False,'refusal':{'details':{'suggested_max_credits':50}}},{}
     monkeypatch.setattr(prism_discover,'call',provider)
-    with pytest.raises(ValueError,match='provider suggests 50 credits'):
-        prism_discover.action(db,{},'campaignDiscoverPreview',{'production_collection':True,'development_credit_cap':20,'search_pages':1},c.id)
+    preview=prism_discover.action(db,{},'campaignDiscoverPreview',{'production_collection':True,'development_credit_cap':20,'search_pages':1},c.id)
+    assert preview['paid_collection_blocked'] is True
+    assert preview['preview_error'] and 'provider suggests 50 credits' in preview['preview_error']
+    assert preview['provider_suggested_full_credits']==50
+    assert preview['signature'] is None and preview['credit_cap'] is None
     assert db.query(SocialListeningRun).count()==0
     db.close()
 

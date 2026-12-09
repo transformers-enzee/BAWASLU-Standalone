@@ -550,3 +550,37 @@ test('Dev1: administrator reviews SocialCrawl minimum without charging before ac
  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
  expect(paid).toBe(0);
 });
+
+
+test('Dev1: More is a floating menu and remove confirmation does not resize the card',async({page})=>{
+ const item={id:90920,name:'Popup Layout Fixture',description:'Mock only',status:'DRAFT',search_mode:'KEYWORDS',primary_keywords:['pemilu'],platforms:['instagram'],evidence_count:0};
+ let removals=0;
+ await page.route('**/api/functions/socialListening',async route=>{
+  const data=route.request().postDataJSON();
+  if(data.action==='listCampaigns')return route.fulfill({json:{campaigns:[item]}});
+  if(data.action==='deleteCampaign'){removals++;return route.fulfill({status:403,json:{detail:'No deletion permitted in browser QA'}})}
+  return route.continue();
+ });
+ await page.goto('/social-listening');
+ const card=page.getByRole('article').filter({hasText:'Popup Layout Fixture'}).first();
+ await expect(card).toBeVisible();
+ const before=await card.boundingBox();
+ await card.getByRole('button',{name:'More actions for Popup Layout Fixture'}).click();
+ const menu=page.getByRole('menu');
+ await expect(menu).toBeVisible();
+ const after=await card.boundingBox();
+ expect(after.height).toBeCloseTo(before.height,0);
+ await menu.getByRole('menuitem',{name:'Remove project Popup Layout Fixture'}).click();
+ const dialog=page.getByRole('dialog',{name:'Remove project'});
+ await expect(dialog).toBeVisible();
+ await expect(dialog.getByText(/Collected posts and audit history will be preserved/)).toBeVisible();
+ const submit=dialog.getByRole('button',{name:'Remove project',exact:true});
+ await expect(submit).toBeDisabled();
+ await dialog.getByRole('textbox',{name:'Confirm project name'}).fill('Popup Layout');
+ await expect(submit).toBeDisabled();
+ await dialog.getByRole('textbox',{name:'Confirm project name'}).fill('Popup Layout Fixture');
+ await expect(submit).toBeEnabled();
+ await dialog.getByRole('button',{name:'Cancel'}).click();
+ await expect(dialog).toHaveCount(0);
+ expect(removals).toBe(0);
+});

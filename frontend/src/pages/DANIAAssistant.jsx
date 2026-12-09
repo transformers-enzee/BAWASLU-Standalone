@@ -418,7 +418,7 @@ function SharedReadOnly({token}){
 
 
 function PrivateKnowledgeAnswer({item,onFollowUp}){
- const r=item.private_knowledge||{},findings=r.findings||[];
+ const r=item.private_knowledge||{},findings=r.presentation_findings?.length?r.presentation_findings:(r.findings||[]);
  const selected=r.selected_sources||[],hasDoc=findings.some(f=>f.group==='DOCUMENTS'||(f.evidence||[]).some(e=>/^D\d+$/.test(e.id))),hasWeb=findings.some(f=>f.group==='WEB'||(f.evidence||[]).some(e=>/^W\d+$/.test(e.id)));
  const conflicts=(r.source_comparison?.comparisons||[]).filter(f=>f.relation==='CONFLICT');
  const id=s=>'dania-private-'+item.turn_id+'-'+s;

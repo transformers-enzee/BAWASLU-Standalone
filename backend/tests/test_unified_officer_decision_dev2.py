@@ -203,7 +203,7 @@ class PublicationGateEligibilityTests(unittest.TestCase):
             ({"election_relevance":"INSUFFICIENT_INFORMATION"}, True, True, False, False),
             ({"election_relevance":"RELEVANT","violation_assessment":"INSUFFICIENT_INFORMATION"}, True, True, False, False),
             ({"election_relevance":"RELEVANT","violation_assessment":"NON_VIOLATION"}, True, False, False, True),
-            ({"election_relevance":"RELEVANT","violation_assessment":"POTENTIAL_VIOLATION"}, True, False, False, True),
+            ({"election_relevance":"RELEVANT","violation_assessment":"POTENTIAL_VIOLATION"}, True, False, False, False),
             ({"election_relevance":"RELEVANT","violation_assessment":"POTENTIAL_VIOLATION"}, True, True, True, True),
             ({"election_relevance":"RELEVANT","violation_assessment":"POTENTIAL_VIOLATION"}, False, True, False, False),
         ]
@@ -241,7 +241,7 @@ class PublicationGateEligibilityTests(unittest.TestCase):
             result=routing_eligibility(21,7,user=object(),db=db)
             auth.assert_called_once()
             self.assertEqual(result["decision_revision"],123)
-            self.assertTrue(result["eligibility"]["reputation"])
+            self.assertFalse(result["eligibility"]["reputation"])
             self.assertFalse(result["eligibility"]["electoral_operations"])
             self.assertFalse(result["operational_completeness_resolved"])
             db.commit.assert_not_called()
@@ -379,7 +379,8 @@ class PublicationGateFinalRegressionTests(unittest.TestCase):
             completeness.return_value={"resolved":True,"complete":False}
             sentiment.return_value={"label":"NEGATIVE"}
             first=routing_eligibility(21,7,user=object(),db=db)
-            self.assertEqual(first["operational_eligibility"],{"electoral_operations":False,"reputation":True})
+            self.assertEqual(first["operational_eligibility"],{"electoral_operations":False,"reputation":False})
+            self.assertIsNone(first["reputation_sentiment"])
             completeness.return_value={"resolved":True,"complete":True}
             sentiment.return_value={"label":"POSITIVE"}
             second=routing_eligibility(21,7,user=object(),db=db)
@@ -395,7 +396,7 @@ class PublicationGateFinalRegressionTests(unittest.TestCase):
             self.assertFalse(any(fourth["operational_eligibility"].values()))
             self.assertIsNone(fourth["reputation_sentiment"])
             self.assertEqual(completeness.call_count,2)
-            self.assertEqual(sentiment.call_count,3)
+            self.assertEqual(sentiment.call_count,2)
         db.add.assert_not_called()
         db.commit.assert_not_called()
 

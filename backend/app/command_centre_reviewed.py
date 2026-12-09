@@ -6,6 +6,7 @@ No QA simulations, writes, or paid provider calls.
 A cap breach returns unavailable totals instead of misleading partial counts.
 """
 from collections import Counter
+from hashlib import sha256
 from datetime import date, datetime, timezone
 from sqlalchemy import String, cast, func, literal, tuple_, and_, or_, case
 from sqlalchemy.orm import load_only, aliased
@@ -14,7 +15,8 @@ from .access import allowed
 from .models import AuditEvent, CampaignEvidence, MonitoringCampaign, SocialListeningResult, EvidenceAssessment, EvidenceReview
 from .officer_sentiment import OfficerSentimentCorrection
 from .socialcrawl import _result_in_scope
-from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, INFORMATION_SOURCE_FIELDS, review_projection
+from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, INFORMATION_SOURCE_FIELDS, review_projection, audit_payload
+from .geography import province_code_for
 from .intelligence_assessment_v11 import project_assessment, PRELIMINARY_MODELS
 from .inbox_gate1_attention_v1882 import attention_reasons
 from .inbox_radar import _normalized_platform
@@ -54,17 +56,19 @@ def classify_pair(campaign, source, decision, field_event=None):
     if is_routing_qa(campaign, source):
         return None
     route = latest_snapshot_eligibility(campaign, source, decision)
-    if not route["operational_eligibility"]["reputation"]:
-        return None
     fields = {}
     if route["reason"] == "OPERATIONAL_INFORMATION_INCOMPLETE":
         fields = operational_fields_from_event(field_event, source)["fields"]
         route = latest_snapshot_eligibility(
             campaign, source, decision,
             operational_complete=operational_completeness(fields)["complete"])
+    if not route["operational_eligibility"]["reputation"]:
+        return None
     jurisdiction = _structured(fields.get("incident_jurisdiction", {}).get("effective"), dict)
     return {"case_key": route["case_key"], "operations": route["operational_eligibility"]["electoral_operations"],
-            "province": jurisdiction.get("province") if route["operational_eligibility"]["electoral_operations"] else None}
+            "province": jurisdiction.get("province") if route["operational_eligibility"]["electoral_operations"] else None,
+            "correction_basis": (audit_payload(decision).get("decision") or {}).get("correction_basis") or "",
+            "violation_assessment": (audit_payload(decision).get("decision") or {}).get("violation_assessment") or ""}
 
 
 def direct_intelligence(campaign, source, assessment, *, decision_exists=False,
@@ -194,8 +198,10 @@ def direct_exclusion(assessment, source, state, legacy_flag):
 
 
 def matches_record(record, region="", topic="", detail_kind="", detail_key="", region_basis="either"):
-    if region and not (region == record["province"] and region_basis != "mention"
-                       or region in record["mentions"] and region_basis != "jurisdiction"):
+    def same_province(a, b):
+        return bool(a and b and (a == b or (province_code_for(a) and province_code_for(a) == province_code_for(b))))
+    if region and not (same_province(region, record["province"]) and region_basis != "mention"
+                       or any(same_province(region, p) for p in record["mentions"]) and region_basis != "jurisdiction"):
         return False
     if topic and topic not in record["topics"]:
         return False
@@ -203,6 +209,8 @@ def matches_record(record, region="", topic="", detail_kind="", detail_key="", r
         return True
     if detail_kind == "all":
         return True
+    if detail_kind == "group":
+        return any(g["id"] == detail_key for g in record.get("groups", []))
     if detail_kind == "topic":
         return detail_key in record["topics"]
     if detail_kind == "concern":
@@ -212,6 +220,36 @@ def matches_record(record, region="", topic="", detail_kind="", detail_key="", r
     if detail_kind in ("province", "platform", "date", "sentiment"):
         return record[detail_kind] == detail_key
     return False
+
+
+def evidence_groups(record, view):
+    """Stored labels, not new incident clusters or claims of risk.
+    Operations uses the officer's effective correction basis for potential violations.
+    Other records use saved topics/concerns; labels may overlap.
+    """
+    if view == "operations" and record.get("reviewed") and record.get("violation_assessment") == "POTENTIAL_VIOLATION":
+        labels = [record.get("correction_basis") or "UNSPECIFIED_OFFICER_BASIS"]
+        kind, basis = "verify", "OFFICER_CORRECTION_BASIS"
+    else:
+        concerns = record.get("concerns", []) if view == "reputation" else []
+        labels = concerns or [t for t in record.get("topics", []) if t not in ("Electoral Operations", "BAWASLU Reputation")]
+        kind, basis = "monitor", "SAVED_AI_CONCERN" if concerns else "SAVED_AI_TOPIC"
+        if not labels:
+            labels, basis = ["UNCLASSIFIED"], "NO_SAVED_LABEL"
+    return [{"id": sha256((view+"|"+kind+"|"+basis+"|"+label).encode()).hexdigest(),
+             "type":kind, "basis":basis, "label":label} for label in sorted(set(labels))]
+
+
+def add_group(groups, group, record):
+    entry = groups.setdefault(group["id"], {**group, "total":0, "direct":0, "reviewed":0,
+                    "jurisdictions":Counter(), "mentions":Counter(), "sentiments":Counter()})
+    entry["total"] += 1
+    entry["reviewed" if record["reviewed"] else "direct"] += 1
+    if record["province"]:
+        entry["jurisdictions"][record["province"]] += 1
+    entry["mentions"].update(set(record["mentions"]))
+    if record["sentiment"]:
+        entry["sentiments"][record["sentiment"]] += 1
 
 
 def empty_perspective():
@@ -236,7 +274,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                      audit_cursor="", region_basis="either"):
     if (len(region) > 160 or len(topic) > 160 or len(detail_key) > 160
             or detail_view not in ("", "operations", "reputation")
-            or detail_kind not in ("", "all", "topic", "concern", "mention", "province", "platform", "date", "sentiment")
+            or detail_kind not in ("", "all", "topic", "concern", "mention", "province", "platform", "date", "sentiment", "group")
             or bool(detail_view) != bool(detail_kind) or not 0 <= detail_offset <= 2000):
         raise HTTPException(422, "Invalid intelligence filter")
     if region_basis not in ("either", "jurisdiction", "mention") or (audit_cursor and not audit):
@@ -298,6 +336,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             pairs = pairs[:limit]
             next_cursor = f"{pairs[-1].campaign_id}:{pairs[-1].result_id}"
     summaries = {view: empty_perspective() for view in ("operations", "reputation")}
+    groups = {view: {} for view in summaries}
     options = {view: {"regions": set(), "topics": set(), "jurisdictions": set(), "mentions": set()} for view in summaries}
     counts = Counter()
     dispositions = Counter()
@@ -349,7 +388,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             if pair.decision_id is None:
                 continue
             route = latest_snapshot_eligibility(campaigns[pair.campaign_id],source,events.get(pair.decision_id))
-            if route["operational_eligibility"]["reputation"]:
+            if route["operational_eligibility"]["reputation"] or route["reason"] == "OPERATIONAL_INFORMATION_INCOMPLETE":
                 eligible_pairs.append((pair.campaign_id,source.id))
                 if route["reason"] == "OPERATIONAL_INFORMATION_INCOMPLETE":
                     needs_fields.append(f"{pair.campaign_id}:{source.id}")
@@ -384,6 +423,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                     counts["without_saved_assessment"] += 1
             reviewed = pair.decision_id is not None
             province = ""
+            item = None
             if not reviewed:
                 state = review_projection(info.get(f"{key[0]}:{key[1]}"), assessment, correction, source)
                 legacy_flag = legacy_flags.get(key)
@@ -415,6 +455,8 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             # Saved AI annotations remain labelled as such, even for reviewed cases.
             # They do not replace the officer's violation classification.
             record = {"reviewed": reviewed, "topics": topics, "concerns": concerns,
+                      "violation_assessment": (item or {}).get("violation_assessment", ""),
+                      "correction_basis": (item or {}).get("correction_basis", ""),
                       "mentions": matching_source_provinces(source.text_content,
                           getattr(assessment, "geographic_signals_json", None)),
                       "province": province, "date": day.isoformat() if day else "",
@@ -432,6 +474,9 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 if not matches_record(record, region, topic, region_basis=region_basis):
                     continue
                 add_record(summaries[view], record)
+                record["groups"] = evidence_groups(record, view)
+                for group in record["groups"]:
+                    add_group(groups[view], group, record)
                 if view == detail_view and matches_record(record, region, topic, detail_kind, detail_key, region_basis):
                     detail_total += 1
                     if detail_offset < detail_total <= detail_offset + 10:
@@ -440,7 +485,13 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                             "platform": record["platform"], "published_at": source.published_at,
                             "source_url": source.canonical_url,
                             "excerpt": str(source.text_content or "")[:360],
-                            "reviewed": reviewed, "topics": topics, "province": province})
+                            "reviewed": reviewed, "topics": topics, "province": province,
+                            "mentions": record["mentions"], "sentiment": record["sentiment"],
+                            "violation_assessment": record["violation_assessment"],
+                            "correction_basis": record["correction_basis"]})
+    for view in summaries:
+        summaries[view]["groups"] = sorted(groups[view].values(),
+            key=lambda g: (g["type"] != "verify", -g["total"], g["label"].casefold(), g["id"]))
     result = {"complete": True, "counting_unit": "CAMPAIGN_SOURCE_PAIR",
             "publication_date_basis": "SOURCE_PUBLISHED_AT_UTC",
             **summaries,

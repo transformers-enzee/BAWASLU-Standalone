@@ -32,7 +32,7 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             self.assertIsNone(classify_pair(self.campaign,self.source,self.decision(relevance)))
         self.assertIsNone(classify_pair(self.campaign,self.source,self.decision(violation="INSUFFICIENT_INFORMATION")))
         self.assertFalse(classify_pair(self.campaign,self.source,self.decision(violation="NON_VIOLATION"),self.fields())["operations"])
-        self.assertFalse(classify_pair(self.campaign,self.source,self.decision())["operations"])
+        self.assertIsNone(classify_pair(self.campaign,self.source,self.decision()))
         result=classify_pair(self.campaign,self.source,self.decision(),self.fields())
         self.assertTrue(result["operations"])
         self.assertEqual(result["province"],"Jawa Barat")
@@ -41,7 +41,7 @@ class ReviewedCommandCentreTests(unittest.TestCase):
     def test_stale_and_qa_excluded(self):
         self.assertIsNone(classify_pair(self.campaign,self.source,self.decision(source_integrity_digest="old"),self.fields()))
         self.assertIsNone(classify_pair(self.campaign,self.source,self.decision(qa_audit_only=True),self.fields()))
-        self.assertFalse(classify_pair(self.campaign,self.source,self.decision(),self.fields(source_integrity_digest="old"))["operations"])
+        self.assertIsNone(classify_pair(self.campaign,self.source,self.decision(),self.fields(source_integrity_digest="old")))
         self.source.provider_result_id="GATE1-QA-123"
         self.assertIsNone(classify_pair(self.campaign,self.source,self.decision(),self.fields()))
 
@@ -124,3 +124,25 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         self.assertFalse(matches_record(record, "Jawa Barat", region_basis="jurisdiction"))
         self.assertTrue(matches_record(record, "Jawa Tengah", region_basis="jurisdiction"))
         self.assertFalse(matches_record(record, "Jawa Tengah", region_basis="mention"))
+
+    def test_groups_use_officer_basis_not_ai_topic_and_exact_evidence_match(self):
+        from app.command_centre_reviewed import evidence_groups, add_group
+        record=dict(reviewed=True,violation_assessment="POTENTIAL_VIOLATION",correction_basis="MONEY_POLITICS",
+                    topics=["Wrong AI label"],concerns=[],province="Jawa Barat",mentions=["Banten"],sentiment="NEUTRAL")
+        groups=evidence_groups(record,"operations")
+        self.assertEqual(len(groups),1)
+        self.assertEqual((groups[0]["type"],groups[0]["label"]),("verify","MONEY_POLITICS"))
+        record["groups"]=groups
+        self.assertTrue(matches_record(record, detail_kind="group", detail_key=groups[0]["id"]))
+        self.assertFalse(matches_record(record, detail_kind="group", detail_key="wrong"))
+        totals={}
+        add_group(totals,groups[0],record)
+        self.assertEqual(totals[groups[0]["id"]]["reviewed"],1)
+        self.assertEqual(totals[groups[0]["id"]]["jurisdictions"]["Jawa Barat"],1)
+        self.assertEqual(totals[groups[0]["id"]]["mentions"]["Banten"],1)
+        self.assertEqual(evidence_groups(record,"reputation")[0]["type"],"monitor")
+        self.assertEqual(evidence_groups({**record,"reviewed":False},"operations")[0]["type"],"monitor")
+
+    def test_region_aliases_are_equivalent(self):
+        record=dict(province="DI Yogyakarta",mentions=[],topics=[])
+        self.assertTrue(matches_record(record,"Daerah Istimewa Yogyakarta",region_basis="jurisdiction"))

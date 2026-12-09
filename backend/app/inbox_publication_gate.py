@@ -11,17 +11,18 @@ def evaluate_eligibility(campaign_id, result_id, decision, *, current=False,
     decision = decision if isinstance(decision, dict) else {}
     relevance = decision.get("election_relevance")
     violation = decision.get("violation_assessment")
-    reputation = bool(current and relevance == "RELEVANT"
-                      and violation in ("NON_VIOLATION", "POTENTIAL_VIOLATION"))
-    operations = bool(reputation and violation == "POTENTIAL_VIOLATION"
+    relevant_decision = bool(current and relevance == "RELEVANT"
+                             and violation in ("NON_VIOLATION", "POTENTIAL_VIOLATION"))
+    operations = bool(relevant_decision and violation == "POTENTIAL_VIOLATION"
                       and operational_complete)
+    reputation = bool(relevant_decision and (violation == "NON_VIOLATION" or operations))
     if not decision:
         reason = "NOT_REVIEWED"
     elif not current:
         reason = "STALE_DECISION"
     elif relevance == "NOT_RELEVANT":
         reason = "NOT_RELEVANT"
-    elif not reputation:
+    elif not relevant_decision:
         reason = "PENDING_DECISION"
     elif violation == "POTENTIAL_VIOLATION" and not operations:
         reason = "OPERATIONAL_INFORMATION_INCOMPLETE"

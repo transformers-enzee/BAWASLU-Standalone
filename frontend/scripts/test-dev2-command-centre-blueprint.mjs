@@ -61,7 +61,7 @@ assert.deepEqual(filterIntelligence(illustrative,'invalid'),[]);
 assert.deepEqual(intelligenceTypes.slice(1).map(t=>canProposeAction(t[0])),[true,true,true,false,false]);
 console.log('PASS five-section framework, integrated discovery/preparation and full intelligence filter contract');
 for(const label of ['Review for action','View evidence','Reset filters','Prepare briefing','Action Desk','Since your last visit','Prepared materials','Basis and limitations'])assert.ok(framework.includes(label),label);
-assert.ok(framework.includes('No live conclusions are displayed here yet')&&framework.includes('Confirm & send to Action Desk'));
+assert.ok(framework.includes('Live evidence · read-only')&&framework.includes('Confirm & send to Action Desk'));
 assert.ok(framework.includes('button disabled')&&framework.includes('onClick={onBaseline}'));
 assert.ok(!/base44|fetch\(|localStorage|sessionStorage|Math\.random|DEMO-0/.test(framework));
 console.log('PASS dual-perspective framework, preserved baseline and unavailable-data safeguards');
@@ -130,3 +130,13 @@ assert.ok(framework.includes('<ActionSteps steps={[]} language={language}/>'));
 assert.ok(visualComponent.includes('validIntelligenceVisual(visual)')&&visualComponent.includes('cc-visual-unavailable'));
 assert.ok(framework.includes('grid xl:grid-cols-3 gap-3'));
 console.log('PASS restrained visual refinement and evidence-gated visual presentation contract');
+
+const live=read('../src/components/intel/CommandCentreLive.jsx');
+assert.ok(framework.includes('useLiveSummary(access,params,reload)')&&framework.includes('detail_kind:\'group\''));
+assert.ok(framework.includes('cc-live-group-list')&&framework.includes('previewGroups.map((g,i)=><LivePriorityCard'));
+assert.ok(live.includes('commandCentreSummary(params,c.signal)')&&live.includes('c.abort()'));
+assert.ok(live.includes("data?.complete===true")&&live.includes('cc-live-evidence'));
+assert.ok(live.includes('Officer reviewed')&&live.includes('AI-assessed monitoring'));
+assert.ok(regional.includes('summary={current}')===false); // summary is passed by parent
+assert.ok(framework.includes('summary={current}')&&regional.includes('Officer-recorded jurisdiction'));
+console.log('PASS live data read, evidence groups, source drawer, and regional summary wiring');

@@ -13,7 +13,13 @@ assert.ok(dialog.includes('onClick={confirmActivation}>Activate</button>'));
 assert.ok(dialog.includes('readQaOptions()'));
 assert.ok(project.includes('Provider preview did not confirm the requested budget'));
 assert.ok(dialog.includes('disabled={loading||previewLoading||!preview||qaBlocked||qaDirty||!capValid'));
-assert.ok(dialog.includes('const qaBlocked=qaConfigured&&!showDeveloperTools&&!administratorPlan;'));
+assert.ok(dialog.includes('const qaBlocked=qaConfigured&&!showDeveloperTools&&!administratorPlan&&!operatorBudgetPlan;'));
+assert.ok(dialog.includes('operator_budget_override_reviewed===true'));
+assert.ok(dialog.includes('budgetAck'));
+assert.ok(service.includes('operator_budget_override_available'));
+assert.ok(service.includes('provider_minimum_credits'));
+assert.ok(service.includes('explicit_override'));
+
 assert.ok(dialog.includes('if(qaBlocked)return;'));
 assert.ok(dialog.includes('!qaBlocked&&preview?.reuse_offer&&onReuse'));
 assert.ok(dialog.includes('const qaEnabled=qaConfigured&&showDeveloperTools;'));

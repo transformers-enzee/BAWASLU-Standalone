@@ -79,52 +79,50 @@ export default function Watchlist(){
  const [countRefresh,setCountRefresh]=useState(0);
  useEffect(()=>{
   if(!visibleIds)return;
-  // The counts belong to candidates, not to one render of the directory.
-  // Navigation/search must not discard an already successful batch response.
+  // Candidate totals outlive a search, route transition and re-render.
   const ids=visibleIds.split(',').filter(Boolean);
-  const generation=directoryGeneration.current;
-  const now=Date.now(),needed=[];
-  const cached={};
-  for(const key of ids){
-   const entry=totalsCache.current.get(key);
-   if(entry?.expires>now)cached[key]=entry.value;
-   else needed.push(key);
-  }
-  setDirectoryTotals(old=>{
-   const next={...old,...cached};
-   for(const key of needed)next[key]={loading:true};
+  const currentGeneration=directoryGeneration.current;
+  const missing=ids.filter(key=>!(totalsCache.current.get(key)?.expires>Date.now()));
+  setDirectoryTotals(previous=>{
+   const next={...previous};
+   for(const key of ids){
+    const stored=totalsCache.current.get(key);
+    if(stored?.expires>Date.now())next[key]=stored.value;
+    else if(!next[key]||next[key].unavailable)next[key]={loading:true};
+   }
    return next;
   });
-  for(let pos=0;pos<needed.length;pos+=8){
-   const batch=needed.slice(pos,pos+8),batchKey='batch:'+batch.join(',');
-   let pending=totalsInFlight.current.get(batchKey);
-   if(!pending){
-    let timer;
-    pending=new Promise((resolve,reject)=>{
-     timer=setTimeout(()=>reject(new Error('Saved candidate counts took too long')),30000);
-     registry('independentWatchlistCounts',{candidate_ids:batch}).then(resolve,reject);
-    }).finally(()=>{clearTimeout(timer);totalsInFlight.current.delete(batchKey)});
-    totalsInFlight.current.set(batchKey,pending);
+  for(let index=0;index<missing.length;index+=8){
+   const batch=missing.slice(index,index+8),requestKey='counts:'+batch.join(',');
+   let request=totalsInFlight.current.get(requestKey);
+   if(!request){
+    request=Promise.race([
+     registry('independentWatchlistCounts',{candidate_ids:batch}),
+     new Promise((_,reject)=>setTimeout(()=>reject(new Error('Candidate counts timed out')),30000))
+    ]);
+    totalsInFlight.current.set(requestKey,request);
+    request.finally(()=>{
+     if(totalsInFlight.current.get(requestKey)===request)totalsInFlight.current.delete(requestKey);
+    }).catch(()=>{});
    }
-   pending.then(response=>{
-    if(generation!==directoryGeneration.current)return;
-    const patch={};
+   request.then(result=>{
+    if(currentGeneration!==directoryGeneration.current)return;
+    const values=result?.counts||result?.data?.counts||{};
+    const updates={};
     for(const key of batch){
-     const raw=response?.counts?.[key],own=raw?.own_posts,about=raw?.related_posts;
-     if(Number.isSafeInteger(own)&&Number.isSafeInteger(about)&&own>=0&&about>=0){
+     const saved=values[key],own=Number(saved?.own_posts),about=Number(saved?.related_posts);
+     if(saved&&Number.isSafeInteger(own)&&own>=0&&Number.isSafeInteger(about)&&about>=0){
       const value={own,about};
       totalsCache.current.set(key,{value,expires:Date.now()+60000});
-      patch[key]=value;
-     }else patch[key]={unavailable:true};
+      updates[key]=value;
+     }else updates[key]={unavailable:true};
     }
-    if(directoryMounted.current)setDirectoryTotals(old=>({...old,...patch}));
-   }).catch(()=>{
-    if(generation!==directoryGeneration.current||!directoryMounted.current)return;
-    setDirectoryTotals(old=>({...old,...Object.fromEntries(batch.map(key=>[key,{unavailable:true}]))}));
+    setDirectoryTotals(previous=>({...previous,...updates}));
+   }).catch(error=>{
+    if(currentGeneration!==directoryGeneration.current)return;
+    setDirectoryTotals(previous=>({...previous,...Object.fromEntries(batch.map(key=>[key,{unavailable:true,error:String(error?.message||'Count request failed')}]))}));
    });
   }
-  // Intentionally no cleanup cancellation: changes to filters or candidate
-  // navigation should not suppress a valid response for the same candidate ID.
  },[visibleIds,countRefresh]);
  async function create(e){
   e.preventDefault();if(!name.trim()){setWatchStep(0);setFailure('Candidate name is required.');return;}setBusy(true);setFailure('');
@@ -192,7 +190,7 @@ export default function Watchlist(){
      <section className={'v18-people-shelf '+(directoryView==='list'?'v18-people-list':'')} aria-label="Candidate watchlist directory">
       {visiblePeople.map(p=>{
        const linked=accounts.filter(a=>String(a.watchlist_id)===String(p.id));
-       return <article className="v18-person-card" key={String(p.id)+':'+(directoryTotals[String(p.id)]?.own??'pending')+':'+(directoryTotals[String(p.id)]?.about??'pending')}>
+       return <article className="v18-person-card" key={String(p.id)} data-candidate-id={String(p.id)} data-count-status={directoryTotals[String(p.id)]?.unavailable?'unavailable':directoryTotals[String(p.id)]?.about!=null?'ready':'loading'}>
         <div className="v18-portrait">
          <div className="v18-portrait-placeholder v18-person-art" aria-label="Candidate portrait unavailable">
           <span aria-hidden="true">{(p.name||'C').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span>

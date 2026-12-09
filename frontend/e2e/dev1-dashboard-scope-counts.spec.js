@@ -1,0 +1,112 @@
+import {test,expect} from './fixtures/local-admin.js';
+
+// Regression fixtures reproduce the actual production API shapes reported by an
+// officer on 2026-12-09. They are isolated: no SocialCrawl or OpenAI calls.
+const emptyScope=()=>({date_from:'',date_to:'',keyword:'',platforms:[],sentiments:[],classifications:[],province:'',publisher:'',engagement_min:null,engagement_max:null});
+const filteredScope={...emptyScope(),platforms:['youtube']};
+const makeDashboard=(scope)=>{
+ const onlyYoutube=scope.platforms?.includes('youtube');
+ const posts=onlyYoutube?66:732;
+ const platforms=onlyYoutube?{youtube:66}:{youtube:66,tiktok:666};
+ const sentiment=onlyYoutube?
+   {Negative:41,Neutral:18,Positive:6,Unclassified:1,'Pending assessment':0}:
+   {Negative:298,Neutral:262,Positive:62,Unclassified:110,'Pending assessment':0};
+ return {
+  campaign_id:'1',evidence_count:posts,platforms,review_states:{DISCOVERED:posts},
+  applied_dashboard_scope:{...emptyScope(),...scope},dashboard_filters_applied:onlyYoutube,
+  statistics:{messages:posts,engagement:onlyYoutube?1185:467081,
+    accounts:onlyYoutube?55:239,views:onlyYoutube?425624:22251953},
+  sentiment,sentiment_classified_count:onlyYoutube?65:622,
+  sentiment_unclassified_count:onlyYoutube?1:110,
+  daily_platform_trend:onlyYoutube?
+   [{date:'2026-11-10',youtube__posts:66,youtube__engagement:1185,youtube__views:425624}]:
+   [{date:'2026-11-10',youtube__posts:66,tiktok__posts:666,
+     youtube__engagement:1185,tiktok__engagement:465896,
+     youtube__views:425624,tiktok__views:21826329}],
+  recent_posts:[],word_cloud:[],top_accounts_engagement:[],top_accounts_followers:[],
+  province_connected_distribution:[],demographics_coverage:{records:posts},
+  source_languages:{},geographies:{},topics_and_themes:{categories:[]}
+ };
+};
+test('filtered YouTube evidence atomically replaces every dashboard metric and removes TikTok',async({page})=>{
+ const campaign={id:1,name:'BAWASLU filtered dashboard fixture',status:'DRAFT',search_mode:'KEYWORDS',primary_keywords:['bawaslu'],secondary_keywords:[],platforms:['youtube','tiktok'],evidence_count:732};
+ const requests=[];
+ await page.route('**/api/functions/socialListening',async route=>{
+  const request=route.request().postDataJSON();
+  if(request.action==='getCampaign')return route.fulfill({json:{campaign}});
+  if(request.action==='listCampaigns')return route.fulfill({json:{campaigns:[campaign]}});
+  if(request.action==='campaignEvidence')return route.fulfill({json:{evidence:[],total:0}});
+  if(request.action==='campaignDiscoverLastRunDiagnostics')return route.fulfill({json:{last_run:null,legacy_batch:null}});
+  if(request.action==='campaignDashboard'){
+   requests.push(request.data||{});
+   const scope={...emptyScope(),...(request.data||{})};
+   // Exercise delayed commit to ensure the prior dataset is not shown under
+   // the newly selected platform while the request is in flight.
+   if(scope.platforms.includes('youtube'))await new Promise(resolve=>setTimeout(resolve,350));
+   return route.fulfill({json:makeDashboard(scope)});
+  }
+  if(request.action==='campaignClassificationSummary'){
+   const total=request.data?.platforms?.includes('youtube')?66:732;
+   return route.fulfill({json:{campaign_id:'1',available:true,total,classified_count:0,
+    counts:{electoral:0,bawaslu:0,both:0,not_relevant:0,unresolved:0,unassessed:total,needs_review:0}}});
+  }
+  return route.continue();
+ });
+ await page.goto('/social-listening/campaigns/1');
+ const stats=page.getByLabel('Social Listening statistics');
+ await expect(stats).toContainText('732');
+ await page.getByRole('button',{name:/^Filters/}).click();
+ await page.getByRole('checkbox',{name:'YouTube',exact:true}).check();
+ // A pending request must never show all-platform metrics as YouTube-only.
+ await expect(page.getByTestId('dashboard-results')).toHaveCount(0);
+ await expect(page.getByTestId('dashboard-results')).toHaveAttribute('data-filter-platforms','youtube');
+ await expect(page.getByTestId('dashboard-results')).toHaveAttribute('data-filtered-post-count','66');
+ await expect(stats).toContainText('66');
+ await expect(stats).toContainText('1,185');
+ await expect(stats).toContainText('55');
+ await expect(stats).toContainText('425,624');
+ await expect(page.getByRole('region',{name:'Channel distribution'})).toContainText('YouTube');
+ await expect(page.getByRole('region',{name:'Channel distribution'})).not.toContainText('TikTok');
+ await expect(page.getByRole('region',{name:'Sentiment distribution'})).toContainText('Negative 41');
+ await expect(page.getByRole('region',{name:'Sentiment distribution'})).toContainText('Neutral 18');
+ await expect(page.getByRole('region',{name:'Sentiment distribution'})).toContainText('Positive 6');
+ await expect(page.getByRole('region',{name:'Conversation activity by platform'})).not.toContainText('TikTok');
+ expect(requests.some(r=>r.platforms?.includes('youtube'))).toBe(true);
+});
+
+test('Watchlist renders all eight counts from one successful batch without opening profiles',async({page})=>{
+ const counts={
+  '9':{own_posts:0,related_posts:221},'8':{own_posts:12,related_posts:268},
+  '7':{own_posts:1,related_posts:9},'6':{own_posts:16,related_posts:947},
+  '4':{own_posts:11,related_posts:20},'3':{own_posts:13,related_posts:151},
+  '2':{own_posts:0,related_posts:0},'1':{own_posts:0,related_posts:0}
+ };
+ const people=Object.keys(counts).map(id=>({id:Number(id),name:'Candidate '+id,
+  type:'Candidate',status:'Active',priority:'Medium',candidate_aliases:[]}));
+ const calls=[];
+ await page.route('**/api/functions/registry',async route=>{
+  const request=route.request().postDataJSON();
+  if(request.action==='list')return route.fulfill({json:{items:people,accounts:[],relationships:[],sources:[],categories:[]}});
+  if(request.action==='independentWatchlistCounts'){
+   calls.push(request.data?.candidate_ids||[]);
+   await new Promise(resolve=>setTimeout(resolve,350));
+   return route.fulfill({json:{contract:'BAWASLU_INDEPENDENT_WATCHLIST_V1',
+    counts,counts_only:true,paid_provider_called:false}});
+  }
+  return route.continue();
+ });
+ await page.goto('/watchlist');
+ await expect(page.getByRole('heading',{name:'Monitored candidates'})).toBeVisible();
+ const nine=page.locator('article.v18-person-card').filter({hasText:'Candidate 9'});
+ const eight=page.locator('article.v18-person-card').filter({hasText:'Candidate 8'});
+ await expect(nine).toHaveAttribute('data-count-status','ready');
+ await expect(eight).toHaveAttribute('data-count-status','ready');
+ await expect(nine.locator('.v18-feed-links strong').nth(0)).toHaveText('0');
+ await expect(nine.locator('.v18-feed-links strong').nth(1)).toHaveText('221');
+ await expect(eight.locator('.v18-feed-links strong').nth(0)).toHaveText('12');
+ await expect(eight.locator('.v18-feed-links strong').nth(1)).toHaveText('268');
+ const six=page.locator('article.v18-person-card').filter({hasText:'Candidate 6'});
+ await expect(six.locator('.v18-feed-links strong').nth(1)).toHaveText('947');
+ expect(calls.length).toBeGreaterThan(0);
+ expect(calls[0].length).toBe(8);
+});

@@ -1,7 +1,8 @@
 import {monitoringCampaignSummary} from '@/lib/monitoringCampaignSummary';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useOutletContext } from 'react-router-dom';
 import MonitoringTabs from './MonitoringTabs';
+import BannerArtwork, {useBannerAssets} from './BannerArtwork';
 import './officer-v18.css';
 import MonitoringGuide from './MonitoringGuide';
 import BooleanQueryGuide from './BooleanQueryGuide';
@@ -70,6 +71,12 @@ function SourceThumbnail({url,platform}){
 }
 export default function CampaignPanel({campaignId=null,candidateCollection=null,onCandidateCollected}){
  const navigate=useNavigate();
+ const context=useOutletContext()||{};
+ const {assets:bannerAssets,onSaved:onBannerSaved,onRemoved:onBannerRemoved}=useBannerAssets();
+ const canEditProjectBanner=c=>context.access?.status==='Active'&&(
+  context.access?.role==='National Administrator'&&context.access?.permissions?.administration===true
+  ||String(context.access?.id||'')===String(c.created_by||'')&&context.access?.permissions?.add_intelligence===true
+ );
  const tools=useDev1Tools(),developerTools=tools.enabled;
  const [campaigns,setCampaigns]=useState([]);
  const [trackedCount,setTrackedCount]=useState(null);
@@ -837,6 +844,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
         <span>{c.search_mode==='BOOLEAN'?'Boolean Search':'Standard Search'}</span><strong>{c.name}</strong>
         <i className="v18-cover-ring v18-cover-ring-one" aria-hidden="true"/><i className="v18-cover-ring v18-cover-ring-two" aria-hidden="true"/>
        </div>
+        <BannerArtwork kind="project" id={c.id} label={c.name} asset={bannerAssets['project:'+c.id]} canEdit={canEditProjectBanner(c)} onSaved={onBannerSaved} onRemoved={onBannerRemoved}/>
        <span className={'v18-status '+(c.status==='PAUSED'?'v18-status-muted':'v18-status-ready')}>{displayStatus(c.status)}</span>
       </div>
       <div className="v18-project-content">

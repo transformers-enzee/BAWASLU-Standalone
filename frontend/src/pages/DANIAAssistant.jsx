@@ -433,13 +433,19 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
  };
  const selected=r.selected_sources||[],hasDoc=findings.some(f=>f.group==='DOCUMENTS'||(f.evidence||[]).some(e=>/^D\d+$/.test(e.id))),hasWeb=findings.some(f=>f.group==='WEB'||(f.evidence||[]).some(e=>/^W\d+$/.test(e.id)));
  const conflicts=(r.source_comparison?.comparisons||[]).filter(f=>f.relation==='CONFLICT');
+ const omittedDocumentIds=(r.presentation_omitted_document_ids||[]).filter(key=>/^D\d+$/.test(key));
+ const translationNotice=language==='Malay'?'Terjemahan petikan dokumen berikut belum dapat disahkan: ':language==='Indonesian'?'Terjemahan kutipan dokumen berikut belum dapat diverifikasi: ':'A translation of the following document passages could not be verified: ';
  const id=s=>'dania-private-'+item.turn_id+'-'+s;
  const allowed=new Set((r.sources||[]).map(s=>s.id));
  const privateLinks=new Set([...allowed].map(key=>'#'+id(key)));
  const markdownClaim=f=>{
   const ids=[...new Set((f.evidence||[]).map(e=>e.id))].filter(key=>allowed.has(key)).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
   const links=ids.map(key=>'[\\['+key+'\\]](#'+id(key)+')').join('');
-  return String(f.text||'')+(links?' '+links:'');
+  // Source passage enumeration is not part of the answer prose. Do not
+  // alter meaningful article/subsection numbers or genuine numbered lists.
+  let prose=String(f.text||'').replace(/([.!?])[ \t]+\(\d{1,3}\)(?=[ \t]*(?:$|\n|\*\*|[A-Z]|\[|[.!?]))/g,'$1').trim();
+  if(links&&prose&&!/[.!?](?:\*\*)?$/.test(prose)&&!/\|$/.test(prose))prose+='.';
+  return prose+(links?' '+links:'');
  };
  const paragraphs=[];
  const structured=f=>/^\s*(?:#{1,6}\s|[-*]\s|\d+[.)]\s|\|)/m.test(f?.text||'');
@@ -457,7 +463,7 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
   {conflicts.map((f,i)=><div key={i} className="dania-evidence-finding"><Markdown value={markdownClaim(f)} privateLinks={privateLinks}/><p className="text-sm">{labels.conflict}</p></div>)}
   {hasDoc&&!hasWeb&&selected.includes('WEB')&&<p className="text-sm">{labels.missingWeb}</p>}
   {!findings.length&&<p className="text-sm">{language==='English'&&r.status==='NO_EVIDENCE'&&!r.sources?.length?(r.limitations||[])[0]||labels.missing:labels.missing}</p>}
-  {r.presentation_language_gap&&<p className="text-sm">{labels.languageGap}</p>}
+  {!!omittedDocumentIds.length&&<p className="text-sm">{translationNotice}{omittedDocumentIds.join(", ")}.</p>}
   {!!r.sources?.length&&<details className="rounded-lg border p-3"><summary className="font-semibold">{labels.sources}</summary>{r.sources.map(s=><details key={s.id} id={id(s.id)} className="my-2 rounded border p-2 text-xs"><summary>[{s.id}] {s.filename||s.title} · {s.locator}</summary><p>{s.publisher} {s.version?' · '+labels.version+' '+s.version:''}</p><p className="whitespace-pre-wrap">{s.excerpt}</p>{s.group==='WEB'&&/^https?:\/\//i.test(s.url||'')&&<a className="text-blue-800 underline" href={s.url} target="_blank" rel="noopener noreferrer">{labels.open}</a>}</details>)}</details>}
   {r.context_available&&<button type="button" className="intel-ghost text-xs" onClick={onFollowUp}>{labels.follow}</button>}
  </article>;

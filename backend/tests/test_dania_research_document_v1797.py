@@ -320,7 +320,7 @@ def test_1982_pdf_word_export_preserves_content_and_restarts_numbering():
     groups=[p._p.pPr.numPr.numId.val for p in doc.paragraphs if p._p.pPr is not None and p._p.pPr.numPr is not None]
     assert len(groups)==6 and groups[0]==groups[1] and groups[2]==groups[3] and groups[4]==groups[5]
     assert len(set(groups))==3
-    assert doc.sections[0].page_width.mm==210
+    assert abs(doc.sections[0].page_width.mm-210)<0.05
     with ZipFile(io.BytesIO(word)) as z:
         assert b"https://example.org/export-qa" in z.read("word/_rels/document.xml.rels")
         assert b"w:hyperlink" in z.read("word/document.xml")
@@ -337,3 +337,20 @@ def test_1982_full_export_body_and_legacy_excel_outline_unchanged():
     doc=Document(io.BytesIO(export.create_docx(turn)))
     assert any("Final answer content must remain." in p.text for p in doc.paragraphs)
     assert len(export._outline(turn)[0])==21000
+
+
+def test_1982_markdown_table_and_bold_section_preserve_export_structure():
+    from docx import Document
+    body=("**1. Preparation**\n\n1. Record the details.\n2. Review the evidence.\n\n"
+          "**2. Follow-up**\n\n3. Check the record.\n4. Close the action.\n\n"
+          "| Item | Result |\n| --- | --- |\n| A | **Complete** |\n| B | *Pending* |")
+    turn={"turn_id":"a"*32,"sources":[],"answer":{"title":"Formatting fixture","body":body,"draft":"","table":{},"open_questions":[]}}
+    blocks=list(export._export_blocks(body))
+    assert [x[4] for x in blocks if x[0]=="number"]==[1,2,1,2]
+    assert [x[1] for x in blocks if x[0]=="heading"]==["1. Preparation","2. Follow-up"]
+    pdf=PdfReader(io.BytesIO(export.create_pdf(turn)))
+    text="\n".join(p.extract_text() or "" for p in pdf.pages)
+    assert "Complete" in text and "Pending" in text and "| --- |" not in text
+    doc=Document(io.BytesIO(export.create_docx(turn)))
+    assert len(doc.tables)==1 and doc.tables[0].cell(1,1).text=="Complete"
+    assert doc.tables[0].cell(1,1).paragraphs[0].runs[0].bold

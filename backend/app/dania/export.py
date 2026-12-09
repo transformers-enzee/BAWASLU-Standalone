@@ -45,7 +45,12 @@ def _export_blocks(body):
             pending.clear()
             return ("body",text,0,0,0)
         return None
-    for raw in lines:
+    skip_until=0
+    def table_cells(line):
+        if "|" not in line or "\\|" in line or "\x60" in line:return None
+        return [x.strip() for x in line.strip().strip("|").split("|")]
+    for position,raw in enumerate(lines):
+        if position<skip_until:continue
         line=raw.strip()
         marker=re.match(r"^(\x60{3,}|~{3,})",line)
         if marker:
@@ -60,13 +65,29 @@ def _export_blocks(body):
         if not line:
             if block:=flush():yield block
             continue
+        # Match the supported pipe-table structure without guessing at malformed
+        # tables or pipes embedded in prose and fenced code.
+        columns=table_cells(raw)
+        divider=table_cells(lines[position+1]) if position+1<len(lines) else None
+        if columns and len(columns)>=2 and divider and len(divider)==len(columns) and all(re.fullmatch(r":?-{3,}:?",x) for x in divider):
+            rows=[];end=position+2
+            while end<len(lines):
+                cells=table_cells(lines[end])
+                if not cells or len(cells)!=len(columns):break
+                rows.append(cells);end+=1
+            if rows:
+                if block:=flush():yield block
+                groups.clear();counts.clear();skip_until=end
+                yield ("table",{"columns":columns,"rows":rows},0,0,0)
+                continue
         heading=re.match(r"^(#{1,6})\s+(.+?)\s*#*\s*$",line)
+        bold_section=re.match(r"^\*\*((?:\d{1,2}|[A-Z])[.)]\s+[^*\n]+)\*\*$",line)
         numbered=re.match(r"^([ \t]*)(\d{1,3})[.)]\s+(.+)$",raw)
         bullet=re.match(r"^([ \t]*)[-*+•]\s+(.+)$",raw)
-        if heading:
+        if heading or bold_section:
             if block:=flush():yield block
             groups.clear();counts.clear()
-            yield ("heading",heading[2],min(4,len(heading[1])),0,0)
+            yield ("heading",heading[2] if heading else bold_section[1],min(4,len(heading[1])) if heading else 2,0,0)
         elif numbered or bullet:
             if block:=flush():yield block
             match=numbered or bullet
@@ -224,6 +245,46 @@ def create_pdf(turn,edited="",include_research_trail=False):
               and not row.get("duplicate_of")}
     story=[Paragraph(_markup(turn.get("answer",{}).get("title") or "DANIA AI Research",eligible),styles["title"])]
     body,table,questions=_export_outline(turn,edited)
+    def append_table(data,caption=True):
+        cols=data.get("columns") or []
+        rows=data.get("rows") or []
+        if cols:
+            table_title_style=ParagraphStyle("DANIATableTitle",parent=styles["h2"],
+                                               keepWithNext=False)
+            if caption:
+                story.append(Paragraph(_markup(data.get("title") or "Structured comparison",eligible),table_title_style))
+            # Wide comparisons stay readable as labeled country/subject sections.
+            if len(cols)>4:
+                for index,row in enumerate(rows,1):
+                    title=str(row[0]) if row else "Item "+str(index)
+                    story.append(Paragraph(_markup(title,eligible),styles["h3"]))
+                    for j,label in enumerate(cols[1:],1):
+                        value=str(row[j]) if j<len(row) else ""
+                        story.append(Paragraph("<b>"+html.escape(str(label))+":</b> "+
+                             _markup(value,eligible),styles["body"]))
+            else:
+                cells=[[Paragraph("<b>"+_markup(str(name),eligible)+"</b>",styles["small"])
+                        for name in cols]]
+                for row in rows:
+                    cells.append([Paragraph(_markup(str(row[i]) if i<len(row) else "",
+                                                   eligible),styles["small"])
+                                  for i in range(len(cols))])
+                usable=A4[0]-40*mm-12
+                weights=([1.25]+[1]*(len(cols)-1)) if len(cols)>1 else [1]
+                width=[usable*w/sum(weights) for w in weights]
+                sheet=Table(cells,colWidths=width,repeatRows=1,hAlign="LEFT",
+                            splitByRow=1,splitInRow=1)
+                sheet.setStyle(TableStyle([
+                    ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#E7EEF3")),
+                    ("LINEBELOW",(0,0),(-1,0),.75,colors.HexColor("#B8C8D2")),
+                    ("LINEBELOW",(0,1),(-1,-1),.25,colors.HexColor("#E1E8EE")),
+                    ("VALIGN",(0,0),(-1,-1),"TOP"),
+                    ("LEFTPADDING",(0,0),(-1,-1),7),
+                    ("RIGHTPADDING",(0,0),(-1,-1),7),
+                    ("TOPPADDING",(0,0),(-1,-1),7),
+                    ("BOTTOMPADDING",(0,0),(-1,-1),7)
+                ]))
+                story.append(sheet)
     for kind,value,level,group,number in _export_blocks(body):
         if kind=="heading":
             story.append(Paragraph(_markup(value,eligible),styles["h"+str(level)]))
@@ -232,49 +293,13 @@ def create_pdf(turn,edited="",include_research_trail=False):
                                  leftIndent=19+level*13,bulletIndent=2+level*13)
             story.append(Paragraph(_markup(value,eligible),style,
                                    bulletText=str(number)+"." if kind=="number" else "•"))
+        elif kind=="table":
+            append_table(value,caption=False)
         elif kind=="code":
             story.append(Paragraph(html.escape(value).replace(" ","&#160;") or "&#160;",styles["code"]))
         else:
             story.append(Paragraph(_markup(value,eligible),styles["body"]))
-    cols=table.get("columns") or []
-    rows=table.get("rows") or []
-    if cols:
-        table_title_style=ParagraphStyle("DANIATableTitle",parent=styles["h2"],
-                                           keepWithNext=False)
-        story.append(Paragraph(_markup(table.get("title") or "Structured comparison",eligible),
-                               table_title_style))
-        # Wide comparisons stay readable as labeled country/subject sections.
-        if len(cols)>4:
-            for index,row in enumerate(rows,1):
-                title=str(row[0]) if row else "Item "+str(index)
-                story.append(Paragraph(_markup(title,eligible),styles["h3"]))
-                for j,label in enumerate(cols[1:],1):
-                    value=str(row[j]) if j<len(row) else ""
-                    story.append(Paragraph("<b>"+html.escape(str(label))+":</b> "+
-                         _markup(value,eligible),styles["body"]))
-        else:
-            cells=[[Paragraph("<b>"+_markup(str(name),eligible)+"</b>",styles["small"])
-                    for name in cols]]
-            for row in rows:
-                cells.append([Paragraph(_markup(str(row[i]) if i<len(row) else "",
-                                               eligible),styles["small"])
-                              for i in range(len(cols))])
-            usable=A4[0]-40*mm-12
-            weights=([1.25]+[1]*(len(cols)-1)) if len(cols)>1 else [1]
-            width=[usable*w/sum(weights) for w in weights]
-            sheet=Table(cells,colWidths=width,repeatRows=1,hAlign="LEFT",
-                        splitByRow=1,splitInRow=1)
-            sheet.setStyle(TableStyle([
-                ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#E7EEF3")),
-                ("LINEBELOW",(0,0),(-1,0),.75,colors.HexColor("#B8C8D2")),
-                ("LINEBELOW",(0,1),(-1,-1),.25,colors.HexColor("#E1E8EE")),
-                ("VALIGN",(0,0),(-1,-1),"TOP"),
-                ("LEFTPADDING",(0,0),(-1,-1),7),
-                ("RIGHTPADDING",(0,0),(-1,-1),7),
-                ("TOPPADDING",(0,0),(-1,-1),7),
-                ("BOTTOMPADDING",(0,0),(-1,-1),7)
-            ]))
-            story.append(sheet)
+    append_table(table)
     if questions:
         story.append(Paragraph("Open questions and evidence limits",styles["h2"]))
         for question in questions:
@@ -468,42 +493,46 @@ def create_docx(turn,edited=""):
         pr=paragraph._p.get_or_add_pPr().get_or_add_numPr()
         pr.get_or_add_ilvl().val=0;pr.get_or_add_numId().val=nums[group]
         _docx_cited(paragraph,value,index)
+    def append_table(data,caption=True):
+        cols=data.get("columns") or [];rows=data.get("rows") or []
+        if cols:
+            if caption:_docx_cited(doc.add_heading(level=2),data.get("title") or "Structured comparison",index)
+            if len(cols)>4:
+                for n,row in enumerate(rows,1):
+                    _docx_cited(doc.add_heading(level=3),str(row[0]) if row else "Item "+str(n),index)
+                    for j,label in enumerate(cols[1:],1):
+                        p=doc.add_paragraph();p.add_run(str(label)+": ").bold=True
+                        _docx_cited(p,str(row[j]) if j<len(row) else "",index)
+            else:
+                grid=doc.add_table(rows=1,cols=len(cols));grid.style="Table Grid"
+                grid.autofit=False
+                widths=[1.25]+[1]*(len(cols)-1)
+                for col,w in zip(grid.columns,widths):col.width=Mm(170*w/sum(widths))
+                for i,name in enumerate(cols):
+                    cell=grid.rows[0].cells[i];cell.width=grid.columns[i].width
+                    cell.vertical_alignment=WD_CELL_VERTICAL_ALIGNMENT.CENTER
+                    p=cell.paragraphs[0];p.style="DANIA Cell"
+                    _docx_cited(p,"**"+str(name)+"**",index)
+                    shade=OxmlElement("w:shd");shade.set(qn("w:fill"),"E7EEF3");cell._tc.get_or_add_tcPr().append(shade)
+                grid.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
+                for row in rows:
+                    cells=grid.add_row().cells
+                    for i,cell in enumerate(cells):
+                        cell.width=grid.columns[i].width
+                        cell.vertical_alignment=WD_CELL_VERTICAL_ALIGNMENT.CENTER
+                        p=cell.paragraphs[0];p.style="DANIA Cell"
+                        _docx_cited(p,str(row[i]) if i<len(row) else "",index)
     for kind,value,level,group,number in _export_blocks(body):
         if kind=="heading":
             _docx_cited(doc.add_heading(level=level),value,index)
         elif kind in ("bullet","number"):
             add_list(kind,value,level,group)
+        elif kind=="table":
+            append_table(value,caption=False)
         elif kind=="code":
             doc.add_paragraph(value,style="DANIA Code")
         else:_docx_cited(doc.add_paragraph(),value,index)
-    cols=table.get("columns") or [];rows=table.get("rows") or []
-    if cols:
-        _docx_cited(doc.add_heading(level=2),table.get("title") or "Structured comparison",index)
-        if len(cols)>4:
-            for n,row in enumerate(rows,1):
-                _docx_cited(doc.add_heading(level=3),str(row[0]) if row else "Item "+str(n),index)
-                for j,label in enumerate(cols[1:],1):
-                    p=doc.add_paragraph();p.add_run(str(label)+": ").bold=True
-                    _docx_cited(p,str(row[j]) if j<len(row) else "",index)
-        else:
-            grid=doc.add_table(rows=1,cols=len(cols));grid.style="Table Grid"
-            grid.autofit=False
-            widths=[1.25]+[1]*(len(cols)-1)
-            for col,w in zip(grid.columns,widths):col.width=Mm(170*w/sum(widths))
-            for i,name in enumerate(cols):
-                cell=grid.rows[0].cells[i];cell.width=grid.columns[i].width
-                cell.vertical_alignment=WD_CELL_VERTICAL_ALIGNMENT.CENTER
-                p=cell.paragraphs[0];p.style="DANIA Cell"
-                _docx_cited(p,"**"+str(name)+"**",index)
-                shade=OxmlElement("w:shd");shade.set(qn("w:fill"),"E7EEF3");cell._tc.get_or_add_tcPr().append(shade)
-            grid.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
-            for row in rows:
-                cells=grid.add_row().cells
-                for i,cell in enumerate(cells):
-                    cell.width=grid.columns[i].width
-                    cell.vertical_alignment=WD_CELL_VERTICAL_ALIGNMENT.CENTER
-                    p=cell.paragraphs[0];p.style="DANIA Cell"
-                    _docx_cited(p,str(row[i]) if i<len(row) else "",index)
+    append_table(table)
     if questions:
         doc.add_heading("Open questions and evidence limits",level=2)
         for question in questions:add_list("bullet",question,0,"questions")

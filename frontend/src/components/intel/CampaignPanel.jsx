@@ -289,13 +289,17 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const dashboardRequestId=useRef(0);
  const [analyticsBusy,setAnalyticsBusy]=useState(false);
  function publishDashboard(data,filters,projectId){
-  if(String(data?.campaign_id)!==String(projectId)||!dashboardIsConsistent(data,filters)||
-     !sameDashboardScope(filters,desiredDashboardScopeRef.current))return false;
+  const responseValid=String(data?.campaign_id)===String(projectId)&&dashboardIsConsistent(data,filters);
+  const targetMatches=sameDashboardScope(filters,desiredDashboardScopeRef.current);
+  if(import.meta.env.DEV)console.info('[dev1-dashboard-state] publish',{responseValid,targetMatches,
+   posts:data?.statistics?.messages,received:filters?.platforms,desired:desiredDashboardScopeRef.current?.platforms});
+  if(!responseValid||!targetMatches)return false;
   setDashboardSnapshot({data,filters:{...filters},projectId:String(projectId)});
   setDesiredDashboardFilters({...filters});
   return true;
  }
  function updateDashboardDraft(filters){
+  if(import.meta.env.DEV)console.info('[dev1-dashboard-state] draft',{platforms:filters.platforms});
   desiredDashboardScopeRef.current={...filters};
   setDesiredDashboardFilters({...filters});
   dashboardRequestId.current+=1;
@@ -677,6 +681,8 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   setAnalyticsBusy(true);setDashboardError('');
   try{
    const response=await base44.functions.invoke('socialListening',{action:'campaignDashboard',id:selected.id,data:params});
+   if(import.meta.env.DEV)console.info('[dev1-dashboard-state] received',{posts:response.data?.statistics?.messages,
+    requestId,current:dashboardRequestId.current,platforms:params.platforms});
    if(requestId!==dashboardRequestId.current)return;
    if(String(response.data?.campaign_id)!==String(selected.id))throw Error('Filtered dashboard did not match the current project.');
    if(!dashboardIsConsistent(response.data,params))throw Error('Filtered dashboard response was inconsistent with the requested scope. No unverified figures were displayed.');

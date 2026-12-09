@@ -107,6 +107,9 @@ export default function Watchlist(){
     totalsInFlight.current.set(batchKey,pending);
    }
    pending.then(response=>{
+    if(import.meta.env.DEV)console.info('[dev1-watchlist-state] received',{
+     batch,keys:Object.keys(response?.counts||{}),generation,current:directoryGeneration.current,
+     mounted:directoryMounted.current});
     if(generation!==directoryGeneration.current)return;
     const patch={};
     for(const key of batch){
@@ -117,6 +120,7 @@ export default function Watchlist(){
       patch[key]=value;
      }else patch[key]={unavailable:true};
     }
+    if(import.meta.env.DEV)console.info('[dev1-watchlist-state] commit',{patch});
     if(directoryMounted.current)setDirectoryTotals(old=>({...old,...patch}));
    }).catch(()=>{
     if(generation!==directoryGeneration.current||!directoryMounted.current)return;

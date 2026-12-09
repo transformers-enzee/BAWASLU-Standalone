@@ -123,7 +123,7 @@ assert.ok(dashboardFilterBackend.includes('matches_source'),'Shared filtering is
 const projectOverview=read('src/components/intel/CampaignPanel.jsx');
 assert.ok(projectOverview.includes('dashboardIsConsistent'),'Project summary and platform totals must reconcile');
 assert.ok(projectOverview.includes('dashboardRequestId.current'),'Stale dashboard requests cannot overwrite recent filters');
-assert.ok(projectOverview.includes('Calculating the selected dataset… Statistics and charts are hidden'),'Dashboard filter scope remains clear during refresh');
+assert.ok(projectOverview.includes('Statistics and charts are hidden until the response matches.'),'Dashboard filter scope remains clear during refresh');
 
 const watchlistPage=read('src/pages/Watchlist.jsx');
 assert.ok(watchlistPage.includes('countRefresh'),'Watchlist count retry is available');

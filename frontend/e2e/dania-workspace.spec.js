@@ -590,3 +590,26 @@ test('1974 separate ordered findings are not concatenated with a supporting pros
  await expect(answer.locator('ol')).not.toContainText('A checklist can support review.');
  await expect(answer.locator('.dania-evidence-finding')).toHaveCount(2);
 });
+
+
+
+test('1975 removes source enumerators and renders end-of-sentence citations without changing legal references',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON();
+  return route.fulfill({json:{conversation_id:body.conversationId,turn_id:'4'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{
+   status:'COMPLETE',response_language:'English',selected_sources:['DOCUMENTS','WEB'],
+   presentation_language_gap:true,presentation_omitted_document_ids:[],
+   presentation_findings:[
+    {group:'COMPARISON',paragraph:1,text:'Record the **incident details** and verify accessible evidence. (2)',evidence:[{id:'D1'},{id:'W1'}]},
+    {group:'DOCUMENTS',paragraph:1,text:'Preserve original evidence under Article 4(2). (4)',evidence:[{id:'D1'}]}],
+   findings:[],sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 1'},{id:'W1',group:'WEB',title:'Guidance'}],limitations:[]}}});
+ });
+ await page.goto(fixture+'?knowledge=1');
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain policy.pdf');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const answer=page.getByTestId('dania-private-answer');
+ await expect(answer.locator('.dania-evidence-finding p')).toHaveText('Record the incident details and verify accessible evidence. [D1][W1] Preserve original evidence under Article 4(2). [D1]');
+ await expect(answer.getByText('Some information could not be verified in the requested language.')).toHaveCount(0);
+ await expect(answer.locator('ol')).toHaveCount(0);
+});

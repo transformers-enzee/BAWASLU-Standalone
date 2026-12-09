@@ -146,6 +146,25 @@ def development_allowance(info,cap):
     return cap
 
 
+def provider_minimum_guidance(exc, info=None):
+    """Safe, typed billing guidance from a free SocialCrawl preview refusal."""
+    info = info if isinstance(info, dict) else {}
+    refusal = exc.error if isinstance(exc, ProviderRejection) else info.get('refusal')
+    refusal = refusal if isinstance(refusal, dict) else {}
+    details = refusal.get('details') or {}
+    if not isinstance(details, dict):
+        details = {}
+    estimate = info.get('estimate') or {}
+    estimate = estimate if isinstance(estimate, dict) else {}
+    minimum = details.get('min_max_credits', estimate.get('min_max_credits'))
+    suggested = details.get('suggested_max_credits', info.get('suggested_max_credits'))
+    return {
+        'minimum_credits': minimum if type(minimum) is int and minimum > 0 else None,
+        'suggested_full_credits': suggested if type(suggested) is int and suggested > 0 else None,
+        'reason': str(details.get('reason') or refusal.get('type') or '')[:100]
+    }
+
+
 def body_for(db,c,max_credits=None,platform_mode=None,retrieval_strategy=None,production=False,search_pages=None,development_credit_cap=None):
     development_credit_cap=validate_development_cap(development_credit_cap,production)
     search=decode_project_query(c.primary_keywords_json)
@@ -638,10 +657,17 @@ def action(db,p,verb,data,cid):
     binding=collection_binding(db,c)
     search=decode_project_query(c.primary_keywords_json)
     production=(data or {}).get('production_collection') is True
-    default_plan=configured_development_plan() if production and verb=='campaignDiscoverPreview' else None
-    applied_default=bool(default_plan and (data or {}).get('development_budget_mode') is None and (data or {}).get('development_credit_cap') is None)
+    default_plan=configured_development_plan() if production else None
+    applied_default=bool(default_plan and verb=='campaignDiscoverPreview' and (data or {}).get('development_budget_mode') is None and (data or {}).get('development_credit_cap') is None)
     if applied_default:data={**(data or {}),**default_plan}
     dev_cap=validate_development_cap((data or {}).get('development_credit_cap'),production)
+    explicit_override=(data or {}).get('budget_override_ack') is True
+    approver=p.get('role')=='National Administrator' and has(p,'administration')
+    override_required=bool(default_plan and dev_cap is not None and dev_cap>default_plan['development_credit_cap'])
+    if explicit_override and (not approver or not default_plan or not override_required):
+        raise PermissionError('A National Administrator must explicitly approve a cap above the configured default')
+    if override_required and (not explicit_override or not approver):
+        raise PermissionError('Requested collection cap exceeds the configured administrator budget. Review the increased cap explicitly; no collection started')
     dev_mode=(data or {}).get('development_budget_mode')
     if dev_mode is not None and (not production or not development_credit_options() or dev_mode not in ('FULL','CAPPED') or (dev_mode=='CAPPED')!=(dev_cap is not None)):
         raise ValueError('Invalid development budget selection')
@@ -669,18 +695,33 @@ def action(db,p,verb,data,cid):
         blocked=any(v is not None and params['limit']>v for v in (budget['monthly_remaining'],budget['storage_remaining']))
         if blocked and not offer:collection_budget.assert_capacity(db,params['limit'])
         preview_error=None
+        provider_guidance={'minimum_credits':None,'suggested_full_credits':None,'reason':''}
         info,meta={},{}
         try:
             if not blocked:info,meta=call('POST',BASE+'/prism/discover',{**params,'dry_run':True})
             allowance=(development_allowance(info,dev_cap) if dev_cap is not None else estimated_credit_allowance(info)) if production and not blocked else params.get('max_credits')
         except ValueError as exc:
-            # Keep the development controls available even if the initial
-            # full-depth free preview was refused. No usable signature.
-            if not offer and not (production and development_credit_options() and dev_mode is None and dev_cap is None):raise
-            preview_error=str(exc)[:500]
+            # Provider's cost minimum is not an application bug; never start
+            # a paid collection or silently increase an operator's credit cap.
+            # Keep the free estimate and approved review path available.
+            if not offer and not (production and development_credit_options()):raise
+            provider_guidance=provider_minimum_guidance(exc,info)
+            minimum=provider_guidance['minimum_credits']
+            if minimum is not None and dev_cap is not None and minimum>dev_cap:
+                preview_error=('Current cap ('+str(dev_cap)+' credits) is below the provider minimum ('+
+                               str(minimum)+' credits). No paid collection started.')
+            else:
+                preview_error=str(exc)[:500]
             blocked=True
             allowance=None
-        return {'signature':None if preview_error and not offer else sig,'preview_error':preview_error,'estimate':info.get('estimate') or info.get('plan') or info,
+        return {'signature':None if preview_error and not offer else sig,'preview_error':preview_error,
+            'provider_minimum_credits':provider_guidance['minimum_credits'],
+            'provider_suggested_full_credits':provider_guidance['suggested_full_credits'],
+            'provider_refusal_reason':provider_guidance['reason'],
+            'operator_budget_override_available':bool(default_plan and approver and production),
+            'operator_budget_override_reviewed':bool(explicit_override and override_required and not preview_error and not blocked),
+            'configured_default_credit_cap':default_plan['development_credit_cap'] if default_plan else None,
+            'estimate':info.get('estimate') or info.get('plan') or info,
             'production_collection':production,'post_limit':None if production else CAP,'candidate_limit':None if production else params['limit'],'credit_cap':allowance,'keywords_used':[w for group in params['groups'] for w in group['keywords']],
             'provider_contains':params.get('contains',''),
             'provider_exclude_terms':params['groups'][0].get('exclude_terms',[]),

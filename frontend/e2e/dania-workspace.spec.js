@@ -515,7 +515,7 @@ test('public answer supports standalone Unicode bullets and simple tables withou
 
 
 
-test('1973 private integrated claims share prose paragraphs with exact adjacent citations and bold',async({page})=>{
+test('1978 private integrated claims share prose paragraphs with deduplicated end citations and bold',async({page})=>{
  await mock(page,[]);
  await page.route('**/api/dania-ai/chat',route=>{
   const body=route.request().postDataJSON();
@@ -535,7 +535,7 @@ test('1973 private integrated claims share prose paragraphs with exact adjacent 
  const paragraphs=answer.locator('.dania-evidence-finding');
  await expect(paragraphs).toHaveCount(2);
  await expect(paragraphs.first().locator('strong')).toHaveText('incident time and location');
- await expect(paragraphs.first().locator('p')).toHaveText('Record the incident time and location with accessible evidence. [D1][W1] An authorized officer receives reports. [W2]');
+ await expect(paragraphs.first().locator('p')).toHaveText('Record the incident time and location with accessible evidence. An authorized officer receives reports. [D1][W1][W2]');
  await expect(paragraphs.first().getByRole('link',{name:'[D1]',exact:true})).toHaveCount(1);
  await expect(paragraphs.nth(1).getByRole('link',{name:'[W1]',exact:true})).toHaveCount(0);
  await expect(answer).not.toContainText('Raw document finding');
@@ -593,7 +593,7 @@ test('1974 separate ordered findings are not concatenated with a supporting pros
 
 
 
-test('1975 removes source enumerators and renders end-of-sentence citations without changing legal references',async({page})=>{
+test('1978 removes source enumerators and renders paragraph-end citations without changing legal references',async({page})=>{
  await mock(page,[]);
  await page.route('**/api/dania-ai/chat',route=>{
   const body=route.request().postDataJSON();
@@ -609,8 +609,34 @@ test('1975 removes source enumerators and renders end-of-sentence citations with
  await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain policy.pdf');
  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
  const answer=page.getByTestId('dania-private-answer');
- await expect(answer.locator('.dania-evidence-finding p')).toHaveText('Record the incident details and verify accessible evidence. [D1][W1] Preserve original evidence under Article 4(2). [D1]');
+ await expect(answer.locator('.dania-evidence-finding p')).toHaveText('Record the incident details and verify accessible evidence. Preserve original evidence under Article 4(2). [D1][W1]');
  await expect(answer.getByText('Some information could not be verified in the requested language.')).toHaveCount(0);
  await expect(answer.getByText('A translation of the following document passages could not be verified:',{exact:false})).toHaveCount(0);
  await expect(answer.locator('ol')).toHaveCount(0);
+});
+
+test('1978 repeated citations in model and fallback text are rendered once per paragraph from authorized evidence',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON();
+  return route.fulfill({json:{conversation_id:body.conversationId,turn_id:'3'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{
+   status:'COMPLETE',response_language:'English',selected_sources:['DOCUMENTS','WEB'],
+   findings:[
+    {group:'DOCUMENTS',paragraph:1,text:'Record the report number. [D1]',evidence:[{id:'D1'}]},
+    {group:'DOCUMENTS',paragraph:1,text:'Record the incident location. [D1]',evidence:[{id:'D1'}]},
+    {group:'WEB',paragraph:1,text:'Verify the receiving officer. [W1-P17, W1-P18] [W99]',evidence:[{id:'W1'},{id:'W99'}]},
+    {group:'DOCUMENTS',paragraph:2,text:'Keep original evidence under Article 4(2). [D1]',evidence:[{id:'D1'}]}],
+   sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 1'},{id:'W1',group:'WEB',title:'Guidance'}],limitations:[]}}});
+ });
+ await page.goto(fixture+'?knowledge=1');
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain policy.pdf');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const paragraphs=page.getByTestId('dania-private-answer').locator('.dania-evidence-finding');
+ await expect(paragraphs).toHaveCount(2);
+ await expect(paragraphs.first().locator('p')).toHaveText('Record the report number. Record the incident location. Verify the receiving officer. [D1][W1]');
+ await expect(paragraphs.nth(1).locator('p')).toHaveText('Keep original evidence under Article 4(2). [D1]');
+ await expect(paragraphs.first().getByRole('link',{name:'[D1]',exact:true})).toHaveCount(1);
+ await expect(paragraphs.first().getByRole('link',{name:'[W1]',exact:true})).toHaveCount(1);
+ await expect(paragraphs.first()).not.toContainText('W99');
+ await expect(paragraphs.first()).not.toContainText('W1-P17');
 });

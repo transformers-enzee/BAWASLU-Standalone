@@ -436,16 +436,19 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
  const id=s=>'dania-private-'+item.turn_id+'-'+s;
  const allowed=new Set((r.sources||[]).map(s=>s.id));
  const privateLinks=new Set([...allowed].map(key=>'#'+id(key)));
- const markdownClaim=f=>{
-  const ids=[...new Set((f.evidence||[]).map(e=>e.id))].filter(key=>allowed.has(key)).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+ // dev3-197.8: keep claim-level evidence for audit, but cite the visible
+ // paragraph once. Never trust model-authored source labels in prose.
+ const markdownParagraph=claims=>{
+  const cleanClaim=f=>String(f.text||'')
+   .replace(/(?:[ \t]*\[(?:D|W|I)\d+(?:-P\d+)?(?:[ \t]*,[ \t]*(?:D|W|I)\d+(?:-P\d+)?)*\])+/gi,'')
+   .replace(/([.!?])[ \t]+\(\d{1,3}\)(?=[ \t]*(?:$|\n|\*\*|[A-Z]|\[|[.!?]))/g,'$1').trim();
+  const visible=claims.map(f=>({f,prose:cleanClaim(f)})).filter(x=>x.prose);
+  const ids=[...new Set(visible.flatMap(({f})=>(f.evidence||[]).map(e=>e.id)))].filter(key=>allowed.has(key)).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
   const links=ids.map(key=>'[\\['+key+'\\]](#'+id(key)+')').join('');
-  // Source passage enumeration is not part of the answer prose. Do not
-  // alter meaningful article/subsection numbers or genuine numbered lists.
-  let prose=String(f.text||'').replace(/([.!?])[ \t]+\(\d{1,3}\)(?=[ \t]*(?:$|\n|\*\*|[A-Z]|\[|[.!?]))/g,'$1').trim();
+  let prose=visible.map(x=>x.prose).join(' ');
   if(links&&prose&&!/[.!?](?:\*\*)?$/.test(prose)&&!/\|$/.test(prose))prose+='.';
   return prose+(links?' '+links:'');
  };
- const markdownParagraph=claims=>claims.map(markdownClaim).filter(Boolean).join(' ');
  const paragraphs=[];
  const structured=f=>/^\s*(?:#{1,6}\s|[-*]\s|\d+[.)]\s|\|)/m.test(f?.text||'');
  findings.forEach((f,i)=>{

@@ -169,5 +169,8 @@ console.log('PASS executive situation synthesis, no supporting shortcuts, biling
 
 assert.ok(executive.includes('generateCommandCentreBriefing')&&executive.includes('semantic?.can_generate'));
 assert.ok(executive.includes('Key intelligence observations')&&executive.includes('AI analytical draft'));
-assert.ok(executive.includes('controller.current?.abort()')&&executive.includes('source excerpts only'));
-console.log('PASS explicit semantic pilot generation and draft display with deterministic fallback');
+assert.ok(executive.includes('controller.abort()')&&executive.includes('attempted.current.add(key)'));
+assert.ok(executive.includes('setTimeout(async()=>')&&executive.includes('semantic?.selection_key'));
+assert.ok(!executive.includes('Generate AI briefing')&&!executive.includes('onClick={generate}'));
+assert.ok(executive.includes('Analyzing intelligence')&&executive.includes('Preliminary screening'));
+console.log('PASS opt-in automatic semantic generation, no button, and explicit fallback status');

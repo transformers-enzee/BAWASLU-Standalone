@@ -1,31 +1,45 @@
 import {useEffect,useRef,useState} from 'react';
-import {Target,Radar,Search,Compass,Network,Sparkles} from 'lucide-react';
+import {Target,Radar,Search,Compass,Network,LoaderCircle} from 'lucide-react';
 import {base44} from '@/api/base44Client';
 import {briefingPresentation} from '@/lib/commandCentreExecutive.mjs';
 export default function ExecutiveSituationBriefing({current,status,operations,language,historical,params,onGenerated}){
  const T=(en,id)=>language==='id'?id:en,lang=language==='id'?'id':'en';
- const [busy,setBusy]=useState(false),[error,setError]=useState('');
- const controller=useRef(null);
- useEffect(()=>()=>controller.current?.abort(),[]);
+ const [run,setRun]=useState({key:'',state:'idle',error:''});
+ const attempted=useRef(new Set()),latest=useRef(null);
  const semantic=current?.semantic, draft=semantic?.results?.[lang];
  const fallback=briefingPresentation(current,operations,language);
  const p=draft?{...draft,focusText:null,matched:fallback?.matched}:fallback;
- const generate=async()=>{
-  if(busy||!semantic?.available||!semantic?.can_generate||!params)return;
-  const c=new AbortController();controller.current=c;setBusy(true);setError('');
-  try{await base44.inboxHumanReview.generateCommandCentreBriefing({...params,view:operations?'operations':'reputation',language:lang},c.signal);if(!c.signal.aborted)onGenerated?.()}
-  catch(e){if(!c.signal.aborted)setError(e?.message||T('Generation failed','Pembuatan briefing gagal'))}
-  finally{if(!c.signal.aborted)setBusy(false)}
- };
+ const key=semantic?.selection_key||'';
+ const cooldown=!!semantic?.cooldowns?.[lang];
+ const shouldGenerate=!!(key&&params&&semantic?.available&&semantic?.can_generate&&!draft&&!cooldown);
+ latest.current={params,onGenerated,language:lang,view:operations?'operations':'reputation'};
+ // Wait for a settled authorized selection. The server independently rechecks
+ // ACL, fingerprint, cache, single-flight, opt-in and budget on every POST.
+ useEffect(()=>{
+  if(!shouldGenerate||attempted.current.has(key))return;
+  let active=true;
+  const controller=new AbortController();
+  const timer=setTimeout(async()=>{
+   if(!active||attempted.current.has(key))return;
+   attempted.current.add(key);
+   setRun({key,state:'loading',error:''});
+   const input=latest.current;
+   try{
+    await base44.inboxHumanReview.generateCommandCentreBriefing({...input.params,view:input.view,language:input.language},controller.signal);
+    if(active){setRun({key,state:'complete',error:''});latest.current.onGenerated?.()}
+   }catch(e){if(active)setRun({key,state:'error',error:e?.message||'Semantic analysis unavailable'})}
+  },800);
+  return()=>{active=false;clearTimeout(timer);controller.abort()};
+ },[key,shouldGenerate]);
+ const pending=shouldGenerate&&(run.key!==key||run.state==='idle'||run.state==='loading');
+ const error=run.key===key&&run.state==='error'?run.error:'';
  const fmt=n=>Number(n).toLocaleString(language==='id'?'id-ID':'en-US');
  return <article data-testid="cc-executive-briefing" className="rounded-xl border border-slate-200 bg-white p-5 md:p-6 shadow-sm space-y-5">
  <div className="flex flex-wrap justify-between gap-2 text-xs font-medium"><span className="tracking-wide text-[#236e64]">{operations?T('EXECUTIVE SUPERVISION BRIEFING','BRIEFING PENGAWASAN PIMPINAN'):T('INSTITUTIONAL BRIEFING','BRIEFING INSTITUSI')}</span><span className="text-slate-500">{draft?T('AI analytical draft','Draf analisis AI'):T('Initial evidence synthesis','Sintesis bukti awal')}{historical?' · '+T('Historical','Historis'):''}</span></div>
- {semantic?.can_generate&&current?.eligible_cases>0&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2">
-  <div className="min-w-0"><p className="text-xs font-medium text-slate-700">{draft?T('Semantic briefing available','Briefing semantik tersedia'):T('Semantic briefing pilot','Pilot briefing semantik')}</p><p className="text-xs text-slate-500">{!semantic.enabled?T('Disabled or not configured by administrator.','Belum diaktifkan atau dikonfigurasi administrator.'):!semantic.available?T('Narrow the selection to at most '+semantic.max_records+' records.','Persempit pilihan hingga maksimal '+semantic.max_records+' catatan.'):draft?T('Cached for the unchanged selection.','Tersimpan sementara untuk pilihan yang tidak berubah.'):T('One paid AI request on explicit generation; source excerpts only.','Satu permintaan AI berbayar saat dibuat secara eksplisit; hanya kutipan sumber.')}</p></div>
-  {semantic.available&&!draft&&<button type="button" disabled={busy} onClick={generate} className="inline-flex items-center gap-2 rounded-md bg-[#236e64] px-3 py-2 text-sm font-medium text-white disabled:opacity-50"><Sparkles size={15}/>{busy?T('Generating…','Membuat…'):T('Generate AI briefing','Buat briefing AI')}</button>}
- </div>}
- {error&&<p role="alert" className="text-sm text-[#801b24]">{error}</p>}
- {!p?<p role="status" className="text-sm text-slate-600">{current?T('Executive synthesis unavailable for this response.','Sintesis eksekutif belum tersedia untuk respons ini.'):status}</p>:<>
+ {pending&&<div role="status" className="flex items-center gap-2 text-sm text-[#236e64]"><LoaderCircle size={16} className="animate-spin shrink-0"/>{T('Analyzing intelligence…','Menganalisis intelijen…')}</div>}
+ {!draft&&!pending&&current?.eligible_cases>0&&<p role="status" className="text-xs text-slate-500">{!semantic?.enabled?T('Preliminary screening · semantic analysis not enabled.','Screening awal · analisis semantik belum diaktifkan.'):!semantic.can_generate?T('Preliminary screening · semantic analysis requires authorized administrator access.','Screening awal · analisis semantik memerlukan akses administrator berwenang.'):!semantic.available?T('Preliminary screening · selection exceeds the semantic analysis limit.','Screening awal · pilihan melebihi batas analisis semantik.'):cooldown?T('Preliminary screening · semantic analysis temporarily unavailable.','Screening awal · analisis semantik sementara tidak tersedia.'):error?T('Preliminary screening · semantic analysis could not be completed.','Screening awal · analisis semantik tidak dapat diselesaikan.'):T('Preliminary screening · semantic analysis not available for this selection.','Screening awal · analisis semantik belum tersedia untuk pilihan ini.')}</p>}
+ {error&&<p role="alert" className="text-xs text-[#801b24]">{error}</p>}
+ {pending&&!draft?<div className="space-y-3 py-3" aria-busy="true"><div className="h-6 w-3/4 animate-pulse rounded bg-slate-100"/><div className="h-4 w-full animate-pulse rounded bg-slate-100"/><div className="h-4 w-2/3 animate-pulse rounded bg-slate-100"/></div>:!p?<p role="status" className="text-sm text-slate-600">{current?T('Executive synthesis unavailable for this response.','Sintesis eksekutif belum tersedia untuk respons ini.'):status}</p>:<>
  <div className="space-y-2"><h3 className="text-2xl font-semibold tracking-tight leading-snug text-slate-900">{p.headline}</h3><p className="text-sm leading-relaxed text-slate-600">{p.summary}</p></div>
  {current.eligible_cases>0&&<>
  {draft&&<div className="space-y-3 border-t border-slate-100 pt-4"><h4 className="flex items-center gap-2 text-sm font-semibold"><Network size={17} className="text-[#236e64]"/>{T('Key intelligence observations','Observasi intelijen utama')}</h4>{draft.observations.map((o,i)=><div key={i} className="border-l-2 border-[#cfe2da] pl-3 space-y-1"><p className="text-sm font-medium">{o.title}</p><p className="text-sm text-slate-600">{o.finding}</p><p className="text-xs text-slate-500">{o.context} · {o.evidence.length} {T('cited records','catatan dirujuk')}</p></div>)}</div>}

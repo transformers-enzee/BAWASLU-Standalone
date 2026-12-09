@@ -194,3 +194,14 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             self.assertFalse(state["can_generate"])
             with self.assertRaises(HTTPException):s.generate({"id":"viewer"},{}, "operations","en","test",[],1)
             client.assert_not_called()
+
+    def test_semantic_failed_request_cooldown(self):
+        from app import command_centre_semantic as s
+        key="unit-test-failure-key"
+        try:
+            self.assertFalse(s.failure_pending(key))
+            s.mark_failure(key)
+            self.assertTrue(s.failure_pending(key))
+            self.assertFalse(s.failure_pending("another-key"))
+        finally:
+            with s.CACHE_LOCK:s.FAILURES.pop(key,None)

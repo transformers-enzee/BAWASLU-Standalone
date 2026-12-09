@@ -1,4 +1,4 @@
-"""Explicit paid semantic briefing pilot. No provider call on GET.
+"""Opt-in automatic semantic briefing pilot. No provider call on GET.
 
 A process-local, scoped cache is invalidated by the exact authorized evidence
 snapshot, language, model and prompt version. Not a persistent intelligence
@@ -28,6 +28,8 @@ LOCK = threading.Lock()
 CACHE_LOCK = threading.Lock()
 CACHE = OrderedDict()
 ATTEMPTS = {}
+FAILURES = OrderedDict()
+FAILURE_TTL = 300
 VIEWS = ("operations", "reputation")
 LANGUAGES = ("en", "id")
 
@@ -88,10 +90,26 @@ def cache_write(key,value):
         CACHE.move_to_end(key)
         while len(CACHE)>MAX_CACHE:CACHE.popitem(last=False)
 
+def failure_pending(key):
+    with CACHE_LOCK:
+        until=FAILURES.get(key,0)
+        if until<=time.monotonic():
+            FAILURES.pop(key,None)
+            return False
+        return True
+
+def mark_failure(key):
+    with CACHE_LOCK:
+        FAILURES[key]=time.monotonic()+FAILURE_TTL
+        FAILURES.move_to_end(key)
+        while len(FAILURES)>MAX_CACHE*4:FAILURES.popitem(last=False)
+
 def semantic_state(officer,selection,view,signature,total):
     ready=enabled()
     return {"enabled":ready,"can_generate":can_generate(officer),"max_records":MAX_RECORDS,
             "available":bool(ready and 0<total<=MAX_RECORDS),
+            "selection_key":signature,
+            "cooldowns":{lang:failure_pending(cache_key(officer,selection,view,lang,signature)) for lang in LANGUAGES} if ready else {},
             "results":{lang:result for lang in LANGUAGES
                        if ready and (result:=cache_read(cache_key(officer,selection,view,lang,signature))) is not None}}
 
@@ -176,6 +194,7 @@ def generate(officer,selection,view,language,signature,records,total):
     if not LOCK.acquire(blocking=False):raise HTTPException(409,"A semantic briefing is already running")
     try:
         if cache_read(key):return {"generated":False,"cached":True,"provider_called":False}
+        if failure_pending(key):raise HTTPException(429,"Semantic analysis temporarily unavailable after a failed request")
         today=datetime.now(timezone.utc).date().isoformat()
         for day in list(ATTEMPTS):
             if day!=today:ATTEMPTS.pop(day,None)
@@ -193,6 +212,7 @@ def generate(officer,selection,view,language,signature,records,total):
             if payload.get("status")=="incomplete":raise ValueError("incomplete response")
             result=validate(json.loads(_response_output_text(payload)),records)
         except (httpx.HTTPError,ValueError,TypeError,KeyError,OpenAITriageError) as exc:
+            mark_failure(key)
             raise HTTPException(502,"Semantic briefing failed validation or provider request; no result saved") from exc
         result.update({"method":VERSION,"generated_at":datetime.now(timezone.utc).isoformat(),
                        "records":total,"truncated_records":sum(r["truncated"] for r in records),

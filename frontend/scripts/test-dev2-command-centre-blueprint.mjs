@@ -157,7 +157,7 @@ console.log('PASS full-height accessible drawer layout, independent scroll, pers
 
 const {briefingPresentation}=await import('../src/lib/commandCentreExecutive.mjs');
 const executive=read('../src/components/intel/ExecutiveSituationBriefing.jsx');
-assert.ok(framework.includes('<ExecutiveSituationBriefing current={current}'));
+assert.ok(framework.includes('<ExecutiveSituationBriefing key=')&&framework.includes('current={current} status={status} operations={operations}'));
 assert.ok(!framework.includes('Evidence groups to inspect'));
 assert.ok(!executive.includes('Supporting intelligence'));
 const ex={eligible_cases:5,direct_records:5,reviewed_cases:0,executive_briefing:{method:'SOURCE_PHRASE_AND_OFFICER_BASIS_V1',matched_records:3,unmatched_records:2,no_text_records:0,undated_records:0,themes:[{key:'voter_data',records:3}]}};
@@ -166,3 +166,8 @@ assert.ok(briefingPresentation(ex,true,'id').headline.includes('Pendaftaran'));
 assert.equal(briefingPresentation({...ex,executive_briefing:null},true,'en'),null);
 assert.equal(briefingPresentation({...ex,executive_briefing:{...ex.executive_briefing,themes:[]}},true,'en').focus,null);
 console.log('PASS executive situation synthesis, no supporting shortcuts, bilingual and unavailable states');
+
+assert.ok(executive.includes('generateCommandCentreBriefing')&&executive.includes('semantic?.can_generate'));
+assert.ok(executive.includes('Key intelligence observations')&&executive.includes('AI analytical draft'));
+assert.ok(executive.includes('controller.current?.abort()')&&executive.includes('source excerpts only'));
+console.log('PASS explicit semantic pilot generation and draft display with deterministic fallback');

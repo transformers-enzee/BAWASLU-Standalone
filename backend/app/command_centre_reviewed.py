@@ -18,6 +18,7 @@ from .socialcrawl import _result_in_scope
 from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, INFORMATION_SOURCE_FIELDS, review_projection, audit_payload
 from .geography import province_code_for
 from .command_centre_executive import empty_briefing, add_briefing_record, finish_briefing
+from . import command_centre_semantic as semantic
 from .intelligence_assessment_v11 import project_assessment, PRELIMINARY_MODELS
 from .inbox_gate1_attention_v1882 import attention_reasons
 from .inbox_radar import _normalized_platform
@@ -272,7 +273,7 @@ def add_record(summary, record):
 
 def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", topic="",
                      detail_view="", detail_kind="", detail_key="", detail_offset=0, audit=False,
-                     audit_cursor="", region_basis="either"):
+                     audit_cursor="", region_basis="either", semantic_input=None):
     if (len(region) > 160 or len(topic) > 160 or len(detail_key) > 160
             or detail_view not in ("", "operations", "reputation")
             or detail_kind not in ("", "all", "topic", "concern", "mention", "province", "platform", "date", "sentiment", "group")
@@ -339,6 +340,9 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
     summaries = {view: empty_perspective() for view in ("operations", "reputation")}
     groups = {view: {} for view in summaries}
     briefings = {view: empty_briefing() for view in summaries}
+    semantic_scan = not audit and not detail_view and not region
+    signatures = {view: semantic.fingerprint_start() for view in summaries}
+    selection = {"date_from":date_from,"date_to":date_to,"topic":topic}
     options = {view: {"regions": set(), "topics": set(), "jurisdictions": set(), "mentions": set()} for view in summaries}
     counts = Counter()
     dispositions = Counter()
@@ -479,6 +483,12 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 if not audit:
                     add_briefing_record(briefings[view], view, source.text_content, record,
                                         f"{pair.campaign_id}:{source.id}")
+                if semantic_scan:
+                    case_key = f"{pair.campaign_id}:{source.id}"
+                    semantic.fingerprint_record(signatures[view],case_key,source.text_content,record,
+                                                pair.decision_id,getattr(assessment,"id",None),getattr(correction,"id",None))
+                    if semantic_input is not None and semantic_input["view"] == view and len(semantic_input["records"]) < semantic.MAX_RECORDS:
+                        semantic_input["records"].append(semantic.input_record(case_key,source.text_content,record))
                 record["groups"] = evidence_groups(record, view)
                 for group in record["groups"]:
                     add_group(groups[view], group, record)
@@ -497,6 +507,11 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
     for view in summaries:
         if not audit:
             summaries[view]["executive_briefing"] = finish_briefing(briefings[view])
+        if semantic_scan:
+            signature = signatures[view].hexdigest()
+            summaries[view]["semantic"] = semantic.semantic_state(officer,selection,view,signature,summaries[view]["eligible_cases"])
+            if semantic_input is not None and semantic_input["view"] == view:
+                semantic_input["signature"] = signature
         summaries[view]["groups"] = sorted(groups[view].values(),
             key=lambda g: (g["type"] != "verify", -g["total"], g["label"].casefold(), g["id"]))
     result = {"complete": True, "counting_unit": "CAMPAIGN_SOURCE_PAIR",

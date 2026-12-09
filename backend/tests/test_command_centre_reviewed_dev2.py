@@ -166,3 +166,31 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         self.assertEqual(record_themes("reputation","status laporan",r),["complaint_followup"])
         self.assertEqual(record_themes("operations","adptx",{}),[])
         self.assertEqual(record_themes("operations","",dict(r,correction_basis="OTHER_SPECIFIED")),["other_officer_basis"])
+
+    def test_semantic_quote_validation_and_scope_fingerprint(self):
+        from app import command_centre_semantic as s
+        from copy import deepcopy
+        records=[{"id":"1:2","excerpt":"A discussion of money politics in historical context."}]
+        raw={"headline":"Discussion of reported practices","summary":"Historical discussion needs context.",
+             "focus":"Check the source context","prevention":"If relevant, review guidance","direction":"Review original evidence",
+             "gaps":["Event date uncertain"],"observations":[{"title":"Historical discussion","finding":"Source discusses money politics.",
+             "context":"Discussion, not confirmed incident","evidence":[{"id":"1:2","quote":"money politics in historical context"}]}]}
+        self.assertEqual(s.validate(raw,records)["observations"][0]["evidence"][0]["id"],"1:2")
+        for id,quote in [("9:9","money politics in historical context"),("1:2","invented quotation")]:
+            bad=deepcopy(raw);bad["observations"][0]["evidence"]=[{"id":id,"quote":quote}]
+            with self.assertRaises(ValueError):s.validate(bad,records)
+        first=s.fingerprint_start();second=s.fingerprint_start()
+        s.fingerprint_record(first,"1:2","same",{"reviewed":True},1,2,3)
+        s.fingerprint_record(second,"1:2","same",{"reviewed":True},2,2,3)
+        self.assertNotEqual(first.hexdigest(),second.hexdigest())
+        a={"id":"1","role":"National Administrator"};b={"id":"2","role":"National Administrator"}
+        self.assertNotEqual(s.cache_key(a,{},"operations","en","abc"),s.cache_key(b,{},"operations","en","abc"))
+        self.assertNotEqual(s.cache_key(a,{},"operations","en","abc"),s.cache_key(a,{},"reputation","en","abc"))
+
+    def test_semantic_no_provider_on_read_and_denial(self):
+        from app import command_centre_semantic as s
+        with patch.object(s,"enabled",return_value=True),patch("app.command_centre_semantic.httpx.Client") as client:
+            state=s.semantic_state({"id":"viewer"},{}, "operations","test",1)
+            self.assertFalse(state["can_generate"])
+            with self.assertRaises(HTTPException):s.generate({"id":"viewer"},{}, "operations","en","test",[],1)
+            client.assert_not_called()

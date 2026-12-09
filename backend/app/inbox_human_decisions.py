@@ -277,3 +277,36 @@ def command_centre_summary(date_from: str | None = None, date_to: str | None = N
                             detail_view=detail_view, detail_kind=detail_kind,
                             detail_key=detail_key, detail_offset=detail_offset, audit=audit,
                             audit_cursor=audit_cursor, region_basis=region_basis)
+
+
+class SemanticBriefingIn(BaseModel):
+    view: str
+    language: str = "en"
+    date_from: str | None = None
+    date_to: str | None = None
+    topic: str = Field(default="",max_length=160)
+
+
+@router.post("/command-centre/semantic-briefing")
+def semantic_briefing(body: SemanticBriefingIn, user: User = Depends(current_user),
+                      db: Session = Depends(get_db)):
+    from .inbox_human_gate import _read_enabled
+    from .command_centre_reviewed import reviewed_summary
+    from . import command_centre_semantic as semantic
+    _read_enabled()
+    officer = _grant(db,user,"view_intelligence")
+    if not semantic.can_generate(officer):
+        raise HTTPException(403,"National administrator required")
+    if not semantic.enabled():
+        raise HTTPException(409,"Semantic briefing is disabled or not configured")
+    if body.view not in semantic.VIEWS or body.language not in semantic.LANGUAGES:
+        raise HTTPException(422,"Invalid briefing selection")
+    inputs = {"view":body.view,"records":[]}
+    result = reviewed_summary(db,officer,body.date_from,body.date_to,topic=body.topic,semantic_input=inputs)
+    if not result.get("complete") or "signature" not in inputs:
+        raise HTTPException(409,"Authorized evidence selection unavailable")
+    selection = {"date_from":body.date_from,"date_to":body.date_to,"topic":body.topic}
+    total = result[body.view]["eligible_cases"]
+    # Release connection before external model call. Only plain scoped data remains.
+    db.rollback()
+    return semantic.generate(officer,selection,body.view,body.language,inputs["signature"],inputs["records"],total)

@@ -6,6 +6,7 @@ const campaign=read('src/components/intel/CampaignPanel.jsx');
 const watch=read('src/pages/Watchlist.jsx');
 const tabs=read('src/components/intel/MonitoringTabs.jsx');
 const style=read('src/components/intel/officer-v18.css');
+const capturedPosts=read('src/components/intel/CapturedPostList.jsx');
 const api=read('../backend/app/campaigns.py');
 const classification=read('src/components/intel/ProjectClassificationSummary.jsx');
 const classificationService=read('../backend/app/project_classification_v18.py');
@@ -55,3 +56,10 @@ assert.match(watch,/WatchlistPlatformBadge/,'Watchlist must render real register
 
 assert.match(watch,/WatchlistOverview/,'Candidate overview must render the full V18 dashboard');
 assert.match(watch,/pageSize=tab==='Overview'\?50:20/,'Overview must use the existing bounded saved-evidence page');
+
+assert.match(campaign,/v18-keyword-toggle/,'Project keywords must expand and collapse');
+assert.match(campaign,/v18-settings-simple-list/,'Project settings must follow the prototype full-width row layout');
+assert.match(capturedPosts,/v18-prototype-toolbar/,'Collected Posts must have the clean prototype toolbar');
+assert.match(capturedPosts,/v18-filter-popup/,'Advanced post filters must live in a popover');
+assert.match(capturedPosts,/v18-prototype-view-toggle/,'List and Gallery must share the result toolbar');
+assert.match(capturedPosts,/v18-post-view-details/,'Saved post details must stay accessible');

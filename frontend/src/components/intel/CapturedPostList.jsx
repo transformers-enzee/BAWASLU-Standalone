@@ -5,6 +5,7 @@ import SentimentCorrection from './SentimentCorrection';
 import ProjectDocumentAssessment from './ProjectDocumentAssessment';
 import WatchlistPlatformBadge from './WatchlistPlatformBadge';
 import PostDetailsDrawer from './PostDetailsDrawer';
+import PostEvidenceDetails from './PostEvidenceDetails';
 import {compileBooleanPostSearch} from '@/lib/booleanPostSearch.mjs';
 import {useLanguage} from '@/lib/LanguageContext';
 import {correctedSentimentPost,overlaySentimentCorrections,sentimentCorrectionKey} from '@/lib/sentimentFeedState';
@@ -49,7 +50,7 @@ function Post({post,campaignId,onCorrected,isEnglish,layout='list'}){
   <PostDetailsDrawer open={expanded} onClose={()=>setExpanded(false)} title={isEnglish?'Post details':'Rincian unggahan'} subtitle={isEnglish?'Original evidence & AI assessment':'Bukti asli dan penilaian AI'}>
    <div className="v18-post-drawer-source"><WatchlistPlatformBadge platform={post.platform}/><div><strong>{post.author_display||(isEnglish?'Source author unavailable':'Nama akun tidak tersedia')}</strong><p>{platformName(post.platform)} · {post.published_at||'Publication date unavailable'}</p></div></div>
    <p className="v18-post-drawer-full-text">{post.text_content||(isEnglish?'No source text available':'Teks sumber tidak tersedia')}</p>
-   {post.thumbnail_url&&!imageError&&<figure className="v18-post-drawer-media"><img src={post.thumbnail_url} alt="Saved source media preview" loading="lazy" referrerPolicy="no-referrer" onError={()=>setImageError(true)}/><figcaption>Saved provider preview · verify against the original source</figcaption></figure>}
+   {post.thumbnail_url&&!imageError&&<figure className="v18-post-drawer-media"><img src={post.thumbnail_url} alt="Saved source media preview" loading="lazy" referrerPolicy="no-referrer" onError={()=>setImageError(true)}/><figcaption>Saved provider preview · verify against the original source</figcaption></figure>}<PostEvidenceDetails post={post} kind="project"/>
    <section className="v18-post-drawer-assessment"><h3>AI assessment</h3>
    <div className="v18-post-expanded">
    <div className="flex flex-wrap items-center gap-3"><strong>{isEnglish?'Saved evidence details':'Rincian bukti tersimpan'}</strong><span className="v18-collected-sentiment"><Icon size={16}/>{isEnglish?'Saved sentiment: ':'Sentimen tersimpan: '}{name}</span>{post.sentiment_correction&&<span className="text-xs text-green-700">{isEnglish?'Officer corrected':'Dikoreksi petugas'}</span>}</div>

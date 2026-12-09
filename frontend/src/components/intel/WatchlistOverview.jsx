@@ -4,7 +4,7 @@ import WatchlistPlatformBadge from './WatchlistPlatformBadge';
 
 const platformsOf=post=>({'twitter':'X','twitter-ai-search':'X','x':'X','instagram':'Instagram','facebook':'Facebook','youtube':'YouTube','tiktok':'TikTok','threads':'Threads','reddit':'Reddit','online_news':'Online news'})[String(post.platform||'').toLowerCase()]||post.platform||'Other';
 const validCount=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0?v:null;
-const humanCount=value=>value==null?'—':Number(value).toLocaleString();
+const humanCount=value=>value==null?'Loading…':Number(value).toLocaleString();
 const safeLink=value=>{try{const url=new URL(value);return ['https:','http:'].includes(url.protocol)?url.href:null}catch{return null}};
 const colors=['#2f6c8b','#a52a2f','#6d7990','#397d68','#b58b54','#8569a0','#c87964'];
 
@@ -44,7 +44,7 @@ export default function WatchlistOverview({data,summary,accounts,loading,onNavig
   }
   return [...byDay.values()].sort((a,b)=>a.day.localeCompare(b.day)).slice(-25);
  },[visible]);
- const total=(summary?.own_posts??data?.own_posts??0)+(summary?.related_posts??data?.related_posts??0);
+ const total=summary?.own_posts!=null&&summary?.related_posts!=null?summary.own_posts+summary.related_posts:data?.own_posts!=null&&data?.related_posts!=null?data.own_posts+data.related_posts:null;
  const sampleMax=data?.page_size||50;
  const incomplete=Number(data?.total||0)>saved.length;
  return <section className="v18-watch-overview" aria-label="Candidate monitoring overview">
@@ -68,17 +68,17 @@ export default function WatchlistOverview({data,summary,accounts,loading,onNavig
     <small>Saved third-party references and mentions</small><button type="button" onClick={()=>onNavigate('Related Posts')}>View related posts →</button></article>
   </div>
   <div className="v18-watch-sample-note">
-   <span>{loading?'Refreshing saved activity…':saved.length+' recent saved source groups loaded'+(incomplete?' of '+humanCount(data.total)+' available':'')}</span>
+   <span>{loading&&!data?'Loading saved activity…':loading?'Refreshing saved activity…':saved.length+' recent saved source groups loaded'+(incomplete?' of '+humanCount(data.total)+' available':'')}</span>
    <span>Filters apply only to this loaded page, not the full {humanCount(total)} saved source groups.</span>
   </div>
   <div className="v18-watch-kpi-strip" aria-label="Candidate recent saved statistics">
    {[['Posts',stats.visible],['Engagements',stats.engagements],['Identified authors',stats.accounts],['Views',stats.views]].map(([label,value])=>
-    <div key={label} className="v18-watch-kpi"><span>{label}</span><strong>{humanCount(value)}</strong><small>{label==='Engagements'&&stats.engagements===null||label==='Views'&&stats.views===null?'Provider metric unavailable':'Filtered loaded records'}</small></div>)}
+    <div key={label} className="v18-watch-kpi"><span>{label}</span><strong>{loading&&!data?'Loading…':humanCount(value)}</strong><small>{label==='Engagements'&&stats.engagements===null||label==='Views'&&stats.views===null?'Provider metric unavailable':'Filtered loaded records'}</small></div>)}
   </div>
   <div className="v18-watch-charts">
    <section className="v18-watch-chart" aria-label="Conversation activity by platform">
     <div className="v18-watch-chart-heading"><h4>Conversation activity by platform</h4><p>Publication activity among the filtered recent saved records.</p></div>
-    {trend.length>0?<div className="v18-watch-chart-container"><ResponsiveContainer width="100%" height="100%">
+    {loading&&!data?<p className="v18-watch-loading" role="status">Loading saved conversation activity…</p>:trend.length>0?<div className="v18-watch-chart-container"><ResponsiveContainer width="100%" height="100%">
      <LineChart data={trend} margin={{top:10,right:17,left:-20,bottom:2}}><CartesianGrid stroke="#e9e5e5" strokeDasharray="3 3"/>
       <XAxis dataKey="day" tick={{fontSize:10}} minTickGap={25}/><YAxis allowDecimals={false} tick={{fontSize:11}}/><Tooltip/><Legend/>
       {platformCounts.slice(0,7).map(([name],i)=><Line key={name} type="monotone" name={name} dataKey={name} stroke={colors[i%colors.length]} strokeWidth={2.2} dot={false} connectNulls/>)}
@@ -86,7 +86,7 @@ export default function WatchlistOverview({data,summary,accounts,loading,onNavig
    </section>
    <section className="v18-watch-chart v18-platform-breakdown" aria-label="Activity by platform">
     <div className="v18-watch-chart-heading"><h4>Activity by platform</h4><p>Number of filtered saved post groups by source.</p></div>
-    {platformCounts.length?platformCounts.map(([name,count])=><div className="v18-watch-platform-row" key={name}>
+    {loading&&!data?<p className="v18-watch-loading" role="status">Loading source distribution…</p>:platformCounts.length?platformCounts.map(([name,count])=><div className="v18-watch-platform-row" key={name}>
      <div className="v18-watch-platform-caption"><span><WatchlistPlatformBadge platform={name}/>{name}</span><strong>{humanCount(count)}</strong></div>
      <div className="v18-watch-platform-track"><div style={{width:(count/visible.length*100)+'%'}}/></div>
     </div>):<p className="v18-empty">No saved activity matches these filters.</p>}
@@ -106,7 +106,7 @@ export default function WatchlistOverview({data,summary,accounts,loading,onNavig
       <div><button type="button" onClick={()=>onNavigate(post.relation==='OWN_POST'?'Own Posts':'Related Posts')}>Open saved feed →</button>
        {safeLink(post.url)&&<a href={safeLink(post.url)} target="_blank" rel="noopener noreferrer">Original source</a>}</div>
      </div></article>)}
-    {!visible.length&&<p className="v18-empty">No saved public posts match the selected overview filters.</p>}
+    {!visible.length&&!loading&&<p className="v18-empty">No saved public posts match the selected overview filters.</p>}
    </div>
    <p className="v18-subtle">No images are inferred from text. Only previously saved, authorized evidence is displayed. The overview is based on the most recent {sampleMax} records available from the existing feed.</p>
   </section>

@@ -94,7 +94,8 @@ def profile_feed(db,p,id,data):
     from .access import allowed
     from .watchlist_auto import identity
     from .saved_assessment_views import saved_classifications_for_posts
-    from .campaigns import _captured_post_metrics
+    from .campaigns import _captured_post_metrics,_existing_thumbnail
+    from .thumbnail_cache import stored_thumbnail_uri
     w=authorized_candidate(db,p,id)
     names=names_for(w)
     accounts={}
@@ -172,6 +173,11 @@ def profile_feed(db,p,id,data):
                 group['filtered_order']=(str(row.published_at or ''),row.id)
             elif linked and not group['linked']:
                 group['representative']=row.id;group['linked']=True
+    if data.get('counts_only') is True:
+        # The same authorization, grouping and relation logic, without post enrichment.
+        return {'contract':CONTRACT,'watchlist_id':str(w.id),
+                'own_posts':counts['OWN_POST'],'related_posts':counts['THIRD_PARTY_MENTION'],
+                'counts_only':True,'paid_provider_called':False}
     filtered=[g for g in groups.values() if g['representative'] is not None and (mode=='ALL' or mode==g['role'])]
     filtered.sort(key=lambda g:g['filtered_order'],reverse=True)
     central_view=None
@@ -211,6 +217,8 @@ def profile_feed(db,p,id,data):
             'canonical_candidate_id':'candidate:'+str(w.id),'account_evidence_link_verified':linked,
             'relation':role,'text':(row.text_content or '')[:5000],'url':row.canonical_url,
             'platform':row.platform,'author_name':row.author_name,'published_at':row.published_at,
+            'content_type':row.content_type,'observed_handle':row.observed_handle,
+            'thumbnail_url':stored_thumbnail_uri(db,row) or _existing_thumbnail(row),
             'identity_status':'REGISTERED_HANDLE_MATCH_NOT_PERSONAL_AUTHORSHIP' if role=='OWN_POST' else 'NAME_MATCH_UNVERIFIED',
             'match_method':match_method,'alias_matches':matches,'saved_candidate_leads':leads.get(row.id,[]) if role=='THIRD_PARTY_MENTION' else [],
             'candidate_attribution_status':'ACCOUNT_ASSOCIATION_ONLY' if role=='OWN_POST' else 'CONTEXT_ASSESSMENT_PENDING',

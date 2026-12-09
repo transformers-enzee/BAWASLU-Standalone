@@ -100,3 +100,14 @@ assert.ok(style.includes('.v18-project-shelf-list .v18-project-footer{min-width:
 assert.ok(style.includes('.v18-card-more-trigger{margin-left:auto;'),'Card overflow trigger belongs at the far right');
 assert.ok(campaign.includes('title="More actions"><span aria-hidden="true">⋯</span>'),'Card menu trigger should show dots without More text');
 assert.doesNotMatch(campaign,/className="v18-card-more-trigger"[^>]*>More /,'Card menu trigger must not show More label');
+const savedEvidence=read('src/components/intel/PostEvidenceDetails.jsx');
+const publicSources=read('src/components/intel/WatchlistSourceCard.jsx');
+const watchFeedApi=read('../backend/app/watchlist_independent.py');
+assert.ok(capturedPosts.includes('<PostEvidenceDetails post={post} kind="project"/>'),'Project post drawer displays source metadata');
+assert.ok(watch.includes('<PostEvidenceDetails post={p} kind="watchlist"/>'),'Both candidate feed drawers display source metadata');
+assert.ok(watch.includes('counts_only:true'),'Directory and direct candidate view request lightweight counts');
+assert.ok(watchFeedApi.includes("if data.get('counts_only') is True:"),'Counts use the same independent Watchlist evidence scope');
+assert.ok(watchFeedApi.includes("'thumbnail_url':stored_thumbnail_uri(db,row)"),'Only saved scoped thumbnails are returned');
+assert.ok(savedEvidence.includes('Total interactions'),'Details contain stored engagement metrics');
+assert.ok(savedEvidence.includes('candidate_attribution_status'),'Candidate provenance remains visible');
+assert.ok(publicSources.includes('Collect latest posts'),'Manual account collection remains available');

@@ -2303,3 +2303,74 @@ def test_1977_document_first_search_and_answer_pipeline(monkeypatch,question,lan
     evidence={e["id"] for f in result["presentation_findings"] for e in f["evidence"]}
     assert evidence==({"D1","W1"} if public_available else {"D1"}), (result["source_status"],result["limitations"],result["findings"])
     assert orchestrator.has_document_evidence(result["presentation_findings"][0])
+
+
+def test_1980_officer_followup_reuses_public_report_topic_without_private_query():
+    from app.dania.knowledge import chat
+    rows=[{"filename":"PRIVATE_POLICY.pdf","title":"Private synthetic policy"}]
+    first="Based on PRIVATE_POLICY.pdf, what information should be included in an election supervision report, and how should officers manage follow-up actions?"
+    topic=chat.pdf_public_query(first,rows)
+    assert topic.startswith("Indonesian public election supervision report intake")
+    prior={"question":first,"web_topic":topic,"findings":["PRIVATE NEVER SEND"]}
+    for question in ("as an officer, what should i do then?","What can I do next?","Sebagai pegawai, apakah yang perlu saya lakukan?","Sebagai petugas, apa yang harus saya lakukan?"):
+        assert chat.related_followup(question)
+        assert chat.pdf_public_query(question,rows,prior)==topic
+        public=chat.public_research_request(topic,question)
+        assert "practical next steps" in public
+        assert "PRIVATE" not in public
+        assert chat.pdf_public_query(question,rows,dict(prior,web_enrichment_blocked=True)) is None
+    assert not chat.related_followup("What is climate change?")
+
+
+@pytest.mark.parametrize("document_recovered",[True,False])
+def test_1980_verified_empty_officer_followup_recovers_document_or_public(monkeypatch,document_recovered):
+    import app.access as access_module
+    from types import SimpleNamespace
+    vid="11111111-1111-4111-8111-111111111111"
+    doc_text="Officers record the incident number and verify supporting evidence."
+    web_text="Use authorized receiving channels for election reports."
+    doc={"version_id":vid,"document_id":vid,"chunk_id":vid,"title":"Synthetic report policy",
+         "filename":"private.pdf","issuer":"Synthetic issuer","document_number":"",
+         "version_label":"v1","effective_date":None,"expires_on":None,"locator_kind":"PDF_PAGE",
+         "page":1,"review_status":"APPROVED","authority_rank":1,"scope":"NATIONAL",
+         "file_format":"PDF","pages":1,"readable_pages":1,"text_content":doc_text}
+    web_row={"id":"W1","group":"WEB","excerpt":web_text,"title":"Public reporting guidance","url":"https://example.org/report"}
+    grant={"status":"Active","permissions":{"view_intelligence":True},"geographic_scope":"Nationwide","province_code":"","regency_city_code":""}
+    q="As an officer, what should I do then?\nPrevious discussion (reference only, not evidence): election supervision reports"
+    topic="Indonesian public election supervision report guidance"
+    calls=[]
+    def retrieve(db,params,question,ids,historical,limit=24,verify_only=False):
+        assert ids==[vid]
+        return [] if verify_only else [doc]
+    def public(query,call,credentials):
+        assert query==topic and "Previous discussion" not in query
+        return "READ_SOURCES_AVAILABLE",[web_row],None,False,[]
+    def model(system,packet,schema,name,credentials):
+        calls.append(name)
+        if name=="dania_unified_answer":return {"findings":[],"limitations":["No supported answer."]}
+        if name=="dania_unified_review":return {"supported":True}
+        if name=="dania_mixed_section_answer":
+            assert packet["source_group"]=="DOCUMENTS"
+            return {"findings":[{"text":doc_text,"passage_ids":[packet["passages"][0]["id"]]}]} if document_recovered else {"findings":[]}
+        if name=="dania_mixed_section_review":
+            return {"reviews":[{"id":x["id"],"supported":True} for x in packet["candidates"]],"complete":True}
+        if name=="dania_grounded_recovery_answer":
+            if packet["passages"][0]["source_id"]=="W1":
+                assert packet["question"]==q
+                return {"findings":[{"text":web_text,"passage_ids":[packet["passages"][0]["id"]]}]}
+            return {"findings":[]}
+        if name=="dania_grounded_recovery_review":return {"supported":True}
+        return None
+    monkeypatch.setattr(governance,"retrieve",retrieve)
+    monkeypatch.setattr(access_module,"profile",lambda db,user:grant)
+    monkeypatch.setattr(orchestrator,"processing_allowed",lambda:True)
+    monkeypatch.setattr(orchestrator,"_credentials",lambda **kw:("k","m","b"))
+    monkeypatch.setattr(orchestrator,"supplementary_findings",public)
+    db=SimpleNamespace(rollback=lambda:None,expire_all=lambda:None)
+    result=orchestrator.answer(db,SimpleNamespace(id=1),grant,
+        {"question":q,"source_mode":"DOCUMENTS_ONLY","version_ids":[vid],"explicit_document_request":True},
+        {},lambda db:None,call=model,automatic_query=topic,contextual_followup=True,practical_followup=True)
+    assert result["findings"] and result["automatic_enrichment"]
+    assert {f["group"] for f in result["findings"]}==({"DOCUMENTS","WEB"} if document_recovered else {"WEB"})
+    assert any(e["id"]=="W1" for f in result["presentation_findings"] for e in f["evidence"])
+    assert "dania_mixed_section_answer" in calls and "dania_grounded_recovery_answer" in calls

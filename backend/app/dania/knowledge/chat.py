@@ -295,8 +295,10 @@ DETAIL_CUE=re.compile(r"\b(?:more detail|further|elaborate|expand on|examples?|i
 SHORT_CONTEXT=re.compile(r"^(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:why(?: is that| does it matter)?|how so|what next|what (?:actions?|steps?|measures?|precautions?) should be taken|what should (?:we|i|officers?|election supervisors?) do|how can (?:we|i|officers?|election supervisors?) (?:prevent|address|mitigate|reduce|handle) (?:this|that|these|those|it|them)(?:\s+(?:risks?|vulnerabilit(?:y|ies)|issues?|problems?|violations?))?|mengapa|kenapa|apa yang harus dilakukan|apa langkah selanjutnya|bagaimana cara mencegah(?:nya)?)[?.!\s]*$",re.I)
 DEICTIC_DOCUMENT=re.compile(r"\b(?:based on|according to|from|in|using|refer(?:ring)? to|berdasarkan|menurut|dalam)\s+(?:the |this |same |previous |that )?(?:pdf|document|file|dokumen|berkas)(?![\w.-])(?:\s*[,?:.]|\s*$|\s+(?:what|how|why|explain|describe|apa|bagaimana|jelaskan)\b)",re.I)
 OFFICER_FOLLOWUP=re.compile(r"^(?:as (?:an? |the )?(?:bawaslu )?officer,?\s+)?what should (?:i|we|officers?) do(?: then| next| now| about (?:this|that))?[?.!\s]*$",re.I)
+OFFICER_CONTEXT_FOLLOWUP=re.compile(r"^(?:(?:as (?:an? |the )?(?:bawaslu |election )?(?:officer|supervisor),?\s+)?(?:what (?:should|can|must) (?:i|we|officers?|supervisors?) do(?: then| next| now| in practice| about (?:this|that|it))?|how (?:should|can) (?:i|we|officers?) (?:apply|implement|handle|act on) (?:this|that|it|these|those)(?: in practice)?)|(?:sebagai (?:seorang )?(?:pegawai|petugas|pengawas)(?: bawaslu)?,?\s+)?(?:apa(?:kah)? yang (?:harus|perlu|patut|boleh) saya (?:lakukan|buat)(?: sekarang| seterusnya| selanjutnya)?|bagaimana(?:kah)? saya (?:harus|perlu|boleh) (?:bertindak|menerapkan ini|melaksanakan ini)))[?.!\s]*$",re.I)
+
 def related_followup(q):
-    return bool((re.search(r"\b(?:these responsibilities|these duties|these tasks|tugas tersebut)\b",q,re.I) and not SEMANTIC_PUBLIC.search(q)) or OFFICER_FOLLOWUP.fullmatch(q) or FOLLOWUP_REFERENCE.fullmatch(q) or MORE_REFERENCE.fullmatch(q) or PRACTICAL_FOLLOWUP.fullmatch(q) or SHORT_CONTEXT.fullmatch(q) or DEICTIC_DOCUMENT.search(q))
+    return bool((re.search(r"\b(?:these responsibilities|these duties|these tasks|tugas tersebut)\b",q,re.I) and not SEMANTIC_PUBLIC.search(q)) or OFFICER_FOLLOWUP.fullmatch(q) or OFFICER_CONTEXT_FOLLOWUP.fullmatch(q) or FOLLOWUP_REFERENCE.fullmatch(q) or MORE_REFERENCE.fullmatch(q) or PRACTICAL_FOLLOWUP.fullmatch(q) or SHORT_CONTEXT.fullmatch(q) or DEICTIC_DOCUMENT.search(q))
 
 # Keep only a server-owned public topic string across private turns, not a
 # previous question, filename, document content or model-generated query.
@@ -339,6 +341,8 @@ def public_research_request(topic,q):
     if topic==VOTING_TOPIC_ID:
         if PUBLIC_ACTION.search(q):topic+=" langkah pencegahan praktis untuk pengawas pemilu"
         elif PUBLIC_EXAMPLE.search(q):topic+=" contoh praktis bagi pengawas pemilu"
+    if (topic.startswith("Indonesian public election supervision report intake") or topic.startswith("Panduan resmi Bawaslu Indonesia mengenai penerimaan laporan pengawasan")) and (OFFICER_FOLLOWUP.fullmatch(q) or OFFICER_CONTEXT_FOLLOWUP.fullmatch(q)):
+        topic+=(" langkah praktis pengawas penerimaan verifikasi rujukan pencatatan tindak lanjut" if topic.startswith("Panduan") else " practical next steps for election officers report intake verification referral and follow-up records")
     # Only an explicitly recognized public source-country phrase is copied.
     # All document names and contents remain in the private reasoning path.
     scope=web.international_source_request(q)
@@ -587,7 +591,8 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
     if personal_draft:
         args=dict(args,owner_draft_chat=True)
     result=orchestrator.answer(db,user,grant,request,args,api.ensure_schema,mixed_sections=sections,automatic_query=public_research_request(automatic,q) if automatic else None,
-        followup_builder=(lambda result,call,credentials:private_followups(q,result,call,credentials)) if conversation_id and cfg["source_mode"]=="WEB_ONLY" else None)
+        followup_builder=(lambda result,call,credentials:private_followups(q,result,call,credentials)) if conversation_id and cfg["source_mode"]=="WEB_ONLY" else None,
+        contextual_followup=bool(prior),practical_followup=bool(prior and (OFFICER_FOLLOWUP.fullmatch(q) or OFFICER_CONTEXT_FOLLOWUP.fullmatch(q))))
     if (not personal_draft and not sections and not automatic and cfg["source_mode"]=="WEB_ONLY"
         and any(str(r.get("filename","")).lower().endswith(".pdf") for r in eligible)
         and not auto_web_blocked(q) and not (prior and prior.get("web_enrichment_blocked"))

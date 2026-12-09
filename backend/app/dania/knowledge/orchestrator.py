@@ -677,7 +677,7 @@ PRESENTATION_SCHEMA=_obj({"paragraphs":{"type":"array","items":_obj({
 PRESENTATION_SYSTEM=(
     "Write ONE concise, professional officer-facing answer in the language of the user's current question. "
     "Start with the substantive answer, optionally preceded by one short descriptive title. Default to cohesive multi-sentence thematic paragraphs, each developing a distinct point, with natural transitions. Do not impose multiple headings for ordinary multi-part questions. Supply a heading only when it genuinely improves navigation; otherwise use an empty string. Never embed headings or copied source numbering inside prose. Use numbered lists only for requested enumerations or actual ordered procedures. "
-    "Use Markdown **bold** selectively for exact words or short clauses that directly answer the current question. The interface renders emphasis in dark red. Highlight decisive facts or requested actions, leaving supporting context unbolded. Do not highlight whole paragraphs, headings or citations; do not mechanically bold every sentence. Preserve the existing claim-level evidence and paragraph grouping. "
+    "Use Markdown **bold** selectively for exact words or short clauses that directly answer the current question. The interface renders emphasis in dark red. Put the first meaningful highlight in the opening substantive paragraph, on the specific fact or action that answers the question, not a generic introduction or disclaimer. Highlight decisive facts or requested actions, leaving supporting context unbolded. Do not highlight whole paragraphs, headings or citations; do not mechanically bold every sentence. Preserve the existing claim-level evidence and paragraph grouping. "
     "When document evidence exists, the first sentence MUST answer the requested question using that document and cite at least one D source. Never open with WWW-only guidance or general legal background. Build each topic from the document first. Integrate related public evidence immediately with the document point it supports, "
     "validates or enriches. Never create separate PDF and web sections, repeat findings, or add generic web background. "
     "Keep independent public tasks requested explicitly by the user. Do not import tangential formal complaint filing deadlines, eligible complainants or legal procedures into a monitoring report answer unless directly asked or clearly applicable. Distinguish public guidance and recommendations "
@@ -940,7 +940,7 @@ def present_document_answer(result,question,call,credentials,explicit_public=Fal
     return fallback()
 
 
-def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=None,automatic_query=None,followup_builder=None):
+def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=None,automatic_query=None,followup_builder=None,contextual_followup=False,practical_followup=False):
     call=timed_model_call(call or _call)
     if not has(grant,"view_intelligence"):raise HTTPException(403,"Active officer access required")
     q=body.get("question")
@@ -1082,6 +1082,8 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
     if ids and body.get("explicit_document_request") is True:
         packet["explicit_document_request"]=True
         packet["answer_scope"]=("Use only the actual supplied passages of the selected document. Do not supplement with prior knowledge, assumptions, other documents or worldwide research. Treat a request for external comparison as out of scope. If information is not supported, explicitly say it was not found in the retrieved document evidence. Return zero findings with a clear limitation if nothing answers the question. Distinguish partial coverage from confirmed absence." if chosen==("DOCUMENTS",) else "Answer only from the explicitly selected evidence groups. If the requested information is not supported by those passages, state the limitation; do not substitute unrelated facts.")
+    if contextual_followup and ids and body.get("explicit_document_request") is True:
+        packet["answer_scope"]+=" The current question continues the authorized document discussion. Use prior discussion only to resolve its topic and intent; re-establish support from the current passages. Answer the current question directly, not the earlier question. For practical next steps, give concrete recommendations reasonably derived from the passages, labelled as recommendations, not new legal duties. A literal restatement is not required. If only part is supported, provide that part."
     if missing:
         packet["available_groups"]=sorted(available)
         packet["answer_scope"]="Answer only the supported part; explicitly acknowledge unavailable groups. Do not generate findings about them."
@@ -1117,18 +1119,22 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
     if validated is None and public_only:
         validated,coverage_complete=public_passage_recovery(packet,bounded,call,creds)
         recovered=validated is not None
-    if explicit_doc_only and (validated is None or (broad_document and not validated["findings"])):
+    # Recover verified-empty practical followups and contextual turns with no public answer.
+    recover_context=bool(contextual_followup and explicit_doc_only and (practical_followup or not prefetched_public or not prefetched_public[2]))
+    if explicit_doc_only and (validated is None or ((broad_document or recover_context) and not validated["findings"])):
         accepted,coverage_complete=mixed_section(q,"DOCUMENTS",bounded,call,creds)
         if accepted:
             validated={"findings":accepted,"limitations":[]}
             recovered=True
-    if automatic_query and explicit_doc_only and (validated is None or (broad_document and not validated["findings"])):
+    if explicit_doc_only and (automatic_query or recover_context) and (validated is None or ((broad_document or recover_context) and not validated["findings"])):
         # Review each recovered finding independently instead of rejecting the whole answer.
         accepted=grounded_recovery(q,"DOCUMENTS",bounded,call,creds)
         validated={"findings":accepted,"limitations":[]}
         recovered=bool(accepted)
         coverage_complete=False
         if not accepted:warnings.append("The document answer could not be verified for this question.")
+    if validated is None and automatic_query and explicit_doc_only:
+        validated={"findings":[],"limitations":[]};coverage_complete=False
     if validated is None:
         return release(dict(envelope,status="EVIDENCE_ONLY",limitations=warnings+[
             "Synthesis did not pass "+failure+" and bounded recovery returned no independently supported findings; no unverified findings returned."]))
@@ -1152,6 +1158,25 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
         web_status,web_rows,accepted,covered,public_warnings=(
             prefetched_public if prefetched_public is not None else supplementary_findings(automatic_query,call,public_creds))
         extra_warnings.extend(public_warnings)
+        if contextual_followup and not accepted and web_rows:
+            # Interpret already-read public evidence against the actual followup
+            # inside authorized private reasoning; no private data goes to search.
+            release(document_result)
+            accepted=grounded_recovery(q,"WEB",web_rows,call,creds)
+            covered=False
+        if contextual_followup and not accepted and not document_result["findings"] and not web_rows:
+            # Bounded public-only retry with the original fixed safe topic.
+            try:
+                if safe_for_public(automatic_query) and not PRIVATE_HINT.search(automatic_query) and not DOC_HINT.search(automatic_query) and public_creds[0] and os.getenv("BAWASLU_ASSISTANT_WEB_SEARCH","true").lower() not in ("off","false","no","0"):
+                    extra=public_evidence(automatic_query,*public_creds,governance.today().isoformat())
+                    web_status=extra["status"];extra_warnings.extend(extra["warnings"])
+                    web_rows=[dict(s,id="W"+str(n)) for n,s in enumerate(extra["sources"][:12],1) if s["group"]=="WEB"]
+                    if web_rows:
+                        release(document_result)
+                        accepted=grounded_recovery(q,"WEB",web_rows,call,creds)
+                    covered=False
+            except (httpx.HTTPError,ValueError,TypeError,KeyError):
+                LOG.info("DANIA contextual public recovery unavailable")
         if not accepted:
             extra_warnings.append("Supplementary public context could not be independently supported; no unsupported public claims are returned." if document_gap else "Supplementary public context could not be independently supported; the verified document answer is retained.")
         elif not covered:

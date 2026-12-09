@@ -425,11 +425,11 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
  const r=item.private_knowledge||{},findings=r.presentation_findings??(r.findings||[]);
  const language=r.response_language||'English';
  const labels=language==='Malay'?{
-  draft:'Draf peribadi · Menunggu kelulusan institusi. Jangan gunakan sebagai panduan yang diluluskan.',missingDoc:'Maklumat ini tidak dapat disahkan daripada dokumen. Berikut ialah panduan awam yang berkaitan.',missingWeb:'Jawapan ini berdasarkan dokumen; maklumat awam tambahan yang boleh dipercayai tidak ditemui.',missing:'Jawapan yang boleh dipercayai tidak dapat disahkan daripada maklumat yang tersedia.',languageGap:'Sebahagian maklumat tidak dapat disahkan dalam bahasa yang diminta.',conflict:'Sahkan panduan yang terpakai sebelum bertindak.',sources:'Sumber dan bukti',version:'Versi',open:'Buka sumber asal',follow:'Tanya soalan susulan'
+  draft:'Draf peribadi · Menunggu kelulusan institusi. Jangan gunakan sebagai panduan yang diluluskan.',missingDoc:'Maklumat ini tidak dapat disahkan daripada dokumen. Berikut ialah panduan awam yang berkaitan.',missingWeb:'Jawapan ini berdasarkan dokumen; maklumat awam tambahan yang boleh dipercayai tidak ditemui.',missing:'Nyatakan bahagian yang ingin anda gunakan atau berikan sumber awam yang berkaitan supaya saya dapat menerangkan langkah praktikal seterusnya.',languageGap:'Sebahagian maklumat tidak dapat disahkan dalam bahasa yang diminta.',conflict:'Sahkan panduan yang terpakai sebelum bertindak.',sources:'Sumber dan bukti',version:'Versi',open:'Buka sumber asal',follow:'Tanya soalan susulan'
  }:language==='Indonesian'?{
-  draft:'Draf pribadi · Menunggu persetujuan institusi. Jangan gunakan sebagai panduan yang disetujui.',missingDoc:'Informasi ini belum dapat dipastikan dari dokumen. Berikut panduan publik yang relevan.',missingWeb:'Jawaban ini berdasarkan dokumen; informasi publik tambahan yang dapat dipercaya tidak ditemukan.',missing:'Jawaban yang dapat dipercaya belum dapat dipastikan dari informasi yang tersedia.',languageGap:'Sebagian informasi belum dapat diverifikasi dalam bahasa yang diminta.',conflict:'Pastikan panduan yang berlaku sebelum bertindak.',sources:'Sumber dan bukti',version:'Versi',open:'Buka sumber asli',follow:'Ajukan pertanyaan lanjutan'
+  draft:'Draf pribadi · Menunggu persetujuan institusi. Jangan gunakan sebagai panduan yang disetujui.',missingDoc:'Informasi ini belum dapat dipastikan dari dokumen. Berikut panduan publik yang relevan.',missingWeb:'Jawaban ini berdasarkan dokumen; informasi publik tambahan yang dapat dipercaya tidak ditemukan.',missing:'Sebutkan bagian yang ingin Anda terapkan atau berikan sumber publik yang relevan agar saya dapat menjelaskan langkah praktis berikutnya.',languageGap:'Sebagian informasi belum dapat diverifikasi dalam bahasa yang diminta.',conflict:'Pastikan panduan yang berlaku sebelum bertindak.',sources:'Sumber dan bukti',version:'Versi',open:'Buka sumber asli',follow:'Ajukan pertanyaan lanjutan'
  }:{
-  draft:'Private draft · Pending institutional approval. Do not rely on it as approved guidance.',missingDoc:"I couldn't establish the answer from the document itself. Here is relevant public guidance.",missingWeb:"I couldn't find reliable additional public information for this question, so the answer relies on the document.",missing:"I couldn't establish a reliable answer from the available information.",languageGap:'Some information could not be verified in the requested language.',conflict:'Please confirm which guidance applies before acting.',sources:'Sources and evidence',version:'Version',open:'Open original source',follow:'Ask a follow-up'
+  draft:'Private draft · Pending institutional approval. Do not rely on it as approved guidance.',missingDoc:"I couldn't establish the answer from the document itself. Here is relevant public guidance.",missingWeb:"I couldn't find reliable additional public information for this question, so the answer relies on the document.",missing:'Please clarify which part you want to apply or provide a relevant public source so I can explain the practical next steps.',languageGap:'Some information could not be verified in the requested language.',conflict:'Please confirm which guidance applies before acting.',sources:'Sources and evidence',version:'Version',open:'Open original source',follow:'Ask a follow-up'
  };
  const selected=r.selected_sources||[],hasDoc=findings.some(f=>f.group==='DOCUMENTS'||(f.evidence||[]).some(e=>/^D\d+$/.test(e.id))),hasWeb=findings.some(f=>f.group==='WEB'||(f.evidence||[]).some(e=>/^W\d+$/.test(e.id)));
  const conflicts=(r.source_comparison?.comparisons||[]).filter(f=>f.relation==='CONFLICT');
@@ -438,7 +438,19 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
  const privateLinks=new Set([...allowed].map(key=>'#'+id(key)));
  // dev3-197.8: keep claim-level evidence for audit, but cite the visible
  // paragraph once. Never trust model-authored source labels in prose.
- const markdownParagraph=claims=>{
+ const openingEmphasis=prose=>{
+  if(/\*\*[^*\n]+\*\*/.test(prose)||/^\s*(?:#{1,6}\s|[-*]\s|\d+[.)]\s|\|)/m.test(prose)||prose.includes('\n'))return prose;
+  const first=prose.match(/^[^.!?\n]+/u)?.[0]||'';
+  if(!first)return prose;
+  const match=first.match(/(?:\b(?:should|must|needs? to|need to|is required to|are required to)\s+(?:record|include|contain|verify|review|check|identify|ensure|document|assign|retain|provide|report|refer|follow|monitor|conduct|confirm)\s+|\b(?:harus|perlu|hendaklah|mestilah|sebaiknya)\s+(?:mencatat|merekodkan|mencantumkan|menyertakan|memastikan|memeriksa|menyemak|memverifikasi|mengesahkan|menilai|menyimpan|melaporkan|mengurus)\s+|:\s+)(.+)$/iu);
+  if(!match)return prose;
+  const candidate=match[1].trim();
+  const words=candidate.split(/\s+/);
+  if(words.length<3||words.length>38||/[*[\]\x60<>]/.test(candidate))return prose;
+  const at=first.lastIndexOf(candidate);
+  return at>=0?prose.slice(0,at)+'**'+candidate+'**'+prose.slice(at+candidate.length):prose;
+ };
+ const markdownParagraph=(claims,highlightOpening=false)=>{
   const cleanClaim=f=>String(f.text||'')
    .replace(/(?:[ \t]*\[(?:D|W|I)\d+(?:-P\d+)?(?:[ \t]*,[ \t]*(?:D|W|I)\d+(?:-P\d+)?)*\])+/gi,'')
    .replace(/([.!?])[ \t]+\(\d{1,3}\)(?=[ \t]*(?:$|\n|\*\*|[A-Z]|\[|[.!?]))/g,'$1').trim();
@@ -446,6 +458,7 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
   const ids=[...new Set(visible.flatMap(({f})=>(f.evidence||[]).map(e=>e.id)))].filter(key=>allowed.has(key)).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
   const links=ids.map(key=>'[\\['+key+'\\]](#'+id(key)+')').join('');
   let prose=visible.map(x=>x.prose).join(' ');
+  if(highlightOpening)prose=openingEmphasis(prose);
   if(links&&prose&&!/[.!?](?:\*\*)?$/.test(prose)&&!/\|$/.test(prose))prose+='.';
   return prose+(links?' '+links:'');
  };
@@ -457,11 +470,12 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
   if(f.paragraph!=null&&last?.id===f.paragraph&&!f.heading&&!structured(f)&&!last.claims.some(structured))last.claims.push(f);
   else paragraphs.push({id:f.paragraph??'legacy-'+i,heading:f.heading,claims:[f]});
  });
+ const openingIndex=paragraphs.findIndex(p=>p.claims.some(f=>!structured(f)&&!/^\s*(?:\*\*)?(?:this (?:guide|document)|the document|dokumen (?:ini|tersebut)|panduan ini).{0,150}\b(?:simulation|training material|not an official|simulasi|bukan prosedur|bahan latihan)\b/i.test(f.text||'')));
  return <article data-testid="dania-private-answer" className="dania-response space-y-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
   <strong className="flex items-center gap-2 text-sm text-[#173950]"><Sparkles size={17}/> DANIA AI</strong>
   {r.owner_private_draft&&<p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{labels.draft}</p>}
   {!hasDoc&&hasWeb&&selected.includes('DOCUMENTS')&&<p className="text-sm">{labels.missingDoc}</p>}
-  {paragraphs.map((p,i)=><div key={i} className="dania-evidence-finding">{p.heading&&<h3 className="dania-topic-heading">{p.heading}</h3>}<Markdown value={markdownParagraph(p.claims)} privateLinks={privateLinks}/></div>)}
+  {paragraphs.map((p,i)=><div key={i} className="dania-evidence-finding">{p.heading&&<h3 className="dania-topic-heading">{p.heading}</h3>}<Markdown value={markdownParagraph(p.claims,i===openingIndex)} privateLinks={privateLinks}/></div>)}
   {conflicts.map((f,i)=><div key={i} className="dania-evidence-finding"><Markdown value={markdownParagraph([f])} privateLinks={privateLinks}/><p className="text-sm">{labels.conflict}</p></div>)}
   {hasDoc&&!hasWeb&&selected.includes('WEB')&&!r.automatic_enrichment&&<p className="text-sm">{labels.missingWeb}</p>}
   {!findings.length&&<p className="text-sm">{labels.missing}</p>}
@@ -678,7 +692,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
   const q=question.trim();if(!q||busy||processing)return;
   const old=messages,previousSaveStatus=saveStatus,target=conversationId,requestToken=sessionToken;
   const prior=refTurn?old.find(m=>m.data?.turn_id===refTurn)?.data:[...old].reverse().find(m=>m.role==='assistant')?.data;
-  const privateContextTurnId=prior?.private_knowledge?prior.turn_id:null;
+  const privateContextTurnId=prior?.private_knowledge?.context_available?prior.turn_id:null;
   setMessages([...old,{role:'user',text:q}]);setBusy(true);
   setSaveStatus('Saving…');setQuestion('');setError('');
   try{

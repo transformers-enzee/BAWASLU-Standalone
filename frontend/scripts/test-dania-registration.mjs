@@ -31,7 +31,7 @@ assert.ok(privateAnswer.includes('> DANIA AI</strong>'));
 assert.ok(privateAnswer.includes('r.presentation_findings??(r.findings||[])'));
 assert.ok(privateAnswer.includes('findings.forEach'));
 assert.ok(privateAnswer.includes('paragraphs.map'));
-assert.ok(privateAnswer.includes('markdownParagraph(p.claims)'));
+assert.ok(privateAnswer.includes('markdownParagraph(p.claims,i===openingIndex)'));
 assert.ok(privateAnswer.includes('visible.flatMap(({f})=>(f.evidence||[]).map(e=>e.id))'));
 assert.ok(privateAnswer.includes("visible.map(x=>x.prose).join(' ')"));
 assert.ok(!privateAnswer.includes('claims.map(markdownClaim)'));

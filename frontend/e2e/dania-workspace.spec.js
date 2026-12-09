@@ -647,3 +647,27 @@ test('1978 repeated citations in model and fallback text are rendered once per p
  await expect(paragraphs.first()).not.toContainText('W99');
  await expect(paragraphs.first()).not.toContainText('W1-P17');
 });
+
+test('1980 opening document paragraph highlights its direct answer when the model did not add bold',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON();
+  return route.fulfill({json:{conversation_id:body.conversationId,turn_id:'2'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{
+   status:'COMPLETE',response_language:'English',context_available:true,selected_sources:['DOCUMENTS','WEB'],
+   findings:[
+    {group:'DOCUMENTS',paragraph:1,text:'The document is simulation material and not an official procedure.',evidence:[{id:'D1'}]},
+    {group:'DOCUMENTS',paragraph:2,text:'The report should record the report number, receipt date, incident location and supporting evidence.',evidence:[{id:'D1'}]},
+    {group:'WEB',paragraph:2,text:'Officers should use authorized receiving channels.',evidence:[{id:'W1'}]}],
+   sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 1'},{id:'W1',group:'WEB',title:'Guidance'}],limitations:[]}}});
+ });
+ await page.goto(fixture+'?knowledge=1');
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain policy.pdf');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const paragraphs=page.getByTestId('dania-private-answer').locator('.dania-evidence-finding');
+ await expect(paragraphs).toHaveCount(2);
+ await expect(paragraphs.first().locator('strong')).toHaveCount(0);
+ await expect(paragraphs.nth(1).locator('strong')).toHaveText('the report number, receipt date, incident location and supporting evidence');
+ await expect(paragraphs.nth(1).locator('strong')).toHaveCSS('color','rgb(180, 35, 44)');
+ await expect(paragraphs.nth(1).locator('p')).toHaveText('The report should record the report number, receipt date, incident location and supporting evidence. Officers should use authorized receiving channels. [D1][W1]');
+ await expect(paragraphs.nth(1).locator('p')).toHaveCSS('text-align','justify');
+});

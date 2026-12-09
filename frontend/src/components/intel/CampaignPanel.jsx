@@ -961,55 +961,45 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    
    </>}
    <nav className="v18-project-tabs flex flex-wrap gap-5 mt-3" aria-label="Selected project sections">{[['overview','Overview'],['posts','Collected Posts'],['settings','Project Settings'],...(window.__BAWASLU_DEMO_REPLICA__?[['watchlist','Candidate Tracking']]:[])].map(([id,label])=><button type="button" key={id} className={'v18-project-tab '+(campaignSection===id?'is-active':'')} onClick={()=>setCampaignSection(id)}>{label}</button>)}</nav>
-    {campaignSection==='settings'&&<section className="v18-project-settings space-y-5" aria-label="Project settings" data-testid="project-settings-panel">
-     <header className="flex flex-wrap items-start justify-between gap-3">
-      <div className="v18-section-head"><div><span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#a52a2f]">Project management</span><h3 className="mt-1">Project configuration</h3><p>Manage the project, monitoring settings and collection separately from saved evidence.</p></div></div>
-      <span className="rounded-full border border-[#e7dbd8] bg-[#fcf5f2] px-3 py-1 text-xs font-bold text-[#8e3337]">{displayStatus(selected.status)}</span>
-     </header>
-     <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(280px,1fr)]">
-      <div className="space-y-4">
-       <section aria-label="Project information" className="rounded-xl border border-[#e9e5e2] bg-white p-4 sm:p-5"><h4 className="text-base font-bold text-[#273746]">Project information</h4><dl className="v18-settings-list">
+    {campaignSection==='settings'&&<section className="v18-project-settings v18-settings-clean" aria-label="Project settings" data-testid="project-settings-panel">
+     <div className="v18-settings-clean-head">
+      <div><span className="v18-settings-kicker">Project settings</span><h3>Project configuration</h3><p>Search, collection and assessment controls for this project.</p></div>
+      <div className="v18-settings-head-actions">
+       <span className="v18-settings-status">{displayStatus(selected.status)}</span>
+       <button type="button" className="intel-button" onClick={()=>editCampaign(selected)}>Edit project</button>
+       {selected.status==='PAUSED'?<button type="button" className="intel-ghost" disabled={saving} onClick={()=>resumeProject(selected)}>Resume monitoring</button>:<button type="button" className="intel-ghost" disabled={saving} onClick={()=>pause(selected)}>Pause monitoring</button>}
+      </div>
+     </div>
+     <div className="v18-settings-clean-grid">
+      <section aria-label="Project information">
+       <h4>Project information</h4><dl className="v18-settings-list">
         <div><dt>Project name</dt><dd>{selected.name}</dd></div>
         <div><dt>Description</dt><dd>{selected.description||'Not specified'}</dd></div>
         <div><dt>Search method</dt><dd>{selected.search_mode==='BOOLEAN'?'Boolean Search':'Standard Search'}</dd></div>
-        {selected.candidate_project?.watchlist_id&&<div><dt>Candidate</dt><dd><Link to={'/watchlist?person='+encodeURIComponent(selected.candidate_project.watchlist_id)} className="font-bold text-[#a52a2f] underline">Open Watchlist profile</Link></dd></div>}
-       </dl></section>
-       <section aria-label="Project search configuration" className="rounded-xl border border-[#e9e5e2] bg-white p-4 sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-2"><div><h4 className="text-base font-bold text-[#273746]">Search configuration</h4><p className="mt-1 text-xs text-[#697580]">Approved query and terms for future collection.</p></div><button type="button" onClick={()=>editCampaign(selected)} className="text-sm font-bold text-[#a52a2f] hover:underline">Edit search terms →</button></div>
-        <dl className="v18-settings-list">
-         {selected.search_mode==='BOOLEAN'?<div><dt>Boolean expression</dt><dd className="whitespace-pre-wrap">{selected.boolean_query||'Not specified'}</dd></div>:<>
-          <div><dt>Main keywords</dt><dd>{(selected.primary_keywords||[]).join(', ')||'None'}</dd></div>
-          <div><dt>Subkeywords</dt><dd>{(selected.secondary_keywords||[]).join(', ')||'None'}</dd></div>
-          <div><dt>Excluded terms</dt><dd>{(selected.excluded_keywords||[]).join(', ')||'None'}</dd></div>
-         </>}
-        </dl>
-       </section>
-      </div>
-      <div className="space-y-4">
-       <section aria-label="Project monitoring settings" className="rounded-xl border border-[#e9e5e2] bg-white p-4 sm:p-5">
-        <h4 className="text-base font-bold text-[#273746]">Monitoring & collection</h4><p className="mt-1 text-xs text-[#697580]">Operating mode and the existing safe collection controls.</p>
-        <dl className="v18-settings-list">
-         <div><dt>Monitoring status</dt><dd>{displayStatus(selected.status)}</dd></div>
-         <div><dt>Platforms</dt><dd>Automatic supported sources</dd></div>
-         <div><dt>Collection mode</dt><dd>Manual · cost confirmation required</dd></div>
-         <div><dt>Start date</dt><dd>{selected.date_from||'Not specified'}</dd></div>
-         <div><dt>End date</dt><dd>{selected.date_to||'Not specified'}</dd></div>
-        </dl>
-        <p className="rounded-lg border border-[#dce8ee] bg-[#f3f8fb] p-3 text-xs leading-relaxed text-[#466073]">No collection starts when you view settings or edit a project. New collections require a separate operator action and cost review.</p>
-       </section>
-       <section aria-label="Project AI assessment settings" className="rounded-xl border border-[#e9e5e2] bg-white p-4 sm:p-5">
-        <h4 className="text-base font-bold text-[#273746]">AI assessment</h4><p className="mt-2 text-sm font-semibold text-[#33475b]">Operator-initiated during development</p>
-        <p className="mt-2 text-xs leading-relaxed text-[#697580]">Assessment actions are separate from collection and project edits. This settings page does not run AI requests; saved assessments are preserved.</p>
-       </section>
-      </div>
+        {selected.candidate_project?.watchlist_id&&<div><dt>Candidate</dt><dd><Link to={'/watchlist?person='+encodeURIComponent(selected.candidate_project.watchlist_id)} className="font-semibold text-[#a52a2f] underline">Open Watchlist profile</Link></dd></div>}
+       </dl>
+      </section>
+      <section aria-label="Project monitoring settings">
+       <h4>Monitoring &amp; collection</h4><dl className="v18-settings-list">
+        <div><dt>Monitoring status</dt><dd>{displayStatus(selected.status)}</dd></div>
+        <div><dt>Platforms</dt><dd>Automatic supported sources</dd></div>
+        <div><dt>Collection</dt><dd>Manual · cost confirmation required</dd></div>
+        <div><dt>Timeframe</dt><dd>{selected.date_from||'All dates'}{selected.date_to?' — '+selected.date_to:''}</dd></div>
+        <div><dt>AI assessment</dt><dd>Operator-initiated during development</dd></div>
+       </dl>
+      </section>
+      <section className="v18-settings-search-wide" aria-label="Project search configuration">
+       <div className="v18-settings-search-heading"><h4>Search configuration</h4><button type="button" onClick={()=>editCampaign(selected)}>Edit search terms <span aria-hidden="true">→</span></button></div>
+       <dl className="v18-settings-list">
+        {selected.search_mode==='BOOLEAN'?<div><dt>Boolean expression</dt><dd className="v18-settings-query">{selected.boolean_query||'Not specified'}</dd></div>:<>
+         <div><dt>Main keywords</dt><dd>{(selected.primary_keywords||[]).join(', ')||'None'}</dd></div>
+         <div><dt>Subkeywords</dt><dd>{(selected.secondary_keywords||[]).join(', ')||'None'}</dd></div>
+         <div><dt>Excluded terms</dt><dd>{(selected.excluded_keywords||[]).join(', ')||'None'}</dd></div>
+        </>}
+       </dl>
+      </section>
      </div>
-     <div className="rounded-xl border border-[#e9e5e2] bg-[#fbfaf9] p-4 sm:p-5">
-      <h4 className="mb-3 text-sm font-bold text-[#273746]">Project actions</h4>
-      <div className="v18-settings-actions"><button type="button" className="intel-button" onClick={()=>editCampaign(selected)}>Edit project</button>
-       {selected.status==='PAUSED'?<button type="button" className="intel-ghost" disabled={saving} onClick={()=>resumeProject(selected)}>Resume monitoring</button>:<button type="button" className="intel-ghost" disabled={saving} onClick={()=>pause(selected)}>Pause monitoring</button>}
-      </div>
-      <p className="v18-subtle">Editing never starts a collection or AI assessment. Existing captured evidence remains unchanged.</p>
-     </div>
+     <p className="v18-settings-clean-note">Editing settings does not start collection or AI assessment. Previously captured evidence and saved decisions remain unchanged.</p>
      <details className="rounded-lg border border-teal-200 bg-teal-50/40 p-3 text-xs" aria-label="Human-verified relevance import">
     <summary className="cursor-pointer font-semibold text-teal-900">Admin · Import human-reviewed source posts (Social Listening → Inbox)</summary>
     <p className="mt-2 text-slate-600">All spreadsheet records enter the selected project's Captured Posts. Only rows marked Relevant appear in Intelligence Inbox. Human labels are preserved, no AI or crawl credits are spent, and repeat imports do not duplicate sample IDs.</p>
@@ -1085,6 +1075,12 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     dateFrom={dashboard.date_from||''} dateTo={dashboard.date_to||''}
     keyword={appliedKeyword} refreshToken={dashboard}
    />}
+ <section className="v18-word-cloud-card rounded-xl border border-[#e9e5e2] bg-white p-5 space-y-3" aria-label="Project word cloud">
+ <div className="flex items-center justify-between gap-3"><h5 className="font-semibold">Word cloud</h5><span className="text-xs text-slate-500" title="Larger words occur more often in captured evidence. Common Indonesian, Malay and English filler words are removed.">Term frequency · stored posts</span></div>
+ {dashboard.word_cloud?.length?<div className="v18-word-cloud-terms flex flex-wrap items-center content-center justify-center gap-x-3 gap-y-2 px-3 py-4" aria-label="Word cloud terms">{dashboard.word_cloud.slice(0,24).map((term,index)=>{const max=Math.max(...dashboard.word_cloud.map(x=>x.count),1);const ratio=term.count/max;return <span key={term.word} title={term.word+': '+term.count+' occurrences'} className="font-medium leading-tight" style={{fontSize:(12+ratio*27)+'px',color:term.secondary?'#b7791f':['#0c5963','#237e86','#326b88','#426c78'][index%4],fontWeight:term.secondary?700:500}}>{term.word}</span>})}</div>:<p className="min-h-56 flex items-center justify-center text-sm text-slate-500">No configured project keywords appear in the selected evidence.</p>}
+ <p className="text-xs text-slate-500">Top saved main and secondary keywords are shown. Sizes reflect recorded mentions in the selected date range. Gold indicates secondary keywords. No additional SocialCrawl or AI calls.</p>
+ </section>
+
 {chartDay&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-3" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setChartDay(null)}}>
  <div className="w-full max-w-xl max-h-[85vh] overflow-hidden rounded-xl bg-white shadow-xl flex flex-col" role="dialog" aria-modal="true" aria-label={'Top posts for '+chartDay.date}>
   <div className="flex items-center justify-between gap-3 border-b p-4">
@@ -1230,11 +1226,6 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    {!evidence.length&&<p className="v18-empty">No saved posts available for this selection.</p>}
   </div>
  </section>}
- <section className="rounded-lg border p-4 space-y-3" aria-label="Project word cloud">
- <div className="flex items-center justify-between gap-3"><h5 className="font-semibold">Word cloud</h5><span className="text-xs text-slate-500" title="Larger words occur more often in captured evidence. Common Indonesian, Malay and English filler words are removed.">Term frequency · stored posts</span></div>
- {dashboard.word_cloud?.length?<div className="min-h-64 flex flex-wrap items-center content-center justify-center gap-x-4 gap-y-3 px-3 py-5" aria-label="Word cloud terms">{dashboard.word_cloud.map((term,index)=>{const max=Math.max(...dashboard.word_cloud.map(x=>x.count),1);const ratio=term.count/max;return <span key={term.word} title={term.word+': '+term.count+' occurrences'} className="font-medium leading-tight" style={{fontSize:(12+ratio*27)+'px',color:term.secondary?'#b7791f':['#0c5963','#237e86','#326b88','#426c78'][index%4],fontWeight:term.secondary?700:500}}>{term.word}</span>})}</div>:<p className="min-h-56 flex items-center justify-center text-sm text-slate-500">No configured project keywords appear in the selected evidence.</p>}
- <p className="text-xs text-slate-500">Only configured main and secondary keywords are shown. Sizes reflect recorded mentions in the selected date range. Gold indicates secondary keywords. No additional SocialCrawl or AI calls.</p>
- </section>
  <section className="rounded-lg border p-4 space-y-3" aria-label="Top social accounts">
   <div className="flex flex-wrap items-center justify-between gap-2"><h5 className="font-semibold">Top accounts</h5><div className="flex gap-1" role="group" aria-label="Rank accounts"><button type="button" className={topAccountsMetric==='engagement'?'intel-button text-xs':'intel-ghost text-xs'} onClick={()=>setTopAccountsMetric('engagement')}>Post engagement</button><button type="button" className={topAccountsMetric==='followers'?'intel-button text-xs':'intel-ghost text-xs'} onClick={()=>setTopAccountsMetric('followers')}>Account followers</button></div></div>
   {(()=>{const accounts=topAccountsMetric==='engagement'?dashboard.top_accounts_engagement:dashboard.top_accounts_followers;const key=topAccountsMetric==='engagement'?'engagement':'followers';const badges={facebook:'f',instagram:'◎',tiktok:'♪',youtube:'▶',x:'X',threads:'@'};return accounts?.length?<div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-7 gap-2" aria-label="Top accounts, scroll horizontally">{accounts.slice(0,7).map((item,i)=><div key={item.platform+'-'+item.account} className="min-w-0 flex flex-col items-center text-center gap-1.5 py-3"><div className="relative"><div className="w-16 h-16 lg:w-20 lg:h-20 rounded-full border-2 border-slate-200 bg-slate-100 flex items-center justify-center overflow-hidden text-2xl font-semibold text-slate-600" aria-label={'Profile placeholder for '+item.account}>{String(item.account||'?').replace(/^@/,'').slice(0,2).toUpperCase()}</div><span className="absolute -top-1 -right-1 h-7 w-7 rounded-full bg-teal-600 border-2 border-white text-white text-sm font-bold flex items-center justify-center" title={platformLabel(item.platform)}>{badges[String(item.platform).toLowerCase()]||'•'}</span></div><p className="text-sm text-slate-500 w-full truncate" title={item.account}>{item.account}</p><strong className="text-teal-600 tabular-nums">{Number(item[key]||0).toLocaleString()}</strong><span className="text-xs text-slate-400">{topAccountsMetric==='engagement'?'engagements':'followers'}</span></div>)}</div>:<p className="text-sm text-slate-500">{topAccountsMetric==='followers'?'Follower counts are not available for the selected accounts.':'No account engagement available for this selection.'}</p>})()}

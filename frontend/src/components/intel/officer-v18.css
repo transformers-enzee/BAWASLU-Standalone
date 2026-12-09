@@ -443,3 +443,34 @@
 .v18-watch-next button{font-size:13px;font-weight:700;color:var(--v18-red)}
 @media(max-width:950px){.v18-watch-charts{grid-template-columns:1fr}.v18-watch-activity-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:590px){.v18-watch-routes,.v18-watch-activity-grid{grid-template-columns:1fr}.v18-watch-kpi-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.v18-watch-kpi:nth-child(2){border-right:0}.v18-watch-kpi:nth-child(-n+2){border-bottom:1px solid var(--v18-line)}.v18-watch-overview-toolbar label{flex:1;min-width:135px}}
+
+
+/* V18 prototype-aligned, single-surface settings and paired intelligence cards. */
+.v18-word-cloud-card{min-width:0;height:100%;display:flex;flex-direction:column}
+.v18-word-cloud-terms{min-height:150px;max-height:250px;overflow:hidden;flex:1}
+.v18-word-cloud-card>p{margin-top:auto;font-size:12px;line-height:1.5;color:#727983}
+.v18-classification-card{height:100%;min-width:0}
+.v18-classification-keyline{flex-wrap:wrap}
+.v18-classification-keyline span{margin-left:0}
+.v18-settings-clean{padding:0!important;overflow:hidden;background:#fff}
+.v18-settings-clean-head{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap;padding:25px 28px 21px;border-bottom:1px solid #e9e6e4}
+.v18-settings-kicker{display:block;margin-bottom:8px;font-size:10px;font-weight:800;letter-spacing:.15em;text-transform:uppercase;color:#9f333e}
+.v18-settings-clean-head h3{font-size:21px;font-weight:750;letter-spacing:-.4px;color:#243042}
+.v18-settings-clean-head p{margin-top:5px;color:#727983;font-size:13px}
+.v18-settings-head-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.v18-settings-status{font-size:11px;font-weight:700;color:#8e3039;background:#fbf1f0;border:1px solid #f1dcda;padding:6px 12px;border-radius:999px}
+.v18-settings-clean-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:38px;row-gap:20px;padding:22px 28px 10px}
+.v18-settings-clean-grid>section{min-width:0;padding:0;background:transparent}
+.v18-settings-clean-grid h4{font-size:15px;font-weight:750;color:#263445}
+.v18-settings-clean-grid .v18-settings-list{margin:10px 0 0;border-top:1px solid #e8e7e5}
+.v18-settings-clean-grid .v18-settings-list>div{grid-template-columns:minmax(125px,33%) minmax(0,1fr);gap:16px;padding:11px 0;font-size:12.5px}
+.v18-settings-clean-grid .v18-settings-list>div:last-child{border-bottom:0}
+.v18-settings-clean-grid .v18-settings-list dd{font-weight:600;color:#303842;line-height:1.5}
+.v18-settings-search-wide{grid-column:1/-1;border-top:1px solid #e9e6e4;padding-top:20px!important}
+.v18-settings-search-heading{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.v18-settings-search-heading button{color:#9f3039;font-size:12px;font-weight:700}
+.v18-settings-query{white-space:pre-wrap;overflow-wrap:anywhere}
+.v18-settings-clean-note{margin:8px 28px 19px;padding:12px 0;border-top:1px solid #eeecea;color:#767d84;font-size:12px;line-height:1.5}
+.v18-settings-clean>details{margin:0 28px 24px!important}
+@media(max-width:880px){.v18-settings-clean-grid{grid-template-columns:1fr}.v18-settings-search-wide{grid-column:auto}.v18-settings-clean-head{padding:20px}.v18-settings-clean-grid{padding:20px;gap:18px}.v18-settings-clean-note{margin:0 20px 18px}.v18-settings-clean>details{margin:0 20px 20px!important}}
+@media(max-width:560px){.v18-settings-clean-grid .v18-settings-list>div{grid-template-columns:1fr;gap:3px}.v18-word-cloud-terms{max-height:210px}.v18-settings-head-actions{width:100%}}

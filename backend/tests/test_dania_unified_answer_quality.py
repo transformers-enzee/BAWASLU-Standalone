@@ -127,9 +127,9 @@ def test_report_answer_presentation_integrates_web_by_topic_with_bold_and_server
             assert "source_ids" in packet["verified_findings"][0]
             assert "quote" not in packet["verified_findings"][0]
             return {"paragraphs":[
-                {"text":"**Report contents.** Record the report number, receipt date, incident time and location, parties and supporting materials. Use an authorized receiving officer and a checklist to support intake and verification.","finding_ids":["F1","F2","F5"],"source_ids":["D1","W1"],"paragraph":1},
-                {"text":"**Follow-up management.** Assign an officer, target date, status and outcome note to each action. Track and verify actions before closure.","finding_ids":["F3","F7"],"source_ids":["D2","W3"],"paragraph":2},
-                {"text":"**Closure.** Administrative closure does not establish that a violation occurred.","finding_ids":["F4"],"source_ids":["D3"],"paragraph":3}]}
+                {"text":"**Report contents** should include the report number, receipt date, incident time and location, parties and supporting materials, with an authorized receiving officer and a checklist to support intake and verification.","finding_ids":["F1","F2","F5"],"source_ids":["D1","W1"],"paragraph":1},
+                {"text":"**Follow-up management** requires assigning an officer, target date, status and outcome note to each action and tracking and verifying actions before closure.","finding_ids":["F3","F7"],"source_ids":["D2","W3"],"paragraph":2},
+                {"text":"**Administrative closure** does not establish that a violation occurred.","finding_ids":["F4"],"source_ids":["D3"],"paragraph":3}]}
         assert name=="dania_answer_presentation_review"
         assert len(packet["answer"])==3
         assert all(e["quote"] for f in packet["answer"] for e in f["evidence"])
@@ -332,3 +332,44 @@ def test_1974_document_fallback_translates_and_keeps_verified_citations():
     assert not out["presentation_language_gap"]
     actions=[f for f in out["presentation_findings"] if f["group"]=="DOCUMENTS" and f["evidence"]==original["evidence"]]
     assert len(actions)==1 and actions[0]["text"].replace("**","")==original["text"]
+
+
+
+def test_1975_source_markers_removed_without_changing_legal_numbers():
+    q="What should officers include in an election supervision report?"
+    assert orchestrator._presentation_prose("Do not fill gaps based on assumptions. (2)",q)=="Do not fill gaps based on assumptions."
+    assert orchestrator._presentation_prose("Identify the online source. (4) Supporting evidence must be accessible.",q)=="Identify the online source. Supporting evidence must be accessible."
+    legal="Article 4(2) and Pasal 5 ayat (3) refer to two (2) documents."
+    assert orchestrator._presentation_prose(legal,q)==legal
+    assert orchestrator._presentation_prose("1. Record evidence.\n2. Verify evidence.","List the steps.")=="1. Record evidence.\n2. Verify evidence."
+    assert len(orchestrator._sentence_units("Record the incident. Verify the evidence."))==2
+
+
+def test_1975_reject_web_first_and_repair_with_document_first():
+    result=_report_presentation_fixture()
+    q="What information should be included in an election supervision report and how should officers manage follow-up actions?"
+    calls=[]
+    def model(system,packet,schema,name,creds):
+        calls.append(name)
+        if name=="dania_answer_presentation":
+            if "repair_instruction" not in packet:
+                return {"paragraphs":[{"text":"An authorized officer receives reports.","finding_ids":["F5"],"source_ids":["W1"],"paragraph":1,"heading":""}]}
+            return {"paragraphs":[
+                {"text":"**Record the report number**, receipt date, incident time and location, parties and supporting materials, using a checklist to support intake and verification. (2)","finding_ids":["F1","F5"],"source_ids":["D1","W1"],"paragraph":1,"heading":""},
+                {"text":"**Assign an officer**, target date, status and outcome note to every action, tracking and verifying actions before closure.","finding_ids":["F3","F7"],"source_ids":["D2","W3"],"paragraph":2,"heading":"Managing follow-up actions"},
+                {"text":"Administrative closure does not establish that a violation occurred.","finding_ids":["F4"],"source_ids":["D3"],"paragraph":2,"heading":""}]}
+        assert name=="dania_answer_presentation_review"
+        assert packet["answer"][0]["text"].endswith("verification.")
+        return {"supported":True,"reason":"fixture"}
+    out=orchestrator.present_document_answer(result,q,model,("k","m","b"))
+    assert calls==["dania_answer_presentation","dania_answer_presentation","dania_answer_presentation_review"]
+    assert {e["id"] for e in out["presentation_findings"][0]["evidence"]}=={"D1","W1"}
+    assert "(2)" not in out["presentation_findings"][0]["text"]
+
+
+def test_1975_fallback_keeps_single_source_citations_at_sentence_boundaries():
+    result={"findings":[{"group":"DOCUMENTS","text":"Record the incident time. Verify supporting evidence. (4)","evidence":[{"id":"D1","quote":"Record the incident time. Verify supporting evidence."}]}],
+            "sources":[{"id":"D1","group":"DOCUMENTS","excerpt":"Record the incident time. Verify supporting evidence."}]}
+    out=orchestrator.present_document_answer(result,"What should officers record?",lambda *a:None,("k","m","b"))
+    assert [f["text"].replace("**","") for f in out["presentation_findings"]]==["Record the incident time.","Verify supporting evidence."]
+    assert all(f["evidence"][0]["id"]=="D1" for f in out["presentation_findings"])

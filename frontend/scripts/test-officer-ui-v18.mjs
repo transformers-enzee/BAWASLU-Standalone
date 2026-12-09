@@ -75,3 +75,8 @@ assert.match(capturedPosts,/<PostDetailsDrawer open=\{expanded\}/,'Social Listen
 assert.match(watch,/<Dialog\.Root open=\{showAddProfile\}/,'Public profile registration must use an accessible popup');
 assert.match(watch,/<Dialog\.Portal>/,'Registration form must render above the account listing');
 assert.doesNotMatch(watch,/canManage&&showAddProfile&&<form/,'Do not show the public profile editor inline below accounts');
+
+const banner=read('src/components/intel/BannerArtwork.jsx');
+assert.match(campaign,/BannerArtwork kind="project"/,'Project cover must show a real file-upload control');
+assert.match(watch,/BannerArtwork kind="candidate"/,'Watchlist cards and profile must display uploaded portraits');
+assert.match(banner,/base44\.bannerAssets\.upload/,'Files must be saved by authenticated backend');

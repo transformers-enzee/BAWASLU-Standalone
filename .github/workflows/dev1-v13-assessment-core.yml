@@ -123,6 +123,11 @@ jobs:
             npx playwright install-deps chromium
             smoke
           fi
+      - name: Banner image sanitization and permission regression
+        working-directory: backend
+        env:
+          DATABASE_URL: 'sqlite:///:memory:'
+        run: python -m unittest discover -s tests -p 'test_workspace_banner_assets.py' -v
       - name: Session security regression
         working-directory: backend
         env:

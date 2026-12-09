@@ -542,3 +542,51 @@ test('1973 private integrated claims share prose paragraphs with exact adjacent 
  await paragraphs.first().getByRole('link',{name:'[W2]',exact:true}).click();
  await expect(answer.locator('details[id="dania-private-'+'7'.repeat(32)+'-W2"]')).toHaveAttribute('open','');
 });
+
+
+
+test('1974 document answer keeps the approved opening and topic headings without numbered fragments',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON();
+  return route.fulfill({json:{conversation_id:body.conversationId,turn_id:'6'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{
+   status:'COMPLETE',response_language:'English',selected_sources:['DOCUMENTS','WEB'],
+   findings:[{group:'DOCUMENTS',text:'Raw findings are not the presentation.',evidence:[{id:'D1'}]}],
+   presentation_findings:[
+    {group:'COMPARISON',paragraph:1,text:'A report should contain **complete incident details and verifiable evidence**.',evidence:[{id:'D1'},{id:'W1'}]},
+    {group:'DOCUMENTS',paragraph:2,heading:'Information to include in the report',text:'Record the number, receipt date and location.',evidence:[{id:'D1'}]},
+    {group:'COMPARISON',paragraph:3,heading:'Managing follow-up actions',text:'Assign each action to a **responsible officer** and track verification.',evidence:[{id:'D2'},{id:'W1'}]}],
+   sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 1'},{id:'D2',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 2'},{id:'W1',group:'WEB',title:'Guidance',url:'https://example.invalid/report'}],limitations:[]}}});
+ });
+ await page.goto(fixture+'?knowledge=1');
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('What information should be included in a report and how should officers manage follow-up actions in policy.pdf?');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const answer=page.getByTestId('dania-private-answer');
+ await expect(answer.locator('.dania-evidence-finding').first().locator('p')).toHaveText('A report should contain complete incident details and verifiable evidence. [D1][W1]');
+ await expect(answer.getByRole('heading',{name:'Information to include in the report'})).toBeVisible();
+ await expect(answer.getByRole('heading',{name:'Managing follow-up actions'})).toBeVisible();
+ await expect(answer.locator('ol')).toHaveCount(0);
+ await expect(answer.locator('.dania-topic-heading')).toHaveCount(2);
+ await expect(answer).not.toContainText('Raw findings are not the presentation.');
+});
+
+
+test('1974 separate ordered findings are not concatenated with a supporting prose claim',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON();
+  return route.fulfill({json:{conversation_id:body.conversationId,turn_id:'5'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{
+   status:'COMPLETE',response_language:'English',
+   presentation_findings:[
+    {group:'DOCUMENTS',paragraph:1,text:'1. Record evidence.\n2. Verify evidence.',evidence:[{id:'D1'}]},
+    {group:'WEB',paragraph:1,text:'A checklist can support review.',evidence:[{id:'W1'}]}],
+   findings:[],sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 1'},{id:'W1',group:'WEB',title:'Guidance'}],limitations:[]}}});
+ });
+ await page.goto(fixture+'?knowledge=1');
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain policy.pdf');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const answer=page.getByTestId('dania-private-answer');
+ await expect(answer.locator('ol li')).toHaveCount(2);
+ await expect(answer.locator('ol')).not.toContainText('A checklist can support review.');
+ await expect(answer.locator('.dania-evidence-finding')).toHaveCount(2);
+});

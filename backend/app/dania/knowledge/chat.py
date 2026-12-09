@@ -611,6 +611,8 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
                   "context_available","context_continued","context_resolution","follow_up_suggestions",
                   "automatic_enrichment") if k in result}
             safe["findings"]=[safe_finding(f) for f in result.get("findings",[])]
+            if "presentation_findings" in result:
+                safe["presentation_findings"]=[safe_finding(f) for f in result["presentation_findings"]]
             safe["sources"]=[{k:s[k] for k in ("id","group","title","filename","locator","version",
                   "version_id","publisher","date","status","url") if k in s} for s in result.get("sources",[])]
             comparison=result.get("source_comparison") or {}

@@ -168,9 +168,14 @@ assert.equal(briefingPresentation({...ex,executive_briefing:{...ex.executive_bri
 console.log('PASS executive situation synthesis, no supporting shortcuts, bilingual and unavailable states');
 
 assert.ok(executive.includes('generateCommandCentreBriefing')&&executive.includes('semantic?.can_generate'));
-assert.ok(executive.includes('Key intelligence observations')&&executive.includes('AI analytical draft'));
+assert.ok(executive.includes('What BAWASLU should pay attention to')&&executive.includes('AI analytical draft'));
 assert.ok(executive.includes('controller.abort()')&&executive.includes('attempted.current.add(key)'));
 assert.ok(executive.includes('setTimeout(async()=>')&&executive.includes('semantic?.selection_key'));
 assert.ok(!executive.includes('Generate AI briefing')&&!executive.includes('onClick={generate}'));
 assert.ok(executive.includes('Analyzing intelligence')&&executive.includes('Preliminary screening'));
 console.log('PASS opt-in automatic semantic generation, no button, and explicit fallback status');
+
+assert.ok(executive.includes('Issues described in saved assessments'));
+assert.ok(!executive.includes('briefingPresentation(')&&!executive.includes('theme-matched'));
+assert.ok(framework.includes('records with reusable source-quoted annotations'));
+console.log('PASS decision-oriented briefing, saved annotation fallback and method statistics moved to basis');

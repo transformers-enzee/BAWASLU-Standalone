@@ -205,3 +205,24 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             self.assertFalse(s.failure_pending("another-key"))
         finally:
             with s.CACHE_LOCK:s.FAILURES.pop(key,None)
+
+    def test_saved_briefing_reuses_only_exact_quote_and_preserves_officer(self):
+        from types import SimpleNamespace
+        from app.command_centre_saved_briefing import saved_context, empty_saved, add_saved
+        from app.command_centre_semantic import input_record
+        source="A public discussion of complaint procedures and access to reports."
+        a=SimpleNamespace(model_version="SAVED",public_concern_signals_json='[{"concern":"Complaint procedure access","evidence_quote":"discussion of complaint procedures"},{"concern":"Unsupported","evidence_quote":"fabricated statement"}]')
+        ctx=saved_context(a,source,{"reviewed":False})
+        self.assertEqual(len(ctx),1)
+        self.assertEqual(ctx[0]["description"],"Complaint procedure access")
+        self.assertEqual(saved_context(a,source,{"reviewed":True}),[])
+        self.assertEqual(saved_context(SimpleNamespace(model_version="PRISM_PENDING_OPENAI"),source,{}),[])
+        out=empty_saved()
+        add_saved(out,ctx,{},"1:2")
+        add_saved(out,ctx,{},"1:3")
+        self.assertEqual(out["annotated_records"],2)
+        self.assertEqual(len(out["observations"]),1)
+        row=input_record("1:2","x"*2000+source,{},ctx)
+        self.assertIn(ctx[0]["quote"],row["excerpt"])
+        self.assertEqual(row["saved_annotation"],ctx[0]["description"])
+        self.assertTrue(row["truncated"])

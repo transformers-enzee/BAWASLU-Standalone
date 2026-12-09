@@ -772,7 +772,7 @@ def present_document_answer(result,question,call,credentials,explicit_public=Fal
     """Compact rewrite using server-owned finding IDs, followed by independent review."""
     findings=result.get("findings",[])
     if not findings:return result
-    if not any(has_document_evidence(f) for f in findings):return result
+    has_document=any(has_document_evidence(f) for f in findings)
     lang=response_language(question)
     has_public=any(e["id"].startswith("W") for f in findings for e in f["evidence"])
     def fallback():
@@ -783,7 +783,7 @@ def present_document_answer(result,question,call,credentials,explicit_public=Fal
         rows=[f for f in rows if not lang or not wrong_language(f["text"],lang)]
         return dict(result,presentation_findings=rows,response_language=lang,
                     presentation_language_gap=omitted)
-    if not has_public:return fallback()
+    if not has_public or not has_document:return fallback()
     # Every mixed answer passes claim-level presentation, including previously
     # combined findings: paragraph-level citations are not sufficient.
     catalog={"F"+str(i+1):f for i,f in enumerate(findings)}
@@ -826,7 +826,16 @@ def present_document_answer(result,question,call,credentials,explicit_public=Fal
                 # findings to be consolidated rather than requiring every chunk ID.
                 has_doc=any(has_document_evidence(f) for f in candidates)
                 has_web=any(e["id"].startswith("W") for f in candidates for e in f["evidence"])
-                if has_doc and (not explicit_public or not has_public or has_web):
+                # Related public-only claims should occupy the same topical
+                # paragraph as their document foundation, not a source appendix.
+                doc_rows=[f for f in candidates if has_document_evidence(f)]
+                detached=False
+                for public in (f for f in candidates if f["group"]=="WEB"):
+                    if any(d["paragraph"]==public["paragraph"] for d in doc_rows):continue
+                    if any((_presentation_themes(public["text"])&_presentation_themes(d["text"])) or
+                           len(_presentation_terms(public["text"])&_presentation_terms(d["text"]))>=2 for d in doc_rows):
+                        detached=True;break
+                if has_doc and not detached and (not explicit_public or not has_public or has_web):
                     review=call(PRESENTATION_REVIEW_SYSTEM,{"question":question,"original_findings":findings,
                         "answer":candidates,"sources":sources,"explicit_public_task":bool(explicit_public)},
                         AUDIT_SCHEMA,"dania_answer_presentation_review",credentials)

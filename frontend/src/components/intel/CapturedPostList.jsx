@@ -4,6 +4,7 @@ import {base44} from '@/api/base44Client';
 import SentimentCorrection from './SentimentCorrection';
 import ProjectDocumentAssessment from './ProjectDocumentAssessment';
 import WatchlistPlatformBadge from './WatchlistPlatformBadge';
+import PostDetailsDrawer from './PostDetailsDrawer';
 import {compileBooleanPostSearch} from '@/lib/booleanPostSearch.mjs';
 import {useLanguage} from '@/lib/LanguageContext';
 import {correctedSentimentPost,overlaySentimentCorrections,sentimentCorrectionKey} from '@/lib/sentimentFeedState';
@@ -31,7 +32,7 @@ function Post({post,campaignId,onCorrected,isEnglish,layout='list'}){
   sentiment==='neutral'?[Meh,'text-amber-600',isEnglish?'Neutral':'Netral']:
   sentiment==='negative'?[Frown,'text-red-700',isEnglish?'Negative':'Negatif']:
   [CircleHelp,'text-slate-400',isEnglish?'Unclassified':'Belum diklasifikasikan'];
- return <article aria-label={(isEnglish?'Source post ':'Unggahan sumber ')+post.id} className={'v18-collected-post v18-prototype-post '+(layout==='gallery'?'v18-collected-post-gallery':'v18-collected-post-list')}>
+ return <article aria-label={(isEnglish?'Source post ':'Unggahan sumber ')+post.id} className={'v18-collected-post v18-prototype-post '+(layout==='gallery'?'v18-collected-post-gallery':'v18-collected-post-list')+(!post.thumbnail_url||imageError?' v18-text-only-post':'')}>
   <div className="v18-collected-media">{post.thumbnail_url&&!imageError?
    <><img src={post.thumbnail_url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={()=>setImageError(true)}/><span className="v18-media-label">{String(post.content_type||'').toLowerCase().includes('video')?'Video preview':'Source image'}</span></>:
    <div className="v18-collected-no-media"><WatchlistPlatformBadge platform={post.platform}/><span>{isEnglish?'Text-only source':'Sumber tanpa gambar'}</span></div>}
@@ -43,9 +44,14 @@ function Post({post,campaignId,onCorrected,isEnglish,layout='list'}){
   </div>
   <div className="v18-collected-post-actions">
    <span className={'v18-post-status v18-post-status-'+label.toLowerCase().replace(/\s+/g,'-')}>{label}</span>
-   <button type="button" className="v18-post-view-details" aria-expanded={expanded} onClick={()=>setExpanded(x=>!x)}><span aria-hidden="true">{expanded?'⌄':'›'}</span>{expanded?(isEnglish?'Hide details':'Sembunyikan rincian'):(isEnglish?'View details':'Lihat rincian')}</button>
+   <button type="button" className="v18-post-view-details" aria-haspopup="dialog" onClick={()=>setExpanded(true)}><span aria-hidden="true">›</span>{isEnglish?'View details':'Lihat rincian'}</button>
   </div>
-  {expanded&&<div className="v18-post-expanded">
+  <PostDetailsDrawer open={expanded} onClose={()=>setExpanded(false)} title={isEnglish?'Post details':'Rincian unggahan'} subtitle={isEnglish?'Original evidence & AI assessment':'Bukti asli dan penilaian AI'}>
+   <div className="v18-post-drawer-source"><WatchlistPlatformBadge platform={post.platform}/><div><strong>{post.author_display||(isEnglish?'Source author unavailable':'Nama akun tidak tersedia')}</strong><p>{platformName(post.platform)} · {post.published_at||'Publication date unavailable'}</p></div></div>
+   <p className="v18-post-drawer-full-text">{post.text_content||(isEnglish?'No source text available':'Teks sumber tidak tersedia')}</p>
+   {post.thumbnail_url&&!imageError&&<figure className="v18-post-drawer-media"><img src={post.thumbnail_url} alt="Saved source media preview" loading="lazy" referrerPolicy="no-referrer" onError={()=>setImageError(true)}/><figcaption>Saved provider preview · verify against the original source</figcaption></figure>}
+   <section className="v18-post-drawer-assessment"><h3>AI assessment</h3>
+   <div className="v18-post-expanded">
    <div className="flex flex-wrap items-center gap-3"><strong>{isEnglish?'Saved evidence details':'Rincian bukti tersimpan'}</strong><span className="v18-collected-sentiment"><Icon size={16}/>{isEnglish?'Saved sentiment: ':'Sentimen tersimpan: '}{name}</span>{post.sentiment_correction&&<span className="text-xs text-green-700">{isEnglish?'Officer corrected':'Dikoreksi petugas'}</span>}</div>
    <p className="text-xs text-slate-500">{post.content_type||(isEnglish?'Post':'Unggahan')} · {platformName(post.platform)} · #{post.id}</p>
    {url?<a className="inline-flex items-center gap-1 text-xs font-semibold text-[#9f3033] hover:underline" href={url} target="_blank" rel="noopener noreferrer">{isEnglish?'Open original source':'Buka sumber asli'} <ExternalLink size={13}/></a>:<p className="text-xs text-slate-500">{isEnglish?'Original URL unavailable':'URL sumber tidak tersedia'}</p>}
@@ -56,7 +62,8 @@ function Post({post,campaignId,onCorrected,isEnglish,layout='list'}){
     {reasonError&&<p role="alert">{reasonError}</p>}
     {reason&&<div className="space-y-3 p-2">{Object.entries(reason.relevance_dimensions||{}).filter(([key,value])=>key!=='routing'&&value.label!=='NOT_APPLICABLE').map(([key,value])=><div key={key}><strong>{key==='bawaslu'?'BAWASLU':key}: {relevanceNames[value.label]||value.label}</strong><p>1 · {value.primary?.label}: {value.primary?.reason}</p>{value.primary?.quote&&<p className="text-slate-600">{value.primary.quote}</p>}<p>2 · {value.verifier?.label||'—'}: {value.verifier?.reason}</p>{value.verifier?.quote&&<p className="text-slate-600">{value.verifier.quote}</p>}</div>)}<p className="text-slate-500">{isEnglish?'AI findings are advisory; no legal decision is made.':'Temuan AI merupakan saran, bukan keputusan hukum.'}</p></div>}
    </details>}
-  </div>}
+   </div></section>
+  </PostDetailsDrawer>
  </article>;
 }
 export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCorrected,initialSearchMode='standard',showModeTabs=true}){

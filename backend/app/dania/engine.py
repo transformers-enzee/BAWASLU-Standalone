@@ -557,21 +557,19 @@ def sanitize(raw,sources,cfg,web_status):
         if isinstance(r,list):
             rows.append([clean(r[i],550) if i<len(r) else "" for i in range(len(cols))])
     if cols:result["table"]={"title":clean(table.get("title"),160),"columns":cols,"rows":rows}
-    if not result["body"] and result["draft"]:
-        result["body"]="Draft prepared for review."
-    if not result["body"]:
-        result["body"]="The answer could not be generated from the available information."
+    from .knowledge.orchestrator import response_language
+    language=response_language(cfg["question"]) or "English"
+    messages={
+        "English":("Draft prepared for review.","The answer could not be generated from the available information.","Live web research returned no readable pages. ","No verified current public sources are available. Please check updated original publications before relying on time-sensitive claims."),
+        "Indonesian":("Draf disiapkan untuk ditinjau.","Jawaban belum dapat dihasilkan dari informasi yang tersedia.","Riset web langsung tidak menghasilkan halaman yang dapat dibaca. ","Belum tersedia sumber publik terkini yang terverifikasi. Periksa publikasi asli terbaru sebelum mengandalkan informasi yang peka terhadap waktu."),
+        "Malay":("Draf disediakan untuk semakan.","Jawapan belum dapat dihasilkan daripada maklumat yang tersedia.","Carian web tidak menemukan halaman yang boleh dibaca. ","Tiada sumber awam semasa yang dapat disahkan. Semak penerbitan asal yang terkini sebelum menggunakan maklumat yang sensitif terhadap masa.")}[language]
+    if not result["body"] and result["draft"]:result["body"]=messages[0]
+    if not result["body"]:result["body"]=messages[1]
     if web_status not in ("NOT_SELECTED","READ_SOURCES_AVAILABLE","PRIOR_READ_SNAPSHOT","NOT_NEEDED"):
-        warning=("Riset web langsung tidak menghasilkan halaman yang dapat dibaca. "
-                 if re.search(r"\b(apa|bagaimana|tolong|mengapa|terbaru|peraturan)\b",
-                              cfg["question"],re.I)
-                 else "Live web research returned no readable pages. ")
-        result["body"]=warning+result["body"]
+        result["body"]=messages[2]+result["body"]
     if cfg["recent"] and web_status not in ("NOT_SELECTED","READ_SOURCES_AVAILABLE",
                                             "PRIOR_READ_SNAPSHOT") and not allowed:
-        result["body"]=("No verified current public sources are available. "
-                       "Please check updated original publications before relying "
-                       "on time-sensitive claims.")
+        result["body"]=messages[3]
         result["draft"]=""
     result["follow_up_suggestions"]=follow_up_suggestions(
         raw.get("follow_up_suggestions"),cfg.get("question","")) if raw.get("body") else []

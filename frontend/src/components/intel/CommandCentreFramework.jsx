@@ -81,7 +81,7 @@ export default function CommandCentreFramework({access,onBaseline}){
    <button type="button" className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#236e64] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#195b52] focus-visible:ring-2 focus-visible:ring-offset-2 shrink-0" onClick={()=>open('changes',T('Changes since last visit','Perubahan sejak kunjungan terakhir'))}>{T('View changes','Lihat perubahan')}<ChevronRight size={16}/></button>
   </div>
  </article>
- <Section id="situation" title={sectionTitle(0)} Icon={Activity}><ExecutiveSituationBriefing key={JSON.stringify([access?.id,view,params,language])} current={current} status={status} operations={operations} language={language} historical={period==='all'} params={params} onGenerated={()=>setReload(r=>r+1)}/></Section>
+ <Section id="situation" title={sectionTitle(0)} Icon={Activity}><ExecutiveSituationBriefing current={current} status={status} operations={operations} language={language} historical={period==='all'} groups={previewGroups}/></Section>
  <Section id="progress" title={sectionTitle(1)} Icon={ClipboardList}>
   <article className={card+' space-y-4'} data-testid="cc-compact-follow-up">
    <div className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><h3 className="font-semibold text-slate-900">{T('Action progress and outcomes','Perkembangan dan hasil pekerjaan')}</h3><p className="text-xs text-slate-500 mt-1">{T('Action Desk status integration pending.','Integrasi status Action Desk belum tersedia.')}</p></div><button className={btn} onClick={()=>open('desk','Action Desk')}>{T('Open Action Desk','Buka Action Desk')}<ChevronRight size={14} className="inline ml-1"/></button></div>

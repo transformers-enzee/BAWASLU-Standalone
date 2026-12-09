@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import {base44} from '@/api/base44Client';
 import {Clock,Info,Network,Flag} from 'lucide-react';
 import IntelligenceVisual,{ActionSteps} from './IntelligenceVisual';
-import {groupGuidance,groupVisual} from '@/lib/commandCentrePriority.mjs';
+import {groupGuidance,groupVisual,priorityGroupLabel} from '@/lib/commandCentrePriority.mjs';
 export function reportingBounds(period,from,to){
  if(period==='all')return {};
  if(period==='custom')return from&&to&&from<=to?{date_from:from,date_to:to}:null;
@@ -20,10 +20,7 @@ export function useLiveSummary(access,params,reload){
 export function summaryStatus(response,T){
  return response.state==='loading'?T('Loading authorized intelligence…','Memuat intelijen yang diizinkan…'):response.state==='idle'?T('Select a valid period and authorized scope.','Pilih periode dan cakupan akses yang valid.'):response.state==='error'?T('Intelligence unavailable. Refresh or use the existing data audit.','Intelijen tidak tersedia. Segarkan atau gunakan audit data yang tersedia.'):T('Intelligence loaded','Intelijen dimuat');
 }
-export function groupTitle(g,language){
- if(g.basis==='NO_SAVED_LABEL')return language==='id'?'Catatan tanpa label tersimpan':'Records without a saved label';
- return g.basis==='OFFICER_CORRECTION_BASIS'?g.label.toLowerCase().split('_').map(x=>x.charAt(0).toUpperCase()+x.slice(1)).join(' '):g.label;
-}
+export function groupTitle(g,language){return priorityGroupLabel(g,language)}
 const btn='rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50';
 export function LivePriorityCard({group:g,rank,language,operations=true,onEvidence,onAction}){
  const T=(en,id)=>language==='id'?id:en,verify=g.type==='verify';

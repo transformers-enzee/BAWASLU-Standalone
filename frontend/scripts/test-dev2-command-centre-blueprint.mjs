@@ -157,7 +157,7 @@ console.log('PASS full-height accessible drawer layout, independent scroll, pers
 
 const {briefingPresentation}=await import('../src/lib/commandCentreExecutive.mjs');
 const executive=read('../src/components/intel/ExecutiveSituationBriefing.jsx');
-assert.ok(framework.includes('<ExecutiveSituationBriefing key=')&&framework.includes('current={current} status={status} operations={operations}'));
+assert.ok(framework.includes('<ExecutiveSituationBriefing current={current} status={status} operations={operations}')&&framework.includes('groups={previewGroups}'));
 assert.ok(!framework.includes('Evidence groups to inspect'));
 assert.ok(!executive.includes('Supporting intelligence'));
 const ex={eligible_cases:5,direct_records:5,reviewed_cases:0,executive_briefing:{method:'SOURCE_PHRASE_AND_OFFICER_BASIS_V1',matched_records:3,unmatched_records:2,no_text_records:0,undated_records:0,themes:[{key:'voter_data',records:3}]}};
@@ -167,21 +167,11 @@ assert.equal(briefingPresentation({...ex,executive_briefing:null},true,'en'),nul
 assert.equal(briefingPresentation({...ex,executive_briefing:{...ex.executive_briefing,themes:[]}},true,'en').focus,null);
 console.log('PASS executive situation synthesis, no supporting shortcuts, bilingual and unavailable states');
 
-assert.ok(executive.includes('generateCommandCentreBriefing')&&executive.includes('semantic?.can_generate'));
-assert.ok(executive.includes('What BAWASLU should pay attention to')&&executive.includes('AI analytical draft'));
-assert.ok(executive.includes('controller.abort()')&&executive.includes('attempted.current.add(key)'));
-assert.ok(executive.includes('setTimeout(async()=>')&&executive.includes('semantic?.selection_key'));
-assert.ok(!executive.includes('Generate AI briefing')&&!executive.includes('onClick={generate}'));
-assert.ok(executive.includes('Analyzing intelligence')&&executive.includes('Preliminary screening'));
-console.log('PASS opt-in automatic semantic generation, no button, and explicit fallback status');
-
-assert.ok(executive.includes('Issues described in saved assessments'));
-assert.ok(!executive.includes('briefingPresentation(')&&!executive.includes('theme-matched'));
+assert.ok(executive.includes('priorityBriefing(groups,language,operations)')&&executive.includes('cc-priority-derived-summary')&&executive.includes('cc-briefing-action-list'));
+assert.ok(!executive.includes('generateCommandCentreBriefing')&&!executive.includes('setTimeout(')&&!executive.includes('useEffect'));
+assert.ok(executive.includes("href={'#cc-priority-'+(i+1)}")&&executive.includes('Suggested review, not assigned work.'));
 assert.ok(framework.includes('records with reusable source-quoted annotations'));
-console.log('PASS decision-oriented briefing, saved annotation fallback and method statistics moved to basis');
-
-assert.ok(executive.includes('View supporting evidence')&&executive.includes('e.quote')&&executive.includes('e.id'));
-console.log('PASS original source excerpts available on demand');
+console.log('PASS compact priority-derived briefing, linked review actions, no separate provider request');
 
 assert.ok(framework.includes('cc-data-coverage')&&framework.includes('cc-input-diagnostics')&&framework.includes('AI input readiness'));
 console.log('PASS authorized read-only data coverage and input readiness display');
@@ -242,3 +232,24 @@ assert.equal(regionalBriefModel({...briefFixture,eligible_cases:3},{code:'32',na
 const regionalBrief=read('../src/components/intel/RegionalIntelligenceBrief.jsx');
 assert.ok(framework.includes('<RegionalIntelligenceBrief summary={drawerCurrent}')&&regionalBrief.includes('cc-regional-intelligence-brief')&&regionalBrief.includes('onGroup(g)')&&regionalBrief.includes('onClick={onRelated}'));
 console.log('PASS scoped regional brief, overlap reconciliation, topic guidance and existing evidence navigation');
+
+const {priorityBriefing,priorityGroupLabel}=await import('../src/lib/commandCentrePriority.mjs');
+const publicInfo={id:'info',type:'monitor',basis:'SAVED_AI_TOPIC',label:'Public Information',total:29};
+const campaign={id:'campaign',type:'monitor',basis:'SAVED_AI_TOPIC',label:'Campaign Rules',total:3};
+const selected=priorityGroups([topic,publicInfo,campaign,unlabelled]);
+const summaryBrief=priorityBriefing(selected,'en',true);
+assert.deepEqual(summaryBrief.actions.map(a=>a.id),selected.map(g=>g.id));
+assert.ok(summaryBrief.summary.includes('public concerns')&&summaryBrief.summary.includes('election information')&&summaryBrief.summary.includes('campaign-related matters'));
+assert.ok(!summaryBrief.summary.includes('UNCLASSIFIED')&&!summaryBrief.summary.includes('55'));
+assert.equal(summaryBrief.actions[0].text,groupGuidance(topic,'en').steps[0]);
+assert.equal(priorityBriefing([], 'en').summary,'');
+assert.equal(priorityBriefing([unlabelled], 'en').actions.length,0);
+assert.ok(priorityBriefing(selected,'id').summary.includes('perhatian publik'));
+const officerGroup={id:'officer',type:'verify',basis:'OFFICER_CORRECTION_BASIS',label:'MONEY_POLITICS',total:1};
+const sourceGroup={...topic,sample_annotation:{description:'Source describes a reporting concern.',quote:'Original reporting concern'}};
+const mixedBrief=priorityBriefing([officerGroup,sourceGroup],'en');
+assert.equal(mixedBrief.actions[0].label,'Verify first');
+assert.ok(mixedBrief.summary.includes('Money Politics')&&mixedBrief.summary.includes('One unverified saved source annotation'));
+assert.equal(priorityGroupLabel(officerGroup,'en'),'Money Politics');
+assert.equal(priorityBriefing([topic],'en',false).actions[0].text,groupGuidance(topic,'en',false).steps[0]);
+console.log('PASS priority summary uses the same selected group IDs and review guidance, bilingual and annotation provenance preserved');

@@ -51,3 +51,40 @@ export function groupVisual(g,language){
  if(days.length>=2)return {kind:'timeline',source_ref:g.id,caption:tr('Latest recorded publication dates (not event dates or a trend)','Tanggal publikasi tercatat terbaru (bukan tanggal kejadian atau tren)'),entries:days.map(([date,n])=>({date,label:n+' '+tr('records published','catatan dipublikasikan')}))};
  return null;
 }
+
+// A single presentation contract for the same visible priority groups.
+// No independent AI request, risk ranking, change claim or group-wide inference.
+export function priorityGroupLabel(g,language){
+ if(g.basis==='NO_SAVED_LABEL')return T(language,'Records without a saved label','Catatan tanpa label tersimpan');
+ return g.basis==='OFFICER_CORRECTION_BASIS'?String(g.label||'').toLowerCase().split('_').map(x=>x.charAt(0).toUpperCase()+x.slice(1)).join(' '):String(g.label||'');
+}
+export function priorityBriefing(groups,language,operations=true){
+ const tr=(en,id)=>T(language,en,id);
+ // Caller passes the exact visible cards; do not select a separate set.
+ const items=(Array.isArray(groups)?groups:[]).filter(g=>g&&g.basis!=='NO_SAVED_LABEL'&&g.total>0).slice(0,3);
+ if(!items.length)return {summary:'',actions:[],hasAnnotation:false};
+ const shortLabels={
+  'Public Concern':tr('public concerns','perhatian publik'),
+  'Public Information':tr('election information','informasi pemilu'),
+  'Voter Registration':tr('voter registration','pendaftaran pemilih'),
+  'Campaign Rules':tr('campaign-related matters','persoalan kampanye')
+ };
+ const list=values=>values.join('; ');
+ const verified=items.filter(g=>g.type==='verify');
+ const monitoring=items.filter(g=>g.type!=='verify');
+ const label=g=>(operations&&g.basis==='SAVED_AI_TOPIC'&&shortLabels[g.label])||priorityGroupLabel(g,language);
+ const parts=[];
+ if(verified.length)parts.push(tr('Officer classifications identify potential matters concerning '+list(verified.map(label))+', requiring evidence verification rather than a legal conclusion.','Klasifikasi officer menunjukkan potensi persoalan terkait '+list(verified.map(label))+', yang memerlukan pemeriksaan bukti, bukan kesimpulan hukum.'));
+ if(monitoring.length)parts.push(tr('The selected intelligence also covers '+list(monitoring.map(label))+'.','Intelijen pada pilihan ini mencakup '+list(monitoring.map(label))+'.').replace(/^The selected intelligence also covers /,verified.length?'The selected intelligence also covers ':'The selected intelligence covers '));
+ const annotated=monitoring.filter(g=>typeof g.sample_annotation?.description==='string'&&g.sample_annotation.description.trim()&&typeof g.sample_annotation?.quote==='string'&&g.sample_annotation.quote.trim());
+ const example=annotated[0];
+ if(example)parts.push(tr('One unverified saved source annotation for '+label(example)+' describes: ','Satu anotasi sumber tersimpan yang belum diverifikasi untuk '+label(example)+' menjelaskan: ')+'“'+example.sample_annotation.description.trim()+'”');
+ if(monitoring.length>annotated.length||annotated.length>1)parts.push(tr('The remaining source context needs examination before drawing specific conclusions.','Konteks sumber lainnya perlu diperiksa sebelum menarik kesimpulan spesifik.'));
+ else if(!example&&monitoring.length)parts.push(tr('Specific circumstances are not established by saved labels alone.','Kondisi spesifik belum ditetapkan dari label tersimpan saja.'));
+ const actions=items.map(g=>{
+  const guidance=groupGuidance(g,language,operations);
+  const clarify=operations&&g.basis==='SAVED_AI_TOPIC'&&['Public Concern','Public Information'].includes(g.label);
+  return {id:g.id,title:guidance.title||priorityGroupLabel(g,language),label:g.type==='verify'?tr('Verify first','Verifikasi dahulu'):clarify?tr('Clarify','Klarifikasi'):tr('Review','Tinjau'),tone:g.type==='verify'?'verify':'review',text:guidance.steps[0]};
+ });
+ return {summary:parts.join(' '),actions,hasAnnotation:!!example};
+}

@@ -108,6 +108,8 @@ function SourceThumbnail({url,platform}){
   {url&&!failed?<img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" onError={()=>setFailed(true)}/>:<div className="flex flex-col items-center gap-1 text-slate-400" aria-label="Thumbnail unavailable"><ImageOff size={18}/><span className="text-[9px] capitalize">{platform||'Source'}</span></div>}
  </div>;
 }
+const EMPTY_DASHBOARD_SCOPE=Object.freeze(emptyDashboardFilters());
+const sameDashboardScope=(a,b)=>JSON.stringify(canonicalScope(a))===JSON.stringify(canonicalScope(b));
 export default function CampaignPanel({campaignId=null,candidateCollection=null,onCandidateCollected}){
  const navigate=useNavigate();
  const context=useOutletContext()||{};
@@ -277,10 +279,27 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const [authorRefreshKey,setAuthorRefreshKey]=useState(0);
  const [mediaPreviewBusy,setMediaPreviewBusy]=useState(false),[mediaPreview,setMediaPreview]=useState(null),[mediaPreviewError,setMediaPreviewError]=useState('');
  const [topAccountsMetric,setTopAccountsMetric]=useState('engagement');
- const [dashboard,setDashboard]=useState(null),[dashboardError,setDashboardError]=useState('');
+ // The response and its verified scope must change together.
+ const [dashboardSnapshot,setDashboardSnapshot]=useState(null),[dashboardError,setDashboardError]=useState('');
+ const dashboard=dashboardSnapshot?.data||null;
+ const dashboardFilters=dashboardSnapshot?.filters||EMPTY_DASHBOARD_SCOPE;
+ const [desiredDashboardFilters,setDesiredDashboardFilters]=useState(EMPTY_DASHBOARD_SCOPE);
+ const desiredDashboardScopeRef=useRef(EMPTY_DASHBOARD_SCOPE);
+ const dashboardScopeReady=!!dashboardSnapshot&&sameDashboardScope(dashboardFilters,desiredDashboardFilters)&&String(dashboardSnapshot.projectId)===String(selected?.id);
  const dashboardRequestId=useRef(0);
- const [dashboardFilters,setDashboardFilters]=useState(emptyDashboardFilters);
  const [analyticsBusy,setAnalyticsBusy]=useState(false);
+ function publishDashboard(data,filters,projectId){
+  if(String(data?.campaign_id)!==String(projectId)||!dashboardIsConsistent(data,filters)||
+     !sameDashboardScope(filters,desiredDashboardScopeRef.current))return false;
+  setDashboardSnapshot({data,filters:{...filters},projectId:String(projectId)});
+  setDesiredDashboardFilters({...filters});
+  return true;
+ }
+ function updateDashboardDraft(filters){
+  desiredDashboardScopeRef.current={...filters};
+  setDesiredDashboardFilters({...filters});
+  dashboardRequestId.current+=1;
+ }
  const [latestPrismCollection,setLatestPrismCollection]=useState(null);
  const [legacyBatch,setLegacyBatch]=useState(null),[legacyBusy,setLegacyBusy]=useState(false),[legacyError,setLegacyError]=useState('');
  const [aggregateAudit,setAggregateAudit]=useState(null);
@@ -421,7 +440,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
        return;
      }
      setEvidence(response[0].data.evidence||[]);
-     setDashboard(response[1].data);
+     publishDashboard(response[1].data,requestedScope,projectId);
     }}
    catch(e){setExternalImportError(e.message||'Import status unavailable')}
   },5000);
@@ -458,7 +477,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  async function viewEvidence(c){
   const requestId=++dashboardRequestId.current;
   setCampaignSection((window.__BAWASLU_DEMO_REPLICA__?['watchlist','posts']:['posts']).includes(new URLSearchParams(window.location.search).get('tab'))?new URLSearchParams(window.location.search).get('tab'):'overview');
-  setDashboardFilters(emptyDashboardFilters());setCapturedSentimentFilter('ALL');setCapturedSentimentSort('HOTTEST');setCapturedSourceFilter('ALL');setCapturedTextFilter('');resetKeywordPreview();setManualPreview(null);setManualDuplicate(false);setManualNotice('');setSelected(c);setExternalFile(null);setExternalPreview(null);setHumanVerifiedFile(null);setHumanVerifiedPreview(null);setHumanVerifiedResult(null);setHumanVerifiedError('');setExternalRun(null);setExternalImportError('');setExternalError('');setPostLookup('');setLookupPost(null);setLookupError('');setEvidence([]);setChartDay(null);setDashboard(null);setDashboardError('');setLatestPrismCollection(null);setLegacyBatch(null);setLegacyError('');setAggregateAudit(null);setSearchAudit(null);setSearchAuditError('');setRecoveryMessage('');setAnalyticsFrom('');setAnalyticsTo('');setAnalyticsKeyword('');setAppliedKeyword('');setEvidenceError('');setEvidenceLoading(true);
+  setCapturedSentimentFilter('ALL');setCapturedSentimentSort('HOTTEST');setCapturedSourceFilter('ALL');setCapturedTextFilter('');resetKeywordPreview();setManualPreview(null);setManualDuplicate(false);setManualNotice('');setSelected(c);setExternalFile(null);setExternalPreview(null);setHumanVerifiedFile(null);setHumanVerifiedPreview(null);setHumanVerifiedResult(null);setHumanVerifiedError('');setExternalRun(null);setExternalImportError('');setExternalError('');setPostLookup('');setLookupPost(null);setLookupError('');setEvidence([]);setChartDay(null);setDashboardSnapshot(null);desiredDashboardScopeRef.current=EMPTY_DASHBOARD_SCOPE;setDesiredDashboardFilters(EMPTY_DASHBOARD_SCOPE);setDashboardError('');setLatestPrismCollection(null);setLegacyBatch(null);setLegacyError('');setAggregateAudit(null);setSearchAudit(null);setSearchAuditError('');setRecoveryMessage('');setAnalyticsFrom('');setAnalyticsTo('');setAnalyticsKeyword('');setAppliedKeyword('');setEvidenceError('');setEvidenceLoading(true);
   try{
    const results=await Promise.allSettled([
     base44.functions.invoke('socialListening',{action:'campaignEvidence',id:c.id,data:{}}),
@@ -468,7 +487,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    if(results[0].status==='fulfilled')setEvidence(results[0].value.data.evidence||[]);
    else setEvidenceError(results[0].reason?.response?.data?.detail||results[0].reason?.message||'Unable to load evidence');
    if(requestId!==dashboardRequestId.current)return;
-   if(results[1].status==='fulfilled'&&dashboardIsConsistent(results[1].value.data,emptyDashboardFilters()))setDashboard(results[1].value.data);
+   if(results[1].status==='fulfilled'&&publishDashboard(results[1].value.data,EMPTY_DASHBOARD_SCOPE,c.id)){}
    else setDashboardError(results[1].status==='fulfilled'?'Dashboard totals and channel counts disagree. No inconsistent statistics were displayed.':results[1].reason?.response?.data?.detail||results[1].reason?.message||'Dashboard request failed');
    if(results[2].status==='fulfilled'){setLatestPrismCollection(results[2].value.data.last_run||null);setLegacyBatch(results[2].value.data.legacy_batch||null)}
   }finally{setEvidenceLoading(false)}
@@ -579,7 +598,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   ]);
   if(requestId!==dashboardRequestId.current)return;
   if(String(d.data?.campaign_id)===projectId&&dashboardIsConsistent(d.data,scope)){
-   setDashboard(d.data);setEvidence(e.data.evidence||[]);
+   publishDashboard(d.data,scope,projectId);setEvidence(e.data.evidence||[]);
   }else setDashboardError('Saved sentiment refresh did not match the active project filters. Previously verified statistics are preserved.');
  }
  async function checkBatch(){
@@ -651,6 +670,8 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  async function applyProjectFilters(next){
   if(!selected)return;
   const params={...emptyDashboardFilters(),...next,keyword:String(next.keyword||'').trim(),publisher:String(next.publisher||'').trim()};
+  desiredDashboardScopeRef.current={...params};
+  setDesiredDashboardFilters({...params});
   if(params.date_from&&params.date_to&&params.date_from>params.date_to){setDashboardError('Start date must not be after end date.');return}
   const requestId=++dashboardRequestId.current;
   setAnalyticsBusy(true);setDashboardError('');
@@ -659,12 +680,12 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    if(requestId!==dashboardRequestId.current)return;
    if(String(response.data?.campaign_id)!==String(selected.id))throw Error('Filtered dashboard did not match the current project.');
    if(!dashboardIsConsistent(response.data,params))throw Error('Filtered dashboard response was inconsistent with the requested scope. No unverified figures were displayed.');
-   setDashboard(response.data);setDashboardFilters(params);setAppliedKeyword(params.keyword);
+   if(!publishDashboard(response.data,params,selected.id))throw Error('Dashboard response did not match the selected scope.');setAppliedKeyword(params.keyword);
    setAnalyticsFrom(params.date_from);setAnalyticsTo(params.date_to);setAnalyticsKeyword(params.keyword);
    setChartDay(null);
   }catch(e){if(requestId===dashboardRequestId.current){
    setDashboardError('The selected filters were not applied. Showing the previous confirmed dataset. '+(e.response?.data?.detail||e.response?.data?.error||e.message||'Request failed.'));
-   setDashboardFilters(current=>({...current}));
+   // The old snapshot remains retained but hidden; never pretend it matches the selected filters.
   }}
   finally{if(requestId===dashboardRequestId.current)setAnalyticsBusy(false)}
  }
@@ -1128,12 +1149,12 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
 
    {dashboardError&&<p role="alert" className="text-sm text-red-700">{dashboardError}</p>}
    {evidenceLoading&&!dashboard&&<p role="status" className="intel-card p-4 text-sm text-slate-600">Loading monitoring dashboard… Large campaigns can take longer to calculate.</p>}
-   {!evidenceLoading&&!dashboard&&<div className="intel-card p-4 flex flex-wrap items-center gap-3" role="status"><span className="text-sm text-amber-800">Dashboard analytics could not load. Project data is still available.</span><button type="button" className="intel-button text-xs" onClick={async()=>{const projectId=String(selected.id),scope={...dashboardFilters},requestId=++dashboardRequestId.current;setDashboardError('');setEvidenceLoading(true);try{const response=await base44.functions.invoke('socialListening',{action:'campaignDashboard',id:projectId,data:scope});if(requestId!==dashboardRequestId.current)return;if(String(response.data?.campaign_id)!==projectId||!dashboardIsConsistent(response.data,scope))throw Error('Dashboard response does not match the selected filter scope.');setDashboard(response.data)}catch(e){if(requestId===dashboardRequestId.current)setDashboardError(e.response?.data?.detail||e.message||'Dashboard request failed')}finally{if(requestId===dashboardRequestId.current)setEvidenceLoading(false)}}}>Retry dashboard</button></div>}
+   {!evidenceLoading&&!dashboard&&<div className="intel-card p-4 flex flex-wrap items-center gap-3" role="status"><span className="text-sm text-amber-800">Dashboard analytics could not load. Project data is still available.</span><button type="button" className="intel-button text-xs" onClick={async()=>{const projectId=String(selected.id),scope={...dashboardFilters},requestId=++dashboardRequestId.current;setDashboardError('');setEvidenceLoading(true);try{const response=await base44.functions.invoke('socialListening',{action:'campaignDashboard',id:projectId,data:scope});if(requestId!==dashboardRequestId.current)return;if(String(response.data?.campaign_id)!==projectId||!dashboardIsConsistent(response.data,scope))throw Error('Dashboard response does not match the selected filter scope.');publishDashboard(response.data,scope,projectId)}catch(e){if(requestId===dashboardRequestId.current)setDashboardError(e.response?.data?.detail||e.message||'Dashboard request failed')}finally{if(requestId===dashboardRequestId.current)setEvidenceLoading(false)}}}>Retry dashboard</button></div>}
 
-   {campaignSection==='overview'&&dashboard&&<section aria-label="Project monitoring dashboard" data-active-campaign-tab={campaignSection} aria-busy={analyticsBusy} className="v18-analytics rounded-[13px] border border-[#dce5ed] bg-white p-5 space-y-4">
+   {campaignSection==='overview'&&dashboard&&<section aria-label="Project monitoring dashboard" data-active-campaign-tab={campaignSection} aria-busy={analyticsBusy||!dashboardScopeReady} data-scope-ready={dashboardScopeReady?'true':'false'} className="v18-analytics rounded-[13px] border border-[#dce5ed] bg-white p-5 space-y-4">
     <header className="v18-project-overview-title"><h4>Monitoring overview</h4><p>Explore the captured conversation through saved evidence and existing sentiment and relevance assessments.</p></header>
-    {analyticsBusy&&<p className="v18-dashboard-sync-note" role="status">Calculating the selected dataset… Statistics and charts are hidden until the matching response is verified.</p>}
-    <ProjectDashboardFilters active={dashboardFilters} busy={analyticsBusy} onApply={applyProjectFilters}/>
+    {(analyticsBusy||!dashboardScopeReady)&&<p className="v18-dashboard-sync-note" role="status">{analyticsBusy?'Calculating the selected dataset…':'The selected filters are awaiting confirmation. Use Refresh results to retry.'} Statistics and charts are hidden until the response matches.</p>}
+    <ProjectDashboardFilters active={dashboardFilters} busy={analyticsBusy} onDraftChange={updateDashboardDraft} onApply={applyProjectFilters}/>
     {String(selected?.id)==='1'&&<div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 p-3"><button type="button" className="intel-button" disabled={allBusy} onClick={()=>launchAssessAll(true)}>{allBusy?'Preparing…':'Assess imported ZocialEye posts with AI'}</button><span className="text-xs text-slate-600">434 imported records · reviewable AI classifications · token charges may apply · daily budget limits enforced</span></div>}
     {allError&&<p role="alert" className="text-sm text-red-700">{allError}</p>}
 {appliedKeyword&&<p className="text-xs font-medium text-teal-700">Showing results containing: “{appliedKeyword}”</p>}
@@ -1234,7 +1255,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   setMetricRepairError('Metrics were restored, but the dashboard response did not match the active filters. Previous statistics were preserved.');
   return;
  }
- setEvidence(ev.data.evidence||[]);setDashboard(d.data);setMetricRepairNotice('Metrics restored for '+response.repaired+' records. Filtered dashboard refreshed.')}catch(e){setMetricRepairError(e.response?.data?.error||e.message||'Metric repair failed')}finally{setMetricRepairBusy(false)}}}>{metricRepairBusy?'Restoring metrics…':'Admin: restore imported metrics'}</button>
+ setEvidence(ev.data.evidence||[]);publishDashboard(d.data,scope,projectId);setMetricRepairNotice('Metrics restored for '+response.repaired+' records. Filtered dashboard refreshed.')}catch(e){setMetricRepairError(e.response?.data?.error||e.message||'Metric repair failed')}finally{setMetricRepairBusy(false)}}}>{metricRepairBusy?'Restoring metrics…':'Admin: restore imported metrics'}</button>
  {metricRepairNotice&&<p role="status" className="text-xs text-teal-700">{metricRepairNotice}</p>}
  {metricRepairError&&<p role="alert" className="text-xs text-red-700">{metricRepairError}</p>}
  <div className="rounded-lg border border-slate-200 p-3 space-y-2" aria-label="Find project post by ID">

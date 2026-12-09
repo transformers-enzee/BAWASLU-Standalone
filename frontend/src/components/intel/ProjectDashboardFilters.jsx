@@ -13,10 +13,13 @@ const dateInWib=days=>{
  const from=new Date(today);from.setUTCDate(from.getUTCDate()-days+1);
  return [from.toISOString().slice(0,10),today.toISOString().slice(0,10)];
 };
-export default function ProjectDashboardFilters({active,onApply,busy=false}){
+export default function ProjectDashboardFilters({active,onApply,onDraftChange,busy=false}){
  const [draft,setDraft]=useState(active),[period,setPeriod]=useState('all'),[advanced,setAdvanced]=useState(false),[needsApply,setNeedsApply]=useState(false);
  useEffect(()=>{setDraft(active);setPeriod(active.date_from||active.date_to?'custom':'all');setNeedsApply(false)},[active]);
- const set=(name,value)=>{setDraft(old=>({...old,[name]:value}));setNeedsApply(true)};
+ const set=(name,value)=>{
+  const next={...draft,[name]:value};
+  setDraft(next);setNeedsApply(true);onDraftChange?.(next);
+ };
  useEffect(()=>{
   if(!needsApply||JSON.stringify(draft)===JSON.stringify(active))return;
   const timer=setTimeout(()=>{setNeedsApply(false);onApply(draft)},650);
@@ -24,8 +27,10 @@ export default function ProjectDashboardFilters({active,onApply,busy=false}){
  },[draft,needsApply]);
 
  const pickRange=value=>{setPeriod(value);if(value==='custom')return;
-  if(value==='all'){setDraft(old=>({...old,date_from:'',date_to:''}));setNeedsApply(true);return}
-  const [from,to]=dateInWib(Number(value));setDraft(old=>({...old,date_from:from,date_to:to}));setNeedsApply(true)};
+  const [from,to]=value==='all'?['','']:dateInWib(Number(value));
+  const next={...draft,date_from:from,date_to:to};
+  setDraft(next);setNeedsApply(true);onDraftChange?.(next);
+ };
  const chips=[
   ...(draft.date_from||draft.date_to?[draft.date_from+' – '+(draft.date_to||'latest')]:[]),
   ...(draft.platforms||[]).map(p=>channels.find(x=>x[0]===p)?.[1]||p),
@@ -38,7 +43,7 @@ export default function ProjectDashboardFilters({active,onApply,busy=false}){
   ...(draft.engagement_max!=null?['Engagement ≤ '+draft.engagement_max]:[])
  ];
  return <section className="v18-dashboard-filterbar" aria-label="Dashboard-wide saved evidence filters">
-  <div className="v18-dashboard-filter-head"><div><strong>Explore captured evidence</strong><p>Filters update the full monitoring overview automatically. Saved evidence only.</p></div><button type="button" className="v18-dashboard-clear" disabled={busy} onClick={()=>{const empty=emptyDashboardFilters();setDraft(empty);setNeedsApply(false);setPeriod('all');onApply(empty)}}>Reset all</button></div>
+  <div className="v18-dashboard-filter-head"><div><strong>Explore captured evidence</strong><p>Filters update the full monitoring overview automatically. Saved evidence only.</p></div><button type="button" className="v18-dashboard-clear" disabled={busy} onClick={()=>{const empty=emptyDashboardFilters();setDraft(empty);setNeedsApply(false);setPeriod('all');onDraftChange?.(empty);onApply(empty)}}>Reset all</button></div>
   <div className="v18-dashboard-filter-main">
    <label>Published<select value={period} onChange={e=>pickRange(e.target.value)}><option value="all">All dates</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="custom">Custom dates</option></select></label>
    <label className="v18-dashboard-keyword">Search captured text<input type="search" maxLength={120} placeholder="Keyword or phrase…" value={draft.keyword||''} onChange={e=>set('keyword',e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();onApply(draft)}}}/></label>

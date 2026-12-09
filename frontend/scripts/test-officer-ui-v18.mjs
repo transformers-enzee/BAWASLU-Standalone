@@ -165,3 +165,18 @@ const campaignSourceOrder=read('src/components/intel/CampaignPanel.jsx');
 const busyDeclaration=campaignSourceOrder.indexOf('const [analyticsBusy,setAnalyticsBusy]=useState(false)');
 const importEffectDependencies=campaignSourceOrder.indexOf('[externalRun?.run_id,externalRun?.status,selected?.id,dashboardFilters,analyticsBusy]');
 assert.ok(busyDeclaration>0&&importEffectDependencies>busyDeclaration,'Dashboard busy state must initialize before React effect dependency evaluation (prevents TDZ render crash)');
+const dashboardAtomic=read('src/components/intel/CampaignPanel.jsx');
+const filterToolbar=read('src/components/intel/ProjectDashboardFilters.jsx');
+const countDirectory=read('src/pages/Watchlist.jsx');
+assert.ok(dashboardAtomic.includes('setDashboardSnapshot({data,filters:'),
+ 'Project dashboard data and its applied scope update as one snapshot');
+assert.ok(dashboardAtomic.includes('data-scope-ready={dashboardScopeReady'),
+ 'Unconfirmed dashboard scopes must not display previous figures');
+assert.ok(dashboardAtomic.includes('desiredDashboardScopeRef.current'),
+ 'Superseded background refreshes cannot replace freshly selected filters');
+assert.ok(filterToolbar.includes('onDraftChange?.(next)'),
+ 'Platform selection must notify dashboard before network debounce');
+assert.ok(countDirectory.includes('directoryMounted.current'),
+ 'Watchlist count responses survive directory effect cleanup');
+assert.ok(!countDirectory.includes("if(!active)return;\n    const patch={}"),
+ 'Do not discard completed candidate totals after a harmless rerender');

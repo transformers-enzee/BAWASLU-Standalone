@@ -64,6 +64,11 @@ export default function Watchlist(){
  const visibleIds=visiblePeople.map(x=>String(x.id)).join(',');
  const totalsCache=useRef(new Map()),totalsInFlight=useRef(new Map());
  const [directoryTotals,setDirectoryTotals]=useState({});
+ const directoryMounted=useRef(false),directoryGeneration=useRef(0);
+ useEffect(()=>{
+  directoryMounted.current=true;
+  return ()=>{directoryMounted.current=false};
+ },[]);
  function rememberTotals(candidateId,own,about){
   const key=String(candidateId),a=Number(own),b=Number(about);
   if(![a,b].every(v=>Number.isSafeInteger(v)&&v>=0))return;
@@ -73,38 +78,36 @@ export default function Watchlist(){
  }
  const [countRefresh,setCountRefresh]=useState(0);
  useEffect(()=>{
-  if(id||creating||!visibleIds)return;
-  let active=true;
+  if(!visibleIds)return;
+  // The counts belong to candidates, not to one render of the directory.
+  // Navigation/search must not discard an already successful batch response.
   const ids=visibleIds.split(',').filter(Boolean);
+  const generation=directoryGeneration.current;
   const now=Date.now(),needed=[];
-  const cachedValues={};
+  const cached={};
   for(const key of ids){
    const entry=totalsCache.current.get(key);
-   if(entry?.expires>now)cachedValues[key]=entry.value;
+   if(entry?.expires>now)cached[key]=entry.value;
    else needed.push(key);
   }
   setDirectoryTotals(old=>{
-   const next={...old,...cachedValues};
+   const next={...old,...cached};
    for(const key of needed)next[key]={loading:true};
    return next;
   });
-  const batches=[];
-  // One bounded, permission-scoped database scan for the visible directory.
-  // Splitting into smaller batches rescanned the same large saved-post corpus.
-  for(let pos=0;pos<needed.length;pos+=8)batches.push(needed.slice(pos,pos+8));
-  for(const batch of batches){
-   const batchKey='batch:'+batch.join(',');
+  for(let pos=0;pos<needed.length;pos+=8){
+   const batch=needed.slice(pos,pos+8),batchKey='batch:'+batch.join(',');
    let pending=totalsInFlight.current.get(batchKey);
    if(!pending){
     let timer;
     pending=new Promise((resolve,reject)=>{
-     timer=setTimeout(()=>reject(new Error('Candidate count request timed out')),30000);
+     timer=setTimeout(()=>reject(new Error('Saved candidate counts took too long')),30000);
      registry('independentWatchlistCounts',{candidate_ids:batch}).then(resolve,reject);
     }).finally(()=>{clearTimeout(timer);totalsInFlight.current.delete(batchKey)});
     totalsInFlight.current.set(batchKey,pending);
    }
    pending.then(response=>{
-    if(!active)return;
+    if(generation!==directoryGeneration.current)return;
     const patch={};
     for(const key of batch){
      const raw=response?.counts?.[key],own=raw?.own_posts,about=raw?.related_posts;
@@ -114,13 +117,15 @@ export default function Watchlist(){
       patch[key]=value;
      }else patch[key]={unavailable:true};
     }
-    setDirectoryTotals(old=>({...old,...patch}));
-   }).catch(()=>{if(active)setDirectoryTotals(old=>({
-    ...old,...Object.fromEntries(batch.map(key=>[key,{unavailable:true}]))
-   }))});
+    if(directoryMounted.current)setDirectoryTotals(old=>({...old,...patch}));
+   }).catch(()=>{
+    if(generation!==directoryGeneration.current||!directoryMounted.current)return;
+    setDirectoryTotals(old=>({...old,...Object.fromEntries(batch.map(key=>[key,{unavailable:true}]))}));
+   });
   }
-  return ()=>{active=false};
- },[id,creating,visibleIds,countRefresh]);
+  // Intentionally no cleanup cancellation: changes to filters or candidate
+  // navigation should not suppress a valid response for the same candidate ID.
+ },[visibleIds,countRefresh]);
  async function create(e){
   e.preventDefault();if(!name.trim()){setWatchStep(0);setFailure('Candidate name is required.');return;}setBusy(true);setFailure('');
   try{const r=await registry('createIndependentWatchlist',{name:name.trim(),candidate_aliases:aliases});await refresh();setCreating(false);setWatchStep(0);setName('');setAliases([]);openPerson(r.item.id);}
@@ -172,7 +177,7 @@ export default function Watchlist(){
      {!creating&&<div className="v18-watch-directory"><div className="v18-watch-intro"><div><h2>Candidate watchlist</h2><p>Find monitored candidates and browse their saved public posts.</p></div>
       <div className="v18-watch-intro-facts"><span><strong>{people.length}</strong> profiles</span><span><strong>{accounts.filter(a=>people.some(p=>String(p.id)===String(a.watchlist_id))).length}</strong> public accounts</span></div>
      </div>
-     <div className="v18-entry-head"><div><h2>Monitored candidates</h2><p>{people.length} registered profiles</p></div><button type="button" className="v18-watch-refresh-counts" onClick={()=>{totalsCache.current.clear();totalsInFlight.current.clear();setDirectoryTotals({});setCountRefresh(n=>n+1)}} title="Recheck saved post counts">↻ Refresh counts</button></div>
+     <div className="v18-entry-head"><div><h2>Monitored candidates</h2><p>{people.length} registered profiles</p></div><button type="button" className="v18-watch-refresh-counts" onClick={()=>{directoryGeneration.current+=1;totalsCache.current.clear();totalsInFlight.current.clear();setDirectoryTotals({});setCountRefresh(n=>n+1)}} title="Recheck saved post counts">↻ Refresh counts</button></div>
      <div className="v18-entry-toolbar">
       <label className="v18-search-label"><span aria-hidden="true">⌕</span><input aria-label="Search individuals" placeholder="Find a candidate or alias" value={query} onChange={e=>setQuery(e.target.value)}/></label>
       <select aria-label="Filter watchlist by province" value={directoryProvince} onChange={e=>setDirectoryProvince(e.target.value)}>

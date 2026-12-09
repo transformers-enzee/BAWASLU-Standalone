@@ -145,7 +145,7 @@ jobs:
         working-directory: frontend
         env:
           BAWASLU_DEV1_LOCAL_LIFECYCLE_QA: 'YES'
-        run: npx playwright test e2e/dev1-independent-monitoring.spec.js e2e/social-listening-rules.spec.js e2e/assessment-pilot.spec.js --project=chromium --retries=0 --reporter=line,html
+        run: npx playwright test e2e/dev1-independent-monitoring.spec.js e2e/dev1-dashboard-watchlist-live-response.spec.js e2e/social-listening-rules.spec.js e2e/assessment-pilot.spec.js --project=chromium --retries=0 --reporter=line,html
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

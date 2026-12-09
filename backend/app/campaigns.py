@@ -1693,7 +1693,7 @@ def campaign_action(db:Session,p,action,data,id=None):
         to_day=_iso_date((data or {}).get('date_to'),'Date to')
         if from_day and to_day and from_day>to_day: raise ValueError('Date from cannot be after date to')
         keyword=str((data or {}).get('keyword') or '').strip()[:120].casefold()
-        selected_filters=parse_filters(data)
+        selected_filters=parse_dashboard_filters(data)
         # Keep authorization-sensitive responses isolated to the requesting principal and filters.
         principal=str(p.get('id') or p.get('user_id') or '')
         if not principal:
@@ -1702,7 +1702,7 @@ def campaign_action(db:Session,p,action,data,id=None):
         from .models import EvidenceAssessment
         from .officer_sentiment import OfficerSentimentCorrection
         from .sentiment_processing import latest_saved_sentiments
-        from .dashboard_filters_v18 import parse_filters,matches_source,has_filters
+        from .dashboard_filters_v18 import parse_filters as parse_dashboard_filters,matches_source,has_filters
         from .topic_themes import latest_saved_categories,UNCATEGORIZED,PENDING
         from sqlalchemy import func
         evidence_revision=db.query(func.count(CampaignEvidence.id),

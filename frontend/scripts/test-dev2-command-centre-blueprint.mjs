@@ -52,7 +52,7 @@ assert.ok(!framework.includes('<Section id="discoveries"')&&!framework.includes(
 assert.ok(framework.includes('View All Intelligence')&&framework.includes('cc-intelligence-filters'));
 assert.ok(framework.includes("setIntelligenceFilter('all')")&&framework.includes('aria-pressed={intelligenceFilter===id}'));
 assert.ok(framework.includes('This is not a zero-result search.'));
-assert.ok(framework.includes("go('priority-'+n)")&&framework.includes("id={'cc-priority-'+n}"));
+assert.ok(framework.includes("id={'cc-priority-'+n}"));
 assert.ok(framework.includes('Suggested unit')&&framework.includes('Suggested timeframe'));
 const illustrative=[{id:1,type:'verify'},{id:2,type:'discovery'},{id:3,type:'prepare'},{id:4,type:'monitor'},{id:5,type:'act'}];
 assert.deepEqual(filterIntelligence(illustrative,'all'),illustrative);
@@ -154,3 +154,15 @@ assert.ok(framework.includes('Current selection · not a change count')&&framewo
 assert.ok(!framework.includes('This panel is not yet connected to live intelligence.'));
 assert.ok(framework.includes('if(!dialog.current?.open)trigger.current=document.activeElement'));
 console.log('PASS full-height accessible drawer layout, independent scroll, persistent footer and clear change-tracking status');
+
+const {briefingPresentation}=await import('../src/lib/commandCentreExecutive.mjs');
+const executive=read('../src/components/intel/ExecutiveSituationBriefing.jsx');
+assert.ok(framework.includes('<ExecutiveSituationBriefing current={current}'));
+assert.ok(!framework.includes('Evidence groups to inspect'));
+assert.ok(!executive.includes('Supporting intelligence'));
+const ex={eligible_cases:5,direct_records:5,reviewed_cases:0,executive_briefing:{method:'SOURCE_PHRASE_AND_OFFICER_BASIS_V1',matched_records:3,unmatched_records:2,no_text_records:0,undated_records:0,themes:[{key:'voter_data',records:3}]}};
+assert.ok(briefingPresentation(ex,true,'en').headline.includes('Voter registration'));
+assert.ok(briefingPresentation(ex,true,'id').headline.includes('Pendaftaran'));
+assert.equal(briefingPresentation({...ex,executive_briefing:null},true,'en'),null);
+assert.equal(briefingPresentation({...ex,executive_briefing:{...ex.executive_briefing,themes:[]}},true,'en').focus,null);
+console.log('PASS executive situation synthesis, no supporting shortcuts, bilingual and unavailable states');

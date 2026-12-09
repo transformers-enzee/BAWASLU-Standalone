@@ -1,0 +1,22 @@
+import {Target,Radar,Search,Compass} from 'lucide-react';
+import {briefingPresentation} from '@/lib/commandCentreExecutive.mjs';
+export default function ExecutiveSituationBriefing({current,status,operations,language,historical}){
+ const T=(en,id)=>language==='id'?id:en,p=briefingPresentation(current,operations,language);
+ const fmt=n=>Number(n).toLocaleString(language==='id'?'id-ID':'en-US');
+ return <article data-testid="cc-executive-briefing" className="rounded-xl border border-slate-200 bg-white p-5 md:p-6 shadow-sm space-y-5">
+ <div className="flex flex-wrap justify-between gap-2 text-xs font-medium"><span className="tracking-wide text-[#236e64]">{operations?T('EXECUTIVE SUPERVISION BRIEFING','BRIEFING PENGAWASAN PIMPINAN'):T('INSTITUTIONAL BRIEFING','BRIEFING INSTITUSI')}</span><span className="text-slate-500">{T('Initial evidence synthesis','Sintesis bukti awal')}{historical?' · '+T('Historical','Historis'):''}</span></div>
+ {!p?<p role="status" className="text-sm text-slate-600">{current?T('Executive synthesis unavailable for this response.','Sintesis eksekutif belum tersedia untuk respons ini.'):status}</p>:<>
+ <div className="space-y-2"><h3 className="text-2xl font-semibold tracking-tight leading-snug text-slate-900">{p.headline}</h3><p className="text-sm leading-relaxed text-slate-600">{p.summary}</p></div>
+ {current.eligible_cases>0&&<>
+ <div className="grid md:grid-cols-2 gap-5 border-t border-slate-100 pt-4">
+  <div className="flex gap-3 items-start"><span className="rounded-lg bg-[#edf5f1] p-2.5 text-[#236e64] shrink-0"><Target size={20}/></span><div className="space-y-1 min-w-0"><h4 className="text-sm font-semibold">{operations?T('Supervision focus','Fokus pengawasan'):T('Institutional focus','Fokus institusi')}</h4><p className="text-sm font-medium text-slate-800">{p.focus||T('Specific focus not established','Fokus spesifik belum ditetapkan')}</p><p className="text-sm text-slate-600">{p.focusText||T('Inspect original evidence first.','Tinjau bukti asli terlebih dahulu.')}</p></div></div>
+  <div className="flex gap-3 items-start"><span className="rounded-lg bg-[#f6f3ed] p-2.5 text-[#927345] shrink-0"><Radar size={20}/></span><div className="space-y-1 min-w-0"><h4 className="text-sm font-semibold">{operations?T('Early warning & prevention','Peringatan dini dan pencegahan'):T('Potential improvement','Potensi perbaikan')}</h4><p className="text-sm text-slate-600">{p.prevention||T('No specific prevention or improvement opportunity established.','Belum ada peluang pencegahan atau perbaikan spesifik yang ditetapkan.')}</p><p className="text-xs text-slate-500">{T('Conditional guidance · not a risk forecast','Arahan bersyarat · bukan prediksi risiko')}</p></div></div>
+ </div>
+ <div className="rounded-lg bg-[#f6f8f8] p-4 space-y-2"><h4 className="flex items-center gap-2 text-sm font-semibold text-slate-800"><Search size={16}/>{operations?T('What BAWASLU still needs to know','Yang masih perlu diketahui BAWASLU'):T('What remains unclear','Yang masih belum jelas')}</h4><ul className="list-disc pl-5 space-y-1 text-sm text-slate-600">{p.gaps.map(g=><li key={g}>{g}</li>)}</ul></div>
+ <div className="flex gap-3 items-start rounded-lg bg-[#edf5f1] p-4"><Compass size={20} className="text-[#236e64] shrink-0 mt-0.5"/><div className="space-y-1"><h4 className="text-sm font-semibold text-[#236e64]">{T('Leadership direction','Arahan pimpinan')}</h4><p className="text-sm text-slate-700">{p.direction}</p></div></div>
+ </>}
+ <div className="border-t border-slate-100 pt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-500"><span>{fmt(current.eligible_cases)} {T('eligible records','catatan memenuhi syarat')}</span><span>{fmt(current.direct_records)} {T('AI monitoring','pemantauan AI')}</span><span>{fmt(current.reviewed_cases)} {T('officer reviewed','review officer')}</span><span>{fmt(p.matched)} {T('theme-matched','cocok dengan tema')}</span></div>
+ <p className="text-xs leading-relaxed text-slate-500">{T('Initial synthesis uses original-source phrase matches and effective officer classifications. Themes may overlap. Publication dates are not event dates. No official schedule, corroboration, risk ranking or prediction is inferred.', 'Sintesis awal menggunakan kecocokan frasa sumber asli dan klasifikasi efektif officer. Tema dapat tumpang tindih. Tanggal publikasi bukan tanggal kejadian. Tidak menyimpulkan jadwal resmi, penguatan bukti, peringkat risiko atau prediksi.')}</p>
+ </>}
+ </article>
+}

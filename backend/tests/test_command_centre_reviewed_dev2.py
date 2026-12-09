@@ -146,3 +146,23 @@ class ReviewedCommandCentreTests(unittest.TestCase):
     def test_region_aliases_are_equivalent(self):
         record=dict(province="DI Yogyakarta",mentions=[],topics=[])
         self.assertTrue(matches_record(record,"Daerah Istimewa Yogyakarta",region_basis="jurisdiction"))
+
+    def test_executive_briefing_grounded_and_counted_per_record(self):
+        from app.command_centre_executive import empty_briefing, add_briefing_record, finish_briefing
+        b=empty_briefing()
+        r={"reviewed":False,"date":"2026-12-01"}
+        add_briefing_record(b,"operations","daftar pemilih dan politik uang; daftar pemilih",r,"1:2")
+        add_briefing_record(b,"operations","no specific subject",r,"1:3")
+        add_briefing_record(b,"operations","",{"reviewed":False},"1:4")
+        result=finish_briefing(b)
+        self.assertEqual((result["matched_records"],result["unmatched_records"],result["no_text_records"],result["undated_records"]),(1,2,1,1))
+        self.assertEqual({x["key"]:x["records"] for x in result["themes"]},{"voter_data":1,"money_politics":1})
+        self.assertTrue(all(x["evidence_refs"]==["1:2"] for x in result["themes"]))
+
+    def test_executive_briefing_preserves_officer_classification_and_perspective(self):
+        from app.command_centre_executive import record_themes
+        r={"reviewed":True,"violation_assessment":"POTENTIAL_VIOLATION","correction_basis":"MONEY_POLITICS"}
+        self.assertEqual(record_themes("operations","daftar pemilih",r),["money_politics"])
+        self.assertEqual(record_themes("reputation","status laporan",r),["complaint_followup"])
+        self.assertEqual(record_themes("operations","adptx",{}),[])
+        self.assertEqual(record_themes("operations","",dict(r,correction_basis="OTHER_SPECIFIED")),["other_officer_basis"])

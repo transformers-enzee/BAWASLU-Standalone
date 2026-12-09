@@ -17,6 +17,7 @@ from .officer_sentiment import OfficerSentimentCorrection
 from .socialcrawl import _result_in_scope
 from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, INFORMATION_SOURCE_FIELDS, review_projection, audit_payload
 from .geography import province_code_for
+from .command_centre_executive import empty_briefing, add_briefing_record, finish_briefing
 from .intelligence_assessment_v11 import project_assessment, PRELIMINARY_MODELS
 from .inbox_gate1_attention_v1882 import attention_reasons
 from .inbox_radar import _normalized_platform
@@ -337,6 +338,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             next_cursor = f"{pairs[-1].campaign_id}:{pairs[-1].result_id}"
     summaries = {view: empty_perspective() for view in ("operations", "reputation")}
     groups = {view: {} for view in summaries}
+    briefings = {view: empty_briefing() for view in summaries}
     options = {view: {"regions": set(), "topics": set(), "jurisdictions": set(), "mentions": set()} for view in summaries}
     counts = Counter()
     dispositions = Counter()
@@ -474,6 +476,9 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 if not matches_record(record, region, topic, region_basis=region_basis):
                     continue
                 add_record(summaries[view], record)
+                if not audit:
+                    add_briefing_record(briefings[view], view, source.text_content, record,
+                                        f"{pair.campaign_id}:{source.id}")
                 record["groups"] = evidence_groups(record, view)
                 for group in record["groups"]:
                     add_group(groups[view], group, record)
@@ -490,6 +495,8 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                             "violation_assessment": record["violation_assessment"],
                             "correction_basis": record["correction_basis"]})
     for view in summaries:
+        if not audit:
+            summaries[view]["executive_briefing"] = finish_briefing(briefings[view])
         summaries[view]["groups"] = sorted(groups[view].values(),
             key=lambda g: (g["type"] != "verify", -g["total"], g["label"].casefold(), g["id"]))
     result = {"complete": True, "counting_unit": "CAMPAIGN_SOURCE_PAIR",

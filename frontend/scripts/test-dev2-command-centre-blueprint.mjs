@@ -85,3 +85,18 @@ assert.equal(canBrowseProvince({geographic_scope:'Province',province:'Jawa Barat
 assert.equal(canBrowseProvince({geographic_scope:'Regency/City',province:'Daerah Istimewa Yogyakarta'},'DI Yogyakarta'),true);
 assert.equal(canBrowseProvince({},'Bali'),false);
 console.log('PASS reordered follow-up, neutral 38-province map, scope-aware selection and no invented risk');
+
+const {filterOptions,selectedOptionLabel}=await import('../src/components/intel/officerDecisionReferences.mjs');
+const regionalOptions=access=>PROVINCES.filter(p=>canBrowseProvince(access,p.name)).map(p=>({value:p.code,label:p.name,search:[p.code,p.en].join(' ')}));
+const nationalOptions=regionalOptions({geographic_scope:'Nationwide'});
+assert.equal(nationalOptions.length,38);
+assert.equal(filterOptions(nationalOptions,'Jawa Barat')[0].value,'32');
+assert.equal(filterOptions(nationalOptions,'West Java')[0].value,'32');
+assert.equal(filterOptions(nationalOptions,'32')[0].label,'Jawa Barat');
+assert.equal(selectedOptionLabel(nationalOptions,'32','Select province'),'Jawa Barat');
+assert.deepEqual(regionalOptions({geographic_scope:'Province',province:'Bali'}).map(p=>p.label),['Bali']);
+assert.equal(regionalOptions({}).length,0);
+assert.ok(regional.includes('<OfficerReferenceDropdown testId="cc-regional-province"')&&regional.includes('options={choices} onChange={choose} searchable disabled={!allowed.length}'));
+assert.ok(regional.includes("value={current?.code||''}")&&regional.includes("onClick={()=>choose(p.code)}"));
+assert.ok(!regional.includes('cc-regional-search')&&!regional.includes('<select'));
+console.log('PASS unified searchable province dropdown, name-only display, scope and shared map selection');

@@ -1,7 +1,8 @@
 import {useEffect,useMemo,useState} from 'react';
-import {ChevronRight,MapPin,Search} from 'lucide-react';
+import {ChevronRight,MapPin} from 'lucide-react';
 import {canBrowseProvince} from '@/lib/commandCentreFramework.mjs';
-import {PROVINCES,normalizeName} from './officerDecisionReferences.mjs';
+import {PROVINCES} from './officerDecisionReferences.mjs';
+import OfficerReferenceDropdown from './OfficerReferenceDropdown';
 
 const project=([lon,lat])=>[26+((lon-94)/48.5)*950,17+((7.4-lat)/19.5)*390];
 const ringPath=ring=>Array.isArray(ring)&&ring.length>=3?'M'+ring.map(p=>project(p).map(v=>v.toFixed(1)).join(',')).join('L')+'Z':'';
@@ -10,10 +11,10 @@ const card='rounded-xl border border-[#e3dcdd] bg-white p-4 md:p-5 min-w-0';
 const button='rounded-md border border-[#ddd4d5] bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50';
 export default function RegionalFocusFramework({access,language='en',onOpenRegion,onViewPriorities}){
  const T=(en,id)=>language==='id'?id:en;
- const [features,setFeatures]=useState([]),[state,setState]=useState('loading'),[selected,setSelected]=useState(''),[query,setQuery]=useState('');
+ const [features,setFeatures]=useState([]),[state,setState]=useState('loading'),[selected,setSelected]=useState('');
  const allowed=useMemo(()=>PROVINCES.filter(p=>canBrowseProvince(access,p.name)),[access?.geographic_scope,access?.province]);
  const current=allowed.find(p=>p.code===selected);
- const choices=allowed.filter(p=>normalizeName(p.name+' '+p.en+' '+p.code).includes(normalizeName(query)));
+ const choices=allowed.map(p=>({value:p.code,label:p.name,search:[p.code,p.en].join(' ')}));
  const paths=useMemo(()=>features.map(f=>({code:String(f.properties.KODE_PROV),name:PROVINCES.find(p=>p.code===String(f.properties.KODE_PROV))?.name||f.properties.PROVINSI,d:featurePath(f)})),[features]);
  useEffect(()=>{
   const controller=new AbortController();
@@ -24,8 +25,8 @@ export default function RegionalFocusFramework({access,language='en',onOpenRegio
   }).catch(e=>{if(!controller.signal.aborted&&e.name!=='AbortError')setState('error')});
   return ()=>controller.abort();
  },[]);
- useEffect(()=>{setSelected(old=>allowed.some(p=>p.code===old)?old:allowed.length===1?allowed[0].code:'');setQuery('')},[allowed]);
- const choose=code=>{if(allowed.some(p=>p.code===code)){setSelected(code);setQuery('')}};
+ useEffect(()=>{setSelected(old=>allowed.some(p=>p.code===old)?old:allowed.length===1?allowed[0].code:'')},[allowed]);
+ const choose=code=>{if(code===''||allowed.some(p=>p.code===code))setSelected(code)};
  return <article className={card+' space-y-4'} data-testid="cc-regional-map-framework">
   <div><h3 className="font-semibold text-lg">{T('Regional situation and recommended supervision','Situasi wilayah dan arahan pengawasan')}</h3><p className="text-sm text-slate-600 mt-1">{T('Explore a province to see its supervision focus and related work when intelligence is connected.','Pilih provinsi untuk melihat fokus pengawasan dan pekerjaan terkait setelah intelijen terhubung.')}</p></div>
   <div className="grid xl:grid-cols-[minmax(0,1.9fr)_minmax(240px,1fr)] gap-4 items-start">
@@ -43,11 +44,8 @@ export default function RegionalFocusFramework({access,language='en',onOpenRegio
     <h4 className="font-semibold flex gap-2 items-center"><MapPin size={17} className="text-[#236e64]"/>{T('Top regional priorities','Prioritas wilayah')}</h4>
     <p className="text-sm text-slate-600">{T('Regional priorities will be ranked after verified intelligence is connected.','Prioritas wilayah akan diurutkan setelah intelijen terverifikasi terhubung.')}</p>
     <div className="border-t border-slate-200 pt-3 space-y-2">
-     <label className="text-xs font-semibold" htmlFor="cc-regional-search">{T('Find a province','Cari provinsi')}</label>
-     <div className="flex items-center gap-2"><Search size={16} className="text-slate-400"/><input id="cc-regional-search" className="intel-input" value={query} onChange={e=>setQuery(e.target.value)} disabled={!allowed.length} placeholder={T('Search province…','Cari provinsi…')}/></div>
-     <select aria-label={T('Select province','Pilih provinsi')} className="intel-input" value={current?.code||''} onChange={e=>{if(!e.target.value)setSelected('');else choose(e.target.value)}} disabled={!allowed.length}>
-      <option value="">{T('Select province…','Pilih provinsi…')}</option>{(current&&!choices.some(p=>p.code===current.code)?[current,...choices]:choices).map(p=><option key={p.code} value={p.code}>{p.name}</option>)}
-     </select>
+     <div className="text-xs font-semibold">{T('Select province','Pilih provinsi')}</div>
+     <OfficerReferenceDropdown testId="cc-regional-province" label={T('Select province','Pilih provinsi')} value={current?.code||''} options={choices} onChange={choose} searchable disabled={!allowed.length} language={language} placeholder={T('Select province…','Pilih provinsi…')}/>
      {!allowed.length&&<p className="text-xs text-slate-500">{T('Assigned geographic scope is not available for selection.','Cakupan geografis penugasan belum tersedia untuk pemilihan.')}</p>}
     </div>
     <div className="border-t border-slate-200 pt-3 space-y-3" aria-live="polite">

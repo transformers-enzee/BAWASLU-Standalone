@@ -774,6 +774,17 @@ def present_document_answer(result,question,call,credentials,explicit_public=Fal
     if not findings:return result
     has_document=any(has_document_evidence(f) for f in findings)
     lang=response_language(question)
+    comparison=result.get("source_comparison")
+    if lang and comparison:
+        conflicts=[f for f in comparison.get("comparisons",[]) if f.get("relation")=="CONFLICT"]
+        if conflicts and any(wrong_language(f["text"],lang) for f in conflicts):
+            translated=normalize_finding_language(question,conflicts,result["sources"],call,credentials)
+            notice={"English":"The cited sources conflict; confirm the applicable requirement before acting.",
+                    "Indonesian":"Sumber yang dikutip bertentangan; pastikan ketentuan yang berlaku sebelum bertindak.",
+                    "Malay":"Sumber yang dirujuk bercanggah; sahkan ketetapan yang terpakai sebelum bertindak."}[lang]
+            translated=[dict(f,text=notice) if wrong_language(f["text"],lang) else f for f in translated]
+            result=dict(result,source_comparison=dict(comparison,comparisons=[
+                f for f in comparison.get("comparisons",[]) if f.get("relation")!="CONFLICT"]+translated))
     has_public=any(e["id"].startswith("W") for f in findings for e in f["evidence"])
     def fallback():
         rows=_presentation_fallback(result,question,explicit_public)

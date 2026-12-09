@@ -1317,6 +1317,10 @@ if FRONTEND_DIST.exists():
         if full_path.startswith('api/'):
             raise HTTPException(404,'Not Found')
         candidate=FRONTEND_DIST/full_path
+        # HTML must always revalidate across Docker releases. Hashed Vite JS/CSS
+        # assets may remain cached, but stale index.html must never select them.
+        html_headers={'Cache-Control':'no-store, max-age=0, must-revalidate',
+                      'Pragma':'no-cache','Expires':'0'}
         if full_path and candidate.is_file():
-            return FileResponse(candidate)
-        return FileResponse(FRONTEND_DIST/'index.html')
+            return FileResponse(candidate,headers=html_headers if candidate.suffix.lower()=='.html' else None)
+        return FileResponse(FRONTEND_DIST/'index.html',headers=html_headers)

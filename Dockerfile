@@ -1,4 +1,9 @@
 FROM node:22-slim AS frontend-build
+# Embed the exact build version in the browser bundle so server-only build
+# badges cannot conceal an older cached frontend after a Render deployment.
+ARG BAWASLU_BUILD_VERSION=189.2
+ARG BAWASLU_BUILD_COMMIT=unknown
+ENV VITE_BUILD_VERSION=${BAWASLU_BUILD_VERSION} VITE_BUILD_COMMIT=${BAWASLU_BUILD_COMMIT}
 WORKDIR /src/frontend
 COPY frontend/package*.json ./
 RUN npm install --no-audit --no-fund

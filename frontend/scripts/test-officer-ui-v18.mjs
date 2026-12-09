@@ -147,3 +147,11 @@ assert.ok(watchlistLatest.includes('pos+=8'),'Visible candidate counts use one b
 assert.ok(watchlistLatest.includes("linked.length===0?'0'"),'No registered public account means zero account posts');
 assert.ok(watchlistLatest.includes('countsSettled'),'Overview avoids concurrent count and full-feed database scans');
 assert.ok(watchlistLatest.includes('setCountsSettled(true)'), 'Candidate profile adopts newly delivered directory totals');
+const shellBuild=read('src/components/intel/Shell.jsx');
+const runtimeApi=read('../backend/app/main.py');
+const dockerBuild=read('../Dockerfile');
+assert.ok(shellBuild.includes('mismatchedBuild'),'Browser and API versions are checked independently');
+assert.ok(shellBuild.includes('Reload latest interface'),'Stale frontend shows actionable reload control');
+assert.ok(shellBuild.includes('data-ui-build-version'),'Frontend version can be distinguished from API version');
+assert.ok(dockerBuild.includes('VITE_BUILD_VERSION='),'Image build embeds the UI version');
+assert.ok(runtimeApi.includes("'Cache-Control':'no-store, max-age=0, must-revalidate'"),'SPA HTML cannot preserve stale hashed browser assets');

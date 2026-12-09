@@ -185,3 +185,9 @@ console.log('PASS original source excerpts available on demand');
 
 assert.ok(framework.includes('cc-data-coverage')&&framework.includes('cc-input-diagnostics')&&framework.includes('AI input readiness'));
 console.log('PASS authorized read-only data coverage and input readiness display');
+
+const followUpSection=framework.slice(framework.indexOf('<Section id="progress"'),framework.indexOf('<Section id="priorities"'));
+assert.ok(followUpSection.includes('cc-follow-up-status-cards')&&followUpSection.includes('cc-follow-up-empty-track')&&followUpSection.includes('cc-latest-outcome'));
+assert.ok(followUpSection.includes("open('desk','Action Desk')")&&followUpSection.includes('progressSlots.map')&&followUpSection.includes('aria-label={missing}'));
+assert.ok(!followUpSection.includes('role="progressbar"')&&!followUpSection.includes('Math.random')&&!followUpSection.includes('width:'));
+console.log('PASS compact follow-up visual cards, unavailable progress track, and existing Action Desk navigation');

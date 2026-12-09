@@ -12,7 +12,9 @@ assert.ok(planner.includes('POSITIVE_COMPOUND_SEARCH_WITH_LOCAL_BOOLEAN_GATE'));
 assert.ok(dialog.includes('onClick={confirmActivation}>Activate</button>'));
 assert.ok(dialog.includes('readQaOptions()'));
 assert.ok(project.includes('Provider preview did not confirm the requested budget'));
-assert.ok(dialog.includes('disabled={loading||previewLoading||!preview||qaBlocked||qaDirty||!capValid'));
+assert.ok(dialog.includes('disabled={loading||previewLoading||!preview||preview?.paid_collection_blocked||qaBlocked||qaDirty||!capValid'));
+assert.ok(dialog.includes('operatorBudgetPlan&&!budgetAck'));
+
 assert.ok(dialog.includes('const qaBlocked=qaConfigured&&!showDeveloperTools&&!administratorPlan&&!operatorBudgetPlan;'));
 assert.ok(dialog.includes('operator_budget_override_reviewed===true'));
 assert.ok(dialog.includes('budgetAck'));
@@ -45,7 +47,9 @@ assert.ok(service.includes("if not recovery:execute_run(run.id)"));
 
 assert.ok(service.includes('campaignDiscoverReuse'));
 assert.ok(dialog.includes('Reuse saved collection'));
-assert.ok(project.includes('paid_collection_blocked?null:launchDiscover'));
+assert.ok(project.includes('onConfirm={launchDiscover}'));
+assert.ok(project.includes('if(!discoverCampaign||!discoverPreview||discoverBusy||discoverPreviewBusy||discoverError)return;'));
+
 
 assert.ok(service.includes('acknowledge_prior_collection'));
 assert.ok(project.includes('Resume project'));

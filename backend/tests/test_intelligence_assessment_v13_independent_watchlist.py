@@ -45,3 +45,13 @@ class IndependentTests(unittest.TestCase):
         ]
         counts=count_grouped_sources(rows,{('instagram','example')},['Example Person'],{5:[]},lambda r:r.id!=6)
         self.assertEqual(counts,{'OWN_POST':1,'THIRD_PARTY_MENTION':2})
+    def test_directory_count_contract_references_scope_and_source_group_identity(self):
+        from pathlib import Path
+        import app.watchlist_independent as module
+        source=Path(module.__file__).read_text(encoding='utf-8')
+        block=source.split('def directory_counts(',1)[1].split('def profile_feed(',1)[0]
+        self.assertIn("authorized_candidate(db,p,key)",block)
+        self.assertIn("scoped_source(db,p,spec['candidate'],row)",block)
+        self.assertIn("role=relation(row,spec['accounts'],spec['names'])",block)
+        self.assertIn("source_key(row),role",block)
+        self.assertIn("'paid_provider_called':False",block)

@@ -160,6 +160,9 @@ def registry_action(db:Session,p,action,data,id=None):
         cats=db.query(IssueCategory).order_by(IssueCategory.sort_order,IssueCategory.name).all()
         return {'items':[watchlist(x) for x in items],'accounts':[source_account(x) for x in accounts],'relationships':[relationship(x) for x in rels],'sources':[{'id':str(x.id),'name':x.name,'source_type':x.source_type,'description':x.description,'status':x.status,'province':x.province,'regency_city':x.regency_city} for x in sources],'categories':[{'id':str(x.id),'name':x.name,'active':x.active,'sort_order':x.sort_order,'phrases':_category_phrases(db,x.id)} for x in cats]}
 
+    if action=='independentWatchlistCounts':
+        from .watchlist_independent import directory_counts
+        return directory_counts(db,p,data or {})
     if action in ('createIndependentWatchlist','independentWatchlistFeed','previewWatchlistRelatedSearch','runWatchlistRelatedSearch'):
         from .watchlist_independent import create_independent,profile_feed,related_search
         payload=data if isinstance(data,dict) else {}

@@ -123,7 +123,7 @@ assert.ok(dashboardFilterBackend.includes('matches_source'),'Shared filtering is
 const projectOverview=read('src/components/intel/CampaignPanel.jsx');
 assert.ok(projectOverview.includes('dashboardIsConsistent'),'Project summary and platform totals must reconcile');
 assert.ok(projectOverview.includes('dashboardRequestId.current'),'Stale dashboard requests cannot overwrite recent filters');
-assert.ok(projectOverview.includes('Applying your filters across every dashboard statistic'),'Dashboard filter scope remains clear during refresh');
+assert.ok(projectOverview.includes('Updating the entire dashboard; the figures below reflect the previous selection'),'Dashboard filter scope remains clear during refresh');
 
 const watchlistPage=read('src/pages/Watchlist.jsx');
 assert.ok(watchlistPage.includes('countRefresh'),'Watchlist count retry is available');
@@ -139,3 +139,6 @@ assert.ok(project.includes('const trendChartData=dashboard?.daily_platform_trend
 assert.ok(!project.includes('setTrendDays'),'Chart cannot silently override the global date filter');
 assert.ok(!overview.includes('v18-watch-kpi-strip'),'Remove low-value page-only Watchlist KPI strip');
 assert.ok(watchlistPage.includes('onTotals={rememberTotals}'),'Candidate feed totals update the directory');
+assert.ok(watchlistPage.includes("registry('independentWatchlistCounts'"),'Directory fetches grouped candidate counts');
+assert.ok(watchlistPage.includes('candidate_ids:batch'),'Directory counts use one authorized request per batch');
+assert.ok(watchlistPage.includes('useRegistry({candidateOnly:true})'),'Watchlist directory avoids unrelated admin registry payloads');

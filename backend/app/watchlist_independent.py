@@ -104,6 +104,69 @@ def count_grouped_sources(rows,accounts,names,leads,source_allowed):
             counts[role]+=1
     return counts
 
+
+def directory_counts(db,p,data):
+    """One authorized, read-only scan for a bounded set of candidate count totals.
+    Preserves the independent feed's alias, account, source-scope and dedup rules.
+    """
+    from sqlalchemy import func,or_,and_
+    from .models import SourceAccount,SocialListeningResult
+    from .watchlist_coverage_v13 import scope_key
+    from .access import allowed
+    from .watchlist_auto import identity
+    ids=data.get('candidate_ids') if isinstance(data,dict) else None
+    if not isinstance(ids,list) or not 1<=len(ids)<=8 or any(
+        not (isinstance(k,(str,int)) and str(k).isdigit()) for k in ids):
+        raise ValueError('Request 1-8 candidate IDs')
+    keys=list(dict.fromkeys(str(int(k)) for k in ids))
+    if len(keys)!=len(ids):raise ValueError('Duplicate candidate identifiers')
+    specs=[];conditions=[]
+    for key in keys:
+        w=authorized_candidate(db,p,key)
+        names=names_for(w)
+        accounts={}
+        for a in db.query(SourceAccount).filter_by(watchlist_id=w.id).all():
+            if allowed(p,a) and scope_key(a)==scope_key(w):
+                k=identity(a)
+                if all(k):accounts[k]=a
+        leads=saved_candidate_leads(db,p,w,names)
+        spec={'id':key,'candidate':w,'names':names,'accounts':accounts,'leads':leads,
+              'seen':set(),'counts':{'OWN_POST':0,'THIRD_PARTY_MENTION':0},
+              'run_scopes':{}}
+        specs.append(spec)
+        for name in names:
+            alias=max(normalize_name(name).split(),key=len)
+            escaped=alias.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')
+            conditions.append(SocialListeningResult.text_content.ilike('%'+escaped+'%',escape='\\'))
+        for (platform_key,account_handle) in accounts:
+            names_platform=['x','twitter','twitter-ai-search'] if platform_key=='x' else [platform_key]
+            conditions.append(and_(func.lower(SocialListeningResult.platform).in_(names_platform),
+                func.lower(func.trim(SocialListeningResult.observed_handle)).in_([account_handle,'@'+account_handle])))
+        if leads:conditions.append(SocialListeningResult.id.in_(list(leads)))
+    if conditions:
+        field_names=('id','run_id','platform','content_type','observed_handle',
+                     'text_content','canonical_url','provider_result_id','provider')
+        columns=tuple(getattr(SocialListeningResult,n) for n in field_names)
+        rows=db.query(*columns).filter(or_(*conditions)).yield_per(400)
+        for record in rows:
+            row=SimpleNamespace(**dict(zip(field_names,record)))
+            for spec in specs:
+                role=relation(row,spec['accounts'],spec['names'])
+                if not role and row.id in spec['leads']:role='THIRD_PARTY_MENTION'
+                if not role:continue
+                scope=spec['run_scopes']
+                if row.run_id not in scope:
+                    scope[row.run_id]=scoped_source(db,p,spec['candidate'],row)
+                if not scope[row.run_id]:continue
+                key=(source_key(row),role)
+                if key in spec['seen']:continue
+                spec['seen'].add(key)
+                spec['counts'][role]+=1
+    return {'contract':CONTRACT,'counts':{
+        spec['id']:{'own_posts':spec['counts']['OWN_POST'],
+                    'related_posts':spec['counts']['THIRD_PARTY_MENTION']} for spec in specs},
+        'counts_only':True,'paid_provider_called':False}
+
 def profile_feed(db,p,id,data):
     from sqlalchemy import func,or_,and_
     from .models import SourceAccount,SocialListeningResult,WatchlistAccountEvidence

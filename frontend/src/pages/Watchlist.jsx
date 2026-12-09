@@ -53,7 +53,7 @@ export default function Watchlist(){
  const context=useOutletContext()||{},canManage=context.access?.status==='Active'&&context.access?.permissions?.manage_watchlist===true,canAssess=context.access?.permissions?.review_ai_suggestions===true;
  const {assets:bannerAssets,onSaved:onBannerSaved,onRemoved:onBannerRemoved}=useBannerAssets();
  const tools=useDev1Tools();
- const {items,accounts,loading,error,refresh}=useRegistry();
+ const {items,accounts,loading,error,refresh}=useRegistry({candidateOnly:true});
  const [query,setQuery]=useState(''),[creating,setCreating]=useState(false),[name,setName]=useState(''),[aliases,setAliases]=useState([]);
  const [watchStep,setWatchStep]=useState(0);
  const [directoryView,setDirectoryView]=useState('grid'),[directoryProvince,setDirectoryProvince]=useState('ALL');
@@ -76,40 +76,47 @@ export default function Watchlist(){
   if(id||creating||!visibleIds)return;
   let active=true;
   const ids=visibleIds.split(',').filter(Boolean);
-  let cursor=0;
-  function getCount(key){
-   const cached=totalsCache.current.get(key);
-   if(cached&&cached.expires>Date.now())return Promise.resolve(cached.value);
-   const pending=totalsInFlight.current.get(key);
-   if(pending)return pending;
-   let timer;
-   const bounded=new Promise((resolve,reject)=>{
-    timer=setTimeout(()=>reject(new Error('Saved count request timed out')),15000);
-    registry('independentWatchlistFeed',{page:1,page_size:1,relation:'ALL',counts_only:true},key).then(resolve,reject);
-   });
-   const promise=bounded.then(result=>{
-    const own=Number(result.own_posts),about=Number(result.related_posts);
-    if(String(result.watchlist_id)!==key||![own,about].every(v=>Number.isSafeInteger(v)&&v>=0))return null;
-    const value={own,about};
-    totalsCache.current.set(key,{value,expires:Date.now()+60000});
-    return value;
-   }).catch(()=>null).finally(()=>{clearTimeout(timer);totalsInFlight.current.delete(key)});
-   totalsInFlight.current.set(key,promise);
-   return promise;
-  }
-  async function worker(){
-   while(active&&cursor<ids.length){
-    const key=ids[cursor++];
-    // Deduplicated even across React StrictMode effect restarts.
-    const value=await getCount(key);
-    if(active)setDirectoryTotals(old=>({...old,[key]:value||{unavailable:true}}));
-   }
+  const now=Date.now(),needed=[];
+  const cachedValues={};
+  for(const key of ids){
+   const entry=totalsCache.current.get(key);
+   if(entry?.expires>now)cachedValues[key]=entry.value;
+   else needed.push(key);
   }
   setDirectoryTotals(old=>{
-   const next={...old};for(const key of ids)if(!next[key]||next[key].unavailable)next[key]={loading:true};
+   const next={...old,...cachedValues};
+   for(const key of needed)next[key]={loading:true};
    return next;
   });
-  Promise.all([worker(),worker(),worker(),worker()]).catch(()=>{});
+  const batches=[];
+  for(let pos=0;pos<needed.length;pos+=4)batches.push(needed.slice(pos,pos+4));
+  for(const batch of batches){
+   const batchKey='batch:'+batch.join(',');
+   let pending=totalsInFlight.current.get(batchKey);
+   if(!pending){
+    let timer;
+    pending=new Promise((resolve,reject)=>{
+     timer=setTimeout(()=>reject(new Error('Candidate count request timed out')),30000);
+     registry('independentWatchlistCounts',{candidate_ids:batch}).then(resolve,reject);
+    }).finally(()=>{clearTimeout(timer);totalsInFlight.current.delete(batchKey)});
+    totalsInFlight.current.set(batchKey,pending);
+   }
+   pending.then(response=>{
+    if(!active)return;
+    const patch={};
+    for(const key of batch){
+     const raw=response?.counts?.[key],own=raw?.own_posts,about=raw?.related_posts;
+     if(Number.isSafeInteger(own)&&Number.isSafeInteger(about)&&own>=0&&about>=0){
+      const value={own,about};
+      totalsCache.current.set(key,{value,expires:Date.now()+60000});
+      patch[key]=value;
+     }else patch[key]={unavailable:true};
+    }
+    setDirectoryTotals(old=>({...old,...patch}));
+   }).catch(()=>{if(active)setDirectoryTotals(old=>({
+    ...old,...Object.fromEntries(batch.map(key=>[key,{unavailable:true}]))
+   }))});
+  }
   return ()=>{active=false};
  },[id,creating,visibleIds,countRefresh]);
  async function create(e){

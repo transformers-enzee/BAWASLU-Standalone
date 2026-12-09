@@ -22,6 +22,7 @@ export default function WatchlistSourceCard({account,status,notice,canManage,dev
    </div>
    {notice&&<p role="status" className="v18-source-feedback">{notice.message}</p>}
    {blocked&&<p role="status" className="v18-source-feedback">Administrator review required before retrying this source.</p>}
+   {!manualFetchAvailable&&s?.state==='BUDGET_PAUSED'&&<p role="status" className="v18-source-feedback">Collection is paused by the current credit budget; registered profile and saved posts remain available.</p>}
    {developerTools&&s?.last_error&&<p className="v18-source-feedback">{s.last_error}</p>}
   </div>
   <footer className="v18-source-card-footer"><span>One source · manual collection only</span><div className="v18-source-actions">

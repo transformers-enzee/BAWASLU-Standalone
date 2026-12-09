@@ -737,3 +737,27 @@
 .v18-collected-prototype .v18-text-only-post.v18-collected-post-list .v18-collected-no-media>span:last-child{display:none}
 @media(max-width:850px){.v18-collected-prototype .v18-text-only-post.v18-collected-post-list{grid-template-columns:78px minmax(0,1fr)}}
 @media(max-width:630px){.v18-post-drawer-heading{padding:19px}.v18-post-drawer-content{padding:20px}.v18-post-drawer-footer{padding:12px 20px}.v18-collected-prototype .v18-text-only-post.v18-collected-post-list{grid-template-columns:65px minmax(0,1fr)}}
+
+/* Watchlist cards: concise overview, full original evidence and AI details only in drawer. */
+.v18-watchlist-post-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.v18-watchlist-post-card{display:flex;flex-direction:column;min-width:0;background:white;border:1px solid #e8e5e3;border-radius:10px;overflow:hidden;box-shadow:0 1px 2px #00000006}
+.v18-watchlist-post-media{height:185px;overflow:hidden;background:#f1f1ef}
+.v18-watchlist-post-media img{width:100%;height:100%;object-fit:cover}
+.v18-watchlist-post-main{min-width:0;padding:17px;display:flex;flex-direction:column;gap:12px;flex:1}
+.v18-watchlist-post-publisher{display:flex;align-items:center;gap:10px;min-width:0}
+.v18-watchlist-post-publisher>.v18-platform-badge{width:36px;height:36px}
+.v18-watchlist-post-publisher>div{min-width:0}
+.v18-watchlist-post-publisher strong{font-size:13px;font-weight:750;color:#28323c;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v18-watchlist-post-publisher span:not(.v18-platform-badge){display:block;margin-top:3px;font-size:11px;color:#777e85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v18-watchlist-post-snippet{font-size:13px;line-height:1.7;color:#343d47;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap}
+.v18-watchlist-post-evidence{font-size:11px;color:#858890}
+.v18-watchlist-post-footer{display:flex;align-items:center;justify-content:space-between;gap:11px;margin-top:auto;padding-top:11px;border-top:1px solid #eeecea;flex-wrap:wrap}
+.v18-watchlist-post-state{font-size:11px;color:#6f777e;line-height:1.4}
+.v18-watchlist-post-footer button{display:inline-flex;align-items:center;gap:7px;border:1px solid #dedbd8;border-radius:6px;padding:9px 11px;background:#fff;font-size:12px;font-weight:700;color:#363e46;white-space:nowrap}
+.v18-watchlist-post-footer button:hover{border-color:#9e3441;color:#9e3441}
+.v18-watchlist-drawer-advisory{font-size:12px;color:#7b8189;line-height:1.5}
+.v18-post-drawer-assessment>p.whitespace-pre-wrap{display:none}
+.v18-post-drawer-assessment .v18-saved-relevance-details{margin-top:8px}
+.v18-post-drawer-assessment details[open]{margin-top:8px}
+@media(max-width:1150px){.v18-watchlist-post-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.v18-watchlist-post-grid{grid-template-columns:1fr}}

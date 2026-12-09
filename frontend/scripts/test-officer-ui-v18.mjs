@@ -63,3 +63,8 @@ assert.match(capturedPosts,/v18-prototype-toolbar/,'Collected Posts must have th
 assert.match(capturedPosts,/v18-filter-popup/,'Advanced post filters must live in a popover');
 assert.match(capturedPosts,/v18-prototype-view-toggle/,'List and Gallery must share the result toolbar');
 assert.match(capturedPosts,/v18-post-view-details/,'Saved post details must stay accessible');
+
+assert.match(watch,/v18-watchlist-post-footer/,'Watchlist cards must place a visible View details action under the excerpt');
+assert.match(watch,/setSelectedPostId\(String\(p\.id\)\)/,'Post-specific drawer must open on demand');
+assert.match(watch,/<PostDetailsDrawer open=\{true\}/,'Watchlist assessment should be in the detail drawer');
+assert.match(watch,/v18-post-drawer-assessment/,'Saved assessment details must remain accessible after opening the drawer');

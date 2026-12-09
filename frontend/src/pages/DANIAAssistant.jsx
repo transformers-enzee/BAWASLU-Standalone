@@ -461,7 +461,7 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
   {!hasDoc&&hasWeb&&selected.includes('DOCUMENTS')&&<p className="text-sm">{labels.missingDoc}</p>}
   {paragraphs.map((p,i)=><div key={i} className="dania-evidence-finding">{p.heading&&<h3 className="dania-topic-heading">{p.heading}</h3>}<Markdown value={p.claims.map(markdownClaim).join(" ")} privateLinks={privateLinks}/></div>)}
   {conflicts.map((f,i)=><div key={i} className="dania-evidence-finding"><Markdown value={markdownClaim(f)} privateLinks={privateLinks}/><p className="text-sm">{labels.conflict}</p></div>)}
-  {hasDoc&&!hasWeb&&selected.includes('WEB')&&<p className="text-sm">{labels.missingWeb}</p>}
+  {hasDoc&&!hasWeb&&selected.includes('WEB')&&!r.automatic_enrichment&&<p className="text-sm">{labels.missingWeb}</p>}
   {!findings.length&&<p className="text-sm">{language==='English'&&r.status==='NO_EVIDENCE'&&!r.sources?.length?(r.limitations||[])[0]||labels.missing:labels.missing}</p>}
   {!!omittedDocumentIds.length&&<p className="text-sm">{translationNotice}{omittedDocumentIds.join(", ")}.</p>}
   {!!r.sources?.length&&<details className="rounded-lg border p-3"><summary className="font-semibold">{labels.sources}</summary>{r.sources.map(s=><details key={s.id} id={id(s.id)} className="my-2 rounded border p-2 text-xs"><summary>[{s.id}] {s.filename||s.title} · {s.locator}</summary><p>{s.publisher} {s.version?' · '+labels.version+' '+s.version:''}</p><p className="whitespace-pre-wrap">{s.excerpt}</p>{s.group==='WEB'&&/^https?:\/\//i.test(s.url||'')&&<a className="text-blue-800 underline" href={s.url} target="_blank" rel="noopener noreferrer">{labels.open}</a>}</details>)}</details>}

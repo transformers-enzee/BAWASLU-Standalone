@@ -287,3 +287,53 @@ def test_comparative_prefix_variations_trigger_full_scope():
               "How do the commissions compare across countries?",
               "Bandingkan sistem pemilihan Indonesia dan Malaysia"):
         assert web.BROAD.search(q),q
+
+
+# Export-only fixture using the exact QA Test 3 question and a structured
+# synthetic response. No live AI generation or source retrieval is invoked.
+def test_1982_pdf_word_export_preserves_content_and_restarts_numbering():
+    from docx import Document
+    from docx.oxml.ns import qn
+    from zipfile import ZipFile
+    question="Berdasarkan PERATURAN BAWASLU 2.pdf, apakah tujuan utama pengawasan logistik pilihan raya?"
+    source=_source("Synthetic official guidance","Synthetic evidence.","https://example.org/export-qa")
+    body=("Tujuan utama ialah memastikan **bahan pilihan raya tersedia**. [[WEB-FIX-1]]\n\n"
+          "## Sebelum pilihan raya\n\n1. Semak kuantiti bahan.\n2. Sahkan keadaan bahan.\n\n"
+          "## Semasa pilihan raya\n\n3. Catat sebarang kekurangan.\n4. Simpan bukti sokongan.\n\n"
+          "## Selepas pilihan raya\n\n1. Semak hasil tindakan.\n2. Simpan rekod akhir.\n\n"
+          "Rujuk *panduan* dan [sumber rasmi](https://example.org/export-qa).")
+    turn={"turn_id":"8"*32,"question":question,"sources":[source],
+          "answer":{"title":"Pengawasan logistik pilihan raya","body":body,"draft":"",
+                    "table":{},"open_questions":[]}}
+    before=__import__("copy").deepcopy(turn)
+    pdf=PdfReader(io.BytesIO(export.create_pdf(turn)))
+    pdf_text="\n".join(page.extract_text() or "" for page in pdf.pages)
+    for fragment in ("bahan pilihan raya tersedia","Sebelum pilihan raya","Semasa pilihan raya","Selepas pilihan raya","Catat sebarang kekurangan.","Simpan rekod akhir."):
+        assert fragment in pdf_text
+    assert pdf_text.count("1.")>=3 and pdf_text.count("2.")>=3
+    assert "3. Catat" not in pdf_text and "4. Simpan" not in pdf_text
+    urls=[a.get_object().get("/A",{}).get("/URI") for page in pdf.pages for a in page.get("/Annots",[])]
+    assert "https://example.org/export-qa" in urls
+    word=export.create_docx(turn);doc=Document(io.BytesIO(word))
+    assert any(r.bold and r.text=="bahan pilihan raya tersedia" for p in doc.paragraphs for r in p.runs)
+    assert any(r.italic and r.text=="panduan" for p in doc.paragraphs for r in p.runs)
+    groups=[p._p.pPr.numPr.numId.val for p in doc.paragraphs if p._p.pPr is not None and p._p.pPr.numPr is not None]
+    assert len(groups)==6 and groups[0]==groups[1] and groups[2]==groups[3] and groups[4]==groups[5]
+    assert len(set(groups))==3
+    assert doc.sections[0].page_width.mm==210
+    with ZipFile(io.BytesIO(word)) as z:
+        assert b"https://example.org/export-qa" in z.read("word/_rels/document.xml.rels")
+        assert b"w:hyperlink" in z.read("word/document.xml")
+    assert turn==before
+
+
+def test_1982_full_export_body_and_legacy_excel_outline_unchanged():
+    from docx import Document
+    body=("A complete retained paragraph. "*15+"\n\n")*55+"Final answer content must remain."
+    turn={"turn_id":"9"*32,"sources":[],"answer":{"title":"Long answer","body":body,"draft":"","table":{},"open_questions":[]}}
+    assert len(body)>21000
+    pdf=PdfReader(io.BytesIO(export.create_pdf(turn)))
+    assert "Final answer content must remain." in "\n".join(p.extract_text() or "" for p in pdf.pages)
+    doc=Document(io.BytesIO(export.create_docx(turn)))
+    assert any("Final answer content must remain." in p.text for p in doc.paragraphs)
+    assert len(export._outline(turn)[0])==21000

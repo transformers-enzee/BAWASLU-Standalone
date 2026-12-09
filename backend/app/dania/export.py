@@ -25,6 +25,103 @@ def _outline(turn,edited_text=""):
     return body[:21000],a.get("table") or {},a.get("open_questions") or []
 
 
+def _export_outline(turn,edited_text=""):
+    """Full existing answer for PDF and Word only; leave Excel unchanged."""
+    a=turn["answer"]
+    return edited_text or a.get("draft") or a.get("body") or "",a.get("table") or {},a.get("open_questions") or []
+
+
+def _export_blocks(body):
+    """Shared visual structure for both exporters; never rewrite answer prose.
+
+    Restart ordinary lists after headings or intervening paragraphs. Preserve
+    legal numbers inside prose/headings, list nesting, and multiline paragraphs.
+    """
+    lines=str(body or "").splitlines()
+    pending=[];groups={};counts={};serial=0;fence=None
+    def flush():
+        if pending:
+            text=" ".join(pending)
+            pending.clear()
+            return ("body",text,0,0,0)
+        return None
+    for raw in lines:
+        line=raw.strip()
+        marker=re.match(r"^(\x60{3,}|~{3,})",line)
+        if marker:
+            if block:=flush():yield block
+            if fence is None:fence=marker[1][0]
+            elif marker[1][0]==fence:fence=None
+            groups.clear();counts.clear()
+            continue
+        if fence:
+            yield ("code",raw,0,0,0)
+            continue
+        if not line:
+            if block:=flush():yield block
+            continue
+        heading=re.match(r"^(#{1,6})\s+(.+?)\s*#*\s*$",line)
+        numbered=re.match(r"^([ \t]*)(\d{1,3})[.)]\s+(.+)$",raw)
+        bullet=re.match(r"^([ \t]*)[-*+•]\s+(.+)$",raw)
+        if heading:
+            if block:=flush():yield block
+            groups.clear();counts.clear()
+            yield ("heading",heading[2],min(4,len(heading[1])),0,0)
+        elif numbered or bullet:
+            if block:=flush():yield block
+            match=numbered or bullet
+            depth=min(4,len(match[1].expandtabs(4))//2)
+            kind="number" if numbered else "bullet"
+            for key in list(groups):
+                if key>depth or (key==depth and groups[key][0]!=kind):
+                    groups.pop(key,None);counts.pop(key,None)
+            if depth not in groups:
+                serial+=1;groups[depth]=(kind,serial);counts[depth]=0
+            counts[depth]+=1
+            yield (kind,match[3] if numbered else match[2],depth,groups[depth][1],counts[depth])
+        else:
+            groups.clear();counts.clear()
+            pending.append(line)
+    if block:=flush():yield block
+
+
+# Parse only the inline formatting already used by DANIA. Unmatched punctuation
+# is kept verbatim, including underscores in names and exact legal references.
+_INLINE=re.compile(r"(\[\[[A-Z0-9:_-]{3,80}\]\]|\[[^\]\n]+\]\(https://[^\s)]+\)|https://[^\s<>()\]]+|\*\*[^*\n]+\*\*|__[^_\n]+__|(?<!\*)\*[^*\n]+\*|(?<![\w_])_[^_\n]+_(?![\w_])|\x60[^\x60\n]+\x60)")
+
+
+def _approved_url(source):
+    url=str(source.get("resolved_url") or source.get("url") or "")
+    return url if url.startswith("https://") and source.get("read_status") in ("READ","SAVED_SNAPSHOT") and not source.get("duplicate_of") else ""
+
+
+def _inline_parts(text,sources,bold=False,italic=False,code=False):
+    """One inline rendering contract, retaining existing citation ownership."""
+    value=str(text or "")
+    urls={_approved_url(row) for row in sources.values()}-{""}
+    cursor=0
+    for match in _INLINE.finditer(value):
+        if match.start()>cursor:yield (value[cursor:match.start()],bold,italic,code,"")
+        token=match[0]
+        if cite:=CITE.fullmatch(token):
+            source=sources.get(cite[1])
+            yield (_source_label(source) if source else "[citation unavailable]",bold,italic,code,_approved_url(source) if source else "")
+        elif token.startswith("["):
+            label,url=token[1:].split("](",1);url=url[:-1]
+            yield (label,bold,italic,code,url if url in urls else "")
+        elif token.startswith("https://"):
+            url=token.rstrip(".,;:!?")
+            yield (url,bold,italic,code,url if url in urls else "")
+            if token[len(url):]:yield (token[len(url):],bold,italic,code,"")
+        elif token.startswith(("**","__")):
+            yield from _inline_parts(token[2:-2],sources,True,italic,code)
+        elif token.startswith(("*","_")):
+            yield from _inline_parts(token[1:-1],sources,bold,True,code)
+        else:yield (token[1:-1],bold,italic,True,"")
+        cursor=match.end()
+    if cursor<len(value):yield (value[cursor:],bold,italic,code,"")
+
+
 def _sources(turn):
     answer=turn.get("answer") or {}
     used=set()
@@ -49,35 +146,35 @@ def _source_label(source):
 
 
 def _markup(text,sources):
-    """Safe ReportLab inline markup; only application-verified URLs become links."""
-    value=html.escape(str(text or ""))
-    value=re.sub(r"\*\*([^*]{1,900})\*\*",r"<b>\1</b>",value)
-    value=re.sub(r"(?<!\*)\*([^*]{1,900})\*",r"<i>\1</i>",value)
-    def cite(match):
-        source=sources.get(match.group(1))
-        if not source:return "[citation unavailable]"
-        label=html.escape(_source_label(source))
-        url=str(source.get("resolved_url") or source.get("url") or "")
-        if url.startswith("https://") and source.get("read_status") in ("READ","SAVED_SNAPSHOT"):
-            return ('<link href="'+html.escape(url,quote=True)+'" color="#135F8B">'
-                    +label+"</link>")
-        return label
-    return CITE.sub(cite,value)
+    """Safe inline typography; source labels and destinations remain unchanged."""
+    pieces=[]
+    for value,bold,italic,code,url in _inline_parts(text,sources):
+        value=html.escape(value)
+        if code:value="<font name='Courier'>"+value+"</font>"
+        if bold:value="<b>"+value+"</b>"
+        if italic:value="<i>"+value+"</i>"
+        if url:value="<link href='"+html.escape(url,quote=True)+"' color='#135F8B'>"+value+"</link>"
+        pieces.append(value)
+    return "".join(pieces)
 
 
 def _font():
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
-    for path in (
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-    ):
-        if Path(path).is_file():
+    families=(
+        ("/usr/share/fonts/truetype/liberation2", "LiberationSans-Regular.ttf","LiberationSans-Bold.ttf","LiberationSans-Italic.ttf","LiberationSans-BoldItalic.ttf"),
+        ("/usr/share/fonts/truetype/liberation", "LiberationSans-Regular.ttf","LiberationSans-Bold.ttf","LiberationSans-Italic.ttf","LiberationSans-BoldItalic.ttf"),
+        ("/usr/share/fonts/truetype/dejavu","DejaVuSans.ttf","DejaVuSans-Bold.ttf","DejaVuSans-Oblique.ttf","DejaVuSans-BoldOblique.ttf"),
+    )
+    names=("DANIAUnicode","DANIAUnicode-Bold","DANIAUnicode-Italic","DANIAUnicode-BoldItalic")
+    for directory,*files in families:
+        if all((Path(directory)/file).is_file() for file in files):
             try:
-                if "DANIAUnicode" not in pdfmetrics.getRegisteredFontNames():
-                    pdfmetrics.registerFont(TTFont("DANIAUnicode",path))
-                return "DANIAUnicode"
+                for name,file in zip(names,files):
+                    if name not in pdfmetrics.getRegisteredFontNames():
+                        pdfmetrics.registerFont(TTFont(name,str(Path(directory)/file)))
+                pdfmetrics.registerFontFamily(names[0],normal=names[0],bold=names[1],italic=names[2],boldItalic=names[3])
+                return names[0]
             except Exception:
                 pass
     return "Helvetica"
@@ -85,6 +182,7 @@ def _font():
 
 def create_pdf(turn,edited="",include_research_trail=False):
     from reportlab.lib import colors
+    from reportlab.lib.enums import TA_JUSTIFY,TA_LEFT
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import mm
@@ -92,92 +190,80 @@ def create_pdf(turn,edited="",include_research_trail=False):
                                     PageBreak,KeepTogether)
 
     output=io.BytesIO()
-    doc=SimpleDocTemplate(output,pagesize=A4,leftMargin=18*mm,rightMargin=18*mm,
-                          topMargin=18*mm,bottomMargin=20*mm,
+    doc=SimpleDocTemplate(output,pagesize=A4,leftMargin=20*mm,rightMargin=20*mm,
+                          topMargin=20*mm,bottomMargin=21*mm,
                           title=turn.get("answer",{}).get("title") or "DANIA AI Research")
     font=_font()
     navy=colors.HexColor("#173950")
+    bold_font="DANIAUnicode-Bold" if font=="DANIAUnicode" else "Helvetica-Bold"
     styles={
-       "body":ParagraphStyle("DANIAParagraph",fontName=font,fontSize=9.5,
-                     leading=14.7,spaceAfter=8,wordWrap=None),
-       "list":ParagraphStyle("DANIAList",fontName=font,fontSize=9.5,
-                     leading=14.5,spaceAfter=5,leftIndent=13,firstLineIndent=-10,
-                     wordWrap=None),
-       "h1":ParagraphStyle("DANIAH1",fontName=font,fontSize=16.5,
-                     leading=21,spaceBefore=16,spaceAfter=9,textColor=navy,
-                     keepWithNext=True),
-       "h2":ParagraphStyle("DANIAH2",fontName=font,fontSize=13.2,
-                     leading=18,spaceBefore=13,spaceAfter=7,textColor=navy,
-                     keepWithNext=True),
-       "h3":ParagraphStyle("DANIAH3",fontName=font,fontSize=11.3,
-                     leading=15.4,spaceBefore=10,spaceAfter=6,textColor=navy,
-                     keepWithNext=True),
-       "h4":ParagraphStyle("DANIAH4",fontName=font,fontSize=10.1,
-                     leading=14.6,spaceBefore=8,spaceAfter=5,textColor=navy,
-                     keepWithNext=True),
-       "small":ParagraphStyle("DANIASource",fontName=font,fontSize=8,
-                     leading=11.8,spaceAfter=5,wordWrap=None,
-                     textColor=colors.HexColor("#334155"))}
+       "body":ParagraphStyle("DANIAParagraph",fontName=font,fontSize=10.5,
+                     leading=15,spaceAfter=7,alignment=TA_JUSTIFY,allowWidows=0,allowOrphans=0,
+                     textColor=colors.HexColor("#253242")),
+       "list":ParagraphStyle("DANIAList",fontName=font,fontSize=10.5,
+                     leading=15,spaceAfter=4,leftIndent=19,bulletIndent=2,
+                     bulletFontName=font,bulletFontSize=10.5,alignment=TA_JUSTIFY,
+                     allowWidows=0,allowOrphans=0,textColor=colors.HexColor("#253242")),
+       "title":ParagraphStyle("DANIATitle",fontName=bold_font,fontSize=19,
+                     leading=24,spaceAfter=14,textColor=navy,keepWithNext=True),
+       "h1":ParagraphStyle("DANIAH1",fontName=bold_font,fontSize=14,
+                     leading=18,spaceBefore=12,spaceAfter=6,textColor=navy,keepWithNext=True),
+       "h2":ParagraphStyle("DANIAH2",fontName=bold_font,fontSize=12.5,
+                     leading=16.5,spaceBefore=11,spaceAfter=5,textColor=navy,keepWithNext=True),
+       "h3":ParagraphStyle("DANIAH3",fontName=bold_font,fontSize=11.5,
+                     leading=15,spaceBefore=9,spaceAfter=4,textColor=navy,keepWithNext=True),
+       "h4":ParagraphStyle("DANIAH4",fontName=bold_font,fontSize=10.5,
+                     leading=14.5,spaceBefore=7,spaceAfter=4,textColor=navy,keepWithNext=True),
+       "small":ParagraphStyle("DANIASource",fontName=font,fontSize=9,
+                     leading=12.5,spaceAfter=5,alignment=TA_LEFT,textColor=colors.HexColor("#334155")),
+       "code":ParagraphStyle("DANIACode",fontName="Courier",fontSize=9,leading=12,
+                     spaceAfter=1,leftIndent=8,alignment=TA_LEFT)
+    }
     eligible={row["id"]:row for row in turn.get("sources",[])
               if row.get("id") and row.get("read_status") in ("READ","SAVED_SNAPSHOT")
               and not row.get("duplicate_of")}
-    story=[Paragraph(html.escape(turn.get("answer",{}).get("title") or "DANIA AI Research"),
-                     styles["h1"]),Spacer(1,4)]
-    body,table,questions=_outline(turn,edited)
-    paragraph=[]
-    def flush():
-        if paragraph:
-            story.append(Paragraph(_markup(" ".join(paragraph),eligible),styles["body"]))
-            paragraph.clear()
-    for line in body.splitlines():
-        line=line.strip()
-        if not line:
-            flush()
-            continue
-        heading=HEAD.match(line)
-        unordered=LIST.match(line)
-        numbered=re.match(r"^\d{1,3}[.)]\s+(.+)$",line)
-        if heading:
-            flush()
-            level=min(4,len(heading.group(1)))
-            story.append(Paragraph(_markup(heading.group(2),eligible),
-                                   styles["h"+str(level)]))
-        elif unordered or numbered:
-            flush()
-            story.append(Paragraph("&#8226; "+_markup(
-                 unordered.group(1) if unordered else numbered.group(1),eligible),
-                 styles["list"]))
+    story=[Paragraph(_markup(turn.get("answer",{}).get("title") or "DANIA AI Research",eligible),styles["title"])]
+    body,table,questions=_export_outline(turn,edited)
+    for kind,value,level,group,number in _export_blocks(body):
+        if kind=="heading":
+            story.append(Paragraph(_markup(value,eligible),styles["h"+str(level)]))
+        elif kind in ("bullet","number"):
+            style=ParagraphStyle("DANIAListLevel"+str(level),parent=styles["list"],
+                                 leftIndent=19+level*13,bulletIndent=2+level*13)
+            story.append(Paragraph(_markup(value,eligible),style,
+                                   bulletText=str(number)+"." if kind=="number" else "•"))
+        elif kind=="code":
+            story.append(Paragraph(html.escape(value).replace(" ","&#160;") or "&#160;",styles["code"]))
         else:
-            paragraph.append(line)
-    flush()
+            story.append(Paragraph(_markup(value,eligible),styles["body"]))
     cols=table.get("columns") or []
     rows=table.get("rows") or []
     if cols:
         table_title_style=ParagraphStyle("DANIATableTitle",parent=styles["h2"],
                                            keepWithNext=False)
-        story.append(Paragraph(html.escape(table.get("title") or "Structured comparison"),
+        story.append(Paragraph(_markup(table.get("title") or "Structured comparison",eligible),
                                table_title_style))
         # Wide comparisons stay readable as labeled country/subject sections.
         if len(cols)>4:
-            for index,row in enumerate(rows[:100],1):
+            for index,row in enumerate(rows,1):
                 title=str(row[0]) if row else "Item "+str(index)
                 story.append(Paragraph(_markup(title,eligible),styles["h3"]))
                 for j,label in enumerate(cols[1:],1):
                     value=str(row[j]) if j<len(row) else ""
                     story.append(Paragraph("<b>"+html.escape(str(label))+":</b> "+
-                         _markup(value[:1400],eligible),styles["body"]))
+                         _markup(value,eligible),styles["body"]))
         else:
-            cells=[[Paragraph(_markup(str(name),eligible),styles["small"])
+            cells=[[Paragraph("<b>"+_markup(str(name),eligible)+"</b>",styles["small"])
                     for name in cols]]
-            for row in rows[:120]:
-                cells.append([Paragraph(_markup(str(row[i])[:1800] if i<len(row) else "",
+            for row in rows:
+                cells.append([Paragraph(_markup(str(row[i]) if i<len(row) else "",
                                                eligible),styles["small"])
                               for i in range(len(cols))])
-            usable=A4[0]-36*mm
+            usable=A4[0]-40*mm-12
             weights=([1.25]+[1]*(len(cols)-1)) if len(cols)>1 else [1]
             width=[usable*w/sum(weights) for w in weights]
             sheet=Table(cells,colWidths=width,repeatRows=1,hAlign="LEFT",
-                        splitByRow=1)
+                        splitByRow=1,splitInRow=1)
             sheet.setStyle(TableStyle([
                 ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#E7EEF3")),
                 ("LINEBELOW",(0,0),(-1,0),.75,colors.HexColor("#B8C8D2")),
@@ -191,25 +277,24 @@ def create_pdf(turn,edited="",include_research_trail=False):
             story.append(sheet)
     if questions:
         story.append(Paragraph("Open questions and evidence limits",styles["h2"]))
-        for question in questions[:15]:
-            story.append(Paragraph("&#8226; "+_markup(question,eligible),styles["list"]))
+        for question in questions:
+            story.append(Paragraph(_markup(question,eligible),styles["list"],bulletText="•"))
     story.append(Paragraph("Sources and provenance",styles["h2"]))
     selected=list(_sources(turn))
     if not selected:
         story.append(Paragraph("No verified sources were cited.",styles["small"]))
-    for source in selected[:70]:
+    for source in selected:
         title=html.escape(_source_label(source))
         date=html.escape(str(source.get("published_at") or "publication date unknown")[:30])
         status=html.escape(str(source.get("read_status") or "unknown"))
         url=str(source.get("resolved_url") or source.get("url") or "")
         label=("<link href='"+html.escape(url,quote=True)+"' color='#135F8B'>"+
-                title+"</link>") if url.startswith("https://") else title
+                title+"</link>") if _approved_url(source) else title
         story.append(Paragraph(label+" — "+status+" — "+date,styles["small"]))
     # The main answer ends with findings, caveats and the clickable source list.
     # Audit detail is OPT-IN so a few trail lines never form an orphan final page.
     trace=turn.get("research_trace") or {}
     if include_research_trail and (trace.get("coverage") or trace.get("attempts")):
-        story.append(PageBreak())
         story.append(Paragraph("Appendix — Research Trail",styles["h1"]))
         story.append(Paragraph(
             "Supporting detail: what was searched, which public pages were "
@@ -278,93 +363,162 @@ def create_pdf(turn,edited="",include_research_trail=False):
         canvas.saveState()
         canvas.setFont(font,8)
         canvas.setFillColor(colors.HexColor("#66788A"))
-        canvas.drawString(18*mm,12*mm,"DANIA AI Research | For review")
-        canvas.drawRightString(A4[0]-18*mm,12*mm,"Page "+str(document.page))
+        canvas.drawString(20*mm,12*mm,"DANIA AI Research | For review")
+        canvas.drawRightString(A4[0]-20*mm,12*mm,"Page "+str(document.page))
         canvas.restoreState()
     doc.build(story,onFirstPage=footer,onLaterPages=footer)
     return output.getvalue()
 
 
 def _docx_cited(paragraph,text,source_index):
-    """Insert approved clickable references into a real editable Word paragraph."""
+    """Preserve editable bold/italic runs and existing eligible source links."""
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
     from docx.opc.constants import RELATIONSHIP_TYPE as RT
-    value=str(text or "")
-    offset=0
-    for match in CITE.finditer(value):
-        if match.start()>offset:
-            paragraph.add_run(re.sub(r"(?<!\\)[*_\x60]","",value[offset:match.start()]))
-        source=source_index.get(match.group(1))
-        if source:
-            label=_source_label(source)
-            url=str(source.get("resolved_url") or source.get("url") or "")
-            if url.startswith("https://") and source.get("read_status") in ("READ","SAVED_SNAPSHOT"):
-                rid=paragraph.part.relate_to(url,RT.HYPERLINK,is_external=True)
-                link=OxmlElement("w:hyperlink")
-                link.set(qn("r:id"),rid)
-                run=OxmlElement("w:r")
-                props=OxmlElement("w:rPr")
-                color=OxmlElement("w:color");color.set(qn("w:val"),"135F8B")
-                underline=OxmlElement("w:u");underline.set(qn("w:val"),"single")
-                props.append(color);props.append(underline);run.append(props)
-                value_xml=OxmlElement("w:t");value_xml.text=label
-                run.append(value_xml);link.append(run);paragraph._p.append(link)
-            else:paragraph.add_run(label)
-        else:paragraph.add_run("[citation unavailable]")
-        offset=match.end()
-    if offset<len(value):
-        paragraph.add_run(re.sub(r"(?<!\\)[*_\x60]","",value[offset:]))
+    from docx.shared import RGBColor
+    for value,bold,italic,code,url in _inline_parts(text,source_index):
+        if not url:
+            run=paragraph.add_run(value)
+            if bold:run.bold=True
+            if italic:run.italic=True
+            if code:run.font.name="Courier New"
+            continue
+        rid=paragraph.part.relate_to(url,RT.HYPERLINK,is_external=True)
+        link=OxmlElement("w:hyperlink");link.set(qn("r:id"),rid)
+        run=OxmlElement("w:r");props=OxmlElement("w:rPr")
+        for tag,val in (("color","135F8B"),("u","single")):
+            element=OxmlElement("w:"+tag);element.set(qn("w:val"),val);props.append(element)
+        if bold:props.append(OxmlElement("w:b"))
+        if italic:props.append(OxmlElement("w:i"))
+        run.append(props)
+        value_xml=OxmlElement("w:t");value_xml.text=value
+        value_xml.set(qn("xml:space"),"preserve")
+        run.append(value_xml);link.append(run);paragraph._p.append(link)
+
+
+def _word_numbering(doc,kind,depth):
+    """Create an independent editable list, starting at one, per list run."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    root=doc.part.numbering_part.element
+    def elem(tag,val=None):
+        e=OxmlElement("w:"+tag)
+        if val is not None:e.set(qn("w:val"),str(val))
+        return e
+    abstract_id=max([int(x.get(qn("w:abstractNumId"))) for x in root.findall(qn("w:abstractNum"))]+[-1])+1
+    abstract=elem("abstractNum");abstract.set(qn("w:abstractNumId"),str(abstract_id))
+    abstract.append(elem("multiLevelType","singleLevel"))
+    lvl=elem("lvl");lvl.set(qn("w:ilvl"),"0")
+    for tag,val in (("start",1),("numFmt","decimal" if kind=="number" else "bullet"),("lvlText","%1." if kind=="number" else "•"),("lvlJc","left")):
+        lvl.append(elem(tag,val))
+    ppr=elem("pPr");ind=elem("ind");ind.set(qn("w:left"),str(380+depth*260));ind.set(qn("w:hanging"),"340")
+    ppr.append(ind);lvl.append(ppr);abstract.append(lvl)
+    existing=root.find(qn("w:num"))
+    if existing is not None:existing.addprevious(abstract)
+    else:root.append(abstract)
+    num_id=max([int(x.get(qn("w:numId"))) for x in root.findall(qn("w:num"))]+[0])+1
+    num=elem("num");num.set(qn("w:numId"),str(num_id));num.append(elem("abstractNumId",abstract_id));root.append(num)
+    return num_id
 
 
 def create_docx(turn,edited=""):
     from docx import Document
-    from docx.shared import Inches
+    from docx.shared import Mm,Pt,RGBColor
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
+    from docx.enum.style import WD_STYLE_TYPE
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
     doc=Document()
     section=doc.sections[0]
-    section.top_margin=Inches(.8);section.bottom_margin=Inches(.8)
-    section.left_margin=Inches(.85);section.right_margin=Inches(.85)
+    # Match the existing PDF paper format and document margins.
+    section.page_width=Mm(210);section.page_height=Mm(297)
+    section.top_margin=Mm(20);section.bottom_margin=Mm(21)
+    section.left_margin=Mm(20);section.right_margin=Mm(20)
+    section.footer_distance=Mm(10)
+    normal=doc.styles["Normal"]
+    normal.font.name="Arial";normal.font.size=Pt(10.5);normal.font.color.rgb=RGBColor.from_string("253242")
+    pf=normal.paragraph_format
+    pf.alignment=WD_ALIGN_PARAGRAPH.JUSTIFY;pf.space_after=Pt(7);pf.line_spacing=1.2;pf.widow_control=True
+    pf.keep_with_next=False;pf.keep_together=False
+    title=doc.styles["Title"];title.font.name="Arial";title.font.size=Pt(19);title.font.bold=True;title.font.color.rgb=RGBColor.from_string("173950")
+    title.paragraph_format.alignment=WD_ALIGN_PARAGRAPH.LEFT
+    title.paragraph_format.space_after=Pt(14);title.paragraph_format.keep_with_next=True
+    for level,size in enumerate((14,12.5,11.5,10.5),1):
+        style=doc.styles["Heading "+str(level)]
+        style.font.name="Arial";style.font.size=Pt(size);style.font.bold=True;style.font.color.rgb=RGBColor.from_string("173950")
+        style.paragraph_format.alignment=WD_ALIGN_PARAGRAPH.LEFT
+        style.paragraph_format.space_before=Pt(12 if level<3 else 8)
+        style.paragraph_format.space_after=Pt(5);style.paragraph_format.keep_with_next=True
+        style.paragraph_format.keep_together=True;style.paragraph_format.widow_control=True
+    for name,size,align in (("DANIA List",10.5,WD_ALIGN_PARAGRAPH.JUSTIFY),("DANIA Source",9,WD_ALIGN_PARAGRAPH.LEFT),("DANIA Cell",9,WD_ALIGN_PARAGRAPH.LEFT),("DANIA Code",9,WD_ALIGN_PARAGRAPH.LEFT)):
+        style=doc.styles.add_style(name,WD_STYLE_TYPE.PARAGRAPH)
+        style.base_style=normal;style.font.size=Pt(size)
+        style.paragraph_format.alignment=align;style.paragraph_format.space_after=Pt(4)
+        style.paragraph_format.keep_with_next=False;style.paragraph_format.keep_together=False
+        if name=="DANIA Code":style.font.name="Courier New"
     index={s["id"]:s for s in turn.get("sources",[]) if s.get("id") and
-           s.get("read_status") in ("READ","SAVED_SNAPSHOT") and
-           not s.get("duplicate_of")}
-    doc.add_heading(turn.get("answer",{}).get("title") or "DANIA AI Research",0)
-    body,table,questions=_outline(turn,edited)
-    for line in body.splitlines():
-        line=line.strip()
-        if not line:continue
-        heading=HEAD.match(line)
-        bullet=LIST.match(line)
-        numbered=re.match(r"^\d{1,3}[.)]\s+(.+)$",line)
-        if heading:
-            paragraph=doc.add_heading(level=min(4,len(heading.group(1))))
-            _docx_cited(paragraph,heading.group(2),index)
-        elif bullet or numbered:
-            paragraph=doc.add_paragraph(style="List Bullet" if bullet else "List Number")
-            _docx_cited(paragraph,bullet.group(1) if bullet else numbered.group(1),index)
-        else:_docx_cited(doc.add_paragraph(),line,index)
-    cols=table.get("columns") or []
+           s.get("read_status") in ("READ","SAVED_SNAPSHOT") and not s.get("duplicate_of")}
+    _docx_cited(doc.add_paragraph(style="Title"),turn.get("answer",{}).get("title") or "DANIA AI Research",index)
+    body,table,questions=_export_outline(turn,edited)
+    nums={}
+    def add_list(kind,value,depth,group):
+        if group not in nums:nums[group]=_word_numbering(doc,kind,depth)
+        paragraph=doc.add_paragraph(style="DANIA List")
+        pr=paragraph._p.get_or_add_pPr().get_or_add_numPr()
+        pr.get_or_add_ilvl().val=0;pr.get_or_add_numId().val=nums[group]
+        _docx_cited(paragraph,value,index)
+    for kind,value,level,group,number in _export_blocks(body):
+        if kind=="heading":
+            _docx_cited(doc.add_heading(level=level),value,index)
+        elif kind in ("bullet","number"):
+            add_list(kind,value,level,group)
+        elif kind=="code":
+            doc.add_paragraph(value,style="DANIA Code")
+        else:_docx_cited(doc.add_paragraph(),value,index)
+    cols=table.get("columns") or [];rows=table.get("rows") or []
     if cols:
-        doc.add_heading(table.get("title") or "Structured comparison",level=2)
-        grid=doc.add_table(rows=1,cols=len(cols))
-        grid.style="Table Grid"
-        for i,name in enumerate(cols):
-            _docx_cited(grid.rows[0].cells[i].paragraphs[0],name,index)
-        for row in (table.get("rows") or [])[:150]:
-            cells=grid.add_row().cells
-            for i in range(len(cols)):
-                _docx_cited(cells[i].paragraphs[0],
-                            str(row[i])[:1600] if i<len(row) else "",index)
+        _docx_cited(doc.add_heading(level=2),table.get("title") or "Structured comparison",index)
+        if len(cols)>4:
+            for n,row in enumerate(rows,1):
+                _docx_cited(doc.add_heading(level=3),str(row[0]) if row else "Item "+str(n),index)
+                for j,label in enumerate(cols[1:],1):
+                    p=doc.add_paragraph();p.add_run(str(label)+": ").bold=True
+                    _docx_cited(p,str(row[j]) if j<len(row) else "",index)
+        else:
+            grid=doc.add_table(rows=1,cols=len(cols));grid.style="Table Grid"
+            grid.autofit=False
+            widths=[1.25]+[1]*(len(cols)-1)
+            for col,w in zip(grid.columns,widths):col.width=Mm(170*w/sum(widths))
+            for i,name in enumerate(cols):
+                cell=grid.rows[0].cells[i];cell.width=grid.columns[i].width
+                cell.vertical_alignment=WD_CELL_VERTICAL_ALIGNMENT.CENTER
+                p=cell.paragraphs[0];p.style="DANIA Cell"
+                _docx_cited(p,"**"+str(name)+"**",index)
+                shade=OxmlElement("w:shd");shade.set(qn("w:fill"),"E7EEF3");cell._tc.get_or_add_tcPr().append(shade)
+            grid.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
+            for row in rows:
+                cells=grid.add_row().cells
+                for i,cell in enumerate(cells):
+                    cell.width=grid.columns[i].width
+                    cell.vertical_alignment=WD_CELL_VERTICAL_ALIGNMENT.CENTER
+                    p=cell.paragraphs[0];p.style="DANIA Cell"
+                    _docx_cited(p,str(row[i]) if i<len(row) else "",index)
     if questions:
         doc.add_heading("Open questions and evidence limits",level=2)
-        for question in questions:
-            _docx_cited(doc.add_paragraph(style="List Bullet"),question,index)
+        for question in questions:add_list("bullet",question,0,"questions")
     doc.add_heading("Sources and provenance",level=2)
-    for source in list(_sources(turn))[:60]:
-        paragraph=doc.add_paragraph()
+    selected=list(_sources(turn))
+    for source in selected:
+        paragraph=doc.add_paragraph(style="DANIA Source")
         _docx_cited(paragraph,"[["+str(source["id"])+"]]",index)
         paragraph.add_run(" — "+str(source.get("read_status") or "unknown"))
-    if not list(_sources(turn)):doc.add_paragraph("No source citations attached.")
-    doc.add_paragraph("Prepared for review. No external communication was sent.")
+    if not selected:doc.add_paragraph("No source citations attached.",style="DANIA Source")
+    doc.add_paragraph("Prepared for review. No external communication was sent.",style="DANIA Source")
+    footer=section.footer.paragraphs[0];footer.alignment=WD_ALIGN_PARAGRAPH.RIGHT
+    footer.add_run("DANIA AI Research | For review  ·  Page ").font.size=Pt(8)
+    field=OxmlElement("w:fldSimple");field.set(qn("w:instr"),"PAGE")
+    footer._p.append(field)
     result=io.BytesIO();doc.save(result)
     return result.getvalue()
 

@@ -6,6 +6,7 @@ import threading
 from sqlalchemy import update
 from datetime import datetime, timedelta
 import httpx
+from . import ai_provider_config
 from .geography import province_code_for, regency_code_for, REGENCY_BY_CODE
 from .db import SessionLocal
 from .issue_signals import active_issue_taxonomy, validated_issue_signals, validated_actor_issue_signals, validated_reported_incident_signals
@@ -273,8 +274,8 @@ def _assess_pending_campaign_locked(campaign_id, requested_limit=None, target_re
             used+=1
             payload={'campaign':{'name':campaign.name,'objective':campaign.description,'main_keywords':_arr(campaign.primary_keywords_json),'secondary_keywords':_arr(campaign.secondary_keywords_json),'excluded_keywords':_arr(campaign.excluded_keywords_json)},'source':{'text':(item.text_content or '')[:5000],'platform':item.platform,'author':item.author_name},'active_issue_categories':taxonomy,'relevance_gates':[{'id':q.id,'question':q.question,'required_answer':q.required_answer} for q in active_gates]}
             try:
-                model=os.getenv('BAWASLU_RELEVANCE_MODEL','gpt-4o-mini')
-                url=os.getenv('OPENAI_BASE_URL','https://api.openai.com/v1').rstrip('/')+'/chat/completions'
+                model=ai_provider_config.model('BAWASLU_RELEVANCE_MODEL')
+                url=ai_provider_config.base_url()+'/chat/completions'
                 response=httpx.post(url,headers={'Authorization':'Bearer '+os.environ['OPENAI_API_KEY']},
                     json={'model':model,'temperature':0,'max_tokens':1500,'response_format':{'type':'json_object'},
                     'messages':[{'role':'system','content':RELEVANCE_SCREENING_INSTRUCTIONS},
@@ -331,6 +332,13 @@ def _assess_pending_campaign_locked(campaign_id, requested_limit=None, target_re
                     out.get('public_concern_signals'),item.text_content,label)
                 attention=normalize_attention(
                     out.get('attention'),item.text_content,signals,concerns)
+                # Optional two-layer shadow: store the independent Layer 1 / Layer 2
+                # reconciliation next to the legacy label. BAWASLU_DUAL_LAYER=1 turns it
+                # on; it adds provider requests per post and never rewrites the label.
+                if os.getenv('BAWASLU_DUAL_LAYER','').strip()=='1':
+                    from .assessment_dual_layer_20261209 import shadow_record
+                    attention={**attention,
+                               'dual_layer':shadow_record(payload['source']['text'])}
                 summaries=normalize_summaries(
                     out.get('player_summaries'),item.text_content,label)
                 usage=token_usage(raw_provider_response.get('usage'))

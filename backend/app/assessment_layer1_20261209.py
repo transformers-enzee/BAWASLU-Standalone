@@ -8,9 +8,11 @@ as an explicit technical failure so it is never treated as a clear.
 import json
 import os
 
+from . import ai_provider_config
 from .assessment_contextual_phase1_20261207 import (
     CONTEXT_CONTRACT, contextual_schema, validate_contextual_phase1,
 )
+from .assessment_cue_guard_20261209 import escalate
 from .assessment_provider_v13 import usage_summary
 from .assessment_registry_cache_20261207 import DraftRegistryCache, read_bundled_review
 from .assessment_registry_projection_20261207 import compact_review
@@ -25,6 +27,29 @@ REPAIR_NOTE = (
     "names. Every quote must be copied character for character from the POST above. A "
     "location, activity, date or event anchor that cannot be quoted exactly must be "
     "returned as an empty list or null, never paraphrased or inferred."
+)
+
+SCREENING_QUESTIONS = (
+    ("VS01", "specific conduct",
+     "Does the post describe a specific conduct that matches this violation type's definition?"),
+    ("VS02", "electoral scope",
+     "Is that conduct within electoral or Bawaslu supervision scope?"),
+    ("VS03", "in-text support",
+     "Does the post's own wording support it, without inference from links, media or context "
+     "the post does not contain?"),
+    ("VS04", "exclusion applies",
+     "Does an exclusion stated for this type clearly apply to the described conduct? Answer YES "
+     "only when the post itself shows the excluded situation; an exclusion that merely could "
+     "apply in other circumstances is not a reason to answer YES."),
+)
+
+SCREENING_NOTE = (
+    "Screening question meanings (answer all four for every violation type):\n"
+    + "\n".join(f"- {code} {name}: {text}" for code, name, text in SCREENING_QUESTIONS)
+    + "\nA report that money, goods or benefits were given, promised or conditioned on voting, on "
+    "showing an identity document, or on attending a campaign event is a specific indication of "
+    "money politics: VS01 YES, VS02 YES, VS03 YES when the post states it, and VS04 NO unless the "
+    "post itself shows the distribution was unrelated to an electoral choice."
 )
 
 SYSTEM_PROMPT = (
@@ -57,7 +82,7 @@ def reference_brief(cache=None):
     return compact_review(read_bundled_review(cache or DraftRegistryCache()))
 
 
-def build_messages(post_text, cache=None):
+def build_messages(post_text, cache=None, system_prompt=None):
     if not isinstance(post_text, str) or not post_text.strip():
         raise ValueError("Post text required")
     if len(post_text) > MAX_POST_CHARS:
@@ -73,23 +98,34 @@ def build_messages(post_text, cache=None):
         f"contract: {CONTEXT_CONTRACT}\n\n"
         f"RELEVANCE CRITERIA\n{relevance}\n\n"
         f"VIOLATION TYPES\n{violations}\n\n"
+        f"{SCREENING_NOTE}\n\n"
         f"RESPONSE SCHEMA (all keys required, exact nesting)\n{schema}\n\n"
         f"POST\n{post_text}"
     )
-    return [{"role": "system", "content": SYSTEM_PROMPT},
+    return [{"role": "system", "content": system_prompt or SYSTEM_PROMPT},
             {"role": "user", "content": user}]
 
 
-def normalise(result):
-    """Map a validated result to the reconciliation layer shape."""
+def normalise(result, post_text=None):
+    """Map a validated result to the reconciliation layer shape.
+
+    A cleared state that contradicts an explicit cue in the text is raised to
+    NEEDS_CONTEXT so the post is reviewed instead of auto-cleared; the guard
+    never asserts a violation.
+    """
     assessment = result["assessment"]
     geography = result["context"].get("incident_geography")
     location = None
     if geography:
         location = {"province_code": geography["province_code"],
                     "regency_code": geography.get("regency_city_code")}
+    screening = assessment["screening"]
+    raised = []
+    if post_text:
+        screening, raised = escalate(screening, post_text)
     return {"relevance": assessment["relevance"],
-            "screening": assessment["screening"],
+            "screening": screening,
+            "cue_escalated": raised,
             # R01 is not populated yet; an empty set is agreement, not a mismatch.
             "candidates": [],
             "location": location,
@@ -109,7 +145,7 @@ def _combined_usage(usages):
             "cost_status": "NOT_REPORTED_BY_PROVIDER"}
 
 
-def run_layer1(post_text, send, cache=None):
+def run_layer1(post_text, send, cache=None, system_prompt=None):
     """Execute one Layer 1 pass. Returns ok/False with an explicit error on failure.
 
     A provider or transport failure is never retried. A contract or JSON rejection is
@@ -118,7 +154,7 @@ def run_layer1(post_text, send, cache=None):
     stays unchanged.
     """
     cache = cache or DraftRegistryCache()
-    messages = build_messages(post_text, cache)
+    messages = build_messages(post_text, cache, system_prompt)
     usages = []
     for attempt in range(MAX_ATTEMPTS):
         try:
@@ -146,36 +182,45 @@ def run_layer1(post_text, send, cache=None):
                     "detail": str(exc)[:300], "usage": _combined_usage(usages), "layer": None}
         return {"ok": True, "contract": CONTRACT, "error": None, "detail": None,
                 "usage": _combined_usage(usages), "result": result,
-                "layer": normalise(result), "attempts": len(usages)}
+                "layer": normalise(result, post_text), "attempts": len(usages)}
 
 
-def layer_sender(model_env="OPENAI_MODEL"):
-    """Deployment-configured sender for the Layer 1 prompt contract."""
+def layer_sender(model_env="OPENAI_MODEL", system_prompt=None):
+    """Deployment-configured sender for one layer's prompt contract.
+
+    The request carries a fixed seed to bound run-to-run drift. A provider that
+    does not support the seed parameter is asked once more without it, so an
+    unsupported knob degrades to plain sampling instead of failing the layer.
+    """
     import httpx
     key = os.getenv("OPENAI_API_KEY", "").strip()
-    model = os.getenv(model_env, "").strip()
-    configured = os.getenv("OPENAI_BASE_URL", "").strip()
-    if configured and "://" not in configured:
-        configured = "https://" + configured
-    base = (configured or "https://api.openai.com/v1").rstrip("/")
-    if not key or not model or not base.startswith("https://"):
+    model = ai_provider_config.model(model_env)
+    base = ai_provider_config.base_url()
+    prompt = system_prompt or SYSTEM_PROMPT
+    if not key or not base.startswith("https://"):
         raise ValueError("Valid deployment-configured AI provider required")
+
+    def _post(client, messages, seeded):
+        body = {"model": model,
+                "max_completion_tokens": ai_provider_config.max_output_tokens(),
+                "response_format": {"type": "json_object"}, "messages": messages}
+        if seeded is not None:
+            body["seed"] = seeded
+        return client.post(base + "/chat/completions",
+                           headers={"Authorization": "Bearer " + key}, json=body)
 
     def send(messages):
         if (not isinstance(messages, list) or len(messages) != 2
                 or messages[0].get("role") != "system"
-                or messages[0].get("content") != SYSTEM_PROMPT
+                or messages[0].get("content") != prompt
                 or messages[1].get("role") != "user"):
             raise ValueError("Invalid layer prompt contract")
-        with httpx.Client(timeout=httpx.Timeout(90.0, connect=8.0),
+        with httpx.Client(timeout=httpx.Timeout(240.0, connect=8.0),
                           follow_redirects=False,
                           transport=httpx.HTTPTransport(retries=0)) as client:
-            response = client.post(base + "/chat/completions",
-                                   headers={"Authorization": "Bearer " + key},
-                                   json={"model": model,
-                                         "max_completion_tokens": 20000,
-                                         "response_format": {"type": "json_object"},
-                                         "messages": messages})
+            response = _post(client, messages, ai_provider_config.seed())
+            if response.status_code == 400 and "seed" in response.text.lower():
+                response = _post(client, messages, None)
             if response.status_code >= 400:
                 raise ValueError("Provider rejected request: " + response.text[:200])
             raw = response.json()

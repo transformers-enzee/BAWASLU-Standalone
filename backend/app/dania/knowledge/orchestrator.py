@@ -737,6 +737,12 @@ def _presentation_prose(text,question):
     return text
 
 
+def _report_management_question(question):
+    q=_language_text(question.split("\nPrevious discussion",1)[0])
+    return bool(re.search(r"\b(?:supervision report|monitoring report|laporan pengawasan)\b",q,re.I) and
+                re.search(r"\b(?:follow[- ]up|tindak lanjut|tindakan susulan)\b",q,re.I) and
+                not re.search(r"\b(?:deadline|eligible|filing|formal complaint|batas waktu|syarat pelapor|tempoh)\b",q,re.I))
+
 def _presentation_fallback(result,question,explicit_public=False):
     """Keep independently supported statements; place only relevant web near its PDF point."""
     original=result.get("findings",[])
@@ -760,6 +766,11 @@ def _presentation_fallback(result,question,explicit_public=False):
     if not docs:return [dict(f,text=_presentation_bold(f["text"])) for f in unique]
     buckets=[[] for _ in docs];unmatched=[]
     for finding in public:
+        # Do not confuse a monitoring record with the separate legal process
+        # for submitting formal election violation complaints.
+        if not explicit_public and _report_management_question(question) and re.search(
+            r"\b(?:eligible reporters?|eligible complainants?|submission deadline|report may be submitted|calendar days|power of attorney|batas waktu pelaporan|syarat pelapor|surat kuasa)\b",finding["text"],re.I):
+            continue
         terms=_presentation_terms(finding["text"]);themes=_presentation_themes(finding["text"])
         scores=[]
         for doc in docs:
@@ -804,6 +815,20 @@ def present_document_answer(result,question,call,credentials,explicit_public=Fal
             rows=normalize_finding_language(question,rows,result["sources"],call,credentials)
         omitted=bool(lang and any(wrong_language(f["text"],lang) for f in rows))
         rows=[dict(f,text=_presentation_bold(_presentation_prose(f["text"],question))) for f in rows if not lang or not wrong_language(f["text"],lang)]
+        # Keep a clean direct opening and useful topical headings even if the
+        # model cannot complete the preferred synthesis.
+        if _report_management_question(question) and len(rows)>=3:
+            names={"English":("Information to include in the report","Managing follow-up actions","Verification and closure"),
+                   "Indonesian":("Informasi yang perlu dicantumkan dalam laporan","Pengelolaan tindak lanjut","Verifikasi dan penutupan"),
+                   "Malay":("Maklumat yang perlu dimasukkan dalam laporan","Pengurusan tindakan susulan","Pengesahan dan penutupan")}
+            labels=names.get(lang,names["English"])
+            seen=set()
+            for i,f in enumerate(rows):
+                if i==0:continue
+                themes=_presentation_themes(f["text"])
+                section=2 if 3 in themes else 1 if 2 in themes else 0 if 0 in themes or 1 in themes else None
+                if section is not None and section not in seen and (i==0 or rows[i-1].get("paragraph")!=f.get("paragraph")):
+                    rows[i]=dict(f,heading=labels[section]);seen.add(section)
         return dict(result,presentation_findings=rows,response_language=lang,
                     presentation_language_gap=omitted)
     if not has_public or not has_document:return fallback()
@@ -987,6 +1012,8 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
         if "INTERNAL" in chosen:internal.verify(grant,body.get("internal_token"))
         return result
     def finish(result):
+        if result.get("findings") and "presentation_findings" not in result and any(has_document_evidence(f) for f in result["findings"]):
+            result=present_document_answer(result,q,call,creds,explicit_public=bool(mixed_sections))
         result=release(result)
         if followup_builder and any(has_document_evidence(f) for f in result.get("findings",[])):
             # A failed optional model call must not discard the answer. Recheck

@@ -512,3 +512,33 @@ test('public answer supports standalone Unicode bullets and simple tables withou
  await expect(main.locator('ul > li')).toHaveCount(2);
  await expect(main.getByRole('columnheader',{name:'Risk'})).toBeVisible();
 });
+
+
+
+test('1973 private integrated claims share prose paragraphs with exact adjacent citations and bold',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON();
+  return route.fulfill({json:{conversation_id:body.conversationId,turn_id:'7'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{
+   status:'COMPLETE',response_language:'English',selected_sources:['DOCUMENTS','WEB'],
+   findings:[{group:'DOCUMENTS',text:'Raw document finding must not appear.',evidence:[{id:'D1'}]}],
+   presentation_findings:[
+    {group:'COMPARISON',paragraph:1,text:'Record the **incident time and location** with accessible evidence.',evidence:[{id:'W1'},{id:'D1'},{id:'D1'}]},
+    {group:'WEB',paragraph:1,text:'An authorized officer receives reports.',evidence:[{id:'W2'}]},
+    {group:'DOCUMENTS',paragraph:2,text:'Assign a responsible officer to each follow-up.',evidence:[{id:'D2'}]}],
+   sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 1'},{id:'D2',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 2'},{id:'W1',group:'WEB',title:'Guidance',url:'https://example.invalid/report'},{id:'W2',group:'WEB',title:'Intake guidance',url:'https://example.invalid/intake'}],limitations:[]}}});
+ });
+ await page.goto(fixture+'?knowledge=1');
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('What should officers record in policy.pdf?');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const answer=page.getByTestId('dania-private-answer');
+ const paragraphs=answer.locator('.dania-evidence-finding');
+ await expect(paragraphs).toHaveCount(2);
+ await expect(paragraphs.first().locator('strong')).toHaveText('incident time and location');
+ await expect(paragraphs.first().locator('p')).toHaveText('Record the incident time and location with accessible evidence. [D1][W1] An authorized officer receives reports. [W2]');
+ await expect(paragraphs.first().getByRole('link',{name:'[D1]',exact:true})).toHaveCount(1);
+ await expect(paragraphs.nth(1).getByRole('link',{name:'[W1]',exact:true})).toHaveCount(0);
+ await expect(answer).not.toContainText('Raw document finding');
+ await paragraphs.first().getByRole('link',{name:'[W2]',exact:true}).click();
+ await expect(answer.locator('details[id="dania-private-'+'7'.repeat(32)+'-W2"]')).toHaveAttribute('open','');
+});

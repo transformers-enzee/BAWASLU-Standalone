@@ -64,6 +64,13 @@ export default function Watchlist(){
  const visibleIds=visiblePeople.map(x=>String(x.id)).join(',');
  const totalsCache=useRef(new Map()),totalsInFlight=useRef(new Map());
  const [directoryTotals,setDirectoryTotals]=useState({});
+ function rememberTotals(candidateId,own,about){
+  const key=String(candidateId),a=Number(own),b=Number(about);
+  if(![a,b].every(v=>Number.isSafeInteger(v)&&v>=0))return;
+  const value={own:a,about:b};
+  totalsCache.current.set(key,{value,expires:Date.now()+60000});
+  setDirectoryTotals(prev=>({...prev,[key]:value}));
+ }
  const [countRefresh,setCountRefresh]=useState(0);
  useEffect(()=>{
   if(id||creating||!visibleIds)return;
@@ -120,7 +127,7 @@ export default function Watchlist(){
   {tools.enabled&&<Dev1ToolsToggle tools={tools}/>}
   {!id&&!creating&&<details className="v18-help"><summary>New to Watchlist? View setup guidance</summary><MonitoringGuide canManage={canManage} onAddPerson={()=>setCreating(true)}/></details>}
   {loading&&!items.length?<p role="status">Loading tracked individuals…</p>:error?<p role="alert" className="text-red-700">{error}</p>:id&&!person?<p role="alert">Profile unavailable. <Link to="/watchlist" className="underline">Return to Watchlist</Link></p>:person?
-    <Profile key={id} initialSection={params.get('view')} initialSummary={directoryTotals[String(person.id)]} person={person} bannerAssets={bannerAssets} onBannerSaved={onBannerSaved} onBannerRemoved={onBannerRemoved} accounts={accounts.filter(a=>String(a.watchlist_id)===id)} canManage={canManage} canAssess={canAssess} developerTools={tools.enabled} refresh={refresh} back={()=>openPerson(null)}/>:
+    <Profile key={id} initialSection={params.get('view')} initialSummary={directoryTotals[String(person.id)]} onTotals={rememberTotals} person={person} bannerAssets={bannerAssets} onBannerSaved={onBannerSaved} onBannerRemoved={onBannerRemoved} accounts={accounts.filter(a=>String(a.watchlist_id)===id)} canManage={canManage} canAssess={canAssess} developerTools={tools.enabled} refresh={refresh} back={()=>openPerson(null)}/>:
     <>
      {creating&&<div className="v18-watch-heading"><h2>Add to watchlist</h2><p className="text-sm text-[#60768c]">Create a candidate profile in three guided steps.</p></div>}
      {creating&&<form noValidate className="v18-wizard-layout v18-candidate-wizard" onSubmit={e=>{if(watchStep!==2){e.preventDefault();setFailure('Please review the candidate details before saving.');return}create(e)}} aria-label="Candidate editor">
@@ -199,7 +206,7 @@ export default function Watchlist(){
  </main>
 }
 
-function Profile({person,accounts,canManage,canAssess,developerTools,refresh,back,initialSection,initialSummary,bannerAssets,onBannerSaved,onBannerRemoved}){
+function Profile({person,accounts,canManage,canAssess,developerTools,refresh,back,initialSection,initialSummary,onTotals,bannerAssets,onBannerSaved,onBannerRemoved}){
  const {language}=useLanguage();
  const id=String(person.id),[tab,setTab]=useState(initialSection==='own'?'Own Posts':initialSection==='related'?'Related Posts':'Overview'),[page,setPage]=useState(1),[tick,setTick]=useState(0);
  const [feed,setFeed]=useState(null),[summary,setSummary]=useState(()=>initialSummary?.own!=null&&initialSummary?.about!=null?{own_posts:initialSummary.own,related_posts:initialSummary.about}:null),[sync,setSync]=useState(null),[busy,setBusy]=useState(false),[feedBusy,setFeedBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -221,8 +228,10 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
    registry('independentWatchlistFeed',{page:1,page_size:1,relation:'ALL',counts_only:true},id).then(resolve,reject);
   });
   limited.then(r=>{
-   if(active&&String(r.watchlist_id)===id&&Number.isSafeInteger(r.own_posts)&&Number.isSafeInteger(r.related_posts))
+   if(active&&String(r.watchlist_id)===id&&Number.isSafeInteger(r.own_posts)&&Number.isSafeInteger(r.related_posts)){
     setSummary(old=>old||{own_posts:r.own_posts,related_posts:r.related_posts});
+    onTotals?.(id,r.own_posts,r.related_posts);
+   }
   }).catch(()=>{}).finally(()=>clearTimeout(timeout));
   return ()=>{active=false;clearTimeout(timeout)};
  },[id]);
@@ -245,7 +254,8 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
     setError('The returned feed does not match this tab. Refresh saved posts.');setFeed(null);return
    }
    setFeed({key:feedKey,data:r});
-   setSummary({own_posts:r.own_posts,related_posts:r.related_posts})
+   setSummary({own_posts:r.own_posts,related_posts:r.related_posts});
+   onTotals?.(id,r.own_posts,r.related_posts)
   }).catch(e=>{if(active){setFeed(null);setError(errorText(e))}}).finally(()=>{clearTimeout(feedTimeout);if(active)setFeedBusy(false)});
   return ()=>{active=false;clearTimeout(feedTimeout)}
  },[feedKey]);

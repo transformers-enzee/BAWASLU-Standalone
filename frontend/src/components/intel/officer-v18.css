@@ -994,3 +994,5 @@
 .v18-watch-refresh-counts:hover{border-color:#a66c76;background:#fbf6f5}
 .v18-feed-links strong{font-variant-numeric:tabular-nums;overflow-wrap:normal;word-break:normal}
 .v18-entry-head{gap:12px;flex-wrap:wrap}
+.v18-dashboard-filter-pending{font-size:12px;color:#8b3b32;font-weight:650;line-height:1.4}
+.v18-analytics[aria-busy='true'] .v18-metric-strip,.v18-analytics[aria-busy='true'] .v18-sentiment-card,.v18-analytics[aria-busy='true'] .v18-overview-banner{opacity:.53}

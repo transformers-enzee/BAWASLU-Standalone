@@ -238,7 +238,6 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const [statusFilter,setStatusFilter]=useState('all');
  const [directoryView,setDirectoryView]=useState('grid');
  const [trendMetric,setTrendMetric]=useState('posts');
- const [trendDays,setTrendDays]=useState('30');
  const [chartDay,setChartDay]=useState(null);
  const [evidence,setEvidence]=useState([]),[evidenceLoading,setEvidenceLoading]=useState(false),[evidenceError,setEvidenceError]=useState('');
  const [capturedSentimentFilter,setCapturedSentimentFilter]=useState('ALL'),[capturedSentimentSort,setCapturedSentimentSort]=useState('HOTTEST');
@@ -396,21 +395,9 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const [metricRepairBusy,setMetricRepairBusy]=useState(false),[metricRepairNotice,setMetricRepairNotice]=useState(''),[metricRepairError,setMetricRepairError]=useState('');
  const [manualPreview,setManualPreview]=useState(null),[manualBusy,setManualBusy]=useState(false),[manualDuplicate,setManualDuplicate]=useState(false),[manualNotice,setManualNotice]=useState('');
  const [analyticsFrom,setAnalyticsFrom]=useState(''),[analyticsTo,setAnalyticsTo]=useState(''),[analyticsKeyword,setAnalyticsKeyword]=useState(''),[appliedKeyword,setAppliedKeyword]=useState(''),[analyticsBusy,setAnalyticsBusy]=useState(false);
- // Roll the chart to the current local calendar day; retain the original stored metrics.
- const trendToday=new Date();
- const trendTodayKey=[trendToday.getFullYear(),String(trendToday.getMonth()+1).padStart(2,'0'),String(trendToday.getDate()).padStart(2,'0')].join('-');
- const trendStart=new Date(trendToday.getFullYear(),trendToday.getMonth(),trendToday.getDate()-(Number(trendDays)||30)+1);
- const trendRows=dashboard?.daily_platform_trend||[];
- const trendByDate=new Map(trendRows.map(row=>[String(row.date||'').slice(0,10),row]));
- const chartPlatformKeys=Object.keys(dashboard?.platforms||{});
- const emptyTrendDate=date=>({date,...Object.fromEntries(chartPlatformKeys.flatMap(p=>['posts','engagement','views'].map(m=>[p+'__'+m,0])))});
- const trendChartData=trendDays==='all'
-  ? trendRows.filter(row=>String(row.date||'').slice(0,10)<=trendTodayKey).concat(trendByDate.has(trendTodayKey)?[]:[emptyTrendDate(trendTodayKey)])
-  : Array.from({length:Number(trendDays)},(_,index)=>{
-    const day=new Date(trendStart.getFullYear(),trendStart.getMonth(),trendStart.getDate()+index);
-    const date=[day.getFullYear(),String(day.getMonth()+1).padStart(2,'0'),String(day.getDate()).padStart(2,'0')].join('-');
-    return trendByDate.get(date)||emptyTrendDate(date);
-   });
+ // The graph uses the exact same server-filtered corpus and publication dates.
+ // No independent 30-day cut-off and no invented zero-value dates.
+ const trendChartData=dashboard?.daily_platform_trend||[];
  const visibleCapturedPosts=evidence.filter(item=>{
   const day=String(item.published_at||'').slice(0,10);
   const dateOk=!(analyticsFrom||analyticsTo)||(day&&(!analyticsFrom||day>=analyticsFrom)&&(!analyticsTo||day<=analyticsTo));
@@ -1091,9 +1078,9 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    {evidenceLoading&&!dashboard&&<p role="status" className="intel-card p-4 text-sm text-slate-600">Loading monitoring dashboard… Large campaigns can take longer to calculate.</p>}
    {!evidenceLoading&&!dashboard&&<div className="intel-card p-4 flex flex-wrap items-center gap-3" role="status"><span className="text-sm text-amber-800">Dashboard analytics could not load. Project data is still available.</span><button type="button" className="intel-button text-xs" onClick={async()=>{setDashboardError('');setEvidenceLoading(true);try{const response=await base44.functions.invoke('socialListening',{action:'campaignDashboard',id:selected.id,data:dashboardFilters});setDashboard(response.data)}catch(e){setDashboardError(e.response?.data?.detail||e.message||'Dashboard request failed')}finally{setEvidenceLoading(false)}}}>Retry dashboard</button></div>}
 
-   {campaignSection==='overview'&&dashboard&&<section aria-label="Project monitoring dashboard" data-active-campaign-tab={campaignSection} className="v18-analytics rounded-[13px] border border-[#dce5ed] bg-white p-5 space-y-4">
+   {campaignSection==='overview'&&dashboard&&<section aria-label="Project monitoring dashboard" data-active-campaign-tab={campaignSection} aria-busy={analyticsBusy} className="v18-analytics rounded-[13px] border border-[#dce5ed] bg-white p-5 space-y-4">
     <header className="v18-project-overview-title"><h4>Monitoring overview</h4><p>Explore the captured conversation through saved evidence and existing sentiment and relevance assessments.</p></header>
-    {analyticsBusy&&<p className="v18-dashboard-sync-note" role="status">Applying your filters across every dashboard statistic and chart…</p>}
+    {analyticsBusy&&<p className="v18-dashboard-sync-note" role="status">Updating the entire dashboard; the figures below reflect the previous selection until the request completes…</p>}
     <ProjectDashboardFilters active={dashboardFilters} busy={analyticsBusy} onApply={applyProjectFilters}/>
     {String(selected?.id)==='1'&&<div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 p-3"><button type="button" className="intel-button" disabled={allBusy} onClick={()=>launchAssessAll(true)}>{allBusy?'Preparing…':'Assess imported ZocialEye posts with AI'}</button><span className="text-xs text-slate-600">434 imported records · reviewable AI classifications · token charges may apply · daily budget limits enforced</span></div>}
     {allError&&<p role="alert" className="text-sm text-red-700">{allError}</p>}
@@ -1114,15 +1101,15 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
       </section>
       <section className="rounded-lg border p-4 space-y-2" aria-label="Channel distribution"><h5 className="font-semibold">Channel distribution</h5><p className="text-xs text-slate-600">See which sources contribute the most collected posts.</p><ChannelDonut values={dashboard.platforms} onSelect={value=>applyProjectFilters({...dashboardFilters,platforms:[value]})}/></section>
       <section className="min-w-0 rounded-lg border p-4 space-y-3 lg:col-span-2" aria-label="Project trend by platform">
-<div className="flex flex-wrap items-center justify-between gap-2"><h5 className="font-semibold">Conversation activity by platform</h5><div className="flex flex-wrap gap-1" role="group" aria-label="Trend date range">{[['7','7D'],['30','30D'],['90','90D'],['all','All']].map(([days,label])=><button key={days} type="button" aria-pressed={trendDays===days} className={trendDays===days?'intel-button text-xs':'intel-ghost text-xs'} onClick={()=>setTrendDays(days)}>{label}</button>)}</div></div>
+<div className="flex flex-wrap items-center justify-between gap-2"><h5 className="font-semibold">Conversation activity by platform</h5><span className="text-xs text-slate-500">Same published-date scope as the dashboard filters</span></div>
 <div className="flex gap-2" role="group" aria-label="Trend metric">{['posts','engagement','views'].map(k=><button key={k} type="button" aria-pressed={trendMetric===k} className={trendMetric===k?'intel-button':'intel-ghost'} onClick={()=>setTrendMetric(k)}>{k==='posts'?'Posts':k==='engagement'?'Engagement':'Views'}</button>)}</div>
 {trendChartData.length?<div className="h-80 w-full min-w-0 lg:h-96" role="img" aria-label={trendMetric+' trend by platform'}><ResponsiveContainer width="100%" height="100%">
 <LineChart data={trendChartData} onClick={point=>{if(point?.activeLabel)applyProjectFilters({...dashboardFilters,date_from:String(point.activeLabel),date_to:String(point.activeLabel)})}} margin={{top:12,right:14,left:-18,bottom:12}}>
 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="date" tick={{fontSize:10}} minTickGap={26}/><YAxis allowDecimals={false} tick={{fontSize:11}}/><Tooltip/><Legend verticalAlign="bottom"/>
 {Object.keys(dashboard.platforms||{}).map((platform,index)=><Line key={platform} type="monotone" dataKey={platform+'__'+trendMetric} name={platformLabel(platform)} stroke={['#285f82','#bc9b62','#ba6565','#815ca7','#d2735c','#6d84a1','#69865f','#b95b83'][index%8]} dot={{r:3}} activeDot={{r:6}} connectNulls/>)}
 </LineChart>
-</ResponsiveContainer></div>:<p className="text-xs text-slate-500">No dated posts in this period</p>}
-<p className="text-xs text-slate-500">Click a date to see its hottest posts. Empty dates show zero posts; engagement and views use only stored provider metrics. The rolling range ends today.</p>
+</ResponsiveContainer></div>:<p className="text-xs text-slate-500">No dated posts match the current dashboard filters.</p>}
+<p className="text-xs text-slate-500">Click a dated point to filter the full dashboard. The timeline shows only dates with saved posts; engagement and views use stored provider metrics.</p>
 </section>
     {campaignSection==='overview'&&dashboard&&<ProjectClassificationSummary
     campaignId={selected.id} expectedTotal={Number(dashboard.statistics?.messages??dashboard.evidence_count??0)}

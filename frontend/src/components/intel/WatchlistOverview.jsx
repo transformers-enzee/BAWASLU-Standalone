@@ -3,7 +3,6 @@ import {ResponsiveContainer,LineChart,Line,XAxis,YAxis,CartesianGrid,Tooltip,Leg
 import WatchlistPlatformBadge from './WatchlistPlatformBadge';
 
 const platformsOf=post=>({'twitter':'X','twitter-ai-search':'X','x':'X','instagram':'Instagram','facebook':'Facebook','youtube':'YouTube','tiktok':'TikTok','threads':'Threads','reddit':'Reddit','online_news':'Online news'})[String(post.platform||'').toLowerCase()]||post.platform||'Other';
-const validCount=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0?v:null;
 const humanCount=value=>value==null?'—':Number(value).toLocaleString();
 const loadingCount=(value,loading)=>value==null?(loading?'…':'—'):humanCount(value);
 const safeLink=value=>{try{const url=new URL(value);return ['https:','http:'].includes(url.protocol)?url.href:null}catch{return null}};
@@ -21,14 +20,6 @@ export default function WatchlistOverview({data,summary,accounts,loading,error,o
   return saved.filter(p=>(source==='ALL'||p.relation===source)&&(platform==='ALL'||platformsOf(p)===platform)&&
     (!cutoff||(String(p.published_at||'').slice(0,10)>=cutoff&&String(p.published_at||'').slice(0,10).length===10)));
  },[data,source,dateRange,platform]);
- const stats=useMemo(()=>{
-  const numbers=key=>visible.map(p=>validCount(p[key])).filter(v=>v!==null);
-  const engagements=numbers('engagement_total'),views=numbers('views');
-  return {visible:visible.length,engagements:engagements.length?engagements.reduce((a,b)=>a+b,0):null,
-    accounts:new Set(visible.map(p=>String(p.author_name||'').trim()).filter(Boolean)).size,
-    views:views.length?views.reduce((a,b)=>a+b,0):null,
-    engagementCoverage:engagements.length,viewCoverage:views.length};
- },[visible]);
  const platformCounts=useMemo(()=>{
   const values=new Map();
   for(const post of visible){const key=platformsOf(post);values.set(key,(values.get(key)||0)+1)}
@@ -71,10 +62,6 @@ export default function WatchlistOverview({data,summary,accounts,loading,error,o
   <div className="v18-watch-sample-note">
    <span>{loading&&!data?'Retrieving saved activity…':error&&!data?'Saved activity unavailable':loading?'Refreshing saved activity…':saved.length+' recent saved source groups loaded'+(incomplete?' of '+humanCount(data.total)+' available':'')}</span>
    <span>Filters apply only to this loaded page, not the full {loadingCount(total,loading)} saved source groups.</span>
-  </div>
-  <div className="v18-watch-kpi-strip" aria-label="Candidate recent saved statistics">
-   {[['Posts',stats.visible],['Engagements',stats.engagements],['Identified authors',stats.accounts],['Views',stats.views]].map(([label,value])=>
-    <div key={label} className="v18-watch-kpi"><span>{label}</span><strong>{!data?(loading?'…':'—'):humanCount(value)}</strong><small>{label==='Engagements'&&stats.engagements===null||label==='Views'&&stats.views===null?'Provider metric unavailable':'Filtered loaded records'}</small></div>)}
   </div>
   <div className="v18-watch-charts">
    <section className="v18-watch-chart" aria-label="Conversation activity by platform">

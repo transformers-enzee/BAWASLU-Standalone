@@ -14,12 +14,18 @@ const dateInWib=days=>{
  return [from.toISOString().slice(0,10),today.toISOString().slice(0,10)];
 };
 export default function ProjectDashboardFilters({active,onApply,busy=false}){
- const [draft,setDraft]=useState(active),[period,setPeriod]=useState('all'),[advanced,setAdvanced]=useState(false);
- useEffect(()=>{setDraft(active);setPeriod(active.date_from||active.date_to?'custom':'all')},[active]);
- const set=(name,value)=>setDraft(old=>({...old,[name]:value}));
+ const [draft,setDraft]=useState(active),[period,setPeriod]=useState('all'),[advanced,setAdvanced]=useState(false),[needsApply,setNeedsApply]=useState(false);
+ useEffect(()=>{setDraft(active);setPeriod(active.date_from||active.date_to?'custom':'all');setNeedsApply(false)},[active]);
+ const set=(name,value)=>{setDraft(old=>({...old,[name]:value}));setNeedsApply(true)};
+ useEffect(()=>{
+  if(!needsApply||JSON.stringify(draft)===JSON.stringify(active))return;
+  const timer=setTimeout(()=>{setNeedsApply(false);onApply(draft)},650);
+  return ()=>clearTimeout(timer);
+ },[draft,needsApply]);
+
  const pickRange=value=>{setPeriod(value);if(value==='custom')return;
-  if(value==='all'){setDraft(old=>({...old,date_from:'',date_to:''}));return}
-  const [from,to]=dateInWib(Number(value));setDraft(old=>({...old,date_from:from,date_to:to}))};
+  if(value==='all'){setDraft(old=>({...old,date_from:'',date_to:''}));setNeedsApply(true);return}
+  const [from,to]=dateInWib(Number(value));setDraft(old=>({...old,date_from:from,date_to:to}));setNeedsApply(true)};
  const chips=[
   ...(draft.date_from||draft.date_to?[draft.date_from+' – '+(draft.date_to||'latest')]:[]),
   ...(draft.platforms||[]).map(p=>channels.find(x=>x[0]===p)?.[1]||p),
@@ -32,12 +38,12 @@ export default function ProjectDashboardFilters({active,onApply,busy=false}){
   ...(draft.engagement_max!=null?['Engagement ≤ '+draft.engagement_max]:[])
  ];
  return <section className="v18-dashboard-filterbar" aria-label="Dashboard-wide saved evidence filters">
-  <div className="v18-dashboard-filter-head"><div><strong>Explore captured evidence</strong><p>Filters apply to the entire monitoring overview. Saved records only.</p></div><button type="button" className="v18-dashboard-clear" disabled={busy} onClick={()=>{const empty=emptyDashboardFilters();setDraft(empty);setPeriod('all');onApply(empty)}}>Reset all</button></div>
+  <div className="v18-dashboard-filter-head"><div><strong>Explore captured evidence</strong><p>Filters update the full monitoring overview automatically. Saved evidence only.</p></div><button type="button" className="v18-dashboard-clear" disabled={busy} onClick={()=>{const empty=emptyDashboardFilters();setDraft(empty);setNeedsApply(false);setPeriod('all');onApply(empty)}}>Reset all</button></div>
   <div className="v18-dashboard-filter-main">
    <label>Published<select value={period} onChange={e=>pickRange(e.target.value)}><option value="all">All dates</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="custom">Custom dates</option></select></label>
    <label className="v18-dashboard-keyword">Search captured text<input type="search" maxLength={120} placeholder="Keyword or phrase…" value={draft.keyword||''} onChange={e=>set('keyword',e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();onApply(draft)}}}/></label>
    <button type="button" className="v18-dashboard-more" aria-expanded={advanced} onClick={()=>setAdvanced(v=>!v)}>Filters {(draft.platforms.length+draft.sentiments.length+draft.classifications.length+Number(Boolean(draft.province))+Number(Boolean(draft.publisher))+Number(draft.engagement_min!=null)+Number(draft.engagement_max!=null))||''} <span aria-hidden="true">{advanced?'⌃':'⌄'}</span></button>
-   <button type="button" className="v18-dashboard-apply" disabled={busy} onClick={()=>onApply(draft)}>{busy?'Applying…':'Apply filters'}</button>
+   <button type="button" className="v18-dashboard-apply" disabled={busy} onClick={()=>{setNeedsApply(false);onApply(draft)}}>{busy?'Applying…':needsApply?'Apply now':'Refresh results'}</button>
   </div>
   {period==='custom'&&<div className="v18-dashboard-filter-dates"><label>From<input type="date" value={draft.date_from||''} onChange={e=>set('date_from',e.target.value)}/></label><label>To<input type="date" value={draft.date_to||''} onChange={e=>set('date_to',e.target.value)}/></label></div>}
   {advanced&&<div className="v18-dashboard-filter-expanded">
@@ -52,6 +58,7 @@ export default function ProjectDashboardFilters({active,onApply,busy=false}){
    </div>
    <p className="v18-dashboard-disclaimer">Locations mean recorded source metadata or explicit post mentions, not verified incident jurisdiction. Classifications require current saved two-layer assessments. Engagement excludes posts without reported metrics when a minimum or maximum is applied.</p>
   </div>}
+  {needsApply&&<p className="v18-dashboard-filter-pending" role="status">Updating the dashboard with your latest filter choices…</p>}
   {chips.length>0&&<div className="v18-dashboard-active-filters" aria-label="Selected dashboard filters">{chips.map((x,i)=><span key={x+'-'+i}>{x}</span>)}</div>}
  </section>;
 }

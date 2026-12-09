@@ -131,3 +131,11 @@ assert.ok(watchlistPage.includes('15000'),'Watchlist count-only requests cannot 
 assert.ok(watchlistPage.includes('totalsCache.current.clear()'),'Count refresh clears stale values');
 assert.ok(watchlistPage.includes('error={error}'),'Watchlist overview receives failed-feed state');
 assert.ok(watchlistPage.includes('feedTimeout=setTimeout'),'Watchlist page feed has a bounded loading state');
+const dashboardToolbar=read('src/components/intel/ProjectDashboardFilters.jsx');
+const overview=read('src/components/intel/WatchlistOverview.jsx');
+const project=read('src/components/intel/CampaignPanel.jsx');
+assert.ok(dashboardToolbar.includes('setNeedsApply(true)'),'Selections apply to full dashboard without relying on separate Apply click');
+assert.ok(project.includes('const trendChartData=dashboard?.daily_platform_trend||[]'),'Trend uses same filtered corpus as summaries');
+assert.ok(!project.includes('setTrendDays'),'Chart cannot silently override the global date filter');
+assert.ok(!overview.includes('v18-watch-kpi-strip'),'Remove low-value page-only Watchlist KPI strip');
+assert.ok(watchlistPage.includes('onTotals={rememberTotals}'),'Candidate feed totals update the directory');

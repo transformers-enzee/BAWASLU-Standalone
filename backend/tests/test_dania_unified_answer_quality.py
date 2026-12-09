@@ -316,3 +316,19 @@ def test_1974_general_answer_translation_preserves_claims_and_citations(monkeypa
     out=engine.repair_answer_language(raw,{"question":"What should officers record?"},"k","m","b")
     assert "Setiap tindakan" not in out["body"]
     assert "requested language" in out["body"]
+
+
+
+def test_1974_document_fallback_translates_and_keeps_verified_citations():
+    result=_report_presentation_fixture()
+    original=result["findings"][2]
+    result["findings"][2]=dict(original,text="Setiap tindakan lanjut harus memiliki penanggung jawab, tenggat waktu, status, dan catatan hasil.")
+    def model(system,packet,schema,name,creds):
+        if name=="dania_answer_presentation":return None
+        if name=="dania_response_translation":return {"text":original["text"]}
+        assert name=="dania_response_translation_review"
+        return {"supported":True,"reason":"fixture"}
+    out=orchestrator.present_document_answer(result,"What should officers record?",model,("k","m","b"))
+    assert not out["presentation_language_gap"]
+    actions=[f for f in out["presentation_findings"] if f["group"]=="DOCUMENTS" and f["evidence"]==original["evidence"]]
+    assert len(actions)==1 and actions[0]["text"].replace("**","")==original["text"]

@@ -43,10 +43,10 @@ def test_discovery_filters_publisher_and_resolved_destination(monkeypatch):
 
 def test_public_topic_is_specific_and_does_not_copy_private_metadata():
     from app.dania.knowledge import chat
-    filename="BAWASLU_Pengawasan_Pemungutan_Suara_PRIVATE-123.pdf"
+    filename="BAWASLU_Pengawasan_Pemungutan_Suara_Example-123.pdf"
     topic=chat.default_pdf_topic("Summarize "+filename,[{"filename":filename}])
     assert topic==chat.VOTING_TOPIC_EN
-    assert "PRIVATE" not in topic and ".pdf" not in topic
+    assert "Example-123" not in topic and ".pdf" not in topic
     public=chat.public_research_request(topic,"Use sources from Malaysia")
     assert web.international_sources_requested(public)
     assert filename not in public

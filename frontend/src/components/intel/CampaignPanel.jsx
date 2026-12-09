@@ -870,7 +870,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
         }}>Start Monitoring</button>
         <button type="button" onClick={()=>editCampaign(c)}>Edit</button>
         <DropdownMenu.Root>
-         <DropdownMenu.Trigger asChild><button type="button" className="v18-card-more-trigger" aria-label={'More actions for '+c.name}>More <span aria-hidden="true">⋯</span></button></DropdownMenu.Trigger>
+         <DropdownMenu.Trigger asChild><button type="button" className="v18-card-more-trigger" aria-label={'More actions for '+c.name} title="More actions"><span aria-hidden="true">⋯</span></button></DropdownMenu.Trigger>
          <DropdownMenu.Portal><DropdownMenu.Content side="bottom" align="end" sideOffset={6} collisionPadding={12} className="v18-card-more-popup">
           {c.candidate_project?.watchlist_id&&<DropdownMenu.Item asChild><Link to={'/watchlist?person='+encodeURIComponent(c.candidate_project.watchlist_id)}>Watchlist profile</Link></DropdownMenu.Item>}
           {c.status==='DRAFT'&&<DropdownMenu.Item asChild><button type="button" disabled={saving} onClick={()=>pause(c)}>Pause monitoring</button></DropdownMenu.Item>}

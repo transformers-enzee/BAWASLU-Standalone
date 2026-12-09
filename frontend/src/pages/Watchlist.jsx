@@ -16,6 +16,7 @@ import WatchlistRelevanceReason from '@/components/intel/WatchlistRelevanceReaso
 import {useRef} from 'react';
 import WatchlistPlatformBadge from '@/components/intel/WatchlistPlatformBadge';
 import PostDetailsDrawer from '@/components/intel/PostDetailsDrawer';
+import BannerArtwork, {useBannerAssets} from '@/components/intel/BannerArtwork';
 import * as Dialog from '@radix-ui/react-dialog';
 import WatchlistOverview from '@/components/intel/WatchlistOverview';
 
@@ -47,7 +48,8 @@ const displayPlatform=value=>({twitter:'X','twitter-ai-search':'X',x:'X',instagr
 export default function Watchlist(){
  const [params,setParams]=useSearchParams(),id=params.get('person');
  function openPerson(value,section=null){const next=new URLSearchParams(params);if(value)next.set('person',String(value));else next.delete('person');if(value&&section)next.set('view',section);else next.delete('view');setParams(next);}
- const context=useOutletContext()||{},canManage=context.access?.permissions?.manage_watchlist===true,canAssess=context.access?.permissions?.review_ai_suggestions===true;
+ const context=useOutletContext()||{},canManage=context.access?.status==='Active'&&context.access?.permissions?.manage_watchlist===true,canAssess=context.access?.permissions?.review_ai_suggestions===true;
+ const {assets:bannerAssets,onSaved:onBannerSaved,onRemoved:onBannerRemoved}=useBannerAssets();
  const tools=useDev1Tools();
  const {items,accounts,loading,error,refresh}=useRegistry();
  const [query,setQuery]=useState(''),[creating,setCreating]=useState(false),[name,setName]=useState(''),[aliases,setAliases]=useState([]);
@@ -106,7 +108,7 @@ export default function Watchlist(){
   {tools.enabled&&<Dev1ToolsToggle tools={tools}/>}
   {!id&&!creating&&<details className="v18-help"><summary>New to Watchlist? View setup guidance</summary><MonitoringGuide canManage={canManage} onAddPerson={()=>setCreating(true)}/></details>}
   {loading&&!items.length?<p role="status">Loading tracked individuals…</p>:error?<p role="alert" className="text-red-700">{error}</p>:id&&!person?<p role="alert">Profile unavailable. <Link to="/watchlist" className="underline">Return to Watchlist</Link></p>:person?
-    <Profile key={id} initialSection={params.get('view')} person={person} accounts={accounts.filter(a=>String(a.watchlist_id)===id)} canManage={canManage} canAssess={canAssess} developerTools={tools.enabled} refresh={refresh} back={()=>openPerson(null)}/>:
+    <Profile key={id} initialSection={params.get('view')} person={person} bannerAssets={bannerAssets} onBannerSaved={onBannerSaved} onBannerRemoved={onBannerRemoved} accounts={accounts.filter(a=>String(a.watchlist_id)===id)} canManage={canManage} canAssess={canAssess} developerTools={tools.enabled} refresh={refresh} back={()=>openPerson(null)}/>:
     <>
      {creating&&<div className="v18-watch-heading"><h2>Add to watchlist</h2><p className="text-sm text-[#60768c]">Create a candidate profile in three guided steps.</p></div>}
      {creating&&<form noValidate className="v18-wizard-layout v18-candidate-wizard" onSubmit={e=>{if(watchStep!==2){e.preventDefault();setFailure('Please review the candidate details before saving.');return}create(e)}} aria-label="Candidate editor">
@@ -163,6 +165,7 @@ export default function Watchlist(){
           <span aria-hidden="true">{(p.name||'C').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span>
           <small>Portrait not recorded</small>
          </div>
+         <BannerArtwork kind="candidate" id={p.id} label={p.name} asset={bannerAssets['candidate:'+p.id]} canEdit={canManage} onSaved={onBannerSaved} onRemoved={onBannerRemoved}/>
          <span className={'v18-status '+(p.status==='Active'?'v18-status-ready':'v18-status-muted')}>{p.status||'Unspecified'}</span>
         </div>
         <div className="v18-person-content"><h3>{p.name}</h3><p>{[p.regency_city,p.province].filter(Boolean).join(', ')||'Nationwide'}</p>
@@ -184,7 +187,7 @@ export default function Watchlist(){
  </main>
 }
 
-function Profile({person,accounts,canManage,canAssess,developerTools,refresh,back,initialSection}){
+function Profile({person,accounts,canManage,canAssess,developerTools,refresh,back,initialSection,bannerAssets,onBannerSaved,onBannerRemoved}){
  const {language}=useLanguage();
  const id=String(person.id),[tab,setTab]=useState(initialSection==='own'?'Own Posts':initialSection==='related'?'Related Posts':'Overview'),[page,setPage]=useState(1),[tick,setTick]=useState(0);
  const [feed,setFeed]=useState(null),[summary,setSummary]=useState(null),[sync,setSync]=useState(null),[busy,setBusy]=useState(false),[feedBusy,setFeedBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -311,7 +314,7 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
  return <section className="v18-profile-detail space-y-4">
   <button type="button" onClick={back} className="text-sm font-semibold text-[#a52a2f]">← All tracked individuals</button>
   <div className="v18-profile-dossier">
-   <div className="v18-profile-photo"><div className="v18-portrait-placeholder v18-person-art"><span aria-hidden="true">{(person.name||'C').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span><small>Portrait not recorded</small></div></div>
+   <div className="v18-profile-photo"><div className="v18-portrait-placeholder v18-person-art"><span aria-hidden="true">{(person.name||'C').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span><small>Portrait not recorded</small></div><BannerArtwork kind="candidate" id={person.id} label={person.name} asset={bannerAssets['candidate:'+person.id]} canEdit={canManage} onSaved={onBannerSaved} onRemoved={onBannerRemoved}/></div>
    <div className="v18-profile-copy"><span className="v18-detail-kicker">CANDIDATE PROFILE</span><h2>{person.name}</h2>
     <p>{person.status} · {[person.regency_city,person.province].filter(Boolean).join(', ')||'National'} · {person.priority} priority</p>
     {(person.candidate_aliases||[]).length>0&&<div className="v18-alias-chips">{person.candidate_aliases.map((a,i)=><span key={a+i}>{a}</span>)}</div>}

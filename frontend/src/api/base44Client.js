@@ -106,6 +106,7 @@ export const base44 = {
     list:()=>request('/api/banner-assets'),
     async upload(kind,id,file){const data=new FormData();data.append('file',file);
       return request('/api/banner-assets/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id),{method:'POST',body:data});},
+    importUrl:(kind,id,url)=>request('/api/banner-assets/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id)+'/import-url',{method:'POST',body:JSON.stringify({url})}),
     remove:(kind,id)=>request('/api/banner-assets/'+encodeURIComponent(kind)+'/'+encodeURIComponent(id),{method:'DELETE'})
   },
   relevanceGates:{

@@ -80,3 +80,10 @@ const banner=read('src/components/intel/BannerArtwork.jsx');
 assert.match(campaign,/BannerArtwork kind="project"/,'Project cover must show a real file-upload control');
 assert.match(watch,/BannerArtwork kind="candidate"/,'Watchlist cards and profile must display uploaded portraits');
 assert.match(banner,/base44\.bannerAssets\.upload/,'Files must be saved by authenticated backend');
+
+const bannerApi=read('src/api/base44Client.js');
+assert.match(bannerApi,/importUrl:\(kind,id,url\)/,'Client API supports banner URL import');
+assert.match(bannerUi,/Import from URL/,'Image selector must offer URL as well as file upload');
+assert.match(bannerUi,/Upload file/,'Original file upload option must remain available');
+assert.match(bannerUi,/base44\.bannerAssets\.importUrl/,'The browser must send pasted URLs to the authenticated backend');
+assert.match(bannerUi,/v18-banner-source-modal/,'The image source choice belongs in a compact dialog');

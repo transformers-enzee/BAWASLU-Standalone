@@ -811,3 +811,36 @@
 .v18-profile-photo .v18-banner-upload-button{width:37px;height:37px;bottom:8px;right:8px}
 .v18-profile-photo .v18-banner-remove-button{right:50px;bottom:9px;padding:8px}
 @media(max-width:600px){.v18-banner-upload-button{width:38px;height:38px}}
+
+
+/* Officer V18 image source selector: one + button, file and URL in a single dialog. */
+.v18-banner-source-overlay{position:fixed;inset:0;z-index:1300;background:rgba(20,28,34,.55)}
+.v18-banner-source-modal{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);
+ z-index:1301;width:min(520px,calc(100vw - 30px));max-height:90vh;overflow:auto;
+ background:white;border-radius:13px;box-shadow:0 18px 55px #0003;outline:none}
+.v18-banner-source-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;
+ padding:25px 27px 21px;border-bottom:1px solid #ebe8e7}
+.v18-banner-source-heading h2{font-size:21px;font-weight:800;color:#293541;line-height:1.25;margin-top:3px}
+.v18-banner-source-heading p{font-size:12px;line-height:1.6;color:#79828a;margin-top:7px}
+.v18-banner-source-heading>button{font-size:27px;color:#5d626a;line-height:1;border-radius:7px;padding:1px 8px}
+.v18-banner-source-heading>button:hover{background:#f5f2f2}
+.v18-banner-source-body{padding:21px 27px 25px}
+.v18-banner-source-tabs{display:flex;align-items:center;gap:5px;background:#f3f1ef;border-radius:8px;padding:4px;margin-bottom:18px}
+.v18-banner-source-tabs button{flex:1;min-width:0;border-radius:6px;padding:10px 12px;font-size:12px;font-weight:700;color:#71757e}
+.v18-banner-source-tabs button[aria-selected=true]{color:#862b36;background:#fff;box-shadow:0 1px 4px #00000012}
+.v18-banner-file-option{display:grid;gap:15px}
+.v18-banner-file-option p,.v18-banner-url-form p{font-size:12px;line-height:1.65;color:#747d86}
+.v18-banner-url-form{display:grid;gap:13px}
+.v18-banner-url-form label{display:grid;gap:7px;font-size:12px;font-weight:750;color:#394450}
+.v18-banner-url-form input{height:45px;width:100%;padding:0 13px;border:1px solid #dcd8d6;border-radius:7px;
+ background:#fff;color:#33404b;font-size:13px;font-weight:450}
+.v18-banner-url-form input:focus{outline:2px solid #b2344330;outline-offset:1px}
+.v18-banner-source-submit{min-height:43px;border-radius:7px;background:#8e2431;padding:10px 16px;
+ color:white;font-size:12px;font-weight:750;justify-self:start}
+.v18-banner-source-submit:hover:not(:disabled){background:#73202c}
+.v18-banner-source-submit:disabled{opacity:.6;cursor:wait}
+.v18-banner-source-error{color:#922e3d;border:1px solid #ecc6cc;background:#fff3f4;
+ border-radius:7px;padding:10px 12px;font-size:12px;margin-top:14px}
+.v18-banner-source-footnote{border-top:1px solid #eeeae8;padding-top:15px;margin-top:20px;font-size:11px;
+ line-height:1.6;color:#85858e}
+@media(max-width:560px){.v18-banner-source-heading{padding:20px 18px}.v18-banner-source-body{padding:18px}}

@@ -97,7 +97,12 @@
 @media(max-width:600px){.dania-rich-answer{font-size:14px}.dania-answer-table{font-size:13px}.dania-answer-table th,.dania-answer-table td{padding:8px 9px}}
 
 /* Reading rhythm for both web and institutional answers. */
-.dania-rich-answer p{margin-bottom:1em}
+.dania-rich-answer p{margin-bottom:1em;text-align:justify;text-justify:inter-word}
+/* DEV3 197.9: only answer emphasis is red; headings, controls and citations retain their existing styles. */
+.dania-rich-answer :is(p,li,td)>strong,.dania-rich-answer :is(p,li,td)>em>strong{color:#B4232C;font-weight:700}
+.dania-rich-answer li{text-align:justify;text-justify:inter-word}
+.dania-rich-answer :is(h2,h3,h4,h5,h6,th) strong{color:inherit}
+.dania-rich-answer .dania-citation{font-weight:400}
 .dania-rich-answer ol,.dania-rich-answer ul{padding-inline-start:1.8em;margin:.8em 0 1em}
 .dania-rich-answer li{margin:.48em 0;padding-inline-start:.3em}
 .dania-rich-answer li::marker{font-variant-numeric:tabular-nums}

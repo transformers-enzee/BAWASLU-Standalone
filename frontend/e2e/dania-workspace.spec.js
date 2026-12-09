@@ -421,6 +421,9 @@ test('professional DANIA answer renders headings, numbered lists, pipe tables an
  await expect(main.locator('ol').nth(0).locator('li')).toHaveCount(2);
  await expect(main.locator('ol').nth(1).locator('li')).toHaveCount(2);
  await expect(main.getByText('A clear explanation with important evidence.',{exact:true})).toBeVisible();
+ await expect(main.locator('p').filter({hasText:'A clear explanation with important evidence.'})).toHaveCSS('text-align','justify');
+ await expect(main.locator('strong').filter({hasText:'important evidence'})).toHaveCSS('color','rgb(180, 35, 44)');
+ await expect(main.locator('strong').filter({hasText:'important evidence'})).toHaveCSS('font-weight','700');
  await expect(main.getByRole('table')).toHaveCount(1);
  await expect(main.getByRole('columnheader',{name:'Risk'})).toBeVisible();
  await expect(main.getByRole('cell',{name:'High',exact:true}).locator('strong')).toHaveText('High');
@@ -535,6 +538,10 @@ test('1978 private integrated claims share prose paragraphs with deduplicated en
  const paragraphs=answer.locator('.dania-evidence-finding');
  await expect(paragraphs).toHaveCount(2);
  await expect(paragraphs.first().locator('strong')).toHaveText('incident time and location');
+ await expect(paragraphs.first().locator('strong')).toHaveCSS('color','rgb(180, 35, 44)');
+ await expect(paragraphs.first().locator('strong')).toHaveCSS('font-weight','700');
+ await expect(paragraphs.first().locator('p')).toHaveCSS('text-align','justify');
+ await expect(paragraphs.nth(1).locator('p')).toHaveCSS('text-align','justify');
  await expect(paragraphs.first().locator('p')).toHaveText('Record the incident time and location with accessible evidence. An authorized officer receives reports. [D1][W1][W2]');
  await expect(paragraphs.first().getByRole('link',{name:'[D1]',exact:true})).toHaveCount(1);
  await expect(paragraphs.nth(1).getByRole('link',{name:'[W1]',exact:true})).toHaveCount(0);

@@ -458,6 +458,7 @@ test('Dev1: own-account collection explains a held Instagram feed and permits el
  });
  await page.goto('/watchlist?person=90199');
  await page.getByRole('button',{name:'Posts from their accounts',exact:true}).click();
+ await page.getByRole('button',{name:'Collect latest posts',exact:true}).click();
  const instagram=page.getByTestId('own-account-collection-991'),facebook=page.getByTestId('own-account-collection-992');
  await expect(instagram.getByRole('button',{name:'Collect latest · Instagram',exact:true})).toBeDisabled();
  await expect(instagram.getByText('Collection on hold — provider returned posts from different accounts. Administrator investigation required.',{exact:true})).toBeVisible();

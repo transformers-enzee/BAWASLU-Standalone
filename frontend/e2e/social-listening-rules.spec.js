@@ -39,9 +39,9 @@ test('V1.3 collected posts stay project-scoped and Watchlist is independent',asy
  await expect(page.getByRole('region',{name:'Captured posts list',exact:true})).toBeVisible();
  await expect.poll(()=>reads.length).toBeGreaterThan(0);
  expect(reads.every(id=>id===String(campaign.id))).toBeTruthy();
- await page.getByRole('button',{name:'Standard search',exact:true}).click();
  await expect(page.getByLabel('Search captured posts',{exact:true})).toBeVisible();
- await page.getByRole('button',{name:/Advanced filters/}).click();
+ await page.getByRole('button',{name:'Filters',exact:true}).click();
+ await page.getByRole('button',{name:'Standard search',exact:true}).click();
  await expect(page.getByText('Candidate / actor',{exact:true})).toBeVisible();
  await expect(page.getByText('Location evidence',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Boolean search',exact:true}).click();

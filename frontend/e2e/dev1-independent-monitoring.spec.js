@@ -161,6 +161,15 @@ test('Dev1: multiple approved aliases, saved-only related feed and stale feed is
  await page.getByRole('button',{name:'Posts about them',exact:true}).click();
  await expect(feed.getByRole('heading',{name:'Posts about them',exact:true})).toBeVisible();
  await expect(feed.getByText('Fixture third party post')).toBeVisible();
+ // V18 keeps reasoning out of the grid card and opens the matching source in a detail drawer.
+ const relatedCard=feed.getByRole('article',{name:'Saved post related'});
+ await expect(relatedCard.getByText('View AI reasoning')).toHaveCount(0);
+ await relatedCard.getByRole('button',{name:'View details'}).click();
+ const drawer=page.getByRole('dialog',{name:'Post details'});
+ await expect(drawer).toBeVisible();
+ await expect(drawer.getByText('Fixture third party post',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Close post details'}).click();
+ await expect(drawer).toHaveCount(0);
  await expect(feed.getByTestId('related-result-count')).toHaveText('1 of 3 related posts');
  await expect(feed.getByRole('heading',{name:'Posts from their accounts',exact:true})).toHaveCount(0);
  await expect(feed.getByText('Fixture own post')).toHaveCount(0);

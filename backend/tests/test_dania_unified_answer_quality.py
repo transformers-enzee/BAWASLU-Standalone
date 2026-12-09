@@ -183,3 +183,13 @@ def test_presentation_rejects_mixed_language_and_preserves_distinct_conditions()
     distinct=[{"group":"DOCUMENTS","text":"An action must be closed.","evidence":[{"id":"D1","quote":"An action must be closed."}]},
               {"group":"DOCUMENTS","text":"An action must not be closed.","evidence":[{"id":"D1","quote":"An action must not be closed."}]}]
     assert len(orchestrator._presentation_fallback({"findings":distinct},"What should we do?"))==2
+
+
+def test_report_question_selects_specific_public_topic_without_filename():
+    from app.dania.knowledge import chat
+    filename="BAWASLU_Pengurusan_Laporan_dan_Tindakan_Susulan.pdf"
+    question="Based on "+filename+", what information should be included in an election supervision report, and how should officers manage follow-up actions?"
+    topic=chat.pdf_public_query(question,[{"filename":filename}])
+    assert topic.startswith("Indonesian public election supervision report intake")
+    assert "follow-up action tracking" in topic
+    assert filename not in topic

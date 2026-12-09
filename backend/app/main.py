@@ -52,8 +52,10 @@ from .inbox_human_corrections import router as inbox_human_corrections_router
 from .inbox_human_handoff import router as inbox_human_handoff_router
 from .inbox_human_full_review_v1868 import router as inbox_human_full_review_router
 from .seed import seed
+from .banner_assets import router as banner_assets_router
 
 app=FastAPI(title='BAWASLU Intelligence Standalone',version='0.1.0')
+app.include_router(banner_assets_router)
 app.include_router(governance_persistence_router)
 app.include_router(inbox_human_gate_router)
 app.include_router(inbox_human_corrections_router)
@@ -103,6 +105,13 @@ def startup():
         logging.getLogger(__name__).info('BAWASLU read-only startup: automatic DB writes and background workers skipped')
         return
     Base.metadata.create_all(engine)
+    # Publicly exposed Supabase database schemas must not expose the banner table
+    # through the PostgREST Data API; all access is via authenticated FastAPI.
+    if engine.dialect.name == 'postgresql':
+        from sqlalchemy import text
+        with engine.begin() as conn:
+            conn.execute(text('ALTER TABLE workspace_banner_assets ENABLE ROW LEVEL SECURITY'))
+            conn.execute(text('REVOKE ALL ON workspace_banner_assets FROM anon, authenticated'))
     from .db import SessionLocal
     db=SessionLocal()
     try:

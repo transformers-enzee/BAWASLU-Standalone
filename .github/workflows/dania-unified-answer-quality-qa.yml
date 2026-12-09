@@ -1,0 +1,32 @@
+name: DANIA unified answer quality - isolated offline QA
+on:
+  push:
+    branches: [qa/dania-unified-answer-quality]
+permissions:
+  contents: read
+jobs:
+  dania-qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: "sqlite:///:memory:"
+      OPENAI_API_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        working-directory: backend
+        run: python -m pip install -r requirements.txt
+      - name: Verify changed Python modules
+        working-directory: backend
+        run: python -m py_compile app/dania/engine.py app/dania/web.py app/dania/knowledge/chat.py app/dania/knowledge/orchestrator.py
+      - name: Focused answer and source policy regression tests
+        working-directory: backend
+        run: python -m pytest -q tests/test_dania_unified_answer_quality.py
+      - name: Existing DANIA and AI5 offline regression tests
+        working-directory: backend
+        run: python -m pytest -q tests/test_dania*.py tests/test_ai5*.py

@@ -147,3 +147,10 @@ assert.ok(framework.includes('Tracking pending')&&framework.includes('Change tra
 assert.ok(framework.includes("onClick={()=>{setPeriod('7d');setFrom('');setTo('');setTopic('')}}"));
 assert.ok(framework.includes('onClick={()=>setReload(r=>r+1)}')&&framework.includes('onChange={e=>setTopic(e.target.value)}'));
 console.log('PASS compact filter toolbar, no panel shortcut row, honest visit summary and preserved controls');
+
+assert.ok(framework.includes('data-testid="cc-full-height-drawer"')&&framework.includes("inset:'0 0 0 auto'")&&framework.includes("height:'100dvh'"));
+assert.ok(framework.includes('aria-labelledby="cc-drawer-title"')&&framework.includes('data-testid="cc-drawer-scroll-body"')&&framework.includes('overflow-y-auto overscroll-contain'));
+assert.ok(framework.includes('Current selection · not a change count')&&framework.includes('Change tracking is not yet available'));
+assert.ok(!framework.includes('This panel is not yet connected to live intelligence.'));
+assert.ok(framework.includes('if(!dialog.current?.open)trigger.current=document.activeElement'));
+console.log('PASS full-height accessible drawer layout, independent scroll, persistent footer and clear change-tracking status');

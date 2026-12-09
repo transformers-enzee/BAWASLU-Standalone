@@ -2184,3 +2184,41 @@ def test_specific_users_directory_search_pages_only_eligible_registered_accounts
         for q in ("officer109@example.invalid","officer110@example.invalid","officer111@example.invalid","unknown@example.invalid","%"):
             assert api.eligible_assignment_users(db,q,0)==([],False)
     eng.dispose()
+
+@pytest.mark.parametrize("question,language",[
+ ("Based on PERATURAN BAWASLU 2.pdf, what is the main purpose of supervising election logistics during regional elections?","English"),
+ ("Berdasarkan PERATURAN BAWASLU 2.pdf, apa tujuan utama pengawasan logistik pemilihan?","Indonesian"),
+ ("Berdasarkan PERATURAN BAWASLU 2.pdf, apakah tujuan utama pengawasan logistik pilihan raya?","Malay"),
+])
+def test_1977_logistics_routes_and_verified_presentation(question,language):
+    from app.dania.knowledge import chat
+    rows=[{"filename":"PERATURAN BAWASLU 2.pdf"}]
+    assert orchestrator.response_language(question)==language
+    query=chat.pdf_public_query(question,rows)
+    assert query in chat.LOGISTICS_TOPICS and "PERATURAN BAWASLU 2.pdf" not in query
+    assert chat.pdf_public_query(question+" PDF-only",rows) is None or chat.PDF_ONLY_REQUEST.search(question+" PDF-only")
+    texts={
+        "English":"Supervision ensures ballot materials are available and distributed correctly.",
+        "Indonesian":"Pengawasan memastikan surat suara tersedia dan didistribusikan dengan tepat.",
+        "Malay":"Pengawasan memastikan kertas undi tersedia dan diedarkan dengan tepat."
+    }
+    doc={"id":"D1","group":"DOCUMENTS","title":"Synthetic document","excerpt":"Pengawasan memastikan surat suara tersedia dan didistribusikan dengan tepat."}
+    web={"id":"W1","group":"WEB","title":"Synthetic public evidence","excerpt":"Ballot materials must be available and distributed correctly."}
+    document={"group":"DOCUMENTS","text":texts[language],"evidence":[{"id":"D1","quote":doc["excerpt"]}]}
+    public={"group":"WEB","text":texts[language],"evidence":[{"id":"W1","quote":web["excerpt"]}]}
+    result={"findings":[document,public],"sources":[doc,web]}
+    seen=[]
+    def model(system,packet,schema,name,credentials):
+        seen.append(name)
+        if name=="dania_answer_presentation":
+            assert packet["language"]==language
+            return {"paragraphs":[{"text":texts[language],"finding_ids":["F1","F2"],"source_ids":["D1","W1"],"paragraph":1,"heading":""}]}
+        if name=="dania_answer_presentation_review":return {"supported":True}
+        raise AssertionError(name)
+    presented=orchestrator.present_document_answer(result,question,model,("k","m","b"))
+    assert presented["response_language"]==language
+    assert not presented["presentation_language_gap"]
+    assert {e["id"] for e in presented["presentation_findings"][0]["evidence"]}=={"D1","W1"}
+    assert seen==["dania_answer_presentation","dania_answer_presentation_review"]
+    pdf_only=orchestrator.present_document_answer({"findings":[document],"sources":[doc]},question,model,("k","m","b"))
+    assert {e["id"] for f in pdf_only["presentation_findings"] for e in f["evidence"]}=={"D1"}

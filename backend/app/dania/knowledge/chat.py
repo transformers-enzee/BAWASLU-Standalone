@@ -160,11 +160,11 @@ def mixed_sections(db,args,q):
 
 # Automatic enrichment uses only fixed, pre-reviewed public query strings.
 # Neither the filename nor document excerpts become public search terms.
-AUTO_EXPLAIN=re.compile(r"\b(?:explain|describe|elaborate|understand|what (?:is|are|does|do)|how (?:does|do|can|should|would)|why (?:is|are|does|do)|jelaskan|uraikan|terangkan|apa (?:itu|arti|manfaat)|bagaimana|mengapa)\b",re.I)
+AUTO_EXPLAIN=re.compile(r"\b(?:explain|describe|elaborate|understand|what (?:is|are|does|do)|how (?:does|do|can|should|would)|why (?:is|are|does|do)|jelaskan|uraikan|terangkan|apa (?:itu|arti|manfaat|tujuan)|apakah (?:tujuan|fungsi|maksud)|bagaimana|bagaimanakah|mengapa)\b",re.I)
 AUTO_OPTOUT=re.compile(r"\b(?:only|solely|exclusively|without (?:the )?(?:web|internet|external)|no (?:web|internet|external)|do not (?:search|browse|use)|don't (?:search|browse|use)|hanya|tanpa|jangan)\b",re.I)
 AUTO_SENSITIVE=re.compile(r"\b(?:confidential|restricted|private|internal|rahasia|terbatas|personal|personnel|payroll|password|case number|nama pelapor|identitas|investigation|investigasi)\b",re.I)
 AUTO_TOPICS=(
-    (r"\b(?:election logistics|electoral logistics|ballot distribution|polling materials|logistik pemilihan|logistik pemilu|distribusi surat suara)\b",
+    (r"\b(?:election logistics|electoral logistics|ballot distribution|polling materials|logistik pemilihan|logistik pemilu|logistik pilihan raya|distribusi surat suara|pengedaran kertas undi)\b",
      "Public election logistics oversight ballot materials distribution inventory and polling readiness best practices",
      "Praktik umum pengawasan logistik pemilihan distribusi surat suara dan kesiapan pemungutan suara"),
     (r"\b(?:vot(?:ing|e) and (?:vote )?counting|vote counting|polling and counting|polling station(?:s)?|pemungutan (?:dan penghitungan|suara)|penghitungan suara|kerawanan (?:pemungutan|pemilu)|election supervisors?)\b",
@@ -259,7 +259,7 @@ def automatic_public_query(question,rows,*,prior=None):
         return None
     if re.search(r"https?://|[\w.+-]+@[\w.-]+|[0-9]{5,}",task,re.I) or not safe_for_public(task):
         return None
-    indonesian=bool(re.search(r"\b(?:jelaskan|uraikan|terangkan|berdasarkan|menurut|bagaimana|mengapa|apa)\b",task,re.I))
+    indonesian=orchestrator.response_language(task) in ("Indonesian","Malay")
     # One bounded public request: choose the earliest explicit topic in the
     # current task. Catalogue order breaks ties; no private query expansion.
     matches=[]

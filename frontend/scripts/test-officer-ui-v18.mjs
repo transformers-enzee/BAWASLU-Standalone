@@ -160,3 +160,8 @@ const panelImportAudit=read('src/components/intel/CampaignPanel.jsx');
 assert.ok(panelImportAudit.includes('const projectId=selected.id,requestedScope={...dashboardFilters}'),'Background import refresh preserves every dashboard filter');
 assert.ok(panelImportAudit.includes('!dashboardIsConsistent(response[1].data,requestedScope)'),'Import refresh cannot replace verified filtered figures with all-post totals');
 assert.ok(!panelImportAudit.includes("data:{date_from:analyticsFrom,date_to:analyticsTo,keyword:appliedKeyword}})]);setEvidence"),'Previously unfiltered import refresh removed');
+
+const campaignSourceOrder=read('src/components/intel/CampaignPanel.jsx');
+const busyDeclaration=campaignSourceOrder.indexOf('const [analyticsBusy,setAnalyticsBusy]=useState(false)');
+const importEffectDependencies=campaignSourceOrder.indexOf('[externalRun?.run_id,externalRun?.status,selected?.id,dashboardFilters,analyticsBusy]');
+assert.ok(busyDeclaration>0&&importEffectDependencies>busyDeclaration,'Dashboard busy state must initialize before React effect dependency evaluation (prevents TDZ render crash)');

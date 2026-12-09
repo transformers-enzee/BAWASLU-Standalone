@@ -280,6 +280,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const [dashboard,setDashboard]=useState(null),[dashboardError,setDashboardError]=useState('');
  const dashboardRequestId=useRef(0);
  const [dashboardFilters,setDashboardFilters]=useState(emptyDashboardFilters);
+ const [analyticsBusy,setAnalyticsBusy]=useState(false);
  const [latestPrismCollection,setLatestPrismCollection]=useState(null);
  const [legacyBatch,setLegacyBatch]=useState(null),[legacyBusy,setLegacyBusy]=useState(false),[legacyError,setLegacyError]=useState('');
  const [aggregateAudit,setAggregateAudit]=useState(null);
@@ -439,7 +440,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const [everywhereQuery,setEverywhereQuery]=useState('');
  const [metricRepairBusy,setMetricRepairBusy]=useState(false),[metricRepairNotice,setMetricRepairNotice]=useState(''),[metricRepairError,setMetricRepairError]=useState('');
  const [manualPreview,setManualPreview]=useState(null),[manualBusy,setManualBusy]=useState(false),[manualDuplicate,setManualDuplicate]=useState(false),[manualNotice,setManualNotice]=useState('');
- const [analyticsFrom,setAnalyticsFrom]=useState(''),[analyticsTo,setAnalyticsTo]=useState(''),[analyticsKeyword,setAnalyticsKeyword]=useState(''),[appliedKeyword,setAppliedKeyword]=useState(''),[analyticsBusy,setAnalyticsBusy]=useState(false);
+ const [analyticsFrom,setAnalyticsFrom]=useState(''),[analyticsTo,setAnalyticsTo]=useState(''),[analyticsKeyword,setAnalyticsKeyword]=useState(''),[appliedKeyword,setAppliedKeyword]=useState('');
  // The graph uses the exact same server-filtered corpus and publication dates.
  // No independent 30-day cut-off and no invented zero-value dates.
  const trendChartData=dashboard?.daily_platform_trend||[];

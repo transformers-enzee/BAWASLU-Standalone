@@ -505,3 +505,48 @@ test('Dev1: candidate image can be imported from a URL without browser fetching 
  await expect(dialog).toHaveCount(0);
  await expect(page.getByRole('img',{name:'Uploaded candidate portrait (not independently verified)'})).toHaveAttribute('src','/brand-icons/instagram.svg');
 });
+
+
+test('Dev1: administrator reviews SocialCrawl minimum without charging before activation',async({page})=>{
+ const previews=[];let paid=0;
+ const item={id:90163,name:'Provider Minimum Fixture',status:'DRAFT',search_mode:'BOOLEAN',
+   boolean_query:'("BAWASLU" OR "Badan Pengawas Pemilihan Umum") AND ("pengumuman resmi" OR "jadwal resmi")',
+   primary_keywords:[],platforms:['instagram','tiktok'],evidence_count:0};
+ await page.route('**/api/functions/socialListening',async route=>{
+  const req=route.request().postDataJSON();
+  if(req.action==='listCampaigns')return route.fulfill({json:{campaigns:[item]}});
+  if(req.action==='campaignDiscoverPreview'){
+   previews.push(req.data||{});
+   const plan=req.data||{};
+   return route.fulfill({json:plan.budget_override_ack?{
+    production_collection:true,development_credit_options:true,development_budget_mode:'CAPPED',development_credit_cap:266,
+    search_pages:1,credit_cap:266,signature:'signed-revised-budget',operator_budget_override_reviewed:true,
+    operator_budget_override_available:true,paid_collection_blocked:false
+   }:{
+    production_collection:true,development_credit_options:true,development_budget_mode:'CAPPED',
+    administrator_default_applied:true,development_credit_cap:100,search_pages:1,
+    credit_cap:null,signature:null,paid_collection_blocked:true,
+    provider_minimum_credits:266,provider_suggested_full_credits:1383,operator_budget_override_available:true,
+    preview_error:'Current cap (100 credits) is below the provider minimum (266 credits). No paid collection started.'
+   }});
+  }
+  if(req.action==='campaignDiscoverStart'){paid++;return route.fulfill({status:403,json:{detail:'Browser test must never start a paid collection'}});}
+  return route.continue();
+ });
+ await page.goto('/social-listening');
+ await page.getByRole('button',{name:'Start Monitoring',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Activation and AI assessment progress'});
+ await expect(dialog.getByTestId('provider-minimum-budget')).toContainText('266');
+ await expect(dialog.getByTestId('provider-minimum-budget')).toContainText('1,383');
+ await expect(dialog.getByRole('button',{name:'Activate',exact:true})).toBeDisabled();
+ await dialog.getByRole('button',{name:'Review 266-credit plan (free)'}).click();
+ await expect.poll(()=>previews.length).toBe(2);
+ expect(previews[1]).toMatchObject({development_budget_mode:'CAPPED',
+  development_credit_cap:266,search_pages:1,budget_override_ack:true});
+ await expect(dialog.getByTestId('approved-higher-budget')).toContainText('266');
+ await expect(dialog.getByRole('button',{name:'Activate',exact:true})).toBeDisabled();
+ await dialog.getByRole('checkbox').check();
+ await expect(dialog.getByRole('button',{name:'Activate',exact:true})).toBeEnabled();
+ await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+ expect(paid).toBe(0);
+});

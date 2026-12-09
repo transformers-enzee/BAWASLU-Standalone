@@ -238,3 +238,59 @@ def test_1973_wrong_language_fallback_does_not_expose_untranslated_claim():
     assert shown["response_language"]=="Malay"
     assert shown["presentation_language_gap"]
     assert not any(orchestrator.wrong_language(f["text"],"Malay") for f in shown["presentation_findings"])
+
+
+
+def test_1974_actual_indonesian_fragment_is_rejected_in_english():
+    text=("Setiap tindakan lanjut harus memiliki penanggung jawab, tenggat waktu, status, dan catatan hasil. "
+          "Tindakan dapat berupa meminta klarifikasi, memverifikasi sumber, memeriksa dokumen, atau merujuk perkara kepada unit terkait. "
+          "Status, seperti Baru, Dalam Peninjauan, Menunggu Informasi, Dirujuk, atau Ditutup, harus diperbarui setiap kali terjadi perubahan.")
+    q="Based on BAWASLU_Pengurusan_Laporan_dan_Tindakan_Susulan.pdf, what information should be included in an election supervision report, and how should officers manage follow-up actions?"
+    assert orchestrator.response_language(q)=="English"
+    assert orchestrator.wrong_language(text,"English")
+    assert not orchestrator.wrong_language("Every follow-up action must have a responsible officer, target date, status and documented outcome.","English")
+    assert orchestrator.wrong_language("Record the report number. "+text,"English")
+    assert orchestrator.wrong_language("Tindakan dapat berupa meminta klarifikasi.","English")
+    result=_report_presentation_fixture()
+    result["findings"][3]=dict(result["findings"][3],text=text)
+    out=orchestrator.present_document_answer(result,q,lambda *a:None,("k","m","b"))
+    assert out["presentation_language_gap"]
+    assert not any("Setiap tindakan lanjut" in f["text"] for f in out["presentation_findings"])
+
+
+def test_1974_format_prose_not_artificial_numbering():
+    q="What information should be included in an election supervision report?"
+    assert orchestrator._presentation_prose("1. Reports must include the incident time.",q)=="Reports must include the incident time."
+    assert orchestrator._presentation_prose("2. **Eligible reporters.** Record the report.",q)=="**Eligible reporters.** Record the report."
+    assert orchestrator._presentation_prose("1. Record evidence.\n2. Review evidence.",q)=="1. Record evidence.\n2. Review evidence."
+    assert orchestrator._presentation_prose("1. Record evidence.","List the steps.")=="1. Record evidence."
+
+
+def test_1974_presentation_repairs_invalid_language_and_accepts_topic_headings():
+    result=_report_presentation_fixture()
+    q="What should officers include in an election supervision report and how should they manage follow-up actions?"
+    calls=[]
+    def model(system,packet,schema,name,creds):
+        calls.append(name)
+        if name=="dania_answer_presentation":
+            if "repair_instruction" not in packet:
+                return {"paragraphs":[{"text":"Setiap tindakan lanjut harus memiliki penanggung jawab, tenggat waktu, status, dan catatan hasil.","finding_ids":["F3"],"source_ids":["D2"],"paragraph":1,"heading":""}]}
+            return {"paragraphs":[
+                {"text":"**Reports must record the incident time, location, parties and supporting materials**, together with a report number and receipt date; a checklist supports intake and verification.","finding_ids":["F1","F5"],"source_ids":["D1","W1"],"paragraph":1,"heading":""},
+                {"text":"**Assign each action** to an officer with a target date, status and outcome note, and verify actions before closure.","finding_ids":["F3","F7"],"source_ids":["D2","W3"],"paragraph":2,"heading":"Managing follow-up actions"},
+                {"text":"Administrative closure does not establish that a violation occurred.","finding_ids":["F4"],"source_ids":["D3"],"paragraph":2,"heading":""}]}
+        assert name=="dania_answer_presentation_review"
+        return {"supported":True,"reason":"fixture"}
+    shown=orchestrator.present_document_answer(result,q,model,("k","m","b"))["presentation_findings"]
+    assert calls==["dania_answer_presentation","dania_answer_presentation","dania_answer_presentation_review"]
+    assert shown[1]["heading"]=="Managing follow-up actions"
+    assert all(not orchestrator.wrong_language(f["text"],"English") for f in shown)
+    assert {e["id"] for e in shown[0]["evidence"]}=={"D1","W1"}
+
+
+def test_1974_report_management_omits_unrequested_filing_deadline_in_fallback():
+    result=_report_presentation_fixture()
+    result["findings"].append({"group":"WEB","text":"Eligible reporters must submit within 7 calendar days.","evidence":[{"id":"W4","quote":"Eligible reporters must submit within 7 calendar days."}]})
+    q="What should be included in an election supervision report and how should officers manage follow-up actions?"
+    shown=orchestrator._presentation_fallback(result,q)
+    assert not any("7 calendar days" in f["text"] for f in shown)

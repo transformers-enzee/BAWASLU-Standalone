@@ -41,6 +41,11 @@ def storage_config(required=True):
     project_ref = u.hostname.removesuffix('.supabase.co')
     if not project_ref or '.' in project_ref:
         raise HTTPException(503, 'SUPABASE_URL must be a project API hostname, not a database/pooler host.')
+    expected_ref = (os.getenv('BAWASLU_STORAGE_PROJECT_REF') or '').strip()
+    if not expected_ref:
+        raise HTTPException(503, 'Set BAWASLU_STORAGE_PROJECT_REF to the dedicated BAWASLU Supabase project reference; GovIntel storage must not be reused.')
+    if project_ref != expected_ref:
+        raise HTTPException(503, 'Configured Storage project reference does not match the dedicated BAWASLU project. No upload attempted.')
     from sqlalchemy.engine.url import make_url
     from .db import DATABASE_URL
     database = make_url(DATABASE_URL)

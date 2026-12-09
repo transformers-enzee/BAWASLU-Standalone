@@ -462,7 +462,7 @@ def grounded_recovery(question,group,sources,call,credentials):
 
 _MS_WORDS=re.compile(r"\b(?:bagaimanakah|apakah yang|hendaklah|mestilah|tindakan susulan|tarikh|maklumat|pengurusan|mengurus|pegawai|semakan|pengesahan|direkodkan|rekod|bertanggungjawab|semasa|diterima|pasukan|bolehkah|perlukah|terangkan|nyatakan|sekiranya|mengapakah|bukti sokongan|penyeliaan|pengadu|hendak|boleh|merekodkan|dikemas kini|tempoh|butiran|semak|diperlukan|hendaklah|penyelesaian|tertakluk)\b",re.I)
 _ID_WORDS=re.compile(r"\b(?:bagaimana|mengapa|jelaskan|berdasarkan|petugas|tindak lanjut|penanggung jawab|tanggal|informasi|pengelolaan|mengelola|pemeriksaan|verifikasi|tercatat|terkini|tim|dapatkah|haruskah|sebaiknya|pemungutan|penghitungan|keterangan|pencatatan|dapat|pelapor|tolong|setiap|tindakan lanjut|harus|memiliki|tenggat waktu|catatan hasil|meminta|klarifikasi|memverifikasi|memeriksa|merujuk|terkait|diperbarui|menunggu informasi|dirujuk|ditutup|ditetapkan|dilakukan|terjadi perubahan|menyertakan|mencatat|mencantumkan)\b",re.I)
-_EN_WORDS=re.compile(r"\b(?:what|how|why|should|can|could|explain|please|based|responsibilities|officers?|the|my|me|do|then|and|must|with|for|from|your|is|are|to|of)\b",re.I)
+_EN_WORDS=re.compile(r"\b(?:what|how|why|should|can|could|explain|please|based|summari[sz]e|describe|compare|recommend|review|outline|identify|analyse|analyze|responsibilities|officers?|the|my|me|do|then|and|must|with|for|from|your|is|are|to|of)\b",re.I)
 _SHARED_WORDS=re.compile(r"\b(?:yang|dan|dengan|untuk|dalam|dari|pada|adalah|secara|oleh|perlu|sesuai|saya|kami|anda|apa|laporan|atau|seperti|jika|belum|sudah|supaya|apabila|antara|termasuk|bahawa|bahwa)\b",re.I)
 
 def _language_text(text):
@@ -737,7 +737,7 @@ def _sentence_units(text):
     # A conservative boundary: leave abbreviations, decimal values and legal
     # numbering intact. A source row containing several sentences is not a
     # valid sentence-level presentation claim.
-    return [p for p in re.split(r"(?<!\bNo)(?<!\bDr)(?<!\bMr)(?<!\bMs)(?<!\bSt)(?<!\bvs)(?<!\bRp)(?<=[.!?])(?:\*\*)?[ \t]+(?=(?:\*\*)?[A-Z])",text.strip()) if p.strip()]
+    return [p for p in re.split(r"(?<!\bNo)(?<!\bDr)(?<!\bMr)(?<!\bMs)(?<!\bSt)(?<!\bvs)(?<!\bRp)(?:(?<=[.!?])|(?<=[.!?]\*\*))[ \t]+(?=(?:\*\*)?[A-Z])",text.strip()) if p.strip()]
 
 
 def _presentation_prose(text,question):
@@ -850,6 +850,20 @@ def present_document_answer(result,question,call,credentials,explicit_public=Fal
                 section=2 if 3 in themes else 1 if 2 in themes else 0 if 0 in themes or 1 in themes else None
                 if section is not None and section not in seen and (i==0 or rows[i-1].get("paragraph")!=f.get("paragraph")):
                     rows[i]=dict(f,heading=labels[section]);seen.add(section)
+        # Split only single-source verified prose. Do not redistribute
+        # combined-source citations without independently mapping the claims.
+        sentence_rows=[]
+        for f in rows:
+            if len({e["id"] for e in f["evidence"]})==1 and "\n" not in f["text"]:
+                parts=_sentence_units(f["text"])
+                if len(parts)>1 and all(p.count("**")%2==0 for p in parts):
+                    for i,part in enumerate(parts):
+                        item=dict(f,text=part)
+                        if i:item.pop("heading",None)
+                        sentence_rows.append(item)
+                    continue
+            sentence_rows.append(f)
+        rows=sentence_rows
         missing_ids=sorted({e["id"] for f in omitted_rows for e in f["evidence"] if has_document_evidence(f)})
         return dict(result,presentation_findings=rows,response_language=lang,
                     presentation_language_gap=omitted,presentation_omitted_document_ids=missing_ids)

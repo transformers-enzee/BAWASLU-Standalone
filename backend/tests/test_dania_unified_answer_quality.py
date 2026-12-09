@@ -127,9 +127,9 @@ def test_report_answer_presentation_integrates_web_by_topic_with_bold_and_server
             assert "source_ids" in packet["verified_findings"][0]
             assert "quote" not in packet["verified_findings"][0]
             return {"paragraphs":[
-                {"text":"**Report contents.** Record the report number, receipt date, incident time and location, parties and supporting materials. Use an authorized receiving officer and a checklist to support intake and verification.","finding_ids":["F1","F2","F5"]},
-                {"text":"**Follow-up management.** Assign an officer, target date, status and outcome note to each action. Track and verify actions before closure.","finding_ids":["F3","F7"]},
-                {"text":"**Closure.** Administrative closure does not establish that a violation occurred.","finding_ids":["F4"]}]}
+                {"text":"**Report contents.** Record the report number, receipt date, incident time and location, parties and supporting materials. Use an authorized receiving officer and a checklist to support intake and verification.","finding_ids":["F1","F2","F5"],"source_ids":["D1","W1"],"paragraph":1},
+                {"text":"**Follow-up management.** Assign an officer, target date, status and outcome note to each action. Track and verify actions before closure.","finding_ids":["F3","F7"],"source_ids":["D2","W3"],"paragraph":2},
+                {"text":"**Closure.** Administrative closure does not establish that a violation occurred.","finding_ids":["F4"],"source_ids":["D3"],"paragraph":3}]}
         assert name=="dania_answer_presentation_review"
         assert len(packet["answer"])==3
         assert all(e["quote"] for f in packet["answer"] for e in f["evidence"])
@@ -164,7 +164,7 @@ def test_presentation_rejects_invented_finding_ids_and_unsupported_rewrite():
     for forged in (True,False):
         def model(system,packet,schema,name,creds):
             if name=="dania_answer_presentation":
-                return {"paragraphs":[{"text":"**Invented deadline.** File within 24 hours.","finding_ids":["F999" if forged else "F1"]}]}
+                return {"paragraphs":[{"text":"**Invented deadline.** File within 24 hours.","finding_ids":["F999" if forged else "F1"],"source_ids":["D1"],"paragraph":1}]}
             assert name=="dania_answer_presentation_review"
             return {"supported":False,"reason":"unsupported"}
         shown=orchestrator.present_document_answer(result,q,model,("k","m","b"))["presentation_findings"]
@@ -176,7 +176,7 @@ def test_presentation_rejects_mixed_language_and_preserves_distinct_conditions()
     result=_report_presentation_fixture()
     def model(system,packet,schema,name,creds):
         if name=="dania_answer_presentation":
-            return {"paragraphs":[{"text":"**Laporan pengawasan** hendaklah dicatat dengan bukti yang sesuai dan lengkap untuk pemeriksaan.","finding_ids":["F1"]}]}
+            return {"paragraphs":[{"text":"**Laporan pengawasan** hendaklah dicatat dengan bukti yang sesuai dan lengkap untuk pemeriksaan.","finding_ids":["F1"],"source_ids":["D1"],"paragraph":1}]}
         raise AssertionError("Wrong-language answer must not reach review")
     shown=orchestrator.present_document_answer(result,"What should officers record?",model,("k","m","b"))["presentation_findings"]
     assert all("hendaklah" not in f["text"] for f in shown)
@@ -193,3 +193,48 @@ def test_report_question_selects_specific_public_topic_without_filename():
     assert topic.startswith("Indonesian public election supervision report intake")
     assert "follow-up action tracking" in topic
     assert filename not in topic
+
+
+
+def test_1973_language_follows_question_not_filename_or_prior_context():
+    assert orchestrator.response_language("Based on BAWASLU_Pengurusan_Laporan.pdf, what should officers record?")=="English"
+    assert orchestrator.response_language("Bagaimana petugas harus mengelola tindak lanjut laporan?")=="Indonesian"
+    assert orchestrator.response_language("Bagaimanakah pegawai perlu mengurus tindakan susulan laporan?")=="Malay"
+    assert orchestrator.response_language("Explain in Malay")=="Malay"
+    assert orchestrator.wrong_language("Record the incident. Pegawai hendaklah merekodkan maklumat dan tarikh.", "English")
+    assert orchestrator.wrong_language("Petugas harus mencatat tanggal dan informasi.", "Malay")
+    assert orchestrator.wrong_language("Pegawai hendaklah mencatat maklumat dan tarikh.", "Indonesian")
+
+
+def test_1973_claim_citations_are_not_inherited_from_entire_paragraph():
+    result=_report_presentation_fixture()
+    def model(system,packet,schema,name,creds):
+        if name=="dania_answer_presentation":
+            return {"paragraphs":[
+                {"text":"**Record the incident time and location** with accessible supporting materials and use a checklist to support verification.","finding_ids":["F1","F5"],"source_ids":["D1","W1"],"paragraph":1},
+                {"text":"An authorized officer receives reports.","finding_ids":["F5"],"source_ids":["W1"],"paragraph":1},
+                {"text":"**Assign each follow-up action** to an officer with a target date, status and outcome note, and track verification before closure.","finding_ids":["F3","F7"],"source_ids":["D2","W3"],"paragraph":2},
+                {"text":"Administrative closure does not establish that a violation occurred.","finding_ids":["F4"],"source_ids":["D3"],"paragraph":2}]}
+        assert name=="dania_answer_presentation_review"
+        assert [f["paragraph"] for f in packet["answer"]]==[1,1,2,2]
+        return {"supported":True,"reason":"fixture"}
+    shown=orchestrator.present_document_answer(result,"What should officers record?",model,("k","m","b"))["presentation_findings"]
+    assert [{e["id"] for e in f["evidence"]} for f in shown]==[{"D1","W1"},{"W1"},{"D2","W3"},{"D3"}]
+    assert [f["paragraph"] for f in shown]==[1,1,2,2]
+
+
+def test_1973_fallback_groups_relevant_claims_without_falsely_merging_citations():
+    result=_report_presentation_fixture()
+    shown=orchestrator.present_document_answer(result,"What should officers record?",lambda *a:None,("k","m","b"))["presentation_findings"]
+    by_id={f["evidence"][0]["id"]:f for f in shown}
+    assert by_id["D1"]["paragraph"]==by_id["W1"]["paragraph"]
+    assert by_id["D2"]["paragraph"]==by_id["W3"]["paragraph"]
+    assert all(len({e["id"] for e in f["evidence"]})==1 for f in shown)
+
+
+def test_1973_wrong_language_fallback_does_not_expose_untranslated_claim():
+    result=_report_presentation_fixture()
+    shown=orchestrator.present_document_answer(result,"Bagaimanakah pegawai perlu mengurus tindakan susulan?",lambda *a:None,("k","m","b"))
+    assert shown["response_language"]=="Malay"
+    assert shown["presentation_language_gap"]
+    assert not any(orchestrator.wrong_language(f["text"],"Malay") for f in shown["presentation_findings"])

@@ -94,9 +94,9 @@ assert.match(campaign,/<Dialog\.Root open=\{Boolean\(removingCampaign\)\}/,'Remo
 assert.match(campaign,/removeTyped!==removingCampaign\.name/,'Removing requires exact name');
 assert.doesNotMatch(campaign,/window\.prompt\('Remove project/,'Do not use browser prompt for removal');
 
-assert.match(style,/\\.v18-project-shelf-list \\.v18-project-card\\{min-height:0;/,'List cards must not inherit tall grid card minimum height');
-assert.match(style,/\\.v18-project-shelf-list \\.v18-project-content\\{min-height:0;/,'List details must not inherit grid content minimum height');
-assert.match(style,/\\.v18-project-shelf-list \\.v18-project-footer\\{min-width:0;margin-top:0;/,'List action column must fit compact rows');
-assert.match(style,/\\.v18-card-more-trigger\\{margin-left:auto;/,'Card overflow trigger belongs at the far right');
-assert.match(campaign,/className="v18-card-more-trigger"[^>]*><span aria-hidden="true">⋯<\\/span>/,'Card menu trigger should show dots without More text');
+assert.ok(style.includes('.v18-project-shelf-list .v18-project-card{min-height:0;'),'List cards must not inherit tall grid card minimum height');
+assert.ok(style.includes('.v18-project-shelf-list .v18-project-content{min-height:0;'),'List details must not inherit grid content minimum height');
+assert.ok(style.includes('.v18-project-shelf-list .v18-project-footer{min-width:0;margin-top:0;'),'List action column must fit compact rows');
+assert.ok(style.includes('.v18-card-more-trigger{margin-left:auto;'),'Card overflow trigger belongs at the far right');
+assert.ok(campaign.includes('title="More actions"><span aria-hidden="true">⋯</span>'),'Card menu trigger should show dots without More text');
 assert.doesNotMatch(campaign,/className="v18-card-more-trigger"[^>]*>More /,'Card menu trigger must not show More label');

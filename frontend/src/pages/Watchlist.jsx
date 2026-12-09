@@ -233,7 +233,12 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
  const feedKey=JSON.stringify([id,requestedRelation,page,pageSize,tick,relatedDays,savedAliasKey,centralFilter,canAssess]);
  const data=feed?.key===feedKey?feed.data:null;
  useEffect(()=>{let active=true;setFeedBusy(true);setError('');
-  registry('independentWatchlistFeed',{page,page_size:pageSize,relation:requestedRelation,related_lookback_days:relatedDays,include_central_relevance:canAssess&&requestedRelation!=='ALL',central_relevance:centralFilter},id).then(r=>{
+  let feedTimeout;
+  const boundedFeed=new Promise((resolve,reject)=>{
+   feedTimeout=setTimeout(()=>reject(new Error('Saved activity request timed out. Retry this tab.')),25000);
+   registry('independentWatchlistFeed',{page,page_size:pageSize,relation:requestedRelation,related_lookback_days:relatedDays,include_central_relevance:canAssess&&requestedRelation!=='ALL',central_relevance:centralFilter},id).then(resolve,reject);
+  });
+  boundedFeed.then(r=>{
    if(!active)return;
    if(String(r.watchlist_id)!==id||Number(r.page)!==page||(r.relation&&r.relation!==requestedRelation)||(r.related_lookback_days??null)!==relatedDays||
       (requestedRelation!=='ALL'&&(r.posts||[]).some(p=>p.relation!==requestedRelation))){
@@ -241,8 +246,8 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
    }
    setFeed({key:feedKey,data:r});
    setSummary({own_posts:r.own_posts,related_posts:r.related_posts})
-  }).catch(e=>{if(active){setFeed(null);setError(errorText(e))}}).finally(()=>{if(active)setFeedBusy(false)});
-  return ()=>{active=false}
+  }).catch(e=>{if(active){setFeed(null);setError(errorText(e))}}).finally(()=>{clearTimeout(feedTimeout);if(active)setFeedBusy(false)});
+  return ()=>{active=false;clearTimeout(feedTimeout)}
  },[feedKey]);
  useEffect(()=>{let active=true;registry('watchlistSyncStatus',{},id).then(r=>{if(active)setSync(r)}).catch(e=>{if(active&&['Channels','Own Posts'].includes(tab)){setSync(null);setAccountNotice({message:'Could not refresh collection status: '+errorText(e)})}});return ()=>{active=false}},[id,tick,tab]);
  useEffect(()=>{

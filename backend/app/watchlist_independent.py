@@ -180,9 +180,15 @@ def profile_feed(db,p,id,data):
     # within this request only; never share authorization across actors.
     run_scope={}
     if conditions:
-        query=db.query(SocialListeningResult).filter(or_(*conditions)).order_by(
+        # Defer large raw-provider payloads, engagement JSON and media until
+        # the selected page is known. Relation and dedup require only these fields.
+        column_names=('id','run_id','platform','content_type','observed_handle',
+                      'text_content','canonical_url','provider_result_id','provider','published_at')
+        column_refs=tuple(getattr(SocialListeningResult,name) for name in column_names)
+        query=db.query(*column_refs).filter(or_(*conditions)).order_by(
             SocialListeningResult.published_at.desc(),SocialListeningResult.id.desc())
-        for row in query.yield_per(200):
+        for record in query.yield_per(300):
+            row=SimpleNamespace(**dict(zip(column_names,record)))
             if row.run_id not in run_scope:
                 run_scope[row.run_id]=scoped_source(db,p,w,row)
             if not run_scope[row.run_id]:continue

@@ -130,3 +130,4 @@ assert.ok(watchlistPage.includes('countRefresh'),'Watchlist count retry is avail
 assert.ok(watchlistPage.includes('15000'),'Watchlist count-only requests cannot show loading indefinitely');
 assert.ok(watchlistPage.includes('totalsCache.current.clear()'),'Count refresh clears stale values');
 assert.ok(watchlistPage.includes('error={error}'),'Watchlist overview receives failed-feed state');
+assert.ok(watchlistPage.includes('feedTimeout=setTimeout'),'Watchlist page feed has a bounded loading state');

@@ -59,7 +59,7 @@ assert.match(campaign,/Candidate tracking has moved to the independent/);
 assert.match(campaign,/<Link to="\/watchlist"/);
 assert.ok(campaign.includes("<MonitoringTabs active={selected?.candidate_project?'watchlist':'projects'}/>"),'Linked collection details remain in Watchlist; ordinary details remain in Projects');
 assert.match(campaign,/generalCampaigns=campaigns\.filter\(c=>!c\.candidate_project\)/);
-assert.match(watchRoute,/tab==='Related Posts'&&<CandidateProjectPanel/);
+assert.match(watchRoute,/tab==='Related Posts'&&<div className="v18-watchlist-lower-section"><CandidateProjectPanel/,'Candidate Listening remains accessible below saved posts');
 assert.match(campaign,/campaignSection==='posts'&&<CapturedPostList/);
 assert.match(campaign,/campaignSection==='overview'&&dashboard&&<section aria-label="Project monitoring dashboard"/);
 assert.match(captured,/action:'campaignCapturedPosts'/);

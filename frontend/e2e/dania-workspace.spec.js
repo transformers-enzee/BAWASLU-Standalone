@@ -671,3 +671,26 @@ test('1980 opening document paragraph highlights its direct answer when the mode
  await expect(paragraphs.nth(1).locator('p')).toHaveText('The report should record the report number, receipt date, incident location and supporting evidence. Officers should use authorized receiving channels. [D1][W1]');
  await expect(paragraphs.nth(1).locator('p')).toHaveCSS('text-align','justify');
 });
+
+test('1981 exact English election supervision question renders complete sections and traceable citation',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON(),data=answer(body);
+  data.answer.body='Your priority is to **document observations and verify evidence**. [[WEB-TEST-1]]\n\n## Before the election\n\nPrepare a supervision plan and identify risks.\n\n## During the election\n\nObserve procedures and record potential violations.\n\n## After the election\n\nReview records and track follow-up actions.\n\n## Suspected violations\n\n1. Record the incident.\n2. Verify supporting evidence.\n3. Refer to an authorized officer. [[WEB-TEST-1]]\n\nConfirm the applicable official requirements before acting.';
+  return route.fulfill({json:data});
+ });
+ await page.goto(fixture);
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('As a BAWASLU officer responsible for election supervision, what are the key responsibilities I need to carry out before, during, and after an election? Explain the procedures, important things I should monitor, potential violations, and the actions I should take if I identify a suspected violation.');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const main=page.getByTestId('dania-answer');
+ for(const [heading,explanation] of [['Before the election','Prepare a supervision plan and identify risks.'],['During the election','Observe procedures and record potential violations.'],['After the election','Review records and track follow-up actions.']]){
+  await expect(main.getByRole('heading',{name:heading,exact:true})).toBeVisible();
+  await expect(main.getByText(explanation,{exact:true})).toBeVisible();
+ }
+ await expect(main.getByRole('heading',{name:'Suspected violations'})).toBeVisible();
+ await expect(main.locator('ol li')).toHaveCount(3);
+ await expect(main.locator('ol li').last()).toContainText('Refer to an authorized officer.');
+ await expect(main.getByText('Confirm the applicable official requirements before acting.')).toBeVisible();
+ await expect(main.getByRole('link',{name:'Synthetic source'}).first()).toHaveAttribute('href','https://example.org/report');
+ await expect(main.getByText('document observations and verify evidence',{exact:true})).toHaveCSS('color','rgb(180, 35, 44)');
+});

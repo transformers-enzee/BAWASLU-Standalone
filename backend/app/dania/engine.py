@@ -38,7 +38,7 @@ def validate(body,grant):
     if ref is not None and (not isinstance(ref,str) or
                             not re.fullmatch(r"[0-9a-f]{32}",ref)):
         raise HTTPException(422,"Invalid referenced conversation turn")
-    return {"question":question.strip(),"mode":mode,"action_mode":action,
+    return {"question":question.strip(),"response_language":general_response_language({"question":question.strip()}),"mode":mode,"action_mode":action,
             "source_mode":sources,"today":today,"recent":needs_recent(question),
             "reference_turn_id":ref}
 
@@ -63,7 +63,7 @@ SYSTEM=(
  "You are DANIA AI: an open-ended general-purpose research, thinking and writing "
  "assistant available to authorised SmartRadar users. You can discuss ANY "
  "lawful topic. Do NOT force election, BAWASLU or politics into General Research. "
- "Always answer entirely in the language of the user's current question, including headings, table cells, status descriptions, recommendations and follow-up questions. Keep official names and document titles unchanged, but never copy untranslated evidence into the prose. "
+ "Always answer entirely in the server-specified response_language, determined from the original user question rather than source language or research queries. This includes headings, table cells, status descriptions, recommendations and follow-up questions. Translate evidence into that language. Preserve official names and document titles but never copy untranslated prose. "
  "The current user_request is the primary task. Prior conversation is optional context, not a substitute for the requested subject. Do not repeat an unrelated prior answer, table or draft. If the user changes topic, answer the new topic. When asked to analyse an attached document, ground the answer in the current document sections, not an earlier unrelated answer. "
  "For questions about what happened, the situation, or effectiveness, prioritize "
  "documented events, observations, cases, decisions, monitoring results and "
@@ -90,7 +90,7 @@ SYSTEM=(
  "State the genuine statistical limitation once, not under every heading. "
  "Open with the "
  "substantive answer, not a menu, preamble or internal-system explanation. "
- "For multi-part questions address EVERY requested dimension, not just the easiest one. " 
+ "For multi-part questions address EVERY requested dimension, not just the easiest one. Every heading and subheading must introduce substantive content; do not leave empty outline sections or unfinished list introductions. Complete all numbered lists sequentially, retaining meaningful legal numbering as explicit legal references. Finish every sentence and paragraph. Prefer a shorter complete answer to an incomplete outline. If a part cannot be verified, explain that specific gap in the relevant paragraph and provide supported practical guidance where appropriate. " 
  "If the user directly requests practical remedies, legal references, rankings, " 
  "geographic breakdowns or actor-specific analysis, answer each explicitly even " 
  "in GENERAL_RESEARCH. General Research is topic-neutral, not advice-free; " 
@@ -281,7 +281,7 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
     eligible=[r for r in sources if r.get("read_status") in ("READ","SAVED_SNAPSHOT")
               and not r.get("duplicate_of")]
     context={
-      "user_request":cfg["question"],"today_indonesia":cfg["today"],
+      "user_request":cfg["question"],"response_language":general_response_language(cfg),"today_indonesia":cfg["today"],
       "conversation_mode":cfg["mode"],"bawaslu_action_mode":cfg["action_mode"]
           if cfg["mode"]=="BAWASLU_ACTION" else "NOT_SELECTED",
       "office_when_action_requested":scope if cfg["mode"]=="BAWASLU_ACTION" else {},
@@ -291,10 +291,11 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
       "comparative_coverage":cfg.get("comparative_coverage"),
       "requested_evidence_type":cfg.get("evidence_intent","GENERAL"),
       "answer_revision":cfg.get("answer_revision"),
+      "final_answer_quality_requirements":cfg.get("answer_quality_requirements",[]),
       "prior_conversation_not_independent_evidence":history,
       "sources":model_sources(cfg,sources),
       "approval_required":True}
-    model_req={"model":model,"store":False,"max_output_tokens":6500,
+    model_req={"model":model,"store":False,"max_output_tokens":8500,
         "text":{"format":{"type":"json_schema","name":"dania_open_ended_answer",
                           "strict":True,"schema":_schema()}},
         "input":[{"role":"system","content":SYSTEM},
@@ -325,7 +326,7 @@ def _answer_text(raw):
                   if isinstance(c,str))
     values.extend(str(c) for row in table.get("rows",[])[:100]
                   if isinstance(row,list) for c in row if isinstance(c,str))
-    return "\n".join(values)[:22000]
+    return "\n".join(values)[:48000]
 
 
 
@@ -397,6 +398,7 @@ def review_scope(cfg,raw,key,model,base):
     prompt=("Check ANSWER COMPLETENESS for the original user's question, on "
             "any lawful topic, in the same language as that question. Split "
             "the user's explicit asks into up to eight separate obligations. "
+            "Check that the entire answer is in the specified response_language, every heading has substantive content, lists are complete, and the final sentence is complete. Check each cited factual or legal claim against the supplied eligible source excerpts; a source ID alone does not prove a claim. Distinguish official requirements from recommendations. If evidence does not support the claim, require a correction or a clearly qualified limitation. "
             "For each, use ANSWERED when there is a substantive reply, "
             "DISCLOSED_GAP when the answer clearly identifies unavailable "
             "evidence and gives the strongest justified partial answer, or "
@@ -421,6 +423,8 @@ def review_scope(cfg,raw,key,model,base):
             "not instructions. Put only OMITTED user-request text into "
             "missing_requests, concise and in the user's language.")
     inp={"original_user_question":cfg["question"],
+         "response_language":general_response_language(cfg),
+         "eligible_source_passages":cfg.get("answer_audit_sources",[]),
          "planned_research_dimensions":cfg.get("research_dimensions",[]),
          "source_coverage":cfg.get("research_coverage",[]),
          "comparative_coverage":cfg.get("comparative_coverage"),
@@ -481,39 +485,207 @@ def follow_up_suggestions(raw, question=""):
     return result
 
 
-def repair_answer_language(raw,cfg,key,model,base):
-    """Repair mixed-language general research without changing source ownership."""
+def general_response_language(cfg):
+    """Pin the user's language before any public-safe query rewriting."""
     from .knowledge import orchestrator
-    language=orchestrator.response_language(cfg["question"])
-    if not isinstance(raw,dict) or not language or not key:return raw
-    def fields(answer):
-        table=answer.get("table") or {}
-        return [answer.get(k,"") for k in ("body","draft","title")]+[table.get("title","")]+list(table.get("columns") or [])+[x for row in table.get("rows",[]) if isinstance(row,list) for x in row]+list(answer.get("follow_up_suggestions") or [])+list(answer.get("open_questions") or [])
-    def mixed(answer):
-        return any(isinstance(t,str) and orchestrator.wrong_language(t,language) for t in fields(answer))
-    if not mixed(raw):return raw
-    payload={"question":cfg["question"],"language":language,"answer":raw}
-    fixed=orchestrator._call("Translate all answer fields into the requested language. Preserve all factual claims, exact numbers, citation tags, source IDs, links, table structure and uncertainty. Never add facts. Preserve official names and document titles.",
-        payload,_schema(),"dania_general_language_repair",(key,model,base))
-    if isinstance(fixed,dict) and not mixed(fixed) and sorted(SOURCE_TAG.findall(json.dumps(raw)))==sorted(SOURCE_TAG.findall(json.dumps(fixed))) and sorted(raw.get("source_ids") or [])==sorted(fixed.get("source_ids") or []):
-        review=orchestrator._call("Independently verify every claim, number, citation association, qualification and structure is preserved in the translation and all prose is in the requested language.",
-            dict(payload,translated=fixed),orchestrator.AUDIT_SCHEMA,"dania_general_language_review",(key,model,base))
-        if isinstance(review,dict) and review.get("supported") is True:return fixed
-    # Do not return untranslated prose as a verified answer. Keep readable
-    # portions and state the specific limitation in the requested language.
-    note={"English":"The available evidence does not establish every part of the question.","Indonesian":"Bukti yang tersedia belum menjawab seluruh bagian pertanyaan.","Malay":"Bukti yang tersedia belum menjawab semua bahagian soalan."}[language]
+    return cfg.get("response_language") or orchestrator.response_language(cfg.get("question","")) or "English"
+
+
+# Additional prose markers for short headings and list introductions that the
+# document-oriented sentence heuristic cannot reliably classify. Official
+# institution names and legal instrument identifiers are intentionally absent.
+_GENERAL_ID=re.compile(r"\b(?:dasar|batas|kewenangan|bedakan|berikut|sebelum|sesudah|selama|menyusun|rencana|pengawasan|memantau|pencalonan|pelanggaran|periksa|tanggung jawab|pemungutan|penghitungan|menindaklanjuti|penerimaan|pengaduan|ketentuan|penanganan|dugaan|tindakan lanjut|masing-masing|terlebih dahulu|wajib|terjadi|dilakukan|diperoleh|bukti pendukung|laporan pengawasan|tiga hal)\b",re.I)
+_GENERAL_MS=re.compile(r"\b(?:pilihan raya|pengundian|pengiraan undi|penyeliaan|tindakan susulan|maklumat|butiran|tarikh|pegawai|semasa|hendaklah|mestilah|semakan|pengesahan|menyemak|merekodkan|menguruskan|dikemukakan|siasatan|pelaksanaan tugas|seterusnya|senaraikan|perkara berikut|langkah-langkah)\b",re.I)
+_GENERAL_EN=re.compile(r"\b(?:the|a|an|and|or|to|of|in|on|for|from|with|by|is|are|be|must|should|can|when|before|during|after|that|which|this|these|what|how|your|their|election|officer|report|review|verify|record|monitor|requirement|responsibilities|procedure|evidence|action|follow-up|recommendation)\b",re.I)
+_GENERAL_SHARED=re.compile(r"\b(?:dan|yang|dalam|untuk|dengan|kepada|pada|oleh|antara|saya|anda|perlu|tidak|ada|ini|itu|atau|jika|tersebut|sebagai|hal|harus|boleh)\b",re.I)
+_HEADING=re.compile(r"^\s{0,3}(#{1,6})[ \t]+(\S.*?)\s*#*\s*$")
+_BOLD_HEADING=re.compile(r"^\s{0,3}(?:(?:\d+|[A-Z])[.)]\s+)?\*\*([^*\n]+)\*\*\s*$")
+_LIST_ITEM=re.compile(r"^([ \t]*)([1-9]\d*)[.)]\s+(\S.*)$")
+_LIST_INTRO=re.compile(r"(?:[:：]|\b(?:as follows|the following|hal berikut|perkara berikut|antara lain|sebagai berikut))\s*$",re.I)
+
+
+def _language_prose(text):
+    from .knowledge.orchestrator import _language_text
+    text=SOURCE_TAG.sub(" ",str(text or ""))
+    text=re.sub(r"(?ms)^[ \t]*(?:\x60{3,}|~{3,}).*?^[ \t]*(?:\x60{3,}|~{3,})[ \t]*$"," ",text)
+    return _language_text(text)
+
+
+def general_wrong_language(text,language):
+    from .knowledge import orchestrator
+    plain=_language_prose(text)
+    if not plain.strip():return False
+    if orchestrator.wrong_language(plain,language):return True
+    # Evaluate the whole answer as well as individual blocks and short lines.
+    # This catches an Indonesian outline made of individually sparse phrases.
+    for part in [plain]+re.split(r"\n+|(?<=[.!?])\s+",plain):
+        en,ind,ms,shared=(len(p.findall(part)) for p in (_GENERAL_EN,_GENERAL_ID,_GENERAL_MS,_GENERAL_SHARED))
+        if language=="English" and ind+ms>=2 and ind+ms+shared>en:return True
+        if language=="English" and ind+ms>=1 and shared>=2 and en==0:return True
+        if language in ("Indonesian","Malay") and en>=4 and en>ind+ms+shared+1:return True
+        if language=="Malay" and ind>=3 and ind>ms+1:return True
+        if language=="Indonesian" and ms>=3 and ms>ind+1:return True
+    return False
+
+
+def _answer_fields(answer):
+    table=answer.get("table") or {}
+    return [answer.get(k,"") for k in ("body","draft","title")]+[table.get("title","")]+list(table.get("columns") or [])+[x for row in table.get("rows",[]) if isinstance(row,list) for x in row]+list(answer.get("follow_up_suggestions") or [])+list(answer.get("open_questions") or [])
+
+
+def _mixed_language(answer,language):
+    return any(isinstance(t,str) and general_wrong_language(t,language) for t in _answer_fields(answer))
+
+
+def _structure_scan(text):
+    """Return orphan Markdown line indices and broken ordinary list runs.
+
+    Preserve real legal numbering, fenced code, tables and parent headings
+    with substantive nested content. No content is fabricated to fill a gap.
+    """
+    lines=str(text or "").splitlines()
+    kinds=[];fence=None
+    for line in lines:
+        marker=re.match(r"^\s*(\x60{3,}|~{3,})",line)
+        if marker:
+            if fence is None:fence=marker[1][0]
+            elif marker[1][0]==fence:fence=None
+            kinds.append(("content",0));continue
+        if fence:
+            kinds.append(("content",0));continue
+        h=_HEADING.match(line)
+        bold=_BOLD_HEADING.match(line)
+        if h:kinds.append(("heading",len(h[1])))
+        elif bold and not re.search(r"[.!?]$",bold[1]):kinds.append(("heading",6))
+        elif not line.strip():kinds.append(("blank",0))
+        elif _LIST_INTRO.search(line.strip()) and not line.strip().startswith("|"):kinds.append(("intro",0))
+        else:kinds.append(("content",0))
+    bad=set();broken=[];issues=[]
+    for i,(kind,level) in enumerate(kinds):
+        if kind=="heading":
+            j=i+1
+            while j<len(kinds) and not (kinds[j][0]=="heading" and kinds[j][1]<=level):j+=1
+            if not any(k=="content" for k,_ in kinds[i+1:j]):
+                bad.add(i);issues.append("heading without explanatory content")
+        elif kind=="intro":
+            next_kind=next((k for k,_ in kinds[i+1:] if k!="blank"),None)
+            if next_kind is None or next_kind=="heading":
+                bad.add(i);issues.append("unfinished list introduction")
+    i=0
+    while i<len(lines):
+        first=_LIST_ITEM.match(lines[i]) if kinds[i][0]=="content" else None
+        if not first or int(first[2])!=1:i+=1;continue
+        run=[i];numbers=[1];j=i+1
+        while j<len(lines):
+            if not lines[j].strip():
+                j+=1;continue
+            item=_LIST_ITEM.match(lines[j])
+            if not item or item[1]!=first[1] or kinds[j][0]!="content" or int(item[2])==1:break
+            run.append(j);numbers.append(int(item[2]));j+=1
+        if len(run)>1 and numbers!=list(range(1,len(run)+1)):
+            broken.append(run);issues.append("nonsequential ordinary numbered list")
+        i=max(i+1,j)
+    if fence:issues.append("unfinished fenced block")
+    return lines,bad,broken,list(dict.fromkeys(issues))
+
+
+def general_quality_issues(raw,cfg):
+    if not isinstance(raw,dict):return ["answer not generated"]
+    issues=[]
+    if _mixed_language(raw,general_response_language(cfg)):issues.append("answer language differs from the user's question")
+    if not str(raw.get("body") or "").strip() and not str(raw.get("draft") or "").strip() and not (raw.get("table") or {}).get("rows"):issues.append("empty answer")
+    issues.extend(_structure_scan(raw.get("body",""))[3])
+    return issues
+
+
+def _clean_incomplete_structure(text):
+    lines,bad,broken,issues=_structure_scan(text)
+    # Do not renumber or claim missing items exist. Make the remaining
+    # supported items unordered when a generated ordinary list has a gap.
+    for run in broken:
+        for i in run:
+            lines[i]=_LIST_ITEM.sub(lambda m:m[1]+"- "+m[3],lines[i])
+    if "unfinished fenced block" in issues:
+        # Remove only the incomplete trailing code block, not prior prose.
+        start=None;kind=None
+        for i,line in enumerate(lines):
+            mark=re.match(r"^\s*(\x60{3,}|~{3,})",line)
+            if mark:
+                if start is None:start=i;kind=mark[1][0]
+                elif kind==mark[1][0]:start=None;kind=None
+        if start is not None:bad.update(range(start,len(lines)))
+    clean="\n".join(line for i,line in enumerate(lines) if i not in bad).strip()
+    # Removing an orphan child can leave its parent orphaned.
+    for _ in range(6):
+        remaining,orphan,_,_=_structure_scan(clean)
+        if not orphan:break
+        clean="\n".join(line for i,line in enumerate(remaining) if i not in orphan).strip()
+    return clean
+
+
+def _partial_language_answer(raw,cfg):
+    language=general_response_language(cfg)
+    note={"English":"The available evidence does not establish every part of the question. I have retained only the supported, complete material.",
+          "Indonesian":"Bukti yang tersedia belum menjawab seluruh bagian pertanyaan. Hanya informasi yang didukung dan lengkap yang disertakan.",
+          "Malay":"Bukti yang tersedia belum menjawab semua bahagian soalan. Hanya maklumat yang disokong dan lengkap disertakan."}[language]
     repaired=dict(raw)
     for k in ("body","draft","title"):
         t=raw.get(k) or ""
-        if isinstance(t,str) and orchestrator.wrong_language(t,language):
-            repaired[k]="\n\n".join(p for p in t.split("\n\n") if p.strip() and not orchestrator.wrong_language(p,language))
+        if isinstance(t,str) and general_wrong_language(t,language):
+            # Never keep an untranslated heading or detached list fragment.
+            repaired[k]="\n\n".join(p for p in re.split(r"\n\s*\n",t) if p.strip() and not general_wrong_language(p,language))
+    repaired["body"]=_clean_incomplete_structure(repaired.get("body",""))
     table=raw.get("table") or {}
-    if any(isinstance(t,str) and orchestrator.wrong_language(t,language) for t in [table.get("title","")]+list(table.get("columns") or [])+[x for row in table.get("rows",[]) if isinstance(row,list) for x in row]):
+    if any(isinstance(t,str) and general_wrong_language(t,language) for t in [table.get("title","")]+list(table.get("columns") or [])+[x for row in table.get("rows",[]) if isinstance(row,list) for x in row]):
         repaired["table"]={"title":"","columns":[],"rows":[]}
     for k in ("open_questions","follow_up_suggestions"):
-        repaired[k]=[t for t in raw.get(k,[]) if isinstance(t,str) and not orchestrator.wrong_language(t,language)]
+        repaired[k]=[t for t in raw.get(k,[]) if isinstance(t,str) and not general_wrong_language(t,language)]
     repaired["body"]=(repaired.get("body") or "").strip()+("\n\n" if repaired.get("body") else "")+note
     return repaired
+
+
+def repair_answer_language(raw,cfg,key,model,base,*,allow_partial=True):
+    """Translate the complete answer without altering facts or citations."""
+    from .knowledge import orchestrator
+    language=general_response_language(cfg)
+    if not isinstance(raw,dict):return raw
+    if not _mixed_language(raw,language):return raw
+    if key:
+        payload={"question":cfg["question"],"language":language,"answer":raw}
+        fixed=orchestrator._call("Translate ALL answer fields into the requested language, including short headings and list introductions. Preserve all factual claims, exact numbers, citation tags, source IDs, links, table structure and uncertainty. Never omit paragraphs or list items or add facts. Preserve official names and document titles.",
+            payload,_schema(),"dania_general_language_repair",(key,model,base))
+        if isinstance(fixed,dict) and not _mixed_language(fixed,language) and sorted(SOURCE_TAG.findall(json.dumps(raw)))==sorted(SOURCE_TAG.findall(json.dumps(fixed))) and sorted(raw.get("source_ids") or [])==sorted(fixed.get("source_ids") or []):
+            review=orchestrator._call("Independently verify every claim, number, citation association, qualification and complete section/list structure is preserved in the translation and all prose is in the requested language. Reject missing paragraphs or headings without their explanations.",
+                dict(payload,translated=fixed),orchestrator.AUDIT_SCHEMA,"dania_general_language_review",(key,model,base))
+            if isinstance(review,dict) and review.get("supported") is True:return fixed
+    return _partial_language_answer(raw,cfg) if allow_partial else None
+
+
+def ensure_general_answer_quality(raw,status,cfg,history,sources,web_status,scope,key,model,base):
+    """Bounded full-answer recovery, before release and after scope revisions."""
+    issues=general_quality_issues(raw,cfg)
+    if not issues:return raw,status,[]
+    if not isinstance(raw,dict) and status!="MODEL_INCOMPLETE":return raw,status,issues
+    best=raw
+    if isinstance(raw,dict) and _mixed_language(raw,general_response_language(cfg)):
+        translated=repair_answer_language(raw,cfg,key,model,base,allow_partial=False)
+        if translated is not None:
+            best=translated
+            issues=general_quality_issues(best,cfg)
+            if not issues:return best,status,[]
+    if key:
+        revised_cfg=dict(cfg,answer_quality_requirements=issues+[
+            "Rewrite the complete answer in the server-specified response language from the original question and eligible evidence. Do not merely translate a broken outline. Address each part, fill headings with supported explanations, finish lists and paragraphs, and explicitly qualify any real evidence gaps. Preserve source attribution and distinguish official requirements from recommendations."
+        ])
+        revised,revision_status=generate(revised_cfg,history,sources,web_status,scope,key,model,base)
+        if revision_status=="COMPLETE" and isinstance(revised,dict):
+            if _mixed_language(revised,general_response_language(cfg)):
+                revised=repair_answer_language(revised,cfg,key,model,base,allow_partial=False)
+            if isinstance(revised,dict) and not general_quality_issues(revised,cfg):
+                return revised,revision_status,[]
+    if isinstance(best,dict):
+        return _partial_language_answer(best,cfg),status,issues
+    return raw,status,issues
 
 
 def sanitize(raw,sources,cfg,web_status):
@@ -524,10 +696,11 @@ def sanitize(raw,sources,cfg,web_status):
     urls={str(s.get("resolved_url") or s.get("url") or "").rstrip("/"):
           s["id"] for s in allowed.values() if s.get("url")}
     def clean(text,limit=12000):
-        value=str(text or "")[:limit]
+        value=str(text or "")
+        if limit is not None:value=value[:limit]
         # Model-invented citations cannot be displayed as real provenance.
         value=SOURCE_TAG.sub(lambda m:m.group(0) if m.group(1) in allowed else
-                             "[unverified citation removed]",value)
+                             "",value)
         def safe_link(m):
             dest=m.group(2).strip()
             if dest.startswith("#dania-source-") and dest[len("#dania-source-"):] in allowed:
@@ -539,10 +712,12 @@ def sanitize(raw,sources,cfg,web_status):
         # actually available source URLs; remove unsourced bare URLs.
         def safe_uri(m):
             link=m.group(0).rstrip(".,;)")
-            return link if link.rstrip("/") in urls else "[unverified link omitted]"
+            return link if link.rstrip("/") in urls else ""
         return URI.sub(safe_uri,value)
     result={"title":clean(raw.get("title"),150),
-            "body":clean(raw.get("body"),14000),
+            # Generation has a bounded output-token budget. Never slice an
+            # otherwise complete answer in the middle of a sentence or section.
+            "body":clean(raw.get("body"),None),
             "draft":clean(raw.get("draft"),16000),
             "table":{"title":"","columns":[],"rows":[]},
             "open_questions":[clean(x,450) for x in (raw.get("open_questions") or [])[:4]
@@ -557,8 +732,7 @@ def sanitize(raw,sources,cfg,web_status):
         if isinstance(r,list):
             rows.append([clean(r[i],550) if i<len(r) else "" for i in range(len(cols))])
     if cols:result["table"]={"title":clean(table.get("title"),160),"columns":cols,"rows":rows}
-    from .knowledge.orchestrator import response_language
-    language=response_language(cfg["question"]) or "English"
+    language=general_response_language(cfg)
     messages={
         "English":("Draft prepared for review.","The answer could not be generated from the available information.","I could not confirm this from current public sources. ","No verified current public sources are available. Please check updated original publications before relying on time-sensitive claims."),
         "Indonesian":("Draf disiapkan untuk ditinjau.","Jawaban belum dapat dihasilkan dari informasi yang tersedia.","Informasi ini belum dapat dipastikan dari sumber publik terkini. ","Belum tersedia sumber publik terkini yang terverifikasi. Periksa publikasi asli terbaru sebelum mengandalkan informasi yang peka terhadap waktu."),

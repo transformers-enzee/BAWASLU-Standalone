@@ -395,3 +395,71 @@ def test_1976_natural_multi_sentence_paragraph_and_optional_title():
     assert [{e["id"] for e in r["evidence"]} for r in rows]==[{"D1"},{"W1"},{"D2"},{"W3"},{"D3"}]
     assert all("**" not in f["text"] for f in rows)
     assert not out["presentation_language_gap"]
+
+
+# Exact live question from the 9 December screenshot. The provider responses
+# below are synthetic QA fixtures, not claims about Indonesian electoral law.
+GR_1981_QUESTION=("As a BAWASLU officer responsible for election supervision, what are the key responsibilities I need to carry out before, during, and after an election? "
+                  "Explain the procedures, important things I should monitor, potential violations, and the actions I should take if I identify a suspected violation.")
+
+def _gr_1981_payload(body):
+    return {"body":body,"title":"","draft":"","table":{"title":"","columns":[],"rows":[]},"source_ids":["WEB-TEST-1"],"open_questions":[],"follow_up_suggestions":[]}
+
+def test_1981_sparse_indonesian_outline_is_detected_for_exact_english_question():
+    from app.dania import engine
+    cfg={"question":GR_1981_QUESTION,"mode":"GENERAL_RESEARCH"}
+    raw=_gr_1981_payload("## 1. Dasar mandat dan batas kewenangan\n\nBedakan tiga hal berikut\n\n## 2. Tanggung jawab sebelum hari pemungutan suara\n\n### A. Menyusun rencana pengawasan\n\nSebelum turun ke lapangan, Anda perlu:\n\n1. Memetakan tahapan, jadwal, wilayah, TPS, peserta, kelompok rentan, dan isu berisiko tinggi.\n\n### B. Memantau pemilih dan pencalonan\n\n### C. Memantau kampanye, dana kampanye, dan netralitas\n\nPeriksa antara lain:")
+    assert engine.general_response_language(cfg)=="English"
+    assert engine.general_wrong_language("Dasar mandat dan batas kewenangan","English")
+    assert engine.general_wrong_language("Bedakan tiga hal berikut","English")
+    issues=engine.general_quality_issues(raw,cfg)
+    assert "answer language differs from the user's question" in issues
+    assert "heading without explanatory content" in issues
+    assert "unfinished list introduction" in issues
+
+def test_1981_regenerates_complete_answer_instead_of_returning_translated_outline(monkeypatch):
+    from app.dania import engine
+    cfg={"question":GR_1981_QUESTION,"mode":"GENERAL_RESEARCH"}
+    broken=_gr_1981_payload("## Dasar mandat dan batas kewenangan\n\nBedakan tiga hal berikut:\n\n## Menyusun rencana pengawasan")
+    translated=_gr_1981_payload("## Mandate and authority\n\nConsider the following:\n\n## Preparing an oversight plan")
+    expected=_gr_1981_payload("Your priority is to **document observations and verify evidence**. [[WEB-TEST-1]]\n\n## Before the election\n\nPrepare a supervision plan and identify risks. [[WEB-TEST-1]]\n\n## During the election\n\nObserve procedures and document potential violations. [[WEB-TEST-1]]\n\n## After the election\n\nReview records and track follow-up actions. [[WEB-TEST-1]]\n\n## Suspected violations\n\n1. Record the incident.\n2. Verify the evidence.\n3. Refer to an authorized officer. [[WEB-TEST-1]]\n\nThese are practical recommendations; confirm the applicable official rules.")
+    calls=[]
+    def repair(system,packet,schema,name,credentials):
+        if name=="dania_general_language_repair":return translated
+        if name=="dania_general_language_review":return {"supported":True}
+        return None
+    def regenerate(new_cfg,history,sources,*args):
+        calls.append(new_cfg)
+        assert new_cfg["question"]==GR_1981_QUESTION
+        assert new_cfg["answer_quality_requirements"]
+        assert sources[0]["id"]=="WEB-TEST-1"
+        return expected,"COMPLETE"
+    monkeypatch.setattr(orchestrator,"_call",repair)
+    monkeypatch.setattr(engine,"generate",regenerate)
+    result,status,issues=engine.ensure_general_answer_quality(broken,"COMPLETE",cfg,[],[{"id":"WEB-TEST-1"}],"READ_SOURCES_AVAILABLE",{},"k","m","b")
+    assert result==expected and status=="COMPLETE" and not issues and len(calls)==1
+    assert not engine.general_quality_issues(result,cfg)
+
+def test_1981_failed_recovery_never_leaves_empty_headings_or_broken_list():
+    from app.dania import engine
+    cfg={"question":GR_1981_QUESTION,"mode":"GENERAL_RESEARCH"}
+    raw=_gr_1981_payload("## Before the election\n\nPrepare a plan.\n\n## During the election\n\nConsider the following:\n\n## After the election\n\nReview records.\n\n1. Verify the evidence.\n3. Record the result.")
+    result,status,issues=engine.ensure_general_answer_quality(raw,"COMPLETE",cfg,[],[],"READ_SOURCES_AVAILABLE",{},"","","")
+    assert issues and "During the election" not in result["body"]
+    assert "Consider the following:" not in result["body"]
+    assert "- Verify the evidence." in result["body"] and "- Record the result." in result["body"]
+    assert "available evidence" in result["body"]
+    assert not engine.general_quality_issues(result,cfg)
+
+def test_1981_user_language_and_complete_body_survive_sanitization():
+    from app.dania import engine
+    questions=[(GR_1981_QUESTION,"English"),("Sebagai petugas, bagaimana saya harus melakukan pengawasan pemungutan suara?","Indonesian"),("Sebagai pegawai, apakah yang perlu saya lakukan semasa pilihan raya?","Malay")]
+    for q,lang in questions:
+        assert engine.general_response_language({"question":q})==lang
+    cfg={"question":GR_1981_QUESTION,"response_language":"English","recent":False}
+    text=("A complete evidence-supported paragraph.\n\n"*450)+"The final section is complete. [[WEB-TEST-1]]"
+    raw=_gr_1981_payload(text)
+    rows=[{"id":"WEB-TEST-1","read_status":"READ","url":"https://example.org/guidance"}]
+    result=engine.sanitize(raw,rows,cfg,"READ_SOURCES_AVAILABLE")
+    assert len(result["body"])>14000 and result["body"].endswith("The final section is complete. [[WEB-TEST-1]]")
+    assert engine.general_response_language(dict(cfg,question="Pengawasan pemungutan suara"))=="English"

@@ -350,6 +350,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     # abandoning individual parts of a broad user question.
     multi_part=len(cfg.get("research_dimensions") or [])>1 or bool(web.BROAD.search(cfg["question"]))
     if use_tools and key and multi_part and status=="COMPLETE":
+        cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
         answer_audit=engine.review_scope(cfg,generated,key,model,base)
         missing_evidence=answer_audit.get("missing_requests") or []
         buried_findings=engine.main_answer_evidence_gaps(generated)
@@ -403,6 +404,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                                    key,model,base)
             if revision_status=="COMPLETE":
                 generated=revised
+                cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
                 answer_audit=engine.review_scope(cfg,generated,key,model,base)
                 buried=(engine.main_answer_evidence_gaps(generated)+
                         engine.undiscussed_comparative_observations(
@@ -419,14 +421,27 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                 if r.get("status")!="COVERED"]
     if incomplete:
         warnings.append("Research coverage remains incomplete: "+", ".join(incomplete[:6]))
-    generated=engine.repair_answer_language(generated,cfg,key,model,base)
+    before_quality=generated
+    if cfg["mode"]=="GENERAL_RESEARCH":
+        generated,status,quality_issues=engine.ensure_general_answer_quality(generated,status,cfg,history,combined,public["status"],profile_context(grant),key,model,base)
+        if quality_issues:
+            warnings.append("Final answer quality recovery retained a supported partial answer.")
+    else:
+        generated=engine.repair_answer_language(generated,cfg,key,model,base)
+    # Completeness must describe the final version, not a pre-translation draft.
+    if generated!=before_quality and use_tools and key and multi_part and status=="COMPLETE":
+        cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
+        answer_audit=engine.review_scope(cfg,generated,key,model,base)
     answer=engine.sanitize(generated,combined,cfg,public["status"])
     if answer_audit.get("status")=="GAPS_FOUND":
         gaps=answer_audit.get("missing_requests") or []
         warnings.append("Some requested answer sections remain incomplete: "+
                         "; ".join(gaps[:5]))
+        language=engine.general_response_language(cfg)
+        prefix={"English":"Unresolved request: ","Indonesian":"Bagian yang belum terjawab: ","Malay":"Bahagian yang belum terjawab: "}[language]
         for part in gaps[:4]:
-            note="Unresolved request: "+part
+            if engine.general_wrong_language(part,language):continue
+            note=prefix+part
             if note not in answer["open_questions"]:
                 answer["open_questions"].append(note)
     if status!="COMPLETE":

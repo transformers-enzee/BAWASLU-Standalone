@@ -37,7 +37,7 @@ assert.equal(merged.counts.authorized_period_pairs,4);assert.equal(merged.dispos
 assert.throws(()=>mergeAuditPage(null,{...page,reconciled:false}));
 
 const framework=read('../src/components/intel/CommandCentreFramework.jsx'),contract=read('../src/lib/commandCentreFramework.mjs');
-assert.ok(route.includes("useState('framework')")&&route.includes('<CommandCentreFramework access={access} onBaseline='));
+assert.ok(route.includes("useState('framework')")&&route.includes('<CommandCentreFramework access={access}/>'));
 assert.ok(route.includes('<CommandCentreBlueprint access={access} onLegacy='));
 const {sections,intelligenceTypes,priorityRanks,filterIntelligence,canProposeAction,discoverySlots,preparationSlots}=await import('../src/lib/commandCentreFramework.mjs');
 assert.deepEqual(sections.map(s=>s[0]),['situation','progress','priorities','focus']);
@@ -61,8 +61,8 @@ assert.deepEqual(filterIntelligence(illustrative,'invalid'),[]);
 assert.deepEqual(intelligenceTypes.slice(1).map(t=>canProposeAction(t[0])),[true,true,true,false,false]);
 console.log('PASS five-section framework, integrated discovery/preparation and full intelligence filter contract');
 for(const label of ['Review for action','View evidence','Reset filters','Prepare briefing','Action Desk','Since your last visit','Prepared materials','Basis and limitations'])assert.ok(framework.includes(label),label);
-assert.ok(framework.includes('Live evidence · read-only')&&framework.includes('Confirm & send to Action Desk'));
-assert.ok(framework.includes('button disabled')&&framework.includes('onClick={onBaseline}'));
+assert.ok(!framework.includes('Live evidence · read-only')&&!framework.includes('Open existing intelligence')&&framework.includes('Confirm & send to Action Desk'));
+assert.ok(framework.includes('button disabled')&&!framework.includes('onBaseline'));
 assert.ok(!/base44|fetch\(|localStorage|sessionStorage|Math\.random|DEMO-0/.test(framework));
 console.log('PASS dual-perspective framework, preserved baseline and unavailable-data safeguards');
 
@@ -173,8 +173,8 @@ assert.ok(executive.includes("href={'#cc-priority-'+(i+1)}")&&executive.includes
 console.log('PASS compact priority-derived briefing, linked review actions, no separate provider request');
 
 assert.ok(!framework.includes('<Section id="basis"')&&!framework.includes('cc-data-coverage')&&!framework.includes('cc-input-diagnostics'));
-assert.ok(framework.includes('onClick={onBaseline}')&&ui.includes('Run data audit'));
-console.log('PASS remove Intelligence Basis presentation; existing intelligence and audit entry retained');
+assert.ok(!framework.includes('onBaseline')&&ui.includes('Run data audit')&&route.includes('<CommandCentreBlueprint access={access} onLegacy='));
+console.log('PASS remove Intelligence Basis and legacy entry banner; preserve legacy audit component and full intelligence evidence access');
 
 const followUpSection=framework.slice(framework.indexOf('<Section id="progress"'),framework.indexOf('<Section id="priorities"'));
 assert.ok(followUpSection.includes('cc-follow-up-status-cards')&&followUpSection.includes('cc-follow-up-empty-track')&&followUpSection.includes('cc-latest-outcome'));

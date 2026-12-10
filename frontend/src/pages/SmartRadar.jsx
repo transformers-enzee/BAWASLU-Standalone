@@ -26,7 +26,7 @@ export default function SmartRadar(){
  {mode==='radar'&&<button type="button" onClick={()=>setMode('framework')} className="intel-ghost text-xs">{language==='id'?'Kembali ke kerangka baru':'Return to new framework'}</button>}
  {mode==='legacy'&&<button type="button" onClick={()=>setMode('radar')} className="intel-ghost text-xs">{language==='id'?'Kembali ke desain baru':'Return to new design'}</button>}
  </div>
- {mode==='framework'&&!/^\/demo(?:\/|$)/.test(window.location.pathname)?<CommandCentreFramework access={access} onBaseline={()=>setMode('radar')}/>:mode==='radar'&&!/^\/demo(?:\/|$)/.test(window.location.pathname)?<CommandCentreBlueprint access={access} onLegacy={()=>setMode('legacy')}/>:mode==='reports'?<ManagementBriefings/>:mode==='actions'?<SmartRadarViolationIntelligence access={access}/>:<iframe ref={frameRef} onLoad={sendLocale} title="BAWASLU Command Centre" src={/^\/demo(?:\/|$)/.test(window.location.pathname)?"/demo/smart-radar.html?build=130.0":"/ui-freeze/smart-radar-v6_2.html?build=128.4"}
+ {mode==='framework'&&!/^\/demo(?:\/|$)/.test(window.location.pathname)?<CommandCentreFramework access={access}/>:mode==='radar'&&!/^\/demo(?:\/|$)/.test(window.location.pathname)?<CommandCentreBlueprint access={access} onLegacy={()=>setMode('legacy')}/>:mode==='reports'?<ManagementBriefings/>:mode==='actions'?<SmartRadarViolationIntelligence access={access}/>:<iframe ref={frameRef} onLoad={sendLocale} title="BAWASLU Command Centre" src={/^\/demo(?:\/|$)/.test(window.location.pathname)?"/demo/smart-radar.html?build=130.0":"/ui-freeze/smart-radar-v6_2.html?build=128.4"}
    className="block w-full border-0 bg-[#faf9f8]"
    style={{height:'calc(100vh - 76px)',minHeight:640}}/>}
  </section>;

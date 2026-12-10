@@ -4,8 +4,7 @@ export const sections = [
  ['situation','Situation briefing','Ringkasan situasi'],
  ['progress','Follow-up & outcomes','Tindak lanjut dan hasil'],
  ['priorities','Priority Intelligence & Actions','Intelijen Prioritas dan Tindakan'],
- ['focus','Regional supervision focus','Fokus pengawasan wilayah','Service & coordination focus','Fokus pelayanan dan koordinasi'],
- ['basis','Intelligence basis','Dasar intelijen']
+ ['focus','Regional supervision focus','Fokus pengawasan wilayah','Service & coordination focus','Fokus pelayanan dan koordinasi']
 ];
 export const discoverySlots = {
  operations:[['Related reports','Hubungan antarlaporan'],['Recurring & cross-regional patterns','Pola berulang dan lintas wilayah'],['Duplicate or recycled information','Informasi duplikat atau lama'],['Cross-perspective connections','Hubungan lintas perspektif']],

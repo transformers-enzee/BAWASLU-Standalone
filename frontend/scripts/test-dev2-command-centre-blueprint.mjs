@@ -40,7 +40,7 @@ const framework=read('../src/components/intel/CommandCentreFramework.jsx'),contr
 assert.ok(route.includes("useState('framework')")&&route.includes('<CommandCentreFramework access={access} onBaseline='));
 assert.ok(route.includes('<CommandCentreBlueprint access={access} onLegacy='));
 const {sections,intelligenceTypes,priorityRanks,filterIntelligence,canProposeAction,discoverySlots,preparationSlots}=await import('../src/lib/commandCentreFramework.mjs');
-assert.deepEqual(sections.map(s=>s[0]),['situation','progress','priorities','focus','basis']);
+assert.deepEqual(sections.map(s=>s[0]),['situation','progress','priorities','focus']);
 assert.deepEqual(priorityRanks,[1,2,3]);
 assert.deepEqual(intelligenceTypes.map(s=>s[0]),['all','act','verify','prepare','discovery','monitor']);
 for(const view of ['operations','reputation']){
@@ -170,11 +170,11 @@ console.log('PASS executive situation synthesis, no supporting shortcuts, biling
 assert.ok(executive.includes('priorityBriefing(groups,language,operations)')&&executive.includes('cc-priority-derived-summary')&&executive.includes('cc-briefing-action-list'));
 assert.ok(!executive.includes('generateCommandCentreBriefing')&&!executive.includes('setTimeout(')&&!executive.includes('useEffect'));
 assert.ok(executive.includes("href={'#cc-priority-'+(i+1)}")&&executive.includes('Suggested review, not assigned work.'));
-assert.ok(framework.includes('records with reusable source-quoted annotations'));
 console.log('PASS compact priority-derived briefing, linked review actions, no separate provider request');
 
-assert.ok(framework.includes('cc-data-coverage')&&framework.includes('cc-input-diagnostics')&&framework.includes('AI input readiness'));
-console.log('PASS authorized read-only data coverage and input readiness display');
+assert.ok(!framework.includes('<Section id="basis"')&&!framework.includes('cc-data-coverage')&&!framework.includes('cc-input-diagnostics'));
+assert.ok(framework.includes('onClick={onBaseline}')&&ui.includes('Run data audit'));
+console.log('PASS remove Intelligence Basis presentation; existing intelligence and audit entry retained');
 
 const followUpSection=framework.slice(framework.indexOf('<Section id="progress"'),framework.indexOf('<Section id="priorities"'));
 assert.ok(followUpSection.includes('cc-follow-up-status-cards')&&followUpSection.includes('cc-follow-up-empty-track')&&followUpSection.includes('cc-latest-outcome'));
@@ -194,7 +194,9 @@ assert.equal(groupGuidance(topic,'en',false).title,null);
 assert.equal(groupVisual(topic,'en'),null);
 assert.equal(groupVisual({...topic,platforms:{News:3,Forum:2}},'en').kind,'comparison');
 assert.equal(groupVisual({...topic,publication_days:{'2026-12-01':1,'2026-12-02':2}},'en').kind,'timeline');
-assert.ok(framework.includes('cc-unlabelled-quality')&&framework.includes('onClick={()=>openGroup(unlabelled)}'));
+assert.ok(!framework.includes('cc-unlabelled-quality'));
+assert.ok(framework.includes("const drawerGroups=(drawerCurrent?.groups||[]).filter(g=>intelligenceFilter==='all'||g.type===intelligenceFilter)"));
+assert.ok(framework.includes('drawerGroups.map(g=>')&&framework.includes('onClick={()=>openGroup(g,drawer.province)}')&&framework.includes('cc-view-all-intelligence'));
 assert.ok(live.includes('sample.quote')&&live.includes('hideReference')&&live.includes('not a group-level finding'));
 console.log('PASS evidence-gated priority presentation, topic-specific review guidance, and accessible unlabelled data');
 
@@ -266,7 +268,7 @@ assert.ok(executive.includes('text-base leading-[1.85]')&&executive.includes('te
 console.log('PASS readable briefing, source-subject enrichment with shared card context and no unsupported event inference');
 
 assert.ok(framework.includes('data-testid="cc-workflow-section"')&&framework.includes('data-testid="cc-step-header"')&&framework.includes('bg-gradient-to-r from-[#dbece6] to-[#f0f6f4]'));
-assert.deepEqual([...framework.matchAll(/<Section id="[^"]+" title=\{sectionTitle\(\d\)\} step="(\d+)"/g)].map(m=>m[1]),['01','02','03','04','05']);
+assert.deepEqual([...framework.matchAll(/<Section id="[^"]+" title=\{sectionTitle\(\d\)\} step="(\d+)"/g)].map(m=>m[1]),['01','02','03','04']);
 assert.ok(executive.includes('border-l-4 border-l-[#801b24]')&&executive.includes('rounded-lg border border-[#dce7e2]'));
 console.log('PASS understated numbered section headers, separate workflow panels and compact briefing layout');
 

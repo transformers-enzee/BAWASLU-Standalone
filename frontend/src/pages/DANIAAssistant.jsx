@@ -443,10 +443,13 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
   const first=prose.match(/^[^.!?\n]+/u)?.[0]||'';
   if(!first)return prose;
   const match=first.match(/(?:\b(?:should|must|needs? to|need to|is required to|are required to)\s+(?:record|include|contain|verify|review|check|identify|ensure|document|assign|retain|provide|report|refer|follow|monitor|conduct|confirm)\s+|\b(?:harus|perlu|hendaklah|mestilah|sebaiknya)\s+(?:mencatat|merekodkan|mencantumkan|menyertakan|memastikan|memeriksa|menyemak|memverifikasi|mengesahkan|menilai|menyimpan|melaporkan|mengurus)\s+|:\s+)(.+)$/iu);
-  if(!match)return prose;
-  const candidate=match[1].trim();
+  // Declarative answers and procedural imperatives also deserve emphasis.
+  // Select an existing clause only; never alter claims or evidence IDs.
+  const direct=match||first.match(/\b(?:is|are|means|requires?|includes?|identifies|specifies|consists of|adalah|merupakan|meliputi|mencakup|terdiri daripada)\s+(.+)$/iu)||first.match(/^((?:create|record|verify|review|check|identify|ensure|document|assign|retain|provide|report|refer|follow|monitor|conduct|confirm|apply|buat|catat|rekodkan|pastikan|semak|periksa|verifikasi)\b.+)$/iu);
+  if(!direct)return prose;
+  const candidate=direct[1].trim();
   const words=candidate.split(/\s+/);
-  if(words.length<3||words.length>38||/[*[\]\x60<>]/.test(candidate))return prose;
+  if(words.length<2||words.length>38||/[*[\]\x60<>]/.test(candidate))return prose;
   const at=first.lastIndexOf(candidate);
   return at>=0?prose.slice(0,at)+'**'+candidate+'**'+prose.slice(at+candidate.length):prose;
  };
@@ -470,7 +473,7 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
   if(f.paragraph!=null&&last?.id===f.paragraph&&!f.heading&&!structured(f)&&!last.claims.some(structured))last.claims.push(f);
   else paragraphs.push({id:f.paragraph??'legacy-'+i,heading:f.heading,claims:[f]});
  });
- const openingIndex=paragraphs.findIndex(p=>p.claims.some(f=>!structured(f)&&!/^\s*(?:\*\*)?(?:this (?:guide|document)|the document|dokumen (?:ini|tersebut)|panduan ini).{0,150}\b(?:simulation|training material|not an official|simulasi|bukan prosedur|bahan latihan)\b/i.test(f.text||'')));
+ const openingIndex=paragraphs.findIndex(p=>p.claims.some(f=>!structured(f)&&!/^\s*(?:\*\*)?(?:this (?:guide|document)|the document|these (?:values|details)|treat the procedure|dokumen (?:ini|tersebut)|panduan ini).{0,150}\b(?:simulation|training material|fictional|synthetic|QA sample|not an official|simulasi|bukan prosedur|bahan latihan)\b/i.test(f.text||'')));
  return <article data-testid="dania-private-answer" className="dania-response space-y-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
   <strong className="flex items-center gap-2 text-sm text-[#173950]"><Sparkles size={17}/> DANIA AI</strong>
   {r.owner_private_draft&&<p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{labels.draft}</p>}

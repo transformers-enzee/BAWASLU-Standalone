@@ -463,3 +463,22 @@ def test_1981_user_language_and_complete_body_survive_sanitization():
     result=engine.sanitize(raw,rows,cfg,"READ_SOURCES_AVAILABLE")
     assert len(result["body"])>14000 and result["body"].endswith("The final section is complete. [[WEB-TEST-1]]")
     assert engine.general_response_language(dict(cfg,question="Pengawasan pemungutan suara"))=="English"
+
+
+def test_1984_non_pdf_document_default_web_support_and_private_boundary():
+    from app.dania.knowledge import chat
+    for ext in ("docx","xlsx","csv"):
+        filename="DANIA_KD_QA_SOP."+ext
+        rows=[{"filename":filename,"title":"Private QA SOP KD-ORCHID-731"}]
+        q="Based on "+filename+", summarize the main procedures provided in this document."
+        topic=chat.pdf_public_query(q,rows)
+        assert topic==chat.PUBLIC_SOP_TOPIC
+        assert filename not in topic and "KD-ORCHID-731" not in topic
+        assert chat.safe_for_public(topic)
+        prior={"question":q,"web_topic":topic,"findings":["private test value"]}
+        for follow in ("What is the QA verification code and escalation deadline?","Can you explain the escalation procedure in more detail?","Based on this document, what actions should an officer take?"):
+            assert chat.pdf_public_query(follow,rows,prior)==topic
+        assert chat.pdf_public_query(q+" Use only the document.",rows) is None
+        assert chat.pdf_public_query("Explain confidential details in "+filename,rows) is None
+        assert chat.pdf_public_query("Tell me more.",rows,dict(prior,web_enrichment_blocked=True)) is None
+    assert chat.pdf_public_query("Summarize Policy.docx",[{"filename":"Policy.docx"}])==chat.PUBLIC_PDF_TOPIC

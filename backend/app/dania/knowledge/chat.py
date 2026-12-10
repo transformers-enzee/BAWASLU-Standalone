@@ -309,7 +309,12 @@ GENERAL_OFFICER_TOPIC="Public nonpartisan election administration oversight logi
 AI_LOGISTICS_TOPIC="Public election logistics oversight applications of document OCR inventory reconciliation anomaly detection delivery tracking and report drafting with human review"
 PUBLIC_RULES_TOPIC="Public Indonesian election oversight regulations and official Bawaslu KPU election supervision guidance voting counting procedures and implementation"
 PUBLIC_PDF_TOPIC="Public authoritative guidance on institutional rules procedures implementation evidence verification and regulatory applicability"
-PUBLIC_TOPICS=PUBLIC_TOPICS | {GENERAL_OFFICER_TOPIC,AI_LOGISTICS_TOPIC,PUBLIC_RULES_TOPIC,PUBLIC_PDF_TOPIC}
+PUBLIC_SOP_TOPIC="Public guidance on quality assurance and standard operating procedures evidence recording review accountability and escalation tracking"
+PUBLIC_TOPICS=PUBLIC_TOPICS | {GENERAL_OFFICER_TOPIC,AI_LOGISTICS_TOPIC,PUBLIC_RULES_TOPIC,PUBLIC_PDF_TOPIC,PUBLIC_SOP_TOPIC}
+
+def supported_document(rows):
+    # Use the same supported file extensions as private document references.
+    return any(FILE_EXT.search(str(r.get("filename",""))) for r in rows)
 PDF_RULE_REQUEST=re.compile(r"\b(?:rules?|regulations?|requirements?|provisions?|articles?|ketentuan|aturan|pasal|peraturan)\b",re.I)
 PDF_SUMMARY_REQUEST=re.compile(r"\b(?:summari[sz]e|summary|overview|main points|key points|ringkas|ringkasan|gambaran umum)\b",re.I)
 
@@ -317,10 +322,14 @@ def default_pdf_topic(q,rows,prior=None):
     """Select only prewritten public-safe topics; never transmit private metadata."""
     if prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior.get("question",""))):return None
     if auto_web_blocked(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q):return None
-    if not any(str(r.get("filename","")).lower().endswith(".pdf") for r in rows):return None
+    if not supported_document(rows):return None
     if prior and prior.get("web_topic") in PUBLIC_TOPICS:return prior["web_topic"]
     # Local classification can inspect authorized metadata but cannot copy it to a query.
     metadata=" ".join(str(r.get(k,"")) for r in rows for k in ("filename","title","issuer")).replace("_"," ").replace("-"," ")
+    # Non-PDF SOPs and QA materials receive public procedural context, not
+    # purported confirmation of private test values or document authenticity.
+    if any(not str(r.get("filename","")).lower().endswith(".pdf") for r in rows) and re.search(r"\b(?:sop|qa|quality assurance|standard operating procedures?)\b",metadata,re.I):
+        return PUBLIC_SOP_TOPIC
     if re.search(r"\b(?:bawaslu|kpu|pemilu|pemilihan|election)\b",metadata,re.I):
         # Classify locally into an existing, fixed public topic. Do not copy
         # filenames, document content, or other private metadata into queries.
@@ -363,7 +372,7 @@ def pdf_public_query(q,rows,prior=None):
         return AI_LOGISTICS_TOPIC
     current=automatic_public_query(q,rows,prior=prior)
     if current:return current
-    if not any(str(r.get("filename","")).lower().endswith(".pdf") for r in rows):return None
+    if not supported_document(rows):return None
     if auto_web_blocked(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q) or SEMANTIC_PUBLIC.search(q):return None
     if re.search(r"\b(?:compare|versus|bandingkan)\b",q,re.I):return None
     # Broad officer guidance uses a fixed public query, never private text.
@@ -594,10 +603,10 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
         followup_builder=(lambda result,call,credentials:private_followups(q,result,call,credentials)) if conversation_id and cfg["source_mode"]=="WEB_ONLY" else None,
         contextual_followup=bool(prior),practical_followup=bool(prior and (OFFICER_FOLLOWUP.fullmatch(q) or OFFICER_CONTEXT_FOLLOWUP.fullmatch(q))))
     if (not personal_draft and not sections and not automatic and cfg["source_mode"]=="WEB_ONLY"
-        and any(str(r.get("filename","")).lower().endswith(".pdf") for r in eligible)
+        and supported_document(eligible)
         and not auto_web_blocked(q) and not (prior and prior.get("web_enrichment_blocked"))
         and any(f.get("group")=="DOCUMENTS" for f in result["findings"])):
-        result["limitations"].append("Worldwide support was not searched because no independent public-safe topic could be resolved. The approved PDF answer is retained; specify a general topic for supplementary research.")
+        result["limitations"].append("Worldwide support was not searched because no independent public-safe topic could be resolved. The approved document answer is retained; specify a general topic for supplementary research.")
     for row in eligible:governance.audit(db,row["document_id"],row["version_id"],user.id,"AI_RETRIEVAL_COMPLETED",("OWNER_PRIVATE_DRAFT: " if personal_draft else "")+result["status"])
     db.commit()
     turn_id=secrets.token_hex(16)

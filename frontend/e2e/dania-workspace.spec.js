@@ -695,3 +695,26 @@ test('1981 exact English election supervision question renders complete sections
  await expect(main.getByRole('link',{name:'Synthetic source'}).first()).toHaveAttribute('href','https://example.org/report');
  await expect(main.getByText('document observations and verify evidence',{exact:true})).toHaveCSS('color','rgb(180, 35, 44)');
 });
+
+test('1984 DOCX direct procedural answer highlights a substantive clause without changing evidence',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON();
+  return route.fulfill({json:{conversation_id:body.conversationId,turn_id:'3'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{
+   status:'COMPLETE',response_language:'English',context_available:true,selected_sources:['DOCUMENTS','WEB'],
+   findings:[
+    {group:'DOCUMENTS',paragraph:1,text:'The document is a fictional QA sample.',evidence:[{id:'D1'}]},
+    {group:'DOCUMENTS',paragraph:2,text:'The procedure specifies an escalation deadline of 37 hours after test-record creation.',evidence:[{id:'D1'}]},
+    {group:'WEB',paragraph:2,text:'Public guidance recommends tracking review actions against recorded deadlines.',evidence:[{id:'W1'}]}],
+   sources:[{id:'D1',group:'DOCUMENTS',filename:'qa.docx',locator:'Section 1'},{id:'W1',group:'WEB',title:'Public guidance'}],limitations:[]}}});
+ });
+ await page.goto(fixture+'?knowledge=1');
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Summarize qa.docx');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const paragraphs=page.getByTestId('dania-private-answer').locator('.dania-evidence-finding');
+ await expect(paragraphs.first().locator('strong')).toHaveCount(0);
+ await expect(paragraphs.nth(1).locator('strong')).toHaveText('an escalation deadline of 37 hours after test-record creation');
+ await expect(paragraphs.nth(1).locator('strong')).toHaveCSS('color','rgb(180, 35, 44)');
+ await expect(paragraphs.nth(1).locator('strong')).toHaveCSS('font-weight','700');
+ await expect(paragraphs.nth(1).locator('p')).toHaveText('The procedure specifies an escalation deadline of 37 hours after test-record creation. Public guidance recommends tracking review actions against recorded deadlines. [D1][W1]');
+});

@@ -206,7 +206,8 @@ test('embedded Knowledge Depository preserves chat, draft, permissions and priva
  await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue('Keep this unsent draft');
  await expect(page.getByTestId('dania-active-chat')).toHaveText('First research');
  await knowledge.click();
- await expect(page.getByLabel('Document file')).toBeVisible();
+ await expect(page.getByLabel('Choose File')).toBeVisible();
+ await expect(page.getByLabel('Choose Category')).toBeVisible();
  await expect(page.getByLabel('Document title')).toHaveValue('Unsubmitted institutional metadata');
  expect(knowledgeReads).toBeGreaterThanOrEqual(2);
  await chat.click();allowed=false;await knowledge.click();

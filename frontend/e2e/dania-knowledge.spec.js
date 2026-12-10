@@ -13,8 +13,10 @@ test('D3.2 upload, pending status, indexed search and disabled assistant',async(
  await expect(page.getByRole('button',{name:/BAWASLU Knowledge Assistant/})).toHaveCount(0);
  await page.getByRole('button',{name:'Upload document',exact:true}).click();
  await expect(page.getByLabel('Document title')).toBeHidden();
- await page.getByLabel('Document file').setInputFiles({name:'synthetic.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-synthetic browser fixture')});
- await page.getByRole('button',{name:'Upload & index document'}).click();
+ await page.getByLabel('Choose File').setInputFiles({name:'synthetic.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-synthetic browser fixture')});
+ await expect(page.getByRole('button',{name:'Upload',exact:true})).toBeDisabled();
+ await page.getByLabel('Choose Category').selectOption('LEGAL');
+ await page.getByRole('button',{name:'Upload',exact:true}).click();
  await expect(page.getByText('PENDING REVIEW · AI processing not allowed')).toBeVisible();
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
  await page.getByLabel('Search documents').fill('uniquekeyword');
@@ -38,7 +40,7 @@ test('normal private repository shows pending approval and no review controls',a
  const record={id:'p',version_id:'v',title:'Private PDF',filename:'private.pdf',issuer:'Synthetic',document_type:'OTHER',version_label:'v1',scope:'NATIONAL',classification:'INTERNAL',pages:1,readable_pages:1,indexed_chunks:1,review_status:'PENDING_REVIEW',ai_processing_allowed:false,can_review:false};
  await page.route('**/api/dania-knowledge/documents*',route=>route.fulfill({json:{documents:[record],private_mode:true,reviewer_workflow:true,can_upload:true,has_more:false}}));
  await page.goto(fixture);
- await expect(page.getByText('PENDING APPROVAL · AI processing not allowed')).toBeVisible();
+ await expect(page.getByText('PENDING REVIEW · AI processing not allowed')).toBeVisible();
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
 });
 
@@ -56,12 +58,13 @@ test('reviewer uses existing session, preview and approval',async({page})=>{
   return route.fulfill({status:404,json:{detail:'Unexpected route'}});
  });
  await page.goto('/e2e/dania-reviewer-fixture.html');
- await expect(page.getByRole('heading',{name:'Document Management'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Reviewer Management'})).toBeVisible();
  const reviewCard=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Synthetic review PDF',exact:true})});
  await expect(reviewCard).toBeVisible();
  await expect(reviewCard.getByText('Document files',{exact:true})).toBeVisible();
  await expect(reviewCard.getByText('Review decision',{exact:true})).toBeVisible();
  await expect(reviewCard.getByText('Access and audit',{exact:true})).toBeVisible();
+ await expect(reviewCard.getByRole('button',{name:'Manage access',exact:true})).toBeDisabled();
  await reviewCard.getByText('Document details',{exact:true}).click();
  await expect(reviewCard.getByText('doc-1',{exact:true})).toBeVisible();
  await reviewCard.getByText('Document details',{exact:true}).click();
@@ -75,6 +78,7 @@ test('reviewer uses existing session, preview and approval',async({page})=>{
  await expect(page.getByRole('link',{name:'Open original PDF in browser'})).toHaveCount(0);
  await expect(page.getByText('Approved · AI processing allowed for the original uploader.')).toBeVisible();
  await expect(page.getByText('PROCESSED · APPROVED',{exact:true})).toBeVisible();
+ await expect(reviewCard.getByRole('button',{name:'Manage access',exact:true})).toBeEnabled();
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
  await page.getByLabel('Search reviewer documents').fill('doc-1');
  await page.getByRole('button',{name:'Search',exact:true}).click();
@@ -103,7 +107,7 @@ test('library views and embedded reviewer entry use server authorization',async(
  await expect(page.locator('#dania-reviewer-header-slot').getByRole('button',{name:'Reviewer Management',exact:true})).toBeVisible();
  await expect(page.getByRole('region',{name:'BAWASLU Knowledge Depository'}).getByRole('button',{name:'Reviewer Management',exact:true})).toHaveCount(0);
  await entry.click();
- await expect(page.getByRole('heading',{name:'Document Management'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Reviewer Management'})).toBeVisible();
  await expect(page.getByText('No matching uploaded documents.')).toBeVisible();
  await page.getByRole('button',{name:'Back to Knowledge Depository'}).click();
  await expect(page.getByRole('heading',{name:'Assigned PDF'})).toBeVisible();
@@ -292,7 +296,7 @@ test('reviewer sees saved scopes and current effective access separately',async(
  await expect(page.getByText('Controlled access',{exact:true})).toBeVisible();
  await expect(page.getByText('1 specific users · 0 departments · 1 regions',{exact:true})).toBeVisible();
  expect(calls).toBe(0);
- await page.getByRole('button',{name:'Who has access?'}).click();
+ await page.getByRole('button',{name:'Who Can Access'}).click();
  const panel=page.getByRole('region',{name:'Effective document access'});
  await expect(panel.getByText('2 authorized accounts',{exact:true})).toBeVisible();
  await expect(panel.getByText('Specific user',{exact:true})).toBeVisible();

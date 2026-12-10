@@ -79,6 +79,8 @@ def pg(monkeypatch):
         conn.commit()
         conn.connection.driver_connection.execute(migration.with_name('202612030004_dania_knowledge_database_originals.sql').read_text(),prepare=False)
         conn.commit()
+        conn.connection.driver_connection.execute(migration.with_name('202612100001_dania_manual_categories.sql').read_text(),prepare=False)
+        conn.commit()
     with Session(eng) as db:
         for name,role,scope,province,permissions in [
           ("national","National Administrator","Nationwide","",{"view_intelligence":True,"upload_evidence":True,"add_intelligence":True,"human_validation":True}),
@@ -912,15 +914,17 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert client.get(base+"/documents",headers=reviewer).status_code==200
     assert client.get(base+"/documents",headers=reviewer).json()["documents"]==[]
     assert not client.get(base+"/documents",headers=auth("national")).json()["documents"]
+    missing_category=client.post(base+"/upload",headers=auth("west"),files={"file":("missing-category.pdf",pdf(),"application/pdf")})
+    assert missing_category.status_code==422 and "category" in missing_category.text
     def pending(who,name,**fields):
-        out=client.post(base+"/upload",headers=auth(who),data=fields,files={"file":(name,pdf(),"application/pdf")})
+        out=client.post(base+"/upload",headers=auth(who),data={"document_type":"GUIDANCE",**fields},files={"file":(name,pdf(),"application/pdf")})
         assert out.status_code==201,out.text
         d=out.json()
         assert d["review_status"]=="PENDING_REVIEW" and not d["ai_processing_allowed"]
         return d
     westdoc=pending("west","reviewer-west.pdf",title="Reviewer QA west",document_number="KD-REVIEW-WEST")
     eastdoc=pending("east","reviewer-east.pdf")
-    ownreview=pending("national","lampiran 1.pdf",title="Synthetic reviewer own document",document_number="KD-OWN-1921")
+    ownreview=pending("national","lampiran 1.pdf",document_type="LEGAL",title="Synthetic reviewer own document",document_number="KD-OWN-1921")
     restricted=pending("west","restricted-reviewer.pdf",classification="RESTRICTED")
     def queue(headers):
         response=client.get(base+"/reviewer/documents",headers=headers)
@@ -944,15 +948,14 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert action(national,ownreview,"approve","POST").status_code==503
     assert approve("national",ownreview["version_id"]).status_code==403
     own_pending=normal_chat("national","can u summarise document lampiran 1 for me ?").json()["private_knowledge"]
-    assert own_pending["owner_private_draft"] and own_pending["findings"]
-    assert {s["version_id"] for s in own_pending["sources"]}=={ownreview["version_id"]}
-    assert own_pending["selected_sources"]==["DOCUMENTS"]
+    assert not own_pending["sources"] and not own_pending["findings"]
     draft_list=client.get(base+"/documents",headers=national,params={"q":"lampiran 1.pdf"})
     assert draft_list.status_code==200,draft_list.text
     draft_rows=draft_list.json()["documents"]
     assert len(draft_rows)==1 and draft_rows[0]["version_id"]==ownreview["version_id"]
     owner_draft_list=draft_rows[0]
-    assert owner_draft_list["can_ask_privately"] and owner_draft_list["can_ask_dania"] and not owner_draft_list["ai_processing_allowed"]
+    assert not owner_draft_list["can_ask_privately"] and not owner_draft_list["can_ask_dania"] and not owner_draft_list["ai_processing_allowed"]
+    assert owner_draft_list["document_type"]=="LEGAL" and owner_draft_list["uploaded_at"]
     assert not normal_chat("west","Summarize lampiran 1.pdf").json()["private_knowledge"]["sources"]
     assert ask("national","summarize",version_ids=[ownreview["version_id"]]).status_code==403
     own_original=client.get(base+"/versions/"+ownreview["version_id"]+"/download",headers=auth("national")).content
@@ -1010,7 +1013,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert client.get(base+"/versions/"+westdoc["version_id"]+"/download",headers=auth("westreview")).status_code==404
     assert client.get(base+"/documents",headers=auth("westreview")).json()["documents"]==[]
     before=normal_chat("west","Summarize reviewer-west.pdf").json()["private_knowledge"]
-    assert before["owner_private_draft"] and before["findings"] and before["selected_sources"]==["DOCUMENTS"]
+    assert not before["sources"] and not before["findings"]
     assert not normal_chat("east","Summarize reviewer-west.pdf").json()["private_knowledge"]["sources"]
     assert not normal_chat("westreview","Summarize reviewer-west.pdf").json()["private_knowledge"]["sources"]
     assert not normal_chat("west","Summarize restricted-reviewer.pdf").json()["private_knowledge"]["sources"]
@@ -1062,7 +1065,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         assert conn.execute(text("SELECT relrowsecurity FROM pg_class WHERE oid=to_regclass('public.dania_knowledge_intake')")).scalar()
         assert not conn.execute(text("SELECT has_table_privilege('authenticated','public.dania_knowledge_intake','SELECT')")).scalar()
     reviewer=auth("westreview")
-    broken=client.post(base+"/upload",headers=auth("west"),files={"file":("failed-central.pdf",b"%PDF-invalid","application/pdf")})
+    broken=client.post(base+"/upload",headers=auth("west"),data={"document_type":"GUIDANCE"},files={"file":("failed-central.pdf",b"%PDF-invalid","application/pdf")})
     assert broken.status_code==422
     failed=client.get(base+"/reviewer/documents",headers=reviewer,params={"q":"failed-central.pdf"}).json()["documents"]
     assert len(failed)==1 and failed[0]["processing_status"]=="PROCESSING FAILED" and not failed[0]["can_approve"] and failed[0]["version_id"] is None
@@ -1071,16 +1074,14 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     buffer=io.BytesIO();canvas_partial=canvas.Canvas(buffer)
     canvas_partial.drawString(50,700,"Synthetic partial document evidence");canvas_partial.showPage()
     canvas_partial.showPage();canvas_partial.save()
-    upload_partial=client.post(base+"/upload",headers=auth("west"),files={"file":("partial-owner.pdf",buffer.getvalue(),"application/pdf")})
+    upload_partial=client.post(base+"/upload",headers=auth("west"),data={"document_type":"GUIDANCE"},files={"file":("partial-owner.pdf",buffer.getvalue(),"application/pdf")})
     assert upload_partial.status_code==201,upload_partial.text
     partial_doc=upload_partial.json()
     assert partial_doc["readable_pages"]==1 and partial_doc["pages"]==2
     assert not partial_doc["ai_processing_allowed"]
     count_before=len(web_calls)
     partial_answer=normal_chat("west","Explain risk assessment in partial-owner.pdf").json()["private_knowledge"]
-    assert partial_answer["owner_private_draft"] and partial_answer["status"]=="PARTIAL"
-    assert partial_answer["selected_sources"]==["DOCUMENTS"] and partial_answer["findings"]
-    assert any("1/2" in x for x in partial_answer["limitations"])
+    assert not partial_answer["sources"] and not partial_answer["findings"]
     assert len(web_calls)==count_before
     assert action(reviewer,partial_doc,"approve","POST").status_code==422
     assert not normal_chat("east","Summarize partial-owner.pdf").json()["private_knowledge"]["sources"]

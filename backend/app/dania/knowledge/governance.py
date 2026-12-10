@@ -59,14 +59,8 @@ def current(args):
     return CURRENT.replace(PROVENANCE,provenance(args))
 
 def owner_draft(args):
-    # Personal analysis is not an approval or a distribution grant.
-    # Only the explicit normal-chat path may opt into this predicate.
-    if not args.get("private_mode") or args.get("qa_auto"):return "FALSE"
-    return "("+OWNER+""" AND v.review_status='PENDING_REVIEW'
-        AND v.classification IN ('INTERNAL','PUBLIC_REFERENCE')
-        AND v.readable_pages>0 AND v.extracted_chars>0
-        AND EXISTS(SELECT 1 FROM public.dania_knowledge_chunks dc
-            WHERE dc.version_id=v.id AND length(trim(dc.text_content))>0))"""
+    # Human approval is mandatory even for the original uploader.
+    return "FALSE"
 
 def chat_eligible(args):
     return "("+current(args)+" OR "+owner_draft(args)+")"

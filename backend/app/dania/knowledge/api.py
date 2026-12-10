@@ -27,7 +27,8 @@ def require_enabled():
     if not knowledge_enabled():raise HTTPException(404,"Knowledge Depository is disabled")
 
 router=APIRouter(prefix="/api/dania-knowledge",tags=["DANIA D3.2 Knowledge Depository"],dependencies=[Depends(require_enabled)])
-TYPES={"REGULATION","SOP","GUIDANCE","REPORT","REPORT_TEMPLATE","OTHER"}
+CATEGORY_TYPES={"LEGAL","POLICY","SOP","GUIDANCE","REPORT","CASE_ENFORCEMENT","ADMIN_FORMS","TRAINING","CORRESPONDENCE","STRATEGY"}
+TYPES=CATEGORY_TYPES | {"REGULATION","REPORT_TEMPLATE","OTHER"}
 TABLES=("dania_knowledge_documents","dania_knowledge_versions","dania_knowledge_chunks","dania_knowledge_audit_events")
 
 def grant(db,user):
@@ -98,7 +99,7 @@ def params(user,p,db=None):
 
 VISIBLE=governance.VISIBLE
 META="""d.id,d.title,d.document_type,d.issuer,d.document_number,d.scope,d.province_code,d.regency_city_code,
- d.created_at,d.uploaded_by AS owner_user_id,("""+governance.OWNER+""") AS is_owner,
+ d.created_at,v.created_at AS uploaded_at,d.uploaded_by AS owner_user_id,("""+governance.OWNER+""") AS is_owner,
  v.id AS version_id,v.version_label,v.filename,v.pages,v.readable_pages,v.extracted_chars,
  v.review_status,(v.ai_processing_allowed AND """+governance.PROVENANCE+""") AS ai_processing_allowed,v.effective_date,v.expires_on,v.authority_rank,v.classification,v.file_format,v.file_size_bytes,
  v.reviewed_by,v.reviewed_at,v.approval_method,v.processed_at,v.validation_results,
@@ -117,17 +118,19 @@ def metadata(args):
 @router.get("/documents")
 def documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
               view:str=Query("all",pattern="^(all|mine|assigned)$"),
+              category:str=Query("",max_length=24),
               user:User=Depends(current_user),db:Session=Depends(get_db)):
     p=grant(db,user);ensure_schema(db)
-    args=params(user,p,db);args.update({"q":q.strip(),"offset":offset})
+    args=params(user,p,db);args.update({"q":q.strip(),"offset":offset,"category":category.strip().upper()})
     audience_filter={"all":"TRUE","mine":governance.OWNER,"assigned":"(NOT "+governance.OWNER+" AND "+governance.assigned_access(args)+")"}[view]
     # Explain only the current caller's effective access paths. Never return
     # other recipients, grant reasons, or unrelated audience membership.
     path_columns=", ".join("("+governance.assigned_access(args,kind)+") AS access_"+kind.lower()
       for kind in ("USER","REGION","DEPARTMENT","ALL_USERS"))
     rows=db.execute(text("SELECT "+metadata(args)+", ("+governance.current(args)+") AS ai_version_ready, ("+governance.owner_draft(args)+") AS owner_draft_ready, "+path_columns+JOIN+" WHERE "+governance.ordinary_visible(args)+" AND "+audience_filter+
-       """ AND (:q='' OR strpos(lower(d.title),lower(:q))>0 OR strpos(lower(d.issuer),lower(:q))>0
-       OR strpos(lower(d.document_number),lower(:q))>0 OR strpos(lower(v.filename),lower(:q))>0 OR EXISTS
+       """ AND (:category='' OR d.document_type=:category OR (:category='LEGAL' AND d.document_type='REGULATION') OR (:category='ADMIN_FORMS' AND d.document_type='REPORT_TEMPLATE')) AND (:q='' OR strpos(lower(d.title),lower(:q))>0 OR strpos(lower(d.issuer),lower(:q))>0
+       OR strpos(lower(d.document_number),lower(:q))>0 OR strpos(lower(v.filename),lower(:q))>0 OR strpos(lower(d.id),lower(:q))>0
+       OR strpos(lower(d.document_type),lower(:q))>0 OR EXISTS
        (SELECT 1 FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id
         AND to_tsvector('simple',c.text_content) @@ plainto_tsquery('simple',:q)))
        ORDER BY d.created_at DESC,d.id,v.created_at DESC,v.id LIMIT 51 OFFSET :offset"""),args).mappings().all()
@@ -167,7 +170,7 @@ def fail_intake(db,receipt,reason):
     db.commit()
 
 @router.post("/upload",status_code=201)
-def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("OTHER"),
+def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form(""),
            issuer:str=Form(""),document_number:str=Form(""),version_label:str=Form(""),
            effective_date:str=Form(""),classification:str=Form("INTERNAL"),previous_version_id:str=Form(""),
            user:User=Depends(current_user),db:Session=Depends(get_db)):
@@ -181,8 +184,11 @@ def upload(file:UploadFile=File(...),title:str=Form(""),document_type:str=Form("
     if private_mode():
         classification={"PUBLIC":"PUBLIC_REFERENCE","CONFIDENTIAL":"RESTRICTED","OTHER":"RESTRICTED","UNSPECIFIED":"RESTRICTED","":"RESTRICTED"}.get(classification.strip().upper(),classification.strip().upper())
         if classification not in governance.CLASSIFICATIONS:classification="RESTRICTED"
+        document_type=document_type.strip().upper()
+        if document_type not in CATEGORY_TYPES:
+            raise HTTPException(422,"Choose a valid document category before uploading")
+    else:
         document_type=document_type.strip().upper() or "OTHER"
-        if document_type not in TYPES:document_type="OTHER"
     if classification not in governance.CLASSIFICATIONS:raise HTTPException(422,"Invalid document classification")
     filename=(file.filename or "").replace(chr(92),"/").split("/")[-1][:220]
     title=" ".join(title.split()) or filename;issuer=" ".join(issuer.split()) or "Unspecified (pending verification)"
@@ -389,7 +395,7 @@ REVIEW_PENDING="(v.review_status='PENDING_REVIEW' OR (v.review_status='APPROVED'
 REVIEW_VISIBLE="(:review AND :nation)"
 
 @router.get("/reviewer/documents")
-def reviewer_documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+def reviewer_documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),status:str=Query("ALL",pattern="^(ALL|PENDING|APPROVED|REJECTED)$"),identity=Depends(reviewer_access),db:Session=Depends(get_db)):
     user,args=identity
     p=profile(db,user)
     can_manage_departments=has(p,"manage_users") and has(p,"administration")
@@ -417,7 +423,8 @@ def reviewer_documents(q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le
           'NOT ELIGIBLE',i.uploaded_by,i.uploaded_by=:uid,false,i.failure_reason
           FROM public.dania_knowledge_intake i WHERE :review AND :nation AND i.status<>'LINKED'"""
     rows=db.execute(text("SELECT * FROM ("+query+""") queue WHERE (:q='' OR strpos(lower(concat_ws(' ',id,version_id,title,filename,document_type,classification,scope,issuer,document_number,processing_status,approval_status)),lower(:q))>0)
-      ORDER BY uploaded_at DESC,id,version_id LIMIT 51 OFFSET :offset"""),dict(args,q=q.strip(),offset=offset)).mappings().all()
+      AND (:status='ALL' OR (:status='PENDING' AND approval_status='PENDING APPROVAL') OR approval_status=:status)
+      ORDER BY uploaded_at DESC,id,version_id LIMIT 51 OFFSET :offset"""),dict(args,q=q.strip(),offset=offset,status=status)).mappings().all()
     documents=[dict(x) for x in rows[:50]]
     for d in documents:
         pending=bool(d["version_id"] and d["approval_status"]=="PENDING APPROVAL")

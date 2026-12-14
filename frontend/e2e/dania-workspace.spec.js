@@ -11,7 +11,7 @@ async function mock(page,requests){
   if(p==='/api/dania-ai/shared')return reply({shares:[]});
   if(p==='/api/dania-ai/saved/1')return reply({id:'1',conversation_id:'first-conversation',messages:[{role:'user',text:'Preventive measures question'},{role:'assistant',data:{...answer({conversationId:'first-conversation',mode:'GENERAL_RESEARCH',actionMode:'MANAGEMENT',sourceMode:'WEB_ONLY'}),answer:{body:'Preventive measures answer',follow_up_suggestions:['How can prevention be improved?']}}}]});
   if(p==='/api/dania-ai/saved/2')return reply({id:'2',conversation_id:'second-conversation',messages:[{role:'user',text:'Summarise my document'},{role:'assistant',data:{...answer({conversationId:'second-conversation',mode:'GENERAL_RESEARCH',actionMode:'MANAGEMENT',sourceMode:'WEB_ONLY'}),answer:{body:'Document uncertainty answer',follow_up_suggestions:['Which document limitations matter?']}}}]});
-  if(p==='/api/dania-ai/saved/3')return reply({id:'3',conversation_id:'legacy-conversation',messages:[{role:'user',text:'Legacy question'},{role:'assistant',data:{...answer({conversationId:'legacy-conversation',mode:'GENERAL_RESEARCH',actionMode:'MANAGEMENT',sourceMode:'WEB_ONLY'}),answer:{body:'Legacy answer'}}}]});
+  if(p==='/api/dania-ai/saved/3')return reply({id:'3',conversation_id:'legacy-conversation',messages:[{role:'user',text:'Legacy question'},{role:'assistant',data:{...answer({conversationId:'legacy-conversation',mode:'BAWASLU_ACTION',actionMode:'MANAGEMENT',sourceMode:'WEB_ONLY'}),answer:{body:'Legacy answer'}}}]});
   if(p==='/api/dania-ai/saved/4')return reply({id:'4',conversation_id:'saved-conversation',messages:[{role:'user',text:'Archived question'},{role:'assistant',data:answer({conversationId:'saved-conversation',mode:'GENERAL_RESEARCH',actionMode:'MANAGEMENT',sourceMode:'WEB_ONLY'})}]});
   if(p==='/api/dania-ai/saved/1/response-action'){const body=route.request().postDataJSON();return reply({conversation_id:body.conversationId,turn_id:body.turnId,variant:{key:body.action+(body.language?':'+body.language:''),label:body.action==='translate'?'Translation — '+body.language:'Summary',text:'Transformed synthetic answer'}});}
   if(p==='/api/dania-ai/chat'){const body=route.request().postDataJSON();requests.push(body);return reply(answer(body));}
@@ -42,7 +42,10 @@ test('chat retains source selection, followup reference and attachment behavior'
  const requests=[];await page.setViewportSize({width:1440,height:900});await mock(page,requests);await page.goto(fixture);
  await page.locator('input[type=file]').setInputFiles({name:'analysis.txt',mimeType:'text/plain',buffer:Buffer.from('Synthetic data')});
  await expect(page.getByTestId('dania-attachments')).toContainText('analysis.txt');
- await page.getByTestId('dania-use-bawaslu').click();
+ await expect(page.getByTestId('dania-use-bawaslu')).toHaveCount(0);
+ await expect(page.getByTestId('dania-modes').getByRole('button')).toHaveCount(1);
+ await expect(page.getByTestId('dania-modes').getByRole('button',{name:/General Research/})).toHaveAttribute('aria-pressed','true');
+ await expect(page.getByTestId('dania-source-modes').getByRole('button')).toHaveCount(3);
  await page.getByTestId('dania-source-modes').getByRole('button',{name:/Web \+ SmartRadar/}).click();
  await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Assess a synthetic source.');
  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
@@ -55,7 +58,7 @@ test('chat retains source selection, followup reference and attachment behavior'
  expect(requests[1].referenceTurnId).toBe(turn);
  expect(requests[1].conversationId).toBe(requests[0].conversationId);
  expect(requests[0].sourceMode).toBe('WEB_SMARTRADAR');
- expect(requests[0].mode).toBe('BAWASLU_ACTION');
+ expect(requests[0].mode).toBe('GENERAL_RESEARCH');
  await page.getByRole('button',{name:'Remove analysis.txt'}).click();
  await expect(page.getByTestId('dania-attachments')).toHaveCount(0);
 });
@@ -103,6 +106,8 @@ test('history switches answer and composer suggestions together; legacy and new 
  await expect(page.getByRole('button',{name:'How can prevention be improved?'})).toHaveCount(0);
  expect(await page.evaluate(()=>document.querySelector('[data-testid=dania-follow-up-suggestions]').compareDocumentPosition(document.querySelector('textarea[aria-label="Ask DANIA AI"]'))&Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
  await page.getByRole('button',{name:'Open saved chat Third research'}).click();
+ await expect(page.getByTestId('dania-modes').getByRole('button',{name:/General Research/})).toHaveAttribute('aria-pressed','true');
+ await expect(page.getByTestId('dania-use-bawaslu')).toHaveCount(0);
  await expect(page.getByTestId('dania-suggestions-empty')).toBeVisible();
  await expect(page.getByRole('button',{name:'Which document limitations matter?'})).toHaveCount(0);
  await page.getByTestId('dania-new-chat-header').click();

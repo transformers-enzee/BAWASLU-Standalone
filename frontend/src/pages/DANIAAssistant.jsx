@@ -5,7 +5,7 @@ import WelcomeScreen from '../components/dania/WelcomeScreen.jsx';
 import ResponseActions from '../components/dania/ResponseActions.jsx';
 import '../components/dania/workspace.css';
 import {canExpandSavedChats,savedChatsForDisplay,historyLabel,HISTORY_FILTERS} from '../lib/daniaSavedChats.js';
-import {ArrowRight,Paperclip,Link2,Trash2,Plus,BriefcaseBusiness,Download,FileText,Loader2,Sparkles,ShieldCheck,Globe2,RotateCcw,Save,Share2,Bookmark,Mail,MessageCircle,Copy,Check,X,Pencil,MessagesSquare,History,Search,ChevronDown,ChevronUp} from 'lucide-react';
+import {ArrowRight,Paperclip,Link2,Trash2,Plus,Download,FileText,Loader2,Sparkles,ShieldCheck,Globe2,RotateCcw,Save,Share2,Bookmark,Mail,MessageCircle,Copy,Check,X,Pencil,MessagesSquare,History,Search,ChevronDown,ChevronUp} from 'lucide-react';
 
 const MODES=[['WEB_ONLY','Web only','Public research; no saved SmartRadar records'],
  ['WEB_SMARTRADAR','Web + SmartRadar','Read public and authorised saved sources'],
@@ -618,7 +618,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
    setConversationId(r.conversation_id);setMessages(r.messages);
    setAttachments([]);setCurrentSavedId(r.id);setSaveStatus('Saved');
    const last=[...(r.messages||[])].reverse().find(m=>m.role==='assistant')?.data;
-   if(last){setMode(last.mode||'GENERAL_RESEARCH');setSourceMode(last.source_mode||'WEB_ONLY');
+   if(last){setMode('GENERAL_RESEARCH');setSourceMode(last.source_mode||'WEB_ONLY');
     setActionMode(last.action_mode||'OPERATIONAL')}
    setQuestion('');setRefTurn(null);setEditedRefDraft('');setLinkOpen(false);setLinkValue('');setShareDialog(null);
    setDraftRevisions({});setReopenNote(r.attachments_note||'');onOpenConversation?.();
@@ -842,29 +842,13 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
   <section className="dania-research-controls rounded-xl border border-slate-200 bg-white p-3">
    <div>
     <h2 className="mb-2 text-xs font-bold uppercase tracking-wide">Conversation mode</h2>
-    <div data-testid="dania-modes" role="group" aria-label="DANIA AI conversation mode" className="grid gap-2 sm:grid-cols-2">
+    <div data-testid="dania-modes" role="group" aria-label="DANIA AI conversation mode" className="grid gap-2">
      <button type="button" disabled={busy||processing} aria-pressed={mode==='GENERAL_RESEARCH'} onClick={()=>setMode('GENERAL_RESEARCH')}
       className={'rounded-lg border px-2.5 py-2 text-left '+(mode==='GENERAL_RESEARCH'?'border-blue-700 bg-sky-50':'border-slate-200 bg-slate-50')}>
       <strong className="flex items-center gap-2 text-sm"><Globe2 size={17}/> General Research</strong>
       <span className="sr-only">Any topic or angle, no BAWASLU framing by default</span>
      </button>
-     <button type="button" disabled={busy} aria-pressed={mode==='BAWASLU_ACTION'} onClick={()=>setMode('BAWASLU_ACTION')}
-      data-testid="dania-use-bawaslu"
-      className={'rounded-lg border px-2.5 py-2 text-left '+(mode==='BAWASLU_ACTION'?'border-[#9b2e34] bg-red-50':'border-slate-200 bg-slate-50')}>
-      <strong className="flex items-center gap-2 text-sm"><BriefcaseBusiness size={17}/> Use for BAWASLU</strong>
-      <span className="sr-only">Apply the conversation to your office's authorised work</span>
-     </button>
     </div>
-    {mode==='BAWASLU_ACTION'&&<div data-testid="dania-action-options" className="mt-2 rounded-lg bg-slate-50 p-3">
-     <label className="text-xs font-semibold">BAWASLU Action emphasis
-      <select aria-label="BAWASLU Action emphasis" value={actionMode} onChange={e=>setActionMode(e.target.value)}
-       className="mt-1 block w-full max-w-lg rounded-lg border border-slate-300 bg-white p-2 text-sm">
-       <option value="OPERATIONAL">Operational — verification, owners, next steps</option>
-       {leader&&<option value="MANAGEMENT">Management — implications, options, decisions</option>}
-      </select>
-     </label>
-     <p className="mt-1 text-xs text-slate-600">Current authorised jurisdiction: {access?.geographic_scope||'Assigned scope'} · {access?.province||'—'}</p>
-    </div>}
    </div>
    <div>
     <h2 className="mb-2 text-xs font-bold uppercase tracking-wide">Source access</h2>

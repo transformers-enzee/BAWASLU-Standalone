@@ -33,12 +33,14 @@ import {readFileSync} from 'node:fs';
 const navigation=readFileSync(new URL('../src/components/intel/AccessNavigation.jsx',import.meta.url),'utf8');
 const monitoring=readFileSync(new URL('../src/pages/WorkspaceSamplePages.jsx',import.meta.url),'utf8');
 const routes=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-for(const route of ['/smart-radar','/command-centre-old','/monitoring','/social-listening','/watchlist','/inbox','/case-management','/ai-5','/dania-ai','/dania-knowledge']){
+for(const route of ['/smart-radar','/monitoring','/social-listening','/watchlist','/inbox','/case-management','/ai-5','/dania-ai','/dania-knowledge']){
  assert.ok(navigation.includes(route),'Missing sidebar destination '+route);
 }
-for(const label of ['Command Centre (New)','Command Centre (Old)','AI-5 Assistant','DANIA AI Assistant','Knowledge Depository','Human Review','Candidate Listening']){
+for(const label of ["'Command Centre'",'AI-5 Assistant','DANIA AI Assistant','Knowledge Depository','Human Review','Candidate Listening']){
  assert.ok(navigation.includes(label),'Missing V2.11 navigation label '+label);
 }
+assert.ok(!navigation.includes("['/command-centre-old'"),'Old Command Centre must not appear in the sidebar');
+assert.ok(navigation.includes("language==='id'?'Pusat Komando':'Command Centre'"),'Renamed Command Centre must remain in the sidebar');
 assert.ok(navigation.includes("access?.permissions?.[key]===true"),'Sidebar must retain real permission checks');
 assert.ok(navigation.includes('data-testid="monitoring-navigation"'));
 assert.ok(navigation.includes("'resources-navigation'"),'Resources section keeps its test ID');

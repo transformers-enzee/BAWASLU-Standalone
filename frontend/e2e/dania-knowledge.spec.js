@@ -25,6 +25,46 @@ test('D3.2 upload, pending status, indexed search and disabled assistant',async(
  expect(calls.every(p=>p.startsWith('/api/dania-knowledge/'))).toBeTruthy();
  await page.screenshot({path:'dania-test-results/knowledge-desktop.png',fullPage:true});
 });
+test('library document metadata is collapsed by default and expands independently',async({page})=>{
+ const base={id:'metadata-1',version_id:'metadata-v1',title:'Metadata document',filename:'metadata.docx',document_type:'GUIDANCE',issuer:'Synthetic office',scope:'NATIONAL',version_label:'v1',file_format:'DOCX',indexed_chunks:17,classification:'INTERNAL',storage_backend:'DATABASE',uploaded_at:'2026-12-10T00:00:00Z',reviewed_at:'2026-12-11T00:00:00Z',reviewed_by:1,review_status:'APPROVED',ai_processing_allowed:true,is_owner:true,access_paths:['OWNER']};
+ const assigned={...base,id:'metadata-2',version_id:'metadata-v2',title:'Assigned metadata document',is_owner:false,owner_user_id:22,access_paths:['USER']};
+ await page.route('**/api/dania-knowledge/**',route=>{
+  if(new URL(route.request().url()).pathname.endsWith('/reviewer/access'))return route.fulfill({status:403,json:{detail:'Not reviewer'}});
+  return route.fulfill({json:{documents:[base,assigned],private_mode:true,reviewer_workflow:true,has_more:false}});
+ });
+ await page.goto(fixture);
+ const owned=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Metadata document',exact:true})});
+ const other=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Assigned metadata document',exact:true})});
+ const details=owned.getByTestId('dk-document-details');
+ const summary=details.getByText('Document details',{exact:true});
+ await expect(owned.getByText('Owned By: You',{exact:true})).toBeVisible();
+ await expect(owned.getByText('Document Category: Guidelines & Technical Manuals',{exact:true})).toBeVisible();
+ await expect(other.getByText('Owned By: Account 22',{exact:true})).toBeVisible();
+ await expect(owned.getByText('APPROVED · AI processing allowed',{exact:true})).toBeVisible();
+ await expect(owned.getByRole('button',{name:'Download Metadata document'})).toBeVisible();
+ await expect(owned.getByRole('button',{name:'Audit history'})).toBeVisible();
+ await expect(summary).toBeVisible();
+ await expect(details.getByText('Document Name: metadata.docx',{exact:true})).toBeHidden();
+ await expect(details.getByText('Access via: Original owner',{exact:true})).toBeHidden();
+ await summary.click();
+ await expect(details.getByText('Document Name: metadata.docx',{exact:true})).toBeVisible();
+ await expect(details.getByText('Uploaded Date: 2026-12-10',{exact:true})).toBeVisible();
+ await expect(details.getByText('Document ID: metadata-1',{exact:true})).toBeVisible();
+ await expect(details.getByText(/17 indexed passages/)).toBeVisible();
+ await expect(details.getByText('Private DANIA database',{exact:true})).toBeVisible();
+ await expect(details.getByText('Classification: INTERNAL',{exact:true})).toBeVisible();
+ await expect(details.getByText(/Reviewed: 2026-12-11/)).toBeVisible();
+ await expect(other.getByTestId('dk-document-details').getByText('Document Name: metadata.docx',{exact:true})).toBeHidden();
+ await summary.click();
+ await expect(details.getByText('Document Name: metadata.docx',{exact:true})).toBeHidden();
+ await page.setViewportSize({width:390,height:844});
+ await summary.focus();
+ await summary.press('Enter');
+ await expect(details.getByText('Document ID: metadata-1',{exact:true})).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
+ await summary.press('Enter');
+ await expect(details.getByText('Document ID: metadata-1',{exact:true})).toBeHidden();
+});
 test('read-only officer sees no upload and mobile remains readable',async({page})=>{
  await page.setViewportSize({width:390,height:844});
  await page.route('**/api/dania-knowledge/documents*',route=>route.fulfill({json:{documents:[],can_upload:false,assistant_ready:false,has_more:false}}));

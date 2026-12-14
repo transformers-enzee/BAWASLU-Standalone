@@ -44,3 +44,10 @@ jobs:
       - name: Verify fixture-only dashboard response handling
         working-directory: frontend
         run: npx playwright test e2e/dev1-dashboard-watchlist-live-response.spec.js --project=chromium --retries=0 --reporter=line
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: dev1-isolated-browser-diagnostics
+          path: frontend/test-results/
+          retention-days: 3
+          if-no-files-found: ignore

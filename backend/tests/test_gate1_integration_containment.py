@@ -114,3 +114,24 @@ def test_readiness_denies_missing_promotion_metadata():
         patch.object(gate, "_disposable_qa_database", return_value=True),
     ):
         assert gate.source_write_allowed(Mock(), {}, object(), object()) is False
+
+
+@pytest.mark.parametrize("source", [SimpleNamespace(), SimpleNamespace(promoted_intelligence_id=1)])
+def test_write_denies_unknown_or_promoted_source_before_mutation(source):
+    """Readiness and authorization both deny absent or non-null promotion metadata."""
+    db = Mock()
+    with (
+        patch.object(gate, "_read_enabled"),
+        patch.object(gate, "_grant", return_value={}),
+        patch.object(gate, "_campaign", return_value=object()),
+        patch.object(gate, "_source", return_value=source),
+        patch.object(gate, "can_edit_gate1", return_value=True),
+        patch.object(gate, "is_pilot_qa_source", return_value=True),
+        patch.object(gate, "_disposable_qa_database", return_value=True),
+    ):
+        assert gate.source_write_allowed(db, {}, object(), source) is False
+        with pytest.raises(HTTPException) as exc:
+            gate._authorize(db, object(), 1, 2, write=True)
+        assert exc.value.status_code == 403
+        db.add.assert_not_called()
+        db.commit.assert_not_called()

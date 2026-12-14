@@ -150,7 +150,8 @@ def _authorize(db, user, campaign_id, result_id, write=False):
             raise HTTPException(403, "Human Gate 1 correction requires isolated synthetic QA authorization")
         if not _disposable_qa_database(db) or not is_pilot_qa_source(source):
             raise HTTPException(403, "Gate 1 writes require a disposable database and synthetic evidence")
-        if source.promoted_intelligence_id is not None:
+        # Missing promotion metadata is not proof that the source is unpromoted.
+        if getattr(source, "promoted_intelligence_id", object()) is not None:
             raise HTTPException(403, "Promoted intelligence is read-only")
     return officer, campaign, source
 

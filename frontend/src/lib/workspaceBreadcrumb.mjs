@@ -1,0 +1,26 @@
+// Presentation-only route labels. Never infer permissions from a URL.
+const labels=[
+ ['/command-centre-old','Intelligence','Command Centre (Old)','Intelijen','Pusat Komando (Lama)'],
+ ['/command-center','Intelligence','Command Centre (Old)','Intelijen','Pusat Komando (Lama)'],
+ ['/command-centre','Intelligence','Command Centre','Intelijen','Pusat Komando'],
+ ['/smart-radar','Intelligence','Command Centre','Intelijen','Pusat Komando'],
+ ['/social-listening','Intelligence','Social Listening','Intelijen','Pemantauan Media Sosial'],
+ ['/watchlist','Intelligence','Candidate Listening','Intelijen','Pemantauan Kandidat'],
+ ['/human-review','Operations','Human Review','Operasi','Tinjauan Petugas'],
+ ['/inbox','Operations','Human Review','Operasi','Tinjauan Petugas'],
+ ['/casework','Operations','Case Management','Operasi','Manajemen Kasus'],
+ ['/management/ai-5','Resources','AI-5 Assistant','Sumber Daya','AI-5 Assistant'],
+ ['/ai-5','Resources','AI-5 Assistant','Sumber Daya','AI-5 Assistant'],
+ ['/administration/reference-registry','Administration','Reference Registry','Administrasi','Registri Referensi'],
+ ['/administration','Administration','Administration','Administrasi','Administrasi'],
+ ['/sources','Administration','Data Sources','Administrasi','Sumber Data'],
+ ['/validation','Administration','Validation','Administrasi','Validasi'],
+ ['/management','Intelligence','Home','Intelijen','Beranda'],
+ ['/','Intelligence','Home','Intelijen','Beranda']
+];
+export function workspaceBreadcrumb(pathname,language='en',search=''){
+ const id=language==='id';
+ if(pathname==='/inbox'&&new URLSearchParams(search).get('casework')==='1')return {section:id?'Operasi':'Operations',page:id?'Manajemen Kasus':'Case Management'};
+ const row=labels.find(([path])=>pathname===path||(path!=='/'&&pathname.startsWith(path+'/')));
+ return {section:row?row[id?3:1]:(id?'Ruang Kerja':'Workspace'),page:row?row[id?4:2]:(id?'Halaman':'Page')};
+}

@@ -12,6 +12,7 @@ export default function AccessNavigation({access,user,build}){
   const common=[
     [leadership?'/management':'/',t('home'),HomeIcon,'view_intelligence'],
     ['/smart-radar',language==='id'?'Pusat Komando':'Command Centre',LayoutDashboard,'view_intelligence'],
+    ['/command-center',language==='id'?'Pusat Komando (Lama)':'Command Centre (Old)',LayoutDashboard,'view_intelligence'],
     ['/social-listening',t('social_listening'),Radio,'view_intelligence'],
   ];
   const operations=[
@@ -23,7 +24,7 @@ export default function AccessNavigation({access,user,build}){
   const admin=[
     ['/sources',t('data_sources'),Database,'administration'],
     ['/validation',t('validation'),BadgeCheck,'human_validation'],
-    ['/administration',t('administration'),Settings,'administration'],
+    ['/administration',access?.permissions?.manage_users===true?(language==='id'?'Kelola Pengguna':'Manage Users'):t('administration'),Settings,'administration'],
     ['/administration/reference-registry',language==='id'?'Registri Referensi':'Reference Registry',BookOpen,'administration'],
   ];
   const allowedAdmin=admin.filter(([, , ,permission])=>can(permission));

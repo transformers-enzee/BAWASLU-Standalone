@@ -91,6 +91,8 @@ const AuthenticatedApp = () => {
           <Route element={<AccessGate permission="view_intelligence" />}><Route path="/" element={<IntelligenceOverview />} /></Route>
           <Route element={<AccessGate permission="view_intelligence" />}>
             <Route path="/command-center" element={<Home />} />
+            <Route path="/command-centre" element={<ExistingRouteRedirect to="/smart-radar" />} />
+            <Route path="/command-centre-old" element={<ExistingRouteRedirect to="/command-center" />} />
             <Route path="/smart-radar" element={<SmartRadar />} />
             <Route path="/smart-radar/qa" element={<SmartRadarQA />} />
           </Route>

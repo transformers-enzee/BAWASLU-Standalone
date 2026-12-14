@@ -82,7 +82,7 @@ export default function AccessNavigation({access,user,build}){
       {can('view_intelligence')&&<div className="mt-1" data-testid="monitoring-navigation">
         <div className="flex items-center gap-1"><div className="min-w-0 flex-1">{links(monitoringParent,'Monitoring overview')}</div><button type="button" aria-expanded={monitoringOpen} aria-label={language==='id'?'Bagian pemantauan':'Monitoring sections'} onClick={()=>setMonitoringOpen(v=>!v)} className="shrink-0 rounded-md p-2 text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">{monitoringOpen?<ChevronDown size={15} aria-hidden="true"/>:<ChevronRight size={15} aria-hidden="true"/>}</button></div>
         <div hidden={!monitoringOpen} className="ml-5 border-l border-white/20 pl-2">{links(monitoring,language==='id'?'Pemantauan':'Monitoring')}</div>
-      </div>
+      </div>}
       {section(operations,language==='id'?'Operasi':'Operations','operations-navigation')}
       {section(resources,language==='id'?'Sumber Daya':'Resources','resources-navigation')}
       {section(allowedAdmin,language==='id'?'Administrasi & Validasi':'Administration & Validation','administration-navigation')}

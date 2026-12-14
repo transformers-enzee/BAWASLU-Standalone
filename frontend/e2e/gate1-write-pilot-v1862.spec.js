@@ -48,7 +48,7 @@ test('synthetic QA: original Human Review page and authenticated audit API stay 
   const data=ids();
   const outbound=[],pageErrors=[];
   page.on('request',req=>{
-    if(/api\\.openai\\.com|socialcrawl|api\\.anthropic\\.com/i.test(req.url()))outbound.push(req.url());
+    if(/api\.openai\.com|socialcrawl|api\.anthropic\.com/i.test(req.url()))outbound.push(req.url());
   });
   page.on('pageerror',err=>pageErrors.push(err.message));
   const headers=await login(page,'gate1-ci-admin@example.invalid');
@@ -84,6 +84,92 @@ test('synthetic QA: original Human Review page and authenticated audit API stay 
   // Same old revision must not win an optimistic-lock race.
   const stale=await request.post(correctionUrl,{headers,data:payload});
   expect(stale.status()).toBe(409);
+
+  // Original AI relevance must remain IRRELEVANT even after the officer override.
+  expect(before.original_ai_relevance).toBe('IRRELEVANT');
+  expect(after.original_ai_relevance).toBe(before.original_ai_relevance);
+
+  // Preserve the full audited lifecycle expected by the independent
+  // post-browser PostgreSQL verifier. All writes are fictional and local.
+  const neutral=await request.post(correctionUrl,{headers,data:{
+    field:'sentiment',value:'NEUTRAL',
+    expected_revision:after.sentiment_revision,
+    expected_assessment_id:after.assessment_id,
+    expected_source_digest:after.source_integrity_digest,
+    reason:'Synthetic officer review determines the fictional text is neutral',
+  }});
+  expect(neutral.ok(),await neutral.text()).toBeTruthy();
+  const afterNeutral=await sourceSnapshot(request,headers,data.campaign_id,data.source_id);
+  expect(afterNeutral.effective_sentiment).toBe('NEUTRAL');
+
+  const prefix='/api/inbox/human-review/campaign/'+data.campaign_id+
+    '/source/'+data.source_id;
+  const decision=await request.post(prefix+'/decision',{headers,data:{
+    status:'OFFICER_VERIFIED',
+    expected_revision:afterNeutral.information_review_revision,
+    expected_assessment_id:afterNeutral.assessment_id,
+    expected_sentiment_revision:afterNeutral.sentiment_revision,
+    expected_source_digest:afterNeutral.source_integrity_digest,
+    reason:'Officer verified only this saved fictional information snapshot',
+  }});
+  expect(decision.ok(),await decision.text()).toBeTruthy();
+  const reviewed=await sourceSnapshot(request,headers,data.campaign_id,data.source_id);
+  expect(reviewed.information_review_status).toBe('OFFICER_VERIFIED');
+
+  const feedbackResponse=await request.get(prefix+'/feedback',{headers});
+  expect(feedbackResponse.ok()).toBeTruthy();
+  const feedback=await feedbackResponse.json();
+  const neutralEvent=feedback.items.find(
+    x=>x.field==='sentiment'&&x.officer_value==='NEUTRAL'&&x.correction_current);
+  expect(neutralEvent).toBeDefined();
+  const triage=await request.post(prefix+'/feedback/triage',{headers,data:{
+    correction_event_id:neutralEvent.correction_event_id,
+    expected_decision_revision:0,
+    decision:'ACCEPT_OFFLINE_EVALUATION',
+    rationale:'Fictional neutral correction is appropriate for offline QA only',
+    expected_source_digest:reviewed.source_integrity_digest,
+  }});
+  expect(triage.ok(),await triage.text()).toBeTruthy();
+  const accepted=await (await request.get(prefix+'/feedback',{headers})).json();
+  expect(accepted.items.find(x=>x.correction_event_id===neutralEvent.correction_event_id)
+    .offline_evaluation_candidate).toBe(true);
+
+  const positive=await request.post(correctionUrl,{headers,data:{
+    field:'sentiment',value:'POSITIVE',
+    expected_revision:reviewed.sentiment_revision,
+    expected_assessment_id:reviewed.assessment_id,
+    expected_source_digest:reviewed.source_integrity_digest,
+    reason:'A later fictional sentiment edit must invalidate the prior review',
+  }});
+  expect(positive.ok(),await positive.text()).toBeTruthy();
+  const afterPositive=await sourceSnapshot(request,headers,data.campaign_id,data.source_id);
+  expect(afterPositive.information_review_status).toBe('REVALIDATION_REQUIRED');
+
+  const restore=await request.post(prefix+'/restore',{headers,data:{
+    field:'relevance',target_revision:before.relevance_revision,
+    expected_revision:afterPositive.relevance_revision,
+    expected_assessment_id:afterPositive.assessment_id,
+    expected_source_digest:afterPositive.source_integrity_digest,
+    reason:'Restore the original fictional relevance as a new audited revision',
+  }});
+  expect(restore.ok(),await restore.text()).toBeTruthy();
+  const restored=await sourceSnapshot(request,headers,data.campaign_id,data.source_id);
+  expect(restored.effective_relevance).toBe('IRRELEVANT');
+  expect(restored.assessment_version).toBe(3);
+  expect(restored.information_review_status).toBe('REVALIDATION_REQUIRED');
+  expect(restored.source_integrity_digest).toBe(before.source_integrity_digest);
+  const historyResponse=await request.get(prefix+'/history',{headers});
+  expect(historyResponse.ok()).toBeTruthy();
+  const history=await historyResponse.json();
+  expect(history.audit_history.some(x=>x.action==='GATE1_FIELD_RESTORED')).toBe(true);
+  const handoffResponse=await request.get(prefix+'/gate2-readiness',{headers});
+  expect(handoffResponse.ok()).toBeTruthy();
+  const handoff=await handoffResponse.json();
+  expect(handoff.readiness).toBe('BLOCKED');
+  expect(handoff.command_centre_published).toBe(false);
+  const staleFeedback=await (await request.get(prefix+'/feedback',{headers})).json();
+  expect(staleFeedback.items.find(x=>x.correction_event_id===neutralEvent.correction_event_id)
+    .offline_evaluation_candidate).toBe(false);
 
   // Reloading the unchanged officer UI must still show this original source.
   await openSource(page,data);

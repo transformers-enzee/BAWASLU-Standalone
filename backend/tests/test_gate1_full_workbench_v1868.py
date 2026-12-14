@@ -124,7 +124,7 @@ def test_full_field_workbench_and_manual_intake_fail_closed_on_ordinary_evidence
             secondary_review(
                 9, source.id,
                 SecondReviewIn(
-                    expected_revision=0,
+                    expected_revision=1,
                     expected_assessment_id=assessment.id,
                     expected_source_digest=digest, status="APPROVED",
                     reason="Secondary review must remain unavailable"),

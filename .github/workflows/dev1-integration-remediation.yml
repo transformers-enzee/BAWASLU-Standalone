@@ -1,0 +1,46 @@
+name: Dev1 integration remediation (offline browser QA)
+on:
+  push:
+    branches:
+      - qa/dev1-integration-remediation-20261214
+    paths:
+      - frontend/src/pages/Watchlist.jsx
+      - frontend/e2e/dev1-dashboard-watchlist-live-response.spec.js
+permissions:
+  contents: read
+jobs:
+  mock-browser-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OPENAI_API_KEY: ""
+      SOCIALCRAWL_API_KEY: ""
+      BAWASLU_DUAL_LAYER: "0"
+      BAWASLU_AUTO_AI_SCREENING_ENABLED: "false"
+      BAWASLU_AI_WORKER_ENABLED: "false"
+      BAWASLU_WATCHLIST_AUTO_FETCH_ENABLED: "false"
+      BAWASLU_WATCHLIST_INITIAL_FETCH_ENABLED: "false"
+      BAWASLU_DEV1_SL_RESEARCH_RELEVANCE_ENABLED: "false"
+      BAWASLU_STARTUP_READ_ONLY: "0"
+      BAWASLU_GATE1_QA_BOOTSTRAP: ""
+      BAWASLU_DEV1_LOCAL_LIFECYCLE_QA: "YES"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm install --prefer-offline --no-audit --no-fund
+      - name: Install isolated Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps --only-shell chromium
+      - name: Verify fixture-only dashboard response handling
+        working-directory: frontend
+        run: npx playwright test e2e/dev1-dashboard-watchlist-live-response.spec.js --project=chromium --retries=0 --reporter=line

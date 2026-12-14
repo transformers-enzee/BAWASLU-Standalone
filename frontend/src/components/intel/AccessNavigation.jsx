@@ -1,37 +1,38 @@
 import {NavLink,useLocation} from 'react-router-dom';
 import {useEffect,useState} from 'react';
-import {Home as HomeIcon,LayoutDashboard,Inbox,Database,BadgeCheck,Settings,Sparkles,Radio,BookOpen,ChevronDown,ChevronRight,Briefcase} from 'lucide-react';
+import {LayoutDashboard,Inbox,Database,Settings,Sparkles,Radio,BookOpen,ChevronDown,ChevronRight,Briefcase,Landmark,Shield,UsersRound,FolderSearch} from 'lucide-react';
 import {useLanguage} from '@/lib/LanguageContext';
 import {useAuth} from '@/lib/AuthContext';
 
-// One officer navigation for all roles. Management vs Operational capabilities
-// remain role-aware in the destination route; they are not duplicate menus.
-// Deprecated assistants retain bookmarked routes, but are no longer advertised.
+// V2.11 sidebar: navigation only. Existing feature components and API routes are unchanged.
+// Disabled DANIA/Knowledge sections remain discoverable through their safe status pages.
 export default function AccessNavigation({access,user,build}){
   const {t,language}=useLanguage();
   const {appPublicSettings}=useAuth();
   const daniaEnabled=appPublicSettings?.public_settings?.dania_enabled===true;
+  const knowledgeEnabled=daniaEnabled&&appPublicSettings?.public_settings?.dania_knowledge_enabled===true;
   const location=useLocation();
   const [monitoringOpen,setMonitoringOpen]=useState(true);
   const [commandOpen,setCommandOpen]=useState(true);
-  useEffect(()=>{if(location.pathname.startsWith('/workspace-status/'))setCommandOpen(true)},[location.pathname]);
-  useEffect(()=>{if(location.pathname.startsWith('/social-listening')||location.pathname.startsWith('/watchlist'))setMonitoringOpen(true)},[location.pathname]);
+  useEffect(()=>{
+    if(location.pathname.startsWith('/workspace-status/')||location.pathname.startsWith('/smart-radar'))setCommandOpen(true);
+    if(location.pathname.startsWith('/monitoring')||location.pathname.startsWith('/social-listening')||location.pathname.startsWith('/watchlist'))setMonitoringOpen(true);
+  },[location.pathname]);
   const leadership=['National Administrator','National Leadership','Provincial Administrator'].includes(access?.role);
   const can=(key)=>access?.permissions?.[key]===true;
-  const common=[
-    [leadership?'/management':'/',t('home'),HomeIcon,'view_intelligence'],
+  const command=[
+    ['/smart-radar',language==='id'?'Pusat Komando (Baru)':'Command Centre (New)',LayoutDashboard,'view_intelligence'],
   ];
-  const command=[['/smart-radar',language==='id'?'Pusat Komando':'Command Centre',LayoutDashboard,'view_intelligence']];
   const commandDomains=[
-    ['/workspace-status/electoral',language==='id'?'Intelijen Pemilu':'Electoral Intelligence',LayoutDashboard,'view_intelligence'],
-    ['/workspace-status/bawaslu',language==='id'?'Intelijen BAWASLU':'BAWASLU Intelligence',LayoutDashboard,'view_intelligence'],
-    ['/workspace-status/candidate',language==='id'?'Intelijen Kandidat':'Candidate Intelligence',LayoutDashboard,'view_intelligence'],
+    ['/workspace-status/electoral',language==='id'?'Intelijen Pemilu':'Electoral Intelligence',Landmark,'view_intelligence'],
+    ['/workspace-status/bawaslu',language==='id'?'Intelijen BAWASLU':'BAWASLU Intelligence',Shield,'view_intelligence'],
+    ['/workspace-status/candidate',language==='id'?'Intelijen Kandidat':'Candidate Intelligence',UsersRound,'view_intelligence'],
   ];
   const oldCommand=[['/command-center',language==='id'?'Pusat Komando (Lama)':'Command Centre (Old)',LayoutDashboard,'view_intelligence']];
   const monitoringParent=[['/monitoring',language==='id'?'Pemantauan':'Monitoring',Radio,'view_intelligence']];
   const monitoring=[
-    ['/social-listening',t('social_listening'),Radio,'view_intelligence'],
-    ['/watchlist',language==='id'?'Pemantauan Kandidat':'Candidate Listening',Radio,'view_intelligence'],
+    ['/social-listening',language==='id'?'Pemantauan Media Sosial':'Social Listening',FolderSearch,'view_intelligence'],
+    ['/watchlist',language==='id'?'Pemantauan Kandidat':'Candidate Listening',UsersRound,'view_intelligence'],
   ];
   const operations=[
     ['/inbox',language==='id'?'Tinjauan Petugas':'Human Review',Inbox,'view_intelligence'],
@@ -39,53 +40,79 @@ export default function AccessNavigation({access,user,build}){
   ];
   const resources=[
     [leadership?'/management/ai-5':'/ai-5','AI-5 Assistant',Sparkles,'view_intelligence'],
-    [daniaEnabled&&leadership?'/management/dania-ai':'/dania-ai','DANIA AI',Sparkles,'view_intelligence'],
-    ['/dania-knowledge',language==='id'?'Repositori Pengetahuan':'Knowledge Depository',BookOpen,'view_intelligence'],
+    [daniaEnabled&&leadership?'/management/dania-ai':'/dania-ai','DANIA AI Assistant',Sparkles,'view_intelligence',!daniaEnabled],
+    ['/dania-knowledge',language==='id'?'Repositori Pengetahuan':'Knowledge Depository',BookOpen,'view_intelligence',!knowledgeEnabled],
   ];
   const admin=[
-    ['/sources',t('data_sources'),Database,'administration'],
-    ['/validation',t('validation'),BadgeCheck,'human_validation'],
-    ['/administration',access?.permissions?.manage_users===true?(language==='id'?'Kelola Pengguna':'Manage Users'):t('administration'),Settings,'administration'],
-    ['/administration/reference-registry',language==='id'?'Registri Referensi':'Reference Registry',BookOpen,'administration'],
+    ['/administration/reference-registry',language==='id'?'Registri Referensi':'Registry',BookOpen,'administration'],
+    ['/administration',can('manage_users')?(language==='id'?'Kelola Pengguna':'Manage Users'):(language==='id'?'Administrasi':'Administration'),Settings,'administration'],
     ['/administration/quota',language==='id'?'Kuota':'Quota',Database,'administration'],
   ];
-  const allowedAdmin=admin.filter(([, , ,permission])=>can(permission));
-  function section(items,label,testId){
-    if(!items.some(([, , ,permission])=>can(permission)))return null;
-    return <section className="mt-4 border-t border-white/15 pt-3"><div className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[.11em] text-[#edbfc3]" data-testid={testId}>{label}</div>{links(items,label)}</section>;
-  }
-  function links(items,label){
-    return <nav aria-label={label} className="space-y-0.5">
-      {items.filter(([, , ,permission])=>can(permission)).map(([path,title,Icon])=>
+  const selectedKnowledge=(location.pathname==='/dania-ai'||location.pathname==='/management/dania-ai')
+    &&new URLSearchParams(location.search).get('panel')==='knowledge';
+  const selectedDania=selectedKnowledge&&(location.pathname==='/dania-ai'||location.pathname==='/management/dania-ai');
+  function links(items,label,{nested=false}={}){
+    return <nav aria-label={label} className={nested?'space-y-0.5':'space-y-0.5'}>
+      {items.filter(([, , ,permission])=>can(permission)).map(([path,title,Icon,permission,pending])=>
         <NavLink key={path} to={path} end={path==='/'||path==='/management'||path==='/administration'}
-          className={({isActive})=>'flex items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 min-h-9 text-[13px] leading-tight transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-white '+
-            (isActive?'bg-white/15 text-white font-semibold':'text-[#f4e7e5] hover:bg-white/10 hover:text-white')}>
-          <Icon size={17} aria-hidden="true" className="shrink-0"/><span className="min-w-0 leading-snug">{title}</span>
+          aria-label={title}
+          className={({isActive})=>{
+            const active=path==='/dania-knowledge'?(isActive||selectedKnowledge):
+              (path==='/dania-ai'||path==='/management/dania-ai')?(isActive&&!selectedDania):isActive;
+            return 'flex items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 min-h-9 text-[13px] leading-tight transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-white '+
+              (active?'bg-white/20 text-white font-semibold':'text-[#f4e7e5] hover:bg-white/10 hover:text-white');
+          }}>
+          {!nested&&<Icon size={17} aria-hidden="true" className="shrink-0"/>}
+          <span className="min-w-0 flex-1 leading-snug">{title}</span>
+          {pending&&<span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-[#f0cdd0]">{language==='id'?'Menunggu':'Pending'}</span>}
         </NavLink>)}
     </nav>;
   }
+  function section(items,label,testId){
+    if(!items.some(([, , ,permission])=>can(permission)))return null;
+    return <section className="mt-3 border-t border-white/15 pt-3" data-testid={testId}>
+      <div className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[.11em] text-[#edbfc3]">{label}</div>
+      {links(items,label)}
+    </section>;
+  }
+  const groupToggle=(expanded,setExpanded,name)=><button type="button"
+    aria-expanded={expanded} aria-label={name}
+    onClick={()=>setExpanded(value=>!value)}
+    className="shrink-0 rounded-md p-2 text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
+    {expanded?<ChevronDown size={15} aria-hidden="true"/>:<ChevronRight size={15} aria-hidden="true"/>}
+  </button>;
   return <>
-    <div className="flex shrink-0 items-center gap-3 border-b border-white/15 px-5 h-[72px]">
+    <NavLink to={leadership?'/management':'/'} aria-label="BAWASLU workspace home"
+      className="flex shrink-0 items-center gap-3 border-b border-white/15 px-5 h-[72px] hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
       <img src="/bawaslu-emblem.svg" alt="BAWASLU emblem" className="h-10 w-10 shrink-0 object-contain"/>
       <div><div className="font-bold text-[15px] leading-tight tracking-wide">BAWASLU</div>
         <div className="text-[10px] uppercase tracking-[.19em] text-[#f1d9d6]">Intelligence Platform</div></div>
-    </div>
+    </NavLink>
     <div data-i18n-exempt="true" className="intel-sidebar-scroll flex-1 min-h-0 overflow-y-auto px-3 py-3">
       <div className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-[.11em] text-[#edbfc3]"
-        data-testid="unified-workspace-navigation">{language==='id'?'Intelijen':'Intelligence'}</div>
-      {links(common,'BAWASLU workspace')}
-      {can('view_intelligence')&&<div data-testid="command-centre-navigation" className="mt-1">
-        <div className="flex items-center gap-1"><div className="min-w-0 flex-1">{links(command,'Command Centre')}</div><button type="button" aria-expanded={commandOpen} aria-label={language==='id'?'Bagian pusat komando':'Command Centre sections'} onClick={()=>setCommandOpen(v=>!v)} className="shrink-0 rounded-md p-2 text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">{commandOpen?<ChevronDown size={15} aria-hidden="true"/>:<ChevronRight size={15} aria-hidden="true"/>}</button></div>
-        <div hidden={!commandOpen} className="ml-5 border-l border-white/20 pl-2">{links(commandDomains,language==='id'?'Domain intelijen':'Intelligence domains')}</div>
+        data-testid="unified-workspace-navigation">{language==='id'?'INTELIJEN':'INTELLIGENCE'}</div>
+      {can('view_intelligence')&&<div data-testid="command-centre-navigation">
+        <div className="flex items-center gap-1">
+          <div className="min-w-0 flex-1">{links(command,'Command Centre')}</div>
+          {groupToggle(commandOpen,setCommandOpen,language==='id'?'Bagian pusat komando':'Command Centre sections')}
+        </div>
+        <div hidden={!commandOpen} className="ml-5 mb-1 border-l border-white/20 pl-2">
+          {links(commandDomains,language==='id'?'Domain intelijen':'Intelligence domains',{nested:true})}
+        </div>
+        {links(oldCommand,'Legacy Command Centre')}
       </div>}
-      {links(oldCommand,'Legacy Command Centre')}
       {can('view_intelligence')&&<div className="mt-1" data-testid="monitoring-navigation">
-        <div className="flex items-center gap-1"><div className="min-w-0 flex-1">{links(monitoringParent,'Monitoring overview')}</div><button type="button" aria-expanded={monitoringOpen} aria-label={language==='id'?'Bagian pemantauan':'Monitoring sections'} onClick={()=>setMonitoringOpen(v=>!v)} className="shrink-0 rounded-md p-2 text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">{monitoringOpen?<ChevronDown size={15} aria-hidden="true"/>:<ChevronRight size={15} aria-hidden="true"/>}</button></div>
-        <div hidden={!monitoringOpen} className="ml-5 border-l border-white/20 pl-2">{links(monitoring,language==='id'?'Pemantauan':'Monitoring')}</div>
+        <div className="flex items-center gap-1">
+          <div className="min-w-0 flex-1">{links(monitoringParent,'Monitoring overview')}</div>
+          {groupToggle(monitoringOpen,setMonitoringOpen,language==='id'?'Bagian pemantauan':'Monitoring sections')}
+        </div>
+        <div hidden={!monitoringOpen} className="ml-5 mb-1 border-l border-white/20 pl-2">
+          {links(monitoring,language==='id'?'Pemantauan':'Monitoring',{nested:true})}
+        </div>
       </div>}
-      {section(operations,language==='id'?'Operasi':'Operations','operations-navigation')}
-      {section(resources,language==='id'?'Sumber Daya':'Resources','resources-navigation')}
-      {section(allowedAdmin,language==='id'?'Administrasi & Validasi':'Administration & Validation','administration-navigation')}
+      {section(operations,language==='id'?'OPERASI':'OPERATIONS','operations-navigation')}
+      {section(resources,language==='id'?'SUMBER DAYA':'RESOURCES','resources-navigation')}
+      {section(admin,language==='id'?'ADMINISTRASI':'ADMINISTRATION','administration-navigation')}
     </div>
     <div className="shrink-0 border-t border-white/15 px-4 py-3 text-xs text-[#f4e7e5] flex items-center gap-2.5">
       <div aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/15 text-sm font-semibold text-white">{(user?.full_name||user?.email||t('authorized_user')).trim().split(/\s+/).slice(0,2).map(word=>word.charAt(0).toUpperCase()).join('')}</div>

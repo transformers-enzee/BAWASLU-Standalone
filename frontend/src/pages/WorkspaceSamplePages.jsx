@@ -1,5 +1,5 @@
 import {Link} from 'react-router-dom';
-import {Radio,Users,Landmark,Shield,BookOpen,ArrowRight,Briefcase,Sparkles} from 'lucide-react';
+import {Radio,Users,Landmark,Shield,BookOpen,ArrowRight,Briefcase,Sparkles,Newspaper} from 'lucide-react';
 import {useLanguage} from '@/lib/LanguageContext';
 
 // All fixtures are fictional, static, and independent of the operational system.
@@ -15,6 +15,7 @@ const quota=[
  {label:['AI Assistant usage','Penggunaan asisten AI'],unit:['requests','permintaan'],used:85,limit:1000,icon:Sparkles}
 ];
 const platforms=['Facebook','Instagram','TikTok','YouTube','X','Threads','Online News'];
+const platformLogos={Facebook:'facebook.svg',Instagram:'instagram.svg',TikTok:'tiktok.svg',YouTube:'youtube.svg',X:'x.svg',Threads:'threads.svg'};
 const sampleCases=[
  {id:'DEMO-001',title:['Public information follow-up','Tindak lanjut informasi publik'],scope:['Example jurisdiction','Wilayah contoh'],officer:['Demo Officer A','Petugas demo A'],stage:['Example record','Catatan contoh']},
  {id:'DEMO-002',title:['Public guidance documentation','Dokumentasi panduan publik'],scope:['Example jurisdiction','Wilayah contoh'],officer:['Unassigned (sample)','Belum ditugaskan (contoh)'],stage:['Draft example','Contoh draf']}
@@ -26,14 +27,87 @@ export default function WorkspaceSamplePages({section}){
  const {language}=useLanguage(),id=language==='id',T=(en,local)=>id?local:en,L=pair=>pair[id?1:0],N=n=>n.toLocaleString(id?'id-ID':'en-US');
  const notice=<div role="note" className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"><BookOpen size={17} className="mt-0.5 shrink-0" aria-hidden="true"/><span>{T('Fictional sample data for interface review only. No live records, requests, assignments, billing or quota changes.','Data contoh fiktif hanya untuk tinjauan antarmuka. Tidak ada catatan langsung, permintaan, penugasan, penagihan, atau perubahan kuota.')}</span></div>;
  const wrap=(title,kicker,description,children)=><div data-testid={'workspace-sample-'+section} data-i18n-exempt="true" className="max-w-[1500px] mx-auto space-y-5"><Banner title={title} kicker={kicker} description={description}/>{notice}{children}</div>;
- if(section==='monitoring')return wrap(T('Monitoring','Pemantauan'),T('Intelligence sources','Sumber intelijen'),T('Explore the two existing monitoring workspaces.','Jelajahi dua ruang pemantauan yang ada.'),<>
-  <h2 className="text-lg font-semibold">{T('Monitoring coverage','Cakupan pemantauan')}</h2>
-  <div className="grid gap-4 lg:grid-cols-2">{[
-   {name:T('Social Listening','Pemantauan Media Sosial'),Icon:Radio,sub:T('Explore by topic','Jelajahi berdasarkan topik'),bullets:[T('Project dashboards','Dasbor proyek'),T('Collected content and media','Konten dan media terkumpul'),T('Existing project settings','Pengaturan proyek yang ada')],rows:[[T('Sample projects','Proyek contoh'),'3'],[T('Sample topic groups','Kelompok topik contoh'),'2']],to:'/social-listening'},
-   {name:T('Candidate Listening','Pemantauan Kandidat'),Icon:Users,sub:T('Existing Watchlist workspace','Ruang daftar pantauan yang ada'),bullets:[T('Existing profiles','Profil yang ada'),T('Existing account-post view','Tampilan unggahan akun yang ada'),T('Existing related-post view','Tampilan unggahan terkait yang ada')],rows:[[T('Fictional profiles','Profil fiktif'),'3'],[T('Example channels','Kanal contoh'),'9']],to:'/watchlist'}
-  ].map(x=><article key={x.to} className="intel-card p-5 flex flex-col gap-4"><div className="flex items-center gap-3"><Symbol Icon={x.Icon}/><div><h3 className="font-semibold text-lg">{x.name}</h3><p className="text-xs text-slate-500">{x.sub}</p></div></div><div className="rounded-lg bg-[#f6f7f9] p-4"><h4 className="text-sm font-semibold">{T('What you can explore','Yang dapat dijelajahi')}</h4><ul className="list-disc pl-5 mt-2 space-y-1 text-sm text-slate-600">{x.bullets.map(v=><li key={v}>{v}</li>)}</ul></div><div className="divide-y"><h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 pb-2">{T('Illustrative coverage','Contoh cakupan')}</h4>{x.rows.map(([label,value])=><div key={label} className="flex items-center justify-between gap-2 py-3 text-sm"><span>{label}</span><strong>{value}</strong></div>)}</div><div className="flex justify-between gap-2 border-t pt-3 text-xs text-slate-500"><span>{T('Latest collection','Pengumpulan terbaru')}</span><strong>{T('Not connected','Belum terhubung')}</strong></div><Link className="intel-ghost mt-auto justify-between" to={x.to}>{T('Open existing workspace','Buka ruang yang ada')}<ArrowRight size={16}/></Link></article>)}</div>
-  <section className="intel-card p-5"><h3 className="font-semibold">{T('Source platforms','Platform sumber')}</h3><p className="text-sm text-slate-500 mt-1">{T('Illustrative platform labels, not verified collection status.','Label platform contoh, bukan status pengumpulan terverifikasi.')}</p><div className="flex flex-wrap gap-2 mt-3">{platforms.map(p=><span key={p} className="rounded-full border bg-slate-50 px-3 py-1.5 text-xs">{p}</span>)}</div></section>
- </>);
+ if(section==='monitoring')return <div data-testid="workspace-sample-monitoring" data-i18n-exempt="true" className="mx-auto max-w-[1500px] space-y-4">
+  <Banner title={T('Monitoring','Pemantauan')}
+    kicker={T('Intelligence sources','Sumber intelijen')}
+    description={T('Explore collected conversations and public candidate information.','Jelajahi percakapan yang terkumpul dan informasi publik kandidat.')}/>
+  <div className="flex items-center justify-between gap-3">
+    <div>
+      <h2 className="text-lg font-semibold text-[#202a36]">{T('Monitoring coverage','Cakupan pemantauan')}</h2>
+      <p className="mt-1 text-xs text-slate-500">{T('Choose a workspace to view its saved projects and profiles.','Pilih ruang kerja untuk melihat proyek dan profil tersimpan.')}</p>
+    </div>
+  </div>
+  <div className="grid gap-4 lg:grid-cols-2" data-testid="monitoring-coverage">
+    <article className="intel-card flex min-w-0 flex-col gap-4 p-5" data-testid="monitoring-social-listening">
+      <div className="flex items-center gap-3">
+        <Symbol Icon={Radio}/>
+        <div><h3 className="text-lg font-semibold text-[#202a36]">{T('Social Listening','Pemantauan Media Sosial')}</h3>
+          <p className="text-xs text-slate-500">{T('Explore by topic or keyword','Jelajahi berdasarkan topik atau kata kunci')}</p></div>
+      </div>
+      <div>
+        <h4 className="mb-2 text-[11px] font-bold uppercase tracking-[.08em] text-[#5e6975]">{T('What you can explore','Yang dapat dijelajahi')}</h4>
+        <ul className="list-disc space-y-1.5 pl-5 text-[13px] leading-relaxed marker:text-[#a52a2f]">
+          <li>{T('Public conversations on electoral and BAWASLU topics','Percakapan publik terkait pemilu dan BAWASLU')}</li>
+          <li>{T('Project dashboards, trends and engagement','Dasbor proyek, tren dan interaksi')}</li>
+          <li>{T('Original posts, media and news articles','Unggahan asli, media dan artikel berita')}</li>
+        </ul>
+      </div>
+      <div className="border-t border-[#e0e4e9] pt-3">
+        <h4 className="mb-2 text-[11px] font-bold uppercase tracking-[.08em] text-slate-500">{T('Monitored topics','Topik terpantau')}</h4>
+        <p className="text-[13px] leading-relaxed text-slate-600">{T('Open the existing project list to see saved topics, available results and collection dates.','Buka daftar proyek yang ada untuk melihat topik tersimpan, hasil yang tersedia dan tanggal pengumpulan.')}</p>
+      </div>
+      <div className="mt-auto flex items-center justify-between gap-2 rounded-md bg-[#f6f7f9] px-3 py-2 text-xs">
+        <span className="text-slate-500">{T('Latest collection','Pengumpulan terbaru')}</span>
+        <span className="font-semibold text-[#202a36]">{T('See project dashboard','Lihat dasbor proyek')}</span>
+      </div>
+      <Link className="flex items-center justify-between gap-3 border-t border-[#e0e4e9] pt-3 text-[13px] font-semibold text-[#a52a2f] hover:underline" to="/social-listening">
+        {T('Explore Social Listening','Jelajahi Pemantauan Media Sosial')} <ArrowRight size={17} aria-hidden="true"/>
+      </Link>
+    </article>
+    <article className="intel-card flex min-w-0 flex-col gap-4 p-5" data-testid="monitoring-candidate-listening">
+      <div className="flex items-center gap-3">
+        <Symbol Icon={Users}/>
+        <div><h3 className="text-lg font-semibold text-[#202a36]">{T('Candidate Listening','Pemantauan Kandidat')}</h3>
+          <p className="text-xs text-slate-500">{T('Explore by candidate','Jelajahi berdasarkan kandidat')}</p></div>
+      </div>
+      <div>
+        <h4 className="mb-2 text-[11px] font-bold uppercase tracking-[.08em] text-[#5e6975]">{T('What you can explore','Yang dapat dijelajahi')}</h4>
+        <ul className="list-disc space-y-1.5 pl-5 text-[13px] leading-relaxed marker:text-[#a52a2f]">
+          <li>{T('Registered candidates and public social profiles','Kandidat terdaftar dan profil sosial publik')}</li>
+          <li>{T('Posts from their own accounts','Unggahan dari akun mereka sendiri')}</li>
+          <li>{T('Posts and news about them','Unggahan dan berita tentang mereka')}</li>
+        </ul>
+      </div>
+      <div className="border-t border-[#e0e4e9] pt-3">
+        <h4 className="mb-2 text-[11px] font-bold uppercase tracking-[.08em] text-slate-500">{T('Available coverage','Cakupan yang tersedia')}</h4>
+        <div className="space-y-2 text-[13px]">
+          <div className="flex justify-between gap-3"><span>{T('Candidate profiles','Profil kandidat')}</span><span className="text-right text-slate-500">{T('View Watchlist','Lihat daftar pantauan')}</span></div>
+          <div className="flex justify-between gap-3"><span>{T('Registered channels','Kanal terdaftar')}</span><span className="text-right text-slate-500">{T('See each profile','Lihat setiap profil')}</span></div>
+          <div className="flex justify-between gap-3"><span>{T('Profile jurisdictions','Wilayah profil')}</span><span className="text-right text-slate-500">{T('See profile details','Lihat detail profil')}</span></div>
+        </div>
+      </div>
+      <div className="mt-auto flex items-center justify-between gap-2 rounded-md bg-[#f6f7f9] px-3 py-2 text-xs">
+        <span className="text-slate-500">{T('Latest collection','Pengumpulan terbaru')}</span>
+        <span className="font-semibold text-[#202a36]">{T('See candidate profile','Lihat profil kandidat')}</span>
+      </div>
+      <Link className="flex items-center justify-between gap-3 border-t border-[#e0e4e9] pt-3 text-[13px] font-semibold text-[#a52a2f] hover:underline" to="/watchlist">
+        {T('Explore Candidate Listening','Jelajahi Pemantauan Kandidat')} <ArrowRight size={17} aria-hidden="true"/>
+      </Link>
+    </article>
+  </div>
+  <section className="intel-card p-4" data-testid="monitoring-source-platforms">
+    <h3 className="text-sm font-semibold text-[#202a36]">{T('Source platforms','Platform sumber')}</h3>
+    <p className="mt-1 text-xs text-slate-500">{T('These are source types, not a live availability or collection-status indicator.','Ini adalah jenis sumber, bukan indikator ketersediaan atau status pengumpulan langsung.')}</p>
+    <div className="mt-3 flex flex-wrap gap-2">
+      {platforms.map(p=><span key={p} className="inline-flex items-center gap-2 rounded-md border border-[#e0e4e9] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#202a36]">
+        {p==='Online News'?<Newspaper size={19} aria-hidden="true" className="text-[#a52a2f]"/>:
+          <img alt="" aria-hidden="true" src={'/brand-icons/'+platformLogos[p]} width={19} height={19} className="h-[19px] w-[19px] object-contain"/>}
+        {p}
+      </span>)}
+    </div>
+  </section>
+  <p className="text-xs text-slate-500">{T('This page is a navigation guide; opening it does not start collection or make an AI assessment. Actual totals and dates remain in the existing dashboards.','Halaman ini adalah panduan navigasi; membukanya tidak memulai pengumpulan atau penilaian AI. Jumlah dan tanggal aktual tetap tersedia pada dasbor yang ada.')}</p>
+ </div>;
  if(section==='quota')return wrap(T('Quota','Kuota'),T('Administration','Administrasi'),T('Illustrative monthly usage and resource allowances.','Contoh penggunaan bulanan dan alokasi sumber daya.'),<>
   <div className="grid gap-4 lg:grid-cols-3">{quota.map(q=><article key={q.label[0]} className="intel-card p-5 space-y-4"><Symbol Icon={q.icon}/><div><h2 className="text-lg font-semibold">{L(q.label)}</h2><p className="text-sm text-slate-500">{T('Monthly','Bulanan')} {L(q.unit)}</p></div><div className="flex items-baseline flex-wrap gap-1"><strong className="text-3xl tabular-nums">{N(q.used)}</strong><span className="text-sm text-slate-500"> / {N(q.limit)}</span></div><div role="progressbar" aria-label={L(q.label)} aria-valuemin={0} aria-valuemax={q.limit} aria-valuenow={q.used} className="h-2.5 rounded-full bg-slate-100 overflow-hidden"><div className="h-full rounded-full bg-[#801b24]" style={{width:(q.used/q.limit*100)+'%'}}/></div><div className="flex justify-between gap-2 text-xs text-slate-600"><span>{N(q.limit-q.used)} {T('remaining','tersisa')}</span><span>{Math.round(q.used/q.limit*100)}% {T('used','terpakai')}</span></div><p className="border-t pt-3 text-xs text-slate-500">{T('Sample monthly limit · read only','Contoh batas bulanan · hanya baca')}</p></article>)}</div>
   <section className="intel-card p-5"><h2 className="font-semibold">{T('Quota policy','Kebijakan kuota')}</h2><p className="text-sm text-slate-600 mt-2">{T('These example values are not actual provider usage or enforced limits.','Nilai contoh ini bukan penggunaan penyedia atau batas yang diberlakukan.')}</p></section>

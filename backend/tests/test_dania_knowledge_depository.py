@@ -48,13 +48,25 @@ def test_independent_startup_and_default_disabled(monkeypatch, isolated_dania_ap
     assert not any("dania_knowledge_" in name for name in Base.metadata.tables)
     monkeypatch.delenv("BAWASLU_DANIA_KNOWLEDGE_ENABLED",raising=False)
     monkeypatch.setenv("BAWASLU_DANIA_ENABLED","true")
+    # Authentication resolves get_db before rejecting an anonymous request.
+    # Supply an empty in-memory database, never the configured shared database.
+    from sqlalchemy.pool import StaticPool
+    engine=create_engine("sqlite://",connect_args={"check_same_thread":False},poolclass=StaticPool)
+    def anonymous_test_db():
+        with Session(engine) as db:
+            yield db
+    app.dependency_overrides[get_db]=anonymous_test_db
     client=TestClient(app)
-    assert client.get("/api/dania-knowledge/documents").status_code==404
-    assert "dania_knowledge_enabled" not in client.get("/api/public-settings").json()["public_settings"]
-    monkeypatch.setenv("BAWASLU_DANIA_KNOWLEDGE_ENABLED","true")
-    assert client.get("/api/dania-knowledge/documents").status_code==401
-    assert client.get("/api/public-settings").json()["public_settings"]["dania_knowledge_enabled"] is True
-    client.close()
+    try:
+        assert client.get("/api/dania-knowledge/documents").status_code==404
+        assert "dania_knowledge_enabled" not in client.get("/api/public-settings").json()["public_settings"]
+        monkeypatch.setenv("BAWASLU_DANIA_KNOWLEDGE_ENABLED","true")
+        assert client.get("/api/dania-knowledge/documents").status_code==401
+        assert client.get("/api/public-settings").json()["public_settings"]["dania_knowledge_enabled"] is True
+    finally:
+        client.close()
+        app.dependency_overrides.pop(get_db,None)
+        engine.dispose()
 
 @pytest.fixture
 def pg(monkeypatch, isolated_dania_app):

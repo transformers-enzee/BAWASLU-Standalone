@@ -27,3 +27,5 @@ Dev3 conflict resolution cf683ca contains staging 56e427c. The latter full regre
 ## Test harness separation
 
 The source-only hold intentionally leaves DANIA unmounted in app.main. The historical module tests previously used the shared runtime application, conflicting with that hold. Use a fresh test-only FastAPI fixture for those same module-level authentication and storage assertions; its default database dependency fails closed until explicitly overridden by a disposable fixture. The production app has additional route-denial assertions with both feature flags set. This change does not verify actual DANIA runtime activation or approve release. Ten inherited Human Review acceptance failures remain; full V2.11 interface parity is not complete.
+
+Follow-up test harness corrections: use the generated OpenAPI path inventory to check mounted routes (included routers can be nested), retain direct HTTP 404 checks on the shared app, and supply an empty in-memory SQLite session for the isolated anonymous authentication test. No live data, route, or release changes. Regression results must still be verified; historical Human Review acceptance remains unresolved.

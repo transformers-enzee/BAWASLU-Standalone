@@ -21,8 +21,10 @@ def test_selected_pilot_mounts_direct_field_editor_not_decision_workbench():
     assert "<Gate1OfficerValuesV1880 campaignId={campaignId} detail={detail}" in parent
     assert "const realQaSelected=String(campaignId)==='9'" in parent
     assert "{realQaSelected&&detail.qa_audit_only?" in parent
-    assert "gate1-extended-assessment-details" in parent
-    assert "open={!realQaSelected}" in parent
+    # The current pilot uses a direct component rather than the retired wrapper.
+    assert "onPendingChange={updatePendingCorrections}" in parent
+    assert "showLegacyAudit={false}" in parent
+    assert "gate1-officer-values-v1880" in (ROOT / "frontend/src/components/intel/Gate1OfficerValuesV1880.jsx").read_text()
 
 
 def test_variable_values_have_visible_inline_edit_or_add_and_single_field_save():

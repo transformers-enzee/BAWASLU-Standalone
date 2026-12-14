@@ -172,6 +172,9 @@ export default function InboxHumanReview(){
   const [triageReason,setTriageReason]=useState('');
   const [feedbackQueue,setFeedbackQueue]=useState(null);
   const [feedbackQueueBusy,setFeedbackQueueBusy]=useState(false);
+  const [pilotStatus,setPilotStatus]=useState(null);
+  const [pilotError,setPilotError]=useState('');
+  const [pilotBusy,setPilotBusy]=useState(false);
   const [success,setSuccess]=useState('');
   const [version,setVersion]=useState(0);
   useEffect(()=>{
@@ -211,6 +214,22 @@ export default function InboxHumanReview(){
       .finally(()=>{if(isCurrent())setSampleLoading(false)});
     return ()=>{active=false};
   },[campaignId,category,reviewStatus,focus,version,decisionFilter]);
+  // Read-only administrator diagnostics. This GET cannot enable review writes.
+  async function checkPilotReadiness(){
+    if(!campaignId||pilotBusy)return;
+    const requestedCampaign=String(campaignId);
+    setPilotBusy(true);setPilotError('');setPilotStatus(null);
+    try{
+      const result=await base44.inboxHumanReview.pilotReadiness(requestedCampaign);
+      if(String(currentCampaign.current)===requestedCampaign)setPilotStatus(result);
+    }catch(e){
+      if(String(currentCampaign.current)===requestedCampaign){
+        setPilotError(e.message||T('Unable to check pilot readiness','Gagal memeriksa kesiapan pilot'));
+      }
+    }finally{
+      if(String(currentCampaign.current)===requestedCampaign)setPilotBusy(false);
+    }
+  }
   async function moveReviewPage(direction){
     if(!campaignId||sampleLoading||pageRequestBusy.current||!sample)return;
     const target=pageIndex+direction;
@@ -442,7 +461,7 @@ export default function InboxHumanReview(){
     setError('');setTriageReason('');
     currentCampaign.current=String(id);currentSelectedId.current='';
     queueRequestGeneration.current+=1;setSample(null);setDecisionFilter('all');setCampaignId(String(id));setSelectedId('');setDetail(null);setSourceModalOpen(false);setSourceMetadata(null);setSourceMetadataLoading(false);setSuccess('');setRationale('');setHistory(null);
-    setPilotStatus(null);setPilotError('');setFeedbackQueue(null);setHandoff(null);setFeedback(null);
+    setPilotStatus(null);setPilotError('');setPilotBusy(false);setFeedbackQueue(null);setHandoff(null);setFeedback(null);
     const q=new URLSearchParams(window.location.search);
     q.set('gate1','1');q.set('campaign_id',String(id));q.delete('result_id');
     window.history.replaceState(null,'','/inbox?'+q.toString());
@@ -1175,6 +1194,21 @@ export default function InboxHumanReview(){
             <summary className="cursor-pointer text-xs font-semibold">{T('Advanced QA & audit tools','Alat QA & audit lanjutan')}</summary>
             <div className="pt-3 space-y-3">{!realQaSelected&&<div data-testid="gate1-internal-qa-tools" className="border-t pt-3 space-y-2">
             <p className="text-xs font-semibold text-slate-500">{T('Internal QA diagnostics','Diagnostik QA internal')}</p>
+            <section className="space-y-2 rounded-lg border border-slate-200 p-3" data-testid="gate1-qa-pilot-preflight">
+              <h4 className="text-xs font-semibold">{T('Administrator pilot preflight (read only)','Pemeriksaan awal pilot administrator (hanya-baca)')}</h4>
+              <p className="text-xs text-slate-500">{T('Checks existing pilot configuration only. Does not create data, enable corrections, call providers or publish intelligence.','Hanya memeriksa konfigurasi pilot yang ada. Tidak membuat data, mengaktifkan koreksi, memanggil penyedia, atau menerbitkan intelijen.')}</p>
+              <button type="button" className="intel-ghost text-xs" data-testid="gate1-check-pilot-readiness"
+                disabled={pilotBusy||!campaignId} onClick={checkPilotReadiness}>
+                {pilotBusy?T('Checking…','Memeriksa…'):T('Check pilot readiness','Periksa kesiapan pilot')}
+              </button>
+              {pilotError&&<p role="alert" className="text-xs text-rose-800">{pilotError}</p>}
+              {pilotStatus&&<div data-testid="gate1-pilot-readiness-report" role="status" className="space-y-1 rounded-md bg-slate-50 p-2 text-xs">
+                <p><strong>{T('Pilot type','Jenis pilot')}:</strong> {pilotStatus.qa_pilot_type||'—'}</p>
+                <p><strong>{T('Linked evidence','Bukti tertaut')}:</strong> {pilotStatus.linked_source_count??'—'} · <strong>{T('Synthetic','Sintetis')}:</strong> {pilotStatus.synthetic_source_count??'—'} · <strong>{T('Non-synthetic','Non-sintetis')}:</strong> {pilotStatus.non_synthetic_link_count??'—'}</p>
+                <p><strong>{T('Pilot write eligibility (diagnostic only)','Kelayakan tulis pilot (hanya diagnostik)')}:</strong> {pilotStatus.ready_for_write_pilot?T('Eligible in isolated QA','Memenuhi syarat di QA terisolasi'):T('Not eligible','Tidak memenuhi syarat')}</p>
+                <p className="text-slate-500">{T('This check does not authorize or perform any write.','Pemeriksaan ini tidak mengizinkan atau menjalankan operasi tulis.')}</p>
+              </div>}
+            </section>
           <details className="border-t pt-3 space-y-2" data-testid="gate1-gate2-readiness" open={!realQaSelected}>
             <summary className="cursor-pointer text-xs font-semibold">{T('Advanced: Insight handoff checks','Lanjutan: pemeriksaan alih tahap insight')}</summary>
             <h4 className="font-semibold text-sm">{T('Human Gate 2 handoff readiness','Kesiapan alih tahap Human Gate 2')}</h4>

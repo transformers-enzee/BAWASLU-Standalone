@@ -57,6 +57,11 @@ def test_staging_preflight_ui_is_read_only_and_no_paid_provider_calls():
     source=(root/"backend/app/inbox_human_gate.py").read_text()
     gate_source=(root/"backend/app/inbox_human_corrections.py").read_text()
     assert "gate1-qa-pilot-preflight" in ui
+    assert "const [pilotStatus,setPilotStatus]=useState(null)" in ui
+    assert "const [pilotError,setPilotError]=useState('')" in ui
+    assert "base44.inboxHumanReview.pilotReadiness(requestedCampaign)" in ui
+    assert "String(currentCampaign.current)===requestedCampaign" in ui
+    assert "This check does not authorize or perform any write." in ui
     assert "gate1-check-pilot-readiness" in ui
     assert "gate1-pilot-readiness-report" in ui
     assert "inboxHumanReview.pilotReadiness" in ui

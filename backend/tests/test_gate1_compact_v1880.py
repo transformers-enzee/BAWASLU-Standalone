@@ -33,7 +33,10 @@ def test_pilot_mounts_v1880_compact_workbench_and_preserves_legacy():
     assert "const realQaSelected=String(campaignId)==='9'" in parent
     assert "{realQaSelected&&detail.qa_audit_only?" in parent
     assert "<Gate1FullWorkbench campaignId={campaignId}" in parent
-    assert "gate1-extended-assessment-details" in parent
+    # Current Dev2 implementation mounts the QA-only value panel directly.
+    assert "showLegacyAudit={false}" in parent
+    assert "gate1-officer-values-v1880" in NEW.read_text()
+    assert "onPendingChange={updatePendingCorrections}" in parent
 
 
 def test_seven_primary_areas_and_conditional_supporting_values():

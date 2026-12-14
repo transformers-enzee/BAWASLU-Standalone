@@ -134,3 +134,15 @@ test('keyboard skip link moves focus to the existing main landmark', async ({ pa
   await expect(page.locator('#workspace-main-content')).toBeFocused();
   await expect(page).toHaveURL(/\/administration$/);
 });
+
+// Verify the updated actual account-management view; no permissions added.
+test('V2.11 account page uses reference banner and responsive account summary', async ({ page }) => {
+  await uiLogin(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+  await page.goto('/administration');
+  await expect(page.locator('.v211-section-banner h1')).toBeVisible();
+  await expect(page.locator('.v211-statstrip > .intel-card')).toHaveCount(4);
+  await expect(page.locator('.v211-admin-table .v211-table-scroll')).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  await expect(page.locator('.v211-statstrip')).toBeVisible();
+  await expect(page.locator('.v211-statstrip')).toHaveCSS('grid-template-columns', /px .*px/);
+});

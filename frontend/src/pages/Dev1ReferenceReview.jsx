@@ -45,12 +45,11 @@ export default function Dev1ReferenceReview(){
    else downloadReferenceCsv(rows,section);
  }
  const list=(selected?.records||[]).filter(r=>[r.id,r.name_id,r.name_en,r.label].join(' ').toLowerCase().includes(search.toLowerCase()));
- return <main data-testid="dev1-reference-review" data-i18n-exempt="true" className="max-w-6xl mx-auto space-y-5 pb-8">
- <header className="space-y-2"><Link to="/administration/assessment-qa" className="underline text-sm">Back to Testing Centre</Link>
- <h1 className="text-2xl font-semibold">Reference Registry / Registri Referensi</h1>
+ return <main data-testid="dev1-reference-review" data-i18n-exempt="true" className="v211-reference-page max-w-6xl mx-auto space-y-5 pb-8">
+ <header className="space-y-3"><div className="v211-section-banner"><div><p className="v211-kicker">Administration / Administrasi</p><h1>Reference Registry / Registri Referensi</h1></div></div><Link to="/administration/assessment-qa" className="underline text-sm">Back to Testing Centre</Link>
  <p className="text-sm rounded-lg bg-amber-50 border border-amber-200 p-3 text-amber-950"><strong>Draft · Read-only / Draf · Hanya baca.</strong> Not approved for live AI or legal decisions. Belum disetujui untuk AI aktif atau keputusan hukum.</p>
  {overview&&<p className="text-xs text-slate-500">Review version: {overview.version}</p>}</header>
- <nav className="flex flex-wrap gap-2" aria-label="Reference sections">
+ <nav className="v211-reference-tabs flex flex-wrap gap-2" aria-label="Reference sections">
  {[{id:'overview',name_en:'Overview'},{id:'relevance',name_en:'Relevance criteria'},...(overview?.sections||[])].map(r=><button key={r.id} type="button" aria-pressed={section===r.id} className={'rounded-lg border px-3 py-2 text-sm '+(section===r.id?'border-[#851b29] bg-red-50':'bg-white')} onClick={()=>choose(r.id)}>{r.name_en}</button>)}</nav>
  {loading&&<p role="status">Loading references…</p>}{error&&<p role="alert">{error}</p>}
  {selected&&<section className={panel}>

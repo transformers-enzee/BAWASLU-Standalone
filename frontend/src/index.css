@@ -113,3 +113,27 @@
 .intel-table th{background:#fbf4f5;color:#7b666b}
 .intel-table tr:hover{background:#fdf7f8}
 ::selection{background:#efcbd3;color:#801b24}
+
+/* V2.11 presentation only: scoped workspace and account/reference pages. */
+.v211-workspace-content{background:#f6f7f9;min-height:100dvh}
+.v211-section-banner{background:#801b24;color:#fff;border:1px solid #801b24;border-radius:11px;padding:19px 24px 20px;display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.v211-section-banner .v211-kicker{color:#efd1d4;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;font-weight:750;margin:0 0 5px}
+.v211-section-banner h1{color:white;font-size:27px;letter-spacing:-.65px;line-height:1.18;font-weight:650;margin:0}
+.v211-section-banner p:not(.v211-kicker){color:#f8e8e9;font-size:13px;line-height:1.45;margin:6px 0 0}
+.v211-statstrip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid #e0e4e9;border-radius:10px;background:white;padding:15px 0;overflow:hidden}
+.v211-statstrip>.intel-card{border:0;border-radius:0;box-shadow:none;padding:0 19px;border-right:1px solid #e0e4e9;min-width:0}
+.v211-statstrip>.intel-card:last-child{border-right:0}
+.v211-statstrip>.intel-card p:first-child{color:#687482}
+.v211-statstrip>.intel-card p:last-child{font-size:29px;line-height:1.2;letter-spacing:-.6px;font-variant-numeric:tabular-nums;color:#202a36}
+.v211-admin-table{border-color:#e0e4e9;overflow:hidden;border-radius:11px;box-shadow:none}
+.v211-table-scroll{overflow-x:auto;max-width:100%}
+.v211-admin-table .intel-table th{background:#f7f8fa;color:#687482}
+.v211-admin-table .intel-table td{border-color:#e0e4e9;vertical-align:middle}
+.v211-account-status{display:inline-block;border-radius:5px;padding:4px 8px;font-size:11px;font-weight:650;background:#eef1f4;color:#566171}
+.v211-account-status.is-active{background:#e7f3ed;color:#246b50}
+.v211-account-action{border:1px solid #e0e4e9;border-radius:7px;background:#fff;color:#801b24;padding:7px 11px;font-size:12px;font-weight:650;white-space:nowrap}
+.v211-account-action:hover{background:#f8e9ea}
+.v211-reference-tabs{padding:12px;background:#fff;border:1px solid #e0e4e9;border-radius:11px}
+.v211-reference-tabs button[aria-pressed=true]{color:#801b24;border-color:#d8aeb3;background:#f8e9ea;font-weight:650}
+.v211-admin-page :is(button,input,select,a):focus-visible,.v211-reference-page :is(button,input,select,a):focus-visible{outline:2px solid #a52a2f;outline-offset:2px}
+@media(max-width:760px){.v211-section-banner{padding:16px}.v211-section-banner h1{font-size:24px}.v211-statstrip{grid-template-columns:repeat(2,minmax(0,1fr));padding:0}.v211-statstrip>.intel-card{padding:13px 15px;border-bottom:1px solid #e0e4e9}.v211-statstrip>.intel-card:nth-child(even){border-right:0}.v211-statstrip>.intel-card:nth-child(n+3){border-bottom:0}}

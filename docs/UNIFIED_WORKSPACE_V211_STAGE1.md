@@ -17,3 +17,7 @@ Compared the latest supplied V2.11 HTML with actual shared Shell and AccessNavig
 ## Shared shell keyboard accessibility
 
 Added a keyboard-accessible skip-to-main control in the non-demo shared shell, preserving existing route, access and locale behavior. Added a browser test on the existing administration page. No new data access, operational functionality, or deployment. Full release acceptance and page-level reference parity remain incomplete.
+
+## Bulk presentation batch: administration and shared chrome
+
+Applied the V2.11 section banner, neutral canvas, summary strip, table scroll and account status styling to the existing user administration page. Applied the same reference header and section tab styling to the existing read-only registry. Retain existing authorization predicates, records, actions, export functions, and draft/legal warnings. The supplied prototype uses illustrative accounts and quota values; do not import those or expose mock quota controls as working features. Added isolated account layout browser assertions. This is not full page parity: Command Centre, Monitoring, Human Review, Case Management, and live assistant integration are not implemented by this batch. No release approval or deployment changes.

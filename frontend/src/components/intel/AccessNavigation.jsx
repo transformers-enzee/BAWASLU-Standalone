@@ -34,7 +34,7 @@ export default function AccessNavigation({access,user,build}){
   const allowedAdmin=admin.filter(([, , ,permission])=>can(permission));
   function section(items,label,testId){
     if(!items.some(([, , ,permission])=>can(permission)))return null;
-    return <section className="mt-3 border-t border-white/15 pt-3"><div className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-[.11em] text-[#edbfc3]" data-testid={testId}>{label}</div>{links(items,label)}</section>;
+    return <section className="mt-4 border-t border-white/15 pt-3"><div className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[.11em] text-[#edbfc3]" data-testid={testId}>{label}</div>{links(items,label)}</section>;
   }
   function links(items,label){
     return <nav aria-label={label} className="space-y-0.5">
@@ -42,7 +42,7 @@ export default function AccessNavigation({access,user,build}){
         <NavLink key={path} to={path} end={path==='/'||path==='/management'||path==='/administration'}
           className={({isActive})=>'flex items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 min-h-9 text-[13px] leading-tight transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-white '+
             (isActive?'bg-white/15 text-white font-semibold':'text-[#f4e7e5] hover:bg-white/10 hover:text-white')}>
-          <Icon size={17} aria-hidden="true" className="shrink-0"/><span>{title}</span>
+          <Icon size={17} aria-hidden="true" className="shrink-0"/><span className="min-w-0 leading-snug">{title}</span>
         </NavLink>)}
     </nav>;
   }

@@ -21,14 +21,13 @@ export default function AccessNavigation({access,user,build}){
   const leadership=['National Administrator','National Leadership','Provincial Administrator'].includes(access?.role);
   const can=(key)=>access?.permissions?.[key]===true;
   const command=[
-    ['/smart-radar',language==='id'?'Pusat Komando (Baru)':'Command Centre (New)',LayoutDashboard,'view_intelligence'],
+    ['/smart-radar',language==='id'?'Pusat Komando':'Command Centre',LayoutDashboard,'view_intelligence'],
   ];
   const commandDomains=[
     ['/workspace-status/electoral',language==='id'?'Intelijen Pemilu':'Electoral Intelligence',Landmark,'view_intelligence'],
     ['/workspace-status/bawaslu',language==='id'?'Intelijen BAWASLU':'BAWASLU Intelligence',Shield,'view_intelligence'],
     ['/workspace-status/candidate',language==='id'?'Intelijen Kandidat':'Candidate Intelligence',UsersRound,'view_intelligence'],
   ];
-  const oldCommand=[['/command-centre-old',language==='id'?'Pusat Komando (Lama)':'Command Centre (Old)',LayoutDashboard,'view_intelligence']];
   const monitoringParent=[['/monitoring',language==='id'?'Pemantauan':'Monitoring',Radio,'view_intelligence']];
   const monitoring=[
     ['/social-listening',language==='id'?'Pemantauan Media Sosial':'Social Listening',FolderSearch,'view_intelligence'],
@@ -99,7 +98,6 @@ export default function AccessNavigation({access,user,build}){
         <div hidden={!commandOpen} className="ml-5 mb-1 border-l border-white/20 pl-2">
           {links(commandDomains,language==='id'?'Domain intelijen':'Intelligence domains',{nested:true})}
         </div>
-        {links(oldCommand,'Legacy Command Centre')}
       </div>}
       {can('view_intelligence')&&<div className="mt-1" data-testid="monitoring-navigation">
         <div className="flex items-center gap-1">

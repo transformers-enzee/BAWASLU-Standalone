@@ -283,7 +283,8 @@ test('department administrators register and manage verified memberships',async(
   return route.fulfill({status:404,json:{detail:'Unexpected route'}});
  });
  await page.goto('/e2e/dania-reviewer-fixture.html');
- await page.getByRole('button',{name:'Manage departments',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Manage departments',exact:true})).toHaveCount(0);
+ await page.goto('/e2e/dania-reviewer-fixture.html?departmentFixture=1');
  await expect(page.getByRole('heading',{name:'Department Administration'})).toBeVisible();
  await page.getByLabel('BAWASLU department reference').selectOption('Biro Hukum dan Hubungan Masyarakat');
  await expect(page.getByLabel('Department name',{exact:true})).toHaveValue('Biro Hukum dan Hubungan Masyarakat');
@@ -541,4 +542,39 @@ test('AI screening separates relevant and uncertain cards and requires human jus
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeEnabled();
  await page.getByRole('button',{name:'Approve',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Uncertain policy',exact:true})).toHaveCount(0);
+});
+
+test('missing screening migration keeps upload entry visible but blocks unsafe submission',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
+ let ready=false;
+ await page.route('**/api/dania-knowledge/**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path.endsWith('/reviewer/access'))return route.fulfill({status:403,json:{detail:'Not reviewer'}});
+  if(path.endsWith('/documents'))return route.fulfill({json:{documents:[],can_upload:true,screening_ready:ready,storage_enabled:true,private_mode:true,has_more:false}});
+  return route.fulfill({status:404,json:{detail:'Unexpected request'}});
+ });
+ await page.goto('/e2e/dania-knowledge-fixture.html');
+ await page.getByRole('button',{name:'Upload document',exact:true}).click();
+ await page.getByLabel('Choose File').setInputFiles({name:'sample.csv',mimeType:'text/csv',buffer:Buffer.from('topic,content')});
+ await expect(page.getByRole('button',{name:'Upload',exact:true})).toBeDisabled();
+ ready=true;
+ await page.reload();
+ await page.getByRole('button',{name:'Upload document',exact:true}).click();
+ await page.getByLabel('Choose File').setInputFiles({name:'sample.csv',mimeType:'text/csv',buffer:Buffer.from('topic,content')});
+ await expect(page.getByRole('button',{name:'Upload',exact:true})).toBeEnabled();
+});
+test('approved documents never appear in Pending Review even before migration',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
+ await page.route('**/api/dania-knowledge/reviewer/**',route=>{
+  const p=new URL(route.request().url()).pathname;
+  if(p.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA',scope:'Nationwide'}}});
+  if(p.endsWith('/documents'))return route.fulfill({json:{screening_ready:false,department_schema_ready:true,can_manage_departments:true,documents:[{id:'a',version_id:'v',title:'Already approved',review_status:'APPROVED',approval_status:'APPROVED',can_approve:false}],has_more:false}});
+  return route.fulfill({status:404,json:{detail:'Unexpected route'}});
+ });
+ await page.goto('/e2e/dania-reviewer-fixture.html');
+ await expect(page.getByRole('heading',{name:'Already approved'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Manage departments',exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'Pending Review',exact:true}).click();
+ await expect(page.getByText('No documents awaiting pending review.')).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Already approved'})).toHaveCount(0);
 });

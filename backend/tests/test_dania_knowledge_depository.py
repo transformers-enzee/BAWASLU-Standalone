@@ -1490,6 +1490,15 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     # 198.6: apply the additive screening migration only after historical compatibility coverage.
     monkeypatch.setattr(screening,'required',lambda:True)
     monkeypatch.setattr(screening,'run_pending',lambda bind:None)
+    missing=client.get(base+"/documents",headers=auth("west")).json()
+    assert missing["can_upload"] and missing["screening_ready"] is False
+    assert client.post(base+"/upload",headers=auth("west"),files={"file":("not-ready.csv",b"topic,content","text/csv")}).status_code==503
+    for space in ("RELEVANT","PENDING"):
+        response=client.get(base+"/reviewer/documents",headers=reviewer_auth,params={"space":space})
+        assert response.status_code==200,response.text
+        for item in response.json()["documents"]:
+            if space=="RELEVANT":assert item["approval_status"]=="APPROVED"
+            else:assert item["approval_status"] in ("PENDING APPROVAL","NOT ELIGIBLE")
     migration=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612140001_dania_screening.sql"
     with eng.connect() as conn:
         before=conn.execute(text("SELECT v.id,d.document_type,v.review_status,v.ai_processing_allowed FROM public.dania_knowledge_versions v JOIN public.dania_knowledge_documents d ON d.id=v.document_id WHERE v.review_status='APPROVED' AND v.reviewed_by IS NOT NULL ORDER BY v.id")).all()
@@ -1523,6 +1532,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         assert response.status_code==200,response.text
         return response.json()["documents"]
     assert screened_queue("RELEVANT","screening-qa-relevant")[0]["screening_status"]=="RELEVANT"
+    assert screened_queue("PENDING","screening-qa-relevant")==[]
     assert screened_queue("PENDING","screening-qa-uncertain")[0]["screening_status"]=="UNCERTAIN"
     assert screened_queue("ALL","screening-qa-irrelevant")==[]
     assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-irrelevant"}).json()["documents"]==[]
@@ -1531,6 +1541,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     approved_screen=client.post(base+"/reviewer/documents/"+relevant["version_id"]+"/approve",headers=reviewer_auth)
     assert approved_screen.status_code==200,approved_screen.text
     assert approved_screen.json()["ai_processing_allowed"]
+    assert screened_queue("PENDING","screening-qa-relevant")==[]
     assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-relevant"}).json()["documents"][0]["document_type"]=="LEGAL"
     reject_screen=client.post(base+"/reviewer/documents/"+uncertain["version_id"]+"/reject",headers=reviewer_auth,json={"reason":"Synthetic screening rejection"})
     assert reject_screen.status_code==200,reject_screen.text

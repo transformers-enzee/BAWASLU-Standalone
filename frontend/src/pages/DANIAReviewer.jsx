@@ -4,7 +4,6 @@ import '../components/dania/knowledge.css';
 import DocumentAccessManager from '../components/dania/DocumentAccessManager.jsx';
 import EffectiveDocumentAccess from '../components/dania/EffectiveDocumentAccess.jsx';
 import DocumentAccessHistory from '../components/dania/DocumentAccessHistory.jsx';
-import DepartmentAdministration from '../components/dania/DepartmentAdministration.jsx';
 
 import {categories,categoryLabel} from '../components/dania/documentCategories.js';
 const BASE='/api/dania-knowledge/reviewer';
@@ -28,10 +27,9 @@ export default function DANIAReviewer({onClose}={}){
  function notifyChange(){try{localStorage.setItem('dania-knowledge-review-changed',String(Date.now()))}catch{}}
  const [effectiveTarget,setEffectiveTarget]=useState(null),[historyTarget,setHistoryTarget]=useState(null);
  function accessChanged(version,active){notifyChange();const counts={};for(const a of active||[])counts[a.audience_kind]=(counts[a.audience_kind]||0)+1;setDocs(old=>old.map(d=>d.version_id===version?{...d,saved_access_counts:counts}:d));}
- const [departmentReady,setDepartmentReady]=useState(false),[departmentAdmin,setDepartmentAdmin]=useState(false),[showDepartments,setShowDepartments]=useState(false);
- function resetPanels(){setHistoryTarget(null);setEffectiveTarget(null);setAssignmentTarget(null);setRejectTarget(null);setRejectReason('');setShowDepartments(false);}
+ function resetPanels(){setHistoryTarget(null);setEffectiveTarget(null);setAssignmentTarget(null);setRejectTarget(null);setRejectReason('');}
  function releaseOriginal(){if(originalRef.current)URL.revokeObjectURL(originalRef.current);originalRef.current='';setOriginal(null)}
- const clear=()=>{loadSeq.current++;resetPanels();setAssignmentReady(false);setDepartmentReady(false);setDepartmentAdmin(false);releaseOriginal();session.current='';setToken('');setReviewer(null);setDocs([]);setScreenReview({});setScreenReady(false);setPreview(null);setOffset(0);setMore(false);setSearch('');setSearched('');setNotice('')};
+ const clear=()=>{loadSeq.current++;resetPanels();setAssignmentReady(false);releaseOriginal();session.current='';setToken('');setReviewer(null);setDocs([]);setScreenReview({});setScreenReady(false);setPreview(null);setOffset(0);setMore(false);setSearch('');setSearched('');setNotice('')};
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;session.current='';if(originalRef.current)URL.revokeObjectURL(originalRef.current);originalRef.current=''}},[]);
  useEffect(()=>{
   let generation=0;
@@ -58,9 +56,16 @@ export default function DANIAReviewer({onClose}={}){
  async function load(t=token,start=0,q=searched,silent=false){
   const ticket=++loadSeq.current;const data=await (await request('/documents?offset='+start+'&q='+encodeURIComponent(q)+'&status='+encodeURIComponent(statusRef.current)+'&space='+encodeURIComponent(spaceRef.current),t)).json();
   if(!alive.current||session.current!==t||ticket!==loadSeq.current)return;
-  if(!silent){resetPanels();releaseOriginal();setPreview(null);}setScreenReady(data.screening_ready===true);setAssignmentReady(data.assignment_schema_ready===true);setDepartmentReady(data.department_schema_ready===true);setDepartmentAdmin(data.can_manage_departments===true);setDocs((data.documents||[]).filter(d=>d.review_status!=='REJECTED'&&d.approval_status!=='REJECTED'&&d.screening_status!=='IRRELEVANT'));setOffset(start);setMore(data.has_more===true);setSearched(q);setTracking(data.intake_tracking_ready!==false);setSelfReady(data.self_approval_ready===true);
+  if(!silent){resetPanels();releaseOriginal();setPreview(null);}setScreenReady(data.screening_ready===true);setAssignmentReady(data.assignment_schema_ready===true);setDocs((data.documents||[]).filter(d=>{
+   if(d.review_status==='REJECTED'||d.approval_status==='REJECTED'||d.screening_status==='IRRELEVANT')return false;
+   if(typeof data.screening_ready!=='boolean')return true;
+   const approved=d.approval_status==='APPROVED'||(d.review_status==='APPROVED'&&d.approval_status!=='PENDING APPROVAL');
+   const pending=d.approval_status==='PENDING APPROVAL'||d.review_status==='PENDING_REVIEW';
+   const relevant=approved||(pending&&d.screening_status==='RELEVANT');
+   return spaceRef.current==='RELEVANT'?relevant:!relevant&&(pending||(!d.version_id&&d.approval_status==='NOT ELIGIBLE'));
+  }));setOffset(start);setMore(data.has_more===true);setSearched(q);setTracking(data.intake_tracking_ready!==false);setSelfReady(data.self_approval_ready===true);
  }
- useEffect(()=>{if(!token||!screenReady||busy||preview||original||showDepartments||assignmentTarget||effectiveTarget||historyTarget||rejectTarget||search!==searched)return;const timer=setInterval(()=>{if(session.current===token)load(token,offset,searched,true).catch(err=>fail(err,token))},12000);return()=>clearInterval(timer)},[token,screenReady,busy,preview,original,showDepartments,assignmentTarget,effectiveTarget,historyTarget,rejectTarget,search,searched,offset,space,statusFilter]);
+ useEffect(()=>{if(!token||!screenReady||busy||preview||original||assignmentTarget||effectiveTarget||historyTarget||rejectTarget||search!==searched)return;const timer=setInterval(()=>{if(session.current===token)load(token,offset,searched,true).catch(err=>fail(err,token))},12000);return()=>clearInterval(timer)},[token,screenReady,busy,preview,original,assignmentTarget,effectiveTarget,historyTarget,rejectTarget,search,searched,offset,space,statusFilter]);
  function close(){clear();if(onClose)onClose();else window.location.assign('/dania-ai?panel=knowledge')}
  async function perform(fn){
   if(busy||!session.current)return;const t=session.current;setBusy(true);setError('');setNotice('');
@@ -84,15 +89,14 @@ export default function DANIAReviewer({onClose}={}){
   {notice&&<p role="status" className="dk-success">{notice}</p>}
   {!token?<p className="dk-note" role="status">{busy?'Checking reviewer authority…':'Reviewer access unavailable. Use an authorized DANIA account.'}</p>:<section className="dk-card space-y-3" aria-label="All uploaded documents">
    <div className="dk-review-queue-heading"><div><h2>Document screening and review</h2><p className="dk-muted">Centralized national review queue. Approval does not share the document.</p></div><button className="dk-button" disabled={busy} onClick={()=>perform(t=>load(t,offset))}><RefreshCw size={15}/> Refresh</button></div>
-   {departmentAdmin&&<div className="flex flex-wrap items-center gap-2"><button type="button" className="dk-button" disabled={busy||!departmentReady} onClick={()=>{resetPanels();releaseOriginal();setPreview(null);setShowDepartments(true)}}>Manage departments</button>{!departmentReady&&<p className="dk-muted">Department administration requires the DANIA department database update.</p>}</div>}
-   {showDepartments&&departmentAdmin&&departmentReady&&<DepartmentAdministration key={token} token={token} request={request} onClose={()=>setShowDepartments(false)} onUnauthorized={err=>fail(err,token)} onChanged={notifyChange}/>}
    {!assignmentReady&&<p className="dk-note">Document distribution requires the DANIA assignment database update. Existing private review remains available.</p>}
+   {!screenReady&&<p className="dk-note">If the screening database update is not installed, new approvals remain paused. Approved documents remain accessible under Relevant Documents.</p>}
    {!tracking&&<p className="dk-note">Existing documents are available. Durable processing and failed-upload tracking require the DANIA intake database update.</p>}
    <div className="dk-library-tabs" aria-label="AI screening spaces">{[['RELEVANT','Relevant Documents'],['PENDING','Pending Review']].map(([id,label])=><button type="button" key={id} className="dk-button" disabled={busy} aria-pressed={space===id} onClick={()=>{spaceRef.current=id;setSpace(id);statusRef.current='ALL';setStatusFilter('ALL');setScreenReview({});perform(t=>load(t,0,search.trim()))}}>{label}</button>)}</div>
-   <form className="flex gap-2" onSubmit={event=>{event.preventDefault();perform(t=>load(t,0,search.trim()))}}><input className="flex-1" aria-label="Search reviewer documents" placeholder="Search filename, document ID, classification or status" value={search} onChange={event=>setSearch(event.target.value)}/><select aria-label="Review status" value={statusFilter} disabled={busy} onChange={e=>{statusRef.current=e.target.value;setStatusFilter(e.target.value);perform(t=>load(t,0,search.trim()))}}><option value="ALL">All Statuses</option><option value="PENDING">Pending Review</option><option value="APPROVED">Approved</option></select><button className="dk-button" disabled={busy} type="submit">Search</button></form>
+   <form className="flex gap-2" onSubmit={event=>{event.preventDefault();perform(t=>load(t,0,search.trim()))}}><input className="flex-1" aria-label="Search reviewer documents" placeholder="Search filename, document ID, classification or status" value={search} onChange={event=>setSearch(event.target.value)}/><select aria-label="Review status" value={statusFilter} disabled={busy} onChange={e=>{statusRef.current=e.target.value;setStatusFilter(e.target.value);perform(t=>load(t,0,search.trim()))}}><option value="ALL">All Statuses</option><option value="PENDING">Pending Review</option>{space==='RELEVANT'&&<option value="APPROVED">Approved</option>}</select><button className="dk-button" disabled={busy} type="submit">Search</button></form>
    <p className="dk-muted" role="status">{docs.length} document{docs.length===1?'':'s'} on this page{offset?` · Starting at ${offset+1}`:''}{searched?` · Search: ${searched}`:''}</p>
-   {!docs.length&&<p className="dk-muted">No matching uploaded documents.</p>}
-   {!showDepartments&&docs.map(d=><article className="dk-document dk-review-document" key={d.version_id||d.id}>
+   {!docs.length&&<p className="dk-muted">{space==='PENDING'?'No documents awaiting pending review.':'No matching uploaded documents.'}</p>}
+   {docs.map(d=><article className="dk-document dk-review-document" key={d.version_id||d.id}>
     <div className="dk-review-identity"><span className="dk-review-file-icon"><FileText size={22}/></span><div className="min-w-0"><h3>{d.title}</h3><p className="dk-muted">{d.filename} · Uploaded {String(d.uploaded_at||d.created_at||'').slice(0,10)}</p></div></div>
     <div className="dk-review-summary">
     <div className="dk-review-fact"><span>Processing and approval</span><p className="dk-status" data-approval={d.approval_status||"PENDING APPROVAL"} data-processing={d.processing_status||"PROCESSED"}>{d.processing_status||"PROCESSED"} · {d.approval_status||"PENDING APPROVAL"}</p></div>

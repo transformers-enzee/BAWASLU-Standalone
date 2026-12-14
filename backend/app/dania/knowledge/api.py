@@ -124,7 +124,7 @@ def documents(background_tasks:BackgroundTasks,q:str=Query("",max_length=200),of
     args=params(user,p,db);args.update({"q":q.strip(),"offset":offset,"category":category.strip().upper()})
     screen_ready=screening.required() and screening.ready(db)
     if screen_ready:background_tasks.add_task(screening.run_pending,db.get_bind())
-    visible=screening.hidden_sql() if screen_ready else ""
+    visible=screening.hidden_sql() if screen_ready else (" AND v.review_status<>'REJECTED'" if screening.required() else "")
     audience_filter={"all":"TRUE","mine":governance.OWNER,"assigned":"(NOT "+governance.OWNER+" AND "+governance.assigned_access(args)+")"}[view]
     # Explain only the current caller's effective access paths. Never return
     # other recipients, grant reasons, or unrelated audience membership.
@@ -157,7 +157,7 @@ def documents(background_tasks:BackgroundTasks,q:str=Query("",max_length=200),of
         documents_out.append(item)
     return private_json({"documents":documents_out,"has_more":len(rows)>50,
             "assignment_schema_ready":args["assignment_schema_ready"],
-            "can_upload":can_upload(p) and bool(backend) and (screen_ready or not screening.required()),"screening_ready":screen_ready,"upload_scope":own_scope(p)[0] if can_upload(p) else None,
+            "can_upload":can_upload(p) and bool(backend),"screening_ready":screen_ready,"upload_scope":own_scope(p)[0] if can_upload(p) else None,
             "storage_enabled":bool(backend),"storage_backend":backend,
             "qa_auto_approval":args["qa_auto_active"],"qa_auto_reason":args["qa_auto_reason"],
             "qa_auto_requested":args["qa_auto"],"approval_schema_ready":args["approval_schema_ready"],
@@ -439,13 +439,18 @@ def reviewer_documents(background_tasks:BackgroundTasks,q:str=Query("",max_lengt
           FROM public.dania_knowledge_intake i WHERE :review AND :nation AND i.status<>'LINKED'"""
     select_extra=""
     screen_filter=""
+    # Separate queues even before the screening migration is installed.
+    if screening.required():
+        screen_filter=" AND approval_status<>'REJECTED' AND coalesce(failure_reason,'')<>'Duplicate upload'"
+    relevant="(approval_status='APPROVED')"
     if screen_ready:
         sc="(SELECT status FROM "+screening.TABLE+" s WHERE s.version_id=queue.version_id)"
         select_extra=", "+sc+" AS screening_status, (SELECT assessment FROM "+screening.TABLE+" s WHERE s.version_id=queue.version_id) AS screening_assessment"
-        screen_filter=" AND approval_status<>'REJECTED' AND coalesce("+sc+",'')<>'IRRELEVANT' AND coalesce(failure_reason,'')<>'Duplicate upload'"
-        relevant="(approval_status='APPROVED' OR "+sc+"='RELEVANT')"
-        if space=="RELEVANT":screen_filter+=" AND "+relevant
-        if space=="PENDING":screen_filter+=" AND NOT coalesce("+relevant+",false)"
+        screen_filter+=" AND coalesce("+sc+",'')<>'IRRELEVANT'"
+        relevant="(approval_status='APPROVED' OR (approval_status='PENDING APPROVAL' AND "+sc+"='RELEVANT'))"
+    if space=="RELEVANT":screen_filter+=" AND "+relevant
+    if space=="PENDING":
+        screen_filter+=" AND (approval_status='PENDING APPROVAL' OR (version_id IS NULL AND approval_status='NOT ELIGIBLE')) AND NOT coalesce("+relevant+",false)"
     rows=db.execute(text("SELECT queue.*"+select_extra+" FROM ("+query+""") queue WHERE (:q='' OR strpos(lower(concat_ws(' ',id,version_id,title,filename,document_type,classification,scope,issuer,document_number,processing_status,approval_status)),lower(:q))>0)
       AND (:status='ALL' OR (:status='PENDING' AND approval_status='PENDING APPROVAL') OR approval_status=:status)
       """+screen_filter+" ORDER BY uploaded_at DESC,id,version_id LIMIT 51 OFFSET :offset"),dict(args,q=q.strip(),offset=offset,status=status)).mappings().all()

@@ -10,7 +10,7 @@ import MonitoringGuide from './MonitoringGuide';
 import BooleanQueryGuide from './BooleanQueryGuide';
 import {topicSuggestion} from '@/lib/projectSearchGuide.mjs';
 import {Trash2,  ExternalLink, ImageOff, Smile, Meh, Frown, CircleHelp } from 'lucide-react';
-import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
+import ConversationPlatformTrend from './ConversationPlatformTrend';
 import { base44 } from '@/api/base44Client';
 import KeywordTags from '@/components/intel/KeywordTags';
 import {compileBooleanProjectSearch} from '@/lib/booleanPostSearch.mjs';
@@ -30,6 +30,11 @@ const campaignPlatforms=['tiktok','instagram','youtube','facebook','twitter-ai-s
 const initial={name:'',description:'',search_mode:'KEYWORDS',boolean_query:'',primary_keywords:[],secondary_keywords:[],excluded_keywords:[],platforms:[...campaignPlatforms],language:'',date_from:'',date_to:'',interval_minutes:120};
 const split=v=>String(v||'').split(',').map(s=>s.trim()).filter(Boolean);
 const presentDate=v=>v?new Date(v).toLocaleString('en-GB'):'Not scheduled';
+const projectCreationDate=value=>{
+ if(!value)return 'Unavailable';
+ const when=new Date(value);
+ return Number.isNaN(when.getTime())?'Unavailable':new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(when);
+};
 const displayStatus=s=>({PAUSED:'Paused',DRAFT:'Draft',ACTIVE:'Active',INACTIVE:'Inactive',RUNNING:'Active'}[String(s||'').toUpperCase()]||String(s||'Unknown'));
 const projectSearchSummary=c=>c?.search_mode==='BOOLEAN'?String(c.boolean_query||''):(c?.primary_keywords||[]).join(', ');
 const platformLabel=value=>({youtube:'YouTube',instagram:'Instagram',tiktok:'TikTok',facebook:'Facebook',threads:'Threads',x:'X',twitter:'X','twitter-ai-search':'X',online_news:'Online news',reddit:'Reddit',linkedin:'LinkedIn'}[String(value||'').toLowerCase()]||String(value||'Unknown'));
@@ -938,6 +943,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
       <div className="v18-project-content">
        <h3>{c.name}</h3>{c.candidate_project&&<span className="v18-subtle">Candidate Monitoring Project</span>}
        <p className="v18-project-description">{c.description||'Topic monitoring project'}</p>
+        <p className="v18-project-created" title={c.created_at||''}>Created {projectCreationDate(c.created_at)}</p>
        <span className="v18-field-title">{c.search_mode==='BOOLEAN'?'Boolean Search':'Standard Search'}</span>
        <div className="v18-project-keywords" title={projectSearchSummary(c)}>{projectSearchSummary(c)||'No saved terms'}
        {projectSearchSummary(c).length>95&&<button type="button" aria-expanded={Boolean(expandedCampaignKeywords[c.id])} onClick={()=>setExpandedCampaignKeywords(p=>({...p,[c.id]:!p[c.id]}))}>{expandedCampaignKeywords[c.id]?'Less':'More'}</button>}</div>
@@ -1179,12 +1185,11 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
       <section className="min-w-0 rounded-lg border p-4 space-y-3 lg:col-span-2" aria-label="Project trend by platform">
 <div className="flex flex-wrap items-center justify-between gap-2"><h5 className="font-semibold">Conversation activity by platform</h5><span className="text-xs text-slate-500">Same published-date scope as the dashboard filters</span></div>
 <div className="flex gap-2" role="group" aria-label="Trend metric">{['posts','engagement','views'].map(k=><button key={k} type="button" aria-pressed={trendMetric===k} className={trendMetric===k?'intel-button':'intel-ghost'} onClick={()=>setTrendMetric(k)}>{k==='posts'?'Posts':k==='engagement'?'Engagement':'Views'}</button>)}</div>
-{trendChartData.length?<div className="h-80 w-full min-w-0 lg:h-96" role="img" aria-label={trendMetric+' trend by platform'}><ResponsiveContainer width="100%" height="100%">
-<LineChart data={trendChartData} onClick={point=>{if(point?.activeLabel)applyProjectFilters({...dashboardFilters,date_from:String(point.activeLabel),date_to:String(point.activeLabel)})}} margin={{top:12,right:14,left:-18,bottom:12}}>
-<CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="date" tick={{fontSize:10}} minTickGap={26}/><YAxis allowDecimals={false} tick={{fontSize:11}}/><Tooltip/><Legend verticalAlign="bottom"/>
-{Object.keys(dashboard.platforms||{}).map((platform,index)=><Line key={platform} type="monotone" dataKey={platform+'__'+trendMetric} name={platformLabel(platform)} stroke={['#285f82','#bc9b62','#ba6565','#815ca7','#d2735c','#6d84a1','#69865f','#b95b83'][index%8]} dot={{r:3}} activeDot={{r:6}} connectNulls/>)}
-</LineChart>
-</ResponsiveContainer></div>:<p className="text-xs text-slate-500">No dated posts match the current dashboard filters.</p>}
+{trendChartData.length?<ConversationPlatformTrend
+ data={trendChartData} platforms={dashboard.platforms||{}} metric={trendMetric}
+ labelPlatform={platformLabel}
+ onDateSelect={day=>applyProjectFilters({...dashboardFilters,date_from:day,date_to:day})}
+ />:<p className="text-xs text-slate-500">No dated posts match the current dashboard filters.</p>}
 <p className="text-xs text-slate-500">Click a dated point to filter the full dashboard. The timeline shows only dates with saved posts; engagement and views use stored provider metrics.</p>
 </section>
     {campaignSection==='overview'&&dashboard&&<ProjectClassificationSummary

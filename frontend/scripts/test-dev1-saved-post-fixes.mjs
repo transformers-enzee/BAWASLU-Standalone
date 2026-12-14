@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {platformTrendAtDate} from '../src/lib/platformTrendValues.mjs';
+
+const rows=[
+ {date:'2026-11-08',x__posts:2,facebook__posts:1,x__engagement:20},
+ {date:'2026-12-09',x__posts:31,facebook__posts:0,x__engagement:450},
+ {date:'2026-12-10',x__posts:9,facebook__posts:4,x__engagement:125},
+];
+const channels={x:1,facebook:1};
+assert.deepEqual(platformTrendAtDate(rows,'2026-11-08',channels,'posts')?.values.map(x=>x.value),[2,1]);
+assert.deepEqual(platformTrendAtDate(rows,'2026-12-09',channels,'posts')?.values.map(x=>x.value),[31,0]);
+assert.deepEqual(platformTrendAtDate(rows,'2026-12-10',channels,'posts')?.values.map(x=>x.value),[9,4]);
+assert.equal(platformTrendAtDate(rows,'2026-12-09',channels,'engagement').values[0].value,450);
+assert.equal(platformTrendAtDate(rows,'2026-12-11',channels,'posts'),null);
+
+const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
+const captured=read('src/components/intel/CapturedPostList.jsx');
+const campaign=read('src/components/intel/CampaignPanel.jsx');
+const watch=read('src/pages/Watchlist.jsx');
+const search=read('../backend/app/saved_post_search.py');
+const watchBackend=read('../backend/app/watchlist_independent.py');
+const facets=read('../backend/app/saved_post_facets.py');
+const chart=read('src/components/intel/ConversationPlatformTrend.jsx');
+assert.match(captured,/\[sort,setSort\]=useState\('engagement'\)/);
+assert.match(captured,/include_facets:true,include_central_relevance:true/);
+assert.match(captured,/facetScopeKey/);
+assert.match(captured,/contextual-post-facet/);
+assert.match(campaign,/Created \{projectCreationDate\(c\.created_at\)\}/);
+assert.match(campaign,/ConversationPlatformTrend/);
+assert.match(chart,/onMouseMove=\{track\}/);
+assert.match(chart,/isAnimationActive=\{false\}/);
+assert.match(watch,/\[feedSort,setFeedSort\]=useState\('ENGAGEMENT'\)/);
+assert.match(watch,/sort:feedSort\.toLowerCase\(\)/);
+assert.match(watchBackend,/filtered\.sort\(key=lambda g:/);
+assert.match(search,/accumulate_contextual/);
+assert.match(facets,/def unmatched_fields\(/);
+console.log('PASS Dev1 top-engagement, contextual facets and fresh chart-date tooltip');

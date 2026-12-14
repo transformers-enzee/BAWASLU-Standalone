@@ -188,6 +188,8 @@ def profile_feed(db,p,id,data):
     except (TypeError,ValueError):raise ValueError('Invalid pagination')
     mode=data.get('relation','ALL')
     if mode not in ('ALL','OWN_POST','THIRD_PARTY_MENTION'):raise ValueError('Invalid relation')
+    sort=str(data.get('sort','engagement')).lower()
+    if sort not in ('engagement','latest','oldest'):raise ValueError('Invalid candidate feed sort')
     days=data.get('related_lookback_days')
     if days is not None and (type(days) is not int or not 1<=days<=365):raise ValueError('Choose 1–365 days or all saved dates')
     today=datetime.now(timezone.utc).date()
@@ -285,12 +287,25 @@ def profile_feed(db,p,id,data):
             elif linked and not group['linked']:
                 group['representative']=row.id;group['linked']=True
     filtered=[g for g in groups.values() if g['representative'] is not None and (mode=='ALL' or mode==g['role'])]
-    filtered.sort(key=lambda g:g['filtered_order'],reverse=True)
     central_view=None
     if data.get('include_central_relevance') is True:
         from .watchlist_relevance_inspection_v13 import WatchlistRelevanceInspection
         central_view=WatchlistRelevanceInspection(db,p,w,data.get('central_relevance','ALL'),mode)
         filtered=central_view.inspect_groups(filtered)
+    # Sort the full authorized, deduplicated feed BEFORE pagination. Fetch only
+    # the small metrics column for representatives rather than provider payloads.
+    engagement_by_id={}
+    if sort=='engagement':
+        representative_ids=[g['representative'] for g in filtered]
+        for offset in range(0,len(representative_ids),300):
+            chunk=representative_ids[offset:offset+300]
+            for row_id,raw in db.query(SocialListeningResult.id,SocialListeningResult.engagement_json).filter(
+                    SocialListeningResult.id.in_(chunk)).all():
+                engagement_by_id[row_id]=_captured_post_metrics(raw).get('engagement_total') or 0
+    filtered.sort(key=lambda g:(
+        engagement_by_id.get(g['representative'],0) if sort=='engagement' else 0,
+        g['filtered_order'][0],g['filtered_order'][1]
+    ),reverse=sort!='oldest')
     total=len(filtered)
     visible=filtered[(page-1)*size:page*size]
     source_ids={g['representative'] for g in visible}
@@ -332,7 +347,7 @@ def profile_feed(db,p,id,data):
             'saved_assessments':saved.get(row.id,[]),**_captured_post_metrics(row.engagement_json),
             **({'central_relevance':central_view.labels.get(str(row.id))} if central_view and central_view.available else {})})
     return {'contract':CONTRACT,'watchlist_id':str(w.id),'posts':posts,'page':page,'page_size':size,
-            'relation':mode,'total':total,'own_posts':counts['OWN_POST'],'related_posts':counts['THIRD_PARTY_MENTION'],
+            'relation':mode,'sort':sort,'total':total,'own_posts':counts['OWN_POST'],'related_posts':counts['THIRD_PARTY_MENTION'],
             'approved_names':names,'canonical_candidate_id':'candidate:'+str(w.id),
             **({'central_relevance':central_view.payload()} if central_view else {}),
             'related_lookback_days':days,'source_group_conflicts':sum(bool(g['reasons'] or len(roles_by_key[g['key']])>1) for g in filtered),'related_source':'AUTHORIZED_SAVED_EVIDENCE_ONLY','additional_collection_credits':0,

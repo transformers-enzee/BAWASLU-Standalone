@@ -69,16 +69,46 @@ def metadata(row,metrics,verified=None,geography=False):
         'assessment':[state]+(['officer_corrected'] if correction else []),
         'issue':labels(issues),'concern':labels(concerns),'location_confidence':[loc],
         'metrics':metrics(eng),'hashtags':list(dict.fromkeys(re.findall(r'#[\w]+',str(content or ''))))[:30]}
-def matches(meta,filters):
-    verified_only={x.casefold() for x in filters['location_confidence']}=={'verified'}
+def _facet_values(meta,key,filters):
+    verified_only={x.casefold() for x in filters.get('location_confidence',[])}=={'verified'}
+    if verified_only and key=='province':return meta['verified_provinces']
+    if verified_only and key=='regency':return meta['verified_regencies']
+    return meta.get(key,[])
+
+def unmatched_fields(meta,filters):
+    """Return dimensions excluding a source (AND across selected fields)."""
+    failures=set()
     for key in FIELDS:
-        actual=meta['verified_provinces'] if verified_only and key=='province' else meta['verified_regencies'] if verified_only and key=='regency' else meta[key]
-        if filters.get(key) and not {x.casefold() for x in filters[key]} & {str(x).casefold() for x in actual}:return False
+        if filters.get(key) and not {x.casefold() for x in filters[key]} & {
+                str(x).casefold() for x in _facet_values(meta,key,filters)}:
+            failures.add(key)
     for k,v in filters.items():
         if k.endswith(('_min','_max')):
             metric=meta['metrics'].get(k[:-4])
-            if metric is None or (k.endswith('_min') and metric<v) or (k.endswith('_max') and metric>v):return False
-    return True
+            if metric is None or (k.endswith('_min') and metric<v) or (k.endswith('_max') and metric>v):
+                failures.add(k)
+    return failures
+
+def matches(meta,filters):
+    return not unmatched_fields(meta,filters)
+
+def accumulate_contextual(counters,meta,filters):
+    """Recount each facet under the OTHER active choices, not whole-project totals.
+
+    A source excluded only by candidate still contributes to candidate choices;
+    this allows changing one selected candidate without clearing other filters.
+    Two independently failed dimensions exclude the source from every facet.
+    """
+    failed=unmatched_fields(meta,filters)
+    if len(failed)>1:return
+    keys=counters.keys() if not failed else (next(iter(failed)),)
+    for key in keys:
+        if key not in counters:continue
+        counter=counters[key]
+        for value in set(_facet_values(meta,key,filters)):
+            if value and (value in counter or len(counter)<5000):
+                counter[value]+=1
+
 def accumulate(counters,meta):
     for k,counter in counters.items():
         for val in set(meta.get(k,[])):

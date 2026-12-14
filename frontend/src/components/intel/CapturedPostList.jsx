@@ -67,6 +67,25 @@ function Post({post,campaignId,onCorrected,isEnglish,layout='list'}){
   </PostDetailsDrawer>
  </article>;
 }
+function FacetFilterGroup({label,options,selected,onChange,format,defaultOpen=false,loading=false}) {
+ const [open,setOpen]=useState(defaultOpen),[term,setTerm]=useState('');
+ const visible=options.filter(row=>!term||format(row.value).toLocaleLowerCase().includes(term.trim().toLocaleLowerCase()));
+ const toggle=value=>onChange(selected.includes(value)?selected.filter(x=>x!==value):[...selected,value]);
+ return <section className="v18-facet-group" data-testid="contextual-post-facet">
+  <button type="button" className="v18-facet-toggle" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>
+   <span>{label}{selected.length>0&&<small className="v18-facet-selected">{selected.length}</small>}</span><span aria-hidden="true">{open?'−':'+'}</span>
+  </button>
+  {open&&<div className="v18-facet-content">
+   {options.length>5&&<input type="search" className="v18-facet-search" aria-label={'Search '+label+' options'} placeholder="Find a value…" value={term} onChange={e=>setTerm(e.target.value)}/>}
+   <div className="v18-facet-options">{visible.length?visible.map(row=><label key={row.value} className={'v18-facet-option'+(selected.includes(row.value)?' is-selected':'')}>
+    <input type="checkbox" checked={selected.includes(row.value)} onChange={()=>toggle(row.value)}/>
+    <span className="v18-facet-option-label">{format(row.value)}</span>
+    <span className={'v18-facet-option-count'+(row.count===0?' is-empty':'')}>{loading?'…':typeof row.count==='number'?row.count.toLocaleString():'—'}</span>
+   </label>):<p className="v18-facet-empty">No matching values. Clear the option search or another filter.</p>}</div>
+  </div>}
+ </section>;
+}
+
 export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCorrected,initialSearchMode='standard',showModeTabs=true}){
  const {language}=useLanguage();
  const isEnglish=language==='en';
@@ -92,15 +111,15 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
   try{return {test:compileBooleanPostSearch(booleanQuery),error:''}}
   catch(error){return {test:null,error:error.message||'Invalid Boolean expression'}}
  },[searchMode,booleanQuery]);
- const [platform,setPlatform]=useState([]),[sentiment,setSentiment]=useState([]),[sort,setSort]=useState('newest');
+ const [platform,setPlatform]=useState([]),[sentiment,setSentiment]=useState([]),[sort,setSort]=useState('engagement');
  const [layout,setLayout]=useState('list');
  const [moreFiltersOpen,setMoreFiltersOpen]=useState(false);
- const [extra,setExtra]=useState({}),[advanced,setAdvanced]=useState(false),[facets,setFacets]=useState({}),[facetBusy,setFacetBusy]=useState(false),[facetError,setFacetError]=useState(false);
+ const [extra,setExtra]=useState({}),[advanced,setAdvanced]=useState(false),[facets,setFacets]=useState({}),[allFacets,setAllFacets]=useState({}),[facetKey,setFacetKey]=useState(''),[facetBusy,setFacetBusy]=useState(false),[facetError,setFacetError]=useState(false);
  const [suggest,setSuggest]=useState(false),[datePreset,setDatePreset]=useState('all');
  const [recent,setRecent]=useState([]);
  const setField=(key,value)=>setExtra(old=>({...old,[key]:value,...(key==='province'?{regency:[]}: {})}));
  const queryKey=JSON.stringify({mode:searchMode,query:searchMode==='standard'?keyword:booleanQuery,from,to,platform,sentiment,sort,...extra});
- const clear=()=>{setCentralFilter('ALL');setFrom('');setTo('');setKeyword('');setBooleanQuery('');setPlatform([]);setSentiment([]);setSort('newest');setExtra({});setDatePreset('all');setSuggest(false)};
+ const clear=()=>{setCentralFilter('ALL');setFrom('');setTo('');setKeyword('');setBooleanQuery('');setPlatform([]);setSentiment([]);setSort('engagement');setExtra({});setDatePreset('all');setSuggest(false)};
  const toggle=(values,value,change)=>change(values.includes(value)?values.filter(x=>x!==value):[...values,value]);
  const selectDate=value=>{
   setDatePreset(value);
@@ -112,15 +131,25 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
   const start=new Date(today);start.setUTCDate(start.getUTCDate()-(Number(value)-1));
   setFrom(start.toISOString().slice(0,10));setTo(today.toISOString().slice(0,10));
  };
- useEffect(()=>{
-  let active=true;setFacets({});setFacetBusy(true);setFacetError(false);
-  base44.functions.invoke('socialListening',{action:'campaignCapturedPosts',id:campaignId,data:{page_size:1,search:{},include_facets:true}})
-   .then(r=>{if(active)setFacets(r.data?.facets||{})})
-   .catch(()=>{if(active)setFacetError(true)})
-   .finally(()=>{if(active)setFacetBusy(false)});
-  return()=>{active=false};
- },[campaignId,refreshKey,correctionRevision]);
- const optionRows=(key)=>facets[key]||[];
+ useEffect(()=>{setAllFacets({});setFacets({});setFacetKey('')},[campaignId]);
+ // Each contextual option count is computed from the same authorized search
+ // as the results, excluding only its own facet from the AND condition.
+ const facetScopeKey=String(campaignId)+'|'+queryKey+'|'+centralFilter+'|'+String(refreshKey)+'|'+String(correctionRevision);
+ const facetReady=facetKey===facetScopeKey;
+ const optionRows=(key)=>{
+  const scoped=facetReady?(facets[key]||[]):[];
+  const baseline=allFacets[key]||[];
+  const selected=key==='platform'?platform:key==='sentiment'?sentiment:extra[key]||[];
+  const map=new Map();
+  for(const row of [...baseline,...scoped])map.set(row.value,row);
+  for(const value of Array.isArray(selected)?selected:[])if(!map.has(value))map.set(value,{value});
+  const counts=new Map(scoped.map(row=>[row.value,row.count]));
+  return [...map.values()].map(row=>({...row,count:facetReady?(counts.get(row.value)||0):undefined}))
+   .sort((a,b)=>{
+    const aSelected=Number(selected?.includes(a.value)),bSelected=Number(selected?.includes(b.value));
+    return bSelected-aSelected||(facetReady?(b.count-a.count):(b.count||0)-(a.count||0))||a.value.localeCompare(b.value);
+   });
+ };
  const suggestRows=[...recent.map(value=>({key:'recent',value})),...['hashtags','candidate','topic','author','province'].flatMap(key=>optionRows(key).map(row=>({...row,key})))]
    .filter(row=>!keyword.trim()||row.value.toLocaleLowerCase().includes(keyword.trim().toLocaleLowerCase())).slice(0,10);
  const addSuggestion=row=>{
@@ -133,16 +162,16 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
  const filterLabels={platform:t('Platform','Platform'),sentiment:t('Sentiment','Sentimen'),province:t('Province','Provinsi'),regency:'Kabupaten / Kota',topic:t('Topic','Topik'),candidate:t('Candidate / actor','Kandidat / tokoh'),issue:t('Potential violation signals','Indikasi potensi pelanggaran'),concern:t('Public concerns','Kekhawatiran publik'),author:t('Author / account','Penulis / akun'),content_type:t('Content type','Jenis konten'),language:t('Language','Bahasa'),relevance:t('Electoral relevance','Relevansi pemilu'),assessment:t('Assessment status','Status penilaian'),location_confidence:t('Location evidence','Bukti lokasi'),engagement_total:t('Interactions','Interaksi'),likes:t('Likes','Suka'),comments:t('Comments','Komentar'),shares:t('Shares','Bagikan'),views:t('Views','Tayangan')};
  const filterValue=(key,value)=>{if(key==='platform')return platformName(value);if(key==='regency')return value.split(' | ').slice(1).join(' | ');const names={positive:t('Positive','Positif'),neutral:t('Neutral','Netral'),negative:t('Negative','Negatif'),unclassified:t('Unclassified','Belum diklasifikasikan'),pending:t('Pending','Menunggu'),processing:t('Processing','Sedang diproses'),assessed:t('Assessed','Dinilai'),failed:t('Failed','Gagal'),officer_corrected:t('Officer corrected','Dikoreksi petugas'),relevant:t('Relevant','Relevan'),highly_relevant:t('Highly relevant','Sangat relevan'),irrelevant:t('Irrelevant','Tidak relevan'),uncertain:t('Uncertain','Tidak pasti'),verified:t('Verified','Terverifikasi'),mentioned:t('Mentioned','Disebut'),unknown:t('Unknown','Tidak diketahui')};return ['sentiment','assessment','relevance','location_confidence'].includes(key)||value==='Unknown'?names[value.toLowerCase()]||value:value;};
  const chipLabel=key=>filterLabels[key]||(key.endsWith('_min')?t('Minimum','Minimum')+' '+(filterLabels[key.slice(0,-4)]||key):key.endsWith('_max')?t('Maximum','Maksimum')+' '+(filterLabels[key.slice(0,-4)]||key):key);
- const multi=(label,options,selected,change,format=x=>x)=> <details className="min-w-0 rounded-lg border border-[#dce5ed] bg-white px-3 py-2"><summary className="cursor-pointer text-sm font-medium">{label}{selected.length?' ('+selected.length+')':''}</summary><div className="mt-2 max-h-48 space-y-1 overflow-auto">{options.length?options.map(row=><label key={row.value} className="flex cursor-pointer items-center gap-2 text-xs"><input type="checkbox" checked={selected.includes(row.value)} onChange={()=>toggle(selected,row.value,change)}/><span className="flex-1 break-words">{format(row.value)}</span>{typeof row.count==='number'&&<span className="text-slate-500">{row.count}</span>}</label>):<p className="text-xs text-slate-500">{t('No saved values yet','Belum ada nilai tersimpan')}</p>}</div></details>;
+ const multi=(label,options,selected,change,format=x=>x,defaultOpen=false)=><FacetFilterGroup label={label} options={options} selected={selected} onChange={change} format={format} defaultOpen={defaultOpen} loading={facetBusy||!facetReady}/>;
  const pagingKey=String(campaignId)+'|'+queryKey+'|'+centralFilter+'|'+String(refreshKey)+'|'+String(correctionRevision);
  const history=paging.key===pagingKey?paging.history:[];
  const cursor=history.length?history[history.length-1]:null;
  useEffect(()=>{
-  let active=true;setPosts([]);setTotal(0);setNextCursor(null);setLoading(true);setError('');
+  let active=true;setPosts([]);setTotal(0);setNextCursor(null);setLoading(true);setError('');setFacetBusy(true);setFacetError(false);
   if(booleanSearch.error){setLoading(false);return}
   const timer=setTimeout(async()=>{
    try{
-    const response=await base44.functions.invoke('socialListening',{action:'campaignCapturedPosts',id:campaignId,data:{page_size:100,search:JSON.parse(queryKey),cursor,include_central_relevance:true,central_relevance:centralFilter}});
+    const response=await base44.functions.invoke('socialListening',{action:'campaignCapturedPosts',id:campaignId,data:{page_size:100,search:JSON.parse(queryKey),cursor,include_facets:true,include_central_relevance:true,central_relevance:centralFilter}});
     const result=response.data||{};
     if(!Array.isArray(result.evidence)||result.server_filtered!==true||typeof result.has_more!=='boolean')throw Error('Invalid paginated search response');
     if(active){
@@ -150,9 +179,16 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
      setPosts(overlaySentimentCorrections(all,campaignId,savedCorrections.current));
      setCentralView(result.central_relevance||null);
      setTotal(Number(result.total||0));setPlatforms(result.platforms||[]);setNextCursor(result.next_cursor||null);
+     setFacets(result.facets||{});setFacetKey(facetScopeKey);
+     const scope=JSON.parse(queryKey);
+     if(!scope.query&&!scope.from&&!scope.to&&!scope.platform.length&&!scope.sentiment.length&&
+        !Object.entries(scope).some(([k,v])=>!['mode','query','from','to','platform','sentiment','sort'].includes(k)&&
+          (Array.isArray(v)?v.length:v!==null&&v!==''))){
+      setAllFacets(result.facets||{});
+     }
     }
-   }catch(e){if(active)setError(e.response?.data?.detail||e.response?.data?.error||e.message||'Unable to load posts')}
-   finally{if(active)setLoading(false)}
+   }catch(e){if(active){setError(e.response?.data?.detail||e.response?.data?.error||e.message||'Unable to load posts');setFacetError(true)}}
+   finally{if(active){setLoading(false);setFacetBusy(false)}}
   },300);
   return()=>{active=false;clearTimeout(timer)};
  },[campaignId,refreshKey,queryKey,cursor,correctionRevision,booleanSearch.error,centralFilter]);
@@ -172,15 +208,16 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
    <div className="v18-filter-anchor">
     <button type="button" className="v18-filter-trigger" aria-label={t('Filters','Filter')} aria-expanded={moreFiltersOpen} aria-controls="v18-collected-filter-popup" onClick={()=>setMoreFiltersOpen(x=>!x)}><span aria-hidden="true">⚲</span>{t('Filters','Filter')}{selectedCount>0&&<span className="v18-filter-count">{selectedCount}</span>}</button>
     {moreFiltersOpen&&<div className="v18-filter-popup" id="v18-collected-filter-popup" role="dialog" aria-label={t('Additional filters','Filter tambahan')} onKeyDown={e=>{if(e.key==='Escape')setMoreFiltersOpen(false)}}>
-     <div className="v18-filter-popup-heading"><strong>{t('Filters','Filter')}</strong><button type="button" onClick={()=>setMoreFiltersOpen(false)}>× {t('Close','Tutup')}</button></div>
+     <div className="v18-filter-popup-heading"><div><strong>{t('Filter collected posts','Filter unggahan tersimpan')}</strong><p>{t('Choose values; counts update for the combined selection.','Pilih nilai; jumlah diperbarui sesuai kombinasi pilihan.')}</p></div><button type="button" onClick={()=>setMoreFiltersOpen(false)}>× {t('Close','Tutup')}</button></div>
+     <div className="v18-facet-summary" role="status">{loading?t('Updating matching posts…','Memperbarui unggahan yang cocok…'):total.toLocaleString()+' '+t('posts match your filters','unggahan cocok dengan filter')}{selectedCount>0&&<button type="button" onClick={clear}>{t('Clear all','Hapus semua')}</button>}</div>
      <div className="v18-filter-popup-body">
       <div data-testid="social-listening-search-modes" className="v18-filter-search-mode">
        {showModeTabs&&<div role="group" aria-label={t('Saved-post search mode','Mode pencarian unggahan tersimpan')}><button type="button" aria-pressed={searchMode==='standard'} onClick={()=>setSearchMode('standard')}>{t('Standard search','Pencarian standar')}</button><button type="button" aria-pressed={searchMode==='boolean'} onClick={()=>setSearchMode('boolean')}>{t('Boolean search','Pencarian Boolean')}</button></div>}
        <p>{t('Search saved evidence only; switching modes does not start collection.','Cari bukti yang tersimpan; penggantian mode tidak memulai pengumpulan.')}</p>
       </div>
       <div className="v18-filter-popup-grid">
-       <div>{multi(t('Candidate / actor','Kandidat / tokoh'),optionRows('candidate'),extra.candidate||[],v=>setField('candidate',v))}</div>
-       <div>{multi(t('Province','Provinsi'),optionRows('province'),extra.province||[],v=>setField('province',v))}</div>
+       <div>{multi(t('Candidate / actor','Kandidat / tokoh'),optionRows('candidate'),extra.candidate||[],v=>setField('candidate',v),x=>x,true)}</div>
+       <div>{multi(t('Province','Provinsi'),optionRows('province'),extra.province||[],v=>setField('province',v),x=>x,true)}</div>
        <div>{multi('Kabupaten / Kota',optionRows('regency').filter(row=>!extra.province?.length||extra.province.includes(row.value.split(' | ')[0])),extra.regency||[],v=>setField('regency',v),x=>x.split(' | ').slice(1).join(' | '))}</div>
        <div>{multi(sentiment.length?t('Sentiment','Sentimen'):t('All sentiments','Semua sentimen'),['positive','neutral','negative','unclassified'].map(value=>({value,count:optionRows('sentiment').find(x=>x.value===value)?.count})),sentiment,setSentiment,v=>filterValue('sentiment',v))}</div>
        <div>{multi(t('AI relevance','Relevansi AI'),optionRows('relevance'),extra.relevance||[],v=>setField('relevance',v),v=>filterValue('relevance',v))}</div>
@@ -191,8 +228,8 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
        <div className="v18-filter-popup-grid">{['engagement_total','likes','comments','shares','views'].map(key=><div key={key}><span className="text-xs font-semibold">{({engagement_total:t('Interactions','Interaksi'),likes:t('Likes','Suka'),comments:t('Comments','Komentar'),shares:t('Shares','Bagikan'),views:t('Views','Tayangan')})[key]}</span><div className="grid grid-cols-2 gap-2">{['min','max'].map(suffix=><label key={suffix} className="text-xs">{suffix==='min'?'Min':'Max'}<input type="number" min="0" max="999999999999999" step="1" className="intel-input w-full" value={extra[key+'_'+suffix]??''} onChange={e=>setField(key+'_'+suffix,e.target.value===''?null:Math.max(0,Math.min(999999999999999,Math.floor(Number(e.target.value)))))}/></label>)}</div></div>)}</div>
        <p className="v18-subtle">{t('Location mentions are not confirmed incident jurisdictions. Unknown metrics are not zero.','Penyebutan lokasi bukan yurisdiksi kejadian terverifikasi. Metrik yang tidak diketahui bukan nol.')}</p>
       </details>
-      {facetBusy&&<p role="status" className="v18-subtle">{t('Loading available filter suggestions…','Memuat saran filter…')}</p>}
-      {facetError&&<p className="v18-subtle">{t('Filter suggestions unavailable; text search remains available.','Saran filter tidak tersedia; pencarian teks tetap tersedia.')}</p>}
+      {facetBusy&&<p role="status" className="v18-subtle">{t('Updating contextual filter counts…','Memperbarui jumlah filter sesuai pilihan…')}</p>}
+      {facetError&&<p className="v18-subtle">{t('Filter counts unavailable; previous counts are not shown as current.','Jumlah filter tidak tersedia; jumlah lama tidak ditampilkan sebagai jumlah terkini.')}</p>}
       {centralView?.available&&<div data-testid="central-relevance-filter" className="v18-filter-central"><strong>{t('AI monitoring relevance','Relevansi pemantauan AI')}</strong><div>{[['ALL',t('All posts','Semua unggahan')],['RELEVANT',t('Relevant','Relevan')],['IRRELEVANT',t('Irrelevant','Tidak relevan')],['UNDETERMINED',t('Undetermined','Belum pasti')],['UNASSESSED',t('Unassessed','Belum dinilai')]].map(([value,label])=><button type="button" key={value} className={centralFilter===value?'selected':''} onClick={()=>setCentralFilter(value)}>{label}{centralView.counts?' · '+(value==='ALL'?Object.values(centralView.counts).reduce((a,b)=>a+b,0):centralView.counts[value]??0):''}</button>)}</div></div>}
      </div>
      <div className="v18-filter-popup-actions"><button type="button" onClick={()=>clear()}>{t('Reset','Atur ulang')}</button><button type="button" onClick={()=>setMoreFiltersOpen(false)}>{t('Apply filters','Terapkan filter')}</button></div>
@@ -205,7 +242,7 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
   <div className="v18-prototype-results-line">
    <span role="status">{isEnglish?visible.length.toLocaleString()+' on this page · '+total.toLocaleString()+' matching captured posts':visible.length.toLocaleString()+' di halaman ini · '+total.toLocaleString()+' unggahan tersimpan cocok'}{loading?t(' · Loading…',' · Memuat…'):error?t(' · Search failed',' · Pencarian gagal'):''}</span>
    <div className="v18-results-actions">
-    <label><span className="sr-only">{t('Sort posts','Urutkan unggahan')}</span><select aria-label={t('Sort posts','Urutkan unggahan')} value={sort} onChange={e=>setSort(e.target.value)}><option value="newest">{t('Latest published','Terbaru')}</option><option value="oldest">{t('Oldest published','Terlama')}</option><option value="engagement">{t('Most engagements','Interaksi tertinggi')}</option></select></label>
+    <label><span className="sr-only">{t('Sort posts','Urutkan unggahan')}</span><select aria-label={t('Sort posts','Urutkan unggahan')} value={sort} onChange={e=>setSort(e.target.value)}><option value="engagement">{t('Most engagements','Interaksi tertinggi')}</option><option value="newest">{t('Latest published','Terbaru')}</option><option value="oldest">{t('Oldest published','Terlama')}</option></select></label>
     <div role="group" aria-label={t('Captured posts display','Tampilan unggahan')} className="v18-prototype-view-toggle"><button type="button" aria-pressed={layout==='list'} onClick={()=>setLayout('list')}><span aria-hidden="true">☰</span>{t('List','Daftar')}</button><button type="button" aria-pressed={layout==='gallery'} onClick={()=>setLayout('gallery')}><span aria-hidden="true">▦</span>{t('Gallery','Galeri')}</button></div>
    </div>
   </div>

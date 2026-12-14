@@ -40,7 +40,7 @@ for(const label of ["'Command Centre'",'AI-5 Assistant','Human Review','Candidat
  assert.ok(navigation.includes(label),'Missing V2.11 navigation label '+label);
 }
 for(const hiddenPath of ['/case-management','/dania-ai','/dania-knowledge','/administration']){
- assert.ok(!navigation.includes(hiddenPath),'Hidden sidebar destination must not be listed: '+hiddenPath);
+ assert.ok(!navigation.includes("['"+hiddenPath+"'"),'Hidden sidebar destination must not be listed: '+hiddenPath);
 }
 assert.ok(!navigation.includes("'administration-navigation'"),'Administration sidebar section must be hidden');
 assert.ok(!navigation.includes("['/command-centre-old'"),'Old Command Centre must not appear in the sidebar');

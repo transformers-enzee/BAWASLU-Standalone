@@ -61,7 +61,8 @@ export default function Watchlist(){
  const people=items.filter(x=>x.type==='Candidate'),person=people.find(x=>String(x.id)===id);
  const visiblePeople=people.filter(p=>(directoryProvince==='ALL'||p.province===directoryProvince)&&
   [p.name,...(p.candidate_aliases||[])].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase()));
- const visibleIds=visiblePeople.map(x=>String(x.id)).join(',');
+ // The saved directory count request belongs to the registry list, not the presentation filter.
+ const directoryIds=people.map(x=>String(x.id)).join(',');
  const totalsCache=useRef(new Map()),totalsInFlight=useRef(new Map());
  const [directoryTotals,setDirectoryTotals]=useState({});
  const directoryMounted=useRef(false),directoryGeneration=useRef(0);
@@ -78,9 +79,9 @@ export default function Watchlist(){
  }
  const [countRefresh,setCountRefresh]=useState(0);
  useEffect(()=>{
-  if(!visibleIds)return;
-  // Candidate totals outlive a search, route transition and re-render.
-  const ids=visibleIds.split(',').filter(Boolean);
+  if(!directoryIds)return;
+  // Keep the original batch alive when local search or province filters change.
+  const ids=directoryIds.split(',').filter(Boolean);
   const currentGeneration=directoryGeneration.current;
   const missing=ids.filter(key=>!(totalsCache.current.get(key)?.expires>Date.now()));
   setDirectoryTotals(previous=>{
@@ -106,7 +107,7 @@ export default function Watchlist(){
     }).catch(()=>{});
    }
    request.then(result=>{
-    if(currentGeneration!==directoryGeneration.current)return;
+    if(!directoryMounted.current||currentGeneration!==directoryGeneration.current)return;
     const values=result?.counts||result?.data?.counts||{};
     const updates={};
     for(const key of batch){
@@ -119,11 +120,11 @@ export default function Watchlist(){
     }
     setDirectoryTotals(previous=>({...previous,...updates}));
    }).catch(error=>{
-    if(currentGeneration!==directoryGeneration.current)return;
+    if(!directoryMounted.current||currentGeneration!==directoryGeneration.current)return;
     setDirectoryTotals(previous=>({...previous,...Object.fromEntries(batch.map(key=>[key,{unavailable:true,error:String(error?.message||'Count request failed')}]))}));
    });
   }
- },[visibleIds,countRefresh]);
+ },[directoryIds,countRefresh]);
  async function create(e){
   e.preventDefault();if(!name.trim()){setWatchStep(0);setFailure('Candidate name is required.');return;}setBusy(true);setFailure('');
   try{const r=await registry('createIndependentWatchlist',{name:name.trim(),candidate_aliases:aliases});await refresh();setCreating(false);setWatchStep(0);setName('');setAliases([]);openPerson(r.item.id);}

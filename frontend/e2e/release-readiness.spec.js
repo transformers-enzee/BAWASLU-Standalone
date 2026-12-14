@@ -4,12 +4,18 @@ import {test, expect} from './fixtures/local-admin.js';
 test('release navigation exposes every completed administrator module',async({page})=>{
 
   await page.goto('/');
-  const nav=page.getByRole('navigation');
-  // V3 navigation embeds Candidate Watchlist inside Social Listening.
-  const modules=['Command Centre','Social Listening','Human Review',
-    'Data Sources','Validation','Manage Users','Command Centre (Old)'];
+  const nav=page.locator('aside');
+  // V2.11 groups visible routes by Intelligence, Operations, Resources and Administration.
+  // Older Data Sources and Validation routes remain authenticated but are not sidebar items.
+  const modules=['Command Centre (New)','Command Centre (Old)','Electoral Intelligence',
+    'BAWASLU Intelligence','Candidate Intelligence','Monitoring','Social Listening',
+    'Candidate Listening','Human Review','Case Management','AI-5 Assistant',
+    'DANIA AI Assistant','Knowledge Depository','Registry','Manage Users','Quota'];
   for(const name of modules){
     await expect(nav.getByRole('link',{name,exact:true})).toBeVisible();
+  }
+  for(const hidden of ['Data Sources','Validation']){
+    await expect(nav.getByRole('link',{name:hidden,exact:true})).toHaveCount(0);
   }
   await expect(nav.locator('a[href="/management/ai-5"]')).toBeVisible();
   for(const href of ['/assistant','/ai-assistant','/ai-assistant-v2-new','/ai-4',

@@ -6,8 +6,9 @@ test('targeted release preserves authenticated shell and critical navigation',as
  expect(response?.status()||200).toBeLessThan(500);
  await expect(page.getByRole('button',{name:/log out|keluar/i})).toBeVisible();
  const nav=page.getByRole('navigation');
- for(const name of ['Command Centre','Social Listening','Human Review']){
-  await expect(nav.getByRole('link',{name:new RegExp('^'+name+'$','i')})).toBeVisible();
+ for(const name of ['Command Centre (New)','Command Centre (Old)','Monitoring',
+                    'Social Listening','Candidate Listening','Human Review']){
+  await expect(nav.getByRole('link',{name,exact:true})).toBeVisible();
  }
  await expect(page.locator('body')).not.toContainText(/page not found|application error|uncaught runtime error/i);
  expect(paid).toEqual([]);

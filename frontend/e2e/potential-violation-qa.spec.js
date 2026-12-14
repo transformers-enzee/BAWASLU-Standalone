@@ -197,7 +197,7 @@ test('province and candidate filters compose with potential violation selection'
  await page.locator('[aria-label="Filter intelligence"] select').first().selectOption('DKI Jakarta');
  await page.getByRole('checkbox',{name:'Potential violation only'}).check();
  await expect(page.getByRole('region',{name:'Scrollable intelligence posts'}).locator('[data-testid="inbox-source-review-card"] > button:first-child')).toHaveCount(1);
- await page.getByLabel('Candidate').selectOption('');
+ await page.locator('[aria-label="Filter intelligence"]').getByLabel('Candidate').selectOption('');
  await expect(page.getByRole('region',{name:'Scrollable intelligence posts'}).locator('[data-testid="inbox-source-review-card"] > button:first-child')).toHaveCount(1);
  await page.locator('[aria-label="Filter intelligence"] select').first().selectOption('');
  await page.getByRole('checkbox',{name:'Potential violation only'}).uncheck();
@@ -207,7 +207,7 @@ test('province and candidate filters compose with potential violation selection'
 
 test('candidate filtering narrows posts without labeling untagged posts as candidates',async({page})=>{
  const paidCalls=await setup(page);
- const selector=page.getByLabel('Candidate');
+ const selector=page.locator('[aria-label="Filter intelligence"]').getByLabel('Candidate');
  await expect(selector.locator('option[value="Prabowo Subianto"]')).toHaveCount(1);
  await selector.selectOption('Prabowo Subianto');
  await expect(page.getByRole('region',{name:'Scrollable intelligence posts'}).locator('[data-testid="inbox-source-review-card"] > button:first-child')).toHaveCount(1);

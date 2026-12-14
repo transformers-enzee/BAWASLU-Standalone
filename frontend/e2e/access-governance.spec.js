@@ -71,12 +71,13 @@ test.beforeEach(async ({ request }) => {
 test('national administrator sees governance modules and cannot edit own assignment', async ({ page }) => {
   await uiLogin(page, ADMIN_EMAIL, ADMIN_PASSWORD);
 
-  const nav = page.getByRole('navigation');
-  await expect(nav.getByRole('link', { name: /data sources/i })).toBeVisible();
-  await expect(nav.getByRole('link', { name: /validation/i })).toBeVisible();
-  await expect(nav.getByRole('link', { name: /administration|manage users/i })).toBeVisible();
-
-  await page.getByRole('link', { name: /administration|manage users/i }).click();
+  const nav = page.locator('aside');
+  for (const name of ['Registry', 'Manage Users', 'Quota']) {
+    await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
+  }
+  // V2.11 removes legacy navigation clutter; route-level authorization is unchanged.
+  await expect(nav.getByRole('link', { name: /^(Data Sources|Validation)$/i })).toHaveCount(0);
+  await nav.getByRole('link', { name: 'Manage Users', exact: true }).click();
   await expect(page.getByRole('heading', { name: /user access management/i })).toBeVisible();
   await expect(page.getByText(/your own access assignment cannot be changed/i)).toBeVisible();
 });
@@ -177,10 +178,16 @@ test('V2.11 monitoring group reuses routes and resource layout opens safely', as
   expect(requests).toEqual([]);
 });
 
-// All six pages use static examples. Test only page rendering and existing access gates.
-test('sample pages render without connecting to operational module APIs', async ({ page }) => {
+// Monitoring is a static navigation guide; the remaining preview pages use fictional samples.
+test('monitoring guide and sample pages render without connecting to operational module APIs', async ({ page }) => {
   await uiLogin(page, ADMIN_EMAIL, ADMIN_PASSWORD);
-  for (const [path,section] of [['/monitoring','monitoring'],['/workspace-status/electoral','electoral'],['/workspace-status/bawaslu','bawaslu'],['/workspace-status/candidate','candidate'],['/case-management','cases'],['/administration/quota','quota']]) {
+  await page.goto('/monitoring');
+  const guide=page.getByTestId('workspace-sample-monitoring');
+  await expect(guide).toContainText('This page is a navigation guide');
+  await expect(guide.getByRole('link', {name:'Explore Social Listening'})).toHaveAttribute('href','/social-listening');
+  await expect(guide.getByRole('link', {name:'Explore Candidate Listening'})).toHaveAttribute('href','/watchlist');
+  await expect(page.getByTestId('monitoring-source-platforms')).toBeVisible();
+  for (const [path,section] of [['/workspace-status/electoral','electoral'],['/workspace-status/bawaslu','bawaslu'],['/workspace-status/candidate','candidate'],['/case-management','cases'],['/administration/quota','quota']]) {
     await page.goto(path);
     await expect(page.getByTestId('workspace-sample-'+section)).toContainText('Fictional sample data');
   }

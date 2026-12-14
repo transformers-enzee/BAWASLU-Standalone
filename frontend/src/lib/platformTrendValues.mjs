@@ -19,3 +19,14 @@ export function platformTrendFromTooltip(rows,{active,label,payload}={},platform
  const day=String(record?.date||label||'');
  return platformTrendAtDate(rows,day,platforms,metric);
 }
+
+/** Pick the nearest real plotted dot by its on-screen X coordinate.
+ * Each dot represents one row in the chronologically ordered trend data.
+ * Unlike Recharts activePayload, these DOM coordinates cannot hold a stale
+ * previously hovered record. */
+export function nearestTrendPoint(positions,pointerX,rowCount){
+ if(!Number.isFinite(pointerX)||!Number.isInteger(rowCount)||rowCount<1)return null;
+ const valid=(positions||[]).filter(p=>Number.isInteger(p.index)&&p.index>=0&&p.index<rowCount&&Number.isFinite(p.x));
+ if(!valid.length)return null;
+ return valid.reduce((best,item)=>Math.abs(item.x-pointerX)<Math.abs(best.x-pointerX)?item:best).index;
+}

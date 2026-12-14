@@ -298,7 +298,11 @@ test('Ask DANIA hands off an authorized exact version without submitting or losi
  const chat=page.getByRole('tab',{name:'GENERAL ASSISTANT (WORLDWIDE)',exact:true}),knowledge=page.getByRole('tab',{name:'KNOWLEDGE DEPOSITORY',exact:true});
  await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Keep this draft');
  await knowledge.click();
- await expect(page.getByText('Access via: Regional assignment · Department assignment')).toBeVisible();
+ const assignedDetails=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Assigned policy',exact:true})}).getByTestId('dk-document-details');
+ const accessPath=assignedDetails.getByText('Access via: Regional assignment · Department assignment',{exact:true});
+ await expect(accessPath).toBeHidden();
+ await assignedDetails.getByText('Document details',{exact:true}).click();
+ await expect(accessPath).toBeVisible();
  await expect(page.getByRole('button',{name:'Ask DANIA about Pending policy'})).toBeDisabled();
  page.once('dialog',dialog=>dialog.dismiss());
  await page.getByRole('button',{name:'Ask DANIA about Assigned policy'}).click();

@@ -27,8 +27,15 @@ services:
         value: gpt-5.1
       - key: OPENAI_BASE_URL
         value: https://api.openai.com/v1
+      # Keep automated individual-content assessment disabled pending approval.
       - key: BAWASLU_DUAL_LAYER
-        value: "1"
+        value: "0"
+      - key: BAWASLU_AUTO_AI_SCREENING_ENABLED
+        value: "false"
+      - key: BAWASLU_AI_WORKER_ENABLED
+        value: "false"
+      - key: BAWASLU_DEV1_SL_RESEARCH_RELEVANCE_ENABLED
+        value: "false"
       - key: CORS_ORIGINS
         sync: false
       - key: UPLOAD_DIR

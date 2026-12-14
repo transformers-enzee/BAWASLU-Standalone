@@ -148,7 +148,7 @@ test('V2.11 account page uses reference banner and responsive account summary', 
 });
 
 // Navigation-only verification on the isolated browser QA environment.
-test('V2.11 monitoring group reuses routes and disabled resources cannot navigate', async ({ page }) => {
+test('V2.11 monitoring group reuses routes and resource layout opens safely', async ({ page }) => {
   await uiLogin(page, ANALYST_EMAIL, ANALYST_PASSWORD);
   const group=page.getByTestId('monitoring-navigation');
   const toggle=group.getByRole('button');
@@ -161,7 +161,18 @@ test('V2.11 monitoring group reuses routes and disabled resources cannot navigat
   await toggle.click();
   await expect(group.locator('a[href="/watchlist"]')).toBeVisible();
   await expect(page.locator('aside a[href="/inbox"]')).toBeVisible();
-  const unavailable=page.getByTestId('unavailable-resources');
-  await expect(unavailable.locator('[aria-disabled="true"]')).toHaveCount(2);
-  await expect(unavailable.locator('a')).toHaveCount(0);
+  const command=page.getByTestId('command-centre-navigation');
+  await expect(command.getByRole('link',{name:'Electoral Intelligence'})).toBeVisible();
+  await expect(command.getByRole('link',{name:'BAWASLU Intelligence'})).toBeVisible();
+  await expect(command.getByRole('link',{name:'Candidate Intelligence'})).toBeVisible();
+  await expect(page.locator('aside a[href="/case-management"]')).toBeVisible();
+  const requests=[];
+  page.on('request',r=>{if(/\/api\/(dania-ai|dania-knowledge|ai-6)(\/|$)/.test(new URL(r.url()).pathname))requests.push(r.url())});
+  await page.locator('aside a[href="/dania-ai"]').click();
+  await expect(page).toHaveURL(/\/dania-ai$/);
+  await expect(page.getByTestId('workspace-section-status')).toContainText('Layout only');
+  await page.locator('aside a[href="/dania-knowledge"]').click();
+  await expect(page).toHaveURL(/\/dania-knowledge$/);
+  await expect(page.getByTestId('workspace-section-status')).toContainText('No documents');
+  expect(requests).toEqual([]);
 });

@@ -30,6 +30,7 @@ import UnifiedAIAssistant from '@/pages/UnifiedAIAssistant';
 import AI4Assistant from '@/pages/AI4Assistant';
 import AI5Assistant from '@/pages/AI5Assistant';
 import DANIAWorkspace from '@/pages/DANIAWorkspace';
+import WorkspaceSectionStatus from '@/pages/WorkspaceSectionStatus';
 import DANIAReviewer from '@/pages/DANIAReviewer';
 import OfficerDecisionAssistant from '@/pages/OfficerDecisionAssistant';
 import ManagementHome from '@/pages/ManagementHome';
@@ -115,8 +116,12 @@ const AuthenticatedApp = () => {
             <Route path="/ai-assistant" element={<UnifiedAIAssistant workspace="OPERATIONAL" />} />
             <Route path="/ai-4" element={<AI4Assistant workspace="OPERATIONAL" />} />
             <Route path="/ai-5" element={<AI5Assistant workspace="OPERATIONAL" />} />
-            {daniaEnabled && <Route path="/dania-ai" element={<DANIAWorkspace workspace="OPERATIONAL" knowledgeEnabled={knowledgeEnabled} />} />}
-            {knowledgeEnabled && <Route path="/dania-knowledge" element={<Navigate to="/dania-ai?panel=knowledge" replace />} />}
+            {!demoLocation && <Route path="/dania-ai" element={daniaEnabled?<DANIAWorkspace workspace="OPERATIONAL" knowledgeEnabled={knowledgeEnabled} />:<WorkspaceSectionStatus section="dania"/>} />}
+            {!demoLocation && <Route path="/dania-knowledge" element={knowledgeEnabled?<Navigate to="/dania-ai?panel=knowledge" replace />:<WorkspaceSectionStatus section="knowledge"/>} />}
+            {!demoLocation && <Route path="/workspace-status/electoral" element={<WorkspaceSectionStatus section="electoral"/>} />}
+            {!demoLocation && <Route path="/workspace-status/bawaslu" element={<WorkspaceSectionStatus section="bawaslu"/>} />}
+            {!demoLocation && <Route path="/workspace-status/candidate" element={<WorkspaceSectionStatus section="candidate"/>} />}
+            {!demoLocation && <Route path="/case-management" element={<WorkspaceSectionStatus section="cases"/>} />}
             <Route path="/ai-assistant-v2-new" element={<OfficerDecisionAssistant workspace="OPERATIONS" />} />
              <Route path="/management" element={<ManagementHome />} />
              <Route path="/management/assistant" element={<IntelligenceAssistant workspace="MANAGEMENT" />} />

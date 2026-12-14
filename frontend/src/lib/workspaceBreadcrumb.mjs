@@ -1,5 +1,9 @@
 // Presentation-only route labels. Never infer permissions from a URL.
 const labels=[
+ ['/workspace-status/electoral','Intelligence','Electoral Intelligence','Intelijen','Intelijen Pemilu'],
+ ['/workspace-status/bawaslu','Intelligence','BAWASLU Intelligence','Intelijen','Intelijen BAWASLU'],
+ ['/workspace-status/candidate','Intelligence','Candidate Intelligence','Intelijen','Intelijen Kandidat'],
+ ['/case-management','Operations','Case Management','Operasi','Manajemen Kasus'],
  ['/command-centre-old','Intelligence','Command Centre (Old)','Intelijen','Pusat Komando (Lama)'],
  ['/command-center','Intelligence','Command Centre (Old)','Intelijen','Pusat Komando (Lama)'],
  ['/command-centre','Intelligence','Command Centre','Intelijen','Pusat Komando'],

@@ -18,3 +18,8 @@ assert.equal(workspaceBreadcrumb('/watchlist/123').page,'Candidate Listening');
 assert.equal(workspaceBreadcrumb('/dania-knowledge').page,'Knowledge Depository');
 assert.equal(workspaceBreadcrumb('/dania-ai','en','?panel=knowledge').page,'Knowledge Depository');
 assert.equal(workspaceBreadcrumb('/management/dania-ai','id').page,'DANIA AI');
+
+assert.equal(workspaceBreadcrumb('/workspace-status/electoral').page,'Electoral Intelligence');
+assert.equal(workspaceBreadcrumb('/workspace-status/bawaslu').page,'BAWASLU Intelligence');
+assert.equal(workspaceBreadcrumb('/workspace-status/candidate').page,'Candidate Intelligence');
+assert.equal(workspaceBreadcrumb('/case-management').page,'Case Management');

@@ -101,29 +101,35 @@ def is_pilot_qa_source(source):
 
 
 def operational_write_enabled():
-    """Explicit opt-in for role-authorized corrections on ordinary campaign evidence."""
-    return os.getenv("BAWASLU_INBOX_GATE1_OPERATIONAL_WRITE_ENABLED", "").strip().lower() in ("1", "true", "yes")
+    """Operational writes remain held during integration review."""
+    return False
 
 
 def can_edit_gate1(profile, campaign):
-    # The named QA campaign keeps its separate audit-only, isolated-source gate.
-    if getattr(campaign, "id", None) == 9:
-        from .inbox_gate_real_qa_v1867 import is_qa_campaign
-        if is_qa_campaign(campaign):
-            from .campaigns import _editable
-            return bool(_write_enabled()
-                        and os.getenv("BAWASLU_INBOX_GATE1_PILOT_MODE", "").lower() == "staging"
-                        and qa_write_opt_in(campaign)
-                        and campaign.id in _allowlist()
-                        and has(profile, "human_validation")
-                        and has(profile, "edit_intelligence")
-                        and _editable(profile, campaign))
-    # Operational records require explicit service opt-in and both review/edit
-    # permissions. Campaign and source visibility are independently enforced
-    # by _grant, _campaign and _source before this function is reached.
-    return bool(operational_write_enabled()
+    """Allow only the explicitly scoped synthetic QA pilot."""
+    from .campaigns import _editable
+    return bool(is_pilot_qa_campaign(campaign)
+                and _write_enabled()
+                and os.getenv("BAWASLU_INBOX_GATE1_PILOT_MODE", "").lower() == "staging"
+                and campaign.id in _allowlist()
                 and has(profile, "human_validation")
-                and has(profile, "edit_intelligence"))
+                and has(profile, "edit_intelligence")
+                and _editable(profile, campaign))
+
+
+def _disposable_qa_database(db):
+    """Synthetic QA must never write to a shared or operational database."""
+    try:
+        url = db.get_bind().url
+        if url.get_backend_name() == "sqlite":
+            return url.database in (None, "", ":memory:")
+        return bool(url.get_backend_name() == "postgresql"
+                    and url.host in ("localhost", "127.0.0.1")
+                    and url.port == 5432
+                    and url.database == "bawaslu_gate1_pilot_ci"
+                    and os.getenv("BAWASLU_ALLOW_ISOLATED_DB_TEST") == "YES")
+    except (AttributeError, TypeError, ValueError):
+        return False
 
 
 def _authorize(db, user, campaign_id, result_id, write=False):
@@ -131,18 +137,13 @@ def _authorize(db, user, campaign_id, result_id, write=False):
     officer = _grant(db, user, "view_intelligence")
     campaign = _campaign(db, officer, campaign_id)
     source = _source(db, officer, campaign_id, result_id)
-    if write and not can_edit_gate1(officer, campaign):
-        raise HTTPException(403, "Human Gate 1 correction requires operational review and edit permissions")
-    if write and campaign.id == 9:
-        from .inbox_gate_real_qa_v1867 import qa_audit_correction_allowed
-        if not ((is_pilot_qa_campaign(campaign) and is_pilot_qa_source(source))
-                or (qa_write_opt_in(campaign) and qa_audit_correction_allowed(campaign,source))):
-            raise HTTPException(403,"Gate 1 QA corrections require eligible, unpromoted campaign evidence")
-    elif write:
-        if not operational_write_enabled():
-            raise HTTPException(403,"Operational Human Review corrections are disabled")
+    if write:
+        if not can_edit_gate1(officer, campaign):
+            raise HTTPException(403, "Human Gate 1 correction requires isolated synthetic QA authorization")
+        if not _disposable_qa_database(db) or not is_pilot_qa_source(source):
+            raise HTTPException(403, "Gate 1 writes require a disposable database and synthetic evidence")
         if source.promoted_intelligence_id is not None:
-            raise HTTPException(403,"Promoted intelligence is read-only")
+            raise HTTPException(403, "Promoted intelligence is read-only")
     return officer, campaign, source
 
 

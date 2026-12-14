@@ -1,4 +1,4 @@
-"""Verify real application registration and shared authentication with isolated fixtures."""
+"""Verify module registration and shared authentication in a test-only app."""
 import json
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -11,8 +11,8 @@ from app.ai5.persistence import AI5SavedChat, AI5SharedSnapshot
 from app.dania.persistence import DANIASavedChat, DANIASharedSnapshot
 
 
-def test_dania_feature_switch_and_original_ai5_routes(monkeypatch):
-    from app.main import app
+def test_dania_feature_switch_and_original_ai5_routes(monkeypatch, isolated_dania_app):
+    app=isolated_dania_app
     engine=create_engine("sqlite://",connect_args={"check_same_thread":False},poolclass=StaticPool)
     tables=[m.__table__ for m in (User,AccessGrant,SessionToken,AI5SavedChat,AI5SharedSnapshot,DANIASavedChat,DANIASharedSnapshot)]
     Base.metadata.create_all(engine,tables=tables)

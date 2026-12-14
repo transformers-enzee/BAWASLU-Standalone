@@ -43,8 +43,8 @@ def test_scanned_blank_pdf_rejected():
     b=io.BytesIO();writer.write(b)
     with pytest.raises(HTTPException,match="No selectable text"):ingestion.extract_pdf("blank.pdf",b.getvalue())
 
-def test_independent_startup_and_default_disabled(monkeypatch):
-    from app.main import app
+def test_independent_startup_and_default_disabled(monkeypatch, isolated_dania_app):
+    app=isolated_dania_app
     assert not any("dania_knowledge_" in name for name in Base.metadata.tables)
     monkeypatch.delenv("BAWASLU_DANIA_KNOWLEDGE_ENABLED",raising=False)
     monkeypatch.setenv("BAWASLU_DANIA_ENABLED","true")
@@ -57,12 +57,12 @@ def test_independent_startup_and_default_disabled(monkeypatch):
     client.close()
 
 @pytest.fixture
-def pg(monkeypatch):
+def pg(monkeypatch, isolated_dania_app):
     url=os.getenv("DANIA_KNOWLEDGE_QA_DATABASE_URL")
     if not url:pytest.skip("PostgreSQL migration verification runs in dedicated CI step")
     target=make_url(url)
     assert target.host=="127.0.0.1" and target.database=="dania_ci" and target.username=="postgres"
-    from app.main import app
+    app=isolated_dania_app
     eng=create_engine(url)
     Base.metadata.create_all(eng,tables=[User.__table__,AccessGrant.__table__,SessionToken.__table__,DANIASavedChat.__table__])
     with eng.begin() as conn:

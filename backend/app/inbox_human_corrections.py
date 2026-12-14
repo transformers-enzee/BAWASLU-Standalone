@@ -137,7 +137,7 @@ def source_write_allowed(db, officer, campaign, source):
     return bool(can_edit_gate1(officer, campaign)
                 and _disposable_qa_database(db)
                 and is_pilot_qa_source(source)
-                and source.promoted_intelligence_id is None)
+                and getattr(source, "promoted_intelligence_id", object()) is None)
 
 
 def _authorize(db, user, campaign_id, result_id, write=False):

@@ -48,7 +48,7 @@ export default function AccessNavigation({access,user,build}){
       <div><div className="font-bold text-[15px] leading-tight tracking-wide">BAWASLU</div>
         <div className="text-[10px] uppercase tracking-[.19em] text-[#f1d9d6]">Intelligence Platform</div></div>
     </div>
-    <div className="intel-sidebar-scroll flex-1 min-h-0 overflow-y-auto px-3 py-3">
+    <div data-i18n-exempt="true" className="intel-sidebar-scroll flex-1 min-h-0 overflow-y-auto px-3 py-3">
       <div className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-[.11em] text-[#edbfc3]"
         data-testid="unified-workspace-navigation">{language==='id'?'Intelijen':'Intelligence'}</div>
       {links(common,'BAWASLU workspace')}

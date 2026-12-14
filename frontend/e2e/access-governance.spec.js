@@ -113,8 +113,11 @@ test('language toggle switches app-owned navigation labels', async ({ page }) =>
   await uiLogin(page, ANALYST_EMAIL, ANALYST_PASSWORD);
 
   await page.locator('header button[aria-pressed]').nth(1).click();
-  await expect(page.getByRole('navigation').getByRole('link', { name: /tinjauan petugas/i })).toBeVisible();
-
+  await expect(page.locator('html')).toHaveAttribute('lang','id');
+  const reviewLink=page.locator('aside a[href="/inbox"]');
+  await expect(reviewLink).toBeVisible();
+  await expect(reviewLink).toHaveText('Tinjauan Petugas');
   await page.locator('header button[aria-pressed]').nth(0).click();
-  await expect(page.locator('aside').getByRole('link', { name: 'Human Review', exact: true })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang','en');
+  await expect(reviewLink).toHaveText('Human Review');
 });

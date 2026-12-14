@@ -96,7 +96,10 @@ def test_frontend_has_pagination_filters_and_keeps_existing_audit_route():
     root=Path(__file__).resolve().parents[2]
     ui=(root/"frontend/src/components/intel/InboxHumanReview.jsx").read_text()
     client=(root/"frontend/src/api/base44Client.js").read_text()
-    for fragment in ("gate1-load-more","gate1-category-filter","base44.inboxHumanReview.queue","campaignAssessmentCorrection","detail.can_correct_relevance","originalLink(detail.canonical_url)"):
+    for fragment in ("gate1-page-next","gate1-page-prev","gate1-page-range",
+                     "gate1-decision-status-filters","base44.inboxHumanReview.queue",
+                     "campaignAssessmentCorrection","detail.can_correct_relevance",
+                     "gate1-source-details-modal"):
         assert fragment in ui
     assert "/queue?" in client
     assert "new URLSearchParams" in client

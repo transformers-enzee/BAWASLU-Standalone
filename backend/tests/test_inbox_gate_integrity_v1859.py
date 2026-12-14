@@ -268,11 +268,17 @@ def test_gate1_ux_separates_effective_from_ai_and_requires_fresh_tokens():
     ui=(root/"frontend/src/components/intel/InboxHumanReview.jsx").read_text()
     client=(root/"frontend/src/api/base44Client.js").read_text()
     gate_source=(root/"backend/app/inbox_human_gate.py").read_text()
-    for item in ("gate1-review-status-filter", "gate1-qa-coverage",
-                 "Original AI relevance", "Effective relevance",
+    officer=(root/"frontend/src/components/intel/Gate1OfficerValuesV1880.jsx").read_text()
+    for item in ("gate1-decision-status-filters", "gate1-review-summary",
+                 "gate1-save-review-decision", "gate1-source-details-modal",
                  "expected_assessment_id:detail.assessment_id",
                  "expected_source_digest:detail.source_integrity_digest"):
         assert item in ui
+    for item in ("gate1-relevance-current-value", "gate1-relevance-effective-value",
+                 "gate1-information-type-current-value", "gate1-variable-audit-history",
+                 "expected_assessment_id:detail.assessment_id",
+                 "expected_source_digest:detail.source_integrity_digest"):
+        assert item in officer
     assert "review_status:reviewStatus" in client
     assert "ai_baseline" in gate_source
     assert "saved_relevance_basis" in gate_source

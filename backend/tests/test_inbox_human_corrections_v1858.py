@@ -165,10 +165,14 @@ def test_client_controls_and_runtime_gates_present():
     api=(root/"frontend/src/api/base44Client.js").read_text()
     ui=(root/"frontend/src/components/intel/InboxHumanReview.jsx").read_text()
     server=(root/"backend/app/inbox_human_corrections.py").read_text()
-    for item in ("gate1-save-field-correction", "gate1-save-review-decision",
-                 "gate1-audit-history", "information_review_status",
-                 "base44.inboxHumanReview.restore"):
+    officer=(root/"frontend/src/components/intel/Gate1OfficerValuesV1880.jsx").read_text()
+    for item in ("gate1-save-review-decision", "information_review_status",
+                 "base44.inboxHumanReview.restore", "gate1-source-details-modal"):
         assert item in ui
+    for item in ("gate1-relevance-effective-value", "gate1-variable-audit-history",
+                 "base44.inboxHumanReview.saveFullReview(",
+                 "expected_source_digest:detail.source_integrity_digest"):
+        assert item in officer
     for item in ("/corrections", "/restore", "/decision", "/history"):
         assert item in api
     for item in ("with_for_update()", "expected_revision", "_source(db, officer",

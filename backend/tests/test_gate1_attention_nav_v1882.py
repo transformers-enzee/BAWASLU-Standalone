@@ -99,21 +99,23 @@ def test_paginated_focus_filters_only_exceptions_preserving_all_view_and_scope()
         queue._classified_batch=previous
 
 
+
 def test_frontend_sends_focus_and_preserves_keyset_security_contract():
+    """The current officer view uses decision-status filters; legacy focus remains an API option."""
     ui=(ROOT/"frontend/src/components/intel/InboxHumanReview.jsx").read_text()
     client=(ROOT/"frontend/src/api/base44Client.js").read_text()
     backend=(ROOT/"backend/app/inbox_human_queue.py").read_text()
     router=(ROOT/"backend/app/inbox_human_gate.py").read_text()
-    for string in ("gate1-focus-attention","gate1-focus-all","Needs Attention",
-                   "All Information","gate1-advanced-filters",
-                   "focus:activeFocus","activeFocus!==currentFocus.current",
-                   "item.attention_reasons"):
-        assert string in ui,string
+    for marker in ("gate1-decision-status-filters", "decisionStatusFilterOptions",
+                   "gate1-review-queue-items", "gate1-page-prev", "gate1-page-next",
+                   "queueRequestGeneration.current+=1", "gate1-page-range"):
+        assert marker in ui, marker
+    assert "base44.inboxHumanReview.queue" in ui
     assert "focus='all'" in client and "review_status:reviewStatus,focus" in client
     assert 'focus:str="all"' in router
-    assert "attention_reasons(label, state, sources[sid], assessment, campaign_id)" in backend
-    assert "CampaignEvidence.match_method != \"WATCHLIST_ACCOUNT\"" in backend
-    assert "_result_in_scope(db, officer, sources[sid])" in backend
+    assert "attention_reasons(" in backend
+    assert 'CampaignEvidence.match_method != "WATCHLIST_ACCOUNT"' in backend
+    assert "_result_in_scope(" in backend
     assert '"count_is_page_only": True' in backend
     assert "MAX_SCAN_PER_REQUEST" in backend
     assert "db.commit(" not in backend

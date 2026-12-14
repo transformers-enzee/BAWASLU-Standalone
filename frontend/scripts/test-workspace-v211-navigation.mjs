@@ -13,3 +13,8 @@ assert.equal(workspaceBreadcrumb('/administration/acceptance-review','id').page,
 assert.equal(workspaceBreadcrumb('/add').page,'Add Intelligence');
 assert.equal(workspaceBreadcrumb('/inbox','id','?casework=1').page,'Manajemen Kasus');
 console.log('PASS V2.11 presentation breadcrumbs and route boundaries');
+
+assert.equal(workspaceBreadcrumb('/watchlist/123').page,'Candidate Listening');
+assert.equal(workspaceBreadcrumb('/dania-knowledge').page,'Knowledge Depository');
+assert.equal(workspaceBreadcrumb('/dania-ai','en','?panel=knowledge').page,'Knowledge Depository');
+assert.equal(workspaceBreadcrumb('/management/dania-ai','id').page,'DANIA AI');

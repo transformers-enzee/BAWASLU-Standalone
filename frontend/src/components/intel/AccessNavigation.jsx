@@ -1,5 +1,6 @@
-import {NavLink} from 'react-router-dom';
-import {Home as HomeIcon,LayoutDashboard,Inbox,Database,BadgeCheck,Settings,Sparkles,Radio,BookOpen} from 'lucide-react';
+import {NavLink,useLocation} from 'react-router-dom';
+import {useEffect,useState} from 'react';
+import {Home as HomeIcon,LayoutDashboard,Inbox,Database,BadgeCheck,Settings,Sparkles,Radio,BookOpen,ChevronDown,ChevronRight} from 'lucide-react';
 import {useLanguage} from '@/lib/LanguageContext';
 import {useAuth} from '@/lib/AuthContext';
 
@@ -10,13 +11,20 @@ export default function AccessNavigation({access,user,build}){
   const {t,language}=useLanguage();
   const {appPublicSettings}=useAuth();
   const daniaEnabled=appPublicSettings?.public_settings?.dania_enabled===true;
+  const knowledgeEnabled=daniaEnabled&&appPublicSettings?.public_settings?.dania_knowledge_enabled===true;
+  const location=useLocation();
+  const [monitoringOpen,setMonitoringOpen]=useState(true);
+  useEffect(()=>{if(location.pathname.startsWith('/social-listening')||location.pathname.startsWith('/watchlist'))setMonitoringOpen(true)},[location.pathname]);
   const leadership=['National Administrator','National Leadership','Provincial Administrator'].includes(access?.role);
   const can=(key)=>access?.permissions?.[key]===true;
   const common=[
     [leadership?'/management':'/',t('home'),HomeIcon,'view_intelligence'],
     ['/smart-radar',language==='id'?'Pusat Komando':'Command Centre',LayoutDashboard,'view_intelligence'],
     ['/command-center',language==='id'?'Pusat Komando (Lama)':'Command Centre (Old)',LayoutDashboard,'view_intelligence'],
+  ];
+  const monitoring=[
     ['/social-listening',t('social_listening'),Radio,'view_intelligence'],
+    ['/watchlist',language==='id'?'Pemantauan Kandidat':'Candidate Listening',Radio,'view_intelligence'],
   ];
   const operations=[
     ['/inbox',language==='id'?'Tinjauan Petugas':'Human Review',Inbox,'view_intelligence'],
@@ -24,6 +32,7 @@ export default function AccessNavigation({access,user,build}){
   const resources=[
     [leadership?'/management/ai-5':'/ai-5','AI-5 Assistant',Sparkles,'view_intelligence'],
     ...(daniaEnabled ? [[leadership?'/management/dania-ai':'/dania-ai','DANIA AI',Sparkles,'view_intelligence']] : []),
+    ...(knowledgeEnabled ? [['/dania-knowledge',language==='id'?'Repositori Pengetahuan':'Knowledge Depository',BookOpen,'view_intelligence']] : []),
   ];
   const admin=[
     ['/sources',t('data_sources'),Database,'administration'],
@@ -56,8 +65,18 @@ export default function AccessNavigation({access,user,build}){
       <div className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-[.11em] text-[#edbfc3]"
         data-testid="unified-workspace-navigation">{language==='id'?'Intelijen':'Intelligence'}</div>
       {links(common,'BAWASLU workspace')}
+      {can('view_intelligence')&&<div className="mt-1" data-testid="monitoring-navigation">
+        <button type="button" aria-expanded={monitoringOpen} onClick={()=>setMonitoringOpen(v=>!v)} className="flex w-full min-h-9 items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 text-left text-[13px] font-semibold text-[#f4e7e5] hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
+          <Radio size={17} aria-hidden="true"/><span className="flex-1">{language==='id'?'Pemantauan':'Monitoring'}</span>{monitoringOpen?<ChevronDown size={15} aria-hidden="true"/>:<ChevronRight size={15} aria-hidden="true"/>}
+        </button>
+        <div hidden={!monitoringOpen} className="ml-5 border-l border-white/20 pl-2">{links(monitoring,language==='id'?'Pemantauan':'Monitoring')}</div>
+      </div>
       {section(operations,language==='id'?'Operasi':'Operations','operations-navigation')}
       {section(resources,language==='id'?'Sumber Daya':'Resources','resources-navigation')}
+      {can('view_intelligence')&&(!daniaEnabled||!knowledgeEnabled)&&<div className="space-y-0.5" data-testid="unavailable-resources">
+        {!daniaEnabled&&<div aria-disabled="true" className="flex items-center gap-2.5 px-2.5 py-1.5 min-h-9 text-[13px] text-[#edbfc3]"><Sparkles size={17} aria-hidden="true"/><span className="flex-1">DANIA AI</span><span className="text-[10px]">{language==='id'?'Nonaktif':'Disabled'}</span></div>}
+        {!knowledgeEnabled&&<div aria-disabled="true" className="flex items-center gap-2.5 px-2.5 py-1.5 min-h-9 text-[13px] text-[#edbfc3]"><BookOpen size={17} aria-hidden="true"/><span className="flex-1">{language==='id'?'Repositori Pengetahuan':'Knowledge Depository'}</span><span className="text-[10px]">{language==='id'?'Nonaktif':'Disabled'}</span></div>}
+      </div>
       {section(allowedAdmin,language==='id'?'Administrasi & Validasi':'Administration & Validation','administration-navigation')}
     </div>
     <div className="shrink-0 border-t border-white/15 px-4 py-3 text-xs text-[#f4e7e5] flex items-center gap-2.5">

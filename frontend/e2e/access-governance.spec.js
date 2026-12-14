@@ -146,3 +146,22 @@ test('V2.11 account page uses reference banner and responsive account summary', 
   await expect(page.locator('.v211-statstrip')).toBeVisible();
   await expect(page.locator('.v211-statstrip')).toHaveCSS('grid-template-columns', /px .*px/);
 });
+
+// Navigation-only verification on the isolated browser QA environment.
+test('V2.11 monitoring group reuses routes and disabled resources cannot navigate', async ({ page }) => {
+  await uiLogin(page, ANALYST_EMAIL, ANALYST_PASSWORD);
+  const group=page.getByTestId('monitoring-navigation');
+  const toggle=group.getByRole('button');
+  await expect(toggle).toHaveAttribute('aria-expanded','true');
+  await expect(group.locator('a[href="/social-listening"]')).toBeVisible();
+  await expect(group.locator('a[href="/watchlist"]')).toBeVisible();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded','false');
+  await expect(group.locator('a[href="/watchlist"]')).toBeHidden();
+  await toggle.click();
+  await expect(group.locator('a[href="/watchlist"]')).toBeVisible();
+  await expect(page.locator('aside a[href="/inbox"]')).toBeVisible();
+  const unavailable=page.getByTestId('unavailable-resources');
+  await expect(unavailable.locator('[aria-disabled="true"]')).toHaveCount(2);
+  await expect(unavailable.locator('a')).toHaveCount(0);
+});

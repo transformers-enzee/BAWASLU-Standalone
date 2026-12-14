@@ -120,7 +120,7 @@ export function compileBooleanProjectSearch(raw) {
  const anchors=predicate.retrievalTerms;
  if(!anchors?.length)throw new BooleanSearchSyntaxError(
   'A monitoring project needs a positive search term in every OR branch.');
- if(anchors.length>5)throw new BooleanSearchSyntaxError(
-  'Use at most five independent positive search alternatives for collection.');
+ if(anchors.length>30)throw new BooleanSearchSyntaxError(
+  'Use at most 30 independent positive search alternatives for collection.');
  return predicate;
 }

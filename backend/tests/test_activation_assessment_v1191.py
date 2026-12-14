@@ -121,3 +121,33 @@ def test_scoped_queue_never_reopens_paid_or_unrelated_work():
         assert enqueue_scoped_jobs(db,7,[1,2,3,4,6])==1
         assert [(x.result_id,x.state) for x in db.query(AIAssessmentJob).order_by(AIAssessmentJob.result_id)]==[(1,'PENDING'),(2,'FAILED')]
     finally:db.close();engine.dispose()
+
+
+def test_continuous_production_drains_same_chunk_and_preserves_qa_cap(monkeypatch):
+    from app.activation_assessment import continuous_assessment,dispatch_scoped_batches
+    monkeypatch.delenv('BAWASLU_DEV1_QA_CREDIT_OPTIONS',raising=False)
+    assert continuous_assessment({'full_collection':True})
+    assert not continuous_assessment({'full_collection':True,'development_credit_cap':100})
+    monkeypatch.setenv('BAWASLU_DEV1_QA_CREDIT_OPTIONS','1')
+    assert not continuous_assessment({'full_collection':True})
+    def scenario(continuous):
+        pending=set(range(1,221));calls=[]
+        def load(chunk):
+            return dict(available=1000-sum(map(len,calls)),provider_ready=True,database_ready=True,per_run=50),[i for i in chunk if i in pending]
+        def send(batch):
+            calls.append(batch);pending.difference_update(batch)
+            return {'attempted':len(batch),'provider_blocked':False}
+        outcome=dispatch_scoped_batches(list(range(1,221)),load,send,continuous)
+        return outcome,[len(b) for b in calls],len(pending)
+    assert scenario(True)==((220,'QUEUE_SCANNED'),[50,50,50,50,20],0)
+    assert scenario(False)==((50,'PER_RUN_LIMIT_REACHED'),[50],170)
+
+
+def test_continuous_assessment_stops_on_no_progress_or_provider_block():
+    from app.activation_assessment import dispatch_scoped_batches
+    calls=[]
+    def load(chunk):return dict(available=100,provider_ready=True,database_ready=True,per_run=50),chunk
+    def no_progress(batch):calls.append(batch);return {'attempted':0}
+    assert dispatch_scoped_batches([1,2],load,no_progress,True)==(0,'WORKER_NO_PROGRESS')
+    assert calls==[[1,2]]
+    assert dispatch_scoped_batches([1,2],load,lambda batch:{'attempted':1,'provider_blocked':True},True)==(1,'PROVIDER_OR_BUDGET_BLOCKED')

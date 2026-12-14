@@ -1192,6 +1192,8 @@ def test_watchlist_management_bundle():
     r=client.post('/api/functions/registry',json={'action':'addAccount','id':wid,'data':{'platform':'TikTok','url':'https://www.tiktok.com/@candidatea','handle':'@candidatea'}},headers=h)
     assert r.status_code==400
     r=client.post('/api/functions/registry',json={'action':'updateAccount','id':account['id'],'data':{'platform':'TikTok','url':'https://www.tiktok.com/@candidatea-new','handle':'candidatea_new'}},headers=h)
+    assert r.status_code==400, r.text  # Mismatched profile and handle must be rejected.
+    r=client.post('/api/functions/registry',json={'action':'updateAccount','id':account['id'],'data':{'platform':'TikTok','url':'https://www.tiktok.com/@candidatea_new','handle':'candidatea_new'}},headers=h)
     assert r.status_code==200, r.text
     assert r.json()['account']['handle']=='@candidatea_new'
     r=client.post('/api/functions/registry',json={'action':'removeAccount','id':account['id'],'data':{}},headers=h)

@@ -1,0 +1,39 @@
+{
+  "version": "20261207-legal-leads.1",
+  "active": false,
+  "status": "METADATA_REVIEW_ONLY",
+  "records": [
+    {
+      "id": "UU-10-2016",
+      "name_id": "Undang-Undang Nomor 10 Tahun 2016",
+      "name_en": "Law No. 10 of 2016 — Second Amendment to Regional Election Law",
+      "regime": "PILKADA",
+      "url": "https://peraturan.bpk.go.id/Details/37311/uu-no-10-tahun-2016",
+      "reviewed_on": "2026-12-07",
+      "status": "APPLICABILITY_PENDING",
+      "note": "Official metadata includes Constitutional Court decisions. Review the applicable consolidated text and decision history."
+    },
+    {
+      "id": "UU-7-2023",
+      "name_id": "Undang-Undang Nomor 7 Tahun 2023",
+      "name_en": "Law No. 7 of 2023 — Enactment of the 2022 General Election Law Amendment",
+      "regime": "PEMILU",
+      "url": "https://peraturan.bpk.go.id/Details/249312/uu-no-7-tahun-2023-penetapan-peraturan-pemerintah-pengganti-undang-undang-nomor",
+      "reviewed_on": "2026-12-07",
+      "document_effective_date": "2023-05-04",
+      "status": "APPLICABILITY_PENDING",
+      "note": "Official metadata identifies the amendment to Law No. 7 of 2017. Provision-specific effective text still requires review."
+    },
+    {
+      "id": "PKPU-13-2024",
+      "name_id": "Peraturan Komisi Pemilihan Umum Nomor 13 Tahun 2024",
+      "name_en": "KPU Regulation No. 13 of 2024 — Regional Election Campaigns",
+      "regime": "PILKADA",
+      "url": "https://jdih.kpu.go.id/peraturan-kpu/detail/0LiWeZ9-aSLckTaThSA24UliTmhYcmdpN2JVNW5WbkZoTmZnc3c9PQ",
+      "reviewed_on": "2026-12-07",
+      "promulgated_on": "2024-09-20",
+      "status": "APPLICABILITY_PENDING",
+      "note": "Official metadata records revocation of PKPU 4/2017 and 11/2020. Check case-specific applicability and later changes."
+    }
+  ]
+}

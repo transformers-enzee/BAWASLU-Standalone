@@ -6,6 +6,7 @@ import threading
 from sqlalchemy import update
 from datetime import datetime, timedelta
 import httpx
+from . import ai_provider_config
 from .geography import province_code_for, regency_code_for, REGENCY_BY_CODE
 from .db import SessionLocal
 from .issue_signals import active_issue_taxonomy, validated_issue_signals, validated_actor_issue_signals, validated_reported_incident_signals
@@ -179,6 +180,8 @@ def release_unbilled_claim(db,job,reanalysis=False):
 
 def _assess_pending_campaign_locked(campaign_id, requested_limit=None, target_result_id=None, reanalysis=False, target_result_ids=None):
     """Background task; each newly collected run processes at most configured AI requests."""
+    from .project_assessment_routing_v13 import legacy_relevance_held,legacy_dispatch_blocked
+    if legacy_relevance_held(campaign_id):return legacy_dispatch_blocked()
     if not os.getenv('OPENAI_API_KEY','').strip():
         log.info('AI screening skipped: OPENAI_API_KEY missing')
         return
@@ -228,6 +231,7 @@ def _assess_pending_campaign_locked(campaign_id, requested_limit=None, target_re
         used=0
         provider_blocked=False
         for link in links:
+            if legacy_relevance_held(campaign.id):provider_blocked=True;break
             if target_result_id is not None and link.result_id!=int(target_result_id):continue
             if used>=limit: break
             from .sentiment_processing import relevance_is_assessed, sentiment_is_assessed
@@ -263,15 +267,15 @@ def _assess_pending_campaign_locked(campaign_id, requested_limit=None, target_re
             # Every path (scheduled, explicitly requested batch, and targeted
             # pilot) must reserve quotas before the first provider request.
             # A requested_limit is NOT permission to bypass daily/lifetime caps.
-            if not reserve_automatic_ai_request(db,campaign.id):
+            if legacy_relevance_held(campaign.id) or not reserve_automatic_ai_request(db,campaign.id):
                 release_unbilled_claim(db,job,reanalysis=reanalysis)
                 provider_blocked=True
                 break
             used+=1
             payload={'campaign':{'name':campaign.name,'objective':campaign.description,'main_keywords':_arr(campaign.primary_keywords_json),'secondary_keywords':_arr(campaign.secondary_keywords_json),'excluded_keywords':_arr(campaign.excluded_keywords_json)},'source':{'text':(item.text_content or '')[:5000],'platform':item.platform,'author':item.author_name},'active_issue_categories':taxonomy,'relevance_gates':[{'id':q.id,'question':q.question,'required_answer':q.required_answer} for q in active_gates]}
             try:
-                model=os.getenv('BAWASLU_RELEVANCE_MODEL','gpt-4o-mini')
-                url=os.getenv('OPENAI_BASE_URL','https://api.openai.com/v1').rstrip('/')+'/chat/completions'
+                model=ai_provider_config.model('BAWASLU_RELEVANCE_MODEL')
+                url=ai_provider_config.base_url()+'/chat/completions'
                 response=httpx.post(url,headers={'Authorization':'Bearer '+os.environ['OPENAI_API_KEY']},
                     json={'model':model,'temperature':0,'max_tokens':1500,'response_format':{'type':'json_object'},
                     'messages':[{'role':'system','content':RELEVANCE_SCREENING_INSTRUCTIONS},
@@ -328,9 +332,44 @@ def _assess_pending_campaign_locked(campaign_id, requested_limit=None, target_re
                     out.get('public_concern_signals'),item.text_content,label)
                 attention=normalize_attention(
                     out.get('attention'),item.text_content,signals,concerns)
+                # Dual-layer experiments remain isolated from the runtime worker.
+                # Do not dispatch extra provider calls pending authorization.
                 summaries=normalize_summaries(
                     out.get('player_summaries'),item.text_content,label)
                 usage=token_usage(raw_provider_response.get('usage'))
+                # Optional Developer 1 shadow pilot: only an explicitly targeted,
+                # newly assessed evidence item in the configured test campaign.
+                # Keep legacy classification and publication logic unchanged.
+                from .assessment_v13_pilot import pilot_selected, run_shadow, combined_usage
+                if pilot_selected(os.environ,campaign.id,item.id,target_result_id,
+                                  reanalysis,target_result_ids):
+                    from .intelligence_assessment_v13 import Evidence
+                    from .project_boolean import decode_project_query
+                    decoded=decode_project_query(campaign.primary_keywords_json)
+                    mode=decoded['search_mode']
+                    monitoring_context={'kind':'PROJECT','name':campaign.name,'objective':campaign.description or '',
+                        'main_keywords':decoded['retrieval_terms'],'boolean_query':decoded['boolean_query'],
+                        'secondary_keywords':_arr(campaign.secondary_keywords_json),'excluded_keywords':_arr(campaign.excluded_keywords_json)}
+                    provenance='BOOLEAN_SEARCH' if mode=='BOOLEAN' else 'KEYWORD_SEARCH'
+                    def send_v13(model_name,messages):
+                        reply=httpx.post(url,headers={'Authorization':'Bearer '+os.environ['OPENAI_API_KEY']},
+                            json={'model':model_name,'temperature':0,'max_tokens':1500,
+                                  'response_format':{'type':'json_object'},'messages':messages},
+                            timeout=httpx.Timeout(65.0,connect=8.0))
+                        reply.raise_for_status()
+                        return reply.json()
+                    from .candidate_registry import resolver_for_pilot
+                    candidate_resolver, channel=resolver_for_pilot(db,campaign,item)
+                    if channel:provenance='BOTH'
+                    shadow=run_shadow(Evidence(str(item.id),payload['source']['text'],provenance,monitoring_context=monitoring_context),
+                        model=model,reserve=lambda:reserve_automatic_ai_request(db,campaign.id),
+                        send=send_v13,request_capacity=max(0,limit-used),
+                        candidate_resolver=candidate_resolver,channel=channel)
+                    used+=shadow['attempted_requests']
+                    attention={**attention,'v13_shadow':shadow}
+                    usage=combined_usage(usage,shadow['requests'])
+                    if shadow['assessment']['verification_status']=='ERROR':
+                        provider_blocked=True
                 # A standalone sentiment analysis can precede relevance assessment.
                 # Preserve that confirmed, paid annotation and append a new version
                 # without re-billing or erasing the independent classification.
@@ -377,6 +416,7 @@ def _assess_pending_campaign_locked(campaign_id, requested_limit=None, target_re
                     rejected_reasons_json=json.dumps(diag['rejected_reasons'])))
                 if job:job.state='COMPLETED';job.last_error='';job.updated_at=datetime.utcnow()
                 db.commit()
+                if provider_blocked:break
             except Exception as exc:
                 db.rollback()
                 if job:

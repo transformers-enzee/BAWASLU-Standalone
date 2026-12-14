@@ -64,7 +64,7 @@ def enqueue_unassessed_campaign_jobs(db,campaign_id,limit=BATCH_LIMIT):
     db.commit()
     return max(0,int(result.rowcount or 0))
 
-def pending_campaign_job_links(db,campaign_id,limit=BATCH_LIMIT,result_ids=None):
+def pending_campaign_job_links(db,campaign_id,limit=BATCH_LIMIT,result_ids=None,*,after_link_id=0):
     """Return only queued, claimable ordinary evidence, oldest first.
 
     Read-only. Unlike the former latest-300-link scan, this selects directly
@@ -88,7 +88,9 @@ def pending_campaign_job_links(db,campaign_id,limit=BATCH_LIMIT,result_ids=None)
         func.upper(func.coalesce(EvidenceAssessment.relevance_label,""))
             .notin_(["RELEVANT","HIGHLY_RELEVANT","IRRELEVANT","UNCERTAIN"]),
         func.upper(func.coalesce(EvidenceAssessment.model_version,"")).in_(_PRELIMINARY))
+    if type(after_link_id) is not int or after_link_id<0:raise ValueError('Invalid queue cursor')
     scoped=([CampaignEvidence.result_id.in_(result_ids)] if result_ids is not None else [])
+    if after_link_id:scoped.append(CampaignEvidence.id>after_link_id)
     return (db.query(CampaignEvidence)
         .join(AIAssessmentJob,and_(
             AIAssessmentJob.campaign_id==CampaignEvidence.campaign_id,

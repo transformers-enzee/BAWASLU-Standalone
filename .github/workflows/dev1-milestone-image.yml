@@ -4,7 +4,9 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: bawaslu-dev1-image
+  # Distinct commits build and smoke-test on independent runners. Only repeated
+  # executions for the exact same commit share a lock.
+  group: bawaslu-dev1-image-${{ github.sha }}
   cancel-in-progress: false
 jobs:
   publish:

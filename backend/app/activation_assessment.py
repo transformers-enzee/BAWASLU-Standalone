@@ -176,12 +176,16 @@ def status(db, principal, campaign_id, run_id):
                 totals["failed"] += 1
             else:
                 totals["blocked"] += 1
+    from .project_assessment_routing_v13 import manual_assessment_mode
+    manual_wait=manual_assessment_mode() and run.provider=='SOCIALCRAWL_PRISM' and run.status in ('COMPLETED','PARTIAL') and totals['completed']<len(ids) and not totals['processing'] and not totals['stalled']
     if run.status == "FAILED":
         stage = "FAILED"
     elif run.status in ("QUEUED", "RUNNING") and not meta.get("assessment_result_ids"):
         stage = "COLLECTING"
     elif totals["completed"] == len(ids):
         stage = "COMPLETED"
+    elif manual_wait:
+        stage = 'AWAITING_MANUAL_ASSESSMENT'
     elif totals["stalled"]:
         stage = "NEEDS_ATTENTION"
     elif totals["queued"] or totals["processing"]:
@@ -202,6 +206,8 @@ def status(db, principal, campaign_id, run_id):
               else "The current AI request allowance is exhausted."
                    if stage == "NEEDS_ATTENTION" and not budget["available"]
               else "")
+    if manual_wait:
+        reason='Collection saved. AI assessment is intentionally manual during development.'
     if stage=="NEEDS_ATTENTION" and totals["queued"] and not totals["stalled"]:
         reason=budget_blocker_message(budget) or ("Development request limit reached. Resume the saved queue without another crawl." if meta.get("assessment_worker_exit_reason")=="PER_RUN_LIMIT_REACHED" else "Worker made no queue progress; review before resuming." if meta.get("assessment_worker_exit_reason")=="WORKER_NO_PROGRESS" else reason)
     finished_at = [j.updated_at for j in jobs.values()
@@ -218,7 +224,7 @@ def status(db, principal, campaign_id, run_id):
             "status_reason":reason,
             "assessment_worker_exit_reason":meta.get("assessment_worker_exit_reason"),
             "assessment_continuous_mode":meta.get("assessment_continuous_mode",continuous_assessment(meta)),
-            "resume_available":bool(totals["queued"] and not totals["processing"] and not totals["stalled"] and not budget.get("blockers")),
+            "resume_available":bool(not manual_assessment_mode() and totals["queued"] and not totals["processing"] and not totals["stalled"] and not budget.get("blockers")),
             "posts_saved":int(run.result_count or 0), "total":len(ids),
             **totals,"progress_percent":round(100*totals["completed"]/len(ids)),
             "credits_used":int(run.credits_used or 0),
@@ -278,6 +284,8 @@ def start_all(db, principal, campaign_id, payload):
     if not (principal.get("role") == "National Administrator" and has(principal, "administration")
             or str(c.created_by) == str(principal.get("id")) and has(principal, "add_intelligence")):
         raise PermissionError("Campaign editor permission required")
+    from .project_assessment_routing_v13 import legacy_relevance_held
+    if legacy_relevance_held(c.id):raise ValueError('Legacy assessment is held for the coordinated V1.3 project transition')
     active = (db.query(SocialListeningRun).join(
         CampaignRun, CampaignRun.social_listening_run_id == SocialListeningRun.id)
         .filter(CampaignRun.campaign_id == c.id,
@@ -394,6 +402,13 @@ def execute_run(run_id):
         if not meta.get("cost_confirmed") and run.provider == "AI_ASSESS_ALL":
             return
         campaign_id = int(meta["campaign_id"])
+        from .project_assessment_routing_v13 import legacy_relevance_held
+        if legacy_relevance_held(campaign_id):
+            meta['assessment_worker_complete']=False
+            meta['assessment_worker_exit_reason']='PROJECT_ASSESSMENT_TRANSITION_HOLD'
+            run.query_json=json.dumps(meta,ensure_ascii=False)
+            db.commit()
+            return
         continuous=continuous_assessment(meta)
         ids = [int(x) for x in (meta.get("assessment_result_ids",[]) if meta.get("full_collection") else meta.get("assessment_result_ids",[])[:500])
                if str(x).isdigit()]

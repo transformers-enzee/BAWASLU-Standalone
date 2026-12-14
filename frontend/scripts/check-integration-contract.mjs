@@ -11,7 +11,6 @@ const watchRoute=read('src/pages/Watchlist.jsx');
 const monitoringTabs=read('src/components/intel/MonitoringTabs.jsx');
 const social=read('src/pages/SocialListening.jsx');
 const campaign=read('src/components/intel/CampaignPanel.jsx');
-const topicView=read('src/components/intel/TopicThemes.jsx');
 const themeEngine=read('../backend/app/topic_themes.py');
 const captured=read('src/components/intel/CapturedPostList.jsx');
 const campaignsApi=read('../backend/app/campaigns.py');
@@ -36,8 +35,13 @@ assert.match(watchRoute,/<MonitoringTabs active="watchlist"\/>/);
 assert.match(monitoringTabs,/'Projects','\/social-listening'/);
 assert.match(monitoringTabs,/'Watchlist','\/watchlist'/);
 assert.match(watchRoute,/independentWatchlistFeed/);
-assert.match(watchRoute,/previewWatchlistRelatedSearch/);
-assert.match(watchRoute,/runWatchlistRelatedSearch.*preview_key:preview.preview_key,confirmed:true/);
+assert.doesNotMatch(watchRoute,/previewWatchlistRelatedSearch|runWatchlistRelatedSearch|watchlistRelatedSchedule/,'Watchlist must never initiate independent related-post collection');
+assert.match(watchRoute,/related_lookback_days:relatedDays/);
+assert.match(watchRoute,/No additional Social Listening API credits/);
+assert.match(watchRoute,/requestAccountFetch/);
+assert.match(watchRoute,/feed\?\.key===feedKey\?feed\.data:null/);
+assert.match(watchRoute,/p\.relation!==requestedRelation/,
+  'Reject mixed own-account and third-party feed responses');
 assert.doesNotMatch(watchRoute,/campaign_id:String/);
 assert.match(social,/CampaignPanel/);
 assert.doesNotMatch(social,/Discover sources|Review queue|Saved searches/);
@@ -53,7 +57,9 @@ assert.match(campaign,/window\.__BAWASLU_DEMO_REPLICA__\?\[\['watchlist','Candid
 assert.match(campaign,/window\.__BAWASLU_DEMO_REPLICA__&&campaignSection==='watchlist'&&<iframe/);
 assert.match(campaign,/Candidate tracking has moved to the independent/);
 assert.match(campaign,/<Link to="\/watchlist"/);
-assert.match(campaign,/<MonitoringTabs active="projects"\/>/);
+assert.ok(campaign.includes("<MonitoringTabs active={selected?.candidate_project?'watchlist':'projects'}/>"),'Linked collection details remain in Watchlist; ordinary details remain in Projects');
+assert.match(campaign,/generalCampaigns=campaigns\.filter\(c=>!c\.candidate_project\)/);
+assert.match(watchRoute,/tab==='Related Posts'&&<div className="v18-watchlist-lower-section"><CandidateProjectPanel/,'Candidate Listening remains accessible below saved posts');
 assert.match(campaign,/campaignSection==='posts'&&<CapturedPostList/);
 assert.match(campaign,/campaignSection==='overview'&&dashboard&&<section aria-label="Project monitoring dashboard"/);
 assert.match(captured,/action:'campaignCapturedPosts'/);
@@ -65,14 +71,26 @@ assert.doesNotMatch(captured,/Demo citizen|Demo institutional|Export|Find post b
 assert.match(campaignsApi,/if action=='campaignCapturedPosts':/);
 assert.match(socialcrawl,/campaignCapturedPosts/,'The authenticated dispatcher must allow captured feed reads');
 const trendPosition=campaign.indexOf('aria-label="Project trend by platform"');
-const topicsPosition=campaign.indexOf('<TopicThemes data={dashboard.topics_and_themes} campaignId={selected.id}');
+const classificationPosition=campaign.indexOf('<ProjectClassificationSummary');
 const capturedPosition=campaign.indexOf('aria-label="Captured posts"',trendPosition);
-assert.ok(trendPosition>=0 && trendPosition<topicsPosition && topicsPosition<capturedPosition,
-  'Topics & Themes must appear immediately below the platform chart, before captured evidence');
-assert.ok(topicView.includes('lg:col-span-2'),'Topics & Themes must span the dashboard grid');
-assert.ok(topicView.includes('data?.categories'),'Topic categories must come from saved AI annotations');
-assert.ok(!topicView.includes('dashboard.main_keywords'),'Topic view must not use campaign keywords');
-assert.match(themeEngine,/latest_saved_categories/);
+const recentPosition=campaign.indexOf('aria-label="Recent collected posts"');
+assert.ok(trendPosition>=0 && trendPosition<classificationPosition &&
+  classificationPosition<capturedPosition && capturedPosition<recentPosition,
+  'Officer V18: trend, classification, retained captured-post tools, then real recent evidence');
+assert.doesNotMatch(campaign,/<TopicThemes data=\{dashboard\.topics_and_themes\}/,
+  'Officer V18 removes Topics & Themes from the active project dashboard');
+assert.match(campaign,/SourceThumbnail url=\{item\.thumbnail_url\}/,
+  'Recent sources must render stored thumbnails, not sample artwork');
+const classificationComponent=read('src/components/intel/ProjectClassificationSummary.jsx');
+const classificationService=read('../backend/app/project_classification_v18.py');
+assert.match(campaign,/<ProjectClassificationSummary/,'Officer V18 must mount the current dual relevance classification');
+assert.match(classificationComponent,/campaignClassificationSummary/,'Classification loads current saved dimension counts');
+assert.match(socialcrawl,/campaignClassificationSummary/,'Authenticated dispatcher must route read-only classification');
+assert.match(classificationService,/ProjectRelevanceInspection/,'Current project assessment receipts must be validated');
+assert.match(classificationService,/classification_bucket/,'Both and exclusive categories require two definitive dimensions');
+assert.doesNotMatch(campaign,/dashboard\.topics_and_themes/,'Old topics must not be passed off as dual relevance categories');
+assert.match(themeEngine,/latest_saved_categories/,
+  'Existing topic annotation history remains available without visible Topics & Themes');
 assert.match(registry,/CampaignEvidence\.campaign_id==scoped_campaign\.id/);
 assert.match(watchBridge,/campaign_id/);
 assert.match(watchBridge,/watchlistCapturedFeed/,'Candidate Watchlist must use its saved campaign captured-post feed');
@@ -84,7 +102,7 @@ assert.match(watchBridge,/candidate\.findings=candidate\.posts\.filter/,'Only sa
 assert.match(campaign,/capturedSourceFilter/,'Captured evidence needs real source-type filtering');
 assert.match(captured,/campaignCapturedPosts/,'Captured evidence search uses the scoped server feed');
 assert.match(captured,/Search captured posts/);
-assert.match(captured,/Advanced filters/);
+assert.match(captured,/v18-filter-popup/,'Advanced filters remain accessible through the V18 popover');
 assert.match(campaign,/window\.__BAWASLU_DEMO_REPLICA__\?\['watchlist','posts'\]:\['posts'\]/,'Live project deep links preserve selected project posts; legacy watchlist remains demo-only');
 assert.match(smartBridge,/\/api\/smart-radar\/dashboard/);
 assert.match(smartBridge,/\/api\/smart-radar\/finding/);

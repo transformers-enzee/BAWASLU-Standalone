@@ -14,9 +14,13 @@ ROLES={'MENTIONED','ACTIVITY_PARTICIPANT','ALLEGED_ACTOR','ASSOCIATED_CANDIDATE'
 INDIRECT=re.compile(r'\b(?:paslon|calon|kandidat|capres|cawapres|caleg|candidate)\b',re.I)
 BALLOT=re.compile(r'\b(?:paslon|calon(?:\s+pasangan)?|candidate)\s+(?:nomor(?:\s+urut)?|number|no\.?)\s*0*(\d+)\b',re.I)
 
-def normalize_name(value):
+def literal_name(value):
+    """Normalize spelling/punctuation without removing honorifics."""
     if not isinstance(value,str):return ''
-    words=re.findall(r'[^\W_]+',unicodedata.normalize('NFKC',value).casefold())
+    return ' '.join(re.findall(r'[^\W_]+',unicodedata.normalize('NFKC',value).casefold()))
+
+def normalize_name(value):
+    words=literal_name(value).split()
     while words and words[0] in HONORIFICS:words.pop(0)
     return ' '.join(words)
 
@@ -51,15 +55,18 @@ class CandidateResolver:
     Structured participations require verified source records; account matches
     require actual stored evidence linkage. Never create or merge an identity.
     """
-    def __init__(self,rows=()):
-        self.rows={};self.aliases=defaultdict(set)
+    def __init__(self,rows=(),*,require_literal_alias=False):
+        self.rows={};self.aliases=defaultdict(set);self.literal_aliases=defaultdict(set)
+        self.require_literal_alias=require_literal_alias
         for row in rows:
             cid=row.get('id');name=row.get('name')
             if not isinstance(cid,str) or not cid or not valid_alias(name):continue
             if cid in self.rows and self.rows[cid]!=row:raise ValueError('Conflicting canonical ID')
             self.rows[cid]=row
             for alias in [name,*row.get('aliases',[])]:
-                if valid_alias(alias):self.aliases[normalize_name(alias)].add(cid)
+                if valid_alias(alias):
+                    self.aliases[normalize_name(alias)].add(cid)
+                    self.literal_aliases[literal_name(alias)].add(cid)
 
     def duplicate_proposals(self):
         groups=defaultdict(set)
@@ -97,7 +104,11 @@ class CandidateResolver:
     def _match(self,mention,context):
         key=normalize_name(mention);ballot=BALLOT.search(mention)
         ids=self._ballot(mention,context) if ballot else self.aliases.get(key,set())
-        if len(ids)==1:return 'MATCHED',next(iter(ids)),[],('VERIFIED_CONTEST_BALLOT' if ballot else 'REGISTRY_ALIAS')
+        if len(ids)==1:
+            cid=next(iter(ids))
+            if self.require_literal_alias and not ballot and cid not in self.literal_aliases.get(literal_name(mention),set()):
+                return 'INFERRED',None,[cid],'NORMALIZED_ALIAS_CONTEXT_REQUIRED'
+            return 'MATCHED',cid,[],('VERIFIED_CONTEST_BALLOT' if ballot else 'REGISTRY_ALIAS')
         if len(ids)>1:return 'AMBIGUOUS',None,sorted(ids),'MULTIPLE_REGISTRY_MATCHES'
         if ballot or key in GENERIC or INDIRECT.search(mention):
             return 'UNIDENTIFIED',None,[],'INSUFFICIENT_CONTEXT'
@@ -112,7 +123,9 @@ class CandidateResolver:
             for token in re.findall(r'[^\W_]+',unicodedata.normalize('NFKC',m.group()).casefold()):
                 tokens.append((token,m.start(),m.end()))
         spans=[]
-        for alias in self.aliases:
+        search_aliases=set(self.aliases)
+        if self.require_literal_alias:search_aliases.update(self.literal_aliases)
+        for alias in search_aliases:
             words=alias.split()
             for i in range(len(tokens)-len(words)+1):
                 if [x[0] for x in tokens[i:i+len(words)]]==words:

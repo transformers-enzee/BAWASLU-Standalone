@@ -171,8 +171,10 @@ def _normalize(db,p,data,existing=None):
     platforms=data.get('platforms',list(DEFAULT_CAMPAIGN_PLATFORMS))
     if not isinstance(platforms,list) or not platforms: raise ValueError('Select at least one platform')
     if len(platforms)>len(AVAILABLE_PLATFORMS): raise ValueError('Too many platforms')
+    if any(not isinstance(x,str) or x not in AVAILABLE_PLATFORMS+['search_everywhere'] for x in platforms):
+        raise ValueError('Invalid Social Listening platform')
     platforms=list(dict.fromkeys(platforms))
-    if any(not isinstance(x,str) or x not in AVAILABLE_PLATFORMS+['search_everywhere'] for x in platforms) or ('search_everywhere' in platforms and len(platforms)!=1):
+    if 'search_everywhere' in platforms and len(platforms)!=1:
         raise ValueError('Invalid Social Listening platform')
     language=data.get('language','') or ''
     if language not in ('','id','en','ms'): raise ValueError('Unsupported language')
@@ -196,6 +198,17 @@ def _normalize(db,p,data,existing=None):
 
 def _view(db,c,principal=None):
     search=decode_project_query(c.primary_keywords_json)
+    # Never substitute default collection platforms for malformed saved data.
+    # An empty visible selection permits an explicit repair via _normalize,
+    # which still rejects an empty or unsupported collection configuration.
+    try:
+        stored_platforms=json.loads(c.platforms_json or '[]')
+        if not isinstance(stored_platforms,list) or any(not isinstance(x,str) for x in stored_platforms):
+            raise ValueError('Invalid saved platform selection')
+        platform_review_required=not stored_platforms or any(x not in AVAILABLE_PLATFORMS+['search_everywhere'] for x in stored_platforms) or ('search_everywhere' in stored_platforms and len(set(stored_platforms))!=1)
+        if platform_review_required:stored_platforms=[]
+    except (ValueError,TypeError):
+        stored_platforms=[];platform_review_required=True
     prism_plan=None
     prism_plan_error=''
     if search['search_mode']=='BOOLEAN':
@@ -216,7 +229,9 @@ def _view(db,c,principal=None):
             .group_by(SocialListeningResult.run_id).all())
         evidence=sum(n for rid,n in grouped if _result_in_scope(db,principal,SimpleNamespace(run_id=rid)))
     else:evidence=evidence_query.count()
+    from .candidate_projects_v13 import campaign_projection
     return {'id':str(c.id),'name':c.name,'description':c.description,
+       'candidate_project':campaign_projection(db,c,principal),
        'search_mode':search['search_mode'],'boolean_query':search['boolean_query'],
        'retrieval_terms':search['retrieval_terms'],
        'prism_provider_keywords':prism_plan['keywords'] if prism_plan else [],
@@ -226,7 +241,7 @@ def _view(db,c,principal=None):
        'primary_keywords':search['retrieval_terms'] if search['search_mode']=='KEYWORDS' else [],
        'secondary_keywords':json.loads(c.secondary_keywords_json or '[]') if search['search_mode']=='KEYWORDS' else [],
        'excluded_keywords':json.loads(c.excluded_keywords_json or '[]') if search['search_mode']=='KEYWORDS' else [],
-       'platforms':json.loads(c.platforms_json or '[]'),'language':c.language,
+       'platforms':stored_platforms,'platform_review_required':platform_review_required,'language':c.language,
        'date_from':c.date_from,'date_to':c.date_to,
        'province':c.province,'regency_city':c.regency_city,
        'interval_minutes':c.interval_minutes,'status':c.status,
@@ -537,6 +552,18 @@ def campaign_action(db:Session,p,action,data,id=None):
     if action=='campaignUsageDiagnostics':
         from .assessment_usage import campaign_usage_diagnostics
         return campaign_usage_diagnostics(db,p,id or (data or {}).get('campaign_id'))
+    if action=='campaignCentralAssessmentStart':
+        from .project_assessment_dispatch_v13 import start_action
+        return start_action(db,p,id or (data or {}).get('campaign_id'),data or {})
+    if action=='campaignPublicNoticeEvaluation':
+        from .assessment_public_notice_eval_20261207 import action as notice_action
+        return notice_action(db,p,id,data or {})
+    if action=='campaignClassificationSummary':
+        from .project_classification_v18 import project_classification_summary
+        return project_classification_summary(db,p,id or (data or {}).get('campaign_id'),data or {})
+    if action=='campaignCentralAssessmentReadiness':
+        from .project_assessment_queue_v13 import project_queue_action
+        return project_queue_action(db,p,id or (data or {}).get('campaign_id'),data or {})
     if action=='campaignAssessmentAllStart':
         from .activation_assessment import start_all
         return start_all(db,p,id or (data or {}).get('campaign_id'),data)
@@ -552,6 +579,8 @@ def campaign_action(db:Session,p,action,data,id=None):
             if not (p.get('role')=='National Administrator' and has(p,'administration')
                     or str(c.created_by)==str(p.get('id')) and has(p,'add_intelligence')):
                 raise PermissionError('Campaign editor permission required')
+            from .project_assessment_routing_v13 import legacy_relevance_held
+            if legacy_relevance_held(c.id):raise ValueError('Legacy assessment is held for the coordinated V1.3 project transition')
             if (data or {}).get('confirm_ai_cost') is not True:
                 raise ValueError('Confirm remaining paid assessment requests before resuming')
             if result['processing']:
@@ -583,6 +612,8 @@ def campaign_action(db:Session,p,action,data,id=None):
         campaign=db.get(MonitoringCampaign,int(cid))
         if not campaign or not allowed(p,campaign):raise PermissionError('Campaign access required')
         if not _editable(p,campaign):raise PermissionError('Campaign editing permission required')
+        from .project_assessment_routing_v13 import legacy_relevance_held
+        if legacy_relevance_held(campaign.id):raise ValueError('Legacy assessment is held for the coordinated V1.3 project transition')
         link=db.query(CampaignEvidence).filter(CampaignEvidence.campaign_id==campaign.id,
             CampaignEvidence.result_id==int(rid),
             CampaignEvidence.match_method!='WATCHLIST_ACCOUNT').first()
@@ -626,6 +657,8 @@ def campaign_action(db:Session,p,action,data,id=None):
         campaign=db.get(MonitoringCampaign,int(cid))
         if not campaign or not allowed(p,campaign):raise PermissionError('Campaign unavailable')
         if not _editable(p,campaign):raise PermissionError('Campaign editor permission required')
+        from .project_assessment_routing_v13 import legacy_relevance_held
+        if legacy_relevance_held(campaign.id):raise ValueError('Legacy assessment is held for the coordinated V1.3 project transition')
         if payload.get('confirm_ai_cost') is not True:raise ValueError('Explicit paid AI confirmation required')
         if not openai_triage_configured():raise ValueError('OpenAI configuration is missing')
         try:
@@ -1568,6 +1601,8 @@ def campaign_action(db:Session,p,action,data,id=None):
         if not c or not allowed(p,c): raise ValueError('Campaign not available')
         if not _editable(p,c): raise PermissionError('Only campaign owner or national administrator can run collection')
         if c.status!='DRAFT': raise ValueError('Only draft campaigns can be crawled manually')
+        from .candidate_projects_v13 import guard_collection
+        guard_collection(db,c,p,legacy=True)
         selected_everywhere=json.loads(c.platforms_json or '[]')==['search_everywhere']
         preview=_manual_preflight(db,p,c,(data or {}).get('everywhere_query',''))
         prior_batch=legacy_guard.view(db,c)
@@ -1652,12 +1687,14 @@ def campaign_action(db:Session,p,action,data,id=None):
         from collections import Counter
         from .models import SocialListeningResult
         from .socialcrawl import _result_in_scope
+        from .dashboard_filters_v18 import parse_filters as parse_dashboard_filters,matches_source,has_filters
         c=db.get(MonitoringCampaign,int(id)) if str(id or '').isdigit() else None
         if not c or not allowed(p,c): raise ValueError('Campaign not available')
         from_day=_iso_date((data or {}).get('date_from'),'Date from')
         to_day=_iso_date((data or {}).get('date_to'),'Date to')
         if from_day and to_day and from_day>to_day: raise ValueError('Date from cannot be after date to')
         keyword=str((data or {}).get('keyword') or '').strip()[:120].casefold()
+        selected_filters=parse_dashboard_filters(data)
         # Keep authorization-sensitive responses isolated to the requesting principal and filters.
         principal=str(p.get('id') or p.get('user_id') or '')
         if not principal:
@@ -1677,11 +1714,11 @@ def campaign_action(db:Session,p,action,data,id=None):
         correction_revision=db.query(func.count(OfficerSentimentCorrection.id),
             func.max(OfficerSentimentCorrection.id)).filter(
                 OfficerSentimentCorrection.campaign_id==c.id).one()
-        cache_key=(principal, str(p.get('role')),str(p.get('geographic_scope')),str(p.get('province_code') or p.get('province') or ''),str(p.get('regency_city_code') or p.get('regency_city') or ''),str(c.updated_at), str(c.id), from_day, to_day, keyword,
+        cache_key=(principal, str(p.get('role')),str(p.get('geographic_scope')),str(p.get('province_code') or p.get('province') or ''),str(p.get('regency_city_code') or p.get('regency_city') or ''),str(c.updated_at), str(c.id), from_day, to_day, keyword, tuple(sorted(selected_filters.items())),
                    int(evidence_revision[0] or 0), int(evidence_revision[1] or 0),
                    int(assessment_revision[0] or 0), int(assessment_revision[1] or 0),
                    int(correction_revision[0] or 0), int(correction_revision[1] or 0))
-        cached=_dashboard_cache_get(cache_key)
+        cached=_dashboard_cache_get(cache_key) if not selected_filters['classifications'] else None
         if cached is not None:return cached
         query=db.query(CampaignEvidence,SocialListeningResult).join(SocialListeningResult,CampaignEvidence.result_id==SocialListeningResult.id).filter(CampaignEvidence.campaign_id==c.id,
             CampaignEvidence.match_method!='WATCHLIST_ACCOUNT')
@@ -1700,11 +1737,44 @@ def campaign_action(db:Session,p,action,data,id=None):
             SocialListeningResult.run_id,SocialListeningResult.published_at,
             SocialListeningResult.language,SocialListeningResult.geography_json,
             SocialListeningResult.text_content,SocialListeningResult.platform,
-            SocialListeningResult.author_name,SocialListeningResult.engagement_json,
+            SocialListeningResult.author_name,SocialListeningResult.observed_handle,SocialListeningResult.engagement_json,
             SocialListeningResult.raw_payload_json,SocialListeningResult.content_type,
             SocialListeningResult.review_state, SocialListeningResult.id,
             SocialListeningResult.canonical_url)
         links=query.with_entities(*columns).order_by(CampaignEvidence.id.desc()).yield_per(1000)
+        # Apply ordinary filters before the optional (costlier) saved assessment inspection.
+        # These are read-only source records; no crawl, AI call or source mutation occurs.
+        if has_filters(selected_filters):
+            def eligible_rows(rows):
+                for record in rows:
+                    if not _result_in_scope(db,p,SimpleNamespace(run_id=record[1])):continue
+                    tone= saved_sentiments.get(record[13],'Pending assessment')
+                    if matches_source(selected_filters,platform=record[6],author=record[7],
+                        handle=record[8],text=record[5],geography=record[4],
+                        sentiment=tone,engagement=record[9]):
+                        yield record
+            links=eligible_rows(links)
+        if selected_filters['classifications']:
+            from .project_relevance_inspection_v13 import ProjectRelevanceInspection
+            from .project_classification_v18 import classification_bucket
+            inspector=ProjectRelevanceInspection(db,p,c,'ALL')
+            if not inspector.available:
+                raise ValueError('Current two-layer classifications are unavailable for dashboard filtering')
+            def classified_rows(rows):
+                batch=[]
+                def select_batch(current):
+                    inspector.inspect_batch([record[13] for record in current])
+                    for record in current:
+                        state=inspector.labels.get(str(record[13]),{'state':'INSPECTION_REQUIRED'})
+                        bucket=classification_bucket(state['state'],state.get('dimensions'))
+                        if bucket in selected_filters['classifications']:yield record
+                    inspector.labels.clear()
+                for record in rows:
+                    batch.append(record)
+                    if len(batch)>=200:
+                        yield from select_batch(batch);batch=[]
+                if batch:yield from select_batch(batch)
+            links=classified_rows(links)
         platforms=Counter(); main=Counter(); secondary=Counter(); states=Counter(); daily=Counter(); daily_types={}; sentiment=Counter(); geographies=Counter(); cloud_terms=Counter(); languages=Counter(); demographic_coverage=Counter(); daily_platform={}; total_engagement=0; total_views=0; accounts=set(); metrics_available=Counter()
         saved_search=decode_project_query(c.primary_keywords_json)
         is_boolean=saved_search['search_mode']=='BOOLEAN'
@@ -1732,10 +1802,10 @@ def campaign_action(db:Session,p,action,data,id=None):
         province_pattern=re.compile(r'(?<![A-Za-z0-9_])(?:'+'|'.join(re.escape(name) for name in sorted((*province_names,*province_aliases),key=len,reverse=True))+r')(?![A-Za-z0-9_])',re.IGNORECASE)
         province_lookup={name.casefold():name for name in province_names}
         province_lookup.update({key.casefold():value for key,value in province_aliases.items()})
-        province_counts=Counter(); province_mentions=Counter(); province_connected=Counter(); top_accounts={}; visible=0; primary_message_count=0; secondary_message_count=0; secondary_absent_count=0; followers_total=0; followers_count=0
+        province_counts=Counter(); province_mentions=Counter(); province_connected=Counter(); top_accounts={}; recent_posts=[]; visible=0; primary_message_count=0; secondary_message_count=0; secondary_absent_count=0; followers_total=0; followers_count=0
         from types import SimpleNamespace
         for record in links:
-            (matched_fields,run_id,published_at,language,geography_json,text_content,platform,author_name,engagement_json,raw_payload_json,content_type,review_state,result_id,source_url)=record
+            (matched_fields,run_id,published_at,language,geography_json,text_content,platform,author_name,observed_handle,engagement_json,raw_payload_json,content_type,review_state,result_id,source_url)=record
             item=SimpleNamespace(run_id=run_id,published_at=published_at,language=language,geography_json=geography_json,text_content=text_content,platform=platform,author_name=author_name,engagement_json=engagement_json,raw_payload_json=raw_payload_json,content_type=content_type,review_state=review_state)
             if not _result_in_scope(db,p,item): continue
             source_day=str(item.published_at or '')[:10]
@@ -1743,6 +1813,14 @@ def campaign_action(db:Session,p,action,data,id=None):
             except ValueError: source_day=''
             if (from_day or to_day) and (not source_day or (from_day and source_day<from_day) or (to_day and source_day>to_day)): continue
             visible+=1
+            # The three most recent matching posts are collected from the same
+            # filtered corpus as the charts, not from a top-200 browser preview.
+            recent_posts.append({'id':str(result_id),'platform':platform,'published_at':published_at,
+                'author_name':author_name,'text_content':(text_content or '')[:1500],
+                'canonical_url':source_url})
+            if len(recent_posts)>3:
+                recent_posts.sort(key=lambda row:(str(row['published_at'] or ''),int(row['id'])),reverse=True)
+                del recent_posts[3:]
             if (item.language or '').strip():
                 languages[item.language.strip().lower()]+=1
                 demographic_coverage['language_available']+=1
@@ -1840,6 +1918,12 @@ def campaign_action(db:Session,p,action,data,id=None):
             elif isinstance(matched,dict):
                 for word in set(matched.get('main_keywords') or []): main[str(word)]+=1
                 for word in set(matched.get('secondary_keywords') or []): secondary[str(word)]+=1
+        if recent_posts:
+            from .thumbnail_cache import stored_thumbnail_uri
+            for post in recent_posts:
+                row=db.get(SocialListeningResult,int(post['id']))
+                post['thumbnail_url']=(stored_thumbnail_uri(db,row) or _existing_thumbnail(row)) if row else None
+            recent_posts.sort(key=lambda row:(str(row['published_at'] or ''),int(row['id'])),reverse=True)
         runs=db.query(CampaignRun).filter(CampaignRun.campaign_id==c.id).count()
         topic_names=sorted(theme_counts,key=lambda key:(key in (UNCATEGORIZED,PENDING),key==PENDING,-theme_counts[key],key))
         topic_rows=[{'name':key,'count':theme_counts[key],
@@ -1847,8 +1931,18 @@ def campaign_action(db:Session,p,action,data,id=None):
                                   for tone in ('Negative','Neutral','Positive','Unclassified','Pending assessment')},
                      'sample_posts':theme_samples.get(key,[])}
                     for key in topic_names]
+        # Reject any split-scope aggregate instead of publishing misleading figures.
+        if sum(platforms.values())!=visible:raise RuntimeError('Dashboard source-count consistency failure')
         result={'campaign_id':str(c.id),'evidence_count':visible,'run_count':runs,
-                'platforms':dict(platforms),'review_states':dict(states),
+                'platforms':dict(platforms),'review_states':dict(states),'recent_posts':recent_posts,
+                'dashboard_filters_applied':bool(from_day or to_day or keyword or has_filters(selected_filters)),
+                'applied_dashboard_scope':{'date_from':from_day or '','date_to':to_day or '',
+                    'keyword':keyword,'platforms':list(selected_filters['platforms']),
+                    'sentiments':list(selected_filters['sentiments']),
+                    'classifications':list(selected_filters['classifications']),
+                    'province':selected_filters['province'],'publisher':selected_filters['publisher'],
+                    'engagement_min':selected_filters['engagement_min'],
+                    'engagement_max':selected_filters['engagement_max']},
                 'statistics':{'messages':visible,'engagement':total_engagement,'views':total_views,
                     'accounts':len(accounts),'main_keyword_messages':primary_message_count,'secondary_keyword_messages':secondary_message_count,'secondary_not_found_messages':secondary_absent_count,
                     'metrics_available':dict(metrics_available)},
@@ -1883,7 +1977,7 @@ def campaign_action(db:Session,p,action,data,id=None):
                     'total':visible,'basis':'CURRENT_STORED_TEXT_ONLY','historical_evidence_preserved':True},
                 'limited_to':None,'truncated':False,
                 'paid_provider_called':False}
-        _dashboard_cache_put(cache_key,result)
+        if not selected_filters['classifications']:_dashboard_cache_put(cache_key,result)
         return result
     if action=='campaignRunReadiness':
         # Dry-run only: calculate scoped cost and duplicate warnings without invoking a provider.
@@ -1922,10 +2016,13 @@ def campaign_action(db:Session,p,action,data,id=None):
            .order_by(CampaignEvidence.id.desc()))
         start=(page-1)*page_size
         server_search='search' in opts
-        next_cursor=None;platforms=None;facets=None
+        next_cursor=None;platforms=None;facets=None;central_view=None
         if server_search:
             from .saved_post_search import search_page
-            links,total,has_more,next_cursor,platforms,facets=search_page(db,p,c,q,opts,page_size)
+            if opts.get('include_central_relevance') is True:
+                from .project_relevance_inspection_v13 import ProjectRelevanceInspection
+                central_view=ProjectRelevanceInspection(db,p,c,opts.get('central_relevance','ALL'))
+            links,total,has_more,next_cursor,platforms,facets=search_page(db,p,c,q,opts,page_size,central_view=central_view)
         elif p.get('geographic_scope')=='Nationwide':
             total=q.order_by(None).count()
             links=q.offset(start).limit(page_size).all()
@@ -1955,8 +2052,10 @@ def campaign_action(db:Session,p,action,data,id=None):
                             'model':'OFFICER_CORRECTION','status':'OFFICER_CORRECTED',
                             'actor_id':correction.actor_id} if correction else _sentiment_details(db,c.id,item.id)),
                          'sentiment_correction':correction_view(correction),
-                         'can_correct_sentiment':has(p,'edit_intelligence')})
+                         'can_correct_sentiment':has(p,'edit_intelligence'),
+                         **({'central_relevance':central_view.labels.get(str(item.id))} if central_view and central_view.available else {})})
         return {'evidence':rows,'total':total,'page':page,'page_size':page_size,
+                **({'central_relevance':central_view.payload()} if central_view else {}),
                 'has_more':has_more if server_search else page*page_size<total,
                 'next_cursor':next_cursor,'platforms':platforms,'facets':facets,'server_filtered':server_search,
                 'paid_provider_called':False}
@@ -2110,6 +2209,8 @@ def campaign_action(db:Session,p,action,data,id=None):
         ensure_no_active_collection(db,c.id)
         if not isinstance(data,dict) or data.get('confirm_name')!=c.name:
             raise ValueError('Enter the exact campaign name to confirm removal')
+        from .candidate_projects_v13 import retire
+        retire(db,c,p)
         c.status='DELETED'
         c.next_run_at=None
         c.updated_at=datetime.now(timezone.utc).replace(tzinfo=None)
@@ -2125,6 +2226,8 @@ def campaign_action(db:Session,p,action,data,id=None):
         if c.status not in ('DRAFT','PAUSED'): raise ValueError('Campaign cannot be edited in its current state')
         payload=data or {}
         if not isinstance(payload,dict): raise ValueError('Campaign changes must be an object')
+        from .candidate_projects_v13 import guard_edit,association,record_campaign_edit
+        guard_edit(db,c,p,payload)
         # Legacy imported campaigns can exceed current new-campaign keyword limits.
         # Description-only and pause-only edits must never rewrite keyword arrays.
         if payload and set(payload).issubset({'description','status'}):
@@ -2139,17 +2242,22 @@ def campaign_action(db:Session,p,action,data,id=None):
             previous_status=c.status
             c.status=desired
             c.updated_at=datetime.now(timezone.utc).replace(tzinfo=None)
+            record_campaign_edit(db,c,previous_status)
             db.commit()
             audit(db,p,'MonitoringCampaign',c.id,'CAMPAIGN_UPDATED',{
                 'status':{'old':previous_status,'new':c.status},
                 'description_changed':{'new':old_description!=c.description}})
             return {'campaign':_view(db,c,p)}
         values=_normalize(db,p,{**_view(db,c),**payload},existing=c)
+        if association(db,c.id):
+            for key in ('primary_keywords_json','secondary_keywords_json','excluded_keywords_json','description','province','regency_city'):
+                values[key]=getattr(c,key)
         for k,v in values.items(): setattr(c,k,v)
         # PAUSED is a configuration state, not a scheduler activation.
         desired=(data or {}).get('status',c.status)
         if desired not in ('DRAFT','PAUSED'): raise ValueError('Scheduled campaign activation is not yet available')
         previous_status=c.status;c.status=desired;c.updated_at=datetime.now(timezone.utc).replace(tzinfo=None)
+        record_campaign_edit(db,c,previous_status)
         db.commit()
         audit(db,p,'MonitoringCampaign',c.id,'CAMPAIGN_UPDATED',{'status':{'old':previous_status,'new':c.status}})
         return {'campaign':_view(db,c,p)}

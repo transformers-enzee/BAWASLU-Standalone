@@ -96,11 +96,43 @@ def _account_duplicate(db,watchlist_id,url,platform,handle,exclude_id=None):
         if handle and _norm(row.platform)==_norm(platform) and _norm(row.handle)==_norm(handle): return row
     return None
 
+def _validate_candidate_profile(db,w,platform,url,handle,exclude_id=None):
+    """Do not create conflicting account identities or reassign stored evidence."""
+    from types import SimpleNamespace
+    from .watchlist_auto import identity,SUPPORTED
+    from .models import WatchlistAccountEvidence
+    p,h=identity(SimpleNamespace(platform=platform,url=url,handle=handle))
+    if w.type!='Candidate' or p not in SUPPORTED:return handle
+    if not h:raise ValueError('Enter the public profile URL and matching handle, not a post URL')
+    if db.bind.dialect.name=='postgresql':
+        from sqlalchemy import text
+        db.execute(text('SELECT pg_advisory_xact_lock(8700876)'))
+    for account in db.query(SourceAccount).all():
+        if account.id==exclude_id:
+            if identity(account)!=(p,h) and db.query(WatchlistAccountEvidence.result_id).filter_by(account_id=account.id).first():
+                raise ValueError('This profile has saved evidence; register a new profile instead of reassigning it')
+            continue
+        if identity(account)==(p,h):
+            raise ValueError('This public profile is already registered; ask an authorized officer to review the existing identity')
+    return '@'+h
+
 def registry_action(db:Session,p,action,data,id=None):
     if p.get('status')!='Active': raise PermissionError('BAWASLU account access is inactive')
     if action=='myAccess': return {'access':p}
     # Protect every Watchlist, source and account listing action at the API boundary.
     if not has(p,'view_intelligence'): raise PermissionError('Not permitted')
+    if action=='dev1PublicDocumentPhase2Evaluation':
+        from .assessment_public_document_phase2_run_20261207 import action as phase2_action
+        return phase2_action(db,p,data or {})
+    if action=='dev1PublicDocumentPairEvaluation':
+        from .assessment_public_document_pair_20261207 import action as pair_action
+        return pair_action(db,p,data or {})
+    if action=='dev1PublicDocumentDemo':
+        from .assessment_public_document_demo_20261207 import public_document_demo
+        return public_document_demo(p,data or {})
+    if action=='dev1ReferenceReview':
+        from .assessment_reference_readonly_20261207 import reference_review
+        return reference_review(p,data or {})
     if action=='watchlistSummary':
         # Lightweight, permission-scoped registry context for Command Centre.
         # Priority is officer-assigned monitoring priority, never AI risk.
@@ -128,6 +160,9 @@ def registry_action(db:Session,p,action,data,id=None):
         cats=db.query(IssueCategory).order_by(IssueCategory.sort_order,IssueCategory.name).all()
         return {'items':[watchlist(x) for x in items],'accounts':[source_account(x) for x in accounts],'relationships':[relationship(x) for x in rels],'sources':[{'id':str(x.id),'name':x.name,'source_type':x.source_type,'description':x.description,'status':x.status,'province':x.province,'regency_city':x.regency_city} for x in sources],'categories':[{'id':str(x.id),'name':x.name,'active':x.active,'sort_order':x.sort_order,'phrases':_category_phrases(db,x.id)} for x in cats]}
 
+    if action=='independentWatchlistCounts':
+        from .watchlist_independent import directory_counts
+        return directory_counts(db,p,data or {})
     if action in ('createIndependentWatchlist','independentWatchlistFeed','previewWatchlistRelatedSearch','runWatchlistRelatedSearch'):
         from .watchlist_independent import create_independent,profile_feed,related_search
         payload=data if isinstance(data,dict) else {}
@@ -135,6 +170,50 @@ def registry_action(db:Session,p,action,data,id=None):
         if action=='independentWatchlistFeed':return profile_feed(db,p,id,payload)
         return related_search(db,p,id,payload,execute=action=='runWatchlistRelatedSearch')
 
+    if action in ('candidateProjectStatus','candidateProjectSetupPreview','createCandidateProject','linkCandidateProject','syncCandidateProject','pauseCandidateProject','resumeCandidateProject','retireCandidateProject'):
+        from .candidate_projects_v13 import action as candidate_project_action
+        return candidate_project_action(db,p,action,id,data or {})
+    if action in ('watchlistNativeDiagnosticPreview','watchlistNativeDiagnosticRun'):
+        from .watchlist_native_diagnostic_v13 import action as native_diagnostic
+        return native_diagnostic(db,p,id,data or {},execute=action=='watchlistNativeDiagnosticRun')
+    if action=='watchlistReferenceReadiness':
+        from .watchlist_reference_readiness_v13 import reference_readiness
+        return reference_readiness(db,p,id)
+    if action=='watchlistAccountSchedulePreview':
+        from .watchlist_review_v13 import account_schedule_preview
+        return account_schedule_preview(db,p,id,data)
+    if action in ('watchlistPolicyDraft','saveWatchlistPolicyDraft'):
+        from .watchlist_review_v13 import policy_view
+        return policy_view(db,p,id,data,save=action=='saveWatchlistPolicyDraft')
+    if action in ('watchlistAssessmentPilotPreview','watchlistAssessmentPilotStart'):
+        from .candidate_assessment_runner_v13 import assessment_pilot_action
+        return assessment_pilot_action(db,p,id,data,start=action=='watchlistAssessmentPilotStart')
+    if action=='watchlistRelevanceReason':
+        from .watchlist_relevance_inspection_v13 import saved_reason
+        return saved_reason(db,p,id,data)
+    if action=='watchlistAssessmentStatus':
+        from .candidate_assessment_runner_v13 import independent_assessment_status
+        return independent_assessment_status(db,p,id,data)
+    if action=='dev1ActivationReadiness':
+        from .dev1_activation_readiness import activation_readiness
+        return activation_readiness(db,p)
+    if action=='watchlistCorrelationPreview':
+        from .candidate_assessment_runner_v13 import independent_correlation_preview
+        return independent_correlation_preview(db,p,id,data)
+    if action=='watchlistAssessmentInventory':
+        from .candidate_assessment_runner_v13 import candidate_assessment_inventory
+        return candidate_assessment_inventory(db,p,id)
+    if action=='watchlistAssessmentBatchStatus':
+        from .candidate_assessment_runner_v13 import independent_assessment_batch_status
+        return independent_assessment_batch_status(db,p,id,data)
+    if action in ('watchlistAliasReview','decideWatchlistAlias'):
+        from .watchlist_review_v13 import alias_review
+        return alias_review(db,p,id,data,decide=action=='decideWatchlistAlias')
+    if action=='watchlistRelatedSchedule':
+        from .watchlist_independent import authorized_candidate
+        from .watchlist_related_schedule_v13 import schedule_status
+        watch=authorized_candidate(db,p,id)
+        return schedule_status(db,p,watch)
     if action=='watchlistSyncStatus':
         from .watchlist_auto import status_for
         watch=_require_watchlist(db,p,id)
@@ -156,22 +235,53 @@ def registry_action(db:Session,p,action,data,id=None):
             campaign=db.get(MonitoringCampaign,int(campaign_id)) if campaign_id.isdigit() else None
             if not campaign or not allowed(p,campaign):
                 raise ValueError('Campaign unavailable or inaccessible')
-        from .watchlist_auto import readiness
+            from .candidate_project_compat_v13 import reject_linked_project
+            reject_linked_project(db,campaign_id)
+        from .watchlist_auto import readiness,identity,manual_dispatch_snapshot
+        from .watchlist_coverage_v13 import scope_key,same_collection_scope
+        if scope_key(account)!=scope_key(w) or (campaign_id and not same_collection_scope(account,w,campaign)):
+            raise PermissionError('Account, candidate or Project scope mismatch')
+        if not all(identity(account)):
+            return {'status':'BLOCKED','reason':'Register a supported public profile URL with a matching handle first.','paid_provider_called':False}
         config=readiness()
         if not config['manual_fetch_available']:
             return {'status':'BLOCKED','reason':'Manual fetching requires SOCIALCRAWL_API_KEY and BAWASLU_WATCHLIST_DAILY_CREDIT_BUDGET of at least 2. Automatic collection may remain disabled.',
                     'paid_provider_called':False}
         from .models import WatchlistAccountSync
         sync=db.get(WatchlistAccountSync,account.id)
+        from .watchlist_coverage_v13 import blocked_collection_reason
+        from .watchlist_auto import provider_attribution_hold
+        hold=provider_attribution_hold(db,account,sync,int(campaign_id) if campaign_id else None)
+        if hold:
+            return {'status':'BLOCKED','account_id':str(account.id),'reason':hold['reason'],'paid_provider_called':False}
+        recovery_id=payload.get('recovery_run_id')
+        if recovery_id is not None:
+            from .watchlist_auto import recovery_plan_for
+            plan=recovery_plan_for(db,account,sync,int(campaign_id) if campaign_id else None)
+            if payload.get('confirmed') is not True or not plan or str(plan['run_id'])!=str(recovery_id):
+                raise ValueError('Confirm the current supported recovery; the saved checkpoint may have changed')
+            restart=plan['mode']=='RESTART_TERMINAL_GAP'
+            if restart != (payload.get('restart_after_review') is True):
+                raise ValueError('Explicit fresh-check approval required for a terminal attribution gap')
+            if restart and sync.last_checked_at and sync.last_checked_at>datetime.utcnow()-timedelta(minutes=15):
+                return {'status':'COOLDOWN','account_id':str(account.id),'reason':'This account was checked within the last 15 minutes.','paid_provider_called':False}
+            return {'status':'QUEUED','account_id':str(account.id),'campaign_id':int(campaign_id) if campaign_id else None,
+                    'recovery_run_id':str(plan['run_id']),'max_credits_estimate':2 if restart else 1,'paid_provider_called':False,
+                    'dispatch_context':manual_dispatch_snapshot(p,w,account,int(campaign_id) if campaign_id else None)}
+        if sync and blocked_collection_reason(sync.state):
+            return {'status':'BLOCKED','account_id':str(account.id),'reason':blocked_collection_reason(sync.state),'paid_provider_called':False}
         if sync and sync.state=='RUNNING':
             return {'status':'RUNNING','account_id':str(account.id),'paid_provider_called':False}
         if sync and sync.last_checked_at and sync.last_checked_at>datetime.utcnow()-timedelta(minutes=15):
             return {'status':'COOLDOWN','account_id':str(account.id),
                     'reason':'This account was checked within the last 15 minutes.',
                     'paid_provider_called':False}
+        if payload.get('confirmed') is not True:
+            raise ValueError('Explicit credit confirmation required for account collection')
         return {'status':'QUEUED','account_id':str(account.id),
                 'campaign_id':int(campaign_id) if campaign_id else None,
-                'max_credits_estimate':2,'paid_provider_called':False}
+                'max_credits_estimate':2,'paid_provider_called':False,
+                'dispatch_context':manual_dispatch_snapshot(p,w,account,int(campaign_id) if campaign_id else None)}
 
     if action=='watchlistCapturedFeed':
         # Paginated, read-only evidence matching. Never call a crawl provider here.
@@ -376,6 +486,8 @@ def registry_action(db:Session,p,action,data,id=None):
 
     if action=='updateWatchlist':
         if not has(p,'manage_watchlist'): raise PermissionError('Not permitted')
+        from .candidate_registry import lock_candidate_alias_writes
+        lock_candidate_alias_writes(db)
         w=_require_watchlist(db,p,id)
         candidate={'name':data.get('name',w.name),'type':data.get('type',w.type),'province':data.get('province',w.province),'regency_city':data.get('regency_city',w.regency_city)}
         if _duplicate_watchlist(db,candidate,w.id): raise ValueError('A watchlist item with the same name, type and geography already exists')
@@ -422,6 +534,7 @@ def registry_action(db:Session,p,action,data,id=None):
         w=_require_watchlist(db,p,id)
         url=_normalize_url(data.get('url')); platform=clean(data.get('platform') or 'Web',100); handle=_normalize_handle(data.get('handle'))
         _validate_account_domain(platform,url)
+        handle=_validate_candidate_profile(db,w,platform,url,handle)
         if _account_duplicate(db,w.id,url,platform,handle): raise ValueError('This public account / URL is already registered for this watchlist item')
         a=SourceAccount(watchlist_id=w.id,platform=platform,url=url,handle=handle,province=w.province,regency_city=w.regency_city)
         # The account, pending sync state and audit event are one transaction.
@@ -440,6 +553,7 @@ def registry_action(db:Session,p,action,data,id=None):
         if not allowed(p,a):raise PermissionError('Public account unavailable')
         url=_normalize_url(data.get('url',a.url)); platform=clean(data.get('platform',a.platform) or 'Web',100); handle=_normalize_handle(data.get('handle',a.handle))
         _validate_account_domain(platform,url)
+        handle=_validate_candidate_profile(db,w,platform,url,handle,a.id)
         if _account_duplicate(db,w.id,url,platform,handle,a.id): raise ValueError('This public account / URL is already registered for this watchlist item')
         previous=source_account(a)
         a.url=url; a.platform=platform; a.handle=handle; a.province=w.province; a.regency_city=w.regency_city

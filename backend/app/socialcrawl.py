@@ -468,8 +468,11 @@ def _map_result(db,item,default_platform=''):
             'status':'SOURCE_OBSERVED_NOT_IDENTITY_VERIFIED',
             'subject':'comment' if 'comment' in kind.lower() else 'post',
             'paid_provider_called':False}}
+    # source_identity may fall back to the hostname for a publisher/domain
+    # label. A domain is not a post-author handle; use source-role evidence.
+    # In particular an Instagram /p/ permalink does not expose its author.
     return {'provider_result_id':rid,'platform':platform,'content_type':kind,
-      'canonical_url':url,'author_name':author,'observed_handle':handle_from_source or observed or handle,
+      'canonical_url':url,'author_name':author,'observed_handle':handle_from_source or '',
       'published_at':str(published or ''),'text_content':text,'language':language,
       'relevance_score':str(relevance) if relevance not in (None,'') else '',
       'engagement':engagement,'geography':{},'source_identity':identity,
@@ -560,7 +563,7 @@ def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confir
     collection_budget.lock(db)
     collection_budget.assert_capacity(db,requested)
     receipt={'reserved_posts':requested,'observed_rows':0,'ledger_mapped':0,'submission_uncertain':False}
-    stored_filters={**f,'legacy_collection':receipt}
+    stored_filters={**f,'province':f.get('province',''),'regency_city':f.get('regency_city',''),'legacy_collection':receipt}
     if watchlist_context is not None:
         stored_filters['independent_watchlist']={**watchlist_context,'source_ids':[]}
     if legacy_batch_id is not None:
@@ -662,10 +665,11 @@ def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confir
                     nested_keys[str(key)]=sorted(list(value.keys()))[:20]
         diagnostics={'provider_items':len(items),'mapped_items':0,'filtered_items':0,'duplicate_items':0,'empty_items':0,'sample_item_keys':sample_keys,'sample_nested_keys':nested_keys}
         default_platform='online_news' if wants_news and not social_sources else ''
-        seen_fingerprints=set()
         seen_result_ids=set()
         from sqlalchemy import or_
-        from .collection_identity_v13 import source_keys,index_rows,pick
+        from .collection_identity_v13 import source_keys,index_rows,pick,ambiguous,explicit_scope,scoped_rows,matches_for
+        current_scope=explicit_scope(stored_filters)
+        scope_cache={}
         new_rows=0
         reused_rows=0
         for raw in items:
@@ -684,26 +688,25 @@ def execute_search(db:Session,p,filters,rule_id=None,provider_client=None,confir
             if not _matches_local_filters(m,f):
                 diagnostics['filtered_items']+=1
                 continue
-            if m['content_fingerprint'] in seen_fingerprints:
-                diagnostics['duplicate_items']+=1
-                continue
-            seen_fingerprints.add(m['content_fingerprint'])
             keys=source_keys('SOCIALCRAWL',m['platform'],m['content_type'],m['provider_result_id'],m['canonical_url'])
             exact_filters=[]
             if m['provider_result_id']:exact_filters.append(SocialListeningResult.provider_result_id==m['provider_result_id'])
             if m['canonical_url']:exact_filters.append(SocialListeningResult.canonical_url==m['canonical_url'])
             matches=db.query(SocialListeningResult).filter(or_(*exact_filters)).all() if exact_filters else []
-            existing=pick(index_rows(matches),keys)
-            if existing is None:
-                existing=db.query(SocialListeningResult).filter(SocialListeningResult.content_fingerprint==m['content_fingerprint']).order_by(SocialListeningResult.id).first()
+            compatible=scoped_rows(db,matches,run.id,current_scope,scope_cache)
+            compatible_ids={x.id for x in compatible}
+            identity_index=index_rows(compatible)
+            outside_index=index_rows([x for x in matches if x.id not in compatible_ids])
+            if ambiguous(identity_index,keys,m):
+                diagnostics['identity_conflict_occurrences']=diagnostics.get('identity_conflict_occurrences',0)+1
+            # Fingerprints are useful diagnostics, not proof of source identity.
+            # Preserve a separate source record when no exact unambiguous key exists.
+            existing=pick(identity_index,keys,m)
+            if existing and not _result_in_scope(db,p,existing):existing=None
+            if not existing and matches_for(outside_index,keys):
+                diagnostics['scope_incompatible_reused_rows']=diagnostics.get('scope_incompatible_reused_rows',0)+1
             if existing:
                 diagnostics['duplicate_items']+=1
-                # A shared fingerprint is not permission to read evidence from another scope.
-                geography={'geographic_scope':'Regency/City' if f.get('regency_city') else 'Province',
-                           'province':f.get('province'),'regency_city':f.get('regency_city')}
-                if not _result_in_scope(db,p,existing) or (f.get('province') and not _result_in_scope(db,geography,existing)):
-                    diagnostics['scope_incompatible_reused_rows']=diagnostics.get('scope_incompatible_reused_rows',0)+1
-                    continue
                 if existing.id in seen_result_ids:continue
                 seen_result_ids.add(existing.id)
                 reused_rows+=1
@@ -805,7 +808,7 @@ def social_listening_action(db,p,action,data,id=None,provider_client=None):
     if action in {'campaignDiscoverPreview','campaignDiscoverStart','campaignDiscoverReuse','campaignDiscoverRecover','campaignDiscoverQuarantine','campaignDiscoverStatus','campaignDiscoverLastRunDiagnostics','campaignCandidateSuggestions'}:
         from .prism_discover import action as prism_action
         return prism_action(db,p,action,data,id)
-    if action in {'listCampaigns','createCampaign','updateCampaign','deleteCampaign','getCampaign','campaignSchedulePreview','campaignHistory','campaignCostPreview','campaignKeywordPreview','campaignSearchEvidenceAudit','campaignEvidence','campaignCapturedPosts','campaignEvidenceById','campaignDateTopPosts','campaignDashboard','campaignRunReadiness','campaignManualPreflight','campaignManualRun','campaignLegacyCollectionStatus','campaignLegacyCollectionQuarantine','campaignSentimentClassify','campaignSentimentBatchPreview','campaignTopicRefresh','campaignThumbnailRecovery','campaignAuthorRecoveryPreview','campaignAuthorRecoveryApply','campaignMediaCapabilityPreview','campaignIntelligenceInbox','campaignClassificationBatchPreview','campaignSingleAssessmentPreview','campaignSingleAssessmentStart','campaignSingleReanalysisPreview','campaignSingleReanalysisStart','campaignAssessmentBacklogPreview','campaignAssessmentBacklogStart','campaignAssessmentAudit','campaignAssessmentCorrection','campaignOfficerClassificationCorrection','campaignFlagReview','campaignAssessmentJobReconcile','campaignAssessmentInterruptedPreview','campaignAssessmentInterruptedQuarantine','campaignAssessmentCompletionAudit','campaignAssessmentOperationsOverview','campaignAssessmentSupersededPreview','campaignAssessmentSupersededApply','campaignAIWorkerReadiness','campaignAssessmentPilotPreview','campaignAssessmentPilotStart','campaignAssessmentAllStart','campaignAssessmentAllStatus','campaignAssessmentAllResume','campaignFindingGroupsPreview','campaignFindingGroupsSave','campaignFindingGroupsList','campaignFindingGroupsReview','campaignFindingGroupsReadiness','campaignFindingGroupSources','campaignUsageDiagnostics','campaignQAHistorySummary','campaignAcceptanceSnapshot','campaignSummaryReadiness','campaignJurisdictionPreview','campaignJurisdictionReview'}:
+    if action in {'listCampaigns','createCampaign','updateCampaign','deleteCampaign','getCampaign','campaignSchedulePreview','campaignHistory','campaignCostPreview','campaignKeywordPreview','campaignSearchEvidenceAudit','campaignEvidence','campaignCapturedPosts','campaignPublicNoticeEvaluation','campaignEvidenceById','campaignDateTopPosts','campaignDashboard','campaignClassificationSummary','campaignRunReadiness','campaignManualPreflight','campaignManualRun','campaignLegacyCollectionStatus','campaignLegacyCollectionQuarantine','campaignSentimentClassify','campaignSentimentBatchPreview','campaignTopicRefresh','campaignThumbnailRecovery','campaignAuthorRecoveryPreview','campaignAuthorRecoveryApply','campaignMediaCapabilityPreview','campaignIntelligenceInbox','campaignClassificationBatchPreview','campaignSingleAssessmentPreview','campaignSingleAssessmentStart','campaignSingleReanalysisPreview','campaignSingleReanalysisStart','campaignAssessmentBacklogPreview','campaignAssessmentBacklogStart','campaignAssessmentAudit','campaignAssessmentCorrection','campaignOfficerClassificationCorrection','campaignFlagReview','campaignAssessmentJobReconcile','campaignAssessmentInterruptedPreview','campaignAssessmentInterruptedQuarantine','campaignAssessmentCompletionAudit','campaignAssessmentOperationsOverview','campaignCentralAssessmentReadiness','campaignCentralAssessmentStart','campaignAssessmentSupersededPreview','campaignAssessmentSupersededApply','campaignAIWorkerReadiness','campaignAssessmentPilotPreview','campaignAssessmentPilotStart','campaignAssessmentAllStart','campaignAssessmentAllStatus','campaignAssessmentAllResume','campaignFindingGroupsPreview','campaignFindingGroupsSave','campaignFindingGroupsList','campaignFindingGroupsReview','campaignFindingGroupsReadiness','campaignFindingGroupSources','campaignUsageDiagnostics','campaignQAHistorySummary','campaignAcceptanceSnapshot','campaignSummaryReadiness','campaignJurisdictionPreview','campaignJurisdictionReview'}:
         from .campaigns import campaign_action
         return campaign_action(db,p,action,data,id)
     if action=='capabilities': return capabilities()

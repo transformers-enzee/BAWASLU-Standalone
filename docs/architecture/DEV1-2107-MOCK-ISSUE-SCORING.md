@@ -1,0 +1,5 @@
+# dev1-210.7 — fixed fictional issue classification scoring regression
+
+Extends existing Developer QA > Regression QA with a collapsed, zero-provider-request scoring check. Eight fixed invented classroom examples cover positive, negative, uncertain, multi-type, superseded evidence and mock other-category cases. Prepared reference and deliberate-error sets exercise status matching, exact multi-label matching, type precision/recall, uncertainty and disagreement. Mock IDs are intentionally not the real Violation Registry; this is neither an actual model evaluation nor legal validation. No arbitrary input, API, captured content, person identification, production classifier, approval changes, DB changes, routing changes or paid requests. No new workflow; the existing combined QA/Docker workflow runs the test. Model performance and production violation detection remain unimplemented by this change.
+
+Expected offline results: reference 8/8 exact; deliberate-error set 5/8 exact, 6/8 status, precision and recall 4/5, one of two uncertain cases correct. Manual QA optional after verified image publication: open the existing Regression QA disclosure; no model call needed.

@@ -27,3 +27,31 @@ class IndependentTests(unittest.TestCase):
         self.assertNotEqual(preview_key('1',{'query':'A'}),preview_key('2',{'query':'A'}))
         self.assertEqual(collection_association('1',[2,'2',3])['source_ids'],['2','3'])
         self.assertFalse(collection_association('1',[2])['publication_authorized'])
+
+    def test_literal_approved_variants_remain_distinct(self):
+        self.assertEqual(approved_names('Example Person',['Pak Wowo','Wowo','wowo']),
+                         ['Example Person','Pak Wowo','Wowo'])
+
+    def test_count_only_relation_and_dedup_preserves_separate_roles(self):
+        from app.watchlist_independent import count_grouped_sources
+        row=lambda id,**kw:self.row(id=id,**kw)
+        rows=[
+            row(1,observed_handle='@example'),
+            row(2,observed_handle='@example'),  # repeated original source
+            row(3,observed_handle='@news',text_content='Example Person spoke.',canonical_url='https://site.test/a'),
+            row(4,observed_handle='@news',text_content='Example Person spoke.',canonical_url='https://site.test/a'),
+            row(5,observed_handle='@news',text_content='No words',canonical_url='https://site.test/b'),
+            row(6,observed_handle='@news',text_content='Irrelevant text',canonical_url='https://site.test/c')
+        ]
+        counts=count_grouped_sources(rows,{('instagram','example')},['Example Person'],{5:[]},lambda r:r.id!=6)
+        self.assertEqual(counts,{'OWN_POST':1,'THIRD_PARTY_MENTION':2})
+    def test_directory_count_contract_references_scope_and_source_group_identity(self):
+        from pathlib import Path
+        import app.watchlist_independent as module
+        source=Path(module.__file__).read_text(encoding='utf-8')
+        block=source.split('def directory_counts(',1)[1].split('def profile_feed(',1)[0]
+        self.assertIn("authorized_candidate(db,p,key)",block)
+        self.assertIn("scoped_source(db,p,spec['candidate'],row)",block)
+        self.assertIn("role=relation(row,spec['accounts'],spec['names'])",block)
+        self.assertIn("source_key(row),role",block)
+        self.assertIn("'paid_provider_called':False",block)

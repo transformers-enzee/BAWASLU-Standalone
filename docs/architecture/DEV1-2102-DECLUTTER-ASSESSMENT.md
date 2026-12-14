@@ -1,0 +1,3 @@
+# dev1-210.2 — declutter project assessment
+
+Opening AI Assessment now defaults to the existing read-only approved document catalogue. Quick QA, regression and fictional model QA are off the main path behind a single Developer QA tools link; returning or reopening restores the default. No tests or backend safeguards removed. No new source approvals, paid calls, collection, database changes or expansion of evaluation scope. First actual notice requires an independently reviewed exact source and reference answers. Browser QA covers the default, hidden QA modes, retained QA controls and return/reopen behavior.

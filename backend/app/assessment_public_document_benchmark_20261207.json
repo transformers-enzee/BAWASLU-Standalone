@@ -1,0 +1,114 @@
+{
+  "version": "20261207-public-document-benchmark.1",
+  "status": "SYNTHETIC_REGRESSION_ONLY",
+  "cases": [
+    {
+      "id": "PD01",
+      "group": "voting-date-a",
+      "split": "refine",
+      "text": "Contoh dokumen latihan: Pemungutan suara Pemilu dilaksanakan pada 14 Februari 2024.",
+      "field": "date",
+      "expected": "2024-02-14",
+      "quote": "14 Februari 2024"
+    },
+    {
+      "id": "PD02",
+      "group": "voting-date-a",
+      "split": "refine",
+      "text": "Contoh latihan: Hari pemungutan suara Pemilu adalah 14 Februari 2024.",
+      "field": "date",
+      "expected": "2024-02-14",
+      "quote": "14 Februari 2024"
+    },
+    {
+      "id": "PD03",
+      "group": "missing-date",
+      "split": "refine",
+      "text": "Contoh latihan: Jadwal pemungutan suara akan diumumkan kemudian.",
+      "field": "date",
+      "expected": null,
+      "quote": null
+    },
+    {
+      "id": "PD04",
+      "group": "geography-a",
+      "split": "refine",
+      "text": "Contoh dokumen: kegiatan publik berlangsung di Kabupaten Aceh Selatan.",
+      "field": "administrative_name",
+      "expected": "Kabupaten Aceh Selatan",
+      "quote": "Kabupaten Aceh Selatan"
+    },
+    {
+      "id": "PD05",
+      "group": "publisher-only",
+      "split": "refine",
+      "text": "Contoh latihan: Redaksi di Banda Aceh mengumumkan perubahan jadwal; lokasi kegiatan belum disebutkan.",
+      "field": "administrative_name",
+      "expected": null,
+      "quote": null
+    },
+    {
+      "id": "PD06",
+      "group": "regulation-a",
+      "split": "refine",
+      "text": "Contoh dokumen: rujukan prosedur adalah PKPU Nomor 25 Tahun 2023.",
+      "field": "document_id",
+      "expected": "PKPU-25-2023",
+      "quote": "PKPU Nomor 25 Tahun 2023"
+    },
+    {
+      "id": "PD07",
+      "group": "voting-date-b",
+      "split": "validation",
+      "text": "Contoh dokumen latihan: pemungutan suara Pilkada dijadwalkan 27 November 2024.",
+      "field": "date",
+      "expected": "2024-11-27",
+      "quote": "27 November 2024"
+    },
+    {
+      "id": "PD08",
+      "group": "missing-event-date",
+      "split": "validation",
+      "text": "Contoh latihan: dokumen diterbitkan pada 12 November 2024, tetapi tanggal kegiatan tidak dicantumkan.",
+      "field": "date",
+      "expected": null,
+      "quote": null
+    },
+    {
+      "id": "PD09",
+      "group": "geography-b",
+      "split": "validation",
+      "text": "Contoh dokumen: lokasi kegiatan publik adalah Kabupaten Aceh Tenggara.",
+      "field": "administrative_name",
+      "expected": "Kabupaten Aceh Tenggara",
+      "quote": "Kabupaten Aceh Tenggara"
+    },
+    {
+      "id": "PD10",
+      "group": "regulation-b",
+      "split": "validation",
+      "text": "Contoh dokumen: prosedur tersebut merujuk PKPU Nomor 17 Tahun 2024.",
+      "field": "document_id",
+      "expected": "PKPU-17-2024",
+      "quote": "PKPU Nomor 17 Tahun 2024"
+    },
+    {
+      "id": "PD11",
+      "group": "missing-reference",
+      "split": "validation",
+      "text": "Contoh latihan: prosedur merujuk peraturan yang tidak disebutkan nomornya.",
+      "field": "document_id",
+      "expected": null,
+      "quote": null
+    },
+    {
+      "id": "PD12",
+      "group": "ambiguous-venue",
+      "split": "validation",
+      "text": "Contoh latihan: pertemuan berlangsung di Lapangan Merdeka, tanpa keterangan wilayah administratif.",
+      "field": "administrative_name",
+      "expected": null,
+      "quote": null
+    }
+  ]
+}

@@ -28,9 +28,9 @@ def load_independent_watchlist_evidence(db,actor,watchlist_id,result_id):
     Only an existing stored link can supply the channel hint to the assessor.
     """
     from .access import allowed,has
-    from .models import WatchlistItem,SourceAccount,SocialListeningResult,WatchlistAccountEvidence
+    from .models import WatchlistItem,SourceAccount,SocialListeningResult,WatchlistAccountEvidence,SocialListeningRun
     from .candidate_identity_v13 import CandidateResolver
-    from .watchlist_independent import authorized_candidate,scoped_source,names_for
+    from .watchlist_independent import authorized_candidate,scoped_source,names_for,saved_candidate_leads
     from .watchlist_independent_contract import relation
     from .watchlist_auto import identity
     from .watchlist_coverage_v13 import scope_key
@@ -40,11 +40,13 @@ def load_independent_watchlist_evidence(db,actor,watchlist_id,result_id):
     if watch.status!='Active':raise ValueError('Activate candidate tracking first')
     item=db.get(SocialListeningResult,int(result_id)) if str(result_id or '').isdigit() else None
     if not item or not scoped_source(db,actor,watch,item):raise PermissionError('Evidence unavailable')
+    from .candidate_references_v13 import configured_participations, participations_for
+    official=configured_participations()
     rows=[];selected_accounts={};links=[]
-    for w in db.query(WatchlistItem).filter_by(type='Candidate').all():
+    for w in db.query(WatchlistItem).filter_by(type='Candidate').order_by(WatchlistItem.id).all():
         if w.status=='Inactive' or not allowed(actor,w) or scope_key(w)!=scope_key(watch):continue
         channels=[]
-        for a in db.query(SourceAccount).filter_by(watchlist_id=w.id).all():
+        for a in db.query(SourceAccount).filter_by(watchlist_id=w.id).order_by(SourceAccount.id).all():
             if not allowed(actor,a) or scope_key(a)!=scope_key(w):continue
             key=identity(a)
             if not all(key):continue
@@ -53,11 +55,37 @@ def load_independent_watchlist_evidence(db,actor,watchlist_id,result_id):
             if db.get(WatchlistAccountEvidence,{'account_id':a.id,'result_id':item.id}):
                 if relation(item,{key:a},[])=='OWN_POST':
                     links.append({'account_id':str(a.id),'platform':key[0],'handle':key[1],'evidence_link_verified':True})
-        rows.append({'id':'candidate:'+str(w.id),'name':w.name,'aliases':names_for(w),'channels':channels})
+        cid='candidate:'+str(w.id)
+        rows.append({'id':cid,'name':w.name,'aliases':names_for(w),'channels':channels,
+                     'participations':participations_for(official,cid,w.name)})
     role=relation(item,selected_accounts,names_for(watch))
+    if not role and item.id in saved_candidate_leads(db,actor,watch,names_for(watch),item.id):role='THIRD_PARTY_MENTION'
     if not role:raise PermissionError('Evidence is not associated with this profile')
     if not (item.text_content or '').strip():raise ValueError('Source text unavailable')
-    resolver=CandidateResolver(rows)
+    resolver=CandidateResolver(rows,require_literal_alias=True)
     channel=links[0] if len(links)==1 and len(resolver._channel(links[0]))==1 else None
-    scope={'kind':'WATCHLIST','name':watch.name,'aliases':names_for(watch)}
+    import json
+    original=db.get(SocialListeningRun,item.run_id)
+    try:metadata=json.loads(original.query_json or '{}') if original else {}
+    except (ValueError,TypeError):metadata={}
+    if not isinstance(metadata,dict):metadata={}
+    # Missing metadata is not an implicit nationwide grant. Include the original
+    # recorded scope (or explicit unknown marker) in assessment compatibility.
+    original_scope={k:metadata[k] if isinstance(metadata.get(k),str) else None for k in ('province','regency_city')}
+    # Compatibility is exact to the stored capture, not only its first 5000
+    # characters. Keep the digest internal to the input contract; the prompt
+    # still receives only the bounded excerpt.
+    import hashlib
+    from .assessment_lifecycle_v13 import canonical_json
+    snapshot={'source_id':str(item.id),'run_id':str(item.run_id),
+              'provider':item.provider,'provider_result_id':item.provider_result_id,
+              'platform':item.platform,'content_type':item.content_type,
+              'canonical_url':item.canonical_url,'observed_handle':item.observed_handle,
+              'published_at':item.published_at,'text_content':item.text_content}
+    capture_digest=hashlib.sha256(canonical_json(snapshot).encode()).hexdigest()
+    scope={'kind':'WATCHLIST','name':watch.name,'aliases':names_for(watch),
+           'capture_snapshot_digest':capture_digest,'capture_text_truncated':len(item.text_content)>5000,
+           'capture_relation':role,'tracked_candidate_id':'candidate:'+str(watch.id),
+           'candidate_scope':list(scope_key(watch)),'original_collection_scope':original_scope,
+           'objective':'Determine whether the source actually refers to the tracked individual. A normalized nickname alone is a discovery hint; distinguish other people, unrelated uses and insufficient context. Do not presume identity or involvement.'}
     return Evidence(str(item.id),item.text_content[:5000],'CANDIDATE_TRACKING',monitoring_context=scope),resolver,channel

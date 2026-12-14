@@ -39,10 +39,11 @@ test('V1.3 collected posts stay project-scoped and Watchlist is independent',asy
  await expect(page.getByRole('region',{name:'Captured posts list',exact:true})).toBeVisible();
  await expect.poll(()=>reads.length).toBeGreaterThan(0);
  expect(reads.every(id=>id===String(campaign.id))).toBeTruthy();
- await page.getByRole('button',{name:'Standard search',exact:true}).click();
  await expect(page.getByLabel('Search captured posts',{exact:true})).toBeVisible();
- await page.getByRole('button',{name:/Advanced filters/}).click();
+ await page.getByRole('button',{name:'Filters',exact:true}).click();
+ await page.getByRole('button',{name:'Standard search',exact:true}).click();
  await expect(page.getByText('Candidate / actor',{exact:true})).toBeVisible();
+ await page.getByText('Additional evidence filters',{exact:true}).click();
  await expect(page.getByText('Location evidence',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Boolean search',exact:true}).click();
  await expect(page.getByTestId('social-listening-boolean-query')).toBeVisible();
@@ -51,7 +52,7 @@ test('V1.3 collected posts stay project-scoped and Watchlist is independent',asy
  await expect(page.locator('iframe[src*="watchlist-v2_2.html"]')).toHaveCount(0);
  await page.goto('/social-listening/campaigns/'+campaign.id+'?tab=watchlist');
  await page.getByRole('link',{name:'Watchlist workspace',exact:true}).click();
- await expect(page.getByRole('heading',{name:'Tracked individuals'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Monitored candidates'})).toBeVisible();
  await expect(page.getByRole('navigation',{name:'Social Listening workspaces'}).getByRole('link',{name:'Watchlist',exact:true})).toHaveAttribute('aria-current','page');
 });
 test('V1.3 Start Monitoring requires explicit preview and cannot silently collect on navigation',async({page,request,localAdmin})=>{
@@ -78,17 +79,34 @@ test('V1.3 Start Monitoring requires explicit preview and cannot silently collec
  expect(paid).toEqual([]);
 });
 
-test('campaign editor uses seven fixed sources without legacy filters',async({page})=>{
+test('campaign editor keeps fixed default sources and reviews cost without starting collection',async({page})=>{
+ const calls=[];
+ await page.route('**/api/functions/socialListening',async route=>{
+  const payload=route.request().postDataJSON();
+  if(payload.action==='createCampaign'){calls.push(payload);return route.fulfill({json:{campaign:{...payload.data,id:99001,status:'DRAFT'}}});}
+  if(payload.action==='campaignDiscoverPreview'){calls.push(payload);return route.fulfill({json:{production_collection:true,credit_cap:15,signature:'fixture',search_pages:3}});}
+  if(payload.action==='campaignDiscoverStart')throw new Error('Save must not start collection');
+  return route.continue();
+ });
  await page.goto('/social-listening');
  await page.getByRole('button',{name:/create project/i}).click();
  const editor=page.getByRole('form',{name:'Project editor'});
- // Collection sources are backend defaults, not a user-editable platform widget.
  await expect(editor.getByLabel('Description')).toBeVisible();
- await expect(editor.getByRole('textbox',{name:'Main keywords'})).toBeVisible();
- await expect(editor.getByText(/Language|End date|Province \(optional|Regency \/ City/)).toHaveCount(0);
+ for(const label of ['Language','End date','Province (optional)','Regency / City'])await expect(editor.getByText(label,{exact:true})).toHaveCount(0);
  await expect(editor.getByRole('group',{name:/platforms/i})).toHaveCount(0);
+ await editor.getByLabel('Project name *').fill('Fixed sources QA');
+ await editor.getByRole('button',{name:'Continue →'}).click();
+ await expect(editor.getByTestId('automatic-platform-coverage')).toBeVisible();
+ await editor.getByRole('textbox',{name:'Main keywords'}).fill('pemilu');
+ await editor.getByRole('textbox',{name:'Main keywords'}).press('Enter');
+ await editor.getByRole('button',{name:'Continue →'}).click();
+ await expect(editor.getByTestId('project-wizard-review')).toBeVisible();
+ await editor.getByTestId('project-wizard-save').click();
+ await expect.poll(()=>calls.length).toBe(2);
+ expect(calls[0].data.platforms).toEqual(['tiktok','instagram','youtube','facebook','twitter-ai-search','threads','online_news']);
+ expect(calls[1].action).toBe('campaignDiscoverPreview');
+ await expect(page.getByRole('dialog',{name:'Activation and AI assessment progress'})).toBeVisible();
 });
-
 
 test('Social Listening onboarding has no redundant live monitoring notice', async ({page})=>{
  await page.goto('/social-listening');

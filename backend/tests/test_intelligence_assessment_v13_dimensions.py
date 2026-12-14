@@ -38,7 +38,10 @@ class DimensionTests(unittest.TestCase):
         a,calls=self.run_assessment([x,x])
         self.assertEqual(len(calls),2)
         self.assertTrue(a['relevance']['retain_evidence'])
-        self.assertTrue(a['requires_human_review'])
+        self.assertTrue(a['relevance']['inspection_required'])
+        self.assertFalse(a['relevance']['auto_discard'])
+        self.assertEqual(a['relevance']['label'],'UNDETERMINED')
+        self.assertFalse(a['requires_human_review'])
     def test_agreed_geography_aliases_and_hierarchy(self):
         body='Laporan di Kota Bandung, Jawa Barat (Kota Bandung).'
         def l(name):return {'mention':name,'quote':body,'role':'INCIDENT','province':'Jawa Barat'}
@@ -65,3 +68,47 @@ class DimensionTests(unittest.TestCase):
         self.assertEqual(report['geography']['regency_city_code']['recall'],0)
         self.assertFalse(report['production_accuracy_measured'])
         with self.assertRaises(ValueError):validate_dataset([c,{**c,'case_id':'2','split':'refine'}])
+
+    def test_non_electoral_gold_counts_in_violation_precision(self):
+        cases=[];outputs={}
+        for i,(gold,primary,final) in enumerate([(POTENTIAL,POTENTIAL,POTENTIAL),('NOT_APPLICABLE','NOT_APPLICABLE',POTENTIAL),('NOT_APPLICABLE','NOT_APPLICABLE','NOT_APPLICABLE'),('UNDETERMINED',POTENTIAL,POTENTIAL),(POTENTIAL,'NOT_APPLICABLE','NOT_APPLICABLE')]):
+            cid=str(i);digest='digest-'+cid
+            cases.append({'case_id':cid,'group_id':'g-'+cid,'source_digest':digest,'split':'holdout',
+                          'expected':{'screening':gold,'relevance':'RELEVANT','candidate_ids':[]}})
+            outputs[cid]={'source_digest':digest,'screening':final,'primary':{'screening':primary},
+                          'publication_authorized':False,'legal_violation_confirmed':False}
+        report=evaluate_dimensions(cases,outputs)
+        self.assertEqual(report['screening']['fixture_count'],4)
+        self.assertEqual(report['screening']['fp'],1)
+        self.assertEqual(report['screening']['tn'],1)
+        self.assertEqual(report['screening']['fn'],1)
+        self.assertEqual(report['screening']['precision'],0.5)
+        self.assertEqual(report['primary_screening']['precision'],1.0)
+        self.assertEqual(report['primary_screening']['tn'],2)
+        self.assertEqual(sum(x['count'] for x in report['screening_matrix']),5)
+
+
+class ReversibleRelevanceBenchmarkTests(unittest.TestCase):
+    def test_paired_false_exclusion_recovery_and_abstention(self):
+        from app.relevance_benchmark_v13 import paired_relevance
+        def label(x):return {'label':x}
+        cases=[{'case_id':'a','expected':{'relevance':'RELEVANT','relevance_dimensions':{'electoral':'RELEVANT'}}},
+               {'case_id':'b','expected':{'relevance':'IRRELEVANT','relevance_dimensions':{'electoral':'IRRELEVANT'}}}]
+        outputs={'a':{'verification_status':'COMPLETE','primary':{'relevance':label('IRRELEVANT')},
+                      'verifier':{'relevance':label('RELEVANT')},'relevance':label('UNDETERMINED'),
+                      'relevance_dimensions':{'electoral':{**label('UNDETERMINED'),'primary':label('IRRELEVANT'),'verifier':label('RELEVANT')}}},
+                 'b':{'verification_status':'NOT_SELECTED','primary':{'relevance':label('IRRELEVANT')},
+                      'relevance':label('UNDETERMINED')}}
+        report=paired_relevance(cases,outputs)
+        m=report['monitoring']
+        self.assertEqual(m['stages']['primary']['fn'],1)
+        self.assertEqual(m['stages']['verifier']['abstained_negative'],1)
+        self.assertEqual(m['stages']['combined']['abstained_positive'],1)
+        self.assertEqual(m['stages']['combined']['recall_including_abstentions'],0)
+        self.assertEqual(m['stages']['combined']['false_exclusion_rate'],0)
+        self.assertEqual(m['recovery']['verifier_positive_recovery'],1)
+        self.assertEqual(m['recovery']['combined_retained_uncertain'],1)
+        self.assertEqual(report['electoral']['stages']['combined']['gold_cases'],2)
+        self.assertIsNone(report['candidate']['stages']['combined']['recall_including_abstentions'])
+        outputs['a']['relevance']['label']='IRRELEVANT'
+        self.assertEqual(paired_relevance(cases,outputs)['monitoring']['critical_errors'][0]['type'],'FALSE_EXCLUSION')

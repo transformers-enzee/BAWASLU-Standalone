@@ -3,6 +3,24 @@ import faulthandler
 import os
 import time
 
+def start_approved_account_worker():
+    """Explicit Dev1-only recurring account worker; no migration or seed path."""
+    from .watchlist_auto import approved_worker_configured,run_due_cycle
+    if not approved_worker_configured():return False
+    import logging,threading
+    def cycle():
+        while approved_worker_configured():
+            try:run_due_cycle(approved_only=True)
+            except Exception:logging.getLogger(__name__).exception('Approved account worker cycle failed')
+            time.sleep(60)
+    threading.Thread(target=cycle,name='dev1-approved-account-worker',daemon=True).start()
+    return True
+
+def register_approved_account_worker(app):
+    # Match the existing ASGI startup registration used in app.main.
+    # FastAPI no longer exposes app.add_event_handler in this runtime.
+    app.on_event('startup')(start_approved_account_worker)
+
 def main():
     started=time.monotonic()
     def mark(message):
@@ -28,6 +46,7 @@ def main():
         import uvicorn
         mark("Importing BAWASLU ASGI application")
         from .main import app
+        register_approved_account_worker(app)
         mark("ASGI import complete; starting Uvicorn")
     finally:
         faulthandler.cancel_dump_traceback_later()

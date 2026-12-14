@@ -67,8 +67,59 @@ def ensure_no_active_collection(db,cid,exclude_run_id=None):
     if active:raise ValueError('Discover or legacy collection run already active; review its status before changing this project')
 
 
+def equivalent_dispatch_body(body,production,development_cap):
+    """Compare the actual provider plan, not a shared keyword alone."""
+    if not isinstance(body,dict) or not body.get('groups') or not body.get('platforms'):
+        return None
+    result=dict(body)
+    # For uncapped production only, the stored maximum is a refreshed
+    # provider estimate, not an officer-selected collection constraint.
+    if production and development_cap is None:
+        result.pop('max_credits',None)
+    return result
+
+
+def assert_no_equivalent_active_collection(db,c,params,production,development_cap):
+    """Fence exact concurrent dispatch across Projects under the budget lock.
+
+    No evidence is copied and no other Project identifiers are disclosed.
+    Partial keyword/date overlap is deliberately not treated as equivalence.
+    """
+    requested=equivalent_dispatch_body(params,production,development_cap)
+    if requested is None:return
+    snapshot=search_snapshot(c)
+    q=(db.query(SocialListeningRun).join(CampaignRun,
+        CampaignRun.social_listening_run_id==SocialListeningRun.id)
+        .filter(CampaignRun.campaign_id!=c.id,
+                SocialListeningRun.provider=='SOCIALCRAWL_PRISM',
+                SocialListeningRun.status.in_(['QUEUED','RUNNING'])))
+    for run in q.yield_per(100):
+        meta=collection_budget.meta_for(run)
+        previous=meta.get('search_snapshot')
+        if not isinstance(previous,dict) or meta.get('local_reuse') or meta.get('recovery_only'):
+            continue
+        if any((previous.get(k) or '')!=(snapshot.get(k) or '') for k in ('province','regency_city')):
+            continue
+        if bool(meta.get('full_collection'))!=production or meta.get('development_credit_cap')!=development_cap:
+            continue
+        if equivalent_dispatch_body(meta.get('body'),production,development_cap)==requested:
+            raise ValueError('An equivalent collection is already in progress in this monitoring scope. Review its outcome before starting another paid collection.')
+
+
 def development_credit_options():
     return os.getenv('BAWASLU_DEV1_QA_CREDIT_OPTIONS','').strip()=='1'
+
+
+def configured_development_plan():
+    """Explicit deployment default; absent or invalid configuration fails closed."""
+    if not development_credit_options():return None
+    raw=os.getenv('BAWASLU_DEV1_QA_DEFAULT_CREDIT_CAP','').strip()
+    pages=os.getenv('BAWASLU_DEV1_QA_DEFAULT_SEARCH_PAGES','1').strip()
+    if not raw:return None
+    try:cap=int(raw);depth=int(pages)
+    except ValueError:raise ValueError('Invalid administrator collection allowance') from None
+    if not 1<=cap<=9007199254740991 or depth not in (1,2,3,5,10):raise ValueError('Invalid administrator collection allowance')
+    return {'development_budget_mode':'CAPPED','development_credit_cap':cap,'search_pages':depth}
 
 
 def validate_development_cap(value,production):
@@ -93,6 +144,25 @@ def development_allowance(info,cap):
     if info.get('valid') is not True and not estimate and not info.get('suggested_max_credits'):
         raise ValueError('Provider did not validate the capped plan; no paid collection started')
     return cap
+
+
+def provider_minimum_guidance(exc, info=None):
+    """Safe, typed billing guidance from a free SocialCrawl preview refusal."""
+    info = info if isinstance(info, dict) else {}
+    refusal = exc.error if isinstance(exc, ProviderRejection) else info.get('refusal')
+    refusal = refusal if isinstance(refusal, dict) else {}
+    details = refusal.get('details') or {}
+    if not isinstance(details, dict):
+        details = {}
+    estimate = info.get('estimate') or {}
+    estimate = estimate if isinstance(estimate, dict) else {}
+    minimum = details.get('min_max_credits', estimate.get('min_max_credits'))
+    suggested = details.get('suggested_max_credits', info.get('suggested_max_credits'))
+    return {
+        'minimum_credits': minimum if type(minimum) is int and minimum > 0 else None,
+        'suggested_full_credits': suggested if type(suggested) is int and suggested > 0 else None,
+        'reason': str(details.get('reason') or refusal.get('type') or '')[:100]
+    }
 
 
 def body_for(db,c,max_credits=None,platform_mode=None,retrieval_strategy=None,production=False,search_pages=None,development_credit_cap=None):
@@ -217,11 +287,42 @@ def can_recover(run,meta,c):
         and meta.get('query_revision')==snapshot_signature(search_snapshot(c)))
 
 
-def recent_reuse_offer(db,p,c,params,source_run_id=None):
+def eligible_saved_collection(meta,params,production=False,development_cap=None):
+    """Only exact settled, fully exported production or identical bounded QA plans qualify.
+
+    A complete delivered export does not imply exhaustive public coverage.
+    No partial-overlap inference, stale historical crawl, or paid continuation.
+    """
+    if not isinstance(meta,dict) or meta.get('local_reuse') or meta.get('submission_uncertain') or meta.get('continuation_uncertain'):
+        return False
+    if bool(meta.get('full_collection'))!=production:return False
+    if production:
+        saved_cap=meta.get('development_credit_cap')
+        if development_cap is None:
+            if saved_cap is not None:return False
+        elif (type(development_cap) is not int or development_cap<1 or
+              type(saved_cap) is not int or saved_cap!=development_cap):
+            return False
+        if meta.get('full_export_complete') is not True or meta.get('provider_limit_reached') or meta.get('full_export_cursor'):
+            return False
+        if meta.get('provider_stop_reason') or meta.get('continuation_plan'):
+            return False
+        if meta.get('export_incomplete'):return False
+        saved=equivalent_dispatch_body(meta.get('body'),True,development_cap)
+        requested=equivalent_dispatch_body(params,True,development_cap)
+        if development_cap is not None and (not saved or not requested or
+                type(saved.get('max_credits')) is not int or saved['max_credits']!=development_cap or
+                type(requested.get('max_credits')) is not int or requested['max_credits']!=development_cap):
+            return False
+        return saved is not None and saved==requested
+    return meta.get('body')==params
+
+
+def recent_reuse_offer(db,p,c,params,source_run_id=None,*,production=False,development_cap=None):
     """Reuse an exact, authorized, complete saved collection within a two-hour window.
 
-    No provider lookup or paid request is needed. Incomplete, capped, mismatched
-    and legacy runs without a trustworthy saved revision are deliberately excluded.
+    No provider lookup or paid request is needed. Capped QA requires the exact same
+    cap and complete delivery; incomplete, mismatched and untrusted legacy runs are excluded.
     """
     cutoff=datetime.now(timezone.utc).replace(tzinfo=None)-timedelta(hours=2)
     q=(db.query(SocialListeningRun,MonitoringCampaign)
@@ -231,33 +332,49 @@ def recent_reuse_offer(db,p,c,params,source_run_id=None):
                SocialListeningRun.status=='COMPLETED',SocialListeningRun.executed_at>=cutoff,
                MonitoringCampaign.id!=c.id))
     if source_run_id is not None:q=q.filter(SocialListeningRun.id==source_run_id)
+    from .collection_identity_v13 import explicit_scope,scoped_rows
+    from .collection_date_scope import publication_in_window
+    requested_scope=explicit_scope(search_snapshot(c))
+    if requested_scope is None:return None,None,[]
+    scope_cache={}
     for run,source in q.order_by(SocialListeningRun.id.desc()).limit(200).all():
         if not allowed(p,source):continue
         meta=collection_budget.meta_for(run)
-        if meta.get('local_reuse') or meta.get('body')!=params:continue
+        if not eligible_saved_collection(meta,params,production,development_cap):continue
+        if development_cap is not None and (run.credits_used is None or run.credits_used>=development_cap):continue
+        # The original provider-run geography must be explicit and compatible.
+        # A query signature alone is not evidence of the actual collection scope.
+        if explicit_scope(meta)!=requested_scope:continue
+        scope_cache[run.id]=requested_scope
         if meta.get('query_revision')!=snapshot_signature(search_snapshot(c)):continue
         diag=meta.get('collection_diagnostics') or {}
-        if not diag or diag.get('candidate_limit_reached') or diag.get('matched_over_target') or meta.get('export_incomplete'):continue
+        if not diag or diag.get('candidate_limit_reached') or diag.get('matched_over_target') or diag.get('identity_conflict_occurrences') or meta.get('export_incomplete'):continue
         ids=meta.get('assessment_result_ids')
-        if not isinstance(ids,list) or not ids or len(ids)>CAP or len(set(ids))!=len(ids):continue
-        if any(type(rid) is not int or rid<1 for rid in ids):continue
+        if not isinstance(ids,list) or not ids or len(ids)>(PRODUCTION_DELIVERY_SIZE if production else CAP):continue
+        if any(type(rid) is not int or rid<1 for rid in ids) or len(set(ids))!=len(ids):continue
         if run.result_count!=len(ids):continue
         from .socialcrawl import _result_in_scope
         rows=(db.query(SocialListeningResult).join(CampaignEvidence,CampaignEvidence.result_id==SocialListeningResult.id)
               .filter(CampaignEvidence.campaign_id==source.id,CampaignEvidence.match_method!='WATCHLIST_ACCOUNT',
                       SocialListeningResult.id.in_(ids)).all())
         if len(rows)!=len(ids) or any(not _result_in_scope(db,p,row) for row in rows):continue
+        # Every linked source retains its original run, which may be a different
+        # provider run. Never treat the source project's current scope as provenance.
+        if len(scoped_rows(db,rows,run.id,requested_scope,scope_cache))!=len(rows):continue
+        if any(not publication_in_window(row.published_at,params.get('since',''),params.get('until','')) for row in rows):continue
         # Re-evaluate exact saved text; never promote an old imported override.
         from .campaign_scheduler import keyword_screen
         if any(not keyword_screen(c,{'text_content':row.text_content})['matched'] for row in rows):continue
-        return {'source_run_id':run.id,'posts':len(rows),'collected_at':run.executed_at.isoformat()},run,rows
+        return {'source_run_id':run.id,'posts':len(rows),'collected_at':run.executed_at.isoformat(),
+                'coverage':'BOUNDED_QA_EXPORT' if development_cap is not None else 'SAVED_EXPORT',
+                'development_credit_cap':development_cap,'unrestricted_coverage':False},run,rows
     return None,None,[]
 
 
-def reuse_collection(db,p,c,params,payload):
+def reuse_collection(db,p,c,params,payload,*,production=False,development_cap=None):
     rid=payload.get('source_run_id')
     if not str(rid or '').isdigit():raise ValueError('Select a recent saved collection')
-    offer,source,rows=recent_reuse_offer(db,p,c,params,int(rid))
+    offer,source,rows=recent_reuse_offer(db,p,c,params,int(rid),production=production,development_cap=development_cap)
     if not offer:raise ValueError('Saved collection is no longer eligible; refresh the preview')
     snapshot=search_snapshot(c);revision=snapshot_signature(snapshot)
     existing={r[0] for r in db.query(CampaignEvidence.result_id).filter(
@@ -267,10 +384,12 @@ def reuse_collection(db,p,c,params,payload):
     search=decode_project_query(c.primary_keywords_json)
     run=SocialListeningRun(provider='SOCIALCRAWL_PRISM',status='COMPLETED',cached=True,
         credits_used=0,result_count=len(rows),executed_by=str(p.get('id') or ''),
-        provider_request_id=source.provider_request_id or '',
+        provider_request_id='',
         query_json=json.dumps({'campaign_id':c.id,'body':params,'search_snapshot':snapshot,
-            'query_revision':revision,'province':c.province,'regency_city':c.regency_city,
-            'local_reuse':True,'reused_from_run_id':source.id,'assessment_worker_complete':True,
+            'query_revision':revision,'province':snapshot['province'],'regency_city':snapshot['regency_city'],
+            'local_reuse':True,'reused_from_run_id':source.id,'reused_provider_request_id':source.provider_request_id,'assessment_worker_complete':True,
+            'full_collection':production,'development_credit_cap':development_cap,
+            'reuse_coverage':offer['coverage'],'unrestricted_coverage':False,
             'assessment_result_ids':[row.id for row in rows],'collection_diagnostics':{
                 'raw_provider_items':0,'unique_candidates':len(rows),'accepted_boolean_matches':len(rows),
                 'new_evidence_links':len(rows)-len(existing),'already_linked_matches':len(existing),
@@ -284,6 +403,16 @@ def reuse_collection(db,p,c,params,payload):
         db.add(CampaignEvidence(campaign_id=c.id,result_id=row.id,match_method='PRISM_DISCOVER',
             matched_fields_json=json.dumps({**match,'query_revision':revision,'collection_run_id':run.id,
                 'reused_from_run_id':source.id,'provenance':'LOCAL_SAVED_COLLECTION_REUSE'})))
+    # Only a coordinated held Project may enroll reused evidence into the legacy-shaped queue.
+    # Unheld projects retain no-spend reuse: an older worker might otherwise consume credits.
+    from .project_assessment_routing_v13 import require_project_transition
+    enrolled=False
+    try:require_project_transition(c.id)
+    except PermissionError:pass
+    else:
+        db.flush()
+        reconcile_collection_jobs(db,c.id,[row.id for row in rows if row.id not in existing])
+        enrolled=True
     # No cross-project AI classification or human decision is copied.
     db.commit()
     from .inbox_read_cache import invalidate
@@ -291,7 +420,8 @@ def reuse_collection(db,p,c,params,payload):
     from .smart_radar import invalidate_dashboard_cache
     invalidate_dashboard_cache()
     return {'reused':True,'run_id':run.id,'posts':len(rows),'new_links':len(rows)-len(existing),
-            'credits_used':0,'paid_provider_called':False,'paid_ai_executed':False}
+            'credits_used':0,'paid_provider_called':False,'paid_ai_executed':False,
+            'queue_enrollment_attempted':enrolled,'coverage':offer['coverage'],'development_credit_cap':development_cap,'unrestricted_coverage':False}
 
 
 def delivery_coverage(status,meta):
@@ -338,6 +468,7 @@ def latest_collection_outcome(db,c,params=None):
         'provider_spent_total':meta.get('provider_spent_total'),
         'shared_provider_run':bool(run.cached),
         'local_reuse':bool(meta.get('local_reuse')),
+        'reuse_coverage':meta.get('reuse_coverage'),
         'monitoring_geography':{'province':getattr(c,'province','') or '', 'regency_city':getattr(c,'regency_city','') or '', 'incident_location_verified':False},
         'error':run.error_text or '',
         'credits_used':int(run.credits_used or 0),
@@ -363,6 +494,8 @@ def latest_collection_outcome(db,c,params=None):
         'excluded_by_search':diag.get('excluded_by_search',diag.get('excluded_by_boolean')),
         'excluded_by_publication_date':diag.get('excluded_by_publication_date'),
         'scope_incompatible_reused_rows':diag.get('scope_incompatible_reused_rows'),
+        'scope_reuse_blocked_occurrences':diag.get('scope_reuse_blocked_occurrences'),
+        'identity_conflict_occurrences':diag.get('identity_conflict_occurrences'),
         'new_evidence_links':diag.get('new_evidence_links'),
         'already_linked_matches':diag.get('already_linked_matches'),
         'candidate_limit_reached':diag.get('candidate_limit_reached'),
@@ -478,6 +611,9 @@ def action(db,p,verb,data,cid):
             db.commit()
             return {'quarantined':True,'run_id':run.id,'paid_provider_called':False}
         if (data or {}).get('continuation') in ('preview','start'):
+            from .candidate_projects_v13 import guard_collection,require_collection_binding
+            guard_collection(db,c,p)
+            require_collection_binding(db,c,meta)
             from .prism_continuation_v13 import continuation_plan,signature,queue_continuation
             if not meta.get('full_collection') or run.status not in ('COMPLETED','PARTIAL','FAILED') or meta.get('query_revision')!=snapshot_signature(search_snapshot(c)):
                 raise ValueError('Continuation requires a settled production run and unchanged project configuration')
@@ -516,15 +652,29 @@ def action(db,p,verb,data,cid):
         if not c or not allowed(p,c) or c.status!='DRAFT':
             raise ValueError('Campaign unavailable for collection')
         ensure_no_active_collection(db,c.id)
+    from .candidate_projects_v13 import guard_collection,collection_binding
+    guard_collection(db,c,p)
+    binding=collection_binding(db,c)
     search=decode_project_query(c.primary_keywords_json)
     production=(data or {}).get('production_collection') is True
+    default_plan=configured_development_plan() if production else None
+    applied_default=bool(default_plan and verb=='campaignDiscoverPreview' and (data or {}).get('development_budget_mode') is None and (data or {}).get('development_credit_cap') is None)
+    if applied_default:data={**(data or {}),**default_plan}
     dev_cap=validate_development_cap((data or {}).get('development_credit_cap'),production)
+    explicit_override=(data or {}).get('budget_override_ack') is True
+    approver=p.get('role')=='National Administrator' and has(p,'administration')
+    override_required=bool(default_plan and dev_cap is not None and dev_cap>default_plan['development_credit_cap'])
+    if explicit_override and (not approver or not default_plan or not override_required):
+        raise PermissionError('A National Administrator must explicitly approve a cap above the configured default')
+    if override_required and (not explicit_override or not approver):
+        raise PermissionError('Requested collection cap exceeds the configured administrator budget. Review the increased cap explicitly; no collection started')
     dev_mode=(data or {}).get('development_budget_mode')
     if dev_mode is not None and (not production or not development_credit_options() or dev_mode not in ('FULL','CAPPED') or (dev_mode=='CAPPED')!=(dev_cap is not None)):
         raise ValueError('Invalid development budget selection')
     if verb=='campaignDiscoverStart' and production and development_credit_options() and dev_cap is None and dev_mode!='FULL':
         raise ValueError('Explicitly preview and confirm the full development allowance before starting')
     params,sig=body_for(db,c,(data or {}).get('max_credits'),(data or {}).get('platform_mode'),(data or {}).get('retrieval_strategy'),production,(data or {}).get('search_pages'),dev_cap)
+    if binding is not None:sig=snapshot_signature({'collection_signature':sig,'candidate_collection_binding':binding})
     last=latest_collection_outcome(db,c,params)
     from .legacy_collection_guard import view as legacy_view
     legacy_batch=legacy_view(db,c)
@@ -532,7 +682,7 @@ def action(db,p,verb,data,cid):
     plan=(discover_boolean_plan(search['boolean_query'],strategy=(data or {}).get('retrieval_strategy') or 'BALANCED',max_keywords=30 if production else 5) if search['search_mode']=='BOOLEAN' else None)
     if verb=='campaignDiscoverReuse':
         if (data or {}).get('signature')!=sig:raise ValueError('Refresh the collection preview first')
-        return reuse_collection(db,p,c,params,data or {})
+        return reuse_collection(db,p,c,params,data or {},production=production,development_cap=dev_cap)
     if verb=='campaignDiscoverPreview':
         # A refresh from another browser must reveal the existing run rather
         # than invite another collection or perform an unnecessary preflight.
@@ -540,23 +690,38 @@ def action(db,p,verb,data,cid):
             raise ValueError('Legacy collection already active. Review its status in the project dashboard.')
         if last and last['status'] in ('QUEUED','RUNNING'):
             return {'active_run_id':last['run_id'],'last_run':last,'paid':False,'paid_collection_blocked':True}
-        offer,_,_=recent_reuse_offer(db,p,c,params) if not production else (None,None,[])
+        offer,_,_=recent_reuse_offer(db,p,c,params,production=production,development_cap=dev_cap)
         budget=collection_budget.snapshot(db)
         blocked=any(v is not None and params['limit']>v for v in (budget['monthly_remaining'],budget['storage_remaining']))
         if blocked and not offer:collection_budget.assert_capacity(db,params['limit'])
         preview_error=None
+        provider_guidance={'minimum_credits':None,'suggested_full_credits':None,'reason':''}
         info,meta={},{}
         try:
             if not blocked:info,meta=call('POST',BASE+'/prism/discover',{**params,'dry_run':True})
             allowance=(development_allowance(info,dev_cap) if dev_cap is not None else estimated_credit_allowance(info)) if production and not blocked else params.get('max_credits')
         except ValueError as exc:
-            # Keep the development controls available even if the initial
-            # full-depth free preview was refused. No usable signature.
-            if not (production and development_credit_options() and dev_mode is None and dev_cap is None):raise
-            preview_error=str(exc)[:500]
+            # Provider's cost minimum is not an application bug; never start
+            # a paid collection or silently increase an operator's credit cap.
+            # Keep the free estimate and approved review path available.
+            if not offer and not (production and development_credit_options()):raise
+            provider_guidance=provider_minimum_guidance(exc,info)
+            minimum=provider_guidance['minimum_credits']
+            if minimum is not None and dev_cap is not None and minimum>dev_cap:
+                preview_error=('Current cap ('+str(dev_cap)+' credits) is below the provider minimum ('+
+                               str(minimum)+' credits). No paid collection started.')
+            else:
+                preview_error=str(exc)[:500]
             blocked=True
             allowance=None
-        return {'signature':None if preview_error else sig,'preview_error':preview_error,'estimate':info.get('estimate') or info.get('plan') or info,
+        return {'signature':None if preview_error and not offer else sig,'preview_error':preview_error,
+            'provider_minimum_credits':provider_guidance['minimum_credits'],
+            'provider_suggested_full_credits':provider_guidance['suggested_full_credits'],
+            'provider_refusal_reason':provider_guidance['reason'],
+            'operator_budget_override_available':bool(default_plan and approver and production),
+            'operator_budget_override_reviewed':bool(explicit_override and override_required and not preview_error and not blocked),
+            'configured_default_credit_cap':default_plan['development_credit_cap'] if default_plan else None,
+            'estimate':info.get('estimate') or info.get('plan') or info,
             'production_collection':production,'post_limit':None if production else CAP,'candidate_limit':None if production else params['limit'],'credit_cap':allowance,'keywords_used':[w for group in params['groups'] for w in group['keywords']],
             'provider_contains':params.get('contains',''),
             'provider_exclude_terms':params['groups'][0].get('exclude_terms',[]),
@@ -565,6 +730,7 @@ def action(db,p,verb,data,cid):
             'provider_keyword_count':sum(len(g['keywords']) for g in params['groups']),
             'provider_group_sizes':[len(g['keywords']) for g in params['groups']],
             'development_credit_options':production and development_credit_options(),
+            'administrator_default_applied':applied_default,
             'development_credit_cap':dev_cap,
             'development_budget_mode':dev_mode,
             'zero_yield_ack_required':False,
@@ -592,6 +758,7 @@ def action(db,p,verb,data,cid):
             raise ValueError('Provider credit estimate changed or was not confirmed; refresh the free preview before starting')
         params['max_credits']=allowance
     collection_budget.lock(db)
+    assert_no_equivalent_active_collection(db,c,params,production,dev_cap)
     collection_budget.assert_capacity(db,params['limit'])
     snapshot=search_snapshot(c)
     # Preview and stored plan identity must agree even when credit estimates change.
@@ -600,6 +767,7 @@ def action(db,p,verb,data,cid):
     run=SocialListeningRun(provider='SOCIALCRAWL_PRISM',executed_by=str(p.get('id') or ''),
             query_json=json.dumps({'body':params,'signature':sig,'plan_signature':plan_signature,
                                   'search_snapshot':snapshot,'query_revision':snapshot_signature(snapshot),'campaign_id':c.id,
+                                  **({'candidate_collection_binding':binding} if binding is not None else {}),
                                   'full_collection':production,'development_credit_cap':dev_cap,
                                   'worker_heartbeat_at':datetime.now(timezone.utc).isoformat(),
                                   'prior_collection_acknowledged':bool((data or {}).get('acknowledge_prior_collection')),
@@ -618,10 +786,13 @@ def ai_text(payload):
     return ''
 
 def enrich(db,c,entries):
+    from .project_assessment_routing_v13 import legacy_relevance_held
+    if legacy_relevance_held(c.id):return
     key=os.getenv('OPENAI_API_KEY','').strip()
     if not key:return
     from .openai_triage import openai_triage_model,OPENAI_DEFAULT_BASE_URL
     for offset in range(0,len(entries),5):
+        if legacy_relevance_held(c.id):return
         batch=entries[offset:offset+5]
         sample=[{'id':str(row.id),'text':row.text_content[:1200]} for row,_ in batch]
         prompt=('Analyze the social posts for BAWASLU. Return ONLY valid JSON: '
@@ -734,35 +905,40 @@ def store(db,run,c,items,full_assessment=False,commit=True):
     # SessionLocal uses autoflush=False. Deduplicate the provider's results
     # before inserting assessments; a query inside the loop cannot see pending
     # EvidenceAssessment rows and used to violate uq_evidence_assessment_version.
-    from .collection_identity_v13 import source_keys,index_rows,pick
-    identity_index=index_rows(existing)
+    from .collection_identity_v13 import source_keys,index_rows,pick,remember,ambiguous,explicit_scope,scoped_rows,matches_for
+    # Use recorded collection provenance rather than the mutable campaign's
+    # current geography. Missing legacy metadata is not national provenance.
+    current_scope=explicit_scope(run_meta)
+    compatible=scoped_rows(db,existing,run.id,current_scope)
+    identity_index=index_rows(compatible)
+    compatible_ids={x.id for x in compatible}
+    outside_index=index_rows([row for row in existing if row.id not in compatible_ids])
     pairs=[]
     seen_result_ids=set()
     prior_screened=set(run_meta.get('full_export_screened_ids') or []) if full_collection else set()
     exact_unique=not full_collection or not run_meta.get('full_export_started') or 'full_export_screened_ids' in run_meta and (run_meta.get('collection_diagnostics') or {}).get('unique_candidates_exact') is True
     duplicate_occurrences=0
     scope_skipped=0
-    from .socialcrawl import _result_in_scope
-    province=getattr(c,'province','') or '';regency=getattr(c,'regency_city','') or ''
-    scope_principal={'geographic_scope':'Regency/City' if regency else 'Province','province':province,'regency_city':regency}
-    scope_cache={}
+    identity_conflicts=0
     for raw in kept:
         source_id=str(raw['id'])[:255];platform=str(raw['platform'])[:100]
         url=str(raw.get('url') or '')[:2000]
         keys=source_keys('SOCIALCRAWL_PRISM',platform,raw.get('media_type') or raw.get('record_type'),source_id,url)
-        row=pick(identity_index,keys)
-        if row is not None and province and row.run_id!=run.id:
-            if row.run_id not in scope_cache:scope_cache[row.run_id]=_result_in_scope(db,scope_principal,row)
-            if not scope_cache[row.run_id]:
-                scope_skipped+=1
-                continue
+        author=raw.get('author') if isinstance(raw.get('author'),dict) else {}
+        from .author_recovery import source_candidate
+        source_name,source_handle,source_method=source_candidate(
+            platform,raw.get('media_type') or raw.get('record_type') or 'post',
+            raw,{'author':author},'',url)
+        txt=str(raw.get('text') or '')[:8000]
+        snapshot={'text_content':txt,'observed_handle':source_handle[:255],
+                  'published_at':str(raw.get('published_at') or '')[:64]}
+        if ambiguous(identity_index,keys,snapshot):identity_conflicts+=1
+        row=pick(identity_index,keys,snapshot)
+        if row is None and matches_for(outside_index,keys):
+            # A newly paid capture must not disappear because an older row is
+            # outside scope. Save under this run, without copying assessments.
+            scope_skipped+=1
         if row is None:
-            author=raw.get('author') if isinstance(raw.get('author'),dict) else {}
-            from .author_recovery import source_candidate
-            source_name,source_handle,source_method=source_candidate(
-                platform,raw.get('media_type') or raw.get('record_type') or 'post',
-                raw,{'author':author},'',url)
-            txt=str(raw.get('text') or '')[:8000]
             row=SocialListeningResult(run_id=run.id,provider='SOCIALCRAWL_PRISM',
                 provider_result_id=source_id,platform=platform,canonical_url=url,
                 content_type=str(raw.get('media_type') or raw.get('record_type') or 'post')[:100],
@@ -780,7 +956,7 @@ def store(db,run,c,items,full_assessment=False,commit=True):
                        'matched_keywords':raw.get('matched_keywords')})[:3000],
                 content_fingerprint=hashlib.sha256((platform+'|'+url+'|'+txt).encode()).hexdigest())
             db.add(row);db.flush()
-        for key in keys:identity_index.setdefault(key,row)
+        remember(identity_index,keys,row)
         if row.id in seen_result_ids or row.id in prior_screened:
             duplicate_occurrences+=1
             continue
@@ -854,7 +1030,12 @@ def store(db,run,c,items,full_assessment=False,commit=True):
     meta['query_revision']=revision
     prior_ids=meta.get('assessment_result_ids') or []
     meta['assessment_result_ids']=list(dict.fromkeys(prior_ids+accepted_ids)) if full_collection else accepted_ids
-    if full_collection:
+    from .project_assessment_routing_v13 import manual_assessment_mode,require_project_transition
+    held_manual=False
+    if manual_assessment_mode():
+        try:require_project_transition(c.id);held_manual=True
+        except (PermissionError,ValueError):pass
+    if full_collection or held_manual:
         # Flush newly accepted links before the scoped, conflict-safe insert.
         db.flush()
         reconcile_collection_jobs(db,c.id,accepted_ids)
@@ -872,6 +1053,8 @@ def store(db,run,c,items,full_assessment=False,commit=True):
         'excluded_by_search':rejected,
         'excluded_by_publication_date':date_rejected,
         'scope_incompatible_reused_rows':scope_skipped,
+        'scope_reuse_blocked_occurrences':scope_skipped,
+        'identity_conflict_occurrences':identity_conflicts,
         'matched_over_target':matched_over_target,
         'candidate_limit':None if full_collection else scan_cap,
         'accepted_target':None if full_collection else CAP,
@@ -886,8 +1069,9 @@ def store(db,run,c,items,full_assessment=False,commit=True):
     if full_collection:
         diag=meta['collection_diagnostics']
         if meta.get('full_export_started'):
-            for key in ('raw_provider_items','considered_items','unique_candidates','candidate_occurrences','duplicate_candidate_occurrences','excluded_by_boolean','excluded_by_search','excluded_by_publication_date','scope_incompatible_reused_rows','new_evidence_links'):
+            for key in ('raw_provider_items','considered_items','unique_candidates','candidate_occurrences','duplicate_candidate_occurrences','excluded_by_boolean','excluded_by_search','excluded_by_publication_date','scope_incompatible_reused_rows','identity_conflict_occurrences','new_evidence_links'):
                 diag[key]+=int(previous.get(key) or 0)
+            diag['scope_reuse_blocked_occurrences']+=int(previous.get('scope_reuse_blocked_occurrences',previous.get('scope_incompatible_reused_rows')) or 0)
             diag['candidate_platforms']=dict(_Counter(previous.get('candidate_platforms') or {})+_Counter(diag['candidate_platforms']))
         else:diag['new_evidence_links']+=int(previous.get('new_evidence_links') or 0)
         diag['accepted_boolean_matches']=len(meta['assessment_result_ids'])
@@ -971,6 +1155,9 @@ def execute(run_id):
         recovery=bool(meta.get('recovery_only'))
         scan_cap=candidate_limit(meta)
         plan=meta.get('continuation_plan')
+        if plan or not recovery:
+            from .candidate_projects_v13 import guard_worker
+            guard_worker(db,c,run,meta)
         if plan:
             from .prism_continuation_v13 import continuation_plan,begin_continuation,confirm_continuation
             current,_=call('GET',BASE+'/prism/discover/runs/'+run.provider_request_id,timeout=45)
@@ -978,6 +1165,7 @@ def execute(run_id):
             if verified!=plan:raise ValueError('Provider continuation changed; review a new preview')
             # Persist dispatch fence before sending paid continuation; never replay on ambiguous failure.
             run,meta=checkpoint(persist=False)
+            guard_worker(db,c,run,meta)
             begin_continuation(meta,plan)
             run.query_json=json.dumps(meta,ensure_ascii=False);db.commit()
             try:data,env=call('POST',plan['url'],plan['body'],60)
@@ -1022,6 +1210,7 @@ def execute(run_id):
             # Record the uncertainty before dispatch, not only in the exception
             # handler: process death after POST must not look like a safe retry.
             run,meta=checkpoint(persist=False)
+            guard_worker(db,c,run,meta)
             meta['submission_uncertain']=True
             if meta.get('full_collection'):meta['export_incomplete']=True
             run.query_json=json.dumps(meta,ensure_ascii=False);db.commit()

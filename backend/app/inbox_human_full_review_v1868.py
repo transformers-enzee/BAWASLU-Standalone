@@ -330,7 +330,7 @@ def full_projection(db,campaign_id,result_id,assessment,source):
 
 def _scope(db,user,campaign_id,result_id=None,write=False):
     from .inbox_human_gate import _read_enabled
-    from .inbox_human_corrections import _authorize,can_edit_gate1
+    from .inbox_human_corrections import _authorize,can_edit_gate1,_disposable_qa_database
     _read_enabled()
     if result_id is not None:
         officer,campaign,source=_authorize(db,user,campaign_id,result_id,write)
@@ -338,7 +338,7 @@ def _scope(db,user,campaign_id,result_id=None,write=False):
         officer=_grant(db,user,"view_intelligence")
         campaign=_campaign(db,officer,campaign_id)
         source=None
-        if write and not can_edit_gate1(officer,campaign):
+        if write and not (can_edit_gate1(officer,campaign) and _disposable_qa_database(db)):
             raise HTTPException(403,"Pilot authorization required")
     if not is_qa_campaign(campaign):
         raise HTTPException(403,"Full-field editing is only available in the Politk Uang QA pilot")
@@ -348,16 +348,16 @@ def _scope(db,user,campaign_id,result_id=None,write=False):
 @router.get("/campaign/{campaign_id}/source/{result_id}/full-review")
 def full_review(campaign_id:int,result_id:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
     if campaign_id != QA_ID:
-        from .inbox_human_corrections import _authorize, can_edit_gate1
+        from .inbox_human_corrections import _authorize, source_write_allowed
         from .inbox_publication_gate import operational_fields
         officer,campaign,source=_authorize(db,user,campaign_id,result_id)
         return {**operational_fields(db,campaign,source),"qa_audit_only":False,
-                "can_edit":bool(can_edit_gate1(officer,campaign) and source.promoted_intelligence_id is None)}
+                "can_edit":source_write_allowed(db,officer,campaign,source)}
     officer,campaign,source=_scope(db,user,campaign_id,result_id)
-    from .inbox_human_corrections import _latest_assessment,can_edit_gate1
+    from .inbox_human_corrections import _latest_assessment,source_write_allowed
     a=_latest_assessment(db,campaign_id,result_id)
     p=full_projection(db,campaign_id,result_id,a,source)
-    can_write=can_edit_gate1(officer,campaign)
+    can_write=source_write_allowed(db,officer,campaign,source)
     from .inbox_gate_real_qa_v1867 import isolated_source
     from .access import has
     distinct_reviewer=independent_reviewer(p["history"],SENSITIVE,user.id)

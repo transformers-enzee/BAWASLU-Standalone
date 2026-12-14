@@ -26,8 +26,8 @@ function answer(mode='GENERAL_RESEARCH',draft=false){
 
 test('single AI-5 navigation preserves bookmarked legacy assistant routes',async({page})=>{
   await page.goto('/');
-  const nav=page.getByRole('navigation',{name:'BAWASLU workspace'});
-  await expect(nav.locator('a[href="/management/ai-5"]')).toBeVisible();
+  const nav=page.locator('aside').getByRole('navigation');
+  await expect(page.getByRole('navigation',{name:'Resources'}).locator('a[href="/management/ai-5"]')).toBeVisible();
   for(const href of ['/assistant','/ai-assistant','/ai-assistant-v2-new','/ai-4']){
     await expect(nav.locator('a[href="'+href+'"]')).toHaveCount(0);
   }

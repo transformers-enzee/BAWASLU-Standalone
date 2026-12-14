@@ -82,7 +82,7 @@ def review_source(campaign_id:int,result_id:int,user:User=Depends(current_user),
                 .order_by(EvidenceReview.created_at.desc(),EvidenceReview.id.desc()).first())
     classification=classify_information(assessment,sentiment,review)
     from .inbox_human_corrections import (
-        can_edit_gate1, is_pilot_qa_source, review_state_for_source,
+        can_edit_gate1, source_write_allowed, review_state_for_source,
     )
     from .inbox_gate_integrity import saved_relevance_basis
     # Preserve a visible distinction between the original AI label and the
@@ -97,11 +97,9 @@ def review_source(campaign_id:int,result_id:int,user:User=Depends(current_user),
     # Normal campaigns use the permission-scoped operational correction gate.
     # Campaign 9 remains restricted to its explicitly isolated QA evidence path.
     qa_write_authorized=bool(can_edit_gate1(officer,campaign)) if is_qa_campaign(campaign) else False
+    can_write=source_write_allowed(db,officer,campaign,source)
     if is_qa_campaign(campaign):
-        can_write=bool(qa_write_authorized and qa_audit_correction_allowed(campaign,source))
-    else:
-        can_write=bool(can_edit_gate1(officer,campaign)
-                       and source.promoted_intelligence_id is None)
+        can_write=bool(can_write and qa_audit_correction_allowed(campaign,source))
     can_correct=bool(can_write and assessment is not None)
     qa_correction_block_reason=(
         "QA correction permission is not enabled for this officer or campaign."
@@ -188,7 +186,7 @@ def gate1_pilot_readiness(campaign_id:int,user:User=Depends(current_user),
         raise HTTPException(403,"Intelligence view permission required")
     campaign=_campaign(db,officer,campaign_id)
     from .inbox_human_corrections import (
-        can_edit_gate1, is_pilot_qa_campaign, PILOT_QA_PROVIDER, _allowlist,
+        can_edit_gate1, is_pilot_qa_campaign, PILOT_QA_PROVIDER, _allowlist, _disposable_qa_database,
     )
     from .campaigns import _editable
     from .inbox_gate_real_qa_v1867 import is_qa_campaign
@@ -231,8 +229,8 @@ def gate1_pilot_readiness(campaign_id:int,user:User=Depends(current_user),
         "synthetic_source_count":synthetic_count,
         "non_synthetic_link_count":linked_count-synthetic_count,
         "ready_for_write_pilot":bool(can_edit_gate1(officer,campaign)
-                                      and ((synthetic_count>0 and linked_count==synthetic_count)
-                                           or (is_qa_campaign(campaign) and linked_count>0))),
+                                      and _disposable_qa_database(db)
+                                      and synthetic_count>0 and linked_count==synthetic_count),
         "qa_overrides_affect_canonical_ai":False if is_qa_campaign(campaign) else None,
         "writes_triggered":False,
         "source_ids_exposed":False,

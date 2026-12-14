@@ -33,6 +33,11 @@ import DANIAWorkspace from '@/pages/DANIAWorkspace';
 import DANIAReviewer from '@/pages/DANIAReviewer';
 import OfficerDecisionAssistant from '@/pages/OfficerDecisionAssistant';
 import ManagementHome from '@/pages/ManagementHome';
+// Keep legacy deep links and query parameters intact.
+const ExistingRouteRedirect=({to})=>{
+ const location=useLocation();
+ return <Navigate to={{pathname:to,search:location.search,hash:location.hash}} replace/>;
+};
 // Legacy /casework links are redirected into Intelligence Inbox.
 const LegacyCaseworkRedirect=()=>{
  const location=useLocation();
@@ -91,6 +96,8 @@ const AuthenticatedApp = () => {
           <Route element={<AccessGate permission="view_intelligence" />}><Route path="/" element={<IntelligenceOverview />} /></Route>
           <Route element={<AccessGate permission="view_intelligence" />}>
             <Route path="/command-center" element={<Home />} />
+            <Route path="/command-centre" element={<ExistingRouteRedirect to="/smart-radar" />} />
+            <Route path="/command-centre-old" element={<ExistingRouteRedirect to="/command-center" />} />
             <Route path="/smart-radar" element={<SmartRadar />} />
             <Route path="/smart-radar/qa" element={<SmartRadarQA />} />
           </Route>
@@ -100,6 +107,7 @@ const AuthenticatedApp = () => {
             <Route path="/watchlist/:id" element={<WatchlistProfile />} />
             <Route path="/watchlist/:id/posts" element={<WatchlistPosts />} />
             <Route path="/inbox" element={<Inbox />} />
+            <Route path="/human-review" element={<ExistingRouteRedirect to="/inbox" />} />
             <Route path="/intelligence/:id" element={<IntelligenceDetail />} />
           </Route>
           <Route element={<AccessGate permission="view_intelligence" />}>
@@ -132,6 +140,7 @@ const AuthenticatedApp = () => {
           </Route>
           <Route element={<AccessGate permission="administration" />}>
             <Route path="/administration" element={<Administration />} />
+            <Route path="/administration/users" element={<ExistingRouteRedirect to="/administration" />} />
             <Route path="/administration/integration" element={<IntegrationReadiness />} />
             <Route path="/administration/governance-review" element={<GovernanceReview />} />
             <Route path="/administration/assessment-qa" element={<AssessmentQAWorkbench />} />

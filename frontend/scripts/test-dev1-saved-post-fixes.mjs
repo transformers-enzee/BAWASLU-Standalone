@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {platformTrendAtDate} from '../src/lib/platformTrendValues.mjs';
+import {platformTrendAtDate,platformTrendFromTooltip} from '../src/lib/platformTrendValues.mjs';
 
 const rows=[
  {date:'2026-11-08',x__posts:2,facebook__posts:1,x__engagement:20},
@@ -13,6 +13,13 @@ assert.deepEqual(platformTrendAtDate(rows,'2026-12-09',channels,'posts')?.values
 assert.deepEqual(platformTrendAtDate(rows,'2026-12-10',channels,'posts')?.values.map(x=>x.value),[9,4]);
 assert.equal(platformTrendAtDate(rows,'2026-12-09',channels,'engagement').values[0].value,450);
 assert.equal(platformTrendAtDate(rows,'2026-12-11',channels,'posts'),null);
+
+// A stale Recharts activeLabel must not override the actual hovered payload.
+const hovered={active:true,label:'2026-11-08',payload:[{payload:rows[1]}]};
+assert.equal(platformTrendFromTooltip(rows,hovered,channels,'posts')?.date,'2026-12-09');
+assert.deepEqual(platformTrendFromTooltip(rows,hovered,channels,'posts')?.values.map(v=>v.value),[31,0]);
+assert.equal(platformTrendFromTooltip(rows,{active:false,label:'2026-11-08',payload:[{payload:rows[1]}]},channels,'posts'),null);
+assert.equal(platformTrendFromTooltip(rows,{active:true,label:'2026-12-10',payload:[]},channels,'posts')?.date,'2026-12-10');
 
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const captured=read('src/components/intel/CapturedPostList.jsx');
@@ -28,7 +35,7 @@ assert.match(captured,/facetScopeKey/);
 assert.match(captured,/contextual-post-facet/);
 assert.match(campaign,/Created \{projectCreationDate\(c\.created_at\)\}/);
 assert.match(campaign,/ConversationPlatformTrend/);
-assert.match(chart,/onMouseMove=\{track\}/);
+assert.match(chart,/<Tooltip content=\{renderTooltip\}/);
 assert.match(chart,/isAnimationActive=\{false\}/);
 assert.match(watch,/\[feedSort,setFeedSort\]=useState\('ENGAGEMENT'\)/);
 assert.match(watch,/sort:feedSort\.toLowerCase\(\)/);
@@ -39,4 +46,4 @@ assert.match(captured,/if\(booleanSearch\.error\)\{setLoading\(false\);setFacetB
 assert.match(captured,/loading=\{facetBusy\|\|\(!facetReady&&!booleanSearch\.error&&!facetError\)\}/);
 assert.match(captured,/Matching post counts unavailable/);
 assert.match(captured,/:error\?null:<p className="v18-collected-empty"/);
-console.log('PASS Dev1 top-engagement, contextual facets, chart hover and error-state regression');
+console.log('PASS Dev1 top-engagement, contextual facets, live Recharts tooltip and error states');

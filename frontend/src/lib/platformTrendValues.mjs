@@ -8,3 +8,14 @@ export function platformTrendAtDate(rows,date,platforms,metric){
   platform,value:Number.isFinite(Number(row[platform+'__'+metric]))?Number(row[platform+'__'+metric]):0
  }))};
 }
+
+/** Recharts provides the actual data record in activePayload.
+ * Prefer it to activeLabel, which can temporarily describe an earlier hovered
+ * tick when the chart rerenders. The tooltip is rendered by Recharts itself,
+ * so cursor, active point and values always come from the same interaction. */
+export function platformTrendFromTooltip(rows,{active,label,payload}={},platforms,metric){
+ if(!active)return null;
+ const record=payload?.find(item=>item?.payload?.date)?.payload;
+ const day=String(record?.date||label||'');
+ return platformTrendAtDate(rows,day,platforms,metric);
+}

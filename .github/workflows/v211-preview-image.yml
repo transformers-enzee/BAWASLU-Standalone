@@ -1,0 +1,52 @@
+name: V2.11 isolated UI preview image
+on:
+  push:
+    branches: [architecture-v2-foundation-20261015]
+    paths:
+      - 'Dockerfile.v211-preview'
+      - 'deploy/v211-preview.nginx.conf'
+      - 'frontend/src/demo/V211Preview.jsx'
+      - 'frontend/src/pages/WorkspaceSamplePages.jsx'
+      - 'frontend/src/pages/WorkspaceSectionStatus.jsx'
+      - 'frontend/v211-preview.html'
+      - 'frontend/vite.v211-preview.config.mjs'
+      - '.github/workflows/v211-preview-image.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  preview-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build isolated static image
+        run: docker build -f Dockerfile.v211-preview --build-arg BAWASLU_BUILD_COMMIT=${GITHUB_SHA} -t v211-preview:qa .
+      - name: Verify static serving and API denial
+        run: |
+          set -eu
+          docker run -d --name v211-preview-qa -p 127.0.0.1:10000:10000 v211-preview:qa
+          trap 'docker rm -f v211-preview-qa' EXIT
+          for i in $(seq 1 20); do if curl -fsS http://127.0.0.1:10000/healthz; then break; fi; sleep 1; done
+          curl -fsS http://127.0.0.1:10000/healthz
+          curl -fsS http://127.0.0.1:10000/ | grep -q 'isolated UI review'
+          for path in /api/health /api/dania-ai/chat /api/dania-knowledge/documents /uploads/example /ui-freeze/example; do
+            test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:10000$path)" = 404
+          done
+          curl -sI http://127.0.0.1:10000/ | grep -i "connect-src 'none'"
+      - name: Login to GHCR for preview-only publication
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish isolated preview tag only
+        run: |
+          image=ghcr.io/transformers-enzee/bawaslu-standalone:v211-ui-preview-${GITHUB_SHA}
+          docker tag v211-preview:qa "$image"
+          docker push "$image"
+          echo "Static preview only: $image" >> "$GITHUB_STEP_SUMMARY"
+          echo "No operational staging deployment or release approval changed." >> "$GITHUB_STEP_SUMMARY"

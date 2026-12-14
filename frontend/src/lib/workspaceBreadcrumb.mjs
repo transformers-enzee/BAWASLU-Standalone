@@ -12,9 +12,13 @@ const labels=[
  ['/management/ai-5','Resources','AI-5 Assistant','Sumber Daya','AI-5 Assistant'],
  ['/ai-5','Resources','AI-5 Assistant','Sumber Daya','AI-5 Assistant'],
  ['/administration/reference-registry','Administration','Reference Registry','Administrasi','Registri Referensi'],
+ ['/administration/users','Administration','Manage Users','Administrasi','Kelola Pengguna'],
+ ['/administration/acceptance-review','Administration','Acceptance Review','Administrasi','Tinjauan Penerimaan'],
+ ['/administration/integration','Administration','Integration Readiness','Administrasi','Kesiapan Integrasi'],
  ['/administration','Administration','Administration','Administrasi','Administrasi'],
  ['/sources','Administration','Data Sources','Administrasi','Sumber Data'],
  ['/validation','Administration','Validation','Administrasi','Validasi'],
+ ['/add','Workspace','Add Intelligence','Ruang Kerja','Tambah Intelijen'],
  ['/management','Intelligence','Home','Intelijen','Beranda'],
  ['/','Intelligence','Home','Intelijen','Beranda']
 ];

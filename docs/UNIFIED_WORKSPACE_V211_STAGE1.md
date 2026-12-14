@@ -5,3 +5,7 @@ Reference: supplied BAWASLU Unified Workspace V2.11 prototype. Shared shell, mar
 Human Review is the existing Intelligence Inbox; the new /human-review alias preserves query and hash. Administration users alias retains the same administration route guard and component-level manage_users check. No permissions have been expanded. Existing route URLs and assistant links remain valid.
 
 This is a shell-only milestone. Dev3 source is not merged (219 commits ahead at baseline); no DANIA activation or integration, no new operational data routes, no database or provider changes. Existing QA and release holds remain in effect. Legacy Command Centre, Monitoring subnavigation, separate case management, DANIA/Knowledge and quota require further review; no placeholders are presented as working features.
+
+## Shared shell accessibility follow-up
+
+Mobile navigation uses a native modal dialog with Escape dismissal, focus return, and desktop resize cleanup. Added administration breadcrumbs and exact build-commit mismatch detection. No new operational routes or data access. Previous release hold remains active; staging Docker image is not approved for publication. Dev3 source is still separate (219 ahead and 2 behind before this commit).

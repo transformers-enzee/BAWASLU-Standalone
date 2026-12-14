@@ -8,4 +8,8 @@ assert.equal(workspaceBreadcrumb('/administration/reference-registry').page,'Ref
 assert.equal(workspaceBreadcrumb('/management/ai-5').page,'AI-5 Assistant');
 assert.equal(workspaceBreadcrumb('/not-a-route').page,'Page');
 assert.equal(workspaceBreadcrumb('/social-listening-extra').page,'Page');
+assert.equal(workspaceBreadcrumb('/administration/users').page,'Manage Users');
+assert.equal(workspaceBreadcrumb('/administration/acceptance-review','id').page,'Tinjauan Penerimaan');
+assert.equal(workspaceBreadcrumb('/add').page,'Add Intelligence');
+assert.equal(workspaceBreadcrumb('/inbox','id','?casework=1').page,'Manajemen Kasus');
 console.log('PASS V2.11 presentation breadcrumbs and route boundaries');

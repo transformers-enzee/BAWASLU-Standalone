@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronRight, LogOut, Menu, Plus } from 'lucide-react';
+import { ChevronRight, LogOut, Menu, Plus, X } from 'lucide-react';
 import { workspaceBreadcrumb } from '@/lib/workspaceBreadcrumb.mjs';
 import { base44 } from '@/api/base44Client';
 import AccessNavigation from '@/components/intel/AccessNavigation';
@@ -13,9 +13,10 @@ const POLRI_DEMO=import.meta.env.VITE_POLRI_DEMO==='1';
 export default function Shell(){
  const [open,setOpen]=useState(false),[deniedView,setDeniedView]=useState(false),[user,setUser]=useState(null),[access,setAccess]=useState(null),[error,setError]=useState('');
  const [buildInfo,setBuildInfo]=useState({build_version:null,commit:''});
+ const menuDialog=useRef(null), menuTrigger=useRef(null);
  const uiBuildVersion=import.meta.env.VITE_BUILD_VERSION||'';
  const uiBuildCommit=import.meta.env.VITE_BUILD_COMMIT||'';
- const mismatchedBuild=Boolean(uiBuildVersion&&buildInfo.build_version&&uiBuildVersion!==buildInfo.build_version);
+ const mismatchedBuild=Boolean((uiBuildVersion&&buildInfo.build_version&&uiBuildVersion!==buildInfo.build_version)||(uiBuildCommit&&buildInfo.commit&&uiBuildCommit!==buildInfo.commit));
  const location=useLocation(),navigate=useNavigate(),{language,setLanguage,t}=useLanguage();
  const demo=Boolean(window.__BAWASLU_DEMO_REPLICA__);
  const breadcrumb=workspaceBreadcrumb(location.pathname,language,location.search);
@@ -27,7 +28,22 @@ export default function Shell(){
  const logout=()=>base44.auth.logout(true);
  useEffect(()=>{base44.auth.me().then(setUser).catch(()=>{});base44.functions.invoke('getMyEffectiveAccess',{}).then(r=>setAccess(r.data.access)).catch(e=>setError(e.response?.data?.error||'Unable to load BAWASLU access. Please reload.'))},[]);
  useEffect(()=>{const controller=new AbortController();fetch('/api/health',{signal:controller.signal,cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Build metadata unavailable');return r.json()}).then(info=>setBuildInfo({build_version:info.build_version||null,commit:info.commit||''})).catch(()=>{});return ()=>controller.abort()},[]);
- useEffect(()=>{setOpen(false);setDeniedView(false)},[location.pathname]);
+ useEffect(()=>{setOpen(false);setDeniedView(false)},[location.pathname,location.search]);
+ useEffect(()=>{
+  if(!open)return;
+  const dialog=menuDialog.current;
+  if(!dialog)return;
+  const media=window.matchMedia('(min-width: 1024px)');
+  const closeOnDesktop=()=>{if(media.matches)setOpen(false)};
+  if(media.matches){setOpen(false);return}
+  if(!dialog.open)dialog.showModal();
+  media.addEventListener('change',closeOnDesktop);
+  return ()=>{
+   media.removeEventListener('change',closeOnDesktop);
+   if(dialog.open)dialog.close();
+   if(menuTrigger.current?.getClientRects().length)menuTrigger.current.focus({preventScroll:true});
+  };
+ },[open]);
  // Allow direct links to different demo modules to carry the language.
  useEffect(()=>{if(!demo)return;const requested=new URLSearchParams(location.search).get('lang');
   if((requested==='id'||requested==='en')&&requested!==language)setLanguage(requested);
@@ -38,9 +54,11 @@ export default function Shell(){
  const nav=window.__BAWASLU_DEMO_REPLICA__?<DemoAccessNavigation access={access} user={user}/>:<AccessNavigation access={access} user={user} build={buildInfo}/>;
  return <><style>{`.intel-sidebar-scroll{scrollbar-width:none;-ms-overflow-style:none}.intel-sidebar-scroll::-webkit-scrollbar{display:none;width:0;height:0}`}</style><InterfaceLanguageBridge language={language}/><div data-intel-shell className={deniedView?'min-h-screen':'min-h-screen flex'}>
   {!deniedView&&<aside className={'intel-sidebar-scroll hidden lg:flex lg:flex-col w-[248px] shrink-0 bg-[#801b24] text-white sticky top-0 h-dvh '+(demo?'overflow-y-auto':'overflow-hidden')}>{nav}</aside>}
-  {!deniedView&&open&&<div className="fixed inset-0 z-40 lg:hidden"><button aria-label={t('close_menu')} onClick={()=>setOpen(false)} className="absolute inset-0 bg-black/50"/><aside className={'intel-sidebar-scroll relative h-full w-[248px] flex flex-col bg-[#801b24] text-white '+(demo?'overflow-y-auto':'overflow-hidden')}>{nav}</aside></div>}
+  {!deniedView&&open&&<dialog id="workspace-mobile-navigation" ref={menuDialog} aria-label={t('open_menu')} onCancel={e=>{e.preventDefault();setOpen(false)}} onClick={e=>{if(e.target===e.currentTarget)setOpen(false)}} className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none border-0 bg-transparent p-0 backdrop:bg-black/50 lg:hidden">
+   <aside className={'intel-sidebar-scroll relative h-full w-[248px] max-w-full flex flex-col bg-[#801b24] text-white '+(demo?'overflow-y-auto':'overflow-hidden')}><button type="button" autoFocus aria-label={t('close_menu')} onClick={()=>setOpen(false)} className="absolute right-2 top-2 z-10 rounded-md p-1 hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"><X size={18}/></button>{nav}</aside>
+  </dialog>}
   <div className={deniedView?'min-h-screen':'min-w-0 flex-1'}>
-   {!deniedView&&<header data-demo-locale-owned={window.__BAWASLU_DEMO_REPLICA__?"true":undefined} className="h-[72px] bg-white border-b border-[#e0e4e9] flex items-center justify-between gap-3 px-4 md:px-7"><div className="flex min-w-0 items-center gap-3"><button onClick={()=>setOpen(true)} className="lg:hidden shrink-0" aria-label={t('open_menu')} aria-expanded={open}><Menu size={22}/></button>{demo?<span className="text-[11px] font-bold uppercase tracking-[.18em] text-[#9d5357]">{POLRI_DEMO&&demo?'SMART RADAR':t('election_supervision_intelligence')}</span>:<nav aria-label={language==='id'?'Jejak navigasi':'Breadcrumb'} className="flex min-w-0 items-center gap-2 text-xs"><span className="hidden sm:inline text-slate-500 shrink-0">{breadcrumb.section}</span><ChevronRight aria-hidden="true" size={14} className="hidden sm:block shrink-0 text-slate-400"/><span aria-current="page" className="truncate font-semibold text-[#202a36]">{breadcrumb.page}</span></nav>}</div><div className="flex items-center gap-2"><div className="inline-flex rounded-lg border border-[#d9e2e8] bg-[#f7fafb] p-1"><button type="button" onClick={()=>changeLanguage('en')} aria-pressed={language==='en'} aria-label="English" title="English" className={'px-2.5 py-1.5 rounded-md text-xs font-semibold '+(language==='en'?'bg-white text-[#163750] shadow-sm':'text-[#718398]')}>EN</button><button type="button" onClick={()=>changeLanguage('id')} aria-pressed={language==='id'} aria-label="Bahasa Indonesia" title="Bahasa Indonesia" className={'px-2.5 py-1.5 rounded-md text-xs font-semibold '+(language==='id'?'bg-white text-[#163750] shadow-sm':'text-[#718398]')}>ID</button></div>{access.permissions?.add_intelligence===true&&<Link to="/add" className="intel-button"><Plus size={16}/><span className="hidden sm:inline">{t('add_intelligence')}</span><span className="sm:hidden">{t('add')}</span></Link>}{!window.__BAWASLU_DEMO_REPLICA__&&<button type="button" onClick={logout} className="intel-ghost" aria-label={t('log_out')}><LogOut size={16}/><span className="hidden md:inline">{t('log_out')}</span></button>}</div></header>}
+   {!deniedView&&<header data-demo-locale-owned={window.__BAWASLU_DEMO_REPLICA__?"true":undefined} className="h-[72px] bg-white border-b border-[#e0e4e9] flex items-center justify-between gap-3 px-4 md:px-7"><div className="flex min-w-0 items-center gap-3"><button ref={menuTrigger} type="button" onClick={()=>setOpen(true)} className="lg:hidden shrink-0 rounded-md p-1 focus-visible:outline focus-visible:outline-2" aria-label={t('open_menu')} aria-expanded={open} aria-haspopup="dialog"><Menu size={22}/></button>{demo?<span className="text-[11px] font-bold uppercase tracking-[.18em] text-[#9d5357]">{POLRI_DEMO&&demo?'SMART RADAR':t('election_supervision_intelligence')}</span>:<nav aria-label={language==='id'?'Jejak navigasi':'Breadcrumb'} className="flex min-w-0 items-center gap-2 text-xs"><span className="hidden sm:inline text-slate-500 shrink-0">{breadcrumb.section}</span><ChevronRight aria-hidden="true" size={14} className="hidden sm:block shrink-0 text-slate-400"/><span aria-current="page" className="truncate font-semibold text-[#202a36]">{breadcrumb.page}</span></nav>}</div><div className="flex items-center gap-2"><div className="inline-flex rounded-lg border border-[#d9e2e8] bg-[#f7fafb] p-1"><button type="button" onClick={()=>changeLanguage('en')} aria-pressed={language==='en'} aria-label="English" title="English" className={'px-2.5 py-1.5 rounded-md text-xs font-semibold '+(language==='en'?'bg-white text-[#163750] shadow-sm':'text-[#718398]')}>EN</button><button type="button" onClick={()=>changeLanguage('id')} aria-pressed={language==='id'} aria-label="Bahasa Indonesia" title="Bahasa Indonesia" className={'px-2.5 py-1.5 rounded-md text-xs font-semibold '+(language==='id'?'bg-white text-[#163750] shadow-sm':'text-[#718398]')}>ID</button></div>{access.permissions?.add_intelligence===true&&<Link to="/add" className="intel-button"><Plus size={16}/><span className="hidden sm:inline">{t('add_intelligence')}</span><span className="sm:hidden">{t('add')}</span></Link>}{!window.__BAWASLU_DEMO_REPLICA__&&<button type="button" onClick={logout} className="intel-ghost" aria-label={t('log_out')}><LogOut size={16}/><span className="hidden md:inline">{t('log_out')}</span></button>}</div></header>}
    <div className="sr-only" data-build-version={buildInfo.build_version||'unavailable'} data-ui-build-version={uiBuildVersion||'unavailable'} data-ui-build-commit={uiBuildCommit||'unavailable'}>BAWASLU API build {buildInfo.build_version||'unavailable'}, browser UI build {uiBuildVersion||'unavailable'}</div>
    {mismatchedBuild&&<div role="alert" className="mx-5 mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"><span>The browser is showing an older interface (UI {uiBuildVersion}; server {buildInfo.build_version}). Reload to apply the latest dashboard and Watchlist fixes.</span><button type="button" className="rounded-md bg-amber-900 px-3 py-2 font-semibold text-white" onClick={()=>window.location.reload()}>Reload latest interface</button></div>}
    <main className={deniedView?'min-h-screen flex items-center justify-center p-5 md:p-9':location.pathname==='/'?'max-w-[1600px] mx-auto p-4 md:px-6 md:py-4':'max-w-[1530px] mx-auto p-5 md:p-9'}><Outlet context={{access,setDeniedView}}/></main>

@@ -40,7 +40,7 @@ for(const label of ['Command Centre (New)','Command Centre (Old)','AI-5 Assistan
 }
 assert.ok(navigation.includes("access?.permissions?.[key]===true"),'Sidebar must retain real permission checks');
 assert.ok(navigation.includes('data-testid="monitoring-navigation"'));
-assert.ok(navigation.includes('data-testid="resources-navigation"'));
+assert.ok(navigation.includes("'resources-navigation'"),'Resources section keeps its test ID');
 assert.ok(monitoring.includes('data-testid="monitoring-coverage"'));
 assert.ok(monitoring.includes('data-testid="monitoring-source-platforms"'));
 assert.ok(monitoring.includes("'/brand-icons/'"),'Platform badges should use existing SVG assets');

@@ -812,7 +812,7 @@ export default function InboxHumanReview(){
               <span className="flex items-center gap-1"><CalendarDays className="h-3 w-3"/>{queueDate(item.published_at)}</span>
             </div>
           </button>})}
-          {!sampleLoading&&queueItems.length===0&&<p className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+          {!sampleLoading&&queueItems.length===0&&<p data-testid="gate1-empty-campaign-diagnosis" role="status" className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
             {queueSearch?T('No loaded records match this search.','Tidak ada catatan yang dimuat cocok dengan pencarian ini.'):
               T('No eligible campaign evidence matches the current filters.','Tidak ada bukti kampanye yang cocok dengan filter saat ini.')}
           </p>}

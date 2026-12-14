@@ -71,7 +71,7 @@ def test_excluded_safety_sample_is_stable_and_not_all_excluded_items():
 def test_paginated_focus_filters_only_exceptions_preserving_all_view_and_scope():
     links=[SimpleNamespace(id=i,result_id=i) for i in range(6,0,-1)]
     db=MagicMock()
-    db.query.return_value.filter.return_value.order_by.return_value.limit.return_value.all.return_value=links
+    db.query.return_value.options.return_value.filter.return_value.order_by.return_value.limit.return_value.all.return_value=links
     previous=queue._classified_batch
     def classify(database,officer,campaign,rows):
         return {r.result_id:{

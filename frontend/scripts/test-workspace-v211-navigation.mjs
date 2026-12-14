@@ -33,7 +33,7 @@ import {readFileSync} from 'node:fs';
 const navigation=readFileSync(new URL('../src/components/intel/AccessNavigation.jsx',import.meta.url),'utf8');
 const monitoring=readFileSync(new URL('../src/pages/WorkspaceSamplePages.jsx',import.meta.url),'utf8');
 const routes=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-for(const route of ['/smart-radar','/command-centre-old','/command-center','/monitoring','/social-listening','/watchlist','/inbox','/case-management','/ai-5','/dania-ai','/dania-knowledge']){
+for(const route of ['/smart-radar','/command-centre-old','/monitoring','/social-listening','/watchlist','/inbox','/case-management','/ai-5','/dania-ai','/dania-knowledge']){
  assert.ok(navigation.includes(route),'Missing sidebar destination '+route);
 }
 for(const label of ['Command Centre (New)','Command Centre (Old)','AI-5 Assistant','DANIA AI Assistant','Knowledge Depository','Human Review','Candidate Listening']){

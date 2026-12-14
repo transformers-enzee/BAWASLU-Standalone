@@ -102,7 +102,7 @@ jobs:
         run: pytest -q tests/test_gate1_full_workbench_v1868.py
 
   publish:
-    if: github.ref == 'refs/heads/feat/dev2-operational-intelligence'
+    if: github.ref == 'refs/heads/feat/dev2-operational-intelligence' && !contains(github.event.head_commit.message, '[qa-only]')
     needs: targeted-qa
     runs-on: ubuntu-24.04
     timeout-minutes: 60

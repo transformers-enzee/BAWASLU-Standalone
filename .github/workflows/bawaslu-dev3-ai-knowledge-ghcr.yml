@@ -53,6 +53,11 @@ jobs:
           version="$(cat backend/app/ai6/BUILD_VERSION)"
           [[ "$version" =~ ^[1-9][0-9]*\.(0|[1-9])$ ]] || { echo "Invalid Dev3 build version"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git log -1 --format=%s | grep -Fq '[qa-only]'; then
+            echo "qa_only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "qa_only=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Run isolated AI6 offline tests
         working-directory: backend
         run: python3 -m unittest discover -s tests -p 'test_ai6_*.py' -v
@@ -113,6 +118,7 @@ jobs:
       - name: Configure Docker Buildx
         uses: docker/setup-buildx-action@v3
       - name: Authenticate to GitHub Container Registry
+        if: steps.dev3_version.outputs.qa_only != 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -126,7 +132,7 @@ jobs:
           file: ./Dockerfile
           target: dania-runtime
           platforms: linux/amd64
-          push: true
+          push: ${{ steps.dev3_version.outputs.qa_only != 'true' }}
           build-args: |
             BAWASLU_BUILD_VERSION=${{ steps.dev3_version.outputs.version }}
             BAWASLU_BUILD_COMMIT=${{ github.sha }}
@@ -140,6 +146,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=bawaslu-dev3-ai-knowledge,ignore-error=true
           provenance: false
       - name: Record immutable Render image reference
+        if: steps.dev3_version.outputs.qa_only != 'true'
         shell: bash
         env:
           IMAGE_DIGEST: ${{ steps.publish.outputs.digest }}

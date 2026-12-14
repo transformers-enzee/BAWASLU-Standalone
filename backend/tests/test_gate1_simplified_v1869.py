@@ -48,7 +48,8 @@ def test_old_high_friction_form_not_shown_to_campaign_9():
 
 def test_backend_high_impact_controls_remain_mandatory():
     source=(ROOT/"backend/app/inbox_human_full_review_v1868.py").read_text()
-    assert "A second officer must independently review these changes" in source
+    assert 'if not independent_reviewer(p["history"],SENSITIVE,user.id):' in source
+    assert "A second officer independent of the latest batch and sensitive corrections must review these changes" in source
     assert "can_secondary_review" in source
     assert '"can_secondary_review":secondary_allowed' in source
     assert "official_insight_published" in source

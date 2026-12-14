@@ -26,10 +26,10 @@ class OperationalGate1WriteTests(unittest.TestCase):
             self.assertFalse(operational_write_enabled())
             self.assertFalse(can_edit_gate1(self.officer, self.campaign))
 
-    def test_operational_write_requires_explicit_feature_flag(self):
+    def test_operational_write_flag_cannot_override_integration_hold(self):
         with patch.dict(os.environ, {"BAWASLU_INBOX_GATE1_OPERATIONAL_WRITE_ENABLED": "true"}, clear=True):
-            self.assertTrue(operational_write_enabled())
-            self.assertTrue(can_edit_gate1(self.officer, self.campaign))
+            self.assertFalse(operational_write_enabled())
+            self.assertFalse(can_edit_gate1(self.officer, self.campaign))
 
     def test_human_validation_permission_is_required(self):
         officer = {**self.officer, "permissions": {**self.officer["permissions"], "human_validation": False}}
@@ -48,15 +48,14 @@ class OperationalGate1WriteTests(unittest.TestCase):
 
 
 class HumanReviewAuthorizationTests(unittest.TestCase):
-    def test_all_existing_role_defaults_require_explicit_review_and_edit(self):
+    def test_all_existing_roles_remain_denied_operational_writes_during_hold(self):
         from app.access import ROLE_DEFINITIONS, default_permissions
         campaign = SimpleNamespace(id=21)
         with patch.dict(os.environ, {"BAWASLU_INBOX_GATE1_OPERATIONAL_WRITE_ENABLED": "true"}, clear=True):
             for role in ROLE_DEFINITIONS:
                 permissions = default_permissions(role)
                 profile = {"status":"Active","permissions":permissions}
-                self.assertEqual(can_edit_gate1(profile,campaign),
-                                 permissions["human_validation"] and permissions["edit_intelligence"], role)
+                self.assertFalse(can_edit_gate1(profile,campaign), role)
 
     def test_read_only_user_cannot_write_through_decision_endpoint(self):
         from app.inbox_human_decisions import save_officer_decision

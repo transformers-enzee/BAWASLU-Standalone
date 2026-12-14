@@ -41,7 +41,8 @@ def test_old_high_friction_form_not_shown_to_campaign_9():
     assert "onNext={nextReviewSource}" in source
     assert "function nextReviewSource()" in source
     assert "gate1-correction-workbench" in source  # retained for the synthetic QA pilot
-    assert "Pilot safeguards & readiness (optional)" in source
+    assert "gate1-internal-qa-tools-details" in source
+    assert "Advanced QA & audit tools" in source
     assert "Advanced: Insight handoff checks" in source
 
 

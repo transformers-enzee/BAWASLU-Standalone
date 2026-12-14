@@ -30,7 +30,8 @@ def test_pilot_mounts_v1880_compact_workbench_and_preserves_legacy():
     parent=(ROOT/"frontend/src/components/intel/InboxHumanReview.jsx").read_text()
     assert "import Gate1OfficerValuesV1880 from './Gate1OfficerValuesV1880'" in parent
     assert "<Gate1OfficerValuesV1880 campaignId={campaignId} detail={detail}" in parent
-    assert "(String(campaignId)==='9'&&detail.qa_audit_only)" in parent
+    assert "const realQaSelected=String(campaignId)==='9'" in parent
+    assert "{realQaSelected&&detail.qa_audit_only?" in parent
     assert "<Gate1FullWorkbench campaignId={campaignId}" in parent
     assert "gate1-extended-assessment-details" in parent
 

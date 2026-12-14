@@ -44,14 +44,20 @@ def test_category_filter_keeps_cursor_after_scanned_links(monkeypatch):
     links=[SimpleNamespace(id=i,result_id=i) for i in range(6,0,-1)]
     class Query:
         def __init__(self,db):self.db=db;self.upper=None;self.quantity=200
-        def filter(self,*filters):return self
+        def options(self,*args):return self
+        def filter(self,*filters):
+            from sqlalchemy.sql import operators
+            for condition in filters:
+                if condition.operator is operators.lt:
+                    self.upper=condition.right.value
+            return self
         def order_by(self,*a):return self
         def limit(self,n):self.quantity=n;return self
         def all(self):
             # Deliberately exercise the pagination algorithm without relying
             # on SQLAlchemy mocks for SQL expression interpretation.
-            return [row for row in links if self.db.maxid is None or row.id<self.db.maxid][:self.quantity]
-        def first(self):return (1,) if self.db.more else None
+            return [row for row in links if self.upper is None or row.id<self.upper][:self.quantity]
+        def first(self):return next(iter(self.all()),None)
     class DB:
         def __init__(self):self.maxid=None;self.more=True
         def query(self,*a):return Query(self)
@@ -76,7 +82,9 @@ def test_security_and_no_side_effects_contract():
     batch=getsource(queue._classified_batch)
     route=getsource(gate.review_queue)
     assert "CampaignEvidence.match_method != \"WATCHLIST_ACCOUNT\"" in s
-    assert "_result_in_scope(db, officer, sources[sid])" in batch
+    assert "_result_in_scope(db, officer, source)" in batch
+    assert "if run_scope[source.run_id]:" in batch
+    assert "if not scoped:" in batch
     assert '_grant(db,user,"view_intelligence")' in route
     assert "_campaign(db,officer,campaign_id)" in route
     assert "db.commit(" not in s+batch+route
@@ -92,3 +100,15 @@ def test_frontend_has_pagination_filters_and_keeps_existing_audit_route():
         assert fragment in ui
     assert "/queue?" in client
     assert "new URLSearchParams" in client
+
+
+def test_denied_run_scope_never_fetches_assessments(monkeypatch):
+    db=MagicMock()
+    row=SimpleNamespace(id=1,run_id=22)
+    db.query.return_value.options.return_value.filter.return_value.all.return_value=[row]
+    denied=MagicMock(return_value=False)
+    monkeypatch.setattr(queue,"_result_in_scope",denied)
+    assert queue._classified_batch(db,{},10,[SimpleNamespace(result_id=1)]) == {}
+    denied.assert_called_once_with(db,{},row)
+    assert db.query.call_count == 1
+    db.commit.assert_not_called()

@@ -40,14 +40,14 @@ export default function AccessNavigation({access,user,build}){
     return <nav aria-label={label} className="space-y-0.5">
       {items.filter(([, , ,permission])=>can(permission)).map(([path,title,Icon])=>
         <NavLink key={path} to={path} end={path==='/'||path==='/management'||path==='/administration'}
-          className={({isActive})=>'flex items-center gap-2.5 rounded-md px-2.5 py-2 min-h-9 text-[13px] leading-tight transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-white '+
+          className={({isActive})=>'flex items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 min-h-9 text-[13px] leading-tight transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-white '+
             (isActive?'bg-white/15 text-white font-semibold':'text-[#f4e7e5] hover:bg-white/10 hover:text-white')}>
           <Icon size={17} aria-hidden="true" className="shrink-0"/><span>{title}</span>
         </NavLink>)}
     </nav>;
   }
   return <>
-    <div className="flex shrink-0 items-center gap-3 border-b border-white/15 px-5 h-[76px]">
+    <div className="flex shrink-0 items-center gap-3 border-b border-white/15 px-5 h-[72px]">
       <img src="/bawaslu-emblem.svg" alt="BAWASLU emblem" className="h-10 w-10 shrink-0 object-contain"/>
       <div><div className="font-bold text-[15px] leading-tight tracking-wide">BAWASLU</div>
         <div className="text-[10px] uppercase tracking-[.19em] text-[#f1d9d6]">Intelligence Platform</div></div>
@@ -60,9 +60,12 @@ export default function AccessNavigation({access,user,build}){
       {section(resources,language==='id'?'Sumber Daya':'Resources','resources-navigation')}
       {section(allowedAdmin,language==='id'?'Administrasi & Validasi':'Administration & Validation','administration-navigation')}
     </div>
-    <div className="shrink-0 border-t border-white/15 px-4 py-3 text-xs text-[#f4e7e5]">
-      <div className="truncate font-semibold text-white">{user?.full_name||user?.email||t('authorized_user')}</div>
-      <div className="mt-1">{t('secure_workspace')} · {build?.build_version?'Build '+build.build_version:'Build unavailable'}{build?.commit?' · '+build.commit.slice(0,7):''}</div>
+    <div className="shrink-0 border-t border-white/15 px-4 py-3 text-xs text-[#f4e7e5] flex items-center gap-2.5">
+      <div aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/15 text-sm font-semibold text-white">{(user?.full_name||user?.email||t('authorized_user')).trim().split(/\s+/).slice(0,2).map(word=>word.charAt(0).toUpperCase()).join('')}</div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate font-semibold text-white">{user?.full_name||user?.email||t('authorized_user')}</div>
+        <div className="mt-1 text-[11px] leading-tight">{t('secure_workspace')} · {build?.build_version?'Build '+build.build_version:'Build unavailable'}{build?.commit?' · '+build.commit.slice(0,7):''}</div>
+      </div>
     </div>
   </>;
 }

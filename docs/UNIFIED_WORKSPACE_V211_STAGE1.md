@@ -9,3 +9,7 @@ This is a shell-only milestone. Dev3 source is not merged (219 commits ahead at 
 ## Shared shell accessibility follow-up
 
 Mobile navigation uses a native modal dialog with Escape dismissal, focus return, and desktop resize cleanup. Added administration breadcrumbs and exact build-commit mismatch detection. No new operational routes or data access. Previous release hold remains active; staging Docker image is not approved for publication. Dev3 source is still separate (219 ahead and 2 behind before this commit).
+
+## V2.11 shared chrome refinement (December 14)
+
+Compared the latest supplied V2.11 HTML with actual shared Shell and AccessNavigation. Aligned brand/header height, persistent header behavior, mobile header sizing, navigation rhythm and account footer styling. Existing routes, permission predicates, data access, and demo behavior are retained. This is presentation-only; not the full reference interface, not a runtime activation or a release approval. Existing DANIA and Human Review acceptance blockers remain.

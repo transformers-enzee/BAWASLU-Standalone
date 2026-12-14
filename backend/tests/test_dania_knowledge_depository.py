@@ -109,6 +109,9 @@ def pg(monkeypatch):
 
 def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     eng,client,store=pg
+    from app.dania.knowledge import screening
+    # Preserve and exercise the pre-198.6 migration contracts before installing the new schema.
+    monkeypatch.setattr(screening,'required',lambda:False)
     # Exercise historical migration/reviewer compatibility explicitly in CI only.
     # The actual 191.8 runtime always returns True from private_mode().
     runtime_private_mode=api.private_mode
@@ -1482,6 +1485,59 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     individual_again=client.post(assignment_url,headers=reviewer_auth,json=payload)
     assert individual_again.status_code==201,individual_again.text
     assert client.post(assignment_url+"/"+individual_again.json()["id"]+"/revoke",headers=reviewer_auth,json={"reason":"Synthetic cleanup"}).status_code==200
+
+
+    # 198.6: apply the additive screening migration only after historical compatibility coverage.
+    monkeypatch.setattr(screening,'required',lambda:True)
+    monkeypatch.setattr(screening,'run_pending',lambda bind:None)
+    migration=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612140001_dania_screening.sql"
+    with eng.connect() as conn:
+        before=conn.execute(text("SELECT v.id,d.document_type,v.review_status,v.ai_processing_allowed FROM public.dania_knowledge_versions v JOIN public.dania_knowledge_documents d ON d.id=v.document_id WHERE v.review_status='APPROVED' AND v.reviewed_by IS NOT NULL ORDER BY v.id")).all()
+        conn.rollback()
+        conn.connection.driver_connection.execute(migration.read_text(),prepare=False)
+        conn.commit()
+        assert conn.execute(text("SELECT relrowsecurity FROM pg_class WHERE oid=to_regclass('public.dania_knowledge_screening')")).scalar()
+        assert conn.execute(text("SELECT v.id,d.document_type,v.review_status,v.ai_processing_allowed FROM public.dania_knowledge_versions v JOIN public.dania_knowledge_documents d ON d.id=v.document_id WHERE v.review_status='APPROVED' AND v.reviewed_by IS NOT NULL ORDER BY v.id")).all()==before
+        assert conn.execute(text("SELECT count(*) FROM public.dania_knowledge_screening s JOIN public.dania_knowledge_versions v ON v.id=s.version_id WHERE v.review_status='APPROVED' AND v.reviewed_by IS NOT NULL")).scalar()==0
+        conn.execute(text("UPDATE public.dania_knowledge_screening SET next_attempt_at=now()+interval '1 day'"))
+        conn.commit()
+    def new_upload(filename,body):
+        result=client.post(base+"/upload",headers=auth("west"),files={"file":(filename,body,"text/csv")})
+        assert result.status_code==201,result.text
+        assert result.json()["screening_status"]=="QUEUED"
+        return result.json()
+    relevant=new_upload("screening-qa-relevant.csv",b"topic,content\nregulation,BAWASLU supervisors verify electoral campaign compliance under their assigned oversight authority.")
+    irrelevant=new_upload("screening-qa-irrelevant.csv",b"topic,content\ncommercial,Private company sells furniture and offers seasonal retail discounts.")
+    uncertain=new_upload("screening-qa-uncertain.csv",b"topic,content\nresearch,General election observation methods without an institutional assignment.")
+    def fake_screen(system,payload,schema,name,credentials):
+        passage=payload["passages"][0]
+        if "oversight authority" in " ".join(p["text"] for p in payload["passages"]):outcome,category="RELEVANT","LEGAL"
+        elif "retail discounts" in " ".join(p["text"] for p in payload["passages"]):outcome,category="IRRELEVANT","UNKNOWN"
+        else:outcome,category="UNCERTAIN","GUIDANCE"
+        passage=max(payload["passages"],key=lambda p:len(p["text"]))
+        return {"outcome":outcome,"category":category,"confidence":"HIGH","summary":"Synthetic assessment","reason":"Synthetic relevance test","indicators":["Synthetic indicator"],"evidence":[{"id":passage["id"],"quote":passage["text"][:100]}]}
+    assert client.post(base+"/reviewer/documents/"+relevant["version_id"]+"/approve",headers=reviewer_auth).status_code==409
+    for _ in range(3):screening._run(eng,("synthetic","test","https://example.invalid"),fake_screen)
+    def screened_queue(space,q):
+        response=client.get(base+"/reviewer/documents",headers=reviewer_auth,params={"space":space,"q":q})
+        assert response.status_code==200,response.text
+        return response.json()["documents"]
+    assert screened_queue("RELEVANT","screening-qa-relevant")[0]["screening_status"]=="RELEVANT"
+    assert screened_queue("PENDING","screening-qa-uncertain")[0]["screening_status"]=="UNCERTAIN"
+    assert screened_queue("ALL","screening-qa-irrelevant")==[]
+    assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-irrelevant"}).json()["documents"]==[]
+    assert client.post(base+"/reviewer/documents/"+irrelevant["version_id"]+"/approve",headers=reviewer_auth).status_code==409
+    assert client.post(base+"/reviewer/documents/"+uncertain["version_id"]+"/approve",headers=reviewer_auth).status_code==422
+    approved_screen=client.post(base+"/reviewer/documents/"+relevant["version_id"]+"/approve",headers=reviewer_auth)
+    assert approved_screen.status_code==200,approved_screen.text
+    assert approved_screen.json()["ai_processing_allowed"]
+    assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-relevant"}).json()["documents"][0]["document_type"]=="LEGAL"
+    reject_screen=client.post(base+"/reviewer/documents/"+uncertain["version_id"]+"/reject",headers=reviewer_auth,json={"reason":"Synthetic screening rejection"})
+    assert reject_screen.status_code==200,reject_screen.text
+    assert screened_queue("ALL","screening-qa-uncertain")==[]
+    assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-uncertain"}).json()["documents"]==[]
+    dup=client.post(base+"/upload",headers=auth("west"),files={"file":("renamed.csv",b"topic,content\nregulation,BAWASLU supervisors verify electoral campaign compliance under their assigned oversight authority.","text/csv")})
+    assert dup.status_code==409,dup.text
 
 def test_private_local_embeddings_are_deterministic_and_nonzero():
     v=private_processing.embedding("verification period 37 hours")

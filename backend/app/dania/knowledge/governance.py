@@ -135,7 +135,7 @@ def revise_family(db,args,version_id):
     if active and active!=version_id:raise HTTPException(409,"Start revision from the current approved version")
     return row
 
-def review(db,args,vid,body,*,one_click=False):
+def review(db,args,vid,body,*,one_click=False,screening_review=None):
     # The one-click path is server-defined, never controlled by client fields.
     if args.get("private_mode") or args.get("qa_auto"):raise HTTPException(403,"Manual document approval is disabled in the private repository")
     if one_click:
@@ -172,6 +172,8 @@ def review(db,args,vid,body,*,one_click=False):
         db.execute(text("""UPDATE public.dania_knowledge_versions SET review_status='REJECTED',ai_processing_allowed=false,
          reviewed_by=:uid,reviewed_at=now(),review_note=:note WHERE id=:vid"""),{"vid":vid,"uid":args["uid"],"note":note.strip()})
     else:
+        from . import screening
+        screening.authorize(db,vid,did,args["uid"],screening_review if one_click else body.get("screening_review"))
         rank=7 if one_click else body.get("authority_rank")
         consent=(row["classification"]!="RESTRICTED") if one_click else body.get("ai_processing_allowed")
         if type(rank) is not int or not 1<=rank<=7 or type(consent) is not bool:

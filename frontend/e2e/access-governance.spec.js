@@ -121,3 +121,16 @@ test('language toggle switches app-owned navigation labels', async ({ page }) =>
   await expect(page.locator('html')).toHaveAttribute('lang','en');
   await expect(reviewLink).toHaveText('Human Review');
 });
+
+// Generic shared shell accessibility: no additional permissions or routes.
+test('keyboard skip link moves focus to the existing main landmark', async ({ page }) => {
+  await uiLogin(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+  await page.goto('/administration');
+  await expect(page.getByRole('heading', { name: /user access management/i })).toBeVisible();
+  const skip=page.getByTestId('workspace-skip-content');
+  await skip.focus();
+  await expect(skip).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#workspace-main-content')).toBeFocused();
+  await expect(page).toHaveURL(/\/administration$/);
+});

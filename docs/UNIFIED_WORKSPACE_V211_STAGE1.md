@@ -13,3 +13,7 @@ Mobile navigation uses a native modal dialog with Escape dismissal, focus return
 ## V2.11 shared chrome refinement (December 14)
 
 Compared the latest supplied V2.11 HTML with actual shared Shell and AccessNavigation. Aligned brand/header height, persistent header behavior, mobile header sizing, navigation rhythm and account footer styling. Existing routes, permission predicates, data access, and demo behavior are retained. This is presentation-only; not the full reference interface, not a runtime activation or a release approval. Existing DANIA and Human Review acceptance blockers remain.
+
+## Shared shell keyboard accessibility
+
+Added a keyboard-accessible skip-to-main control in the non-demo shared shell, preserving existing route, access and locale behavior. Added a browser test on the existing administration page. No new data access, operational functionality, or deployment. Full release acceptance and page-level reference parity remain incomplete.

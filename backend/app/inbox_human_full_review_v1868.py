@@ -18,10 +18,11 @@ from .auth import current_user
 from .db import get_db
 from .governance_persistence import _campaign, _grant, _source
 from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, audit_payload, source_integrity_digest
-from .inbox_gate_real_qa_v1867 import QA_ID, is_qa_campaign
+from .inbox_gate_real_qa_v1867 import QA_ID, is_qa_campaign, projection as qa_projection
 from .models import AuditEvent, EvidenceAssessment, SocialListeningResult, User
 from .inbox_gate1_quality_hints_v1871 import quality_hints, KNOWN_PLATFORMS
 from .inbox_gate1_review_plan_v1875 import missing_tasks, review_framework
+from .gate1_secondary_integrity import independent_reviewer, validated_secondary_state
 
 router = APIRouter(prefix="/api/inbox/human-review", tags=["inbox-human-review"])
 
@@ -37,7 +38,7 @@ FIELD_GROUPS = {
         "engagement_likes", "engagement_comments", "engagement_shares", "engagement_views",
     ),
     "assessment": (
-        "information_type", "candidate_names", "political_parties", "organizations", "topic_labels",
+        "relevance", "information_type", "candidate_names", "political_parties", "organizations", "topic_labels",
         "public_concerns", "narrative", "potential_issue_categories",
         "incident_jurisdiction", "incident_chronology", "review_priority",
         "relevance_explanation", "sentiment_explanation", "geographic_context",
@@ -66,6 +67,15 @@ TECHNICAL_READ_ONLY_FIELDS = FIELDS - ASSESSMENT_FIELDS - SOURCE_EXCEPTION_FIELD
 REPORTABLE_FIELDS = SOURCE_EXCEPTION_FIELDS | TECHNICAL_READ_ONLY_FIELDS
 COMPLETABLE_FIELDS = frozenset(("canonical_url","published_at","text_content",
     "author_name","incident_date","country","province","city","language"))
+# Shared real evidence in the named QA campaign may receive only these
+# campaign-scoped, append-only assessment corrections. Provider/source fields
+# and all other assessment fields remain isolated-evidence-only for now.
+QA_SHARED_AUDIT_FIELDS = frozenset((
+    "relevance", "information_type", "candidate_names", "political_parties", "organizations",
+    "incident_jurisdiction", "geographic_context",
+    "topic_labels", "narrative", "public_concerns",
+    "evidence_quality", "verification_gaps",
+))
 SENSITIVE = frozenset((
     "author_name", "observed_handle", "canonical_url", "text_content", "transcript",
     "translation", "candidate_names", "political_parties",
@@ -87,6 +97,8 @@ INFORMATION_TYPES = frozenset((
 ))
 VERIFICATIONS = frozenset(("UNVERIFIED","OFFICER_SUPPLIED","SOURCE_CONFIRMED"))
 REASONS = frozenset(("CORRECTED","SUPPLEMENTED","MISSING_PROVIDER","UNAVAILABLE"))
+CORRECTION_BASES = frozenset(("SOURCE_MISMATCH","WRONG_ATTRIBUTION","MISSING_CONTEXT",
+    "CONTEXT_ERROR","OUTSIDE_SCOPE","FICTION_SATIRE","INSUFFICIENT_EVIDENCE","OTHER"))
 MAX_BATCH = 15
 MAX_AUDIT_EVENTS = 100
 
@@ -98,6 +110,7 @@ class FieldPatch(BaseModel):
     verification: str = "UNVERIFIED"
     evidence_url: str = ""
     field_reason: str = Field(min_length=10, max_length=600)
+    correction_basis: str = Field(default="", max_length=64)
 
 
 class FullReviewBatch(BaseModel):
@@ -106,6 +119,7 @@ class FullReviewBatch(BaseModel):
     expected_assessment_id: int = Field(gt=0)
     expected_source_digest: str = Field(min_length=64, max_length=64)
     reason: str = Field(min_length=10, max_length=1500)
+    expected_relevance_revision: int | None = Field(default=None, ge=0)
 
 
 class SecondReviewIn(BaseModel):
@@ -169,6 +183,12 @@ def _value(field, raw):
     elif field in DATES and v:
         if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}([T ][0-9:.-]{5,24}(Z|[+-][0-9:]{5})?)?", v):
             raise HTTPException(422, "Date/time must use ISO-like format")
+        try:
+            datetime.fromisoformat(v.replace("Z", "+00:00"))
+        except ValueError:
+            raise HTTPException(422, "Date/time must be a valid calendar date and time")
+    elif field == "relevance" and v not in frozenset(("RELEVANT","HIGHLY_RELEVANT","UNCERTAIN","IRRELEVANT")):
+        raise HTTPException(422, "Unsupported election relevance")
     elif field == "information_type" and v not in INFORMATION_TYPES:
         raise HTTPException(422, "Unsupported information type")
     elif field == "evidence_quality" and v not in QUALITY_VALUES:
@@ -181,6 +201,8 @@ def _value(field, raw):
 
 
 def _baseline(field, source, assessment):
+    if field == "relevance":
+        return str(getattr(assessment,"relevance_label","") or "") if assessment else ""
     if field in ("platform","content_type","author_name","observed_handle",
                  "published_at","canonical_url","text_content","language"):
         return str(getattr(source,field,"") or "")
@@ -217,7 +239,7 @@ def _recent(db,campaign_id,result_id):
     return (db.query(AuditEvent)
             .filter_by(subject_type=GATE1_AUDIT_SUBJECT,subject_id=f"{campaign_id}:{result_id}",
                        action=FULL_ACTION)
-            .order_by(AuditEvent.id.desc()).limit(MAX_AUDIT_EVENTS).all())
+            .order_by(AuditEvent.id.desc()).limit(MAX_AUDIT_EVENTS + 1).all())
 
 
 def second_review_state(db,campaign_id,result_id,revision):
@@ -239,8 +261,22 @@ def full_projection(db,campaign_id,result_id,assessment,source):
     """Current effective audit-only fields plus per-field provenance and history."""
     baseline={field:_baseline(field,source,assessment) for field in FIELDS}
     data={field:{"original":value,"effective":value,"basis":"ORIGINAL_SAVED",
-                 "verification":"UNVERIFIED","event_id":0,"evidence_url":"","mode":"ORIGINAL"}
+                 "verification":"UNVERIFIED","event_id":0,"evidence_url":"","mode":"ORIGINAL",
+                 "correction_basis":""}
           for field,value in baseline.items()}
+    if campaign_id==QA_ID and assessment is not None and "relevance" in data:
+        from .officer_sentiment import OfficerSentimentCorrection
+        sentiment=(db.query(OfficerSentimentCorrection)
+                   .filter_by(campaign_id=campaign_id,result_id=result_id)
+                   .order_by(OfficerSentimentCorrection.id.desc()).first())
+        legacy=qa_projection(db,campaign_id,result_id,assessment,sentiment,source)
+        data["relevance"].update({
+            "effective":legacy["effective_relevance"],
+            "basis":legacy["relevance_basis"],
+            "verification":"QA_OFFICER_OVERRIDE" if legacy["relevance_basis"]=="QA_OFFICER_OVERRIDE" else "UNVERIFIED",
+            "event_id":legacy.get("qa_relevance_event",0),
+            "mode":"CORRECTED" if legacy["relevance_basis"]=="QA_OFFICER_OVERRIDE" else "ORIGINAL",
+        })
     out={"revision":0,"fields":data,"history":[],"stale":False,
          "secondary_review_required":False,
          "secondary_review":{"status":"NOT_REQUIRED","reviewer_id":None,"reason":None}}
@@ -248,6 +284,12 @@ def full_projection(db,campaign_id,result_id,assessment,source):
     rows=_recent(db,campaign_id,result_id)
     if not rows:return out
     out["revision"]=rows[0].id
+    # A truncated ledger cannot establish complete maker-checker independence.
+    # Keep the bounded read, but require reconciliation before further review.
+    if len(rows)>MAX_AUDIT_EVENTS:
+        out["stale"]=True
+        out["history_truncated"]=True
+        rows=rows[:MAX_AUDIT_EVENTS]
     digest=source_integrity_digest(source)
     seen=set()
     for event in rows:
@@ -266,7 +308,8 @@ def full_projection(db,campaign_id,result_id,assessment,source):
                     "effective":patch.get("value",""),"basis":"QA_OFFICER_ENRICHMENT",
                     "verification":patch.get("verification","UNVERIFIED"),
                     "event_id":event.id,"evidence_url":patch.get("evidence_url",""),
-                     "mode":patch.get("mode","CORRECTED"),
+                    "mode":patch.get("mode","CORRECTED"),
+                    "correction_basis":patch.get("correction_basis",""),
                 })
         out["history"].append({
             "revision":event.id,"actor_id":event.actor_id,"at":event.occurred_at,
@@ -279,7 +322,9 @@ def full_projection(db,campaign_id,result_id,assessment,source):
         for entry in row["fields"] if isinstance(entry,dict)
     )
     if out["secondary_review_required"]:
-        out["secondary_review"]=second_review_state(db,campaign_id,result_id,out["revision"])
+        out["secondary_review"]=validated_secondary_state(
+            second_review_state(db,campaign_id,result_id,out["revision"]),
+            out["history"],SENSITIVE)
     return out
 
 
@@ -302,6 +347,12 @@ def _scope(db,user,campaign_id,result_id=None,write=False):
 
 @router.get("/campaign/{campaign_id}/source/{result_id}/full-review")
 def full_review(campaign_id:int,result_id:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    if campaign_id != QA_ID:
+        from .inbox_human_corrections import _authorize, can_edit_gate1
+        from .inbox_publication_gate import operational_fields
+        officer,campaign,source=_authorize(db,user,campaign_id,result_id)
+        return {**operational_fields(db,campaign,source),"qa_audit_only":False,
+                "can_edit":bool(can_edit_gate1(officer,campaign) and source.promoted_intelligence_id is None)}
     officer,campaign,source=_scope(db,user,campaign_id,result_id)
     from .inbox_human_corrections import _latest_assessment,can_edit_gate1
     a=_latest_assessment(db,campaign_id,result_id)
@@ -309,19 +360,19 @@ def full_review(campaign_id:int,result_id:int,user:User=Depends(current_user),db
     can_write=can_edit_gate1(officer,campaign)
     from .inbox_gate_real_qa_v1867 import isolated_source
     from .access import has
-    latest=_recent(db,campaign_id,result_id)
-    distinct_reviewer=bool(latest and str(latest[0].actor_id)!=str(user.id))
+    distinct_reviewer=independent_reviewer(p["history"],SENSITIVE,user.id)
     review_values={**p["fields"],
-                   "relevance":{"effective":str(getattr(a,"relevance_label","") or "")},
                    "sentiment":{"effective":str(getattr(a,"sentiment","") or "")}}
     tasks=missing_tasks(review_values,
-         relevance=getattr(a,"relevance_label","") if a else "",
+         relevance=(review_values.get("relevance") or {}).get("effective",""),
          sentiment=getattr(a,"sentiment","") if a else "")
+    shared_qa_scope=not isolated_source(db,campaign,source)
     secondary_allowed=bool(p["secondary_review_required"]
+                           and not p["stale"]
                            and distinct_reviewer
                            and has(officer,"administration")
                            and has(officer,"human_validation")
-                           and can_write and isolated_source(db,campaign,source))
+                           and can_write and not shared_qa_scope)
     return {"campaign_id":str(campaign_id),"result_id":str(result_id),
             "field_groups":{k:list(v) for k,v in FIELD_GROUPS.items()},
             "quality_hints":quality_hints(p["fields"],source),
@@ -330,7 +381,7 @@ def full_review(campaign_id:int,result_id:int,user:User=Depends(current_user),db
             "review_summary":{"framework_dimensions":8,"attention_items":len(tasks),
                               "attention_basis":"saved-source-and-assessment-checks"},
             "completable_fields":sorted(COMPLETABLE_FIELDS),
-            "assessment_fields":sorted(ASSESSMENT_FIELDS),
+            "assessment_fields":sorted(QA_SHARED_AUDIT_FIELDS if shared_qa_scope else ASSESSMENT_FIELDS),
             "source_exception_fields":sorted(SOURCE_EXCEPTION_FIELDS),
             "technical_read_only_fields":sorted(TECHNICAL_READ_ONLY_FIELDS),
             "can_correct_source":bool(can_write and has(officer,"administration")
@@ -347,7 +398,7 @@ def full_review(campaign_id:int,result_id:int,user:User=Depends(current_user),db
                            subject_id=f"{campaign_id}:{result_id}",
                            action=SOURCE_ERROR_ACTION)
                 .order_by(AuditEvent.id.desc()).limit(10).all())],
-            **p,"can_edit":bool(can_write and isolated_source(db,campaign,source)),
+            **p,"can_edit":bool(can_write),
             "can_secondary_review":secondary_allowed,
             "qa_audit_only":True,"original_source_preserved":True,
             "no_publication":True,"no_model_training":True}
@@ -356,7 +407,23 @@ def full_review(campaign_id:int,result_id:int,user:User=Depends(current_user),db
 @router.post("/campaign/{campaign_id}/source/{result_id}/full-review")
 def save_full_review(campaign_id:int,result_id:int,body:FullReviewBatch,
                      user:User=Depends(current_user),db:Session=Depends(get_db)):
+    if campaign_id != QA_ID:
+        from .inbox_human_corrections import _authorize
+        from .inbox_publication_gate import save_operational_fields
+        officer,campaign,source=_authorize(db,user,campaign_id,result_id,True)
+        return save_operational_fields(db,officer,campaign,source,body,user)
     officer,campaign,source=_scope(db,user,campaign_id,result_id,True)
+    # Shared real evidence may receive only the narrowly scoped assessment
+    # fields declared below. All source/provider and broader enrichment remains
+    # isolated-evidence-only.
+    from .inbox_gate_real_qa_v1867 import isolated_source,qa_audit_correction_allowed
+    isolated=isolated_source(db,campaign,source)
+    if not isolated and not qa_audit_correction_allowed(campaign,source):
+        raise HTTPException(403,"QA corrections require eligible, unpromoted evidence")
+    if not isolated:
+        requested_fields={entry.field.strip() for entry in body.fields}
+        if not requested_fields or not requested_fields.issubset(QA_SHARED_AUDIT_FIELDS):
+            raise HTTPException(403,"This field is not enabled for shared-evidence QA audit corrections")
     from .inbox_human_corrections import _lock_current_source,_latest_assessment
     source=_lock_current_source(db,officer,source)
     a=_latest_assessment(db,campaign_id,result_id)
@@ -367,12 +434,26 @@ def save_full_review(campaign_id:int,result_id:int,body:FullReviewBatch,
     old=full_projection(db,campaign_id,result_id,a,source)
     if old["stale"] or old["revision"]!=body.expected_revision:
         raise HTTPException(409,"Field changes conflict with another review; refresh")
+    if any(entry.field.strip()=="relevance" for entry in body.fields):
+        from .officer_sentiment import OfficerSentimentCorrection
+        sentiment=(db.query(OfficerSentimentCorrection)
+                   .filter_by(campaign_id=campaign_id,result_id=result_id)
+                   .order_by(OfficerSentimentCorrection.id.desc()).first())
+        legacy=qa_projection(db,campaign_id,result_id,a,sentiment,source)
+        if body.expected_relevance_revision is None or legacy["relevance_revision"]!=body.expected_relevance_revision:
+            raise HTTPException(409,"Election relevance changed; refresh before saving")
+    if len(body.reason.strip())<10:
+        raise HTTPException(422,"Review reason must contain at least 10 non-padding characters")
     patches=[];seen=set()
     for entry in body.fields:
+        if len(entry.field_reason.strip())<10:
+            raise HTTPException(422,"Field reason must contain at least 10 non-padding characters")
         field=entry.field.strip()
         if field not in FIELDS or field in seen:
             raise HTTPException(422,"Unsupported or repeated field")
         seen.add(field)
+        if not isolated and field not in QA_SHARED_AUDIT_FIELDS:
+            raise HTTPException(403,"This field is not enabled for shared-evidence QA audit corrections")
         # Ordinary officers can complete an actually missing source value, but
         # cannot replace a present provider value or modify technical metrics.
         if field not in ASSESSMENT_FIELDS and not has(officer,"administration"):
@@ -385,20 +466,29 @@ def save_full_review(campaign_id:int,result_id:int,body:FullReviewBatch,
                 raise HTTPException(403,"Only absent source values may be supplemented by officers")
         if entry.mode not in REASONS or entry.verification not in VERIFICATIONS:
             raise HTTPException(422,"Invalid correction mode or verification status")
+        correction_basis=entry.correction_basis.strip().upper()
+        if correction_basis and correction_basis not in CORRECTION_BASES:
+            raise HTTPException(422,"Unsupported correction basis")
         if entry.mode=="UNAVAILABLE" and entry.verification=="SOURCE_CONFIRMED":
             raise HTTPException(422,"Unavailable information cannot be source-confirmed")
         new="" if entry.mode=="UNAVAILABLE" else _value(field,entry.value)
         url=_safe_url(entry.evidence_url)
         if entry.verification=="SOURCE_CONFIRMED" and not url:
             raise HTTPException(422,"Source-confirmed fields require a supporting reference")
-        if old["fields"][field]["effective"]==new and not (
-            entry.mode=="UNAVAILABLE"
-            and not new and old["fields"][field].get("mode")!="UNAVAILABLE"):
+        same_value=old["fields"][field]["effective"]==new
+        same_metadata=(old["fields"][field].get("verification","UNVERIFIED")==entry.verification
+                       and old["fields"][field].get("mode","ORIGINAL")==entry.mode
+                       and old["fields"][field].get("evidence_url","")==url
+                       and old["fields"][field].get("correction_basis","")==correction_basis)
+        if same_value and same_metadata and not (
+            entry.mode=="UNAVAILABLE" and not new
+            and old["fields"][field].get("mode")!="UNAVAILABLE"):
             raise HTTPException(422,f"No change to {field}")
         patches.append({
             "field":field,"value":new,"previous":old["fields"][field]["effective"],
             "mode":entry.mode,"verification":entry.verification,
             "evidence_url":url,"field_reason":entry.field_reason.strip(),
+            "correction_basis":correction_basis,
             "high_impact":field in SENSITIVE,
         })
     event=AuditEvent(
@@ -410,6 +500,7 @@ def save_full_review(campaign_id:int,result_id:int,body:FullReviewBatch,
             "fields":patches,"reason":body.reason.strip(),
             "previous_revision":old["revision"],"source_integrity_digest":body.expected_source_digest,
             "assessment_id":a.id,"qa_audit_only":True,"original_source_preserved":True,
+            "shared_source_audit_only":not isolated,
             "canonical_assessment_preserved":True,"model_training_triggered":False,
             "official_insight_published":False,
             "requires_secondary_review":any(p["high_impact"] for p in patches),
@@ -417,7 +508,7 @@ def save_full_review(campaign_id:int,result_id:int,body:FullReviewBatch,
         occurred_at=datetime.now(timezone.utc).isoformat())
     db.add(event);db.commit()
     return {"saved":True,"revision":event.id,"fields_saved":len(patches),
-            "secondary_review_required":any(p["high_impact"] for p in patches),
+            "secondary_review_required":old["secondary_review_required"] or any(p["high_impact"] for p in patches),
             "qa_audit_only":True,"original_source_preserved":True,
             "canonical_assessment_preserved":True,"automatic_publication":False,
             "automatic_training":False}
@@ -480,9 +571,10 @@ def secondary_review(campaign_id:int,result_id:int,body:SecondReviewIn,
         raise HTTPException(409,"Review snapshot changed; refresh")
     if not p["secondary_review_required"]:
         raise HTTPException(422,"No secondary review required")
-    latest=_recent(db,campaign_id,result_id)
-    if latest and str(latest[0].actor_id)==str(user.id):
-        raise HTTPException(403,"A second officer must independently review these changes")
+    if not independent_reviewer(p["history"],SENSITIVE,user.id):
+        raise HTTPException(403,"A second officer independent of the latest batch and sensitive corrections must review these changes")
+    if len(body.reason.strip())<10:
+        raise HTTPException(422,"Review reason must contain at least 10 non-padding characters")
     if body.status not in ("APPROVED","REJECTED"):
         raise HTTPException(422,"Invalid secondary review decision")
     event=AuditEvent(

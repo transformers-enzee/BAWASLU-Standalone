@@ -12,8 +12,10 @@ assert.match(adapter,/manual_fetch_available/,'Unavailable provider or budget mu
 assert.match(adapter,/campaign_id:campaignId/,'Campaign evidence must be linked to source posts');
 assert.match(api,/requestAccountFetch/,'Server validates account and privileges');
 assert.match(worker,/CampaignEvidence\(campaign_id=campaign_id/,'Fetched posts must appear in campaign');
-assert.ok(worker.indexOf('if actual_author and actual_author!=handle:')>=0 &&
-  worker.indexOf("mapped['observed_handle']='@'+handle") >
-  worker.indexOf('if actual_author and actual_author!=handle:'),
+const attribution=worker.indexOf('accepted,reason=post_attribution(');
+const reject=worker.indexOf('if not accepted:',attribution);
+const rejectContinue=worker.indexOf('skipped_attribution+=1;reject(reason);continue',reject);
+const observed=worker.indexOf("mapped['observed_handle']='@'+handle",reject);
+assert.ok(attribution>=0 && reject>attribution && rejectContinue>reject && observed>rejectContinue,
   'Post author must be validated BEFORE recording a registered account handle');
 console.log('PASS: Watchlist manual account-post fetch, confirmation, budget and campaign wiring');

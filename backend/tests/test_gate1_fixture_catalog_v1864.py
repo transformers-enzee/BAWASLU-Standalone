@@ -48,8 +48,12 @@ def test_ui_explains_empty_campaign_without_mutations():
     root = Path(__file__).resolve().parents[2]
     source = (root / "frontend/src/components/intel/InboxHumanReview.jsx").read_text()
     assert 'gate1-empty-campaign-diagnosis' in source
-    assert 'pilotStatus.linked_source_count===0' in source
-    assert 'Changing filters cannot reveal posts' in source
+    # Empty filtered pages do not establish that a campaign has no sources.
+    assert '!sampleLoading&&queueItems.length===0' in source
+    assert 'No loaded records match this search.' in source
+    assert 'No eligible campaign evidence matches the current filters.' in source
+    assert 'sample?.scan_limited' in source
+    assert 'Search continues on the next request; results are not complete yet.' in source
 
 
 def test_fixture_generator_only_references_local_guard():

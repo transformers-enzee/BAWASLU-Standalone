@@ -1,0 +1,5 @@
+# dev1-210.6 — approved institutional notice evidence-quality diagnostics
+
+Continues dev1-210.5 within the existing approved-document pair results. Adds a read-only literal quotation check for both layers' final factual answers against the approved excerpt. Distinguishes exact quotations, quotations absent from the excerpt, abstentions, incomplete value/quote pairs and unavailable answers. The count is evidence-format coverage, not accuracy. No new screen, no new provider requests, no change to model prompts, no production decisions, no general post scanning, no violation classification of individuals, no registry or database changes. No source approval changes.
+
+Automated checks are added to the existing combined QA/Docker workflow. Local test command: node frontend/scripts/test-approved-notice-quote-audit-v2106.mjs. Full workflow and image publication must pass before deployment. Manual QA: optional verification of the new read-only disclosure using an already completed approved notice pair session; do not send paid calls solely to test the display. This change does not close production violation detection or establish measured AI accuracy.

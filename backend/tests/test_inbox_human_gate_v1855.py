@@ -85,7 +85,7 @@ def test_frontend_routes_gate1_without_changing_standard_eligibility():
     assert "base44.inboxHumanReview.source" in laneui
     assert "campaignAssessmentCorrection" in laneui
     assert "detail.can_correct_relevance" in laneui
-    assert "originalLink(detail.canonical_url)" in laneui
+    assert "originalLink(detail?.canonical_url)" in laneui
     assert "OFFICER_CORRECTION" not in inbox[:4000]
     assert 'data-testid="inbox-human-gate1"' in laneui
 

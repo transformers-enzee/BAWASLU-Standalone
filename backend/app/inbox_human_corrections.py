@@ -7,6 +7,7 @@ publication. A historical restore is another audited correction, never a delete.
 import json
 import os
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -52,6 +53,8 @@ class FieldCorrectionIn(BaseModel):
     expected_assessment_id: int = Field(gt=0)
     expected_source_digest: str = Field(min_length=64, max_length=64)
     reason: str = Field(min_length=10, max_length=1500)
+    correction_basis: str = Field(default="", max_length=80)
+    evidence_url: str = Field(default="", max_length=2000)
 
 
 class RestoreIn(BaseModel):
@@ -97,15 +100,36 @@ def is_pilot_qa_source(source):
     )
 
 
+def operational_write_enabled():
+    """Operational writes remain held during integration review."""
+    return False
+
+
 def can_edit_gate1(profile, campaign):
+    """Allow only the explicitly scoped synthetic QA pilot."""
     from .campaigns import _editable
-    return bool(_write_enabled()
+    return bool(is_pilot_qa_campaign(campaign)
+                and _write_enabled()
                 and os.getenv("BAWASLU_INBOX_GATE1_PILOT_MODE", "").lower() == "staging"
-                and (is_pilot_qa_campaign(campaign) or qa_write_opt_in(campaign))
                 and campaign.id in _allowlist()
                 and has(profile, "human_validation")
                 and has(profile, "edit_intelligence")
                 and _editable(profile, campaign))
+
+
+def _disposable_qa_database(db):
+    """Synthetic QA must never write to a shared or operational database."""
+    try:
+        url = db.get_bind().url
+        if url.get_backend_name() == "sqlite":
+            return url.database in (None, "", ":memory:")
+        return bool(url.get_backend_name() == "postgresql"
+                    and url.host in ("localhost", "127.0.0.1")
+                    and url.port == 5432
+                    and url.database == "bawaslu_gate1_pilot_ci"
+                    and os.getenv("BAWASLU_ALLOW_ISOLATED_DB_TEST") == "YES")
+    except (AttributeError, TypeError, ValueError):
+        return False
 
 
 def _authorize(db, user, campaign_id, result_id, write=False):
@@ -113,11 +137,13 @@ def _authorize(db, user, campaign_id, result_id, write=False):
     officer = _grant(db, user, "view_intelligence")
     campaign = _campaign(db, officer, campaign_id)
     source = _source(db, officer, campaign_id, result_id)
-    if write and not can_edit_gate1(officer, campaign):
-        raise HTTPException(403, "Human Gate 1 pilot correction authorization required")
-    if write and not ((is_pilot_qa_campaign(campaign) and is_pilot_qa_source(source))
-                      or (qa_write_opt_in(campaign) and isolated_source(db,campaign,source))):
-        raise HTTPException(403,"Gate 1 writes restricted to unshared QA evidence")
+    if write:
+        if not can_edit_gate1(officer, campaign):
+            raise HTTPException(403, "Human Gate 1 correction requires isolated synthetic QA authorization")
+        if not _disposable_qa_database(db) or not is_pilot_qa_source(source):
+            raise HTTPException(403, "Gate 1 writes require a disposable database and synthetic evidence")
+        if source.promoted_intelligence_id is not None:
+            raise HTTPException(403, "Promoted intelligence is read-only")
     return officer, campaign, source
 
 
@@ -198,7 +224,8 @@ def _lock_current_source(db, officer, source):
 
 def _apply_field(db, user, officer, source, campaign_id, field, value, expected_revision,
                  reason, action="GATE1_FIELD_CORRECTED", restored_from=None,
-                 expected_assessment_id=None, expected_source_digest=None):
+                 expected_assessment_id=None, expected_source_digest=None,
+                 correction_basis="", evidence_url=""):
     field = field.strip().lower()
     value = value.strip().upper()
     if field not in ("relevance", "sentiment"):
@@ -206,6 +233,12 @@ def _apply_field(db, user, officer, source, campaign_id, field, value, expected_
     allowed = RELEVANCE if field == "relevance" else SENTIMENT
     if value not in allowed:
         raise HTTPException(422, "Invalid field value")
+    evidence_url=str(evidence_url or "").strip()
+    if evidence_url:
+        parsed=urlsplit(evidence_url)
+        if parsed.scheme not in ("http","https") or not parsed.netloc or parsed.username or parsed.password:
+            raise HTTPException(422,"Supporting reference must be a public HTTP(S) URL")
+    correction_basis=str(correction_basis or "").strip()
     # Serialize cooperating Gate 1 writers using an existing row lock, with
     # a separate optimistic revision check to reject stale browser submissions.
     source = _lock_current_source(db, officer, source)
@@ -261,6 +294,8 @@ def _apply_field(db, user, officer, source, campaign_id, field, value, expected_
         "assessment_id_before_correction": assessment.id,
         "model_version": assessment.model_version, "review_status": "FIELD_CORRECTED",
         "correction_id": correction_id, "restored_from": restored_from,
+        "correction_basis": correction_basis,
+        "supporting_reference": evidence_url,
     })
     try:
         db.commit()
@@ -287,11 +322,15 @@ def correct_field(campaign_id: int, result_id: int, body: FieldCorrectionIn,
                        _latest_sentiment(db,campaign_id,result_id),
                        body.field.strip().lower(),body.value.strip().upper(),
                        body.expected_revision,body.expected_assessment_id,
-                       body.expected_source_digest,body.reason.strip())
+                       body.expected_source_digest,body.reason.strip(),
+                       correction_basis=body.correction_basis,
+                       evidence_url=body.evidence_url)
     return _apply_field(db, user, officer, source, campaign_id,
                         body.field, body.value, body.expected_revision, body.reason.strip(),
                         expected_assessment_id=body.expected_assessment_id,
-                        expected_source_digest=body.expected_source_digest)
+                        expected_source_digest=body.expected_source_digest,
+                        correction_basis=body.correction_basis,
+                        evidence_url=body.evidence_url)
 
 
 @router.post("/campaign/{campaign_id}/source/{result_id}/restore")

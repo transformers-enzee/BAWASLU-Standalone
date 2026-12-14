@@ -184,7 +184,7 @@ def decode_project_query(primary_keywords_json):
 
 
 def encode_boolean_project_query(expression):
-    discover_boolean_plan(expression)
+    discover_boolean_plan(expression,max_keywords=30)
     return json.dumps({"schema":SCHEMA,"expression":expression.strip()},
                       ensure_ascii=False,separators=(",",":"))
 

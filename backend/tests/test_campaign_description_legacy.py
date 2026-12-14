@@ -17,12 +17,14 @@ def test_unchanged_legacy_keyword_lists_are_preserved():
 def test_changed_overlimit_keyword_lists_remain_rejected():
     original=['keyword '+str(n) for n in range(191)]
     changed=original+['another new keyword']
-    with pytest.raises(ValueError, match='exceeds 30'):
+    with pytest.raises(ValueError, match='exceeds 120'):
         _campaign_edit_keywords(changed,'Main keywords',True,json.dumps(original))
 
 def mock_campaign_db(c,active=False):
     """Represent the two distinct ORM queries used by the edit guard."""
     db=MagicMock()
+    # These fixtures represent ordinary projects, not candidate-linked projects.
+    db.info={'dev1_candidate_projects_provisioned':False}
     db.get.return_value=c
     locked=db.query.return_value.filter_by.return_value.populate_existing.return_value.with_for_update.return_value
     locked.first.return_value=c

@@ -1,0 +1,379 @@
+{
+  "version": "20261207-draft.1",
+  "status": "DRAFT_NOT_APPROVED",
+  "active": false,
+  "methodology": "BAWASLU AI Assessment Decision Methodology 20261207",
+  "relevance": [
+    {
+      "id": "ER01",
+      "label": "Electoral Processes",
+      "definition": "Substantive electoral procedure or process"
+    },
+    {
+      "id": "ER02",
+      "label": "Electoral Activities",
+      "definition": "Electoral or campaign activity"
+    },
+    {
+      "id": "ER03",
+      "label": "Electoral Regulations & Governance",
+      "definition": "Electoral rules, governance or disputes"
+    },
+    {
+      "id": "ER04",
+      "label": "Electoral Violations & Integrity",
+      "definition": "Reported or discussed electoral misconduct or integrity"
+    },
+    {
+      "id": "ER05",
+      "label": "Electoral Public Concerns",
+      "definition": "Public concerns about election fairness, accessibility or transparency"
+    },
+    {
+      "id": "ER06",
+      "label": "Electoral Information & Announcements",
+      "definition": "Election schedules, results or voter education"
+    },
+    {
+      "id": "BR01",
+      "label": "BAWASLU Operations",
+      "definition": "Institutional supervision, prevention or complaint handling"
+    },
+    {
+      "id": "BR02",
+      "label": "BAWASLU Decisions & Policies",
+      "definition": "Institutional decisions, policies or official statements"
+    },
+    {
+      "id": "BR03",
+      "label": "BAWASLU Performance",
+      "definition": "Institutional effectiveness or responsiveness"
+    },
+    {
+      "id": "BR04",
+      "label": "BAWASLU Public Reputation",
+      "definition": "Institutional public trust, criticism or praise"
+    },
+    {
+      "id": "BR05",
+      "label": "BAWASLU Personnel & Official Conduct",
+      "definition": "Personnel in relation to official duties"
+    },
+    {
+      "id": "BR06",
+      "label": "BAWASLU Public Engagement",
+      "definition": "Institutional education, outreach or collaboration"
+    }
+  ],
+  "registries": {
+    "R01": {
+      "name": "Candidate Registry",
+      "source": "existing candidate_registry.py and candidate_references_v13.py",
+      "status": "EXISTING_SOURCE_AUDIT_REQUIRED",
+      "records": []
+    },
+    "R02": {
+      "name": "Geographic Registry",
+      "source": "existing backend/app/regions.json and geography.py",
+      "status": "EXISTING_SOURCE_AUDIT_REQUIRED",
+      "records": []
+    },
+    "R03": {
+      "name": "Violation Registry",
+      "status": "DRAFT_NOT_APPROVED",
+      "records": [
+        {
+          "id": "V01",
+          "label": "Misinformation / Hoax",
+          "definition": "Specific factual electoral claim potentially inconsistent with reliable evidence",
+          "exclusion": "Unverified claims, opinions and satire alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V02",
+          "label": "Hate Speech",
+          "definition": "Specific reported expression potentially constituting prohibited group-targeted hate",
+          "exclusion": "Criticism of a policy or public institution alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V03",
+          "label": "SARA-based Incitement",
+          "definition": "Specific reported incitement involving ethnicity, religion, race or intergroup identity",
+          "exclusion": "Identity references alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V04",
+          "label": "Coordinated Inauthentic Behaviour / Cybertroopers",
+          "definition": "Specific documented indication of deceptive coordinated conduct",
+          "exclusion": "Similar opinions, repetition or legitimate collective advocacy alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V05",
+          "label": "Deepfake / Deceptive Media Manipulation",
+          "definition": "Specific indication of deceptively manipulated media",
+          "exclusion": "Clearly labelled parody or editing alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V06",
+          "label": "Deceptive Impersonation",
+          "definition": "Specific indication of deceptive misrepresentation of an official public identity",
+          "exclusion": "Clearly disclosed parody or fan account alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V07",
+          "label": "False Allegations / Prohibited Campaign Insults",
+          "definition": "Specific reported potentially prohibited false allegation or campaign insult",
+          "exclusion": "Lawful criticism or unverified allegation alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V08",
+          "label": "Money Politics",
+          "definition": "Reported money or material benefit with a potentially prohibited electoral connection",
+          "exclusion": "Ordinary lawful transactions without electoral inducement",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V09",
+          "label": "Politicization of Government Assistance",
+          "definition": "Reported use of public assistance with a potentially prohibited electoral connection",
+          "exclusion": "Routine public assistance alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V10",
+          "label": "Misuse of Government Resources or Authority",
+          "definition": "Reported use of public resources or authority potentially contrary to electoral rules",
+          "exclusion": "Routine official activity alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V11",
+          "label": "Campaign Financing Violations",
+          "definition": "Specific reported irregularity concerning campaign funding or reporting",
+          "exclusion": "Lawful campaign expenditure alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V12",
+          "label": "ASN Neutrality Violation",
+          "definition": "Specific reported conduct potentially violating applicable civil-service neutrality duties",
+          "exclusion": "Official status alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V13",
+          "label": "TNI / Polri Neutrality Violation",
+          "definition": "Specific reported conduct potentially violating applicable military or police neutrality duties",
+          "exclusion": "Official status alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V14",
+          "label": "Village Official Neutrality Violation",
+          "definition": "Specific reported conduct potentially violating applicable village-official neutrality duties",
+          "exclusion": "Official status alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V15",
+          "label": "Prohibited Campaign Participation",
+          "definition": "Reported campaign participation potentially prohibited by applicable role or status rules",
+          "exclusion": "Attendance without evidence of a prohibited role",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V16",
+          "label": "Campaign Outside Permitted Schedule",
+          "definition": "Reported campaign activity potentially outside its applicable permitted period",
+          "exclusion": "Publication date alone or unrelated public activity",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V17",
+          "label": "Quiet Period Campaigning",
+          "definition": "Reported campaign activity potentially within an applicable quiet period",
+          "exclusion": "Historical repost or publication date alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V18",
+          "label": "Prohibited Campaign Location",
+          "definition": "Reported campaign activity at a potentially restricted site",
+          "exclusion": "A venue name without relevant activity or applicable restrictions",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V19",
+          "label": "Social Media Campaign & Advertising Violations",
+          "definition": "Specific reported online campaign or advertising conduct potentially contrary to applicable electoral rules",
+          "exclusion": "Ordinary online advocacy alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V20",
+          "label": "Campaign Material Violations",
+          "definition": "Specific reported irregularity involving electoral campaign materials",
+          "exclusion": "Campaign material presence alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V21",
+          "label": "Voter Intimidation, Coercion or Electoral Violence",
+          "definition": "Specific reported coercion, intimidation or violence with an electoral connection",
+          "exclusion": "Peaceful protest or disagreement alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V22",
+          "label": "Voter Registration & Voting Irregularities",
+          "definition": "Specific reported irregularity in voter registration, polling or voting access",
+          "exclusion": "General dissatisfaction without a specific irregularity",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V23",
+          "label": "Vote Counting & Result Manipulation",
+          "definition": "Specific reported counting, tabulation or result irregularity",
+          "exclusion": "Unverified numerical difference alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V24",
+          "label": "Election Organizer Misconduct",
+          "definition": "Specific reported misconduct by an election organizer in official duties",
+          "exclusion": "Institutional criticism or official status alone",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        },
+        {
+          "id": "V99",
+          "label": "Others — To Be Specified",
+          "definition": "Specific plausible in-scope conduct not covered by named types",
+          "exclusion": "Uncertainty about a known type, ordinary criticism or absent evidence",
+          "status": "DRAFT_NOT_APPROVED",
+          "detailed_criteria": [],
+          "legal_mappings": []
+        }
+      ]
+    },
+    "R04": {
+      "name": "Legal & Regulatory Registry",
+      "status": "DRAFT_NOT_APPROVED",
+      "records": [
+        {
+          "id": "LEG01",
+          "label": "Administrative Violation",
+          "status": "DRAFT_NOT_APPROVED",
+          "provisions": [],
+          "authority_mappings": []
+        },
+        {
+          "id": "LEG02",
+          "label": "Electoral Criminal Offence",
+          "status": "DRAFT_NOT_APPROVED",
+          "provisions": [],
+          "authority_mappings": []
+        },
+        {
+          "id": "LEG03",
+          "label": "Code of Ethics Violation",
+          "status": "DRAFT_NOT_APPROVED",
+          "provisions": [],
+          "authority_mappings": []
+        },
+        {
+          "id": "LEG04",
+          "label": "Other Legal Violations",
+          "status": "DRAFT_NOT_APPROVED",
+          "provisions": [],
+          "authority_mappings": []
+        }
+      ]
+    },
+    "R05": {
+      "name": "Social Media Policy Registry",
+      "source": "existing platform_policy_screening.py",
+      "status": "POLICY_VERSION_REVIEW_REQUIRED",
+      "records": []
+    },
+    "R06": {
+      "name": "Election Registry",
+      "status": "DRAFT_NOT_APPROVED",
+      "records": [
+        {
+          "id": "PEMILU-2024",
+          "regime": "PEMILU",
+          "year": 2024,
+          "source_document": "PKPU 3/2022",
+          "source_url": "https://jdih.kpu.go.id/peraturan-kpu/detail/eUFJacDlnuxP2MG_pjt6ky9CdmtQaGdSYzlUOW5sTW5VUkIyUWc9PQ",
+          "status": "DRAFT_NOT_APPROVED",
+          "note": "Official source lists partial revocation; confirm amendments and contest-specific applicability.",
+          "stages": []
+        },
+        {
+          "id": "PILKADA-2024",
+          "regime": "PILKADA",
+          "year": 2024,
+          "source_document": "PKPU 2/2024",
+          "source_url": "https://jdih.kpu.go.id/peraturan-kpu/detail/DRvNnltMPZEPCk5eS69nxm5sVlRsVkNmcGJKNC9HV2Z5eGNwUUE9PQ",
+          "status": "DRAFT_NOT_APPROVED",
+          "note": "Original national schedule reference; verify applicable amendments and local exceptions.",
+          "stages": []
+        }
+      ]
+    }
+  }
+}

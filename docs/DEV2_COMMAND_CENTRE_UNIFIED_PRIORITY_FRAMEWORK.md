@@ -1,0 +1,7 @@
+# DEV2-189.100 — Unified Priority Intelligence framework
+
+Both perspectives now have five main sections: Situation Briefing, Priority Intelligence & Actions, Regional Supervision Focus / Service & Coordination Focus, Follow-up & Outcomes, Intelligence Basis. Since Your Last Visit, Prepare Briefing and baseline dashboard/audit links remain.
+
+Discovery and anticipation are analytical capabilities inside each intelligence item rather than standalone sections. Three generic ranked placeholders replace predefined topic slots. Each contains discovery and preparation preview fields, optional capability details, recommended work, suggested unit and timeframe, expected output, supporting evidence and the single Action Package preview. On live integration, omit unsupported/irrelevant optional blocks; a discovery alone need not generate an action. A stable intelligence identity and distinct work scope should prevent duplicate assignments; no assignment is enabled in this framework.
+
+View All Intelligence opens a perspective-scoped drawer with All, Act Now, Verify First, Prepare, Discovery and Monitor type controls. Filter selection is interactive, but the item list is not connected, explicitly not a zero-result search. A pure filter contract is provided for future authorized data. No mock findings, actual ranking, correlation, predictive analysis, API reads or work creation. No changes to backend, access, publication gate, Human Review, prior dashboard or database. Automated checks cover presentation contract and static wiring, not browser acceptance.

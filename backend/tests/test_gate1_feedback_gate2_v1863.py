@@ -272,10 +272,12 @@ def test_ui_and_routes_are_read_only_by_default():
     api=(root/"frontend/src/api/base44Client.js").read_text()
     handoff_source=(root/"backend/app/inbox_human_handoff.py").read_text()
     assert "inbox_human_handoff_router" in main
-    for item in ("gate1-gate2-readiness","gate1-feedback-queue",
+    for item in ("gate1-gate2-readiness","gate1-feedback-item",
                  "gate1-offline-feedback","gate1-feedback-triage",
                  "Gate 3 must separately govern"):
         assert item in ui
+    assert "feedback.can_triage&&" in ui
+    assert "disabled={actionBusy||triageReason.trim().length<10}" in ui
     for item in ("gate2Readiness:","sourceFeedback:","campaignFeedback:",
                  "triageFeedback:"):
         assert item in api

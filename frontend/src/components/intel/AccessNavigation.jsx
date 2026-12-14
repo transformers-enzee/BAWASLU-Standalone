@@ -1,4 +1,4 @@
-import {NavLink,useLocation} from 'react-router-dom';
+import {NavLink} from 'react-router-dom';
 import {Home as HomeIcon,LayoutDashboard,Inbox,Database,BadgeCheck,Settings,Sparkles,Radio,BookOpen} from 'lucide-react';
 import {useLanguage} from '@/lib/LanguageContext';
 
@@ -7,8 +7,6 @@ import {useLanguage} from '@/lib/LanguageContext';
 // Deprecated assistants retain bookmarked routes, but are no longer advertised.
 export default function AccessNavigation({access,user,build}){
   const {t,language}=useLanguage();
-  const location=useLocation();
-  const caseView=location.pathname==='/inbox'&&new URLSearchParams(location.search).get('casework')==='1';
   const leadership=['National Administrator','National Leadership','Provincial Administrator'].includes(access?.role);
   const can=(key)=>access?.permissions?.[key]===true;
   const common=[
@@ -38,9 +36,8 @@ export default function AccessNavigation({access,user,build}){
     return <nav aria-label={label} className="space-y-0.5">
       {items.filter(([, , ,permission])=>can(permission)).map(([path,title,Icon])=>
         <NavLink key={path} to={path} end={path==='/'||path==='/management'||path==='/administration'}
-          aria-current={path==='/inbox'&&caseView?false:undefined}
           className={({isActive})=>'flex items-center gap-2.5 rounded-md px-2.5 py-2 min-h-9 text-[13px] leading-tight transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-white '+
-            (isActive&&!(path==='/inbox'&&caseView)?'bg-white/15 text-white font-semibold':'text-[#f4e7e5] hover:bg-white/10 hover:text-white')}>
+            (isActive?'bg-white/15 text-white font-semibold':'text-[#f4e7e5] hover:bg-white/10 hover:text-white')}>
           <Icon size={17} aria-hidden="true" className="shrink-0"/><span>{title}</span>
         </NavLink>)}
     </nav>;

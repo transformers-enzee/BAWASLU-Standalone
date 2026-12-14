@@ -42,7 +42,7 @@ test.beforeEach(async({request})=>{await ensureAnalyst(request);});
 test('fixed provincial analyst navigation selectors',async({page})=>{
   await uiLogin(page,ANALYST_EMAIL,ANALYST_PASSWORD);
   const nav=page.getByRole('navigation');
-  await expect(nav.getByRole('link',{name:/intelligence inbox/i})).toBeVisible();
+  await expect(nav.getByRole('link',{name:/human review/i})).toBeVisible();
   await expect(nav.locator('a[href="/ai-5"]')).toBeVisible();
   for(const href of ['/ai-assistant','/assistant','/ai-assistant-v2-new','/ai-4']){
     await expect(nav.locator('a[href="'+href+'"]')).toHaveCount(0);
@@ -51,7 +51,7 @@ test('fixed provincial analyst navigation selectors',async({page})=>{
   await expect(page.locator('header').getByRole('link',{name:/add intelligence/i})).toBeVisible();
   await expect(nav.getByRole('link',{name:/data sources/i})).toHaveCount(0);
   await expect(nav.getByRole('link',{name:/validation/i})).toHaveCount(0);
-  await expect(nav.getByRole('link',{name:/administration/i})).toHaveCount(0);
+  await expect(nav.getByRole('link',{name:/administration|manage users/i})).toHaveCount(0);
   for(const route of ['/sources','/validation','/administration']){
     await page.goto(route);
     await expect(page.getByRole('alert')).toContainText(/access denied/i);

@@ -74,9 +74,9 @@ test('national administrator sees governance modules and cannot edit own assignm
   const nav = page.getByRole('navigation');
   await expect(nav.getByRole('link', { name: /data sources/i })).toBeVisible();
   await expect(nav.getByRole('link', { name: /validation/i })).toBeVisible();
-  await expect(nav.getByRole('link', { name: /administration/i })).toBeVisible();
+  await expect(nav.getByRole('link', { name: /administration|manage users/i })).toBeVisible();
 
-  await page.getByRole('link', { name: /administration/i }).click();
+  await page.getByRole('link', { name: /administration|manage users/i }).click();
   await expect(page.getByRole('heading', { name: /user access management/i })).toBeVisible();
   await expect(page.getByText(/your own access assignment cannot be changed/i)).toBeVisible();
 });
@@ -84,13 +84,13 @@ test('national administrator sees governance modules and cannot edit own assignm
 test('provincial analyst only sees permitted navigation and protected routes are denied', async ({ page }) => {
   await uiLogin(page, ANALYST_EMAIL, ANALYST_PASSWORD);
 
-  await expect(page.locator('aside').getByRole('link', { name: 'Intelligence Inbox', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: /intelligence assistant/i })).toBeVisible();
+  await expect(page.locator('aside').getByRole('link', { name: 'Human Review', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: /AI-5 Assistant/i })).toBeVisible();
   await expect(page.getByRole('link', { name: /add intelligence/i })).toBeVisible();
 
   await expect(page.getByRole('link', { name: /data sources/i })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /validation/i })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: /administration/i })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /administration|manage users/i })).toHaveCount(0);
 
   for (const route of ['/sources', '/validation', '/administration']) {
     await page.goto(route);
@@ -113,8 +113,8 @@ test('language toggle switches app-owned navigation labels', async ({ page }) =>
   await uiLogin(page, ANALYST_EMAIL, ANALYST_PASSWORD);
 
   await page.locator('header button[aria-pressed]').nth(1).click();
-  await expect(page.getByRole('navigation').getByRole('link', { name: /kotak masuk intelijen/i })).toBeVisible();
+  await expect(page.getByRole('navigation').getByRole('link', { name: /tinjauan petugas/i })).toBeVisible();
 
   await page.locator('header button[aria-pressed]').nth(0).click();
-  await expect(page.locator('aside').getByRole('link', { name: 'Intelligence Inbox', exact: true })).toBeVisible();
+  await expect(page.locator('aside').getByRole('link', { name: 'Human Review', exact: true })).toBeVisible();
 });

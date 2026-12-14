@@ -23,6 +23,8 @@ def test_changed_overlimit_keyword_lists_remain_rejected():
 def mock_campaign_db(c,active=False):
     """Represent the two distinct ORM queries used by the edit guard."""
     db=MagicMock()
+    # These fixtures represent ordinary projects, not candidate-linked projects.
+    db.info={'dev1_candidate_projects_provisioned':False}
     db.get.return_value=c
     locked=db.query.return_value.filter_by.return_value.populate_existing.return_value.with_for_update.return_value
     locked.first.return_value=c

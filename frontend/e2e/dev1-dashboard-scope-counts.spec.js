@@ -70,7 +70,10 @@ test('filtered YouTube evidence atomically replaces every dashboard metric and r
  await expect(page.getByRole('region',{name:'Sentiment distribution'})).toContainText('Negative 41');
  await expect(page.getByRole('region',{name:'Sentiment distribution'})).toContainText('Neutral 18');
  await expect(page.getByRole('region',{name:'Sentiment distribution'})).toContainText('Positive 6');
- await expect(page.getByRole('region',{name:'Conversation activity by platform'})).not.toContainText('TikTok');
+ const trend=page.locator('[aria-label="posts trend by platform"]');
+ await expect(trend).toBeVisible();
+ await expect(trend).toContainText('YouTube');
+ await expect(trend).not.toContainText('TikTok');
  expect(requests.some(r=>r.platforms?.includes('youtube'))).toBe(true);
 });
 

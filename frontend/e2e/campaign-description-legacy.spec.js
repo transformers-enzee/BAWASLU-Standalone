@@ -3,7 +3,7 @@ import config from '../playwright.config.js';
 
 const email='admin@bawaslu.local';
 const password=config.webServer?.[0]?.env?.BAWASLU_BOOTSTRAP_ADMIN_PASSWORD;
-test('current inline campaign editor preserves descriptions without paid provider calls',async({page})=>{
+test('current guided campaign editor preserves descriptions without paid provider calls',async({page})=>{
  const paid=[];page.on('request',req=>{if(/socialcrawl\.dev|api\.openai\.com/.test(req.url()))paid.push(req.url())});
  await page.goto('/login');
  await page.getByLabel(/email/i).fill(email);
@@ -15,9 +15,12 @@ test('current inline campaign editor preserves descriptions without paid provide
  const editor=page.getByRole('form',{name:'Project editor'});
  const name='QA Description '+Date.now();
  await editor.getByLabel(/project name/i).fill(name);
+ await editor.getByRole('button',{name:'Continue →'}).click();
  const kw=editor.getByRole('textbox',{name:'Main keywords'});
  await kw.fill('pemilu');await kw.press('Enter');
- await editor.getByRole('button',{name:'Save Draft'}).click();
+ await editor.getByRole('button',{name:'Continue →'}).click();
+ await editor.getByTestId('project-wizard-save').click();
+ await page.getByRole('button',{name:'Close progress popup'}).click();
  const card=page.getByRole('article').filter({hasText:name});
  await expect(card).toBeVisible();
  await card.getByRole('button',{name:'Edit'}).click();
@@ -26,7 +29,11 @@ test('current inline campaign editor preserves descriptions without paid provide
  await expect(editor.getByLabel('Description')).toBeVisible();
  await expect(editor.getByRole('group',{name:/platforms/i})).toHaveCount(0);
  await editor.getByLabel('Description').fill(description);
- await editor.getByRole('button',{name:'Save Draft'}).click();
+ await editor.getByRole('button',{name:'Continue →'}).click();
+ await expect(editor.getByRole('group',{name:/platforms/i})).toHaveCount(0);
+ await editor.getByRole('button',{name:'Continue →'}).click();
+ await editor.getByTestId('project-wizard-save').click();
+ await expect(editor).toBeHidden();
  await page.reload();
  const restored=page.getByRole('article').filter({hasText:name});
  await expect(restored).toBeVisible();

@@ -176,7 +176,8 @@ def test_campaign_ui_refresh_and_cost_confirmation_are_explicit():
     # The hidden legacy Captured Posts section retains its batch controls for future use.
     assert 'Sentiment batch size' in source
     assert 'confirm_ai_cost:true' in source
-    assert 'setDashboard(d.data);setEvidence(e.data.evidence||[]);' in source
+    assert 'publishDashboard(d.data,scope,projectId);setEvidence(e.data.evidence||[]);' in source
+    assert 'dashboardIsConsistent(d.data,scope)' in source
 
 
 def test_explicit_uncertain_ai_sentiment_is_never_relabelled_neutral(monkeypatch):

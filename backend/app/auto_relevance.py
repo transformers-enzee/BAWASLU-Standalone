@@ -332,13 +332,8 @@ def _assess_pending_campaign_locked(campaign_id, requested_limit=None, target_re
                     out.get('public_concern_signals'),item.text_content,label)
                 attention=normalize_attention(
                     out.get('attention'),item.text_content,signals,concerns)
-                # Optional two-layer shadow: store the independent Layer 1 / Layer 2
-                # reconciliation next to the legacy label. BAWASLU_DUAL_LAYER=1 turns it
-                # on; it adds provider requests per post and never rewrites the label.
-                if os.getenv('BAWASLU_DUAL_LAYER','').strip()=='1':
-                    from .assessment_dual_layer_20261209 import shadow_record
-                    attention={**attention,
-                               'dual_layer':shadow_record(payload['source']['text'])}
+                # Dual-layer experiments remain isolated from the runtime worker.
+                # Do not dispatch extra provider calls pending authorization.
                 summaries=normalize_summaries(
                     out.get('player_summaries'),item.text_content,label)
                 usage=token_usage(raw_provider_response.get('usage'))

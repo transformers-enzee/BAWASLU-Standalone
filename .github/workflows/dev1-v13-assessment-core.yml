@@ -65,6 +65,7 @@ jobs:
           node frontend/scripts/test-project-boolean-creation-v17581.mjs
           node frontend/scripts/test-approved-notice-quote-audit-v2106.mjs
           node frontend/scripts/test-mock-issue-regression-v2107.mjs
+          node frontend/scripts/test-watchlist-manual-fetch-v1147.mjs
 
   playwright:
     if: github.ref == 'refs/heads/feat/dev1-intelligence-engine'
@@ -145,7 +146,7 @@ jobs:
         working-directory: frontend
         env:
           BAWASLU_DEV1_LOCAL_LIFECYCLE_QA: 'YES'
-        run: npx playwright test e2e/dev1-independent-monitoring.spec.js e2e/dev1-dashboard-watchlist-live-response.spec.js e2e/social-listening-rules.spec.js e2e/assessment-pilot.spec.js --project=chromium --retries=0 --reporter=line,html
+        run: npx playwright test e2e/dev1-independent-monitoring.spec.js e2e/dev1-dashboard-watchlist-live-response.spec.js e2e/dev1-dashboard-scope-counts.spec.js e2e/campaign-description-legacy.spec.js e2e/social-listening-rules.spec.js e2e/assessment-pilot.spec.js --project=chromium --retries=0 --reporter=line,html
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -195,6 +196,47 @@ jobs:
           BAWASLU_AI_WORKER_ENABLED: 'false'
           BAWASLU_WATCHLIST_AUTO_FETCH_ENABLED: 'false'
         run: python -m unittest discover -s tests -p 'test_dev1_postgres_activation.py' -v
+
+  staging-offline-regression:
+    if: github.ref == 'refs/heads/feat/dev1-intelligence-engine' && contains(github.event.head_commit.message, '[qa-only]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: qa_local_only
+          POSTGRES_DB: bawaslu_dev1_activation_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U qa -d bawaslu_dev1_activation_qa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt
+      - name: Full offline backend regression (authoritative release gate)
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+          DATABASE_URL: 'sqlite:///:memory:'
+          OPENAI_API_KEY: ""
+          SOCIALCRAWL_API_KEY: ""
+          BAWASLU_DEV1_DISPOSABLE_POSTGRES: 'YES'
+          BAWASLU_TEST_DATABASE_URL: 'postgresql+psycopg://qa:qa_local_only@127.0.0.1:5432/bawaslu_dev1_activation_qa'
+          BAWASLU_DUAL_LAYER: '0'
+          BAWASLU_AUTO_AI_SCREENING_ENABLED: 'false'
+          BAWASLU_AI_WORKER_ENABLED: 'false'
+          BAWASLU_WATCHLIST_AUTO_FETCH_ENABLED: 'false'
+        run: pytest -q
 
   milestone-image:
     if: github.ref == 'refs/heads/feat/dev1-intelligence-engine'

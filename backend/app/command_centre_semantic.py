@@ -38,8 +38,9 @@ VIEWS = ("operations", "reputation")
 LANGUAGES = ("en", "id")
 
 def enabled():
-    return (os.getenv("COMMAND_CENTRE_SEMANTIC_ENABLED","").strip().lower()=="true"
-            and bool(os.getenv("OPENAI_API_KEY","").strip()) and bool(model()))
+    # An environment flag alone must not authorize external analysis of
+    # electoral-monitoring evidence. Keep this optional pilot offline.
+    return False
 
 def model():
     return (os.getenv("COMMAND_CENTRE_SEMANTIC_MODEL","").strip()

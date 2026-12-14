@@ -46,8 +46,9 @@ def test_every_worker_path_reserves_before_provider():
     begin=source.index('def _assess_pending_campaign_locked(')
     end=source.index('\ndef assess_pending_campaign(',begin)
     body=source[begin:end]
-    assert "if not reserve_automatic_ai_request(db,campaign.id):" in body
+    assert "if legacy_relevance_held(campaign.id) or not reserve_automatic_ai_request(db,campaign.id):" in body
     assert "release_unbilled_claim(db,job,reanalysis=reanalysis)" in body
+    assert 'shadow_record(' not in body, 'Unapproved extra provider calls must not be reachable from the worker'
     assert 'requested_limit is None or target_result_id is not None) and not reserve_' not in body
-    assert body.index('if not reserve_automatic_ai_request') < body.index('response=httpx.post(')
-    assert body.index("if not item or not (item.text_content or '').strip():continue") < body.index('if not reserve_automatic_ai_request')
+    assert body.index('if legacy_relevance_held(campaign.id) or not reserve_automatic_ai_request') < body.index('response=httpx.post(')
+    assert body.index("if not item or not (item.text_content or '').strip():continue") < body.index('if legacy_relevance_held(campaign.id) or not reserve_automatic_ai_request')

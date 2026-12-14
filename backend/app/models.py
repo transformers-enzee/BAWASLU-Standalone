@@ -339,6 +339,18 @@ class SocialMediaThumbnail(Base):
     image_data: Mapped[bytes] = mapped_column(LargeBinary,nullable=False)
     stored_at: Mapped[datetime] = mapped_column(DateTime,default=datetime.utcnow)
 
+class WorkspaceBannerAsset(Base):
+    """Only metadata is persisted in PostgreSQL; image bytes live in Storage."""
+    __tablename__ = 'workspace_banner_assets'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    entity_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    object_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    updated_by: Mapped[str] = mapped_column(String(128), default='')
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    __table_args__ = (UniqueConstraint('kind', 'entity_id', name='uq_workspace_banner_entity'),)
+
+
 class MonitoringCampaign(Base):
     __tablename__='monitoring_campaigns'
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

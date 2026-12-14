@@ -9,10 +9,16 @@ from app.models import (User, AccessGrant, MonitoringCampaign, CampaignRun,
 from app.auth import hash_password
 from app.access import default_permissions, profile
 from app.socialcrawl import social_listening_action
+# The dashboard reads officer corrections. Register the separately declared
+# ORM model before building the isolated schema, as application startup does.
+from app.officer_sentiment import OfficerSentimentCorrection
+from sqlalchemy import inspect
 
 def setup_function():
+    assert engine.url.get_backend_name() == 'sqlite' and engine.url.database == ':memory:', 'Tests require isolated in-memory SQLite'
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
+    assert inspect(engine).has_table(OfficerSentimentCorrection.__tablename__)
 
 def actor(db, name, role, scope='Nationwide', province='',city=''):
     user=User(email=name+'@campaign-qa.local',full_name=name,password_hash=hash_password('test'))
@@ -74,7 +80,7 @@ def test_update_and_pause_are_persistent_and_activation_is_blocked():
     {'interval_minutes':59}, {'interval_minutes':True},
     {'date_from':'2026-10-24','date_to':'2026-10-01'},
     {'date_from':'not-a-date'}, {'language':'xx'},
-    {'secondary_keywords':'one,two'}, {'primary_keywords':['k']*31}
+    {'secondary_keywords':'one,two'}, {'primary_keywords':['k']*121}
 ])
 def test_invalid_campaign_payloads_rejected(change):
     db=SessionLocal();p=actor(db,'admin','National Administrator')
@@ -312,4 +318,47 @@ def test_legacy_child_receipt_linked_before_mock_provider_submission(monkeypatch
     assert guard.view(db,row)['completed_searches']==1
     assert db.query(SocialListeningRun).filter_by(provider=guard.PROVIDER).one().credits_used==0
     assert db.query(SocialListeningRun).filter_by(provider='SOCIALCRAWL').one().credits_used==1
+    db.close()
+
+
+def test_dashboard_platform_filter_reconciles_all_metrics_and_sentiment():
+    """YouTube filter must never retain all-platform headline or legacy chart data."""
+    from app.models import EvidenceAssessment
+    db=SessionLocal();p=actor(db,'filter_scope_admin','National Administrator')
+    campaign=action(db,p,'createCampaign',payload(primary_keywords=['pemilu'],secondary_keywords=[]))['campaign']
+    run=SocialListeningRun(query_json='{}',status='COMPLETED')
+    db.add(run);db.flush()
+    saved=[
+        ('youtube','@source_a','Pemilu di YouTube','2026-12-05',{'likes':3,'comments':2,'views':44},'NEGATIVE'),
+        ('tiktok','@source_b','Pemilu di TikTok','2026-12-05',{'likes':7,'comments':1,'views':33},'POSITIVE'),
+        ('youtube','@source_c','Pemilu berita','2026-12-06',{'likes':4,'comments':1,'views':12},'NEUTRAL'),
+    ]
+    for index,(platform,author,body,date,engagement,tone) in enumerate(saved):
+        row=SocialListeningResult(run_id=run.id,platform=platform,author_name=author,
+            text_content=body,published_at=date,engagement_json=json.dumps(engagement),
+            canonical_url='https://example.org/post/'+str(index),content_type='post')
+        db.add(row);db.flush()
+        db.add(CampaignEvidence(campaign_id=int(campaign['id']),result_id=row.id,
+            match_method='KEYWORD',matched_fields_json='{}'))
+        db.add(EvidenceAssessment(campaign_id=int(campaign['id']),result_id=row.id,
+            assessment_version=1,relevance_label='RELEVANT',sentiment=tone,
+            sentiment_model='offline-fixture'))
+    db.commit()
+    total=action(db,p,'campaignDashboard',{},campaign['id'])
+    assert total['statistics']['messages']==3
+    filtered=action(db,p,'campaignDashboard',{'platforms':['youtube']},campaign['id'])
+    assert filtered['statistics']['messages']==2
+    assert filtered['statistics']['accounts']==2
+    assert filtered['statistics']['engagement']==10
+    assert filtered['statistics']['views']==56
+    assert filtered['platforms']=={'youtube':2}
+    assert filtered['sentiment']['Negative']==1
+    assert filtered['sentiment']['Neutral']==1
+    assert filtered['sentiment']['Positive']==0
+    assert filtered['applied_dashboard_scope']['platforms']==['youtube']
+    assert all(not any('tiktok__' in key for key in day)
+               for day in filtered['daily_platform_trend'])
+    assert sum(day.get('youtube__posts',0) for day in filtered['daily_platform_trend'])==2
+    # A filtered response cannot leak the previous unfiltered aggregate.
+    assert sum(filtered['sentiment'].values())==filtered['statistics']['messages']
     db.close()

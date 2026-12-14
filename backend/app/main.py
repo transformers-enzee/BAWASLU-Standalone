@@ -52,8 +52,10 @@ from .inbox_human_corrections import router as inbox_human_corrections_router
 from .inbox_human_handoff import router as inbox_human_handoff_router
 from .inbox_human_full_review_v1868 import router as inbox_human_full_review_router
 from .seed import seed
+from .banner_assets import router as banner_assets_router
 
 app=FastAPI(title='BAWASLU Intelligence Standalone',version='0.1.0')
+app.include_router(banner_assets_router)
 app.include_router(governance_persistence_router)
 app.include_router(inbox_human_gate_router)
 app.include_router(inbox_human_corrections_router)
@@ -103,6 +105,16 @@ def startup():
         logging.getLogger(__name__).info('BAWASLU read-only startup: automatic DB writes and background workers skipped')
         return
     Base.metadata.create_all(engine)
+    # Publicly exposed Supabase database schemas must not expose the banner table
+    # through the PostgREST Data API; all access is via authenticated FastAPI.
+    if engine.dialect.name == 'postgresql':
+        from sqlalchemy import text
+        with engine.begin() as conn:
+            conn.execute(text('ALTER TABLE workspace_banner_assets ENABLE ROW LEVEL SECURITY'))
+            # Ordinary PostgreSQL test databases need not define Supabase roles.
+            for db_role in ('anon', 'authenticated'):
+                if conn.execute(text('SELECT 1 FROM pg_roles WHERE rolname=:name'), {'name': db_role}).scalar():
+                    conn.execute(text('REVOKE ALL ON workspace_banner_assets FROM ' + db_role))
     from .db import SessionLocal
     db=SessionLocal()
     try:
@@ -110,6 +122,7 @@ def startup():
         recover_existing_news_languages(db)
         sync_promoted_news_languages(db)
     finally: db.close()
+    from .project_assessment_routing_v13 import manual_assessment_mode
     # Optional Watchlist worker: on registration it fetches immediately, then
     # periodically while this web instance stays awake. Never start without a
     # positive administrator-controlled SocialCrawl credit budget.
@@ -128,7 +141,7 @@ def startup():
     # A specifically authorized, one-time initial Watchlist fetch is separate
     # from recurring monitoring. The worker checks DB state before spending,
     # and the 24-hour credit cap remains enforced by watchlist_auto._claim.
-    if os.getenv('BAWASLU_WATCHLIST_INITIAL_FETCH_ENABLED','false').lower()=='true':
+    if not manual_assessment_mode() and os.getenv('BAWASLU_WATCHLIST_INITIAL_FETCH_ENABLED','false').lower()=='true':
         import logging,threading
         from .watchlist_auto import initial_collection_once
         def bootstrap_watchlist_account():
@@ -145,7 +158,7 @@ def startup():
                          name='bawaslu-watchlist-initial-fetch',daemon=True).start()
 
     # Opt-in only: do not initiate any paid work unless BOTH controls are enabled.
-    if os.getenv('BAWASLU_AUTO_AI_SCREENING_ENABLED','false').lower()=='true' and os.getenv('BAWASLU_AI_WORKER_ENABLED','false').lower()=='true':
+    if not manual_assessment_mode() and os.getenv('BAWASLU_AUTO_AI_SCREENING_ENABLED','false').lower()=='true' and os.getenv('BAWASLU_AI_WORKER_ENABLED','false').lower()=='true':
         from .auto_relevance import recover_stale_jobs, assess_pending_campaign
         from .models import AIAssessmentJob
         import threading, time
@@ -179,7 +192,7 @@ class RegisterIn(BaseModel): email:str; password:str; full_name:str=''
 class FunctionIn(BaseModel): action:str; data:dict={}; id:str|None=None
 
 @app.get('/api/health')
-def health(): return {'ok':True,'product':'bawaslu','version':'0.1.0','build_version':os.getenv('BAWASLU_BUILD_VERSION','189.0'),'commit':os.getenv('BAWASLU_BUILD_COMMIT') or os.getenv('RENDER_GIT_COMMIT',''),'architecture_baseline':'NK Intelligence / GovIntel v0.27'}
+def health(): return {'ok':True,'product':'bawaslu','version':'0.1.0','build_version':os.getenv('BAWASLU_BUILD_VERSION','189.2'),'commit':os.getenv('BAWASLU_BUILD_COMMIT') or os.getenv('RENDER_GIT_COMMIT',''),'architecture_baseline':'NK Intelligence / GovIntel v0.27'}
 
 class GateIn(BaseModel):
     question:str
@@ -271,18 +284,28 @@ def registry(body:FunctionIn,background_tasks:BackgroundTasks,user:User=Depends(
     p=profile(db,user)
     try:
         result=registry_action(db,p,body.action,body.data,body.id)
+        if body.action in ('independentWatchlistCounts','independentWatchlistFeed'):
+            total_ms=(time.perf_counter()-started)*1000
+            if total_ms>1500:
+                logging.getLogger(__name__).warning(
+                    'WATCHLIST_SAVED_READ_LATENCY action=%s total_ms=%.0f candidate_batch=%s',
+                    body.action,total_ms,
+                    len((body.data or {}).get('candidate_ids') or []) if isinstance(body.data,dict) else 1)
         if body.action=='addAccount':
             total_ms=(time.perf_counter()-started)*1000
             if total_ms>1500:
                 logging.getLogger(__name__).warning("SLOW_WATCHLIST_ACCOUNT_REGISTRATION total_ms=%.0f",total_ms)
-        if body.action in ('addAccount','updateAccount') and result.get('account'):
-            from .watchlist_auto import readiness, sync_account
-            if readiness()['enabled']:
-                background_tasks.add_task(sync_account,int(result['account']['id']))
+        # Registration/editing is not authorization to immediately collect.
+        if body.action=='watchlistAssessmentPilotStart' and result.get('state')=='QUEUED':
+            from .candidate_assessment_runner_v13 import dispatch_assessment_pilot
+            dispatch=result.pop('dispatch_context')
+            background_tasks.add_task(dispatch_assessment_pilot,db.get_bind(),dispatch)
         if body.action=='requestAccountFetch' and result.get('status')=='QUEUED':
             from .watchlist_auto import sync_account
+            dispatch=result.pop('dispatch_context')
             background_tasks.add_task(sync_account,int(result['account_id']),
-                                      None,result.get('campaign_id'),True)
+                                      None,result.get('campaign_id'),True,result.get('recovery_run_id'),
+                                      dispatch_context=dispatch)
         return result
     except PermissionError as e: raise HTTPException(403,str(e))
     except ValueError as e: raise HTTPException(400,str(e))
@@ -300,6 +323,11 @@ def executive_command_center(body:dict,user:User=Depends(current_user),db:Sessio
 def social_listening(body:FunctionIn,background_tasks:BackgroundTasks,user:User=Depends(current_user),db:Session=Depends(get_db)):
     p=profile(db,user)
     try:
+        # Strictly neutral, on-demand research relevance for existing Project posts.
+        # This action cannot enqueue assessments, write findings, or route to Inbox.
+        if body.action in ('campaignRelevanceResearchPreview','campaignRelevanceResearchRun'):
+            from .social_listening_relevance_research import assess_captured_post
+            return assess_captured_post(db,p,body.action,body.data or {},body.id)
         from .inbox_read_cache import read as cached_inbox, invalidate as invalidate_inbox
         if body.action=='campaignIntelligenceInbox':
             result=cached_inbox(p,{'campaign_id':(body.data or {}).get('campaign_id'),
@@ -313,14 +341,16 @@ def social_listening(body:FunctionIn,background_tasks:BackgroundTasks,user:User=
         else:
             # Evict when any campaign/source/assessment action may alter data.
             # Some actions are read-only, but conservative eviction is safe.
-            if body.action not in ('campaignDashboard','campaignEvidence',
-                                  'campaignFindingGroupsPreview','campaignFindingGroupsList'):
+            if body.action not in ('campaignDashboard','campaignEvidence','campaignClassificationSummary',
+                                  'campaignFindingGroupsPreview','campaignFindingGroupsList','campaignPublicNoticeEvaluation'):
                 invalidate_inbox()
             result=social_listening_action(db,p,body.action,body.data,body.id)
         if body.action in ('campaignDiscoverStart','campaignDiscoverRecover') and result.get('started'):
             from .prism_discover import execute as execute_prism
             background_tasks.add_task(execute_prism,int(result['run_id']))
         if body.action=='campaignManualRun' and body.id and result.get('linked_evidence',0)>0 and os.getenv('BAWASLU_AUTO_AI_SCREENING_ENABLED','false').lower()=='true':
+            from .project_assessment_routing_v13 import manual_assessment_mode
+            if manual_assessment_mode():return result
             from .auto_relevance import assess_pending_campaign
             background_tasks.add_task(assess_pending_campaign,int(body.id))
         if body.action in ('campaignSingleAssessmentStart','campaignSingleReanalysisStart') and result.get('single_assessment_accepted'):
@@ -335,6 +365,9 @@ def social_listening(body:FunctionIn,background_tasks:BackgroundTasks,user:User=
         if body.action=='campaignAssessmentAllResume' and result.get('resume_accepted'):
             from .activation_assessment import execute_run
             background_tasks.add_task(execute_run,int(result['run_id']))
+        if body.action=='campaignCentralAssessmentStart' and result.get('state')=='DISPATCH_ACCEPTED':
+            from .project_assessment_dispatch_v13 import dispatch
+            background_tasks.add_task(dispatch,db.get_bind(),result.pop('dispatch_context'))
         if body.action=='campaignAssessmentPilotStart' and result.get('started'):
             from .assessment_pilot import execute_assessment_pilot
             background_tasks.add_task(execute_assessment_pilot,int(result['campaign_id']),result['batch_result_ids'])
@@ -1284,6 +1317,10 @@ if FRONTEND_DIST.exists():
         if full_path.startswith('api/'):
             raise HTTPException(404,'Not Found')
         candidate=FRONTEND_DIST/full_path
+        # HTML must always revalidate across Docker releases. Hashed Vite JS/CSS
+        # assets may remain cached, but stale index.html must never select them.
+        html_headers={'Cache-Control':'no-store, max-age=0, must-revalidate',
+                      'Pragma':'no-cache','Expires':'0'}
         if full_path and candidate.is_file():
-            return FileResponse(candidate)
-        return FileResponse(FRONTEND_DIST/'index.html')
+            return FileResponse(candidate,headers=html_headers if candidate.suffix.lower()=='.html' else None)
+        return FileResponse(FRONTEND_DIST/'index.html',headers=html_headers)

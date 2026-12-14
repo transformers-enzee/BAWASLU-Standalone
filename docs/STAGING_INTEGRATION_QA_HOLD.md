@@ -11,3 +11,7 @@ No schema migrations or Render changes. Staging image publication remains gated 
 ## Subsequent isolated QA reconciliation
 
 Run 49200457830: 3771 passed, 13 failed, 7 skipped. Updated the synthetic query mock to account for SQLAlchemy options; retained the exact existing expected values and no-write assertion. The generic empty-state test now distinguishes an empty filtered page from an empty dataset, while retaining the independent backend preflight test. The feedback UI assertion verifies the current row marker, conditional triage permission and existing validation. Missing preflight, legacy controls and other unresolved acceptance checks remain release blockers. No operational integration or release activation.
+
+## V2.11 integration follow-up
+
+Staging UI baseline 8739de6: isolated bulk QA and visual parity passed. Prior full regression 49205728189: 3774 passed, 10 failed, 7 skipped. Prior browser run 49205728062: 119 passed, 1 failed, 3 skipped; bilingual navigation fix committed subsequently. The separate full-field and audit-only suites still expect historical campaign-9 write permission, incompatible with the current synthetic-only containment policy. They are retained as explicit unresolved contracts rather than bypassed. Readiness responses now use source and disposable-database restrictions; manual intake also requires a disposable database. No release approval or operational writes enabled. Dev3 has not been merged; separate source integration and review are required.

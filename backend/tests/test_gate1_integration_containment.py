@@ -69,3 +69,35 @@ def test_operational_write_denial_precedes_database_mutation(monkeypatch):
         assert exc.value.status_code == 403
         db.add.assert_not_called()
         db.commit.assert_not_called()
+
+
+@pytest.mark.parametrize("permitted,synthetic,disposable,promoted,expected", [
+    (True, True, True, False, True),
+    (False, True, True, False, False),
+    (True, False, True, False, False),
+    (True, True, False, False, False),
+    (True, True, True, True, False),
+])
+def test_source_write_readiness_matches_containment(permitted,synthetic,disposable,promoted,expected):
+    db=Mock()
+    source=SimpleNamespace(promoted_intelligence_id=1 if promoted else None)
+    with patch.object(gate,"can_edit_gate1",return_value=permitted), \\
+         patch.object(gate,"is_pilot_qa_source",return_value=synthetic), \\
+         patch.object(gate,"_disposable_qa_database",return_value=disposable):
+        assert gate.source_write_allowed(db,{},object(),source) is expected
+        db.commit.assert_not_called()
+
+
+def test_manual_intake_scope_denies_non_disposable_database():
+    from app import inbox_human_full_review_v1868 as full
+    db=Mock()
+    with patch("app.inbox_human_gate._read_enabled"), \\
+         patch.object(full,"_grant",return_value={}), \\
+         patch.object(full,"_campaign",return_value=object()), \\
+         patch.object(gate,"can_edit_gate1",return_value=True), \\
+         patch.object(gate,"_disposable_qa_database",return_value=False):
+        with pytest.raises(HTTPException) as exc:
+            full._scope(db,object(),9,write=True)
+        assert exc.value.status_code==403
+        db.add.assert_not_called()
+        db.commit.assert_not_called()

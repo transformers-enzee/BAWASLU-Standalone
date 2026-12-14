@@ -132,6 +132,14 @@ def _disposable_qa_database(db):
         return False
 
 
+def source_write_allowed(db, officer, campaign, source):
+    """Readiness must agree with the synthetic-only authorization boundary."""
+    return bool(can_edit_gate1(officer, campaign)
+                and _disposable_qa_database(db)
+                and is_pilot_qa_source(source)
+                and source.promoted_intelligence_id is None)
+
+
 def _authorize(db, user, campaign_id, result_id, write=False):
     _read_enabled()
     officer = _grant(db, user, "view_intelligence")

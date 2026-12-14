@@ -452,3 +452,41 @@ def test_extended_facets_never_suggest_out_of_scope_authors():
     assert result['total']==1
     assert result['facets']['author']==[{'value':'Visible author','count':1}]
     db.close()
+
+def test_combined_province_candidate_facets_and_top_engagement_are_consistent():
+    from app.models import EvidenceAssessment
+    db=SessionLocal();p=user(db,'combinedFacetAdmin');cid=campaign(db,p,'Contextual facets')
+    add(db,cid,3)
+    rows=(db.query(SocialListeningResult).join(CampaignEvidence,
+        CampaignEvidence.result_id==SocialListeningResult.id)
+        .filter(CampaignEvidence.campaign_id==int(cid))
+        .order_by(SocialListeningResult.id.asc()).all())
+    cases=[
+        ('Sugiono dilaporkan di Jawa Barat','Sugiono',250),
+        ('Prabowo Subianto disebut di Jawa Tengah','Prabowo Subianto',12),
+        ('Prabowo Subianto dibahas di Jawa Tengah','Prabowo Subianto',90),
+    ]
+    for row,(content,actor,likes) in zip(rows,cases):
+        row.text_content=content
+        row.engagement_json=json.dumps({'likes':likes})
+        db.add(EvidenceAssessment(campaign_id=int(cid),result_id=row.id,
+            assessment_version=1,model_version='gpt-4o-mini',
+            relevance_label='RELEVANT',sentiment='NEUTRAL',
+            candidate_signals_json=json.dumps([actor])))
+    db.commit()
+    by_region=action(db,p,'campaignCapturedPosts',{
+        'search':{'province':['Jawa Tengah'],'sort':'engagement'},
+        'include_facets':True,'page_size':2},cid)
+    assert by_region['total']==2
+    assert [item['id'] for item in by_region['evidence']]==[str(rows[2].id),str(rows[1].id)]
+    candidate_counts={v['value']:v['count'] for v in by_region['facets']['candidate']}
+    assert candidate_counts=={'Prabowo Subianto':2}
+    # The previous UI showed the whole-project Sugiono count, although this
+    # province has no Sugiono post. Both filters must yield zero posts.
+    combined=action(db,p,'campaignCapturedPosts',{
+        'search':{'province':['Jawa Tengah'],'candidate':['Sugiono'],
+                  'sort':'engagement'},'include_facets':True},cid)
+    assert combined['total']==0 and combined['evidence']==[]
+    assert combined['facets']['candidate']==[{'value':'Prabowo Subianto','count':2}]
+    assert combined['facets']['province']==[{'value':'Jawa Barat','count':1}]
+    db.close()

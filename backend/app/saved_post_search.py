@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from sqlalchemy import case, func, or_, and_, literal
 from .models import CampaignEvidence,SocialListeningResult,EvidenceAssessment
 from .project_boolean import parse_boolean,evaluate_boolean
-from .saved_post_facets import parse_filters,metadata,matches,accumulate,facet_payload,new_counters
+from .saved_post_facets import parse_filters,metadata,matches,accumulate_contextual,facet_payload,new_counters
 from itertools import islice
 
 def _batches(rows,size):
@@ -62,7 +62,7 @@ def search_page(db,p,c,q,opts,page_size,central_view=None):
         platforms=sorted(x[0] for x in base.with_entities(SocialListeningResult.platform).distinct().all() if x[0])
     else:
         platforms=sorted({plat for plat,rid in base.with_entities(SocialListeningResult.platform,SocialListeningResult.run_id).distinct().yield_per(200) if plat and visible(rid)})
-    if platforms_selected:base=base.filter(SocialListeningResult.platform.in_(platforms_selected))
+    if platforms_selected and not include_facets:base=base.filter(SocialListeningResult.platform.in_(platforms_selected))
     day=func.substr(SocialListeningResult.published_at,1,10)
     if start:base=base.filter(day>=start)
     if end:base=base.filter(day!='',day<=end)
@@ -74,7 +74,7 @@ def search_page(db,p,c,q,opts,page_size,central_view=None):
         officer=select(correction.sentiment).where(correction.campaign_id==c.id,correction.result_id==SocialListeningResult.id).order_by(
             correction.id.desc()).limit(1).correlate(SocialListeningResult).scalar_subquery()
         label=func.upper(func.coalesce(officer,assessed,'UNCLASSIFIED'))
-        if sentiments:
+        if sentiments and not include_facets:
             choices=[label==v.upper() for v in sentiments if v!='unclassified']
             if 'unclassified' in sentiments:choices.append(label.notin_(['POSITIVE','NEGATIVE','NEUTRAL']))
             base=base.filter(or_(*choices))
@@ -106,11 +106,16 @@ def search_page(db,p,c,q,opts,page_size,central_view=None):
             latest=select(a.id).where(a.campaign_id==c.id,a.result_id==post.id).order_by(
                 case((func.upper(func.coalesce(a.model_version,'')).in_(['PRISM_PENDING_OPENAI','PRISM_OPENAI_TOPIC_CLASSIFIER']),1),else_=0).asc(),
                 a.assessment_version.desc(),a.id.desc()).limit(1).correlate(post).scalar_subquery()
-            base=base.outerjoin(a,a.id==latest).outerjoin(AIAssessmentJob,and_(
-                AIAssessmentJob.campaign_id==c.id,AIAssessmentJob.result_id==post.id))
+            # Resolve only the latest job; a historical multi-job join duplicates
+            # posts and inflates filtered totals and option counts.
+            latest_job=select(AIAssessmentJob.state).where(
+                AIAssessmentJob.campaign_id==c.id,
+                AIAssessmentJob.result_id==post.id).order_by(
+                AIAssessmentJob.id.desc()).limit(1).correlate(post).scalar_subquery()
+            base=base.outerjoin(a,a.id==latest)
             fields += [post.platform,post.content_type,post.language,a.model_version,a.relevance_label,
                        a.topic_labels_json,a.candidate_signals_json,a.geographic_signals_json,a.potential_issue_signals_json,
-                       a.public_concern_signals_json,AIAssessmentJob.state,officer,assessed]
+                       a.public_concern_signals_json,latest_job,officer,assessed]
         geography=bool(include_facets or filters['province'] or filters['regency'] or filters['location_confidence'])
         def eligible():
             nonlocal total
@@ -130,9 +135,10 @@ def search_page(db,p,c,q,opts,page_size,central_view=None):
                     if rich:
                         plat,kind,lang,model,rel,topics,candidates,signals,issues,concerns,job,corrected,tone=row[9:]
                         meta=metadata((content,author,handle,plat,kind,lang,eng,model,rel,topics,candidates,signals,issues,concerns,job,corrected,tone),_captured_post_metrics,reviews.get((c.id,result_id)),geography)
+                        if central_view and not central_view.match(result_id):continue
+                        if counters is not None:accumulate_contextual(counters,meta,filters)
                         if not matches(meta,filters):continue
-                        if counters is not None:accumulate(counters,meta)
-                    if central_view and not central_view.match(result_id):continue
+                    elif central_view and not central_view.match(result_id):continue
                     total+=1
                     key=(_captured_post_metrics(eng).get('engagement_total') or 0,eid) if sort=='engagement' else (str(ts or ''),eid)
                     if cursor and not (key<cursor if descending else key>cursor):continue

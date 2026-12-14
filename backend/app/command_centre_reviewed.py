@@ -1,0 +1,589 @@
+"""Bounded read-only Command Centre: saved relevant assessments plus Officer Decisions.
+
+Direct monitoring reuses the legacy Inbox assessment population, never bypasses
+review-required signals, and never labels AI-only records as reviewed cases.
+No QA simulations, writes, or paid provider calls.
+A cap breach returns unavailable totals instead of misleading partial counts.
+"""
+from collections import Counter
+from hashlib import sha256
+from datetime import date, datetime, timezone
+from sqlalchemy import String, cast, func, literal, tuple_, and_, or_, case
+from sqlalchemy.orm import load_only, aliased
+from fastapi import HTTPException
+from .access import allowed
+from .models import AuditEvent, CampaignEvidence, MonitoringCampaign, SocialListeningResult, EvidenceAssessment, EvidenceReview
+from .officer_sentiment import OfficerSentimentCorrection
+from .socialcrawl import _result_in_scope
+from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, INFORMATION_SOURCE_FIELDS, review_projection, audit_payload
+from .geography import province_code_for
+from .command_centre_executive import empty_briefing, add_briefing_record, finish_briefing, PATTERNS
+from . import command_centre_semantic as semantic
+from .command_centre_saved_briefing import inspect_saved, empty_saved, add_saved
+from .command_centre_regional_context import add_regional, finish_regional
+from .intelligence_assessment_v11 import project_assessment, PRELIMINARY_MODELS
+from .inbox_gate1_attention_v1882 import attention_reasons
+from .inbox_radar import _normalized_platform
+from .inbox_provinces import matching_source_provinces
+from .inbox_publication_gate import (
+    OPERATIONAL_ACTION, is_routing_qa, latest_snapshot_eligibility,
+    operational_fields_from_event, operational_completeness, _structured, reputation_sentiment,
+)
+
+MAX_CAMPAIGNS = 1000
+MAX_REVIEWED_PAIRS = 2000
+BATCH = 100
+AUDIT_PAGE = 100
+DECISION_ACTION = "GATE1_UNIFIED_OFFICER_DECISION"
+
+
+def publication_day(value):
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return (dt.astimezone(timezone.utc) if dt.tzinfo else dt).date()
+    except (ValueError, TypeError):
+        return None
+
+
+def date_bounds(date_from, date_to):
+    try:
+        start = date.fromisoformat(date_from) if date_from else None
+        end = date.fromisoformat(date_to) if date_to else None
+    except ValueError:
+        raise HTTPException(422, "Invalid publication date range")
+    if start and end and start > end:
+        raise HTTPException(422, "Invalid publication date range")
+    return start, end
+
+
+def classify_pair(campaign, source, decision, field_event=None):
+    if is_routing_qa(campaign, source):
+        return None
+    route = latest_snapshot_eligibility(campaign, source, decision)
+    fields = {}
+    if route["reason"] == "OPERATIONAL_INFORMATION_INCOMPLETE":
+        fields = operational_fields_from_event(field_event, source)["fields"]
+        route = latest_snapshot_eligibility(
+            campaign, source, decision,
+            operational_complete=operational_completeness(fields)["complete"])
+    if not route["operational_eligibility"]["reputation"]:
+        return None
+    jurisdiction = _structured(fields.get("incident_jurisdiction", {}).get("effective"), dict)
+    return {"case_key": route["case_key"], "operations": route["operational_eligibility"]["electoral_operations"],
+            "province": jurisdiction.get("province") if route["operational_eligibility"]["electoral_operations"] else None,
+            "city": jurisdiction.get("city") if route["operational_eligibility"]["electoral_operations"] else None,
+            "correction_basis": (audit_payload(decision).get("decision") or {}).get("correction_basis") or "",
+            "violation_assessment": (audit_payload(decision).get("decision") or {}).get("violation_assessment") or ""}
+
+
+def direct_intelligence(campaign, source, assessment, *, decision_exists=False,
+                        review_state=None, legacy_flag=None):
+    """Reuse saved relevance and topic routing; do not bypass human review.
+
+    Any unified decision (including stale or pending) takes precedence over
+    AI-only monitoring. Legacy flags requiring examination also block direct
+    routing. Existing V1.1 screening remains the conservative compatibility gate
+    until the coordinated two-layer assessment contract is activated.
+    """
+    if decision_exists or assessment is None or is_routing_qa(campaign, source):
+        return None
+    if legacy_flag in ("FLAG_CONFIRMED", "FURTHER_INVESTIGATION"):
+        return None
+    projection = project_assessment(assessment, source.text_content)
+    if (projection["relevance"] not in ("RELEVANT", "HIGHLY_RELEVANT")
+            or projection["requires_human_review"]
+            or projection["violation_screening"] not in
+               ("NO_POTENTIAL_VIOLATION_IDENTIFIED", "NOT_APPLICABLE")):
+        return None
+    state = review_state or {}
+    if state.get("information_review_status") in ("HELD", "REVALIDATION_REQUIRED", "EXCLUDED"):
+        return None
+    if attention_reasons({"action": "CHECK_RELEVANT_EVIDENCE",
+                          "relevance": projection["relevance"],
+                          "relevance_confidence": assessment.relevance_confidence},
+                         state, source, assessment, campaign.id):
+        return None
+    topics = _structured(assessment.topic_labels_json, list)
+    concerns = _structured(assessment.public_concern_signals_json, list)
+    # Same non-violation perspectives as the previous Smart Radar feed:
+    # explicit institutional topics and public concerns inform Reputation;
+    # electoral topics and ordinary election discussion inform Operations.
+    reputation = "BAWASLU Reputation" in topics or bool(concerns)
+    operations = ("Electoral Operations" in topics or
+                  ("BAWASLU Reputation" not in topics and not concerns))
+    return {"operations": operations, "reputation": reputation}
+
+
+def latest_information_events(db, keys):
+    if not keys:
+        return {}
+    latest = (db.query(func.max(AuditEvent.id).label("event_id"))
+        .filter(AuditEvent.subject_type == GATE1_AUDIT_SUBJECT,
+                AuditEvent.action == "GATE1_INFORMATION_DECISION",
+                AuditEvent.subject_id.in_(keys))
+        .group_by(AuditEvent.subject_id).subquery())
+    return {e.subject_id:e for e in db.query(AuditEvent).options(load_only(
+        AuditEvent.id, AuditEvent.subject_id, AuditEvent.changes_json
+    )).join(latest, AuditEvent.id == latest.c.event_id).all()}
+
+
+def latest_legacy_flags(db, pairs):
+    """Same latest source-level flag precedence as campaignIntelligenceInbox."""
+    if not pairs:
+        return {}
+    ranked = (db.query(EvidenceReview.id.label("review_id"),
+        EvidenceAssessment.campaign_id.label("campaign_id"),
+        EvidenceAssessment.result_id.label("result_id"),
+        func.row_number().over(
+            partition_by=(EvidenceAssessment.campaign_id, EvidenceAssessment.result_id),
+            order_by=(EvidenceReview.created_at.desc(), EvidenceReview.id.desc())
+        ).label("position"))
+        .join(EvidenceAssessment, EvidenceReview.assessment_id == EvidenceAssessment.id)
+        .filter(tuple_(EvidenceAssessment.campaign_id, EvidenceAssessment.result_id).in_(pairs),
+                EvidenceReview.decision.in_(("FLAG_CONFIRMED", "FLAG_DISMISSED", "FURTHER_INVESTIGATION")))
+        .subquery())
+    rows = (db.query(ranked.c.campaign_id, ranked.c.result_id, EvidenceReview.decision)
+        .join(EvidenceReview, EvidenceReview.id == ranked.c.review_id)
+        .filter(ranked.c.position == 1).all())
+    return {(r.campaign_id, r.result_id): r.decision for r in rows}
+
+
+def unavailable_summary(reason):
+    return {"complete": False, "reason": reason, "operations": None, "reputation": None,
+            "counting_unit": "CAMPAIGN_SOURCE_PAIR", "paid_provider_called": False}
+
+
+def latest_pair_rows(db, model, pairs, assessment=False):
+    if not pairs:
+        return {}
+    ordering = (model.assessment_version.desc(), model.id.desc()) if assessment else (model.id.desc(),)
+    ranked = (db.query(model.id.label("row_id"), func.row_number().over(
+        partition_by=(model.campaign_id, model.result_id), order_by=ordering).label("position"))
+        .filter(tuple_(model.campaign_id, model.result_id).in_(pairs)).subquery())
+    columns = [model.id, model.campaign_id, model.result_id, model.sentiment]
+    if assessment:
+        columns += [model.assessment_version, model.model_version, model.relevance_label,
+                    model.relevance_confidence, model.topic_labels_json,
+                    model.potential_issue_signals_json, model.public_concern_signals_json,
+                    model.geographic_signals_json, model.player_summaries_json,
+                    model.attention_assessment_json, model.sentiment_explanation]
+    rows = db.query(model).options(load_only(*columns)).join(
+        ranked, model.id == ranked.c.row_id).filter(ranked.c.position == 1).all()
+    return {(row.campaign_id, row.result_id): row for row in rows}
+
+
+def saved_labels(assessment):
+    """Only stored annotations; never invent a topic or concern from counts."""
+    def clean(value):
+        return " ".join(value.split())[:160] if isinstance(value, str) else ""
+    topics = sorted({clean(v) for v in _structured(getattr(assessment, "topic_labels_json", None), list) if clean(v)})
+    concerns = sorted({clean(v.get("concern")) for v in
+                       _structured(getattr(assessment, "public_concern_signals_json", None), list)
+                       if isinstance(v, dict) and clean(v.get("concern"))})
+    return topics, concerns
+
+
+def direct_exclusion(assessment, source, state, legacy_flag):
+    if assessment is None:
+        return "NO_SAVED_ASSESSMENT"
+    if str(assessment.model_version or "").upper() in PRELIMINARY_MODELS:
+        return "PRELIMINARY_ASSESSMENT"
+    projection = project_assessment(assessment, source.text_content)
+    if projection["relevance"] not in ("RELEVANT", "HIGHLY_RELEVANT"):
+        return "RELEVANCE_" + (projection["relevance"] if projection["relevance"] in
+                               ("IRRELEVANT", "UNCERTAIN", "UNASSESSED") else "OTHER")
+    if state.get("information_review_status") in ("HELD", "REVALIDATION_REQUIRED", "EXCLUDED"):
+        return "HELD_STALE_OR_EXCLUDED"
+    if legacy_flag in ("FLAG_CONFIRMED", "FURTHER_INVESTIGATION"):
+        return "LEGACY_FLAG_REVIEW_REQUIRED"
+    if projection["requires_human_review"]:
+        return "ASSESSMENT_REVIEW_REQUIRED"
+    if projection["violation_screening"] not in ("NO_POTENTIAL_VIOLATION_IDENTIFIED", "NOT_APPLICABLE"):
+        return "SCREENING_UNDETERMINED"
+    return "OTHER_REVIEW_REQUIRED"
+
+
+def matches_record(record, region="", topic="", detail_kind="", detail_key="", region_basis="either"):
+    def same_province(a, b):
+        return bool(a and b and (a == b or (province_code_for(a) and province_code_for(a) == province_code_for(b))))
+    if region and not (same_province(region, record["province"]) and region_basis != "mention"
+                       or any(same_province(region, p) for p in record["mentions"]) and region_basis != "jurisdiction"):
+        return False
+    if topic and topic not in record["topics"]:
+        return False
+    if not detail_kind:
+        return True
+    if detail_kind == "all":
+        return True
+    if detail_kind == "group":
+        return any(g["id"] == detail_key for g in record.get("groups", []))
+    if detail_kind == "topic":
+        return detail_key in record["topics"]
+    if detail_kind == "concern":
+        return detail_key in record["concerns"]
+    if detail_kind == "mention":
+        return detail_key in record["mentions"]
+    if detail_kind in ("province", "platform", "date", "sentiment"):
+        return record[detail_kind] == detail_key
+    return False
+
+
+def evidence_groups(record, view):
+    """Stored labels, not new incident clusters or claims of risk.
+    Operations uses the officer's effective correction basis for potential violations.
+    Other records use saved topics/concerns; labels may overlap.
+    """
+    if view == "operations" and record.get("reviewed") and record.get("violation_assessment") == "POTENTIAL_VIOLATION":
+        labels = [record.get("correction_basis") or "UNSPECIFIED_OFFICER_BASIS"]
+        kind, basis = "verify", "OFFICER_CORRECTION_BASIS"
+    else:
+        concerns = record.get("concerns", []) if view == "reputation" else []
+        labels = concerns or [t for t in record.get("topics", []) if t not in ("Electoral Operations", "BAWASLU Reputation")]
+        kind, basis = "monitor", "SAVED_AI_CONCERN" if concerns else "SAVED_AI_TOPIC"
+        if not labels:
+            labels, basis = ["UNCLASSIFIED"], "NO_SAVED_LABEL"
+    return [{"id": sha256((view+"|"+kind+"|"+basis+"|"+label).encode()).hexdigest(),
+             "type":kind, "basis":basis, "label":label} for label in sorted(set(labels))]
+
+
+def add_group(groups, group, record, context=None, case_key=None, source_themes=None):
+    entry = groups.setdefault(group["id"], {**group, "total":0, "direct":0, "reviewed":0,
+                    "jurisdictions":Counter(), "mentions":Counter(), "sentiments":Counter(),
+                    "platforms":Counter(), "publication_days":Counter(), "annotated_records":0,
+                    "sample_annotation":None,"source_themes":Counter(),"source_theme_records":0})
+    entry["total"] += 1
+    if source_themes:
+        entry["source_themes"].update(set(source_themes))
+        entry["source_theme_records"] += 1
+    entry["reviewed" if record["reviewed"] else "direct"] += 1
+    if record["province"]:
+        entry["jurisdictions"][record["province"]] += 1
+    entry["mentions"].update(set(record["mentions"]))
+    if record["sentiment"]:
+        entry["sentiments"][record["sentiment"]] += 1
+    if record.get("platform"):entry["platforms"][record["platform"]]+=1
+    if record.get("date"):entry["publication_days"][record["date"]]+=1
+    # One exact source-anchored example, not a synthesis or claim about the whole group.
+    # Only annotations from the already-authorized eligible record scan are used.
+    if context and case_key and not record.get("reviewed"):
+        entry["annotated_records"]+=1
+        if entry["sample_annotation"] is None:
+            entry["sample_annotation"]={**context[0],"case_key":case_key,"publication_date":record.get("date") or None}
+
+
+def empty_perspective():
+    return {"eligible_cases": 0, "reviewed_cases": 0, "direct_records": 0,
+            **{key: Counter() for key in ("daily", "provinces", "mentions", "topics",
+                                          "concerns", "platforms", "sentiments")}}
+
+
+def add_record(summary, record):
+    summary["eligible_cases"] += 1
+    summary["reviewed_cases" if record["reviewed"] else "direct_records"] += 1
+    for key, field in (("daily", "date"), ("provinces", "province"),
+                       ("platforms", "platform"), ("sentiments", "sentiment")):
+        if record[field]:
+            summary[key][record[field]] += 1
+    for key in ("mentions", "topics", "concerns"):
+        summary[key].update(set(record[key]))
+
+
+def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", topic="",
+                     detail_view="", detail_kind="", detail_key="", detail_offset=0, audit=False,
+                     audit_cursor="", region_basis="either", semantic_input=None):
+    if (len(region) > 160 or len(topic) > 160 or len(detail_key) > 160
+            or detail_view not in ("", "operations", "reputation")
+            or detail_kind not in ("", "all", "topic", "concern", "mention", "province", "platform", "date", "sentiment", "group")
+            or bool(detail_view) != bool(detail_kind) or not 0 <= detail_offset <= 2000):
+        raise HTTPException(422, "Invalid intelligence filter")
+    if region_basis not in ("either", "jurisdiction", "mention") or (audit_cursor and not audit):
+        raise HTTPException(422, "Invalid audit or region filter")
+    cursor = None
+    if audit_cursor:
+        try:
+            cursor = tuple(int(v) for v in audit_cursor.split(":"))
+            if len(cursor) != 2 or min(cursor) <= 0:
+                raise ValueError()
+        except ValueError:
+            raise HTTPException(422, "Invalid audit cursor")
+    start, end = date_bounds(date_from, date_to)
+    candidates = db.query(MonitoringCampaign).options(load_only(
+        MonitoringCampaign.id, MonitoringCampaign.name, MonitoringCampaign.status,
+        MonitoringCampaign.province, MonitoringCampaign.regency_city,
+    )).filter(MonitoringCampaign.status != "DELETED").order_by(MonitoringCampaign.id).limit(MAX_CAMPAIGNS+1).all()
+    if len(candidates) > MAX_CAMPAIGNS:
+        return unavailable_summary("CAMPAIGN_SCAN_LIMIT")
+    campaigns = {c.id:c for c in candidates if (audit or c.id != 9) and allowed(officer,c)}
+    # The previous dashboard uses latest saved relevant assessments, not a
+    # mandatory Officer Decision. Include BOTH populations at pair level.
+    # LEFT JOIN preserves unreviewed saved assessments; any existing decision
+    # takes precedence even when a later AI assessment becomes irrelevant.
+    pairs = []
+    next_cursor = None
+    if campaigns:
+        key = cast(CampaignEvidence.campaign_id, String) + literal(":") + cast(CampaignEvidence.result_id, String)
+        latest = aliased(EvidenceAssessment)
+        newest_id = (db.query(latest.id)
+            .filter(latest.campaign_id == CampaignEvidence.campaign_id,
+                    latest.result_id == CampaignEvidence.result_id)
+            .order_by(latest.assessment_version.desc(), latest.id.desc())
+            .limit(1).correlate(CampaignEvidence).scalar_subquery())
+        query = (db.query(CampaignEvidence.campaign_id, CampaignEvidence.result_id,
+                         func.max(AuditEvent.id).label("decision_id"),
+                         func.max(case((CampaignEvidence.match_method != "WATCHLIST_ACCOUNT", 1), else_=0)).label("ordinary"))
+                 .outerjoin(AuditEvent, and_(AuditEvent.subject_id == key,
+                         AuditEvent.subject_type == GATE1_AUDIT_SUBJECT,
+                         AuditEvent.action == DECISION_ACTION))
+                 .outerjoin(EvidenceAssessment, EvidenceAssessment.id == newest_id)
+                 .filter(CampaignEvidence.campaign_id.in_(list(campaigns))))
+        if not audit:
+            query = query.filter(CampaignEvidence.match_method != "WATCHLIST_ACCOUNT",
+                         or_(AuditEvent.id.isnot(None), and_(
+                             func.upper(EvidenceAssessment.relevance_label).in_(("RELEVANT", "HIGHLY_RELEVANT")),
+                             or_(EvidenceAssessment.model_version.is_(None),
+                                 ~func.upper(EvidenceAssessment.model_version).in_(PRELIMINARY_MODELS)))))
+        if cursor:
+            query = query.filter(or_(CampaignEvidence.campaign_id > cursor[0],
+                and_(CampaignEvidence.campaign_id == cursor[0], CampaignEvidence.result_id > cursor[1])))
+        limit = AUDIT_PAGE if audit else MAX_REVIEWED_PAIRS
+        pairs = (query.group_by(CampaignEvidence.campaign_id, CampaignEvidence.result_id)
+                 .order_by(CampaignEvidence.campaign_id, CampaignEvidence.result_id)
+                 .limit(limit+1).all())
+        if len(pairs) > limit:
+            if not audit:
+                return unavailable_summary("INTELLIGENCE_PAIR_SCAN_LIMIT")
+            pairs = pairs[:limit]
+            next_cursor = f"{pairs[-1].campaign_id}:{pairs[-1].result_id}"
+    summaries = {view: empty_perspective() for view in ("operations", "reputation")}
+    groups = {view: {} for view in summaries}
+    briefings = {view: empty_briefing() for view in summaries}
+    saved_briefings = {view: empty_saved() for view in summaries}
+    semantic_scan = not audit and not detail_view and not region
+    regional_context = {}
+    regional_scan = not audit and not detail_view and semantic_input is None
+    regional_target = province_code_for(region) if region else None
+    signatures = {view: semantic.fingerprint_start() for view in summaries}
+    # Bounded dry-run preparation uses the same authorized scan, never another DB read.
+    diagnostic_records = {view: [] for view in summaries} if semantic_scan and semantic.can_generate(officer) else None
+    selection = {"date_from":date_from,"date_to":date_to,"topic":topic}
+    options = {view: {"regions": set(), "topics": set(), "jurisdictions": set(), "mentions": set()} for view in summaries}
+    counts = Counter()
+    dispositions = Counter()
+    per_campaign = {}
+    details = []
+    detail_total = 0
+
+    def disposition(pair, reason):
+        dispositions[reason] += 1
+        if audit:
+            per_campaign.setdefault(pair.campaign_id, Counter())[reason] += 1
+
+    run_scope = {}
+    for offset in range(0,len(pairs),BATCH):
+        batch = pairs[offset:offset+BATCH]
+        sources = {s.id:s for s in db.query(SocialListeningResult).options(load_only(
+            *[getattr(SocialListeningResult, name) for name in INFORMATION_SOURCE_FIELDS]
+        )).filter(SocialListeningResult.id.in_({p.result_id for p in batch})).all()}
+        scoped = []
+        for pair in batch:
+            source = sources.get(pair.result_id)
+            if source is None:
+                # No evidence to authorize; do not reveal its identity.
+                continue
+            if source.run_id not in run_scope:
+                run_scope[source.run_id] = _result_in_scope(db,officer,source)
+            if not run_scope[source.run_id]:
+                continue
+            day = publication_day(source.published_at)
+            if (start or end) and (day is None or (start and day < start) or (end and day > end)):
+                continue
+            counts["authorized_period_pairs"] += 1
+            if is_routing_qa(campaigns[pair.campaign_id],source):
+                disposition(pair, "QA_RESERVED")
+                continue
+            if not pair.ordinary:
+                disposition(pair, "WATCHLIST_ONLY")
+                continue
+            scoped.append((pair,source,day))
+        if not scoped:
+            continue
+        events = {e.id:e for e in db.query(AuditEvent).options(load_only(
+            AuditEvent.id, AuditEvent.changes_json
+        )).filter(AuditEvent.id.in_([p.decision_id for p,_,_ in scoped if p.decision_id is not None])).all()}
+        needs_fields = []
+        eligible_pairs = []
+        direct_pairs = [(p.campaign_id, s.id) for p,s,_ in scoped if p.decision_id is None]
+        for pair,source,day in scoped:
+            if pair.decision_id is None:
+                continue
+            route = latest_snapshot_eligibility(campaigns[pair.campaign_id],source,events.get(pair.decision_id))
+            if route["operational_eligibility"]["reputation"] or route["reason"] == "OPERATIONAL_INFORMATION_INCOMPLETE":
+                eligible_pairs.append((pair.campaign_id,source.id))
+                if route["reason"] == "OPERATIONAL_INFORMATION_INCOMPLETE":
+                    needs_fields.append(f"{pair.campaign_id}:{source.id}")
+        assessment_pairs = ([(p.campaign_id, source.id) for p,source,_ in scoped]
+                            if audit else eligible_pairs + direct_pairs)
+        assessments = latest_pair_rows(db, EvidenceAssessment, assessment_pairs, assessment=True)
+        corrections = latest_pair_rows(db, OfficerSentimentCorrection, assessment_pairs)
+        info = latest_information_events(db, [f"{c}:{r}" for c,r in direct_pairs])
+        legacy_flags = latest_legacy_flags(db, direct_pairs)
+        fields = {}
+        if needs_fields:
+            latest = (db.query(func.max(AuditEvent.id).label("event_id"))
+                .filter(AuditEvent.subject_type == GATE1_AUDIT_SUBJECT,
+                        AuditEvent.action == OPERATIONAL_ACTION,
+                        AuditEvent.subject_id.in_(needs_fields))
+                .group_by(AuditEvent.subject_id).subquery())
+            fields = {e.subject_id:e for e in db.query(AuditEvent).options(load_only(
+                AuditEvent.id, AuditEvent.subject_id, AuditEvent.changes_json
+            )).join(latest,AuditEvent.id == latest.c.event_id).all()}
+        for pair,source,day in scoped:
+            key = (pair.campaign_id, source.id)
+            assessment = assessments.get(key)
+            correction = corrections.get(key)
+            if audit:
+                if assessment is not None:
+                    counts["with_saved_assessment"] += 1
+                    label = str(assessment.relevance_label or "UNASSESSED").upper()
+                    if label not in ("RELEVANT", "HIGHLY_RELEVANT", "IRRELEVANT", "UNCERTAIN", "UNASSESSED"):
+                        label = "OTHER"
+                    counts["saved_relevance_" + label] += 1
+                else:
+                    counts["without_saved_assessment"] += 1
+            reviewed = pair.decision_id is not None
+            province = ""
+            item = None
+            if not reviewed:
+                state = review_projection(info.get(f"{key[0]}:{key[1]}"), assessment, correction, source)
+                legacy_flag = legacy_flags.get(key)
+                direct = direct_intelligence(campaigns[pair.campaign_id], source, assessment,
+                                             review_state=state, legacy_flag=legacy_flag)
+                if direct is None:
+                    disposition(pair, direct_exclusion(assessment, source, state, legacy_flag))
+                    continue
+                routes = direct
+            else:
+                event = events.get(pair.decision_id)
+                item = classify_pair(campaigns[pair.campaign_id], source, event,
+                                     fields.get(f"{pair.campaign_id}:{source.id}"))
+                if item is None:
+                    route = latest_snapshot_eligibility(campaigns[pair.campaign_id], source, event)
+                    disposition(pair, "OFFICER_" + ("QA_RESERVED" if route["qa_simulation"] else route["reason"]))
+                    continue
+                routes = {"operations": item["operations"], "reputation": True}
+                province = str(item["province"] or "").strip()
+                canonical = matching_source_provinces(province)
+                if len(canonical) == 1:
+                    province = canonical[0]
+            if not any(routes.values()):
+                disposition(pair, "NO_PERSPECTIVE")
+                continue
+            route_name = "BOTH" if all(routes.values()) else "OPERATIONS_ONLY" if routes["operations"] else "REPUTATION_ONLY"
+            disposition(pair, ("OFFICER_" if reviewed else "DIRECT_") + route_name)
+            topics, concerns = saved_labels(assessment)
+            # Saved AI annotations remain labelled as such, even for reviewed cases.
+            # They do not replace the officer's violation classification.
+            record = {"reviewed": reviewed, "topics": topics, "concerns": concerns,
+                      "violation_assessment": (item or {}).get("violation_assessment", ""),
+                      "correction_basis": (item or {}).get("correction_basis", ""),
+                      "mentions": matching_source_provinces(source.text_content,
+                          getattr(assessment, "geographic_signals_json", None)),
+                      "province": province, "city": str((item or {}).get("city") or "").strip(), "date": day.isoformat() if day else "",
+                      "platform": _normalized_platform(source.platform),
+                      "sentiment": reputation_sentiment(assessment, correction)["label"]}
+            for view, enabled in routes.items():
+                if not enabled:
+                    continue
+                options[view]["topics"].update(topics)
+                options[view]["regions"].update(record["mentions"])
+                options[view]["mentions"].update(record["mentions"])
+                if province:
+                    options[view]["regions"].add(province)
+                    options[view]["jurisdictions"].add(province)
+                if not matches_record(record, region, topic, region_basis=region_basis):
+                    continue
+                add_record(summaries[view], record)
+                if not audit:
+                    add_briefing_record(briefings[view], view, source.text_content, record,
+                                        f"{pair.campaign_id}:{source.id}")
+                context = []
+                case_key = f"{pair.campaign_id}:{source.id}"
+                if semantic_scan:
+                    context, coverage = inspect_saved(assessment,source.text_content,record)
+                    add_saved(saved_briefings[view],context,record,case_key,coverage)
+                    semantic.fingerprint_record(signatures[view],case_key,source.text_content,
+                                                {**record,"saved_context":context},
+                                                pair.decision_id,getattr(assessment,"id",None),getattr(correction,"id",None))
+                    if diagnostic_records is not None and len(diagnostic_records[view]) < semantic.MAX_RECORDS:
+                        prepared = semantic.input_record(case_key,source.text_content,record,context)
+                        diagnostic_records[view].append(prepared)
+                        if semantic_input is not None and semantic_input["view"] == view:
+                            semantic_input["records"].append(prepared)
+                if regional_scan and view=="operations" and (not region or regional_target):
+                    if not semantic_scan:
+                        context, _ = inspect_saved(assessment,source.text_content,record)
+                    add_regional(regional_context,officer,record,source.text_content,context,case_key,
+                                 target_code=regional_target, region_basis=region_basis)
+                record["groups"] = evidence_groups(record, view)
+                # Scan original text once per eligible view, never infer a reported incident
+                # from a phrase match or override the effective officer classification.
+                source_themes = []
+                if semantic_scan and semantic_input is None:
+                    body = str(source.text_content or "")[:50000]
+                    source_themes = [key for key, pattern in PATTERNS[view].items() if pattern.search(body)]
+                for group in record["groups"]:
+                    add_group(groups[view], group, record, context, case_key, source_themes)
+                if view == detail_view and matches_record(record, region, topic, detail_kind, detail_key, region_basis):
+                    detail_total += 1
+                    if detail_offset < detail_total <= detail_offset + 10:
+                        details.append({"campaign_id": str(pair.campaign_id), "result_id": str(source.id),
+                            "campaign_name": campaigns[pair.campaign_id].name,
+                            "platform": record["platform"], "published_at": source.published_at,
+                            "source_url": source.canonical_url,
+                            "excerpt": str(source.text_content or "")[:360],
+                            "reviewed": reviewed, "topics": topics, "province": province,
+                            "mentions": record["mentions"], "sentiment": record["sentiment"],
+                            "violation_assessment": record["violation_assessment"],
+                            "correction_basis": record["correction_basis"]})
+    for view in summaries:
+        if not audit:
+            summaries[view]["executive_briefing"] = finish_briefing(briefings[view])
+        if semantic_scan:
+            summaries[view]["saved_briefing"] = saved_briefings[view]
+            signature = signatures[view].hexdigest()
+            summaries[view]["semantic"] = semantic.semantic_state(officer,selection,view,signature,summaries[view]["eligible_cases"])
+            if diagnostic_records is not None:
+                diagnostic = semantic.input_diagnostics(selection,view,diagnostic_records[view],summaries[view]["eligible_cases"])
+                summaries[view]["semantic"]["input_diagnostics"] = diagnostic
+                # Do not automatically initiate a known-invalid request.
+                summaries[view]["semantic"]["available"] = summaries[view]["semantic"]["available"] and diagnostic["ready"]
+            if semantic_input is not None and semantic_input["view"] == view:
+                semantic_input["signature"] = signature
+        if regional_scan and view=="operations":
+            summaries[view]["regional_context"] = finish_regional(regional_context)
+        summaries[view]["groups"] = sorted(groups[view].values(),
+            key=lambda g: (g["type"] != "verify", -g["total"], g["label"].casefold(), g["id"]))
+    result = {"complete": True, "counting_unit": "CAMPAIGN_SOURCE_PAIR",
+            "publication_date_basis": "SOURCE_PUBLISHED_AT_UTC",
+            **summaries,
+            "filter_options": {view: {key: sorted(values, key=str.casefold) for key, values in filters.items()}
+                               for view, filters in options.items()},
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "date_from": date_from, "date_to": date_to, "paid_provider_called": False}
+    if detail_view:
+        result["evidence"] = {"total": detail_total, "offset": detail_offset, "items": details,
+                              "has_more": detail_offset + len(details) < detail_total}
+    if audit:
+        # Page totals are never a completed dashboard summary. Client must
+        # merge every page and explicitly distinguish a live scan from a snapshot.
+        result["complete"] = next_cursor is None and cursor is None
+        result["operations"] = None
+        result["reputation"] = None
+        result["audit"] = {"scope": "AUTHORIZED_ACTIVE_CAMPAIGN_SOURCE_PAIRS_IN_PERIOD",
+                           "next_cursor": next_cursor, "page_pairs_scanned": len(pairs),
+                           "counts": dict(counts), "dispositions": dict(dispositions),
+                           "reconciled": sum(dispositions.values()) == counts["authorized_period_pairs"],
+                           "campaigns": [{"id": str(cid), "name": campaigns[cid].name,
+                                          "dispositions": dict(values)}
+                                         for cid, values in sorted(per_campaign.items())]}
+    return result

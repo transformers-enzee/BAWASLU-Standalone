@@ -77,6 +77,8 @@ export const base44 = {
     }
   },
   inboxHumanReview:{
+    commandCentreSummary:(params,signal)=>request('/api/inbox/human-review/command-centre/summary?'+new URLSearchParams(params),{cache:'no-store',signal}),
+    generateCommandCentreBriefing:(body,signal)=>request('/api/inbox/human-review/command-centre/semantic-briefing',{method:'POST',body:JSON.stringify(body),signal}),
     campaigns:()=>request('/api/inbox/human-review/campaigns',{cache:'no-store'}),
     pilotReadiness:campaignId=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/pilot-readiness',{cache:'no-store'}),
     gate2Readiness:(campaignId,resultId)=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/source/'+encodeURIComponent(resultId)+'/gate2-readiness',{cache:'no-store'}),
@@ -84,8 +86,11 @@ export const base44 = {
     campaignFeedback:(campaignId,{cursor=null,limit=20}={})=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/feedback?'+new URLSearchParams({limit:String(limit),...(cursor?{cursor:String(cursor)}:{})}),{cache:'no-store'}),
     triageFeedback:(campaignId,resultId,data)=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/source/'+encodeURIComponent(resultId)+'/feedback/triage',{method:'POST',body:JSON.stringify(data)}),
     sample:campaignId=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/sample',{cache:'no-store'}),
-    queue:(campaignId,{cursor=null,category='all',reviewStatus='all',focus='all',pageSize=40}={})=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/queue?'+new URLSearchParams({page_size:String(pageSize),category,review_status:reviewStatus,focus,...(cursor?{cursor:String(cursor)}:{})}),{cache:'no-store'}),
+    queue:(campaignId,{cursor=null,category='all',reviewStatus='all',focus='all',pageSize=40,decisionStatus='all',includeCounts=true}={})=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/queue?'+new URLSearchParams({page_size:String(pageSize),category,review_status:reviewStatus,focus,decision_status:decisionStatus,include_counts:String(includeCounts),...(cursor?{cursor:String(cursor)}:{})}),{cache:'no-store'}),
     source:(campaignId,resultId)=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/source/'+encodeURIComponent(resultId),{cache:'no-store'}),
+    caseAuditEvents:(campaignId,resultId,page=1)=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/source/'+encodeURIComponent(resultId)+'/audit-events?page='+encodeURIComponent(page),{cache:'no-store'}),
+    officerDecision:(campaignId,resultId)=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/source/'+encodeURIComponent(resultId)+'/officer-decision',{cache:'no-store'}),
+    saveOfficerDecision:(campaignId,resultId,data)=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/source/'+encodeURIComponent(resultId)+'/officer-decision',{method:'POST',body:JSON.stringify(data)}),
     history:(campaignId,resultId)=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/source/'+encodeURIComponent(resultId)+'/history',{cache:'no-store'}),
     correct:(campaignId,resultId,data)=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/source/'+encodeURIComponent(resultId)+'/corrections',{method:'POST',body:JSON.stringify(data)}),
     restore:(campaignId,resultId,data)=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/source/'+encodeURIComponent(resultId)+'/restore',{method:'POST',body:JSON.stringify(data)}),

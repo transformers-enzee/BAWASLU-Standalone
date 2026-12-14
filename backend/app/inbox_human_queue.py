@@ -8,7 +8,7 @@ from collections import Counter
 
 from fastapi import HTTPException
 from sqlalchemy import func
-from sqlalchemy.orm import defer
+from sqlalchemy.orm import defer, load_only
 
 from .governance_information_qa import _latest_per_source, classify_information
 from .models import CampaignEvidence, EvidenceAssessment, EvidenceReview, SocialListeningResult, AuditEvent
@@ -19,13 +19,18 @@ from .inbox_gate1_attention_v1882 import attention_reasons
 from .intelligence_assessment_v11 import project_assessment
 from .inbox_gate_integrity import (
     GATE1_AUDIT_SUBJECT, STATUS_FILTERS, review_projection,
-    review_status_matches, saved_relevance_basis,
+    review_status_matches, saved_relevance_basis, audit_payload, officer_decision_is_current,
 )
 
 DEFAULT_PAGE_SIZE = 40
 MAX_PAGE_SIZE = 100
 FETCH_BATCH = 200
 MAX_SCAN_PER_REQUEST = 2000
+
+
+def queue_batch_size(page_size, scanned):
+    """Start small for normal pages; grow only after sparse matches."""
+    return min(FETCH_BATCH, max(20, page_size * 2) * (2 ** min(4, scanned // max(20, page_size * 2))), MAX_SCAN_PER_REQUEST - scanned)
 CATEGORIES = frozenset({"all", "unassessed", "uncertain", "excluded", "relevant", "other"})
 CATEGORY_ACTIONS = {
     "unassessed": frozenset({"VERIFY_UNASSESSED"}),
@@ -46,8 +51,18 @@ def _classified_batch(db, officer, campaign_id, links):
         .options(defer(SocialListeningResult.raw_payload_json))
         .filter(SocialListeningResult.id.in_(ids)).all()
     }
-    scoped = [sid for sid in ids if sid in sources and
-              _result_in_scope(db, officer, sources[sid])]
+    # Geographic authorization depends on the collection run, not individual
+    # posts. Memoize only inside this batch for this authenticated officer.
+    run_scope = {}
+    scoped = []
+    for sid in ids:
+        source = sources.get(sid)
+        if source is None:
+            continue
+        if source.run_id not in run_scope:
+            run_scope[source.run_id] = _result_in_scope(db, officer, source)
+        if run_scope[source.run_id]:
+            scoped.append(sid)
     if not scoped:
         return {}
     assessments = _latest_per_source(db, EvidenceAssessment, campaign_id, scoped, "result_id")
@@ -65,7 +80,7 @@ def _classified_batch(db, officer, campaign_id, links):
             .subquery())
         reviews = {
             row.assessment_id: row for row in
-            db.query(EvidenceReview).join(ranked, EvidenceReview.id == ranked.c.record_id)
+            db.query(EvidenceReview).options(load_only(EvidenceReview.id, EvidenceReview.assessment_id, EvidenceReview.decision)).join(ranked, EvidenceReview.id == ranked.c.record_id)
             .filter(ranked.c.position == 1).all()
         }
     # A single scoped audit query provides latest record-level QA states without
@@ -85,6 +100,28 @@ def _classified_batch(db, officer, campaign_id, links):
         .join(ranked_decisions, AuditEvent.id == ranked_decisions.c.event_id)
         .filter(ranked_decisions.c.position == 1).all())
     decision_by_source = {int(row.subject_id.split(":")[-1]): row for row in decision_rows}
+
+    # Current unified officer decisions are separate from legacy information
+    # review-state events. Resolve only the latest decision for each source and
+    # bind it to the exact assessment + original-source digest it reviewed.
+    ranked_officer = (db.query(
+        AuditEvent.id.label("event_id"),
+        func.row_number().over(
+            partition_by=AuditEvent.subject_id,
+            order_by=AuditEvent.id.desc()
+        ).label("position"))
+        .filter(AuditEvent.subject_type == GATE1_AUDIT_SUBJECT,
+                AuditEvent.action == "GATE1_UNIFIED_OFFICER_DECISION",
+                AuditEvent.subject_id.in_(names))
+        .subquery())
+    officer_rows = (db.query(AuditEvent)
+        .join(ranked_officer, AuditEvent.id == ranked_officer.c.event_id)
+        .filter(ranked_officer.c.position == 1).all())
+    officer_decisions = {
+        int(row.subject_id.split(":")[-1]): (row, audit_payload(row))
+        for row in officer_rows
+    }
+
     results = {}
     for sid in scoped:
         assessment = assessments.get(sid)
@@ -110,17 +147,32 @@ def _classified_batch(db, officer, campaign_id, links):
                 label["relevance"]=effective
                 label["effective_sentiment"]=qa["effective_sentiment"]
                 label["sentiment_basis"]=qa["sentiment_basis"]
-        attention = attention_reasons(label, state, sources[sid], assessment, campaign_id)
+        officer_event, officer_payload = officer_decisions.get(sid, (None, {}))
+        officer_decision = officer_payload.get("decision") if isinstance(officer_payload, dict) else None
+        # Match GET /officer-decision: an officer decision is grounded in
+        # the original source. A later AI assessment/version alone must not
+        # turn a still-valid human decision back into Unreviewed.
+        officer_decision_current = officer_decision_is_current(officer_payload, sources[sid]) if officer_event is not None else False
+        attention = attention_reasons(
+            label, state, sources[sid], assessment, campaign_id,
+            officer_decision=officer_decision,
+            officer_decision_current=officer_decision_current,
+        )
         # Source digest is supplied only when opening evidence details;
         # the queue needs only review status, not an integrity token.
         state.pop("source_integrity_digest", None)
         results[sid] = {
             **state,
+            "officer_decision": officer_decision,
+            "officer_decision_current": officer_decision_current,
+            "officer_decision_stale": bool(officer_event is not None and not officer_decision_current),
             "relevance_basis": qa["relevance_basis"] if qa is not None else saved_relevance_basis(assessment),
             "campaign_id": str(campaign_id),
             "result_id": str(sid),
             "platform": sources[sid].platform or "",
+            "author_name": sources[sid].author_name or "",
             "published_at": sources[sid].published_at or "",
+            "text_preview": str(sources[sid].text_content or "")[:260],
             "requires_human_attention": bool(attention),
             "attention_reasons": attention,
             "assessment_v11": project_assessment(assessment, sources[sid].text_content,
@@ -130,8 +182,93 @@ def _classified_batch(db, officer, campaign_id, links):
     return results
 
 
+def _officer_decision_status(entry):
+    """Single canonical status mapping used by campaign-wide counts and UI."""
+    decision = entry.get("officer_decision") if entry.get("officer_decision_current") else None
+    if entry.get("officer_decision") and not entry.get("officer_decision_current"):
+        return "pending"
+    if not decision:
+        return "unreviewed"
+    relevance = str(decision.get("election_relevance") or "").upper()
+    violation = str(decision.get("violation_assessment") or "").upper()
+    if relevance == "NOT_RELEVANT":
+        return "completed_not_relevant"
+    if relevance in ("UNCERTAIN", "INSUFFICIENT_INFORMATION") or (
+        relevance == "RELEVANT" and violation == "INSUFFICIENT_INFORMATION"
+    ):
+        return "pending"
+    if relevance == "RELEVANT" and violation == "NON_VIOLATION":
+        return "completed_non_violation"
+    if relevance == "RELEVANT" and violation == "POTENTIAL_VIOLATION":
+        return "completed_violation" if entry.get("information_review_status") == "OFFICER_VERIFIED" else "pending"
+    return "pending"
+
+
+def _queue_eligible(entry, category, review_status, focus):
+    return (
+        entry is not None
+        and (category == "all" or entry["action"] in CATEGORY_ACTIONS[category])
+        and review_status_matches(entry, review_status)
+        and (focus == "all" or entry.get("requires_human_attention", False))
+    )
+
+
+DECISION_FILTERS = frozenset({
+    "all", "unreviewed", "completed_non_violation", "completed_violation",
+    "completed_not_relevant", "pending",
+})
+
+
+def campaign_decision_status_counts(db, officer, campaign_id, category="all", review_status="all", focus="all"):
+    """Count all authorized ordinary campaign evidence, independent of UI pagination."""
+    if category not in CATEGORIES:
+        raise HTTPException(422, "Unsupported review category")
+    if review_status not in STATUS_FILTERS:
+        raise HTTPException(422, "Unsupported information QA status")
+    counts = Counter()
+    # CampaignEvidence can contain more than one link for the same social
+    # source. Human Review is a case queue, so population totals must count
+    # each authorized result_id once, not every campaign-evidence link.
+    seen_result_ids = set()
+    position = None
+    while True:
+        query = db.query(CampaignEvidence).options(load_only(CampaignEvidence.id, CampaignEvidence.result_id)).filter(
+            CampaignEvidence.campaign_id == campaign_id,
+            CampaignEvidence.match_method != "WATCHLIST_ACCOUNT"
+        )
+        if position is not None:
+            query = query.filter(CampaignEvidence.id < position)
+        links = query.order_by(CampaignEvidence.id.desc()).limit(FETCH_BATCH).all()
+        if not links:
+            break
+        position = links[-1].id
+        classified = _classified_batch(db, officer, campaign_id, links)
+        for link in links:
+            result_id = link.result_id
+            if result_id in seen_result_ids:
+                continue
+            seen_result_ids.add(result_id)
+            entry = classified.get(result_id)
+            if not _queue_eligible(entry, category, review_status, focus):
+                continue
+            counts[_officer_decision_status(entry)] += 1
+            counts["all"] += 1
+        if len(links) < FETCH_BATCH:
+            break
+    return {
+        "all": counts.get("all", 0),
+        "unreviewed": counts.get("unreviewed", 0),
+        "completed_non_violation": counts.get("completed_non_violation", 0),
+        "completed_violation": counts.get("completed_violation", 0),
+        "completed_not_relevant": counts.get("completed_not_relevant", 0),
+        "pending": counts.get("pending", 0),
+        "scope": "all_authorized_ordinary_campaign_evidence",
+        "is_population_total": True,
+    }
+
+
 def paginated_review_queue(db, officer, campaign_id, page_size=DEFAULT_PAGE_SIZE,
-                           cursor=None, category="all", review_status="all", focus="all"):
+                           cursor=None, category="all", review_status="all", focus="all", decision_status="all"):
     """Keyset pagination through ALL ordinary campaign links, not latest 120.
 
     Processing is capped per HTTP request for safety; a continuation cursor
@@ -145,6 +282,8 @@ def paginated_review_queue(db, officer, campaign_id, page_size=DEFAULT_PAGE_SIZE
         raise HTTPException(422, "Unsupported information QA status")
     if focus not in ("all", "attention"):
         raise HTTPException(422, "Unsupported review focus")
+    if decision_status not in DECISION_FILTERS:
+        raise HTTPException(422, "Unsupported officer decision status")
     if not isinstance(page_size, int) or not 1 <= page_size <= MAX_PAGE_SIZE:
         raise HTTPException(422, "page_size must be between 1 and 100")
     if cursor is not None and (not isinstance(cursor, int) or cursor <= 0):
@@ -154,8 +293,8 @@ def paginated_review_queue(db, officer, campaign_id, page_size=DEFAULT_PAGE_SIZE
     scanned = 0
     exhausted = False
     while len(selected) < page_size and scanned < MAX_SCAN_PER_REQUEST:
-        batch_size = min(FETCH_BATCH, MAX_SCAN_PER_REQUEST - scanned)
-        query = db.query(CampaignEvidence).filter(
+        batch_size = queue_batch_size(page_size, scanned)
+        query = db.query(CampaignEvidence).options(load_only(CampaignEvidence.id, CampaignEvidence.result_id)).filter(
             CampaignEvidence.campaign_id == campaign_id,
             CampaignEvidence.match_method != "WATCHLIST_ACCOUNT"
         )
@@ -170,15 +309,12 @@ def paginated_review_queue(db, officer, campaign_id, page_size=DEFAULT_PAGE_SIZE
         for link in links:
             position = link.id  # advance only over examined links, never whole batch
             entry = labels.get(link.result_id)
-            if entry is None:
+            if not _queue_eligible(entry, category, review_status, focus):
                 continue
-            if category != "all" and entry["action"] not in CATEGORY_ACTIONS[category]:
+            status = _officer_decision_status(entry)
+            if decision_status != "all" and status != decision_status:
                 continue
-            if not review_status_matches(entry, review_status):
-                continue
-            if focus == "attention" and not entry.get("requires_human_attention", False):
-                continue
-            selected.append(entry)
+            selected.append({**entry, "decision_status": status})
             if len(selected) >= page_size:
                 break
         if len(selected) >= page_size:
@@ -202,6 +338,7 @@ def paginated_review_queue(db, officer, campaign_id, page_size=DEFAULT_PAGE_SIZE
         "campaign_id": str(campaign_id),
         "queue_name": "NEEDS_ATTENTION" if focus == "attention" else "ALL_INFORMATION",
         "filter_focus": focus,
+        "filter_decision_status": decision_status,
         "attention_is_not_review_status": True,
         "items": selected,
         "page_count": len(selected),

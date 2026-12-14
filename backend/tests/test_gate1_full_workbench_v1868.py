@@ -10,11 +10,11 @@ from app.db import engine
 from app.models import (AccessGrant,AuditEvent,CampaignEvidence,EvidenceAssessment,
                         MonitoringCampaign,SocialListeningResult,SocialListeningRun,User)
 from app.inbox_human_gate import review_source
-from app.inbox_human_corrections import decide_information,DecisionIn
+from app.inbox_human_corrections import decide_information,DecisionIn,correct_field,FieldCorrectionIn,correction_history
 from app.inbox_human_full_review_v1868 import (
     FieldPatch, FullReviewBatch, SecondReviewIn, ManualEvidenceIn,
     FIELD_GROUPS,full_review,save_full_review,secondary_review,
-    manual_intake_create,manual_intake_list, report_source_error, SourceErrorIn, _safe_url,
+    manual_intake_create,manual_intake_list, report_source_error, SourceErrorIn, _safe_url, _value,
 )
 from app.inbox_human_handoff import gate2_handoff_preview,source_feedback
 from scripts.seed_gate1_render_qa_v1866 import ADMIN_EMAIL,VIEWER_EMAIL,bootstrap
@@ -94,6 +94,24 @@ def test_full_field_workbench_and_manual_intake(monkeypatch):
         assert viewer_report.value.status_code==403
         assert db.get(SocialListeningResult,sid).platform=="youtube"
         assert db.get(EvidenceAssessment,aid).sentiment=="NEUTRAL"
+        # Invalid incident dates must not enter the audit ledger or change revisions.
+        for invalid_date in ('2026-02-30','2026-13-01','2026-12-01T25:00'):
+            with pytest.raises(HTTPException) as invalid:
+                save_full_review(9,sid,FullReviewBatch(
+                    fields=[FieldPatch(field='incident_date',value=invalid_date,
+                        field_reason='Verify the reported incident date')],
+                    expected_revision=0,expected_assessment_id=aid,
+                    expected_source_digest=detail['source_integrity_digest'],
+                    reason='Check invalid incident date rejection'),admin,db)
+            assert invalid.value.status_code==422
+            assert full_review(9,sid,admin,db)['revision']==0
+        for bad_reason in (' '*12,'Automatic Gate 1 audit note: officer adjusted effective relevance'):
+            with pytest.raises(HTTPException) as missing_reason:
+                correct_field(9,sid,FieldCorrectionIn(field='relevance',value='UNCERTAIN',
+                    expected_revision=detail['relevance_revision'],expected_assessment_id=aid,
+                    expected_source_digest=detail['source_integrity_digest'],reason=bad_reason),admin,db)
+            assert missing_reason.value.status_code==422
+        assert review_source(9,sid,admin,db)['effective_relevance']=='RELEVANT'
         patches=[
             FieldPatch(field="author_name",value="Officer supplied author",
                        verification="SOURCE_CONFIRMED",evidence_url="https://example.invalid/author",
@@ -162,6 +180,43 @@ def test_full_field_workbench_and_manual_intake(monkeypatch):
         assert packet["readiness"]=="BLOCKED"
         assert "QA_CAMPAIGN_NOT_ELIGIBLE_FOR_PUBLICATION" in packet["review_blockers"]
         assert packet["command_centre_published"] is False
+        # A later routine edit by B must not let A approve A's earlier sensitive edit.
+        third=User(email="third-gate1-reviewer@example.invalid",
+                   full_name="Third CI reviewer",password_hash=hash_password("Third-CI-only-reviewer-1893!"))
+        db.add(third);db.flush()
+        db.add(AccessGrant(user_id=third.id,access_role="National Administrator",
+                           geographic_scope="Nationwide",permissions_json=admin_grant.permissions_json,
+                           status="Active"))
+        db.commit()
+        with pytest.raises(HTTPException) as padded_reason:
+            save_full_review(9,sid,FullReviewBatch(
+                fields=[FieldPatch(field="officer_notes",value="Fictional routine note",
+                                   field_reason="Valid fictional note reason")],
+                expected_revision=result["revision"],expected_assessment_id=aid,
+                expected_source_digest=detail["source_integrity_digest"],
+                reason="          "),reviewer,db)
+        assert padded_reason.value.status_code==422
+        routine=save_full_review(9,sid,FullReviewBatch(
+            fields=[FieldPatch(field="officer_notes",value="Fictional routine note",
+                               field_reason="Valid fictional note reason")],
+            expected_revision=result["revision"],expected_assessment_id=aid,
+            expected_source_digest=detail["source_integrity_digest"],
+            reason="Routine QA note added independently"),reviewer,db)
+        assert routine["secondary_review_required"] is True
+        assert full_review(9,sid,admin,db)["can_secondary_review"] is False
+        assert full_review(9,sid,reviewer,db)["can_secondary_review"] is False
+        assert full_review(9,sid,third,db)["can_secondary_review"] is True
+        assert review_source(9,sid,admin,db)["information_review_status"]=="REVALIDATION_REQUIRED"
+        independent=SecondReviewIn(expected_revision=routine["revision"],
+            expected_assessment_id=aid,expected_source_digest=detail["source_integrity_digest"],
+            status="APPROVED",reason="Independent review of all current corrections")
+        for maker in (admin,reviewer):
+            with pytest.raises(HTTPException) as conflict:
+                secondary_review(9,sid,independent,maker,db)
+            assert conflict.value.status_code==403
+        assert secondary_review(9,sid,independent,third,db)["saved"]
+        assert full_review(9,sid,third,db)["secondary_review"]["status"]=="APPROVED"
+        assert gate2_handoff_preview(9,sid,third,db)["readiness"]=="BLOCKED"
         manual=manual_intake_create(9,ManualEvidenceIn(
             platform="youtube",title="API missed a fictional post",
             text_content="Fictional manually sourced missing post for QA only.",
@@ -179,19 +234,31 @@ def test_full_field_workbench_and_manual_intake(monkeypatch):
         assert badurl.value.status_code==422
         db.add(CampaignEvidence(campaign_id=8,result_id=sid,match_method="KEYWORD"))
         db.commit()
-        assert full_review(9,sid,admin,db)["can_edit"] is False
+        shared_view=full_review(9,sid,admin,db)
+        assert shared_view["can_edit"] is True
+        assert set(shared_view["assessment_fields"])=={"relevance","information_type","candidate_names","political_parties","organizations","incident_jurisdiction","geographic_context","topic_labels","narrative","public_concerns","evidence_quality","verification_gaps"}
         with pytest.raises(HTTPException) as shared:
             save_full_review(9,sid,FullReviewBatch(
                 fields=[FieldPatch(field="language",value="id",
                      field_reason="Shared source must not be corrected")],
                 expected_revision=result["revision"],expected_assessment_id=aid,
                 expected_source_digest=detail["source_integrity_digest"],
-                reason="Disallow writes to cross-linked operational record"),admin,db)
+                reason="Disallow source changes on cross-linked QA evidence"),admin,db)
         assert shared.value.status_code==403
+        saved_type=save_full_review(9,sid,FullReviewBatch(
+            fields=[FieldPatch(field="information_type",value="GENERAL_ELECTION_INTELLIGENCE",
+                 field_reason="Source context supports general election intelligence",
+                 correction_basis="CONTEXT_ERROR")],
+            expected_revision=shared_view["revision"],expected_assessment_id=aid,
+            expected_source_digest=detail["source_integrity_digest"],
+            reason="Correct information type using the original source context"),admin,db)
+        assert saved_type["saved"] is True
+        effective=full_review(9,sid,admin,db)
+        assert effective["fields"]["information_type"]["effective"]=="GENERAL_ELECTION_INTELLIGENCE"
         assert db.scalar(select(func.count()).select_from(SocialListeningResult))==before_source
         assert db.scalar(select(func.count()).select_from(EvidenceAssessment))==before_ai
         assert db.scalar(select(func.count()).select_from(AuditEvent).where(
-            AuditEvent.action=="GATE1_QA_FULL_RECORD_ENRICHED"))==1
+            AuditEvent.action=="GATE1_QA_FULL_RECORD_ENRICHED"))==3
 
 
 def test_ui_and_server_safety_contract():
@@ -207,3 +274,38 @@ def test_ui_and_server_safety_contract():
     backend=(root/"backend/app/inbox_human_full_review_v1868.py").read_text()
     assert "official_intelligence_published" in backend
     assert "original_source_preserved" in backend
+
+
+@pytest.mark.parametrize('value',['2024-02-29','2026-12-01','2026-12-01T12:30:00Z','2026-12-01T12:30+08:00'])
+def test_dev2_valid_calendar_dates(value):
+    assert _value('incident_date',value)==value
+
+
+@pytest.mark.parametrize('value',['2026-02-29','2026-04-31','2026-00-01','2026-12-01T12:99','2026-12-01T12:30+99:00'])
+def test_dev2_invalid_calendar_dates(value):
+    with pytest.raises(HTTPException) as invalid:
+        _value('incident_date',value)
+    assert invalid.value.status_code==422
+
+def test_full_review_batch_accepts_election_relevance_and_correction_basis():
+    patch=FieldPatch(
+        field="relevance",
+        value="UNCERTAIN",
+        correction_basis="SOURCE_MISMATCH",
+        field_reason="The source context supports an uncertain relevance value",
+    )
+    batch=FullReviewBatch(
+        fields=[patch],
+        expected_revision=0,
+        expected_relevance_revision=2,
+        expected_assessment_id=1,
+        expected_source_digest="a"*64,
+        reason="Officer staged a relevance correction after reviewing the evidence",
+    )
+    assert batch.fields[0].field=="relevance"
+    assert batch.fields[0].correction_basis=="SOURCE_MISMATCH"
+    assert batch.expected_relevance_revision==2
+    assert _value("relevance","UNCERTAIN")=="UNCERTAIN"
+    with pytest.raises(HTTPException) as invalid:
+        _value("relevance","NOT_RELEVANT")
+    assert invalid.value.status_code==422

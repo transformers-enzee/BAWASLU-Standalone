@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {workspaceBreadcrumb} from '../src/lib/workspaceBreadcrumb.mjs';
-assert.deepEqual(workspaceBreadcrumb('/command-center'),{section:'Intelligence',page:'Command Centre (Old)'});
+assert.deepEqual(workspaceBreadcrumb('/command-center'),{section:'Intelligence',page:'Intelligence Dashboard'});
+assert.deepEqual(workspaceBreadcrumb('/command-centre-old'),{section:'Intelligence',page:'Command Centre (Old)'});
 assert.deepEqual(workspaceBreadcrumb('/smart-radar'),{section:'Intelligence',page:'Command Centre'});
 assert.equal(workspaceBreadcrumb('/inbox','en','?casework=1').page,'Case Management');
 assert.equal(workspaceBreadcrumb('/human-review','id').page,'Tinjauan Petugas');
@@ -32,7 +33,7 @@ import {readFileSync} from 'node:fs';
 const navigation=readFileSync(new URL('../src/components/intel/AccessNavigation.jsx',import.meta.url),'utf8');
 const monitoring=readFileSync(new URL('../src/pages/WorkspaceSamplePages.jsx',import.meta.url),'utf8');
 const routes=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-for(const route of ['/smart-radar','/command-center','/monitoring','/social-listening','/watchlist','/inbox','/case-management','/ai-5','/dania-ai','/dania-knowledge']){
+for(const route of ['/smart-radar','/command-centre-old','/command-center','/monitoring','/social-listening','/watchlist','/inbox','/case-management','/ai-5','/dania-ai','/dania-knowledge']){
  assert.ok(navigation.includes(route),'Missing sidebar destination '+route);
 }
 for(const label of ['Command Centre (New)','Command Centre (Old)','AI-5 Assistant','DANIA AI Assistant','Knowledge Depository','Human Review','Candidate Listening']){
@@ -49,7 +50,7 @@ assert.ok(monitoringGuide.includes('to="/social-listening"'));
 assert.ok(monitoringGuide.includes('to="/watchlist"'));
 assert.ok(!monitoringGuide.includes('Sample projects'),'Monitoring must not display invented statistics');
 assert.ok(!monitoringGuide.includes('fetch('),'Monitoring entry page must not start new data collection');
-for(const path of ['path="/command-center"','path="/smart-radar"','path="/dania-ai"','path="/dania-knowledge"','path="/monitoring"']){
+for(const path of ['path="/command-centre-old"','path="/command-center"','path="/smart-radar"','path="/dania-ai"','path="/dania-knowledge"','path="/monitoring"']){
  assert.ok(routes.includes(path),'Existing module route removed: '+path);
 }
 console.log('PASS V2.11 sidebar, monitoring guide, and existing module destinations');

@@ -34,7 +34,7 @@ test('completed module routes remain authenticated, error-free and free of paid-
     if(/socialcrawl\.dev|api\.openai\.com/i.test(request.url())) paidCalls.push(request.url());
   });
   page.on('pageerror',error=>pageErrors.push(String(error)));
-  const routes=['/','/command-center','/watchlist','/social-listening','/inbox','/assistant','/add','/sources','/validation','/administration'];
+  const routes=['/','/command-centre-old','/command-center','/watchlist','/social-listening','/inbox','/assistant','/add','/sources','/validation','/administration'];
   // One traversal preserves the former three route-health checks.
   for(const route of routes){
     const response=await page.goto(route);

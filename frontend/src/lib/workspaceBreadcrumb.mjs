@@ -7,7 +7,7 @@ const labels=[
  ['/workspace-status/candidate','Intelligence','Candidate Intelligence','Intelijen','Intelijen Kandidat'],
  ['/case-management','Operations','Case Management','Operasi','Manajemen Kasus'],
  ['/command-centre-old','Intelligence','Command Centre (Old)','Intelijen','Pusat Komando (Lama)'],
- ['/command-center','Intelligence','Command Centre (Old)','Intelijen','Pusat Komando (Lama)'],
+ ['/command-center','Intelligence','Intelligence Dashboard','Intelijen','Dasbor Intelijen'],
  ['/command-centre','Intelligence','Command Centre','Intelijen','Pusat Komando'],
  ['/smart-radar','Intelligence','Command Centre','Intelijen','Pusat Komando'],
  ['/social-listening','Intelligence','Social Listening','Intelijen','Pemantauan Media Sosial'],

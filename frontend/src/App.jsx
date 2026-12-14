@@ -16,6 +16,7 @@ import Shell from '@/components/intel/Shell';
 import AccessGate from '@/components/intel/AccessGate';
 import Home from '@/pages/Home';
 import SmartRadar from '@/pages/SmartRadar';
+import SmartRadarLegacy from '@/pages/SmartRadarLegacy';
 import SmartRadarQA from '@/pages/SmartRadarQA';
 import AssessmentQAWorkbench from '@/pages/AssessmentQAWorkbench';
 import Dev1ReferenceReview from '@/pages/Dev1ReferenceReview';
@@ -99,7 +100,7 @@ const AuthenticatedApp = () => {
           <Route element={<AccessGate permission="view_intelligence" />}>
             <Route path="/command-center" element={<Home />} />
             <Route path="/command-centre" element={<ExistingRouteRedirect to="/smart-radar" />} />
-            <Route path="/command-centre-old" element={<ExistingRouteRedirect to="/command-center" />} />
+            <Route path="/command-centre-old" element={<SmartRadarLegacy />} />
             <Route path="/smart-radar" element={<SmartRadar />} />
             <Route path="/smart-radar/qa" element={<SmartRadarQA />} />
           </Route>

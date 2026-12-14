@@ -28,7 +28,7 @@ export default function AccessNavigation({access,user,build}){
     ['/workspace-status/bawaslu',language==='id'?'Intelijen BAWASLU':'BAWASLU Intelligence',Shield,'view_intelligence'],
     ['/workspace-status/candidate',language==='id'?'Intelijen Kandidat':'Candidate Intelligence',UsersRound,'view_intelligence'],
   ];
-  const oldCommand=[['/command-center',language==='id'?'Pusat Komando (Lama)':'Command Centre (Old)',LayoutDashboard,'view_intelligence']];
+  const oldCommand=[['/command-centre-old',language==='id'?'Pusat Komando (Lama)':'Command Centre (Old)',LayoutDashboard,'view_intelligence']];
   const monitoringParent=[['/monitoring',language==='id'?'Pemantauan':'Monitoring',Radio,'view_intelligence']];
   const monitoring=[
     ['/social-listening',language==='id'?'Pemantauan Media Sosial':'Social Listening',FolderSearch,'view_intelligence'],

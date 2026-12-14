@@ -91,7 +91,10 @@ test('Dev1: the initial Watchlist batch response populates cards after an interv
  }));
  let unblockCounts;
  const countsGate=new Promise(resolve=>{unblockCounts=resolve});
- const countCalls=[];
+ const countCalls=[], diagnostics=[];
+ page.on('pageerror',error=>diagnostics.push('pageerror: '+error.message));
+ page.on('requestfailed',request=>{if(request.url().includes('/api/functions/registry'))diagnostics.push('requestfailed: '+request.failure()?.errorText)});
+ page.on('response',response=>{if(response.url().includes('/api/functions/registry')&&response.request().postDataJSON()?.action==='independentWatchlistCounts')diagnostics.push('count response status: '+response.status())});
  await page.route('**/api/functions/registry',async route=>{
   const input=route.request().postDataJSON();
   if(input.action==='list')return route.fulfill({json:{items:candidates,
@@ -100,9 +103,13 @@ test('Dev1: the initial Watchlist batch response populates cards after an interv
   if(input.action==='independentWatchlistCounts'){
    countCalls.push(input.data.candidate_ids);
    await countsGate;
-   return route.fulfill({json:{contract:'BAWASLU_INDEPENDENT_WATCHLIST_V1',
-     counts:Object.fromEntries(input.data.candidate_ids.map(id=>[id,totals[id]])),
-     counts_only:true,paid_provider_called:false}});
+   try{
+    await route.fulfill({json:{contract:'BAWASLU_INDEPENDENT_WATCHLIST_V1',
+      counts:Object.fromEntries(input.data.candidate_ids.map(id=>[id,totals[id]])),
+      counts_only:true,paid_provider_called:false}});
+    diagnostics.push('mock response fulfilled: '+JSON.stringify(input.data.candidate_ids));
+   }catch(error){diagnostics.push('mock fulfillment error: '+error.message);throw error}
+   return;
   }
   return route.continue();
  });
@@ -119,7 +126,12 @@ test('Dev1: the initial Watchlist batch response populates cards after an interv
  const card9=page.locator('.v18-person-card').filter({hasText:'Fixture Candidate 9'});
  const card8=page.locator('.v18-person-card').filter({hasText:'Fixture Candidate 8'});
  const card6=page.locator('.v18-person-card').filter({hasText:'Fixture Candidate 6'});
- await expect(card9.locator('.v18-feed-links strong').nth(1)).toHaveText('221');
+ try{
+  await expect(card9.locator('.v18-feed-links strong').nth(1)).toHaveText('221');
+ }catch(error){
+  console.error('Fixture response diagnostics:',JSON.stringify({countCalls,diagnostics,cardStatus:await card9.getAttribute('data-count-status')}));
+  throw error;
+ }
  await expect(card8.locator('.v18-feed-links strong').nth(0)).toHaveText('12');
  await expect(card8.locator('.v18-feed-links strong').nth(1)).toHaveText('268');
  await expect(card6.locator('.v18-feed-links strong').nth(1)).toHaveText('947');

@@ -204,7 +204,7 @@ jobs:
 
   publish:
     needs: [assessment-core, playwright, postgres-activation, milestone-image]
-    if: github.ref == 'refs/heads/feat/dev1-intelligence-engine' && needs.assessment-core.result == 'success' && needs.playwright.result == 'success' && needs.postgres-activation.result == 'success' && needs.milestone-image.result == 'success'
+    if: github.ref == 'refs/heads/feat/dev1-intelligence-engine' && !contains(github.event.head_commit.message, '[qa-only]') && needs.assessment-core.result == 'success' && needs.playwright.result == 'success' && needs.postgres-activation.result == 'success' && needs.milestone-image.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

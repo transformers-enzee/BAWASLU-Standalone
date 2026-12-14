@@ -189,7 +189,6 @@ const cardRemount=read('src/pages/Watchlist.jsx');
 assert.ok(cardRemount.includes("key={String(p.id)+':'"),'Watchlist cards refresh their text nodes when candidate totals arrive');
 assert.ok(!cardRemount.includes('[dev1-watchlist-state]'),'Temporary debug logging must not ship');
 const directDashboard=read('src/components/intel/CampaignPanel.jsx');
-const countDirectory=read('src/pages/Watchlist.jsx');
 assert.ok(directDashboard.includes('dashboardScopeReady&&!analyticsBusy&&<div'), 'Do not render stale metrics with new filters');
 assert.ok(directDashboard.includes('active={dashboardFilters}'), 'Filter toolbar must retain applied-scope identity until request commits; otherwise draft debounce cancels');
 assert.ok(countDirectory.includes('data-count-status='), 'Expose candidate count completion for browser regression');

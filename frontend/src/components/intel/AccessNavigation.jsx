@@ -28,6 +28,7 @@ export default function AccessNavigation({access,user,build}){
     ['/workspace-status/candidate',language==='id'?'Intelijen Kandidat':'Candidate Intelligence',LayoutDashboard,'view_intelligence'],
   ];
   const oldCommand=[['/command-center',language==='id'?'Pusat Komando (Lama)':'Command Centre (Old)',LayoutDashboard,'view_intelligence']];
+  const monitoringParent=[['/monitoring',language==='id'?'Pemantauan':'Monitoring',Radio,'view_intelligence']];
   const monitoring=[
     ['/social-listening',t('social_listening'),Radio,'view_intelligence'],
     ['/watchlist',language==='id'?'Pemantauan Kandidat':'Candidate Listening',Radio,'view_intelligence'],
@@ -46,6 +47,7 @@ export default function AccessNavigation({access,user,build}){
     ['/validation',t('validation'),BadgeCheck,'human_validation'],
     ['/administration',access?.permissions?.manage_users===true?(language==='id'?'Kelola Pengguna':'Manage Users'):t('administration'),Settings,'administration'],
     ['/administration/reference-registry',language==='id'?'Registri Referensi':'Reference Registry',BookOpen,'administration'],
+    ['/administration/quota',language==='id'?'Kuota':'Quota',Database,'administration'],
   ];
   const allowedAdmin=admin.filter(([, , ,permission])=>can(permission));
   function section(items,label,testId){
@@ -78,9 +80,7 @@ export default function AccessNavigation({access,user,build}){
       </div>}
       {links(oldCommand,'Legacy Command Centre')}
       {can('view_intelligence')&&<div className="mt-1" data-testid="monitoring-navigation">
-        <button type="button" aria-expanded={monitoringOpen} onClick={()=>setMonitoringOpen(v=>!v)} className="flex w-full min-h-9 items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 text-left text-[13px] font-semibold text-[#f4e7e5] hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
-          <Radio size={17} aria-hidden="true"/><span className="flex-1">{language==='id'?'Pemantauan':'Monitoring'}</span>{monitoringOpen?<ChevronDown size={15} aria-hidden="true"/>:<ChevronRight size={15} aria-hidden="true"/>}
-        </button>
+        <div className="flex items-center gap-1"><div className="min-w-0 flex-1">{links(monitoringParent,'Monitoring overview')}</div><button type="button" aria-expanded={monitoringOpen} aria-label={language==='id'?'Bagian pemantauan':'Monitoring sections'} onClick={()=>setMonitoringOpen(v=>!v)} className="shrink-0 rounded-md p-2 text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">{monitoringOpen?<ChevronDown size={15} aria-hidden="true"/>:<ChevronRight size={15} aria-hidden="true"/>}</button></div>
         <div hidden={!monitoringOpen} className="ml-5 border-l border-white/20 pl-2">{links(monitoring,language==='id'?'Pemantauan':'Monitoring')}</div>
       </div>
       {section(operations,language==='id'?'Operasi':'Operations','operations-navigation')}

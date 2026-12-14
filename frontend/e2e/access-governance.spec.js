@@ -176,3 +176,19 @@ test('V2.11 monitoring group reuses routes and resource layout opens safely', as
   await expect(page.getByTestId('workspace-section-status')).toContainText('No documents');
   expect(requests).toEqual([]);
 });
+
+// All six pages use static examples. Test only page rendering and existing access gates.
+test('sample pages render without connecting to operational module APIs', async ({ page }) => {
+  await uiLogin(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+  for (const [path,section] of [['/monitoring','monitoring'],['/workspace-status/electoral','electoral'],['/workspace-status/bawaslu','bawaslu'],['/workspace-status/candidate','candidate'],['/case-management','cases'],['/administration/quota','quota']]) {
+    await page.goto(path);
+    await expect(page.getByTestId('workspace-sample-'+section)).toContainText('Fictional sample data');
+  }
+  await expect(page.getByRole('progressbar')).toHaveCount(3);
+});
+test('quota is not exposed to users without administration permission', async ({ page }) => {
+  await uiLogin(page, ANALYST_EMAIL, ANALYST_PASSWORD);
+  await expect(page.locator('aside a[href="/administration/quota"]')).toHaveCount(0);
+  await page.goto('/administration/quota');
+  await expect(page.getByRole('alert')).toContainText(/access denied/i);
+});

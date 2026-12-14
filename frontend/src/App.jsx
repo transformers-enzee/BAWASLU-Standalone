@@ -31,6 +31,7 @@ import AI4Assistant from '@/pages/AI4Assistant';
 import AI5Assistant from '@/pages/AI5Assistant';
 import DANIAWorkspace from '@/pages/DANIAWorkspace';
 import WorkspaceSectionStatus from '@/pages/WorkspaceSectionStatus';
+import WorkspaceSamplePages from '@/pages/WorkspaceSamplePages';
 import DANIAReviewer from '@/pages/DANIAReviewer';
 import OfficerDecisionAssistant from '@/pages/OfficerDecisionAssistant';
 import ManagementHome from '@/pages/ManagementHome';
@@ -118,10 +119,11 @@ const AuthenticatedApp = () => {
             <Route path="/ai-5" element={<AI5Assistant workspace="OPERATIONAL" />} />
             {!demoLocation && <Route path="/dania-ai" element={daniaEnabled?<DANIAWorkspace workspace="OPERATIONAL" knowledgeEnabled={knowledgeEnabled} />:<WorkspaceSectionStatus section="dania"/>} />}
             {!demoLocation && <Route path="/dania-knowledge" element={knowledgeEnabled?<Navigate to="/dania-ai?panel=knowledge" replace />:<WorkspaceSectionStatus section="knowledge"/>} />}
-            {!demoLocation && <Route path="/workspace-status/electoral" element={<WorkspaceSectionStatus section="electoral"/>} />}
-            {!demoLocation && <Route path="/workspace-status/bawaslu" element={<WorkspaceSectionStatus section="bawaslu"/>} />}
-            {!demoLocation && <Route path="/workspace-status/candidate" element={<WorkspaceSectionStatus section="candidate"/>} />}
-            {!demoLocation && <Route path="/case-management" element={<WorkspaceSectionStatus section="cases"/>} />}
+            {!demoLocation && <Route path="/workspace-status/electoral" element={<WorkspaceSamplePages section="electoral"/>} />}
+            {!demoLocation && <Route path="/workspace-status/bawaslu" element={<WorkspaceSamplePages section="bawaslu"/>} />}
+            {!demoLocation && <Route path="/workspace-status/candidate" element={<WorkspaceSamplePages section="candidate"/>} />}
+            {!demoLocation && <Route path="/case-management" element={<WorkspaceSamplePages section="cases"/>} />}
+            {!demoLocation && <Route path="/monitoring" element={<WorkspaceSamplePages section="monitoring"/>} />}
             <Route path="/ai-assistant-v2-new" element={<OfficerDecisionAssistant workspace="OPERATIONS" />} />
              <Route path="/management" element={<ManagementHome />} />
              <Route path="/management/assistant" element={<IntelligenceAssistant workspace="MANAGEMENT" />} />
@@ -150,6 +152,7 @@ const AuthenticatedApp = () => {
             <Route path="/administration/governance-review" element={<GovernanceReview />} />
             <Route path="/administration/assessment-qa" element={<AssessmentQAWorkbench />} />
             <Route path="/administration/reference-registry" element={<Dev1ReferenceReview />} />
+            {!demoLocation && <Route path="/administration/quota" element={<WorkspaceSamplePages section="quota"/>} />}
             <Route path="/administration/public-document-evaluation" element={<Dev1PublicDocumentDemo />} />
             <Route path="/administration/assessment-qa/diagnostics" element={<AssessmentQADiagnostics />} />
             <Route path="/administration/acceptance-review" element={<AcceptanceReview />} />

@@ -23,3 +23,6 @@ assert.equal(workspaceBreadcrumb('/workspace-status/electoral').page,'Electoral 
 assert.equal(workspaceBreadcrumb('/workspace-status/bawaslu').page,'BAWASLU Intelligence');
 assert.equal(workspaceBreadcrumb('/workspace-status/candidate').page,'Candidate Intelligence');
 assert.equal(workspaceBreadcrumb('/case-management').page,'Case Management');
+
+assert.equal(workspaceBreadcrumb('/monitoring').page,'Monitoring');
+assert.equal(workspaceBreadcrumb('/administration/quota','id').page,'Kuota');

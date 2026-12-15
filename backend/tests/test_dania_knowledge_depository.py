@@ -1608,6 +1608,20 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     dup=client.post(base+"/upload",headers=auth("west"),files={"file":("renamed.csv",b"topic,content\nregulation,BAWASLU supervisors verify electoral campaign compliance under their assigned oversight authority.","text/csv")})
     assert dup.status_code==409,dup.text
 
+def test_screening_retains_provisional_summary_if_verifier_fails():
+    from app.dania.knowledge import screening
+    content="Synthetic institutional electoral supervision procedure."
+    chunks=[{"page":1,"locator_kind":"PDF_PAGE","section_label":"","text_content":content}]
+    def call(system,payload,schema,name,credentials):
+        if "Independent verifier:" in system:return None
+        return {"outcome":"RELEVANT","category":"SOP","confidence":"HIGH","summary":"Synthetic procedure summary","reason":"Synthetic institutional connection","document_nature":"TRAINING","indicators":[],"evidence":[{"id":"P1","quote":content}]}
+    status,assessment=screening.assess(chunks,call,("synthetic","test","https://example.invalid"))
+    assert status=="UNCERTAIN" and assessment["summary_provisional"] is True
+    assert assessment["summary"]=="Synthetic procedure summary"
+    assert assessment["verification"] is None and assessment["evidence"][0]["quote"]==content
+    with pytest.raises(ValueError,match="Both independent screening passes failed"):
+        screening.assess(chunks,lambda *args:None,("synthetic","test","https://example.invalid"))
+
 def test_private_local_embeddings_are_deterministic_and_nonzero():
     v=private_processing.embedding("verification period 37 hours")
     assert len(v)==128 and any(v) and v==private_processing.embedding("verification period 37 hours")

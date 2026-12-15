@@ -51,7 +51,7 @@ DASHBOARD = {
     ],
 }
 BRIEF = {
-    'version': 'MONITORING_INSIGHTS_V2',
+    'version': 'MONITORING_INSIGHTS_V3',
     'executive_insight': 'An information update appeared later in the sample.',
     'what_changed': 'One saved post on each date.',
     'findings': [],

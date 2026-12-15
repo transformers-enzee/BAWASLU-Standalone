@@ -13,6 +13,14 @@ for(const token of ['dania-history-toggle','dania-history-panel','dania-thread',
 assert.ok(!page.includes('/api/ai-5/'));
 assert.ok(!page.includes('sticky bottom-2'));
 assert.ok(css.includes('.dania-workspace .dania-thread'));
+const reviewer=readFileSync(new URL('../src/pages/DANIAReviewer.jsx',import.meta.url),'utf8');
+const knowledge=readFileSync(new URL('../src/pages/DANIAKnowledgeDepository.jsx',import.meta.url),'utf8');
+assert.ok(reviewer.includes("space==='PENDING'&&d.screening_status"));
+assert.ok(reviewer.includes('Document category (optional)'));
+assert.ok(reviewer.includes('Retry AI screening'));
+assert.ok(reviewer.includes("space==='PENDING'&&<div><dt>Category</dt>"));
+assert.ok(!knowledge.includes('Document Category:'));
+assert.ok(knowledge.includes("'AI SCREENING'"));
 console.log('PASS DANIA scoped workspace, history search and baseline contracts');
 
 const unified=[{title:'Public',source_types:['WWW']},{title:'Policy analysis',source_types:['PDF'],document_names:['PERATURAN.pdf']},{title:'Combined',source_types:['PDF','WWW']},{title:'Restricted conversation',source_types:[],access_blocked:true}];

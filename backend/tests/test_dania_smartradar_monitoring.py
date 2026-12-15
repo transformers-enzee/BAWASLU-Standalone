@@ -176,3 +176,54 @@ def test_actual_independent_feed_permissions_and_scope():
             assert db.query(SocialListeningResult).count() == before
     finally:
         engine.dispose()
+
+
+def test_screenshot_question_answers_directly_in_smartradar_only(corpus, monkeypatch):
+    import uuid
+    from app.dania import api
+    from app.dania.knowledge import chat as knowledge_chat
+    db, grant, calls, projects, _ = corpus
+    projects.append({"id": "13", "name": "Second authorized fixture", "status": "Draft"})
+    grant.update({"role": "Provincial Administrator", "province": "Jawa Barat",
+                  "permissions": {"view_intelligence": True}})
+    monkeypatch.setattr(api, "grant_for", lambda *args: grant)
+    monkeypatch.setattr(knowledge_chat, "maybe_answer", lambda *args, **kwargs: None)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Exact monitoring inventory must not invoke web or AI generation")
+    monkeypatch.setattr(api.web, "research", forbidden)
+    monkeypatch.setattr(api.engine, "generate", forbidden)
+    monkeypatch.setattr(api.engine, "ensure_general_answer_quality", forbidden)
+    question = "How many Social Listening projects are available, and what are their names?"
+    result = api.chat({"question": question, "sourceMode": "SMARTRADAR_ONLY",
+                       "conversationId": str(uuid.uuid4())}, SimpleNamespace(id=41), db)
+    assert "Available authorized Social Listening projects: 2." in result["answer"]["body"]
+    assert "Election oversight" in result["answer"]["body"]
+    assert "Second authorized fixture" in result["answer"]["body"]
+    assert "Hidden candidate project" not in result["answer"]["body"]
+    assert "Archived test" not in result["answer"]["body"]
+    assert "[[SL-PROJECTS]]" in result["answer"]["body"]
+    assert result["research_trail"]["read_public_count"] == 0
+    assert result["research_trail"]["saved_count"] == 1
+    assert result["research_trail"]["public_status"] == "NOT_SELECTED"
+    assert not any(c[0] == "campaignCapturedPosts" for c in calls)
+
+
+def test_inventory_distinguishes_empty_unavailable_and_truncated(corpus, monkeypatch):
+    from app import campaigns
+    db, grant, _, projects, _ = corpus
+    question = "How many Social Listening projects are available, and what are their names?"
+    projects.clear()
+    rows, _, _ = monitoring.collect(db, grant, question, force=True)
+    assert "projects: 0" in monitoring.inventory_answer(question, rows)["body"]
+    def unavailable(*args):
+        raise RuntimeError("synthetic database outage")
+    monkeypatch.setattr(campaigns, "campaign_action", unavailable)
+    rows, warnings, _ = monitoring.collect(db, grant, question, force=True)
+    answer = monitoring.inventory_answer(question, rows)
+    assert "could not be retrieved" in answer["body"]
+    assert answer["source_ids"] == []
+    assert any("project list unavailable" in w for w in warnings)
+    monkeypatch.setattr(campaigns, "campaign_action", lambda *args: {
+        "campaigns": [{"id": "10", "name": "Visible fixture"}], "total": 5})
+    rows, _, _ = monitoring.collect(db, grant, question, force=True)
+    assert "complete total is not verified" in monitoring.inventory_answer(question, rows)["body"]

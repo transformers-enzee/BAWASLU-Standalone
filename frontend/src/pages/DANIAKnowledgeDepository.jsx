@@ -35,7 +35,7 @@ export default function DANIAKnowledgeDepository({active=true,onAskDania}){
    if(!Array.isArray(data.documents))throw Error('Invalid document list');
    setDocs(data.documents.filter(d=>d.review_status!=='REJECTED'));
    const completed=data.documents.find(d=>d.is_owner===true&&pendingPopup.current.has(d.version_id)&&d.ai_analysis_complete===true);
-   if(completed){pendingPopup.current.delete(completed.version_id);setCategoryPopup(completed);}
+   if(completed){pendingPopup.current.delete(completed.version_id);setCategoryPopup(completed);setNotice('AI analysis completed. Document ready for reviewer confirmation.');}
    setPermissions(data);setHasMore(data.has_more===true);setSearched(q);setOffset(start);lastSearch.current={q,offset:start};
   }catch(e){if(alive.current&&ticket===seq.current){setError(e.message);setDocs([]);setPermissions(null);setHasMore(false);setReviewTarget(null);setAudit(null);}}
   finally{if(alive.current&&ticket===seq.current)setLoading(false);}
@@ -94,7 +94,7 @@ export default function DANIAKnowledgeDepository({active=true,onAskDania}){
    const result=await (await request('/upload',{method:'POST',body:payload})).json();
    if(!alive.current)return;
    if(result.version_id)pendingPopup.current.add(result.version_id);
-   setNotice('Document uploaded. DANIA is detecting its category. Eligible private analysis is available before approval; sharing requires reviewer approval.');
+   setNotice('Document uploaded. DANIA will prepare the category and summary before submitting it for review.');
    setForm(initial);setFile(null);if(fileInput.current)fileInput.current.value='';setShowUpload(false);setQuery('');lastSearch.current={q:'',offset:0};if(isActive.current)await load('',0);
   }catch(e){if(alive.current)setError(e.message);}
   finally{if(alive.current)setBusy(false);}
@@ -158,7 +158,7 @@ export default function DANIAKnowledgeDepository({active=true,onAskDania}){
      {doc.reviewed_at&&<p className="dk-muted">Reviewed: {doc.reviewed_at} · Reviewer account ID: {doc.reviewed_by}</p>}
       </div></details>
      {doc.screening_status&&doc.review_status==='PENDING_REVIEW'&&<p className="dk-muted">{doc.ai_analysis_complete?'AI Analysis Completed · Awaiting reviewer confirmation':'Document preparation — not yet submitted for review'}</p>}
-      <p className="dk-status">{permissions?.private_mode&&doc.review_status==='PENDING_REVIEW'?(!doc.ai_analysis_complete?'DOCUMENT PREPARATION':'PENDING REVIEW'):doc.review_status.replaceAll('_',' ')} · {doc.can_ask_privately?'Private AI analysis allowed':doc.ai_processing_allowed?'AI processing allowed':'AI processing not allowed'}</p>
+      <p className="dk-status">{permissions?.private_mode&&doc.review_status==='PENDING_REVIEW'?(doc.ai_analysis_complete===false?'DOCUMENT PREPARATION':'PENDING REVIEW'):doc.review_status.replaceAll('_',' ')} · {doc.can_ask_privately?'Private AI analysis allowed':doc.ai_processing_allowed?'AI processing allowed':'AI processing not allowed'}</p>
      {doc.can_ask_privately&&<p className="dk-access">Private AI analysis available to you only · Not approved for distribution.</p>}
      {(doc.file_format||'PDF')==='PDF'&&doc.readable_pages<doc.pages&&<p className="dk-muted">Some pages have no extractable text; analysis is limited to indexed pages. Full extraction is required for approval.</p>}</div>
     <div className="dk-library-actions"><div className="flex flex-wrap gap-2 items-center">

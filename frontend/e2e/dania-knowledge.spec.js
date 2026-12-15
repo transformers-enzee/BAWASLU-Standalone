@@ -619,3 +619,27 @@ test('Pending Review requires completed AI category and summary before reviewer 
  await page.getByRole('button',{name:'Approve',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Manual review policy'})).toHaveCount(0);
 });
+
+test('upload completion popup requires both detected category and AI summary',async({page})=>{
+ let uploaded=false,complete=false;
+ const doc={id:'uploaded-doc',version_id:'uploaded-version',title:'New policy',filename:'new.pdf',document_type:'LEGAL',review_status:'PENDING_REVIEW',is_owner:true,ai_processing_allowed:false};
+ await page.route('**/api/dania-knowledge/**',route=>{
+  const p=new URL(route.request().url()).pathname;
+  if(p.endsWith('/reviewer/access'))return route.fulfill({status:403,json:{detail:'Not reviewer'}});
+  if(p.endsWith('/upload')){uploaded=true;return route.fulfill({status:201,json:{version_id:doc.version_id,review_status:'PENDING_REVIEW'}})}
+  if(p.endsWith('/documents'))return route.fulfill({json:{documents:uploaded?[{...doc,screening_status:complete?'RELEVANT':'ERROR',ai_analysis_complete:complete,...(complete?{document_summary:'DANIA detected electoral oversight duties.'}:{})}]:[],can_upload:true,private_mode:true,screening_ready:true,has_more:false,storage_enabled:true,upload_scope:'NATIONAL'}});
+  return route.fulfill({status:404,json:{detail:'Unexpected route'}});
+ });
+ await page.goto(fixture);
+ await page.getByRole('button',{name:'Upload document',exact:true}).click();
+ await page.getByLabel('Choose File').setInputFiles({name:'new.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-synthetic')});
+ await page.getByRole('button',{name:'Upload',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'New policy'})).toBeVisible();
+ await expect(page.getByRole('dialog',{name:'Document category detected'})).toHaveCount(0);
+ complete=true;
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ const popup=page.getByRole('dialog',{name:'Document category detected'});
+ await expect(popup).toBeVisible();
+ await expect(popup.getByText('Legal & Regulations',{exact:true})).toBeVisible();
+ await expect(popup.getByText('DANIA detected electoral oversight duties.',{exact:true})).toBeVisible();
+});

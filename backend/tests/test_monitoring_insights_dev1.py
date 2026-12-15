@@ -41,9 +41,17 @@ DASHBOARD = {
         ]
     },
     'recent_posts': [],
+    'insight_raw_samples': [
+        {'id': '12','platform': 'youtube','date': '2026-12-01',
+         'text_content': 'A public meeting was held.',
+         'canonical_url': 'https://example.org/post/12'},
+        {'id': '13','platform': 'youtube','date': '2026-12-02',
+         'text_content': 'An information update was posted.',
+         'canonical_url': 'javascript:alert(1)'},
+    ],
 }
 BRIEF = {
-    'version': 'MONITORING_INSIGHTS_V1',
+    'version': 'MONITORING_INSIGHTS_V2',
     'executive_insight': 'An information update appeared later in the sample.',
     'what_changed': 'One saved post on each date.',
     'findings': [],
@@ -121,8 +129,16 @@ def test_snapshot_key_changes_when_filters_or_content_change():
     filtered['applied_dashboard_scope']['platforms'] = ['youtube']
     assert _snapshot(filtered)[1] != key
     changed = json.loads(json.dumps(DASHBOARD))
-    changed['topics_and_themes']['categories'][0]['sample_posts'][0]['text'] = 'Updated text'
+    changed['insight_raw_samples'][0]['text_content'] = 'Updated text'
     assert _snapshot(changed)[2] != fingerprint
+
+
+def test_raw_source_sample_ignores_saved_ai_category_samples():
+    changed = json.loads(json.dumps(DASHBOARD))
+    changed['topics_and_themes']['categories'][0]['sample_posts'][0]['text'] = 'Not a raw sample'
+    assert [row['text'] for row in _samples(changed)] == [
+        'A public meeting was held.', 'An information update was posted.'
+    ]
 
 
 def test_manual_generation_is_persisted_and_never_triggered_by_status(tmp_path):

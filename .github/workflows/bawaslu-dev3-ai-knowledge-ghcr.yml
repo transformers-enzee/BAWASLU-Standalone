@@ -17,7 +17,8 @@ concurrency:
 
 jobs:
   build-and-publish:
-    if: github.ref == 'refs/heads/feat/dev3-ai-knowledge' || github.ref == 'refs/heads/feat/dania-unified-conversation-history'
+    needs: synchronized-full-regression
+    if: always() && (github.ref == 'refs/heads/feat/dev3-ai-knowledge' || github.ref == 'refs/heads/feat/dania-unified-conversation-history') && (needs.synchronized-full-regression.result == 'success' || needs.synchronized-full-regression.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     services:

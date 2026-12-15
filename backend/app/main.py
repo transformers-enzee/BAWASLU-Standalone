@@ -76,8 +76,8 @@ app.include_router(ai4_router)
 app.include_router(ai5_router)
 app.include_router(dania_router)
 app.include_router(dania_knowledge_router)
-# DANIA source is consolidated for development only. Do not mount the new
-# runtime routers before database, data-access and release-scope review.
+# DANIA and Knowledge Depository routers enforce independent runtime feature flags.
+# AI-5 remains separately mounted and is not coupled to DANIA availability.
 app.include_router(officer_decision_ai_router)
 app.include_router(oversight_legal_router)
 app.include_router(smart_radar_router)

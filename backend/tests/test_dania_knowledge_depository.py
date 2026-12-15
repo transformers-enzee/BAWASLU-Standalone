@@ -1126,9 +1126,11 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     # Optional 191.8 schema still works; stale auto flags do not authorize uploads.
     migration=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612040002_dania_private_system_processing.sql"
     with eng.connect() as conn:
-        # Install optional provenance columns without replaying the superseded independent-review constraint.
-        conn.execute(text("ALTER TABLE public.dania_knowledge_versions ADD COLUMN approval_method varchar(16), ADD COLUMN processed_at timestamptz, ADD COLUMN validation_results jsonb NOT NULL DEFAULT '{}'::jsonb"))
-        conn.execute(text("UPDATE public.dania_knowledge_versions SET approval_method='HUMAN',processed_at=reviewed_at WHERE reviewed_by IS NOT NULL"))
+        conn.connection.driver_connection.execute(migration.read_text(),prepare=False)
+        conn.commit()
+        # Reapply the explicit self-review amendment after SYSTEM_AUTO provenance is installed.
+        self_review=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612040004_dania_authorized_reviewer_self_approval.sql"
+        conn.connection.driver_connection.execute(self_review.read_text(),prepare=False)
         conn.commit()
     extra=pending("west","after-migration-review.pdf")
     assert client.get(base+"/documents",headers=auth("west")).json()["approval_schema_ready"]
@@ -1511,6 +1513,9 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         for item in response.json()["documents"]:
             if space=="RELEVANT":assert item["approval_status"]=="APPROVED"
             else:assert item["approval_status"] in ("PENDING APPROVAL","NOT ELIGIBLE")
+    monkeypatch.setenv("DANIA_KNOWLEDGE_MODEL_PROCESSING_ALLOWED","true")
+    monkeypatch.setenv("BAWASLU_DANIA_UNIFIED_ENABLED","true")
+    monkeypatch.setattr(storage,"verify_database_target",lambda db:None)
     migration=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612140001_dania_screening.sql"
     with eng.connect() as conn:
         before=conn.execute(text("SELECT v.id,d.document_type,v.review_status,v.ai_processing_allowed FROM public.dania_knowledge_versions v JOIN public.dania_knowledge_documents d ON d.id=v.document_id WHERE v.review_status='APPROVED' AND v.reviewed_by IS NOT NULL ORDER BY v.id")).all()
@@ -1555,6 +1560,24 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert approved_screen.json()["ai_processing_allowed"]
     assert screened_queue("PENDING","screening-qa-relevant")==[]
     assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-relevant"}).json()["documents"][0]["document_type"]=="LEGAL"
+    accepted_doc=client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-relevant"}).json()["documents"][0]
+    assert accepted_doc["review_status"]=="APPROVED" and accepted_doc["ai_processing_allowed"] and accepted_doc["can_ask_dania"]
+    error_doc=new_upload("screening-qa-error.csv",b"topic,content\\nservice,BAWASLU supervision document requiring classification.")
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.dania_knowledge_screening SET status='ERROR',assessment=CAST(:assessment AS jsonb) WHERE version_id=:vid"),
+                     {"vid":error_doc["version_id"],"assessment":json.dumps({"reason":"Synthetic AI service failure"})})
+    error_queue=screened_queue("PENDING","screening-qa-error")[0]
+    assert error_queue["screening_status"]=="ERROR" and error_queue["can_approve"] and error_queue["can_retry_screening"]
+    retry=client.post(base+"/reviewer/documents/"+error_doc["version_id"]+"/retry-screening",headers=reviewer_auth)
+    assert retry.status_code==200 and retry.json()["screening_status"]=="QUEUED"
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.dania_knowledge_screening SET status='ERROR',assessment=CAST(:assessment AS jsonb) WHERE version_id=:vid"),
+                     {"vid":error_doc["version_id"],"assessment":json.dumps({"reason":"Synthetic AI service failure"})})
+    manual_error=client.post(base+"/reviewer/documents/"+error_doc["version_id"]+"/approve",headers=reviewer_auth,
+                             json={"category":"GUIDANCE","reason":"AI screening failed; I inspected the original document and verified its BAWASLU relevance."})
+    assert manual_error.status_code==200,manual_error.text
+    assert manual_error.json()["review_status"]=="APPROVED" and manual_error.json()["ai_processing_allowed"] is True
+    assert screened_queue("PENDING","screening-qa-error")==[]
     reject_screen=client.post(base+"/reviewer/documents/"+uncertain["version_id"]+"/reject",headers=reviewer_auth,json={"reason":"Synthetic screening rejection"})
     assert reject_screen.status_code==200,reject_screen.text
     assert screened_queue("ALL","screening-qa-uncertain")==[]

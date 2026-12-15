@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {compactInsightText} from '../src/lib/compactInsightText.mjs';
 
 const read=(file)=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
 const overview=read('src/components/intel/CampaignPanel.jsx');
@@ -26,4 +27,16 @@ assert.ok(backend.includes("'source_sample_count'")&&backend.includes("'source_c
  'Source sample and its limitations must be explicit');
 assert.ok(router.includes("'campaignInsightStatus','campaignInsightGenerate'"),
  'Both actions must be reachable through authenticated Social Listening routing');
+assert.ok(card.includes('compactInsightText(brief.executive_insight,25,195)'),
+ 'Saved briefings must display a short takeaway without making a new model request');
+assert.ok(card.includes('brief.findings.slice(0,3)'), 'At most three findings may appear');
+assert.ok(!card.includes('brief.what_changed')&&!card.includes('brief.suggested_examinations')&&!card.includes('brief.limitations'),
+ 'The previously oversized report sections must not render');
+assert.ok(!backend.includes("'sentiment_counts':")&&!backend.includes("'theme_counts':"),
+ 'AI input must not use sentiment assessments or categorized topic summaries');
+assert.ok(backend.includes('explanation MAX 20 words'), 'New briefings should be concise by design');
+const verbose='Monitoring conversations increased during the latter part of the period and spread across platforms while several individual posts drew disproportionate attention and generated additional engagement.';
+assert.ok(compactInsightText(verbose,12,90).split(' ').length<=12);
+assert.ok(compactInsightText(verbose,12,90).length<=91);
+assert.equal(compactInsightText('',25,190),'');
 console.log('PASS Dev1 on-demand AI monitoring insights: scope, explicit cost, saved briefing, stale warning, verified placement');

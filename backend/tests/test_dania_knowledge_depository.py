@@ -1581,6 +1581,25 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert manual_error.json()["review_status"]=="APPROVED" and manual_error.json()["ai_processing_allowed"] is True
     assert screened_queue("PENDING","screening-qa-error")==[]
     assert screened_queue("RELEVANT","screening-qa-error")[0]["category_label"]=="Election Reference Materials"
+    # A fully extracted document must not be held indefinitely by a queued or running AI job.
+    manual_doc=new_upload("screening-qa-manual.csv",b"topic,content\nmanual,BAWASLU electoral oversight procedures verified by a human reviewer.")
+    manual_vid=manual_doc["version_id"]
+    manual_url=base+"/reviewer/documents/"+manual_vid+"/approve"
+    pending_manual=screened_queue("PENDING","screening-qa-manual")[0]
+    assert pending_manual["can_approve"] and pending_manual["manual_review_available"]
+    assert pending_manual["source_excerpt"]["text"]
+    assert client.post(manual_url,headers=reviewer_auth,json={"category":"SOP","reason":"Verified original and institutional relevance."}).status_code==409
+    assert client.post(manual_url,headers=reviewer_auth,json={"category":"SOP","manual_override":True,"reason":"short"}).status_code==422
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.dania_knowledge_screening SET status='RUNNING',claim_token='stale-test-claim',lease_until=now()+interval '10 minutes' WHERE version_id=:vid"),{"vid":manual_vid})
+    manual_result=client.post(manual_url,headers=reviewer_auth,json={"category":"SOP","manual_override":True,"reason":"Inspected original document and verified institutional relevance."})
+    assert manual_result.status_code==200,manual_result.text
+    assert screened_queue("PENDING","screening-qa-manual")==[]
+    assert screened_queue("RELEVANT","screening-qa-manual")[0]["document_type"]=="SOP"
+    with eng.connect() as conn:
+        state=conn.execute(text("SELECT claim_token,human_decision FROM public.dania_knowledge_screening WHERE version_id=:vid"),{"vid":manual_vid}).mappings().one()
+        assert state["claim_token"] is None and state["human_decision"]["manual_override"] is True
+        assert state["human_decision"]["screening_status_at_review"]=="RUNNING"
     reject_screen=client.post(base+"/reviewer/documents/"+uncertain["version_id"]+"/reject",headers=reviewer_auth,json={"reason":"Synthetic screening rejection"})
     assert reject_screen.status_code==200,reject_screen.text
     assert screened_queue("ALL","screening-qa-uncertain")==[]

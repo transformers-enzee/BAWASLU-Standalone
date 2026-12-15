@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.db import Base
 from app.models import MonitoringCampaign, MonitoringInsightBrief
 from app.monitoring_insights import (
-    _samples, _safe_link, _snapshot, campaign_insight_action
+    _compact_input, _samples, _safe_link, _snapshot, campaign_insight_action
 )
 
 DASHBOARD = {
@@ -67,6 +67,18 @@ def test_samples_only_include_saved_source_ids_and_safe_links():
     assert samples[1]['url'] == ''
     assert _safe_link('javascript:alert(1)') == ''
     assert _safe_link('https://example.org/post/12') == 'https://example.org/post/12'
+
+
+def test_insight_input_contains_raw_posts_not_processed_assessment_labels():
+    scope, _, _, sources = _snapshot(DASHBOARD)
+    payload = _compact_input(DASHBOARD, scope, sources)
+    assert payload['sample_posts'][0]['text'] == 'A public meeting was held.'
+    assert payload['daily_posts'] == DASHBOARD['daily_trend']
+    assert payload['platform_counts'] == DASHBOARD['platforms']
+    assert 'sentiment_counts' not in payload
+    assert 'theme_counts' not in payload
+    assert 'sentiment_classified_count' not in payload
+    assert 'sample_method' in payload
 
 
 def test_snapshot_key_changes_when_filters_or_content_change():

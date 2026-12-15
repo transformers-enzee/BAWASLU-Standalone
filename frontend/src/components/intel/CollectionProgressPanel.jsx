@@ -13,7 +13,8 @@ const phaseNumber={QUEUED:0,SUBMITTING:0,PROVIDER_RUNNING:1,EXPORTING:2,COMPLETE
 /** This panel only displays durable backend checkpoints. No fake percent or ETA. */
 export default function CollectionProgressPanel({run,statusUnavailable=false}){
  const progress=run?.collection_progress||{};
- const phase=names[progress.phase]?progress.phase:(run?.status==='QUEUED'?'QUEUED':'PROVIDER_RUNNING');
+ const phase=run?.status==='FAILED'?'FAILED':names[progress.phase]?progress.phase:
+  (run?.status==='COMPLETED'?'COMPLETE':run?.status==='QUEUED'?'QUEUED':'PROVIDER_RUNNING');
  const phaseIndex=phaseNumber[phase]??0;
  const exported=Number.isSafeInteger(progress.exported_rows)&&progress.exported_rows>=0?progress.exported_rows:null;
  const expected=Number.isSafeInteger(progress.expected_rows)&&progress.expected_rows>=0?progress.expected_rows:null;

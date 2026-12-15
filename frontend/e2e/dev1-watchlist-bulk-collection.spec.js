@@ -119,6 +119,6 @@ test('Every supported platform exposes an approved cursor recovery to ordinary m
  await expect(page.getByRole('heading',{name:'Posts from their accounts'})).toBeVisible();
  await page.getByRole('button',{name:'Social Media Profiles'}).click();
  await expect(page.getByRole('button',{name:'Continue saved collection'})).toHaveCount(7);
- await expect(page.getByRole('button',{name:'Continue saved collection'})).toHaveCount(7);
+ await expect(page.locator('.v18-source-card').last().getByRole('button',{name:'Collect latest posts'})).toBeDisabled();
  expect(paidCalls).toBe(0);
 });

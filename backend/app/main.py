@@ -115,6 +115,7 @@ def startup():
         from sqlalchemy import text
         with engine.begin() as conn:
             conn.execute(text('ALTER TABLE workspace_banner_assets ENABLE ROW LEVEL SECURITY'))
+            conn.execute(text('ALTER TABLE monitoring_insight_briefs ENABLE ROW LEVEL SECURITY'))
             # Ordinary PostgreSQL test databases need not define Supabase roles.
             for db_role in ('anon', 'authenticated'):
                 if conn.execute(text('SELECT 1 FROM pg_roles WHERE rolname=:name'), {'name': db_role}).scalar():

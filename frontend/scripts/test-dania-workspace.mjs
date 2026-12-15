@@ -26,7 +26,7 @@ assert.ok(reviewer.includes('Document Summary'));
 assert.ok(!reviewer.includes('AI Document Assessment'));
 assert.ok(knowledge.includes('dk-category-display'));
 assert.ok(!knowledge.includes('Document Category:'));
-assert.ok(knowledge.includes("'AI SCREENING'"));
+assert.ok(knowledge.includes("'DOCUMENT PREPARATION'"));
 console.log('PASS DANIA scoped workspace, history search and baseline contracts');
 
 const unified=[{title:'Public',source_types:['WWW']},{title:'Policy analysis',source_types:['PDF'],document_names:['PERATURAN.pdf']},{title:'Combined',source_types:['PDF','WWW']},{title:'Restricted conversation',source_types:[],access_blocked:true}];

@@ -67,12 +67,14 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
 
     warnings, scope_rows, posts = [], [], []
     projects, profiles, accounts = [], [], []
+    projects_available = profiles_available = False
     query = question
     if prior_question and FOLLOWUP.search(question):
         query = question + "\n" + prior_question
     explicit = bool(MONITORING.search(query))
     try:
         projects = [r for r in campaign_action(db, grant, "listCampaigns", {}).get("campaigns", []) if _eligible_project(r)]
+        projects_available = True
     except Exception:
         db.rollback()
         LOG.exception("DANIA_MONITORING_PROJECT_LIST_UNAVAILABLE")
@@ -81,6 +83,7 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
         result = registry_action(db, grant, "list", {"view": "candidate_watchlist"})
         profiles = [p for p in result.get("items", []) if p.get("id") and p.get("type") == "Candidate"]
         accounts = result.get("accounts", [])
+        profiles_available = True
     except Exception:
         db.rollback()
         LOG.exception("DANIA_MONITORING_PROFILE_LIST_UNAVAILABLE")
@@ -99,13 +102,18 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
     candidate_requested = bool(named_profiles or CANDIDATE.search(query))
     project_requested = bool(PROJECT.search(query) or named_projects)
     selected_projects = named_projects or projects
-    selected_profiles = named_profiles or profiles
+    selected_profiles = named_profiles
+    # Do not retrieve individual feeds merely because a name was unknown or a
+    # generic watchlist/monitoring question was asked. A list can be answered
+    # from registry metadata; individual evidence needs a resolved profile.
+    if candidate_requested and not named_profiles and not re.search(r"\b(?:list|who|siapa|daftar|how many|berapa|watchlist)\b", question, re.I):
+        warnings.append("No uniquely named authorized watchlist profile matched; specify a registered profile or alias for individual post evidence.")
     # Multiple ambiguous name matches must not silently become one identity.
     if len(named_profiles) > 1:
         warnings.append("Multiple authorized watchlist profiles matched the name/alias; distinguish them by profile ID or exact name before attributing any post.")
         selected_profiles = []
     if candidate_requested or not project_requested:
-        if profiles:
+        if profiles_available:
             scope_rows.append(_snapshot("CL-REGISTRY", "Candidate Listening · authorized watchlist",
                 "Visible watchlist profiles: " + str(len(profiles)) + ". Names: " + ", ".join(str(p.get("name") or "") for p in profiles[:30]) + ". A watchlist registration does not establish formal electoral candidacy."))
         if len(selected_profiles) > MAX_PROFILES:
@@ -149,11 +157,16 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
                 LOG.exception("DANIA_MONITORING_CANDIDATE_FEED_UNAVAILABLE")
                 warnings.append("One or more authorized candidate feeds could not be retrieved; missing data is not zero.")
     if project_requested or not candidate_requested:
-        if projects:
+        if projects_available:
             scope_rows.append(_snapshot("SL-PROJECTS", "Social Listening · authorized projects",
                 "Projects returned by authorized list: " + str(len(projects)) + ". Names: " + ", ".join(str(p.get("name") or "") for p in projects[:30]) + ". Per-project counts may overlap."))
         if len(selected_projects) > MAX_PROJECTS:
             warnings.append("Post retrieval is limited to " + str(MAX_PROJECTS) + " projects; specify a project for fuller coverage.")
+        # A quoted project name which did not resolve is not a request to
+        # inspect other projects. Do not imply that it exists or is accessible.
+        if not named_projects and re.search(r"\b(?:project|proyek|projek)\s+[\x22\x27“]", question, re.I):
+            selected_projects = []
+            warnings.append("The named project was not found among authorized projects; no unrelated project was substituted.")
         for project in selected_projects[:MAX_PROJECTS]:
             cid = str(project["id"])
             name = str(project.get("name") or cid)
@@ -174,7 +187,7 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
                 LOG.exception("DANIA_MONITORING_PROJECT_FEED_UNAVAILABLE")
                 warnings.append("One or more authorized project feeds could not be retrieved; missing data is not zero.")
 
-    posts.sort(key=lambda row: score(question, row.get("title", "") + " " + row.get("excerpt", "")), reverse=True)
+    posts.sort(key=lambda row: score(query, row.get("title", "") + " " + row.get("excerpt", "")), reverse=True)
     # IDs can recur across queries/projects; URL deduplication marks overlapping evidence.
     seen = set()
     unique = []

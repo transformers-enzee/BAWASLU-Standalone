@@ -9,12 +9,19 @@ from sqlalchemy.orm import Session
 from fastapi import HTTPException
 
 CATEGORIES=("LEGAL","POLICY","SOP","GUIDANCE","REPORT","CASE_ENFORCEMENT","ADMIN_FORMS","TRAINING","CORRESPONDENCE","STRATEGY")
-PROMPT_VERSION="DANIA-SCREEN-198.6-1"
+PROMPT_VERSION="DANIA-SCREEN-198.6-2"
 TABLE="public.dania_knowledge_screening"
 LOG=logging.getLogger(__name__)
 WORKER=BoundedSemaphore(2)
 MAX_DRAIN_PER_WORKER=25
 LEASE_MINUTES=10
+COMPLETE_STATUSES=("RELEVANT","UNCERTAIN","IRRELEVANT")
+
+def complete(status,assessment):
+    return bool(status in COMPLETE_STATUSES and isinstance(assessment,dict) and assessment.get("category") in (*CATEGORIES,"OTHER") and str(assessment.get("summary") or "").strip() and assessment.get("evidence"))
+
+def complete_sql(alias="s"):
+    return ("("+alias+".status IN ('RELEVANT','UNCERTAIN','IRRELEVANT') AND "+alias+".assessment->>'category' IN ("+",".join("'"+c+"'" for c in (*CATEGORIES,"OTHER"))+") AND length(trim(coalesce("+alias+".assessment->>'summary','')))>0 AND CASE WHEN jsonb_typeof("+alias+".assessment->'evidence')='array' THEN jsonb_array_length("+alias+".assessment->'evidence')>0 ELSE false END)")
 
 def required():
     # Legacy integration tests explicitly mock this; no production opt-out.
@@ -37,7 +44,7 @@ def obj(props):
 
 S={"type":"string"}
 SCHEMA=obj({"outcome":{"type":"string","enum":["RELEVANT","UNCERTAIN","IRRELEVANT"]},
- "category":{"type":"string","enum":[*CATEGORIES,"UNKNOWN"]},
+ "category":{"type":"string","enum":[*CATEGORIES,"OTHER","UNKNOWN"]},
  "confidence":{"type":"string","enum":["HIGH","MEDIUM","LOW"]},"summary":S,"reason":S,
  "document_nature":{"type":"string","enum":["SIMULATION","SAMPLE","DRAFT","TRAINING","OFFICIAL_CLAIM_UNVERIFIED","UNVERIFIED"]},
  "indicators":{"type":"array","items":S},"evidence":{"type":"array","items":obj({"id":S,"quote":S})}})
@@ -52,7 +59,7 @@ Provide exact short verbatim excerpts with supplied passage IDs. Never invent la
 issuer, context or quotes. Write a concise readable overview of the actual contents,
 including duties, procedures, dates or requirements only when explicitly supported.
 Use indicators for short substantive key points from the document, not AI diagnostics.
-Use reason to explain the actual institutional connection. Choose a category or UNKNOWN.
+Use reason to explain the actual institutional connection. Choose the closest supported category based on actual content; use OTHER for documents outside the taxonomy. Never leave classification blank.
 Distinguish simulations, samples, drafts and training material from official claims.
 Never infer official authenticity or legal authority from a filename or BAWASLU mentions.
 Confidence is an estimate, not a probability.
@@ -69,7 +76,7 @@ def packets(chunks,limit=14000):
     return batches
 
 def validated(raw,catalog):
-    if not isinstance(raw,dict) or raw.get("outcome") not in ("RELEVANT","UNCERTAIN","IRRELEVANT") or raw.get("category") not in (*CATEGORIES,"UNKNOWN") or raw.get("confidence") not in ("HIGH","MEDIUM","LOW"):
+    if not isinstance(raw,dict) or raw.get("outcome") not in ("RELEVANT","UNCERTAIN","IRRELEVANT") or raw.get("category") not in (*CATEGORIES,"OTHER","UNKNOWN") or raw.get("confidence") not in ("HIGH","MEDIUM","LOW"):
         raise ValueError("Invalid model assessment")
     if not all(isinstance(raw.get(k),str) and raw[k].strip() for k in ("summary","reason")):
         raise ValueError("Missing assessment explanation")
@@ -81,12 +88,13 @@ def validated(raw,catalog):
         source=catalog.get(e.get("id"));q=e.get("quote")
         if source and isinstance(q,str) and 12<=len(q)<=600 and q in source["text"]:
             evidence.append({"id":e["id"],"quote":q,"locator":source["locator"]})
+    if not evidence:raise ValueError("No validated source evidence")
     outcome=raw["outcome"]
     if not evidence or raw["confidence"]!="HIGH" or (outcome=="RELEVANT" and raw["category"]=="UNKNOWN"):
         outcome="UNCERTAIN"
     nature=raw.get("document_nature","UNVERIFIED")
     if nature not in ("SIMULATION","SAMPLE","DRAFT","TRAINING","OFFICIAL_CLAIM_UNVERIFIED","UNVERIFIED"):nature="UNVERIFIED"
-    return {"outcome":outcome,"category":raw["category"],"confidence":raw["confidence"],"document_nature":nature,
+    return {"outcome":outcome,"category":"OTHER" if raw["category"]=="UNKNOWN" else raw["category"],"confidence":raw["confidence"],"document_nature":nature,
        "summary":raw["summary"][:5000],"reason":raw["reason"][:3000],
        "indicators":[x[:200] for x in raw["indicators"][:20] if isinstance(x,str) and x.strip()],"evidence":evidence}
 
@@ -96,15 +104,18 @@ def assess(chunks,call,credentials):
     if not batches:raise ValueError("No content")
     catalog={p["id"]:p for batch in batches for p in batch}
     def pass_once(role):
+        def reliable(system,payload,name,source):
+            for attempt in range(2):
+                try:return validated(call(system,payload,SCHEMA,name,credentials),source)
+                except Exception as exc:LOG.warning("DANIA screening retry stage=%s attempt=%s error_type=%s",name,attempt+1,type(exc).__name__)
+            raise ValueError("No valid grounded assessment")
         def evaluate(batch):
-            raw=call(RULES+" "+role+" Assess this section without inferring unseen content.",
-                     {"passages":batch},SCHEMA,"dania_screen_section",credentials)
-            return validated(raw,{p["id"]:p for p in batch})
+            return reliable(RULES+" "+role+" Assess this section without inferring unseen content.",
+                     {"passages":batch},"dania_screen_section",{p["id"]:p for p in batch})
         results=orchestrator.parallel_ordered(evaluate,batches,max_workers=2)
         if len(results)==1:return results[0]
-        raw=call(RULES+" "+role+" Consolidate ALL section assessments, preserve evidence IDs and exact quotations. Conflicting or uncertain evidence precludes confident exclusion.",
-                 {"sections":results},SCHEMA,"dania_screen_document",credentials)
-        final=validated(raw,catalog)
+        final=reliable(RULES+" "+role+" Consolidate ALL section assessments, preserve evidence IDs and exact quotations. Conflicting or uncertain evidence precludes confident exclusion.",
+                 {"sections":results},"dania_screen_document",catalog)
         if final["outcome"]=="IRRELEVANT" and any(x["outcome"]!="IRRELEVANT" for x in results):final["outcome"]="UNCERTAIN"
         return final
     # Independent sessions run concurrently. Neither receives the other's result.
@@ -171,6 +182,8 @@ def _run(bind,credentials,call):
     from . import orchestrator,private_processing,governance
     with Session(bind=bind) as db:
         if not ready(db):return False
+        # Recover eligible historical failures automatically, with bounded attempts and cooldown.
+        db.execute(text("UPDATE "+TABLE+" s SET status='QUEUED',attempts=0,claim_token=NULL,lease_until=NULL,next_attempt_at=now(),updated_at=now() FROM public.dania_knowledge_versions v WHERE v.id=s.version_id AND v.content_sha256=s.content_sha256 AND (v.review_status='PENDING_REVIEW' OR (v.review_status='APPROVED' AND v.reviewed_by IS NULL)) AND v.classification<>'RESTRICTED' AND v.pages=v.readable_pages AND EXISTS(SELECT 1 FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id) AND s.next_attempt_at<=now() AND ((s.status='ERROR' AND s.updated_at<now()-interval '15 minutes') OR (s.status IN ('RELEVANT','UNCERTAIN','IRRELEVANT') AND NOT "+complete_sql("s")+"))"))
         db.execute(text("UPDATE "+TABLE+" SET status='ERROR',assessment=assessment||CAST(:reason AS jsonb),claim_token=NULL,lease_until=NULL,updated_at=now() WHERE status='RUNNING' AND lease_until<now() AND attempts>=3"),
                    {"reason":json.dumps({"reason":"Repeatedly interrupted screening; administrator review required."})})
         claim=str(uuid.uuid4())
@@ -216,7 +229,7 @@ def _run(bind,credentials,call):
             (current["review_status"]=="APPROVED" and current["reviewed_by"] is None)):
             db.rollback();return True
 
-        result=db.execute(text("UPDATE "+TABLE+" SET status=:status,assessment=CASE WHEN :status IN ('QUEUED','ERROR') THEN assessment||CAST(:assessment AS jsonb) ELSE CAST(:assessment AS jsonb) END,claim_token=NULL,lease_until=NULL,next_attempt_at=now()+interval '30 seconds',updated_at=now() WHERE version_id=:vid AND claim_token=:claim"),
+        result=db.execute(text("UPDATE "+TABLE+" SET status=:status,assessment=CASE WHEN :status IN ('QUEUED','ERROR') THEN assessment||CAST(:assessment AS jsonb) ELSE CAST(:assessment AS jsonb) END,claim_token=NULL,lease_until=NULL,next_attempt_at=now()+CASE WHEN :status='ERROR' THEN interval '15 minutes' ELSE interval '30 seconds' END,updated_at=now() WHERE version_id=:vid AND claim_token=:claim"),
                           {"status":status,"assessment":json.dumps(assessment,ensure_ascii=False),"vid":vid,"claim":claim})
         if not result.rowcount:
             db.rollback();return True
@@ -234,11 +247,10 @@ def authorize(db,vid,did,uid,review):
     row=db.execute(text("SELECT s.status,s.assessment FROM "+TABLE+" s JOIN public.dania_knowledge_versions v ON v.id=s.version_id AND v.content_sha256=s.content_sha256 WHERE s.version_id=:vid FOR UPDATE OF s"),{"vid":vid}).mappings().first()
     review=review or {}
     if not isinstance(review,dict):raise HTTPException(422,"Invalid screening review")
-    active=bool(row and row["status"] in ("QUEUED","RUNNING"))
-    if not row or (row["status"] not in ("RELEVANT","UNCERTAIN","IRRELEVANT","ERROR") and not (active and review.get("manual_override") is True)):
-        raise HTTPException(409,"Complete AI screening or explicitly confirm manual review before approval")
+    if not row or not complete(row["status"],row["assessment"]):
+        raise HTTPException(409,"DANIA must complete a grounded category and document summary before approval")
     suggested=row["assessment"].get("category")
-    category=review.get("category") if active else review.get("category") or suggested
+    category=review.get("category") or suggested
     reason=review.get("reason","")
     label=review.get("category_label","")
     if not isinstance(label,str):raise HTTPException(422,"Invalid custom category")
@@ -247,13 +259,9 @@ def authorize(db,vid,did,uid,review):
         if not 2<=len(label)<=80 or not any(c.isalnum() for c in label) or any(ord(c)<32 for c in label):raise HTTPException(422,"Enter a valid custom category (2–80 characters)")
     elif category not in CATEGORIES or label:
         raise HTTPException(422,"Confirm a valid document category")
-    if (active or row["status"] in ("UNCERTAIN","IRRELEVANT","ERROR") or category!=suggested or label) and (not isinstance(reason,str) or not 10<=len(reason.strip())<=1000):
+    if (row["status"] in ("UNCERTAIN","IRRELEVANT") or category!=suggested or label) and (not isinstance(reason,str) or not 10<=len(reason.strip())<=1000):
         raise HTTPException(422,"Record a human relevance justification (10–1000 characters)")
     db.execute(text("UPDATE public.dania_knowledge_documents SET document_type=:category WHERE id=:did"),{"category":category,"did":did})
-    # Cancel the outstanding screening claim atomically with the human decision.
-    # A late worker cannot publish a result or change the approved category.
-    db.execute(text("UPDATE "+TABLE+" SET human_decision=CAST(:decision AS jsonb),status=CASE WHEN :active THEN 'ERROR' ELSE status END,claim_token=NULL,lease_until=NULL,updated_at=now() WHERE version_id=:vid"),{"vid":vid,"active":active,"decision":json.dumps({"reviewer_id":uid,"category":category,"category_label":label,"reason":reason,"relevance_confirmed":True,"manual_override":active,"screening_status_at_review":row["status"]})})
+    db.execute(text("UPDATE "+TABLE+" SET human_decision=CAST(:decision AS jsonb),claim_token=NULL,lease_until=NULL,updated_at=now() WHERE version_id=:vid"),{"vid":vid,"decision":json.dumps({"reviewer_id":uid,"category":category,"category_label":label,"reason":reason,"relevance_confirmed":True,"screening_status_at_review":row["status"]})})
     from . import governance
     governance.audit(db,did,vid,uid,"CATEGORY_CONFIRMED",("Final category: "+(label or category))[:1000])
-    if active:
-        governance.audit(db,did,vid,uid,"AI_SCREENING_MANUAL_OVERRIDE",reason.strip())

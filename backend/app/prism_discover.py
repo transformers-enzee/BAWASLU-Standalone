@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from .access import has,allowed
 from . import prism_collection_budget as collection_budget
 from .models import MonitoringCampaign,CampaignRun,CampaignEvidence,SocialListeningRun,SocialListeningResult,EvidenceAssessment,WatchlistItem
+from .collection_progress import update_collection_progress
 
 BASE='https://www.socialcrawl.dev/v1'
 CAP=100
@@ -1117,6 +1118,9 @@ def execute(run_id):
         if not row or row.status!='RUNNING' or current.get('worker_token')!=token:
             raise RuntimeError('Collection worker claim superseded')
         current['worker_heartbeat_at']=datetime.now(timezone.utc).isoformat()
+        if status is not None and (current.get('collection_progress') or {}).get('phase') not in ('EXPORTING','COMPLETE'):
+            update_collection_progress(current,'PROVIDER_RUNNING',
+                provider_state=str(status.get('status') or 'running')[:50])
         if status is not None and str(row.provider_request_id or '').startswith('run_'):
             from .prism_continuation_v13 import require_run_identity
             require_run_identity(row.provider_request_id,status)
@@ -1148,6 +1152,7 @@ def execute(run_id):
         run=db.get(SocialListeningRun,int(run_id))
         meta=json.loads(run.query_json or '{}')
         meta['worker_token']=token;meta['worker_heartbeat_at']=datetime.now(timezone.utc).isoformat()
+        update_collection_progress(meta,'SUBMITTING')
         run.query_json=json.dumps(meta,ensure_ascii=False);db.commit()
         c=db.get(MonitoringCampaign,int(meta['campaign_id']))
         if not c:raise ValueError('Campaign no longer available')

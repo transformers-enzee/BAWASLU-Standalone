@@ -106,6 +106,32 @@ UPLOAD_DIR=Path(os.getenv('UPLOAD_DIR','./uploads')); UPLOAD_DIR.mkdir(parents=T
 app.mount('/uploads',StaticFiles(directory=str(UPLOAD_DIR)),name='uploads')
 
 @app.on_event('startup')
+def start_dania_screening_recovery():
+    # Explicitly opted-in Dev3 runtime only. Never perform DDL or touch a
+    # shared database; require the independently configured DANIA project.
+    if os.getenv('DANIA_SCREENING_RECOVERY_ENABLED','').strip().lower() not in ('true','1'):
+        return
+    from .dania.knowledge import screening, orchestrator, storage
+    from .dania.knowledge.api import knowledge_enabled
+    from .db import SessionLocal
+    if not (knowledge_enabled() and orchestrator.enabled() and orchestrator.processing_allowed()):
+        return
+    import logging, threading
+    def cycle():
+        while True:
+            try:
+                with SessionLocal() as db:
+                    storage.verify_database_target(db)
+                    if not screening.ready(db):
+                        threading.Event().wait(30)
+                        continue
+                screening.run_pending(engine)
+            except Exception:
+                logging.getLogger(__name__).warning('DANIA screening recovery cycle unavailable; verify independent database and model configuration')
+            threading.Event().wait(30)
+    threading.Thread(target=cycle,name='dania-screening-recovery',daemon=True).start()
+
+@app.on_event('startup')
 def startup():
     import logging  # Keep module bound before the read-only early return.
     # Staging's shared Supabase protection: no startup DB writes or workers.
@@ -130,22 +156,6 @@ def startup():
         recover_existing_news_languages(db)
         sync_promoted_news_languages(db)
     finally: db.close()
-    # DANIA-only durable screening recovery. Respect read-only startup and
-    # verify the independent database target before starting any model work.
-    if os.getenv('BAWASLU_DANIA_KNOWLEDGE_ENABLED','').strip().lower() in ('true','1'):
-        from .dania.knowledge import screening as dania_screening, orchestrator as dania_orchestrator, storage as dania_storage
-        if dania_orchestrator.enabled() and dania_orchestrator.processing_allowed():
-            import threading
-            def dania_screening_loop():
-                while True:
-                    try:
-                        with SessionLocal() as db:
-                            dania_storage.verify_database_target(db)
-                        dania_screening.run_pending(engine)
-                    except Exception:
-                        logging.getLogger(__name__).warning('DANIA screening recovery cycle unavailable; verify independent database and model configuration')
-                    threading.Event().wait(30)
-            threading.Thread(target=dania_screening_loop,name='dania-screening-recovery',daemon=True).start()
     from .project_assessment_routing_v13 import manual_assessment_mode
     # Optional Watchlist worker: on registration it fetches immediately, then
     # periodically while this web instance stays awake. Never start without a

@@ -587,3 +587,33 @@ test('approved documents never appear in Pending Review even before migration',a
  await expect(page.getByText('No documents awaiting pending review.')).toBeVisible();
  await expect(page.getByRole('heading',{name:'Already approved'})).toHaveCount(0);
 });
+
+
+test('reviewer can retain category and explicitly approve while AI summary is running',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
+ let approved=false,screenStatus='ERROR';
+ const doc={id:'manual',version_id:'manual-v',title:'Manual review policy',filename:'manual.pdf',document_type:'OTHER',file_format:'PDF',processing_status:'PROCESSED',review_status:'PENDING_REVIEW',approval_status:'PENDING APPROVAL',can_approve:true,screening_assessment:{},source_excerpt:{page:1,locator_kind:'PDF_PAGE',text:'Synthetic actual indexed text'}};
+ await page.route('**/api/dania-knowledge/reviewer/**',route=>{
+  const url=new URL(route.request().url());
+  if(url.pathname.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA',scope:'Nationwide'}}});
+  if(url.pathname.endsWith('/documents'))return route.fulfill({json:{documents:url.searchParams.get('space')==='PENDING'&&!approved?[{...doc,screening_status:screenStatus,can_retry_screening:screenStatus==='ERROR',manual_review_available:screenStatus==='RUNNING'}]:[],screening_ready:true,self_approval_ready:true,has_more:false}});
+  if(url.pathname.endsWith('/retry-screening')){screenStatus='RUNNING';return route.fulfill({json:{screening_status:'QUEUED'}})}
+  if(url.pathname.endsWith('/approve')){expect(route.request().postDataJSON()).toEqual({category:'SOP',reason:'Inspected original and confirmed relevance.',manual_override:true});approved=true;return route.fulfill({json:{ai_processing_allowed:true}})}
+  return route.fulfill({status:404,json:{detail:'Unexpected route'}});
+ });
+ await page.goto('/e2e/dania-reviewer-fixture.html');
+ await page.getByRole('button',{name:'Pending Review',exact:true}).click();
+ await page.getByRole('button',{name:'Review document',exact:true}).click();
+ await expect(page.getByText('Synthetic actual indexed text',{exact:true})).toBeVisible();
+ await page.getByLabel('Document category',{exact:true}).selectOption('SOP');
+ await page.getByLabel('Reviewer remarks').fill('Inspected original and confirmed relevance.');
+ await page.getByRole('button',{name:'Regenerate summary',exact:true}).click();
+ await expect(page.getByLabel('Document category',{exact:true})).toHaveValue('SOP');
+ await expect(page.getByLabel('Reviewer remarks')).toHaveValue('Inspected original and confirmed relevance.');
+ await expect(page.getByText('AI analysis in progress.',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeDisabled();
+ await page.getByRole('checkbox',{name:'I inspected the original and confirm manual review without waiting for DANIA.'}).check();
+ await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeEnabled();
+ await page.getByRole('button',{name:'Approve',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Manual review policy'})).toHaveCount(0);
+});

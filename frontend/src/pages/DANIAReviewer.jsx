@@ -89,7 +89,7 @@ export default function DANIAReviewer({onClose}={}){
   {error&&<p role="alert" className="dk-error">{error}</p>}
   {notice&&<p role="status" className="dk-success">{notice}</p>}
   {!token?<p className="dk-note" role="status">{busy?'Checking reviewer authority…':'Reviewer access unavailable. Use an authorized DANIA account.'}</p>:<section className="dk-card space-y-3" aria-label="All uploaded documents">
-   <div className="dk-review-queue-heading"><div><h2>Document screening and review</h2><p className="dk-muted">Centralized national review queue. Approval does not share the document.</p></div><button className="dk-button" disabled={busy} onClick={()=>perform(t=>load(t,offset))}><RefreshCw size={15}/> Refresh</button></div>
+   <div className="dk-review-queue-heading"><div><h2>Document exception review</h2><p className="dk-muted">Only uncertain or unsuccessful AI screenings require human review. Successfully screened relevant documents are automatically accepted.</p></div><button className="dk-button" disabled={busy} onClick={()=>perform(t=>load(t,offset))}><RefreshCw size={15}/> Refresh</button></div>
    {!assignmentReady&&<p className="dk-note">Document distribution requires the DANIA assignment database update. Existing private review remains available.</p>}
    {!screenReady&&<p className="dk-note">If the screening database update is not installed, new approvals remain paused. Approved documents remain accessible under Relevant Documents.</p>}
    {!tracking&&<p className="dk-note">Existing documents are available. Durable processing and failed-upload tracking require the DANIA intake database update.</p>}

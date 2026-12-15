@@ -27,8 +27,8 @@ def enqueue(db,vid,digest):
 def hidden_sql(alias="v"):
     return " AND "+alias+".review_status<>'REJECTED'"
 
-def reset(db,vid):
-    db.execute(text("UPDATE "+TABLE+" SET status='QUEUED',attempts=0,claim_token=NULL,lease_until=NULL,next_attempt_at=now(),updated_at=now() WHERE version_id=:vid"),{"vid":vid})
+def reset(db,vid,*,preserve_assessment=False):
+    db.execute(text("UPDATE "+TABLE+" SET status='QUEUED',assessment=CASE WHEN :preserve THEN assessment ELSE '{}'::jsonb END,attempts=0,claim_token=NULL,lease_until=NULL,next_attempt_at=now(),updated_at=now() WHERE version_id=:vid"),{"vid":vid,"preserve":preserve_assessment})
 
 def obj(props):
     return {"type":"object","properties":props,"required":list(props),"additionalProperties":False}
@@ -125,7 +125,7 @@ def assess(chunks,call,credentials):
 def _mark_queued_error(bind,reason):
     with Session(bind=bind) as db:
         if not ready(db):return
-        db.execute(text("UPDATE "+TABLE+" SET status='ERROR',assessment=CAST(:assessment AS jsonb),attempts=GREATEST(attempts,3),claim_token=NULL,lease_until=NULL,updated_at=now() WHERE status='QUEUED'"),
+        db.execute(text("UPDATE "+TABLE+" SET status='ERROR',assessment=assessment||CAST(:assessment AS jsonb),attempts=GREATEST(attempts,3),claim_token=NULL,lease_until=NULL,updated_at=now() WHERE status='QUEUED'"),
                    {"assessment":json.dumps({"reason":reason},ensure_ascii=False)})
         db.commit()
 
@@ -153,7 +153,7 @@ def _run(bind,credentials,call):
     from . import orchestrator,private_processing,governance
     with Session(bind=bind) as db:
         if not ready(db):return False
-        db.execute(text("UPDATE "+TABLE+" SET status='ERROR',assessment=CAST(:reason AS jsonb),claim_token=NULL,lease_until=NULL,updated_at=now() WHERE status='RUNNING' AND lease_until<now() AND attempts>=3"),
+        db.execute(text("UPDATE "+TABLE+" SET status='ERROR',assessment=assessment||CAST(:reason AS jsonb),claim_token=NULL,lease_until=NULL,updated_at=now() WHERE status='RUNNING' AND lease_until<now() AND attempts>=3"),
                    {"reason":json.dumps({"reason":"Repeatedly interrupted screening; administrator review required."})})
         claim=str(uuid.uuid4())
         row=db.execute(text("""WITH candidate AS (
@@ -198,7 +198,7 @@ def _run(bind,credentials,call):
             (current["review_status"]=="APPROVED" and current["reviewed_by"] is None)):
             db.rollback();return True
 
-        result=db.execute(text("UPDATE "+TABLE+" SET status=:status,assessment=CAST(:assessment AS jsonb),claim_token=NULL,lease_until=NULL,next_attempt_at=now()+interval '30 seconds',updated_at=now() WHERE version_id=:vid AND claim_token=:claim"),
+        result=db.execute(text("UPDATE "+TABLE+" SET status=:status,assessment=CASE WHEN :status IN ('QUEUED','ERROR') THEN assessment||CAST(:assessment AS jsonb) ELSE CAST(:assessment AS jsonb) END,claim_token=NULL,lease_until=NULL,next_attempt_at=now()+interval '30 seconds',updated_at=now() WHERE version_id=:vid AND claim_token=:claim"),
                           {"status":status,"assessment":json.dumps(assessment,ensure_ascii=False),"vid":vid,"claim":claim})
         if not result.rowcount:
             db.rollback();return True

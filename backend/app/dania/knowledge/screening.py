@@ -140,7 +140,7 @@ def run_pending(bind):
         WORKER.release()
 
 def _run(bind,credentials,call):
-    from . import orchestrator,private_processing
+    from . import orchestrator,private_processing,governance
     with Session(bind=bind) as db:
         if not ready(db):return False
         db.execute(text("UPDATE "+TABLE+" SET status='ERROR',assessment=CAST(:reason AS jsonb),claim_token=NULL,lease_until=NULL,updated_at=now() WHERE status='RUNNING' AND lease_until<now() AND attempts>=3"),
@@ -185,7 +185,7 @@ def _run(bind,credentials,call):
                     if allowed:
                         parsed={"pages":meta["pages"],"readable_pages":meta["readable_pages"],"chunks":chunks}
                         vectors,validation=private_processing.validate(
-                            parsed,meta["classification"],assessment["category"],meta["effective_date"],__import__("datetime").date.today())
+                            parsed,meta["classification"],assessment["category"],meta["effective_date"],governance.today())
                         auto_approved=True
                     else:
                         status="UNCERTAIN"
@@ -193,14 +193,23 @@ def _run(bind,credentials,call):
                         assessment["auto_acceptance"]={"status":"BLOCKED","reason":reason}
                         assessment["reason"]="AI screening found a relevant document, but automatic acceptance is not authorized: "+reason+" Human reviewer decision required."
         except HTTPException as exc:
-            status="UNCERTAIN" if status=="RELEVANT" else ("QUEUED" if row["attempts"]<3 else "ERROR")
+            previous_status=locals().get("status")
+            status="UNCERTAIN" if previous_status=="RELEVANT" else ("QUEUED" if row["attempts"]<3 else "ERROR")
             reason=exc.detail if isinstance(exc.detail,str) else "Automatic acceptance validation failed."
-            assessment={**(assessment if isinstance(locals().get("assessment"),dict) else {}),"status":status,
+            assessment={**(locals().get("assessment") if isinstance(locals().get("assessment"),dict) else {}),"status":status,
                         "reason":"AI screening could not complete the authorized automatic-acceptance checks: "+reason}
             if status=="UNCERTAIN":assessment["auto_acceptance"]={"status":"BLOCKED","reason":reason}
         except Exception:
-            status="QUEUED" if row["attempts"]<3 else "ERROR"
-            assessment={"reason":"AI screening unavailable or invalid response; no relevance decision was made."}
+            previous_status=locals().get("status")
+            if previous_status=="RELEVANT":
+                status="UNCERTAIN"
+                reason="Automatic acceptance validation could not be completed."
+                assessment={**(locals().get("assessment") if isinstance(locals().get("assessment"),dict) else {}),"status":status,
+                            "reason":"AI screening found a relevant document, but "+reason+" Human reviewer decision required.",
+                            "auto_acceptance":{"status":"BLOCKED","reason":reason}}
+            else:
+                status="QUEUED" if row["attempts"]<3 else "ERROR"
+                assessment={"reason":"AI screening unavailable or invalid response; no relevance decision was made."}
 
         current=db.execute(text("SELECT document_id,content_sha256,review_status,reviewed_by,effective_date FROM public.dania_knowledge_versions WHERE id=:vid FOR UPDATE"),
                             {"vid":vid}).mappings().first()

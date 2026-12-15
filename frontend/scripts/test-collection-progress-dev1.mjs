@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const panel=read('src/components/intel/CollectionProgressPanel.jsx');
+const dialog=read('src/components/intel/AssessmentProgressDialog.jsx');
+const dashboard=read('src/components/intel/CampaignPanel.jsx');
+const status=readFileSync(new URL('../../backend/app/activation_assessment.py',import.meta.url),'utf8');
+const worker=readFileSync(new URL('../../backend/app/prism_full_export.py',import.meta.url),'utf8');
+const sampler=readFileSync(new URL('../../backend/app/raw_insight_sampling.py',import.meta.url),'utf8');
+const insight=readFileSync(new URL('../../backend/app/monitoring_insights.py',import.meta.url),'utf8');
+
+assert.ok(dialog.includes('<CollectionProgressPanel run={run}'), 'Collecting modal must render live checkpoint panel');
+assert.ok(panel.includes('data-progress-phase={phase}')&&panel.includes('collection-exported-rows'),
+ 'UI must show durable stage and exported-row counts');
+assert.ok(panel.includes('collection-committed-pages'), 'UI must show committed export pages');
+assert.ok(panel.includes("verified_percentage_scope==='EXPORTED_PROVIDER_ROWS'"),
+ 'Numerical percent must only be displayed for verified export delivery');
+assert.ok(!panel.includes('Math.random')&&!panel.includes('setInterval'),
+ 'UI must never invent simulated progress');
+assert.ok(status.includes("'collection_progress': collection_state"),
+ 'Status response must expose the persisted collection state');
+assert.ok(worker.includes("update_collection_progress("),
+ 'Export worker must commit stage checkpoints');
+assert.ok(dashboard.includes("campaignDiscoverStatus")&&dashboard.includes('setTimeout(poll,4000)'),
+ 'Live collection status must poll the existing authenticated read-only endpoint');
+assert.ok(sampler.includes('RawInsightSampler')&&insight.includes("dashboard.get('insight_raw_samples')"),
+ 'New AI insights must use sampled raw evidence from the filter-scoped dashboard');
+console.log('PASS Dev1 Social Listening raw insight sampling and truthful collection progress contract');

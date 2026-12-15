@@ -283,9 +283,25 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     base=(os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1").strip()
     public={"status":"NOT_SELECTED","sources":[],"as_of":None,"attempts":[]}
     saved=[];warnings=[]
+    # Retrieve authorized monitoring data locally first; never turn stored
+    # evidence, registry names, or internal project labels into public queries.
+    monitoring_handled=False
+    if cfg["source_mode"]!="WEB_ONLY" and use_tools:
+        from .monitoring import collect as monitoring_research
+        saved,warnings,monitoring_handled=monitoring_research(
+            db,grant,cfg["question"],today=cfg["today"],
+            prior_question=str(last.get("question","")) if last else "",
+            force=cfg["source_mode"]=="SMARTRADAR_ONLY")
+    monitoring_public_boundary=monitoring_handled or bool(last and last.get("used_saved") and cfg["source_mode"]=="WEB_SMARTRADAR")
     if cfg["source_mode"]!="SMARTRADAR_ONLY":
         if use_tools:
-            public=web.research(cfg["question"],key,model,base,cfg["today"],cfg["recent"])
+            if monitoring_public_boundary:
+                # A safe, independent public context query must not contain
+                # any internal record content, names, or question fragments.
+                public=web.research("Official Indonesian electoral oversight procedures and public evidence verification guidance",key,model,base,cfg["today"],cfg["recent"])
+                warnings.append("Public research uses general official oversight context; internal monitoring terms and evidence were not sent to the web.")
+            else:
+                public=web.research(cfg["question"],key,model,base,cfg["today"],cfg["recent"])
         elif last:
             kept=source_mode_filter(last.get("sources",[]),cfg["source_mode"],attached)
             prior_public=[r for r in kept if str(r.get("type","")).startswith("PUBLIC_")]
@@ -296,8 +312,9 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         else:public["status"]="NOT_NEEDED"
     if cfg["source_mode"]!="WEB_ONLY":
         if use_tools:
-            saved,warnings=saved_research(db,grant,cfg["question"],{
-                "smartRadar":True,"legalReferences":True},None)
+            if not monitoring_handled:
+                saved,warnings=saved_research(db,grant,cfg["question"],{
+                    "smartRadar":True,"legalReferences":True},None)
         elif last:
             saved=[s for s in source_mode_filter(last.get("sources",[]),
                     cfg["source_mode"],attached) if str(s.get("type","")).startswith("SAVED_")]
@@ -360,7 +377,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         if missing:
             # If the model already received the evidence but relegated useful
             # figures to caveats, rewrite first: no redundant paid search.
-            if cfg["source_mode"]!="SMARTRADAR_ONLY" and missing_evidence:
+            if cfg["source_mode"]!="SMARTRADAR_ONLY" and missing_evidence and not monitoring_public_boundary:
                 known={str(s.get("url") or "").split("#")[0] for s in combined}
                 rescue=web.fill_answer_gaps(cfg["question"],missing_evidence,key,model,base,
                                             cfg["today"],known)

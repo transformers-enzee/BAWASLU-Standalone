@@ -31,6 +31,7 @@ const makeDashboard=(scope)=>{
 test('filtered YouTube evidence atomically replaces every dashboard metric and removes TikTok',async({page})=>{
  const campaign={id:1,name:'BAWASLU filtered dashboard fixture',status:'DRAFT',search_mode:'KEYWORDS',primary_keywords:['bawaslu'],secondary_keywords:[],platforms:['youtube','tiktok'],evidence_count:732};
  const requests=[];
+ const insightStatusIds=[];
  await page.route('**/api/functions/socialListening',async route=>{
   const request=route.request().postDataJSON();
   if(request.action==='getCampaign')return route.fulfill({json:{campaign}});
@@ -44,6 +45,14 @@ test('filtered YouTube evidence atomically replaces every dashboard metric and r
    // the newly selected platform while the request is in flight.
    if(scope.platforms.includes('youtube'))await new Promise(resolve=>setTimeout(resolve,350));
    return route.fulfill({json:makeDashboard(scope)});
+  }
+  if(request.action==='campaignInsightStatus'){
+   insightStatusIds.push(request.id);
+   // Even a structured FastAPI validation error must not crash the overview.
+   return route.fulfill({status:422,json:{detail:[{
+    type:'string_type',loc:['body','id'],msg:'Validation detail must render as text',
+    input:request.id
+   }]}});
   }
   if(request.action==='campaignClassificationSummary'){
    const total=request.data?.platforms?.includes('youtube')?66:732;
@@ -75,6 +84,8 @@ test('filtered YouTube evidence atomically replaces every dashboard metric and r
  await expect(trend).toContainText('YouTube');
  await expect(trend).not.toContainText('TikTok');
  expect(requests.some(r=>r.platforms?.includes('youtube'))).toBe(true);
+ expect(insightStatusIds.length).toBeGreaterThan(0);
+ expect(insightStatusIds.every(id=>typeof id==='string')).toBe(true);
 });
 
 test('Watchlist renders all eight counts from one successful batch without opening profiles',async({page})=>{

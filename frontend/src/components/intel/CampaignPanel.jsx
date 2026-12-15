@@ -18,6 +18,7 @@ import ProvinceHeatmap from '@/components/intel/ProvinceHeatmap';
 import AssessmentPilotPreview from '@/components/intel/AssessmentPilotPreview';
 import CapturedPostList from '@/components/intel/CapturedPostList';
 import AssessmentProgressDialog from '@/components/intel/AssessmentProgressDialog';
+import CollectionProgressPanel from '@/components/intel/CollectionProgressPanel';
 import AssessmentOperationsPanel from '@/components/intel/AssessmentOperationsPanel';
 import ProjectAssessmentReadiness from '@/components/intel/ProjectAssessmentReadiness';
 import ProjectClassificationSummary from '@/components/intel/ProjectClassificationSummary';
@@ -136,6 +137,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const [expandedCampaignKeywords,setExpandedCampaignKeywords]=useState({});
  const [removingCampaign,setRemovingCampaign]=useState(null),[removeTyped,setRemoveTyped]=useState(''),[removeError,setRemoveError]=useState('');
  const [discoverCampaign,setDiscoverCampaign]=useState(null),[discoverPreview,setDiscoverPreview]=useState(null);
+ const [candidateDialogOpen,setCandidateDialogOpen]=useState(false);
 
  const [discoverRun,setDiscoverRun]=useState(null),[discoverBusy,setDiscoverBusy]=useState(false),[discoverPreviewBusy,setDiscoverPreviewBusy]=useState(false),[discoverError,setDiscoverError]=useState('');
  const activationRestoreOnce=useRef(false);
@@ -193,12 +195,25 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   // Intentionally do not reopen a modal after refresh or navigation.
   // Running jobs remain in Supabase and are not cancelled.
  },[campaignId,campaigns,activationSaved?.run_id]);
+ useEffect(()=>{
+  // A candidate officer can leave the tab and return without losing the
+  // ability to monitor an already-submitted run. Status is read-only.
+  const projectId=candidateCollection?.project?.id;
+  if(!projectId)return;
+  let saved;
+  try{saved=JSON.parse(window.localStorage.getItem('bawaslu-active-discover-run')||'null')}catch{return}
+  if(!saved||!saved.run_id||String(saved.campaign_id)!==String(projectId))return;
+  setDiscoverCampaign(candidateCollection.project);
+  setDiscoverRun(previous=>previous?.run_id===saved.run_id?previous:{run_id:saved.run_id,status:'QUEUED',stage:'COLLECTING'});
+  setCandidateDialogOpen(false);
+ },[candidateCollection?.project?.id]);
  // A finished SocialCrawl run has saved its results. OpenAI assessment may still
  // run in the background; do not keep the collection popup open for that phase.
  const collectionFinished=run=>['COMPLETED','PARTIAL'].includes(run?.status)&&run?.stage!=='COLLECTING';
  function closeCompletedCollection(run){
   window.localStorage.removeItem('bawaslu-active-discover-run');
   setActivationSaved(null);
+  setCandidateDialogOpen(false);
   setDiscoverCampaign(null);setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');
   const sourceRows=run.collection_diagnostics?.unique_candidates??run.collection_diagnostics?.newly_saved_source_rows;
   setNotice(run.posts_saved>0
@@ -225,6 +240,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  },[discoverRun?.run_id,discoverRun?.stage,discoverCampaign?.id]);
 
  async function checkDiscover(c,options=null){
+   if(candidateCollection)setCandidateDialogOpen(true);
    setDiscoverCampaign(c);if(options===null)setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');setDiscoverPreviewBusy(true);
    try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverPreview',id:c.id,data:{production_collection:true,...(options||{})}});
      if(r.data.active_run_id){setDiscoverRun({run_id:r.data.active_run_id,status:'RUNNING',stage:'COLLECTING'});return}
@@ -814,15 +830,21 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   catch(e){setError(e.response?.data?.detail||e.response?.data?.error||e.message)}finally{setSaving(false)}
  }
  const visible=generalCampaigns.filter(x=>(statusFilter==='all'||(statusFilter==='ACTIVE'?x.status!=='DRAFT'&&x.status!=='PAUSED':x.status===statusFilter))&&(x.name+' '+x.description+' '+(x.primary_keywords||[]).join(' ')+' '+(x.boolean_query||'')).toLowerCase().includes(query.toLowerCase()));
- const collectionDialog=discoverCampaign&&<AssessmentProgressDialog
-  title={'Activate · '+discoverCampaign.name}
+ const collectionDialog=discoverCampaign&&(!candidateCollection||candidateDialogOpen)&&<AssessmentProgressDialog
+  title={(candidateCollection?'Collect Latest Mentions · ':'Activate · ')+discoverCampaign.name}
   preview={discoverPreview} run={discoverRun} error={discoverError} loading={discoverBusy} previewLoading={discoverPreviewBusy}
 
   onConfirm={launchDiscover} onReuse={reuseDiscover} onRefresh={()=>refreshDiscover()}
   showDeveloperTools={developerTools}
+  candidateCollectionMode={Boolean(candidateCollection)}
   onCollectionOptions={options=>checkDiscover(discoverCampaign,options)}
   onResume={()=>resumeAssessment(discoverRun,discoverCampaign)}
   onClose={()=>{
+    if(candidateCollection&&discoverRun?.run_id){
+     // Closing the popup only minimizes it. Preserve polling and the server run.
+     setCandidateDialogOpen(false);
+     return;
+    }
     if(['COMPLETED','NO_NEW_POSTS','FAILED'].includes(discoverRun?.stage)){
      window.localStorage.removeItem('bawaslu-active-discover-run');setActivationSaved(null);
     }
@@ -830,10 +852,19 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   }}
   booleanExpression={discoverCampaign.search_mode==='BOOLEAN'?discoverCampaign.boolean_query:''}
  />;
- if(candidateCollection)return <div className="space-y-2" aria-label="Candidate collection controls">
+ if(candidateCollection)return <div className="space-y-3" aria-label="Candidate collection controls">
   {notice&&<p role="status" className="text-sm text-green-700">{notice}</p>}
-  <button type="button" className="intel-button" disabled={discoverBusy||discoverPreviewBusy||candidateCollection.state!=='READY'} onClick={()=>checkDiscover(candidateCollection.project)}>Review collection cost</button>
-  <p className="text-xs text-slate-600">Review the existing Social Listening collection plan before confirming any paid search.</p>
+  <div className="flex flex-wrap items-center gap-3">
+   <button type="button" className="intel-button" data-testid="collect-latest-candidate-mentions"
+    disabled={discoverBusy||discoverPreviewBusy||candidateCollection.state!=='READY'||(discoverRun&&['QUEUED','RUNNING'].includes(discoverRun.status))}
+    onClick={()=>checkDiscover(candidateCollection.project)}>Collect Latest Mentions</button>
+   <span className="text-xs text-slate-600">Review the credit limit before collecting. No automatic AI assessment.</span>
+  </div>
+  {discoverRun?.run_id&&!candidateDialogOpen&&<div className="space-y-3 rounded-xl border border-[#e2ced0] bg-white p-4" data-testid="candidate-listening-inline-progress">
+   <div className="flex items-center justify-between gap-3"><strong className="text-sm text-[#19324a]">Candidate Listening collection progress</strong><button type="button" className="intel-ghost" onClick={()=>setCandidateDialogOpen(true)}>View live progress</button></div>
+   <CollectionProgressPanel run={discoverRun} statusUnavailable={Boolean(discoverError)}/>
+   {discoverError&&<p role="alert" className="text-xs text-amber-800">{discoverError}</p>}
+  </div>}
   {collectionDialog}
  </div>;
  return <section className="v10-campaign v18-app space-y-5" aria-label="Monitoring projects">

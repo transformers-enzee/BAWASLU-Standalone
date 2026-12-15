@@ -14,7 +14,7 @@ import httpx
 
 from .access import allowed, has
 from .models import MonitoringCampaign, MonitoringInsightBrief
-from .openai_triage import OPENAI_DEFAULT_BASE_URL, openai_triage_model, _response_output_text
+from .openai_triage import OPENAI_DEFAULT_BASE_URL, OpenAITriageError, openai_triage_model, _response_output_text
 
 BRIEF_VERSION = 'MONITORING_INSIGHTS_V1'
 FILTER_KEYS = (
@@ -83,7 +83,7 @@ def _snapshot(dashboard):
         'daily_platform_trend': dashboard.get('daily_platform_trend') or [],
         'sentiment': dashboard.get('sentiment') or {},
         'topics_and_themes': dashboard.get('topics_and_themes') or {},
-        'recent_posts': dashboard.get('recent_posts') or [],
+        'evidence_count': dashboard.get('evidence_count'),
         'sources': sources,
     }
     return scope, _hash(scope), _hash(relevant), sources
@@ -106,6 +106,8 @@ def _compact_input(dashboard, scope, sources):
     return {
         'scope': scope,
         'total_posts': stats.get('messages', 0),
+        'reported_total_engagement': stats.get('engagement', 0),
+        'reported_total_views': stats.get('views', 0),
         'metrics_coverage': stats.get('metrics_available') or {},
         'platform_counts': dashboard.get('platforms') or {},
         'sentiment_counts': dashboard.get('sentiment') or {},
@@ -200,7 +202,7 @@ def _generate(dashboard, scope, sources):
         result = json.loads(_response_output_text(payload))
         if not isinstance(result, dict):
             raise ValueError('Invalid model response')
-    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, OpenAITriageError) as exc:
         raise ValueError('Could not generate the monitoring briefing; no result was saved') from exc
 
     valid_sources = {p['id']: p for p in sources}
@@ -257,6 +259,20 @@ def campaign_insight_action(db, profile, action, campaign_id, data):
     # action. Never trust a dashboard snapshot supplied by a browser.
     dashboard = campaign_action(db, profile, 'campaignDashboard', filters, campaign.id)
     scope, scope_key, fingerprint, sources = _snapshot(dashboard)
+    # Conservatively invalidate when any saved linked source or project version
+    # changes, including changes outside the bounded model excerpt sample.
+    from sqlalchemy import func
+    from .models import CampaignEvidence, SocialListeningResult, EvidenceAssessment
+    revision = db.query(func.count(CampaignEvidence.id), func.max(CampaignEvidence.id),
+        func.max(SocialListeningResult.updated_at)).join(
+        SocialListeningResult, CampaignEvidence.result_id == SocialListeningResult.id).filter(
+        CampaignEvidence.campaign_id == campaign.id,
+        CampaignEvidence.match_method != 'WATCHLIST_ACCOUNT').one()
+    assessment_revision = db.query(func.count(EvidenceAssessment.id),
+        func.max(EvidenceAssessment.id)).filter(EvidenceAssessment.campaign_id == campaign.id).one()
+    fingerprint = _hash([fingerprint, str(campaign.updated_at),
+                         [str(value) for value in revision],
+                         [str(value) for value in assessment_revision]])
     row = db.query(MonitoringInsightBrief).filter(
         MonitoringInsightBrief.campaign_id == campaign.id,
         MonitoringInsightBrief.actor_id == str(profile.get('id') or ''),

@@ -296,8 +296,14 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         else:public["status"]="NOT_NEEDED"
     if cfg["source_mode"]!="WEB_ONLY":
         if use_tools:
-            saved,warnings=saved_research(db,grant,cfg["question"],{
-                "smartRadar":True,"legalReferences":True},None)
+            from .monitoring import collect as monitoring_research
+            saved,warnings,monitoring_handled=monitoring_research(
+                db,grant,cfg["question"],today=cfg["today"],
+                prior_question=str(last.get("question","")) if last else "",
+                force=cfg["source_mode"]=="SMARTRADAR_ONLY")
+            if not monitoring_handled:
+                saved,warnings=saved_research(db,grant,cfg["question"],{
+                    "smartRadar":True,"legalReferences":True},None)
         elif last:
             saved=[s for s in source_mode_filter(last.get("sources",[]),
                     cfg["source_mode"],attached) if str(s.get("type","")).startswith("SAVED_")]

@@ -40,7 +40,7 @@ export function nearestTrendDate(positions,pointerX){
  if(!Number.isFinite(pointerX))return null;
  const byDate=new Map();
  for(const p of positions||[]){
-  if(typeof p?.date!=='string'||!/^\\d{4}-\\d{2}-\\d{2}$/.test(p.date)||!Number.isFinite(p.x))continue;
+  if(typeof p?.date!=='string'||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(p.date)||!Number.isFinite(p.x))continue;
   const prev=byDate.get(p.date);
   if(prev){prev.sum+=p.x;prev.count++}
   else byDate.set(p.date,{date:p.date,sum:p.x,count:1});

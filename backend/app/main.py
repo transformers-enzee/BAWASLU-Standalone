@@ -130,6 +130,22 @@ def startup():
         recover_existing_news_languages(db)
         sync_promoted_news_languages(db)
     finally: db.close()
+    # DANIA-only durable screening recovery. Respect read-only startup and
+    # verify the independent database target before starting any model work.
+    if os.getenv('BAWASLU_DANIA_KNOWLEDGE_ENABLED','').strip().lower() in ('true','1'):
+        from .dania.knowledge import screening as dania_screening, orchestrator as dania_orchestrator, storage as dania_storage
+        if dania_orchestrator.enabled() and dania_orchestrator.processing_allowed():
+            import threading
+            def dania_screening_loop():
+                while True:
+                    try:
+                        with SessionLocal() as db:
+                            dania_storage.verify_database_target(db)
+                        dania_screening.run_pending(engine)
+                    except Exception:
+                        logging.getLogger(__name__).warning('DANIA screening recovery cycle unavailable; verify independent database and model configuration')
+                    threading.Event().wait(30)
+            threading.Thread(target=dania_screening_loop,name='dania-screening-recovery',daemon=True).start()
     from .project_assessment_routing_v13 import manual_assessment_mode
     # Optional Watchlist worker: on registration it fetches immediately, then
     # periodically while this web instance stays awake. Never start without a

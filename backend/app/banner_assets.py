@@ -31,6 +31,41 @@ MAX_INPUT = 4 * 1024 * 1024
 MAX_OUTPUT = 2 * 1024 * 1024
 VALID_INPUTS = {'image/jpeg', 'image/png', 'image/webp'}
 
+# Only these two known BAWASLU projects may serve public workspace artwork.
+# Public-read images require no service-role credentials; uploads still do.
+BAWASLU_IMAGE_PROJECT_REFS = frozenset({
+    'bsekqkhgyjedcmptjnag', 'zlssjosxrdgjxsxeewjm',
+})
+
+
+def public_read_storage_base():
+    """Resolve only the connected BAWASLU database's public image origin.
+
+    Keep public reads available on staging when privileged upload settings have
+    not been configured. Never infer the bucket from a different Supabase org,
+    an arbitrary URL, or browser-supplied data.
+    """
+    from sqlalchemy.engine.url import make_url
+    from .db import DATABASE_URL
+    try:
+        database = make_url(DATABASE_URL)
+        host = database.host or ''
+        user = database.username or ''
+        if host.startswith('db.') and host.endswith('.supabase.co'):
+            ref = host[3:-len('.supabase.co')]
+        elif host.endswith('.pooler.supabase.com') and user.startswith('postgres.'):
+            ref = user[len('postgres.'):]
+        else:
+            return None
+    except (TypeError, ValueError):
+        return None
+    if ref not in BAWASLU_IMAGE_PROJECT_REFS:
+        return None
+    specified = (os.getenv('SUPABASE_URL') or '').strip().rstrip('/')
+    if specified and specified != 'https://' + ref + '.supabase.co':
+        return None
+    return 'https://' + ref + '.supabase.co'
+
 
 def storage_config(required=True):
     base = (os.getenv('SUPABASE_URL') or '').strip().rstrip('/')
@@ -62,8 +97,9 @@ def storage_config(required=True):
     return base, key
 
 
-def public_url(object_key):
-    base, _ = storage_config()
+def public_url(object_key, base=None):
+    if base is None:
+        base, _ = storage_config()
     return base + '/storage/v1/object/public/' + BUCKET + '/' + quote(object_key, safe='/')
 
 
@@ -78,7 +114,7 @@ def target(db, actor, kind, entity_id, write=False):
         raise HTTPException(403, 'Access to monitoring imagery denied')
     if kind == 'candidate':
         row = db.get(WatchlistItem, entity_id)
-        if not row or row.type != 'Candidate' or not allowed(actor, row):
+        if not row or row.type != 'Candidate' or row.status == 'Archived' or not allowed(actor, row):
             raise HTTPException(404, 'Candidate not available')
         if write and not has(actor, 'manage_watchlist'):
             raise HTTPException(403, 'Manage Watchlist permission required')
@@ -245,9 +281,9 @@ def _delete_remote(config, object_key):
         return response.status_code in (200, 204, 404)
 
 
-def _view(record):
+def _view(record, public_base=None):
     return {'kind': record.kind, 'entity_id': str(record.entity_id),
-            'url': public_url(record.object_key),
+            'url': public_url(record.object_key, base=public_base),
             'updated_at': record.updated_at.isoformat() if record.updated_at else None}
 
 
@@ -300,17 +336,24 @@ def list_banners(user: User = Depends(current_user), db: Session = Depends(get_d
     actor = profile(db, user)
     if not has(actor, 'view_intelligence'):
         raise HTTPException(403, 'Access to monitoring imagery denied')
-    config = storage_config(required=False)
-    if not config:
+    public_base = public_read_storage_base()
+    if not public_base:
         return {'assets': [], 'storage_configured': False}
+    try:
+        # The storage write path continues to require three matching
+        # environment settings and a backend-only service-role credential.
+        can_write = bool(storage_config(required=False))
+    except HTTPException:
+        can_write = False
     assets = []
     for record in db.query(WorkspaceBannerAsset).all():
         try:
             target(db, actor, record.kind, record.entity_id)
         except HTTPException:
             continue
-        assets.append(_view(record))
-    return {'assets': assets, 'storage_configured': True}
+        assets.append(_view(record, public_base=public_base))
+    return {'assets': assets, 'storage_configured': can_write,
+            'public_read_available': True}
 
 
 @router.post('/{kind}/{entity_id}')

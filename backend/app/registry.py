@@ -42,7 +42,7 @@ def _norm(value):
 
 def _require_watchlist(db,p,id):
     w=db.get(WatchlistItem,int(id)) if str(id or '').isdigit() else None
-    if not w or not allowed(p,w): raise ValueError('Watchlist item unavailable')
+    if not w or w.status == 'Archived' or not allowed(p,w): raise ValueError('Watchlist item unavailable')
     return w
 
 def _normalize_url(value):

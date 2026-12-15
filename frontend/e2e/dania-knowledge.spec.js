@@ -584,7 +584,7 @@ test('approved documents never appear in Pending Review even before migration',a
  await expect(page.getByRole('heading',{name:'Already approved'})).toBeVisible();
  await expect(page.getByRole('button',{name:'Manage departments',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'Pending Review',exact:true}).click();
- await expect(page.getByText('No documents awaiting pending review.')).toBeVisible();
+ await expect(page.getByText('No AI-completed documents awaiting review.',{exact:true})).toBeVisible();
  await expect(page.getByRole('heading',{name:'Already approved'})).toHaveCount(0);
 });
 

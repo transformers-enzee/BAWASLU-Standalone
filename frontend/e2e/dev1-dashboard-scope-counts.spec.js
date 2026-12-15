@@ -124,6 +124,72 @@ test('filtered YouTube evidence atomically replaces every dashboard metric and r
  expect(insightStatusIds.every(id=>typeof id==='string')).toBe(true);
 });
 
+test('saved insights stay hidden until opened, and only Generate makes a paid request',async({page})=>{
+ const campaign={id:1,name:'Manual insights fixture',status:'DRAFT',search_mode:'KEYWORDS',
+  primary_keywords:['bawaslu'],secondary_keywords:[],platforms:['youtube'],evidence_count:732};
+ const stored={
+  executive_insight:'Collected activity increased in the later period. A second older sentence should not be visible.',
+  findings:[
+   {title:'Earlier posts',explanation:'Activity was sparse early in the period. Another older sentence was appended.',sources:[]},
+   {title:'Later posts',explanation:'Several platforms became active later.',sources:[]},
+   {title:'Extra finding',explanation:'Third old finding must not appear.',sources:[]}
+  ]
+ };
+ const fresh={
+  executive_insight:'Collected posts became more frequent later in the selected period.',
+  findings:[
+   {title:'Change over time',explanation:'The collection shows a later increase in daily posts.',sources:[]},
+   {title:'Distinct sources',explanation:'Multiple platforms contributed to the later activity.',sources:[]}
+  ]
+ };
+ let statusCalls=0,generateCalls=0;
+ await page.route('**/api/functions/socialListening',async route=>{
+  const req=route.request().postDataJSON();
+  if(req.action==='getCampaign')return route.fulfill({json:{campaign}});
+  if(req.action==='listCampaigns')return route.fulfill({json:{campaigns:[campaign]}});
+  if(req.action==='campaignEvidence')return route.fulfill({json:{evidence:[],total:0}});
+  if(req.action==='campaignDiscoverLastRunDiagnostics')return route.fulfill({json:{last_run:null,legacy_batch:null}});
+  if(req.action==='campaignDashboard')return route.fulfill({json:makeDashboard(emptyScope())});
+  if(req.action==='campaignInsightStatus'){
+   statusCalls++;
+   return route.fulfill({json:{status:'ready',scope:emptyScope(),brief:stored,
+    generated_at:'2026-12-15T02:00:00Z',cached:true,paid_provider_called:false}});
+  }
+  if(req.action==='campaignInsightGenerate'){
+   generateCalls++;
+   expect(req.data.confirm_ai_cost).toBe(true);
+   expect(req.data.force).toBe(true);
+   return route.fulfill({json:{status:'ready',scope:emptyScope(),brief:fresh,
+    generated_at:'2026-12-15T03:00:00Z',cached:false,paid_provider_called:true}});
+  }
+  if(req.action==='campaignClassificationSummary')return route.fulfill({json:{
+   campaign_id:'1',available:true,total:732,classified_count:0,
+   counts:{electoral:0,bawaslu:0,both:0,not_relevant:0,unresolved:0,unassessed:732,needs_review:0}
+  }});
+  return route.continue();
+ });
+ await page.goto('/social-listening/campaigns/1');
+ const panel=page.getByTestId('monitoring-ai-insights');
+ await expect(panel).toBeVisible();
+ await expect(panel.getByTestId('previous-insight-available')).toBeVisible();
+ await expect(panel.getByTestId('monitoring-insight-brief')).toHaveCount(0);
+ expect(statusCalls).toBeGreaterThan(0);
+ expect(generateCalls).toBe(0);
+ await panel.getByTestId('view-previous-monitoring-insight').click();
+ const previous=panel.getByTestId('monitoring-insight-brief');
+ await expect(previous).toBeVisible();
+ await expect(previous).toContainText('Collected activity increased in the later period.');
+ await expect(previous).not.toContainText('A second older sentence');
+ await expect(previous).not.toContainText('Third old finding');
+ expect(generateCalls).toBe(0);
+ await panel.getByRole('button',{name:'Hide insight'}).click();
+ await expect(previous).toHaveCount(0);
+ page.once('dialog',dialog=>dialog.accept());
+ await panel.getByRole('button',{name:'Generate AI Insights'}).click();
+ await expect(panel.getByTestId('monitoring-insight-brief')).toContainText('Collected posts became more frequent');
+ expect(generateCalls).toBe(1);
+});
+
 test('Watchlist renders all eight counts from one successful batch without opening profiles',async({page})=>{
  const counts={
   '9':{own_posts:0,related_posts:221},'8':{own_posts:12,related_posts:268},

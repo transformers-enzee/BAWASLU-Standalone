@@ -27,6 +27,9 @@ ALTER TABLE public.dania_knowledge_versions ADD CONSTRAINT dania_knowledge_revie
       AND validation_results->>'file_integrity' IS NOT DISTINCT FROM 'PASS'
       AND validation_results->>'readability' IS NOT DISTINCT FROM 'PASS'
       AND validation_results->>'storage_and_index' IS NOT DISTINCT FROM 'PASS')
+  OR (approval_method IS NOT DISTINCT FROM 'HUMAN' AND reviewed_by IS NOT NULL AND reviewed_by=uploaded_by
+      AND reviewed_at IS NOT NULL AND authority_rank IS NOT NULL AND classification<>'RESTRICTED'
+      AND review_note='Authorized reviewer self-approval via dedicated DANIA login.')
  ));
 -- No direct browser/Data API access, including the new embedding column.
 REVOKE ALL ON TABLE public.dania_knowledge_documents,public.dania_knowledge_versions,public.dania_knowledge_chunks,public.dania_knowledge_audit_events FROM PUBLIC,anon,authenticated,service_role;

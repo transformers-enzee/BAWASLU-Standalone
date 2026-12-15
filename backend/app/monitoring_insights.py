@@ -264,7 +264,7 @@ def campaign_insight_action(db, profile, action, campaign_id, data):
     from sqlalchemy import func
     from .models import CampaignEvidence, SocialListeningResult, EvidenceAssessment
     revision = db.query(func.count(CampaignEvidence.id), func.max(CampaignEvidence.id),
-        func.max(SocialListeningResult.updated_at)).join(
+        func.max(SocialListeningResult.collected_at)).join(
         SocialListeningResult, CampaignEvidence.result_id == SocialListeningResult.id).filter(
         CampaignEvidence.campaign_id == campaign.id,
         CampaignEvidence.match_method != 'WATCHLIST_ACCOUNT').one()

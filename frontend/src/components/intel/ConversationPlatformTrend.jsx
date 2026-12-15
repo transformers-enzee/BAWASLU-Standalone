@@ -16,7 +16,7 @@ function DatedDot({cx,cy,payload,stroke}){
 
 export default function ConversationPlatformTrend({data,platforms,metric,onDateSelect,labelPlatform}){
  const [hover,setHover]=useState(null);
- const point=hover&&platformTrendAtDate(data,hover.date,platforms,metric);
+ const point=hover?.point||null;
  // A metric switch or new filtered dataset must not retain the former date.
  useEffect(()=>{setHover(null)},[data,metric]);
 
@@ -40,7 +40,8 @@ export default function ConversationPlatformTrend({data,platforms,metric,onDateS
     return {date:dot.getAttribute('data-trend-date'),x:box.left+box.width/2-bounds.left};
    });
   const nearest=nearestTrendDate(positions,pointerX);
-  if(!nearest||!data.some(row=>row?.date===nearest.date)){setHover(null);return}
+  const hoveredPoint=nearest&&platformTrendAtDate(data,nearest.date,platforms,metric);
+  if(!hoveredPoint){setHover(null);return}
 
   // Anchor the popup next to the selected date rather than to a stale tooltip
   // payload or to the pointer's previous chart position.
@@ -51,7 +52,8 @@ export default function ConversationPlatformTrend({data,platforms,metric,onDateS
   const left=Math.max(8,Math.min(preferredLeft,bounds.width-panelWidth-8));
   const plotBottom=plotBounds?plotBounds.bottom-bounds.top:bounds.height-35;
   const top=Math.max(8,Math.min(pointerY-55,Math.max(8,plotBottom-panelHeight-8)));
-  setHover({date:nearest.date,left,top});
+  // Date and platform values are captured atomically for this pointer event.
+  setHover({point:hoveredPoint,left,top});
  };
  return <div className="relative h-80 w-full min-w-0 lg:h-96" role="img" aria-label={metric+' trend by platform'}
    onMouseMove={track} onMouseLeave={()=>setHover(null)}
@@ -68,8 +70,9 @@ export default function ConversationPlatformTrend({data,platforms,metric,onDateS
       isAnimationActive={false} dot={<DatedDot/>} activeDot={false} connectNulls/>)}
    </LineChart>
   </ResponsiveContainer>
-  {point&&<div className="v18-trend-hover-panel pointer-events-none" style={{left:hover.left,top:hover.top,right:'auto'}}
-    role="status" aria-live="off" data-testid="trend-date-tooltip" data-trend-hover-date={point.date}>
+  {point&&<div key={metric+':'+point.date+':'+point.values.map(item=>item.value).join(',')} className="v18-trend-hover-panel pointer-events-none" style={{left:hover.left,top:hover.top,right:'auto'}}
+    role="status" aria-live="off" data-testid="trend-date-tooltip" data-trend-hover-date={point.date}
+    data-trend-hover-value={point.values[0]?.value??0}>
     <strong>{point.date}</strong>
     {point.values.map((item,index)=><div key={item.platform}>
       <span><i aria-hidden="true" style={{backgroundColor:color[index%color.length]}}/>{labelPlatform(item.platform)}</span>

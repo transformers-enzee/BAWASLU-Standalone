@@ -30,7 +30,8 @@ def test_content_routing(filename,content,outcome,category):
         return {"outcome":outcome,"category":category,"confidence":"HIGH","summary":content,"reason":"Synthetic assessment","indicators":["Institutional context"],"evidence":[{"id":source["id"],"quote":content}]}
     status,assessment=screening.assess(doc["chunks"],model,("fake","test","none"))
     assert status==outcome
-    assert assessment["category"]==category
+    assert assessment["category"]==("OTHER" if category=="UNKNOWN" else category)
+    assert screening.complete(status,assessment)
     assert assessment["coverage"]["analysed"]==len(doc["chunks"])
     assert len(calls)==2 and calls[0][0]!=calls[1][0] and calls[0][1]==calls[1][1]
     assert assessment["evidence"][0]["locator"]=="Page 1"
@@ -43,7 +44,9 @@ def test_uncertain_on_disagreement_or_fake_evidence():
     assert screening.assess(chunks,model,("fake","test","none"))[0]=="UNCERTAIN"
     def fabricated(*args):
         return {"outcome":"IRRELEVANT","category":"UNKNOWN","confidence":"HIGH","summary":text,"reason":"Synthetic","indicators":[],"evidence":[{"id":"P1","quote":"not in the source text"}]}
-    assert screening.assess(chunks,fabricated,("fake","test","none"))[0]=="UNCERTAIN"
+    with pytest.raises(ValueError,match="Both independent screening passes failed"):
+        screening.assess(chunks,fabricated,("fake","test","none"))
+    assert not screening.complete("UNCERTAIN",{**fabricated(),"evidence":[]})
 
 def test_all_passages_are_scanned_and_model_failure_is_not_irrelevance():
     chunks=[{"page":i,"locator_kind":"PDF_PAGE","section_label":"","text_content":"passage number "+str(i)+" "+("x"*1500)} for i in range(1,21)]
@@ -78,3 +81,13 @@ def test_primary_and_independent_verifier_run_concurrently():
     status,assessment=screening.assess(chunks,model,("fake","test","none"))
     assert status=="RELEVANT"
     assert assessment["verification"]["outcome"]=="RELEVANT"
+
+@pytest.mark.parametrize("status",["QUEUED","RUNNING","ERROR","INCOMPLETE","BLOCKED"])
+def test_noncomplete_states_never_ready(status):
+    assert not screening.complete(status,{"category":"LEGAL","summary":"Grounded summary","evidence":[{"quote":"Source excerpt"}]})
+
+def test_completion_requires_category_summary_and_evidence():
+    assessment={"category":"LEGAL","summary":"Grounded summary","evidence":[{"quote":"Source excerpt"}]}
+    assert screening.complete("RELEVANT",assessment)
+    for key,value in (("category","UNKNOWN"),("summary"," "),("evidence",[])):
+        assert not screening.complete("RELEVANT",{**assessment,key:value})

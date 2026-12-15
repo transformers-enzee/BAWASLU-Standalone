@@ -14,7 +14,8 @@ os.environ["DATABASE_URL"]="sqlite:///:memory:"
 os.environ["BAWASLU_STARTUP_READ_ONLY"]="1"
 
 from sqlalchemy import create_mock_engine
-from app import main  # noqa: F401 - registers models, never runs lifespan
+from app import main  # noqa: F401 - registers application models, never runs lifespan
+from app.dania import persistence as _dania_persistence  # noqa: F401 - register DANIA table metadata only; do not mount runtime routes
 from app.db import Base
 
 AUTH={"users","session_tokens","access_grants"}

@@ -61,9 +61,12 @@ class CollectionTests(unittest.TestCase):
                 plan=continuation_plan(query,1,platform,'example','','','old',profile_url='https://facebook.com/example')
                 self.assertEqual(plan['endpoint'],endpoint)
                 self.assertEqual(plan['params']['cursor'],'sc.fixture')
-                self.assertEqual(plan['params']['stop_at_id'],'old')
+                if platform=='reddit':
+                    self.assertNotIn('stop_at_id',plan['params'])
+                else:
+                    self.assertEqual(plan['params']['stop_at_id'],'old')
                 self.assertTrue(plan['attribution_gap'])
                 self.assertEqual(plan['params'].get('url' if platform=='facebook' else 'handle'),'https://facebook.com/example' if platform=='facebook' else 'example')
                 progress['endpoint']='/v1/instagram/profile/posts/full'
                 self.assertIsNone(continuation_plan(query,1,platform,'example','','','old',profile_url='https://facebook.com/example'))
-        self.assertNotIn('reddit',FEED_ENDPOINTS)
+        self.assertIn('reddit',FEED_ENDPOINTS)

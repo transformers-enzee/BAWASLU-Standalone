@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
 import {Link} from 'react-router-dom';
+import * as Dialog from '@radix-ui/react-dialog';
 import {Radio,Settings2} from 'lucide-react';
 import {registry} from '@/components/intel/useIntel';
 import {base44} from '@/api/base44Client';
@@ -72,16 +73,33 @@ export default function CandidateProjectPanel({person,canManage,developerTools=f
     <p className="text-xs text-slate-700">Searching <strong>{keywords[0]||person.name}</strong>{keywords.length>1?' + '+(keywords.length-1)+' approved alternatives':''}</p>
     <p className="text-xs text-slate-600">{project.platforms?.length||0} platforms · {project.date_from||'Latest available'}{project.date_to?' to '+project.date_to:''}</p>
    </div>
-   {manage&&<button type="button" className="intel-ghost" aria-expanded={configOpen} onClick={()=>{setConfigOpen(v=>!v);setEditingCoverage(false)}} data-testid="configure-candidate-listening"><Settings2 size={15} aria-hidden="true"/> Configure Listening</button>}
+   {manage&&<Dialog.Root open={configOpen} onOpenChange={next=>{setConfigOpen(next);if(!next)setEditingCoverage(false)}}>
+    <Dialog.Trigger asChild><button type="button" className="intel-ghost" aria-expanded={configOpen} data-testid="configure-candidate-listening"><Settings2 size={15} aria-hidden="true"/> Configure Listening</button></Dialog.Trigger>
+    <Dialog.Portal>
+     <Dialog.Overlay className="fixed inset-0 z-[100] bg-slate-900/55"/>
+     <Dialog.Content className="fixed right-0 top-0 z-[101] flex h-screen w-full max-w-md flex-col overflow-hidden border-l border-slate-200 bg-white shadow-2xl" data-testid="candidate-listening-advanced">
+      <header className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
+       <div><Dialog.Title className="text-lg font-bold text-[#19324a]">Configure Listening</Dialog.Title>
+        <Dialog.Description className="mt-1 text-xs text-slate-600">Choose how future public mentions of this candidate are collected. Saving does not start a paid search.</Dialog.Description></div>
+       <Dialog.Close className="rounded-lg border px-3 py-1.5 text-sm" aria-label="Close listening configuration">Close</Dialog.Close>
+      </header>
+      <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+       <div className="space-y-2"><p className="text-sm font-semibold">Approved names and nicknames</p>
+        <div className="flex flex-wrap gap-1">{keywords.filter(Boolean).map(x=><span key={x} className="rounded border border-slate-200 bg-slate-50 px-2 py-1 text-xs" data-i18n-exempt>{x}</span>)}</div>
+        <p className="text-xs text-slate-600">Terms come from the candidate registry. A keyword match alone does not verify the referenced person.</p>
+        {onOpenSettings&&<button type="button" className="intel-ghost" onClick={onOpenSettings}>Manage approved aliases in Monitoring Settings</button>}
+       </div>
+       <div className="space-y-2 border-t border-slate-200 pt-4">
+        <p className="text-sm font-semibold">Collection coverage</p>
+        <p className="text-xs text-slate-600">{(project.platforms||[]).map(x=>platformNames[x]||x).join(', ')||'No platforms selected'} · {project.date_from||'Any start'} to {project.date_to||'Latest'}.</p>
+        {Array.isArray(project.platforms)&&['READY','PAUSED','KEYWORDS_STALE','PLATFORM_REVIEW_REQUIRED'].includes(state)&&!editingCoverage&&<button type="button" className="intel-ghost" onClick={()=>setEditingCoverage(true)}>Edit platforms, dates and language</button>}
+        {editingCoverage&&<CoverageForm project={project} supported={view.supported_platforms||project.platforms} busy={busy} onCancel={()=>setEditingCoverage(false)} onSave={data=>lifecycle('updateCampaign',data)}/>}
+       </div>
+      </div>
+     </Dialog.Content>
+    </Dialog.Portal>
+   </Dialog.Root>}
    </div>
-   {configOpen&&<div className="space-y-3 border-t border-slate-200 pt-3" data-testid="candidate-listening-advanced">
-    <p className="text-xs font-semibold text-slate-700">Approved names and aliases</p>
-    <div className="flex flex-wrap gap-1">{keywords.filter(Boolean).map(x=><span key={x} className="rounded border border-slate-200 bg-white px-2 py-1 text-xs" data-i18n-exempt>{x}</span>)}</div>
-    <p className="text-xs text-slate-600">These terms come from the candidate registry. Matching a term does not confirm that a post refers to this person.</p>
-    {onOpenSettings&&<button type="button" className="intel-ghost" onClick={onOpenSettings}>Manage approved aliases in Monitoring Settings</button>}
-    {manage&&Array.isArray(project.platforms)&&['READY','PAUSED','KEYWORDS_STALE','PLATFORM_REVIEW_REQUIRED'].includes(state)&&!editingCoverage&&<button type="button" className="intel-ghost" onClick={()=>setEditingCoverage(true)}>Edit platforms, dates and language</button>}
-    {editingCoverage&&manage&&<CoverageForm project={project} supported={view.supported_platforms||project.platforms} busy={busy} onCancel={()=>setEditingCoverage(false)} onSave={data=>lifecycle('updateCampaign',data)}/>}
-   </div>}
   </div>}
   {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
   {!view&&!error&&<p role="status" className="text-xs">Loading monitoring status…</p>}

@@ -9,6 +9,9 @@ test('Social Listening shows durable provider/export progress without invented c
  await page.route('**/api/functions/socialListening',async route=>{
   const req=route.request().postDataJSON();
   if(req.action==='listCampaigns')return route.fulfill({json:{campaigns:[campaign]}});
+  if(req.action==='getCampaign')return route.fulfill({json:{campaign}});
+  if(req.action==='campaignEvidence')return route.fulfill({json:{evidence:[]}});
+  if(req.action==='campaignDiscoverLastRunDiagnostics')return route.fulfill({json:{last_run:null,legacy_batch:null}});
   if(req.action==='campaignDiscoverPreview')return route.fulfill({json:{
     production_collection:true,credit_cap:10,search_pages:1,signature:'progress-fixture',
     paid_collection_blocked:false,development_credit_options:false,
@@ -51,4 +54,20 @@ test('Social Listening shows durable provider/export progress without invented c
  await expect(panel.getByRole('progressbar')).toHaveAttribute('aria-valuenow','70');
  expect(startCalls).toBe(1);
  expect(statusCalls).toBeGreaterThanOrEqual(3);
+ // The same durable indicator must remain available after the popup is
+ // minimized and the project detail page is reopened. This performs no crawl.
+ await dialog.getByRole('button',{name:'Close progress popup'}).click();
+ await expect(dialog).toHaveCount(0);
+ await page.goto('/social-listening/campaigns/1');
+ const inline=page.getByTestId('social-listening-inline-progress');
+ await expect(inline).toBeVisible();
+ const projectProgress=inline.getByTestId('social-listening-collection-progress');
+ await expect(projectProgress).toHaveAttribute('data-progress-phase','EXPORTING',{timeout:15000});
+ await expect(projectProgress.getByTestId('collection-exported-rows')).toHaveText('70 / 100');
+ await expect(projectProgress.getByRole('progressbar')).toHaveAttribute('aria-valuenow','70');
+ await inline.getByRole('button',{name:'View live progress'}).click();
+ const reopened=page.getByRole('dialog',{name:'Activation and AI assessment progress'});
+ await expect(reopened.getByTestId('social-listening-collection-progress')).toBeVisible();
+ await expect(reopened.getByTestId('collection-exported-rows')).toHaveText('70 / 100');
+ expect(startCalls).toBe(1);
 });

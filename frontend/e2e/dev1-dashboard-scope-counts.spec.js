@@ -19,7 +19,9 @@ const makeDashboard=(scope)=>{
   sentiment,sentiment_classified_count:onlyYoutube?65:622,
   sentiment_unclassified_count:onlyYoutube?1:110,
   daily_platform_trend:onlyYoutube?
-   [{date:'2026-11-10',youtube__posts:66,youtube__engagement:1185,youtube__views:425624}]:
+   [{date:'2026-11-10',youtube__posts:10,youtube__engagement:100,youtube__views:25000},
+    {date:'2026-11-11',youtube__posts:20,youtube__engagement:350,youtube__views:125624},
+    {date:'2026-11-12',youtube__posts:36,youtube__engagement:735,youtube__views:275000}]:
    [{date:'2026-11-10',youtube__posts:66,tiktok__posts:666,
      youtube__engagement:1185,tiktok__engagement:465896,
      youtube__views:425624,tiktok__views:21826329}],
@@ -83,6 +85,37 @@ test('filtered YouTube evidence atomically replaces every dashboard metric and r
  await expect(trend).toBeVisible();
  await expect(trend).toContainText('YouTube');
  await expect(trend).not.toContainText('TikTok');
+ // The tooltip must be derived from the current date, including reverse
+ // pointer movement, not the first hovered payload or previous metric.
+ async function hoverTrendDate(date,expectedPosts){
+  const dot=trend.locator('circle[data-trend-date="'+date+'"]').first();
+  await expect(dot).toBeVisible();
+  const point=await dot.boundingBox();
+  const grid=await trend.locator('.recharts-cartesian-grid').boundingBox();
+  expect(point).toBeTruthy();
+  expect(grid).toBeTruthy();
+  await page.mouse.move(point.x+point.width/2,grid.y+grid.height/2);
+  const tooltip=trend.getByTestId('trend-date-tooltip');
+  await expect(tooltip).toHaveAttribute('data-trend-hover-date',date);
+  await expect(tooltip.locator('b').first()).toHaveText(String(expectedPosts));
+  const chart=await trend.boundingBox();
+  const tip=await tooltip.boundingBox();
+  expect(tip.x).toBeGreaterThanOrEqual(chart.x-1);
+  expect(tip.x+tip.width).toBeLessThanOrEqual(chart.x+chart.width+1);
+ }
+ await hoverTrendDate('2026-11-10',10);
+ await hoverTrendDate('2026-11-12',36);
+ await hoverTrendDate('2026-11-11',20);
+ await hoverTrendDate('2026-11-12',36);
+ await page.getByRole('button',{name:'Engagement',exact:true}).click();
+ // Changing the metric must reset any previous post count and render 350.
+ const secondDot=trend.locator('circle[data-trend-date="2026-11-11"]').first();
+ await expect(secondDot).toBeVisible();
+ const secondPoint=await secondDot.boundingBox();
+ const secondGrid=await trend.locator('.recharts-cartesian-grid').boundingBox();
+ await page.mouse.move(secondPoint.x+secondPoint.width/2,secondGrid.y+secondGrid.height/2);
+ await expect(trend.getByTestId('trend-date-tooltip')).toHaveAttribute('data-trend-hover-date','2026-11-11');
+ await expect(trend.getByTestId('trend-date-tooltip').locator('b').first()).toHaveText('350');
  expect(requests.some(r=>r.platforms?.includes('youtube'))).toBe(true);
  expect(insightStatusIds.length).toBeGreaterThan(0);
  expect(insightStatusIds.every(id=>typeof id==='string')).toBe(true);

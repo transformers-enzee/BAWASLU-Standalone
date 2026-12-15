@@ -1,6 +1,6 @@
 import {monitoringCampaignSummary} from '@/lib/monitoringCampaignSummary';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useOutletContext } from 'react-router-dom';
+import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as Dialog from '@radix-ui/react-dialog';
 import MonitoringTabs from './MonitoringTabs';
@@ -117,6 +117,7 @@ const EMPTY_DASHBOARD_SCOPE=Object.freeze(emptyDashboardFilters());
 const sameDashboardScope=(a,b)=>JSON.stringify(canonicalScope(a))===JSON.stringify(canonicalScope(b));
 export default function CampaignPanel({campaignId=null,candidateCollection=null,onCandidateCollected}){
  const navigate=useNavigate();
+ const [creationParams,setCreationParams]=useSearchParams();
  const context=useOutletContext()||{};
  const {assets:bannerAssets,onSaved:onBannerSaved,onRemoved:onBannerRemoved}=useBannerAssets();
  const canEditProjectBanner=c=>context.access?.status==='Active'&&(
@@ -729,6 +730,12 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  useEffect(()=>{if(campaignId||candidateCollection)return;let active=true;base44.functions.invoke('registry',{action:'list',data:{}}).then(r=>{if(active)setTrackedCount((r.data.items||[]).filter(x=>String(x.type||'').toLowerCase()==='candidate'&&x.status==='Active').length)}).catch(()=>{if(active)setTrackedCount(null)});return ()=>{active=false}},[campaignId,!!candidateCollection]);
  useEffect(()=>{if(candidateCollection)return;if(!campaignId){refresh();return}let active=true;setLoading(true);base44.functions.invoke('socialListening',{action:'getCampaign',id:campaignId,data:{}}).then(r=>{if(active)viewEvidence(r.data.campaign)}).catch(e=>{if(active)setError(e.response?.data?.detail||e.response?.data?.error||e.message)}).finally(()=>{if(active)setLoading(false)});return ()=>{active=false}},[campaignId,!!candidateCollection]);
  function newCampaign(mode='KEYWORDS'){setWizardStep(0);resetKeywordPreview();clearEstimate();setForm({...initial,search_mode:mode==='BOOLEAN'?'BOOLEAN':'KEYWORDS',platforms:[...campaignPlatforms]});setEditing(null);setCreating(true);setSelected(null);setError('');setNotice('')}
+ // Open the existing setup wizard from the global Add Monitoring menu.
+ useEffect(()=>{
+  if(campaignId||candidateCollection||creationParams.get('create')!=='1')return;
+  newCampaign();
+  setCreationParams(previous=>{const next=new URLSearchParams(previous);next.delete('create');return next},{replace:true});
+ },[campaignId,candidateCollection,creationParams.get('create'),setCreationParams]);
  function editCampaign(c){
   setWizardStep(0);resetKeywordPreview();clearEstimate();setForm({name:c.name,description:c.description||'',
    search_mode:c.search_mode||'KEYWORDS',boolean_query:c.boolean_query||'',

@@ -404,7 +404,8 @@ def reviewer_access(user:User=Depends(reviewer_identity),db:Session=Depends(get_
     args=params(user,p,db);args.update(review=True,private_mode=False,qa_auto=False,qa_auto_active=False,system_active=False)
     return user,args
 
-# Existing automatic approvals remain stored but require human authorization.
+# Only documents referred for a human exception decision enter this queue.
+# SYSTEM_AUTO approvals are final and belong in Relevant Documents.
 REVIEW_PENDING="(v.review_status='PENDING_REVIEW')"
 REVIEW_VISIBLE="(:review AND :nation)"
 

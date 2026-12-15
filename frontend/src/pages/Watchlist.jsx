@@ -56,6 +56,12 @@ export default function Watchlist(){
  const {items,accounts,loading,error,refresh}=useRegistry({candidateOnly:true});
  const [query,setQuery]=useState(''),[creating,setCreating]=useState(false),[name,setName]=useState(''),[aliases,setAliases]=useState([]);
  const [watchStep,setWatchStep]=useState(0);
+ // Enter the existing candidate profile wizard from the global Add Monitoring menu.
+ useEffect(()=>{
+  if(id||!canManage||params.get('create')!=='1')return;
+  setCreating(true);setWatchStep(0);setFailure('');
+  setParams(previous=>{const next=new URLSearchParams(previous);next.delete('create');return next},{replace:true});
+ },[id,canManage,params.get('create'),setParams]);
  const [directoryView,setDirectoryView]=useState('grid'),[directoryProvince,setDirectoryProvince]=useState('ALL');
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[failure,setFailure]=useState('');
  const people=items.filter(x=>x.type==='Candidate'),person=people.find(x=>String(x.id)===id);

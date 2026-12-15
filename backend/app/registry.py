@@ -219,6 +219,10 @@ def registry_action(db:Session,p,action,data,id=None):
         watch=_require_watchlist(db,p,id)
         return status_for(db,watch.id,actor=p)
 
+    if action in ('watchlistBulkFetchPreview','watchlistBulkFetchStart'):
+        from .watchlist_bulk_collect import bulk_action
+        return bulk_action(db,p,action,data,id)
+
     if action=='requestAccountFetch':
         if not has(p,'manage_watchlist'):raise PermissionError('Not permitted')
         payload=data if isinstance(data,dict) else {}
@@ -276,6 +280,9 @@ def registry_action(db:Session,p,action,data,id=None):
             return {'status':'COOLDOWN','account_id':str(account.id),
                     'reason':'This account was checked within the last 15 minutes.',
                     'paid_provider_called':False}
+        if payload.get('preview') is True and payload.get('confirmed') is not True:
+            return {'status':'READY','account_id':str(account.id),'platform':identity(account)[0],
+                    'max_credits_estimate':2,'paid_provider_called':False}
         if payload.get('confirmed') is not True:
             raise ValueError('Explicit credit confirmation required for account collection')
         return {'status':'QUEUED','account_id':str(account.id),

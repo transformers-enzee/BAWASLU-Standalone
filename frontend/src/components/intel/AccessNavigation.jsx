@@ -1,6 +1,6 @@
 import {NavLink,useLocation} from 'react-router-dom';
 import {useEffect,useState} from 'react';
-import {LayoutDashboard,Inbox,Sparkles,Radio,ChevronDown,ChevronRight,Landmark,Shield,UsersRound,FolderSearch} from 'lucide-react';
+import {LayoutDashboard,Inbox,Database,Settings,Sparkles,Radio,BookOpen,ChevronDown,ChevronRight,Landmark,Shield,UsersRound,FolderSearch} from 'lucide-react';
 import {useLanguage} from '@/lib/LanguageContext';
 
 // V2.11 sidebar: navigation only. Existing feature components and API routes are unchanged.
@@ -34,6 +34,11 @@ export default function AccessNavigation({access,user,build}){
   ];
   const resources=[
     [leadership?'/management/ai-5':'/ai-5','AI-5 Assistant',Sparkles,'view_intelligence'],
+  ];
+  const admin=[
+    ['/administration/reference-registry',language==='id'?'Registri Referensi':'Registry',BookOpen,'administration'],
+    ['/administration',can('manage_users')?(language==='id'?'Kelola Pengguna':'Manage Users'):(language==='id'?'Administrasi':'Administration'),Settings,'administration'],
+    ['/administration/quota',language==='id'?'Kuota':'Quota',Database,'administration'],
   ];
   function links(items,label,{nested=false}={}){
     return <nav aria-label={label} className={nested?'space-y-0.5':'space-y-0.5'}>
@@ -94,6 +99,7 @@ export default function AccessNavigation({access,user,build}){
       </div>}
       {section(operations,language==='id'?'OPERASI':'OPERATIONS','operations-navigation')}
       {section(resources,language==='id'?'SUMBER DAYA':'RESOURCES','resources-navigation')}
+      {section(admin,language==='id'?'ADMINISTRASI':'ADMINISTRATION','administration-navigation')}
     </div>
     <div className="shrink-0 border-t border-white/15 px-4 py-3 text-xs text-[#f4e7e5] flex items-center gap-2.5">
       <div aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/15 text-sm font-semibold text-white">{(user?.full_name||user?.email||t('authorized_user')).trim().split(/\s+/).slice(0,2).map(word=>word.charAt(0).toUpperCase()).join('')}</div>

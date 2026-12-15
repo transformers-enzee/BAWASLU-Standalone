@@ -211,7 +211,7 @@ def _generate(dashboard, scope, sources):
         raw = ' '.join(str(value or '').split())
         if not raw:
             return ''
-        match = re.search(r'[.!?](?=\\s|$)', raw)
+        match = re.search(r'[.!?](?=\s|$)', raw)
         return raw[:match.end()] if match else raw
 
     def short_title(value):

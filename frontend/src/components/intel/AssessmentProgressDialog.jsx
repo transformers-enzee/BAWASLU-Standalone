@@ -128,7 +128,8 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
      {previewLoading&&<p role="status" className="text-xs text-slate-500">Checking project readiness…</p>}
      <div className="flex flex-wrap gap-2">
       <button type="button" className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold" disabled={loading} onClick={onClose}>Cancel</button>
-      {onConfirm&&<button type="button" className="rounded-lg bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={loading||previewLoading||!preview||preview?.paid_collection_blocked||qaBlocked||qaDirty||!capValid||(operatorBudgetPlan&&!budgetAck&&!candidateBudgetControl)||(qaEnabled&&Boolean(error))||(candidateBudgetControl&&!candidateCapConfirmed)} onClick={confirmActivation}>{candidateCollectionMode?'Confirm collection':'Activate'}</button>}
+      {onConfirm&&!candidateCollectionMode&&<button type="button" className="rounded-lg bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={loading||previewLoading||!preview||preview?.paid_collection_blocked||qaBlocked||qaDirty||!capValid||(operatorBudgetPlan&&!budgetAck)||(qaEnabled&&Boolean(error))} onClick={confirmActivation}>Activate</button>}
+      {onConfirm&&candidateCollectionMode&&<button type="button" className="rounded-lg bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={loading||previewLoading||!preview||preview?.paid_collection_blocked||!candidateCapConfirmed} onClick={confirmActivation}>Confirm collection</button>}
      </div>
      {loading&&<p role="status" className="text-xs text-slate-500">Submitting activation request…</p>}
     </div>}

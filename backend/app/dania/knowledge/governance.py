@@ -63,14 +63,8 @@ def current(args):
     return CURRENT.replace(PROVENANCE,provenance(args))
 
 def owner_draft(args):
-    # Owner-only, explicitly selected private document analysis; no sharing.
-    if not args.get("private_mode") or not args.get("screening_ready"):return "FALSE"
-    return "(" + OWNER + """ AND (v.review_status='PENDING_REVIEW' OR
-      (v.review_status='APPROVED' AND v.reviewed_by IS NULL))
-      AND v.classification<>'RESTRICTED' AND v.pages=v.readable_pages
-      AND EXISTS (SELECT 1 FROM public.dania_knowledge_chunks dc WHERE dc.version_id=v.id)
-      AND EXISTS (SELECT 1 FROM public.dania_knowledge_screening ds WHERE ds.version_id=v.id
-        AND ds.content_sha256=v.content_sha256 AND ds.status IN ('RELEVANT','UNCERTAIN','IRRELEVANT','ERROR')))"""
+    # Human approval is mandatory even for the original uploader.
+    return "FALSE"
 
 def chat_eligible(args):
     return "("+current(args)+" OR "+owner_draft(args)+")"

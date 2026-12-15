@@ -137,7 +137,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const [expandedCampaignKeywords,setExpandedCampaignKeywords]=useState({});
  const [removingCampaign,setRemovingCampaign]=useState(null),[removeTyped,setRemoveTyped]=useState(''),[removeError,setRemoveError]=useState('');
  const [discoverCampaign,setDiscoverCampaign]=useState(null),[discoverPreview,setDiscoverPreview]=useState(null);
- const [candidateDialogOpen,setCandidateDialogOpen]=useState(false);
+ const [collectionDialogOpen,setCollectionDialogOpen]=useState(false);
 
  const [discoverRun,setDiscoverRun]=useState(null),[discoverBusy,setDiscoverBusy]=useState(false),[discoverPreviewBusy,setDiscoverPreviewBusy]=useState(false),[discoverError,setDiscoverError]=useState('');
  const activationRestoreOnce=useRef(false);
@@ -205,15 +205,27 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   if(!saved||!saved.run_id||String(saved.campaign_id)!==String(projectId))return;
   setDiscoverCampaign(candidateCollection.project);
   setDiscoverRun(previous=>previous?.run_id===saved.run_id?previous:{run_id:saved.run_id,status:'QUEUED',stage:'COLLECTING'});
-  setCandidateDialogOpen(false);
+  setCollectionDialogOpen(false);
  },[candidateCollection?.project?.id]);
+ useEffect(()=>{
+  // Restore the same read-only collection indicator on a Social Listening
+  // project page after navigation or refresh. Do not start a new crawl.
+  if(!campaignId||candidateCollection||!selected?.id||String(selected.id)!==String(campaignId))return;
+  let saved;
+  try{saved=JSON.parse(window.localStorage.getItem('bawaslu-active-discover-run')||'null')}catch{return}
+  if(!saved?.run_id||String(saved.campaign_id)!==String(selected.id))return;
+  setDiscoverCampaign(current=>String(current?.id)===String(selected.id)?current:selected);
+  setDiscoverRun(current=>String(current?.run_id)===String(saved.run_id)?current:
+    {run_id:saved.run_id,status:'QUEUED',stage:'COLLECTING'});
+  setCollectionDialogOpen(false);
+ },[campaignId,selected?.id,!!candidateCollection]);
  // A finished SocialCrawl run has saved its results. OpenAI assessment may still
  // run in the background; do not keep the collection popup open for that phase.
  const collectionFinished=run=>['COMPLETED','PARTIAL'].includes(run?.status)&&run?.stage!=='COLLECTING';
  function closeCompletedCollection(run){
   window.localStorage.removeItem('bawaslu-active-discover-run');
   setActivationSaved(null);
-  setCandidateDialogOpen(false);
+  setCollectionDialogOpen(false);
   setDiscoverCampaign(null);setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');
   const sourceRows=run.collection_diagnostics?.unique_candidates??run.collection_diagnostics?.newly_saved_source_rows;
   setNotice(run.posts_saved>0
@@ -240,10 +252,14 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  },[discoverRun?.run_id,discoverRun?.stage,discoverCampaign?.id]);
 
  async function checkDiscover(c,options=null){
-   if(candidateCollection)setCandidateDialogOpen(true);
+   setCollectionDialogOpen(true);
    setDiscoverCampaign(c);if(options===null)setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');setDiscoverPreviewBusy(true);
    try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverPreview',id:c.id,data:{production_collection:true,...(options||{})}});
-     if(r.data.active_run_id){setDiscoverRun({run_id:r.data.active_run_id,status:'RUNNING',stage:'COLLECTING'});return}
+     if(r.data.active_run_id){
+       const existing={run_id:r.data.active_run_id,campaign_id:c.id};
+       window.localStorage.setItem('bawaslu-active-discover-run',JSON.stringify(existing));setActivationSaved(existing);
+       setDiscoverRun({run_id:r.data.active_run_id,status:'RUNNING',stage:'COLLECTING'});return
+     }
      if(options&&!r.data.preview_error&&(!r.data.signature||r.data.development_budget_mode!==options.development_budget_mode||(r.data.development_credit_cap??null)!==(options.development_credit_cap??null)||(options.development_credit_cap!=null&&(r.data.credit_cap!==options.development_credit_cap||r.data.search_pages!==options.search_pages))))throw new Error('Provider preview did not confirm the requested budget. No paid collection started.');
      setDiscoverPreview(r.data);if(r.data.preview_error)setDiscoverError(r.data.preview_error)}
    catch(e){setDiscoverError(e.response?.data?.detail||e.message||'Project readiness check failed')}
@@ -830,7 +846,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   catch(e){setError(e.response?.data?.detail||e.response?.data?.error||e.message)}finally{setSaving(false)}
  }
  const visible=generalCampaigns.filter(x=>(statusFilter==='all'||(statusFilter==='ACTIVE'?x.status!=='DRAFT'&&x.status!=='PAUSED':x.status===statusFilter))&&(x.name+' '+x.description+' '+(x.primary_keywords||[]).join(' ')+' '+(x.boolean_query||'')).toLowerCase().includes(query.toLowerCase()));
- const collectionDialog=discoverCampaign&&(!candidateCollection||candidateDialogOpen)&&<AssessmentProgressDialog
+ const collectionDialog=discoverCampaign&&collectionDialogOpen&&<AssessmentProgressDialog
   title={(candidateCollection?'Collect Latest Mentions · ':'Activate · ')+discoverCampaign.name}
   preview={discoverPreview} run={discoverRun} error={discoverError} loading={discoverBusy} previewLoading={discoverPreviewBusy}
 
@@ -840,15 +856,17 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   onCollectionOptions={options=>checkDiscover(discoverCampaign,options)}
   onResume={()=>resumeAssessment(discoverRun,discoverCampaign)}
   onClose={()=>{
-    if(candidateCollection&&discoverRun?.run_id){
-     // Closing the popup only minimizes it. Preserve polling and the server run.
-     setCandidateDialogOpen(false);
+    if(discoverRun?.run_id&&discoverRun?.status!=='FAILED'){
+     // Both workspaces minimize the same progress popup; the read-only poll
+     // continues in the page and never submits another paid request.
+     setCollectionDialogOpen(false);
      return;
     }
     if(['COMPLETED','NO_NEW_POSTS','FAILED'].includes(discoverRun?.stage)){
      window.localStorage.removeItem('bawaslu-active-discover-run');setActivationSaved(null);
     }
     setDiscoverCampaign(null);setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');
+    setCollectionDialogOpen(false);
   }}
   booleanExpression={discoverCampaign.search_mode==='BOOLEAN'?discoverCampaign.boolean_query:''}
  />;
@@ -860,8 +878,8 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     onClick={()=>checkDiscover(candidateCollection.project)}>Collect Latest Mentions</button>
    <span className="text-xs text-slate-600">Review the credit limit before collecting. No automatic AI assessment.</span>
   </div>
-  {discoverRun?.run_id&&!candidateDialogOpen&&<div className="space-y-3 rounded-xl border border-[#e2ced0] bg-white p-4" data-testid="candidate-listening-inline-progress">
-   <div className="flex items-center justify-between gap-3"><strong className="text-sm text-[#19324a]">Candidate Listening collection progress</strong><button type="button" className="intel-ghost" onClick={()=>setCandidateDialogOpen(true)}>View live progress</button></div>
+  {discoverRun?.run_id&&!collectionDialogOpen&&<div className="space-y-3 rounded-xl border border-[#e2ced0] bg-white p-4" data-testid="candidate-listening-inline-progress">
+   <div className="flex items-center justify-between gap-3"><strong className="text-sm text-[#19324a]">Candidate Listening collection progress</strong><button type="button" className="intel-ghost" onClick={()=>setCollectionDialogOpen(true)}>View live progress</button></div>
    <CollectionProgressPanel run={discoverRun} statusUnavailable={Boolean(discoverError)}/>
    {discoverError&&<p role="alert" className="text-xs text-amber-800">{discoverError}</p>}
   </div>}
@@ -994,7 +1012,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
        <div className="v18-project-utilities">
         <button type="button" disabled={discoverBusy||discoverPreviewBusy||c.status!=='DRAFT'||(!!c.candidate_project&&c.candidate_project.state!=='READY')} onClick={()=>{
          if(activationSaved&&String(activationSaved.campaign_id)===String(c.id)){
-          setDiscoverCampaign(c);setDiscoverPreview(null);setDiscoverRun({run_id:activationSaved.run_id,status:'RUNNING',stage:'COLLECTING'});setDiscoverError('');
+          setCollectionDialogOpen(true);setDiscoverCampaign(c);setDiscoverPreview(null);setDiscoverRun({run_id:activationSaved.run_id,status:'RUNNING',stage:'COLLECTING'});setDiscoverError('');
          }else checkDiscover(c)
         }}>Start Monitoring</button>
         <button type="button" onClick={()=>editCampaign(c)}>Edit</button>
@@ -1043,6 +1061,17 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     </div>
    </div>
    <h3 className="v18-screen-reader-heading">{selected.name} — <span>Project Overview</span></h3>
+   {discoverRun?.run_id&&String(discoverCampaign?.id)===String(selected.id)&&!collectionDialogOpen&&
+    <section className="space-y-3 rounded-xl border border-[#e2ced0] bg-white p-4"
+     aria-label="Social Listening live collection progress" data-testid="social-listening-inline-progress">
+     <div className="flex flex-wrap items-center justify-between gap-2">
+      <strong className="text-sm text-[#19324a]">Social Listening collection progress</strong>
+      <button type="button" className="intel-ghost" onClick={()=>setCollectionDialogOpen(true)}>View live progress</button>
+     </div>
+     <CollectionProgressPanel run={discoverRun} statusUnavailable={Boolean(discoverError)}/>
+     {discoverError&&<p role="alert" className="text-xs text-amber-800">{discoverError}</p>}
+    </section>}
+
    <section className="v18-project-keyword-panel v18-keyword-collapsible" aria-label="Project search keywords">
     <div className="v18-keyword-heading">
      <div><strong>{selected.search_mode==='BOOLEAN'?'Boolean search expression':'Monitoring keywords'}</strong><span>{selected.search_mode==='BOOLEAN'?'Approved search expression':(selected.primary_keywords||[]).length+' main keywords'}</span></div>

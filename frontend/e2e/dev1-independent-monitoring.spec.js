@@ -148,7 +148,7 @@ test('Dev1: multiple approved aliases, saved-only related feed and stale feed is
  await page.getByRole('button',{name:'Posts about them',exact:true}).click();
  await expect(page.getByText('Saved evidence — no new paid search',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Check assessment readiness for this page'})).toHaveCount(0);
- await expect(page.getByRole('button',{name:'Review collection cost'})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Collect Latest Mentions'})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Confirm paid search'})).toHaveCount(0);
  await page.getByLabel('Publication date').selectOption('7');
  await expect.poll(()=>calls.some(x=>x.action==='independentWatchlistFeed'&&x.data.related_lookback_days===7)).toBe(true);
@@ -200,15 +200,105 @@ test('Dev1: Candidate Listening uses explicit shared collection preview within W
  });
  await page.goto('/watchlist?person=90102');
  await openCandidateListening(page);
- await expect(page.getByRole('button',{name:'Review collection cost',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Collect Latest Mentions',exact:true})).toBeVisible();
  expect(calls.filter(x=>x.action==='campaignDiscoverPreview')).toHaveLength(0);
- await page.getByRole('button',{name:'Review collection cost',exact:true}).click();
+ await page.getByRole('button',{name:'Collect Latest Mentions',exact:true}).click();
  await expect.poll(()=>calls.filter(x=>x.action==='campaignDiscoverPreview').length).toBe(1);
  expect(calls.find(x=>x.action==='campaignDiscoverPreview').id).toBe('803');
  expect(calls.some(x=>x.action==='campaignDiscoverStart')).toBe(false);
  await expect(page).toHaveURL(/watchlist\?person=90102/);
 });
 
+
+
+test('Candidate Listening requires an explicitly reviewed credit cap and shows live progress after minimizing',async({page})=>{
+ const person={id:90201,name:'Example Candidate',type:'Candidate',status:'Active',priority:'Medium',candidate_aliases:['Pak Example']};
+ let starts=0,previews=0,statusChecks=0,submitted=null;
+ await page.route('**/api/functions/registry',async route=>{
+  const req=route.request().postDataJSON();
+  if(req.action==='list')return route.fulfill({json:{items:[person],accounts:[]}});
+  if(req.action==='watchlistSyncStatus')return route.fulfill({json:{accounts:[],manual_fetch_available:false}});
+  if(req.action==='candidateProjectStatus')return route.fulfill({json:{
+   available:true,can_manage:true,state:'READY',
+   project:{id:'992',name:'Example Candidate Listening',status:'DRAFT',revision:1,
+    platforms:['instagram','facebook'],date_from:'',date_to:''},
+   approved_keywords:[person.name,'Pak Example'],supported_platforms:['instagram','facebook','youtube']
+  }});
+  if(req.action==='independentWatchlistFeed')return route.fulfill({json:{
+   watchlist_id:String(person.id),page:1,relation:req.data.relation,
+   total:0,own_posts:0,related_posts:0,posts:[]
+  }});
+  return route.continue();
+ });
+ await page.route('**/api/functions/socialListening',async route=>{
+  const req=route.request().postDataJSON();
+  if(req.action==='campaignDiscoverPreview'){
+   previews++;
+   const selected=req.data.development_credit_cap??20;
+   return route.fulfill({json:{
+    production_collection:true,development_credit_options:true,candidate_credit_limit_required:true,
+    administrator_default_applied:req.data.development_credit_cap==null,
+    configured_default_credit_cap:20,development_budget_mode:'CAPPED',
+    development_credit_cap:selected,credit_cap:selected,search_pages:1,
+    signature:'signed-'+selected,paid_collection_blocked:false,
+    keywords_used:['Example Candidate','Pak Example'],platforms:['instagram','facebook']
+   }});
+  }
+  if(req.action==='campaignDiscoverStart'){
+   starts++;submitted=req;
+   return route.fulfill({json:{run_id:'641',status:'QUEUED'}});
+  }
+  if(req.action==='campaignDiscoverStatus'){
+   statusChecks++;
+   return route.fulfill({json:{
+    run_id:'641',status:'RUNNING',stage:'COLLECTING',posts_saved:3,
+    credits_used:1,collection_progress:{phase:'EXPORTING',
+     exported_rows:3,expected_rows:10,pages_committed:1,export_percent:30,
+     verified_percentage_scope:'EXPORTED_PROVIDER_ROWS'}
+   }});
+  }
+  return route.continue();
+ });
+ await page.goto('/watchlist?person=90201');
+ await page.getByRole('button',{name:'Posts about them',exact:true}).click();
+ const panel=page.getByRole('region',{name:'Candidate Listening'});
+ await expect(panel.getByTestId('candidate-listening-configuration')).toContainText('Example Candidate');
+ await expect(panel.getByTestId('candidate-listening-configuration')).toContainText('1 approved alternatives');
+ await panel.getByTestId('configure-candidate-listening').click();
+ await expect(panel.getByTestId('candidate-listening-advanced')).toContainText('Pak Example');
+ expect(previews).toBe(0);expect(starts).toBe(0);
+ await panel.getByTestId('collect-latest-candidate-mentions').click();
+ const dialog=page.getByRole('dialog',{name:'Candidate Listening collection confirmation and progress'});
+ await expect(dialog).toBeVisible();
+ await expect(dialog).toContainText('Example Candidate');
+ const confirm=dialog.getByRole('button',{name:'Confirm collection'});
+ await expect(confirm).toBeEnabled();
+ await dialog.getByLabel('Candidate Listening credit limit').fill('25');
+ await expect(confirm).toBeDisabled();
+ await dialog.getByLabel('Candidate Listening credit limit').fill('5');
+ await expect(confirm).toBeDisabled();
+ await dialog.getByTestId('review-candidate-credit-limit').click();
+ await expect(dialog.getByText('Credit limit reviewed and confirmed: 5 credits.')).toBeVisible();
+ await expect(confirm).toBeEnabled();
+ expect(starts).toBe(0);
+ await confirm.click();
+ await expect.poll(()=>starts).toBe(1);
+ expect(submitted.data).toMatchObject({
+  confirm_cost:true,confirmed_credit_estimate:5,development_credit_cap:5,
+  development_budget_mode:'CAPPED',search_pages:1,signature:'signed-5'
+ });
+ await expect(dialog.getByTestId('social-listening-collection-progress')).toBeVisible();
+ await expect(dialog.getByTestId('collection-exported-rows')).toHaveText('3 / 10',{timeout:15000});
+ await dialog.getByRole('button',{name:'Close progress popup'}).click();
+ await expect(dialog).toHaveCount(0);
+ const inline=panel.getByTestId('candidate-listening-inline-progress');
+ await expect(inline).toBeVisible();
+ await expect(inline.getByRole('progressbar')).toHaveAttribute('aria-valuenow','30');
+ await inline.getByRole('button',{name:'View live progress'}).click();
+ await expect(dialog).toBeVisible();
+ expect(statusChecks).toBeGreaterThan(0);
+ expect(previews).toBe(2);
+});
 
 test('Dev1: disabled Candidate Listening preview confirms actual selected platforms',async({page})=>{
  const person={id:90109,name:'Preview Fixture',type:'Candidate',status:'Active',priority:'Medium',candidate_aliases:['Fixture Alias']};

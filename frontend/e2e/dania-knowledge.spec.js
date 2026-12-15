@@ -39,7 +39,7 @@ test('library document metadata is collapsed by default and expands independentl
  const summary=details.getByText('Document details',{exact:true});
  await expect(owned.getByText('Owned By: You',{exact:true})).toBeVisible();
  // AI-derived category labels are intentionally absent from Relevant Documents.
- await expect(owned.getByText('Document Category: Guidelines & Technical Manuals',{exact:true})).toHaveCount(0);
+ await expect(owned.getByLabel('Document category',{exact:true})).toContainText('Guidelines & Technical Manuals');
  await expect(other.getByText('Owned By: Account 22',{exact:true})).toBeVisible();
  await expect(owned.getByText('APPROVED · AI processing allowed',{exact:true})).toBeVisible();
  await expect(owned.getByRole('button',{name:'Download Metadata document'})).toBeVisible();
@@ -536,13 +536,13 @@ test('AI screening auto-accepts relevant documents and sends only uncertain exce
  });
  await page.goto('/e2e/dania-reviewer-fixture.html');
  await expect(page.getByRole('heading',{name:'Relevant policy',exact:true})).toBeVisible();
- await expect(page.getByText('AI Document Summary',{exact:true})).toHaveCount(0);
+ await expect(page.getByRole('region',{name:'Document Summary'})).toHaveCount(0);
  await expect(page.getByText('Electoral supervision',{exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'Pending Review',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Uncertain policy',exact:true})).toBeVisible();
  await expect(page.getByRole('heading',{name:'Relevant policy',exact:true})).toHaveCount(0);
- await expect(page.getByText('AI Document Summary',{exact:true})).toBeVisible();
+ await expect(page.getByRole('region',{name:'Document Summary'})).toBeVisible();
  await expect(page.getByText('Electoral supervision',{exact:true})).toBeVisible();
  await expect(page.getByLabel('Document category (optional)')).toBeVisible();
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeDisabled();

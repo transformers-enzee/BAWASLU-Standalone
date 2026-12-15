@@ -17,8 +17,10 @@ const reviewer=readFileSync(new URL('../src/pages/DANIAReviewer.jsx',import.meta
 const knowledge=readFileSync(new URL('../src/pages/DANIAKnowledgeDepository.jsx',import.meta.url),'utf8');
 assert.ok(reviewer.includes("space==='PENDING'&&d.screening_status"));
 assert.ok(reviewer.includes('Document category (optional)'));
-assert.ok(reviewer.includes('Retry AI screening'));
-assert.ok(reviewer.includes("space==='PENDING'&&<div><dt>Category</dt>"));
+assert.ok(reviewer.includes('Regenerate summary'));
+assert.ok(reviewer.includes('Document Summary'));
+assert.ok(!reviewer.includes('AI Document Assessment'));
+assert.ok(knowledge.includes('dk-category-display'));
 assert.ok(!knowledge.includes('Document Category:'));
 assert.ok(knowledge.includes("'AI SCREENING'"));
 console.log('PASS DANIA scoped workspace, history search and baseline contracts');

@@ -3,7 +3,7 @@ import {createPortal} from 'react-dom';
 import {BookOpen,Upload,Search,Download,ShieldCheck,FileText,RefreshCw} from 'lucide-react';
 import '../components/dania/knowledge.css';
 import DANIAReviewer from './DANIAReviewer.jsx';
-import {categories} from '../components/dania/documentCategories.js';
+import {categories,categoryLabel} from '../components/dania/documentCategories.js';
 
 const BASE='/api/dania-knowledge';
 const token=()=>window.localStorage.getItem('bawaslu_access_token')||'';
@@ -155,13 +155,15 @@ export default function DANIAKnowledgeDepository({active=true,onAskDania}){
       <p className="dk-status">{permissions?.private_mode&&doc.review_status==='PENDING_REVIEW'?(['QUEUED','RUNNING'].includes(doc.screening_status)?'AI SCREENING':'PENDING REVIEW'):doc.review_status.replaceAll('_',' ')} · {doc.can_ask_privately?'Private AI analysis allowed':doc.ai_processing_allowed?'AI processing allowed':'AI processing not allowed'}</p>
      {doc.can_ask_privately&&<p className="dk-access">Private AI analysis available to you only · Not approved for distribution.</p>}
      {(doc.file_format||'PDF')==='PDF'&&doc.readable_pages<doc.pages&&<p className="dk-muted">Some pages have no extractable text; analysis is limited to indexed pages. Full extraction is required for approval.</p>}</div>
-    <div className="flex flex-wrap gap-2 items-center">
+    <div className="dk-library-actions"><div className="flex flex-wrap gap-2 items-center">
     {onAskDania&&<button type="button" className="dk-button dk-primary" disabled={busy||loading||doc.review_status!=='APPROVED'||doc.can_ask_dania!==true} aria-label={'Ask DANIA about '+doc.title} onClick={()=>{if(!onAskDania(doc))setNotice('Document handoff was not completed. Finish any active chat request or keep your existing draft.')}}>Ask DANIA</button>}
     <button type="button" className="dk-button" disabled={busy||loading} aria-label={'Download '+doc.title} onClick={()=>download(doc)}><Download size={15}/> Original file</button>
     {!permissions?.private_mode&&!permissions?.qa_auto_approval&&doc.can_review&&doc.review_status==='PENDING_REVIEW'&&<button type="button" className="dk-button dk-primary" disabled={busy||loading} onClick={()=>approve(doc)}>Approve</button>}
     {!permissions?.private_mode&&!permissions?.qa_auto_approval&&doc.can_review&&['APPROVED','SUPERSEDED'].includes(doc.review_status)&&<button type="button" className="dk-button" disabled={busy||loading} onClick={()=>startReview(doc)}>Withdraw version</button>}
     {(doc.is_owner!==false&&(permissions?.private_mode||permissions?.qa_auto_approval||doc.can_review||doc.can_revise))&&<button type="button" className="dk-button" disabled={busy||loading} onClick={()=>showAudit(doc)}>Audit history</button>}
     {!permissions?.private_mode&&!permissions?.qa_auto_approval&&doc.can_revise&&permissions?.can_upload&&<button type="button" className="dk-button" disabled={busy||loading} onClick={()=>startRevision(doc)}>Upload revision</button>}
+    </div>
+    <div className="dk-category-display" aria-label="Document category"><span>Category</span><p>{doc.category_label||(doc.document_type&&doc.document_type!=='OTHER'?categoryLabel(doc.document_type):['QUEUED','RUNNING'].includes(doc.screening_status)?'Detecting category…':'Unclassified')}</p></div>
     </div>
    </article>)}</div>}
    {(offset>0||hasMore)&&<div className="flex gap-2 items-center"><button type="button" disabled={loading||offset===0} className="dk-button" onClick={()=>load(searched,Math.max(0,offset-50))}>Previous</button><span className="dk-muted">Page {Math.floor(offset/50)+1}</span><button type="button" disabled={loading||!hasMore} className="dk-button" onClick={()=>load(searched,offset+50)}>Next</button></div>}

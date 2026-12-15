@@ -39,7 +39,7 @@ for(const route of ['/smart-radar','/monitoring','/social-listening','/watchlist
 for(const label of ["'Command Centre'",'AI-5 Assistant','Human Review','Candidate Listening']){
  assert.ok(navigation.includes(label),'Missing V2.11 navigation label '+label);
 }
-for(const hiddenPath of ['/case-management','/administration']){
+for(const hiddenPath of ['/case-management']){
  assert.ok(!navigation.includes("['"+hiddenPath+"'"),'Hidden sidebar destination must not be listed: '+hiddenPath);
 }
 // DANIA is a Dev3-only, feature-gated resource: it must not be hard-wired
@@ -49,7 +49,17 @@ assert.ok(navigation.includes("const knowledgeEnabled=daniaEnabled&&appPublicSet
 assert.ok(navigation.includes("daniaEnabled&&leadership?'/management/dania-ai':'/dania-ai'"));
 assert.ok(navigation.includes("'/dania-knowledge'"));
 assert.ok(navigation.includes("!daniaEnabled")&&navigation.includes("!knowledgeEnabled"));
-assert.ok(!navigation.includes("'administration-navigation'"),'Administration sidebar section must be hidden');
+// DEV3 restores the original Administration entries without widening access.
+const adminBlock=navigation.split('const admin=[')[1]?.split('];')[0]||'';
+for(const path of ['/administration/reference-registry','/administration','/administration/quota']){
+ const entry=adminBlock.split('\n').find(line=>line.includes("['"+path+"'"));
+ assert.ok(entry&&entry.includes(",'administration']"),'Administration entry must require its original permission: '+path);
+ assert.ok(routes.includes('path="'+path+'"'),'Administration route must remain registered: '+path);
+}
+assert.ok(navigation.includes("can('manage_users')"),'Manage Users label must preserve the original permission check');
+assert.ok(navigation.includes("section(admin,language==='id'?'ADMINISTRASI':'ADMINISTRATION','administration-navigation')"),'Restore permission-filtered Administration section');
+assert.ok(navigation.includes('if(!items.some(([, , ,permission])=>can(permission)))return null;'),'Hide sections when no entry is authorized');
+assert.ok(navigation.includes('items.filter(([, , ,permission])=>can(permission))'),'Filter each navigation item by permission');
 assert.ok(!navigation.includes("['/command-centre-old'"),'Old Command Centre must not appear in the sidebar');
 assert.ok(navigation.includes("language==='id'?'Pusat Komando':'Command Centre'"),'Renamed Command Centre must remain in the sidebar');
 assert.ok(navigation.includes("access?.permissions?.[key]===true"),'Sidebar must retain real permission checks');

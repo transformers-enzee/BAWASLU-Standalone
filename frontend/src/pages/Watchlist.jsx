@@ -359,7 +359,10 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
     setBulkError('Some outcomes remain unconfirmed after extended monitoring. Collection may still be running on the server; check account status before another paid request.');
     return;
    }
-   timer=setTimeout(poll,5000);
+   // Poll frequently while the officer is watching the initial batch,
+   // then back off to reduce read-only status traffic for long queues.
+   // Status checks never trigger provider collection or credit charges.
+   timer=setTimeout(poll,attempts<=30?1200:5000);
   };
   timer=setTimeout(poll,1200);
   return ()=>{alive=false;clearTimeout(timer)};

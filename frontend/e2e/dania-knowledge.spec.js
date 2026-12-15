@@ -519,7 +519,7 @@ test('specific user search uses name email and account ID and preserves multiple
  expect(queries).toEqual(expect.arrayContaining(['first officer','3','third@example.invalid','unregistered@example.invalid','']));
 });
 
-test('AI screening auto-accepts relevant documents and sends only uncertain exceptions to human review',async({page})=>{
+test('reviewer confirms categories without displaying AI assessment diagnostics',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
  let approved=false;
  const assessment={category:'GUIDANCE',confidence:'HIGH',summary:'Document describes supervision procedures.',reason:'Institutional oversight connection.',indicators:['Electoral supervision'],evidence:[{locator:'Page 1',quote:'Supervision procedures'}],verification:{outcome:'RELEVANT',reason:'Independent agreement',evidence:[]},coverage:{analysed:2,passages:2}};
@@ -542,11 +542,12 @@ test('AI screening auto-accepts relevant documents and sends only uncertain exce
  await page.getByRole('button',{name:'Pending Review',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Uncertain policy',exact:true})).toBeVisible();
  await expect(page.getByRole('heading',{name:'Relevant policy',exact:true})).toHaveCount(0);
- await expect(page.getByText('AI Document Summary',{exact:true})).toBeVisible();
- await expect(page.getByText('Electoral supervision',{exact:true})).toBeVisible();
- await expect(page.getByLabel('Document category (optional)')).toBeVisible();
+ await page.getByRole('button',{name:'Review document',exact:true}).click();
+ await expect(page.getByText('AI Document Summary',{exact:true})).toHaveCount(0);
+ await expect(page.getByText('Electoral supervision',{exact:true})).toHaveCount(0);
+ await expect(page.getByLabel('Document category',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeDisabled();
- await page.getByLabel('Reviewer justification (required)').fill('Verified substantive institutional oversight duties.');
+ await page.getByLabel('Reviewer remarks').fill('Verified substantive institutional oversight duties.');
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeEnabled();
  await page.getByRole('button',{name:'Approve',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Uncertain policy',exact:true})).toHaveCount(0);

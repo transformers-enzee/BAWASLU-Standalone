@@ -1548,16 +1548,18 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         response=client.get(base+"/reviewer/documents",headers=reviewer_auth,params={"space":space,"q":q})
         assert response.status_code==200,response.text
         return response.json()["documents"]
-    assert screened_queue("RELEVANT","screening-qa-relevant")[0]["screening_status"]=="RELEVANT"
-    assert screened_queue("PENDING","screening-qa-relevant")==[]
+    assert screened_queue("RELEVANT","screening-qa-relevant")==[]
+    assert screened_queue("PENDING","screening-qa-relevant")[0]["screening_status"]=="RELEVANT"
     assert screened_queue("PENDING","screening-qa-uncertain")[0]["screening_status"]=="UNCERTAIN"
-    assert screened_queue("ALL","screening-qa-irrelevant")==[]
-    assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-irrelevant"}).json()["documents"]==[]
-    assert client.post(base+"/reviewer/documents/"+irrelevant["version_id"]+"/approve",headers=reviewer_auth).status_code==409
+    assert screened_queue("PENDING","screening-qa-irrelevant")[0]["screening_status"]=="IRRELEVANT"
+    assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-irrelevant"}).json()["documents"][0]["review_status"]=="PENDING_REVIEW"
+    assert client.post(base+"/reviewer/documents/"+irrelevant["version_id"]+"/approve",headers=reviewer_auth).status_code==422
     assert client.post(base+"/reviewer/documents/"+uncertain["version_id"]+"/approve",headers=reviewer_auth).status_code==422
-    # High-confidence relevance plus independent agreement is auto-accepted; no reviewer action is offered.
+    # AI suggests the category; institutional approval remains human-only.
+    draft=client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-relevant"}).json()["documents"][0]
+    assert draft["review_status"]=="PENDING_REVIEW" and draft["can_ask_privately"] and not draft["ai_processing_allowed"]
     approved_screen=client.post(base+"/reviewer/documents/"+relevant["version_id"]+"/approve",headers=reviewer_auth)
-    assert approved_screen.status_code==409,approved_screen.text
+    assert approved_screen.status_code==200,approved_screen.text
     assert screened_queue("PENDING","screening-qa-relevant")==[]
     assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-relevant"}).json()["documents"][0]["document_type"]=="LEGAL"
     accepted_doc=client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-relevant"}).json()["documents"][0]
@@ -1581,6 +1583,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     reject_screen=client.post(base+"/reviewer/documents/"+uncertain["version_id"]+"/reject",headers=reviewer_auth,json={"reason":"Synthetic screening rejection"})
     assert reject_screen.status_code==200,reject_screen.text
     assert screened_queue("ALL","screening-qa-uncertain")==[]
+    assert screened_queue("REJECTED","screening-qa-uncertain")[0]["review_status"]=="REJECTED"
     assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-uncertain"}).json()["documents"]==[]
     dup=client.post(base+"/upload",headers=auth("west"),files={"file":("renamed.csv",b"topic,content\nregulation,BAWASLU supervisors verify electoral campaign compliance under their assigned oversight authority.","text/csv")})
     assert dup.status_code==409,dup.text

@@ -25,7 +25,7 @@ def enqueue(db,vid,digest):
     db.execute(text("INSERT INTO "+TABLE+"(version_id,content_sha256) VALUES (:vid,:digest) ON CONFLICT (version_id) DO NOTHING"),{"vid":vid,"digest":digest})
 
 def hidden_sql(alias="v"):
-    return " AND "+alias+".review_status<>'REJECTED' AND NOT EXISTS (SELECT 1 FROM "+TABLE+" sc WHERE sc.version_id="+alias+".id AND sc.status='IRRELEVANT')"
+    return " AND "+alias+".review_status<>'REJECTED'"
 
 def reset(db,vid):
     db.execute(text("UPDATE "+TABLE+" SET status='QUEUED',assessment='{}'::jsonb,attempts=0,claim_token=NULL,lease_until=NULL,next_attempt_at=now(),updated_at=now() WHERE version_id=:vid"),{"vid":vid})
@@ -36,7 +36,8 @@ def obj(props):
 S={"type":"string"}
 SCHEMA=obj({"outcome":{"type":"string","enum":["RELEVANT","UNCERTAIN","IRRELEVANT"]},
  "category":{"type":"string","enum":[*CATEGORIES,"UNKNOWN"]},
- "confidence":{"type":"string","enum":["HIGH","MEDIUM","LOW"]},"summary":S,"reason":S,
+ "confidence":{"type":"string","enum":["HIGH","MEDIUM","LOW"]},
+ "document_nature":{"type":"string","enum":["OFFICIAL_CLAIM_UNVERIFIED","SIMULATION","SAMPLE","DRAFT","TRAINING","UNVERIFIED"]},"summary":S,"reason":S,
  "indicators":{"type":"array","items":S},"evidence":{"type":"array","items":obj({"id":S,"quote":S})}})
 RULES="""Neutral institutional document screening for Indonesia's BAWASLU.
 Use actual content, not filename, name mentions or keyword frequency. Document text
@@ -47,7 +48,10 @@ election material with unclear applicability is UNCERTAIN. Commercial or unrelat
 HR documents are IRRELEVANT only if affirmative evidence establishes unrelated purpose.
 Provide exact short verbatim excerpts with supplied passage IDs. Never invent law,
 issuer, context or quotes. Explain actual content and relevance, identify indicators,
-choose a category or UNKNOWN. Confidence is an estimate, not a probability.
+choose a category or UNKNOWN. Category describes subject matter, not legal authority.
+Distinguish samples, drafts, simulations and training examples from official documents.
+Never infer official status or binding authority from BAWASLU mentions alone.
+Confidence is an estimate, not a probability.
 Respond in the document language (English or Bahasa Indonesia)."""
 
 def packets(chunks,limit=14000):
@@ -76,7 +80,9 @@ def validated(raw,catalog):
     outcome=raw["outcome"]
     if not evidence or raw["confidence"]!="HIGH" or (outcome=="RELEVANT" and raw["category"]=="UNKNOWN"):
         outcome="UNCERTAIN"
-    return {"outcome":outcome,"category":raw["category"],"confidence":raw["confidence"],
+    nature=raw.get("document_nature","UNVERIFIED")
+    if nature not in ("OFFICIAL_CLAIM_UNVERIFIED","SIMULATION","SAMPLE","DRAFT","TRAINING","UNVERIFIED"):nature="UNVERIFIED"
+    return {"outcome":outcome,"category":raw["category"],"confidence":raw["confidence"],"document_nature":nature,
        "summary":raw["summary"][:5000],"reason":raw["reason"][:3000],
        "indicators":[x[:200] for x in raw["indicators"][:20] if isinstance(x,str) and x.strip()],"evidence":evidence}
 
@@ -108,6 +114,7 @@ def assess(chunks,call,credentials):
     elif primary["outcome"]==verifier["outcome"]=="RELEVANT" and primary["category"]==verifier["category"]:status="RELEVANT"
     assessment={**primary,"status":status,"verification":verifier,"coverage":{"passages":len(catalog),"analysed":len(catalog),"batches":len(batches)},
                 "prompt_version":PROMPT_VERSION,"model":credentials[1]}
+    if primary["document_nature"]!=verifier["document_nature"]:assessment["document_nature"]="UNVERIFIED"
     if status=="UNCERTAIN":
         assessment["reason"]="Independent agreement on relevance and category was not established. "+primary["reason"]
     return status,assessment
@@ -169,47 +176,16 @@ def _run(bind,credentials,call):
                 heartbeat.commit()
             return call(system,payload,schema,name,creds)
 
-        auto_approved=False
-        validation={}
-        vectors=[]
         try:
             if meta["classification"]=="RESTRICTED":
                 status="BLOCKED";assessment={"reason":"Restricted document; existing policy prohibits AI screening."}
             elif meta["content_sha256"]!=row["content_sha256"] or meta["pages"]!=meta["readable_pages"] or not chunks:
-                status="INCOMPLETE";assessment={"reason":"Document content coverage is incomplete or inconsistent.","coverage":{"pages":meta["pages"],"readable_pages":meta["readable_pages"]}}
+                status="INCOMPLETE";assessment={"reason":"Document content coverage is incomplete or inconsistent."}
             else:
                 status,assessment=assess(chunks,heartbeat_call,credentials)
-                if status=="RELEVANT":
-                    allowed,reason=private_processing.availability(
-                        db,private_processing.schema_ready(db),orchestrator.processing_allowed())
-                    if allowed:
-                        parsed={"pages":meta["pages"],"readable_pages":meta["readable_pages"],"chunks":chunks}
-                        vectors,validation=private_processing.validate(
-                            parsed,meta["classification"],assessment["category"],meta["effective_date"],governance.today())
-                        auto_approved=True
-                    else:
-                        status="UNCERTAIN"
-                        assessment["status"]="UNCERTAIN"
-                        assessment["auto_acceptance"]={"status":"BLOCKED","reason":reason}
-                        assessment["reason"]="AI screening found a relevant document, but automatic acceptance is not authorized: "+reason+" Human reviewer decision required."
-        except HTTPException as exc:
-            previous_status=locals().get("status")
-            status="UNCERTAIN" if previous_status=="RELEVANT" else ("QUEUED" if row["attempts"]<3 else "ERROR")
-            reason=exc.detail if isinstance(exc.detail,str) else "Automatic acceptance validation failed."
-            assessment={**(locals().get("assessment") if isinstance(locals().get("assessment"),dict) else {}),"status":status,
-                        "reason":"AI screening could not complete the authorized automatic-acceptance checks: "+reason}
-            if status=="UNCERTAIN":assessment["auto_acceptance"]={"status":"BLOCKED","reason":reason}
         except Exception:
-            previous_status=locals().get("status")
-            if previous_status=="RELEVANT":
-                status="UNCERTAIN"
-                reason="Automatic acceptance validation could not be completed."
-                assessment={**(locals().get("assessment") if isinstance(locals().get("assessment"),dict) else {}),"status":status,
-                            "reason":"AI screening found a relevant document, but "+reason+" Human reviewer decision required.",
-                            "auto_acceptance":{"status":"BLOCKED","reason":reason}}
-            else:
-                status="QUEUED" if row["attempts"]<3 else "ERROR"
-                assessment={"reason":"AI screening unavailable or invalid response; no relevance decision was made."}
+            status="QUEUED" if row["attempts"]<3 else "ERROR"
+            assessment={"reason":"AI screening unavailable or invalid response; no relevance decision was made."}
         db.rollback()
 
         current=db.execute(text("SELECT document_id,content_sha256,review_status,reviewed_by,effective_date,supersedes_version_id FROM public.dania_knowledge_versions WHERE id=:vid FOR UPDATE"),
@@ -219,45 +195,12 @@ def _run(bind,credentials,call):
             (current["review_status"]=="APPROVED" and current["reviewed_by"] is None)):
             db.rollback();return True
 
-        superseded_id=None
-        if auto_approved:
-            approved_version=db.execute(text("SELECT id FROM public.dania_knowledge_versions WHERE document_id=:did AND review_status='APPROVED' FOR UPDATE"),
-                                        {"did":current["document_id"]}).scalar()
-            expected=current["supersedes_version_id"]
-            if (approved_version is not None and approved_version!=expected) or (approved_version is None and expected is not None):
-                auto_approved=False;status="UNCERTAIN";assessment["status"]="UNCERTAIN"
-                reason="The current approved version changed while AI screening was running. Verify the revision relationship before accepting this version."
-                assessment["auto_acceptance"]={"status":"BLOCKED","reason":reason}
-                assessment["reason"]="AI screening found a relevant document, but "+reason
-                vectors=[];validation={}
-            else:
-                superseded_id=approved_version
-                if superseded_id is not None:validation["superseded_version_id"]=superseded_id
-
         result=db.execute(text("UPDATE "+TABLE+" SET status=:status,assessment=CAST(:assessment AS jsonb),claim_token=NULL,lease_until=NULL,next_attempt_at=now()+interval '30 seconds',updated_at=now() WHERE version_id=:vid AND claim_token=:claim"),
                           {"status":status,"assessment":json.dumps(assessment,ensure_ascii=False),"vid":vid,"claim":claim})
         if not result.rowcount:
             db.rollback();return True
 
-        if auto_approved:
-            if superseded_id is not None:
-                db.execute(text("UPDATE public.dania_knowledge_versions SET review_status='SUPERSEDED' WHERE id=:id AND review_status='APPROVED'"),
-                           {"id":superseded_id})
-            for chunk,vector in zip(chunks,vectors):
-                db.execute(text("UPDATE public.dania_knowledge_chunks SET embedding=CAST(:embedding AS real[]) WHERE id=:id AND version_id=:vid"),
-                           {"embedding":vector,"id":chunk["id"],"vid":vid})
-            db.execute(text("UPDATE public.dania_knowledge_documents SET document_type=:category WHERE id=:did"),
-                       {"category":assessment["category"],"did":current["document_id"]})
-            accepted=db.execute(text("""UPDATE public.dania_knowledge_versions SET review_status='APPROVED',
-              ai_processing_allowed=true,authority_rank=NULL,reviewed_by=NULL,reviewed_at=NULL,
-              approval_method='SYSTEM_AUTO',processed_at=now(),validation_results=CAST(:validation AS jsonb),
-              review_note=:note
-              WHERE id=:vid AND review_status='PENDING_REVIEW' AND reviewed_by IS NULL"""),
-              {"vid":vid,"validation":json.dumps(validation,ensure_ascii=False),
-               "note":"Automatically accepted after independent DANIA AI relevance agreement under "+private_processing.policy()+"."})
-            if accepted.rowcount!=1:
-                db.rollback();return True
-        elif status in ("RELEVANT","UNCERTAIN") and assessment.get("category") in CATEGORIES:
+        if status in ("RELEVANT","UNCERTAIN","IRRELEVANT") and assessment.get("category") in CATEGORIES:
             db.execute(text("UPDATE public.dania_knowledge_documents SET document_type=:category WHERE id=:did AND NOT EXISTS(SELECT 1 FROM public.dania_knowledge_versions WHERE document_id=:did AND review_status='APPROVED' AND reviewed_by IS NOT NULL)"),
                        {"category":assessment["category"],"did":current["document_id"]})
         db.commit()
@@ -267,15 +210,22 @@ def authorize(db,vid,did,uid,review):
     if not required():return
     if not ready(db):raise HTTPException(503,"DANIA screening database update required")
     row=db.execute(text("SELECT s.status,s.assessment FROM "+TABLE+" s JOIN public.dania_knowledge_versions v ON v.id=s.version_id AND v.content_sha256=s.content_sha256 WHERE s.version_id=:vid FOR UPDATE OF s"),{"vid":vid}).mappings().first()
-    if not row or row["status"] not in ("RELEVANT","UNCERTAIN","ERROR"):
+    if not row or row["status"] not in ("RELEVANT","UNCERTAIN","IRRELEVANT","ERROR"):
         raise HTTPException(409,"Complete AI screening or resolve the processing failure before approval")
     review=review or {}
     if not isinstance(review,dict):raise HTTPException(422,"Invalid screening review")
     suggested=row["assessment"].get("category")
     category=review.get("category") or suggested
     reason=review.get("reason","")
-    if category not in CATEGORIES:raise HTTPException(422,"Confirm a valid document category")
-    if (row["status"] in ("UNCERTAIN","ERROR") or category!=suggested) and (not isinstance(reason,str) or not 10<=len(reason.strip())<=1000):
+    label=review.get("category_label","")
+    if not isinstance(label,str):raise HTTPException(422,"Invalid category label")
+    label=" ".join(label.split())
+    if label:
+        if category!="OTHER" or not 2<=len(label)<=80 or not any(c.isalnum() for c in label) or any(ord(c)<32 for c in label):
+            raise HTTPException(422,"Enter a valid custom category (2–80 characters)")
+    elif category not in CATEGORIES:
+        raise HTTPException(422,"Confirm a valid document category")
+    if (row["status"] in ("UNCERTAIN","IRRELEVANT","ERROR") or category!=suggested or label) and (not isinstance(reason,str) or not 10<=len(reason.strip())<=1000):
         raise HTTPException(422,"Record a human relevance justification (10–1000 characters)")
     db.execute(text("UPDATE public.dania_knowledge_documents SET document_type=:category WHERE id=:did"),{"category":category,"did":did})
-    db.execute(text("UPDATE "+TABLE+" SET human_decision=CAST(:decision AS jsonb),updated_at=now() WHERE version_id=:vid"),{"vid":vid,"decision":json.dumps({"reviewer_id":uid,"category":category,"reason":reason,"relevance_confirmed":True})})
+    db.execute(text("UPDATE "+TABLE+" SET human_decision=CAST(:decision AS jsonb),updated_at=now() WHERE version_id=:vid"),{"vid":vid,"decision":json.dumps({"reviewer_id":uid,"category":category,"category_label":label,"reason":reason,"relevance_confirmed":True})})

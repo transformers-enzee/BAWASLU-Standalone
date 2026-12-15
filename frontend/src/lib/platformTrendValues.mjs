@@ -30,3 +30,28 @@ export function nearestTrendPoint(positions,pointerX,rowCount){
  if(!valid.length)return null;
  return valid.reduce((best,item)=>Math.abs(item.x-pointerX)<Math.abs(best.x-pointerX)?item:best).index;
 }
+
+/** Resolve the date from the actual SVG dot metadata instead of assuming every
+ * series renders a complete, index-aligned set of dots. Recharts may omit
+ * missing values in one series, which makes positional array indices unsafe.
+ * Repeat dates across series are deliberately collapsed.
+ */
+export function nearestTrendDate(positions,pointerX){
+ if(!Number.isFinite(pointerX))return null;
+ const byDate=new Map();
+ for(const p of positions||[]){
+  if(typeof p?.date!=='string'||!/^\\d{4}-\\d{2}-\\d{2}$/.test(p.date)||!Number.isFinite(p.x))continue;
+  const prev=byDate.get(p.date);
+  if(prev){prev.sum+=p.x;prev.count++}
+  else byDate.set(p.date,{date:p.date,sum:p.x,count:1});
+ }
+ const plotted=[...byDate.values()].map(p=>({date:p.date,x:p.sum/p.count})).sort((a,b)=>a.x-b.x);
+ if(!plotted.length)return null;
+ // Limit activation to the plot's date range, not the axes or empty margins.
+ if(plotted.length>1){
+  const leftGap=plotted[1].x-plotted[0].x;
+  const rightGap=plotted.at(-1).x-plotted.at(-2).x;
+  if(pointerX<plotted[0].x-leftGap/2||pointerX>plotted.at(-1).x+rightGap/2)return null;
+ }
+ return plotted.reduce((best,p)=>Math.abs(p.x-pointerX)<Math.abs(best.x-pointerX)?p:best);
+}

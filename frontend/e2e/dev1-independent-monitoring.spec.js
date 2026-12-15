@@ -265,7 +265,7 @@ test('Candidate Listening requires an explicitly reviewed credit cap and shows l
  await expect(panel.getByTestId('candidate-listening-configuration')).toContainText('Example Candidate');
  await expect(panel.getByTestId('candidate-listening-configuration')).toContainText('1 approved alternatives');
  await panel.getByTestId('configure-candidate-listening').click();
- await expect(panel.getByTestId('candidate-listening-advanced')).toContainText('Pak Example');
+ await expect(page.getByTestId('candidate-listening-advanced')).toContainText('Pak Example');
  expect(previews).toBe(0);expect(starts).toBe(0);
  await panel.getByTestId('collect-latest-candidate-mentions').click();
  const dialog=page.getByRole('dialog',{name:'Candidate Listening collection confirmation and progress'});

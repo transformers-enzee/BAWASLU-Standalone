@@ -352,12 +352,14 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
     if(alive)setBulkError('Could not refresh account collection status: '+errorText(e));
    }
    if(!alive)return;
-   if(++attempts>=60){
+   // Up to 25 sources can take a minute or longer each. The previous
+   // three-minute watchdog stopped monitoring before large batches finished.
+   if(++attempts>=540){
     setBulkPending(null);
-    setBulkError('Some outcomes remain unconfirmed. Refresh the account status before attempting any new paid collection.');
+    setBulkError('Some outcomes remain unconfirmed after extended monitoring. Collection may still be running on the server; check account status before another paid request.');
     return;
    }
-   timer=setTimeout(poll,3000);
+   timer=setTimeout(poll,5000);
   };
   timer=setTimeout(poll,1200);
   return ()=>{alive=false;clearTimeout(timer)};
@@ -374,9 +376,9 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
  }
  async function startBulkCollection(){
   if(!bulkPreview?.eligible_count||!bulkPreview?.preview_token||bulkStarting||pendingAccount||bulkPending)return;
-  const count=bulkPreview.eligible_count,cost=bulkPreview.max_credits_estimate;
-  if(!window.confirm('Collect latest posts from '+count+' eligible registered accounts? Up to '+cost+
-   ' SocialCrawl credits may be used. Requests will run one account at a time; unsupported and blocked accounts are skipped.'))return;
+  // The explicit cost-approval action is the Confirm collection button shown
+  // after eligibility and maximum provider credits; no second native popup.
+
   setBulkError('');setBulkStarting(true);
   try{
    const result=await registry('watchlistBulkFetchStart',
@@ -499,7 +501,9 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
  <button type="button" className="text-[#8d1f2e] underline" disabled={busy||bulkStarting||!!bulkPending} onClick={()=>setAccountChooserOpen(v=>!v)} aria-expanded={accountChooserOpen} data-testid="choose-individual-account">
   {accountChooserOpen?'Hide individual collection':'Collect one account instead'}
  </button>
- {bulkPending&&<span role="status">Bulk collection running. Per-account status available in the bulk collection dialog.</span>}
+ {bulkPending&&<button type="button" className="font-semibold text-[#8d1f2e] underline" onClick={()=>setBulkOpen(true)} data-testid="reopen-bulk-progress">
+  View collection progress ({bulkPending.ids.filter(accountId=>['DONE','BLOCKED'].includes(bulkResults[accountId]?.state)).length}/{bulkPending.ids.length})
+ </button>}
  {bulkPreview&&!bulkPending&&Object.keys(bulkResults).length>0&&<button type="button" className="text-[#8d1f2e] underline" onClick={()=>setBulkOpen(true)}>View last collection results</button>}
  </div>}
  {tab==='Own Posts'&&<WatchlistBulkCollectDialog open={bulkOpen} onOpenChange={setBulkOpen}

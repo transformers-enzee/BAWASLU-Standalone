@@ -54,13 +54,17 @@ export default function WatchlistBulkCollectDialog({
        </p>)}
       </div>
      </details>}
-     {pending&&<p role="status" data-testid="bulk-account-collection-progress" className="rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-900">
-      {outcomeCount} of {rows.length} account outcomes confirmed. Remaining requests may still be running.
-      You can close this dialog; background collection continues.
-     </p>}
+     {(pending||outcomeCount>0)&&<div role="status" data-testid="bulk-account-collection-progress" className="space-y-2 rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-900">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+       <strong>{outcomeCount} of {rows.length} accounts settled</strong>
+       <span className="text-xs">{pending?'Checking remaining accounts…':'Latest account outcomes'}</span>
+      </div>
+      <progress aria-label="Account collection progress" className="h-2 w-full accent-[#8d1f2e]" value={outcomeCount} max={rows.length||1}/>
+      <p className="text-xs">Collection is sequential and each source reports its own outcome. You may close this dialog and reopen live progress; collection continues on the server.</p>
+     </div>}
      <div className="flex justify-end gap-2 border-t pt-3">
       <Dialog.Close className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium">Close</Dialog.Close>
-      {!pending&&<button type="button" className="rounded-lg bg-[#8d1f2e] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+      {!pending&&!Object.keys(results||{}).length&&<button type="button" className="rounded-lg bg-[#8d1f2e] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
        disabled={starting||loading||rows.length===0||!preview.preview_token} onClick={onStart}
        data-testid="confirm-bulk-account-collection">
        {starting?'Submitting…':'Confirm collection'}

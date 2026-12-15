@@ -6,6 +6,8 @@ from urllib.parse import urlencode,urlsplit,urlunsplit,parse_qsl
 import hashlib
 import httpx
 
+from .collection_progress import update_collection_progress
+
 def export_url(value,cursor=None):
     """Accept a run URL or JSONL URL, preserving existing query filters."""
     u=urlsplit(str(value))
@@ -63,6 +65,7 @@ def ingest_full_export(db,c,run,meta,data,nxt,status,checkpoint,store,safe_url):
         run,meta=checkpoint(status,status.get('run_id'),persist=False)
         stop=meta.get('provider_stop_reason')
         reset_export(meta)
+        update_collection_progress(meta,'EXPORTING',exported_rows=0,pages_committed=0)
         meta['provider_stop_reason']=stop
         meta['full_export_provider_version']=version
         run.query_json=json.dumps(meta,ensure_ascii=False)
@@ -89,6 +92,14 @@ def ingest_full_export(db,c,run,meta,data,nxt,status,checkpoint,store,safe_url):
         meta['provider_limit_reached']=bool(type(requested) is int and requested>0 and
             (scanned>=requested or (type(kept) is int and kept>=requested)))
         if version is not None:meta['full_export_provider_version']=version
+        previous_progress=meta.get('collection_progress') or {}
+        cumulative_rows=int(previous_progress.get('exported_rows') or 0)+len(items)
+        update_collection_progress(
+            meta,'COMPLETE' if complete else 'EXPORTING',
+            exported_rows=cumulative_rows,
+            expected_rows=kept if type(kept) is int and kept>=0 else None,
+            pages_committed=len(seen),
+            provider_state=str(status.get('status') or 'completed'))
         meta['full_export_cursor_history']=sorted(seen)
         meta['full_export_cursor']=next_cursor
         meta['full_export_complete']=complete

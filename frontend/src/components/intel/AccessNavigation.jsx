@@ -1,12 +1,16 @@
 import {NavLink,useLocation} from 'react-router-dom';
 import {useEffect,useState} from 'react';
-import {LayoutDashboard,Inbox,Sparkles,Radio,ChevronDown,ChevronRight,Landmark,Shield,UsersRound,FolderSearch} from 'lucide-react';
+import {LayoutDashboard,Inbox,Sparkles,Radio,BookOpen,ChevronDown,ChevronRight,Landmark,Shield,UsersRound,FolderSearch} from 'lucide-react';
 import {useLanguage} from '@/lib/LanguageContext';
+import {useAuth} from '@/lib/AuthContext';
 
 // V2.11 sidebar: navigation only. Existing feature components and API routes are unchanged.
 // Temporarily hidden items retain their existing routes and backend functionality.
 export default function AccessNavigation({access,user,build}){
   const {t,language}=useLanguage();
+  const {appPublicSettings}=useAuth();
+  const daniaEnabled=appPublicSettings?.public_settings?.dania_enabled===true;
+  const knowledgeEnabled=daniaEnabled&&appPublicSettings?.public_settings?.dania_knowledge_enabled===true;
   const location=useLocation();
   const [monitoringOpen,setMonitoringOpen]=useState(true);
   const [commandOpen,setCommandOpen]=useState(true);
@@ -34,14 +38,20 @@ export default function AccessNavigation({access,user,build}){
   ];
   const resources=[
     [leadership?'/management/ai-5':'/ai-5','AI-5 Assistant',Sparkles,'view_intelligence'],
+    [daniaEnabled&&leadership?'/management/dania-ai':'/dania-ai','DANIA AI Assistant',Sparkles,'view_intelligence',!daniaEnabled],
+    ['/dania-knowledge',language==='id'?'Repositori Pengetahuan':'Knowledge Depository',BookOpen,'view_intelligence',!knowledgeEnabled],
   ];
+  const selectedKnowledge=(location.pathname==='/dania-ai'||location.pathname==='/management/dania-ai')
+    &&new URLSearchParams(location.search).get('panel')==='knowledge';
+  const selectedDania=selectedKnowledge&&(location.pathname==='/dania-ai'||location.pathname==='/management/dania-ai');
   function links(items,label,{nested=false}={}){
     return <nav aria-label={label} className={nested?'space-y-0.5':'space-y-0.5'}>
       {items.filter(([, , ,permission])=>can(permission)).map(([path,title,Icon,permission,pending])=>
         <NavLink key={path} to={path} end={path==='/'||path==='/management'||path==='/administration'}
           aria-label={title}
           className={({isActive})=>{
-            const active=isActive;
+            const active=path==='/dania-knowledge'?(isActive||selectedKnowledge):
+            (path==='/dania-ai'||path==='/management/dania-ai')?(isActive&&!selectedDania):isActive;
             return 'flex items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 min-h-9 text-[13px] leading-tight transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-white '+
               (active?'bg-white/20 text-white font-semibold':'text-[#f4e7e5] hover:bg-white/10 hover:text-white');
           }}>

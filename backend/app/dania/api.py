@@ -292,9 +292,10 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             db,grant,cfg["question"],today=cfg["today"],
             prior_question=str(last.get("question","")) if last else "",
             force=cfg["source_mode"]=="SMARTRADAR_ONLY")
+    monitoring_public_boundary=monitoring_handled or bool(last and last.get("used_saved") and cfg["source_mode"]=="WEB_SMARTRADAR")
     if cfg["source_mode"]!="SMARTRADAR_ONLY":
         if use_tools:
-            if monitoring_handled:
+            if monitoring_public_boundary:
                 # A safe, independent public context query must not contain
                 # any internal record content, names, or question fragments.
                 public=web.research("Official Indonesian electoral oversight procedures and public evidence verification guidance",key,model,base,cfg["today"],cfg["recent"])
@@ -376,7 +377,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         if missing:
             # If the model already received the evidence but relegated useful
             # figures to caveats, rewrite first: no redundant paid search.
-            if cfg["source_mode"]!="SMARTRADAR_ONLY" and missing_evidence:
+            if cfg["source_mode"]!="SMARTRADAR_ONLY" and missing_evidence and not monitoring_public_boundary:
                 known={str(s.get("url") or "").split("#")[0] for s in combined}
                 rescue=web.fill_answer_gaps(cfg["question"],missing_evidence,key,model,base,
                                             cfg["today"],known)

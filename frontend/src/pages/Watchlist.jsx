@@ -412,6 +412,12 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
   if(person.status!=='Active')return 'Activate tracking before collecting posts.';
   if(!sync)return 'Checking collection availability…';
   if(!state)return 'Account collection status unavailable. Refresh saved posts.';
+  if(!['instagram','tiktok','youtube','facebook','x','twitter','threads','reddit'].includes(String(a.platform||'').toLowerCase()))
+   return 'Account collection is not available for this platform. Online News is excluded.';
+  if(state.identity_status!=='REGISTERED_PROFILE_URL_MATCH')
+   return 'The account URL and handle must match a supported public profile.';
+  if(state.state==='BUDGET_PAUSED')return 'Credit budget paused collection for this account.';
+  if(['UNSUPPORTED','NEEDS_HANDLE'].includes(state.state))return 'This account must have a valid supported public profile.';
   if(state.provider_attribution_hold)return 'Collection on hold — provider returned posts from different accounts. Administrator investigation required.';
   if(state.state==='RECOVERY_REQUIRED')return 'Collection on hold — previous collection needs recovery.';
   if(state.state==='OUTCOME_UNCERTAIN')return 'Collection on hold — previous request outcome is uncertain.';

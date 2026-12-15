@@ -1568,38 +1568,28 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     with eng.begin() as conn:
         conn.execute(text("UPDATE public.dania_knowledge_screening SET status='ERROR',assessment=CAST(:assessment AS jsonb) WHERE version_id=:vid"),
                      {"vid":error_doc["version_id"],"assessment":json.dumps({"reason":"Synthetic AI service failure"})})
-    error_queue=screened_queue("PENDING","screening-qa-error")[0]
-    assert error_queue["screening_status"]=="ERROR" and error_queue["can_approve"] and error_queue["can_retry_screening"]
-    retry=client.post(base+"/reviewer/documents/"+error_doc["version_id"]+"/retry-screening",headers=reviewer_auth)
-    assert retry.status_code==200 and retry.json()["screening_status"]=="QUEUED"
+    assert screened_queue("PENDING","screening-qa-error")==[]
+    error_url=base+"/reviewer/documents/"+error_doc["version_id"]+"/approve"
+    assert client.post(error_url,headers=reviewer_auth,json={"category":"OTHER","category_label":"Election Reference Materials","reason":"Inspected original and verified institutional relevance.","manual_override":True}).status_code==409
+    # Automatic recovery retries eligible historic errors without a reviewer action.
     with eng.begin() as conn:
-        conn.execute(text("UPDATE public.dania_knowledge_screening SET status='ERROR',assessment=CAST(:assessment AS jsonb) WHERE version_id=:vid"),
-                     {"vid":error_doc["version_id"],"assessment":json.dumps({"reason":"Synthetic AI service failure"})})
-    manual_error=client.post(base+"/reviewer/documents/"+error_doc["version_id"]+"/approve",headers=reviewer_auth,
-                             json={"category":"OTHER","category_label":"Election Reference Materials","reason":"AI screening failed; I inspected the original document and verified its BAWASLU relevance."})
+        conn.execute(text("UPDATE public.dania_knowledge_screening SET updated_at=now()-interval '20 minutes',next_attempt_at=now()-interval '1 minute' WHERE version_id=:vid"),{"vid":error_doc["version_id"]})
+    assert screening._run(eng,("synthetic","test","https://example.invalid"),fake_screen)
+    recovered=screened_queue("PENDING","screening-qa-error")[0]
+    assert recovered["ai_analysis_complete"] and recovered["screening_assessment"]["summary"]
+    manual_error=client.post(error_url,headers=reviewer_auth,json={"category":"OTHER","category_label":"Election Reference Materials","reason":"Inspected original and verified institutional relevance."})
     assert manual_error.status_code==200,manual_error.text
-    assert manual_error.json()["review_status"]=="APPROVED" and manual_error.json()["ai_processing_allowed"] is True
     assert screened_queue("PENDING","screening-qa-error")==[]
     assert screened_queue("RELEVANT","screening-qa-error")[0]["category_label"]=="Election Reference Materials"
-    # A fully extracted document must not be held indefinitely by a queued or running AI job.
     manual_doc=new_upload("screening-qa-manual.csv",b"topic,content\nmanual,BAWASLU electoral oversight procedures verified by a human reviewer.")
     manual_vid=manual_doc["version_id"]
     manual_url=base+"/reviewer/documents/"+manual_vid+"/approve"
-    pending_manual=screened_queue("PENDING","screening-qa-manual")[0]
-    assert pending_manual["can_approve"] and pending_manual["manual_review_available"]
-    assert pending_manual["source_excerpt"]["text"]
-    assert client.post(manual_url,headers=reviewer_auth,json={"category":"SOP","reason":"Verified original and institutional relevance."}).status_code==409
-    assert client.post(manual_url,headers=reviewer_auth,json={"category":"SOP","manual_override":True,"reason":"short"}).status_code==422
+    assert screened_queue("PENDING","screening-qa-manual")==[]
+    assert client.post(manual_url,headers=reviewer_auth,json={"category":"SOP","manual_override":True,"reason":"Inspected original and confirmed relevance."}).status_code==409
     with eng.begin() as conn:
         conn.execute(text("UPDATE public.dania_knowledge_screening SET status='RUNNING',claim_token='stale-test-claim',lease_until=now()+interval '10 minutes' WHERE version_id=:vid"),{"vid":manual_vid})
-    manual_result=client.post(manual_url,headers=reviewer_auth,json={"category":"SOP","manual_override":True,"reason":"Inspected original document and verified institutional relevance."})
-    assert manual_result.status_code==200,manual_result.text
     assert screened_queue("PENDING","screening-qa-manual")==[]
-    assert screened_queue("RELEVANT","screening-qa-manual")[0]["document_type"]=="SOP"
-    with eng.connect() as conn:
-        state=conn.execute(text("SELECT claim_token,human_decision FROM public.dania_knowledge_screening WHERE version_id=:vid"),{"vid":manual_vid}).mappings().one()
-        assert state["claim_token"] is None and state["human_decision"]["manual_override"] is True
-        assert state["human_decision"]["screening_status_at_review"]=="RUNNING"
+    assert client.post(manual_url,headers=reviewer_auth,json={"category":"SOP","manual_override":True,"reason":"Inspected original and confirmed relevance."}).status_code==409
     reject_screen=client.post(base+"/reviewer/documents/"+uncertain["version_id"]+"/reject",headers=reviewer_auth,json={"reason":"Synthetic screening rejection"})
     assert reject_screen.status_code==200,reject_screen.text
     assert screened_queue("ALL","screening-qa-uncertain")==[]

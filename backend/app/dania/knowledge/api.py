@@ -476,9 +476,13 @@ def reviewer_documents(background_tasks:BackgroundTasks,q:str=Query("",max_lengt
             if d["processing_status"]=="PROCESSING FAILED":reasons.append("Complete PDF extraction and indexed content are required before approval. Recover the original document first.")
             if d["own_upload"] and not args["self_approval_ready"]:reasons.append("Reviewer self-approval database update is required.")
             if not orchestrator.enabled() or not orchestrator.processing_allowed():reasons.append("Institutional AI processing is not authorized at system level.")
-            if screening.required() and (not screen_ready or screen_status not in ("RELEVANT","UNCERTAIN","IRRELEVANT","ERROR")):reasons.append("AI screening must finish or fail before a reviewer decision.")
+            if screening.required() and (not screen_ready or screen_status not in ("RELEVANT","UNCERTAIN","IRRELEVANT","ERROR","QUEUED","RUNNING")):reasons.append("Screening record or complete document recovery is required before a reviewer decision.")
             d["can_approve"]=bool(d["can_approve"] and not reasons)
         d["approval_blocker"]=" ".join(reasons)
+        d["manual_review_available"]=bool(pending and d["can_approve"] and screen_status in ("QUEUED","RUNNING"))
+        if pending and screen_ready and d["version_id"] and d["classification"]!="RESTRICTED" and not (d.get("screening_assessment") or {}).get("summary"):
+            excerpt=db.execute(text("SELECT page,section_label,locator_kind,left(text_content,1000) AS text FROM public.dania_knowledge_chunks WHERE version_id=:vid ORDER BY page,sequence LIMIT 1"),{"vid":d["version_id"]}).mappings().first()
+            if excerpt:d["source_excerpt"]=dict(excerpt)
         if screen_ready and d["version_id"]:
             extra=db.execute(text("SELECT assessment->>'document_nature' AS document_nature,human_decision->>'category_label' AS category_label FROM "+screening.TABLE+" WHERE version_id=:vid"),{"vid":d["version_id"]}).mappings().first()
             if extra:d.update(dict(extra))
@@ -624,7 +628,7 @@ def reviewer_retry_screening(version_id:str,background_tasks:BackgroundTasks,ide
         if not screening.ready(db):raise HTTPException(503,"DANIA screening database update required")
         status=db.execute(text("SELECT status FROM "+screening.TABLE+" WHERE version_id=:vid FOR UPDATE"),{"vid":version_id}).scalar()
         if status not in ("ERROR","UNCERTAIN"):raise HTTPException(409,"Only failed or uncertain screening can be retried")
-        screening.reset(db,version_id)
+        screening.reset(db,version_id,preserve_assessment=True)
         governance.audit(db,row["document_id"],version_id,user.id,"AI_SCREENING_RETRY","Authorized reviewer requested a fresh independent AI screening.")
         db.commit()
         background_tasks.add_task(screening.run_pending,db.get_bind())

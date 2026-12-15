@@ -39,9 +39,16 @@ for(const route of ['/smart-radar','/monitoring','/social-listening','/watchlist
 for(const label of ["'Command Centre'",'AI-5 Assistant','Human Review','Candidate Listening']){
  assert.ok(navigation.includes(label),'Missing V2.11 navigation label '+label);
 }
-for(const hiddenPath of ['/case-management','/dania-ai','/dania-knowledge','/administration']){
+for(const hiddenPath of ['/case-management','/administration']){
  assert.ok(!navigation.includes("['"+hiddenPath+"'"),'Hidden sidebar destination must not be listed: '+hiddenPath);
 }
+// DANIA is a Dev3-only, feature-gated resource: it must not be hard-wired
+// into the V2.11 navigation, and it must remain pending while its flags are off.
+assert.ok(navigation.includes("const daniaEnabled=appPublicSettings?.public_settings?.dania_enabled===true;"));
+assert.ok(navigation.includes("const knowledgeEnabled=daniaEnabled&&appPublicSettings?.public_settings?.dania_knowledge_enabled===true;"));
+assert.ok(navigation.includes("daniaEnabled&&leadership?'/management/dania-ai':'/dania-ai'"));
+assert.ok(navigation.includes("'/dania-knowledge'"));
+assert.ok(navigation.includes("!daniaEnabled")&&navigation.includes("!knowledgeEnabled"));
 assert.ok(!navigation.includes("'administration-navigation'"),'Administration sidebar section must be hidden');
 assert.ok(!navigation.includes("['/command-centre-old'"),'Old Command Centre must not appear in the sidebar');
 assert.ok(navigation.includes("language==='id'?'Pusat Komando':'Command Centre'"),'Renamed Command Centre must remain in the sidebar');

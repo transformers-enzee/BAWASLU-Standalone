@@ -20,6 +20,47 @@ PAGE_SIZE = 50
 MAX_POSTS = 8
 
 
+def project_inventory_request(question):
+    """Narrow inventory requests; never use this for post analysis."""
+    q = question.casefold()
+    return bool(re.search(r"\b(?:projects?|proyek|projek)\b", q)
+        and re.search(r"\b(?:how many|what are|list|names?|berapa|daftar|nama|senarai|jumlah)\b", q)
+        and not re.search(r"\b(?:posts?|mentions?|watchlist|candidate|kandidat|calon|unggahan|postingan|sentiment|sentimen|trend|compare|bandingkan|analys[ei]s|analisis|summari[sz]e|ringkas)\b", q)
+        and not re.search(r"\b(?:project|proyek|projek)\s+[\x22\x27“]", q))
+
+
+def inventory_answer(question, sources, language="English"):
+    """Grounded project inventory, independent of model availability."""
+    if not project_inventory_request(question):
+        return None
+    row = next((s for s in sources if s.get("id") == "SL-PROJECTS"
+                and s.get("read_status") == "SAVED_SNAPSHOT"
+                and isinstance(s.get("inventory"), dict)), None)
+    localized = {
+        "English": ("Social Listening projects", "Available authorized Social Listening projects: ", "No authorized projects are currently visible.", "The project list could not be retrieved. This is not a zero count. Please retry or contact the administrator.", "Only the returned project list is available; the complete total is not verified."),
+        "Indonesian": ("Proyek Social Listening", "Proyek Social Listening yang dapat diakses: ", "Tidak ada proyek yang dapat diakses saat ini.", "Daftar proyek tidak dapat diambil. Ini bukan berarti jumlahnya nol. Coba lagi atau hubungi administrator.", "Hanya daftar yang dikembalikan tersedia; jumlah keseluruhan belum terverifikasi."),
+        "Malay": ("Projek Social Listening", "Projek Social Listening yang boleh diakses: ", "Tiada projek yang boleh diakses buat masa ini.", "Senarai projek tidak dapat diperoleh. Ini bukan bermaksud jumlahnya sifar. Cuba lagi atau hubungi pentadbir.", "Hanya senarai yang dikembalikan tersedia; jumlah keseluruhan belum disahkan.")
+    }
+    title, prefix, empty, unavailable, incomplete = localized.get(language, localized["English"])
+    ids = []
+    if row is None:
+        body = unavailable
+    else:
+        inv = row["inventory"]
+        names = inv["names"]
+        ids = [row["id"]]
+        body = prefix + str(len(names)) + ". [[SL-PROJECTS]]"
+        if names:
+            body += "\n\n" + "\n".join(str(i) + ". " + name for i, name in enumerate(names, 1))
+        elif inv["complete"]:
+            body += "\n\n" + empty
+        if not inv["complete"]:
+            body += "\n\n" + incomplete
+    return {"title": title, "body": body, "draft": "",
+            "table": {"title": "", "columns": [], "rows": []},
+            "open_questions": [], "follow_up_suggestions": [], "source_ids": ids}
+
+
 def _contains(text, name):
     name = str(name or "").strip().casefold()
     return bool(len(name) >= 3 and re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text.casefold()))
@@ -70,12 +111,18 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
     warnings, scope_rows, posts = [], [], []
     projects, profiles, accounts = [], [], []
     projects_available = profiles_available = False
+    project_list_complete = False
     query = question
     if prior_question and FOLLOWUP.search(question):
         query = question + "\n" + prior_question
     explicit = bool(MONITORING.search(query))
     try:
-        projects = [r for r in campaign_action(db, grant, "listCampaigns", {}).get("campaigns", []) if _eligible_project(r)]
+        directory = campaign_action(db, grant, "listCampaigns", {})
+        raw_projects = directory["campaigns"]
+        if not isinstance(raw_projects, list):
+            raise ValueError("Invalid project list response")
+        projects = [r for r in raw_projects if _eligible_project(r)]
+        project_list_complete = directory.get("total", len(raw_projects)) == len(raw_projects)
         projects_available = True
     except Exception:
         db.rollback()
@@ -168,8 +215,12 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
                 warnings.append("One or more authorized candidate feeds could not be retrieved; missing data is not zero.")
     if project_requested or not candidate_requested:
         if projects_available:
-            scope_rows.append(_snapshot("SL-PROJECTS", "Social Listening · authorized projects",
-                "Projects returned by authorized list: " + str(len(projects)) + ". Names: " + ", ".join(str(p.get("name") or "") for p in projects[:30]) + ". Per-project counts may overlap."))
+            directory_source = _snapshot("SL-PROJECTS", "Social Listening · authorized projects",
+                "Projects returned by authorized list: " + str(len(projects)) + ". Names: " + ", ".join(str(p.get("name") or "") for p in projects[:30]) + ". Per-project counts may overlap.")
+            directory_source["inventory"] = {"names": [str(p.get("name") or p["id"]) for p in projects], "complete": project_list_complete}
+            scope_rows.append(directory_source)
+        if project_inventory_request(question):
+            selected_projects = []
         if len(selected_projects) > MAX_PROJECTS:
             warnings.append("Post retrieval is limited to " + str(MAX_PROJECTS) + " projects; specify a project for fuller coverage.")
         # A quoted project name which did not resolve is not a request to

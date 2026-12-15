@@ -63,3 +63,18 @@ def test_all_passages_are_scanned_and_model_failure_is_not_irrelevance():
 
 def test_corrupt_pdf_is_not_sent_to_model():
     with pytest.raises(HTTPException):ingestion.extract_document("corrupt.pdf",b"%PDF-invalid")
+
+def test_primary_and_independent_verifier_run_concurrently():
+    from threading import Barrier
+    barrier=Barrier(2,timeout=3)
+    content="BAWASLU officers supervise electoral compliance."
+    chunks=ingestion.extract_document("screen.pdf",pdf([content]))["chunks"]
+    def model(system,payload,*args):
+        barrier.wait()
+        passage=payload["passages"][0]
+        return {"outcome":"RELEVANT","category":"LEGAL","confidence":"HIGH",
+                "summary":"Synthetic assessment","reason":"Synthetic agreement",
+                "indicators":[],"evidence":[{"id":passage["id"],"quote":content}]}
+    status,assessment=screening.assess(chunks,model,("fake","test","none"))
+    assert status=="RELEVANT"
+    assert assessment["verification"]["outcome"]=="RELEVANT"

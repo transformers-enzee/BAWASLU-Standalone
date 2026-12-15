@@ -99,10 +99,19 @@ assert.ok(progressDialog.includes('Collect and save the latest matching posts?')
 assert.ok(!progressDialog.includes('Activate this project to collect posts and assess the saved results?'),'Manual-first development must not promise automatic AI assessment');
 assert.ok(!progressDialog.includes('collect up to 100 posts'),'Activation confirmation must not mention the collection cap');
 
-// Collection shows one indeterminate bar, not empty metrics or AI diagnostics.
-assert.ok(progressDialog.includes('{collecting&&<div role="status"'),'Collection needs a minimal waiting state');
-assert.ok(progressDialog.includes('Collecting SocialCrawl posts; exact progress unavailable'),'Collection bar must not imply a percentage');
-assert.ok(progressDialog.includes('{!collecting&&<>'),'Detailed cards are only displayed after collection');
+// Collection shows truthful provider checkpoints instead of a fabricated
+// overall percentage; read-only status still works without a provider total.
+const collectionPanel=read('src/components/intel/CollectionProgressPanel.jsx');
+assert.ok(progressDialog.includes('{collecting&&<CollectionProgressPanel run={run}'),
+ 'Collection needs a persistent live progress panel');
+assert.ok(collectionPanel.includes("verified_percentage_scope==='EXPORTED_PROVIDER_ROWS'"),
+ 'Only verified export totals may show a percentage');
+assert.ok(collectionPanel.includes('aria-valuetext='),
+ 'Unknown provider progress must be represented as indeterminate');
+assert.ok(collectionPanel.includes('collection-exported-rows')&&collectionPanel.includes('collection-committed-pages'),
+ 'Saved result and export-page counts must be visible during collection');
+assert.ok(progressDialog.includes('{!collecting&&<>'),
+ 'Detailed AI assessment cards are only displayed after collection');
 // SocialCrawl collection cap is 100, while AI assessment remains independent.
 // Provider request cap is verified by backend/tests/test_prism_discover_idempotency.py.
 assert.ok(campaignProgress.includes("['COMPLETED','PARTIAL'].includes(run?.status)"),'Only a provider-complete run closes the popup');

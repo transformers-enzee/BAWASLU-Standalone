@@ -182,7 +182,7 @@ test('saved insights stay hidden until opened, and only Generate makes a paid re
  await expect(previous).not.toContainText('A second older sentence');
  await expect(previous).not.toContainText('Third old finding');
  expect(generateCalls).toBe(0);
- await panel.getByRole('button',{name:'Hide insight'}).click();
+ await panel.getByTestId('view-previous-monitoring-insight').click();
  await expect(previous).toHaveCount(0);
  page.once('dialog',dialog=>dialog.accept());
  await panel.getByRole('button',{name:'Generate AI Insights'}).click();

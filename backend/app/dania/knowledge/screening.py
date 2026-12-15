@@ -21,7 +21,7 @@ def complete(status,assessment):
     return bool(status in COMPLETE_STATUSES and isinstance(assessment,dict) and assessment.get("category") in (*CATEGORIES,"OTHER") and str(assessment.get("summary") or "").strip() and assessment.get("evidence"))
 
 def complete_sql(alias="s"):
-    return ("("+alias+".status IN ('RELEVANT','UNCERTAIN','IRRELEVANT') AND "+alias+".assessment->>'category' IN ("+",".join("'"+c+"'" for c in (*CATEGORIES,"OTHER"))+") AND length(trim(coalesce("+alias+".assessment->>'summary','')))>0 AND CASE WHEN jsonb_typeof("+alias+".assessment->'evidence')='array' THEN jsonb_array_length("+alias+".assessment->'evidence')>0 ELSE false END)")
+    return ("coalesce(("+alias+".status IN ('RELEVANT','UNCERTAIN','IRRELEVANT') AND "+alias+".assessment->>'category' IN ("+",".join("'"+c+"'" for c in (*CATEGORIES,"OTHER"))+") AND length(trim(coalesce("+alias+".assessment->>'summary','')))>0 AND CASE WHEN jsonb_typeof("+alias+".assessment->'evidence')='array' THEN jsonb_array_length("+alias+".assessment->'evidence')>0 ELSE false END),false)")
 
 def required():
     # Legacy integration tests explicitly mock this; no production opt-out.
@@ -90,7 +90,7 @@ def validated(raw,catalog):
             evidence.append({"id":e["id"],"quote":q,"locator":source["locator"]})
     if not evidence:raise ValueError("No validated source evidence")
     outcome=raw["outcome"]
-    if not evidence or raw["confidence"]!="HIGH" or (outcome=="RELEVANT" and raw["category"]=="UNKNOWN"):
+    if raw["confidence"]!="HIGH" or (outcome=="RELEVANT" and raw["category"] in ("UNKNOWN","OTHER")):
         outcome="UNCERTAIN"
     nature=raw.get("document_nature","UNVERIFIED")
     if nature not in ("SIMULATION","SAMPLE","DRAFT","TRAINING","OFFICIAL_CLAIM_UNVERIFIED","UNVERIFIED"):nature="UNVERIFIED"

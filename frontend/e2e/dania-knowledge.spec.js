@@ -102,8 +102,8 @@ test('reviewer uses existing session, preview and approval',async({page})=>{
  await expect(page.getByRole('heading',{name:'Reviewer Management'})).toBeVisible();
  const reviewCard=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Synthetic review PDF',exact:true})});
  await expect(reviewCard).toBeVisible();
- await expect(reviewCard.getByText('Document files',{exact:true})).toBeVisible();
- await expect(reviewCard.getByText('Review decision',{exact:true})).toBeVisible();
+ await expect(reviewCard.getByText('Original Document',{exact:true})).toBeVisible();
+ await expect(reviewCard.getByText('Reviewer Decision',{exact:true})).toBeVisible();
  await expect(reviewCard.getByText('Access and audit',{exact:true})).toBeVisible();
  await expect(reviewCard.getByRole('button',{name:'Manage access',exact:true})).toBeDisabled();
  await reviewCard.getByText('Document details',{exact:true}).click();

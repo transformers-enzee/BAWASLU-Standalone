@@ -120,6 +120,7 @@ def startup():
             for db_role in ('anon', 'authenticated'):
                 if conn.execute(text('SELECT 1 FROM pg_roles WHERE rolname=:name'), {'name': db_role}).scalar():
                     conn.execute(text('REVOKE ALL ON workspace_banner_assets FROM ' + db_role))
+                    conn.execute(text('REVOKE ALL ON monitoring_insight_briefs FROM ' + db_role))
     from .db import SessionLocal
     db=SessionLocal()
     try:

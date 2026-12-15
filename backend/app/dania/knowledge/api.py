@@ -85,8 +85,9 @@ def params(user,p,db=None):
     ready=approval_schema_ready(db) if db is not None else False
     active,reason=qa_approval.availability(db,ready) if db is not None and qa_requested() else (False,"")
     system_schema=db is not None and private_processing.schema_ready(db)
-    system_active,system_reason=private_processing.availability(
-        db,system_schema,orchestrator.processing_allowed()) if db is not None else (False,"")
+    # Human verification is mandatory for institutional approval and shared access.
+    system_active,system_reason=False,"Human reviewer approval required."
+    screen_ready=db is not None and screening.required() and screening.ready(db)
     return {"uid":user.id,"nation":p.get("geographic_scope")=="Nationwide",
             "today":governance.today(),"assignment_schema_ready":governance.assignment_schema_ready(db) if db is not None else False,
             "department_schema_ready":governance.department_schema_ready(db) if db is not None else False,
@@ -94,7 +95,7 @@ def params(user,p,db=None):
             "province_scope":p.get("geographic_scope")=="Province",
             "review":has(p,"human_validation") and not private_mode() and not qa_requested(),
             "private_mode":private_mode(),"self_approval_ready":governance.self_approval_ready(db) if db is not None else False,
-            "system_schema":system_schema,"system_active":system_active,
+            "system_schema":system_schema,"system_active":system_active,"screening_ready":screen_ready,
             "system_policy":private_processing.policy(),"system_reason":system_reason,
             "approval_schema_ready":ready,"qa_auto":qa_requested(),"qa_auto_active":active,"qa_auto_reason":reason,"qa_hashes":list(qa_approval.HASHES) if active else []}
 
@@ -154,7 +155,12 @@ def documents(background_tasks:BackgroundTasks,q:str=Query("",max_length=200),of
         # The raw readiness flag is not part of the public response.
         item.pop("ai_version_ready",None)
         if screen_ready:
-            item["screening_status"]=db.execute(text("SELECT status FROM "+screening.TABLE+" WHERE version_id=:vid"),{"vid":item["version_id"]}).scalar()
+            sr=db.execute(text("SELECT status AS screening_status,assessment->>'category' AS suggested_category,assessment->>'document_nature' AS document_nature,human_decision->>'category_label' AS category_label FROM "+screening.TABLE+" WHERE version_id=:vid"),{"vid":item["version_id"]}).mappings().first()
+            if sr:
+                item.update(dict(sr))
+                if item["review_status"]=="PENDING_REVIEW" and item["suggested_category"] in screening.CATEGORIES:item["document_type"]=item["suggested_category"]
+        if item["review_status"]=="APPROVED" and item["reviewed_by"] is None:
+            item["review_status"]="PENDING_REVIEW"
         documents_out.append(item)
     return private_json({"documents":documents_out,"has_more":len(rows)>50,
             "assignment_schema_ready":args["assignment_schema_ready"],
@@ -404,13 +410,13 @@ def reviewer_access(user:User=Depends(reviewer_identity),db:Session=Depends(get_
     args=params(user,p,db);args.update(review=True,private_mode=False,qa_auto=False,qa_auto_active=False,system_active=False)
     return user,args
 
-# Only documents referred for a human exception decision enter this queue.
-# SYSTEM_AUTO approvals are final and belong in Relevant Documents.
-REVIEW_PENDING="(v.review_status='PENDING_REVIEW')"
+# All uploaded documents require a human decision. Preserve old system-approved
+# records, but route them to review and deny further shared access until verified.
+REVIEW_PENDING="(v.review_status='PENDING_REVIEW' OR (v.review_status='APPROVED' AND v.reviewed_by IS NULL))"
 REVIEW_VISIBLE="(:review AND :nation)"
 
 @router.get("/reviewer/documents")
-def reviewer_documents(background_tasks:BackgroundTasks,q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),status:str=Query("ALL",pattern="^(ALL|PENDING|APPROVED|REJECTED)$"),space:str=Query("ALL",pattern="^(ALL|RELEVANT|PENDING)$"),identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+def reviewer_documents(background_tasks:BackgroundTasks,q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),status:str=Query("ALL",pattern="^(ALL|PENDING|APPROVED|REJECTED)$"),space:str=Query("ALL",pattern="^(ALL|RELEVANT|PENDING|REJECTED)$"),identity=Depends(reviewer_access),db:Session=Depends(get_db)):
     user,args=identity
     p=profile(db,user)
     can_manage_departments=has(p,"manage_users") and has(p,"administration")
@@ -443,15 +449,16 @@ def reviewer_documents(background_tasks:BackgroundTasks,q:str=Query("",max_lengt
     screen_filter=""
     # Separate queues even before the screening migration is installed.
     if screening.required():
-        screen_filter=" AND approval_status<>'REJECTED' AND coalesce(failure_reason,'')<>'Duplicate upload'"
+        screen_filter=" AND coalesce(failure_reason,'')<>'Duplicate upload'"
+        if space!="REJECTED" and status!="REJECTED":screen_filter+=" AND approval_status<>'REJECTED'"
     relevant="(approval_status='APPROVED')"
     if screen_ready:
         sc="(SELECT status FROM "+screening.TABLE+" s WHERE s.version_id=queue.version_id)"
         select_extra=", "+sc+" AS screening_status, (SELECT assessment FROM "+screening.TABLE+" s WHERE s.version_id=queue.version_id) AS screening_assessment"
-        # Processing and confidently irrelevant documents are not reviewer exceptions.
-        screen_filter+=" AND coalesce("+sc+",'') NOT IN ('IRRELEVANT','QUEUED','RUNNING')"
+        # Screening is advisory; never exclude a pending human review based on AI.
         relevant="(approval_status='APPROVED')"
     if space=="RELEVANT":screen_filter+=" AND "+relevant
+    if space=="REJECTED":screen_filter+=" AND approval_status='REJECTED'"
     if space=="PENDING":
         screen_filter+=" AND (approval_status='PENDING APPROVAL' OR (version_id IS NULL AND approval_status='NOT ELIGIBLE')) AND NOT coalesce("+relevant+",false)"
     rows=db.execute(text("SELECT queue.*"+select_extra+" FROM ("+query+""") queue WHERE (:q='' OR strpos(lower(concat_ws(' ',id,version_id,title,filename,document_type,classification,scope,issuer,document_number,processing_status,approval_status)),lower(:q))>0)
@@ -469,9 +476,16 @@ def reviewer_documents(background_tasks:BackgroundTasks,q:str=Query("",max_lengt
             if d["processing_status"]=="PROCESSING FAILED":reasons.append("Complete PDF extraction and indexed content are required before approval. Recover the original document first.")
             if d["own_upload"] and not args["self_approval_ready"]:reasons.append("Reviewer self-approval database update is required.")
             if not orchestrator.enabled() or not orchestrator.processing_allowed():reasons.append("Institutional AI processing is not authorized at system level.")
-            if screening.required() and (not screen_ready or screen_status not in ("RELEVANT","UNCERTAIN","ERROR")):reasons.append("AI screening must finish or fail before a reviewer decision.")
+            if screening.required() and (not screen_ready or screen_status not in ("RELEVANT","UNCERTAIN","IRRELEVANT","ERROR")):reasons.append("AI screening must finish or fail before a reviewer decision.")
             d["can_approve"]=bool(d["can_approve"] and not reasons)
         d["approval_blocker"]=" ".join(reasons)
+        if screen_ready and d["version_id"]:
+            extra=db.execute(text("SELECT assessment->>'document_nature' AS document_nature,human_decision->>'category_label' AS category_label FROM "+screening.TABLE+" WHERE version_id=:vid"),{"vid":d["version_id"]}).mappings().first()
+            if extra:d.update(dict(extra))
+            suggested=(d.get("screening_assessment") or {}).get("category")
+            if pending and suggested in screening.CATEGORIES:d["document_type"]=suggested
+        if d["review_status"]=="REJECTED" and d["version_id"]:
+            d["rejection_reason"]=db.execute(text("SELECT review_note FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":d["version_id"]}).scalar()
         d["review_guidance"]=("AI screening failed. A reviewer may override after inspecting the original, selecting a category and recording a justification."
                               if pending and screen_status=="ERROR" else
                               "AI assessments disagree or lack sufficient evidence. Confirm the category and explain the decision."
@@ -487,7 +501,10 @@ def reviewer_documents(background_tasks:BackgroundTasks,q:str=Query("",max_lengt
         for d in documents:
             if d["version_id"]:
                 d["saved_access_counts"]=summaries.get(d["version_id"],{})
-    return private_json({"documents":documents,"screening_ready":screen_ready,"has_more":len(rows)>50,"intake_tracking_ready":ready,"self_approval_ready":args["self_approval_ready"],"assignment_schema_ready":args["assignment_schema_ready"],
+    custom_categories=[]
+    if screen_ready:
+        custom_categories=list(db.execute(text("SELECT DISTINCT s.human_decision->>'category_label' AS label FROM "+screening.TABLE+" s JOIN public.dania_knowledge_versions v ON v.id=s.version_id WHERE v.review_status='APPROVED' AND v.reviewed_by IS NOT NULL AND coalesce(s.human_decision->>'category_label','')<>'' ORDER BY label LIMIT 500")).scalars())
+    return private_json({"documents":documents,"custom_categories":custom_categories,"screening_ready":screen_ready,"has_more":len(rows)>50,"intake_tracking_ready":ready,"self_approval_ready":args["self_approval_ready"],"assignment_schema_ready":args["assignment_schema_ready"],
       "department_schema_ready":args["department_schema_ready"],"can_manage_departments":can_manage_departments})
 
 def review_row(db,args,vid,lock=False):
@@ -571,7 +588,7 @@ def reviewer_approve(version_id:str,body:dict|None=None,identity=Depends(reviewe
         row=review_row(db,args,version_id,lock=True)
         if (row["owner"]==args["uid"] or row["uploaded_by"]==args["uid"]) and not args["self_approval_ready"]:
             raise HTTPException(503,"Reviewer self-approval policy database update is required")
-        if row["review_status"]!="PENDING_REVIEW":raise HTTPException(409,"Only documents referred for human review can be approved here")
+        if row["review_status"]!="PENDING_REVIEW" and not (row["review_status"]=="APPROVED" and row["reviewed_by"] is None):raise HTTPException(409,"Only pending documents can be approved here")
         if row["classification"]=="RESTRICTED":raise HTTPException(422,"Restricted documents are not eligible for AI approval")
         if not orchestrator.enabled() or not orchestrator.processing_allowed():raise HTTPException(503,"Institutional AI processing must be authorized at system level")
         if row["file_format"]=="PDF" and row["readable_pages"]!=row["pages"]:raise HTTPException(422,"Incomplete PDF extraction; complete document recovery before approval")
@@ -1097,7 +1114,8 @@ def reviewer_reject(version_id:str,body:dict,identity=Depends(reviewer_access),d
         doc=assignment_document(db,args,version_id,lock=True)
         args=reviewer_refresh(db,user,args)
         reason=assignment_reason(body)
-        if doc["review_status"]!="PENDING_REVIEW":raise HTTPException(409,"Only pending documents can be rejected")
+        legacy_auto=doc["review_status"]=="APPROVED" and db.execute(text("SELECT reviewed_by IS NULL FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":version_id}).scalar()
+        if doc["review_status"]!="PENDING_REVIEW" and not legacy_auto:raise HTTPException(409,"Only pending documents can be rejected")
         # Rejecting (including restricted uploads) does not confer AI consent.
         db.execute(text("""UPDATE public.dania_knowledge_versions SET review_status='REJECTED',
           ai_processing_allowed=false,reviewed_by=:uid,reviewed_at=now(),review_note=:reason

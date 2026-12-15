@@ -53,7 +53,9 @@ def _snapshot(ident, title, excerpt):
 
 
 def _post(ident, title, text, url, published, review):
-    return make(ident, "SAVED_SOCIAL", title, text, url, published, review=review)
+    row = make(ident, "SAVED_SOCIAL", title, text, url, published, review=review)
+    row["reason"] = "Authorized saved public post; not independently verified or a legal finding. Source status: " + str(review or "UNKNOWN")[:200]
+    return row
 
 
 def _eligible_project(p):

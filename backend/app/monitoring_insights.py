@@ -16,7 +16,7 @@ from .access import allowed, has
 from .models import MonitoringCampaign, MonitoringInsightBrief
 from .openai_triage import OPENAI_DEFAULT_BASE_URL, OpenAITriageError, openai_triage_model, _response_output_text
 
-BRIEF_VERSION = 'MONITORING_INSIGHTS_V2'
+BRIEF_VERSION = 'MONITORING_INSIGHTS_V3'
 FILTER_KEYS = (
     'date_from', 'date_to', 'keyword', 'platforms', 'sentiments',
     'classifications', 'province', 'publisher', 'engagement_min', 'engagement_max'
@@ -112,6 +112,10 @@ def _compact_input(dashboard, scope, sources):
         'daily_platform_trend': (dashboard.get('daily_platform_trend') or [])[-62:],
         'source_sample_count': len(sources),
         'sample_method': 'examples selected across quiet dates, activity spikes and platforms; not representative',
+        'sample_counts_by_platform': {
+            platform:sum(1 for p in sources if p['platform']==platform)
+            for platform in sorted({p['platform'] for p in sources})
+        },
         'sample_posts': [
             {'id': p['id'], 'date': p['date'], 'platform': p['platform'], 'text': p['text']}
             for p in sources
@@ -167,6 +171,15 @@ def _generate(dashboard, scope, sources):
         'not verified facts. A volume spike is useful only if linked to a supported '
         'content observation; otherwise say the cause remains unestablished. '
         'Do not generalize platform-wide narratives from a handful of sample posts. '
+        'NEVER describe an entire platform as institutional, humorous, critical, '
+        'or accusatory based only on examples; say "sampled posts on X include". '
+        'Only claim a topic SHIFTED over time if several dated examples show '
+        'the topic earlier and later, not merely different examples. '
+        'A mention of an accusation is NOT evidence that the accusation occurred. '
+        'For qualitative discussion observations, cite the exact source IDs '
+        'that support the wording (prefer 2+ distinct relevant posts); if only '
+        'one supports it, explicitly call it a single sampled post. '
+        'If sample support is weak, explicitly state what is unknown. '
         'Only mention a statistic if it supports a comparison or surprising pattern. '
         'Explain patterns, but never assert WHY a spike happened without evidence. '
         'Use complete sentences with natural punctuation. Do not leave unfinished clauses, '

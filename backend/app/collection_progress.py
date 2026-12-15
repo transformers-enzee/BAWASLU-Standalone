@@ -1,0 +1,76 @@
+"""Pure, read-only collection progress derived from durable worker checkpoints.
+
+A provider search has no trustworthy total, so it must never display a
+fabricated percentage. Percentages refer only to already-paid export delivery
+where the provider has supplied an exact retained-row count.
+"""
+from datetime import datetime, timezone
+
+
+PHASES = {'QUEUED','SUBMITTING','PROVIDER_RUNNING','EXPORTING','COMPLETE','FAILED'}
+
+
+def _nonnegative(value):
+    return value if type(value) is int and value >= 0 else None
+
+
+def collection_progress(run, meta):
+    meta = meta if isinstance(meta, dict) else {}
+    state = meta.get('collection_progress')
+    state = state if isinstance(state, dict) else {}
+    phase = str(state.get('phase') or '').upper()
+    if phase not in PHASES:
+        phase = 'QUEUED' if run.status == 'QUEUED' else (
+            'PROVIDER_RUNNING' if run.status == 'RUNNING' else
+            'COMPLETE' if run.status in ('COMPLETED', 'PARTIAL') else 'FAILED')
+    if run.status == 'QUEUED':
+        phase = 'QUEUED'
+    elif run.status in ('COMPLETED','PARTIAL'):
+        phase = 'COMPLETE'
+    elif run.status == 'FAILED':
+        phase = 'FAILED'
+    exported = _nonnegative(state.get('exported_rows'))
+    expected = _nonnegative(state.get('expected_rows'))
+    pages = _nonnegative(state.get('pages_committed'))
+    if pages is None:
+        pages = len(meta.get('full_export_cursor_history') or [])
+    if exported is None:
+        exported = _nonnegative((meta.get('collection_diagnostics') or {}).get('raw_provider_items'))
+    if expected is None and meta.get('provider_diagnostics_current') is not False:
+        expected = _nonnegative((meta.get('provider_diagnostics') or {}).get('kept'))
+    # Export percentage is an export metric, NEVER a fake entire-crawl percent.
+    percent = None
+    if phase == 'EXPORTING' and expected and exported is not None and exported <= expected:
+        percent = min(99, round(exported * 100 / expected))
+    elif phase == 'COMPLETE':
+        percent = 100
+    status_time = state.get('updated_at') or meta.get('worker_heartbeat_at')
+    return {
+        'phase': phase,
+        'provider_state': str(state.get('provider_state') or '')[:50],
+        'exported_rows': exported,
+        'expected_rows': expected,
+        'pages_committed': pages,
+        'export_percent': percent,
+        'updated_at': status_time,
+        'verified_percentage_scope': 'EXPORTED_PROVIDER_ROWS' if percent is not None and phase == 'EXPORTING'
+                                     else 'COMPLETED' if phase == 'COMPLETE' else 'UNKNOWN',
+        'paid_provider_called': False,
+    }
+
+
+def update_collection_progress(meta, phase, *, exported_rows=None,
+                               expected_rows=None, pages_committed=None,
+                               provider_state=None):
+    previous = meta.get('collection_progress')
+    previous = previous if isinstance(previous,dict) else {}
+    result = dict(previous)
+    result['phase'] = phase
+    result['updated_at'] = datetime.now(timezone.utc).isoformat()
+    for key, value in (
+        ('exported_rows',exported_rows),('expected_rows',expected_rows),
+        ('pages_committed',pages_committed),('provider_state',provider_state)):
+        if value is not None:
+            result[key] = value
+    meta['collection_progress'] = result
+    return result

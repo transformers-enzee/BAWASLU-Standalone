@@ -76,7 +76,7 @@ test('Candidate Listening previews a multi-platform collection and queues only a
  await expect(dialog.getByTestId('bulk-account-state-101')).toContainText('COMPLETED',{timeout:15000});
  await expect(dialog.getByTestId('bulk-account-state-102')).toContainText('COMPLETED');
  expect(paidCalls).toBe(1);
- await dialog.getByRole('button',{name:'Close'}).click();
+ await dialog.getByRole('button',{name:'Close',exact:true}).click();
  await expect(page.getByTestId('choose-individual-account')).toBeVisible();
  await page.getByTestId('choose-individual-account').click();
  await expect(page.locator('.v18-watch-account-choice')).toHaveCount(3);

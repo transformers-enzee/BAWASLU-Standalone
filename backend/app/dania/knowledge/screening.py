@@ -158,7 +158,7 @@ def _run(bind,credentials,call):
         db.commit()
         if not row:return False
         row=dict(row);vid=row["version_id"]
-        meta=dict(db.execute(text("SELECT classification,pages,readable_pages,content_sha256,effective_date FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":vid}).mappings().one())
+        meta=dict(db.execute(text("SELECT classification,pages,readable_pages,content_sha256,effective_date,supersedes_version_id FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":vid}).mappings().one())
         chunks=[dict(c) for c in db.execute(text("SELECT id,page,sequence,section_label,locator_kind,text_content FROM public.dania_knowledge_chunks WHERE version_id=:vid ORDER BY page,sequence"),{"vid":vid}).mappings()]
         db.rollback()
 
@@ -212,12 +212,27 @@ def _run(bind,credentials,call):
                 assessment={"reason":"AI screening unavailable or invalid response; no relevance decision was made."}
         db.rollback()
 
-        current=db.execute(text("SELECT document_id,content_sha256,review_status,reviewed_by,effective_date FROM public.dania_knowledge_versions WHERE id=:vid FOR UPDATE"),
+        current=db.execute(text("SELECT document_id,content_sha256,review_status,reviewed_by,effective_date,supersedes_version_id FROM public.dania_knowledge_versions WHERE id=:vid FOR UPDATE"),
                             {"vid":vid}).mappings().first()
         if not current or current["content_sha256"]!=row["content_sha256"] or not (
             current["review_status"]=="PENDING_REVIEW" or
             (current["review_status"]=="APPROVED" and current["reviewed_by"] is None)):
             db.rollback();return True
+
+        superseded_id=None
+        if auto_approved:
+            approved_version=db.execute(text("SELECT id FROM public.dania_knowledge_versions WHERE document_id=:did AND review_status='APPROVED' FOR UPDATE"),
+                                        {"did":current["document_id"]}).scalar()
+            expected=current["supersedes_version_id"]
+            if (approved_version is not None and approved_version!=expected) or (approved_version is None and expected is not None):
+                auto_approved=False;status="UNCERTAIN";assessment["status"]="UNCERTAIN"
+                reason="The current approved version changed while AI screening was running. Verify the revision relationship before accepting this version."
+                assessment["auto_acceptance"]={"status":"BLOCKED","reason":reason}
+                assessment["reason"]="AI screening found a relevant document, but "+reason
+                vectors=[];validation={}
+            else:
+                superseded_id=approved_version
+                if superseded_id is not None:validation["superseded_version_id"]=superseded_id
 
         result=db.execute(text("UPDATE "+TABLE+" SET status=:status,assessment=CAST(:assessment AS jsonb),claim_token=NULL,lease_until=NULL,next_attempt_at=now()+interval '30 seconds',updated_at=now() WHERE version_id=:vid AND claim_token=:claim"),
                           {"status":status,"assessment":json.dumps(assessment,ensure_ascii=False),"vid":vid,"claim":claim})
@@ -225,6 +240,9 @@ def _run(bind,credentials,call):
             db.rollback();return True
 
         if auto_approved:
+            if superseded_id is not None:
+                db.execute(text("UPDATE public.dania_knowledge_versions SET review_status='SUPERSEDED' WHERE id=:id AND review_status='APPROVED'"),
+                           {"id":superseded_id})
             for chunk,vector in zip(chunks,vectors):
                 db.execute(text("UPDATE public.dania_knowledge_chunks SET embedding=CAST(:embedding AS real[]) WHERE id=:id AND version_id=:vid"),
                            {"embedding":vector,"id":chunk["id"],"vid":vid})

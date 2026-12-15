@@ -210,6 +210,7 @@ def _run(bind,credentials,call):
             else:
                 status="QUEUED" if row["attempts"]<3 else "ERROR"
                 assessment={"reason":"AI screening unavailable or invalid response; no relevance decision was made."}
+        db.rollback()
 
         current=db.execute(text("SELECT document_id,content_sha256,review_status,reviewed_by,effective_date FROM public.dania_knowledge_versions WHERE id=:vid FOR UPDATE"),
                             {"vid":vid}).mappings().first()

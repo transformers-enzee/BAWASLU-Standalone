@@ -10,8 +10,9 @@ assert.ok(app.includes('<Route path="/" element={<IntelligenceOverview />} />'))
 assert.ok(!app.includes('path="/guide"'),'Interactive guide route must be removed');
 assert.ok(app.includes('<Route path="/smart-radar" element={<SmartRadar />} />'));
 assert.ok(nav.includes("leadership?'/management':'/'"),'Role-aware Home is present for every officer');
-assert.ok(nav.includes("['/smart-radar',language==='id'?'Pusat Komando (Baru)':'Command Centre (New)'"),'New Command Centre remains accessible');
-assert.ok(nav.includes("['/command-centre-old',language==='id'?'Pusat Komando (Lama)':'Command Centre (Old)'"),'Old Command Centre remains accessible');
+assert.ok(nav.includes("['/smart-radar',language==='id'?'Pusat Komando':'Command Centre'"),'Current Command Centre remains accessible in the sidebar');
+assert.ok(!nav.includes("['/command-centre-old'"),'Legacy Command Centre must be hidden from the sidebar');
+assert.ok(app.includes('<Route path="/command-centre-old" element={<SmartRadarLegacy />} />'),'Legacy Command Centre deep link must remain accessible');
 assert.ok(nav.includes("'AI-5 Assistant'"),'Only the AI-5 entry is displayed');
 assert.ok(demoNav.includes("item('/',Home"));
 assert.ok(!demoNav.includes("item('/guide',BookOpen"),'Interactive guide sidebar link must be removed');

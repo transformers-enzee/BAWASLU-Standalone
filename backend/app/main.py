@@ -306,6 +306,14 @@ def registry(body:FunctionIn,background_tasks:BackgroundTasks,user:User=Depends(
             from .candidate_assessment_runner_v13 import dispatch_assessment_pilot
             dispatch=result.pop('dispatch_context')
             background_tasks.add_task(dispatch_assessment_pilot,db.get_bind(),dispatch)
+        if body.action=='watchlistBulkFetchStart':
+            # Batch requests use one explicit consent, then independently
+            # authorized account workers in sequence. Never leak dispatch
+            # snapshots into the API response.
+            dispatches=result.pop('dispatches',[])
+            if dispatches:
+                from .watchlist_bulk_collect import run_approved_bulk
+                background_tasks.add_task(run_approved_bulk,dispatches)
         if body.action=='requestAccountFetch' and result.get('status')=='QUEUED':
             from .watchlist_auto import sync_account
             dispatch=result.pop('dispatch_context')

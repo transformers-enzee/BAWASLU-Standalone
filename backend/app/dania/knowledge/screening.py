@@ -229,8 +229,8 @@ def _run(bind,credentials,call):
             (current["review_status"]=="APPROVED" and current["reviewed_by"] is None)):
             db.rollback();return True
 
-        result=db.execute(text("UPDATE "+TABLE+" SET status=:status,assessment=CASE WHEN :status IN ('QUEUED','ERROR') THEN assessment||CAST(:assessment AS jsonb) ELSE CAST(:assessment AS jsonb) END,claim_token=NULL,lease_until=NULL,next_attempt_at=now()+CASE WHEN :status='ERROR' THEN interval '15 minutes' ELSE interval '30 seconds' END,updated_at=now() WHERE version_id=:vid AND claim_token=:claim"),
-                          {"status":status,"assessment":json.dumps(assessment,ensure_ascii=False),"vid":vid,"claim":claim})
+        result=db.execute(text("UPDATE "+TABLE+" SET status=CAST(:status AS varchar),assessment=CASE WHEN :preserve THEN assessment||CAST(:assessment AS jsonb) ELSE CAST(:assessment AS jsonb) END,claim_token=NULL,lease_until=NULL,next_attempt_at=now()+CAST(:retry_delay AS integer)*interval '1 second',updated_at=now() WHERE version_id=:vid AND claim_token=:claim"),
+                          {"status":status,"preserve":status in ("QUEUED","ERROR"),"retry_delay":900 if status=="ERROR" else 30,"assessment":json.dumps(assessment,ensure_ascii=False),"vid":vid,"claim":claim})
         if not result.rowcount:
             db.rollback();return True
 

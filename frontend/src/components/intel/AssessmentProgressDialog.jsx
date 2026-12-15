@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {base44} from '@/api/base44Client';
+import CollectionProgressPanel from '@/components/intel/CollectionProgressPanel';
 
 const FINISHED=['COMPLETED','FAILED','NEEDS_ATTENTION','NO_NEW_POSTS'];
 const since=value=>{if(!value)return 'No successful AI activity recorded';const d=new Date(value);if(Number.isNaN(d.getTime()))return 'Unknown';const m=Math.max(0,Math.round((Date.now()-d.getTime())/60000));return m<1?'Less than a minute ago':m+' minute(s) ago'};
@@ -53,7 +54,7 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
  const stage=run?.stage||(run?.status==='QUEUED'||run?.status==='RUNNING'?'COLLECTING':'ASSESSING');
  const count=Number(run?.total||0),done=Number(run?.completed||0);
  // Collection percentage is unknown until results are saved.
- const collecting=stage==='COLLECTING';
+ const collecting=['QUEUED','RUNNING'].includes(run?.status)&&stage!=='ASSESSING';
  const verifiedPercent=count>0?Math.max(0,Math.min(100,Math.round(done/count*100))):null;
  const statusUnavailable=Boolean(error&&run);
  return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 p-4" onMouseDown={e=>{if(e.target===e.currentTarget)onClose?.()}}>
@@ -86,11 +87,7 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
      {loading&&<p role="status" className="text-xs text-slate-500">Submitting activation request…</p>}
     </div>}
     {run&&<>
-     {collecting&&<div role="status" aria-live="polite" className="space-y-3">
-       <p className="text-sm font-semibold text-[#19324a]">Collecting SocialCrawl posts</p>
-       <p className="text-xs text-slate-600">Exact progress is not available. Saved counts update after collection finishes.{Number.isFinite(run.credits_used)?' Recorded credits: '+run.credits_used+'.':''}</p>
-       <div className="h-3 w-full overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-label="Collecting SocialCrawl posts; exact progress unavailable" aria-valuetext="Collecting; percentage unavailable"><div className="h-full w-1/3 animate-pulse rounded-full bg-emerald-500"/></div>
-     </div>}
+     {collecting&&<CollectionProgressPanel run={run} statusUnavailable={statusUnavailable}/>}
      {!collecting&&<>
      <div className="grid grid-cols-3 gap-2">
       {[

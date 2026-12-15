@@ -38,7 +38,8 @@ test('library document metadata is collapsed by default and expands independentl
  const details=owned.getByTestId('dk-document-details');
  const summary=details.getByText('Document details',{exact:true});
  await expect(owned.getByText('Owned By: You',{exact:true})).toBeVisible();
- await expect(owned.getByText('Document Category: Guidelines & Technical Manuals',{exact:true})).toBeVisible();
+ // AI-derived category labels are intentionally absent from Relevant Documents.
+ await expect(owned.getByText('Document Category: Guidelines & Technical Manuals',{exact:true})).toHaveCount(0);
  await expect(other.getByText('Owned By: Account 22',{exact:true})).toBeVisible();
  await expect(owned.getByText('APPROVED · AI processing allowed',{exact:true})).toBeVisible();
  await expect(owned.getByRole('button',{name:'Download Metadata document'})).toBeVisible();
@@ -518,27 +519,34 @@ test('specific user search uses name email and account ID and preserves multiple
  expect(queries).toEqual(expect.arrayContaining(['first officer','3','third@example.invalid','unregistered@example.invalid','']));
 });
 
-test('AI screening separates relevant and uncertain cards and requires human justification',async({page})=>{
+test('AI screening auto-accepts relevant documents and sends only uncertain exceptions to human review',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
  let approved=false;
  const assessment={category:'GUIDANCE',confidence:'HIGH',summary:'Document describes supervision procedures.',reason:'Institutional oversight connection.',indicators:['Electoral supervision'],evidence:[{locator:'Page 1',quote:'Supervision procedures'}],verification:{outcome:'RELEVANT',reason:'Independent agreement',evidence:[]},coverage:{analysed:2,passages:2}};
- const base={id:'screened',version_id:'v',title:'Relevant policy',filename:'policy.pdf',document_type:'GUIDANCE',file_format:'PDF',processing_status:'PROCESSED',review_status:'PENDING_REVIEW',approval_status:'PENDING APPROVAL',can_approve:true,screening_status:'RELEVANT',screening_assessment:assessment};
+ const uncertainAssessment={...assessment,confidence:'UNCERTAIN',reason:'The independent assessments disagree about the institutional connection.',verification:{outcome:'IRRELEVANT',reason:'Independent assessment did not confirm the connection.',evidence:[]}};
+ // A confidently relevant document is already accepted and belongs in Relevant Documents.
+ const base={id:'screened',version_id:'v',title:'Relevant policy',filename:'policy.pdf',document_type:'GUIDANCE',file_format:'PDF',processing_status:'PROCESSED',review_status:'APPROVED',approval_status:'APPROVED',can_approve:false,screening_status:'RELEVANT',screening_assessment:assessment};
+ const uncertain={...base,id:'uncertain',version_id:'u',title:'Uncertain policy',review_status:'PENDING_REVIEW',approval_status:'PENDING APPROVAL',can_approve:true,screening_status:'UNCERTAIN',screening_assessment:uncertainAssessment};
  await page.route('**/api/dania-knowledge/reviewer/**',route=>{
   const url=new URL(route.request().url());
   if(url.pathname.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA',scope:'Nationwide'}}});
-  if(url.pathname.endsWith('/documents'))return route.fulfill({json:{documents:url.searchParams.get('space')==='PENDING'?(approved?[]:[{...base,id:'uncertain',version_id:'u',title:'Uncertain policy',screening_status:'UNCERTAIN'}]):[base],screening_ready:true,self_approval_ready:true,has_more:false}});
+  if(url.pathname.endsWith('/documents'))return route.fulfill({json:{documents:url.searchParams.get('space')==='PENDING'?(approved?[]:[uncertain]):[base],screening_ready:true,self_approval_ready:true,has_more:false}});
   if(url.pathname.endsWith('/approve')){expect(route.request().postDataJSON()).toEqual({category:'GUIDANCE',reason:'Verified substantive institutional oversight duties.'});approved=true;return route.fulfill({json:{ai_processing_allowed:true}})}
   return route.fulfill({status:404,json:{detail:'Unexpected route'}});
  });
  await page.goto('/e2e/dania-reviewer-fixture.html');
  await expect(page.getByRole('heading',{name:'Relevant policy',exact:true})).toBeVisible();
- await expect(page.getByText('AI Document Summary',{exact:true})).toBeVisible();
- await expect(page.getByText('Electoral supervision',{exact:true})).toBeVisible();
+ await expect(page.getByText('AI Document Summary',{exact:true})).toHaveCount(0);
+ await expect(page.getByText('Electoral supervision',{exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'Pending Review',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Uncertain policy',exact:true})).toBeVisible();
  await expect(page.getByRole('heading',{name:'Relevant policy',exact:true})).toHaveCount(0);
+ await expect(page.getByText('AI Document Summary',{exact:true})).toBeVisible();
+ await expect(page.getByText('Electoral supervision',{exact:true})).toBeVisible();
+ await expect(page.getByLabel('Document category (optional)')).toBeVisible();
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeDisabled();
- await page.getByLabel('Human relevance justification (required)').fill('Verified substantive institutional oversight duties.');
+ await page.getByLabel('Reviewer justification (required)').fill('Verified substantive institutional oversight duties.');
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeEnabled();
  await page.getByRole('button',{name:'Approve',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Uncertain policy',exact:true})).toHaveCount(0);

@@ -23,6 +23,17 @@ assert.ok(worker.includes("update_collection_progress("),
  'Export worker must commit stage checkpoints');
 assert.ok(dashboard.includes("campaignDiscoverStatus")&&dashboard.includes('setTimeout(poll,4000)'),
  'Live collection status must poll the existing authenticated read-only endpoint');
+assert.ok(dashboard.includes('candidateCollectionMode={Boolean(candidateCollection)}'),
+ 'Candidate Listening and Social Listening must render the same progress dialog');
+assert.ok(dashboard.includes('data-testid="candidate-listening-inline-progress"')&&
+ dashboard.includes('data-testid="social-listening-inline-progress"'),
+ 'Both workspaces must retain visible progress after minimizing the popup');
+assert.equal(dashboard.split('<CollectionProgressPanel run={discoverRun}').length-1,2,
+ 'Both inline progress views must directly reuse the single shared checkpoint component');
+assert.ok(dashboard.includes('setCollectionDialogOpen(false)')&&
+ dashboard.includes("window.localStorage.getItem('bawaslu-active-discover-run')"),
+ 'Dismissed popup and navigation must not discard a running collection');
+
 assert.ok(sampler.includes('RawInsightSampler')&&insight.includes("dashboard.get('insight_raw_samples')"),
  'New AI insights must use sampled raw evidence from the filter-scoped dashboard');
 console.log('PASS Dev1 Social Listening raw insight sampling and truthful collection progress contract');

@@ -862,7 +862,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
      setCollectionDialogOpen(false);
      return;
     }
-    if(['COMPLETED','NO_NEW_POSTS','FAILED'].includes(discoverRun?.stage)){
+    if(discoverRun?.status==='FAILED'||['COMPLETED','NO_NEW_POSTS','FAILED'].includes(discoverRun?.stage)){
      window.localStorage.removeItem('bawaslu-active-discover-run');setActivationSaved(null);
     }
     setDiscoverCampaign(null);setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');

@@ -2,7 +2,17 @@ import {useEffect,useRef,useState} from 'react';
 import {ExternalLink,RefreshCw,Sparkles} from 'lucide-react';
 import {base44} from '@/api/base44Client';
 
-const errorMessage=e=>e?.response?.data?.detail||e?.response?.data?.error||e?.message||'Unable to load AI insights';
+// FastAPI validation errors may be arrays of objects; never render them as React children.
+const errorMessage=e=>{
+ const raw=e?.response?.data?.detail??e?.response?.data?.error??e?.message;
+ if(typeof raw==='string'&&raw.trim())return raw;
+ if(Array.isArray(raw)){
+  const message=raw.map(value=>typeof value==='string'?value:value?.msg)
+   .filter(value=>typeof value==='string'&&value.trim()).slice(0,2).join('; ');
+  if(message)return message;
+ }
+ return 'Unable to load AI insights';
+};
 const safeHttpUrl=value=>{
  try{
   const url=new URL(value);
@@ -30,7 +40,7 @@ export default function MonitoringInsightCard({campaignId,scope,dashboard,canGen
   const current=++version.current;
   setResult(null);setChecking(true);setError('');setExpanded(false);setGenerating(false);
   // This read-only status lookup never makes an AI provider call.
-  base44.functions.invoke('socialListening',{action:'campaignInsightStatus',id:campaignId,data:scope})
+  base44.functions.invoke('socialListening',{action:'campaignInsightStatus',id:String(campaignId),data:scope})
    .then(response=>{
     if(current!==version.current)return;
     const data=response.data||{};
@@ -54,7 +64,7 @@ export default function MonitoringInsightCard({campaignId,scope,dashboard,canGen
   setGenerating(true);setError('');
   try{
    const response=await base44.functions.invoke('socialListening',{
-    action:'campaignInsightGenerate',id:campaignId,data:{...scope,confirm_ai_cost:true,force}
+    action:'campaignInsightGenerate',id:String(campaignId),data:{...scope,confirm_ai_cost:true,force}
    });
    if(current!==version.current)return;
    if(response.data?.status!=='ready')throw new Error('The generated briefing was not ready');

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.db import Base
 from app.models import MonitoringCampaign, MonitoringInsightBrief
 from app.monitoring_insights import (
-    _compact_input, _samples, _safe_link, _snapshot, campaign_insight_action
+    _compact_input, _generate, _samples, _safe_link, _snapshot, campaign_insight_action
 )
 
 DASHBOARD = {
@@ -79,6 +79,39 @@ def test_insight_input_contains_raw_posts_not_processed_assessment_labels():
     assert 'theme_counts' not in payload
     assert 'sentiment_classified_count' not in payload
     assert 'sample_method' in payload
+
+
+def test_generation_keeps_two_complete_sentences_without_truncating(monkeypatch):
+    monkeypatch.setenv('OPENAI_API_KEY', 'mock-api-key')
+    scope, _, _, sources = _snapshot(DASHBOARD)
+    generated = {
+        'executive_insight': 'The first notable change is documented. An extra sentence is deliberately excluded.',
+        'what_changed': '',
+        'findings': [
+            {'title': 'First pattern', 'explanation': 'Post volume increased in the later days. Do not show extra text.',
+             'evidence_ids': ['12'], 'confidence': 'MEDIUM'},
+            {'title': 'Second pattern', 'explanation': 'Two raw excerpts describe public information updates.',
+             'evidence_ids': ['13'], 'confidence': 'HIGH'},
+            {'title': 'Unwanted third pattern', 'explanation': 'Never shown.',
+             'evidence_ids': [], 'confidence': 'LOW'},
+        ],
+        'limitations': [], 'suggested_examinations': [],
+    }
+    with patch('app.monitoring_insights.httpx.Client') as client, patch(
+        'app.monitoring_insights._response_output_text',
+        return_value=json.dumps(generated)
+    ):
+        client.return_value.__enter__.return_value.post.return_value.json.return_value = {}
+        brief, model = _generate(DASHBOARD, scope, sources)
+        request = client.return_value.__enter__.return_value.post.call_args.kwargs['json']
+        assert request['store'] is False
+        assert 'EXACTLY 2 non-overlapping' in request['input'][0]['content']
+        assert len(brief['findings']) == 2
+        assert brief['executive_insight'] == 'The first notable change is documented.'
+        assert brief['findings'][0]['explanation'] == 'Post volume increased in the later days.'
+        assert brief['findings'][0]['sources'][0]['id'] == '12'
+        assert brief['findings'][1]['explanation'] == 'Two raw excerpts describe public information updates.'
+        assert '…' not in brief['executive_insight']
 
 
 def test_snapshot_key_changes_when_filters_or_content_change():

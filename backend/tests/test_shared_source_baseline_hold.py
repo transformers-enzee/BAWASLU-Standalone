@@ -1,28 +1,54 @@
-"""Source-only integration must not register new DANIA runtime capabilities."""
+"""Verify Dev3 DANIA runtime registration is restored but remains feature-gated."""
+from fastapi.testclient import TestClient
+
 from app.main import app, public_settings
 
 
-def test_shared_source_baseline_is_not_runtime_activation(monkeypatch):
-    monkeypatch.setenv("BAWASLU_DANIA_ENABLED", "true")
-    monkeypatch.setenv("BAWASLU_DANIA_KNOWLEDGE_ENABLED", "true")
+def test_dania_routes_are_registered_but_disabled_by_default(monkeypatch):
+    monkeypatch.delenv("BAWASLU_DANIA_ENABLED", raising=False)
+    monkeypatch.delenv("BAWASLU_DANIA_KNOWLEDGE_ENABLED", raising=False)
+
     settings = public_settings()["public_settings"]
     assert settings["dania_enabled"] is False
     assert settings["dania_knowledge_enabled"] is False
+
     paths = app.openapi()["paths"]
     assert "/api/ai-5/saved" in paths
-    assert not any(path.startswith(("/api/dania-ai", "/api/dania-knowledge", "/api/ai-6")) for path in paths)
+    assert "/api/dania-ai/saved" in paths
+    assert "/api/dania-knowledge/documents" in paths
+    assert not any(path.startswith("/api/ai-6") for path in paths)
 
-
-def test_shared_runtime_denies_new_routes_even_with_flags(monkeypatch):
-    from fastapi.testclient import TestClient
-    monkeypatch.setenv("BAWASLU_DANIA_ENABLED", "true")
-    monkeypatch.setenv("BAWASLU_DANIA_KNOWLEDGE_ENABLED", "true")
     client = TestClient(app)
     try:
-        settings = client.get("/api/public-settings").json()["public_settings"]
-        assert settings["dania_enabled"] is False
-        assert settings["dania_knowledge_enabled"] is False
         assert client.get("/api/dania-ai/saved").status_code == 404
         assert client.get("/api/dania-knowledge/documents").status_code == 404
+        # AI-5 remains independently mounted and unchanged.
+        assert client.get("/api/ai-5/saved").status_code == 401
+    finally:
+        client.close()
+
+
+def test_dania_assistant_and_knowledge_flags_activate_independently(monkeypatch):
+    client = TestClient(app)
+    try:
+        monkeypatch.setenv("BAWASLU_DANIA_ENABLED", "true")
+        monkeypatch.delenv("BAWASLU_DANIA_KNOWLEDGE_ENABLED", raising=False)
+
+        settings = client.get("/api/public-settings").json()["public_settings"]
+        assert settings["dania_enabled"] is True
+        assert settings["dania_knowledge_enabled"] is False
+        assert client.get("/api/dania-ai/saved").status_code == 401
+        assert client.get("/api/dania-knowledge/documents").status_code == 404
+
+        monkeypatch.setenv("BAWASLU_DANIA_KNOWLEDGE_ENABLED", "true")
+        settings = client.get("/api/public-settings").json()["public_settings"]
+        assert settings["dania_enabled"] is True
+        assert settings["dania_knowledge_enabled"] is True
+        # Both routes now pass their feature gates and proceed to authentication.
+        assert client.get("/api/dania-ai/saved").status_code == 401
+        assert client.get("/api/dania-knowledge/documents").status_code == 401
+
+        # AI-5 continues to use its own route and feature controls.
+        assert client.get("/api/ai-5/saved").status_code == 401
     finally:
         client.close()

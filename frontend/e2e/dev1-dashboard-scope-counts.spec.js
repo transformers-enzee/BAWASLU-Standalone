@@ -89,6 +89,7 @@ test('filtered YouTube evidence atomically replaces every dashboard metric and r
  // pointer movement, not the first hovered payload or previous metric.
  async function hoverTrendDate(date,expectedPosts){
   const dot=trend.locator('circle[data-trend-date="'+date+'"]').first();
+  await dot.scrollIntoViewIfNeeded();
   await expect(dot).toBeVisible();
   const point=await dot.boundingBox();
   const grid=await trend.locator('.recharts-cartesian-grid').boundingBox();
@@ -110,6 +111,7 @@ test('filtered YouTube evidence atomically replaces every dashboard metric and r
  await page.getByRole('button',{name:'Engagement',exact:true}).click();
  // Changing the metric must reset any previous post count and render 350.
  const secondDot=trend.locator('circle[data-trend-date="2026-11-11"]').first();
+ await secondDot.scrollIntoViewIfNeeded();
  await expect(secondDot).toBeVisible();
  const secondPoint=await secondDot.boundingBox();
  const secondGrid=await trend.locator('.recharts-cartesian-grid').boundingBox();

@@ -28,7 +28,7 @@ def hidden_sql(alias="v"):
     return " AND "+alias+".review_status<>'REJECTED'"
 
 def reset(db,vid):
-    db.execute(text("UPDATE "+TABLE+" SET status='QUEUED',assessment='{}'::jsonb,attempts=0,claim_token=NULL,lease_until=NULL,next_attempt_at=now(),updated_at=now() WHERE version_id=:vid"),{"vid":vid})
+    db.execute(text("UPDATE "+TABLE+" SET status='QUEUED',attempts=0,claim_token=NULL,lease_until=NULL,next_attempt_at=now(),updated_at=now() WHERE version_id=:vid"),{"vid":vid})
 
 def obj(props):
     return {"type":"object","properties":props,"required":list(props),"additionalProperties":False}
@@ -214,12 +214,13 @@ def authorize(db,vid,did,uid,review):
     if not required():return
     if not ready(db):raise HTTPException(503,"DANIA screening database update required")
     row=db.execute(text("SELECT s.status,s.assessment FROM "+TABLE+" s JOIN public.dania_knowledge_versions v ON v.id=s.version_id AND v.content_sha256=s.content_sha256 WHERE s.version_id=:vid FOR UPDATE OF s"),{"vid":vid}).mappings().first()
-    if not row or row["status"] not in ("RELEVANT","UNCERTAIN","IRRELEVANT","ERROR"):
-        raise HTTPException(409,"Complete AI screening or resolve the processing failure before approval")
     review=review or {}
     if not isinstance(review,dict):raise HTTPException(422,"Invalid screening review")
+    active=bool(row and row["status"] in ("QUEUED","RUNNING"))
+    if not row or (row["status"] not in ("RELEVANT","UNCERTAIN","IRRELEVANT","ERROR") and not (active and review.get("manual_override") is True)):
+        raise HTTPException(409,"Complete AI screening or explicitly confirm manual review before approval")
     suggested=row["assessment"].get("category")
-    category=review.get("category") or suggested
+    category=review.get("category") if active else review.get("category") or suggested
     reason=review.get("reason","")
     label=review.get("category_label","")
     if not isinstance(label,str):raise HTTPException(422,"Invalid custom category")
@@ -228,9 +229,13 @@ def authorize(db,vid,did,uid,review):
         if not 2<=len(label)<=80 or not any(c.isalnum() for c in label) or any(ord(c)<32 for c in label):raise HTTPException(422,"Enter a valid custom category (2–80 characters)")
     elif category not in CATEGORIES or label:
         raise HTTPException(422,"Confirm a valid document category")
-    if (row["status"] in ("UNCERTAIN","IRRELEVANT","ERROR") or category!=suggested or label) and (not isinstance(reason,str) or not 10<=len(reason.strip())<=1000):
+    if (active or row["status"] in ("UNCERTAIN","IRRELEVANT","ERROR") or category!=suggested or label) and (not isinstance(reason,str) or not 10<=len(reason.strip())<=1000):
         raise HTTPException(422,"Record a human relevance justification (10–1000 characters)")
     db.execute(text("UPDATE public.dania_knowledge_documents SET document_type=:category WHERE id=:did"),{"category":category,"did":did})
-    db.execute(text("UPDATE "+TABLE+" SET human_decision=CAST(:decision AS jsonb),updated_at=now() WHERE version_id=:vid"),{"vid":vid,"decision":json.dumps({"reviewer_id":uid,"category":category,"category_label":label,"reason":reason,"relevance_confirmed":True})})
+    # Cancel the outstanding screening claim atomically with the human decision.
+    # A late worker cannot publish a result or change the approved category.
+    db.execute(text("UPDATE "+TABLE+" SET human_decision=CAST(:decision AS jsonb),status=CASE WHEN :active THEN 'ERROR' ELSE status END,claim_token=NULL,lease_until=NULL,updated_at=now() WHERE version_id=:vid"),{"vid":vid,"active":active,"decision":json.dumps({"reviewer_id":uid,"category":category,"category_label":label,"reason":reason,"relevance_confirmed":True,"manual_override":active,"screening_status_at_review":row["status"]})})
     from . import governance
     governance.audit(db,did,vid,uid,"CATEGORY_CONFIRMED",("Final category: "+(label or category))[:1000])
+    if active:
+        governance.audit(db,did,vid,uid,"AI_SCREENING_MANUAL_OVERRIDE",reason.strip())

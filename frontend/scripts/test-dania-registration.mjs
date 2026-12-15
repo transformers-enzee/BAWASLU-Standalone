@@ -76,7 +76,7 @@ assert.ok(integrated.includes('GENERAL ASSISTANT (WORLDWIDE)'));
 assert.ok(integrated.includes('KNOWLEDGE DEPOSITORY'));
 assert.ok(integrated.includes('knowledgeEnabled ? (visited&&<DANIAKnowledgeDepository'));
 assert.ok(integrated.includes('Knowledge Depository setup'));
-console.log('PASS DANIA source-only registration, safe status routes, feature flags and backend runtime hold');
+console.log('PASS DANIA feature-gated runtime registration, safe status routes and AI-5 isolation');
 
 assert.ok(!page.includes('data-testid="dania-reviewer-login"'));
 assert.ok(knowledge.includes("request('/reviewer/access')"));

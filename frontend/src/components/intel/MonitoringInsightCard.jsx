@@ -81,7 +81,7 @@ export default function MonitoringInsightCard({campaignId,scope,dashboard,canGen
  const findings=Array.isArray(brief?.findings)?brief.findings.map(finding=>({
   ...finding,
   text:compactInsightText(finding.explanation),
-  title:/(?:…|\\.\\.\\.)$/.test(String(finding.title||'').trim())?'':String(finding.title||'').trim(),
+  title:String(finding.title||'').trim().endsWith('…')||String(finding.title||'').trim().endsWith('...')?'':String(finding.title||'').trim(),
  })).filter(finding=>finding.text).slice(0,2):[];
  const empty=Number(dashboard?.statistics?.messages||0)===0;
  return <section className="rounded-xl border border-[#d8e0e8] bg-[#fbfcfd] p-4 space-y-3"

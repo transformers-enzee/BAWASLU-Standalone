@@ -7,7 +7,9 @@ const states={BUDGET_PAUSED:'Budget paused',PENDING:'Pending',WAITING:'Awaiting 
 export default function WatchlistSourceCard({account,status,notice,canManage,developerTools,manualFetchAvailable,busy,pendingAccount,person,onCollect,onRestart,onContinue}){
  const a=account,s=status,hold=Boolean(s?.provider_attribution_hold),blocked=hold||['RECOVERY_REQUIRED','OUTCOME_UNCERTAIN','RUNNING'].includes(s?.state);
  const stateName=hold?'Attribution review required':states[s?.state]||s?.state?.replaceAll('_',' ')||'Not checked';
- const disabled=busy||Boolean(pendingAccount)||!manualFetchAvailable||!s||person.status!=='Active'||blocked;
+ const isSupported=['instagram','tiktok','youtube','facebook','twitter','x','threads','reddit'].includes(String(a.platform||'').toLowerCase());
+ const identityValid=s?.identity_status==='REGISTERED_PROFILE_URL_MATCH';
+ const disabled=busy||Boolean(pendingAccount)||!manualFetchAvailable||!s||person.status!=='Active'||blocked||!isSupported||!identityValid;
  const sourceUrl=safeUrl(a.url);
  return <article className="v18-source-card" aria-label={platformName(a.platform)+' registered public profile'}>
   <header className="v18-source-card-heading">
@@ -20,6 +22,8 @@ export default function WatchlistSourceCard({account,status,notice,canManage,dev
     <div><span>Account association</span><strong>{s?.identity_status==='REGISTERED_PROFILE_URL_MATCH'?'Profile URL and handle match':s?.identity_status?'Requires verification':'Verification pending'}</strong><small>Official ownership and personal authorship unverified</small></div>
     <div><span>Latest collection</span><strong>{s?.latest_collection?String(s.latest_collection.new_posts??0)+' newly linked posts':'No completed receipt'}</strong><small>{s?.latest_collection?.provider_outcome_uncertain?'Administrator review required':'Only saved attributed posts counted'}</small></div>
    </div>
+   {!isSupported&&<p className="v18-source-feedback">Collection unavailable on this platform. Online News is not included in public-account collection.</p>}
+   {isSupported&&!identityValid&&<p className="v18-source-feedback">Verify the registered public profile URL and handle before collecting.</p>}
    {notice&&<p role="status" className="v18-source-feedback">{notice.message}</p>}
    {blocked&&<p role="status" className="v18-source-feedback">Administrator review required before retrying this source.</p>}
    {!manualFetchAvailable&&s?.state==='BUDGET_PAUSED'&&<p role="status" className="v18-source-feedback">Collection is paused by the current credit budget; registered profile and saved posts remain available.</p>}

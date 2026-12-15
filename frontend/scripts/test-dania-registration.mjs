@@ -33,7 +33,10 @@ assert.ok(status.includes('Presentation-only fallback'));
 assert.ok(status.includes('No chat, retrieval, history, or AI requests are connected.'));
 assert.ok(!status.includes('/api/dania-ai/'));
 assert.ok(backend.includes('DANIA source is consolidated for development only. Do not mount the new'));
-assert.ok(!/app\.include_router\([^)]*dania/i.test(backend));
+assert.ok(backend.includes('app.include_router(dania_router)'));
+assert.ok(backend.includes('app.include_router(dania_knowledge_router)'));
+assert.ok(backend.includes('dania_enabled()'));
+assert.ok(backend.includes('knowledge_enabled()'));
 
 assert.ok(page.includes('/api/dania-ai/chat'));
 assert.ok(!page.includes('/api/ai-5/'));

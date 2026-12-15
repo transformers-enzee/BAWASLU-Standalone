@@ -114,12 +114,12 @@ export default function MonitoringInsightCard({campaignId,scope,dashboard,canGen
     <span className="text-[11px] text-slate-500">Saved {displayDate(result.generated_at)}</span>
    </div>
    <p className="text-sm font-medium leading-relaxed text-slate-800" data-testid="monitoring-insight-takeaway">
-    {compactInsightText(brief.executive_insight,32,220)}
+    {compactInsightText(brief.executive_insight,25,195)}
    </p>
    {!!findings.length&&<ul className="space-y-2" data-testid="monitoring-insight-findings">
     {findings.map((finding,index)=><li key={index} className="text-sm leading-relaxed text-slate-700">
-     <span className="font-semibold text-slate-800">{compactInsightText(finding.title,7,65)}:</span>{' '}
-     {compactInsightText(finding.explanation,28,195)}
+     <span className="font-semibold text-slate-800">{compactInsightText(finding.title,5,58)}:</span>{' '}
+     {compactInsightText(finding.explanation,20,155)}
      {!!finding.sources?.length&&<span className="ml-2 inline-flex flex-wrap gap-2 align-baseline">
       {finding.sources.slice(0,2).map(source=>{
        const href=safeHttpUrl(source.url);

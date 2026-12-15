@@ -360,13 +360,22 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                         "draft":edited_draft,
                         "source_ids":[x["id"] for x in combined][:16],
                         "mode":last.get("mode") if last else "GENERAL_RESEARCH"})
-    generated,status=engine.generate(cfg,history,combined,public["status"],
-                                     profile_context(grant),key,model,base)
+    # Exact project inventory is a scoped database read, not a model inference.
+    # Keep this deterministic path exclusive to SmartRadar only.
+    inventory=None
+    if cfg["source_mode"]=="SMARTRADAR_ONLY" and use_tools and monitoring_handled:
+        from .monitoring import inventory_answer
+        inventory=inventory_answer(cfg["question"],combined,engine.general_response_language(cfg))
+    if inventory is not None:
+        generated,status=inventory,"COMPLETE"
+    else:
+        generated,status=engine.generate(cfg,history,combined,public["status"],
+                                         profile_context(grant),key,model,base)
     answer_audit={"status":"NOT_RUN","items":[],"missing_requests":[]}
     # An independent completeness pass prevents the synthesis model from silently
     # abandoning individual parts of a broad user question.
     multi_part=len(cfg.get("research_dimensions") or [])>1 or bool(web.BROAD.search(cfg["question"]))
-    if use_tools and key and multi_part and status=="COMPLETE":
+    if inventory is None and use_tools and key and multi_part and status=="COMPLETE":
         cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
         answer_audit=engine.review_scope(cfg,generated,key,model,base)
         missing_evidence=answer_audit.get("missing_requests") or []
@@ -439,14 +448,16 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     if incomplete:
         warnings.append("Research coverage remains incomplete: "+", ".join(incomplete[:6]))
     before_quality=generated
-    if cfg["mode"]=="GENERAL_RESEARCH":
+    if inventory is not None:
+        pass  # Already exact, localized and source-grounded; no model rewrite.
+    elif cfg["mode"]=="GENERAL_RESEARCH":
         generated,status,quality_issues=engine.ensure_general_answer_quality(generated,status,cfg,history,combined,public["status"],profile_context(grant),key,model,base)
         if quality_issues:
             warnings.append("Final answer quality recovery retained a supported partial answer.")
     else:
         generated=engine.repair_answer_language(generated,cfg,key,model,base)
     # Completeness must describe the final version, not a pre-translation draft.
-    if generated!=before_quality and use_tools and key and multi_part and status=="COMPLETE":
+    if inventory is None and generated!=before_quality and use_tools and key and multi_part and status=="COMPLETE":
         cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
         answer_audit=engine.review_scope(cfg,generated,key,model,base)
     answer=engine.sanitize(generated,combined,cfg,public["status"])

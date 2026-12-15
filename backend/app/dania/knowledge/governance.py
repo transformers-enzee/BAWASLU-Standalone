@@ -34,6 +34,8 @@ SYSTEM_PROVENANCE="""(:system_active AND v.approval_method='SYSTEM_AUTO' AND v.r
  AND v.reviewed_at IS NULL AND v.processed_at IS NOT NULL AND v.authority_rank IS NULL
  AND v.validation_results->>'policy'=:system_policy
  AND v.validation_results->>'embedding_algorithm'='LOCAL_HASHED_LEXICAL_V1'
+ AND v.validation_results->>'file_integrity'='PASS'
+ AND v.validation_results->>'readability'='PASS'
  AND v.validation_results->>'storage_and_index'='PASS'
  AND EXISTS (SELECT 1 FROM public.dania_knowledge_chunks ec WHERE ec.version_id=v.id AND ec.embedding IS NOT NULL)
  AND NOT EXISTS (SELECT 1 FROM public.dania_knowledge_chunks ec WHERE ec.version_id=v.id AND ec.embedding IS NULL))"""

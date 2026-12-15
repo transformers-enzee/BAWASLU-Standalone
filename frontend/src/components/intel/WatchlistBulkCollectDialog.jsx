@@ -21,6 +21,7 @@ export default function WatchlistBulkCollectDialog({
       <Dialog.Title className="text-lg font-bold text-[#243447]">Collect latest posts — All Accounts</Dialog.Title>
       <Dialog.Description id="bulk-collection-description" className="mt-1 text-sm text-slate-600">
        Check registered public accounts across supported platforms. Online News is excluded.
+       Eligible unfinished collections resume from their verified checkpoints.
        Each account uses its own verified attribution and stored checkpoint.
       </Dialog.Description>
      </div>
@@ -31,6 +32,9 @@ export default function WatchlistBulkCollectDialog({
     {!loading&&preview&&<>
      <div className="rounded-lg bg-[#f7f3f3] p-3 text-sm text-[#263345]">
       <strong>{rows.length} eligible {rows.length===1?'account':'accounts'}</strong>
+      {rows.some(r=>r.collection_mode==='CONTINUE')&&<span className="block text-xs text-slate-700">
+       {rows.filter(r=>r.collection_mode!=='CONTINUE').length} fresh · {rows.filter(r=>r.collection_mode==='CONTINUE').length} continuing
+      </span>}
       <span className="block text-xs text-slate-600">
        Up to {preview.max_credits_estimate} SocialCrawl credits for this request. Actual spend depends on each provider response and the configured daily budget. No AI assessment is triggered.
       </span>
@@ -38,7 +42,9 @@ export default function WatchlistBulkCollectDialog({
      <div className="space-y-2" aria-label="Eligible accounts">
       {rows.map(row=><div key={row.account_id} className="flex items-center gap-2 rounded-lg border border-slate-200 p-2.5 text-sm">
        <WatchlistPlatformBadge platform={row.platform}/>
-       <span className="min-w-0 flex-1 break-all">{platformLabel(row.platform)} · {row.handle}</span>
+       <span className="min-w-0 flex-1 break-all">{platformLabel(row.platform)} · {row.handle}
+        {row.collection_mode==='CONTINUE'&&<span className="block text-xs text-blue-700">Continue saved collection · up to 1 credit</span>}
+       </span>
        <span className="text-xs text-slate-600" data-testid={'bulk-account-state-'+row.account_id}>
         {results?.[row.account_id]?.message||'Ready'}
        </span>
@@ -46,7 +52,7 @@ export default function WatchlistBulkCollectDialog({
      </div>
      {!!skipped.length&&<details className="rounded-lg border border-amber-100 bg-amber-50 p-3 text-sm">
       <summary className="cursor-pointer font-semibold text-amber-900">
-       {skipped.length} skipped account(s) — unavailable, cooling down or unsupported
+       {skipped.length} skipped account(s) — unavailable, review required or unsupported
       </summary>
       <div className="mt-2 space-y-2">
        {skipped.map(row=><p key={row.account_id} className="text-xs text-amber-900">

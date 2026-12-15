@@ -183,3 +183,67 @@ def test_native_page_recovery_plan_for_all_supported_platforms(platform,handle,u
     assert plan['params']['stop_at_id']=='saved-post-id'
     assert continuation_plan(request,11,platform,handle,'','','wrong-checkpoint',
                             profile_url=url) is None
+
+
+def test_bulk_mixes_fresh_and_safe_saved_cursor_continuation(monkeypatch):
+    """One approval includes a verified partial TikTok page without restarting it."""
+    setup_environment(monkeypatch)
+    db,actor,watch,accounts,news=make_db()
+    account=accounts['tiktok']
+    sync=db.get(WatchlistAccountSync,account.id)
+    sync.state='RECOVERY_REQUIRED'
+    sync.last_post_id='checkpoint-1'
+    run=SocialListeningRun(executed_by='watchlist-auto',status='PARTIAL',
+         credits_used=2,result_count=1,query_json=json.dumps({
+            'watchlist_id':watch.id,'account_id':account.id,'platform':'tiktok',
+            'handle':'qa_tt','province':'','regency_city':'','campaign_id':None,
+            'watchlist_collection_progress':{
+                'coverage_status':'PARTIAL','requires_recovery':True,
+                'endpoint':'/v1/tiktok/profile/videos',
+                'next_cursor':'private-test-cursor',
+                'previous_checkpoint':'checkpoint-1',
+                'newest_observed':'newest-1','seen_cursors':[]
+            }}))
+    db.add(run);db.commit()
+    preview=registry_action(db,actor,'watchlistBulkFetchPreview',{},str(watch.id))
+    assert preview['eligible_count']==7
+    assert preview['max_credits_estimate']==13
+    tiktok=next(a for a in preview['eligible'] if a['platform']=='tiktok')
+    assert tiktok['collection_mode']=='CONTINUE'
+    assert tiktok['max_credits_estimate']==1
+    assert 'private-test-cursor' not in json.dumps(preview)
+    assert db.query(SocialListeningRun).count()==1
+    approved=registry_action(db,actor,'watchlistBulkFetchStart',
+          {'confirmed':True,'preview_token':preview['preview_token']},str(watch.id))
+    assert approved['queued_count']==7
+    assert approved['max_credits_estimate']==13
+    queued=next(d for d in approved['dispatches']
+                if d['account_id']==str(account.id))
+    assert queued['recovery_run_id']==str(run.id)
+    calls=[]
+    with patch('app.watchlist_auto.sync_account',
+        side_effect=lambda account_id,*args,**kwargs:
+          calls.append((str(account_id),args[3])) or {'status':'COMPLETED'}):
+        run_approved_bulk(approved['dispatches'])
+    assert len(calls)==7
+    assert (str(account.id),str(run.id)) in calls
+    assert all(recovery is None for aid,recovery in calls
+               if aid!=str(account.id))
+    db.close()
+
+
+def test_bulk_keeps_missing_receipt_recovery_blocked(monkeypatch):
+    """A migrated recovery state without its proven receipt remains excluded."""
+    setup_environment(monkeypatch)
+    db,actor,watch,accounts,news=make_db()
+    sync=db.get(WatchlistAccountSync,accounts['tiktok'].id)
+    sync.state='RECOVERY_REQUIRED'
+    sync.last_post_id='checkpoint-1'
+    db.commit()
+    preview=registry_action(db,actor,'watchlistBulkFetchPreview',{},str(watch.id))
+    assert preview['eligible_count']==6
+    assert preview['max_credits_estimate']==12
+    assert str(accounts['tiktok'].id) in {
+        item['account_id'] for item in preview['skipped']
+    }
+    db.close()

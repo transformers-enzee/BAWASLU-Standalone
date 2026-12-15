@@ -1555,14 +1555,14 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-irrelevant"}).json()["documents"]==[]
     assert client.post(base+"/reviewer/documents/"+irrelevant["version_id"]+"/approve",headers=reviewer_auth).status_code==409
     assert client.post(base+"/reviewer/documents/"+uncertain["version_id"]+"/approve",headers=reviewer_auth).status_code==422
+    # High-confidence relevance plus independent agreement is auto-accepted; no reviewer action is offered.
     approved_screen=client.post(base+"/reviewer/documents/"+relevant["version_id"]+"/approve",headers=reviewer_auth)
-    assert approved_screen.status_code==200,approved_screen.text
-    assert approved_screen.json()["ai_processing_allowed"]
+    assert approved_screen.status_code==409,approved_screen.text
     assert screened_queue("PENDING","screening-qa-relevant")==[]
     assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-relevant"}).json()["documents"][0]["document_type"]=="LEGAL"
     accepted_doc=client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-relevant"}).json()["documents"][0]
     assert accepted_doc["review_status"]=="APPROVED" and accepted_doc["ai_processing_allowed"] and accepted_doc["can_ask_dania"]
-    error_doc=new_upload("screening-qa-error.csv",b"topic,content\\nservice,BAWASLU supervision document requiring classification.")
+    error_doc=new_upload("screening-qa-error.csv",b"topic,content\nservice,BAWASLU supervision document requiring classification.")
     with eng.begin() as conn:
         conn.execute(text("UPDATE public.dania_knowledge_screening SET status='ERROR',assessment=CAST(:assessment AS jsonb) WHERE version_id=:vid"),
                      {"vid":error_doc["version_id"],"assessment":json.dumps({"reason":"Synthetic AI service failure"})})

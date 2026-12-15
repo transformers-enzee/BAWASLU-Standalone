@@ -50,6 +50,8 @@ def self_approval_ready(db):
 def provenance(args):
     has_method=args.get("approval_schema_ready",False)
     base=PROVENANCE if has_method else LEGACY_PROVENANCE
+    if has_method and args.get("system_active",False):
+        base="("+base+" OR "+SYSTEM_PROVENANCE+")"
     if not args.get("self_approval_ready",False):return base
     own="(NOT :qa_auto AND v.reviewed_by IS NOT NULL AND v.reviewed_by=v.uploaded_by AND v.reviewed_at IS NOT NULL AND v.authority_rank IS NOT NULL AND v.review_note='"+SELF_REVIEW_NOTE+"'"
     if has_method:own+=" AND v.approval_method='HUMAN'"

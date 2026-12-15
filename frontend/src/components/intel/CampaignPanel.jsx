@@ -1175,9 +1175,10 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     {String(selected?.id)==='1'&&<div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 p-3"><button type="button" className="intel-button" disabled={allBusy} onClick={()=>launchAssessAll(true)}>{allBusy?'Preparing…':'Assess imported ZocialEye posts with AI'}</button><span className="text-xs text-slate-600">434 imported records · reviewable AI classifications · token charges may apply · daily budget limits enforced</span></div>}
     {allError&&<p role="alert" className="text-sm text-red-700">{allError}</p>}
 {appliedKeyword&&<p className="text-xs font-medium text-teal-700">Showing results containing: “{appliedKeyword}”</p>}
-    <MonitoringInsightCard campaignId={selected.id} scope={dashboardFilters} dashboard={dashboard}
+    {!window.__BAWASLU_DEMO_REPLICA__&&<MonitoringInsightCard campaignId={selected.id} scope={dashboardFilters} dashboard={dashboard}
       canGenerate={context.access?.status==='Active'&&context.access?.permissions?.add_intelligence===true}
-      onOpenPosts={()=>setCampaignSection('posts')}/>
+      onOpenPosts={()=>setCampaignSection('posts')}/>}
+
     <section className="v18-overview-banner" aria-label="Project activity and evidence">
       <div><h3>Project activity and evidence</h3><p>Browse saved public posts and review their conversation activity.</p></div>
       <button type="button" className="v18-overview-open" onClick={()=>setCampaignSection('posts')}>View collected posts →</button>

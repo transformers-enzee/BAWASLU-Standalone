@@ -159,3 +159,27 @@ def test_each_social_platform_can_fetch_and_save_only_author_attributed_posts(mo
     again=sync_account(account.id,client=lambda payload:pytest.fail('provider called twice'),manual=True)
     assert again['status']=='SKIPPED'
     db.close()
+
+@pytest.mark.parametrize('platform,handle,url',PROFILES)
+def test_native_page_recovery_plan_for_all_supported_platforms(platform,handle,url):
+    """The same cursor recovery path works for every supported public-account lane.
+    No paid calls are made. Reddit has cursor, but not stop_at_id on this endpoint.
+    """
+    from app.watchlist_coverage_v13 import FEED_ENDPOINTS,continuation_plan
+    assert platform in FEED_ENDPOINTS
+    request={'account_id':'11','platform':platform,'handle':handle,
+             'province':'','regency_city':'','campaign_id':None,
+             'watchlist_collection_progress':{
+                 'coverage_status':'PARTIAL','next_cursor':'opaque-page-two',
+                 'endpoint':FEED_ENDPOINTS[platform],'previous_checkpoint':'saved-post-id',
+                 'newest_observed':'latest-seen-id'
+             }}
+    plan=continuation_plan(request,11,platform,handle,'','','saved-post-id',
+                           profile_url=url)
+    assert plan is not None
+    assert plan['endpoint']==FEED_ENDPOINTS[platform]
+    assert plan['params']['cursor']=='opaque-page-two'
+    assert plan['params']['url']==url if platform=='facebook' else plan['params']['handle']==handle
+    assert ('stop_at_id' in plan['params']) is (platform!='reddit')
+    assert continuation_plan(request,11,platform,handle,'','','wrong-checkpoint',
+                            profile_url=url) is None

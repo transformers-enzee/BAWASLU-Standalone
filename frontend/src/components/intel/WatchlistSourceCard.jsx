@@ -25,14 +25,20 @@ export default function WatchlistSourceCard({account,status,notice,canManage,dev
    {!isSupported&&<p className="v18-source-feedback">Collection unavailable on this platform. Online News is not included in public-account collection.</p>}
    {isSupported&&!identityValid&&<p className="v18-source-feedback">Verify the registered public profile URL and handle before collecting.</p>}
    {notice&&<p role="status" className="v18-source-feedback">{notice.message}</p>}
-   {blocked&&<p role="status" className="v18-source-feedback">Administrator review required before retrying this source.</p>}
+   {blocked&&<p role="status" className="v18-source-feedback">{s?.state==='RECOVERY_REQUIRED'&&!hold&&s?.continuation_run_id
+    ?'Previous collection was incomplete. Continue from its verified saved cursor before collecting new posts.'
+    :s?.state==='RECOVERY_REQUIRED'&&!hold&&s?.restart_run_id
+    ?'The saved collection has a terminal gap. An explicitly approved fresh check is available.'
+    :s?.state==='RECOVERY_REQUIRED'&&!hold
+    ?'Recovery is unavailable because a matching saved collection receipt or valid cursor was not found. Ask an administrator to reconcile the collection history; saved posts are retained.'
+    :'Administrator review required before retrying this source.'}</p>}
    {!manualFetchAvailable&&s?.state==='BUDGET_PAUSED'&&<p role="status" className="v18-source-feedback">Collection is paused by the current credit budget; registered profile and saved posts remain available.</p>}
    {developerTools&&s?.last_error&&<p className="v18-source-feedback">{s.last_error}</p>}
   </div>
   <footer className="v18-source-card-footer"><span>One source · manual collection only</span><div className="v18-source-actions">
    {canManage&&<button type="button" className="v18-source-collect" disabled={disabled} onClick={onCollect}>Collect latest posts</button>}
-   {developerTools&&canManage&&s?.restart_run_id&&<button type="button" className="v18-source-secondary" disabled={busy||Boolean(pendingAccount)||!manualFetchAvailable||person.status!=='Active'} onClick={()=>onRestart(s)}>Start fresh check</button>}
-   {developerTools&&canManage&&s?.continuation_run_id&&<button type="button" className="v18-source-secondary" disabled={busy||Boolean(pendingAccount)||!manualFetchAvailable||person.status!=='Active'} onClick={()=>onContinue(s)}>Continue saved collection</button>}
+   {canManage&&!hold&&s?.restart_run_id&&<button type="button" className="v18-source-secondary" disabled={busy||Boolean(pendingAccount)||!manualFetchAvailable||person.status!=='Active'} onClick={()=>onRestart(s)}>Start fresh check</button>}
+   {canManage&&!hold&&s?.continuation_run_id&&<button type="button" className="v18-source-secondary" disabled={busy||Boolean(pendingAccount)||!manualFetchAvailable||person.status!=='Active'} onClick={()=>onContinue(s)}>Continue saved collection</button>}
   </div></footer>
   {developerTools&&s?.latest_collection&&<details className="v18-source-diagnostics"><summary>Collection diagnostics</summary>
    <p>Last collection: {s.latest_collection.status} · {s.latest_collection.new_posts??0} newly linked · {s.latest_collection.credits_used??0} recorded credits</p>

@@ -431,9 +431,17 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
   if(busy||pendingAccount||bulkPending||bulkStarting)return 'Another collection request is in progress.';
   return '';
  }
+ const soleSourceStatus=accounts.length===1?sync?.accounts?.find(x=>String(x.account_id)===String(accounts[0].id)):null;
+ const soleRecoveryMode=soleSourceStatus?.state==='RECOVERY_REQUIRED'&&!soleSourceStatus?.provider_attribution_hold
+  ?(soleSourceStatus.continuation_run_id?'CONTINUE':soleSourceStatus.restart_run_id?'RESTART':null):null;
  function collectOwnLatest(){
   if(!accounts.length){openTab('Channels');return}
-  if(accounts.length===1){if(!collectionBlock(accounts[0]))fetchAccount(accounts[0]);return}
+  if(accounts.length===1){
+   if(soleRecoveryMode==='CONTINUE'){continueAccount(accounts[0],soleSourceStatus);return}
+   if(soleRecoveryMode==='RESTART'){restartAccount(accounts[0],soleSourceStatus);return}
+   if(!collectionBlock(accounts[0]))fetchAccount(accounts[0]);
+   return;
+  }
   openBulkCollection();
  }
  const posts=data?.posts||[];
@@ -499,7 +507,7 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
   
   {tab==='Overview'&&developerTools&&canAssess&&<CandidateAssessmentInventory key={id} candidateId={id} developerTools={developerTools}/>}
   {tab==='Overview'&&<WatchlistOverview data={data} summary={summary} accounts={accounts} loading={currentLoading} error={error} onNavigate={openTab}/>}
-  {(tab==='Own Posts'||tab==='Related Posts')&&<section key={requestedRelation} data-testid="watchlist-post-feed" data-feed-relation={requestedRelation} aria-busy={currentLoading} className="space-y-4"><header className="v18-watch-feed-heading"><div><h3 data-i18n-exempt>{feedHeading}</h3><p>Browse existing saved evidence.</p></div>{tab==='Own Posts'?<button type="button" className="v18-watch-feed-action" aria-label={accounts.length>1?'Collect latest posts — All Accounts':accounts.length?'Collect latest posts':'Add public profile'} disabled={!canManage||bulkLoading||bulkStarting||!!bulkPending||(accounts.length===1&&!!collectionBlock(accounts[0]))} onClick={collectOwnLatest}>{accounts.length>1?'↻  Collect Latest — All Accounts':accounts.length?'↻  Collect latest posts':'+ Add public profile'}</button>:<button type="button" className="v18-watch-feed-action" aria-label="Refresh saved posts" onClick={()=>setTick(x=>x+1)}>↻  Refresh saved posts</button>}</header>
+  {(tab==='Own Posts'||tab==='Related Posts')&&<section key={requestedRelation} data-testid="watchlist-post-feed" data-feed-relation={requestedRelation} aria-busy={currentLoading} className="space-y-4"><header className="v18-watch-feed-heading"><div><h3 data-i18n-exempt>{feedHeading}</h3><p>Browse existing saved evidence.</p></div>{tab==='Own Posts'?<button type="button" className="v18-watch-feed-action" aria-label={accounts.length>1?'Collect latest posts — All Accounts':soleRecoveryMode==='CONTINUE'?'Continue saved collection':soleRecoveryMode==='RESTART'?'Start fresh check':accounts.length?'Collect latest posts':'Add public profile'} disabled={!canManage||busy||!!pendingAccount||bulkLoading||bulkStarting||!!bulkPending||(accounts.length===1&&(soleRecoveryMode?!sync?.manual_fetch_available:!!collectionBlock(accounts[0])))} onClick={collectOwnLatest}>{accounts.length>1?'↻  Collect Latest — All Accounts':soleRecoveryMode==='CONTINUE'?'↻  Continue saved collection':soleRecoveryMode==='RESTART'?'↻  Start fresh check':accounts.length?'↻  Collect latest posts':'+ Add public profile'}</button>:<button type="button" className="v18-watch-feed-action" aria-label="Refresh saved posts" onClick={()=>setTick(x=>x+1)}>↻  Refresh saved posts</button>}</header>
 {tab==='Own Posts'&&accounts.length>1&&<div className="flex flex-wrap items-center gap-3 text-xs">
  <button type="button" className="text-[#8d1f2e] underline" disabled={busy||bulkStarting||!!bulkPending} onClick={()=>setAccountChooserOpen(v=>!v)} aria-expanded={accountChooserOpen} data-testid="choose-individual-account">
   {accountChooserOpen?'Hide individual collection':'Collect one account instead'}
@@ -515,7 +523,7 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
   results={bulkResults} pending={!!bulkPending}/>}
 {tab==='Own Posts'&&accountChooserOpen&&accounts.length>1&&<div className="v18-watch-account-chooser" aria-label="Choose one registered account"><strong>Choose one account to collect</strong><p>Each source has its own cost confirmation. This does not start a bulk collection.</p>{accounts.map(a=>{const blocked=collectionBlock(a);return <div key={a.id} data-testid={'own-account-collection-'+a.id} className="v18-watch-account-choice"><span><WatchlistPlatformBadge platform={a.platform}/>{displayPlatform(a.platform)} · {a.handle}</span><button className="intel-ghost" type="button" disabled={!!blocked} onClick={()=>{setAccountChooserOpen(false);fetchAccount(a)}}>{'Collect latest · '+displayPlatform(a.platform)}</button>{blocked&&<p role="status">{blocked}</p>}</div>})}</div>}
 {tab==='Own Posts'&&accountNotice&&<p role="status" className="v18-watch-feed-note">{accountNotice.message}</p>}
-{tab==='Own Posts'&&accounts.length===1&&collectionBlock(accounts[0])&&<p className="v18-watch-feed-note">{collectionBlock(accounts[0])}</p>}
+{tab==='Own Posts'&&accounts.length===1&&collectionBlock(accounts[0])&&<p className="v18-watch-feed-note">{collectionBlock(accounts[0])} <button type="button" className="underline font-semibold text-[#8d1f2e]" onClick={()=>openTab('Channels')}>View source recovery details</button></p>}
 <div className="v18-watch-feed-toolbar" aria-label="Saved posts filters">
 <label className="v18-watch-feed-search"><span className="sr-only">Search captured posts</span><input aria-label="Search captured posts" placeholder="Search captured posts…" value={feedSearch} onChange={e=>setFeedSearch(e.target.value)}/></label>
 <label><span className="sr-only">Publication date</span><select aria-label="Publication date" value={tab==='Related Posts'?lookback:ownLookback} onChange={e=>{if(tab==='Related Posts'){setLookback(e.target.value);setPage(1)}else setOwnLookback(e.target.value)}}><option value="">All saved dates</option>{[7,30,90,365].map(n=><option key={n} value={n}>{'Last '+n+' days'}</option>)}</select></label>

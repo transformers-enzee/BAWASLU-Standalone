@@ -1,5 +1,6 @@
 """DANIA-only durable, version-bound document screening; never grants approval."""
 import json
+import logging
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from threading import BoundedSemaphore
@@ -10,6 +11,7 @@ from fastapi import HTTPException
 CATEGORIES=("LEGAL","POLICY","SOP","GUIDANCE","REPORT","CASE_ENFORCEMENT","ADMIN_FORMS","TRAINING","CORRESPONDENCE","STRATEGY")
 PROMPT_VERSION="DANIA-SCREEN-198.6-1"
 TABLE="public.dania_knowledge_screening"
+LOG=logging.getLogger(__name__)
 WORKER=BoundedSemaphore(2)
 MAX_DRAIN_PER_WORKER=25
 LEASE_MINUTES=10
@@ -109,8 +111,24 @@ def assess(chunks,call,credentials):
     with ThreadPoolExecutor(max_workers=2) as pool:
         primary_future=pool.submit(pass_once,"Primary assessor: seek meaningful positive and negative institutional evidence.")
         verifier_future=pool.submit(pass_once,"Independent verifier: independently identify overlooked relevance and superficial indicators; assume no previous conclusion.")
-        primary=primary_future.result()
-        verifier=verifier_future.result()
+        def completed(future,role):
+            try:return future.result()
+            except Exception as exc:
+                LOG.warning("DANIA screening pass failed: role=%s error_type=%s",role,type(exc).__name__)
+                return None
+        primary=completed(primary_future,"primary")
+        verifier=completed(verifier_future,"verifier")
+    if primary is None and verifier is None:
+        raise ValueError("Both independent screening passes failed")
+    if primary is None or verifier is None:
+        # Keep the completed full-document assessment, but never claim agreement.
+        successful=primary or verifier
+        assessment={**successful,"status":"UNCERTAIN","verification":None,
+                    "summary_provisional":True,"review_relevance":successful["reason"],
+                    "reason":"One independent AI assessment failed. Human review is required.",
+                    "coverage":{"passages":len(catalog),"analysed":len(catalog),"batches":len(batches)},
+                    "prompt_version":PROMPT_VERSION,"model":credentials[1]}
+        return "UNCERTAIN",assessment
     status="UNCERTAIN"
     if primary["outcome"]==verifier["outcome"]=="IRRELEVANT":status="IRRELEVANT"
     elif primary["outcome"]==verifier["outcome"]=="RELEVANT" and primary["category"]==verifier["category"]:status="RELEVANT"

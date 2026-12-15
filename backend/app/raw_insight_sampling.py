@@ -51,7 +51,8 @@ class RawInsightSampler:
         counts = daily_counts or {}
         median=days[len(days)//2]
         peaks=sorted(days,key=lambda d:(-int(counts.get(d) or 0),d))[:4]
-        largest_jumps=sorted(days[1:],key=lambda d:-int(counts.get(d) or 0))[:2]
+        largest_jumps=sorted(days[1:],key=lambda d:-(int(counts.get(d) or 0)-
+            int(counts.get(days[days.index(d)-1]) or 0)))[:2]
         chosen_days=list(dict.fromkeys([days[0],median,days[-1],*peaks,*largest_jumps]))
         output=[];used=set()
         def accept(row):

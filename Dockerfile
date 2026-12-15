@@ -72,8 +72,13 @@ CMD ["env","-u","PYTHONPROFILEIMPORTTIME","python","-u","-m","app.dev1_startup"]
 
 # DANIA-only recovery tools; default and shared runtime targets stay unchanged.
 FROM runtime AS dania-runtime
-# Dev3 image restores the DANIA Assistant by default; keep Knowledge Depository separately disabled until its isolated database/storage is configured.
-ENV BAWASLU_DANIA_ENABLED=true BAWASLU_DANIA_KNOWLEDGE_ENABLED=false
+# Dev3-only defaults for the AI-first Knowledge Depository workflow.
+# This test policy identifier is not an approved production policy.
+ENV BAWASLU_DANIA_ENABLED=true \
+    BAWASLU_DANIA_UNIFIED_ENABLED=true \
+    BAWASLU_DANIA_KNOWLEDGE_ENABLED=true \
+    DANIA_KNOWLEDGE_MODEL_PROCESSING_ALLOWED=true \
+    DANIA_PRIVATE_AUTO_APPROVAL_POLICY=DEV3-DANIA-AI-FIRST-V1
 RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-ind && rm -rf /var/lib/apt/lists/*
 
 # Default target remains verified for manual/fallback Docker builds.

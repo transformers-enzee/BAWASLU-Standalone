@@ -1778,6 +1778,8 @@ def campaign_action(db:Session,p,action,data,id=None):
                         yield from select_batch(batch);batch=[]
                 if batch:yield from select_batch(batch)
             links=classified_rows(links)
+        from .raw_insight_sampling import RawInsightSampler
+        insight_sampler=RawInsightSampler()
         platforms=Counter(); main=Counter(); secondary=Counter(); states=Counter(); daily=Counter(); daily_types={}; sentiment=Counter(); geographies=Counter(); cloud_terms=Counter(); languages=Counter(); demographic_coverage=Counter(); daily_platform={}; total_engagement=0; total_views=0; accounts=set(); metrics_available=Counter()
         saved_search=decode_project_query(c.primary_keywords_json)
         is_boolean=saved_search['search_mode']=='BOOLEAN'
@@ -1866,6 +1868,10 @@ def campaign_action(db:Session,p,action,data,id=None):
             views,has_views=metric('views','view_count','plays','play_count')
             engagement=metric('engagement_total')[0] if metric('engagement_total')[1] else likes+comments+shares
             total_engagement+=engagement;total_views+=views
+            # Bounded RAW evidence samples from the same filtered, authorized
+            # rows that feed chart counts. No extra crawl, assessment or network call.
+            insight_sampler.observe(result_id=result_id,platform=platform,day=source_day,
+                text=text_content,url=source_url,engagement=engagement)
             account=str(item.author_name or '').strip()
             if account:
                 identity=(platform,account.casefold())
@@ -1938,6 +1944,7 @@ def campaign_action(db:Session,p,action,data,id=None):
         if sum(platforms.values())!=visible:raise RuntimeError('Dashboard source-count consistency failure')
         result={'campaign_id':str(c.id),'evidence_count':visible,'run_count':runs,
                 'platforms':dict(platforms),'review_states':dict(states),'recent_posts':recent_posts,
+                'insight_raw_samples':insight_sampler.choose(daily),
                 'dashboard_filters_applied':bool(from_day or to_day or keyword or has_filters(selected_filters)),
                 'applied_dashboard_scope':{'date_from':from_day or '','date_to':to_day or '',
                     'keyword':keyword,'platforms':list(selected_filters['platforms']),

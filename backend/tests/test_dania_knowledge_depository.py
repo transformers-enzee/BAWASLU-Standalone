@@ -1576,10 +1576,11 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         conn.execute(text("UPDATE public.dania_knowledge_screening SET status='ERROR',assessment=CAST(:assessment AS jsonb) WHERE version_id=:vid"),
                      {"vid":error_doc["version_id"],"assessment":json.dumps({"reason":"Synthetic AI service failure"})})
     manual_error=client.post(base+"/reviewer/documents/"+error_doc["version_id"]+"/approve",headers=reviewer_auth,
-                             json={"category":"GUIDANCE","reason":"AI screening failed; I inspected the original document and verified its BAWASLU relevance."})
+                             json={"category":"OTHER","category_label":"Election Reference Materials","reason":"AI screening failed; I inspected the original document and verified its BAWASLU relevance."})
     assert manual_error.status_code==200,manual_error.text
     assert manual_error.json()["review_status"]=="APPROVED" and manual_error.json()["ai_processing_allowed"] is True
     assert screened_queue("PENDING","screening-qa-error")==[]
+    assert screened_queue("RELEVANT","screening-qa-error")[0]["category_label"]=="Election Reference Materials"
     reject_screen=client.post(base+"/reviewer/documents/"+uncertain["version_id"]+"/reject",headers=reviewer_auth,json={"reason":"Synthetic screening rejection"})
     assert reject_screen.status_code==200,reject_screen.text
     assert screened_queue("ALL","screening-qa-uncertain")==[]

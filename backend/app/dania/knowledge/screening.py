@@ -232,3 +232,5 @@ def authorize(db,vid,did,uid,review):
         raise HTTPException(422,"Record a human relevance justification (10–1000 characters)")
     db.execute(text("UPDATE public.dania_knowledge_documents SET document_type=:category WHERE id=:did"),{"category":category,"did":did})
     db.execute(text("UPDATE "+TABLE+" SET human_decision=CAST(:decision AS jsonb),updated_at=now() WHERE version_id=:vid"),{"vid":vid,"decision":json.dumps({"reviewer_id":uid,"category":category,"category_label":label,"reason":reason,"relevance_confirmed":True})})
+    from . import governance
+    governance.audit(db,did,vid,uid,"CATEGORY_CONFIRMED",("Final category: "+(label or category))[:1000])

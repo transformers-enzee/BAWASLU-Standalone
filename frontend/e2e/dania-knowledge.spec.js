@@ -542,11 +542,12 @@ test('AI screening auto-accepts relevant documents and sends only uncertain exce
  await page.getByRole('button',{name:'Pending Review',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Uncertain policy',exact:true})).toBeVisible();
  await expect(page.getByRole('heading',{name:'Relevant policy',exact:true})).toHaveCount(0);
- await expect(page.getByRole('region',{name:'Document Summary'})).toBeVisible();
+ await page.getByRole('button',{name:'Review document',exact:true}).click();
+  await expect(page.getByRole('region',{name:'Document Summary'})).toBeVisible();
  await expect(page.getByText('Electoral supervision',{exact:true})).toBeVisible();
- await expect(page.getByLabel('Document category (optional)')).toBeVisible();
+ await expect(page.getByLabel('Document category',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeDisabled();
- await page.getByLabel('Reviewer justification (required)').fill('Verified substantive institutional oversight duties.');
+ await page.getByLabel('Reviewer remarks').fill('Verified substantive institutional oversight duties.');
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeEnabled();
  await page.getByRole('button',{name:'Approve',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Uncertain policy',exact:true})).toHaveCount(0);

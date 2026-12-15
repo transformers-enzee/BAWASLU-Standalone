@@ -80,3 +80,7 @@
 .dania-knowledge .dk-category-display span{display:block;color:#62575a;font-size:11px;font-weight:400}
 .dania-reviewer .dk-review-content strong{font-size:13px;font-weight:600}
 @media(max-width:600px){.dania-knowledge .dk-library-actions{width:100%;margin-left:0}}
+
+.dania-reviewer .dk-open-review{justify-self:end}
+.dania-reviewer .dk-review-fields label{font-weight:400}
+.dania-knowledge .dk-category-popup{border-color:#c7a3aa}

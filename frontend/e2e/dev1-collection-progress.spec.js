@@ -1,0 +1,54 @@
+import {test,expect} from './fixtures/local-admin.js';
+
+// The provider is fully mocked: this verifies UI state, not paid collection.
+test('Social Listening shows durable provider/export progress without invented crawl percentage',async({page})=>{
+ const campaign={id:1,name:'Collection Progress QA',description:'Fixture monitoring project',
+  status:'DRAFT',search_mode:'KEYWORDS',primary_keywords:['bawaslu'],
+  secondary_keywords:[],platforms:['youtube'],evidence_count:0,run_count:0};
+ let statusCalls=0,startCalls=0;
+ await page.route('**/api/functions/socialListening',async route=>{
+  const req=route.request().postDataJSON();
+  if(req.action==='listCampaigns')return route.fulfill({json:{campaigns:[campaign]}});
+  if(req.action==='campaignDiscoverPreview')return route.fulfill({json:{
+    production_collection:true,credit_cap:10,search_pages:1,signature:'progress-fixture',
+    paid_collection_blocked:false,development_credit_options:false,
+    prior_collection_ack_required:false
+  }});
+  if(req.action==='campaignDiscoverStart'){
+    startCalls++;
+    return route.fulfill({json:{run_id:'41',status:'QUEUED'}});
+  }
+  if(req.action==='campaignDiscoverStatus'){
+    statusCalls++;
+    const exporting=statusCalls>1,rows=statusCalls>2?70:25;
+    return route.fulfill({json:{
+     run_id:'41',status:'RUNNING',stage:'COLLECTING',posts_saved:exporting?12:0,
+     credits_used:exporting?2:0,collection_progress:exporting?
+       {phase:'EXPORTING',provider_state:'completed',exported_rows:rows,
+        expected_rows:100,pages_committed:statusCalls>2?3:1,
+        export_percent:rows,verified_percentage_scope:'EXPORTED_PROVIDER_ROWS'}:
+       {phase:'PROVIDER_RUNNING',provider_state:'running',exported_rows:null,
+        expected_rows:null,pages_committed:0,export_percent:null,
+        verified_percentage_scope:'UNKNOWN'}
+    }});
+  }
+  return route.continue();
+ });
+ await page.goto('/social-listening');
+ await page.getByRole('button',{name:'Start Monitoring',exact:true}).first().click();
+ const dialog=page.getByRole('dialog',{name:'Activation and AI assessment progress'});
+ await expect(dialog).toBeVisible();
+ await dialog.getByRole('button',{name:'Activate',exact:true}).click();
+ const panel=dialog.getByTestId('social-listening-collection-progress');
+ await expect(panel).toBeVisible();
+ await expect(panel).toHaveAttribute('data-progress-phase','PROVIDER_RUNNING',{timeout:12000});
+ await expect(panel.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow',/\d/);
+ await expect(panel).toHaveAttribute('data-progress-phase','EXPORTING',{timeout:15000});
+ await expect(panel.getByTestId('collection-exported-rows')).toHaveText('25 / 100');
+ await expect(panel.getByRole('progressbar')).toHaveAttribute('aria-valuenow','25');
+ await expect(panel.getByTestId('collection-exported-rows')).toHaveText('70 / 100',{timeout:16000});
+ await expect(panel.getByTestId('collection-committed-pages')).toHaveText('3');
+ await expect(panel.getByRole('progressbar')).toHaveAttribute('aria-valuenow','70');
+ expect(startCalls).toBe(1);
+ expect(statusCalls).toBeGreaterThanOrEqual(3);
+});

@@ -460,7 +460,7 @@ test('Dev1: own-account collection explains a held Instagram feed and permits el
  await page.route('**/api/functions/registry',async route=>{
   const req=route.request().postDataJSON();
   if(req.action==='list')return route.fulfill({json:{items:[person],accounts,relationships:[],sources:[],categories:[]}});
-  if(req.action==='watchlistSyncStatus')return route.fulfill({json:{manual_fetch_available:true,accounts:[{account_id:'991',state:'RECOVERY_REQUIRED',provider_attribution_hold:{code:'REPEATED_PROVIDER_AUTHOR_CONFLICT',run_id:'51'}},{account_id:'992',state:'WAITING',identity_status:'REGISTERED_PROFILE_URL_MATCH'}]}});
+  if(req.action==='watchlistSyncStatus')return route.fulfill({json:{manual_fetch_available:true,accounts:[{account_id:'991',state:'RECOVERY_REQUIRED',identity_status:'REGISTERED_PROFILE_URL_MATCH',provider_attribution_hold:{code:'REPEATED_PROVIDER_AUTHOR_CONFLICT',run_id:'51'}},{account_id:'992',state:'WAITING',identity_status:'REGISTERED_PROFILE_URL_MATCH'}]}});
   if(req.action==='independentWatchlistFeed')return route.fulfill({json:{watchlist_id:String(person.id),page:req.data.page,relation:req.data.relation,related_lookback_days:req.data.related_lookback_days,total:0,own_posts:0,related_posts:0,posts:[]}});
   if(req.action==='requestAccountFetch'){requests++;throw Error('No paid collection in this UI regression');}
   return route.continue();

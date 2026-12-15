@@ -12,7 +12,7 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
  const [qaDepth,setQaDepth]=useState(1);
  const [budgetAck,setBudgetAck]=useState(false);
  const [candidateCapInput,setCandidateCapInput]=useState('');
- const candidateBudgetControl=Boolean(candidateCollectionMode&&onCollectionOptions);
+ const candidateBudgetControl=Boolean(candidateCollectionMode&&onCollectionOptions&&!showDeveloperTools);
  useEffect(()=>{
   if(!candidateBudgetControl||!preview)return;
   // Offer the administrator's existing cap when one is configured. Without a
@@ -23,7 +23,7 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
  },[candidateBudgetControl,preview?.signature]);
  const qaCapRef=useRef(null),qaDepthRef=useRef(null);
  const qaConfigured=Boolean(preview?.development_credit_options&&onCollectionOptions);
- const qaEnabled=qaConfigured&&showDeveloperTools&&!candidateBudgetControl;
+ const qaEnabled=qaConfigured&&showDeveloperTools;
  const selectedCandidateCap=candidateCapInput.trim()===''?null:Number(candidateCapInput);
  const candidateCapCeiling=Number.isSafeInteger(preview?.configured_default_credit_cap)?preview.configured_default_credit_cap:null;
  const candidateCapValid=Number.isSafeInteger(selectedCandidateCap)&&selectedCandidateCap>0&&
@@ -38,7 +38,7 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
  }
  const administratorPlan=qaConfigured&&!showDeveloperTools&&preview?.administrator_default_applied===true&&preview?.development_budget_mode==='CAPPED'&&Number.isSafeInteger(preview?.development_credit_cap)&&preview.development_credit_cap>0&&preview.credit_cap===preview.development_credit_cap&&[1,2,3,5,10].includes(preview.search_pages)&&!!preview.signature&&!preview.paid_collection_blocked;
  const operatorBudgetPlan=qaConfigured&&!showDeveloperTools&&preview?.operator_budget_override_reviewed===true&&preview?.development_budget_mode==='CAPPED'&&Number.isSafeInteger(preview?.development_credit_cap)&&preview.development_credit_cap>0&&preview.credit_cap===preview.development_credit_cap&&!!preview.signature&&!preview.paid_collection_blocked;
- const qaBlocked=qaConfigured&&!showDeveloperTools&&!administratorPlan&&!operatorBudgetPlan&&!candidateBudgetControl;
+ const qaBlocked=qaConfigured&&!showDeveloperTools&&!administratorPlan&&!operatorBudgetPlan;
  const budgetMinimum=Number.isSafeInteger(preview?.provider_minimum_credits)?preview.provider_minimum_credits:null;
  const canReviewHigherBudget=Boolean(qaConfigured&&!showDeveloperTools&&preview?.operator_budget_override_available&&budgetMinimum&&preview?.paid_collection_blocked&&budgetMinimum>(preview?.development_credit_cap||0));
  function reviewSuggestedMinimum(){
@@ -101,7 +101,7 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
      {preview?.production_collection&&!qaEnabled&&!candidateBudgetControl&&preview.credit_cap!=null&&<p className="text-xs text-slate-600">Maximum estimated collection allowance: {Number(preview.credit_cap).toLocaleString()} credits. Actual charge may be lower.</p>}
      {candidateBudgetControl&&!run&&<div className="space-y-2 rounded-lg border border-[#eadada] bg-[#fbf7f7] p-3 text-sm" data-testid="candidate-listening-credit-review">
       <strong className="block">Collection spending limit</strong>
-      <label className="block text-xs font-semibold text-slate-700">Maximum SocialCrawl credits
+      <label className="block text-xs font-semibold text-slate-700">Maximum collection credits
        <input type="number" min="1" step="1" max={candidateCapCeiling||undefined}
         className="intel-input mt-1 w-full" aria-label="Candidate Listening credit limit"
         value={candidateCapInput} disabled={loading||previewLoading}
@@ -117,7 +117,7 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
        </button>}
      </div>}
      {showDeveloperTools&&preview?.provider_group_sizes&&<p className="text-xs text-slate-600">Provider plan: {preview.provider_keyword_count} retrieval terms · groups of {preview.provider_group_sizes.join(' + ')}{!qaEnabled&&` · ${preview.search_pages} pages per platform and term`}.</p>}
-     {qaBlocked&&!canReviewHigherBudget&&<p role="alert" className="rounded border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">The current approved collection budget cannot run this search. A National Administrator must review the provider minimum or reduce monitoring coverage. No paid collection has started.</p>}
+     {qaBlocked&&!candidateBudgetControl&&!canReviewHigherBudget&&<p role="alert" className="rounded border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">The current approved collection budget cannot run this search. A National Administrator must review the provider minimum or reduce monitoring coverage. No paid collection has started.</p>}
      {budgetMinimum&&preview?.paid_collection_blocked&&<div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2 text-xs text-amber-950" data-testid="provider-minimum-budget"><strong>Provider minimum budget: {budgetMinimum.toLocaleString()} credits</strong><p>The currently approved cap is {preview.development_credit_cap?.toLocaleString()??'not confirmed'} credits. This search needs at least {budgetMinimum.toLocaleString()} credits, even at the selected depth.{preview.provider_suggested_full_credits?(' The estimated full-run cap is '+preview.provider_suggested_full_credits.toLocaleString()+' credits.'):''}</p><p>A minimum budget may stop the run early. AI assessment costs are separate.</p>{canReviewHigherBudget&&<button type="button" className="intel-ghost" disabled={previewLoading||loading} onClick={reviewSuggestedMinimum}>Review {budgetMinimum.toLocaleString()}-credit plan (free)</button>}{!canReviewHigherBudget&&<p>Only a National Administrator can approve a cap above the configured default.</p>}</div>}
      {operatorBudgetPlan&&<div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs" data-testid="approved-higher-budget"><strong>Provider preview confirmed revised budget</strong><p>Maximum SocialCrawl spend: {preview.credit_cap.toLocaleString()} credits. The run may stop early; unused allowance is not charged. No collection has started.</p><label className="flex items-start gap-2"><input type="checkbox" checked={budgetAck} onChange={event=>setBudgetAck(event.target.checked)}/><span>I approve this revised budget for one collection. I understand that selecting Activate starts the paid run.</span></label></div>}
      {qaEnabled&&<div className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2 text-xs" data-testid="development-credit-options"><strong>Development QA only (optional)</strong>{preview.development_budget_mode==null&&preview.credit_cap!=null&&<p>Full-depth estimate (not selected): {Number(preview.credit_cap).toLocaleString()} credits.</p>}<p>Enter a cap for a bounded QA run, or leave blank and explicitly preview the full plan. A capped test may return fewer posts. Provider minimum budget checks still apply. AI assessment charges are separate.</p><label className="block">SocialCrawl credit cap<input ref={qaCapRef} aria-label="Development SocialCrawl credit cap" type="number" min="1" step="1" className="intel-input mt-1 w-full" placeholder="e.g. 100" value={qaCap} disabled={loading||previewLoading} onChange={e=>setQaCap(e.target.value)}/></label>{capValue!==null&&<label className="block">QA pages per platform and term<select ref={qaDepthRef} aria-label="Development search depth" className="intel-input mt-1 w-full" value={qaDepth} disabled={loading||previewLoading} onChange={e=>setQaDepth(Number(e.target.value))}>{[1,2,3,5,10].map(n=><option key={n} value={n}>{n}</option>)}</select></label>}<button type="button" className="intel-ghost" disabled={loading||previewLoading||!capValid} onClick={applyQaOptions}>{previewLoading?'Checking provider…':'Apply and preview (free)'}</button>{previewLoading?<p role="status">Validating the selected allowance with SocialCrawl. No paid request.</p>:error?<p role="alert" className="font-semibold text-red-800">Preview rejected: {error}</p>:qaDirty?<p role="status" className="font-semibold text-amber-900">Not confirmed — apply your budget before activating.</p>:<p role="status" className="font-semibold text-emerald-800">Preview confirmed: {Number(preview.credit_cap).toLocaleString()} credits · {preview.search_pages} page(s).</p>}</div>}

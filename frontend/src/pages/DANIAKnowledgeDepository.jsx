@@ -3,7 +3,7 @@ import {createPortal} from 'react-dom';
 import {BookOpen,Upload,Search,Download,ShieldCheck,FileText,RefreshCw} from 'lucide-react';
 import '../components/dania/knowledge.css';
 import DANIAReviewer from './DANIAReviewer.jsx';
-import {categories,categoryLabel} from '../components/dania/documentCategories.js';
+import {categories} from '../components/dania/documentCategories.js';
 
 const BASE='/api/dania-knowledge';
 const token=()=>window.localStorage.getItem('bawaslu_access_token')||'';

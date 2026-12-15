@@ -98,6 +98,7 @@ test('filtered YouTube evidence atomically replaces every dashboard metric and r
   await page.mouse.move(point.x+point.width/2,grid.y+grid.height/2);
   const tooltip=trend.getByTestId('trend-date-tooltip');
   await expect(tooltip).toHaveAttribute('data-trend-hover-date',date);
+  await expect(tooltip).toHaveAttribute('data-trend-hover-value',String(expectedPosts));
   await expect(tooltip.locator('b').first()).toHaveText(String(expectedPosts));
   const chart=await trend.boundingBox();
   const tip=await tooltip.boundingBox();

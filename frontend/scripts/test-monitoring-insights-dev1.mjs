@@ -27,16 +27,26 @@ assert.ok(backend.includes("'source_sample_count'")&&backend.includes("'source_c
  'Source sample and its limitations must be explicit');
 assert.ok(router.includes("'campaignInsightStatus','campaignInsightGenerate'"),
  'Both actions must be reachable through authenticated Social Listening routing');
-assert.ok(card.includes('compactInsightText(brief.executive_insight,25,195)'),
- 'Saved briefings must display a short takeaway without making a new model request');
-assert.ok(card.includes('brief.findings.slice(0,3)'), 'At most three findings may appear');
+assert.ok(card.includes('compactInsightText(brief?.executive_insight)'),
+ 'Previously saved briefings must render complete sentences without additional AI calls');
+assert.ok(card.includes("findings.text")===false,'No invalid findings reference');
+assert.ok(card.includes(".filter(finding=>finding.text).slice(0,2)"),
+ 'The UI must display at most two complete, evidence-supported observations');
 assert.ok(!card.includes('brief.what_changed')&&!card.includes('brief.suggested_examinations')&&!card.includes('brief.limitations'),
- 'The previously oversized report sections must not render');
+ 'The previous oversized report sections must not render');
 assert.ok(!backend.includes("'sentiment_counts':")&&!backend.includes("'theme_counts':"),
- 'AI input must not use sentiment assessments or categorized topic summaries');
-assert.ok(backend.includes('explanation MAX 20 words'), 'New briefings should be concise by design');
-const verbose='Monitoring conversations increased during the latter part of the period and spread across platforms while several individual posts drew disproportionate attention and generated additional engagement.';
-assert.ok(compactInsightText(verbose,12,90).split(' ').length<=12);
-assert.ok(compactInsightText(verbose,12,90).length<=91);
-assert.equal(compactInsightText('',25,190),'');
-console.log('PASS Dev1 on-demand AI monitoring insights: scope, explicit cost, saved briefing, stale warning, verified placement');
+ 'Input must not use sentiment assessments or topic classification totals');
+assert.ok(backend.includes("EXACTLY 2 non-overlapping")&&backend.includes("complete_sentence"),
+ 'New briefings must provide two concise, complete observations');
+assert.ok(!card.includes("if(data.status==='ready')setExpanded(true)"),
+ 'A previously saved result must never automatically expand');
+assert.ok(card.includes("data-testid=\"view-previous-monitoring-insight\""),
+ 'Viewing a saved result must be an explicit separate action');
+assert.ok(card.includes("onClick={()=>generate(Boolean(brief))}"),
+ 'A paid regeneration must be explicitly initiated by clicking Generate');
+const old='The chart showed activity shifting between platforms. However, one network accounted for the majority of posts and engagement.';
+assert.equal(compactInsightText(old),'The chart showed activity shifting between platforms.');
+assert.equal(compactInsightText('This older unfinished phrase…'),'');
+assert.equal(compactInsightText(''), '');
+assert.equal(compactInsightText('A complete and concise statement.'),'A complete and concise statement.');
+console.log('PASS Dev1 AI insight: manual generation, hidden previous brief, complete sentences, two findings');

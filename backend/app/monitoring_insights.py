@@ -16,7 +16,7 @@ from .access import allowed, has
 from .models import MonitoringCampaign, MonitoringInsightBrief
 from .openai_triage import OPENAI_DEFAULT_BASE_URL, OpenAITriageError, openai_triage_model, _response_output_text
 
-BRIEF_VERSION = 'MONITORING_INSIGHTS_V1'
+BRIEF_VERSION = 'MONITORING_INSIGHTS_V2'
 FILTER_KEYS = (
     'date_from', 'date_to', 'keyword', 'platforms', 'sentiments',
     'classifications', 'province', 'publisher', 'engagement_min', 'engagement_max'
@@ -46,9 +46,9 @@ def _samples(dashboard):
     # as its statistics. No extra unrestricted post query is performed.
     sources = []
     seen = set()
-    candidates = list(dashboard.get('recent_posts') or [])
-    for category in (dashboard.get('topics_and_themes') or {}).get('categories') or []:
-        candidates.extend((category.get('sample_posts') or [])[:5])
+    # Raw samples chosen from quiet dates, activity peaks and multiple platforms.
+    # Never select excerpt samples using saved AI topic/sentiment assessments.
+    candidates = list(dashboard.get('insight_raw_samples') or dashboard.get('recent_posts') or [])
     for post in candidates:
         key = str(post.get('id') or '')
         if not key.isdigit() or key in seen:
@@ -111,7 +111,7 @@ def _compact_input(dashboard, scope, sources):
         'daily_posts': (dashboard.get('daily_trend') or [])[-62:],
         'daily_platform_trend': (dashboard.get('daily_platform_trend') or [])[-62:],
         'source_sample_count': len(sources),
-        'sample_method': 'recent and topic-group excerpts, not a random or representative population sample',
+        'sample_method': 'examples selected across quiet dates, activity spikes and platforms; not representative',
         'sample_posts': [
             {'id': p['id'], 'date': p['date'], 'platform': p['platform'], 'text': p['text']}
             for p in sources
@@ -162,6 +162,11 @@ def _generate(dashboard, scope, sources):
         'and explanation MUST be one complete grammatical sentence of at most 20 words. '
         'The complete insight including takeaway and both observations should stay below 85 words. Focus on WHAT CHANGED, meaningful cross-platform differences, and '
         'what the actual source excerpts reveal; avoid repeating totals already on the dashboard. '
+        'PRIORITIZE discussion subject matter from raw excerpts, and how its wording differs '
+        'across time or platforms. Describe observed post content as claims or messages, '
+        'not verified facts. A volume spike is useful only if linked to a supported '
+        'content observation; otherwise say the cause remains unestablished. '
+        'Do not generalize platform-wide narratives from a handful of sample posts. '
         'Only mention a statistic if it supports a comparison or surprising pattern. '
         'Explain patterns, but never assert WHY a spike happened without evidence. '
         'Use complete sentences with natural punctuation. Do not leave unfinished clauses, '

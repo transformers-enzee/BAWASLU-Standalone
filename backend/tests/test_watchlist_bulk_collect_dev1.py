@@ -162,8 +162,8 @@ def test_each_social_platform_can_fetch_and_save_only_author_attributed_posts(mo
 
 @pytest.mark.parametrize('platform,handle,url',PROFILES)
 def test_native_page_recovery_plan_for_all_supported_platforms(platform,handle,url):
-    """The same cursor recovery path works for every supported public-account lane.
-    No paid calls are made. Reddit has cursor, but not stop_at_id on this endpoint.
+    """All supported feeds accept cursor and a saved stop_at_id boundary.
+    No paid calls are made.
     """
     from app.watchlist_coverage_v13 import FEED_ENDPOINTS,continuation_plan
     assert platform in FEED_ENDPOINTS
@@ -180,6 +180,6 @@ def test_native_page_recovery_plan_for_all_supported_platforms(platform,handle,u
     assert plan['endpoint']==FEED_ENDPOINTS[platform]
     assert plan['params']['cursor']=='opaque-page-two'
     assert plan['params']['url']==url if platform=='facebook' else plan['params']['handle']==handle
-    assert ('stop_at_id' in plan['params']) is (platform!='reddit')
+    assert plan['params']['stop_at_id']=='saved-post-id'
     assert continuation_plan(request,11,platform,handle,'','','wrong-checkpoint',
                             profile_url=url) is None

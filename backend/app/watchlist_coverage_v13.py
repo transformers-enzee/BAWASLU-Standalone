@@ -125,9 +125,9 @@ def continuation_plan(query,account_id,platform,handle,province,city,checkpoint_
         if not profile_url:return None
         params={'url':profile_url,'cursor':cursor}
     else:params={'handle':handle,'cursor':cursor}
-    # Reddit's profile submissions endpoint accepts cursor pagination but does
-    # not document stop_at_id. Preserve the saved checkpoint server-side.
-    if checkpoint_id and platform!='reddit':params['stop_at_id']=checkpoint_id
+    # All supported native account-feed endpoints, including Reddit, accept
+    # stop_at_id. Retain this boundary on every continuation page.
+    if checkpoint_id:params['stop_at_id']=checkpoint_id
     return {'endpoint':endpoint,'params':params,
             'newest_observed':progress.get('newest_observed') or '',
             'attribution_gap':bool(progress.get('attribution_gap')),

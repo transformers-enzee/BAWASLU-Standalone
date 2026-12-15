@@ -82,7 +82,7 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
  const stage=run?.stage||(run?.status==='QUEUED'||run?.status==='RUNNING'?'COLLECTING':'ASSESSING');
  const count=Number(run?.total||0),done=Number(run?.completed||0);
  // Collection percentage is unknown until results are saved.
- const collecting=['QUEUED','RUNNING'].includes(run?.status)&&stage!=='ASSESSING';
+ const collecting=(['QUEUED','RUNNING'].includes(run?.status)||run?.status==='FAILED')&&stage!=='ASSESSING';
  const verifiedPercent=count>0?Math.max(0,Math.min(100,Math.round(done/count*100))):null;
  const statusUnavailable=Boolean(error&&run);
  return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 p-4" onMouseDown={e=>{if(e.target===e.currentTarget)onClose?.()}}>

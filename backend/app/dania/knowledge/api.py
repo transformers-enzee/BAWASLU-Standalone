@@ -155,10 +155,10 @@ def documents(background_tasks:BackgroundTasks,q:str=Query("",max_length=200),of
         # The raw readiness flag is not part of the public response.
         item.pop("ai_version_ready",None)
         if screen_ready:
-            sr=db.execute(text("SELECT status AS screening_status,assessment->>'category' AS suggested_category,assessment->>'document_nature' AS document_nature,human_decision->>'category_label' AS category_label FROM "+screening.TABLE+" WHERE version_id=:vid"),{"vid":item["version_id"]}).mappings().first()
+            sr=db.execute(text("SELECT status AS screening_status,assessment->>'category' AS suggested_category,assessment->>'document_nature' AS document_nature,human_decision->>'category_label' AS category_label,assessment->>'summary' AS document_summary, "+screening.complete_sql("s")+" AS ai_analysis_complete FROM "+screening.TABLE+" s WHERE version_id=:vid"),{"vid":item["version_id"]}).mappings().first()
             if sr:
                 item.update(dict(sr))
-                if item["review_status"]=="PENDING_REVIEW" and item["suggested_category"] in screening.CATEGORIES:item["document_type"]=item["suggested_category"]
+                if item["review_status"]=="PENDING_REVIEW" and item["ai_analysis_complete"] and item["suggested_category"] in (*screening.CATEGORIES,"OTHER"):item["document_type"]=item["suggested_category"]
         if item["review_status"]=="APPROVED" and item["reviewed_by"] is None:
             item["review_status"]="PENDING_REVIEW"
         documents_out.append(item)
@@ -461,6 +461,8 @@ def reviewer_documents(background_tasks:BackgroundTasks,q:str=Query("",max_lengt
     if space=="REJECTED":screen_filter+=" AND approval_status='REJECTED'"
     if space=="PENDING":
         screen_filter+=" AND (approval_status='PENDING APPROVAL' OR (version_id IS NULL AND approval_status='NOT ELIGIBLE')) AND NOT coalesce("+relevant+",false)"
+    if screen_ready and space=="PENDING":
+        screen_filter+=" AND EXISTS(SELECT 1 FROM "+screening.TABLE+" s WHERE s.version_id=queue.version_id AND "+screening.complete_sql("s")+")"
     rows=db.execute(text("SELECT queue.*"+select_extra+" FROM ("+query+""") queue WHERE (:q='' OR strpos(lower(concat_ws(' ',id,version_id,title,filename,document_type,classification,scope,issuer,document_number,processing_status,approval_status)),lower(:q))>0)
       AND (:status='ALL' OR (:status='PENDING' AND approval_status='PENDING APPROVAL') OR approval_status=:status)
       """+screen_filter+" ORDER BY uploaded_at DESC,id,version_id LIMIT 51 OFFSET :offset"),dict(args,q=q.strip(),offset=offset,status=status)).mappings().all()
@@ -469,28 +471,25 @@ def reviewer_documents(background_tasks:BackgroundTasks,q:str=Query("",max_lengt
         pending=bool(d["version_id"] and d["approval_status"]=="PENDING APPROVAL")
         screen_status=d.get("screening_status")
         d["can_retry_processing"]=bool(pending and d["review_status"]=="PENDING_REVIEW" and d["file_format"]=="PDF" and d["classification"]!="RESTRICTED" and d["processing_status"]=="PROCESSING FAILED")
-        d["can_retry_screening"]=bool(pending and d["review_status"]=="PENDING_REVIEW" and screen_status in ("ERROR","UNCERTAIN") and d["classification"]!="RESTRICTED" and d["readable_pages"]==d["pages"] and d["indexed_chunks"]>0)
+        d["ai_analysis_complete"]=screening.complete(screen_status,d.get("screening_assessment"))
+        d["can_retry_screening"]=False
         reasons=[]
         if pending:
             if d["classification"]=="RESTRICTED":reasons.append("Restricted documents are not eligible for AI approval.")
             if d["processing_status"]=="PROCESSING FAILED":reasons.append("Complete PDF extraction and indexed content are required before approval. Recover the original document first.")
             if d["own_upload"] and not args["self_approval_ready"]:reasons.append("Reviewer self-approval database update is required.")
             if not orchestrator.enabled() or not orchestrator.processing_allowed():reasons.append("Institutional AI processing is not authorized at system level.")
-            if screening.required() and (not screen_ready or screen_status not in ("RELEVANT","UNCERTAIN","IRRELEVANT","ERROR","QUEUED","RUNNING")):reasons.append("Screening record or complete document recovery is required before a reviewer decision.")
+            if screening.required() and (not screen_ready or not d["ai_analysis_complete"]):reasons.append("DANIA must complete the document summary and category before approval.")
             d["can_approve"]=bool(d["can_approve"] and not reasons)
         d["approval_blocker"]=" ".join(reasons)
-        d["manual_review_available"]=bool(pending and d["can_approve"] and screen_status in ("QUEUED","RUNNING"))
-        if pending and screen_ready and d["version_id"] and d["classification"]!="RESTRICTED" and not (d.get("screening_assessment") or {}).get("summary"):
-            excerpt=db.execute(text("SELECT page,section_label,locator_kind,left(text_content,1000) AS text FROM public.dania_knowledge_chunks WHERE version_id=:vid ORDER BY page,sequence LIMIT 1"),{"vid":d["version_id"]}).mappings().first()
-            if excerpt:d["source_excerpt"]=dict(excerpt)
         if screen_ready and d["version_id"]:
             extra=db.execute(text("SELECT assessment->>'document_nature' AS document_nature,human_decision->>'category_label' AS category_label FROM "+screening.TABLE+" WHERE version_id=:vid"),{"vid":d["version_id"]}).mappings().first()
             if extra:d.update(dict(extra))
             suggested=(d.get("screening_assessment") or {}).get("category")
-            if pending and suggested in screening.CATEGORIES:d["document_type"]=suggested
+            if pending and d["ai_analysis_complete"] and suggested in (*screening.CATEGORIES,"OTHER"):d["document_type"]=suggested
         if d["review_status"]=="REJECTED" and d["version_id"]:
             d["rejection_reason"]=db.execute(text("SELECT review_note FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":d["version_id"]}).scalar()
-        d["review_guidance"]=("AI screening failed. A reviewer may override after inspecting the original, selecting a category and recording a justification."
+        d["review_guidance"]=("DANIA will automatically retry analysis; this document is not ready for review."
                               if pending and screen_status=="ERROR" else
                               "AI assessments disagree or lack sufficient evidence. Confirm the category and explain the decision."
                               if pending and screen_status=="UNCERTAIN" else "")

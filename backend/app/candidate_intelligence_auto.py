@@ -109,6 +109,7 @@ def run_once():
     today = now.replace(tzinfo=None)
     db = SessionLocal()
     try:
+        budget_blocked = False
         if db.bind.dialect.name == 'postgresql':
             lock = db.execute(text('SELECT pg_try_advisory_xact_lock(:key)'),
                               {'key': ADVISORY_KEY}).scalar()
@@ -137,7 +138,10 @@ def run_once():
             if not isinstance(previous, dict):
                 previous = {}
             attempt_time = previous.get('_auto_attempted_at')
-            if attempt_time:
+            # The longer retry lease applies only to in-flight or failed
+            # reservations. Successful reports can refresh again after the
+            # shorter saved-post coalescing interval.
+            if attempt_time and previous.get('_auto_in_progress') is True:
                 try:
                     last_attempt = datetime.fromisoformat(attempt_time)
                     if now - last_attempt < timedelta(minutes=conf['retry_minutes']):
@@ -166,14 +170,17 @@ def run_once():
             prior_for_cost = {**previous, 'candidate_name': candidate.name}
             required = planned_calls(posts, prior_for_cost)
             if required > remaining:
-                db.rollback()
-                return {'status': 'budget_paused', 'paid_provider_called': False}
+                # A high-volume candidate must not starve smaller candidates
+                # that can be refreshed within the remaining daily call budget.
+                budget_blocked = True
+                continue
             if row is None:
                 row = CandidateIntelligenceBrief(
                     candidate_id=candidate.id, actor_id=AUTO_ACTOR,
                     period_days=conf['period_days'])
                 db.add(row)
             previous['_auto_attempted_at'] = now.isoformat()
+            previous['_auto_in_progress'] = True
             row.result_json = json.dumps(previous, ensure_ascii=False)
             db.add(AuditEvent(
                 subject_type='CandidateIntelligenceBrief',
@@ -201,6 +208,7 @@ def run_once():
             brief['total_candidate_saved_source_groups'] = saved_total
             brief['generation_mode'] = 'AUTO'
             brief['_auto_attempted_at'] = now.isoformat()
+            brief['_auto_in_progress'] = False
             row.result_json = json.dumps(brief, ensure_ascii=False)
             row.source_fingerprint = fingerprint
             row.model = model
@@ -221,6 +229,7 @@ def run_once():
             return {'status': 'generated', 'candidate_id': candidate.id,
                     'analyzed_posts': len(posts), 'paid_provider_called': True}
         db.rollback()
-        return {'status': 'unchanged', 'paid_provider_called': False}
+        return {'status': 'budget_paused' if budget_blocked else 'unchanged',
+                'paid_provider_called': False}
     finally:
         db.close()

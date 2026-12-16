@@ -100,7 +100,7 @@ def test_automated_report_is_scope_protected_and_no_model_runs_on_read(monkeypat
             db, regional, 'candidateIntelligenceBriefStatus', '11',
             {'period_days': 30})['status'] == 'missing'
         # Return to an unchanged older snapshot: no new paid calls.
-        old = (datetime.now(timezone.utc) - timedelta(hours=2))
+        old = (datetime.now(timezone.utc) - timedelta(minutes=20))
         before.updated_at = old.replace(tzinfo=None)
         json_data = json.loads(before.result_json)
         json_data['_auto_attempted_at'] = old.isoformat()
@@ -109,8 +109,20 @@ def test_automated_report_is_scope_protected_and_no_model_runs_on_read(monkeypat
         assert worker.run_once()['status'] == 'unchanged'
         assert len(calls) == 1
         assert db.query(AuditEvent).filter(AuditEvent.action == worker.ATTEMPT).count() == 1
-        # A saved new source causes exactly one additional generation.
+        # A concurrent reservation must suppress duplicate paid requests,
+        # but successful snapshots need only the 15-minute coalescing window.
         posts.append(source(3))
+        current = json.loads(before.result_json)
+        current['_auto_in_progress'] = True
+        current['_auto_attempted_at'] = datetime.now(timezone.utc).isoformat()
+        before.result_json = json.dumps(current)
+        db.commit()
+        assert worker.run_once()['status'] == 'unchanged'
+        assert len(calls) == 1
+        current['_auto_in_progress'] = False
+        current['_auto_attempted_at'] = old.isoformat()
+        before.result_json = json.dumps(current)
+        db.commit()
         result = worker.run_once()
         assert result['status'] == 'generated'
         assert calls == [['1', '2'], ['1', '2', '3']]

@@ -190,14 +190,20 @@ def analyze(cfg, history, sources, scope, key, model, base):
         "Use stored sentiment labels only where provided and identify unclassified records. Do not invent topic rankings or percentages without validated counts; describe observed recurring themes instead.",
         "If the user requests an exhaustive timeline, include all relevant dated records in the reviewed batches, grouped by date if necessary."
     ]
-    try:
-        raw, status = engine.generate(final_cfg, history, synthesis, "NOT_SELECTED", scope, key, model, base)
-    except Exception:
-        raw, status = None, "MONITORING_SYNTHESIS_ERROR"
+    from . import monitoring_quality
+    validated = monitoring_quality.synthesize(final_cfg,history,synthesis,scope,key,model,base,reviewed)
+    if validated is not None:
+        raw,status,quality=validated
+        review_meta["answer_quality"]=quality
+    else:
+        try:
+            raw, status = engine.generate(final_cfg, history, synthesis, "NOT_SELECTED", scope, key, model, base)
+        except Exception:
+            raw, status = None, "MONITORING_SYNTHESIS_ERROR"
     # For a small explicit exhaustive review, guarantee that every successful
     # per-record note is visible with its original citation and date. Synthesis
     # is still model-generated; the table is derived from validated batch rows.
-    if status == "COMPLETE" and isinstance(raw, dict) and explicit_all and len(reviewed) <= 30:
+    if status == "COMPLETE" and isinstance(raw, dict) and validated is None and explicit_all and len(reviewed) <= 30:
         language = engine.general_response_language(cfg)
         labels = {"English": ("Reviewed records", ["Date", "Evidence note", "Original source"]),
                   "Indonesian": ("Catatan yang ditinjau", ["Tanggal", "Catatan bukti", "Sumber asli"]),

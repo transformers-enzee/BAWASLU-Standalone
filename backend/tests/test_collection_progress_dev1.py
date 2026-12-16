@@ -204,9 +204,7 @@ def test_real_socialcrawl_search_progress_is_distinct_from_local_export():
 def test_provider_progress_missing_or_invalid_counts_never_invents_percentage():
     assert provider_progress({'status':'queued'})=={}
     assert provider_progress({'progress':{'rows_kept':'100',
-        'by_group':{'main':{'legs_done':9,'legs_planned':2}}}})=={
-        'searches_completed':None,'searches_planned':None,
-        'rows_found':None,'stage':'SEARCHING'}
+        'by_group':{'main':{'legs_done':9,'legs_planned':2}}}})=={}
     assert provider_progress({'progress':{'legs_finished':4,'legs_planned':10,
         'rows_kept':6,'stage':{'S':'running'}}})=={
         'searches_completed':4,'searches_planned':10,

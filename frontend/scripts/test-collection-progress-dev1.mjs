@@ -15,8 +15,12 @@ assert.ok(panel.includes('data-progress-phase={phase}')&&panel.includes('collect
 assert.ok(panel.includes('collection-committed-pages'), 'UI must show committed export pages');
 assert.ok(panel.includes("verified_percentage_scope==='EXPORTED_PROVIDER_ROWS'"),
  'Numerical percent must only be displayed for verified export delivery');
-assert.ok(!panel.includes('Math.random')&&!panel.includes('setInterval'),
- 'UI must never invent simulated progress');
+assert.ok(!panel.includes('Math.random')&&panel.includes('setInterval(()=>setClock(Date.now()),1000)')&&
+ panel.includes("const isProviderStage=phase==='PROVIDER_RUNNING'"),
+ 'Only checkpoint freshness may tick locally; counts must come from verified provider data');
+assert.ok(panel.includes('provider.searches_completed')&&panel.includes('provider.searches_planned')&&
+ panel.includes('collection-provider-operations'),
+ 'Upstream-search progress must be measured from provider checkpoints, not animated guesses');
 assert.ok(status.includes("'collection_progress': collection_state"),
  'Status response must expose the persisted collection state');
 assert.ok(worker.includes("update_collection_progress("),

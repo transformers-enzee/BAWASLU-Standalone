@@ -150,7 +150,7 @@ jobs:
           DATABASE_URL: 'sqlite:///:memory:'
           OPENAI_API_KEY: ''
           SOCIALCRAWL_API_KEY: ''
-        run: python -m pytest -q tests/test_monitoring_insights_dev1.py tests/test_collection_progress_dev1.py tests/test_watchlist_bulk_collect_dev1.py tests/test_candidate_intelligence_brief.py tests/test_candidate_intelligence_auto.py
+        run: python -m pytest -q tests/test_monitoring_insights_dev1.py tests/test_collection_progress_dev1.py tests/test_watchlist_bulk_collect_dev1.py tests/test_candidate_intelligence_brief.py tests/test_candidate_intelligence_auto.py tests/test_candidate_intelligence_sentiment.py
       - name: Dev1 combined candidate-province facet and engagement pagination regression
         working-directory: backend
         env:

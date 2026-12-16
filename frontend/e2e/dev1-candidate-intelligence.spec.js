@@ -189,3 +189,60 @@ test('candidate overview sparkline colour follows latest daily direction',async(
  await expect(spark('Unchanged Trend')).toHaveAttribute('data-trend','flat');
  await expect(spark('Unchanged Trend').locator('path.recharts-area-curve')).toHaveAttribute('stroke','#64748b');
 });
+
+test('Candidate Intelligence matches HTML overview columns and one-row desktop filters', async ({page})=>{
+ await page.setViewportSize({width:1440,height:900});
+ const today=new Date().toISOString().slice(0,10);
+ await page.route('**/api/functions/registry',async route=>{
+  const body=route.request().postDataJSON()||{};
+  const reply=output=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(output)});
+  if(body.action==='list')return reply({items:[
+   {id:'31',name:'QA Candidate with Sentiment',type:'Candidate',status:'Active',related_election:'Presidential Election',province:'Jawa Barat'},
+   {id:'32',name:'QA Candidate without Sentiment',type:'Candidate',status:'Active',related_election:'Governor Election',province:'Jawa Barat'}
+  ],accounts:[]});
+  if(body.action==='independentWatchlistFeed'){
+   const first=String(body.id)==='31';
+   return reply({intelligence_metrics:{
+    contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
+    daily:[{date:today,mentions:first?20:9,engagement:first?100:50,
+     engagement_available_posts:first?20:9,
+     sentiment_counts:first?{positive:10,neutral:5,negative:5}:{positive:0,neutral:0,negative:0}}]
+   }});
+  }
+  if(body.action==='candidateIntelligenceBriefStatus')return reply({status:'missing',paid_provider_called:false});
+  return route.continue();
+ });
+ await page.goto('/workspace-status/candidate');
+ const dash=page.getByTestId('candidate-intelligence-live');
+ const table=dash.getByRole('table');
+ await expect(table.getByRole('columnheader')).toHaveText([
+  'Candidate','Violation Status','Mentions','Engagement','Sentiment Share','7-Day Trend'
+ ]);
+ await expect(table).not.toContainText('Own posts / Posts about them');
+ await expect(table).not.toContainText('Source coverage');
+ const first=table.getByRole('row').filter({hasText:'QA Candidate with Sentiment'});
+ await expect(first.getByTestId('candidate-sentiment-share')).toHaveAttribute(
+  'aria-label', 'Positive 50%, Neutral 25%, Negative 25%'
+ );
+ const second=table.getByRole('row').filter({hasText:'QA Candidate without Sentiment'});
+ await expect(second).toContainText('No classified sentiment');
+ const filters=dash.getByTestId('candidate-intelligence-filters');
+ await expect(filters.locator('select')).toHaveCount(3);
+ await expect(filters.getByLabel('Authorized jurisdiction')).toBeVisible();
+ await expect(filters.getByLabel('Reporting period')).toBeVisible();
+ await expect(filters.getByLabel('Candidate tier')).toBeVisible();
+ const positions=await Promise.all([
+  filters.getByLabel('Authorized jurisdiction'),
+  filters.getByLabel('Reporting period'),
+  filters.getByLabel('Candidate tier'),
+  filters.getByRole('button',{name:'Reset filters'})
+ ].map(el=>el.boundingBox()));
+ expect(positions.every(p=>p!==null)).toBe(true);
+ expect(Math.max(...positions.map(p=>p.y))-Math.min(...positions.map(p=>p.y))).toBeLessThan(4);
+ await filters.getByLabel('Candidate tier').selectOption('national');
+ await expect(table.getByRole('row').filter({hasText:'QA Candidate with Sentiment'})).toBeVisible();
+ await expect(table.getByRole('row').filter({hasText:'QA Candidate without Sentiment'})).toHaveCount(0);
+ await filters.getByRole('button',{name:'Reset filters'}).click();
+ await expect(filters.getByLabel('Candidate tier')).toHaveValue('all');
+ await expect(table.getByRole('row').filter({hasText:'QA Candidate without Sentiment'})).toBeVisible();
+});

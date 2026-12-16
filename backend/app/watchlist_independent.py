@@ -335,6 +335,10 @@ def profile_feed(db,p,id,data):
                     SocialListeningResult.engagement_json).filter(
                         SocialListeningResult.id.in_(chunk)).all():
                 source_metrics[rid]=(published,_captured_post_metrics(engagement_raw).get('engagement_total'))
+        from .candidate_intelligence_sentiment import sentiment_for_groups
+        # One read across the same candidate-scoped, deduplicated source groups.
+        # Sentiment is counted only where an authorized stored annotation exists.
+        saved_tones=sentiment_for_groups(db,p,filtered)
         daily={}
         seen_keys=set()
         total_engagement=0
@@ -355,8 +359,12 @@ def profile_feed(db,p,id,data):
             except (TypeError,ValueError):undated_posts+=1;continue
             if published_day>recent_utc:continue
             day=daily.setdefault(raw_date,{'date':raw_date,'mentions':0,'engagement':0,
-                'engagement_available_posts':0,'own_posts':0,'related_posts':0})
+                'engagement_available_posts':0,'own_posts':0,'related_posts':0,
+                'sentiment_counts':{'positive':0,'neutral':0,'negative':0}})
             day['mentions']+=1
+            tone=saved_tones.get(group['key'])
+            if tone in ('POSITIVE','NEUTRAL','NEGATIVE'):
+                day['sentiment_counts'][tone.lower()]+=1
             day['own_posts' if group['role']=='OWN_POST' else 'related_posts']+=1
             if metric is not None:
                 day['engagement']+=metric
@@ -369,6 +377,8 @@ def profile_feed(db,p,id,data):
             'undated_posts':undated_posts,
             'daily':sorted(daily.values(),key=lambda x:x['date']),
             'reported_engagement_only':True,
+            'sentiment_basis':'AUTHORIZED_SAVED_ASSESSMENT_OR_OFFICER_CORRECTION',
+            'sentiment_denominator':'CLASSIFIED_SAVED_POSTS_ONLY',
             'paid_provider_called':False,
         }
     total=len(filtered)

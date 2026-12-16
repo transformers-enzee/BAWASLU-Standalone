@@ -340,6 +340,22 @@ test('Candidate Intelligence rows navigate to Candidate Listening and pills use 
  await expect(cleared.getByTestId('candidate-violation-pill')).toHaveClass(/bg-emerald-50/);
  await expect(violation.getByTestId('candidate-sentiment-share').locator('span[title="Neutral 25.0%"]')).toHaveCSS('background-color','rgb(210, 162, 60)');
  await expect(violation.getByRole('link',{name:'Open Candidate Listening for: Candidate With Review'})).toHaveAttribute('href','/watchlist/77');
+ // Enlarged but still prototype-consistent, readable at 1250px desktop.
+ await page.setViewportSize({width:1250,height:850});
+ const overviewTable=panel.getByRole('table');
+ const tableWidth=await overviewTable.evaluate(el=>el.getBoundingClientRect().width);
+ expect(tableWidth).toBeGreaterThanOrEqual(940);
+ const rowHeight=await violation.evaluate(el=>el.getBoundingClientRect().height);
+ expect(rowHeight).toBeGreaterThanOrEqual(65);
+ const link=violation.getByRole('link',{name:'Open Candidate Listening for: Candidate With Review'});
+ const candidateFont=await link.evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
+ expect(candidateFont).toBeGreaterThanOrEqual(14);
+ const pillFont=await violation.getByTestId('candidate-violation-pill').evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
+ expect(pillFont).toBeGreaterThanOrEqual(11);
+ const sparkHeight=await violation.getByTestId('candidate-daily-sparkline').evaluate(el=>el.getBoundingClientRect().height);
+ expect(sparkHeight).toBeGreaterThanOrEqual(44);
+ const sentimentLabels=await violation.getByTestId('candidate-sentiment-share').locator('div').nth(1).evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
+ expect(sentimentLabels).toBeGreaterThanOrEqual(11);
  await violation.locator('td').nth(3).click();
  await expect(page).toHaveURL(/\/watchlist\/77$/);
 });

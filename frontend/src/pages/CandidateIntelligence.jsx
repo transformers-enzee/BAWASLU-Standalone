@@ -43,10 +43,10 @@ function SentimentShare({counts,t}){
  const tones=['#358567','#d2a23c','#bd5058'];
  const info=labels.map((k,i)=>t[k]+' '+shares[i].toFixed(0)+'%').join(', ');
  return <div className="w-full min-w-0" role="img" aria-label={info} data-testid="candidate-sentiment-share">
-  <div className="flex h-[7px] w-full overflow-hidden rounded bg-slate-100">
+  <div className="flex h-[10px] w-full overflow-hidden rounded bg-slate-100">
    {labels.map((k,i)=><span key={k} title={t[k]+' '+shares[i].toFixed(1)+'%'} style={{width:shares[i]+'%',backgroundColor:tones[i]}}/>)}
   </div>
-  <div className="mt-1.5 flex justify-between gap-1 text-[9px] font-semibold tabular-nums">
+  <div className="mt-2 flex justify-between gap-1 text-[11px] font-semibold tabular-nums">
    {shares.map((pct,i)=><span key={labels[i]} style={{color:tones[i]}}>{pct.toFixed(0)}%</span>)}
   </div>
  </div>;
@@ -60,7 +60,7 @@ function ViolationPill({status,t}){
   NO_VIOLATION_RECORDED:{label:t.source,color:'bg-slate-100 text-slate-600'}
  };
  const current=values[status]||values.NO_VIOLATION_RECORDED;
- return <span data-testid="candidate-violation-pill" data-status={status||'NO_VIOLATION_RECORDED'} className={'inline-flex max-w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-[9px] font-bold leading-tight '+current.color}><i className="h-1.5 w-1.5 shrink-0 rounded-full bg-current"/>{current.label}</span>;
+ return <span data-testid="candidate-violation-pill" data-status={status||'NO_VIOLATION_RECORDED'} className={'inline-flex max-w-full items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-semibold leading-snug '+current.color}><i className="h-1.5 w-1.5 shrink-0 rounded-full bg-current"/>{current.label}</span>;
 }
 function Section({title,description,children,action,number}){
  return <section className={cls}>
@@ -85,11 +85,11 @@ function Spark({daily,locale}){
  const trend=movement>0?'up':movement<0?'down':'flat';
  const colors=trend==='up'?{line:'#2f9b62',area:'#d9eee3'}:trend==='down'?{line:'#bd5058',area:'#f9e4e6'}:{line:'#64748b',area:'#e2e8f0'};
  const hasData=data.some(d=>d.mentions>0);
- return <div className="h-9 w-full max-w-[112px]" role="img" data-testid="candidate-daily-sparkline" data-trend={trend} aria-label={'Daily mentions ('+trend+'): '+data.map(d=>formatDate(d.date,locale)+': '+d.mentions).join(', ')}>
+ return <div className="h-11 w-full max-w-[132px]" role="img" data-testid="candidate-daily-sparkline" data-trend={trend} aria-label={'Daily mentions ('+trend+'): '+data.map(d=>formatDate(d.date,locale)+': '+d.mentions).join(', ')}>
   {hasData?<ResponsiveContainer width="100%" height="100%"><AreaChart data={data} margin={{top:3,bottom:2,left:2,right:2}}><Area dataKey="mentions" type="monotone" stroke={colors.line} fill={colors.area} fillOpacity={0.75} strokeWidth={2} dot={false} isAnimationActive={false}/></AreaChart></ResponsiveContainer>:<span className="text-xs text-slate-500">—</span>}
  </div>;
 }
-function Portrait({name,asset,small=false}){const [failed,setFailed]=useState(false);useEffect(()=>setFailed(false),[asset?.url]);return <span className={(small?'h-[34px] w-[30px] rounded-md text-xs':'h-11 w-11 rounded-full text-sm')+' flex shrink-0 items-center justify-center overflow-hidden border bg-slate-100 font-semibold text-slate-600'}>{asset?.url&&!failed?<img src={asset.url} onError={()=>setFailed(true)} referrerPolicy="no-referrer" alt={name} className="h-full w-full object-cover"/>:<span title="No stored candidate portrait">{name?.split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase()||<ImageOff size={16}/>}</span>}</span>}
+function Portrait({name,asset,small=false}){const [failed,setFailed]=useState(false);useEffect(()=>setFailed(false),[asset?.url]);return <span className={(small?'h-[42px] w-[40px] rounded-md text-sm':'h-11 w-11 rounded-full text-sm')+' flex shrink-0 items-center justify-center overflow-hidden border bg-slate-100 font-semibold text-slate-600'}>{asset?.url&&!failed?<img src={asset.url} onError={()=>setFailed(true)} referrerPolicy="no-referrer" alt={name} className="h-full w-full object-cover"/>:<span title="No stored candidate portrait">{name?.split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase()||<ImageOff size={16}/>}</span>}</span>}
 export default function CandidateIntelligence(){
  const navigate=useNavigate();
  const {language}=useLanguage(),t=strings[language==='id'?'id':'en'],locale=language==='id'?'id-ID':'en-US';
@@ -234,29 +234,29 @@ export default function CandidateIntelligence(){
    </div>
   </Section>
   <Section number="02" title={t.overview} description={t.overviewDescription} action={<div className="flex flex-wrap items-center gap-2">
-   <span className="rounded-md bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600">{language==='id'?period+' '+t.days:t.last+' '+period+' '+t.days}</span>
-   <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">{t.sortOverview}<select aria-label={t.sortOverview} className="h-8 rounded-md border border-slate-200 bg-white px-2 text-xs" value={overviewSort} onChange={e=>setOverviewSort(e.target.value)}><option value="mentions">{t.mostMentions}</option><option value="engagement">{t.mostEngagement}</option></select></label>
-   <Link to="/watchlist" className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-semibold hover:bg-slate-50">{t.full}<ArrowRight size={13}/></Link>
+   <span className="rounded-md bg-slate-100 px-2.5 py-1.5 text-xs font-medium text-slate-600">{language==='id'?period+' '+t.days:t.last+' '+period+' '+t.days}</span>
+   <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">{t.sortOverview}<select aria-label={t.sortOverview} className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-sm" value={overviewSort} onChange={e=>setOverviewSort(e.target.value)}><option value="mentions">{t.mostMentions}</option><option value="engagement">{t.mostEngagement}</option></select></label>
+   <Link to="/watchlist" className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-3 py-2 text-sm font-semibold hover:bg-slate-50">{t.full}<ArrowRight size={13}/></Link>
    </div>}>
-   <div className="overflow-x-auto px-3" data-testid="candidate-overview-prototype">
-    <table className="w-full min-w-[700px] table-fixed border-collapse text-left text-[11px]">
-     <colgroup><col style={{width:'22%'}}/><col style={{width:'19%'}}/><col style={{width:'9%'}}/><col style={{width:'11%'}}/><col style={{width:'22%'}}/><col style={{width:'17%'}}/></colgroup>
-     <thead><tr>{[t.candidate,t.status,t.mentions,t.engagement,t.sentimentShare,t.daily].map((x,i)=><th scope="col" key={x} className={'border-b border-slate-200 px-1.5 py-2.5 text-[10px] font-bold uppercase leading-tight tracking-wide text-slate-500 '+([2,3].includes(i)?'text-right':'')}>{x}</th>)}</tr></thead>
+   <div className="overflow-x-auto px-4 sm:px-5" data-testid="candidate-overview-prototype">
+    <table className="w-full min-w-[940px] table-fixed border-collapse text-left text-[13px]">
+     <colgroup><col style={{width:'22%'}}/><col style={{width:'18%'}}/><col style={{width:'10%'}}/><col style={{width:'12%'}}/><col style={{width:'22%'}}/><col style={{width:'16%'}}/></colgroup>
+     <thead><tr>{[t.candidate,t.status,t.mentions,t.engagement,t.sentimentShare,t.daily].map((x,i)=><th scope="col" key={x} className={'border-b border-slate-200 px-2.5 py-3.5 text-[11px] font-bold uppercase leading-tight tracking-wide text-slate-500 '+([2,3].includes(i)?'text-right':'')}>{x}</th>)}</tr></thead>
      <tbody className="divide-y divide-slate-100">{overviewRows.map(c=><tr key={c.id} tabIndex={0} title={t.openListening+': '+c.name} aria-label={t.openListening+': '+c.name}
      onClick={e=>{if(!e.target.closest('a,button,input,select'))navigate('/watchlist/'+c.id)}}
      onKeyDown={e=>{if(e.target===e.currentTarget&&(e.key==='Enter'||e.key===' ')){e.preventDefault();navigate('/watchlist/'+c.id)}}}
      className={'cursor-pointer transition-colors hover:bg-[#faf0f1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#a52a2f] '+(String(c.id)===available?'bg-red-50/25':'')}>
-      <td className="px-1.5 py-2.5"><Link to={'/watchlist/'+c.id} aria-label={t.openListening+': '+c.name} className="flex min-w-0 items-center gap-2 text-left font-bold text-slate-800 hover:text-[#a52a2f]"><Portrait name={c.name} asset={assets['candidate:'+c.id]} small/><span className="min-w-0 break-words leading-tight">{c.name}<small className="mt-1 block text-[9px] font-normal text-slate-500">{candidateTier(c)?t[candidateTier(c)]+' · ':''}{[c.regency_city,c.province].filter(Boolean).join(', ')}</small></span></Link></td>
-      <td className="px-1.5 py-2.5"><ViolationPill status={c.violationStatus} t={t}/></td>
-      <td className="px-1.5 py-2.5 text-right text-xs font-bold tabular-nums">{c.missing?'—':fmt(c.mentions)}</td>
-      <td className="px-1.5 py-2.5 text-right text-xs font-bold tabular-nums">{c.missing?'—':c.covered?fmt(c.engagement):t.notAvailable}</td>
-      <td className="px-1.5 py-2.5">{c.missing?'—':<SentimentShare counts={c.sentiments} t={t}/>}</td>
-      <td className="px-1.5 py-2.5"><Spark daily={c.daily} locale={locale}/></td>
+      <td className="px-2.5 py-3.5"><Link to={'/watchlist/'+c.id} aria-label={t.openListening+': '+c.name} className="flex min-w-0 items-center gap-3 text-left text-[14px] font-semibold text-slate-800 hover:text-[#a52a2f]"><Portrait name={c.name} asset={assets['candidate:'+c.id]} small/><span className="min-w-0 break-words leading-tight">{c.name}<small className="mt-1 block text-[11px] font-normal text-slate-500">{candidateTier(c)?t[candidateTier(c)]+' · ':''}{[c.regency_city,c.province].filter(Boolean).join(', ')}</small></span></Link></td>
+      <td className="px-2.5 py-3.5"><ViolationPill status={c.violationStatus} t={t}/></td>
+      <td className="px-2.5 py-3.5 text-right text-sm font-bold tabular-nums">{c.missing?'—':fmt(c.mentions)}</td>
+      <td className="px-2.5 py-3.5 text-right text-sm font-bold tabular-nums">{c.missing?'—':c.covered?fmt(c.engagement):t.notAvailable}</td>
+      <td className="px-2.5 py-3.5">{c.missing?'—':<SentimentShare counts={c.sentiments} t={t}/>}</td>
+      <td className="px-2.5 py-3.5"><Spark daily={c.daily} locale={locale}/></td>
      </tr>)}</tbody>
     </table>
    </div>
-   <div className="flex flex-wrap items-center gap-3 px-4 pb-2 pt-2 text-[10px] text-slate-500"><div className="flex flex-wrap gap-3">{['positive','neutral','negative'].map((key,i)=><span className="inline-flex items-center gap-1.5" key={key}><i className="h-2 w-2 rounded-full" style={{backgroundColor:['#358567','#d2a23c','#bd5058'][i]}}/>{t[key]}</span>)}</div><span className="ml-auto">{t.coverage}</span></div>
-   <p className="px-4 pb-3 text-[10px] text-slate-500">{t.reviewDisclaimer}</p>
+   <div className="flex flex-wrap items-center gap-3 px-5 pb-2 pt-3 text-[11px] text-slate-500"><div className="flex flex-wrap gap-3">{['positive','neutral','negative'].map((key,i)=><span className="inline-flex items-center gap-1.5" key={key}><i className="h-2 w-2 rounded-full" style={{backgroundColor:['#358567','#d2a23c','#bd5058'][i]}}/>{t[key]}</span>)}</div><span className="ml-auto">{t.coverage}</span></div>
+   <p className="px-5 pb-4 text-[11px] text-slate-500">{t.reviewDisclaimer}</p>
   </Section>
   <Section number="03" title={t.brief} description={t.briefDescription} action={aiAction}>
    <div className="space-y-3 p-5">

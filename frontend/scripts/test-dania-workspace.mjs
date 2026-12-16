@@ -19,7 +19,14 @@ const knowledge=readFileSync(new URL('../src/pages/DANIAKnowledgeDepository.jsx'
 // the evidence-backed summary and keep approval a separate human decision.
 assert.ok(reviewer.includes('d.review_space===spaceRef.current'));
 for(const token of ['Relevant Documents','Pending Review','Irrelevant','assessmentAvailable(d)','original_verified','manual_review_required','Relevance to BAWASLU','Reviewer remarks'])assert.ok(reviewer.includes(token),token);
-assert.ok(reviewer.includes("space!=='REJECTED'"));
+// Archived documents retain a read-only evidence summary. The summary is not
+// an approval action, is never available for restricted versions, and only
+// pending documents render category/remarks inputs.
+assert.ok(reviewer.includes("screenReady&&d.version_id&&d.classification!=='RESTRICTED'&&<section"));
+assert.ok(reviewer.includes("d.approval_status==='PENDING APPROVAL'&&(assessmentAvailable(d)||d.manual_review_required)"));
+assert.ok(reviewer.includes('Reference assessment only; recorded reviewer category and decision remain unchanged.'));
+assert.ok(reviewer.includes("d.approval_status!=='PENDING APPROVAL')return d.category_label"));
+assert.ok(reviewer.includes('No pending decision'));
 assert.ok(!reviewer.includes("space==='PENDING'&&d.screening_status"));
 assert.ok(reviewer.includes('New category name'));
 assert.ok(reviewer.includes('Rejected Documents'));

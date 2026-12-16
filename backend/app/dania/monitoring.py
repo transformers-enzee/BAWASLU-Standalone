@@ -24,7 +24,7 @@ MAX_PROFILES = 3
 PAGE_SIZE = 50
 MAX_POSTS = 8  # legacy mixed-source allowance
 SMART_DIRECT_LIMIT = 24
-SMART_CORPUS_LIMIT = 600
+SMART_CORPUS_LIMIT = 800
 
 
 def exhaustive_request(question):

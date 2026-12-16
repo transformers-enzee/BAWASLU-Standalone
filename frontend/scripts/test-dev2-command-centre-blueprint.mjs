@@ -290,3 +290,9 @@ assert.ok(electoralWorkspace.includes('r.ai_screening')&&electoralWorkspace.incl
 assert.ok(electoralWorkspace.includes('current?.additional_violation_insights')&&electoralWorkspace.includes("drawer?.kind==='pendingViolation'?'additional_violation'"));
 assert.ok(electoralWorkspace.includes('by_missing_group')&&electoralWorkspace.includes('electoral-pending-violation-insight'));
 console.log('PASS Electoral Intelligence saved AI, current officer decisions, separate pending violation insights and evidence wiring');
+
+const situationAnalysis=read('../src/components/intel/ElectoralSituationAnalysis.jsx');
+assert.ok(electoralWorkspace.includes('analysisContent={<ElectoralSituationAnalysis')&&electoralWorkspace.includes("open('case',{caseKey})")&&electoralWorkspace.includes("drawer?.kind==='case'?'case'"));
+assert.ok(situationAnalysis.includes('ELECTORAL_SAVED_EVIDENCE_SYNTHESIS_V1')&&situationAnalysis.includes('onEvidence(e.case_key)')&&situationAnalysis.includes('What remains unclear:'));
+assert.ok(situationAnalysis.includes('distinct_reviewed_texts')&&situationAnalysis.includes('distinct_monitoring_texts'));
+console.log('PASS Electoral Situation Analysis uses scoped saved evidence with exact record links');

@@ -413,6 +413,40 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         assessment.model_version="PRISM_PENDING_OPENAI"
         self.assertIsNone(electoral_review_alert(self.campaign,self.source,assessment))
 
+    def test_situation_analysis_preserves_provenance_and_deduplicates_text(self):
+        from app.command_centre_situation import empty_situation, add_situation, finish_situation
+        state=empty_situation()
+        monitor={"reviewed":False,"groups":[],"date":"2026-12-01"}
+        officer={"reviewed":True,"correction_basis":"MONEY_POLITICS",
+                 "officer_review":{"violation_rationale":"Officer rationale retained"},
+                 "province":"Jawa Barat","date":"2026-12-02"}
+        body="The public discussion of money politics is historical."
+        add_situation(state,body,monitor,[{"description":"Saved AI interpretation","quote":"discussion of money politics"}],"12:1")
+        add_situation(state,body.upper(),monitor,[],"13:1")
+        # Distinct text contains another phrase, but the officer basis takes precedence.
+        add_situation(state,"Daftar pemilih is discussed in the original report.",officer,
+                      [{"description":"Do not resurrect old AI","quote":"Daftar pemilih"}],"12:2")
+        add_situation(state,"A routine unclassified announcement.",monitor,[],"12:3")
+        result=finish_situation(state)
+        self.assertEqual((result["eligible_records"],result["classified_records"],result["unclassified_records"]),(4,3,1))
+        self.assertEqual(len(result["observations"]),1)
+        row=result["observations"][0]
+        self.assertEqual(row["key"],"money_politics")
+        self.assertEqual((row["distinct_texts"],row["direct_records"],row["reviewed_records"]),(2,2,1))
+        self.assertEqual((row["distinct_reviewed_texts"],row["distinct_monitoring_texts"]),(1,1))
+        self.assertEqual([e["case_key"] for e in row["examples"]],["12:2","12:1"])
+        self.assertEqual([e["description"] for e in row["examples"]],["Officer rationale retained","Saved AI interpretation"])
+        self.assertEqual(row["examples"][1]["quote"],"discussion of money politics")
+        self.assertFalse(result["provider_called"])
+        # Reposted content across routes is still only one distinct text.
+        same=empty_situation()
+        add_situation(same,body,monitor,[],"12:1")
+        add_situation(same,body,officer,[],"13:1")
+        row=finish_situation(same)["observations"][0]
+        self.assertEqual((row["distinct_texts"],row["distinct_reviewed_texts"],row["distinct_monitoring_texts"]),(1,1,0))
+        self.assertEqual(row["examples"][0]["basis"],"OFFICER_DECISION")
+        self.assertEqual(finish_situation(empty_situation())["observations"],[])
+
     def test_electoral_workspace_live_pair_integration_and_revision(self):
         """Exercise the real bounded ORM scan in an isolated in-memory database."""
         from sqlalchemy import create_engine
@@ -490,6 +524,17 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             self.assertTrue(response["complete"])
             op=response["operations"]
             self.assertEqual((op["eligible_cases"],op["direct_records"],op["reviewed_cases"]),(3,2,1))
+            analysis=op["situation_analysis"]
+            self.assertEqual((analysis["eligible_records"],analysis["classified_records"],analysis["distinct_texts"]),(3,3,1))
+            self.assertFalse(analysis["provider_called"])
+            self.assertEqual(analysis["observations"][0]["examples"][0]["case_key"],"12:2")
+            exact=summary(detail_view="operations",detail_kind="case",detail_key="12:2")
+            self.assertEqual(exact["evidence"]["total"],1)
+            self.assertEqual(exact["evidence"]["items"][0]["result_id"],"2")
+            for excluded in ("12:5","12:9","9:8","12:13","12:14"):
+                self.assertEqual(summary(detail_view="operations",detail_kind="case",detail_key=excluded)["evidence"]["total"],0)
+            self.assertEqual(summary(region="Jawa Tengah",detail_view="operations",detail_kind="case",detail_key="12:2")["evidence"]["total"],0)
+            self.assertEqual(summary(region="Jawa Barat")["operations"]["situation_analysis"]["eligible_records"],3)
             self.assertEqual(op["review_alerts"]["total"],2)
             self.assertEqual(dict(op["review_alerts"]["by_status"]),{"AI_REVIEW_REQUIRED":2})
             self.assertEqual(op["additional_violation_insights"]["total"],2)
@@ -541,6 +586,9 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             revised=summary()["operations"]
             self.assertEqual((revised["eligible_cases"],revised["reviewed_cases"]),(2,0))
             self.assertFalse(any(g["type"]=="verify" for g in revised["groups"]))
+            self.assertEqual(revised["situation_analysis"]["eligible_records"],2)
+            self.assertFalse(any(o["reviewed_records"] for o in revised["situation_analysis"]["observations"]))
+            self.assertEqual(summary(detail_view="operations",detail_kind="case",detail_key="12:2")["evidence"]["total"],0)
             self.assertEqual(revised["review_alerts"]["total"],2)
             self.assertEqual(revised["additional_violation_insights"]["total"],0)
             self.assertFalse(response["paid_provider_called"])

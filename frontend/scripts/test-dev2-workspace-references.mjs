@@ -26,7 +26,7 @@ const target = 'src/pages/WorkspaceSamplePages.jsx';
 const [fixture] = await eslint.lintText(
   'export default function Example(){return <b>{alerts?.total}</b>}', { filePath: target });
 assert.ok(fixture.messages.some(m => m.ruleId === 'no-undef' && m.message.includes('alerts')));
-const results = await eslint.lintFiles([target]);
+const results = await eslint.lintFiles([target, 'src/components/intel/ElectoralSituationAnalysis.jsx', 'src/components/intel/ExecutiveSituationBriefing.jsx']);
 const failures = results.flatMap(r => r.messages.filter(m => m.severity === 2)
   .map(m => `${r.filePath}:${m.line}:${m.column} ${m.message} (${m.ruleId})`));
 assert.deepEqual(failures, [], 'Workspace render references must all be defined');

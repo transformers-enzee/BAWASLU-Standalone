@@ -276,3 +276,11 @@ assert.ok(!regional.includes('Cross-regional issues')&&!regional.includes('Isu l
 assert.ok(!regionalBrief.includes('Source distribution')&&!regionalBrief.includes('Recorded regency / city distribution')&&!regionalBrief.includes('Source context and examples'));
 for(const title of ['What needs attention?','Why it matters','Suggested next step','Related evidence groups'])assert.ok(regionalBrief.includes(title));
 console.log('PASS simplified regional supervision and evidence-first navigation');
+
+// Dedicated Electoral Intelligence uses the same read-only authorized endpoint; alerts and eligible records remain separate.
+const electoralWorkspace=read('../src/pages/WorkspaceSamplePages.jsx');
+assert.ok(electoralWorkspace.includes('electoral_workspace:true')&&electoralWorkspace.includes('useLiveSummary(access,params,reload)'));
+assert.ok(electoralWorkspace.includes('current?.direct_records')&&electoralWorkspace.includes('current?.reviewed_cases')&&electoralWorkspace.includes('current?.review_alerts'));
+assert.ok(electoralWorkspace.includes("drawer?.kind==='alerts'?'review_alert'")&&electoralWorkspace.includes("drawer?.kind==='all'?'all'"));
+assert.ok(electoralWorkspace.includes('r.ai_screening')&&electoralWorkspace.includes('sample_officer_review')&&electoralWorkspace.includes('Open Human Review'));
+console.log('PASS Electoral Intelligence saved AI, current officer decisions, separate pending alerts and evidence wiring');

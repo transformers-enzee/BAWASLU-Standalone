@@ -268,7 +268,8 @@ def command_centre_summary(date_from: str | None = None, date_to: str | None = N
                            user: User = Depends(current_user), db: Session = Depends(get_db),
                            region: str = "", topic: str = "", detail_view: str = "",
                            detail_kind: str = "", detail_key: str = "", detail_offset: int = 0,
-                           audit: bool = False, audit_cursor: str = "", region_basis: str = "either"):
+                           audit: bool = False, audit_cursor: str = "", region_basis: str = "either",
+                           electoral_workspace: bool = False):
     from .inbox_human_gate import _read_enabled
     from .command_centre_reviewed import reviewed_summary
     _read_enabled()
@@ -276,7 +277,8 @@ def command_centre_summary(date_from: str | None = None, date_to: str | None = N
     return reviewed_summary(db, officer, date_from, date_to, region=region, topic=topic,
                             detail_view=detail_view, detail_kind=detail_kind,
                             detail_key=detail_key, detail_offset=detail_offset, audit=audit,
-                            audit_cursor=audit_cursor, region_basis=region_basis)
+                            audit_cursor=audit_cursor, region_basis=region_basis,
+                            electoral_workspace=electoral_workspace)
 
 
 class SemanticBriefingIn(BaseModel):

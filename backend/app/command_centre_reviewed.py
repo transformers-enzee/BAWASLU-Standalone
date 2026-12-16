@@ -21,7 +21,7 @@ from .command_centre_executive import empty_briefing, add_briefing_record, finis
 from . import command_centre_semantic as semantic
 from .command_centre_saved_briefing import inspect_saved, empty_saved, add_saved
 from .command_centre_regional_context import add_regional, finish_regional
-from .intelligence_assessment_v11 import project_assessment, PRELIMINARY_MODELS
+from .intelligence_assessment_v11 import project_assessment, PRELIMINARY_MODELS, OPERATIONS, OPERATIONS_TOPICS
 from .inbox_gate1_attention_v1882 import attention_reasons
 from .inbox_radar import _normalized_platform
 from .inbox_provinces import matching_source_provinces
@@ -77,7 +77,7 @@ def classify_pair(campaign, source, decision, field_event=None):
 
 
 def direct_intelligence(campaign, source, assessment, *, decision_exists=False,
-                        review_state=None, legacy_flag=None):
+                        review_state=None, legacy_flag=None, electoral_workspace=False):
     """Reuse saved relevance and topic routing; do not bypass human review.
 
     Any unified decision (including stale or pending) takes precedence over
@@ -111,6 +111,11 @@ def direct_intelligence(campaign, source, assessment, *, decision_exists=False,
     reputation = "BAWASLU Reputation" in topics or bool(concerns)
     operations = ("Electoral Operations" in topics or
                   ("BAWASLU Reputation" not in topics and not concerns))
+    # The dedicated electoral workspace uses every explicitly classified electoral
+    # topic, including mixed electoral + reputation assessments, not just the
+    # literal "Electoral Operations" tag. The established review gate still applies.
+    if electoral_workspace:
+        operations = OPERATIONS in projection["categories"]
     return {"operations": operations, "reputation": reputation}
 
 
@@ -209,7 +214,7 @@ def matches_record(record, region="", topic="", detail_kind="", detail_key="", r
     if region and not (same_province(region, record["province"]) and region_basis != "mention"
                        or any(same_province(region, p) for p in record["mentions"]) and region_basis != "jurisdiction"):
         return False
-    if topic and topic not in record["topics"]:
+    if topic and topic not in record.get("filter_topics", record["topics"]):
         return False
     if not detail_kind:
         return True
@@ -240,6 +245,10 @@ def evidence_groups(record, view):
         concerns = record.get("concerns", []) if view == "reputation" else []
         labels = concerns or [t for t in record.get("topics", []) if t not in ("Electoral Operations", "BAWASLU Reputation")]
         kind, basis = "monitor", "SAVED_AI_CONCERN" if concerns else "SAVED_AI_TOPIC"
+        if not labels and view == "operations" and record.get("electoral_workspace"):
+            # A generic electoral label is still an actual saved monitoring topic.
+            # Keep it navigable, rather than fabricating a more specific issue.
+            labels = [t for t in record.get("topics",[]) if t == "Electoral Operations"]
         if not labels:
             labels, basis = ["UNCLASSIFIED"], "NO_SAVED_LABEL"
     return [{"id": sha256((view+"|"+kind+"|"+basis+"|"+label).encode()).hexdigest(),
@@ -265,6 +274,10 @@ def add_group(groups, group, record, context=None, case_key=None, source_themes=
     if record.get("date"):entry["publication_days"][record["date"]]+=1
     # One exact source-anchored example, not a synthesis or claim about the whole group.
     # Only annotations from the already-authorized eligible record scan are used.
+    # A current saved officer rationale is a separate provenance type, never
+    # presented as a model annotation or a legally established violation.
+    if record.get("officer_review") and case_key and not entry.get("sample_officer_review"):
+        entry["sample_officer_review"] = {**record["officer_review"], "case_key": case_key}
     if context and case_key and not record.get("reviewed"):
         entry["annotated_records"]+=1
         if entry["sample_annotation"] is None:
@@ -288,12 +301,81 @@ def add_record(summary, record):
         summary[key].update(set(record[key]))
 
 
+def saved_officer_context(event):
+    """Expose only the bounded current decision rationale, not audit internals."""
+    decision = audit_payload(event).get("decision") or {}
+    if not isinstance(decision, dict):
+        return None
+    def clean(value):
+        return " ".join(value.split())[:600] if isinstance(value, str) else ""
+    return {"decision_revision": event.id if event else None,
+            "election_relevance": clean(decision.get("election_relevance")),
+            "violation_assessment": clean(decision.get("violation_assessment")),
+            "correction_basis": clean(decision.get("correction_basis")),
+            "relevance_rationale": clean(decision.get("relevance_rationale")),
+            "violation_rationale": clean(decision.get("violation_rationale")),
+            "additional_information": clean(decision.get("additional_information"))}
+
+
+def electoral_review_alert(campaign, source, assessment, *, event=None, field_event=None,
+                           state=None, legacy_flag=None):
+    """Read-only alert for otherwise non-routed electoral evidence.
+    No alert becomes a published operational case. Ignore reserved QA and
+    preliminary/missing AI. Current negative officer decisions resolve alerts.
+    """
+    if is_routing_qa(campaign, source):
+        return None
+    projection = project_assessment(assessment, source.text_content)
+    saved_topics = _structured(getattr(assessment,"topic_labels_json",None),list)
+    # A completed uncertain assessment with explicit electoral context is an
+    # alert, never active intelligence. Preliminary/missing assessments remain out.
+    ai_electoral = (projection["relevance"] in ("RELEVANT","HIGHLY_RELEVANT","UNCERTAIN")
+        and (OPERATIONS in projection["categories"] or
+             any(isinstance(t,str) and t in OPERATIONS_TOPICS for t in saved_topics)))
+    if event is None:
+        if not ai_electoral or direct_intelligence(campaign, source, assessment,
+                review_state=state, legacy_flag=legacy_flag, electoral_workspace=True):
+            return None
+        if (state or {}).get("information_review_status") == "EXCLUDED":
+            return None
+        return {"status": "AI_REVIEW_REQUIRED", "reason": direct_exclusion(
+            assessment, source, state or {}, legacy_flag), "province": "", "correction_basis": ""}
+    route = latest_snapshot_eligibility(campaign, source, event)
+    if route["qa_simulation"] or route["reason"] == "NOT_RELEVANT":
+        return None
+    decision = audit_payload(event).get("decision") or {}
+    if not isinstance(decision, dict):
+        return None
+    if route["reason"] == "STALE_DECISION":
+        if not ai_electoral and decision.get("election_relevance") != "RELEVANT":
+            return None
+        return {"status":"OFFICER_DECISION_STALE", "reason":route["reason"],
+                "province":"", "correction_basis":""}
+    if route["reason"] == "PENDING_DECISION" and (ai_electoral or decision.get("election_relevance") == "RELEVANT"):
+        return {"status":"OFFICER_PENDING", "reason":route["reason"], "province":"",
+                "correction_basis":""}
+    if route["reason"] == "OPERATIONAL_INFORMATION_INCOMPLETE":
+        fields = operational_fields_from_event(field_event, source)["fields"]
+        completeness = operational_completeness(fields)
+        if completeness["complete"]:
+            return None
+        jurisdiction = _structured(fields.get("incident_jurisdiction", {}).get("effective"), dict)
+        return {"status":"OFFICER_FIELDS_INCOMPLETE", "reason":route["reason"],
+                "province":str(jurisdiction.get("province") or "").strip(),
+                "correction_basis":str(decision.get("correction_basis") or ""),
+                "missing_fields":[name for name in ("country", "province", "involved_party") if not completeness[name]]}
+    return None
+
+
 def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", topic="",
                      detail_view="", detail_kind="", detail_key="", detail_offset=0, audit=False,
-                     audit_cursor="", region_basis="either", semantic_input=None):
+                     audit_cursor="", region_basis="either", semantic_input=None,
+                     electoral_workspace=False):
     if (len(region) > 160 or len(topic) > 160 or len(detail_key) > 160
             or detail_view not in ("", "operations", "reputation")
-            or detail_kind not in ("", "all", "topic", "concern", "mention", "province", "platform", "date", "sentiment", "group")
+            or detail_kind not in ("", "all", "topic", "concern", "mention", "province", "platform", "date", "sentiment", "group", "review_alert")
+            or (detail_kind == "review_alert" and (not electoral_workspace or detail_view != "operations"))
+            or (electoral_workspace and (audit or semantic_input is not None))
             or bool(detail_view) != bool(detail_kind) or not 0 <= detail_offset <= 2000):
         raise HTTPException(422, "Invalid intelligence filter")
     if region_basis not in ("either", "jurisdiction", "mention") or (audit_cursor and not audit):
@@ -337,9 +419,18 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                  .outerjoin(EvidenceAssessment, EvidenceAssessment.id == newest_id)
                  .filter(CampaignEvidence.campaign_id.in_(list(campaigns))))
         if not audit:
+            relevant=func.upper(EvidenceAssessment.relevance_label).in_(("RELEVANT","HIGHLY_RELEVANT"))
+            if electoral_workspace:
+                # Prefilter explicit saved context for uncertain assessments before
+                # the bounded scan. The Python projection still validates relevance
+                # and source-supported signals, so this is not a routing decision.
+                context=or_(*[EvidenceAssessment.topic_labels_json.contains('"'+t+'"')
+                              for t in sorted(OPERATIONS_TOPICS)],
+                            EvidenceAssessment.potential_issue_signals_json.contains("POTENTIAL_VIOLATION"),
+                            EvidenceAssessment.potential_issue_signals_json.contains("REPORTED_INCIDENT"))
+                relevant=or_(relevant,and_(func.upper(EvidenceAssessment.relevance_label)=="UNCERTAIN",context))
             query = query.filter(CampaignEvidence.match_method != "WATCHLIST_ACCOUNT",
-                         or_(AuditEvent.id.isnot(None), and_(
-                             func.upper(EvidenceAssessment.relevance_label).in_(("RELEVANT", "HIGHLY_RELEVANT")),
+                         or_(AuditEvent.id.isnot(None), and_(relevant,
                              or_(EvidenceAssessment.model_version.is_(None),
                                  ~func.upper(EvidenceAssessment.model_version).in_(PRELIMINARY_MODELS)))))
         if cursor:
@@ -372,6 +463,58 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
     per_campaign = {}
     details = []
     detail_total = 0
+    review_alerts = {"total":0, "by_status":Counter()}
+
+    def evidence_item(pair, source, day, record, assessment, event=None, alert=None):
+        item = {"campaign_id":str(pair.campaign_id), "result_id":str(source.id),
+                "campaign_name":campaigns[pair.campaign_id].name,
+                "platform":record["platform"], "published_at":source.published_at,
+                "source_url":source.canonical_url, "excerpt":str(source.text_content or "")[:360],
+                "reviewed":record["reviewed"], "topics":record["topics"], "province":record["province"],
+                "mentions":record["mentions"], "sentiment":record["sentiment"],
+                "violation_assessment":record.get("violation_assessment",""),
+                "correction_basis":record.get("correction_basis","")}
+        if electoral_workspace:
+            item["source_stage"] = alert["status"] if alert else (
+                "OFFICER_REVIEWED" if record["reviewed"] else "SAVED_AI_MONITORING")
+            item["assessment_version"] = getattr(assessment,"assessment_version",None)
+            item["assessment_model"] = getattr(assessment,"model_version",None)
+            projection=project_assessment(assessment,source.text_content)
+            item["ai_relevance"] = projection["relevance"]
+            item["ai_screening"] = projection["violation_screening"]
+            item["ai_signal_count"] = len(projection["potential_violation_signals"])
+            item["officer_review"] = record.get("officer_review")
+            if alert:
+                item["review_alert_reason"] = alert["reason"]
+                item["missing_fields"] = alert.get("missing_fields",[])
+        return item
+
+    def include_alert(pair, source, day, assessment, correction, event, alert):
+        nonlocal detail_total
+        if not electoral_workspace or not alert:
+            return
+        topics, _ = saved_labels(assessment)
+        basis = alert.get("correction_basis") or ""
+        record = {"reviewed":False, "topics":topics,
+                  "filter_topics":sorted(set(topics + ([basis] if basis else []))),
+                  "mentions":matching_source_provinces(source.text_content,
+                          getattr(assessment,"geographic_signals_json",None)),
+                  "province":alert.get("province") or "",
+                  "platform":_normalized_platform(source.platform),
+                  "sentiment":reputation_sentiment(assessment,correction)["label"],
+                  "correction_basis":basis}
+        if alert["status"] in ("OFFICER_PENDING","OFFICER_FIELDS_INCOMPLETE"):
+            record["officer_review"] = saved_officer_context(event)
+            record["violation_assessment"] = (record["officer_review"] or {}).get("violation_assessment","")
+        options["operations"]["topics"].update(record["filter_topics"])
+        if not matches_record(record, region, topic, region_basis=region_basis):
+            return
+        review_alerts["total"] += 1
+        review_alerts["by_status"][alert["status"]] += 1
+        if detail_kind == "review_alert" and (not detail_key or detail_key == alert["status"]):
+            detail_total += 1
+            if detail_offset < detail_total <= detail_offset + 10:
+                details.append(evidence_item(pair,source,day,record,assessment,event,alert))
 
     def disposition(pair, reason):
         dispositions[reason] += 1
@@ -422,7 +565,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 if route["reason"] == "OPERATIONAL_INFORMATION_INCOMPLETE":
                     needs_fields.append(f"{pair.campaign_id}:{source.id}")
         assessment_pairs = ([(p.campaign_id, source.id) for p,source,_ in scoped]
-                            if audit else eligible_pairs + direct_pairs)
+                            if audit or electoral_workspace else eligible_pairs + direct_pairs)
         assessments = latest_pair_rows(db, EvidenceAssessment, assessment_pairs, assessment=True)
         corrections = latest_pair_rows(db, OfficerSentimentCorrection, assessment_pairs)
         info = latest_information_events(db, [f"{c}:{r}" for c,r in direct_pairs])
@@ -453,22 +596,31 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             reviewed = pair.decision_id is not None
             province = ""
             item = None
+            event = events.get(pair.decision_id) if reviewed else None
             if not reviewed:
                 state = review_projection(info.get(f"{key[0]}:{key[1]}"), assessment, correction, source)
                 legacy_flag = legacy_flags.get(key)
                 direct = direct_intelligence(campaigns[pair.campaign_id], source, assessment,
-                                             review_state=state, legacy_flag=legacy_flag)
+                                             review_state=state, legacy_flag=legacy_flag,
+                                             electoral_workspace=electoral_workspace)
                 if direct is None:
                     disposition(pair, direct_exclusion(assessment, source, state, legacy_flag))
+                    if electoral_workspace:
+                        alert=electoral_review_alert(campaigns[pair.campaign_id],source,assessment,
+                                                     state=state,legacy_flag=legacy_flag)
+                        include_alert(pair,source,day,assessment,correction,None,alert)
                     continue
                 routes = direct
             else:
-                event = events.get(pair.decision_id)
                 item = classify_pair(campaigns[pair.campaign_id], source, event,
                                      fields.get(f"{pair.campaign_id}:{source.id}"))
                 if item is None:
                     route = latest_snapshot_eligibility(campaigns[pair.campaign_id], source, event)
                     disposition(pair, "OFFICER_" + ("QA_RESERVED" if route["qa_simulation"] else route["reason"]))
+                    if electoral_workspace:
+                        alert=electoral_review_alert(campaigns[pair.campaign_id],source,assessment,event=event,
+                                                     field_event=fields.get(f"{pair.campaign_id}:{source.id}"))
+                        include_alert(pair,source,day,assessment,correction,event,alert)
                     continue
                 routes = {"operations": item["operations"], "reputation": True}
                 province = str(item["province"] or "").strip()
@@ -494,7 +646,16 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             for view, enabled in routes.items():
                 if not enabled:
                     continue
-                options[view]["topics"].update(topics)
+                record.pop("filter_topics",None)
+                record.pop("officer_review",None)
+                record.pop("electoral_workspace",None)
+                if electoral_workspace and view == "operations":
+                    record["electoral_workspace"]=True
+                    basis=record["correction_basis"] if reviewed else ""
+                    record["filter_topics"]=sorted(set(topics+([basis] if basis else [])))
+                    if reviewed:
+                        record["officer_review"]=saved_officer_context(event)
+                options[view]["topics"].update(record.get("filter_topics",topics))
                 options[view]["regions"].update(record["mentions"])
                 options[view]["mentions"].update(record["mentions"])
                 if province:
@@ -528,7 +689,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 # Scan original text once per eligible view, never infer a reported incident
                 # from a phrase match or override the effective officer classification.
                 source_themes = []
-                if semantic_scan and semantic_input is None:
+                if (semantic_scan or (electoral_workspace and view == "operations" and regional_scan)) and semantic_input is None:
                     body = str(source.text_content or "")[:50000]
                     source_themes = [key for key, pattern in PATTERNS[view].items() if pattern.search(body)]
                 for group in record["groups"]:
@@ -536,15 +697,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 if view == detail_view and matches_record(record, region, topic, detail_kind, detail_key, region_basis):
                     detail_total += 1
                     if detail_offset < detail_total <= detail_offset + 10:
-                        details.append({"campaign_id": str(pair.campaign_id), "result_id": str(source.id),
-                            "campaign_name": campaigns[pair.campaign_id].name,
-                            "platform": record["platform"], "published_at": source.published_at,
-                            "source_url": source.canonical_url,
-                            "excerpt": str(source.text_content or "")[:360],
-                            "reviewed": reviewed, "topics": topics, "province": province,
-                            "mentions": record["mentions"], "sentiment": record["sentiment"],
-                            "violation_assessment": record["violation_assessment"],
-                            "correction_basis": record["correction_basis"]})
+                        details.append(evidence_item(pair,source,day,record,assessment,event))
     for view in summaries:
         if not audit:
             summaries[view]["executive_briefing"] = finish_briefing(briefings[view])
@@ -563,6 +716,9 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             summaries[view]["regional_context"] = finish_regional(regional_context)
         summaries[view]["groups"] = sorted(groups[view].values(),
             key=lambda g: (g["type"] != "verify", -g["total"], g["label"].casefold(), g["id"]))
+    if electoral_workspace:
+        summaries["operations"]["review_alerts"] = review_alerts
+        summaries["operations"]["data_basis"] = "LATEST_SAVED_ASSESSMENT_AND_CURRENT_OFFICER_DECISION"
     result = {"complete": True, "counting_unit": "CAMPAIGN_SOURCE_PAIR",
             "publication_date_basis": "SOURCE_PUBLISHED_AT_UTC",
             **summaries,

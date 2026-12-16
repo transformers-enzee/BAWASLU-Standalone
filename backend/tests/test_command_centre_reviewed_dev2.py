@@ -385,3 +385,126 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         self.assertEqual(totals["group"]["source_themes"],{"voter_data":1,"money_politics":2})
         self.assertEqual(totals["group"]["source_theme_records"],2)
         self.assertEqual(totals["group"]["total"],3)
+
+    def test_electoral_workspace_saved_mixed_classification_and_alert_gate(self):
+        from app.command_centre_reviewed import electoral_review_alert
+        assessment=SimpleNamespace(relevance_label="RELEVANT", model_version="SAVED",
+            relevance_confidence="0.9",topic_labels_json='["Public Information","BAWASLU Reputation"]',
+            potential_issue_signals_json="[]",public_concern_signals_json="[]")
+        self.assertEqual(direct_intelligence(self.campaign,self.source,assessment,electoral_workspace=True),
+                         {"operations":True,"reputation":True})
+        pending=self.decision(relevance="UNCERTAIN",violation=None)
+        self.assertEqual(electoral_review_alert(self.campaign,self.source,assessment,event=pending)["status"],"OFFICER_PENDING")
+        incomplete=electoral_review_alert(self.campaign,self.source,assessment,event=self.decision())
+        self.assertEqual(incomplete["status"],"OFFICER_FIELDS_INCOMPLETE")
+        self.assertEqual(set(incomplete["missing_fields"]),{"country","province","involved_party"})
+        self.assertIsNone(electoral_review_alert(self.campaign,self.source,assessment,event=self.decision(),field_event=self.fields()))
+        self.assertIsNone(electoral_review_alert(self.campaign,self.source,assessment,event=self.decision(relevance="NOT_RELEVANT")))
+        self.assertIsNone(electoral_review_alert(self.campaign,self.source,assessment,event=self.decision(qa_audit_only=True)))
+        assessment.model_version="PRISM_PENDING_OPENAI"
+        self.assertIsNone(electoral_review_alert(self.campaign,self.source,assessment))
+
+    def test_electoral_workspace_live_pair_integration_and_revision(self):
+        """Exercise the real bounded ORM scan in an isolated in-memory database."""
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import Session
+        from app.db import Base
+        from app.models import (MonitoringCampaign, SocialListeningRun, SocialListeningResult,
+                                CampaignEvidence, EvidenceAssessment, AuditEvent, EvidenceReview)
+        from app.officer_sentiment import OfficerSentimentCorrection
+        from app.inbox_gate_integrity import GATE1_AUDIT_SUBJECT
+        from app.inbox_publication_gate import OPERATIONAL_ACTION
+        from app.command_centre_reviewed import reviewed_summary, DECISION_ACTION
+        engine=create_engine("sqlite://")
+        models=(MonitoringCampaign,SocialListeningRun,SocialListeningResult,CampaignEvidence,
+                EvidenceAssessment,AuditEvent,EvidenceReview,OfficerSentimentCorrection)
+        Base.metadata.create_all(engine,tables=[m.__table__ for m in models])
+        self.addCleanup(engine.dispose)
+        officer={"id":"test","role":"National Analyst","status":"Active","geographic_scope":"Nationwide"}
+        with Session(engine) as db, patch("app.command_centre_reviewed._result_in_scope",
+                side_effect=lambda db,p,source:source.run_id==1):
+            db.add_all([MonitoringCampaign(id=i,name="Campaign "+str(i),created_by="test",status="ACTIVE")
+                        for i in (12,13,9)])
+            db.add_all([SocialListeningRun(id=1),SocialListeningRun(id=2)])
+            texts="Public discussion in Jawa Barat about electoral procedures and potential inducements."
+            sources={}
+            for i in range(1,13):
+                source=SocialListeningResult(id=i,run_id=2 if i==9 else 1,
+                    provider="SOCIALCRAWL",provider_result_id="ordinary-"+str(i),
+                    platform="youtube",published_at="2026-12-01T12:00:00Z",text_content=texts)
+                db.add(source);sources[i]=source
+                db.add(CampaignEvidence(campaign_id=9 if i==8 else 12,result_id=i,
+                    match_method="WATCHLIST_ACCOUNT" if i==10 else "KEYWORD"))
+            db.add(CampaignEvidence(campaign_id=13,result_id=1))
+            db.flush()
+            def assessed(cid,rid,version=1,relevance="RELEVANT",model="SAVED",topics=None,signals=None):
+                db.add(EvidenceAssessment(campaign_id=cid,result_id=rid,
+                    assessment_version=version,model_version=model,relevance_label=relevance,
+                    relevance_confidence="0.9",topic_labels_json=json.dumps(topics or ["Electoral Operations"]),
+                    potential_issue_signals_json=json.dumps(signals or []),public_concern_signals_json="[]"))
+            for i in range(1,13):
+                assessed(9 if i==8 else 12,i,relevance="IRRELEVANT" if i==2 else "UNCERTAIN" if i==11 else "RELEVANT",
+                    model="PRISM_PENDING_OPENAI" if i==7 else "SAVED",
+                    signals=[{"signal_type":"POTENTIAL_VIOLATION","category_id":1,
+                              "evidence_quote":"electoral procedures and potential inducements"}] if i==3 else None)
+            assessed(12,1,version=2,topics=["Public Information","BAWASLU Reputation"])
+            assessed(13,1)
+            def event(rid,relevance,violation=None,basis=""):
+                row=AuditEvent(subject_type=GATE1_AUDIT_SUBJECT,subject_id=f"12:{rid}",action=DECISION_ACTION,
+                    changes_json=json.dumps({"decision":{"election_relevance":relevance,
+                        "violation_assessment":violation,"correction_basis":basis,
+                        "violation_rationale":"Current saved rationale for verification"},
+                        "source_integrity_digest":source_integrity_digest(sources[rid]),
+                        "canonical_ai_assessment_preserved":True,"qa_audit_only":False}))
+                db.add(row);db.flush();return row.id
+            def fields(rid,complete):
+                db.add(AuditEvent(subject_type=GATE1_AUDIT_SUBJECT,subject_id=f"12:{rid}",action=OPERATIONAL_ACTION,
+                    changes_json=json.dumps({"source_integrity_digest":source_integrity_digest(sources[rid]),
+                        "qa_audit_only":False,"snapshot":{"incident_jurisdiction":json.dumps(
+                        {"country":"Indonesia","province":"Jawa Barat"}),
+                        "candidate_names":json.dumps([{"name":"Example","role":"Reported party"}] if complete else [])}})))
+            revision=event(2,"RELEVANT","POTENTIAL_VIOLATION","MONEY_POLITICS")
+            fields(2,True)
+            event(4,"UNCERTAIN")
+            event(5,"RELEVANT","POTENTIAL_VIOLATION","MONEY_POLITICS")
+            fields(5,False)
+            event(6,"NOT_RELEVANT")
+            event(12,"RELEVANT","NON_VIOLATION")
+            db.commit()
+            def summary(**kwargs):
+                return reviewed_summary(db,officer,electoral_workspace=True,**kwargs)
+            response=summary()
+            self.assertTrue(response["complete"])
+            op=response["operations"]
+            self.assertEqual((op["eligible_cases"],op["direct_records"],op["reviewed_cases"]),(3,2,1))
+            self.assertEqual(op["review_alerts"]["total"],4)
+            self.assertEqual(dict(op["review_alerts"]["by_status"]),{
+                "AI_REVIEW_REQUIRED":2,"OFFICER_PENDING":1,"OFFICER_FIELDS_INCOMPLETE":1})
+            group=next(g for g in op["groups"] if g["type"]=="verify")
+            self.assertEqual(group["sample_officer_review"]["decision_revision"],revision)
+            self.assertIsNone(group["sample_annotation"])
+            self.assertEqual(group["sample_officer_review"]["violation_rationale"],"Current saved rationale for verification")
+            all_evidence=summary(detail_view="operations",detail_kind="all")["evidence"]
+            self.assertEqual(all_evidence["total"],3)
+            self.assertEqual({(r["campaign_id"],r["result_id"]) for r in all_evidence["items"]},
+                             {("12","1"),("13","1"),("12","2")})
+            saved=next(r for r in all_evidence["items"] if r["campaign_id"]=="12" and r["result_id"]=="1")
+            self.assertEqual(saved["assessment_version"],2)
+            self.assertEqual(saved["ai_screening"],"NO_POTENTIAL_VIOLATION_IDENTIFIED")
+            alert_evidence=summary(detail_view="operations",detail_kind="review_alert")["evidence"]
+            self.assertEqual(alert_evidence["total"],4)
+            self.assertEqual({r["result_id"] for r in alert_evidence["items"]},{"3","4","5","11"})
+            ai_alert=next(r for r in alert_evidence["items"] if r["result_id"]=="3")
+            self.assertEqual((ai_alert["ai_screening"],ai_alert["ai_signal_count"]),("POTENTIAL_VIOLATION",1))
+            incomplete=summary(topic="MONEY_POLITICS",detail_view="operations",
+                               detail_kind="review_alert",detail_key="OFFICER_FIELDS_INCOMPLETE")
+            self.assertEqual(incomplete["operations"]["eligible_cases"],1)
+            self.assertEqual(incomplete["evidence"]["total"],1)
+            self.assertEqual(incomplete["evidence"]["items"][0]["missing_fields"],["involved_party"])
+            self.assertEqual(summary(region="Jawa Barat")["operations"]["review_alerts"]["total"],4)
+            event(2,"NOT_RELEVANT");db.commit()
+            revised=summary()["operations"]
+            self.assertEqual((revised["eligible_cases"],revised["reviewed_cases"]),(2,0))
+            self.assertFalse(any(g["type"]=="verify" for g in revised["groups"]))
+            self.assertEqual(revised["review_alerts"]["total"],4)
+            self.assertFalse(response["paid_provider_called"])

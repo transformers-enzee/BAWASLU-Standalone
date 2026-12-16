@@ -507,81 +507,6 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         self.assertEqual(len(words),2)
         self.assertIn("belum ada topik spesifik",words[0])
 
-    def test_hybrid_briefing_validates_facts_and_calls_provider_only_after_approval(self):
-        import os
-        from app import command_centre_hybrid as h
-        from app.command_centre_situation import empty_situation, add_situation, finish_situation
-        m={"reviewed":False,"groups":[],"date":"2026-12-01"}
-        o={"reviewed":True,"correction_basis":"MONEY_POLITICS",
-           "officer_review":{"violation_rationale":"PRIVATE_OFFICER_NOTE never external"}}
-        state=empty_situation()
-        add_situation(state,"Politik uang. KDM Cek Sistem E-Voting Pilkades Karawang. One source.",
-                      m,[],"12:1")
-        add_situation(state,"Politik uang. KDM Cek Sistem E-Voting Pilkades Karawang. Second source.",
-                      m,[],"12:2")
-        add_situation(state,"Politik uang. Report with private@example.org and https://example.org.",
-                      o,[],"12:3")
-        analysis=finish_situation(state)
-        prepared=h.prepare(state,analysis,"en")
-        payload=json.dumps(prepared["payload"])
-        for forbidden in ("PRIVATE_OFFICER_NOTE","private@example.org","https://example.org","12:1","12:3"):
-            self.assertNotIn(forbidden,payload)
-        self.assertIn("OFFICER_DECISION",payload)
-        self.assertIn("SAVED_AI_MONITORING",payload)
-        self.assertIn("MONEY_POLITICS",payload)
-        self.assertEqual(len(prepared["payload"]["recurring_references"]),1)
-        raw={"overview":"Within monitored material, [[TOPIC_1]] leads with [[COUNT_1]] related records. Sources repeatedly refer to [[REF_1]], a discussion of preventing election misconduct rather than evidence of an incident.",
-             "implications":"BAWASLU should distinguish reported conduct from educational material. [[REVIEWED]] records were officer-reviewed, concerning [[OFFICER_TOPIC]], and [[MONITORING]] came from monitoring. [[LIMITATION]]",
-             "overview_evidence":["E1","E2"],"implications_evidence":["E1"]}
-        result=h.validate(raw,prepared)
-        self.assertEqual(len(result),2)
-        self.assertIn("3 related records",result[0])
-        self.assertIn("KDM Cek Sistem E-Voting Pilkades Karawang",result[0])
-        for invalid in (
-            {**raw,"overview":raw["overview"]+" 999 cases"},
-            {**raw,"overview":raw["overview"].replace("[[COUNT_1]]","7")},
-            {**raw,"overview_evidence":["E999"]},
-            {**raw,"implications":raw["implications"].replace("[[LIMITATION]]","")},
-            {**raw,"overview":raw["overview"]+" confirmed violations"}):
-            with self.assertRaises(ValueError):h.validate(invalid,prepared)
-        admin={"id":"admin-test","role":"National Administrator","status":"Active","geographic_scope":"Nationwide",
-               "permissions":{"administration":True,"view_intelligence":True}}
-        leadership={"id":"lead-test","role":"National Leadership","status":"Active","geographic_scope":"Nationwide",
-                    "permissions":{"view_intelligence":True}}
-        profile_scope={"region":"","region_basis":"either","topic":""}
-        with patch.dict(os.environ,{"OPENAI_API_KEY":"test-api-key","ELECTORAL_BRIEFING_AI_ENABLED":"YES",
-                                    "ELECTORAL_BRIEFING_AI_DATA_APPROVED":"NO"},clear=False), patch.object(h.httpx,"Client") as client:
-            self.assertFalse(h.enabled())
-            with self.assertRaises(HTTPException):h.generate(admin,"snap","en",prepared,True)
-            client.assert_not_called()
-        with patch.dict(os.environ,{"OPENAI_API_KEY":"test-api-key","ELECTORAL_BRIEFING_AI_ENABLED":"YES",
-                                    "ELECTORAL_BRIEFING_AI_DATA_APPROVED":"YES"},clear=False), \
-                patch.object(h,"CACHE",h.OrderedDict()),patch.object(h,"ATTEMPTS",{}),patch.object(h,"FAILURES",h.OrderedDict()),patch.object(h.httpx,"Client") as client:
-            snapshot=h.selection_key(admin,profile_scope,"evidence-digest")
-            self.assertEqual(snapshot,h.selection_key(leadership,profile_scope,"evidence-digest"))
-            self.assertNotEqual(snapshot,h.selection_key(admin,profile_scope,"updated-digest"))
-            self.assertFalse(h.status(leadership,profile_scope,"evidence-digest",analysis)["can_generate"])
-            self.assertEqual(h.status(admin,profile_scope,"evidence-digest",analysis)["results"],{})
-            with self.assertRaises(HTTPException):h.generate(leadership,snapshot,"en",prepared,True)
-            with self.assertRaises(HTTPException):h.generate(admin,snapshot,"en",prepared,False)
-            client.assert_not_called()
-            response=client.return_value.__enter__.return_value.post.return_value
-            response.json.return_value={"status":"completed","output_text":json.dumps(raw)}
-            generated=h.generate(admin,snapshot,"en",prepared,True)
-            self.assertTrue(generated["provider_called"])
-            self.assertEqual(generated["result"]["paragraphs"],result)
-            request=client.return_value.__enter__.return_value.post.call_args.kwargs["json"]
-            self.assertFalse(request["store"])
-            self.assertNotIn("PRIVATE_OFFICER_NOTE",str(request))
-            self.assertEqual(h.status(leadership,profile_scope,"evidence-digest",analysis)["results"]["en"],generated["result"])
-            self.assertFalse(h.generate(admin,snapshot,"en",prepared,True)["provider_called"])
-            self.assertEqual(client.return_value.__enter__.return_value.post.call_count,1)
-            self.assertEqual(h.status(admin,profile_scope,"updated-digest",analysis)["results"],{})
-            # A failed model response never replaces the local briefing.
-            response.json.return_value={"status":"completed","output_text":json.dumps({**raw,"overview":"Invented 999 events"})}
-            with self.assertRaises(HTTPException):h.generate(admin,"new-snapshot","en",prepared,True)
-            self.assertIsNone(h.cache_read("new-snapshot","en"))
-
     def test_electoral_workspace_live_pair_integration_and_revision(self):
         """Exercise the real bounded ORM scan in an isolated in-memory database."""
         from sqlalchemy import create_engine
@@ -663,15 +588,6 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             self.assertEqual((analysis["eligible_records"],analysis["classified_records"],analysis["distinct_texts"]),(3,3,1))
             self.assertFalse(analysis["provider_called"])
             self.assertEqual(len(analysis["narrative"]["paragraphs"]["id"]),2)
-            self.assertIn("snapshot",analysis["hybrid"])
-            self.assertEqual(analysis["hybrid"]["results"],{})
-            inputs={"expected_snapshot":"different","language":"en"}
-            summary(hybrid_input=inputs)
-            self.assertEqual(inputs["snapshot"],analysis["hybrid"]["snapshot"])
-            self.assertNotIn("prepared",inputs)
-            inputs={"expected_snapshot":analysis["hybrid"]["snapshot"],"language":"en"}
-            summary(hybrid_input=inputs)
-            self.assertTrue(inputs["prepared"]["payload"]["evidence"])
             self.assertEqual(analysis["narrative"]["highlights"],[])
             self.assertIn("1 catatan telah ditinjau petugas",analysis["narrative"]["paragraphs"]["id"][1])
             self.assertEqual(analysis["observations"][0]["examples"][0]["case_key"],"12:2")
@@ -734,7 +650,6 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             self.assertEqual((revised["eligible_cases"],revised["reviewed_cases"]),(2,0))
             self.assertFalse(any(g["type"]=="verify" for g in revised["groups"]))
             self.assertEqual(revised["situation_analysis"]["eligible_records"],2)
-            self.assertNotEqual(revised["situation_analysis"]["hybrid"]["snapshot"],analysis["hybrid"]["snapshot"])
             self.assertIn("tanpa keputusan petugas",revised["situation_analysis"]["narrative"]["paragraphs"]["id"][1])
             self.assertFalse(any(o["reviewed_records"] for o in revised["situation_analysis"]["observations"]))
             self.assertEqual(summary(detail_view="operations",detail_kind="case",detail_key="12:2")["evidence"]["total"],0)

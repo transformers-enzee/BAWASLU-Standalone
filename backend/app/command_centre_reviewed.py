@@ -22,7 +22,6 @@ from . import command_centre_semantic as semantic
 from .command_centre_saved_briefing import inspect_saved, empty_saved, add_saved
 from .command_centre_regional_context import add_regional, finish_regional
 from .command_centre_situation import empty_situation, add_situation, finish_situation
-from . import command_centre_hybrid as hybrid
 from .intelligence_assessment_v11 import project_assessment, PRELIMINARY_MODELS, OPERATIONS, OPERATIONS_TOPICS
 from .inbox_gate1_attention_v1882 import attention_reasons
 from .inbox_radar import _normalized_platform
@@ -376,7 +375,7 @@ def electoral_review_alert(campaign, source, assessment, *, event=None, field_ev
 def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", topic="",
                      detail_view="", detail_kind="", detail_key="", detail_offset=0, audit=False,
                      audit_cursor="", region_basis="either", semantic_input=None,
-                     electoral_workspace=False, hybrid_input=None):
+                     electoral_workspace=False):
     if (len(region) > 160 or len(topic) > 160 or len(detail_key) > 160
             or detail_view not in ("", "operations", "reputation")
             or detail_kind not in ("", "all", "topic", "concern", "mention", "province", "platform", "date", "sentiment", "group", "review_alert", "additional_violation", "case")
@@ -384,7 +383,6 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             or (detail_kind == "additional_violation" and detail_key not in ("", "incident_jurisdiction", "involved_parties"))
             or (detail_kind == "case" and (len(detail_key.split(":")) != 2 or not all(v.isascii() and v.isdigit() and len(v) <= 20 for v in detail_key.split(":"))))
             or (electoral_workspace and (audit or semantic_input is not None))
-            or (hybrid_input is not None and (not electoral_workspace or detail_view or audit))
             or bool(detail_view) != bool(detail_kind) or not 0 <= detail_offset <= 2000):
         raise HTTPException(422, "Invalid intelligence filter")
     if region_basis not in ("either", "jurisdiction", "mention") or (audit_cursor and not audit):
@@ -461,7 +459,6 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
     semantic_scan = not audit and not detail_view and not region
     regional_context = {}
     situation = empty_situation() if electoral_workspace and not detail_view else None
-    situation_signature = semantic.fingerprint_start() if situation is not None else None
     regional_scan = not audit and not detail_view and semantic_input is None
     regional_target = province_code_for(region) if region else None
     signatures = {view: semantic.fingerprint_start() for view in summaries}
@@ -718,8 +715,6 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                     add_group(groups[view], group, record, context, case_key, source_themes)
                 if situation is not None and view == "operations":
                     add_situation(situation,source.text_content,record,context,case_key)
-                    semantic.fingerprint_record(situation_signature,case_key,source.text_content,
-                        {**record,'saved_context':context},pair.decision_id,getattr(assessment,'id',None),getattr(correction,'id',None))
                 if view == detail_view and (case_key == detail_key if detail_kind == "case" else matches_record(record, region, topic, detail_kind, detail_key, region_basis)):
                     detail_total += 1
                     if detail_offset < detail_total <= detail_offset + 10:
@@ -744,15 +739,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             key=lambda g: (g["type"] != "verify", -g["total"], g["label"].casefold(), g["id"]))
     if electoral_workspace:
         if situation is not None:
-            analysis = finish_situation(situation)
-            hybrid_selection = {**selection,"region":region,"region_basis":region_basis}
-            analysis["hybrid"] = hybrid.status(officer,hybrid_selection,situation_signature.hexdigest(),analysis)
-            if hybrid_input is not None:
-                hybrid_input["snapshot"] = analysis["hybrid"]["snapshot"]
-                # Only the explicit POST asks for a provider-ready bounded input.
-                if hybrid_input["snapshot"] == hybrid_input["expected_snapshot"]:
-                    hybrid_input["prepared"] = hybrid.prepare(situation,analysis,hybrid_input["language"])
-            summaries["operations"]["situation_analysis"] = analysis
+            summaries["operations"]["situation_analysis"] = finish_situation(situation)
         summaries["operations"]["review_alerts"] = review_alerts
         summaries["operations"]["additional_violation_insights"] = additional_violation_insights
         summaries["operations"]["data_basis"] = "LATEST_SAVED_ASSESSMENT_AND_CURRENT_OFFICER_DECISION"

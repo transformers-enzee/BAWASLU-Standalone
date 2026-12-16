@@ -196,16 +196,7 @@ def build_narrative(state, observations):
     highlights = prominent_references(state["discussion_documents"], {o["key"] for o in leading})
     officer_subjects = sorted((o for o in observations if o["reviewed_records"]>0),
                               key=lambda o:(-o["reviewed_records"],o["key"]))
-    facts = {"eligible_records":state["eligible_records"],"reviewed_records":state["reviewed_records"],
-             "monitoring_records":state["eligible_records"]-state["reviewed_records"],
-             "topics":[{"key":o["key"],"kind":o["kind"],
-                        "labels":{lang:label(o,lang) for lang in ("en","id")},
-                        "records":o["direct_records"]+o["reviewed_records"],
-                        "reviewed":o["reviewed_records"],"distinct_texts":o["distinct_texts"]} for o in leading],
-             "officer_topic":({"key":officer_subjects[0]["key"],
-                               "labels":{lang:label(officer_subjects[0],lang) for lang in ("en","id")}}
-                              if officer_subjects else None)}
-    result = {"method":METHOD,"highlights":highlights,"paragraphs":{},"facts":facts}
+    result = {"method":METHOD,"highlights":highlights,"paragraphs":{}}
     for language in ("en","id"):
         idn = language=="id"
         total = state["eligible_records"]

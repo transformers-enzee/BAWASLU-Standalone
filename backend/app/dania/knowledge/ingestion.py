@@ -1,4 +1,4 @@
-"""DANIA-only bounded PDF, Word, Excel and CSV ingestion. No model, network, OCR or shared cache."""
+"""DANIA-only bounded PDF, Word, Excel and CSV ingestion. Local OCR; no model or network."""
 import io
 import shutil
 import subprocess
@@ -39,6 +39,28 @@ def extract_pdf(filename, raw):
                 raise HTTPException(422,"PDF text exceeds 160,000 characters; split the document")
             for seq,start in enumerate(range(0,len(value),1400),1):
                 chunks.append({"page":number,"sequence":seq,"section_label":"","text_content":value[start:start+1600]})
+        # Scan graphics even when selectable text is already present.
+        from . import visual
+        deadline=time.monotonic()+45
+        with tempfile.TemporaryDirectory(prefix="dania-visual-ocr-") as tmp:
+            folder=Path(tmp);path=folder/"original.pdf";path.write_bytes(raw)
+            for number,page in enumerate(reader.pages,1):
+                if time.monotonic()>=deadline or total>=MAX_CHARS:break
+                if not visual.visual_page(page):continue
+                value=visual.ocr_page(path,number,folder,deadline)
+                if not value or not any(c.isalnum() for c in value):continue
+                existing=[c for c in chunks if c["page"]==number]
+                # Separate evidence provenance; never replace native passages.
+                if value in " ".join(c["text_content"] for c in existing):continue
+                value=value[:MAX_CHARS-total]
+                if not value:continue
+                if not existing:readable+=1
+                total+=len(value)
+                seq=max((c["sequence"] for c in existing),default=0)
+                for offset,start in enumerate(range(0,len(value),1400),1):
+                    chunks.append({"page":number,"sequence":seq+offset,"section_label":visual.OCR_LABEL,
+                                   "text_content":value[start:start+1600]})
+        chunks.sort(key=lambda c:(c["page"],c["sequence"]))
         if not chunks:raise HTTPException(422,"No selectable text; OCR is required before upload")
         return {"pages":pages,"readable_pages":readable,"extracted_chars":total,"chunks":chunks}
     except HTTPException:raise

@@ -2055,7 +2055,7 @@ def test_v21_expanded_enrichment_and_followup_privacy():
     assert automatic_public_query("Explain confidential audit records.",rows) is None
     assert automatic_public_query("Explain data protection in Policy.pdf. Then explain this document's details.",rows) is None
 
-def test_dania_pdf_recovery_ocr_scanned_page():
+def test_dania_pdf_recovery_ocr_scanned_page(monkeypatch):
     if not ingestion.recovery_tools_ready():
         pytest.skip("Local OCR executables unavailable outside DANIA CI")
     from PIL import Image,ImageDraw,ImageFont
@@ -2068,7 +2068,12 @@ def test_dania_pdf_recovery_ocr_scanned_page():
     b=io.BytesIO();c=canvas.Canvas(b)
     c.drawString(50,700,"Synthetic first page");c.showPage()
     c.drawImage(ImageReader(img),40,450,width=530,height=177);c.showPage();c.save()
-    original=ingestion.extract_pdf("scan.pdf",b.getvalue())
+    # V1 uploads now OCR graphics automatically; exercise legacy recovery
+    # using the original partial-index state with upload OCR unavailable.
+    from app.dania.knowledge import visual
+    with monkeypatch.context() as patch:
+        patch.setattr(visual,"ocr_page",lambda *a:"")
+        original=ingestion.extract_pdf("scan.pdf",b.getvalue())
     assert original["readable_pages"]==1
     recovered=ingestion.recover_pdf("scan.pdf",b.getvalue(),{1},2,original["extracted_chars"])
     assert recovered["ocr_pages"]==[2]
@@ -2504,3 +2509,74 @@ def test_1980_verified_empty_officer_followup_recovers_document_or_public(monkey
     assert {f["group"] for f in result["findings"]}==({"DOCUMENTS","WEB"} if document_recovered else {"WEB"})
     assert any(e["id"]=="W1" for f in result["presentation_findings"] for e in f["evidence"])
     assert "dania_mixed_section_answer" in calls and "dania_grounded_recovery_answer" in calls
+
+
+# Dev3 Multimodal Document Understanding V1.0
+def _visual_pdf():
+    b=io.BytesIO();c=canvas.Canvas(b)
+    c.drawString(50,710,"Synthetic native text")
+    for n,h in enumerate((55,80,110)):
+        c.rect(50+n*60,450,45,h,fill=1)
+    c.showPage()
+    c.drawString(50,710,"Plain selectable text")
+    c.save()
+    return b.getvalue()
+
+def test_visual_ocr_indexes_mixed_page_and_preserves_native_text(monkeypatch):
+    from app.dania.knowledge import visual
+    calls=[]
+    def read(path,page,folder,deadline):
+        calls.append(page)
+        return "Synthetic chart 2024 55 2025 80 2026 110"
+    monkeypatch.setattr(visual,"ocr_page",read)
+    result=ingestion.extract_document("chart.pdf",_visual_pdf())
+    assert calls==[1]
+    assert result["readable_pages"]==2
+    assert [c["page"] for c in result["chunks"]]==[1,1,2]
+    assert result["chunks"][0]["text_content"]=="Synthetic native text"
+    assert result["chunks"][1]["section_label"]==visual.OCR_LABEL
+    assert result["chunks"][1]["locator_kind"]=="PDF_PAGE"
+
+def test_pdf_visual_vision_uses_pixels_and_page_scope(monkeypatch):
+    from app.dania.knowledge import visual,chat
+    rendered=[];payload=[]
+    def render(path,page,folder,deadline):
+        rendered.append(page)
+        return b"mock-png"
+    monkeypatch.setattr(visual,"render",render)
+    class Client:
+        def __init__(self,**kwargs):assert kwargs["follow_redirects"] is False
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
+        def post(self,url,**kwargs):
+            payload.append(kwargs["json"])
+            return httpx.Response(200,request=httpx.Request("POST",url),
+                json={"output":[{"type":"message","content":[{"type":"output_text","text":json.dumps({"observation":"Three bars increase; unlabeled values are estimates."})}]}]})
+    monkeypatch.setattr(visual.httpx,"Client",Client)
+    rows,incomplete=visual.observations(_visual_pdf(),"Explain the graph on page 1",("offline","vision-model","https://example.test/v1"))
+    assert rows==[(1,"Three bars increase; unlabeled values are estimates.")] and not incomplete
+    assert rendered==[1] and payload[0]["store"] is False
+    assert payload[0]["input"][1]["content"][1]["image_url"].startswith("data:image/png;base64,")
+    assert chat.pdf_public_query("Explain the graph in Policy.pdf",[{"filename":"Policy.pdf","title":"Policy"}]) is None
+
+def test_visual_failure_is_bounded_and_never_fabricates_evidence(monkeypatch):
+    from app.dania.knowledge import visual
+    monkeypatch.setattr(visual,"render",lambda *a:None)
+    assert visual.observations(_visual_pdf(),"graph",("offline","vision","https://example.test"))==([],True)
+    assert visual.vision_observation(b"png","chart",("","vision","https://example.test"))==""
+
+def test_visual_locator_marks_derived_not_original_quote():
+    from app.dania.knowledge import visual
+    source=orchestrator.doc_source({"title":"Synthetic","issuer":"QA","document_number":"", "document_id":"d",
+        "version_id":"v","chunk_id":"c","version_label":"v1","effective_date":None,"expires_on":None,
+        "locator_kind":"PDF_PAGE","page":7,"section_label":visual.VISION_LABEL,"review_status":"APPROVED",
+        "authority_rank":1,"scope":"NATIONAL","text_content":"Blue bars are higher."})
+    assert source["locator"].startswith("Page 7") and visual.VISION_LABEL in source["locator"]
+    assert source["excerpt"].startswith(visual.VISION_LABEL)
+
+def test_original_visual_file_hash_checked():
+    from app.dania.knowledge import visual
+    raw=_visual_pdf()
+    row={"storage_path":None,"content_bytes":raw,"file_size_bytes":len(raw),"content_sha256":hashlib.sha256(raw).hexdigest()}
+    assert visual.original_bytes(None,row)==raw
+    with pytest.raises(ValueError):visual.original_bytes(None,dict(row,content_sha256="wrong"))

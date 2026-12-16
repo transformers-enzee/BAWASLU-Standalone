@@ -179,7 +179,7 @@ def run_pending(bind):
         WORKER.release()
 
 def _run(bind,credentials,call):
-    from . import orchestrator,private_processing,governance
+    from . import orchestrator,private_processing,governance,visual
     with Session(bind=bind) as db:
         if not ready(db):return False
         # Recover eligible historical failures automatically, with bounded attempts and cooldown.
@@ -210,19 +210,45 @@ def _run(bind,credentials,call):
                 heartbeat.commit()
             return call(system,payload,schema,name,creds)
 
+        visual_chunks=[]
         try:
             if meta["classification"]=="RESTRICTED":
                 status="BLOCKED";assessment={"reason":"Restricted document; existing policy prohibits AI screening."}
             elif meta["content_sha256"]!=row["content_sha256"] or meta["pages"]!=meta["readable_pages"] or not chunks:
                 status="INCOMPLETE";assessment={"reason":"Document content coverage is incomplete or inconsistent."}
             else:
-                status,assessment=assess(chunks,heartbeat_call,credentials)
+                # Derived vision observations must never become the basis of a
+                # human-review screening decision. OCR passages retain their labels.
+                original_chunks=[c for c in chunks if c["section_label"]!=visual.VISION_LABEL]
+                status,assessment=assess(original_chunks,heartbeat_call,credentials)
+                if status in COMPLETE_STATUSES and any(c["section_label"]==visual.OCR_LABEL for c in chunks) and not any(c["section_label"]==visual.VISION_LABEL for c in chunks):
+                    # Optional enrichment under the same private processing consent
+                    # as screening. Never approve, change coverage, or alter original.
+                    try:
+                        file_row=db.execute(text("SELECT storage_path,file_size_bytes,content_sha256,content_bytes FROM public.dania_knowledge_versions WHERE id=:vid AND classification<>'RESTRICTED' AND file_format='PDF' AND content_sha256=:digest"),
+                            {"vid":vid,"digest":row["content_sha256"]}).mappings().first()
+                        if file_row:
+                            raw=visual.original_bytes(db,file_row)
+                            observations,_=visual.observations(raw,"Describe charts, figures, graphs, images and diagrams, including visible text and values.",credentials,
+                                preferred={c["page"] for c in chunks if c["section_label"]==visual.OCR_LABEL})
+                            budget=max(0,160000-sum(len(c["text_content"]) for c in chunks))
+                            for page,value in observations:
+                                seq=max((c["sequence"] for c in chunks if c["page"]==page),default=0)
+                                value=value[:budget]
+                                if not value:break
+                                for offset,start in enumerate(range(0,len(value),1400),1):
+                                    visual_chunks.append({"id":str(uuid.uuid4()),"vid":vid,"page":page,"sequence":seq+offset,
+                                        "section_label":visual.VISION_LABEL,"text_content":value[start:start+1600],"locator_kind":"PDF_PAGE"})
+                                budget-=len(value)
+                    except Exception:
+                        visual_chunks=[] # vision failure cannot discard normal screening
+
         except Exception:
             status="QUEUED" if row["attempts"]<3 else "ERROR"
             assessment={"reason":"AI screening unavailable or invalid response; no relevance decision was made."}
         db.rollback()
 
-        current=db.execute(text("SELECT document_id,content_sha256,review_status,reviewed_by,effective_date,supersedes_version_id FROM public.dania_knowledge_versions WHERE id=:vid FOR UPDATE"),
+        current=db.execute(text("SELECT document_id,content_sha256,review_status,reviewed_by,effective_date,supersedes_version_id,classification FROM public.dania_knowledge_versions WHERE id=:vid FOR UPDATE"),
                             {"vid":vid}).mappings().first()
         if not current or current["content_sha256"]!=row["content_sha256"] or not (
             current["review_status"]=="PENDING_REVIEW" or
@@ -234,6 +260,14 @@ def _run(bind,credentials,call):
         if not result.rowcount:
             db.rollback();return True
 
+        if visual_chunks and current["classification"]!="RESTRICTED":
+            if private_processing.schema_ready(db):
+                db.execute(text("""INSERT INTO public.dania_knowledge_chunks(id,version_id,page,sequence,section_label,text_content,locator_kind,embedding)
+                    VALUES (:id,:vid,:page,:sequence,:section_label,:text_content,:locator_kind,CAST(:embedding AS real[]))"""),
+                    [dict(c,embedding=private_processing.embedding(c["text_content"])) for c in visual_chunks])
+            else:
+                db.execute(text("""INSERT INTO public.dania_knowledge_chunks(id,version_id,page,sequence,section_label,text_content,locator_kind)
+                    VALUES (:id,:vid,:page,:sequence,:section_label,:text_content,:locator_kind)"""),visual_chunks)
         # Classification is advisory. Only the human review transaction can approve.
         if status in ("RELEVANT","UNCERTAIN","IRRELEVANT") and assessment.get("category") in CATEGORIES:
             db.execute(text("UPDATE public.dania_knowledge_documents SET document_type=:category WHERE id=:did AND NOT EXISTS(SELECT 1 FROM public.dania_knowledge_versions WHERE document_id=:did AND review_status='APPROVED' AND reviewed_by IS NOT NULL)"),

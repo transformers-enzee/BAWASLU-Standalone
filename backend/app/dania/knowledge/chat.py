@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
-from . import api, governance, orchestrator
+from . import api, governance, orchestrator, visual
 from app.unified_ai.contract import safe_for_public
 from app.dania import state, web
 
@@ -363,6 +363,8 @@ def topic_followup(q,prior):
     return automatic_public_query(q,[])==topic
 
 def pdf_public_query(q,rows,prior=None):
+    # Visual extraction is a document task, never automatic public enrichment.
+    if visual.VISUAL_HINT.search(q):return None
     if (prior and prior.get("web_topic") in LOGISTICS_TOPICS
         and not prior.get("web_enrichment_blocked") and not auto_web_blocked(prior.get("question",""))
         and not auto_web_blocked(q) and not explicit_reference(q) and not SEMANTIC_PUBLIC.search(q)

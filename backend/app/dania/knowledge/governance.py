@@ -231,6 +231,27 @@ def is_library_overview(question):
 def has_eligible_documents(db,args):
     return bool(db.execute(text("SELECT EXISTS (SELECT 1 FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE "+document_access(args)+" AND "+current(args)+")"),dict(args,today=today())).scalar())
 
+def retrieval_scope(args,ids,historical):
+    scope=document_access(args)+" AND "+current(args)
+    if args.get("owner_draft_chat") and ids and not historical:
+        scope=document_access(args)+" AND "+chat_eligible(args)
+    if historical:
+        if not ids:raise HTTPException(422,"Select specific versions for historical comparison")
+        scope=owner_access(args)+""" AND v.review_status IN ('APPROVED','SUPERSEDED') AND
+            v.ai_processing_allowed IS TRUE AND v.classification<>'RESTRICTED'
+            AND """+provenance(args)
+    return scope
+
+def visual_originals(db,args,ids,historical=False):
+    """Same version authorization predicate as passage retrieval; never expose bytes to clients."""
+    if not ids:return []
+    scope=retrieval_scope(args,ids,historical)
+    return [dict(r) for r in db.execute(text("""SELECT v.id AS version_id,v.storage_path,v.file_size_bytes,
+        v.content_sha256,v.content_bytes FROM public.dania_knowledge_documents d
+        JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE """+scope+
+        " AND v.file_format='PDF' AND v.id=ANY(CAST(:ids AS varchar[]))"),
+        dict(args,today=today(),ids=ids)).mappings().all()]
+
 def retrieve(db,args,question,version_ids=None,historical=False,limit=16,*,verify_only=False):
     """Current consented passages by default. Explicit historical comparison only."""
     ids=version_ids or []
@@ -239,16 +260,7 @@ def retrieve(db,args,question,version_ids=None,historical=False,limit=16,*,verif
     terms=[x for x in tokens if x not in stop][:24]
     overview=not ids and not historical and is_library_overview(question)
     query="" if overview else " | ".join(terms)
-    scope=document_access(args)+" AND "+current(args)
-    if args.get("owner_draft_chat") and ids and not historical:
-        scope=document_access(args)+" AND "+chat_eligible(args)
-    if historical:
-        if not ids:raise HTTPException(422,"Select specific versions for historical comparison")
-        # Sharing is version-specific and current-only; historical access
-        # remains owner-only.
-        scope=owner_access(args)+""" AND v.review_status IN ('APPROVED','SUPERSEDED') AND
-            v.ai_processing_allowed IS TRUE AND v.classification<>'RESTRICTED'
-            AND """+provenance(args)
+    scope=retrieval_scope(args,ids,historical)
     args=dict(args,today=today(),query=query,ids=ids,lim=limit)
     if args.get("private_mode") and not ids:raise HTTPException(422,"Specify an authorized private document")
     if ids:
@@ -264,7 +276,7 @@ def retrieve(db,args,question,version_ids=None,historical=False,limit=16,*,verif
       (SELECT count(*) FROM public.dania_knowledge_chunks allc WHERE allc.version_id=v.id) AS version_chunk_count,
       c.locator_kind,c.section_label,c.text_content,
       CASE WHEN :query='' THEN 0 ELSE
-        ts_rank_cd(to_tsvector('simple',c.text_content),to_tsquery('simple',:query))
+        ts_rank_cd(to_tsvector('simple',c.section_label||' '||c.text_content),to_tsquery('simple',:query))
         + 0.5 * ts_rank_cd(to_tsvector('simple',d.title||' '||d.document_number||' '||d.issuer),to_tsquery('simple',:query))
       END AS relevance
       FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id
@@ -274,7 +286,7 @@ def retrieve(db,args,question,version_ids=None,historical=False,limit=16,*,verif
         query_sql=query_sql.replace("END AS relevance", "END + COALESCE((SELECT sum(pair.x*pair.y) FROM unnest(c.embedding,CAST(:embedding AS real[])) AS pair(x,y)),0) AS relevance")
     query_sql+=scope+""" AND (cardinality(CAST(:ids AS varchar[]))=0 OR v.id=ANY(CAST(:ids AS varchar[])))
       AND (cardinality(CAST(:ids AS varchar[]))>0 OR :query='' OR
-        to_tsvector('simple',d.title||' '||d.document_number||' '||d.issuer||' '||c.text_content) @@ to_tsquery('simple',:query))
+        to_tsvector('simple',d.title||' '||d.document_number||' '||d.issuer||' '||c.section_label||' '||c.text_content) @@ to_tsquery('simple',:query))
 """
     if ids or overview:
         query_sql='WITH matches AS ('+query_sql+') SELECT * FROM (SELECT matches.*, row_number() OVER (PARTITION BY version_id ORDER BY relevance DESC,page,sequence) AS position FROM matches) ranked ORDER BY position,relevance DESC,authority_rank,version_id LIMIT :lim'

@@ -29,10 +29,42 @@ def project_inventory_request(question):
         and not re.search(r"\b(?:project|proyek|projek)\s+[\x22\x27“]", q))
 
 
+def project_post_count_request(question):
+    """Only an unfiltered, explicit project post-count question."""
+    q = question.casefold()
+    return bool(re.search(r"\b(?:how many|number of|count of|berapa|jumlah)\b", q)
+        and re.search(r"\b(?:posts?|postingan|unggahan)\b", q)
+        and re.search(r"\b(?:project|proyek|projek)\b", q)
+        and not re.search(r"\b(?:candidate|kandidat|calon|watchlist|mentions?|about|regarding|concerning|tentang|mengenai|terkait|last|past|previous|today|yesterday|week|month|year|hari|minggu|bulan|tahun|since|between|from|during|before|after|positive|negative|neutral|sentiment|platform|tiktok|instagram|facebook|youtube|twitter|compare|bandingkan|summari[sz]e|ringkas|show|list)\b|\d{4}-\d{2}-\d{2}", q))
+
+
+def project_count_answer(question, sources, language="English"):
+    if not project_post_count_request(question):
+        return None
+    rows = [s for s in sources if s.get("read_status") == "SAVED_SNAPSHOT"
+            and isinstance(s.get("project_post_count"), dict)]
+    localized = {
+        "English": ("Captured posts", "Captured posts available in ", "The requested project's count could not be verified. Specify one authorized project or retry. Missing data is not zero."),
+        "Indonesian": ("Postingan yang dikumpulkan", "Jumlah postingan yang tersedia dalam ", "Jumlah postingan proyek belum dapat diverifikasi. Tentukan satu proyek yang dapat diakses atau coba lagi. Data yang tidak tersedia bukan berarti nol."),
+        "Malay": ("Siaran yang dikumpulkan", "Jumlah siaran yang tersedia dalam ", "Jumlah siaran projek belum dapat disahkan. Nyatakan satu projek yang dibenarkan atau cuba lagi. Data yang tidak tersedia bukan bermakna sifar.")
+    }
+    title, prefix, unavailable = localized.get(language, localized["English"])
+    ids = []
+    body = unavailable
+    if len(rows) == 1:
+        row = rows[0]
+        count = row["project_post_count"]
+        body = prefix + count["name"] + ": **" + str(count["total"]) + "**. [[" + row["id"] + "]]"
+        ids = [row["id"]]
+    return {"title": title, "body": body, "draft": "",
+            "table": {"title": "", "columns": [], "rows": []},
+            "open_questions": [], "follow_up_suggestions": [], "source_ids": ids}
+
+
 def inventory_answer(question, sources, language="English"):
     """Grounded project inventory, independent of model availability."""
     if not project_inventory_request(question):
-        return None
+        return project_count_answer(question, sources, language)
     row = next((s for s in sources if s.get("id") == "SL-PROJECTS"
                 and s.get("read_status") == "SAVED_SNAPSHOT"
                 and isinstance(s.get("inventory"), dict)), None)
@@ -221,6 +253,10 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
             scope_rows.append(directory_source)
         if project_inventory_request(question):
             selected_projects = []
+        exact_count = force and project_post_count_request(question) and not start and not topic
+        if exact_count:
+            # Never substitute another project or sum potentially overlapping projects.
+            selected_projects = named_projects if len(named_projects) == 1 else []
         if len(selected_projects) > MAX_PROJECTS:
             warnings.append("Post retrieval is limited to " + str(MAX_PROJECTS) + " projects; specify a project for fuller coverage.")
         # A quoted project name which did not resolve is not a request to
@@ -232,12 +268,24 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
             cid = str(project["id"])
             name = str(project.get("name") or cid)
             try:
+                # Project cards already expose the authorized all-time captured-post
+                # count. Read it directly, without hydrating post/media payloads.
+                total = project.get("evidence_count")
+                if exact_count and type(total) is int and total >= 0:
+                    row = _snapshot("SL-PROJECT-" + cid, "Social Listening · " + name + " · captured post count",
+                        "Captured post count (all stored dates, authorized project records): " + str(total))
+                    row["project_post_count"] = {"name": name, "total": total}
+                    scope_rows.append(row)
+                    continue
                 result = campaign_action(db, grant, "campaignCapturedPosts", {
                     "page": 1, "page_size": PAGE_SIZE,
                     "search": {"mode": "standard", "query": topic, "sort": "newest", "from": start, "to": end}}, cid)
-                scope_rows.append(_snapshot("SL-PROJECT-" + cid, "Social Listening · " + name,
+                row = _snapshot("SL-PROJECT-" + cid, "Social Listening · " + name,
                     "Period: " + period + ". Literal topic filter: " + (topic or "none") + ". Captured post count for this project and filters: " + str(result["total"]) +
-                    ". Returned evidence sample: " + str(len(result.get("evidence", []))) + ". Project search mode: " + str(project.get("search_mode") or "")))
+                    ". Returned evidence sample: " + str(len(result.get("evidence", []))) + ". Project search mode: " + str(project.get("search_mode") or ""))
+                if exact_count and type(result["total"]) is int and result["total"] >= 0:
+                    row["project_post_count"] = {"name": name, "total": result["total"]}
+                scope_rows.append(row)
                 for row in result.get("evidence", []):
                     if not row.get("id"):
                         continue

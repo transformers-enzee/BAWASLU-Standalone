@@ -129,7 +129,8 @@ def status(officer, selection, evidence_signature, analysis):
 def clean_source(value, limit):
     # Minimize the transfer. Strip common contact and account identifiers;
     # this is not comprehensive anonymization. Raw officer notes, source
-    # URLs, campaign identifiers, user data and complete text never enter it.
+    # URLs, campaign identifiers and platform user records never enter it.
+    # A short original post may fit entirely into a bounded excerpt.
     v=" ".join(str(value or "").split())
     v=re.sub(r"(?i)https?://\S+|www\.\S+|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b|(?<!\w)@[\w.]+", "[redacted]", v)
     v=re.sub(r"(?<!\w)\+?\d[\d\s().-]{6,}\d(?!\w)", "[redacted]",v)

@@ -17,7 +17,7 @@ export default function ElectoralSituationAnalysis({current,status,language,sele
  const ready=narrative?.method==='ELECTORAL_TWO_PARAGRAPH_BRIEFING_V1'&&Array.isArray(paragraphs);
  async function generate(){
   if(!hybrid?.can_generate||!hybrid?.available||!selection||!snapshot||active?.loading)return;
-  if(!window.confirm(T('Generate an AI briefing? This sends limited source excerpts, saved AI interpretations and aggregate officer classifications to the approved OpenAI service. Officer notes, case IDs and full source texts are not sent.','Buat ringkasan AI? Kutipan sumber terbatas, interpretasi AI tersimpan, dan agregat klasifikasi petugas akan dikirim ke layanan OpenAI yang disetujui. Catatan petugas, ID kasus, dan teks sumber lengkap tidak dikirim.')))return;
+  if(!window.confirm(T('Generate an AI briefing? This sends limited source excerpts (short posts may be included in full), saved AI interpretations and officer classifications to the approved OpenAI service. Common contact identifiers are filtered, but identifying details may remain. Raw officer notes and internal case IDs are not sent.','Buat ringkasan AI? Kutipan sumber terbatas (unggahan pendek mungkin tercakup utuh), interpretasi AI tersimpan, dan klasifikasi petugas akan dikirim ke layanan OpenAI yang disetujui. Identitas kontak umum disaring, tetapi detail identitas dapat tersisa. Catatan asli petugas dan ID kasus internal tidak dikirim.')))return;
   controller.current?.abort();
   const c=new AbortController();controller.current=c;
   setAttempt({key,loading:true});

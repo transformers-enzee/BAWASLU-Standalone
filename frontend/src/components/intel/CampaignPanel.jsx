@@ -478,6 +478,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   finally{setRecoveryBusy(false)}
  }
  const [singlePreview,setSinglePreview]=useState(null),[singleBusy,setSingleBusy]=useState(false),[singleNotice,setSingleNotice]=useState('');
+ const [singleResult,setSingleResult]=useState(null);
  const [postLookup,setPostLookup]=useState(''),[lookupBusy,setLookupBusy]=useState(false),[lookupError,setLookupError]=useState(''),[lookupPost,setLookupPost]=useState(null);
  async function findPostById(){
   if(!selected||lookupBusy)return;
@@ -616,7 +617,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  }
  async function previewSingle(item,reanalysis=false){
   if(!selected||singleBusy)return;
-  setSingleBusy(true);setSingleNotice('');setSinglePreview(null);
+  setSingleBusy(true);setSingleNotice('');setSinglePreview(null);setSingleResult(null);
   try{const r=await base44.functions.invoke('socialListening',{action:reanalysis?'campaignSingleReanalysisPreview':'campaignSingleAssessmentPreview',id:selected.id,data:{result_id:item.id}});setSinglePreview(r.data)}
   catch(e){setSingleNotice(e.response?.data?.detail||e.message||'Preview unavailable')}
   finally{setSingleBusy(false)}
@@ -624,11 +625,34 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  async function startSingle(){
   if(!selected||!singlePreview||singleBusy)return;
   if(!window.confirm('Confirm exactly one billable AI assessment for post #'+singlePreview.result_id+'? SocialCrawl credits: 0.'))return;
-  setSingleBusy(true);setSingleNotice('');
+  const resultId=singlePreview.result_id;
+  setSingleBusy(true);setSingleNotice('');setSingleResult(null);
+  let baselineVersion=null;
   try{
-   await base44.functions.invoke('socialListening',{action:singlePreview.reanalysis?'campaignSingleReanalysisStart':'campaignSingleAssessmentStart',id:selected.id,data:{result_id:singlePreview.result_id,confirm_ai_cost:true}});
-   setSingleNotice('Single-post assessment accepted for post #'+singlePreview.result_id+'. Check Intelligence Inbox after processing.');
+   const before=await base44.functions.invoke('socialListening',{action:'campaignEvidenceById',id:selected.id,data:{result_id:String(resultId)}});
+   baselineVersion=before.data?.post?.assessment?.assessment_version??null;
+  }catch(e){baselineVersion=null}
+  try{
+   await base44.functions.invoke('socialListening',{action:singlePreview.reanalysis?'campaignSingleReanalysisStart':'campaignSingleAssessmentStart',id:selected.id,data:{result_id:resultId,confirm_ai_cost:true}});
    setSinglePreview(null);
+   setSingleNotice('Assessment running for post #'+resultId+'…');
+   // Temporary preview aid: show the saved assessment here instead of
+   // sending the officer to the Intelligence Inbox. Read-only polling.
+   const deadline=Date.now()+90000;
+   while(Date.now()<deadline){
+    await new Promise(r=>setTimeout(r,2500));
+    let post=null;
+    try{const r=await base44.functions.invoke('socialListening',{action:'campaignEvidenceById',id:selected.id,data:{result_id:String(resultId)}});post=r.data?.post||null}
+    catch(e){continue}
+    const saved=post?.assessment;
+    if(saved?.job_state==='FAILED'){setSingleNotice('Assessment failed for post #'+resultId+(saved.job_error?': '+saved.job_error:'.'));return}
+    if(post?.assessment_status==='ASSESSED'&&saved?.relevance_label&&saved.assessment_version!==baselineVersion){
+      setSingleResult({...saved,result_id:String(resultId)});
+      setSingleNotice('');
+      return;
+    }
+   }
+   setSingleNotice('Post #'+resultId+' is still processing. Check Intelligence Inbox shortly.');
   }catch(e){setSingleNotice(e.response?.data?.detail||e.message||'Start failed')}
   finally{setSingleBusy(false)}
  }
@@ -1474,6 +1498,9 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     </section>}
   </div>}
  </details>
+ </section>
+ <section className="space-y-2" aria-label="Captured posts and AI assessment">
+ <h5 className="font-semibold">Captured posts and AI assessment</h5>
  <div className="flex flex-wrap gap-2 items-end"><label className="text-xs font-semibold">Source type<select aria-label="Filter captured posts by source type" className="intel-input mt-1 block" value={capturedSourceFilter} onChange={e=>setCapturedSourceFilter(e.target.value)}><option value="ALL">All sources</option><option value="SOCIAL">Social media</option><option value="NEWS">Online News</option></select></label><label className="text-xs font-semibold">Find captured text<input aria-label="Find captured text" type="search" className="intel-input mt-1 block" value={capturedTextFilter} placeholder="Text, author or ID" onChange={e=>setCapturedTextFilter(e.target.value)}/></label><label className="text-xs font-semibold">Sentiment filter<select aria-label="Filter captured posts by sentiment" className="intel-input mt-1 block" value={capturedSentimentFilter} onChange={e=>setCapturedSentimentFilter(e.target.value)}>{[['ALL','All sentiments'],['POSITIVE','Positive'],['NEUTRAL','Neutral'],['NEGATIVE','Negative'],['UNCLASSIFIED','Unclassified']].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label><label className="text-xs font-semibold">Sort posts<select aria-label="Sort captured posts" className="intel-input mt-1 block" value={capturedSentimentSort} onChange={e=>setCapturedSentimentSort(e.target.value)}><option value="HOTTEST">Hottest first</option><option value="CLASSIFIED_FIRST">Classified first</option></select></label><span className="text-xs text-slate-500">{visibleCapturedPosts.length} matching / {evidence.length} loaded</span></div>
  <p className="text-xs text-slate-500">Source, search and sentiment filters use only saved posts. No provider or AI calls.</p>
  {evidenceError&&<p role="alert" className="text-xs text-red-700">{evidenceError}</p>}
@@ -1487,6 +1514,12 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  </a><button type="button" className="intel-ghost text-xs" disabled={singleBusy} onClick={()=>previewSingle(item,false)}>Analyze with AI · Post #{item.id}</button><button type="button" className="intel-ghost text-xs" disabled={singleBusy} onClick={()=>previewSingle(item,true)}>Reanalyze with AI · Post #{item.id}</button></div>})}{!visibleCapturedPosts.length&&<p className="text-xs p-3 text-slate-500">No loaded posts match the selected source, search, date or sentiment filters.</p>}</div>:<p className="text-xs text-slate-500">No captured evidence yet</p>}
  {singlePreview&&<div className="rounded-lg border border-amber-300 p-3 space-y-2 text-xs" role="status"><strong>Post #{singlePreview.result_id} · {singlePreview.reanalysis?'Versioned AI reanalysis':'AI analysis'} cost preview</strong><p>Exactly {singlePreview.estimated_ai_requests} AI request · SocialCrawl credits: {singlePreview.socialcrawl_credits} · {singlePreview.estimated_ai_cost}.</p><button type="button" className="intel-button" disabled={singleBusy||!singlePreview.ai_key_configured} onClick={startSingle}>Confirm paid AI analysis for this post</button><button type="button" className="intel-ghost ml-2" onClick={()=>setSinglePreview(null)}>Cancel</button>{!singlePreview.ai_key_configured&&<p>AI provider key not configured.</p>}</div>}
  {singleNotice&&<p role="status" className="text-xs">{singleNotice}</p>}
+ {singleResult&&<div className="rounded-lg border border-teal-300 bg-teal-50 p-3 space-y-1 text-xs" role="status" data-testid="single-assessment-result">
+  <strong>Post #{singleResult.result_id} · AI assessment saved (version {singleResult.assessment_version})</strong>
+  <p><span className="font-semibold">Relevance:</span> {singleResult.relevance_label||'—'} · confidence {singleResult.relevance_confidence||'—'} · model {singleResult.model_version||'—'}</p>
+  {singleResult.sentiment&&<p><span className="font-semibold">Sentiment:</span> {singleResult.sentiment}{singleResult.sentiment_explanation?' · '+singleResult.sentiment_explanation:''}</p>}
+  {singleResult.explanation&&<p className="whitespace-pre-wrap break-words"><span className="font-semibold">Explanation:</span> {singleResult.explanation}</p>}
+ </div>}
  <p className="text-xs text-slate-500">Up to 40 matching posts displayed from the loaded 200 hottest stored posts (up to 5,000 scanned). Filters do not search outside the loaded set.</p>
  </section>
  <section hidden className="hidden" aria-label="Project demographics">

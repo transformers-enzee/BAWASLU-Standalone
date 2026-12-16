@@ -115,10 +115,12 @@ def startup():
         from sqlalchemy import text
         with engine.begin() as conn:
             conn.execute(text('ALTER TABLE workspace_banner_assets ENABLE ROW LEVEL SECURITY'))
+            conn.execute(text('ALTER TABLE monitoring_insight_briefs ENABLE ROW LEVEL SECURITY'))
             # Ordinary PostgreSQL test databases need not define Supabase roles.
             for db_role in ('anon', 'authenticated'):
                 if conn.execute(text('SELECT 1 FROM pg_roles WHERE rolname=:name'), {'name': db_role}).scalar():
                     conn.execute(text('REVOKE ALL ON workspace_banner_assets FROM ' + db_role))
+                    conn.execute(text('REVOKE ALL ON monitoring_insight_briefs FROM ' + db_role))
     from .db import SessionLocal
     db=SessionLocal()
     try:
@@ -196,7 +198,7 @@ class RegisterIn(BaseModel): email:str; password:str; full_name:str=''
 class FunctionIn(BaseModel): action:str; data:dict={}; id:str|None=None
 
 @app.get('/api/health')
-def health(): return {'ok':True,'product':'bawaslu','version':'0.1.0','build_version':os.getenv('BAWASLU_BUILD_VERSION','189.3'),'commit':os.getenv('BAWASLU_BUILD_COMMIT') or os.getenv('RENDER_GIT_COMMIT',''),'architecture_baseline':'NK Intelligence / GovIntel v0.27'}
+def health(): return {'ok':True,'product':'bawaslu','version':'0.1.0','build_version':os.getenv('BAWASLU_BUILD_VERSION','189.4'),'commit':os.getenv('BAWASLU_BUILD_COMMIT') or os.getenv('RENDER_GIT_COMMIT',''),'architecture_baseline':'NK Intelligence / GovIntel v0.27'}
 
 class GateIn(BaseModel):
     question:str
@@ -304,6 +306,14 @@ def registry(body:FunctionIn,background_tasks:BackgroundTasks,user:User=Depends(
             from .candidate_assessment_runner_v13 import dispatch_assessment_pilot
             dispatch=result.pop('dispatch_context')
             background_tasks.add_task(dispatch_assessment_pilot,db.get_bind(),dispatch)
+        if body.action=='watchlistBulkFetchStart':
+            # Batch requests use one explicit consent, then independently
+            # authorized account workers in sequence. Never leak dispatch
+            # snapshots into the API response.
+            dispatches=result.pop('dispatches',[])
+            if dispatches:
+                from .watchlist_bulk_collect import run_approved_bulk
+                background_tasks.add_task(run_approved_bulk,dispatches)
         if body.action=='requestAccountFetch' and result.get('status')=='QUEUED':
             from .watchlist_auto import sync_account
             dispatch=result.pop('dispatch_context')
@@ -345,7 +355,7 @@ def social_listening(body:FunctionIn,background_tasks:BackgroundTasks,user:User=
         else:
             # Evict when any campaign/source/assessment action may alter data.
             # Some actions are read-only, but conservative eviction is safe.
-            if body.action not in ('campaignDashboard','campaignEvidence','campaignClassificationSummary',
+            if body.action not in ('campaignDashboard','campaignInsightStatus','campaignEvidence','campaignClassificationSummary',
                                   'campaignFindingGroupsPreview','campaignFindingGroupsList','campaignPublicNoticeEvaluation'):
                 invalidate_inbox()
             result=social_listening_action(db,p,body.action,body.data,body.id)

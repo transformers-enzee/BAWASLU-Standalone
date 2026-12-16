@@ -1,18 +1,41 @@
 import {useEffect, useRef, useState} from 'react';
 import {base44} from '@/api/base44Client';
+import CollectionProgressPanel from '@/components/intel/CollectionProgressPanel';
 
 const FINISHED=['COMPLETED','FAILED','NEEDS_ATTENTION','NO_NEW_POSTS'];
 const since=value=>{if(!value)return 'No successful AI activity recorded';const d=new Date(value);if(Number.isNaN(d.getTime()))return 'Unknown';const m=Math.max(0,Math.round((Date.now()-d.getTime())/60000));return m<1?'Less than a minute ago':m+' minute(s) ago'};
 const labels={COLLECTING:'Collecting SocialCrawl posts',ASSESSING:'AI assessment in progress',
  COMPLETED:'Assessment complete',AWAITING_MANUAL_ASSESSMENT:'Collection saved — awaiting manual assessment',NEEDS_ATTENTION:'Paused — action required',
  FAILED:'Run failed',NO_NEW_POSTS:'No new posts captured'};
-export default function AssessmentProgressDialog({title,run,onRefresh,onResume,onClose,loading=false,previewLoading=false,error='',showCost=false,onConfirm=null,onReuse=null,preview=null,booleanExpression='',creditCap=20,retrievalStrategy='BALANCED',onCollectionOptions=null,showDeveloperTools=false}){
+export default function AssessmentProgressDialog({title,run,onRefresh,onResume,onClose,loading=false,previewLoading=false,error='',showCost=false,onConfirm=null,onReuse=null,preview=null,booleanExpression='',creditCap=20,retrievalStrategy='BALANCED',onCollectionOptions=null,showDeveloperTools=false,candidateCollectionMode=false}){
  const [qaCap,setQaCap]=useState('');
  const [qaDepth,setQaDepth]=useState(1);
  const [budgetAck,setBudgetAck]=useState(false);
+ const [candidateCapInput,setCandidateCapInput]=useState('');
+ const candidateBudgetControl=Boolean(candidateCollectionMode&&onCollectionOptions&&!showDeveloperTools);
+ useEffect(()=>{
+  if(!candidateBudgetControl||!preview)return;
+  // Offer the administrator's existing cap when one is configured. Without a
+  // default, require the officer to enter an explicit bound before activation.
+  setCandidateCapInput(previous=>previous!==''?previous:
+   (Number.isSafeInteger(preview.development_credit_cap)?String(preview.development_credit_cap):
+    Number.isSafeInteger(preview.configured_default_credit_cap)?String(preview.configured_default_credit_cap):''));
+ },[candidateBudgetControl,preview?.signature]);
  const qaCapRef=useRef(null),qaDepthRef=useRef(null);
  const qaConfigured=Boolean(preview?.development_credit_options&&onCollectionOptions);
  const qaEnabled=qaConfigured&&showDeveloperTools;
+ const selectedCandidateCap=candidateCapInput.trim()===''?null:Number(candidateCapInput);
+ const candidateCapCeiling=Number.isSafeInteger(preview?.configured_default_credit_cap)?preview.configured_default_credit_cap:null;
+ const candidateCapValid=Number.isSafeInteger(selectedCandidateCap)&&selectedCandidateCap>0&&
+  (candidateCapCeiling===null||selectedCandidateCap<=candidateCapCeiling);
+ const candidateCapConfirmed=Boolean(candidateBudgetControl&&candidateCapValid&&preview?.signature&&
+  preview.development_budget_mode==='CAPPED'&&preview.development_credit_cap===selectedCandidateCap&&
+  preview.credit_cap===selectedCandidateCap&&!preview.paid_collection_blocked&&!preview.preview_error);
+ function applyCandidateCap(){
+  if(!candidateCapValid||loading||previewLoading)return;
+  onCollectionOptions({development_budget_mode:'CAPPED',development_credit_cap:selectedCandidateCap,
+   search_pages:preview?.search_pages||1});
+ }
  const administratorPlan=qaConfigured&&!showDeveloperTools&&preview?.administrator_default_applied===true&&preview?.development_budget_mode==='CAPPED'&&Number.isSafeInteger(preview?.development_credit_cap)&&preview.development_credit_cap>0&&preview.credit_cap===preview.development_credit_cap&&[1,2,3,5,10].includes(preview.search_pages)&&!!preview.signature&&!preview.paid_collection_blocked;
  const operatorBudgetPlan=qaConfigured&&!showDeveloperTools&&preview?.operator_budget_override_reviewed===true&&preview?.development_budget_mode==='CAPPED'&&Number.isSafeInteger(preview?.development_credit_cap)&&preview.development_credit_cap>0&&preview.credit_cap===preview.development_credit_cap&&!!preview.signature&&!preview.paid_collection_blocked;
  const qaBlocked=qaConfigured&&!showDeveloperTools&&!administratorPlan&&!operatorBudgetPlan;
@@ -41,6 +64,12 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
   onCollectionOptions(options);
  }
  function confirmActivation(){
+  if(candidateBudgetControl){
+   if(!candidateCapConfirmed)return;
+   onConfirm({development_budget_mode:'CAPPED',development_credit_cap:selectedCandidateCap,
+    search_pages:preview.search_pages});
+   return;
+  }
   if(qaBlocked)return;
   if(administratorPlan){onConfirm({development_budget_mode:'CAPPED',development_credit_cap:preview.development_credit_cap,search_pages:preview.search_pages});return;}
  if(operatorBudgetPlan){if(!budgetAck)return;onConfirm({development_budget_mode:'CAPPED',development_credit_cap:preview.development_credit_cap,search_pages:preview.search_pages,budget_override_ack:true});return;}
@@ -53,24 +82,43 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
  const stage=run?.stage||(run?.status==='QUEUED'||run?.status==='RUNNING'?'COLLECTING':'ASSESSING');
  const count=Number(run?.total||0),done=Number(run?.completed||0);
  // Collection percentage is unknown until results are saved.
- const collecting=stage==='COLLECTING';
+ const collecting=(['QUEUED','RUNNING'].includes(run?.status)||run?.status==='FAILED'||stage==='COLLECTION_COMPLETE')&&stage!=='ASSESSING';
  const verifiedPercent=count>0?Math.max(0,Math.min(100,Math.round(done/count*100))):null;
  const statusUnavailable=Boolean(error&&run);
+ const collectionTerminal=collecting&&['COMPLETED','PARTIAL','FAILED'].includes(run?.status);
  return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 p-4" onMouseDown={e=>{if(e.target===e.currentTarget)onClose?.()}}>
-  <section className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Activation and AI assessment progress">
+  <section className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label={candidateCollectionMode?'Candidate Listening collection confirmation and progress':'Activation and AI assessment progress'}>
    <header className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
     <div><h2 className="text-lg font-bold text-[#19324a]">{title||'Project activation'}</h2>
-     <p className="mt-1 text-xs text-slate-500">{run?.run_id?'Run #'+run.run_id:'Confirm activation'}</p></div>
+     <p className="mt-1 text-xs text-slate-500">{run?.run_id?'Run #'+run.run_id:candidateCollectionMode?'Review collection and maximum credits':'Confirm activation'}</p></div>
     <button type="button" className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" onClick={onClose} aria-label="Close progress popup">✕ Close</button>
    </header>
    <div className="space-y-5 overflow-y-auto p-5">
     {!run&&<div className="space-y-3">
-     <p className="text-sm text-slate-700">Collect and save the latest matching posts?</p>
+     <p className="text-sm text-slate-700">{candidateCollectionMode?'Collect public mentions using the candidate’s approved names and aliases?':'Collect and save the latest matching posts?'}</p>
+     {candidateCollectionMode&&Array.isArray(preview?.keywords_used)&&preview.keywords_used.length>0&&<p className="text-xs text-slate-600">Search terms: <strong>{preview.keywords_used[0]}</strong>{preview.keywords_used.length>1?' + '+(preview.keywords_used.length-1)+' approved alternatives':''} · {preview.platforms?.length||0} platforms</p>}
      <p className="text-xs text-slate-500">This starts a one-time collection; scheduled monitoring is currently disabled.</p>
      {showDeveloperTools&&preview?.production_collection&&<p className="text-xs text-slate-600">Collection screens all available stored provider results. No fixed accepted-post ceiling. No paid request starts until you activate.</p>}
-     {preview?.production_collection&&!qaEnabled&&preview.credit_cap!=null&&<p className="text-xs text-slate-600">Maximum estimated collection allowance: {Number(preview.credit_cap).toLocaleString()} credits. Actual charge may be lower.</p>}
+     {preview?.production_collection&&!qaEnabled&&!candidateBudgetControl&&preview.credit_cap!=null&&<p className="text-xs text-slate-600">Maximum estimated collection allowance: {Number(preview.credit_cap).toLocaleString()} credits. Actual charge may be lower.</p>}
+     {candidateBudgetControl&&!run&&<div className="space-y-2 rounded-lg border border-[#eadada] bg-[#fbf7f7] p-3 text-sm" data-testid="candidate-listening-credit-review">
+      <strong className="block">Collection spending limit</strong>
+      <label className="block text-xs font-semibold text-slate-700">Maximum collection credits
+       <input type="number" min="1" step="1" max={candidateCapCeiling||undefined}
+        className="intel-input mt-1 w-full" aria-label="Candidate Listening credit limit"
+        value={candidateCapInput} disabled={loading||previewLoading}
+        onChange={e=>setCandidateCapInput(e.target.value)}/>
+      </label>
+      {candidateCapCeiling!==null&&<p className="text-xs text-slate-600">Administrator limit: {candidateCapCeiling} credits per collection. You may choose a lower cap.</p>}
+      <p className="text-xs text-slate-600">A free provider preview validates this limit before any paid request. The collection may stop early; unused credits are not spent. No AI assessment is started.</p>
+      {!candidateCapValid&&<p role="alert" className="text-xs text-amber-800">Enter a positive whole-number limit{candidateCapCeiling!==null?' no greater than '+candidateCapCeiling:''}.</p>}
+      {candidateCapConfirmed?<p role="status" className="text-xs font-semibold text-emerald-800">Credit limit reviewed and confirmed: {selectedCandidateCap} credits.</p>:
+       <button type="button" className="intel-ghost" disabled={!candidateCapValid||loading||previewLoading}
+        data-testid="review-candidate-credit-limit" onClick={applyCandidateCap}>
+        {previewLoading?'Reviewing…':'Review this credit limit (free)'}
+       </button>}
+     </div>}
      {showDeveloperTools&&preview?.provider_group_sizes&&<p className="text-xs text-slate-600">Provider plan: {preview.provider_keyword_count} retrieval terms · groups of {preview.provider_group_sizes.join(' + ')}{!qaEnabled&&` · ${preview.search_pages} pages per platform and term`}.</p>}
-     {qaBlocked&&!canReviewHigherBudget&&<p role="alert" className="rounded border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">The current approved collection budget cannot run this search. A National Administrator must review the provider minimum or reduce monitoring coverage. No paid collection has started.</p>}
+     {qaBlocked&&!candidateBudgetControl&&!canReviewHigherBudget&&<p role="alert" className="rounded border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">The current approved collection budget cannot run this search. A National Administrator must review the provider minimum or reduce monitoring coverage. No paid collection has started.</p>}
      {budgetMinimum&&preview?.paid_collection_blocked&&<div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2 text-xs text-amber-950" data-testid="provider-minimum-budget"><strong>Provider minimum budget: {budgetMinimum.toLocaleString()} credits</strong><p>The currently approved cap is {preview.development_credit_cap?.toLocaleString()??'not confirmed'} credits. This search needs at least {budgetMinimum.toLocaleString()} credits, even at the selected depth.{preview.provider_suggested_full_credits?(' The estimated full-run cap is '+preview.provider_suggested_full_credits.toLocaleString()+' credits.'):''}</p><p>A minimum budget may stop the run early. AI assessment costs are separate.</p>{canReviewHigherBudget&&<button type="button" className="intel-ghost" disabled={previewLoading||loading} onClick={reviewSuggestedMinimum}>Review {budgetMinimum.toLocaleString()}-credit plan (free)</button>}{!canReviewHigherBudget&&<p>Only a National Administrator can approve a cap above the configured default.</p>}</div>}
      {operatorBudgetPlan&&<div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs" data-testid="approved-higher-budget"><strong>Provider preview confirmed revised budget</strong><p>Maximum SocialCrawl spend: {preview.credit_cap.toLocaleString()} credits. The run may stop early; unused allowance is not charged. No collection has started.</p><label className="flex items-start gap-2"><input type="checkbox" checked={budgetAck} onChange={event=>setBudgetAck(event.target.checked)}/><span>I approve this revised budget for one collection. I understand that selecting Activate starts the paid run.</span></label></div>}
      {qaEnabled&&<div className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2 text-xs" data-testid="development-credit-options"><strong>Development QA only (optional)</strong>{preview.development_budget_mode==null&&preview.credit_cap!=null&&<p>Full-depth estimate (not selected): {Number(preview.credit_cap).toLocaleString()} credits.</p>}<p>Enter a cap for a bounded QA run, or leave blank and explicitly preview the full plan. A capped test may return fewer posts. Provider minimum budget checks still apply. AI assessment charges are separate.</p><label className="block">SocialCrawl credit cap<input ref={qaCapRef} aria-label="Development SocialCrawl credit cap" type="number" min="1" step="1" className="intel-input mt-1 w-full" placeholder="e.g. 100" value={qaCap} disabled={loading||previewLoading} onChange={e=>setQaCap(e.target.value)}/></label>{capValue!==null&&<label className="block">QA pages per platform and term<select ref={qaDepthRef} aria-label="Development search depth" className="intel-input mt-1 w-full" value={qaDepth} disabled={loading||previewLoading} onChange={e=>setQaDepth(Number(e.target.value))}>{[1,2,3,5,10].map(n=><option key={n} value={n}>{n}</option>)}</select></label>}<button type="button" className="intel-ghost" disabled={loading||previewLoading||!capValid} onClick={applyQaOptions}>{previewLoading?'Checking provider…':'Apply and preview (free)'}</button>{previewLoading?<p role="status">Validating the selected allowance with SocialCrawl. No paid request.</p>:error?<p role="alert" className="font-semibold text-red-800">Preview rejected: {error}</p>:qaDirty?<p role="status" className="font-semibold text-amber-900">Not confirmed — apply your budget before activating.</p>:<p role="status" className="font-semibold text-emerald-800">Preview confirmed: {Number(preview.credit_cap).toLocaleString()} credits · {preview.search_pages} page(s).</p>}</div>}
@@ -81,16 +129,13 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
      {previewLoading&&<p role="status" className="text-xs text-slate-500">Checking project readiness…</p>}
      <div className="flex flex-wrap gap-2">
       <button type="button" className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold" disabled={loading} onClick={onClose}>Cancel</button>
-      {onConfirm&&<button type="button" className="rounded-lg bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={loading||previewLoading||!preview||preview?.paid_collection_blocked||qaBlocked||qaDirty||!capValid||(operatorBudgetPlan&&!budgetAck)||(qaEnabled&&Boolean(error))} onClick={confirmActivation}>Activate</button>}
+      {onConfirm&&!candidateCollectionMode&&<button type="button" className="rounded-lg bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={loading||previewLoading||!preview||preview?.paid_collection_blocked||qaBlocked||qaDirty||!capValid||(operatorBudgetPlan&&!budgetAck)||(qaEnabled&&Boolean(error))} onClick={confirmActivation}>Activate</button>}
+      {onConfirm&&candidateCollectionMode&&<button type="button" className="rounded-lg bg-[#a52a2f] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" disabled={loading||previewLoading||!preview||preview?.paid_collection_blocked||!candidateCapConfirmed} onClick={confirmActivation}>Confirm collection</button>}
      </div>
      {loading&&<p role="status" className="text-xs text-slate-500">Submitting activation request…</p>}
     </div>}
     {run&&<>
-     {collecting&&<div role="status" aria-live="polite" className="space-y-3">
-       <p className="text-sm font-semibold text-[#19324a]">Collecting SocialCrawl posts</p>
-       <p className="text-xs text-slate-600">Exact progress is not available. Saved counts update after collection finishes.{Number.isFinite(run.credits_used)?' Recorded credits: '+run.credits_used+'.':''}</p>
-       <div className="h-3 w-full overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-label="Collecting SocialCrawl posts; exact progress unavailable" aria-valuetext="Collecting; percentage unavailable"><div className="h-full w-1/3 animate-pulse rounded-full bg-emerald-500"/></div>
-     </div>}
+     {collecting&&<CollectionProgressPanel run={run} statusUnavailable={statusUnavailable}/>}
      {!collecting&&<>
      <div className="grid grid-cols-3 gap-2">
       {[
@@ -131,11 +176,12 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
      {showDeveloperTools&&run.budget&&<div className="text-xs text-slate-600 space-y-1"><p>Remaining controlled AI request allowance: {run.budget.available||0}. The actual charge depends on provider token usage.</p><p>Daily remaining: {run.budget.daily_remaining??'Unknown'} · Lifetime remaining: {run.budget.lifetime_remaining??'Unknown'} · {run.assessment_continuous_mode?'Requests per processing batch: ':'Requests per test run: '}{run.budget.per_run??'Unknown'}</p>{!!run.budget.blockers?.length&&<p role="alert" className="text-amber-900">AI execution blocked: {run.budget.blockers.map(x=>x.toLowerCase().replaceAll('_',' ')).join(' · ')}</p>}</div>}
      </>}
      {run.error&&<p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">{run.error}</p>}
-     {run.status_reason&&<p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">{run.status_reason}</p>}
-     {stage==='NEEDS_ATTENTION'&&<p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Assessment is paused or requires review, not actively advancing. Failed and ambiguous paid requests are never retried automatically. Only never-sent queued work can resume, with your confirmation.</p>}
+     {run.status_reason&&!(collecting&&run.status_reason==='Collection saved. AI assessment is intentionally manual during development.')&&<p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">{run.status_reason}</p>}
+     {!collecting&&stage==='NEEDS_ATTENTION'&&<p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Assessment is paused or requires review, not actively advancing. Failed and ambiguous paid requests are never retried automatically. Only never-sent queued work can resume, with your confirmation.</p>}
      <div className="flex flex-wrap gap-2">
-      <button type="button" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold" disabled={loading} onClick={onRefresh}>Refresh status</button>
-      {!!run.queued&&!run.processing&&run.resume_available!==false&&onResume&&<button type="button" className="rounded-lg bg-[#a52a2f] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={loading} onClick={onResume}>Resume queued assessments</button>}
+      {(!collecting||statusUnavailable||collectionTerminal||showDeveloperTools)&&<button type="button" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold" disabled={loading} onClick={onRefresh}>Refresh status</button>}
+      {collectionTerminal&&<button type="button" className="rounded-lg bg-[#a52a2f] px-4 py-2 text-sm font-semibold text-white" onClick={onClose}>Done</button>}
+      {!collecting&&!!run.queued&&!run.processing&&run.resume_available!==false&&onResume&&<button type="button" className="rounded-lg bg-[#a52a2f] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={loading} onClick={onResume}>Resume queued assessments</button>}
      </div>
      {stage==='COMPLETED'&&<p className="text-xs text-emerald-800">All eligible sources in this run have been fully assessed. Review relevant findings in Intelligence Inbox; not all captured posts become Inbox cases.</p>}
     </>}

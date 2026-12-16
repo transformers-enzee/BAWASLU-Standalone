@@ -373,6 +373,22 @@ class MonitoringCampaign(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
+class MonitoringInsightBrief(Base):
+    """Manual, scope-bound AI briefing. No source assessments or routing."""
+    __tablename__='monitoring_insight_briefs'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    campaign_id: Mapped[int] = mapped_column(ForeignKey('monitoring_campaigns.id'), index=True)
+    actor_id: Mapped[str] = mapped_column(String(128))
+    scope_key: Mapped[str] = mapped_column(String(64))
+    scope_json: Mapped[str] = mapped_column(Text, default='{}')
+    evidence_fingerprint: Mapped[str] = mapped_column(String(64), default='')
+    result_json: Mapped[str] = mapped_column(Text, default='{}')
+    model: Mapped[str] = mapped_column(String(100), default='')
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    __table_args__=(UniqueConstraint('campaign_id','actor_id','scope_key',name='uq_monitoring_insight_scope_actor'),)
+
+
 class CampaignRun(Base):
     __tablename__='campaign_runs'
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

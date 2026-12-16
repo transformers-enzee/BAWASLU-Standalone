@@ -137,3 +137,16 @@
 .v211-reference-tabs button[aria-pressed=true]{color:#801b24;border-color:#d8aeb3;background:#f8e9ea;font-weight:650}
 .v211-admin-page :is(button,input,select,a):focus-visible,.v211-reference-page :is(button,input,select,a):focus-visible{outline:2px solid #a52a2f;outline-offset:2px}
 @media(max-width:760px){.v211-section-banner{padding:16px}.v211-section-banner h1{font-size:24px}.v211-statstrip{grid-template-columns:repeat(2,minmax(0,1fr));padding:0}.v211-statstrip>.intel-card{padding:13px 15px;border-bottom:1px solid #e0e4e9}.v211-statstrip>.intel-card:nth-child(even){border-right:0}.v211-statstrip>.intel-card:nth-child(n+3){border-bottom:0}}
+
+/* Shared Social Listening + Candidate Listening progress. An unknown provider
+   total uses a moving indeterminate bar, not a fake 40% filled strip. */
+@keyframes bawaslu-collection-indeterminate {
+  0% {transform:translateX(-100%)}
+  100% {transform:translateX(300%)}
+}
+.bawaslu-indeterminate-progress {
+  animation:bawaslu-collection-indeterminate 1.5s ease-in-out infinite;
+}
+@media (prefers-reduced-motion:reduce) {
+  .bawaslu-indeterminate-progress {animation:none}
+}

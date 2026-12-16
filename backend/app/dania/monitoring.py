@@ -25,7 +25,7 @@ SMART_CORPUS_LIMIT = 600
 def exhaustive_request(question):
     """Full review and broad corpus summaries, not simple inventory/count questions."""
     return bool(re.search(r"\b(?:all|every|each|entire|complete|full|semua|seluruh|setiap|keseluruhan|lengkap)\b", question, re.I)
-        or (re.search(r"\b(?:analys[ei][sz]e|analysis|summari[sz]e|summary|analisis|ringkas|ringkasan|report|laporan)\b", question, re.I)
+        or (re.search(r"\b(?:analy[sz]e|analysis|summari[sz]e|summary|analisis|ringkas|ringkasan|report|laporan)\b", question, re.I)
             and re.search(r"\b(?:project|social listening|candidate listening|monitoring|public conversations|own.account posts|related mentions)\b", question, re.I)))
 
 
@@ -219,6 +219,8 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
     warnings.append("Monitoring counts are permission-scoped stored records, not a measure of public opinion. " + ("Full review requested; coverage is checked against the matching records." if full else "Posts retrieved are bounded evidence samples, not an exhaustive corpus analysis."))
     candidate_requested = bool(named_profiles or CANDIDATE.search(query))
     project_requested = bool(PROJECT.search(query) or named_projects)
+    if force and named_profiles and relations != {"OWN_POST", "THIRD_PARTY_MENTION"} and not PROJECT.search(question):
+        project_requested = False
     selected_projects = named_projects or projects
     selected_profiles = named_profiles
     broad_watchlist = bool(re.search(r"\b(?:all|every|each|semua|setiap)\s+(?:registered\s+|monitored\s+)?(?:candidates?|profiles?|watchlist|kandidat|calon|profil)\b|\bboth (?:monitoring )?modules\b|\b(?:social listening\s+and\s+candidate listening|candidate listening\s+and\s+social listening)\b", question, re.I))

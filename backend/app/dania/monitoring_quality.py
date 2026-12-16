@@ -86,7 +86,6 @@ def synthesize(cfg,history,sources,scope,key,model,base,reviewed_ids):
     best=None
     best_rows=[]
     best_audit={"status":"GAPS_FOUND","items":[],"missing_requests":[]}
-    last_raw=None
     last_status="MONITORING_SYNTHESIS_ERROR"
     attempts=0
     for attempt in range(3):
@@ -100,7 +99,6 @@ def synthesize(cfg,history,sources,scope,key,model,base,reviewed_ids):
             if status in {"MODEL_NOT_CONFIGURED","MODEL_HTTP_400","MODEL_HTTP_401","MODEL_HTTP_403","MODEL_HTTP_404"}:
                 break
             continue
-        last_raw=raw
         rows,gaps=_validated_rows(raw,allowed)
         if len(rows)!=count:
             gaps.append("Provide exactly "+str(count)+" distinct complete evidence-supported items; currently "+str(len(rows))+" validated.")
@@ -120,8 +118,14 @@ def synthesize(cfg,history,sources,scope,key,model,base,reviewed_ids):
             best,best_rows,best_audit=rendered,rows,audit
         prompt["answer_revision"]={"unanswered_parts_to_address_or_explicitly_disclose":gaps,
                                     "previous_draft_to_rewrite_in_full_not_cite_as_evidence":engine._answer_text(rendered)[:12000]}
-    if best is None:
-        best=last_raw
+    if not best_rows:
+        # A list of unsupported issue names is not an evidence-backed answer.
+        # Keep the coverage trail, but do not substitute unvalidated claims.
+        language=engine.general_response_language(cfg)
+        message={"English":"The reviewed records are available, but I could not validate the requested issue-by-issue explanations and original supporting evidence. Please retry the synthesis.",
+                 "Indonesian":"Catatan yang ditinjau tersedia, tetapi penjelasan tiap isu dan bukti asli yang diminta belum dapat divalidasi. Coba lagi.",
+                 "Malay":"Rekod yang disemak tersedia, tetapi penjelasan setiap isu dan bukti asal yang diminta belum dapat disahkan. Cuba lagi."}
+        best={"title":"SmartRadar","body":message.get(language,message["English"]),"draft":"","table":{"title":"","columns":[],"rows":[]},"open_questions":[],"source_ids":[],"follow_up_suggestions":[]}
     # Never convert an unverified/incomplete answer into a full pass.
     missing=list(best_audit.get("missing_requests") or [])
     if not missing:

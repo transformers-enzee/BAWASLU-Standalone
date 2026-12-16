@@ -302,6 +302,19 @@ def profile_feed(db,p,id,data):
             for row_id,raw in db.query(SocialListeningResult.id,SocialListeningResult.engagement_json).filter(
                     SocialListeningResult.id.in_(chunk)).all():
                 engagement_by_id[row_id]=_captured_post_metrics(raw).get('engagement_total') or 0
+    # Optional date scope for on-demand Candidate Intelligence briefing. Applied
+    # after the same identity checks/dedup as the interactive Watchlist feed.
+    published_after=data.get('published_after')
+    if published_after is not None:
+        if (not isinstance(published_after,str) or len(published_after)!=10):
+            raise ValueError('Invalid candidate publication date filter')
+        try:
+            start_day=date.fromisoformat(published_after)
+        except ValueError as exc:
+            raise ValueError('Invalid candidate publication date filter') from exc
+        if start_day>today:
+            raise ValueError('Candidate publication date is in the future')
+        filtered=[g for g in filtered if str(g['filtered_order'][0] or '')[:10]>=published_after]
     filtered.sort(key=lambda g:(
         engagement_by_id.get(g['representative'],0) if sort=='engagement' else 0,
         g['filtered_order'][0],g['filtered_order'][1]

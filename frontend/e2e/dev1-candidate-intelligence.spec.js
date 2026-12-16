@@ -38,6 +38,24 @@ test('candidate trend legend toggles lines and overview sort uses saved metric t
     daily:[{date,mentions:first?35:12,engagement:first?80:900,engagement_available_posts:first?35:12,own_posts:3,related_posts:first?32:9}]
    }})});
   }
+  if(payload.action==='candidateIntelligenceBriefStatus'){
+   return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({status:'missing',paid_provider_called:false})});
+  }
+  if(payload.action==='candidateIntelligenceBriefGenerate'){
+   return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({
+    status:'ready',model:'test-model',generated_at:new Date().toISOString(),
+    brief:{version:'CANDIDATE_LISTENING_BRIEF_V1',candidate_name:'QA Candidate One',
+      analyzed_saved_posts:35,briefing_en:'A factual discussion summary backed by saved posts.',
+      briefing_id:'Ringkasan percakapan berdasarkan unggahan tersimpan.',
+      briefing_sources:[{id:'111',url:'https://example.org/public-post/111',platform:'Facebook'}],
+      priorities:[{title_en:'Verify public timetable',title_id:'Verifikasi jadwal publik',
+        explanation_en:'Sampled sources discuss dates.',explanation_id:'Sumber contoh membahas tanggal.',
+        verification_en:'Check the official calendar.',verification_id:'Periksa kalender resmi.',
+        sources:[{id:'111',url:'https://example.org/public-post/111',platform:'Facebook'}]}],
+      limitations_en:'Saved posts are not a public opinion survey.',
+      limitations_id:'Unggahan tersimpan bukan survei opini publik.'}
+   })});
+  }
   return route.continue();
  });
  await page.goto('/workspace-status/candidate');
@@ -53,6 +71,10 @@ test('candidate trend legend toggles lines and overview sort uses saved metric t
  await expect(dash.getByRole('button',{name:'Show all'})).toBeVisible();
  await dash.getByRole('button',{name:'Show all'}).click();
  await expect(dash.getByRole('button',{name:'Hide candidate line: QA Candidate One'})).toHaveAttribute('aria-pressed','true');
+ await dash.getByRole('button',{name:'Generate AI briefing (uses API credits)'}).click();
+ await expect(dash).toContainText('A factual discussion summary backed by saved posts.');
+ await expect(dash).toContainText('Verify public timetable');
+ await expect(dash.getByText('Facebook #111')).toHaveCount(2);
  await dash.getByRole('button',{name:'Reset filters'}).click();
  await expect(dash.getByLabel('Sort overview')).toHaveValue('mentions');
  await expect(firstRow).toContainText('QA Candidate One');

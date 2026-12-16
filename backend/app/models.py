@@ -373,6 +373,22 @@ class MonitoringCampaign(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
+class CandidateIntelligenceBrief(Base):
+    """Manual, source-grounded candidate conversation summary (not a violation assessment)."""
+    __tablename__='candidate_intelligence_briefs'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey('watchlist_items.id'), index=True)
+    actor_id: Mapped[str] = mapped_column(String(128))
+    period_days: Mapped[int] = mapped_column(Integer)
+    source_fingerprint: Mapped[str] = mapped_column(String(64), default='')
+    result_json: Mapped[str] = mapped_column(Text, default='{}')
+    model: Mapped[str] = mapped_column(String(100), default='')
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    __table_args__=(UniqueConstraint('candidate_id','actor_id','period_days',
+                                     name='uq_candidate_intel_scope_actor'),)
+
+
 class MonitoringInsightBrief(Base):
     """Manual, scope-bound AI briefing. No source assessments or routing."""
     __tablename__='monitoring_insight_briefs'

@@ -675,3 +675,126 @@ def test_non_retryable_model_error_stops_recovery(monkeypatch):
     rows=[{"id":"fixture"}]
     notes,ids,status,stats=ma._recover({"question":"Review"},rows,{},"offline","fixture","",ma.RecoveryBudget())
     assert status=="MODEL_HTTP_401" and not ids and len(calls)==1 and stats["missing_ids"]==["fixture"]
+
+
+def test_qa09_followup_revises_incomplete_answer_and_preserves_original_citations(corpus,monkeypatch):
+    import uuid
+    from app import campaigns
+    from app.dania import api,engine
+    from app.dania.knowledge import chat as knowledge_chat
+    db,grant,calls,projects,_=corpus
+    projects[0]["name"]="BAWASLU"
+    original=campaigns.campaign_action
+    def campaign(session,principal,action,data,ident=None):
+        if action!="campaignCapturedPosts":
+            return original(session,principal,action,data,ident)
+        assert ident=="10"
+        calls.append((action,data,ident))
+        return {"total":194,"evidence":[{"id":str(i),"platform":"x",
+            "text_content":"Synthetic original monitoring evidence "+str(i),
+            "canonical_url":"https://example.org/qa09/"+str(i),
+            "published_at":"2026-11-01","sentiment":"NEUTRAL"} for i in range(194)]}
+    monkeypatch.setattr(campaigns,"campaign_action",campaign)
+    grant.update({"role":"Provincial Administrator","permissions":{"view_intelligence":True}})
+    monkeypatch.setattr(api,"grant_for",lambda *a:grant)
+    monkeypatch.setattr(knowledge_chat,"maybe_answer",lambda *a,**k:None)
+    monkeypatch.setenv("OPENAI_API_KEY","synthetic-offline-key")
+    def forbidden(*a,**k):
+        raise AssertionError("No public research")
+    monkeypatch.setattr(api.web,"research",forbidden)
+    reviewed=[]
+    attempts=[]
+    audits=[]
+    def generate(cfg,history,sources,*a):
+        packet=engine.model_sources(cfg,sources)
+        originals=[s for s in packet if s["type"]=="SAVED_SOCIAL" and s["eligible"]]
+        if originals:
+            reviewed.extend(s["id"] for s in originals)
+            return {"table":{"rows":[[s["id"],"Synthetic oversight finding"] for s in originals]}},"COMPLETE"
+        assert cfg["monitoring_batch_synthesis"]
+        if "five key issues" not in cfg["question"]:
+            return {"title":"Project analysis","body":"Prior project analysis","source_ids":[],"table":{"columns":[],"rows":[]}},"COMPLETE"
+        attempts.append(cfg.get("answer_revision"))
+        if len(attempts)==1:
+            return {"title":"Incomplete","body":"Five issues only.","table":{"columns":[],"rows":[]},"source_ids":[]},"COMPLETE"
+        rows=[["Issue "+str(i),"This matters because it affects transparency of electoral oversight.",
+               "The saved monitoring record reports an allegation requiring verification. [[SL-10-"+str(i)+"]]",
+               "Check the original record and relevant official documentation."] for i in range(5)]
+        return {"title":"Verification priorities","body":"Do not use this abbreviated prose.",
+                "table":{"columns":["Issue","Why","Evidence","Verification"],"rows":rows},"source_ids":[]},"COMPLETE"
+    def audit(cfg,raw,*a):
+        audits.append(raw)
+        assert raw["body"].count("**Why it matters:**")==5
+        assert raw["body"].count("**Supporting evidence:**")==5
+        assert all("[[SL-10-"+str(i)+"]]" in raw["body"] for i in range(5))
+        return {"status":"COVERED","items":[{"request":"Explain each issue and provide evidence","status":"ANSWERED","reason":"Synthetic test"}],"missing_requests":[]}
+    monkeypatch.setattr(engine,"generate",generate)
+    monkeypatch.setattr(engine,"review_scope",audit)
+    conversation=str(uuid.uuid4())
+    def ask(question):
+        return api.chat({"question":question,"sourceMode":"SMARTRADAR_ONLY","conversationId":conversation},SimpleNamespace(id=77),db)
+    ask("Analyze all captured posts in the BAWASLU Social Listening project.")
+    reviewed.clear()
+    calls.clear()
+    result=ask("Based on your previous analysis, what are the five key issues that BAWASLU should prioritize for further verification? Explain why each issue matters and provide supporting evidence.")
+    assert len(reviewed)==len(set(reviewed))==194
+    assert len(attempts)==2 and attempts[1]["unanswered_parts_to_address_or_explicitly_disclose"]
+    assert len(audits)==1
+    assert result["answer"]["body"].count("**Why it matters:**")==5
+    assert result["answer"]["body"].count("**Supporting evidence:**")==5
+    assert result["answer"]["body"].count("**Further verification:**")==5
+    assert result["answer"]["table"]["title"]=="Verified monitoring coverage"
+    assert all("[[SL-10-"+str(i)+"]]" in result["answer"]["body"] for i in range(5))
+    assert result["research_trail"]["answer_audit"]["status"]=="COVERED"
+    assert result["research_trail"]["answer_audit"]["structural_items"]==5
+    assert result["research_trail"]["monitoring_coverage"]["reviewed"]==194
+    assert result["research_trail"]["read_public_count"]==0
+    assert not any(c[0]=="independentWatchlistFeed" for c in calls)
+
+
+def test_qa09_rejects_batch_only_unreviewed_and_duplicate_issue_citations(monkeypatch):
+    from app.dania import monitoring_quality as mq,engine
+    from app.unified_ai.saved import make
+    question="Explain why five key issues matter and provide supporting evidence."
+    cfg={"question":question,"response_language":"English","source_mode":"SMARTRADAR_ONLY","monitoring_batch_synthesis":True}
+    assert mq.item_count(question)==5
+    row=["A verification issue","A substantial rationale for checking the underlying documentation.",
+         "A saved record reports an unverified claim. [[SL-10-1]]","Check the original records."]
+    valid,issues=mq._validated_rows({"table":{"rows":[row,row]}},{"SL-10-1"})
+    assert len(valid)==1 and issues
+    for invalid in ("SR-BATCH-1","SL-10-999"):
+        bad=[*row[:2],"A record alleges an event. [["+invalid+"]]",row[3]]
+        valid,issues=mq._validated_rows({"table":{"rows":[bad]}},{"SL-10-1"})
+        assert not valid and issues
+    attempts=[]
+    def generate(*args):
+        attempts.append(1)
+        return {"body":"Unsupported abbreviated answer","table":{"rows":[]}},"COMPLETE"
+    monkeypatch.setattr(engine,"generate",generate)
+    src=make("SR-BATCH-1","SAVED_MONITORING_BATCH","Review","SL-10-1: saved evidence")
+    raw,status,audit=mq.synthesize(cfg,[],[src],{},"offline","fixture","",["SL-10-1"])
+    assert len(attempts)==3 and audit["status"]=="GAPS_FOUND"
+    assert audit["structural_items"]==0
+    assert "Unsupported abbreviated answer" not in raw["body"]
+
+
+def test_qa09_semantic_audit_requires_revision_without_new_retrieval(monkeypatch):
+    from app.dania import monitoring_quality as mq,engine
+    from app.unified_ai.saved import make
+    cfg={"question":"Explain why three key findings matter and provide evidence.","response_language":"English",
+         "source_mode":"SMARTRADAR_ONLY","monitoring_batch_synthesis":True}
+    rows=[["Finding "+str(i),"The issue matters for the accuracy of the oversight record.",
+           "A saved post contains an allegation needing corroboration. [[SL-1-"+str(i)+"]]",
+           "Compare with the official documents."] for i in range(3)]
+    monkeypatch.setattr(engine,"generate",lambda *a:({"table":{"rows":rows}},"COMPLETE"))
+    audits=[]
+    def review(*args):
+        audits.append(1)
+        if len(audits)==1:
+            return {"status":"GAPS_FOUND","items":[],"missing_requests":["Qualify the evidence."]}
+        return {"status":"COVERED","items":[{"request":"Findings","status":"ANSWERED","reason":"Fixture"}],"missing_requests":[]}
+    monkeypatch.setattr(engine,"review_scope",review)
+    src=make("SR-BATCH-1","SAVED_MONITORING_BATCH","Review","Saved notes")
+    raw,status,audit=mq.synthesize(cfg,[],[src],{},"offline","fixture","",["SL-1-"+str(i) for i in range(3)])
+    assert audit["status"]=="COVERED" and audit["synthesis_attempts"]==2
+    assert raw["body"].count("**Supporting evidence:**")==3

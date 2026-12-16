@@ -46,9 +46,9 @@ def provider_progress(status):
     steps = upstream.get('stage')
     steps = steps if isinstance(steps, dict) else {}
     # Use provider-labelled stages only as status text, not percentages.
-    stage = ('DELIVERING' if steps.get('V') == 'done' else
-             'JUDGING' if steps.get('J') in ('running','pending') or
-                           steps.get('S') == 'done' else
+    stage = ('DELIVERING' if steps.get('V') in ('running','done') else
+             'JUDGING' if steps.get('S') == 'done' and
+                           steps.get('J') in ('running','done') else
              'SEARCHING')
     result = {'searches_completed':completed,'searches_planned':planned,
               'rows_found':rows,'stage':stage}

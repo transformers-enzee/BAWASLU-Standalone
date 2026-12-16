@@ -447,6 +447,66 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         self.assertEqual(row["examples"][0]["basis"],"OFFICER_DECISION")
         self.assertEqual(finish_situation(empty_situation())["observations"],[])
 
+    def test_situation_narrative_uses_volume_and_distinct_recurring_references(self):
+        from app.command_centre_situation import empty_situation, add_situation, finish_situation
+        from app.command_centre_narrative import METHOD
+        state=empty_situation()
+        monitor={"reviewed":False,"groups":[],"date":"2026-12-01"}
+        officer={"reviewed":True,"correction_basis":"VOTER_REGISTRATION_VOTING_IRREGULARITIES",
+                 "officer_review":{"violation_rationale":"Current officer rationale"}}
+        texts=[
+            "Politik uang. KDM Cek Sistem E-Voting Pilkades Karawang. Pembahasan pertama.",
+            "Politik uang. KDM Cek Sistem E-Voting Pilkades Karawang. Pembahasan kedua.",
+            "Politik uang. KDM Cek Sistem E-Voting Pilkades Karawang. Pembahasan ketiga.",
+            "Politik uang. Denny Indrayana Bahas Oligarki. Sumber pertama.",
+            "Politik uang. Denny Indrayana Bahas Oligarki. Sumber kedua.",
+        ]
+        for i,body in enumerate(texts,1):
+            add_situation(state,body,monitor,[],"12:"+str(i))
+        # A duplicate campaign link and a verbatim repost are not distinct text.
+        add_situation(state,texts[0],monitor,[],"13:1")
+        add_situation(state,texts[0].upper(),monitor,[],"12:9")
+        add_situation(state,"Daftar pemilih memerlukan pemeriksaan.",officer,[],"12:6")
+        result=finish_situation(state)
+        narrative=result["narrative"]
+        self.assertEqual(narrative["method"],METHOD)
+        self.assertEqual(len(narrative["highlights"]),2)
+        self.assertEqual([h["distinct_texts"] for h in narrative["highlights"]],[3,2])
+        for h in narrative["highlights"]:
+            self.assertTrue(any(h["phrase"] in body for body in texts))
+            self.assertTrue(h["case_key"].startswith("12:"))
+        for lang in ("id","en"):
+            p=narrative["paragraphs"][lang]
+            self.assertEqual(len(p),2)
+            self.assertIn("7",p[0])
+            self.assertIn("1",p[1])
+            self.assertIn("7",p[1])
+            self.assertIn(narrative["highlights"][0]["phrase"],p[0])
+            self.assertLessEqual(len((" ".join(p)).split()),130)
+        self.assertIn("politik uang",narrative["paragraphs"]["id"][0])
+        self.assertIn("pendaftaran dan akurasi data pemilih",narrative["paragraphs"]["id"][1])
+        self.assertFalse(result["provider_called"])
+
+    def test_situation_narrative_omits_unsupported_and_duplicate_references(self):
+        from app.command_centre_situation import empty_situation, add_situation, finish_situation
+        m={"reviewed":False,"groups":[]}
+        state=empty_situation()
+        body="Politik uang. KDM Cek Sistem E-Voting Pilkades Karawang."
+        for ref in ("12:1","13:1","12:2"):
+            add_situation(state,body,m,[] ,ref)
+        add_situation(state,"Politik uang. Other unrelated evidence.",m,
+                      [{"quote":"Invented Named Event Alpha Beta","description":"Not in source"}],"12:3")
+        output=finish_situation(state)["narrative"]
+        self.assertEqual(output["highlights"],[])
+        self.assertIn("Belum ditemukan rujukan spesifik berulang",output["paragraphs"]["id"][0])
+        self.assertNotIn("Invented",str(output))
+        self.assertEqual(finish_situation(empty_situation())["narrative"]["paragraphs"],{"id":[],"en":[]})
+        unmatched=empty_situation()
+        add_situation(unmatched,"General text",m,[],"12:7")
+        words=finish_situation(unmatched)["narrative"]["paragraphs"]["id"]
+        self.assertEqual(len(words),2)
+        self.assertIn("belum ada topik spesifik",words[0])
+
     def test_electoral_workspace_live_pair_integration_and_revision(self):
         """Exercise the real bounded ORM scan in an isolated in-memory database."""
         from sqlalchemy import create_engine
@@ -527,6 +587,9 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             analysis=op["situation_analysis"]
             self.assertEqual((analysis["eligible_records"],analysis["classified_records"],analysis["distinct_texts"]),(3,3,1))
             self.assertFalse(analysis["provider_called"])
+            self.assertEqual(len(analysis["narrative"]["paragraphs"]["id"]),2)
+            self.assertEqual(analysis["narrative"]["highlights"],[])
+            self.assertIn("1 catatan telah ditinjau petugas",analysis["narrative"]["paragraphs"]["id"][1])
             self.assertEqual(analysis["observations"][0]["examples"][0]["case_key"],"12:2")
             exact=summary(detail_view="operations",detail_kind="case",detail_key="12:2")
             self.assertEqual(exact["evidence"]["total"],1)
@@ -587,6 +650,7 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             self.assertEqual((revised["eligible_cases"],revised["reviewed_cases"]),(2,0))
             self.assertFalse(any(g["type"]=="verify" for g in revised["groups"]))
             self.assertEqual(revised["situation_analysis"]["eligible_records"],2)
+            self.assertIn("tanpa keputusan petugas",revised["situation_analysis"]["narrative"]["paragraphs"]["id"][1])
             self.assertFalse(any(o["reviewed_records"] for o in revised["situation_analysis"]["observations"]))
             self.assertEqual(summary(detail_view="operations",detail_kind="case",detail_key="12:2")["evidence"]["total"],0)
             self.assertEqual(revised["review_alerts"]["total"],2)

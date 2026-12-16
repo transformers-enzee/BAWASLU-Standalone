@@ -293,6 +293,6 @@ console.log('PASS Electoral Intelligence saved AI, current officer decisions, se
 
 const situationAnalysis=read('../src/components/intel/ElectoralSituationAnalysis.jsx');
 assert.ok(electoralWorkspace.includes('analysisContent={<ElectoralSituationAnalysis')&&electoralWorkspace.includes("open('case',{caseKey})")&&electoralWorkspace.includes("drawer?.kind==='case'?'case'"));
-assert.ok(situationAnalysis.includes('ELECTORAL_SAVED_EVIDENCE_SYNTHESIS_V1')&&situationAnalysis.includes('onEvidence(e.case_key)')&&situationAnalysis.includes('What remains unclear:'));
-assert.ok(situationAnalysis.includes('distinct_reviewed_texts')&&situationAnalysis.includes('distinct_monitoring_texts'));
-console.log('PASS Electoral Situation Analysis uses scoped saved evidence with exact record links');
+assert.ok(situationAnalysis.includes('ELECTORAL_TWO_PARAGRAPH_BRIEFING_V1')&&situationAnalysis.includes('onEvidence(part.caseKey)')&&situationAnalysis.includes('paragraphs.length===2'));
+assert.ok(situationAnalysis.includes('electoral-situation-paragraph')&&!situationAnalysis.includes('electoral-situation-observation')&&!situationAnalysis.includes('What remains unclear:'));
+console.log('PASS compact two-paragraph Electoral Situation Briefing with exact source links');

@@ -7,6 +7,7 @@ campaign/source counts elsewhere are unchanged.
 """
 from hashlib import sha256
 from .command_centre_executive import PATTERNS, BASIS
+from .command_centre_narrative import remember_document, build_narrative
 
 METHOD = "ELECTORAL_SAVED_EVIDENCE_SYNTHESIS_V1"
 MAX_OBSERVATIONS = 3
@@ -14,7 +15,7 @@ MAX_EXAMPLES = 2
 
 
 def empty_situation():
-    return {"eligible_records": 0, "matched_records": 0, "texts": set(), "subjects": {}}
+    return {"eligible_records": 0, "matched_records": 0, "reviewed_records": 0, "texts": set(), "subjects": {}, "discussion_documents": {}}
 
 
 def _excerpt(body, match=None):
@@ -43,6 +44,7 @@ def _subjects(body, record):
 
 def add_situation(state, text, record, context, case_key):
     state["eligible_records"] += 1
+    state["reviewed_records"] += int(bool(record.get("reviewed")))
     body = str(text or "")
     # Hash full normalized text to suppress verbatim reposts and campaign
     # duplicates. Similar paraphrases are NOT asserted to be duplicates.
@@ -53,6 +55,7 @@ def add_situation(state, text, record, context, case_key):
     subjects = _subjects(body[:50000], record)
     if subjects:
         state["matched_records"] += 1
+    remember_document(state, fingerprint, body, subjects, record, context, case_key)
     for key, kind, label in subjects:
         row = state["subjects"].setdefault(key, {"key": key, "kind": kind, "label": label,
             "direct_records": 0, "reviewed_records": 0, "texts": {},
@@ -117,4 +120,5 @@ def finish_situation(state):
             "unclassified_records": state["eligible_records"] - state["matched_records"],
             "distinct_texts": len(state["texts"]), "subject_count": len(observations),
             "observations": observations[:MAX_OBSERVATIONS],
+            "narrative": build_narrative(state, observations),
             "provider_called": False}

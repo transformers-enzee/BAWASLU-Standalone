@@ -40,6 +40,8 @@ test('Social Listening shows durable provider/export progress without invented c
         export_percent:rows,verified_percentage_scope:'EXPORTED_PROVIDER_ROWS'}:
        {phase:'PROVIDER_RUNNING',provider_state:'running',exported_rows:null,
         expected_rows:null,pages_committed:0,export_percent:null,
+        provider_progress:{searches_completed:3,searches_planned:12,rows_found:17,stage:'SEARCHING'},
+        updated_at:new Date().toISOString(),
         verified_percentage_scope:'UNKNOWN'}
     }});
   }
@@ -53,7 +55,12 @@ test('Social Listening shows durable provider/export progress without invented c
  const panel=dialog.getByTestId('social-listening-collection-progress');
  await expect(panel).toBeVisible();
  await expect(panel).toHaveAttribute('data-progress-phase','PROVIDER_RUNNING',{timeout:12000});
- await expect(panel.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow',/\d/);
+ await expect(panel.getByTestId('collection-provider-operations')).toContainText('3 / 12 provider searches completed');
+ await expect(panel.getByTestId('collection-provider-rows')).toContainText('17 matching rows');
+ await expect(panel.getByRole('progressbar')).toHaveAttribute('aria-label','Provider searches completed');
+ await expect(panel.getByRole('progressbar')).toHaveAttribute('aria-valuenow','25');
+ // 25% is for real upstream search operations, not completed local exports.
+ await expect(panel.getByTestId('collection-exported-rows')).toHaveText('Pending');
  await expect(panel).toHaveAttribute('data-progress-phase','EXPORTING',{timeout:15000});
  await expect(panel.getByTestId('collection-exported-rows')).toHaveText('25 / 100');
  await expect(panel.getByRole('progressbar')).toHaveAttribute('aria-valuenow','25');

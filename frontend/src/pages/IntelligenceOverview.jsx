@@ -61,7 +61,7 @@ function OverviewMap({counts={},language}){
    :!features?<p className="py-24 text-sm text-slate-500">{T('Loading provincial map…','Memuat peta provinsi…')}</p>
    :<svg viewBox="0 0 1010 440" role="img" aria-label={T('Map of saved geographic signals across Indonesia','Peta sinyal geografis tersimpan di Indonesia')}
        className="home-map-svg w-full rounded-xl bg-[#fafaf9]">
-      {known.map(f=><path key={f.code} d={f.d} fill={!f.count?'#e9e8e5':f.count/max>=0.7?'#b72b2a':f.count/max>=0.35?'#d8a34f':'#eacb90'}
+      {known.map((f,i)=><path key={f.name||f.code||i} d={f.d} fill={!f.count?'#e9e8e5':f.count/max>=0.7?'#b72b2a':f.count/max>=0.35?'#d8a34f':'#eacb90'}
        stroke="#fff" strokeWidth="1.2" fillRule="evenodd"
        onClick={()=>setSelected(f)} className="cursor-pointer outline-none hover:stroke-[#7a2331]">
        <title>{f.name}: {f.count.toLocaleString('id-ID')} {T('recorded signals','sinyal tercatat')}</title>

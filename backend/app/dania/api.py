@@ -342,7 +342,8 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     smart_review=cfg["source_mode"]=="SMARTRADAR_ONLY" and use_tools and monitoring_handled
     if smart_review:
         from .monitoring import exhaustive_request
-        coverage_scopes=[{"source_id":r["id"],"title":r["title"],**r["monitoring_coverage"]}
+        coverage_scopes=[{"source_id":r["id"],"title":r["title"],**r["monitoring_coverage"],
+                          **({"sentiment":r["sentiment_summary"]} if "sentiment_summary" in r else {})}
                          for r in combined if isinstance(r.get("monitoring_coverage"),dict)]
         supplied=[r for r in engine.model_sources(cfg,combined) if r["eligible"] and r["type"]=="SAVED_SOCIAL"]
         cfg["monitoring_coverage"]={"scopes":coverage_scopes,"exhaustive_requested":exhaustive_request(cfg["question"]),
@@ -370,6 +371,11 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                         "draft":edited_draft,
                         "source_ids":[x["id"] for x in combined][:16],
                         "mode":last.get("mode") if last else "GENERAL_RESEARCH"})
+    # Fresh monitoring retrieval already resolves genuine follow-ups against
+    # the previous question. Do not give the synthesis unrelated historical
+    # answers or evidence from another project/profile as a second input.
+    if smart_review and not edited_draft:
+        history=[]
     # Exact project inventory is a scoped database read, not a model inference.
     # Keep this deterministic path exclusive to SmartRadar only.
     inventory=None
@@ -507,9 +513,21 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                 "Malay":("Liputan bukti","Disemak dalam kelompok selesai" if batched is not None else "Diberikan kepada model","rekod/kumpulan sumber sepadan","diperoleh","Liputan penuh belum disahkan; kecilkan skop atau cuba lagi.")}
         head,review_label,matching_label,retrieved_label,partial=labels.get(language,labels["English"])
         cov["delivered_or_reviewed"]=n
+        delivered_ids=set(batch_meta["reviewed_ids"] if batched is not None else evidence_trace["source_ids"] if status=="COMPLETE" else [])
+        for section in cov["scopes"]:
+            matching_rows=[r for r in combined if r.get("type")=="SAVED_SOCIAL" and r.get("monitoring_scope_id")==section["source_id"]]
+            section["retrieved_for_answer"]=len(matching_rows)
+            section["delivered_or_reviewed"]=sum(r["id"] in delivered_ids for r in matching_rows)
         note=f"{head}: {cov['matching']} {matching_label}; {cov['retrieved']} {retrieved_label}; {review_label}: {n}."
         if n<cov["matching"] or status!="COMPLETE" or any("limited to" in w or "unavailable" in w or "could not be retrieved" in w for w in warnings):
             note+=" "+partial
+        if batched is not None:
+            batch_labels={"English":("Completed batches","Failed batches"),"Indonesian":("Kelompok selesai","Kelompok gagal"),"Malay":("Kelompok selesai","Kelompok gagal")}
+            completed_label,failed_label=batch_labels.get(language,batch_labels["English"])
+            note+=f" {completed_label}: {batch_meta['successful_batches']}; {failed_label}: {len(batch_meta['failures'])}."
+        if len(cov["scopes"])>1:
+            # Deterministic coverage for every scope, even if synthesis omitted a project.
+            note+="\n\n"+"\n".join("- "+section["title"]+": "+str(section["total"])+" "+matching_label+"; "+str(section["retrieved_for_answer"])+" "+retrieved_label+"; "+review_label+": "+str(section["delivered_or_reviewed"])+". [["+section["source_id"]+"]]" for section in cov["scopes"])
         answer["body"]=(answer.get("body") or "")+"\n\n"+note
     if answer_audit.get("status")=="GAPS_FOUND":
         gaps=answer_audit.get("missing_requests") or []

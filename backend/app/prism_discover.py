@@ -1125,9 +1125,18 @@ def execute(run_id):
         if not row or row.status!='RUNNING' or current.get('worker_token')!=token:
             raise RuntimeError('Collection worker claim superseded')
         current['worker_heartbeat_at']=datetime.now(timezone.utc).isoformat()
-        if status is not None and (current.get('collection_progress') or {}).get('phase') not in ('EXPORTING','COMPLETE'):
-            update_collection_progress(current,'PROVIDER_RUNNING',
-                provider_state=str(status.get('status') or 'running')[:50])
+        if status is not None:
+            # The provider's own status GET returns real search-operation
+            # progress while it works. Persist only the verified counters
+            # and stage so all logged-in clients can display the same values
+            # without new provider calls or fabricated percentage.
+            from .collection_progress import provider_progress
+            observed=provider_progress(status)
+            if observed:
+                current['provider_live_progress']=observed
+            if (current.get('collection_progress') or {}).get('phase') not in ('EXPORTING','COMPLETE'):
+                update_collection_progress(current,'PROVIDER_RUNNING',
+                    provider_state=str(status.get('status') or 'running')[:50])
         if status is not None and str(row.provider_request_id or '').startswith('run_'):
             from .prism_continuation_v13 import require_run_identity
             require_run_identity(row.provider_request_id,status)

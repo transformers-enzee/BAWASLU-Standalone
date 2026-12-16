@@ -83,12 +83,25 @@ for(const html of [
  'public/demo/smart-radar.html'
 ])assert.ok(read(html).includes('bawaslu-interface-locale.js?build=133.6'),'Translation asset revision missing: '+html);
 
+// Live React values must not be replaced by cached translations after
+// asynchronous provider progress updates. Dialog aria-label is not a license
+// to rewrite all nested counters, credit totals and phase labels.
+const bridge=read('src/components/intel/InterfaceLanguageBridge.jsx');
+assert.ok(bridge.includes('current!==textRendered.get(n)')&&
+ bridge.includes('textRendered.set(n,result)'),
+ 'Language bridge must adopt new React text rather than restore old counts');
+const labelSelector=bridge.split('\n').find(line=>line.startsWith('const SELECTORS='));
+assert.ok(labelSelector&&!labelSelector.includes('[aria-label]'),
+ 'Translation selector must not match every descendant of a labelled dialog');
 const progressDialog=read('src/components/intel/AssessmentProgressDialog.jsx');
 const campaignProgress=read('src/components/intel/CampaignPanel.jsx');
 assert.ok(progressDialog.includes("verifiedPercent=count>0?"),'Progress requires saved assessment counts');
 assert.ok(progressDialog.includes("!collecting&&verifiedPercent!==null"),'Collection must not use a fabricated percent');
 assert.ok(progressDialog.includes("Status request failed:"),'Failed status polls must be explained');
-assert.ok(campaignProgress.includes("setDiscoverRun(result);setDiscoverError('')"),'Successful status handling clears stale errors');
+assert.ok(campaignProgress.includes('setDiscoverRun(previous=>{')&&
+ campaignProgress.includes("previous.stage==='COLLECTION_COMPLETE'")&&
+ campaignProgress.includes("setDiscoverError('');"),
+ 'Successful status handling must clear stale errors without allowing delayed polling to overwrite a terminal collection');
 
 // A single in-dialog confirmation; no extra browser alert or credit text.
 assert.ok(!campaignProgress.includes("window.confirm('Run a separate paid SocialCrawl Discover"),'Activation must not open a second browser confirmation');
@@ -99,10 +112,20 @@ assert.ok(progressDialog.includes('Collect and save the latest matching posts?')
 assert.ok(!progressDialog.includes('Activate this project to collect posts and assess the saved results?'),'Manual-first development must not promise automatic AI assessment');
 assert.ok(!progressDialog.includes('collect up to 100 posts'),'Activation confirmation must not mention the collection cap');
 
-// Collection shows one indeterminate bar, not empty metrics or AI diagnostics.
-assert.ok(progressDialog.includes('{collecting&&<div role="status"'),'Collection needs a minimal waiting state');
-assert.ok(progressDialog.includes('Collecting SocialCrawl posts; exact progress unavailable'),'Collection bar must not imply a percentage');
-assert.ok(progressDialog.includes('{!collecting&&<>'),'Detailed cards are only displayed after collection');
+// Collection shows truthful provider checkpoints instead of a fabricated
+// overall percentage; read-only status still works without a provider total.
+const collectionPanel=read('src/components/intel/CollectionProgressPanel.jsx');
+assert.ok(progressDialog.includes('{collecting&&<CollectionProgressPanel run={run}'),
+ 'Collection needs a persistent live progress panel');
+assert.ok(collectionPanel.includes("verified_percentage_scope==='EXPORTED_PROVIDER_ROWS'"),
+ 'Only verified export totals may show a percentage');
+const collectionView=read('src/components/intel/CollectionProgressView.jsx');
+assert.ok(collectionView.includes('aria-valuetext='),
+ 'Unknown provider progress must be represented as indeterminate');
+assert.ok(collectionPanel.includes('collection-exported-rows')&&collectionView.includes('terminal&&metrics.length>0')&&!collectionPanel.includes('collection-committed-pages'),
+ 'Saved result counts must be visible after collection; export-page counts must stay hidden');
+assert.ok(progressDialog.includes('{!collecting&&<>'),
+ 'Detailed AI assessment cards are only displayed after collection');
 // SocialCrawl collection cap is 100, while AI assessment remains independent.
 // Provider request cap is verified by backend/tests/test_prism_discover_idempotency.py.
 assert.ok(campaignProgress.includes("['COMPLETED','PARTIAL'].includes(run?.status)"),'Only a provider-complete run closes the popup');

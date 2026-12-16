@@ -63,6 +63,51 @@ class CandidateProjectsTests(unittest.TestCase):
             self.w.status='Inactive';self.db.commit()
             with self.assertRaises(ValueError):guard_collection(self.db,c,self.p)
             provider.assert_not_called()
+    def test_signed_candidate_credit_cap_without_development_flag(self):
+        """Only a linked Candidate Project may select a capped provider plan.
+
+        Preview is free, start is queued after the same signed preview and
+        explicit credit consent, and no provider collection runs during QA.
+        """
+        from app.prism_discover import action as discover,validate_development_cap
+        created=self.create()
+        cid=created['project']['id']
+        info={'valid':True,'estimate':{'min_max_credits':2},'suggested_max_credits':20}
+        with patch.dict(os.environ,{'BAWASLU_DEV1_QA_CREDIT_OPTIONS':'0',
+                'BAWASLU_DEV1_QA_DEFAULT_CREDIT_CAP':''}),patch('app.prism_discover.call',
+                return_value=(info,{})) as provider:
+            with self.assertRaises(ValueError):
+                validate_development_cap(5,True)
+            with self.assertRaises(ValueError):
+                discover(self.db,self.p,'campaignDiscoverStart',
+                    {'production_collection':True,'confirm_cost':True},cid)
+            self.db.rollback()
+            settings={'production_collection':True,'development_budget_mode':'CAPPED',
+                'development_credit_cap':5,'search_pages':1}
+            preview=discover(self.db,self.p,'campaignDiscoverPreview',settings,cid)
+            self.assertFalse(preview['paid_collection_blocked'])
+            self.assertTrue(preview['candidate_credit_limit_required'])
+            self.assertTrue(preview['development_credit_options'])
+            self.assertEqual(preview['credit_cap'],5)
+            self.assertEqual(preview['development_budget_mode'],'CAPPED')
+            self.assertIsNotNone(preview['signature'])
+            with self.assertRaises(ValueError):
+                discover(self.db,self.p,'campaignDiscoverStart',
+                    {**settings,'confirmed_credit_estimate':6,
+                        'signature':preview['signature'],'confirm_cost':True},cid)
+            self.db.rollback()
+            result=discover(self.db,self.p,'campaignDiscoverStart',
+                {**settings,'confirmed_credit_estimate':5,
+                    'signature':preview['signature'],'confirm_cost':True},cid)
+            self.assertEqual(result['status'],'QUEUED')
+            self.assertEqual(result['credit_cap'],5)
+            run=self.db.get(SocialListeningRun,result['run_id'])
+            body=json.loads(run.query_json)['body']
+            self.assertEqual(body['max_credits'],5)
+            self.assertEqual(body['pages_per_platform'],1)
+            self.assertEqual(provider.call_count,3)
+            self.assertTrue(all(call.args[2].get('dry_run') is True for call in provider.call_args_list))
+
     def test_collection_coverage_edit_preserves_candidate_keywords(self):
         with patch('app.prism_discover.call') as provider:
             initial=self.create();cid=initial['project']['id']

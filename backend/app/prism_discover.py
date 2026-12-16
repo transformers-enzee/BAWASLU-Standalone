@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from .access import has,allowed
 from . import prism_collection_budget as collection_budget
 from .models import MonitoringCampaign,CampaignRun,CampaignEvidence,SocialListeningRun,SocialListeningResult,EvidenceAssessment,WatchlistItem
+from .collection_progress import update_collection_progress
 
 BASE='https://www.socialcrawl.dev/v1'
 CAP=100
@@ -122,10 +123,14 @@ def configured_development_plan():
     return {'development_budget_mode':'CAPPED','development_credit_cap':cap,'search_pages':depth}
 
 
-def validate_development_cap(value,production):
+def validate_development_cap(value,production,candidate_collection=False):
     if value is None:return None
-    if not production or not development_credit_options():
-        raise ValueError('Development credit controls are disabled')
+    # Candidate Listening uses the same production provider allowance, even
+    # when the optional development QA controls are disabled. The association
+    # is verified server-side; arbitrary Social Listening projects cannot use
+    # this separate officer-facing pathway.
+    if not production or not (development_credit_options() or candidate_collection):
+        raise ValueError('Collection credit controls are disabled')
     if type(value) is not int or not 1<=value<=9007199254740991:
         raise ValueError('Enter a positive whole-number development credit allowance')
     return value
@@ -165,8 +170,8 @@ def provider_minimum_guidance(exc, info=None):
     }
 
 
-def body_for(db,c,max_credits=None,platform_mode=None,retrieval_strategy=None,production=False,search_pages=None,development_credit_cap=None):
-    development_credit_cap=validate_development_cap(development_credit_cap,production)
+def body_for(db,c,max_credits=None,platform_mode=None,retrieval_strategy=None,production=False,search_pages=None,development_credit_cap=None,candidate_collection=False):
+    development_credit_cap=validate_development_cap(development_credit_cap,production,candidate_collection)
     search=decode_project_query(c.primary_keywords_json)
     boolean_mode=search['search_mode']=='BOOLEAN'
     default_cap=100
@@ -660,7 +665,7 @@ def action(db,p,verb,data,cid):
     default_plan=configured_development_plan() if production else None
     applied_default=bool(default_plan and verb=='campaignDiscoverPreview' and (data or {}).get('development_budget_mode') is None and (data or {}).get('development_credit_cap') is None)
     if applied_default:data={**(data or {}),**default_plan}
-    dev_cap=validate_development_cap((data or {}).get('development_credit_cap'),production)
+    dev_cap=validate_development_cap((data or {}).get('development_credit_cap'),production,candidate_collection=binding is not None)
     explicit_override=(data or {}).get('budget_override_ack') is True
     approver=p.get('role')=='National Administrator' and has(p,'administration')
     override_required=bool(default_plan and dev_cap is not None and dev_cap>default_plan['development_credit_cap'])
@@ -669,11 +674,13 @@ def action(db,p,verb,data,cid):
     if override_required and (not explicit_override or not approver):
         raise PermissionError('Requested collection cap exceeds the configured administrator budget. Review the increased cap explicitly; no collection started')
     dev_mode=(data or {}).get('development_budget_mode')
-    if dev_mode is not None and (not production or not development_credit_options() or dev_mode not in ('FULL','CAPPED') or (dev_mode=='CAPPED')!=(dev_cap is not None)):
+    if dev_mode is not None and (not production or not (development_credit_options() or binding is not None) or dev_mode not in ('FULL','CAPPED') or (dev_mode=='CAPPED')!=(dev_cap is not None)):
         raise ValueError('Invalid development budget selection')
     if verb=='campaignDiscoverStart' and production and development_credit_options() and dev_cap is None and dev_mode!='FULL':
         raise ValueError('Explicitly preview and confirm the full development allowance before starting')
-    params,sig=body_for(db,c,(data or {}).get('max_credits'),(data or {}).get('platform_mode'),(data or {}).get('retrieval_strategy'),production,(data or {}).get('search_pages'),dev_cap)
+    if verb=='campaignDiscoverStart' and production and binding is not None and dev_cap is None:
+        raise ValueError('Choose and confirm a Candidate Listening credit limit before starting a paid collection')
+    params,sig=body_for(db,c,(data or {}).get('max_credits'),(data or {}).get('platform_mode'),(data or {}).get('retrieval_strategy'),production,(data or {}).get('search_pages'),dev_cap,candidate_collection=binding is not None)
     if binding is not None:sig=snapshot_signature({'collection_signature':sig,'candidate_collection_binding':binding})
     last=latest_collection_outcome(db,c,params)
     from .legacy_collection_guard import view as legacy_view
@@ -704,7 +711,7 @@ def action(db,p,verb,data,cid):
             # Provider's cost minimum is not an application bug; never start
             # a paid collection or silently increase an operator's credit cap.
             # Keep the free estimate and approved review path available.
-            if not offer and not (production and development_credit_options()):raise
+            if not offer and not (production and (development_credit_options() or binding is not None)):raise
             provider_guidance=provider_minimum_guidance(exc,info)
             minimum=provider_guidance['minimum_credits']
             if minimum is not None and dev_cap is not None and minimum>dev_cap:
@@ -729,7 +736,8 @@ def action(db,p,verb,data,cid):
             'search_pages':params.get('pages_per_platform',1),
             'provider_keyword_count':sum(len(g['keywords']) for g in params['groups']),
             'provider_group_sizes':[len(g['keywords']) for g in params['groups']],
-            'development_credit_options':production and development_credit_options(),
+            'development_credit_options':production and (development_credit_options() or binding is not None),
+            'candidate_credit_limit_required':production and binding is not None,
             'administrator_default_applied':applied_default,
             'development_credit_cap':dev_cap,
             'development_budget_mode':dev_mode,
@@ -1117,6 +1125,18 @@ def execute(run_id):
         if not row or row.status!='RUNNING' or current.get('worker_token')!=token:
             raise RuntimeError('Collection worker claim superseded')
         current['worker_heartbeat_at']=datetime.now(timezone.utc).isoformat()
+        if status is not None:
+            # The provider's own status GET returns real search-operation
+            # progress while it works. Persist only the verified counters
+            # and stage so all logged-in clients can display the same values
+            # without new provider calls or fabricated percentage.
+            from .collection_progress import provider_progress
+            observed=provider_progress(status)
+            if observed:
+                current['provider_live_progress']=observed
+            if (current.get('collection_progress') or {}).get('phase') not in ('EXPORTING','COMPLETE'):
+                update_collection_progress(current,'PROVIDER_RUNNING',
+                    provider_state=str(status.get('status') or 'running')[:50])
         if status is not None and str(row.provider_request_id or '').startswith('run_'):
             from .prism_continuation_v13 import require_run_identity
             require_run_identity(row.provider_request_id,status)
@@ -1148,6 +1168,7 @@ def execute(run_id):
         run=db.get(SocialListeningRun,int(run_id))
         meta=json.loads(run.query_json or '{}')
         meta['worker_token']=token;meta['worker_heartbeat_at']=datetime.now(timezone.utc).isoformat()
+        update_collection_progress(meta,'SUBMITTING')
         run.query_json=json.dumps(meta,ensure_ascii=False);db.commit()
         c=db.get(MonitoringCampaign,int(meta['campaign_id']))
         if not c:raise ValueError('Campaign no longer available')

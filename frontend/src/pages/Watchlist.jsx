@@ -20,6 +20,8 @@ import BannerArtwork, {useBannerAssets} from '@/components/intel/BannerArtwork';
 import * as Dialog from '@radix-ui/react-dialog';
 import WatchlistOverview from '@/components/intel/WatchlistOverview';
 import WatchlistSourceCard from '@/components/intel/WatchlistSourceCard';
+import WatchlistBulkCollectDialog from '@/components/intel/WatchlistBulkCollectDialog';
+import WatchlistAccountProgress from '@/components/intel/WatchlistAccountProgress';
 import PostEvidenceDetails from '@/components/intel/PostEvidenceDetails';
 
 const errorText=e=>e?.response?.data?.detail||e?.response?.data?.error||e.message||'Request failed';
@@ -56,6 +58,12 @@ export default function Watchlist(){
  const {items,accounts,loading,error,refresh}=useRegistry({candidateOnly:true});
  const [query,setQuery]=useState(''),[creating,setCreating]=useState(false),[name,setName]=useState(''),[aliases,setAliases]=useState([]);
  const [watchStep,setWatchStep]=useState(0);
+ // Enter the existing candidate profile wizard from the global Add Monitoring menu.
+ useEffect(()=>{
+  if(id||!canManage||params.get('create')!=='1')return;
+  setCreating(true);setWatchStep(0);setFailure('');
+  setParams(previous=>{const next=new URLSearchParams(previous);next.delete('create');return next},{replace:true});
+ },[id,canManage,params.get('create'),setParams]);
  const [directoryView,setDirectoryView]=useState('grid'),[directoryProvince,setDirectoryProvince]=useState('ALL');
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[failure,setFailure]=useState('');
  const people=items.filter(x=>x.type==='Candidate'),person=people.find(x=>String(x.id)===id);
@@ -234,6 +242,11 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
   setCountsSettled(true);
  },[id,initialSummary?.own,initialSummary?.about]);
  const [pendingAccount,setPendingAccount]=useState(null),[accountNotice,setAccountNotice]=useState(null),[manualAssessmentOpen,setManualAssessmentOpen]=useState(false);
+ const [accountProgressOpen,setAccountProgressOpen]=useState(false);
+ const [bulkOpen,setBulkOpen]=useState(false),[bulkLoading,setBulkLoading]=useState(false),
+  [bulkStarting,setBulkStarting]=useState(false),[bulkPreview,setBulkPreview]=useState(null),
+  [bulkError,setBulkError]=useState(''),[bulkResults,setBulkResults]=useState({}),
+  [bulkPending,setBulkPending]=useState(null);
  const [centralFilter,setCentralFilter]=useState('ALL');
  const [lookback,setLookback]=useState(''),[aliasText,setAliasText]=useState(person.candidate_aliases||[]),[priority,setPriority]=useState(person.priority||'Medium'),[status,setStatus]=useState(person.status||'Active');
  const [platform,setPlatform]=useState('instagram'),[url,setUrl]=useState(''),[handle,setHandle]=useState('');
@@ -296,7 +309,7 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
     setSync(r);
     const s=r.accounts?.find(x=>String(x.account_id)===pendingAccount.id),receipt=s?.latest_collection;
     if(receipt&&receipt.run_id!==pendingAccount.previousRun&&['COMPLETED','PARTIAL','FAILED'].includes(receipt.status)){
-     setPendingAccount(null);setAccountNotice({id:pendingAccount.id,message:'Collection '+receipt.status.toLowerCase()+'. '+(receipt.status==='COMPLETED'&&receipt.new_posts===0?'No new posts found; saved posts retained. ':(receipt.new_posts??0)+' newly linked posts. ')+(receipt.credits_used??0)+' recorded credits. '+(receipt.attribution_gap?'Some returned posts could not be attributed to this account. ':'')+(receipt.provider_outcome_uncertain?'Provider outcome requires review. ':'')});setTick(x=>x+1);return;
+     setPendingAccount(null);setAccountNotice({id:pendingAccount.id,receipt,message:(receipt.status==='COMPLETED'&&receipt.new_posts===0?'No new posts found; saved posts retained. ':'')+(receipt.attribution_gap?'Some returned posts could not be attributed to this account. ':'')+(receipt.provider_outcome_uncertain?'Provider outcome requires review. ':'')});setTick(x=>x+1);return;
     }
    }catch(e){if(!active)return;setAccountNotice({id:pendingAccount.id,message:'Could not refresh collection status. '+errorText(e)})}
    if(!active)return;
@@ -306,30 +319,132 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
   timer=setTimeout(poll,1000);
   return ()=>{active=false;clearTimeout(timer)};
  },[id,pendingAccount]);
+ // Bulk collections are server-approved, queued sequentially and polled
+ // through the existing read-only status action. No extra paid requests on poll.
+ useEffect(()=>{
+  if(!bulkPending)return;
+  let alive=true,timer,attempts=0;
+  const poll=async()=>{
+   try{
+    const response=await registry('watchlistSyncStatus',{},id);
+    if(!alive)return;
+    setSync(response);
+    const byId=new Map((response.accounts||[]).map(a=>[String(a.account_id),a]));
+    const next={};
+    for(const accountId of bulkPending.ids){
+     const current=byId.get(accountId);
+     const previous=bulkPending.previous[accountId]??null;
+     const receipt=current?.latest_collection;
+     const settled=receipt&&String(receipt.run_id)!==String(previous)
+      &&['COMPLETED','PARTIAL','FAILED'].includes(receipt.status);
+     if(settled){
+      next[accountId]={state:'DONE',receipt,message:receipt.status+' · '+(receipt.new_posts??0)+' saved'+(receipt.attribution_gap||receipt.provider_outcome_uncertain?' · Review required':'')};
+     }else if(current&&['BUDGET_PAUSED','RECOVERY_REQUIRED','OUTCOME_UNCERTAIN','UNSUPPORTED','NEEDS_HANDLE','ERROR'].includes(current.state)){
+      next[accountId]={state:'BLOCKED',message:current.last_error||'Collection stopped: '+current.state};
+     }else{
+      next[accountId]={state:current?.state==='RUNNING'?'RUNNING':'QUEUED',
+        message:current?.state==='RUNNING'?'Collecting…':'Queued…'};
+     }
+    }
+    setBulkResults(next);
+    if(bulkPending.ids.every(accountId=>['DONE','BLOCKED'].includes(next[accountId]?.state))){
+     setBulkPending(null);setTick(t=>t+1);setNotice('Bulk collection finished. Review each account outcome below.');return;
+    }
+   }catch(e){
+    if(alive)setBulkError('Could not refresh account collection status: '+errorText(e));
+   }
+   if(!alive)return;
+   // Up to 25 sources can take a minute or longer each. The previous
+   // three-minute watchdog stopped monitoring before large batches finished.
+   if(++attempts>=540){
+    setBulkPending(null);
+    setBulkError('Some outcomes remain unconfirmed after extended monitoring. Collection may still be running on the server; check account status before another paid request.');
+    return;
+   }
+   // Poll frequently while the officer is watching the initial batch,
+   // then back off to reduce read-only status traffic for long queues.
+   // Status checks never trigger provider collection or credit charges.
+   timer=setTimeout(poll,attempts<=30?1200:5000);
+  };
+  timer=setTimeout(poll,1200);
+  return ()=>{alive=false;clearTimeout(timer)};
+ },[id,bulkPending]);
+ async function openBulkCollection(){
+  if(busy||bulkLoading||bulkStarting||pendingAccount||bulkPending)return;
+  setAccountChooserOpen(false);setBulkError('');setBulkPreview(null);
+  setBulkResults({});setBulkLoading(true);setBulkOpen(true);
+  try{
+   const result=await registry('watchlistBulkFetchPreview',{},id);
+   setBulkPreview(result);
+  }catch(e){setBulkError(errorText(e))}
+  finally{setBulkLoading(false)}
+ }
+ async function startBulkCollection(){
+  if(!bulkPreview?.eligible_count||!bulkPreview?.preview_token||bulkStarting||pendingAccount||bulkPending)return;
+  // The explicit cost-approval action is the Confirm collection button shown
+  // after eligibility and maximum provider credits; no second native popup.
+
+  setBulkError('');setBulkStarting(true);
+  try{
+   const result=await registry('watchlistBulkFetchStart',
+    {preview_token:bulkPreview.preview_token,confirmed:true},id);
+   const ids=result.queued_account_ids||[];
+   const initial={};
+   for(const a of bulkPreview.eligible)initial[a.account_id]={
+    state:ids.includes(a.account_id)?'QUEUED':'BLOCKED',
+    message:ids.includes(a.account_id)?'Queued…':'Not queued'};
+   for(const blocked of result.skipped||[])initial[blocked.account_id]={
+    state:'BLOCKED',message:blocked.reason||'Skipped'};
+   setBulkResults(initial);
+   setBulkPreview(v=>({...v,skipped:result.skipped||v.skipped,
+    eligible_count:ids.length,eligible:v.eligible.filter(a=>ids.includes(a.account_id))}));
+   if(ids.length){
+    const previous={};
+    for(const accountId of ids)previous[accountId]=sync?.accounts?.find(a=>String(a.account_id)===accountId)?.latest_collection?.run_id??null;
+    setBulkPending({ids,previous});
+    setNotice('Approved '+ids.length+' account collections; progress is shown per account.');
+   }else setBulkError('No accounts were queued. Review the skipped-account reasons.');
+  }catch(e){setBulkError(errorText(e));}
+  finally{setBulkStarting(false)}
+ }
  async function action(fn){setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(errorText(e))}finally{setBusy(false)}}
  async function saveSettings(e){e.preventDefault();await action(async()=>{await registry('updateWatchlist',{candidate_aliases:aliasText,priority,status},id);await refresh();setTick(x=>x+1);setNotice('Monitoring settings saved.')})}
  async function addChannel(e){e.preventDefault();await action(async()=>{await registry('addAccount',{platform,url,handle},id);await refresh();setUrl('');setHandle('');setShowAddProfile(false);setTick(x=>x+1);setNotice('Channel registered.')})}
- async function continueAccount(a,s){await action(async()=>{if(!window.confirm('Continue the saved account collection? The next page may cost 1 credit. The administrator credit budget still applies.'))return;const r=await registry('requestAccountFetch',{account_id:String(a.id),recovery_run_id:s.continuation_run_id,confirmed:true},id);setAccountNotice({id:String(a.id),message:r.reason||(r.status==='QUEUED'?'Collection request submitted. Checking status…':'Collection status: '+r.status)});if(r.status==='QUEUED')setPendingAccount({id:String(a.id),previousRun:sync?.accounts?.find(x=>String(x.account_id)===String(a.id))?.latest_collection?.run_id??null});else setTick(x=>x+1)})}
- async function restartAccount(a,s){await action(async()=>{if(!window.confirm('Start a fresh check from the retained checkpoint? The previous attribution gap will remain recorded. This may cost up to 2 credits.'))return;const r=await registry('requestAccountFetch',{account_id:String(a.id),recovery_run_id:s.restart_run_id,restart_after_review:true,confirmed:true},id);setAccountNotice({id:String(a.id),message:r.reason||(r.status==='QUEUED'?'Fresh check submitted. Checking status…':'Collection status: '+r.status)});if(r.status==='QUEUED')setPendingAccount({id:String(a.id),previousRun:s.latest_collection?.run_id??null});else setTick(x=>x+1)})}
- async function fetchAccount(a){await action(async()=>{if(!window.confirm('Collect the latest posts from this registered public channel? The first check may use up to 2 credits. The configured account collection budget still applies.'))return;const r=await registry('requestAccountFetch',{account_id:String(a.id),confirmed:true},id);setAccountNotice({id:String(a.id),message:r.reason||(r.status==='QUEUED'?'Collection request submitted. Checking status…':'Collection status: '+r.status)});if(r.status==='QUEUED')setPendingAccount({id:String(a.id),previousRun:sync?.accounts?.find(x=>String(x.account_id)===String(a.id))?.latest_collection?.run_id??null});else setTick(x=>x+1)})}
+ async function continueAccount(a,s){await action(async()=>{if(!window.confirm('Continue the saved account collection? The next page may cost 1 credit. The administrator credit budget still applies.'))return;const r=await registry('requestAccountFetch',{account_id:String(a.id),recovery_run_id:s.continuation_run_id,confirmed:true},id);setAccountNotice({id:String(a.id),message:r.reason||(r.status==='QUEUED'?'Collection request submitted. Checking status…':'Collection status: '+r.status)});if(r.status==='QUEUED'){setAccountProgressOpen(true);setPendingAccount({id:String(a.id),previousRun:sync?.accounts?.find(x=>String(x.account_id)===String(a.id))?.latest_collection?.run_id??null});}else setTick(x=>x+1)})}
+ async function restartAccount(a,s){await action(async()=>{if(!window.confirm('Start a fresh check from the retained checkpoint? The previous attribution gap will remain recorded. This may cost up to 2 credits.'))return;const r=await registry('requestAccountFetch',{account_id:String(a.id),recovery_run_id:s.restart_run_id,restart_after_review:true,confirmed:true},id);setAccountNotice({id:String(a.id),message:r.reason||(r.status==='QUEUED'?'Fresh check submitted. Checking status…':'Collection status: '+r.status)});if(r.status==='QUEUED'){setAccountProgressOpen(true);setPendingAccount({id:String(a.id),previousRun:s.latest_collection?.run_id??null});}else setTick(x=>x+1)})}
+ async function fetchAccount(a){await action(async()=>{if(!window.confirm('Collect the latest posts from this registered public channel? The first check may use up to 2 credits. The configured account collection budget still applies.'))return;const r=await registry('requestAccountFetch',{account_id:String(a.id),confirmed:true},id);setAccountNotice({id:String(a.id),message:r.reason||(r.status==='QUEUED'?'Collection request submitted. Checking status…':'Collection status: '+r.status)});if(r.status==='QUEUED'){setAccountProgressOpen(true);setPendingAccount({id:String(a.id),previousRun:sync?.accounts?.find(x=>String(x.account_id)===String(a.id))?.latest_collection?.run_id??null});}else setTick(x=>x+1)})}
  function collectionBlock(a){
   const state=sync?.accounts?.find(x=>String(x.account_id)===String(a.id));
   if(!canManage)return 'Collection requires permission.';
   if(person.status!=='Active')return 'Activate tracking before collecting posts.';
   if(!sync)return 'Checking collection availability…';
   if(!state)return 'Account collection status unavailable. Refresh saved posts.';
+  if(!['instagram','tiktok','youtube','facebook','x','twitter','threads','reddit'].includes(String(a.platform||'').toLowerCase()))
+   return 'Account collection is not available for this platform. Online News is excluded.';
+  if(state.identity_status!=='REGISTERED_PROFILE_URL_MATCH')
+   return 'The account URL and handle must match a supported public profile.';
+  if(state.state==='BUDGET_PAUSED')return 'Credit budget paused collection for this account.';
+  if(['UNSUPPORTED','NEEDS_HANDLE'].includes(state.state))return 'This account must have a valid supported public profile.';
   if(state.provider_attribution_hold)return 'Collection on hold — provider returned posts from different accounts. Administrator investigation required.';
   if(state.state==='RECOVERY_REQUIRED')return 'Collection on hold — previous collection needs recovery.';
   if(state.state==='OUTCOME_UNCERTAIN')return 'Collection on hold — previous request outcome is uncertain.';
   if(state.state==='RUNNING'||pendingAccount?.id===String(a.id))return 'Collection in progress.';
   if(!sync.manual_fetch_available)return 'Collection unavailable — provider or credit allowance not configured.';
-  if(busy||pendingAccount)return 'Another collection request is in progress.';
+  if(busy||pendingAccount||bulkPending||bulkStarting)return 'Another collection request is in progress.';
   return '';
  }
+ const soleSourceStatus=accounts.length===1?sync?.accounts?.find(x=>String(x.account_id)===String(accounts[0].id)):null;
+ const soleRecoveryMode=soleSourceStatus?.state==='RECOVERY_REQUIRED'&&!soleSourceStatus?.provider_attribution_hold
+  ?(soleSourceStatus.continuation_run_id?'CONTINUE':soleSourceStatus.restart_run_id?'RESTART':null):null;
  function collectOwnLatest(){
   if(!accounts.length){openTab('Channels');return}
-  if(accounts.length===1){if(!collectionBlock(accounts[0]))fetchAccount(accounts[0]);return}
-  setAccountChooserOpen(v=>!v);
+  if(accounts.length===1){
+   if(soleRecoveryMode==='CONTINUE'){continueAccount(accounts[0],soleSourceStatus);return}
+   if(soleRecoveryMode==='RESTART'){restartAccount(accounts[0],soleSourceStatus);return}
+   if(!collectionBlock(accounts[0]))fetchAccount(accounts[0]);
+   return;
+  }
+  openBulkCollection();
  }
  const posts=data?.posts||[];
  const feedPlatforms=[...new Set(posts.map(p=>displayPlatform(p.platform)).filter(Boolean))].sort();
@@ -390,14 +505,45 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
   <nav aria-label="Individual profile sections" className="flex flex-wrap gap-1 rounded-xl border border-[#e8e4e1] bg-white px-2 pt-2 shadow-sm">{['Overview','Own Posts','Related Posts','Channels','Monitoring Settings'].map(t=><button type="button" key={t} aria-pressed={tab===t} className={tab===t?'border-b-[3px] border-[#a52a2f] bg-[#fcf3f1] px-4 py-3 text-sm font-bold text-[#86282b]':'border-b-[3px] border-transparent px-4 py-3 text-sm font-semibold text-[#57616c] hover:bg-[#f7f5f4]'} onClick={()=>openTab(t)}>{tabLabels[t]}</button>)}</nav>{!['Own Posts','Related Posts'].includes(tab)&&<p className="px-1 text-sm text-slate-600">{tabHelp[tab]}</p>}
   {error&&<p role="alert" className="text-red-700">{error}</p>}{notice&&<p role="status" className="text-teal-800">{notice}</p>}
   {!['Overview','Own Posts','Related Posts'].includes(tab)&&<div className="grid grid-cols-1 overflow-hidden rounded-xl border border-[#e9e5e2] bg-white sm:grid-cols-3">{[[summary?.own_posts??(feedBusy?'…':'—'),'Posts from their accounts'],[summary?.related_posts??(feedBusy?'…':'—'),'Posts about them'],[accounts.length,'Public profiles']].map(([v,l])=><div key={l} className="flex flex-col gap-1 border-b border-[#e9e5e2] px-5 py-4 last:border-0 sm:border-b-0 sm:border-r"><span className="text-xs font-semibold text-[#66717b]">{l}</span><strong className="text-3xl font-bold tracking-tight text-[#243447]">{v}</strong><span className="text-xs text-[#848992]">Saved monitoring records</span></div>)}</div>}
+  {(pendingAccount||accountNotice?.receipt)&&!accountProgressOpen&&<button type="button" className="intel-ghost text-xs" onClick={()=>setAccountProgressOpen(true)}>View account collection progress</button>}
+  <Dialog.Root open={accountProgressOpen} onOpenChange={setAccountProgressOpen}>
+   <Dialog.Portal>
+    <Dialog.Overlay className="fixed inset-0 z-[100] bg-slate-900/50"/>
+    <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] flex w-[min(95vw,620px)] max-h-[86vh] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-xl bg-white p-5 shadow-2xl" data-testid="watchlist-single-collection-dialog">
+     <div className="flex items-start justify-between gap-4">
+      <div><Dialog.Title className="text-lg font-bold text-[#243447]">Collect latest posts</Dialog.Title>
+       <Dialog.Description className="mt-1 text-sm text-slate-600">{accounts.find(a=>String(a.id)===String(pendingAccount?.id??accountNotice?.id))?.handle||'Registered public account'}</Dialog.Description></div>
+      <Dialog.Close className="rounded-md border px-3 py-1.5 text-sm" aria-label="Close account collection">✕</Dialog.Close>
+     </div>
+     <WatchlistAccountProgress rows={[{account_id:String(pendingAccount?.id??accountNotice?.id)}]}
+      results={accountNotice?.receipt?{[String(accountNotice.id)]:{state:'DONE',receipt:accountNotice.receipt}}:{}} pending={Boolean(pendingAccount)}/>
+     {accountNotice?.message&&<p role="status" className="text-xs text-slate-600">{accountNotice.message}</p>}
+     <div className="flex justify-end border-t pt-3"><Dialog.Close className="rounded-lg bg-[#8d1f2e] px-4 py-2 text-sm font-semibold text-white">{pendingAccount?'Close':'Done'}</Dialog.Close></div>
+    </Dialog.Content>
+   </Dialog.Portal>
+  </Dialog.Root>
   {summary&&(!data||feedBusy)&&<p className="text-xs text-slate-500" role="status">Showing last loaded totals while refreshing saved posts.</p>}
   
   {tab==='Overview'&&developerTools&&canAssess&&<CandidateAssessmentInventory key={id} candidateId={id} developerTools={developerTools}/>}
   {tab==='Overview'&&<WatchlistOverview data={data} summary={summary} accounts={accounts} loading={currentLoading} error={error} onNavigate={openTab}/>}
-  {(tab==='Own Posts'||tab==='Related Posts')&&<section key={requestedRelation} data-testid="watchlist-post-feed" data-feed-relation={requestedRelation} aria-busy={currentLoading} className="space-y-4"><header className="v18-watch-feed-heading"><div><h3 data-i18n-exempt>{feedHeading}</h3><p>Browse existing saved evidence.</p></div>{tab==='Own Posts'?<button type="button" className="v18-watch-feed-action" aria-label={accounts.length?"Collect latest posts":"Add public profile"} disabled={!canManage||(accounts.length===1&&!!collectionBlock(accounts[0]))} aria-expanded={accounts.length>1?accountChooserOpen:undefined} onClick={collectOwnLatest}>{accounts.length?'↻  Collect latest posts':'+ Add public profile'}</button>:<button type="button" className="v18-watch-feed-action" aria-label="Refresh saved posts" onClick={()=>setTick(x=>x+1)}>↻  Refresh saved posts</button>}</header>
+  {(tab==='Own Posts'||tab==='Related Posts')&&<section key={requestedRelation} data-testid="watchlist-post-feed" data-feed-relation={requestedRelation} aria-busy={currentLoading} className="space-y-4"><header className="v18-watch-feed-heading"><div><h3 data-i18n-exempt>{feedHeading}</h3><p>Browse existing saved evidence.</p></div>{tab==='Own Posts'?<button type="button" className="v18-watch-feed-action" aria-label={accounts.length>1?'Collect latest posts — All Accounts':soleRecoveryMode==='CONTINUE'?'Continue saved collection':soleRecoveryMode==='RESTART'?'Start fresh check':accounts.length?'Collect latest posts':'Add public profile'} disabled={!canManage||busy||!!pendingAccount||bulkLoading||bulkStarting||!!bulkPending||(accounts.length===1&&(soleRecoveryMode?!sync?.manual_fetch_available:!!collectionBlock(accounts[0])))} onClick={collectOwnLatest}>{accounts.length>1?'↻  Collect Latest — All Accounts':soleRecoveryMode==='CONTINUE'?'↻  Continue saved collection':soleRecoveryMode==='RESTART'?'↻  Start fresh check':accounts.length?'↻  Collect latest posts':'+ Add public profile'}</button>:<button type="button" className="v18-watch-feed-action" aria-label="Refresh saved posts" onClick={()=>setTick(x=>x+1)}>↻  Refresh saved posts</button>}</header>
+{tab==='Related Posts'&&<div className="v18-watchlist-lower-section"><CandidateProjectPanel person={person} canManage={canManage} developerTools={developerTools} refreshKey={tick} onCollected={()=>setTick(x=>x+1)} onOpenSettings={()=>openTab('Monitoring Settings')}/></div>}
+{tab==='Own Posts'&&accounts.length>1&&<div className="flex flex-wrap items-center gap-3 text-xs">
+ <button type="button" className="text-[#8d1f2e] underline" disabled={busy||bulkStarting||!!bulkPending} onClick={()=>setAccountChooserOpen(v=>!v)} aria-expanded={accountChooserOpen} data-testid="choose-individual-account">
+  {accountChooserOpen?'Hide individual collection':'Collect one account instead'}
+ </button>
+ {bulkPending&&<button type="button" className="font-semibold text-[#8d1f2e] underline" onClick={()=>setBulkOpen(true)} data-testid="reopen-bulk-progress">
+  View collection progress ({bulkPending.ids.filter(accountId=>['DONE','BLOCKED'].includes(bulkResults[accountId]?.state)).length}/{bulkPending.ids.length})
+ </button>}
+ {bulkPreview&&!bulkPending&&Object.keys(bulkResults).length>0&&<button type="button" className="text-[#8d1f2e] underline" onClick={()=>setBulkOpen(true)}>View last collection results</button>}
+ </div>}
+ {tab==='Own Posts'&&<WatchlistBulkCollectDialog open={bulkOpen} onOpenChange={setBulkOpen}
+  loading={bulkLoading} preview={bulkPreview} error={bulkError}
+  starting={bulkStarting} onStart={startBulkCollection}
+  results={bulkResults} pending={!!bulkPending}/>}
 {tab==='Own Posts'&&accountChooserOpen&&accounts.length>1&&<div className="v18-watch-account-chooser" aria-label="Choose one registered account"><strong>Choose one account to collect</strong><p>Each source has its own cost confirmation. This does not start a bulk collection.</p>{accounts.map(a=>{const blocked=collectionBlock(a);return <div key={a.id} data-testid={'own-account-collection-'+a.id} className="v18-watch-account-choice"><span><WatchlistPlatformBadge platform={a.platform}/>{displayPlatform(a.platform)} · {a.handle}</span><button className="intel-ghost" type="button" disabled={!!blocked} onClick={()=>{setAccountChooserOpen(false);fetchAccount(a)}}>{'Collect latest · '+displayPlatform(a.platform)}</button>{blocked&&<p role="status">{blocked}</p>}</div>})}</div>}
-{tab==='Own Posts'&&accountNotice&&<p role="status" className="v18-watch-feed-note">{accountNotice.message}</p>}
-{tab==='Own Posts'&&accounts.length===1&&collectionBlock(accounts[0])&&<p className="v18-watch-feed-note">{collectionBlock(accounts[0])}</p>}
+{tab==='Own Posts'&&accountNotice&&!accountProgressOpen&&(accountNotice.message||accountNotice.receipt)&&<p role="status" className="v18-watch-feed-note">{accountNotice.receipt&&('Collection '+accountNotice.receipt.status.toLowerCase()+'. '+(accountNotice.receipt.new_posts??0)+' posts saved. ')}{accountNotice.message}</p>}
+{tab==='Own Posts'&&accounts.length===1&&collectionBlock(accounts[0])&&<p className="v18-watch-feed-note">{collectionBlock(accounts[0])} <button type="button" className="underline font-semibold text-[#8d1f2e]" onClick={()=>openTab('Channels')}>View source recovery details</button></p>}
 <div className="v18-watch-feed-toolbar" aria-label="Saved posts filters">
 <label className="v18-watch-feed-search"><span className="sr-only">Search captured posts</span><input aria-label="Search captured posts" placeholder="Search captured posts…" value={feedSearch} onChange={e=>setFeedSearch(e.target.value)}/></label>
 <label><span className="sr-only">Publication date</span><select aria-label="Publication date" value={tab==='Related Posts'?lookback:ownLookback} onChange={e=>{if(tab==='Related Posts'){setLookback(e.target.value);setPage(1)}else setOwnLookback(e.target.value)}}><option value="">All saved dates</option>{[7,30,90,365].map(n=><option key={n} value={n}>{'Last '+n+' days'}</option>)}</select></label>
@@ -421,7 +567,7 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
  </PostDetailsDrawer>}
  </article>)}</div><div className="flex justify-between items-center"><button className="intel-ghost" disabled={page<=1||currentLoading} onClick={()=>setPage(x=>x-1)}>Previous</button><span className="text-xs">Page {page} · {data?.total??'—'} matching posts</span><button className="intel-ghost" disabled={currentLoading||!data||page*20>=data.total} onClick={()=>setPage(x=>x+1)}>Next</button></div></section>}
   {['Own Posts','Related Posts'].includes(tab)&&!developerTools&&canAssess&&sync?.manual_assessment_mode===true&&<details className="v18-watchlist-assessment-tools"><summary>Assessment tools</summary><button type="button" className="intel-ghost" aria-expanded={manualAssessmentOpen} onClick={()=>setManualAssessmentOpen(v=>!v)}>{manualAssessmentOpen?'Close AI assessment':'Run AI Assessment'}</button><p>Assessment is separate from collection; provider requests require explicit confirmation.</p></details>}
-  {tab==='Related Posts'&&<div className="v18-watchlist-lower-section"><CandidateProjectPanel person={person} canManage={canManage} developerTools={developerTools} refreshKey={tick} onCollected={()=>setTick(x=>x+1)}/></div>}
+
   {tab==='Channels'&&<section className="space-y-4"><header className="flex flex-wrap items-center justify-between gap-3"><div><span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#a52a2f]">Public sources</span><h3 className="mt-1 text-xl font-bold text-[#273746]">Social media profiles</h3><p className="mt-1 text-sm text-[#65717d]">Register public account URLs and review collection status for each source.</p></div><div className="flex flex-wrap gap-2">{canManage&&<button type="button" className="intel-button" aria-haspopup="dialog" onClick={()=>{setError('');setShowAddProfile(true)}}>+ Add public profile</button>}<button type="button" className="intel-ghost" onClick={()=>setTick(x=>x+1)}>Refresh collection status</button></div></header>{accountNotice&&!accountNotice.id&&<p role="status" className="text-sm text-slate-700">{accountNotice.message}</p>}<div className="rounded-xl border border-[#d7e4ed] bg-[#f3f8fc] p-4 text-sm text-[#3c5a70]"><strong className="block font-bold">Account verification</strong><p className="mt-1 text-xs leading-relaxed">A registered profile is not proof of personal authorship. Verify the source before treating it as official. Use the public profile URL, not an individual post.</p></div>{developerTools&&<WatchlistReferenceReadiness key={id+':'+tick} person={person} developerTools={developerTools}/>}{accounts.map(a=><WatchlistSourceCard key={a.id}
  account={a} status={sync?.accounts?.find(x=>String(x.account_id)===String(a.id))}
  notice={accountNotice?.id===String(a.id)?accountNotice:null}

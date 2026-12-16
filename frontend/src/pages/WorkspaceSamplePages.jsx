@@ -284,7 +284,7 @@ function ElectoralWorkspace(){
   <header className="rounded-2xl bg-gradient-to-r from-[#801b24] to-[#a52a2f] text-white px-6 py-5 md:px-8 flex flex-col sm:flex-row sm:items-center gap-4">
    <div className="min-w-0 flex-1">
     <h1 className="text-2xl md:text-3xl font-bold">{T('Electoral Intelligence','Intelijen Pemilu')}</h1>
-    <p className="mt-2 text-sm text-[#f9e9e6]">{T('Monitor electoral developments and potential violations across Indonesia to support BAWASLU’s evidence-based supervision and follow-up.','Pantau perkembangan pemilu dan potensi pelanggaran di seluruh Indonesia untuk mendukung pengawasan dan tindak lanjut BAWASLU berbasis bukti.')}</p>
+    <p className="mt-2 text-sm text-[#f9e9e6]">{T('Monitor electoral developments and potential violations across Indonesia to support evidence-based supervision and follow-up.','Pantau perkembangan pemilu dan potensi pelanggaran di seluruh Indonesia untuk mendukung pengawasan dan tindak lanjut berbasis bukti.')}</p>
    </div>
   </header>
   <section aria-label={T('Intelligence filters','Filter intelijen')} className={electoralPanel+' p-4'}>
@@ -294,7 +294,7 @@ function ElectoralWorkspace(){
      <select className={electoralInput} value={period} onChange={e=>{setPeriod(e.target.value);setDrawer(null)}}>{periods.map(([v,en,id])=><option key={v} value={v}>{T(en,id)}</option>)}</select>
     </label>
     <label className="block min-w-0 text-base font-semibold text-slate-700">{T('Issue topic','Topik isu')}<select className={electoralInput} value={topic} disabled={!main.data&&!topic} onChange={e=>{setTopic(e.target.value);setDrawer(null)}}><option value="">{T('All saved topics','Semua topik tersimpan')}</option>{[...new Set([...topics,...(topic?[topic]:[])])].map(t=><option key={t} value={t}>{/^[A-Z][A-Z_]+$/.test(t)?groupTitle({type:'verify',basis:'OFFICER_CORRECTION_BASIS',label:t},language):t}</option>)}</select></label>
-    <button type="button" className={electoralButton+' min-h-[42px] whitespace-nowrap'} onClick={reset}>{T('Reset filters','Atur ulang filter')}</button>
+    <button type="button" className="inline-flex min-h-[42px] items-center justify-center gap-2 whitespace-nowrap rounded-[7px] border border-[#cbd5e1] bg-[#e9edf1] px-3 py-2 text-sm font-semibold text-[#202a36] hover:bg-[#dfe5eb] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500" onClick={reset}>{T('Reset filters','Atur ulang filter')}</button>
     {period==='custom'&&<><label className="block min-w-0 text-base font-semibold text-slate-700">{T('From','Dari')}<input type="date" className={electoralInput} value={from} max={to||undefined} onChange={e=>{setFrom(e.target.value);setDrawer(null)}}/></label><label className="block min-w-0 text-base font-semibold text-slate-700">{T('To','Sampai')}<input type="date" className={electoralInput} value={to} min={from||undefined} onChange={e=>{setTo(e.target.value);setDrawer(null)}}/></label></>}
    </div>
   </section>

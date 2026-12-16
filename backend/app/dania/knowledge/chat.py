@@ -688,7 +688,7 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
                         "evidence":[{"id":e["id"]} for e in f.get("evidence",[]) if e.get("id")]}
             safe={k:result[k] for k in ("status","selected_sources","source_status","limitations",
                   "context_available","context_continued","context_resolution","follow_up_suggestions",
-                  "automatic_enrichment","response_language","presentation_language_gap","presentation_omitted_document_ids","public_stage_gap","public_integration_gap") if k in result}
+                  "automatic_enrichment","response_language","presentation_language_gap","presentation_omitted_document_ids","public_stage_gap","public_missing_stages","public_integration_gap") if k in result}
             safe["findings"]=[safe_finding(f) for f in result.get("findings",[])]
             if "presentation_findings" in result:
                 safe["presentation_findings"]=[safe_finding(f) for f in result["presentation_findings"]]

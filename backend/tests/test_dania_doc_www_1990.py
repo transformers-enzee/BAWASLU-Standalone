@@ -48,15 +48,15 @@ def test_1990_relevance_and_bounded_public_recovery_preserves_real_source_ids():
     def public(query,*args):
         events.append(query)
         assert FILE not in query and "KD-PRIVATE-ONLY" not in query and chat.safe_for_public(query)
-        if len(events)==1:return {"status":"READ_SOURCES_AVAILABLE","warnings":[],"sources":[_row("bad","WEB",WEB_OFFTOPIC),_row("pre","WEB",WEB_PRE)]}
-        assert "polling stations" in query and "post-election" in query and "handling alleged election" in query
-        return {"status":"READ_SOURCES_AVAILABLE","warnings":[],"sources":[_row("during","WEB",WEB_DURING),_row("post","WEB",WEB_POST),_row("enforce","WEB",WEB_ENFORCE)]}
+        if query==TOPIC:return {"status":"READ_SOURCES_AVAILABLE","warnings":[],"sources":[_row("bad","WEB",WEB_OFFTOPIC),_row("pre","WEB",WEB_PRE)]}
+        by_query={o.election_stage_public_query(TOPIC,i):_row(key,"WEB",text) for i,(key,text) in enumerate((("pre",WEB_PRE),("during",WEB_DURING),("post",WEB_POST),("enforce",WEB_ENFORCE)))}
+        return {"status":"READ_SOURCES_AVAILABLE","warnings":[],"sources":[by_query[query]]}
     def public_section(query,group,rows,*args):
         assert group=="WEB" and all(s["group"]=="WEB" for s in rows)
         return [_finding(s) for s in rows],True
     with patch.object(o,"supplementary_evidence",public),patch.object(o,"mixed_section",public_section):
         status,rows,findings,covered,_=o.supplementary_findings(TOPIC,lambda *a:None,("key","model","base"))
-    assert len(events)==2 and status=="READ_SOURCES_AVAILABLE" and covered
+    assert set(events)=={TOPIC,*(o.election_stage_public_query(TOPIC,i) for i in (1,2,3))} and status=="READ_SOURCES_AVAILABLE" and covered
     assert len(findings)==4 and not any("information requests" in f["text"] for f in findings)
     assert o.election_stage_coverage(findings)=={0,1,2,3}
     byid={s["id"]:s for s in rows}
@@ -69,7 +69,7 @@ def test_1990_recovery_failure_retains_verified_public_and_fails_partial():
     def public(query,*args):
         if query==TOPIC:return {"status":"READ_SOURCES_AVAILABLE","warnings":[],"sources":[_row("pre","WEB",WEB_PRE)]}
         raise ValueError("temporary synthetic search failure")
-    with patch.object(o,"supplementary_evidence",public),patch.object(o,"mixed_section",lambda query,group,rows,*a:([_finding(s) for s in rows],True)):
+    with patch.object(o,"supplementary_evidence",public),patch.object(o,"mixed_section",lambda query,group,rows,*a:([_finding(s) for s in rows],True)),patch.object(o,"election_registry_source",lambda stage:None):
         _,_,findings,covered,_=o.supplementary_findings(TOPIC,lambda *a:None,("key","model","base"))
     assert len(findings)==1 and not covered and findings[0]["text"]==WEB_PRE
 

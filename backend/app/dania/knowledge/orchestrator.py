@@ -192,7 +192,10 @@ def substantive_public_source(source):
     catalogue=bool(re.search(r"/(?:peraturan|detail|details)/",url,re.I))
     if not catalogue:return True
     # A catalogue record can contain real provisions; retain those when present.
-    return bool(re.search(r"\b(?:pasal\s+\d+|article\s+\d+|wajib|dilarang|harus|must|shall|procedure|prosedur|langkah|tata cara)\b",text,re.I))
+    if re.search(r"\b(?:pasal\s+\d+|article\s+\d+|wajib|dilarang|harus|must|shall|procedure|prosedur|langkah|tata cara)\b",text,re.I):return True
+    # Official legal abstracts often express operative duties without the
+    # word "must". Keep actual substantive statements, not title-only records.
+    return bool(web.official(url) and re.search(r"\b(?:melakukan pengawasan(?: atas| terhadap| tahapan| pelaksanaan)|melaksanakan tugas pengawasan|memastikan tahapan|penanganan (?:temuan|laporan) dilakukan oleh|pengawas pemilu sesuai dengan kewenangan)\b",text,re.I))
 
 def public_evidence(question,key,model,base,as_of,focused=False):
     """Reuse DANIA search and bounded gap rescue; never treat leads as evidence."""
@@ -262,7 +265,7 @@ ELECTION_DUTIES_TOPICS=frozenset((ELECTION_DUTIES_TOPIC_EN,ELECTION_DUTIES_TOPIC
 
 _PUBLIC_INFO_SERVICE=re.compile(r"\b(?:information requests?|request(?:er|ors?) of information|public information (?:services?|requests?|disclosure)|public-service standard|PPID|permohonan informasi|pemohon informasi|layanan informasi publik|keterbukaan informasi publik|permintaan maklumat awam)\b",re.I)
 _ELECTION_STAGE_PATTERNS=(
-    re.compile(r"\b(?:voter (?:registration|lists?|data)|candidate nomination|campaign(?:s|ing)?|logistics|money politics|neutrality|daftar pemilih|pemutakhiran|pencalonan|kampanye|logistik|politik uang|neutraliti|netralitas|kempen)\b",re.I),
+    re.compile(r"\b(?:voter (?:registration|lists?|data)|candidate nomination|campaign(?:s|ing)?|logistics|money politics|neutrality|daftar pemilih|pemutakhiran|coklit|pencalonan|kampanye|logistik|politik uang|neutraliti|netralitas|kempen)\b",re.I),
     re.compile(r"\b(?:voting|polling station(?:s)?|vote counting|counting votes|pemungutan suara|penghitungan suara|TPS|pengundian|pengiraan undi|pusat mengundi)\b",re.I),
     re.compile(r"\b(?:recapitulation|determination of (?:election )?results|election results?|recount(?:s|ing)?|revoting|re-voting|rekapitulasi|penetapan hasil|penghitungan ulang|pemungutan suara ulang|keputusan pilihan raya)\b",re.I),
     re.compile(r"\b(?:election violations?|election disputes?|alleged violations?|Gakkumdu|DKPP|pelanggaran pemilu|penanganan pelanggaran|sengketa (?:proses )?pemilu|dugaan pelanggaran|kesalahan pilihan raya)\b",re.I),
@@ -274,15 +277,30 @@ def election_duties_query(query):
 def supervision_report_query(query):
     return query.startswith(("Indonesian public election supervision report intake", "Panduan resmi Bawaslu Indonesia mengenai penerimaan laporan pengawasan"))
 
+_RECAPITULATION_COUNT_PHRASE=re.compile(r"\b(?:rekapitulasi (?:hasil )?penghitungan (?:perolehan )?suara|recapitulation of (?:the )?(?:results? of )?(?:vote counting|counting votes)|penghitungan (?:suara )?ulang|pemungutan suara ulang|recount(?:s|ing)?|re[- ]?voting)\b",re.I)
+
+_VOTER_LIST_RECAPITULATION=re.compile(r"\b(?:rekapitulasi (?:DPTb?|DPSHP?|daftar pemilih|data pemilih)|recapitulation of (?:the )?voter (?:lists?|data))\b",re.I)
+
 def election_stage_coverage(findings):
-    return {i for f in findings for i,p in enumerate(_ELECTION_STAGE_PATTERNS) if p.search(f["text"])}
+    stages=set()
+    for f in findings:
+        text=f["text"]
+        for i,p in enumerate(_ELECTION_STAGE_PATTERNS):
+            # Recapitulation of vote-count results is not itself polling-day
+            # supervision. A separate TPS/voting/counting claim must exist.
+            scope=_RECAPITULATION_COUNT_PHRASE.sub("",text) if i==1 else _VOTER_LIST_RECAPITULATION.sub("",text) if i==2 else text
+            if p.search(scope):stages.add(i)
+    return stages
 
 def election_web_stage_evidence(findings):
     stages={}
     for f in findings:
-        web_ids={e["id"] for e in f["evidence"] if e["id"].startswith("W")}
-        if web_ids:
-            for i in election_stage_coverage([f]):stages.setdefault(i,set()).update(web_ids)
+        for e in f["evidence"]:
+            if not e["id"].startswith("W"):continue
+            # A D-supported stage in combined prose does not establish that
+            # a W citation independently supports the same stage.
+            evidence_stage=election_stage_coverage([{"text":e.get("quote") or f["text"]}])
+            for i in election_stage_coverage([f])&evidence_stage:stages.setdefault(i,set()).add(e["id"])
     return stages
 
 def preserves_election_web_stages(original,rewrite):
@@ -320,6 +338,51 @@ def supplementary_evidence(question,key,model,base,as_of):
             _PUBLIC_CACHE[cache_key]=(monotonic(),deepcopy(result))
     return result
 
+# A missing stage needs an independent, narrowly scoped discovery task, not
+# another search of the whole election lifecycle. All strings below are public
+# topic labels, never derived from internal documents or user identifiers.
+_ELECTION_STAGE_FOCUS=(
+    ("pre-election voter registration and nomination supervision", "pengawasan pemutakhiran daftar pemilih, pencalonan dan kampanye"),
+    ("polling stations voting and vote counting", "pengawasan pemungutan dan penghitungan suara di TPS"),
+    ("post-election recapitulation and determination of results", "pengawasan rekapitulasi hasil penghitungan perolehan suara dan penetapan hasil Pemilu"),
+    ("handling alleged election violations and election disputes", "penanganan temuan dan laporan pelanggaran serta sengketa proses Pemilu"),
+)
+# Public registry entry points, confirmed from the Indonesian official
+# regulation database. These are discovery leads only; every use requires a
+# fresh bounded HTTPS read, substantive content, and independent verification.
+_ELECTION_STAGE_REGISTRY=(
+    "https://peraturan.bpk.go.id/Details/254580/peraturan-bawaslu-no-4-tahun-2023",
+    "https://peraturan.bpk.go.id/Details/294168/peraturan-bawaslu-no-1-tahun-2024",
+    "https://peraturan.bpk.go.id/Details/294178/peraturan-bawaslu-no-4-tahun-2024",
+    "https://peraturan.bpk.go.id/Details/254617/peraturan-bawaslu-no-7-tahun-2022",
+)
+def election_stage_public_query(query,stage):
+    en,id_=_ELECTION_STAGE_FOCUS[stage]
+    if query.startswith(ELECTION_DUTIES_TOPIC_ID):
+        return ("Cari ketentuan resmi Bawaslu dan KPU di JDIH Bawaslu, JDIH BPK dan peraturan.go.id khusus "+id_+
+                " dalam Pemilu nasional, bukan Pilkada. Periksa perubahan dan status berlaku, tugas pengawas, prosedur dan contoh pelaksanaan yang dapat dibuktikan. Jangan berikan judul saja. Jawab dalam bahasa Indonesia.")
+    return ("Official Indonesian BAWASLU and KPU regulations and guidance specifically for "+en+
+            " in national general elections (Pemilu), not regional elections (Pilkada). Search Indonesian terms: "+id_+
+            ". Check current status and amendments at JDIH Bawaslu, JDIH BPK and peraturan.go.id. Find actual duties, practical procedures and implementation, not catalogue titles. Answer in English.")
+
+def election_registry_source(stage):
+    """Read a real official registry page; never substitute memorized law."""
+    url=_ELECTION_STAGE_REGISTRY[stage]
+    if not web.safe_url(url) or not web.official(url):return None
+    try:page=web.read_page({"url":url,"title":"Official Indonesian regulation registry"})
+    except (httpx.HTTPError,ValueError,TypeError,KeyError,HTTPException):return None
+    if not isinstance(page,dict):return None
+    source=web_source(page)
+    if not source or not web.official(source["url"]) or not substantive_public_source(source):return None
+    if re.search(r"\bstatus(?: peraturan)?\s*:?\s*(?:tidak berlaku|dicabut)\b",source["excerpt"],re.I):return None
+    return source
+
+def _stage_recovery_rows(stage,rows):
+    # Reserve the review budget for actual stage-specific text. Prefer official
+    # sources; provider snippets and wrong-domain findings are never evidence.
+    rows=[s for s in rows if s.get("group")=="WEB" and stage in election_stage_coverage([{"text":s["excerpt"]}])]
+    return sorted(rows,key=lambda s:0 if web.official(s.get("url","")) else 1)[:4]
+
 def supplementary_findings(query,call,credentials):
     """Public-only worker: no database, private prompt, filename or excerpts."""
     started=perf_counter()
@@ -336,43 +399,75 @@ def supplementary_findings(query,call,credentials):
             complete=complete and (len(relevant)==len(found or []) or (election_duties_query(query) and {0,1,2,3}.issubset(election_stage_coverage(relevant))))
             return relevant,complete
         findings,covered=review_public(query,rows)
-        if (election_duties_query(query) or (supervision_report_query(query) and not findings)) and credentials[0] and rows:
-            # One bounded, public-only recovery when a lifecycle stage is
-            # missing. Do not manufacture a WWW citation or invoke broad
-            # logistics/PPID search merely to populate the answer.
-            expected_stages={0,1,2,3} if election_duties_query(query) else set()
-            missing=expected_stages-election_stage_coverage(findings)
-            if missing or not findings:
-                labels=("pre-election voter lists nomination campaign prevention and logistics", "polling stations voting and vote counting", "post-election recapitulation and determination of results", "handling alleged election violations and election disputes")
-                focus="; ".join(labels[i] for i in sorted(missing)) if missing else "recording election supervision reports, checking supporting evidence, examination, documentation and follow-up, not PPID or public information requests"
-                retry_query=query+"; prioritize official substantive supervision provisions specifically for "+focus
-                try:retry=supplementary_evidence(retry_query,*credentials,governance.today().isoformat())
-                except (httpx.HTTPError,ValueError,TypeError,KeyError,HTTPException):retry={"sources":[]}
+        if election_duties_query(query) and safe_for_public(query) and not PRIVATE_HINT.search(query) and not DOC_HINT.search(query) and credentials[0] and extra["status"]!="PUBLIC_QUERY_BLOCKED" and os.getenv("BAWASLU_ASSISTANT_WEB_SEARCH","true").lower() not in ("off","false","no","0"):
+            missing={0,1,2,3}-set(election_web_stage_evidence(findings))
+            def recover_stage(stage):
+                topic=election_stage_public_query(query,stage)
+                try:retry=supplementary_evidence(topic,*credentials,governance.today().isoformat())
+                except (httpx.HTTPError,ValueError,TypeError,KeyError,HTTPException):retry={"sources":[],"warnings":[]}
+                # Re-examine already read pages if their relevant passages were
+                # omitted by broad synthesis; include a fresh official search.
+                pool=[];seen=set()
+                for source in _stage_recovery_rows(stage,(retry.get("sources") or [])+rows):
+                    key=(source.get("url"),source["excerpt"])
+                    if key not in seen:pool.append(source);seen.add(key)
+                def verify(candidates):
+                    stage_rows=[dict(s,id="W"+str(n)) for n,s in enumerate(candidates,1)]
+                    try:accepted,_=review_public(topic,stage_rows)
+                    except (httpx.HTTPError,ValueError,TypeError,KeyError,HTTPException):accepted=[]
+                    accepted=[f for f in accepted if stage in election_web_stage_evidence([f])]
+                    if not accepted:return [],[]
+                    # Keep the independently verified stage findings and only
+                    # the real pages they cite. No stage gets displaced by the
+                    # initial 12-page broad-search quota.
+                    selected=accepted[:2]
+                    ids={e["id"] for f in selected for e in f["evidence"]}
+                    return [s for s in stage_rows if s["id"] in ids],selected
+                recovered_rows,accepted=verify(pool)
+                if not accepted:
+                    registry=election_registry_source(stage)
+                    if registry:recovered_rows,accepted=verify([registry])
+                return recovered_rows,accepted,retry.get("warnings",[])
+            if missing:
+                # Initial search and PDF reasoning already run independently.
+                # Missing stages are themselves independent public tasks.
+                recovered=parallel_ordered(recover_stage,sorted(missing),max_workers=3)
                 used={e["id"] for f in findings for e in f["evidence"]}
-                kept=[s for s in rows if s["id"] in used]
-                seen={s.get("url") or s.get("title") or s["excerpt"] for s in kept}
-                next_id=max((int(s["id"][1:]) for s in kept),default=0)+1
-                fresh=[]
-                for s in retry.get("sources",[]):
-                    key=s.get("url") or s.get("title") or s.get("excerpt")
-                    if s.get("group")!="WEB" or key in seen or len(kept)+len(fresh)>=12:continue
-                    seen.add(key);fresh.append(dict(s,id="W"+str(next_id)));next_id+=1
+                rows=[s for s in rows if s["id"] in used]
+                next_id=max((int(s["id"][1:]) for s in rows),default=0)+1
+                known={(s.get("url"),s["excerpt"]):s["id"] for s in rows}
+                for new_rows,new_findings,new_warnings in recovered:
+                    remap={}
+                    for source in new_rows:
+                        key=(source.get("url"),source["excerpt"])
+                        if key not in known:
+                            known[key]="W"+str(next_id);next_id+=1
+                            rows.append(dict(source,id=known[key]))
+                        remap[source["id"]]=known[key]
+                    for f in new_findings:
+                        evidence=[dict(e,id=remap[e["id"]]) for e in f["evidence"]]
+                        item=dict(f,evidence=evidence)
+                        if item not in findings:findings.append(item)
+                    extra=dict(extra,warnings=extra.get("warnings",[])+new_warnings)
+                if findings:extra=dict(extra,status="READ_SOURCES_AVAILABLE")
+            # Coverage is verified against the evidence itself, not the fact
+            # that the search tool was invoked or a stage keyword was copied.
+            covered={0,1,2,3}.issubset(election_web_stage_evidence(findings))
+        elif supervision_report_query(query) and not findings and credentials[0] and rows:
+            retry_query=query+"; prioritize official substantive supervision provisions specifically for recording election supervision reports, checking supporting evidence, examination, documentation and follow-up, not PPID or public information requests"
+            try:
+                retry=supplementary_evidence(retry_query,*credentials,governance.today().isoformat())
+                fresh=[dict(s,id="W"+str(n)) for n,s in enumerate(retry.get("sources",[])[:12],1) if s["group"]=="WEB"]
                 if fresh:
-                    try:recovered,second_complete=review_public(retry_query,kept+fresh)
-                    except (httpx.HTTPError,ValueError,TypeError,KeyError,HTTPException):recovered,second_complete=[],False
+                    recovered,second_complete=review_public(retry_query,fresh)
                     if recovered:
-                        prior_text={" ".join(f["text"].split()).casefold() for f in findings}
-                        findings=findings+[f for f in recovered if " ".join(f["text"].split()).casefold() not in prior_text]
-                        rows=kept+fresh
-                        covered=second_complete and expected_stages.issubset(election_stage_coverage(findings))
+                        rows,findings,covered=fresh,recovered,second_complete
                         extra=dict(extra,status="READ_SOURCES_AVAILABLE",warnings=extra["warnings"]+retry.get("warnings",[]))
-                if not expected_stages.issubset(election_stage_coverage(findings)):
-                    covered=False
+            except (httpx.HTTPError,ValueError,TypeError,KeyError,HTTPException):pass
         return extra["status"],rows,findings,covered,extra["warnings"]
     except (httpx.HTTPError,ValueError,TypeError,KeyError,HTTPException):
         return "UNAVAILABLE",[],None,False,[]
     finally:LOG.info("DANIA supplementary public research and verification duration_ms=%.0f",(perf_counter()-started)*1000)
-
 
 def synthesize(packet,sources,call,credentials,max_attempts=2):
     """One repair attempt, then fail closed. Every released finding is audited."""
@@ -1351,7 +1446,8 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
             result=present_document_answer(result,q,call,creds,explicit_public=bool(mixed_sections))
         if result.get("election_duties_enrichment"):
             visible=result.get("presentation_findings",result.get("findings",[]))
-            result=dict(result,public_stage_gap=bool({0,1,2,3}-set(election_web_stage_evidence(visible))))
+            missing_stages=sorted({0,1,2,3}-set(election_web_stage_evidence(visible)))
+            result=dict(result,public_stage_gap=bool(missing_stages),public_missing_stages=missing_stages)
         if result.get("automatic_enrichment"):
             visible=result.get("presentation_findings",result.get("findings",[]))
             if any(has_document_evidence(f) for f in visible):

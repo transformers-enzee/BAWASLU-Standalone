@@ -610,6 +610,36 @@ test('1974 separate ordered findings are not concatenated with a supporting pros
 
 
 
+test('1992 supplementary WWW stays with the document topic while preserving Markdown lists and citations',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON();
+  return route.fulfill({json:{conversation_id:body.conversationId,turn_id:'a'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{
+   status:'COMPLETE',response_language:'English',automatic_enrichment:true,selected_sources:['DOCUMENTS','WEB'],
+   presentation_findings:[
+    {group:'DOCUMENTS',paragraph:1,heading:'Evidence checks',text:'1. Record evidence.\n2. Verify evidence.',evidence:[{id:'D1'}]},
+    {group:'WEB',paragraph:1,text:'A checklist can support evidence review.',evidence:[{id:'W1'}]},
+    {group:'DOCUMENTS',paragraph:2,heading:'Risk classification',text:'**Classify safety risks** into High, Medium and Low categories.',evidence:[{id:'D2'}]},
+    {group:'WEB',paragraph:2,text:'Severity and likelihood help prioritize safety risks.',evidence:[{id:'W2'}]}],
+   findings:[],sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 1'},{id:'D2',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 2'},{id:'W1',group:'WEB',title:'Evidence guidance'},{id:'W2',group:'WEB',title:'Risk guidance'}],limitations:[]}}});
+ });
+ await page.goto(fixture+'?knowledge=1');
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Based on policy.pdf, explain the procedures with supplementary WWW guidance.');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const topics=page.getByTestId('dania-private-answer').locator('.dania-evidence-finding');
+ await expect(topics).toHaveCount(2);
+ await expect(topics.first().locator('ol li')).toHaveCount(2);
+ await expect(topics.first().locator('ol')).not.toContainText('A checklist');
+ await expect(topics.first()).toContainText('A checklist can support evidence review.');
+ await expect(topics.first().getByRole('link',{name:'[D1]',exact:true})).toHaveCount(1);
+ await expect(topics.first().getByRole('link',{name:'[W1]',exact:true})).toHaveCount(1);
+ await expect(topics.nth(1)).toContainText('Severity and likelihood help prioritize safety risks.');
+ await expect(topics.nth(1).getByRole('link',{name:'[D2]',exact:true})).toHaveCount(1);
+ await expect(topics.nth(1).getByRole('link',{name:'[W2]',exact:true})).toHaveCount(1);
+ await expect(topics.nth(1).locator('strong')).toContainText('Classify safety risks');
+});
+
+
 test('1978 removes source enumerators and renders paragraph-end citations without changing legal references',async({page})=>{
  await mock(page,[]);
  await page.route('**/api/dania-ai/chat',route=>{

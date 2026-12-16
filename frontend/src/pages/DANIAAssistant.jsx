@@ -471,7 +471,7 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
   const last=paragraphs[paragraphs.length-1];
   // Keep verified document and supporting public claims in the same topic.
   // Markdown block boundaries are preserved when rendering lists and tables.
-  if(f.paragraph!=null&&last?.id===f.paragraph&&!f.heading)last.claims.push(f);
+  if(f.paragraph!=null&&last?.id===f.paragraph&&!f.heading&&(r.automatic_enrichment||(!structured(f)&&!last.claims.some(structured))))last.claims.push(f);
   else paragraphs.push({id:f.paragraph??'legacy-'+i,heading:f.heading,claims:[f]});
  });
  const openingIndex=paragraphs.findIndex(p=>p.claims.some(f=>!structured(f)&&!/^\s*(?:\*\*)?(?:this (?:guide|document)|the document|these (?:values|details)|treat the procedure|dokumen (?:ini|tersebut)|panduan ini).{0,150}\b(?:simulation|training material|fictional|synthetic|QA sample|not an official|simulasi|bukan prosedur|bahan latihan)\b/i.test(f.text||'')));

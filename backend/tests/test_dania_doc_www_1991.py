@@ -109,3 +109,28 @@ def test_1991_source_group_heading_is_not_an_answer_heading_and_language_gap_dro
     assert o._presentation_prose("## Temuan Dokumen\nPetugas memeriksa bukti.","Jelaskan langkahnya.")=="Petugas memeriksa bukti."
     r=example();d1,d2,w1,w2,_=r["sources"]
     assert o._drop_orphan_public_rows([finding(w1,1),finding(d1,2),finding(w2,2)])==[finding(d1,2),finding(w2,2)]
+
+
+def test_1991_accepts_coherent_document_led_rewrite_with_verified_legal_context():
+    r=example()
+    calls=[]
+    rows=[
+        {"text":"Officers classify safety risks into High, Medium and Low categories.","finding_ids":["F1"],"source_ids":["D1"],"paragraph":1,"heading":""},
+        {"text":"Public guidance describes safety risk classification using severity and likelihood.","finding_ids":["F3"],"source_ids":["W1"],"paragraph":1,"heading":""},
+        {"text":"Officers check the completeness of evidence and document missing attachments.","finding_ids":["F2"],"source_ids":["D2"],"paragraph":2,"heading":""},
+        {"text":"Public guidance describes completeness of evidence checks and missing attachments.","finding_ids":["F4"],"source_ids":["W2"],"paragraph":2,"heading":""},
+    ]
+    def model(system,packet,schema,name,credentials):
+        calls.append(name)
+        if name=="dania_answer_presentation":return {"paragraphs":rows}
+        if name=="dania_answer_presentation_review":
+            assert packet["supplementary_document_mode"]
+            assert len(packet["document_web_topics"])==2
+            return {"supported":True,"reason":"Synthetic evidence supports the answer."}
+        return None
+    out=o.present_document_answer(r,"Explain the risk classification and evidence checks.",model,CREDS)
+    assert calls==["dania_answer_presentation","dania_answer_presentation_review"]
+    findings=out["presentation_findings"]
+    assert [(f["paragraph"],f["evidence"][0]["id"]) for f in findings]==[(1,"D1"),(1,"W1"),(2,"D2"),(2,"W2")]
+    assert o.document_led_paragraphs(findings)
+    assert o.supplementary_topics_preserved(findings,out["supplementary_topics"])

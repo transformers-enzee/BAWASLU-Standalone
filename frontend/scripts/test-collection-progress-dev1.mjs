@@ -38,8 +38,12 @@ assert.ok(dashboard.includes('candidateCollectionMode={Boolean(candidateCollecti
 assert.ok(dashboard.includes('data-testid="candidate-listening-inline-progress"')&&
  dashboard.includes('data-testid="social-listening-inline-progress"'),
  'Both workspaces must retain visible progress after minimizing the popup');
-assert.equal(dashboard.split('<CollectionProgressPanel run={discoverRun}').length-1,2,
- 'Both inline progress views must directly reuse the single shared checkpoint component');
+assert.equal(dashboard.split('<CollectionProgressPanel run={shownDiscoverRun}').length-1,2,
+ 'Both inline progress views must directly reuse the single shared final-or-live checkpoint component');
+assert.ok(dashboard.includes('setSettledDiscoverRun(finalRun)')&&
+ dashboard.includes('run={shownDiscoverRun}')&&
+ dashboard.includes('setSettledDiscoverRun(null)'),
+ 'Both listening modules must show one immutable terminal receipt without mixed stale counters');
 assert.ok(dashboard.includes('setCollectionDialogOpen(false)')&&
  dashboard.includes("window.localStorage.getItem('bawaslu-active-discover-run')"),
  'Dismissed popup and navigation must not discard a running collection');

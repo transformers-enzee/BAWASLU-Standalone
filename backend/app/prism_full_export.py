@@ -150,7 +150,9 @@ def ingest_full_export(db,c,run,meta,data,nxt,status,checkpoint,store,safe_url):
             meta,'COMPLETE' if complete else 'EXPORTING',
             exported_rows=cumulative_rows,
             expected_rows=kept if type(kept) is int and kept>=0 else None,
-            pages_committed=len(seen),
+            # A completed inline delivery is one real page, even when the
+            # provider omits the separate results_url / cursor protocol.
+            pages_committed=len(seen) if nxt.get('results_url') else int(complete),
             provider_state=str(status.get('status') or 'completed'))
         meta['full_export_cursor_history']=sorted(seen)
         meta['full_export_cursor']=next_cursor

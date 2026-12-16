@@ -68,3 +68,4 @@ export default function CandidateIntelligenceAutoSettings(){
    <button type="button" disabled={saving||(settings.enabled&&!confirmPaid)} onClick={save} className="intel-button disabled:opacity-50">{saving?T('Saving…','Menyimpan…'):T('Save AI settings','Simpan pengaturan AI')}</button>
   </div>}
  </section>;
+}

@@ -449,3 +449,14 @@ def test_full_review_batches_cover_large_corpus_and_disclose_partial_failure(mon
     raw,status,sources,meta=monitoring_analysis.analyze(cfg,[],rows,{},"offline","fixture","")
     assert len(meta["reviewed_ids"])==174
     assert meta["failures"]==[{"batch":1,"status":"BATCH_COVERAGE_INCOMPLETE","records":20}]
+
+
+@pytest.mark.parametrize("question, expected", [
+    ("Analyze all 12 own-account posts collected for Example Public Profile.", {"OWN_POST"}),
+    ("Summarize the related mentions for Example Public Profile.", {"THIRD_PARTY_MENTION"}),
+    ("Summarize BAWASLU Social Listening and Example Person Candidate Listening public posts and related mentions", {"OWN_POST", "THIRD_PARTY_MENTION"}),
+    ("Compare own-account posts and related mentions", {"OWN_POST", "THIRD_PARTY_MENTION"}),
+])
+def test_smartradar_relation_selection_preserves_inclusive_requests(question, expected):
+    from app.dania.monitoring import requested_relations
+    assert requested_relations(question) == expected

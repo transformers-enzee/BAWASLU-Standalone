@@ -4,7 +4,7 @@ Uses the existing monitoring authorization and candidate identity contracts.
 No provider calls, assessment runs, evidence writes, or schema creation.
 """
 from types import SimpleNamespace
-from sqlalchemy import and_, or_, func
+from sqlalchemy import and_, or_, func, select
 from app.access import allowed, has
 from app.models import MonitoringCampaign, CampaignEvidence, SocialListeningResult, SourceAccount
 from app.socialcrawl import _result_in_scope
@@ -17,6 +17,41 @@ _FIELDS = ("id", "run_id", "platform", "content_type", "observed_handle",
 def _projected(query):
     return (SimpleNamespace(**dict(zip(_FIELDS, row)))
             for row in query.with_entities(*(getattr(SocialListeningResult, key) for key in _FIELDS)).yield_per(200))
+
+
+def _saved_sentiment(db, campaign_id, rows):
+    """Use the existing campaign sentiment contract: officer override, then
+    latest saved AI assessment. Never generate new sentiment labels here.
+    An unavailable optional table must not suppress the captured evidence.
+    """
+    counts = dict.fromkeys(("POSITIVE","NEGATIVE","NEUTRAL","UNCLASSIFIED"),0)
+    if not rows:
+        return counts, True
+    try:
+        from app.models import EvidenceAssessment
+        from app.officer_sentiment import OfficerSentimentCorrection
+        p = SocialListeningResult
+        a = EvidenceAssessment
+        c = OfficerSentimentCorrection
+        assessed = select(a.sentiment).where(a.campaign_id==campaign_id,a.result_id==p.id).order_by(
+            a.assessment_version.desc(),a.id.desc()).limit(1).correlate(p).scalar_subquery()
+        officer = select(c.sentiment).where(c.campaign_id==campaign_id,c.result_id==p.id).order_by(
+            c.id.desc()).limit(1).correlate(p).scalar_subquery()
+        ids = [int(r["id"]) for r in rows]
+        labels = {}
+        with db.begin_nested():
+            for i in range(0,len(ids),200):
+                for ident,label in db.query(p.id,func.upper(func.coalesce(officer,assessed,"UNCLASSIFIED"))).filter(p.id.in_(ids[i:i+200])).all():
+                    labels[str(ident)] = label
+        for row in rows:
+            label = labels.get(row["id"],"UNCLASSIFIED")
+            label = label if label in counts else "UNCLASSIFIED"
+            row["sentiment"] = label
+            counts[label] += 1
+        return counts, True
+    except Exception:
+        counts["UNCLASSIFIED"] = len(rows)
+        return counts, False
 
 
 def project_posts(db, grant, ident, *, topic="", start="", end="", limit=50):
@@ -47,7 +82,9 @@ def project_posts(db, grant, ident, *, topic="", start="", end="", limit=50):
             rows.append({"id": str(row.id), "platform": row.platform, "text_content": row.text_content,
                          "canonical_url": row.canonical_url, "published_at": row.published_at,
                          "review_state": row.review_state, "sentiment": "UNKNOWN"})
-    return {"total": total, "evidence": rows, "paid_provider_called": False}
+    sentiment, available = _saved_sentiment(db,campaign.id,rows)
+    return {"total": total, "evidence": rows, "sentiment_counts": sentiment,
+            "sentiment_available":available,"paid_provider_called": False}
 
 
 def candidate_posts(db, grant, ident, *, start="", end="", limit=50):
@@ -104,6 +141,7 @@ def candidate_posts(db, grant, ident, *, start="", end="", limit=50):
             if not scopes[row.run_id]:
                 continue
             role = relation(row, accounts, names)
+            match_method = "REGISTERED_HANDLE" if role == "OWN_POST" else "NAME_MATCH" if role == "THIRD_PARTY_MENTION" else "SAVED_ASSESSMENT_SIGNAL"
             if not role and row.id in leads:
                 role = "THIRD_PARTY_MENTION"
             if role not in totals:
@@ -117,5 +155,5 @@ def candidate_posts(db, grant, ident, *, start="", end="", limit=50):
                 samples[role].append({"id": str(row.id), "relation": role, "text": row.text_content,
                     "url": row.canonical_url, "platform": row.platform, "published_at": row.published_at,
                     "identity_status": "REGISTERED_HANDLE_MATCH_NOT_PERSONAL_AUTHORSHIP" if role == "OWN_POST" else "NAME_OR_SAVED_SIGNAL_MATCH_UNVERIFIED",
-                    "match_method": "AUTHORIZED_SAVED_SOURCE_GROUP"})
+                    "match_method": match_method})
     return {"totals": totals, "samples": samples, "warnings": warnings, "paid_provider_called": False}

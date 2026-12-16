@@ -239,6 +239,19 @@ SUPPORTING_PUBLIC=re.compile(r"\b(?:www|worldwide web|public web|web sources?|pu
 NEW_PUBLIC_TOPIC=re.compile(r"\b(?:new topic|unrelated question|topik baru|soalan baharu)\b",re.I)
 SUPPORTING_DOCUMENT_REFERENCE=re.compile(r"\b(?:previously (?:referenced|uploaded|discussed)|previous|same|selected|referenced|this|that|active)\s+(?:pdf|document|file)\b|\b(?:dokumen|berkas|fail)\s+(?:ini|itu|tersebut|sebelumnya|terdahulu)\b",re.I)
 SUPPORTING_BACK_REFERENCE=re.compile(r"\b(?:this|that|the previous|your previous|the preceding)\s+(?:answer|explanation|discussion|procedure|workflow)\b|\b(?:these|those|the previous)\s+(?:steps|stages|findings|requirements|procedures)\b|\b(?:pdf|document|doc|dokumen)\s+(?:and|with|dan|serta)\s+(?:the\s+)?(?:www|web|internet|public sources?|sumber (?:resmi|rasmi|publik))\b",re.I)
+SUPPORTING_TOPIC_REFERENCE=re.compile(r"\b(?:each|these|those|the above|the previous|the same)\s+(?:points?|responsibilities|duties|steps|stages|requirements|findings|recommendations|procedures|topics)\b|\b(?:setiap|semua)\s+(?:poin|tahapan|langkah|ketentuan|tugas)\b|\b(?:poin|langkah|tugas|ketentuan|prosedur)\s+(?:ini|itu|tersebut|sebelumnya)\b",re.I)
+SUPPORTING_VALUE=re.compile(r"\b(?:support|supplement|complement|corroborate|validate|clarify|expand|enrich|strengthen|integrat\w*|combin\w*|one (?:coherent|unified|integrated) answer|in practice|practical (?:application|examples?|explanations?|implications?)|(?:relevant|applicable|current) (?:official )?(?:regulations?|laws?|legal (?:context|basis)|guidance)|implementation|mendukung|memperkuat|memperjelas|melengkapi|mengintegrasikan|menggabungkan|sokong|menyokong|menjelaskan|pelaksanaan|penerapan|contoh praktis|contoh amali)\b",re.I)
+SUPPORTING_EXTRACTION=re.compile(r"\b(?:what (?:this|that|the) (?:document|file|pdf) (?:says|states|requires|contains)|what is in the (?:document|pdf)|isi dokumen (?:ini|tersebut))\b",re.I)
+NEGATED_SOURCE_SPLIT=re.compile(r"\b(?:do not|don't|never|jangan)\s+(?:clearly\s+)?(?:separate|split|pisahkan)\b",re.I)
+
+def integrated_support_intent(q):
+    """Explicit support is not an independent second public question."""
+    if not SUPPORTING_PUBLIC.search(q) or NEW_PUBLIC_TOPIC.search(q):return False
+    splits=list(MIXED_SPLIT.finditer(q))
+    if len(splits)>1:return False
+    task=q[splits[0].end():] if splits else q
+    if SUPPORTING_EXTRACTION.search(task):return False
+    return bool(SUPPORTING_VALUE.search(task) or SUPPORTING_TOPIC_REFERENCE.search(task) or NEGATED_SOURCE_SPLIT.search(task))
 
 def auto_web_blocked(question):
     q=normalize(question)
@@ -283,7 +296,7 @@ def automatic_public_query(question,rows,*,prior=None,supporting=False):
     # a previous question. Prior context can only prohibit enrichment.
     if prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior["question"])):
         return None
-    if auto_web_blocked(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q):return None
+    if auto_web_blocked(q) or ((MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q)) and not (supporting and integrated_support_intent(q))):return None
     if not supporting and (AUTO_SOURCE_CONTENT.search(q) or orchestrator.PUBLIC_HINT.search(q) or re.search(r"\b(?:www|compare|versus|bandingkan)\b",q,re.I)):
         return None
     task=public_intent_text(q,rows)
@@ -329,7 +342,7 @@ OFFICER_FOLLOWUP=re.compile(r"^(?:as (?:an? |the )?(?:bawaslu )?officer,?\s+)?wh
 OFFICER_CONTEXT_FOLLOWUP=re.compile(r"^(?:(?:as (?:an? |the )?(?:bawaslu |election )?(?:officer|supervisor),?\s+)?(?:what (?:should|can|must) (?:i|we|officers?|supervisors?) do(?: then| next| now| in practice| about (?:this|that|it))?|how (?:should|can) (?:i|we|officers?) (?:apply|implement|handle|act on) (?:this|that|it|these|those)(?: in practice)?)|(?:sebagai (?:seorang )?(?:pegawai|petugas|pengawas)(?: bawaslu)?,?\s+)?(?:apa(?:kah)? yang (?:harus|perlu|patut|boleh) saya (?:lakukan|buat)(?: sekarang| seterusnya| selanjutnya)?|bagaimana(?:kah)? saya (?:harus|perlu|boleh) (?:bertindak|menerapkan ini|melaksanakan ini)))[?.!\s]*$",re.I)
 
 def related_followup(q):
-    return bool((SUPPORTING_PUBLIC.search(q) and (SUPPORTING_DOCUMENT_REFERENCE.search(q) or SUPPORTING_BACK_REFERENCE.search(q)) and not NEW_PUBLIC_TOPIC.search(q)) or (re.search(r"\b(?:these responsibilities|these duties|these tasks|tugas tersebut)\b",q,re.I) and not SEMANTIC_PUBLIC.search(q)) or OFFICER_FOLLOWUP.fullmatch(q) or OFFICER_CONTEXT_FOLLOWUP.fullmatch(q) or FOLLOWUP_REFERENCE.fullmatch(q) or MORE_REFERENCE.fullmatch(q) or PRACTICAL_FOLLOWUP.fullmatch(q) or SHORT_CONTEXT.fullmatch(q) or DEICTIC_DOCUMENT.search(q))
+    return bool((SUPPORTING_PUBLIC.search(q) and (SUPPORTING_DOCUMENT_REFERENCE.search(q) or SUPPORTING_BACK_REFERENCE.search(q) or SUPPORTING_TOPIC_REFERENCE.search(q)) and not NEW_PUBLIC_TOPIC.search(q)) or (re.search(r"\b(?:these responsibilities|these duties|these tasks|tugas tersebut)\b",q,re.I) and not SEMANTIC_PUBLIC.search(q)) or OFFICER_FOLLOWUP.fullmatch(q) or OFFICER_CONTEXT_FOLLOWUP.fullmatch(q) or FOLLOWUP_REFERENCE.fullmatch(q) or MORE_REFERENCE.fullmatch(q) or PRACTICAL_FOLLOWUP.fullmatch(q) or SHORT_CONTEXT.fullmatch(q) or DEICTIC_DOCUMENT.search(q))
 
 # Keep only a server-owned public topic string across private turns, not a
 # previous question, filename, document content or model-generated query.
@@ -352,7 +365,7 @@ PDF_SUMMARY_REQUEST=re.compile(r"\b(?:summari[sz]e|summary|overview|main points|
 def default_pdf_topic(q,rows,prior=None):
     """Select only prewritten public-safe topics; never transmit private metadata."""
     if prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior.get("question",""))):return None
-    if auto_web_blocked(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q):return None
+    if auto_web_blocked(q) or ((MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q)) and not integrated_support_intent(q)):return None
     if not supported_document(rows):return None
     if prior and prior.get("web_topic") in PUBLIC_TOPICS:return prior["web_topic"]
     # Local classification can inspect authorized metadata but cannot copy it to a query.
@@ -402,7 +415,7 @@ def pdf_public_query(q,rows,prior=None):
     if auto_web_blocked(q) or PDF_ONLY_REQUEST.search(q) or WWW_ONLY_REQUEST.search(q):return None
     if prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior.get("question",""))):return None
     if supported_document(rows) and SUPPORTING_PUBLIC.search(q) and (explicit_reference(q) or prior):
-        if NEW_PUBLIC_TOPIC.search(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q) or public_intent_text(normalize(q),rows) is None:
+        if NEW_PUBLIC_TOPIC.search(q) or ((MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q)) and not integrated_support_intent(q)) or public_intent_text(normalize(q),rows) is None:
             return None
         selected=automatic_public_query(q,rows,prior=prior,supporting=True)
         if selected:return selected
@@ -597,7 +610,7 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
         return None
     api.ensure_schema(db)
     args=api.params(user,grant,db)
-    sections=None if prior or PDF_ONLY_REQUEST.search(q) else mixed_sections(db,args,q)
+    sections=None if prior or PDF_ONLY_REQUEST.search(q) or integrated_support_intent(q) else mixed_sections(db,args,q)
     selector=prior["version_id"] if prior else mixed_document_selector(sections["DOCUMENTS"] if sections else q)
     groups,unknown=matches(db,args,selector)
     state.clear_private_active(user,conversation_id,grant)
@@ -675,7 +688,7 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
                         "evidence":[{"id":e["id"]} for e in f.get("evidence",[]) if e.get("id")]}
             safe={k:result[k] for k in ("status","selected_sources","source_status","limitations",
                   "context_available","context_continued","context_resolution","follow_up_suggestions",
-                  "automatic_enrichment","response_language","presentation_language_gap","presentation_omitted_document_ids") if k in result}
+                  "automatic_enrichment","response_language","presentation_language_gap","presentation_omitted_document_ids","public_stage_gap","public_integration_gap") if k in result}
             safe["findings"]=[safe_finding(f) for f in result.get("findings",[])]
             if "presentation_findings" in result:
                 safe["presentation_findings"]=[safe_finding(f) for f in result["presentation_findings"]]

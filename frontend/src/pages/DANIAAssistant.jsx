@@ -460,17 +460,18 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
   const visible=claims.map(f=>({f,prose:cleanClaim(f)})).filter(x=>x.prose);
   const ids=[...new Set(visible.flatMap(({f})=>(f.evidence||[]).map(e=>e.id)))].filter(key=>allowed.has(key)).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
   const links=ids.map(key=>'[\\['+key+'\\]](#'+id(key)+')').join('');
-  let prose=visible.map(x=>x.prose).join(' ');
+  let prose=visible.map((x,i)=>(i?(structured(x.f)||structured(visible[i-1].f)?'\n\n':' '):'')+x.prose).join('');
   if(highlightOpening)prose=openingEmphasis(prose);
   if(links&&prose&&!/[.!?](?:\*\*)?$/.test(prose)&&!/\|$/.test(prose))prose+='.';
-  return prose+(links?' '+links:'');
+  return prose+(links?(/\|$/.test(prose)?'\n\n':' ')+links:'');
  };
  const paragraphs=[];
  const structured=f=>/^\s*(?:#{1,6}\s|[-*]\s|\d+[.)]\s|\|)/m.test(f?.text||'');
  findings.forEach((f,i)=>{
   const last=paragraphs[paragraphs.length-1];
-  // Never concatenate a separate list, heading or table with prose.
-  if(f.paragraph!=null&&last?.id===f.paragraph&&!f.heading&&!structured(f)&&!last.claims.some(structured))last.claims.push(f);
+  // Keep verified document and supporting public claims in the same topic.
+  // Markdown block boundaries are preserved when rendering lists and tables.
+  if(f.paragraph!=null&&last?.id===f.paragraph&&!f.heading)last.claims.push(f);
   else paragraphs.push({id:f.paragraph??'legacy-'+i,heading:f.heading,claims:[f]});
  });
  const openingIndex=paragraphs.findIndex(p=>p.claims.some(f=>!structured(f)&&!/^\s*(?:\*\*)?(?:this (?:guide|document)|the document|these (?:values|details)|treat the procedure|dokumen (?:ini|tersebut)|panduan ini).{0,150}\b(?:simulation|training material|fictional|synthetic|QA sample|not an official|simulasi|bukan prosedur|bahan latihan)\b/i.test(f.text||'')));
@@ -482,6 +483,7 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
   {conflicts.map((f,i)=><div key={i} className="dania-evidence-finding"><Markdown value={markdownParagraph([f])} privateLinks={privateLinks}/><p className="text-sm">{labels.conflict}</p></div>)}
   {hasDoc&&!hasWeb&&selected.includes('WEB')&&<p className="text-sm">{labels.missingWeb}</p>}
   {hasDoc&&hasWeb&&r.public_stage_gap&&<p className="text-sm">{language==='Malay'?'Sumber rasmi awam belum dapat disahkan bagi setiap peringkat; butiran yang hanya disokong dokumen kekal seperti yang dirujuk.':language==='Indonesian'?'Sumber resmi publik belum dapat diverifikasi untuk setiap tahapan; bagian yang hanya didukung dokumen tetap sesuai rujukannya.':'Official public support could not be verified for every stage; document-only details remain attributed to the document.'}</p>}
+  {hasDoc&&hasWeb&&r.public_integration_gap&&!r.public_stage_gap&&<p className="text-sm">{language==='Malay'?'Tidak semua sokongan awam dapat disepadukan dengan topik dokumen.':language==='Indonesian'?'Tidak semua dukungan publik dapat diintegrasikan dengan topik dokumen.':'Not all public support could be integrated with its document topic.'}</p>}
   {!findings.length&&<p className="text-sm">{labels.missing}</p>}
   {!!findings.length&&!!r.presentation_omitted_document_ids?.length&&<p className="text-sm">{language==='Malay'?'Bukti yang tersedia belum menjawab semua bahagian soalan.':language==='Indonesian'?'Bukti yang tersedia belum menjawab seluruh bagian pertanyaan.':'The available evidence does not establish every part of the question.'}</p>}
   {!!r.sources?.length&&<details className="rounded-lg border p-3"><summary className="font-semibold">{labels.sources}</summary>{r.sources.map(s=><details key={s.id} id={id(s.id)} className="my-2 rounded border p-2 text-xs"><summary>[{s.id}] {s.filename||s.title} · {s.locator}</summary><p>{s.publisher} {s.version?' · '+labels.version+' '+s.version:''}</p><p className="whitespace-pre-wrap">{s.excerpt}</p>{s.group==='WEB'&&/^https?:\/\//i.test(s.url||'')&&<a className="text-blue-800 underline" href={s.url} target="_blank" rel="noopener noreferrer">{labels.open}</a>}</details>)}</details>}

@@ -584,14 +584,14 @@ test('approved documents never appear in Pending Review even before migration',a
  await expect(page.getByRole('heading',{name:'Already approved'})).toBeVisible();
  await expect(page.getByRole('button',{name:'Manage departments',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'Pending Review',exact:true}).click();
- await expect(page.getByText('No AI-completed documents awaiting review.',{exact:true})).toBeVisible();
+ await expect(page.getByText('No documents awaiting review.',{exact:true})).toBeVisible();
  await expect(page.getByRole('heading',{name:'Already approved'})).toHaveCount(0);
 });
 
 
 test('Pending Review requires completed AI category and summary before reviewer approval',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
- let approved=false,screenStatus='ERROR';
+ let approved=false,screenStatus='QUEUED';
  const doc={id:'manual',version_id:'manual-v',title:'Manual review policy',filename:'manual.pdf',document_type:'GUIDANCE',file_format:'PDF',processing_status:'PROCESSED',review_status:'PENDING_REVIEW',approval_status:'PENDING APPROVAL',can_approve:true};
  const assessment={category:'GUIDANCE',summary:'DANIA identified institutional oversight procedures.',indicators:['Electoral oversight'],evidence:[{locator:'Page 1',quote:'Institutional oversight procedures'}]};
  await page.route('**/api/dania-knowledge/reviewer/**',route=>{
@@ -603,10 +603,18 @@ test('Pending Review requires completed AI category and summary before reviewer 
  });
  await page.goto('/e2e/dania-reviewer-fixture.html');
  await page.getByRole('button',{name:'Pending Review',exact:true}).click();
- await expect(page.getByRole('heading',{name:'Manual review policy'})).toHaveCount(0);
- screenStatus='RUNNING';
- await page.getByRole('button',{name:'Refresh',exact:true}).click();
- await expect(page.getByRole('heading',{name:'Manual review policy'})).toHaveCount(0);
+ await expect(page.getByRole('heading',{name:'Manual review policy'})).toBeVisible();
+ await expect(page.getByText('AI classification pending',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Review document',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Manage access',exact:true})).toHaveCount(0);
+ for(const state of ['INCOMPLETE','ERROR','RUNNING']){
+  screenStatus=state;
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Manual review policy'})).toBeVisible();
+  await page.getByRole('button',{name:'Review document',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeDisabled();
+ }
  screenStatus='RELEVANT';
  await page.getByRole('button',{name:'Refresh',exact:true}).click();
  await page.getByRole('button',{name:'Review document',exact:true}).click();
@@ -627,7 +635,7 @@ test('upload completion popup requires both detected category and AI summary',as
   const p=new URL(route.request().url()).pathname;
   if(p.endsWith('/reviewer/access'))return route.fulfill({status:403,json:{detail:'Not reviewer'}});
   if(p.endsWith('/upload')){uploaded=true;return route.fulfill({status:201,json:{version_id:doc.version_id,review_status:'PENDING_REVIEW'}})}
-  if(p.endsWith('/documents'))return route.fulfill({json:{documents:uploaded?[{...doc,screening_status:complete?'RELEVANT':'ERROR',ai_analysis_complete:complete,...(complete?{document_summary:'DANIA detected electoral oversight duties.'}:{})}]:[],can_upload:true,private_mode:true,screening_ready:true,has_more:false,storage_enabled:true,upload_scope:'NATIONAL'}});
+  if(p.endsWith('/documents'))return route.fulfill({json:{documents:uploaded?[{...doc,document_type:complete?'LEGAL':'OTHER',screening_status:complete?'RELEVANT':'RUNNING',ai_analysis_complete:complete,...(complete?{document_summary:'DANIA detected electoral oversight duties.'}:{})}]:[],can_upload:true,private_mode:true,screening_ready:true,has_more:false,storage_enabled:true,upload_scope:'NATIONAL'}});
   return route.fulfill({status:404,json:{detail:'Unexpected route'}});
  });
  await page.goto(fixture);
@@ -635,6 +643,8 @@ test('upload completion popup requires both detected category and AI summary',as
  await page.getByLabel('Choose File').setInputFiles({name:'new.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-synthetic')});
  await page.getByRole('button',{name:'Upload',exact:true}).click();
  await expect(page.getByRole('heading',{name:'New policy'})).toBeVisible();
+ await expect(page.getByLabel('Document category',{exact:true})).toContainText('AI classification pending');
+ await expect(page.getByText('Submitted to Pending Review · AI analysis in progress',{exact:true})).toBeVisible();
  await expect(page.getByRole('dialog',{name:'Document category detected'})).toHaveCount(0);
  complete=true;
  await page.getByRole('button',{name:'Search',exact:true}).click();

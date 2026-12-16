@@ -157,10 +157,10 @@ export default function DANIAKnowledgeDepository({active=true,onAskDania}){
      {!permissions?.reviewer_workflow&&['AUTO_QA','SYSTEM_AUTO'].includes(doc.approval_method)&&<details className="dk-muted"><summary>Validation results</summary>{Object.entries(doc.validation_results||{}).map(([key,value])=><p key={key}>{key}: {String(value)}</p>)}</details>}
      {doc.reviewed_at&&<p className="dk-muted">Reviewed: {doc.reviewed_at} · Reviewer account ID: {doc.reviewed_by}</p>}
       </div></details>
-     {doc.screening_status&&doc.review_status==='PENDING_REVIEW'&&<p className="dk-muted">{doc.ai_analysis_complete?'AI Analysis Completed · Awaiting reviewer confirmation':'Document preparation — not yet submitted for review'}</p>}
+     {doc.screening_status&&doc.review_status==='PENDING_REVIEW'&&<p className="dk-muted">{doc.ai_analysis_complete?'AI Analysis Completed · Awaiting reviewer confirmation':'Submitted to Pending Review · AI analysis in progress'}</p>}
       <p className="dk-status">{permissions?.private_mode&&doc.review_status==='PENDING_REVIEW'?(doc.ai_analysis_complete===false?'DOCUMENT PREPARATION':'PENDING REVIEW'):doc.review_status.replaceAll('_',' ')} · {doc.can_ask_privately?'Private AI analysis allowed':doc.ai_processing_allowed?'AI processing allowed':'AI processing not allowed'}</p>
      {doc.can_ask_privately&&<p className="dk-access">Private AI analysis available to you only · Not approved for distribution.</p>}
-     {(doc.file_format||'PDF')==='PDF'&&doc.readable_pages<doc.pages&&<p className="dk-muted">Some pages have no extractable text; analysis is limited to indexed pages. Full extraction is required for approval.</p>}</div>
+     {(doc.file_format||'PDF')==='PDF'&&doc.readable_pages<doc.pages&&<p className="dk-muted">Some pages require OCR recovery. The document remains in Pending Review; full extraction is required for approval.</p>}</div>
     <div className="dk-library-actions"><div className="flex flex-wrap gap-2 items-center">
     {onAskDania&&<button type="button" className="dk-button dk-primary" disabled={busy||loading||doc.can_ask_dania!==true||(doc.review_status!=='APPROVED'&&!(doc.is_owner===true&&doc.can_ask_privately===true))} aria-label={'Ask DANIA about '+doc.title} onClick={()=>{if(!onAskDania(doc))setNotice('Document handoff was not completed. Finish any active chat request or keep your existing draft.')}}>Ask DANIA</button>}
     <button type="button" className="dk-button" disabled={busy||loading} aria-label={'Download '+doc.title} onClick={()=>download(doc)}><Download size={15}/> Original file</button>
@@ -169,7 +169,7 @@ export default function DANIAKnowledgeDepository({active=true,onAskDania}){
     {(doc.is_owner!==false&&(permissions?.private_mode||permissions?.qa_auto_approval||doc.can_review||doc.can_revise))&&<button type="button" className="dk-button" disabled={busy||loading} onClick={()=>showAudit(doc)}>Audit history</button>}
     {!permissions?.private_mode&&!permissions?.qa_auto_approval&&doc.can_revise&&permissions?.can_upload&&<button type="button" className="dk-button" disabled={busy||loading} onClick={()=>startRevision(doc)}>Upload revision</button>}
     </div>
-    <div className="dk-category-display" aria-label="Document category"><span>Category</span><p>{doc.category_label||(doc.document_type&&doc.document_type!=='OTHER'?categoryLabel(doc.document_type):doc.ai_analysis_complete?'Other document':'Not yet available')}</p></div>
+    <div className="dk-category-display" aria-label="Document category"><span>Category</span><p>{doc.review_status==='PENDING_REVIEW'&&doc.screening_status&&doc.ai_analysis_complete===false?'AI classification pending':doc.category_label||(doc.document_type&&doc.document_type!=='OTHER'?categoryLabel(doc.document_type):doc.ai_analysis_complete?'Other document':'Not yet available')}</p></div>
     </div>
    </article>)}</div>}
    {(offset>0||hasMore)&&<div className="flex gap-2 items-center"><button type="button" disabled={loading||offset===0} className="dk-button" onClick={()=>load(searched,Math.max(0,offset-50))}>Previous</button><span className="dk-muted">Page {Math.floor(offset/50)+1}</span><button type="button" disabled={loading||!hasMore} className="dk-button" onClick={()=>load(searched,offset+50)}>Next</button></div>}

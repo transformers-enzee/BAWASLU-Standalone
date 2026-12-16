@@ -249,7 +249,9 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     (outcome.delivered_export_complete?'delivered results were processed.':'export recovery may still be needed.'):'';
   setNotice(origin+(run.posts_saved??0)+' posts accepted; '+
     (run.credits_used??0)+' SocialCrawl credits recorded for this run. '+limitation);
-  if(candidateCollection)onCandidateCollected?.();else refresh();
+  // Parent watchlist refresh remounts the candidate panel. Do not destroy
+  // the final result before the officer can review credits and saved posts.
+  if(!candidateCollection)refresh();
  }
  function handleDiscoverStatus(result){
   if(collectionFinished(result)){closeCompletedCollection(result);return}
@@ -898,11 +900,15 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
      setCollectionDialogOpen(false);
      return;
     }
-    if(discoverRun?.status==='FAILED'||['COMPLETED','NO_NEW_POSTS','FAILED'].includes(discoverRun?.stage)){
+    const terminal=collectionFinished(discoverRun)||discoverRun?.status==='FAILED';
+    if(terminal){
      window.localStorage.removeItem('bawaslu-active-discover-run');setActivationSaved(null);
     }
     setDiscoverCampaign(null);setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');
     setCollectionDialogOpen(false);
+    // Refresh saved candidate posts after dismissal; the callback remounts
+    // the panel, and must not hide the confirmed final checkpoint early.
+    if(terminal&&candidateCollection)onCandidateCollected?.();
   }}
   booleanExpression={discoverCampaign.search_mode==='BOOLEAN'?discoverCampaign.boolean_query:''}
  />;

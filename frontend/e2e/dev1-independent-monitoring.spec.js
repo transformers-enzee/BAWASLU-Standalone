@@ -213,17 +213,17 @@ test('Dev1: Candidate Listening uses explicit shared collection preview within W
 
 test('Candidate Listening requires an explicitly reviewed credit cap and shows live progress after minimizing',async({page})=>{
  const person={id:90201,name:'Example Candidate',type:'Candidate',status:'Active',priority:'Medium',candidate_aliases:['Pak Example']};
- let starts=0,previews=0,statusChecks=0,submitted=null,finishCachedPartial=false;
+ let starts=0,previews=0,statusChecks=0,submitted=null,finishCachedPartial=false,candidateViewCalls=0;
  await page.route('**/api/functions/registry',async route=>{
   const req=route.request().postDataJSON();
   if(req.action==='list')return route.fulfill({json:{items:[person],accounts:[]}});
   if(req.action==='watchlistSyncStatus')return route.fulfill({json:{accounts:[],manual_fetch_available:false}});
-  if(req.action==='candidateProjectStatus')return route.fulfill({json:{
+  if(req.action==='candidateProjectStatus'){candidateViewCalls++;return route.fulfill({json:{
    available:true,can_manage:true,state:'READY',
    project:{id:'992',name:'Example Candidate Listening',status:'DRAFT',revision:1,
     platforms:['instagram','facebook'],date_from:'',date_to:''},
    approved_keywords:[person.name,'Pak Example'],supported_platforms:['instagram','facebook','youtube']
-  }});
+  }});}
   if(req.action==='independentWatchlistFeed')return route.fulfill({json:{
    watchlist_id:String(person.id),page:1,relation:req.data.relation,
    total:0,own_posts:0,related_posts:0,posts:[]
@@ -317,6 +317,10 @@ test('Candidate Listening requires an explicitly reviewed credit cap and shows l
  await expect(dialog.getByTestId('collection-partial-status')).toContainText('credit limit');
  await expect(dialog.getByTestId('collection-posts-saved')).toHaveText('258');
  await expect(dialog.getByTestId('collection-exported-rows')).toHaveText('286 / 286');
+ const viewsBeforeClose=candidateViewCalls;
+ await dialog.getByRole('button',{name:'Close progress popup'}).click();
+ await expect(dialog).toHaveCount(0);
+ await expect.poll(()=>candidateViewCalls).toBeGreaterThan(viewsBeforeClose);
  expect(statusChecks).toBeGreaterThan(0);
  expect(previews).toBe(2);
 });

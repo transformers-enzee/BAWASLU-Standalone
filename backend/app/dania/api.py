@@ -392,6 +392,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             batched=analyze(cfg,history,combined,profile_context(grant),key,model,base)
         if batched is not None:
             generated,status,batch_sources,batch_meta=batched
+            cfg["monitoring_coverage"].pop("supplied_directly",None)
             cfg["monitoring_coverage"].update(batch_meta)
             cfg["monitoring_coverage"]["reviewed"]=len(batch_meta["reviewed_ids"])
             if batch_meta["failures"]:
@@ -501,7 +502,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     answer=engine.sanitize(generated,combined,cfg,public["status"])
     if smart_review and inventory is None and cfg["monitoring_coverage"]["scopes"]:
         cov=cfg["monitoring_coverage"]
-        n= cov.get("reviewed",cov["supplied_directly"] if status=="COMPLETE" else 0)
+        n= cov.get("reviewed",cov.get("supplied_directly",0) if status=="COMPLETE" else 0)
         # A direct packet is delivery, not independent verification of per-item review.
         if batched is not None:
             coverage_label="Reviewed in completed batches"
@@ -525,9 +526,21 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             batch_labels={"English":("Completed batches","Failed batches"),"Indonesian":("Kelompok selesai","Kelompok gagal"),"Malay":("Kelompok selesai","Kelompok gagal")}
             completed_label,failed_label=batch_labels.get(language,batch_labels["English"])
             note+=f" {completed_label}: {batch_meta['successful_batches']}; {failed_label}: {len(batch_meta['failures'])}."
+            recovered_label,retry_label={"English":("Recovered batches","Additional review calls"),"Indonesian":("Kelompok dipulihkan","Panggilan tinjauan tambahan"),"Malay":("Kelompok dipulihkan","Panggilan semakan tambahan")}.get(language,("Recovered batches","Additional review calls"))
+            if batch_meta["retry_calls"]:
+                note+=f" {recovered_label}: {batch_meta['recovered_batches']}; {retry_label}: {batch_meta['retry_calls']}."
         if len(cov["scopes"])>1:
             # Deterministic coverage for every scope, even if synthesis omitted a project.
             note+="\n\n"+"\n".join("- "+section["title"]+": "+str(section["total"])+" "+matching_label+"; "+str(section["retrieved_for_answer"])+" "+retrieved_label+"; "+review_label+": "+str(section["delivered_or_reviewed"])+". [["+section["source_id"]+"]]" for section in cov["scopes"])
+        if batched is not None and (len(cov["scopes"])>1 or cov["retrieved"]>30):
+            # The model can write qualitative findings, but the application is
+            # the only authority for numeric review coverage tables.
+            title,cols={"English":("Verified monitoring coverage",["Dataset","Matching","Retrieved","Reviewed","Not reviewed"]),
+                        "Indonesian":("Cakupan pemantauan terverifikasi",["Dataset","Cocok","Diambil","Ditinjau","Belum ditinjau"]),
+                        "Malay":("Liputan pemantauan disahkan",["Set data","Sepadan","Diperoleh","Disemak","Belum disemak"])}.get(language,("Verified monitoring coverage",["Dataset","Matching","Retrieved","Reviewed","Not reviewed"]))
+            answer["table"]={"title":title,"columns":cols,"rows":[
+                [section["title"],str(section["total"]),str(section["retrieved_for_answer"]),str(section["delivered_or_reviewed"]),str(max(0,section["total"]-section["delivered_or_reviewed"]))]
+                for section in cov["scopes"]]}
         answer["body"]=(answer.get("body") or "")+"\n\n"+note
     if answer_audit.get("status")=="GAPS_FOUND":
         gaps=answer_audit.get("missing_requests") or []

@@ -5,6 +5,7 @@ The final synthesis uses those derived notes, not a truncated first page.
 No new web research or collection; batch failures are explicit coverage gaps.
 """
 from concurrent.futures import ThreadPoolExecutor
+import re
 from . import engine
 from app.unified_ai.saved import make
 
@@ -49,19 +50,21 @@ def analyze(cfg, history, sources, scope, key, model, base):
     records = [r for r in sources if r.get("type") == "SAVED_SOCIAL"
                and r.get("read_status") == "SAVED_SNAPSHOT" and not r.get("duplicate_of")]
     descriptors = [r for r in sources if r.get("type") == "SAVED_MONITORING_SCOPE"]
-    if len(sources) <= engine.MODEL_SOURCE_LIMIT:
+    explicit_all = bool(re.search(r"\b(?:all|every|each|entire|complete|full|semua|seluruh|setiap|keseluruhan|lengkap)\b", cfg["question"], re.I))
+    if len(sources) <= engine.MODEL_SOURCE_LIMIT and not explicit_all:
         return None
     if not records or not key:
         return None
     chunks = [records[i:i+BATCH_SIZE] for i in range(0, len(records), BATCH_SIZE)]
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
         results = list(pool.map(lambda rows: _batch(cfg, rows, scope, key, model, base), chunks))
-    derived, reviewed, failures = [], [], []
+    derived, reviewed, failures, reviewed_notes = [], [], [], {}
     for i, (notes, ids, status) in enumerate(results, 1):
         if status != "COMPLETE":
             failures.append({"batch": i, "status": status, "records": len(chunks[i-1])})
             continue
         reviewed.extend(ids)
+        reviewed_notes.update(notes)
         by_id = {r["id"]: r for r in chunks[i-1]}
         # Preserve exact source IDs and dates; the note is derived analysis,
         # not an independently observed source. Stay inside make()'s excerpt cap.
@@ -97,4 +100,16 @@ def analyze(cfg, history, sources, scope, key, model, base):
         raw, status = engine.generate(final_cfg, history, synthesis, "NOT_SELECTED", scope, key, model, base)
     except Exception:
         raw, status = None, "MONITORING_SYNTHESIS_ERROR"
+    # For a small explicit exhaustive review, guarantee that every successful
+    # per-record note is visible with its original citation and date. Synthesis
+    # is still model-generated; the table is derived from validated batch rows.
+    if status == "COMPLETE" and isinstance(raw, dict) and explicit_all and len(reviewed) <= 30:
+        language = engine.general_response_language(cfg)
+        labels = {"English": ("Reviewed records", ["Date", "Evidence note", "Original source"]),
+                  "Indonesian": ("Catatan yang ditinjau", ["Tanggal", "Catatan bukti", "Sumber asli"]),
+                  "Malay": ("Rekod yang disemak", ["Tarikh", "Catatan bukti", "Sumber asal"])}
+        title, columns = labels.get(language, labels["English"])
+        selected = sorted((r for r in records if r["id"] in reviewed_notes), key=lambda r: (r.get("published_at") or "",r["id"]))
+        raw["table"] = {"title": title, "columns": columns, "rows": [[str(r.get("published_at") or "—")[:10], reviewed_notes[r["id"]], "[["+r["id"]+"]]"] for r in selected]}
+        raw["source_ids"] = list(dict.fromkeys(list(raw.get("source_ids") or []) + reviewed))
     return raw, status, synthesis, {"reviewed_ids": reviewed, "failures": failures, "retrieved": len(records)}

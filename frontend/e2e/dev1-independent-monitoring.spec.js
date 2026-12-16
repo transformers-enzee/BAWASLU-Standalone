@@ -213,7 +213,7 @@ test('Dev1: Candidate Listening uses explicit shared collection preview within W
 
 test('Candidate Listening requires an explicitly reviewed credit cap and shows live progress after minimizing',async({page})=>{
  const person={id:90201,name:'Example Candidate',type:'Candidate',status:'Active',priority:'Medium',candidate_aliases:['Pak Example']};
- let starts=0,previews=0,statusChecks=0,submitted=null,finishCachedPartial=false,candidateViewCalls=0;
+ let starts=0,previews=0,statusChecks=0,submitted=null,finishCachedPartial=false,sendOldSnapshot=false,candidateViewCalls=0;
  await page.route('**/api/functions/registry',async route=>{
   const req=route.request().postDataJSON();
   if(req.action==='list')return route.fulfill({json:{items:[person],accounts:[]}});
@@ -250,6 +250,15 @@ test('Candidate Listening requires an explicitly reviewed credit cap and shows l
   }
   if(req.action==='campaignDiscoverStatus'){
    statusChecks++;
+   if(sendOldSnapshot){
+    sendOldSnapshot=false;
+    return route.fulfill({json:{
+     run_id:'641',status:'RUNNING',stage:'COLLECTING',posts_saved:3,
+     credits_used:1,collection_progress:{phase:'EXPORTING',exported_rows:3,
+      expected_rows:10,pages_committed:1,export_percent:30,
+      verified_percentage_scope:'EXPORTED_PROVIDER_ROWS'}
+    }});
+   }
    if(finishCachedPartial)return route.fulfill({json:{
     run_id:'641',status:'PARTIAL',stage:'AWAITING_MANUAL_ASSESSMENT',
     posts_saved:258,credits_used:0,collection_progress:{
@@ -317,6 +326,12 @@ test('Candidate Listening requires an explicitly reviewed credit cap and shows l
  await expect(dialog.getByTestId('collection-partial-status')).toContainText('credit limit');
  await expect(dialog.getByTestId('collection-posts-saved')).toHaveText('258');
  await expect(dialog.getByTestId('collection-exported-rows')).toHaveText('286 / 286');
+ // Late polling from before the final provider response may arrive afterward.
+ // The terminal run must never regress to an earlier 3-post checkpoint.
+ sendOldSnapshot=true;
+ await dialog.getByRole('button',{name:'Refresh status'}).click();
+ await expect(dialog.getByTestId('collection-posts-saved')).toHaveText('258');
+ await expect(dialog.getByTestId('collection-partial-status')).toContainText('credit limit');
  const viewsBeforeClose=candidateViewCalls;
  await dialog.getByRole('button',{name:'Close progress popup'}).click();
  await expect(dialog).toHaveCount(0);

@@ -237,10 +237,16 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   // Clearing state immediately hid the 100% result and accepted post totals.
   setDiscoverPreview(null);
   setDiscoverRun({...run,stage:'COLLECTION_COMPLETE'});setDiscoverError('');
-  const sourceRows=run.collection_diagnostics?.unique_candidates??run.collection_diagnostics?.newly_saved_source_rows;
-  setNotice(run.posts_saved>0
-   ?'SocialCrawl collection finished. '+run.posts_saved+' accepted posts; '+(run.credits_used??0)+' credits spent. '+(run.stage==='AWAITING_MANUAL_ASSESSMENT'?'Saved for manual AI assessment.':'Check the assessment status for saved evidence.')
-   :'SocialCrawl collection finished: '+(sourceRows==null?'Unknown':sourceRows)+' source candidates/new rows → 0 accepted posts; '+(run.credits_used??0)+' credits spent. No more crawling was started.');
+  const outcome=run.collection_progress||{};
+  const origin=outcome.source_mode==='LOCAL_REUSE'?'Saved project evidence reused. ':
+    outcome.source_mode==='PROVIDER_CACHED'?'Previously collected provider results reused. ':
+    'Provider collection finished. ';
+  const limitation=run.status==='PARTIAL'?
+    (outcome.partial_reason==='CREDIT_LIMIT'?'Original provider search stopped at its credit limit; ':
+     'Provider search ended partially; ')+
+    (outcome.delivered_export_complete?'delivered results were processed.':'export recovery may still be needed.'):'';
+  setNotice(origin+(run.posts_saved??0)+' posts accepted; '+
+    (run.credits_used??0)+' SocialCrawl credits recorded for this run. '+limitation);
   if(candidateCollection)onCandidateCollected?.();else refresh();
  }
  function handleDiscoverStatus(result){

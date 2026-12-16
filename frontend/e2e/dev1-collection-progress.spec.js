@@ -95,3 +95,51 @@ test('Social Listening shows durable provider/export progress without invented c
  await expect(reopened).toHaveCount(0);
  expect(startCalls).toBe(1);
 });
+
+
+
+test('Cached credit-limited Social Listening collection shows reuse and partial provenance, not a new crawl',async({page})=>{
+ const campaign={id:12,name:'Cached Outcome QA',description:'No-charge provider reuse',
+   status:'DRAFT',search_mode:'KEYWORDS',primary_keywords:['example'],
+   secondary_keywords:[],platforms:['instagram'],evidence_count:0,run_count:0};
+ let starts=0,statusCalls=0;
+ await page.route('**/api/functions/socialListening',async route=>{
+  const req=route.request().postDataJSON();
+  if(req.action==='listCampaigns')return route.fulfill({json:{campaigns:[campaign]}});
+  if(req.action==='campaignDiscoverPreview')return route.fulfill({json:{
+    production_collection:true,credit_cap:5,search_pages:1,signature:'signed-cached',
+    paid_collection_blocked:false,development_credit_options:false,
+    prior_collection_ack_required:false
+  }});
+  if(req.action==='campaignDiscoverStart'){
+   starts++;return route.fulfill({json:{run_id:'72',status:'QUEUED'}});
+  }
+  if(req.action==='campaignDiscoverStatus'){
+   statusCalls++;
+   return route.fulfill({json:{
+    run_id:'72',status:'PARTIAL',stage:'NO_NEW_POSTS',posts_saved:258,credits_used:0,
+    collection_progress:{phase:'COMPLETE',source_mode:'PROVIDER_CACHED',
+      partial_reason:'CREDIT_LIMIT',delivered_export_complete:true,
+      provider_progress:{rows_found:286,stage:'DELIVERING'},
+      exported_rows:286,expected_rows:286,pages_committed:1,
+      export_percent:100,verified_percentage_scope:'COMPLETED'}
+   }});
+  }
+  return route.continue();
+ });
+ await page.goto('/social-listening');
+ await page.getByRole('button',{name:'Start Monitoring',exact:true}).first().click();
+ const dialog=page.getByRole('dialog',{name:'Activation and AI assessment progress'});
+ await dialog.getByRole('button',{name:'Activate',exact:true}).click();
+ const panel=dialog.getByTestId('social-listening-collection-progress');
+ await expect(panel.getByTestId('collection-reuse-status')).toContainText('Previously collected provider results reused',{timeout:15000});
+ await expect(panel.getByTestId('collection-reuse-status')).toContainText('No additional SocialCrawl credits');
+ await expect(panel.getByTestId('collection-partial-status')).toContainText('Search stopped at credit limit');
+ await expect(panel.getByTestId('collection-partial-status')).toContainText('original provider collection');
+ await expect(panel.getByTestId('collection-exported-rows')).toHaveText('286 / 286');
+ await expect(panel.getByTestId('collection-posts-saved')).toHaveText('258');
+ await expect(panel.getByRole('progressbar')).toHaveAttribute('aria-valuenow','100');
+ await expect(panel.getByTestId('collection-progress-context')).toContainText('100% means all DELIVERED');
+ expect(starts).toBe(1);
+ expect(statusCalls).toBeGreaterThanOrEqual(1);
+});

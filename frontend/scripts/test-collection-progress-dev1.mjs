@@ -13,6 +13,12 @@ assert.ok(dialog.includes('<CollectionProgressPanel run={run}'), 'Collecting mod
 assert.ok(panel.includes('data-progress-phase={phase}')&&panel.includes('collection-exported-rows'),
  'UI must show durable stage and exported-row counts');
 assert.ok(panel.includes('collection-committed-pages'), 'UI must show committed export pages');
+assert.ok(panel.includes('collection-reuse-status')&&panel.includes('collection-partial-status')&&
+ panel.includes('delivered_export_complete'),
+ 'Cached and partial runs must show their actual origin, credit limit and verified export coverage');
+assert.ok(dashboard.includes("outcome.source_mode==='PROVIDER_CACHED'")&&
+ dashboard.includes("outcome.partial_reason==='CREDIT_LIMIT'"),
+ 'Final notification must distinguish saved provider reuse from a new charged crawl');
 assert.ok(panel.includes("verified_percentage_scope==='EXPORTED_PROVIDER_ROWS'"),
  'Numerical percent must only be displayed for verified export delivery');
 assert.ok(!panel.includes('Math.random')&&panel.includes('setInterval(()=>setClock(Date.now()),1000)')&&

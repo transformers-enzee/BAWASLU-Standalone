@@ -213,7 +213,7 @@ test('Dev1: Candidate Listening uses explicit shared collection preview within W
 
 test('Candidate Listening requires an explicitly reviewed credit cap and shows live progress after minimizing',async({page})=>{
  const person={id:90201,name:'Example Candidate',type:'Candidate',status:'Active',priority:'Medium',candidate_aliases:['Pak Example']};
- let starts=0,previews=0,statusChecks=0,submitted=null;
+ let starts=0,previews=0,statusChecks=0,submitted=null,finishCachedPartial=false;
  await page.route('**/api/functions/registry',async route=>{
   const req=route.request().postDataJSON();
   if(req.action==='list')return route.fulfill({json:{items:[person],accounts:[]}});
@@ -250,6 +250,14 @@ test('Candidate Listening requires an explicitly reviewed credit cap and shows l
   }
   if(req.action==='campaignDiscoverStatus'){
    statusChecks++;
+   if(finishCachedPartial)return route.fulfill({json:{
+    run_id:'641',status:'PARTIAL',stage:'AWAITING_MANUAL_ASSESSMENT',
+    posts_saved:258,credits_used:0,collection_progress:{
+      phase:'COMPLETE',source_mode:'PROVIDER_CACHED',partial_reason:'CREDIT_LIMIT',
+      delivered_export_complete:true,exported_rows:286,expected_rows:286,
+      pages_committed:1,export_percent:100,verified_percentage_scope:'COMPLETED'
+    }
+   }});
    const providerWorking=statusChecks===1;
    return route.fulfill({json:{
     run_id:'641',status:'RUNNING',stage:'COLLECTING',posts_saved:providerWorking?0:3,
@@ -304,6 +312,11 @@ test('Candidate Listening requires an explicitly reviewed credit cap and shows l
  await expect(inline.getByRole('progressbar')).toHaveAttribute('aria-valuenow','30');
  await inline.getByRole('button',{name:'View live progress'}).click();
  await expect(dialog).toBeVisible();
+ finishCachedPartial=true;
+ await expect(dialog.getByTestId('collection-reuse-status')).toContainText('Previously collected provider results reused',{timeout:12000});
+ await expect(dialog.getByTestId('collection-partial-status')).toContainText('credit limit');
+ await expect(dialog.getByTestId('collection-posts-saved')).toHaveText('258');
+ await expect(dialog.getByTestId('collection-exported-rows')).toHaveText('286 / 286');
  expect(statusChecks).toBeGreaterThan(0);
  expect(previews).toBe(2);
 });

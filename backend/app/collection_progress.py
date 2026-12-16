@@ -7,7 +7,7 @@ where the provider has supplied an exact retained-row count.
 from datetime import datetime, timezone
 
 
-PHASES = {'QUEUED','SUBMITTING','PROVIDER_RUNNING','EXPORTING','COMPLETE','FAILED'}
+PHASES = {'QUEUED','SUBMITTING','PROVIDER_RUNNING','EXPORTING','COMPLETE','INCOMPLETE','FAILED'}
 
 
 def _nonnegative(value):
@@ -55,6 +55,28 @@ def provider_progress(status):
     return result if any(v is not None for v in (completed, planned, rows)) or steps else {}
 
 
+def collection_outcome(run, meta):
+    """Authoritative, display-only origin and delivery facts for this run.
+
+    run.cached is the database fact; a provider-cache hit is NOT a new
+    upstream search. A partial provider search and a complete downloaded export
+    are independent facts. Do not import previous provider charges as new spend.
+    """
+    cached = bool(getattr(run, 'cached', False))
+    source = ('LOCAL_REUSE' if cached and meta.get('local_reuse') is True else
+              'PROVIDER_CACHED' if cached else 'NEW_COLLECTION')
+    stop = meta.get('provider_stop_reason')
+    partial = (run.status == 'PARTIAL')
+    reason = ('CREDIT_LIMIT' if partial and stop == 'max_credits' else
+              'PROVIDER_UNAVAILABLE' if partial and stop == 'service_unavailable'
+              else 'INCOMPLETE' if partial else None)
+    delivered = (meta.get('full_export_complete') is True and
+                 meta.get('export_incomplete') is not True and
+                 not meta.get('full_export_cursor'))
+    return {'source_mode': source, 'partial_reason': reason,
+            'delivered_export_complete': delivered}
+
+
 def collection_progress(run, meta):
     meta = meta if isinstance(meta, dict) else {}
     state = meta.get('collection_progress')
@@ -67,7 +89,14 @@ def collection_progress(run, meta):
     if run.status == 'QUEUED':
         phase = 'QUEUED'
     elif run.status in ('COMPLETED','PARTIAL'):
-        phase = 'COMPLETE'
+        # "PARTIAL" may mean all delivered rows were processed after a
+        # credit-limited search, OR an interrupted export. Only the former may
+        # display a complete export meter. Legacy COMPLETED remains compatible.
+        incomplete = (meta.get('export_incomplete') is True or
+                      bool(meta.get('full_export_cursor')) or
+                      meta.get('full_export_complete') is False or
+                      (run.status == 'PARTIAL' and meta.get('full_export_complete') is not True))
+        phase = 'INCOMPLETE' if incomplete else 'COMPLETE'
     elif run.status == 'FAILED':
         phase = 'FAILED'
     exported = _nonnegative(state.get('exported_rows'))
@@ -90,6 +119,7 @@ def collection_progress(run, meta):
     provider_live = provider_live if isinstance(provider_live, dict) else {}
     return {
         'phase': phase,
+        **collection_outcome(run, meta),
         'provider_state': str(state.get('provider_state') or '')[:50],
         'exported_rows': exported,
         'expected_rows': expected,

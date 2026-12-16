@@ -215,7 +215,7 @@ def test_partially_saved_provider_results_keep_true_search_and_export_counts():
     upstream=provider_progress({'progress':{
         'rows_kept':286,'by_group':{'default':{'legs_done':5,'legs_planned':5}},
         'stage':{'S':'done','J':'done','V':'done'}}})
-    meta={'provider_live_progress':upstream}
+    meta={'provider_live_progress':upstream,'full_export_complete':True}
     update_collection_progress(meta,'COMPLETE',exported_rows=286,expected_rows=286,
         pages_committed=1,provider_state='paused')
     result=collection_progress(run('PARTIAL'),meta)
@@ -223,3 +223,68 @@ def test_partially_saved_provider_results_keep_true_search_and_export_counts():
     assert result['exported_rows']==286
     assert result['export_percent']==100
     assert result['pages_committed']==1
+
+
+
+def test_provider_cached_partial_has_zero_new_spend_and_preserves_original_credit_stop():
+    """Mirror the observed BAWASLU run #72: a 0-credit cached copy of run #71."""
+    previous=run('PARTIAL')
+    previous.cached=True
+    previous.credits_used=0
+    meta={'full_export_complete':True,'export_incomplete':False,
+          'provider_stop_reason':'max_credits','provider_spent_total':50,
+          'provider_live_progress':{'rows_found':286,'stage':'DELIVERING'},
+          'collection_progress':{'phase':'COMPLETE','exported_rows':286,
+             'expected_rows':286,'pages_committed':1}}
+    result=collection_progress(previous,meta)
+    assert result['source_mode']=='PROVIDER_CACHED'
+    assert result['partial_reason']=='CREDIT_LIMIT'
+    assert result['delivered_export_complete'] is True
+    assert result['phase']=='COMPLETE'
+    assert result['export_percent']==100
+    assert result['provider_progress']['rows_found']==286
+    assert previous.credits_used==0
+    assert meta['provider_spent_total']==50
+
+
+def test_fresh_partial_credit_limit_and_local_reuse_are_distinct():
+    fresh=run('PARTIAL')
+    fresh.cached=False
+    fresh.credits_used=50
+    meta={'full_export_complete':True,'provider_stop_reason':'max_credits',
+          'collection_progress':{'phase':'COMPLETE','exported_rows':286,
+             'expected_rows':286,'pages_committed':1}}
+    outcome=collection_progress(fresh,meta)
+    assert outcome['source_mode']=='NEW_COLLECTION'
+    assert outcome['partial_reason']=='CREDIT_LIMIT'
+    assert outcome['delivered_export_complete'] is True
+    local=run('COMPLETED')
+    local.cached=True
+    local.credits_used=0
+    linked=collection_progress(local,{'local_reuse':True,'full_export_complete':True})
+    assert linked['source_mode']=='LOCAL_REUSE'
+    assert linked['partial_reason'] is None
+
+
+def test_partial_export_never_displays_100_percent_without_verified_delivery():
+    partial=run('PARTIAL')
+    partial.cached=False
+    meta={'provider_stop_reason':'max_credits','export_incomplete':True,
+          'full_export_complete':False,
+          'collection_progress':{'phase':'COMPLETE','exported_rows':50,
+             'expected_rows':286,'pages_committed':0}}
+    state=collection_progress(partial,meta)
+    assert state['phase']=='INCOMPLETE'
+    assert state['export_percent'] is None
+    assert state['verified_percentage_scope']=='UNKNOWN'
+    assert state['delivered_export_complete'] is False
+    assert state['partial_reason']=='CREDIT_LIMIT'
+
+
+def test_unknown_partial_reason_not_labeled_credit_limit():
+    incomplete=run('PARTIAL')
+    incomplete.cached=False
+    state=collection_progress(incomplete,{'export_incomplete':True,
+        'provider_stop_reason':'unknown_provider_error'})
+    assert state['partial_reason']=='INCOMPLETE'
+    assert state['phase']=='INCOMPLETE'

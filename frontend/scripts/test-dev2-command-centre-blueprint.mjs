@@ -296,3 +296,8 @@ assert.ok(electoralWorkspace.includes('analysisContent={<ElectoralSituationAnaly
 assert.ok(situationAnalysis.includes('ELECTORAL_TWO_PARAGRAPH_BRIEFING_V1')&&situationAnalysis.includes('onEvidence(part.caseKey)')&&situationAnalysis.includes('paragraphs.length===2'));
 assert.ok(situationAnalysis.includes('electoral-situation-paragraph')&&!situationAnalysis.includes('electoral-situation-observation')&&!situationAnalysis.includes('What remains unclear:'));
 console.log('PASS compact two-paragraph Electoral Situation Briefing with exact source links');
+
+assert.ok(situationAnalysis.includes('ELECTORAL_HYBRID_BRIEFING_V1')&&situationAnalysis.includes('generateElectoralHybridBriefing')&&situationAnalysis.includes('window.confirm'));
+assert.ok(situationAnalysis.includes('hybrid?.enabled')&&situationAnalysis.includes('active?.error')&&situationAnalysis.includes('controller.current?.abort()'));
+assert.ok(electoralWorkspace.includes('selection={scopedParams}'));
+console.log('PASS explicit hybrid briefing generation, scoped snapshot and local fallback');

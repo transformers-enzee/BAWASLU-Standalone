@@ -526,7 +526,7 @@ def test_qa03_05_08_exact_scope_and_complete_review_in_one_conversation(corpus, 
         assert result["research_trail"]["public_status"]=="NOT_SELECTED"
         assert result["research_trail"]["read_public_count"]==0
         return result["research_trail"]["monitoring_coverage"], result["answer"]["body"]
-    cov,body=ask("Analyze all 12 own-account posts collected for Example Public Profile in the last 7 days.")
+    cov,body=ask("Analyze all 12 own-account posts collected for Example Public Profile on 2026-11-01.")
     assert cov["matching"]==cov["reviewed"]==12
     assert all(x.startswith("CL-20-") for x in packets)
     # Exact QA-08 style wording, immediately after a candidate question.

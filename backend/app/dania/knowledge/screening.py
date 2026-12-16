@@ -14,6 +14,15 @@ PROMPT_VERSION="DANIA-SCREEN-198.6-3"
 RECOVERY_VERSION="DANIA-PDF-RECOVERY-V2"
 APPROVED_RECOVERY_VERSION="DANIA-APPROVED-PDF-RECOVERY-V1"
 SCREENING_RETRY_VERSION="DANIA-SCREENING-RETRY-V1"
+APPROVED_SUMMARY_VERSION="DANIA-APPROVED-SUMMARY-V1"
+# Existing human-approved documents may receive a read-only assessment only
+# when their recorded consent and human approval provenance permit model use.
+APPROVED_SUMMARY="""(v.review_status='APPROVED' AND v.reviewed_by IS NOT NULL
+ AND v.reviewed_at IS NOT NULL AND v.authority_rank IS NOT NULL
+ AND (v.reviewed_by<>v.uploaded_by OR v.review_note='Authorized reviewer self-approval via dedicated DANIA login.')
+ AND v.classification<>'RESTRICTED' AND v.ai_processing_allowed IS TRUE
+ AND EXISTS (SELECT 1 FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id))"""
+PENDING_SCREEN="""(v.review_status='PENDING_REVIEW' OR (v.review_status='APPROVED' AND v.reviewed_by IS NULL))"""
 # Only audited manual original verification qualifies an approved version for recovery.
 APPROVED_RECOVERY="""(v.review_status='APPROVED' AND v.reviewed_by IS NOT NULL
  AND v.file_format='PDF' AND v.classification<>'RESTRICTED' AND s.content_sha256=v.content_sha256
@@ -157,7 +166,7 @@ def local_preview(chunks,readable=None,pages=None):
 
 def preview_for_version(db,vid,readable=None,pages=None):
     # The callers have already authorized access and confirmed non-restricted status.
-    chunks=[dict(c) for c in db.execute(text("SELECT c.page,c.sequence,c.section_label,c.locator_kind,c.text_content FROM public.dania_knowledge_chunks c JOIN public.dania_knowledge_versions v ON v.id=c.version_id JOIN public.dania_knowledge_screening s ON s.version_id=v.id AND s.content_sha256=v.content_sha256 WHERE c.version_id=:vid AND v.classification<>'RESTRICTED' ORDER BY c.page,c.sequence"),{"vid":vid}).mappings()]
+    chunks=[dict(c) for c in db.execute(text("SELECT c.page,c.sequence,c.section_label,c.locator_kind,c.text_content FROM public.dania_knowledge_chunks c JOIN public.dania_knowledge_versions v ON v.id=c.version_id LEFT JOIN public.dania_knowledge_screening s ON s.version_id=v.id WHERE c.version_id=:vid AND v.classification<>'RESTRICTED' AND (s.version_id IS NULL OR s.content_sha256=v.content_sha256) ORDER BY c.page,c.sequence"),{"vid":vid}).mappings()]
     return local_preview(chunks,readable,pages)
 
 def validated(raw,catalog):
@@ -244,9 +253,19 @@ def assess(chunks,call,credentials,on_preview=None):
         assessment["reason"]="Independent agreement on relevance and category was not established. "+primary["reason"]
     return status,assessment
 
+def backfill_missing(db,*,approved=False):
+    """Repair absent durable jobs in bounded, idempotent batches.
+    Never reopen a human-approved or rejected decision; approved jobs are
+    assessment-only and require recorded consent.
+    """
+    eligible=APPROVED_SUMMARY if approved else PENDING_SCREEN+" AND v.classification<>'RESTRICTED'"
+    assessment={"approved_summary_version":APPROVED_SUMMARY_VERSION} if approved else {}
+    db.execute(text("INSERT INTO "+TABLE+" (version_id,content_sha256,assessment) SELECT v.id,v.content_sha256,CAST(:assessment AS jsonb) FROM public.dania_knowledge_versions v WHERE "+eligible+" AND NOT EXISTS (SELECT 1 FROM "+TABLE+" s WHERE s.version_id=v.id) ORDER BY v.created_at,v.id LIMIT 100 ON CONFLICT (version_id) DO NOTHING"),{"assessment":json.dumps(assessment)})
+
 def _mark_queued_error(bind,reason):
     with Session(bind=bind) as db:
         if not ready(db):return
+        backfill_missing(db)
         db.execute(text("UPDATE "+TABLE+" SET status='ERROR',assessment=assessment||CAST(:assessment AS jsonb),attempts=GREATEST(attempts,3),claim_token=NULL,lease_until=NULL,updated_at=now() WHERE status='QUEUED'"),
                    {"assessment":json.dumps({"reason":reason},ensure_ascii=False)})
         db.commit()
@@ -331,6 +350,8 @@ def _run(bind,credentials,call):
     from . import orchestrator,private_processing,governance,visual
     with Session(bind=bind) as db:
         if not ready(db):return False
+        backfill_missing(db)
+        backfill_missing(db,approved=True)
         # Recover eligible historical failures automatically, with bounded attempts and cooldown.
         db.execute(text("UPDATE "+TABLE+" s SET status='QUEUED',attempts=CASE WHEN coalesce(s.assessment->>'recovery_version','')<>:version THEN 0 ELSE s.attempts END,claim_token=NULL,lease_until=NULL,next_attempt_at=now(),updated_at=now() FROM public.dania_knowledge_versions v WHERE v.id=s.version_id AND v.content_sha256=s.content_sha256 AND v.review_status='PENDING_REVIEW' AND v.file_format='PDF' AND v.classification<>'RESTRICTED' AND v.readable_pages<v.pages AND s.status='INCOMPLETE' AND (s.attempts<3 OR coalesce(s.assessment->>'recovery_version','')<>:version) AND (s.next_attempt_at<=now() OR (s.attempts>=3 AND coalesce(s.assessment->>'recovery_version','')<>:version))"),{"version":RECOVERY_VERSION})
         # Exhausted leases are terminal for this worker generation. Rebuild legacy
@@ -341,29 +362,34 @@ def _run(bind,credentials,call):
         # Human approval is not an OCR completion signal. Recover audited approved
         # originals once immediately, then use the existing bounded cooldown.
         db.execute(text("UPDATE "+TABLE+" s SET status='QUEUED',attempts=CASE WHEN coalesce(s.assessment->>'approved_recovery_version','')<>:version THEN 0 ELSE s.attempts END,assessment=s.assessment||jsonb_build_object('approved_recovery_version',CAST(:version AS text)),claim_token=NULL,lease_until=NULL,next_attempt_at=now(),updated_at=now() FROM public.dania_knowledge_versions v WHERE v.id=s.version_id AND "+APPROVED_RECOVERY+" AND v.readable_pages<v.pages AND s.status IN ('INCOMPLETE','ERROR','RELEVANT','UNCERTAIN','IRRELEVANT') AND (coalesce(s.assessment->>'approved_recovery_version','')<>:version OR (s.attempts<3 AND s.next_attempt_at<=now()))"),{"version":APPROVED_RECOVERY_VERSION})
+        # An existing approval's category, consent, human decision and access
+        # grants are immutable in this worker. Schedule incomplete summaries once
+        # per rollout; exhausted attempts do not continually re-enter the queue.
+        db.execute(text("UPDATE "+TABLE+" s SET status='QUEUED',attempts=0,assessment=s.assessment||jsonb_build_object('approved_summary_version',CAST(:version AS text)),claim_token=NULL,lease_until=NULL,next_attempt_at=now(),updated_at=now() FROM public.dania_knowledge_versions v WHERE v.id=s.version_id AND v.content_sha256=s.content_sha256 AND "+APPROVED_SUMMARY+" AND NOT "+complete_sql("s")+" AND coalesce(s.assessment->>'approved_summary_version','')<>:version AND (s.status IN ('ERROR','INCOMPLETE','QUEUED','RELEVANT','UNCERTAIN','IRRELEVANT') OR (s.status='RUNNING' AND s.lease_until<now()))"),{"version":APPROVED_SUMMARY_VERSION})
         claim=str(uuid.uuid4())
         row=db.execute(text("""WITH candidate AS (
           SELECT s.version_id FROM public.dania_knowledge_screening s
           JOIN public.dania_knowledge_versions v ON v.id=s.version_id
-          WHERE (v.review_status='PENDING_REVIEW' OR (v.review_status='APPROVED' AND v.reviewed_by IS NULL) OR """+APPROVED_RECOVERY+""" AND s.assessment->>'approved_recovery_version'=:approved_version)
+          WHERE (v.review_status='PENDING_REVIEW' OR (v.review_status='APPROVED' AND v.reviewed_by IS NULL) OR """+APPROVED_RECOVERY+""" AND s.assessment->>'approved_recovery_version'=:approved_version
+            OR """+APPROVED_SUMMARY+""" AND v.content_sha256=s.content_sha256 AND s.assessment->>'approved_summary_version'=:summary_version)
           AND s.attempts<3 AND ((s.status='QUEUED' AND s.next_attempt_at<=now()) OR (s.status='RUNNING' AND s.lease_until<now()))
-          ORDER BY s.next_attempt_at,s.version_id LIMIT 1 FOR UPDATE OF s SKIP LOCKED)
+          ORDER BY CASE WHEN v.review_status='APPROVED' AND v.reviewed_by IS NOT NULL AND NOT (coalesce(("""+APPROVED_RECOVERY+"""),false) AND v.readable_pages<v.pages) THEN 1 ELSE 0 END,s.next_attempt_at,s.version_id LIMIT 1 FOR UPDATE OF s SKIP LOCKED)
           UPDATE public.dania_knowledge_screening s SET status='RUNNING',attempts=s.attempts+1,claim_token=:claim,
           assessment=s.assessment||jsonb_build_object('screening_retry_version',CAST(:screening_version AS text),'recovery_version',CAST(:recovery_version AS text)),
           lease_until=now()+interval '10 minutes',updated_at=now() FROM candidate c
-          WHERE s.version_id=c.version_id RETURNING s.version_id,s.content_sha256,s.attempts"""),{"claim":claim,"approved_version":APPROVED_RECOVERY_VERSION,"screening_version":SCREENING_RETRY_VERSION,"recovery_version":RECOVERY_VERSION}).mappings().first()
+          WHERE s.version_id=c.version_id RETURNING s.version_id,s.content_sha256,s.attempts"""),{"claim":claim,"approved_version":APPROVED_RECOVERY_VERSION,"summary_version":APPROVED_SUMMARY_VERSION,"screening_version":SCREENING_RETRY_VERSION,"recovery_version":RECOVERY_VERSION}).mappings().first()
         db.commit()
         if not row:return False
         row=dict(row);vid=row["version_id"]
-        meta=dict(db.execute(text("SELECT v.classification,v.pages,v.readable_pages,v.content_sha256,v.effective_date,v.supersedes_version_id,v.file_format,v.review_status,v.extracted_chars,v.ai_processing_allowed,v.reviewed_by,s.human_decision,("+APPROVED_RECOVERY+") AS approved_recovery FROM public.dania_knowledge_versions v JOIN "+TABLE+" s ON s.version_id=v.id WHERE v.id=:vid"),{"vid":vid}).mappings().one())
+        meta=dict(db.execute(text("SELECT v.classification,v.pages,v.readable_pages,v.content_sha256,v.effective_date,v.supersedes_version_id,v.file_format,v.review_status,v.extracted_chars,v.ai_processing_allowed,v.reviewed_by,s.human_decision,("+APPROVED_RECOVERY+") AS approved_recovery,("+APPROVED_SUMMARY+" AND v.content_sha256=s.content_sha256 AND s.assessment->>'approved_summary_version'=:summary_version) AS approved_summary FROM public.dania_knowledge_versions v JOIN "+TABLE+" s ON s.version_id=v.id WHERE v.id=:vid"),{"vid":vid,"summary_version":APPROVED_SUMMARY_VERSION}).mappings().one())
         chunks=[dict(c) for c in db.execute(text("SELECT id,page,sequence,section_label,locator_kind,text_content FROM public.dania_knowledge_chunks WHERE version_id=:vid ORDER BY page,sequence"),{"vid":vid}).mappings()]
         db.rollback()
 
         def heartbeat_call(system,payload,schema,name,creds):
             with Session(bind=bind) as heartbeat:
-                renewed=heartbeat.execute(text("UPDATE "+TABLE+" s SET lease_until=now()+interval '10 minutes',updated_at=now() WHERE version_id=:vid AND claim_token=:claim AND status='RUNNING'"+(" AND EXISTS (SELECT 1 FROM public.dania_knowledge_versions v WHERE v.id=s.version_id AND "+APPROVED_RECOVERY+" AND v.ai_processing_allowed IS TRUE)" if meta["approved_recovery"] else "")),
+                renewed=heartbeat.execute(text("UPDATE "+TABLE+" s SET lease_until=now()+interval '10 minutes',updated_at=now() WHERE version_id=:vid AND claim_token=:claim AND status='RUNNING' AND EXISTS (SELECT 1 FROM public.dania_knowledge_versions v WHERE v.id=s.version_id AND v.content_sha256=s.content_sha256 AND v.classification<>'RESTRICTED' AND ("+PENDING_SCREEN+" OR (("+APPROVED_RECOVERY+" OR "+APPROVED_SUMMARY+") AND v.ai_processing_allowed IS TRUE)))"),
                                   {"vid":vid,"claim":claim})
-                if meta["approved_recovery"] and not renewed.rowcount:raise ValueError("Approved AI recovery consent changed")
+                if not renewed.rowcount:raise ValueError("Document screening authorization or claim changed")
                 heartbeat.commit()
             return call(system,payload,schema,name,creds)
 
@@ -381,7 +407,7 @@ def _run(bind,credentials,call):
                 status="BLOCKED";assessment={"reason":"Restricted document; existing policy prohibits AI screening."}
             elif meta["content_sha256"]!=row["content_sha256"]:
                 status="BLOCKED";assessment={"reason":"Document integrity changed; no AI assessment or approval is permitted."}
-            elif meta["review_status"] not in ("PENDING_REVIEW","APPROVED") or (meta["review_status"]=="APPROVED" and meta["reviewed_by"] is not None and not meta["approved_recovery"]):
+            elif meta["review_status"] not in ("PENDING_REVIEW","APPROVED") or (meta["review_status"]=="APPROVED" and meta["reviewed_by"] is not None and not (meta["approved_recovery"] or meta["approved_summary"])):
                 status="BLOCKED";assessment={"reason":"Document recovery authorization changed."}
             elif meta["approved_recovery"] and not meta["ai_processing_allowed"]:
                 # Original-only approvals never become AI consent by recovering text.
@@ -420,7 +446,7 @@ def _run(bind,credentials,call):
                         reason="Preliminary assessment based only on readable pages. Review the unreadable content in the original.")
                     status="INCOMPLETE"
                 persist_preview(assessment)
-                if status in COMPLETE_STATUSES and any(c["section_label"]==visual.OCR_LABEL for c in chunks) and not any(c["section_label"]==visual.VISION_LABEL for c in chunks):
+                if (not meta["approved_summary"] or meta["approved_recovery"]) and status in COMPLETE_STATUSES and any(c["section_label"]==visual.OCR_LABEL for c in chunks) and not any(c["section_label"]==visual.VISION_LABEL for c in chunks):
                     # Optional enrichment under the same private processing consent
                     # as screening. Never approve, change coverage, or alter original.
                     try:
@@ -450,6 +476,7 @@ def _run(bind,credentials,call):
                 assessment.update(partial_extraction=True,page_coverage={"readable":meta["readable_pages"],"total":meta["pages"]})
         assessment={**recovery_audit,**assessment,"recovery_version":RECOVERY_VERSION,"screening_retry_version":SCREENING_RETRY_VERSION}
         if meta["approved_recovery"]:assessment["approved_recovery_version"]=APPROVED_RECOVERY_VERSION
+        if meta["approved_summary"]:assessment["approved_summary_version"]=APPROVED_SUMMARY_VERSION
         db.rollback()
 
         current=db.execute(text("SELECT document_id,content_sha256,review_status,reviewed_by,effective_date,supersedes_version_id,classification,ai_processing_allowed FROM public.dania_knowledge_versions WHERE id=:vid FOR UPDATE"),
@@ -457,11 +484,11 @@ def _run(bind,credentials,call):
         if not current or current["content_sha256"]!=row["content_sha256"] or not (
             current["review_status"]=="PENDING_REVIEW" or
             (current["review_status"]=="APPROVED" and (current["reviewed_by"] is None or
-             (meta["approved_recovery"] and current["classification"]==meta["classification"]
-              and current["ai_processing_allowed"]==meta["ai_processing_allowed"])))):
+             ((meta["approved_recovery"] or meta["approved_summary"]) and current["classification"]==meta["classification"]
+              and current["reviewed_by"]==meta["reviewed_by"] and current["ai_processing_allowed"]==meta["ai_processing_allowed"])))):
             db.rollback();return True
 
-        if meta["approved_recovery"]:
+        if meta["approved_recovery"] or meta["approved_summary"]:
             verified=db.execute(text("SELECT human_decision FROM "+TABLE+" WHERE version_id=:vid AND claim_token=:claim FOR UPDATE"),{"vid":vid,"claim":claim}).mappings().first()
             if not verified or verified["human_decision"]!=meta["human_decision"]:
                 db.rollback();return True
@@ -479,7 +506,7 @@ def _run(bind,credentials,call):
                 db.execute(text("""INSERT INTO public.dania_knowledge_chunks(id,version_id,page,sequence,section_label,text_content,locator_kind)
                     VALUES (:id,:vid,:page,:sequence,:section_label,:text_content,:locator_kind)"""),visual_chunks)
         # Classification is advisory. Only the human review transaction can approve.
-        if not meta["approved_recovery"] and available(assessment) and assessment.get("category") in CATEGORIES:
+        if not (meta["approved_recovery"] or meta["approved_summary"]) and available(assessment) and assessment.get("category") in CATEGORIES:
             db.execute(text("UPDATE public.dania_knowledge_documents SET document_type=:category WHERE id=:did AND NOT EXISTS(SELECT 1 FROM public.dania_knowledge_versions WHERE document_id=:did AND review_status='APPROVED' AND reviewed_by IS NOT NULL)"),
                        {"category":assessment["category"],"did":current["document_id"]})
         db.commit()

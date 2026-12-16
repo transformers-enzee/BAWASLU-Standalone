@@ -154,15 +154,20 @@ def documents(background_tasks:BackgroundTasks,q:str=Query("",max_length=200),of
             (paths or not args["private_mode"]))
         # The raw readiness flag is not part of the public response.
         item.pop("ai_version_ready",None)
-        if screen_ready:
-            sr=db.execute(text("SELECT status AS screening_status,assessment->>'category' AS suggested_category,assessment->>'document_nature' AS document_nature,human_decision->>'category_label' AS category_label,assessment->>'summary' AS document_summary, assessment->>'assessment_source' AS assessment_source, assessment->>'outcome' AS screening_outcome, "+screening.available_sql("s")+" AS ai_assessment_available, "+screening.complete_sql("s")+" AS ai_analysis_complete FROM "+screening.TABLE+" s WHERE version_id=:vid"),{"vid":item["version_id"]}).mappings().first()
-            if sr:
-                item.update(dict(sr))
-                if item["review_status"]=="PENDING_REVIEW" and item["classification"]!="RESTRICTED" and item["screening_status"]!="BLOCKED" and not item["ai_assessment_available"] and item["indexed_chunks"]:
-                    preview=screening.preview_for_version(db,item["version_id"],item["readable_pages"],item["pages"])
-                    if preview:
-                        item.update(suggested_category=preview["category"],document_summary=preview["summary"],assessment_source=preview["assessment_source"],ai_assessment_available=True,screening_outcome="UNCERTAIN")
-                if item["review_status"]=="PENDING_REVIEW" and item["ai_assessment_available"] and item["suggested_category"] in (*screening.CATEGORIES,"OTHER"):item["document_type"]=item["suggested_category"]
+        if screen_ready and item["classification"]!="RESTRICTED":
+            item_pending=item["review_status"]=="PENDING_REVIEW" or (item["review_status"]=="APPROVED" and item["reviewed_by"] is None)
+            sr=db.execute(text("SELECT status AS screening_status,assessment->>'category' AS suggested_category,assessment->>'document_nature' AS document_nature,human_decision->>'category_label' AS category_label,assessment->>'summary' AS document_summary, assessment->>'assessment_source' AS assessment_source, assessment->>'outcome' AS screening_outcome, "+screening.available_sql("s")+" AS ai_assessment_available, "+screening.complete_sql("s")+" AS ai_analysis_complete FROM "+screening.TABLE+" s WHERE version_id=:vid AND EXISTS (SELECT 1 FROM public.dania_knowledge_versions v WHERE v.id=s.version_id AND v.content_sha256=s.content_sha256)"),{"vid":item["version_id"]}).mappings().first()
+            if sr:item.update(dict(sr))
+            elif item_pending:
+                # A missing legacy job is automatically repaired by the worker;
+                # an existing hash mismatch is not treated as a missing job.
+                mismatch=db.execute(text("SELECT EXISTS (SELECT 1 FROM "+screening.TABLE+" WHERE version_id=:vid)"),{"vid":item["version_id"]}).scalar()
+                item.update(screening_status="BLOCKED" if mismatch else "QUEUED",ai_assessment_available=False,ai_analysis_complete=False)
+            if item_pending and item.get("screening_status")!="BLOCKED" and not item.get("ai_assessment_available") and item["indexed_chunks"]:
+                preview=screening.preview_for_version(db,item["version_id"],item["readable_pages"],item["pages"])
+                if preview:
+                    item.update(suggested_category=preview["category"],document_summary=preview["summary"],assessment_source=preview["assessment_source"],ai_assessment_available=True,screening_outcome="UNCERTAIN")
+            if item_pending and item.get("ai_assessment_available") and item.get("suggested_category") in (*screening.CATEGORIES,"OTHER"):item["document_type"]=item["suggested_category"]
         if item["review_status"]=="APPROVED" and item["reviewed_by"] is None:
             item["review_status"]="PENDING_REVIEW"
         documents_out.append(item)
@@ -457,14 +462,15 @@ def reviewer_documents(background_tasks:BackgroundTasks,q:str=Query("",max_lengt
     relevant="(approval_status='APPROVED')"
     irrelevant="FALSE"
     if screen_ready:
-        sc="(SELECT status FROM "+screening.TABLE+" s WHERE s.version_id=queue.version_id)"
-        select_extra=", "+sc+" AS screening_status, (SELECT assessment FROM "+screening.TABLE+" s WHERE s.version_id=queue.version_id) AS screening_assessment"
+        digest_match="s.content_sha256=(SELECT v.content_sha256 FROM public.dania_knowledge_versions v WHERE v.id=queue.version_id)"
+        sc="(SELECT CASE WHEN "+digest_match+" AND queue.classification<>'RESTRICTED' THEN status ELSE 'BLOCKED' END FROM "+screening.TABLE+" s WHERE s.version_id=queue.version_id)"
+        select_extra=", "+sc+" AS screening_status, (SELECT assessment FROM "+screening.TABLE+" s WHERE s.version_id=queue.version_id AND "+digest_match+" AND queue.classification<>'RESTRICTED') AS screening_assessment"
         # Relevant means a confident taxonomy match awaiting human approval OR an
         # already approved document. Unmatched requires positive institutional
         # relevance AND independent agreement; unrelated documents stay pending.
         full="queue.pages=queue.readable_pages AND queue.indexed_chunks>0"
-        matched="EXISTS (SELECT 1 FROM "+screening.TABLE+" s WHERE s.version_id=queue.version_id AND s.status='RELEVANT' AND "+screening.complete_sql("s")+" AND s.assessment->>'category' IN ("+",".join("'"+c+"'" for c in screening.CATEGORIES)+"))"
-        unmatched="EXISTS (SELECT 1 FROM "+screening.TABLE+" s WHERE s.version_id=queue.version_id AND s.status='IRRELEVANT' AND "+screening.complete_sql("s")+" AND s.assessment->>'outcome'='UNMATCHED' AND s.assessment->'verification'->>'outcome'='UNMATCHED' AND s.assessment->>'category'='OTHER')"
+        matched="EXISTS (SELECT 1 FROM "+screening.TABLE+" s WHERE s.version_id=queue.version_id AND "+digest_match+" AND queue.classification<>'RESTRICTED' AND s.status='RELEVANT' AND "+screening.complete_sql("s")+" AND s.assessment->>'category' IN ("+",".join("'"+c+"'" for c in screening.CATEGORIES)+"))"
+        unmatched="EXISTS (SELECT 1 FROM "+screening.TABLE+" s WHERE s.version_id=queue.version_id AND "+digest_match+" AND queue.classification<>'RESTRICTED' AND s.status='IRRELEVANT' AND "+screening.complete_sql("s")+" AND s.assessment->>'outcome'='UNMATCHED' AND s.assessment->'verification'->>'outcome'='UNMATCHED' AND s.assessment->>'category'='OTHER')"
         relevant="(approval_status='APPROVED' OR (approval_status='PENDING APPROVAL' AND "+full+" AND "+matched+"))"
         irrelevant="(approval_status='PENDING APPROVAL' AND "+full+" AND "+unmatched+")"
     pending="((approval_status='PENDING APPROVAL' OR (version_id IS NULL AND approval_status='NOT ELIGIBLE')) AND NOT "+relevant+" AND NOT "+irrelevant+")"
@@ -482,7 +488,13 @@ def reviewer_documents(background_tasks:BackgroundTasks,q:str=Query("",max_lengt
         screen_status=d.get("screening_status")
         d["can_retry_processing"]=bool(pending and d["review_status"]=="PENDING_REVIEW" and d["file_format"]=="PDF" and d["classification"]!="RESTRICTED" and d["processing_status"]=="PROCESSING FAILED")
         assessment=d.get("screening_assessment")
-        if pending and screen_ready and d["classification"]!="RESTRICTED" and screen_status and screen_status!="BLOCKED" and not screening.available(assessment) and d["indexed_chunks"]:
+        if pending and screen_ready and d["classification"]!="RESTRICTED" and not screen_status:
+            screen_status=d["screening_status"]="QUEUED"
+        # All reviewer-visible versions can show a read-only local evidence
+        # preview, even if historical approval/rejection predates screening.
+        # Pending integrity-blocked jobs remain fail-closed; historical fallback
+        # is also bound to the current version digest by preview_for_version.
+        if screen_ready and d["version_id"] and d["classification"]!="RESTRICTED" and (not pending or screen_status!="BLOCKED") and not screening.available(assessment) and d["indexed_chunks"]:
             preview=screening.preview_for_version(db,d["version_id"],d["readable_pages"],d["pages"])
             if preview:
                 assessment={**(assessment or {}),**preview}
@@ -509,8 +521,8 @@ def reviewer_documents(background_tasks:BackgroundTasks,q:str=Query("",max_lengt
                 if not full:reasons.append("Complete PDF extraction and indexed content are required before approval.")
                 d["can_approve"]=bool(d["can_approve"] and not reasons)
         d["approval_blocker"]=" ".join(reasons)
-        if screen_ready and d["version_id"]:
-            extra=db.execute(text("SELECT assessment->>'document_nature' AS document_nature,human_decision->>'category_label' AS category_label FROM "+screening.TABLE+" WHERE version_id=:vid"),{"vid":d["version_id"]}).mappings().first()
+        if screen_ready and d["version_id"] and d["classification"]!="RESTRICTED":
+            extra=db.execute(text("SELECT assessment->>'document_nature' AS document_nature,human_decision->>'category_label' AS category_label FROM "+screening.TABLE+" s WHERE version_id=:vid AND EXISTS (SELECT 1 FROM public.dania_knowledge_versions v WHERE v.id=s.version_id AND v.content_sha256=s.content_sha256)"),{"vid":d["version_id"]}).mappings().first()
             if extra:d.update(dict(extra))
             suggested=(d.get("screening_assessment") or {}).get("category")
             if pending and d["ai_assessment_available"] and suggested in (*screening.CATEGORIES,"OTHER"):d["document_type"]=suggested

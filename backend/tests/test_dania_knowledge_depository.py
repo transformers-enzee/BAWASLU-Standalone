@@ -1821,6 +1821,58 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     with eng.connect() as conn:
         assert conn.execute(text("SELECT review_status,ai_processing_allowed FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":zv}).one()==("APPROVED",False)
     assert downloadable("east",zv)==404
+    assert recovered_zero["screening_assessment"]["assessment_source"]=="LOCAL_EXCERPTS"
+    assert not recovered_zero["ai_analysis_complete"]
+
+    # Dev3 rollout covers every existing review-visible version, even if its
+    # screening row never existed. The same immediate preview applies to uploads.
+    historical=new_upload("screening-all-versions-legacy.csv",b"topic,content\nreference,Legal & Regulations. Peraturan Bawaslu Nomor 42 governs election oversight.")
+    hv=historical["version_id"]
+    with eng.begin() as conn:
+        conn.execute(text("DELETE FROM public.dania_knowledge_screening WHERE version_id=:vid"),{"vid":hv})
+        conn.execute(text("UPDATE public.dania_knowledge_screening SET next_attempt_at=now()+interval '1 day'"))
+    missing=screened_queue("PENDING","screening-all-versions-legacy")[0]
+    assert missing["screening_status"]=="QUEUED" and missing["document_type"]=="LEGAL"
+    assert missing["screening_assessment"]["assessment_source"]=="LOCAL_EXCERPTS"
+    assert missing["ai_assessment_available"] and not missing["can_approve"] and not missing["ai_analysis_complete"]
+    owner_missing=client.get(base+"/documents",headers=auth("west"),params={"q":"screening-all-versions-legacy"}).json()["documents"][0]
+    assert owner_missing["document_type"]=="LEGAL" and owner_missing["document_summary"]
+    assert not client.get(base+"/documents",headers=auth("east"),params={"q":"screening-all-versions-legacy"}).json()["documents"]
+    assert screening._run(eng,("synthetic","test","https://example.invalid"),fake_screen)
+    recovered=screened_queue("PENDING","screening-all-versions-legacy")[0]
+    assert recovered["ai_analysis_complete"] and recovered["screening_assessment"]["assessment_source"]=="AI"
+    hurl=base+"/reviewer/documents/"+hv+"/approve"
+    approval=client.post(hurl,headers=reviewer_auth,json={"category":"SOP","reason":"Verified the original and confirmed its operational procedure category."})
+    assert approval.status_code==200,approval.text
+    # Simulate a human-reviewed document predating the screening migration.
+    # Summary backfill may not rewrite its final category, approval, or consent.
+    with eng.begin() as conn:
+        before=conn.execute(text("SELECT d.document_type,v.review_status,v.reviewed_by,v.ai_processing_allowed,v.reviewed_at FROM public.dania_knowledge_versions v JOIN public.dania_knowledge_documents d ON d.id=v.document_id WHERE v.id=:vid"),{"vid":hv}).one()
+        assert before[0]=="SOP" and before[1]=="APPROVED" and before[3] is True
+        audit_count=conn.execute(text("SELECT count(*) FROM public.dania_knowledge_audit_events WHERE version_id=:vid"),{"vid":hv}).scalar()
+        conn.execute(text("DELETE FROM public.dania_knowledge_screening WHERE version_id=:vid"),{"vid":hv})
+    history=screened_queue("RELEVANT","screening-all-versions-legacy")[0]
+    assert history["approval_status"]=="APPROVED" and history["document_type"]=="SOP"
+    assert history["screening_assessment"]["category"]=="LEGAL" and history["ai_assessment_available"] and not history["can_approve"]
+    with Session(bind=eng) as session:
+        screening.backfill_missing(session,approved=True)
+        session.execute(text("UPDATE public.dania_knowledge_screening SET next_attempt_at=CASE WHEN version_id=:vid THEN now()-interval '1 minute' ELSE now()+interval '1 day' END"),{"vid":hv})
+        session.commit()
+    assert screening._run(eng,("synthetic","test","https://example.invalid"),fake_screen)
+    history=screened_queue("RELEVANT","screening-all-versions-legacy")[0]
+    assert history["ai_analysis_complete"] and history["document_type"]=="SOP" and history["screening_assessment"]["category"]=="GUIDANCE"
+    with eng.begin() as conn:
+        assert conn.execute(text("SELECT d.document_type,v.review_status,v.reviewed_by,v.ai_processing_allowed,v.reviewed_at FROM public.dania_knowledge_versions v JOIN public.dania_knowledge_documents d ON d.id=v.document_id WHERE v.id=:vid"),{"vid":hv}).one()==before
+        assert conn.execute(text("SELECT count(*) FROM public.dania_knowledge_audit_events WHERE version_id=:vid"),{"vid":hv}).scalar()==audit_count
+        conn.execute(text("DELETE FROM public.dania_knowledge_screening WHERE version_id=:vid"),{"vid":uncertain["version_id"]})
+    archived=screened_queue("REJECTED","screening-qa-uncertain")[0]
+    assert archived["screening_assessment"]["assessment_source"]=="LOCAL_EXCERPTS" and not archived["can_approve"]
+    with Session(bind=eng) as session:
+        screening.backfill_missing(session)
+        screening.backfill_missing(session,approved=True)
+        assert not session.execute(text("SELECT EXISTS(SELECT 1 FROM public.dania_knowledge_screening WHERE version_id=:vid)"),{"vid":uncertain["version_id"]}).scalar()
+        assert session.execute(text("SELECT review_status FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":uncertain["version_id"]}).scalar()=="REJECTED"
+        session.commit()
 
 def test_screening_retains_provisional_summary_if_verifier_fails():
     from app.dania.knowledge import screening

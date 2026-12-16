@@ -275,3 +275,93 @@ def test_qa02_does_not_substitute_unfiltered_count_for_filtered_query(corpus):
     search = next(c[1]["search"] for c in calls if c[0] == "campaignCapturedPosts")
     assert (search["from"], search["to"]) == ("2026-12-09", "2026-12-15")
     assert any("394" in r["excerpt"] for r in rows if r["id"] == "SL-PROJECT-10")
+
+
+def test_smartradar_only_real_db_both_modules_reach_answer_model(monkeypatch):
+    import json
+    import uuid
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.db import Base
+    from app.models import (MonitoringCampaign, CampaignEvidence, WatchlistItem, SourceAccount,
+                            SocialListeningRun, SocialListeningResult)
+    from app.officer_sentiment import OfficerSentimentCorrection
+    from app.dania import api, engine as reasoning, monitoring_read
+    from app.dania.knowledge import chat as knowledge_chat
+    db_engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(db_engine)
+    try:
+        with Session(db_engine) as db:
+            grant = {"id": "1", "name": "Fixture", "status": "Active", "role": "Provincial Administrator",
+                     "geographic_scope": "Province", "province": "Jawa Barat",
+                     "permissions": {"view_intelligence": True, "manage_watchlist": True}}
+            project = MonitoringCampaign(name="BAWASLU", province="Jawa Barat", created_by="1")
+            other_project = MonitoringCampaign(name="Private Project", province="Jawa Timur", created_by="2")
+            profile = WatchlistItem(name="Example Person", type="Candidate", province="Jawa Barat", status="Active")
+            db.add_all([project, other_project, profile]); db.flush()
+            db.add(SourceAccount(watchlist_id=profile.id, platform="instagram", handle="example",
+                                 url="https://instagram.com/example", province="Jawa Barat"))
+            def source(province, text, handle, suffix, day):
+                run = SocialListeningRun(query_json=json.dumps({"province": province}), status="COMPLETED")
+                db.add(run); db.flush()
+                row = SocialListeningResult(run_id=run.id, platform="instagram", content_type="post",
+                      text_content=text, observed_handle=handle, canonical_url="https://instagram.com/p/" + suffix,
+                      published_at=day)
+                db.add(row); db.flush()
+                return row
+            social = source("Jawa Barat", "Synthetic oversight discussion about money politics", "news", "social", "2026-12-14")
+            own = source("Jawa Barat", "Synthetic registered account public update", "example", "own", "2026-12-14")
+            mention = source("Jawa Barat", "Synthetic report mentions Example Person", "news", "related", "2026-12-13")
+            denied = source("Jawa Timur", "Example Person confidential fixture", "example", "denied", "2026-12-14")
+            db.add_all([CampaignEvidence(campaign_id=project.id, result_id=social.id),
+                        CampaignEvidence(campaign_id=project.id, result_id=denied.id),
+                        CampaignEvidence(campaign_id=other_project.id, result_id=denied.id),
+                        CampaignEvidence(campaign_id=project.id, result_id=own.id, match_method="WATCHLIST_ACCOUNT")])
+            db.commit()
+            from app.campaigns import campaign_action
+            from app.registry import registry_action
+            expected_project = campaign_action(db, grant, "campaignCapturedPosts", {"page":1,"page_size":50}, str(project.id))
+            expected_candidate = registry_action(db, grant, "independentWatchlistFeed", {}, str(profile.id))
+            projected = monitoring_read.project_posts(db, grant, str(project.id))
+            assert projected["total"] == expected_project["total"] == 1
+            assert {r["id"] for r in projected["evidence"]} == {r["id"] for r in expected_project["evidence"]}
+            projected_cl = monitoring_read.candidate_posts(db, grant, str(profile.id))
+            assert projected_cl["totals"]["OWN_POST"] == expected_candidate["own_posts"] == 1
+            assert projected_cl["totals"]["THIRD_PARTY_MENTION"] == expected_candidate["related_posts"] == 1
+            limited_cl = monitoring_read.candidate_posts(db, grant, str(profile.id), start="2026-12-14", end="2026-12-14")
+            assert limited_cl["totals"] == {"OWN_POST": 1, "THIRD_PARTY_MENTION": 0}
+            with pytest.raises(PermissionError):
+                monitoring_read.project_posts(db, grant, str(other_project.id))
+            monkeypatch.setattr(api, "grant_for", lambda *args: grant)
+            monkeypatch.setattr(knowledge_chat, "maybe_answer", lambda *args, **kwargs: None)
+            def forbidden(*args, **kwargs):
+                raise AssertionError("No public research in SmartRadar only")
+            monkeypatch.setattr(api.web, "research", forbidden)
+            monkeypatch.setattr(api.persistence, "auto_append", lambda *args: {"status": "NOT_SAVED"})
+            seen = []
+            def generate(cfg, history, sources, *args):
+                packet = reasoning.model_sources(cfg, sources)
+                seen.extend(packet)
+                ids = [s["id"] for s in packet if s["type"] == "SAVED_SOCIAL" and s["eligible"]]
+                return {"title": "Synthetic monitoring summary", "body": "Saved public evidence: " +
+                        " ".join("[[" + x + "]]" for x in ids), "draft": "",
+                        "table": {"title": "", "columns": [], "rows": []},
+                        "open_questions": [], "source_ids": ids, "follow_up_suggestions": []}, "COMPLETE"
+            monkeypatch.setattr(api.engine, "generate", generate)
+            monkeypatch.setattr(api.engine, "ensure_general_answer_quality", lambda raw,status,*args: (raw,status,[]))
+            monkeypatch.setenv("OPENAI_API_KEY", "")
+            answer = api.chat({"question": "Summarize BAWASLU Social Listening and Example Person Candidate Listening public posts and related mentions",
+                               "sourceMode": "SMARTRADAR_ONLY", "conversationId": str(uuid.uuid4())},
+                              SimpleNamespace(id=45), db)
+            texts = " ".join(s["excerpt"] for s in seen if s["eligible"])
+            assert "Synthetic oversight discussion" in texts
+            assert "Synthetic registered account public update" in texts
+            assert "Synthetic report mentions Example Person" in texts
+            assert "confidential fixture" not in texts
+            assert "Private Project" not in texts
+            assert answer["research_trail"]["public_status"] == "NOT_SELECTED"
+            assert answer["research_trail"]["read_public_count"] == 0
+            assert len(answer["answer"]["source_ids"]) == 3
+            assert db.query(SocialListeningResult).count() == 4
+    finally:
+        db_engine.dispose()

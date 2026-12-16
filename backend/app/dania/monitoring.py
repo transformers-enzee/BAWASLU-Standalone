@@ -13,7 +13,7 @@ LOG = logging.getLogger(__name__)
 MONITORING = re.compile(r"\b(?:smart\s*radar|social listening|candidate (?:listening|tracking)|watchlist|monitor(?:ing|ed)?|pemantauan|proyek|projek|projects?|captured|collected|saved posts?|own posts?|mentions?|percakapan|unggahan|postingan|kandidat|calon)\b", re.I)
 CANDIDATE = re.compile(r"\b(?:candidate|kandidat|calon|watchlist|own posts?|mentions?|unggahan|postingan)\b", re.I)
 PROJECT = re.compile(r"\b(?:social listening|projects?|projek|proyek|captured posts|percakapan)\b", re.I)
-FOLLOWUP = re.compile(r"\b(?:mentions?|own posts?|compare|what about|bagaimana dengan|bandingkan|lanjutkan)\b", re.I)
+FOLLOWUP = re.compile(r"\b(?:mentions?|own posts?|compare|what about|bagaimana dengan|bandingkan|lanjutkan|supporting|sources?|evidence|explain further|elaborate|bukti|sumber)\b", re.I)
 MAX_PROJECTS = 4
 MAX_PROFILES = 3
 PAGE_SIZE = 50
@@ -139,6 +139,9 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
     """Return (sources, warnings, handled). All selectors use the caller grant."""
     from app.campaigns import campaign_action
     from app.registry import registry_action
+    from sqlalchemy.orm import Session
+    from . import monitoring_read
+    direct_read = force and isinstance(db, Session)
 
     warnings, scope_rows, posts = [], [], []
     projects, profiles, accounts = [], [], []
@@ -191,10 +194,12 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
     project_requested = bool(PROJECT.search(query) or named_projects)
     selected_projects = named_projects or projects
     selected_profiles = named_profiles
+    if not named_profiles and re.search(r"\b(?:all|every|each|semua|setiap|both modules|both monitoring modules)\b", question, re.I) and not re.search(r"\b(?:list|who|siapa|daftar|how many|berapa)\b", question, re.I):
+        selected_profiles = profiles
     # Do not retrieve individual feeds merely because a name was unknown or a
     # generic watchlist/monitoring question was asked. A list can be answered
     # from registry metadata; individual evidence needs a resolved profile.
-    if candidate_requested and not named_profiles and not re.search(r"\b(?:list|who|siapa|daftar|how many|berapa|watchlist)\b", question, re.I):
+    if candidate_requested and not selected_profiles and not re.search(r"\b(?:list|who|siapa|daftar|how many|berapa|watchlist)\b", question, re.I):
         warnings.append("No uniquely named authorized watchlist profile matched; specify a registered profile or alias for individual post evidence.")
     # Multiple ambiguous name matches must not silently become one identity.
     if len(named_profiles) > 1:
@@ -220,18 +225,24 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
             try:
                 # Match the current independent Candidate Listening UI contract.
                 # Related posts are not restricted to one Social Listening project.
+                lean = monitoring_read.candidate_posts(db, grant, ident, start=start, end=end, limit=PAGE_SIZE) if direct_read else None
+                if lean is not None:
+                    warnings.extend(lean["warnings"])
                 for relation, label, count_key, prefix in (
                     ("OWN_POST", "own-account matches", "own_posts", "CL-OWN-"),
                     ("THIRD_PARTY_MENTION", "related saved posts", "related_posts", "CL-MENTIONS-"),
                 ):
-                    feed = registry_action(db, grant, "independentWatchlistFeed",
-                        {"page": 1, "page_size": PAGE_SIZE, "relation": relation, "sort": "latest"}, ident)
+                    if lean is not None:
+                        feed = {count_key: lean["totals"][relation], "posts": lean["samples"][relation]}
+                    else:
+                        feed = registry_action(db, grant, "independentWatchlistFeed",
+                            {"page": 1, "page_size": PAGE_SIZE, "relation": relation, "sort": "latest"}, ident)
                     sample = feed.get("posts", [])
-                    if start:
+                    if start and lean is None:
                         sample = [row for row in sample if start <= str(row.get("published_at") or "")[:10] <= end]
                         warnings.append("Candidate feed date filtering covers the retrieved sample only; all-time totals are separate, not date-range totals.")
                     scope_rows.append(_snapshot(prefix + ident, name + " · " + label,
-                        "All saved dates: " + str(feed[count_key]) + " authorized source groups. " +
+                        (("Selected period: " + period) if lean is not None and start else "All saved dates") + ": " + str(feed[count_key]) + " authorized source groups. " +
                         "Evidence sample for " + period + ": " + str(len(sample)) +
                         ". Registered account match is not proof of personal authorship; a related post is not confirmed attribution or a legal finding."))
                     for row in sample:
@@ -277,9 +288,12 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
                     row["project_post_count"] = {"name": name, "total": total}
                     scope_rows.append(row)
                     continue
-                result = campaign_action(db, grant, "campaignCapturedPosts", {
-                    "page": 1, "page_size": PAGE_SIZE,
-                    "search": {"mode": "standard", "query": topic, "sort": "newest", "from": start, "to": end}}, cid)
+                if direct_read:
+                    result = monitoring_read.project_posts(db, grant, cid, topic=topic, start=start, end=end, limit=PAGE_SIZE)
+                else:
+                    result = campaign_action(db, grant, "campaignCapturedPosts", {
+                        "page": 1, "page_size": PAGE_SIZE,
+                        "search": {"mode": "standard", "query": topic, "sort": "newest", "from": start, "to": end}}, cid)
                 row = _snapshot("SL-PROJECT-" + cid, "Social Listening · " + name,
                     "Period: " + period + ". Literal topic filter: " + (topic or "none") + ". Captured post count for this project and filters: " + str(result["total"]) +
                     ". Returned evidence sample: " + str(len(result.get("evidence", []))) + ". Project search mode: " + str(project.get("search_mode") or ""))
@@ -304,9 +318,21 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
         if row["id"] not in seen:
             unique.append(row)
             seen.add(row["id"])
-    unique = dedupe(unique)
+    # Registry/count snapshots are not duplicate posts. Keep source provenance
+    # by module and relation, even when the same public URL appears in both.
     scope = [r for r in unique if r["type"] == "SAVED_MONITORING_SCOPE"]
-    evidence = [r for r in unique if r["type"] == "SAVED_SOCIAL" and not r.get("duplicate_of")]
+    evidence = []
+    for family in ("SL-", "CL-", "CL-M-"):
+        group = [r for r in unique if r["type"] == "SAVED_SOCIAL" and r["id"].startswith(family)
+                 and not (family == "CL-" and r["id"].startswith("CL-M-"))]
+        evidence.extend(r for r in dedupe(group) if not r.get("duplicate_of"))
+    # Round-robin evidence from each requested module/relation, not only the
+    # highest-scoring family; overlap is not independent corroboration.
+    pools = [[r for r in evidence if r["id"].startswith(prefix) and not (prefix == "CL-" and r["id"].startswith("CL-M-"))]
+             for prefix in ("SL-", "CL-", "CL-M-")]
+    evidence = [pool[i] for i in range(MAX_POSTS) for pool in pools if i < len(pool)]
+    if len([p for p in pools if p]) > 1:
+        warnings.append("A source may appear in both modules or relations; overlapping records are not independent corroboration.")
     if len(scope) > 8:
         warnings.append("Some project/profile scope summaries are omitted from the model evidence budget; narrow the request.")
     return scope[:8] + evidence[:MAX_POSTS], list(dict.fromkeys(warnings)), True

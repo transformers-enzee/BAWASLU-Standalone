@@ -36,7 +36,7 @@ def provider_progress(status):
             group_totals.append((done, planned))
     completed = _nonnegative(upstream.get('legs_finished'))
     planned = _nonnegative(upstream.get('legs_planned'))
-    if group_totals:
+    if group_totals and len(group_totals) == len(groups):
         completed = sum(pair[0] for pair in group_totals)
         planned = sum(pair[1] for pair in group_totals)
     if planned is None or planned <= 0 or completed is None or completed > planned:

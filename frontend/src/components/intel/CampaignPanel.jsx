@@ -255,7 +255,17 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  }
  function handleDiscoverStatus(result){
   if(collectionFinished(result)){closeCompletedCollection(result);return}
-  setDiscoverRun(result);setDiscoverError('');
+  setDiscoverRun(previous=>{
+   // Read-only status polls and manual refresh can finish out of order.
+   // A stale RUNNING/QUEUED response must never overwrite verified terminal
+   // counts, cached source attribution, or partial-credit-limit provenance.
+   if(previous?.run_id!=null&&String(previous.run_id)===String(result?.run_id)&&
+      (previous.stage==='COLLECTION_COMPLETE'||previous.status==='FAILED'||
+       (['COMPLETED','PARTIAL'].includes(previous.status)&&previous.stage!=='COLLECTING')))
+     return previous;
+   return result;
+  });
+  setDiscoverError('');
  }
  useEffect(()=>{
   if(!discoverRun?.run_id||!discoverCampaign?.id||

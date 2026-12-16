@@ -78,3 +78,35 @@ def test_generator_filters_to_selected_period_and_deduplicates(monkeypatch):
     assert total == 3
     assert [post['id'] for post in posts] == ['1']
     assert len(observed) == 1
+
+
+def test_missing_brief_storage_status_is_explicit_and_never_charges(monkeypatch):
+    """Shared read-only staging skips bootstrap DDL; no HTTP 500 loop."""
+    from types import SimpleNamespace
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.db import Base
+    from app.models import WatchlistItem
+    engine = create_engine('sqlite://')
+    Base.metadata.create_all(engine, tables=[WatchlistItem.__table__])
+    monkeypatch.setattr(brief, 'authorized_candidate', lambda *_: SimpleNamespace(id=123))
+    monkeypatch.setattr(brief, 'has', lambda *_: True)
+    calls = []
+    monkeypatch.setattr(brief, '_make_brief', lambda *_: calls.append('charged'))
+    try:
+        with Session(engine) as db:
+            status = brief.candidate_intelligence_action(
+                db, {'id': 'qa'}, 'candidateIntelligenceBriefStatus', '123',
+                {'period_days': 30})
+            assert status == {
+                'status': 'storage_unavailable',
+                'reason': 'CANDIDATE_BRIEF_SCHEMA_MISSING',
+                'paid_provider_called': False,
+            }
+            with pytest.raises(ValueError, match='schema migration'):
+                brief.candidate_intelligence_action(
+                    db, {'id': 'qa'}, 'candidateIntelligenceBriefGenerate', '123',
+                    {'period_days': 30, 'confirm_ai_cost': True})
+            assert not calls
+    finally:
+        engine.dispose()

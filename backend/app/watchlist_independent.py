@@ -336,9 +336,11 @@ def profile_feed(db,p,id,data):
                         SocialListeningResult.id.in_(chunk)).all():
                 source_metrics[rid]=(published,_captured_post_metrics(engagement_raw).get('engagement_total'))
         from .candidate_intelligence_sentiment import sentiment_for_groups
+        from .candidate_intelligence_review import reviewed_status_for_groups
         # One read across the same candidate-scoped, deduplicated source groups.
         # Sentiment is counted only where an authorized stored annotation exists.
         saved_tones=sentiment_for_groups(db,p,filtered)
+        officer_violation_status=reviewed_status_for_groups(db,p,filtered)
         daily={}
         seen_keys=set()
         total_engagement=0
@@ -377,6 +379,8 @@ def profile_feed(db,p,id,data):
             'undated_posts':undated_posts,
             'daily':sorted(daily.values(),key=lambda x:x['date']),
             'reported_engagement_only':True,
+            'violation_status':officer_violation_status,
+            'violation_status_basis':'CURRENT_AUTHORIZED_HUMAN_OFFICER_DECISIONS_ONLY',
             'sentiment_basis':'AUTHORIZED_SAVED_ASSESSMENT_OR_OFFICER_CORRECTION',
             'sentiment_denominator':'CLASSIFIED_SAVED_POSTS_ONLY',
             'paid_provider_called':False,

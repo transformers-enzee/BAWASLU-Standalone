@@ -13,6 +13,8 @@ from math import ceil
 from urllib.parse import urlsplit
 import httpx
 
+from sqlalchemy import inspect
+
 from .access import has
 from .models import CandidateIntelligenceBrief
 from .openai_triage import OPENAI_DEFAULT_BASE_URL, _response_output_text, openai_triage_model
@@ -269,6 +271,15 @@ def candidate_intelligence_action(db, profile, action, candidate_id, data):
     days = data.get('period_days', 30)
     if type(days) is not int or days not in PERIODS:
         raise ValueError('Select a supported reporting period')
+    # Shared staging may intentionally skip create_all during read-only
+    # startup. Missing additive storage must never cause repeated HTTP 500s
+    # or a frontend loading spinner that stays active forever.
+    if not inspect(db.get_bind()).has_table(CandidateIntelligenceBrief.__tablename__):
+        if action == 'candidateIntelligenceBriefStatus':
+            return {'status': 'storage_unavailable',
+                    'reason': 'CANDIDATE_BRIEF_SCHEMA_MISSING',
+                    'paid_provider_called': False}
+        raise ValueError('Candidate Intelligence briefing storage has not been initialized. Apply the additive schema migration before enabling paid generation.')
     actor = str(profile.get('id') or '')
     row = db.query(CandidateIntelligenceBrief).filter_by(
         candidate_id=w.id, actor_id=actor, period_days=days).one_or_none()

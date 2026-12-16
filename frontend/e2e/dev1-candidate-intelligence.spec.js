@@ -246,3 +246,100 @@ test('Candidate Intelligence matches HTML overview columns and one-row desktop f
  await expect(filters.getByLabel('Candidate tier')).toHaveValue('all');
  await expect(table.getByRole('row').filter({hasText:'QA Candidate without Sentiment'})).toBeVisible();
 });
+
+test('prototype-aligned chart includes Sentiment, numbered sections and compact overview',async({page})=>{
+ const today=new Date().toISOString().slice(0,10);
+ await page.route('**/api/functions/registry',async route=>{
+  const data=route.request().postDataJSON()||{};
+  const send=content=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(content)});
+  if(data.action==='list')return send({items:[
+   {id:'21',name:'QA Registered Candidate',status:'Active',type:'Candidate',related_election:'Presidential Election'}
+  ],accounts:[]});
+  if(data.action==='independentWatchlistFeed')return send({intelligence_metrics:{
+   contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
+   daily:[{date:today,mentions:5,engagement:18,engagement_available_posts:5,
+    sentiment_counts:{positive:3,neutral:1,negative:1}}]
+  }});
+  if(data.action==='candidateIntelligenceBriefStatus')return send({status:'missing',paid_provider_called:false});
+  return route.continue();
+ });
+ await page.setViewportSize({width:1350,height:900});
+ await page.goto('/workspace-status/candidate');
+ const root=page.getByTestId('candidate-intelligence-live');
+ const trend=root.getByTestId('candidate-trend-prototype');
+ const overview=root.getByTestId('candidate-overview-prototype');
+ await expect(trend).toBeVisible();
+ await expect(overview).toBeVisible();
+ const chart=trend.getByTestId('candidate-trend-chart');
+ await expect(chart).toBeVisible();
+ await expect(trend.getByText('Chart details & data coverage')).toBeVisible();
+ const options=await root.getByLabel('Trend metric').locator('option').allTextContents();
+ expect(options).toEqual(['Mentions','Engagement','Sentiment']);
+ await root.getByLabel('Trend metric').selectOption('sentiment');
+ await expect(root.getByLabel('Select candidate for sentiment trend')).toBeVisible();
+ await expect(trend.getByText('Leading sentiment share',{exact:false})).toBeVisible();
+ await expect(overview.getByRole('columnheader')).toHaveCount(6);
+ await expect(overview.getByRole('row').filter({hasText:'QA Registered Candidate'}).getByTestId('candidate-sentiment-share')).toBeVisible();
+ await root.getByLabel('Trend metric').selectOption('mentions');
+ await expect(root.getByRole('button',{name:'Hide candidate line: QA Registered Candidate'})).toBeVisible();
+});
+
+test('missing briefing database schema never shows a permanent loading indicator or triggers paid AI',async({page})=>{
+ const date=new Date().toISOString().slice(0,10);let paid=0;
+ await page.route('**/api/functions/registry',async route=>{
+  const req=route.request().postDataJSON()||{};
+  const respond=x=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(x)});
+  if(req.action==='list')return respond({items:[{id:'31',name:'QA Candidate',type:'Candidate',status:'Active'}],accounts:[]});
+  if(req.action==='independentWatchlistFeed')return respond({intelligence_metrics:{
+   contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
+   daily:[{date,mentions:4,engagement:5,engagement_available_posts:4}] }});
+  if(req.action==='candidateIntelligenceBriefStatus')return respond({
+   status:'storage_unavailable',reason:'CANDIDATE_BRIEF_SCHEMA_MISSING',paid_provider_called:false
+  });
+  if(req.action==='candidateIntelligenceBriefGenerate'){paid++;return respond({status:'error'})}
+  return route.continue();
+ });
+ await page.goto('/workspace-status/candidate');
+ const root=page.getByTestId('candidate-intelligence-live');
+ await expect(root.getByTestId('candidate-brief-schema-not-ready')).toContainText('AI briefing storage is not initialized');
+ await expect(root.getByRole('button',{name:'Generate AI briefing (uses API credits)'})).toBeDisabled();
+ await expect(root.getByText('Loading saved candidate activity…')).toHaveCount(0);
+ await page.locator('header button[aria-pressed]').nth(1).click();
+ await expect(root.getByTestId('candidate-brief-schema-not-ready')).toContainText('Penyimpanan ringkasan AI');
+ expect(paid).toBe(0);
+});
+
+test('Candidate Intelligence rows navigate to Candidate Listening and pills use officer statuses',async({page})=>{
+ const today=new Date().toISOString().slice(0,10);
+ await page.setViewportSize({width:1370,height:900});
+ await page.route('**/api/functions/registry',async route=>{
+  const req=route.request().postDataJSON()||{};
+  const send=value=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(value)});
+  if(req.action==='list')return send({items:[
+    {id:'77',name:'Candidate With Review',type:'Candidate',status:'Active'},
+    {id:'78',name:'Candidate Without Review',type:'Candidate',status:'Active'},
+    {id:'79',name:'Candidate Cleared By Review',type:'Candidate',status:'Active'}
+   ],accounts:[]});
+  if(req.action==='independentWatchlistFeed')return send({intelligence_metrics:{
+   contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
+   violation_status:String(req.id)==='77'?'POTENTIAL_VIOLATION':String(req.id)==='79'?'NO_VIOLATION_IDENTIFIED':'NO_VIOLATION_RECORDED',
+   daily:[{date:today,mentions:12,engagement:60,engagement_available_posts:12,
+    sentiment_counts:{positive:6,neutral:3,negative:3}}]
+  }});
+  if(req.action==='candidateIntelligenceBriefStatus')return send({status:'missing',paid_provider_called:false});
+  return route.continue();
+ });
+ await page.goto('/workspace-status/candidate');
+ const panel=page.getByTestId('candidate-overview-prototype');
+ const violation=panel.getByRole('row').filter({hasText:'Candidate With Review'});
+ const defaultRow=panel.getByRole('row').filter({hasText:'Candidate Without Review'});
+ const cleared=panel.getByRole('row').filter({hasText:'Candidate Cleared By Review'});
+ await expect(violation.getByTestId('candidate-violation-pill')).toHaveAttribute('data-status','POTENTIAL_VIOLATION');
+ await expect(violation.getByTestId('candidate-violation-pill')).toHaveClass(/bg-red-50/);
+ await expect(defaultRow.getByTestId('candidate-violation-pill')).toContainText('No violation recorded');
+ await expect(cleared.getByTestId('candidate-violation-pill')).toHaveClass(/bg-emerald-50/);
+ await expect(violation.getByTestId('candidate-sentiment-share').locator('span[title="Neutral 25.0%"]')).toHaveCSS('background-color','rgb(210, 162, 60)');
+ await expect(violation.getByRole('link',{name:'Open Candidate Listening for: Candidate With Review'})).toHaveAttribute('href','/watchlist/77');
+ await violation.locator('td').nth(3).click();
+ await expect(page).toHaveURL(/\/watchlist\/77$/);
+});

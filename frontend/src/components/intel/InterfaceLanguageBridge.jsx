@@ -4,7 +4,7 @@ import {translateInterfaceLiteral} from '@/lib/LanguageContext';
 // Translation is deliberately restricted to the presentation layer. Never
 // translate AI answers, source evidence, user input, identifiers or records.
 const EXCLUDE='[data-i18n-exempt], [data-source-evidence], [contenteditable], [role="log"], pre, code, textarea, [data-testid="source-post"], [data-testid="assistant-answer"]';
-const SELECTORS='button, label, legend, option, th, h1, h2, h3, h4, summary, [role="tab"], [role="button"], [aria-label], [placeholder], [title]';
+const SELECTORS='button, label, legend, option, th, h1, h2, h3, h4, summary, [role="tab"], [role="button"]';
 // Record the latest UI-controlled value separately from the last translation.
 // React can replace the text of an existing node (e.g. 3 posts -> 258 posts).
 // Never replay a previous source value over a newer React update.

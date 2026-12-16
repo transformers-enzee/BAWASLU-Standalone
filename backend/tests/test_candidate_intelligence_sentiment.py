@@ -5,7 +5,7 @@ from app import candidate_intelligence_sentiment as sentiment
 def test_prototype_sentiment_share_deduplicates_saved_source_groups(monkeypatch):
     monkeypatch.setattr(sentiment, '_effective_labels', lambda db, actor, ids: {
         1: 'POSITIVE', 2: 'POSITIVE', 3: 'NEUTRAL',
-        4: 'NEGATIVE', 5: 'NEGATIVE',
+        4: 'NEGATIVE', 5: 'POSITIVE',
     })
     groups = [
         {'key': ('shared-public-url',), 'representative': 1, 'variants': [1, 2]},

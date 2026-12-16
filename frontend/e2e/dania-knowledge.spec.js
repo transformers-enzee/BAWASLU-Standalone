@@ -519,18 +519,20 @@ test('specific user search uses name email and account ID and preserves multiple
  expect(queries).toEqual(expect.arrayContaining(['first officer','3','third@example.invalid','unregistered@example.invalid','']));
 });
 
-test('AI screening auto-accepts relevant documents and sends only uncertain exceptions to human review',async({page})=>{
+test('AI screening routes matching, uncertain and unmatched documents for human decisions',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
  let approved=false;
  const assessment={category:'GUIDANCE',confidence:'HIGH',summary:'Document describes supervision procedures.',reason:'Institutional oversight connection.',indicators:['Electoral supervision'],evidence:[{locator:'Page 1',quote:'Supervision procedures'}],verification:{outcome:'RELEVANT',reason:'Independent agreement',evidence:[]},coverage:{analysed:2,passages:2}};
  const uncertainAssessment={...assessment,confidence:'UNCERTAIN',reason:'The independent assessments disagree about the institutional connection.',verification:{outcome:'IRRELEVANT',reason:'Independent assessment did not confirm the connection.',evidence:[]}};
  // A confidently relevant document is already accepted and belongs in Relevant Documents.
- const base={id:'screened',version_id:'v',title:'Relevant policy',filename:'policy.pdf',document_type:'GUIDANCE',file_format:'PDF',processing_status:'PROCESSED',review_status:'APPROVED',approval_status:'APPROVED',can_approve:false,screening_status:'RELEVANT',screening_assessment:assessment};
- const uncertain={...base,id:'uncertain',version_id:'u',title:'Uncertain policy',review_status:'PENDING_REVIEW',approval_status:'PENDING APPROVAL',can_approve:true,screening_status:'UNCERTAIN',screening_assessment:uncertainAssessment};
+ const base={id:'screened',version_id:'v',title:'Relevant policy',filename:'policy.pdf',document_type:'GUIDANCE',file_format:'PDF',processing_status:'PROCESSED',review_status:'APPROVED',approval_status:'APPROVED',can_approve:false,screening_status:'RELEVANT',screening_assessment:assessment,review_space:'RELEVANT'};
+ const suggested={...base,id:'suggested',version_id:'s',title:'AI matched policy',review_status:'PENDING_REVIEW',approval_status:'PENDING APPROVAL',can_approve:true};
+ const unmatched={...suggested,id:'unmatched',version_id:'m',title:'BAWASLU archive catalogue',review_space:'IRRELEVANT',screening_status:'IRRELEVANT',document_type:'OTHER',screening_assessment:{...assessment,category:'OTHER',outcome:'UNMATCHED',summary:'Institutional photographic archive.',reason:'Related archive has no existing category.'}};
+ const uncertain={...base,id:'uncertain',version_id:'u',title:'Uncertain policy',review_status:'PENDING_REVIEW',approval_status:'PENDING APPROVAL',can_approve:true,screening_status:'UNCERTAIN',screening_assessment:uncertainAssessment,review_space:'PENDING'};
  await page.route('**/api/dania-knowledge/reviewer/**',route=>{
   const url=new URL(route.request().url());
   if(url.pathname.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA',scope:'Nationwide'}}});
-  if(url.pathname.endsWith('/documents'))return route.fulfill({json:{documents:url.searchParams.get('space')==='PENDING'?(approved?[]:[uncertain]):[base],screening_ready:true,self_approval_ready:true,has_more:false}});
+  if(url.pathname.endsWith('/documents'))return route.fulfill({json:{documents:url.searchParams.get('space')==='PENDING'?(approved?[]:[uncertain]):url.searchParams.get('space')==='IRRELEVANT'?[unmatched]:[base,suggested],screening_ready:true,self_approval_ready:true,has_more:false}});
   if(url.pathname.endsWith('/approve')){expect(route.request().postDataJSON()).toEqual({category:'GUIDANCE',reason:'Verified substantive institutional oversight duties.'});approved=true;return route.fulfill({json:{ai_processing_allowed:true}})}
   return route.fulfill({status:404,json:{detail:'Unexpected route'}});
  });
@@ -539,6 +541,18 @@ test('AI screening auto-accepts relevant documents and sends only uncertain exce
  await expect(page.getByRole('region',{name:'Document Summary'})).toHaveCount(0);
  await expect(page.getByText('Electoral supervision',{exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
+ const matched=page.locator('article').filter({has:page.getByRole('heading',{name:'AI matched policy',exact:true})});
+ await matched.getByRole('button',{name:'Review document',exact:true}).click();
+ await expect(matched.getByRole('button',{name:'Approve',exact:true})).toBeEnabled();
+ await page.getByRole('button',{name:'Irrelevant',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'BAWASLU archive catalogue'})).toBeVisible();
+ await page.getByRole('button',{name:'Review document',exact:true}).click();
+ await expect(page.getByText('AI-detected category: No matching existing category')).toBeVisible();
+ await expect(page.getByLabel('Document category',{exact:true})).toHaveValue('');
+ await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeDisabled();
+ await page.getByLabel('Document category',{exact:true}).selectOption('REPORT');
+ await page.getByLabel('Reviewer remarks').fill('Verified original archive report.');
+ await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeEnabled();
  await page.getByRole('button',{name:'Pending Review',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Uncertain policy',exact:true})).toBeVisible();
  await expect(page.getByRole('heading',{name:'Relevant policy',exact:true})).toHaveCount(0);
@@ -589,40 +603,35 @@ test('approved documents never appear in Pending Review even before migration',a
 });
 
 
-test('Pending Review requires completed AI category and summary before reviewer approval',async({page})=>{
+test('Pending Review permits verified manual approval after partial extraction',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
  let approved=false,screenStatus='QUEUED';
- const doc={id:'manual',version_id:'manual-v',title:'Manual review policy',filename:'manual.pdf',document_type:'GUIDANCE',file_format:'PDF',processing_status:'PROCESSED',review_status:'PENDING_REVIEW',approval_status:'PENDING APPROVAL',can_approve:true};
- const assessment={category:'GUIDANCE',summary:'DANIA identified institutional oversight procedures.',indicators:['Electoral oversight'],evidence:[{locator:'Page 1',quote:'Institutional oversight procedures'}]};
+ const doc={id:'manual',version_id:'manual-v',title:'Manual review policy',filename:'manual.pdf',document_type:'GUIDANCE',file_format:'PDF',pages:2,readable_pages:1,processing_status:'PARTIAL EXTRACTION',review_status:'PENDING_REVIEW',approval_status:'PENDING APPROVAL',review_space:'PENDING'};
+ const assessment={category:'GUIDANCE',summary:'DANIA identified institutional oversight procedures.',indicators:['Electoral oversight'],review_relevance:'BAWASLU operational duties.',partial_extraction:true,summary_provisional:true,evidence:[{locator:'Page 1',quote:'Institutional oversight procedures'}]};
  await page.route('**/api/dania-knowledge/reviewer/**',route=>{
   const url=new URL(route.request().url());
   if(url.pathname.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA',scope:'Nationwide'}}});
-  if(url.pathname.endsWith('/documents'))return route.fulfill({json:{documents:url.searchParams.get('space')==='PENDING'&&!approved?[{...doc,screening_status:screenStatus,ai_analysis_complete:screenStatus==='RELEVANT',screening_assessment:screenStatus==='RELEVANT'?assessment:{}}]:[],screening_ready:true,self_approval_ready:true,has_more:false}});
-  if(url.pathname.endsWith('/approve')){expect(route.request().postDataJSON()).toEqual({category:'SOP',reason:'Inspected original and confirmed relevance.'});approved=true;return route.fulfill({json:{ai_processing_allowed:true}})}
+  if(url.pathname.endsWith('/documents'))return route.fulfill({json:{documents:url.searchParams.get('space')==='PENDING'&&!approved?[{...doc,screening_status:screenStatus,ai_analysis_complete:false,ai_assessment_available:screenStatus==='INCOMPLETE',can_approve:screenStatus==='INCOMPLETE',manual_review_required:screenStatus==='INCOMPLETE',screening_assessment:screenStatus==='INCOMPLETE'?assessment:{}}]:[],screening_ready:true,self_approval_ready:true,has_more:false}});
+  if(url.pathname.endsWith('/approve')){expect(route.request().postDataJSON()).toEqual({category:'SOP',reason:'Inspected original and confirmed relevance.',original_verified:true});approved=true;return route.fulfill({json:{ai_processing_allowed:true}})}
   return route.fulfill({status:404,json:{detail:'Unexpected route'}});
  });
  await page.goto('/e2e/dania-reviewer-fixture.html');
  await page.getByRole('button',{name:'Pending Review',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Manual review policy'})).toBeVisible();
- await expect(page.getByText('AI classification pending',{exact:true})).toBeVisible();
+ await expect(page.getByText('Analyzing document…',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Review document',exact:true}).click();
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeDisabled();
  await expect(page.getByRole('button',{name:'Manage access',exact:true})).toHaveCount(0);
- for(const state of ['INCOMPLETE','ERROR','RUNNING']){
-  screenStatus=state;
-  await page.getByRole('button',{name:'Refresh',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'Manual review policy'})).toBeVisible();
-  await page.getByRole('button',{name:'Review document',exact:true}).click();
-  await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeDisabled();
- }
- screenStatus='RELEVANT';
+ screenStatus='INCOMPLETE';
  await page.getByRole('button',{name:'Refresh',exact:true}).click();
  await page.getByRole('button',{name:'Review document',exact:true}).click();
- await expect(page.getByText('Generated by DANIA · AI Analysis Completed',{exact:true})).toBeVisible();
+ await expect(page.getByText('Generated by DANIA · Preliminary analysis',{exact:true})).toBeVisible();
  await expect(page.getByText(assessment.summary,{exact:true})).toBeVisible();
  await expect(page.getByLabel('Document category',{exact:true})).toHaveValue('GUIDANCE');
  await page.getByLabel('Document category',{exact:true}).selectOption('SOP');
  await page.getByLabel('Reviewer remarks').fill('Inspected original and confirmed relevance.');
+ await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeDisabled();
+ await page.getByRole('checkbox',{name:/I inspected the original document/}).check();
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeEnabled();
  await page.getByRole('button',{name:'Approve',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Manual review policy'})).toHaveCount(0);
@@ -643,8 +652,8 @@ test('upload completion popup requires both detected category and AI summary',as
  await page.getByLabel('Choose File').setInputFiles({name:'new.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-synthetic')});
  await page.getByRole('button',{name:'Upload',exact:true}).click();
  await expect(page.getByRole('heading',{name:'New policy'})).toBeVisible();
- await expect(page.getByLabel('Document category',{exact:true})).toContainText('AI classification pending');
- await expect(page.getByText('Submitted to Pending Review · AI analysis in progress',{exact:true})).toBeVisible();
+ await expect(page.getByLabel('Document category',{exact:true})).toContainText('Analyzing document…');
+ await expect(page.getByText('Automatic document analysis in progress',{exact:true})).toBeVisible();
  await expect(page.getByRole('dialog',{name:'Document category detected'})).toHaveCount(0);
  complete=true;
  await page.getByRole('button',{name:'Search',exact:true}).click();

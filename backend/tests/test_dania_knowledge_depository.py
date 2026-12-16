@@ -1521,6 +1521,8 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         before=conn.execute(text("SELECT v.id,d.document_type,v.review_status,v.ai_processing_allowed FROM public.dania_knowledge_versions v JOIN public.dania_knowledge_documents d ON d.id=v.document_id WHERE v.review_status='APPROVED' AND v.reviewed_by IS NOT NULL ORDER BY v.id")).all()
         conn.rollback()
         conn.connection.driver_connection.execute(migration.read_text(),prepare=False)
+        zero_migration=migration.with_name("202612160001_dania_unreadable_pdf_intake.sql")
+        conn.connection.driver_connection.execute(zero_migration.read_text(),prepare=False)
         conn.commit()
         assert conn.execute(text("SELECT relrowsecurity FROM pg_class WHERE oid=to_regclass('public.dania_knowledge_screening')")).scalar()
         assert conn.execute(text("SELECT v.id,d.document_type,v.review_status,v.ai_processing_allowed FROM public.dania_knowledge_versions v JOIN public.dania_knowledge_documents d ON d.id=v.document_id WHERE v.review_status='APPROVED' AND v.reviewed_by IS NOT NULL ORDER BY v.id")).all()==before
@@ -1535,21 +1537,36 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     relevant=new_upload("screening-qa-relevant.csv",b"topic,content\nregulation,BAWASLU supervisors verify electoral campaign compliance under their assigned oversight authority.")
     irrelevant=new_upload("screening-qa-irrelevant.csv",b"topic,content\ncommercial,Private company sells furniture and offers seasonal retail discounts.")
     uncertain=new_upload("screening-qa-uncertain.csv",b"topic,content\nresearch,General election observation methods without an institutional assignment.")
+    unmatched=new_upload("screening-qa-unmatched.csv",b"topic,content\narchive,BAWASLU institutional photographic exhibition and cultural collection catalogue.")
     def fake_screen(system,payload,schema,name,credentials):
         passage=payload["passages"][0]
         if "oversight authority" in " ".join(p["text"] for p in payload["passages"]):outcome,category="RELEVANT","LEGAL"
         elif "retail discounts" in " ".join(p["text"] for p in payload["passages"]):outcome,category="IRRELEVANT","UNKNOWN"
+        elif "photographic exhibition" in " ".join(p["text"] for p in payload["passages"]):outcome,category="UNMATCHED","OTHER"
         else:outcome,category="UNCERTAIN","GUIDANCE"
         passage=max(payload["passages"],key=lambda p:len(p["text"]))
         return {"outcome":outcome,"category":category,"confidence":"HIGH","summary":"Synthetic assessment","reason":"Synthetic relevance test","indicators":["Synthetic indicator"],"evidence":[{"id":passage["id"],"quote":passage["text"][:100]}]}
     assert client.post(base+"/reviewer/documents/"+relevant["version_id"]+"/approve",headers=reviewer_auth).status_code==409
-    for _ in range(3):screening._run(eng,("synthetic","test","https://example.invalid"),fake_screen)
+    for _ in range(4):screening._run(eng,("synthetic","test","https://example.invalid"),fake_screen)
     def screened_queue(space,q):
         response=client.get(base+"/reviewer/documents",headers=reviewer_auth,params={"space":space,"q":q})
         assert response.status_code==200,response.text
         return response.json()["documents"]
-    assert screened_queue("RELEVANT","screening-qa-relevant")==[]
-    assert screened_queue("PENDING","screening-qa-relevant")[0]["screening_status"]=="RELEVANT"
+    matched=screened_queue("RELEVANT","screening-qa-relevant")[0]
+    assert matched["screening_status"]=="RELEVANT" and matched["approval_status"]=="PENDING APPROVAL"
+    assert matched["can_approve"] and matched["ai_analysis_complete"]
+    assert not screened_queue("PENDING","screening-qa-relevant")
+    no_match=screened_queue("IRRELEVANT","screening-qa-unmatched")[0]
+    assert no_match["screening_assessment"]["outcome"]=="UNMATCHED" and no_match["can_approve"]
+    assert no_match["approval_status"]=="PENDING APPROVAL" and no_match["ai_analysis_complete"]
+    assert not screened_queue("PENDING","screening-qa-unmatched")
+    assert not screened_queue("IRRELEVANT","screening-qa-irrelevant")
+    assert not screened_queue("RELEVANT","screening-qa-unmatched")
+    unmatched_url=base+"/reviewer/documents/"+unmatched["version_id"]+"/approve"
+    assert client.post(unmatched_url,headers=reviewer_auth).status_code==422
+    assert client.post(unmatched_url,headers=reviewer_auth,json={"category":"OTHER","category_label":"Institutional Archive","reason":"Reviewed BAWASLU exhibition catalogue and verified relevance."}).status_code==200
+    assert not screened_queue("IRRELEVANT","screening-qa-unmatched")
+    assert screened_queue("RELEVANT","screening-qa-unmatched")[0]["category_label"]=="Institutional Archive"
     assert screened_queue("PENDING","screening-qa-uncertain")[0]["screening_status"]=="UNCERTAIN"
     assert screened_queue("PENDING","screening-qa-irrelevant")[0]["screening_status"]=="IRRELEVANT"
     assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-irrelevant"}).json()["documents"][0]["review_status"]=="PENDING_REVIEW"
@@ -1569,7 +1586,8 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         conn.execute(text("UPDATE public.dania_knowledge_screening SET status='ERROR',assessment=CAST(:assessment AS jsonb) WHERE version_id=:vid"),
                      {"vid":error_doc["version_id"],"assessment":json.dumps({"reason":"Synthetic AI service failure"})})
     assert screened_queue("PENDING","screening-qa-error")[0]["screening_status"]=="ERROR"
-    assert not screened_queue("PENDING","screening-qa-error")[0]["can_approve"]
+    assert screened_queue("PENDING","screening-qa-error")[0]["can_approve"]
+    assert screened_queue("PENDING","screening-qa-error")[0]["manual_review_required"]
     error_url=base+"/reviewer/documents/"+error_doc["version_id"]+"/approve"
     assert client.post(error_url,headers=reviewer_auth,json={"category":"OTHER","category_label":"Election Reference Materials","reason":"Inspected original and verified institutional relevance.","manual_override":True}).status_code==409
     # Automatic recovery retries eligible historic errors without a reviewer action.
@@ -1631,9 +1649,27 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     with eng.begin() as conn:
         originals=conn.execute(text("SELECT id,text_content FROM public.dania_knowledge_chunks WHERE version_id=:vid"),{"vid":lost_vid}).all()
         conn.execute(text("UPDATE public.dania_knowledge_screening SET next_attempt_at=now()+interval '1 day'"))
-        conn.execute(text("UPDATE public.dania_knowledge_screening SET status='INCOMPLETE',attempts=1,next_attempt_at=now()-interval '1 minute' WHERE version_id=:vid"),{"vid":lost_vid})
+        conn.execute(text("UPDATE public.dania_knowledge_screening SET status='INCOMPLETE',attempts=3,next_attempt_at=now()+interval '1 day' WHERE version_id=:vid"),{"vid":lost_vid})
     assert screened_queue("PENDING","screening-multimodal-recovery")[0]["screening_status"]=="INCOMPLETE"
-    assert not screened_queue("PENDING","screening-multimodal-recovery")[0]["can_approve"]
+    assert screened_queue("PENDING","screening-multimodal-recovery")[0]["manual_review_required"]
+    # First retry genuinely fails OCR. Available text must nevertheless produce a
+    # grounded preliminary category and summary, not a fabricated final decision.
+    def preliminary_screen(system,payload,schema,name,credentials):
+        evidence=payload["passages"][0]
+        return {"outcome":"RELEVANT","category":"REPORT","confidence":"HIGH","summary":"Synthetic BAWASLU monitoring report","reason":"Election monitoring report","indicators":["Monitoring report"],"evidence":[{"id":evidence["id"],"quote":evidence["text"][:100]}]}
+    with monkeypatch.context() as patch:
+        patch.setattr(ingestion,"recovery_tools_ready",lambda:True)
+        patch.setattr(ingestion,"_recover_page",lambda *a:("",""))
+        assert screening._run(eng,("synthetic","test","https://example.invalid"),preliminary_screen)
+    preliminary=screened_queue("PENDING","screening-multimodal-recovery")[0]
+    assert preliminary["screening_status"]=="INCOMPLETE" and preliminary["ai_assessment_available"]
+    assert preliminary["manual_review_required"] and preliminary["can_approve"]
+    assert not preliminary["ai_analysis_complete"] and preliminary["document_type"]=="REPORT"
+    assert preliminary["screening_assessment"]["page_coverage"]=={"readable":1,"total":2}
+    assert preliminary["screening_assessment"]["summary"]=="Synthetic BAWASLU monitoring report"
+    assert client.post(base+"/reviewer/documents/"+lost_vid+"/approve",headers=reviewer_auth,json={"category":"REPORT","reason":"Synthetic verified original."}).status_code==422
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.dania_knowledge_screening SET next_attempt_at=now()-interval '1 minute' WHERE version_id=:vid"),{"vid":lost_vid})
     # Dedicated PostgreSQL CI installs the actual local recovery tools.
     # Model transport is always offline and checks the recovered content.
     monkeypatch.setattr(visual,"observations",lambda *a,**k:([],False))
@@ -1645,7 +1681,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         monkeypatch.setattr(ingestion,"recovery_tools_ready",lambda:True)
         monkeypatch.setattr(ingestion,"_recover_page",lambda *a:("BAWASLU synthetic report reference SIM-BWS-047 Deadline 20 November 2026","OCR text - verify original"))
     assert screening._run(eng,("synthetic","test","https://example.invalid"),report_screen)
-    ready_report=screened_queue("PENDING","screening-multimodal-recovery")[0]
+    ready_report=screened_queue("RELEVANT","screening-multimodal-recovery")[0]
     assert ready_report["screening_status"]=="RELEVANT" and ready_report["ai_analysis_complete"]
     assert ready_report["document_type"]=="REPORT" and ready_report["readable_pages"]==2
     assert ready_report["can_approve"]
@@ -1662,6 +1698,68 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert client.post(base+"/reviewer/documents/"+lost_vid+"/approve",headers=reviewer_auth).status_code==200
     assert not screened_queue("PENDING","screening-multimodal-recovery")
     assert screened_queue("RELEVANT","screening-multimodal-recovery")[0]["document_type"]=="REPORT"
+
+    # A different partial PDF can be approved only with a verified original,
+    # a deliberately selected category and a justification. Its indexed evidence
+    # is available to the owner, but not automatically shared.
+    partial=io.BytesIO();doc=canvas.Canvas(partial)
+    doc.drawString(50,700,"Another synthetic BAWASLU activity report for human validation.");doc.showPage()
+    doc.drawImage(ImageReader(image),25,450,width=540,height=193);doc.showPage();doc.save()
+    partial_raw=partial.getvalue()
+    with monkeypatch.context() as patch:
+        patch.setattr(visual,"ocr_page",lambda *a:"")
+        patch.setattr(ingestion,"recovery_tools_ready",lambda:True)
+        patch.setattr(ingestion,"_recover_page",lambda *a:("",""))
+        response=client.post(base+"/upload",headers=auth("west"),files={"file":("screening-manual-partial.pdf",partial_raw,"application/pdf")})
+        assert response.status_code==201,response.text
+        pv=response.json()["version_id"]
+        assert screening._run(eng,("synthetic","test","https://example.invalid"),preliminary_screen)
+    pdoc=screened_queue("PENDING","screening-manual-partial")[0]
+    assert pdoc["manual_review_required"] and pdoc["ai_assessment_available"]
+    purl=base+"/reviewer/documents/"+pv
+    assert client.post(purl+"/approve",headers=reviewer_auth,json={"category":"REPORT","reason":"Reviewer inspected original pages."}).status_code==422
+    assert client.get(purl+"/download",headers=reviewer_auth).content==partial_raw
+    pa=client.post(purl+"/approve",headers=reviewer_auth,json={"category":"SOP","original_verified":True,"reason":"Reviewer verified all original pages and corrected category."})
+    assert pa.status_code==200,pa.text
+    owner_partial=client.get(base+"/documents",headers=auth("west"),params={"q":"screening-manual-partial"}).json()["documents"][0]
+    assert owner_partial["document_type"]=="SOP" and owner_partial["review_status"]=="APPROVED" and owner_partial["can_ask_dania"]
+    assert not owner_partial["ai_analysis_complete"] and owner_partial["readable_pages"]==1
+    assert downloadable("east",pv)==404
+
+    # Valid scan-only originals are retained as real versions even when OCR produces
+    # zero text. No AI category is invented; authorized manual decision is audited.
+    zero=io.BytesIO();scan=canvas.Canvas(zero)
+    scan.drawImage(ImageReader(image),25,450,width=540,height=193);scan.showPage();scan.save()
+    original_zero=zero.getvalue()
+    with monkeypatch.context() as patch:
+        patch.setattr(visual,"ocr_page",lambda *a:"")
+        patch.setattr(ingestion,"recovery_tools_ready",lambda:True)
+        patch.setattr(ingestion,"_recover_page",lambda *a:("",""))
+        upload_zero=client.post(base+"/upload",headers=auth("west"),files={"file":("screening-scan-only.pdf",original_zero,"application/pdf")})
+        assert upload_zero.status_code==201,upload_zero.text
+        zv=upload_zero.json()["version_id"]
+        assert upload_zero.json()["readable_pages"]==upload_zero.json()["indexed_chunks"]==0
+        assert screening._run(eng,("synthetic","test","https://example.invalid"),lambda *a:pytest.fail("No text must not be sent to the model"))
+    zero_doc=screened_queue("PENDING","screening-scan-only")[0]
+    assert zero_doc["can_approve"] and zero_doc["manual_review_required"] and not zero_doc["ai_assessment_available"]
+    zurl=base+"/reviewer/documents/"+zv
+    assert client.get(zurl+"/download",headers=reviewer_auth).content==original_zero
+    assert client.get(zurl+"/preview",headers=reviewer_auth).json()["passages"]==[]
+    assert client.post(zurl+"/approve",headers=reviewer_auth,json={"category":"REPORT","reason":"Original inspected and category verified."}).status_code==422
+    assert client.post(zurl+"/approve",headers=reviewer_auth,json={"category":"REPORT","original_verified":True,"reason":"short"}).status_code==422
+    za=client.post(zurl+"/approve",headers=reviewer_auth,json={"category":"REPORT","original_verified":True,"reason":"Original inspected and category verified."})
+    assert za.status_code==200,za.text
+    assert za.json()["review_status"]=="APPROVED" and not za.json()["ai_processing_allowed"]
+    assert screened_queue("RELEVANT","screening-scan-only")[0]["document_type"]=="REPORT"
+    assert downloadable("east",zv)==404
+    grant=client.post(zurl+"/assignments",headers=reviewer_auth,json={"audience_kind":"USER","recipient_user_id":recipient,"reason":"Verified original-only distribution"})
+    assert grant.status_code==201,grant.text
+    assert downloadable("east",zv)==200 and visible_to("east",zv)
+    assert ask("east","Summarize the original",version_ids=[zv]).status_code==403
+    with eng.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM public.dania_knowledge_audit_events WHERE version_id=:vid AND action='MANUAL_ORIGINAL_VERIFIED'"),{"vid":zv}).scalar()==1
+    revoke(grant.json()["id"])
+    assert downloadable("east",zv)==404
 
 def test_screening_retains_provisional_summary_if_verifier_fails():
     from app.dania.knowledge import screening
@@ -2646,3 +2744,21 @@ def test_original_visual_file_hash_checked():
     row={"storage_path":None,"content_bytes":raw,"file_size_bytes":len(raw),"content_sha256":hashlib.sha256(raw).hexdigest()}
     assert visual.original_bytes(None,row)==raw
     with pytest.raises(ValueError):visual.original_bytes(None,dict(row,content_sha256="wrong"))
+
+def test_dania_pdf_recovery_retains_successful_pages_despite_other_failures(monkeypatch):
+    from PIL import Image
+    from reportlab.lib.utils import ImageReader
+    b=io.BytesIO();c=canvas.Canvas(b)
+    c.drawString(50,700,"BAWASLU native report");c.showPage()
+    image=Image.new("RGB",(100,100),"gray")
+    for _ in range(2):
+        c.drawImage(ImageReader(image),50,500,width=100,height=100);c.showPage()
+    c.save()
+    monkeypatch.setattr(ingestion,"recovery_tools_ready",lambda:True)
+    monkeypatch.setattr(ingestion,"_recover_page",lambda path,n,*args:("Recovered BAWASLU evidence","OCR text - verify original") if n==2 else ("",""))
+    recovered=ingestion.recover_pdf("partial.pdf",b.getvalue(),{1},3,21,allow_partial=True)
+    assert recovered["failed_pages"]==[3] and recovered["ocr_pages"]==[2]
+    assert [x["page"] for x in recovered["chunks"]]==[2]
+    assert recovered["extracted_chars"]==21+len("Recovered BAWASLU evidence")
+    with pytest.raises(HTTPException,match="Could not recover pages 3"):
+        ingestion.recover_pdf("partial.pdf",b.getvalue(),{1},3,21)

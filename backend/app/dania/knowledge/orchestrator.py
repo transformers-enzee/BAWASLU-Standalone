@@ -1176,7 +1176,7 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
     if recovered:
         warnings.append(("Document" if explicit_doc_only else "Public")+" findings recovered using server-assigned evidence passages and independent finding-level verification.")
         if not coverage_complete:warnings.append("Some requested content could not be independently supported and was omitted.")
-    document_result=dict(envelope,status="PARTIAL" if personal_draft and any(x.get("readable_pages",0)<x.get("pages",0) for x in docs) or missing or not coverage_complete else "COMPLETE",findings=validated["findings"],limitations=warnings+validated["limitations"])
+    document_result=dict(envelope,status="PARTIAL" if any(x.get("file_format")=="PDF" and x.get("readable_pages",0)<x.get("pages",0) for x in docs) or missing or not coverage_complete else "COMPLETE",findings=validated["findings"],limitations=warnings+validated["limitations"])
     if automatic_query and explicit_doc_only and (document_result["findings"] or document_gap):
         # Verify access before doing supplementary research and again before
         # release. The public call receives only the fixed public topic, not

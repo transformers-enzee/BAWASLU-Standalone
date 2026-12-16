@@ -62,6 +62,18 @@ def provenance(args):
 def current(args):
     return CURRENT.replace(PROVENANCE,provenance(args))
 
+def distribution_eligible(args):
+    """A manual original-only approval may be distributed as a file, never as AI evidence."""
+    if not args.get("screening_ready"):return current(args)
+    original_only="""(v.review_status='APPROVED' AND v.ai_processing_allowed IS FALSE
+      AND v.classification<>'RESTRICTED' AND """+provenance(args)+"""
+      AND (v.effective_date IS NULL OR v.effective_date<=:today)
+      AND (v.expires_on IS NULL OR v.expires_on>=:today)
+      AND EXISTS (SELECT 1 FROM public.dania_knowledge_screening ds WHERE ds.version_id=v.id
+        AND ds.content_sha256=v.content_sha256 AND ds.human_decision->>'manual_review'='true'
+        AND ds.human_decision->>'original_verified'='true'))"""
+    return "("+current(args)+" OR "+original_only+")"
+
 def owner_draft(args):
     # Explicit personal analysis only; never an institutional approval or distribution grant.
     if not args.get("private_mode") or not args.get("screening_ready"):return "FALSE"
@@ -107,7 +119,7 @@ def assigned_access(args,kind=None):
           SELECT 1 FROM public.dania_knowledge_department_memberships dm
           JOIN public.dania_knowledge_departments dd ON dd.id=dm.department_id
           WHERE dm.department_id=da.department_id AND dm.user_id=:uid AND dm.revoked_at IS NULL))"""
-    return "(" + current(args) + """ AND EXISTS (
+    return "(" + distribution_eligible(args) + """ AND EXISTS (
       SELECT 1 FROM public.dania_knowledge_assignments da
       WHERE da.version_id=v.id AND da.revoked_at IS NULL"""+kind_clause+""" AND (
         (da.audience_kind='USER' AND da.recipient_user_id=:uid)
@@ -183,9 +195,10 @@ def review(db,args,vid,body,*,one_click=False,screening_review=None):
          reviewed_by=:uid,reviewed_at=now(),review_note=:note WHERE id=:vid"""),{"vid":vid,"uid":args["uid"],"note":note.strip()})
     else:
         from . import screening
-        screening.authorize(db,vid,did,args["uid"],screening_review if one_click else body.get("screening_review"))
+        indexed=screening.authorize(db,vid,did,args["uid"],screening_review if one_click else body.get("screening_review"),
+                                    manual_allowed=bool(args.get("dedicated_reviewer")))
         rank=7 if one_click else body.get("authority_rank")
-        consent=(row["classification"]!="RESTRICTED") if one_click else body.get("ai_processing_allowed")
+        consent=(row["classification"]!="RESTRICTED" and indexed is not False) if one_click else body.get("ai_processing_allowed")
         if type(rank) is not int or not 1<=rank<=7 or type(consent) is not bool:
             raise HTTPException(422,"Explicit reviewer-assigned authority rank and AI consent required")
         if row["classification"]=="RESTRICTED" and consent:

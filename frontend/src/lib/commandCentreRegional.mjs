@@ -3,18 +3,14 @@ const aliases={'daerah istimewa yogyakarta':'di yogyakarta','yogyakarta':'di yog
 export function regionalName(value){const key=String(value||'').trim().toLowerCase().replace(/\s+/g,' ');return aliases[key]||key}
 export function regionalCount(obj,name){return Object.entries(obj||{}).reduce((sum,[key,value])=>sum+(regionalName(key)===regionalName(name)&&Number.isInteger(value)&&value>=0?value:0),0)}
 export function regionalCoverage(summary,allowed){if(!summary)return null;return {mentions:allowed.filter(p=>regionalCount(summary.mentions,p.name)>0).length,jurisdictions:allowed.filter(p=>regionalCount(summary.provinces,p.name)>0).length}}
-// Electoral metrics use the authorized, currently selected summary. A province
-// may be mentioned alongside other provinces in the same source; count only
-// that selected province, and only its officer-recorded jurisdiction records.
-export function electoralCoverageStats(summary,allowed,province){
- const unavailable={regionsMentioned:null,recordedJurisdictions:null,relatedRecords:null};
- if(!summary)return unavailable;
- const regions=province?allowed.filter(p=>p.code===province.code):allowed;
- const validCounts=value=>value&&typeof value==='object'&&!Array.isArray(value);
+// Electoral cards use the same authorized and region-filtered record population.
+// AI and officer assessment counts may overlap; they are not routing buckets.
+export function electoralCoverageStats(summary){
+ const count=value=>Number.isInteger(value)&&value>=0?value:null;
  return {
-  regionsMentioned:validCounts(summary.mentions)?regionalCoverage(summary,regions).mentions:null,
-  recordedJurisdictions:validCounts(summary.provinces)?regions.reduce((n,p)=>n+regionalCount(summary.provinces,p.name),0):null,
-  relatedRecords:Number.isInteger(summary.eligible_cases)&&summary.eligible_cases>=0?summary.eligible_cases:null
+  relatedRecords:count(summary?.eligible_cases),
+  officerReviewed:count(summary?.reviewed_cases),
+  aiAssessed:count(summary?.ai_assessed_records)
  };
 }
 export const electoralRegionalColors=['#dce5e8','#f4c5c8','#de8187','#a52a2f'];

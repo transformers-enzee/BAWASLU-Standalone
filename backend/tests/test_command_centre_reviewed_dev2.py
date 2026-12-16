@@ -640,6 +640,11 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             self.assertTrue(response["complete"])
             op=response["operations"]
             self.assertEqual((op["eligible_cases"],op["direct_records"],op["reviewed_cases"]),(3,2,1))
+            # All three eligible pairs have saved completed AI assessments,
+            # including the officer-reviewed pair. The count is not direct_records.
+            self.assertEqual(op["ai_assessed_records"],3)
+            self.assertEqual(compact(region="Jawa Barat")["operations"]["ai_assessed_records"],3)
+            self.assertEqual(compact(region="Jawa Tengah")["operations"]["ai_assessed_records"],0)
             analysis=op["situation_analysis"]
             self.assertEqual((analysis["eligible_records"],analysis["classified_records"],analysis["distinct_texts"]),(3,3,1))
             self.assertFalse(analysis["provider_called"])

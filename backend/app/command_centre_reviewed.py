@@ -478,6 +478,8 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
         _release_read_connection(db)
     detail_only = electoral_compact and bool(detail_view)
     summaries = {view: empty_perspective() for view in (("operations",) if electoral_compact else ("operations", "reputation"))}
+    if electoral_workspace:
+        summaries["operations"]["ai_assessed_records"] = 0
     groups = {view: {} for view in summaries}
     briefings = {view: empty_briefing() for view in summaries}
     saved_briefings = {view: empty_saved() for view in summaries}
@@ -727,6 +729,13 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                             details.append(evidence_item(pair,source,day,record,assessment,event))
                     continue
                 add_record(summaries[view], record)
+                # AI-assessed is a provenance count, not the exclusive direct route.
+                # Reuse the latest assessment already loaded in this authorized scan.
+                if electoral_workspace and view == "operations" and assessment is not None:
+                    if (str(assessment.model_version or "").upper() not in PRELIMINARY_MODELS
+                            and str(assessment.relevance_label or "").upper() in
+                            ("RELEVANT", "HIGHLY_RELEVANT", "IRRELEVANT", "UNCERTAIN")):
+                        summaries[view]["ai_assessed_records"] += 1
                 if not audit and not electoral_compact:
                     add_briefing_record(briefings[view], view, source.text_content, record,
                                         f"{pair.campaign_id}:{source.id}")

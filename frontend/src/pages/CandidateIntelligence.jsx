@@ -20,7 +20,24 @@ const formatDate=(s,locale)=>s?new Intl.DateTimeFormat(locale,{month:'short',day
 const pastDay=(n)=>{const d=new Date();d.setUTCHours(0,0,0,0);d.setUTCDate(d.getUTCDate()-n+1);return d.toISOString().slice(0,10)};
 const cls='rounded-xl border border-[#e1e5e9] bg-white shadow-sm';
 function Section({title,description,children,action}){return <section className={cls}><div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 py-4"><div><h2 className="text-base font-bold text-slate-900">{title}</h2><p className="mt-1 text-sm text-slate-500">{description}</p></div>{action}</div>{children}</section>}
-function Spark({daily,locale}){const data=daily.slice(-7).map(x=>({date:x.date,mentions:int(x.mentions)}));return <div className="h-9 w-32" role="img" aria-label={'Daily mentions: '+data.map(d=>formatDate(d.date,locale)+': '+d.mentions).join(', ')}>{data.length>1?<ResponsiveContainer width="100%" height="100%"><AreaChart data={data} margin={{top:3,bottom:2,left:2,right:2}}><Area dataKey="mentions" type="monotone" stroke="#2f9b62" fill="#d9eee3" fillOpacity={0.75} strokeWidth={2} dot={false} isAnimationActive={false}/></AreaChart></ResponsiveContainer>:<span className="text-xs text-slate-500">—</span>}</div>}
+function Spark({daily,locale}){
+ // Use seven consecutive calendar days, not seven non-empty buckets.
+ // Otherwise gaps in collection can make the trend direction misleading.
+ const byDate=new Map((daily||[]).map(row=>[row.date,int(row.mentions)]));
+ const utcToday=new Date();utcToday.setUTCHours(0,0,0,0);
+ const data=Array.from({length:7},(_,i)=>{
+  const day=new Date(utcToday);day.setUTCDate(day.getUTCDate()-6+i);
+  const date=day.toISOString().slice(0,10);
+  return {date,mentions:byDate.get(date)||0};
+ });
+ const movement=data[6].mentions-data[5].mentions;
+ const trend=movement>0?'up':movement<0?'down':'flat';
+ const colors=trend==='up'?{line:'#2f9b62',area:'#d9eee3'}:trend==='down'?{line:'#bd5058',area:'#f9e4e6'}:{line:'#64748b',area:'#e2e8f0'};
+ const hasData=data.some(d=>d.mentions>0);
+ return <div className="h-9 w-32" role="img" data-testid="candidate-daily-sparkline" data-trend={trend} aria-label={'Daily mentions ('+trend+'): '+data.map(d=>formatDate(d.date,locale)+': '+d.mentions).join(', ')}>
+  {hasData?<ResponsiveContainer width="100%" height="100%"><AreaChart data={data} margin={{top:3,bottom:2,left:2,right:2}}><Area dataKey="mentions" type="monotone" stroke={colors.line} fill={colors.area} fillOpacity={0.75} strokeWidth={2} dot={false} isAnimationActive={false}/></AreaChart></ResponsiveContainer>:<span className="text-xs text-slate-500">—</span>}
+ </div>;
+}
 function Portrait({name,asset}){const [failed,setFailed]=useState(false);useEffect(()=>setFailed(false),[asset?.url]);return <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border bg-slate-100 text-sm font-semibold text-slate-600">{asset?.url&&!failed?<img src={asset.url} onError={()=>setFailed(true)} referrerPolicy="no-referrer" alt={name} className="h-full w-full object-cover"/>:<span title="No stored candidate portrait">{name?.split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase()||<ImageOff size={16}/>}</span>}</span>}
 export default function CandidateIntelligence(){
  const {language}=useLanguage(),t=strings[language==='id'?'id':'en'],locale=language==='id'?'id-ID':'en-US';

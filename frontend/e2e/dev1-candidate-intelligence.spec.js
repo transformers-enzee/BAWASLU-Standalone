@@ -153,3 +153,39 @@ test('Candidate Intelligence admin settings are saved in-app without new environ
  expect(saved?.min_refresh_minutes).toBe(30);
  expect(saved?.confirm_paid_api).toBe(true);
 });
+
+test('candidate overview sparkline colour follows latest daily direction',async({page})=>{
+ const day=offset=>{const d=new Date();d.setUTCHours(0,0,0,0);d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10)};
+ const yesterday=day(-1),today=day(0);
+ const samples={
+  '41':[{date:yesterday,mentions:24},{date:today,mentions:8}],
+  '42':[{date:yesterday,mentions:4},{date:today,mentions:15}],
+  '43':[{date:yesterday,mentions:9},{date:today,mentions:9}]
+ };
+ await page.route('**/api/functions/registry',async route=>{
+  const req=route.request().postDataJSON()||{};
+  const send=body=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
+  if(req.action==='list')return send({items:[
+   {id:'41',name:'Trending Down',type:'Candidate',status:'Active'},
+   {id:'42',name:'Trending Up',type:'Candidate',status:'Active'},
+   {id:'43',name:'Unchanged Trend',type:'Candidate',status:'Active'}
+  ],accounts:[]});
+  if(req.action==='independentWatchlistFeed')return send({
+   intelligence_metrics:{contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
+    daily:samples[String(req.id)].map(row=>({
+     ...row,engagement:row.mentions*3,engagement_available_posts:row.mentions,
+     own_posts:0,related_posts:row.mentions
+    }))}});
+  if(req.action==='candidateIntelligenceBriefStatus')return send({status:'missing',paid_provider_called:false});
+  return route.continue();
+ });
+ await page.goto('/workspace-status/candidate');
+ const dash=page.getByTestId('candidate-intelligence-live');
+ const spark=name=>dash.locator('tbody tr').filter({hasText:name}).getByTestId('candidate-daily-sparkline');
+ await expect(spark('Trending Down')).toHaveAttribute('data-trend','down');
+ await expect(spark('Trending Down').locator('path.recharts-area-curve')).toHaveAttribute('stroke','#bd5058');
+ await expect(spark('Trending Up')).toHaveAttribute('data-trend','up');
+ await expect(spark('Trending Up').locator('path.recharts-area-curve')).toHaveAttribute('stroke','#2f9b62');
+ await expect(spark('Unchanged Trend')).toHaveAttribute('data-trend','flat');
+ await expect(spark('Unchanged Trend').locator('path.recharts-area-curve')).toHaveAttribute('stroke','#64748b');
+});

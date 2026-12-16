@@ -1,8 +1,9 @@
 """DANIA-only durable, version-bound document screening; never grants approval."""
 import json
 import logging
+import re
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor,as_completed
 from threading import BoundedSemaphore
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -12,6 +13,7 @@ CATEGORIES=("LEGAL","POLICY","SOP","GUIDANCE","REPORT","CASE_ENFORCEMENT","ADMIN
 PROMPT_VERSION="DANIA-SCREEN-198.6-3"
 RECOVERY_VERSION="DANIA-PDF-RECOVERY-V2"
 APPROVED_RECOVERY_VERSION="DANIA-APPROVED-PDF-RECOVERY-V1"
+SCREENING_RETRY_VERSION="DANIA-SCREENING-RETRY-V1"
 # Only audited manual original verification qualifies an approved version for recovery.
 APPROVED_RECOVERY="""(v.review_status='APPROVED' AND v.reviewed_by IS NOT NULL
  AND v.file_format='PDF' AND v.classification<>'RESTRICTED' AND s.content_sha256=v.content_sha256
@@ -28,13 +30,13 @@ def available(assessment):
     return bool(isinstance(assessment,dict) and assessment.get("category") in (*CATEGORIES,"OTHER") and str(assessment.get("summary") or "").strip() and isinstance(assessment.get("evidence"),list) and assessment["evidence"])
 
 def complete(status,assessment):
-    return bool(status in COMPLETE_STATUSES and available(assessment) and not assessment.get("partial_extraction"))
+    return bool(status in COMPLETE_STATUSES and available(assessment) and not assessment.get("partial_extraction") and assessment.get("assessment_source") not in ("LOCAL_EXCERPTS","AI_PRELIMINARY"))
 
 def available_sql(alias="s"):
     return ("coalesce(("+alias+".assessment->>'category' IN ("+",".join("'"+c+"'" for c in (*CATEGORIES,"OTHER"))+") AND length(trim(coalesce("+alias+".assessment->>'summary','')))>0 AND CASE WHEN jsonb_typeof("+alias+".assessment->'evidence')='array' THEN jsonb_array_length("+alias+".assessment->'evidence')>0 ELSE false END),false)")
 
 def complete_sql(alias="s"):
-    return "("+available_sql(alias)+" AND "+alias+".status IN ('RELEVANT','UNCERTAIN','IRRELEVANT') AND coalesce("+alias+".assessment->>'partial_extraction','false')<>'true')"
+    return "("+available_sql(alias)+" AND "+alias+".status IN ('RELEVANT','UNCERTAIN','IRRELEVANT') AND coalesce("+alias+".assessment->>'partial_extraction','false')<>'true' AND coalesce("+alias+".assessment->>'assessment_source','') NOT IN ('LOCAL_EXCERPTS','AI_PRELIMINARY'))"
 
 def manual_review_required(status,assessment,full=True):
     return (not full or not complete(status,assessment))
@@ -50,8 +52,8 @@ def required():
 def ready(db):
     return db.bind.dialect.name=="postgresql" and bool(db.execute(text("SELECT to_regclass(:table) IS NOT NULL"),{"table":TABLE}).scalar())
 
-def enqueue(db,vid,digest):
-    db.execute(text("INSERT INTO "+TABLE+"(version_id,content_sha256) VALUES (:vid,:digest) ON CONFLICT (version_id) DO NOTHING"),{"vid":vid,"digest":digest})
+def enqueue(db,vid,digest,preview=None):
+    db.execute(text("INSERT INTO "+TABLE+"(version_id,content_sha256,assessment) VALUES (:vid,:digest,CAST(:assessment AS jsonb)) ON CONFLICT (version_id) DO NOTHING"),{"vid":vid,"digest":digest,"assessment":json.dumps(preview or {},ensure_ascii=False)})
 
 def hidden_sql(alias="v"):
     return " AND "+alias+".review_status<>'REJECTED'"
@@ -97,6 +99,67 @@ def packets(chunks,limit=14000):
     if batch:batches.append(batch)
     return batches
 
+
+# Fast, local content preview. It is never an AI assessment, a relevance
+# decision or a substitute for verification. Rules inspect content, not filenames.
+CATEGORY_SIGNALS={
+    "LEGAL":r"\b(?:legal\s*(?:(?:&|and)\s*)?regulations?|peraturan\s+(?:bawaslu|komisi|badan|pemerintah|perundang[- ]undangan|nomor)|undang[- ]undang|regulasi|keputusan\s+(?:bawaslu|ketua)|law\s+no\.?|regulation\s+no\.?)\b",
+    "POLICY":r"\b(?:kebijakan(?:\s+internal)?|institutional\s+policy|policy\s+document|policy\s+framework)\b",
+    "SOP":r"\b(?:sop|standard\s+operating\s+procedures?|standar\s+operasional\s+prosedur|prosedur\s+operasional\s+standar)\b",
+    "GUIDANCE":r"\b(?:pedoman\s+(?:teknis|pelaksanaan|pengawasan)|petunjuk\s+(?:teknis|pelaksanaan)|technical\s+(?:guidelines?|manual)|guidelines?\s+and\s+technical\s+manuals?)\b",
+    "REPORT":r"\b(?:laporan\s+(?:hasil|pengawasan|kegiatan|simulasi|monitoring|evaluasi)|(?:monitoring|activity|supervision|assessment)\s+report|reports?\s*(?:&|and)\s*monitoring\s+records?)\b",
+    "CASE_ENFORCEMENT":r"\b(?:penanganan\s+pelanggaran|putusan\s+sengketa|register\s+perkara|case\s+(?:enforcement|record|files?)|enforcement\s+records?)\b",
+    "ADMIN_FORMS":r"\b(?:formulir|template\s+laporan|format\s+administrasi|administrative\s+forms?|report\s+template)\b",
+    "CASE_ENFORCEMENT":r"\b(?:penanganan\s+pelanggaran|penyelesaian\s+sengketa|case\s+enforcement|election\s+dispute\s+resolution)\b",
+    "ADMIN_FORMS":r"\b(?:formulir\s+(?:administrasi|pendaftaran|permohonan)|administrative\s+forms?|template\s+form)\b",
+    "TRAINING":r"\b(?:modul\s+pelatihan|bahan\s+ajar|training\s+(?:module|manual|materials?)|materi\s+bimbingan\s+teknis)\b",
+    "CORRESPONDENCE":r"\b(?:surat\s+(?:edaran|undangan|pemberitahuan|resmi|dinas)|official\s+correspondence|official\s+letter)\b",
+    "STRATEGY":r"\b(?:rencana\s+strategis|rencana\s+aksi|strategic\s+plan|strategic\s+roadmap|strategi\s+pengawasan)\b",
+}
+def local_preview(chunks,readable=None,pages=None):
+    """Return a clearly labeled, evidence-only preview, or no result."""
+    passages=[p for batch in packets([{"page":c.get("page",1),"locator_kind":c.get("locator_kind","PASSAGE"),"section_label":c.get("section_label") or "","text_content":c.get("text_content") or ""} for c in chunks if not (c.get("section_label") or "").startswith("AI visual observation")]) for p in batch if len(p["text"].strip())>=12]
+    if not passages:return {}
+    scores={}
+    for category,pattern in CATEGORY_SIGNALS.items():
+        hits=[]
+        for i,p in enumerate(passages):
+            match=re.search(pattern,p["text"],re.I)
+            if match:
+                # Prefer explicit document-purpose/heading cues in early text.
+                hits.append((3 if i==0 and match.start()<250 else 1,p,match))
+        if hits:scores[category]=(sum(x[0] for x in hits),max(hits,key=lambda x:x[0]))
+    ranked=sorted(scores,key=lambda k:scores[k][0],reverse=True)
+    category=ranked[0] if ranked and (len(ranked)==1 or scores[ranked[0]][0]>scores[ranked[1]][0]) else "OTHER"
+    candidate=passages[:3]
+    signal=""
+    if category!="OTHER":
+        _,p,match=scores[category][1]
+        start=max(0,match.start()-75)
+        quote=p["text"][start:start+min(300,len(p["text"])-start)].strip()
+        signal=match.group(0)
+        lead={"id":p["id"],"locator":p["locator"],"quote":quote}
+    else:lead=None
+    evidence=[lead] if lead and len(lead["quote"])>=12 else []
+    for p in candidate:
+        quote=p["text"][:350].strip()
+        if len(quote)>=12 and not any(e["id"]==p["id"] for e in evidence):
+            evidence.append({"id":p["id"],"locator":p["locator"],"quote":quote})
+    if not evidence:return {}
+    return {"category":category,"outcome":"UNCERTAIN","confidence":"LOW","document_nature":"UNVERIFIED",
+        "summary":"Extracted content preview:\n"+"\n".join(e["quote"] for e in evidence[:3]),
+        "indicators":[e["quote"][:200] for e in evidence],"evidence":evidence,
+        "reason":("Content suggests "+category+" from the phrase “"+signal+"”. Verify the document type." if signal else "No unique category is supported by the extracted content; select a category after reviewing the original."),
+        "review_relevance":"Institutional relevance and authenticity require reviewer verification; this local preview is not an AI relevance decision.",
+        "assessment_source":"LOCAL_EXCERPTS","summary_provisional":True,"verification":None,
+        "partial_extraction":readable is not None and pages is not None and readable!=pages,
+        "page_coverage":{"readable":readable,"total":pages} if pages is not None else None}
+
+def preview_for_version(db,vid,readable=None,pages=None):
+    # The callers have already authorized access and confirmed non-restricted status.
+    chunks=[dict(c) for c in db.execute(text("SELECT c.page,c.sequence,c.section_label,c.locator_kind,c.text_content FROM public.dania_knowledge_chunks c JOIN public.dania_knowledge_versions v ON v.id=c.version_id JOIN public.dania_knowledge_screening s ON s.version_id=v.id AND s.content_sha256=v.content_sha256 WHERE c.version_id=:vid AND v.classification<>'RESTRICTED' ORDER BY c.page,c.sequence"),{"vid":vid}).mappings()]
+    return local_preview(chunks,readable,pages)
+
 def validated(raw,catalog):
     if not isinstance(raw,dict) or raw.get("outcome") not in ("RELEVANT","UNCERTAIN","IRRELEVANT","UNMATCHED") or raw.get("category") not in (*CATEGORIES,"OTHER","UNKNOWN") or raw.get("confidence") not in ("HIGH","MEDIUM","LOW"):
         raise ValueError("Invalid model assessment")
@@ -120,7 +183,7 @@ def validated(raw,catalog):
        "summary":raw["summary"][:5000],"reason":raw["reason"][:3000],
        "indicators":[x[:200] for x in raw["indicators"][:20] if isinstance(x,str) and x.strip()],"evidence":evidence}
 
-def assess(chunks,call,credentials):
+def assess(chunks,call,credentials,on_preview=None):
     from . import orchestrator
     batches=packets(chunks)
     if not batches:raise ValueError("No content")
@@ -150,8 +213,14 @@ def assess(chunks,call,credentials):
             except Exception as exc:
                 LOG.warning("DANIA screening pass failed: role=%s error_type=%s",role,type(exc).__name__)
                 return None
-        primary=completed(primary_future,"primary")
-        verifier=completed(verifier_future,"verifier")
+        results={};published=False
+        roles={primary_future:"primary",verifier_future:"verifier"}
+        for future in as_completed(roles):
+            role=roles[future]
+            results[role]=completed(future,role)
+            if results[role] is not None and on_preview and not published:
+                on_preview(results[role]);published=True
+        primary=results["primary"];verifier=results["verifier"]
     if primary is None and verifier is None:
         raise ValueError("Both independent screening passes failed")
     if primary is None or verifier is None:
@@ -264,9 +333,11 @@ def _run(bind,credentials,call):
         if not ready(db):return False
         # Recover eligible historical failures automatically, with bounded attempts and cooldown.
         db.execute(text("UPDATE "+TABLE+" s SET status='QUEUED',attempts=CASE WHEN coalesce(s.assessment->>'recovery_version','')<>:version THEN 0 ELSE s.attempts END,claim_token=NULL,lease_until=NULL,next_attempt_at=now(),updated_at=now() FROM public.dania_knowledge_versions v WHERE v.id=s.version_id AND v.content_sha256=s.content_sha256 AND v.review_status='PENDING_REVIEW' AND v.file_format='PDF' AND v.classification<>'RESTRICTED' AND v.readable_pages<v.pages AND s.status='INCOMPLETE' AND (s.attempts<3 OR coalesce(s.assessment->>'recovery_version','')<>:version) AND (s.next_attempt_at<=now() OR (s.attempts>=3 AND coalesce(s.assessment->>'recovery_version','')<>:version))"),{"version":RECOVERY_VERSION})
-        db.execute(text("UPDATE "+TABLE+" s SET status='QUEUED',attempts=0,claim_token=NULL,lease_until=NULL,next_attempt_at=now(),updated_at=now() FROM public.dania_knowledge_versions v WHERE v.id=s.version_id AND v.content_sha256=s.content_sha256 AND (v.review_status='PENDING_REVIEW' OR (v.review_status='APPROVED' AND v.reviewed_by IS NULL)) AND v.classification<>'RESTRICTED' AND (v.pages=v.readable_pages OR (v.review_status='PENDING_REVIEW' AND v.file_format='PDF' AND v.readable_pages<v.pages)) AND s.next_attempt_at<=now() AND ((s.status='ERROR' AND s.updated_at<now()-interval '15 minutes' AND (s.attempts<3 OR coalesce(s.assessment->>'recovery_version','')<>:version)) OR (s.status IN ('RELEVANT','UNCERTAIN','IRRELEVANT') AND NOT "+complete_sql("s")+"))"),{"version":RECOVERY_VERSION})
-        db.execute(text("UPDATE "+TABLE+" SET status='ERROR',assessment=assessment||CAST(:reason AS jsonb),claim_token=NULL,lease_until=NULL,updated_at=now() WHERE status='RUNNING' AND lease_until<now() AND attempts>=3"),
-                   {"reason":json.dumps({"reason":"Repeatedly interrupted screening; administrator review required."})})
+        # Exhausted leases are terminal for this worker generation. Rebuild legacy
+        # interrupted jobs once, not every time a reviewer opens the list.
+        db.execute(text("UPDATE "+TABLE+" SET status='ERROR',assessment=assessment||CAST(:reason AS jsonb),claim_token=NULL,lease_until=NULL,updated_at=now() WHERE (status='RUNNING' AND lease_until<now() AND attempts>=3) OR (status='QUEUED' AND attempts>=3)"),
+                   {"reason":json.dumps({"reason":"AI screening interrupted repeatedly. Inspect the original and record a manual verification if necessary."})})
+        db.execute(text("UPDATE "+TABLE+" s SET status='QUEUED',attempts=0,assessment=s.assessment||jsonb_build_object('screening_retry_version',CAST(:version AS text)),claim_token=NULL,lease_until=NULL,next_attempt_at=now(),updated_at=now() FROM public.dania_knowledge_versions v WHERE v.id=s.version_id AND v.content_sha256=s.content_sha256 AND (v.review_status='PENDING_REVIEW' OR (v.review_status='APPROVED' AND v.reviewed_by IS NULL)) AND v.classification<>'RESTRICTED' AND coalesce(s.assessment->>'screening_retry_version','')<>:version AND (s.status='ERROR' OR (s.status='RUNNING' AND s.lease_until<now()) OR (s.status IN ('RELEVANT','UNCERTAIN','IRRELEVANT') AND NOT "+complete_sql("s")+"))"),{"version":SCREENING_RETRY_VERSION})
         # Human approval is not an OCR completion signal. Recover audited approved
         # originals once immediately, then use the existing bounded cooldown.
         db.execute(text("UPDATE "+TABLE+" s SET status='QUEUED',attempts=CASE WHEN coalesce(s.assessment->>'approved_recovery_version','')<>:version THEN 0 ELSE s.attempts END,assessment=s.assessment||jsonb_build_object('approved_recovery_version',CAST(:version AS text)),claim_token=NULL,lease_until=NULL,next_attempt_at=now(),updated_at=now() FROM public.dania_knowledge_versions v WHERE v.id=s.version_id AND "+APPROVED_RECOVERY+" AND v.readable_pages<v.pages AND s.status IN ('INCOMPLETE','ERROR','RELEVANT','UNCERTAIN','IRRELEVANT') AND (coalesce(s.assessment->>'approved_recovery_version','')<>:version OR (s.attempts<3 AND s.next_attempt_at<=now()))"),{"version":APPROVED_RECOVERY_VERSION})
@@ -278,8 +349,9 @@ def _run(bind,credentials,call):
           AND s.attempts<3 AND ((s.status='QUEUED' AND s.next_attempt_at<=now()) OR (s.status='RUNNING' AND s.lease_until<now()))
           ORDER BY s.next_attempt_at,s.version_id LIMIT 1 FOR UPDATE OF s SKIP LOCKED)
           UPDATE public.dania_knowledge_screening s SET status='RUNNING',attempts=s.attempts+1,claim_token=:claim,
+          assessment=s.assessment||jsonb_build_object('screening_retry_version',CAST(:screening_version AS text),'recovery_version',CAST(:recovery_version AS text)),
           lease_until=now()+interval '10 minutes',updated_at=now() FROM candidate c
-          WHERE s.version_id=c.version_id RETURNING s.version_id,s.content_sha256,s.attempts"""),{"claim":claim,"approved_version":APPROVED_RECOVERY_VERSION}).mappings().first()
+          WHERE s.version_id=c.version_id RETURNING s.version_id,s.content_sha256,s.attempts"""),{"claim":claim,"approved_version":APPROVED_RECOVERY_VERSION,"screening_version":SCREENING_RETRY_VERSION,"recovery_version":RECOVERY_VERSION}).mappings().first()
         db.commit()
         if not row:return False
         row=dict(row);vid=row["version_id"]
@@ -324,13 +396,30 @@ def _run(bind,credentials,call):
                 # Derived vision observations must never become the basis of a
                 # human-review screening decision. OCR passages retain their labels.
                 original_chunks=[c for c in chunks if c["section_label"]!=visual.VISION_LABEL]
-                status,assessment=assess(original_chunks,heartbeat_call,credentials)
+                def persist_preview(preview,local=False):
+                    if not available(preview):return
+                    payload={**preview,"summary_provisional":True,"partial_extraction":meta["pages"]!=meta["readable_pages"],
+                             "page_coverage":{"readable":meta["readable_pages"],"total":meta["pages"]}}
+                    try:
+                        with Session(bind=bind) as progress:
+                            progress.execute(text("UPDATE "+TABLE+" s SET assessment=s.assessment||CAST(:preview AS jsonb) WHERE version_id=:vid AND status='RUNNING' AND claim_token=:claim AND "+(" (NOT "+available_sql("s")+" OR s.assessment->>'assessment_source'='LOCAL_EXCERPTS')" if local else "(NOT "+available_sql("s")+" OR coalesce(s.assessment->>'assessment_source','')<>'AI')")),
+                                             {"vid":vid,"claim":claim,"preview":json.dumps(payload,ensure_ascii=False)})
+                            progress.commit()
+                    except Exception:
+                        LOG.warning("DANIA could not persist screening preview version=%s",vid)
+                persist_preview(local_preview(original_chunks,meta["readable_pages"],meta["pages"]),local=True)
+                def publish_primary(result):
+                    persist_preview({**result,"assessment_source":"AI_PRELIMINARY","review_relevance":result["reason"],
+                         "reason":"AI preliminary result; independent verification is in progress."})
+                status,assessment=assess(original_chunks,heartbeat_call,credentials,on_preview=publish_primary)
+                assessment["assessment_source"]="AI"
                 if meta["pages"]!=meta["readable_pages"]:
                     assessment.update(status="INCOMPLETE",summary_provisional=True,partial_extraction=True,
                         page_coverage={"readable":meta["readable_pages"],"total":meta["pages"]},
                         review_relevance=assessment.get("review_relevance") or assessment["reason"],
                         reason="Preliminary assessment based only on readable pages. Review the unreadable content in the original.")
                     status="INCOMPLETE"
+                persist_preview(assessment)
                 if status in COMPLETE_STATUSES and any(c["section_label"]==visual.OCR_LABEL for c in chunks) and not any(c["section_label"]==visual.VISION_LABEL for c in chunks):
                     # Optional enrichment under the same private processing consent
                     # as screening. Never approve, change coverage, or alter original.
@@ -356,10 +445,10 @@ def _run(bind,credentials,call):
         except Exception as exc:
             LOG.warning("DANIA assessment failed version=%s error_type=%s",vid,type(exc).__name__)
             status="INCOMPLETE" if meta["pages"]!=meta["readable_pages"] else "QUEUED" if row["attempts"]<3 else "ERROR"
-            assessment={"reason":"AI screening unavailable or invalid response; no new relevance decision was made."}
+            assessment={"reason":"AI screening unavailable or invalid response; verify original content and category if retries are exhausted."}
             if status=="INCOMPLETE":
                 assessment.update(partial_extraction=True,page_coverage={"readable":meta["readable_pages"],"total":meta["pages"]})
-        assessment={**recovery_audit,**assessment,"recovery_version":RECOVERY_VERSION}
+        assessment={**recovery_audit,**assessment,"recovery_version":RECOVERY_VERSION,"screening_retry_version":SCREENING_RETRY_VERSION}
         if meta["approved_recovery"]:assessment["approved_recovery_version"]=APPROVED_RECOVERY_VERSION
         db.rollback()
 

@@ -1600,6 +1600,39 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert manual_error.status_code==200,manual_error.text
     assert screened_queue("PENDING","screening-qa-error")==[]
     assert screened_queue("RELEVANT","screening-qa-error")[0]["category_label"]=="Election Reference Materials"
+    # Dev3: a legacy expired screening job has usable extracted evidence immediately.
+    stuck=new_upload("screening-qa-stuck.csv",b"topic,content\nlegal,Legal & Regulations. Peraturan Bawaslu Nomor 7 governs electoral oversight.")
+    stuck_vid=stuck["version_id"]
+    preview=screened_queue("PENDING","screening-qa-stuck")[0]
+    assert preview["document_type"]=="LEGAL" and preview["ai_assessment_available"]
+    assert preview["screening_assessment"]["assessment_source"]=="LOCAL_EXCERPTS" and not preview["ai_analysis_complete"]
+    assert "Peraturan Bawaslu Nomor 7" in preview["screening_assessment"]["summary"]
+    assert not preview["can_approve"]
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.dania_knowledge_screening SET status='RUNNING',attempts=3,claim_token='expired-legacy',lease_until=now()-interval '1 minute',assessment='{}'::jsonb WHERE version_id=:vid"),{"vid":stuck_vid})
+    legacy=screened_queue("PENDING","screening-qa-stuck")[0]
+    assert legacy["screening_assessment"]["assessment_source"]=="LOCAL_EXCERPTS" and legacy["document_type"]=="LEGAL"
+    owner_preview=client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-stuck"}).json()["documents"][0]
+    assert owner_preview["document_type"]=="LEGAL" and owner_preview["assessment_source"]=="LOCAL_EXCERPTS"
+    for attempt in range(1,4):
+        with eng.begin() as conn:
+            conn.execute(text("UPDATE public.dania_knowledge_screening SET next_attempt_at=now()-interval '1 minute' WHERE version_id=:vid"),{"vid":stuck_vid})
+        assert screening._run(eng,("synthetic","test","https://example.invalid"),lambda *args:None)
+        with eng.begin() as conn:
+            retry=conn.execute(text("SELECT status,attempts,assessment FROM public.dania_knowledge_screening WHERE version_id=:vid"),{"vid":stuck_vid}).mappings().one()
+        assert retry["attempts"]==attempt and retry["assessment"]["screening_retry_version"]==screening.SCREENING_RETRY_VERSION
+        assert retry["status"]==("ERROR" if attempt==3 else "QUEUED")
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.dania_knowledge_screening SET updated_at=now()-interval '20 minutes',next_attempt_at=now()-interval '1 minute' WHERE version_id=:vid"),{"vid":stuck_vid})
+    screening._run(eng,("synthetic","test","https://example.invalid"),lambda *args:None)
+    terminal=screened_queue("PENDING","screening-qa-stuck")[0]
+    assert terminal["screening_status"]=="ERROR" and terminal["screening_assessment"]["category"]=="LEGAL"
+    assert terminal["manual_review_required"] and terminal["can_approve"] and not terminal["ai_analysis_complete"]
+    stuck_url=base+"/reviewer/documents/"+stuck_vid+"/approve"
+    assert client.post(stuck_url,headers=reviewer_auth,json={"category":"LEGAL","reason":"Verified the uploaded original regulation."}).status_code==409
+    result=client.post(stuck_url,headers=reviewer_auth,json={"category":"LEGAL","original_verified":True,"reason":"Verified the uploaded original regulation."})
+    assert result.status_code==200,result.text
+    assert screened_queue("RELEVANT","screening-qa-stuck")[0]["document_type"]=="LEGAL"
     manual_doc=new_upload("screening-qa-manual.csv",b"topic,content\nmanual,BAWASLU electoral oversight procedures verified by a human reviewer.")
     manual_vid=manual_doc["version_id"]
     manual_url=base+"/reviewer/documents/"+manual_vid+"/approve"
@@ -1796,12 +1829,27 @@ def test_screening_retains_provisional_summary_if_verifier_fails():
     def call(system,payload,schema,name,credentials):
         if "Independent verifier:" in system:return None
         return {"outcome":"RELEVANT","category":"SOP","confidence":"HIGH","summary":"Synthetic procedure summary","reason":"Synthetic institutional connection","document_nature":"TRAINING","indicators":[],"evidence":[{"id":"P1","quote":content}]}
-    status,assessment=screening.assess(chunks,call,("synthetic","test","https://example.invalid"))
+    published=[]
+    status,assessment=screening.assess(chunks,call,("synthetic","test","https://example.invalid"),on_preview=published.append)
+    assert published[0]["summary"]=="Synthetic procedure summary" and published[0]["evidence"][0]["quote"]==content
     assert status=="UNCERTAIN" and assessment["summary_provisional"] is True
     assert assessment["summary"]=="Synthetic procedure summary"
     assert assessment["verification"] is None and assessment["evidence"][0]["quote"]==content
     with pytest.raises(ValueError,match="Both independent screening passes failed"):
         screening.assess(chunks,lambda *args:None,("synthetic","test","https://example.invalid"))
+
+def test_screening_local_preview_is_grounded_and_never_a_completed_ai_result():
+    from app.dania.knowledge import screening
+    passage="Legal & Regulations. Peraturan Bawaslu Nomor 7 governs electoral oversight."
+    def chunk(value,section=""):
+        return {"page":4,"locator_kind":"PDF_PAGE","section_label":section,"text_content":value}
+    preview=screening.local_preview([chunk(passage)],1,3)
+    assert preview["category"]=="LEGAL" and preview["assessment_source"]=="LOCAL_EXCERPTS"
+    assert preview["evidence"][0]["quote"] in passage and preview["evidence"][0]["locator"]=="Page 4"
+    assert preview["partial_extraction"] and screening.available(preview) and not screening.complete("UNCERTAIN",preview)
+    assert screening.local_preview([chunk("Unclassified institutional reference material.")])["category"]=="OTHER"
+    assert not screening.local_preview([])
+    assert not screening.local_preview([chunk("Legal and regulations.", "AI visual observation")])
 
 def test_private_local_embeddings_are_deterministic_and_nonzero():
     v=private_processing.embedding("verification period 37 hours")

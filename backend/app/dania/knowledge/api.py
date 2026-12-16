@@ -155,9 +155,13 @@ def documents(background_tasks:BackgroundTasks,q:str=Query("",max_length=200),of
         # The raw readiness flag is not part of the public response.
         item.pop("ai_version_ready",None)
         if screen_ready:
-            sr=db.execute(text("SELECT status AS screening_status,assessment->>'category' AS suggested_category,assessment->>'document_nature' AS document_nature,human_decision->>'category_label' AS category_label,assessment->>'summary' AS document_summary, assessment->>'outcome' AS screening_outcome, "+screening.available_sql("s")+" AS ai_assessment_available, "+screening.complete_sql("s")+" AS ai_analysis_complete FROM "+screening.TABLE+" s WHERE version_id=:vid"),{"vid":item["version_id"]}).mappings().first()
+            sr=db.execute(text("SELECT status AS screening_status,assessment->>'category' AS suggested_category,assessment->>'document_nature' AS document_nature,human_decision->>'category_label' AS category_label,assessment->>'summary' AS document_summary, assessment->>'assessment_source' AS assessment_source, assessment->>'outcome' AS screening_outcome, "+screening.available_sql("s")+" AS ai_assessment_available, "+screening.complete_sql("s")+" AS ai_analysis_complete FROM "+screening.TABLE+" s WHERE version_id=:vid"),{"vid":item["version_id"]}).mappings().first()
             if sr:
                 item.update(dict(sr))
+                if item["review_status"]=="PENDING_REVIEW" and item["classification"]!="RESTRICTED" and item["screening_status"]!="BLOCKED" and not item["ai_assessment_available"] and item["indexed_chunks"]:
+                    preview=screening.preview_for_version(db,item["version_id"],item["readable_pages"],item["pages"])
+                    if preview:
+                        item.update(suggested_category=preview["category"],document_summary=preview["summary"],assessment_source=preview["assessment_source"],ai_assessment_available=True,screening_outcome="UNCERTAIN")
                 if item["review_status"]=="PENDING_REVIEW" and item["ai_assessment_available"] and item["suggested_category"] in (*screening.CATEGORIES,"OTHER"):item["document_type"]=item["suggested_category"]
         if item["review_status"]=="APPROVED" and item["reviewed_by"] is None:
             item["review_status"]="PENDING_REVIEW"
@@ -290,7 +294,7 @@ def upload(background_tasks:BackgroundTasks,file:UploadFile=File(...),title:str=
             db.execute(text("""UPDATE public.dania_knowledge_intake SET status='LINKED',
                version_id=:vid,original_bytes=NULL,updated_at=now() WHERE id=:id AND status='PROCESSING'"""),
                {"id":receipt,"vid":vid})
-        if screen_ready:screening.enqueue(db,vid,digest)
+        if screen_ready:screening.enqueue(db,vid,digest,screening.local_preview(parsed["chunks"],parsed["readable_pages"],parsed["pages"]) if classification!="RESTRICTED" else None)
         db.commit()
     except HTTPException as exc:
         db.rollback();fail_intake(db,receipt,"Duplicate upload" if screen_ready and exc.status_code==409 else "Upload rejected or original storage failed");raise
@@ -478,6 +482,11 @@ def reviewer_documents(background_tasks:BackgroundTasks,q:str=Query("",max_lengt
         screen_status=d.get("screening_status")
         d["can_retry_processing"]=bool(pending and d["review_status"]=="PENDING_REVIEW" and d["file_format"]=="PDF" and d["classification"]!="RESTRICTED" and d["processing_status"]=="PROCESSING FAILED")
         assessment=d.get("screening_assessment")
+        if pending and screen_ready and d["classification"]!="RESTRICTED" and screen_status and screen_status!="BLOCKED" and not screening.available(assessment) and d["indexed_chunks"]:
+            preview=screening.preview_for_version(db,d["version_id"],d["readable_pages"],d["pages"])
+            if preview:
+                assessment={**(assessment or {}),**preview}
+                d["screening_assessment"]=assessment
         d["ai_assessment_available"]=screening.available(assessment)
         d["ai_analysis_complete"]=screening.complete(screen_status,assessment)
         d["can_retry_screening"]=False

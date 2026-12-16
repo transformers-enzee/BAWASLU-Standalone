@@ -42,7 +42,7 @@ export default function DANIAKnowledgeDepository({active=true,onAskDania}){
    if(!alive.current||!isActive.current||ticket!==seq.current||captured!==token())return;
    if(!Array.isArray(data.documents))throw Error('Invalid document list');
    setDocs(data.documents.filter(d=>d.review_status!=='REJECTED'));
-   const completed=data.documents.find(d=>d.is_owner===true&&pendingPopup.current.has(d.version_id)&&(d.ai_assessment_available===true||d.ai_analysis_complete===true));
+   const completed=data.documents.find(d=>d.is_owner===true&&pendingPopup.current.has(d.version_id)&&d.assessment_source!=='LOCAL_EXCERPTS'&&(d.ai_assessment_available===true||d.ai_analysis_complete===true));
    if(completed){pendingPopup.current.delete(completed.version_id);setCategoryPopup(completed);setNotice(completed.ai_analysis_complete?'AI analysis completed. Document ready for reviewer confirmation.':'Preliminary AI category generated. Reviewer verification required.');}
    setPermissions(data);setHasMore(data.has_more===true);setSearched(q);setOffset(start);lastSearch.current={q,offset:start};
   }catch(e){if(alive.current&&ticket===seq.current){setError(e.message);setDocs([]);setPermissions(null);setHasMore(false);setReviewTarget(null);setAudit(null);}}
@@ -165,7 +165,7 @@ export default function DANIAKnowledgeDepository({active=true,onAskDania}){
      {!permissions?.reviewer_workflow&&['AUTO_QA','SYSTEM_AUTO'].includes(doc.approval_method)&&<details className="dk-muted"><summary>Validation results</summary>{Object.entries(doc.validation_results||{}).map(([key,value])=><p key={key}>{key}: {String(value)}</p>)}</details>}
      {doc.reviewed_at&&<p className="dk-muted">Reviewed: {doc.reviewed_at} · Reviewer account ID: {doc.reviewed_by}</p>}
       </div></details>
-     {doc.screening_status&&doc.review_status==='PENDING_REVIEW'&&<p className="dk-muted">{doc.ai_analysis_complete?'AI Analysis Completed · Awaiting reviewer confirmation':doc.ai_assessment_available?'Preliminary AI assessment · Reviewer verification required':['QUEUED','RUNNING'].includes(doc.screening_status)?'Automatic document analysis in progress':'Original document requires reviewer verification'}</p>}
+     {doc.screening_status&&doc.review_status==='PENDING_REVIEW'&&<p className="dk-muted">{doc.ai_analysis_complete?'AI Analysis Completed · Awaiting reviewer confirmation':doc.assessment_source==='LOCAL_EXCERPTS'?'Content preview available · AI confirmation pending':doc.ai_assessment_available?'Preliminary AI assessment · Reviewer verification required':['QUEUED','RUNNING'].includes(doc.screening_status)?'Automatic document analysis in progress':'Original document requires reviewer verification'}</p>}
       <p className="dk-status">{permissions?.private_mode&&doc.review_status==='PENDING_REVIEW'?'PENDING REVIEW':doc.review_status.replaceAll('_',' ')} · {doc.can_ask_privately?'Private AI analysis allowed':doc.ai_processing_allowed?'AI processing allowed':'AI processing not allowed'}</p>
      {doc.can_ask_privately&&<p className="dk-access">Private AI analysis available to you only · Not approved for distribution.</p>}
      {(doc.file_format||'PDF')==='PDF'&&doc.readable_pages<doc.pages&&<p className="dk-muted">Some pages require OCR recovery. Reviewers can verify the original; AI analysis is limited to indexed evidence.</p>}</div>

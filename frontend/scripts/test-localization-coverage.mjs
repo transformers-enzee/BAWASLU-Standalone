@@ -83,6 +83,16 @@ for(const html of [
  'public/demo/smart-radar.html'
 ])assert.ok(read(html).includes('bawaslu-interface-locale.js?build=133.6'),'Translation asset revision missing: '+html);
 
+// Live React values must not be replaced by cached translations after
+// asynchronous provider progress updates. Dialog aria-label is not a license
+// to rewrite all nested counters, credit totals and phase labels.
+const bridge=read('src/components/intel/InterfaceLanguageBridge.jsx');
+assert.ok(bridge.includes('current!==textRendered.get(n)')&&
+ bridge.includes('textRendered.set(n,result)'),
+ 'Language bridge must adopt new React text rather than restore old counts');
+const labelSelector=bridge.split('\n').find(line=>line.startsWith('const SELECTORS='));
+assert.ok(labelSelector&&!labelSelector.includes('[aria-label]'),
+ 'Translation selector must not match every descendant of a labelled dialog');
 const progressDialog=read('src/components/intel/AssessmentProgressDialog.jsx');
 const campaignProgress=read('src/components/intel/CampaignPanel.jsx');
 assert.ok(progressDialog.includes("verifiedPercent=count>0?"),'Progress requires saved assessment counts');

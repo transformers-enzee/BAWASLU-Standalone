@@ -460,3 +460,108 @@ def test_full_review_batches_cover_large_corpus_and_disclose_partial_failure(mon
 def test_smartradar_relation_selection_preserves_inclusive_requests(question, expected):
     from app.dania.monitoring import requested_relations
     assert requested_relations(question) == expected
+
+
+def test_qa03_05_08_exact_scope_and_complete_review_in_one_conversation(corpus, monkeypatch):
+    """Replay the user's conditional tests, including the QA07 -> QA08 scope switch."""
+    import uuid
+    from app import campaigns, registry
+    from app.dania import api, engine
+    from app.dania.knowledge import chat as knowledge_chat
+    db, grant, calls, projects, profiles = corpus
+    projects[0]["name"] = "BAWASLU"
+    projects.append({"id":"13","name":"QA D1.1 Standard Search","status":"Draft"})
+    profiles[0].update(name="Example Public Profile",candidate_aliases=["Example Alias"])
+    original_campaign = campaigns.campaign_action
+    original_registry = registry.registry_action
+    def campaign(session, principal, action, data, ident=None):
+        if action != "campaignCapturedPosts":
+            return original_campaign(session,principal,action,data,ident)
+        calls.append((action,data,ident))
+        total = {"10":194,"13":200}[ident]
+        return {"total":total,"evidence":[{"id":str(i),"platform":"x",
+            "text_content":"Synthetic project "+ident+" evidence "+str(i),
+            "canonical_url":"https://example.org/sl/"+ident+"/"+str(i),
+            "published_at":"2026-12-01","sentiment":"NEUTRAL"} for i in range(total)]}
+    def registry_feed(session,principal,action,data,ident=None):
+        if action != "independentWatchlistFeed":
+            return original_registry(session,principal,action,data,ident)
+        calls.append((action,data,ident))
+        relation = data["relation"]
+        count = 12 if relation=="OWN_POST" else 262
+        return {"own_posts":12,"related_posts":262,"posts":[{"id":str(i),
+            "relation":relation,"text":"Synthetic "+relation+" evidence "+str(i),
+            "url":"https://example.org/cl/"+relation+"/"+str(i),
+            "published_at":"2026-11-01","platform":"tiktok"} for i in range(count)]}
+    monkeypatch.setattr(campaigns,"campaign_action",campaign)
+    monkeypatch.setattr(registry,"registry_action",registry_feed)
+    grant.update({"role":"Provincial Administrator","permissions":{"view_intelligence":True}})
+    monkeypatch.setattr(api,"grant_for",lambda *a:grant)
+    monkeypatch.setattr(knowledge_chat,"maybe_answer",lambda *a,**k:None)
+    monkeypatch.setenv("OPENAI_API_KEY","synthetic-offline-key")
+    def forbidden(*a,**k):
+        raise AssertionError("SmartRadar only cannot call public research")
+    monkeypatch.setattr(api.web,"research",forbidden)
+    packets=[]
+    def generate(cfg,history,sources,*a):
+        assert not history, "Fresh scope must not inherit unrelated answer text"
+        packet=engine.model_sources(cfg,sources)
+        originals=[s for s in packet if s["type"]=="SAVED_SOCIAL" and s["eligible"]]
+        if originals:
+            packets.extend(s["id"] for s in originals)
+            return {"table":{"rows":[[s["id"],"Synthetic scoped finding","AMBIGUOUS_CONTEXT"] for s in originals]}},"COMPLETE"
+        assert cfg.get("monitoring_batch_synthesis")
+        delivered=sum(len(s["excerpt"].splitlines()) for s in packet if s["type"]=="SAVED_MONITORING_BATCH")
+        assert delivered==len(packets)
+        return {"title":"Scoped monitoring summary","body":"Synthetic evidence-based answer",
+                "draft":"","table":{"title":"","columns":[],"rows":[]},"open_questions":[],
+                "source_ids":[],"follow_up_suggestions":[]},"COMPLETE"
+    monkeypatch.setattr(api.engine,"generate",generate)
+    conversation=str(uuid.uuid4())
+    def ask(question):
+        packets.clear()
+        calls.clear()
+        result=api.chat({"question":question,"sourceMode":"SMARTRADAR_ONLY",
+            "conversationId":conversation},SimpleNamespace(id=56),db)
+        assert result["research_trail"]["public_status"]=="NOT_SELECTED"
+        assert result["research_trail"]["read_public_count"]==0
+        return result["research_trail"]["monitoring_coverage"], result["answer"]["body"]
+    cov,body=ask("Analyze all 12 own-account posts collected for Example Public Profile in the last 7 days.")
+    assert cov["matching"]==cov["reviewed"]==12
+    assert all(x.startswith("CL-20-") for x in packets)
+    # Exact QA-08 style wording, immediately after a candidate question.
+    cov,body=ask("Analyze all captured posts in the BAWASLU Social Listening project. Identify the main topics, public concerns, recurring narratives, sentiment patterns and key findings. Provide supporting original source citations and report how many posts were actually analysed.")
+    assert cov["matching"]==cov["retrieved"]==cov["reviewed"]==194
+    assert cov["successful_batches"]==10 and not cov["failures"]
+    assert len(set(packets))==194 and all(x.startswith("SL-10-") for x in packets)
+    assert not any(c[0]=="independentWatchlistFeed" for c in calls)
+    assert all(not c[1]["search"]["from"] for c in calls if c[0]=="campaignCapturedPosts")
+    # QA-03 broad summary must review all records without requiring "all".
+    cov,body=ask("Analyze and summarize the main public conversations collected in the BAWASLU Social Listening project.")
+    assert cov["matching"]==cov["reviewed"]==194
+    # QA-05 combined summary must include BOTH projects, own posts and related records.
+    cov,body=ask("Summarize the information collected from both Social Listening and Candidate Listening.")
+    assert cov["matching"]==cov["retrieved"]==cov["reviewed"]==668
+    assert cov["successful_batches"]==34 and not cov["failures"]
+    assert len(set(packets))==668
+    expected={"SL-PROJECT-10":194,"SL-PROJECT-13":200,"CL-OWN-20":12,"CL-MENTIONS-20":262}
+    assert {x["source_id"]:x["delivered_or_reviewed"] for x in cov["scopes"]}==expected
+    assert "QA D1.1 Standard Search" in body
+    assert "Completed batches: 34" in body
+
+
+def test_explicit_project_scope_does_not_pull_named_candidate_topic(corpus):
+    db,grant,calls,projects,_=corpus
+    rows,_,_=monitoring.collect(db,grant,"Analyze all posts about Example Alias in the Election oversight project.",
+        prior_question="Show Example Alias own posts",force=True)
+    assert all(not r["id"].startswith("CL-") for r in rows)
+    assert not any(c[0]=="independentWatchlistFeed" for c in calls)
+
+
+def test_dependent_followup_keeps_profile_without_reusing_own_post_filter(corpus):
+    db,grant,calls,_,_=corpus
+    rows,_,_=monitoring.collect(db,grant,"What about mentions?",
+        prior_question="Analyze all own-account posts for Example Alias",force=True)
+    assert any(r["id"]=="CL-M-20-31" for r in rows)
+    assert not any(r["id"]=="CL-20-32" for r in rows)
+    assert not any(c[0]=="campaignCapturedPosts" for c in calls)

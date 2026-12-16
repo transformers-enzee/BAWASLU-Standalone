@@ -23,103 +23,6 @@ test('Candidate Intelligence keeps all four sections bilingual and never display
  await expect(dash.getByRole('heading',{name:'Candidate Intelligence',exact:true})).toBeVisible();
 });
 
-test('candidate trend legend toggles lines and overview sort uses saved metric totals',async({page})=>{
- const date=new Date().toISOString().slice(0,10);
- await page.route('**/api/functions/registry',async route=>{
-  const payload=route.request().postDataJSON()||{};
-  if(payload.action==='list')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({items:[
-   {id:'11',name:'QA Candidate One',type:'Candidate',status:'Active',province:''},
-   {id:'12',name:'QA Candidate Two',type:'Candidate',status:'Active',province:''}
-  ],accounts:[]})});
-  if(payload.action==='independentWatchlistFeed'){
-   const first=String(payload.id)==='11';
-   return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({intelligence_metrics:{
-    contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
-    daily:[{date,mentions:first?35:12,engagement:first?80:900,engagement_available_posts:first?35:12,own_posts:3,related_posts:first?32:9}]
-   }})});
-  }
-  if(payload.action==='candidateIntelligenceBriefStatus'){
-   return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({status:'missing',paid_provider_called:false})});
-  }
-  if(payload.action==='candidateIntelligenceBriefGenerate'){
-   return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({
-    status:'ready',model:'test-model',generated_at:new Date().toISOString(),
-    brief:{version:'CANDIDATE_LISTENING_BRIEF_V1',candidate_name:'QA Candidate One',
-      analyzed_saved_posts:35,briefing_en:'A factual discussion summary backed by saved posts.',
-      briefing_id:'Ringkasan percakapan berdasarkan unggahan tersimpan.',
-      briefing_sources:[{id:'111',url:'https://example.org/public-post/111',platform:'Facebook'}],
-      priorities:[{title_en:'Verify public timetable',title_id:'Verifikasi jadwal publik',
-        explanation_en:'Sampled sources discuss dates.',explanation_id:'Sumber contoh membahas tanggal.',
-        verification_en:'Check the official calendar.',verification_id:'Periksa kalender resmi.',
-        sources:[{id:'111',url:'https://example.org/public-post/111',platform:'Facebook'}]}],
-      limitations_en:'Saved posts are not a public opinion survey.',
-      limitations_id:'Unggahan tersimpan bukan survei opini publik.'}
-   })});
-  }
-  return route.continue();
- });
- await page.goto('/workspace-status/candidate');
- const dash=page.getByTestId('candidate-intelligence-live');
- await expect(dash.getByRole('button',{name:'Hide candidate line: QA Candidate One'})).toBeVisible();
- const firstRow=dash.locator('tbody tr').first();
- await expect(firstRow).toContainText('QA Candidate One');
- await dash.getByLabel('Sort overview').selectOption('engagement');
- await expect(firstRow).toContainText('QA Candidate Two');
- const firstLine=dash.getByRole('button',{name:'Hide candidate line: QA Candidate One'});
- await firstLine.click();
- await expect(dash.getByRole('button',{name:'Show candidate line: QA Candidate One'})).toHaveAttribute('aria-pressed','false');
- await expect(dash.getByRole('button',{name:'Show all'})).toBeVisible();
- await dash.getByRole('button',{name:'Show all'}).click();
- await expect(dash.getByRole('button',{name:'Hide candidate line: QA Candidate One'})).toHaveAttribute('aria-pressed','true');
- await dash.getByRole('button',{name:'Generate AI briefing (uses API credits)'}).click();
- await expect(dash).toContainText('A factual discussion summary backed by saved posts.');
- await expect(dash).toContainText('Verify public timetable');
- await expect(dash.getByText('Facebook #111')).toHaveCount(2);
- await dash.getByRole('button',{name:'Reset filters'}).click();
- await expect(dash.getByLabel('Sort overview')).toHaveValue('mentions');
- await expect(firstRow).toContainText('QA Candidate One');
-});
-
-test('automatic Candidate Listening report is bilingual without extra paid model calls', async({page})=>{
- let paidCalls=0;
- const date=new Date().toISOString().slice(0,10);
- await page.route('**/api/functions/registry',async route=>{
-  const data=route.request().postDataJSON()||{};
-  const send=body=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
-  if(data.action==='list')return send({items:[{id:'11',name:'Registered Candidate',type:'Candidate',status:'Active'}],accounts:[]});
-  if(data.action==='independentWatchlistFeed')return send({intelligence_metrics:{
-   contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
-   daily:[{date,mentions:8,engagement:46,engagement_available_posts:8,own_posts:2,related_posts:6}]}});
-  if(data.action==='candidateIntelligenceBriefStatus')return send({
-   status:'ready',generation_mode:'AUTO',model:'test-model',generated_at:new Date().toISOString(),
-   paid_provider_called:false,
-   brief:{version:'CANDIDATE_LISTENING_BRIEF_V2',
-    candidate_name:'Registered Candidate',analyzed_saved_posts:8,
-    briefing_en:'Saved posts discuss an official public event.',
-    briefing_id:'Unggahan tersimpan membahas acara publik resmi.',
-    briefing_sources:[{id:'11',url:'https://example.org/post/11',platform:'facebook'}],
-    priorities:[{title_en:'Verify public event schedule',title_id:'Periksa jadwal acara publik',
-     explanation_en:'Saved posts mention scheduling.',explanation_id:'Unggahan membahas penjadwalan.',
-     verification_en:'Check an authoritative calendar.',verification_id:'Periksa kalender resmi.',
-     sources:[{id:'11',url:'https://example.org/post/11',platform:'facebook'}]}],
-    limitations_en:'Saved sample only.',limitations_id:'Hanya unggahan yang tersimpan.'}});
-  if(data.action==='candidateIntelligenceBriefGenerate'){paidCalls++;return send({error:'Not expected'})}
-  return route.continue();
- });
- await page.goto('/workspace-status/candidate');
- const dash=page.getByTestId('candidate-intelligence-live');
- await expect(dash).toContainText('Saved posts discuss an official public event.');
- await expect(dash).toContainText('Verify public event schedule');
- await expect(dash).toContainText('Automatically refreshed');
- await page.locator('header button[aria-pressed]').nth(1).click();
- await expect(dash).toContainText('Unggahan tersimpan membahas acara publik resmi.');
- await expect(dash).toContainText('Periksa jadwal acara publik');
- await expect(dash).toContainText('Diperbarui otomatis');
- await page.locator('header button[aria-pressed]').nth(0).click();
- await expect(dash).toContainText('Saved posts discuss an official public event.');
- expect(paidCalls).toBe(0);
-});
-
 test('Candidate Intelligence admin settings are saved in-app without new environment configuration',async({page})=>{
  let saved=null;
  const settings={enabled:false,max_calls_24h:0,period_days:30,min_refresh_minutes:15,
@@ -284,31 +187,6 @@ test('prototype-aligned chart includes Sentiment, numbered sections and compact 
  await expect(root.getByRole('button',{name:'Hide candidate line: QA Registered Candidate'})).toBeVisible();
 });
 
-test('missing briefing database schema never shows a permanent loading indicator or triggers paid AI',async({page})=>{
- const date=new Date().toISOString().slice(0,10);let paid=0;
- await page.route('**/api/functions/registry',async route=>{
-  const req=route.request().postDataJSON()||{};
-  const respond=x=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(x)});
-  if(req.action==='list')return respond({items:[{id:'31',name:'QA Candidate',type:'Candidate',status:'Active'}],accounts:[]});
-  if(req.action==='independentWatchlistFeed')return respond({intelligence_metrics:{
-   contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
-   daily:[{date,mentions:4,engagement:5,engagement_available_posts:4}] }});
-  if(req.action==='candidateIntelligenceBriefStatus')return respond({
-   status:'storage_unavailable',reason:'CANDIDATE_BRIEF_SCHEMA_MISSING',paid_provider_called:false
-  });
-  if(req.action==='candidateIntelligenceBriefGenerate'){paid++;return respond({status:'error'})}
-  return route.continue();
- });
- await page.goto('/workspace-status/candidate');
- const root=page.getByTestId('candidate-intelligence-live');
- await expect(root.getByTestId('candidate-brief-schema-not-ready')).toContainText('AI briefing storage is not initialized');
- await expect(root.getByRole('button',{name:'Generate AI briefing (uses API credits)'})).toBeDisabled();
- await expect(root.getByText('Loading saved candidate activity…')).toHaveCount(0);
- await page.locator('header button[aria-pressed]').nth(1).click();
- await expect(root.getByTestId('candidate-brief-schema-not-ready')).toContainText('Penyimpanan ringkasan AI');
- expect(paid).toBe(0);
-});
-
 test('Candidate Intelligence rows navigate to Candidate Listening and pills use officer statuses',async({page})=>{
  const today=new Date().toISOString().slice(0,10);
  await page.setViewportSize({width:1370,height:900});
@@ -358,4 +236,60 @@ test('Candidate Intelligence rows navigate to Candidate Listening and pills use 
  expect(sentimentLabels).toBeGreaterThanOrEqual(11);
  await violation.locator('td').nth(3).click();
  await expect(page).toHaveURL(/\/watchlist\/77$/);
+});
+
+test('landscape briefing follows HTML and evidence drawer is linked to saved posts',async({page})=>{
+ const date=new Date().toISOString().slice(0,10);let calls=0;
+ const report={version:'BAWASLU_CANDIDATE_INTELLIGENCE_LANDSCAPE_V1',
+  analyzed_saved_posts:42,registered_candidates:['QA One','QA Two'],
+  scope:{period_days:30,jurisdiction:'all',tier:'all'},
+  headline_en:'Public information leads the candidate discussion',
+  headline_id:'Informasi publik mendominasi percakapan kandidat',
+  summary_en:'Saved posts across two registered candidates discuss procedures.',
+  summary_id:'Unggahan tersimpan mengenai dua kandidat membahas prosedur.',
+  supervision_focus_en:'Verify official information.',supervision_focus_id:'Verifikasi informasi resmi.',
+  needs_to_know_en:'Which source is authoritative?',needs_to_know_id:'Sumber mana yang resmi?',
+  briefing_evidence_ids:['101'],
+  priorities:[{id:'priority-1',title_en:'Public information clarification',title_id:'Klarifikasi informasi publik',
+   finding_en:'Source posts raise questions.',finding_id:'Unggahan sumber mengajukan pertanyaan.',
+   action_en:'Check original statements.',action_id:'Periksa pernyataan asli.',
+   outcome_en:'Recorded clarification.',outcome_id:'Klarifikasi tercatat.',
+   information_gaps_en:'Missing official dates.',information_gaps_id:'Tanggal resmi tidak tersedia.',
+   responsible_unit_en:'Public information team',responsible_unit_id:'Tim informasi publik',
+   supporting_steps_en:['Verify sources'],supporting_steps_id:['Verifikasi sumber'],evidence_ids:['101']}]};
+ await page.route('**/api/functions/registry',async route=>{
+  const q=route.request().postDataJSON()||{};
+  const respond=data=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
+  if(q.action==='list')return respond({items:[{id:'11',name:'QA One',type:'Candidate',status:'Active'}],accounts:[]});
+  if(q.action==='independentWatchlistFeed')return respond({intelligence_metrics:{
+   contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
+   daily:[{date,mentions:4,engagement:5,engagement_available_posts:4}]}});
+  if(q.action==='candidateIntelligenceLandscapeStatus')return respond({
+   status:'ready',report,model:'qa-model',generation_mode:'AUTO',generated_at:new Date().toISOString()});
+  if(q.action==='candidateIntelligenceLandscapeEvidence')return respond({
+   status:'ready',evidence:[{id:'101',date,platform:'facebook',
+    text:'Public post about candidate information.',url:'https://example.org/101',
+    candidates:[{id:'11',name:'QA One'}]}]});
+  if(q.action==='candidateIntelligenceLandscapeGenerate'){calls++;return respond({status:'error'})}
+  return route.continue();
+ });
+ await page.goto('/workspace-status/candidate');
+ const summary=page.getByTestId('candidate-landscape-briefing');
+ const priorities=page.getByTestId('candidate-landscape-priorities');
+ await expect(summary).toContainText('Public information leads the candidate discussion');
+ await expect(summary).toContainText('Supervision focus');
+ await expect(summary).toContainText('What BAWASLU needs to know');
+ await expect(summary).toContainText('42 distinct saved posts');
+ await expect(priorities.getByTestId('candidate-priority-expanded')).toContainText('Information gaps');
+ await priorities.getByRole('button',{name:/View evidence/}).click();
+ const drawer=page.getByTestId('candidate-evidence-drawer');
+ await expect(drawer).toContainText('Public post about candidate information.');
+ await drawer.getByRole('checkbox',{name:'Select source 101'}).check();
+ await drawer.getByRole('button',{name:/Prepare assignment/}).click();
+ await expect(drawer.getByRole('textbox',{name:'Assignment draft'})).toContainText('Source references (1)');
+ await drawer.getByRole('button',{name:'Close'}).click();
+ await page.locator('header button[aria-pressed]').nth(1).click();
+ await expect(summary).toContainText('Informasi publik mendominasi percakapan kandidat');
+ await expect(priorities).toContainText('Klarifikasi informasi publik');
+ expect(calls).toBe(0);
 });

@@ -204,3 +204,127 @@ def run_once():
                 'paid_provider_called': False}
     finally:
         db.close()
+
+
+# The scheduled worker now produces a SINGLE cross-candidate landscape report.
+# Keep run_once above as a regression-tested legacy entrypoint; startup invokes
+# only run_landscape_once to avoid duplicate paid per-candidate generation.
+LANDSCAPE_ATTEMPT = 'CANDIDATE_LANDSCAPE_AUTO_ATTEMPT'
+LANDSCAPE_LOCK = 846120261217
+
+
+def run_landscape_once():
+    from .candidate_intelligence_landscape import (
+        AUTO_ACTOR as LANDSCAPE_ACTOR, VERSION as LANDSCAPE_VERSION,
+        BATCH_SIZE as LANDSCAPE_BATCH, _scope, _sources, _fingerprint,
+        _make_landscape, _valid_row
+    )
+    from .models import CandidateIntelligenceLandscapeBrief
+    if not runtime_available():
+        return {'status':'disabled','paid_provider_called':False}
+    db=SessionLocal()
+    try:
+        config=settings(db)
+        if not is_enabled(db,config):
+            return {'status':'disabled','paid_provider_called':False}
+        if db.bind.dialect.name=='postgresql':
+            acquired=db.execute(text('SELECT pg_try_advisory_xact_lock(:key)'),
+                                {'key':LANDSCAPE_LOCK}).scalar()
+            if not acquired:
+                db.rollback()
+                return {'status':'already_running','paid_provider_called':False}
+        now=datetime.now(timezone.utc)
+        profile=system_profile()
+        selected=sorted(config['ids']) if config['ids'] else None
+        candidates,scope,key=_scope(db,profile,{
+            'period_days':config['period_days'],'jurisdiction':'all','tier':'all'
+        },candidate_ids=selected)
+        if not candidates:
+            db.rollback()
+            return {'status':'empty','paid_provider_called':False}
+        row=db.query(CandidateIntelligenceLandscapeBrief).filter_by(
+            actor_id=LANDSCAPE_ACTOR,scope_key=key).one_or_none()
+        previous={}
+        if row and row.result_json:
+            try:previous=json.loads(row.result_json)
+            except (ValueError,TypeError):previous={}
+        if not isinstance(previous,dict):previous={}
+        attempted=previous.get('_auto_attempted_at')
+        if previous.get('_auto_in_progress') and attempted:
+            try:
+                if now-datetime.fromisoformat(attempted)<timedelta(
+                        minutes=config['retry_minutes']):
+                    db.rollback()
+                    return {'status':'cooldown','paid_provider_called':False}
+            except (ValueError,TypeError):
+                pass
+        if row and row.source_fingerprint and row.updated_at and (
+                now.replace(tzinfo=None)-row.updated_at <
+                timedelta(minutes=config['min_minutes'])):
+            db.rollback()
+            return {'status':'cooldown','paid_provider_called':False}
+        try:
+            posts,totals=_sources(db,profile,candidates,scope['period_days'])
+        except (PermissionError,ValueError):
+            LOG.exception('Candidate landscape source scope is not ready')
+            db.rollback()
+            return {'status':'source_unavailable','paid_provider_called':False}
+        if not posts:
+            db.rollback()
+            return {'status':'empty','paid_provider_called':False}
+        fingerprint=_fingerprint(scope,posts)
+        if row and row.source_fingerprint==fingerprint and _valid_row(row):
+            db.rollback()
+            return {'status':'unchanged','paid_provider_called':False}
+        cache={}
+        if previous.get('version')==LANDSCAPE_VERSION:
+            cache={item['fingerprint'] for item in previous.get('_chunk_cache',[])
+                   if isinstance(item,dict) and item.get('fingerprint')}
+        chunks=[posts[i:i+LANDSCAPE_BATCH] for i in range(0,len(posts),LANDSCAPE_BATCH)]
+        needed=1+sum(digest([LANDSCAPE_VERSION,batch]) not in cache
+                     for batch in chunks)
+        used=0
+        cutoff=(now-timedelta(hours=24)).isoformat()
+        for (raw,) in db.query(AuditEvent.changes_json).filter(
+                AuditEvent.action==LANDSCAPE_ATTEMPT,
+                AuditEvent.occurred_at>=cutoff).all():
+            try:used+=max(0,int(json.loads(raw).get('calls_reserved',0)))
+            except (ValueError,TypeError,AttributeError):pass
+        if needed+used>config['max_calls']:
+            db.rollback()
+            return {'status':'budget_paused','paid_provider_called':False}
+        if row is None:
+            row=CandidateIntelligenceLandscapeBrief(
+                actor_id=LANDSCAPE_ACTOR,scope_key=key,
+                scope_json=json.dumps(scope,ensure_ascii=False))
+            db.add(row)
+        previous['_auto_attempted_at']=now.isoformat()
+        previous['_auto_in_progress']=True
+        row.result_json=json.dumps(previous,ensure_ascii=False)
+        db.add(AuditEvent(
+            subject_type='CandidateIntelligenceLandscapeBrief',
+            subject_id=key,action=LANDSCAPE_ATTEMPT,
+            actor_id=LANDSCAPE_ACTOR,actor_name='Candidate Intelligence worker',
+            changes_json=json.dumps({'calls_reserved':needed,'source_count':len(posts)},
+                                    separators=(',',':')),
+            occurred_at=now.isoformat(),
+        ))
+        # Lock and budget reservation committed before the first chargeable call.
+        db.commit()
+        try:
+            report,model=_make_landscape(posts,candidates,scope,previous)
+        except Exception:
+            LOG.exception('Candidate Intelligence landscape generation failed')
+            return {'status':'generation_failed','paid_provider_called':True}
+        report['_auto_attempted_at']=now.isoformat()
+        report['_auto_in_progress']=False
+        report['_candidate_source_totals']=totals
+        row.result_json=json.dumps(report,ensure_ascii=False)
+        row.model=model
+        row.source_fingerprint=fingerprint
+        row.updated_at=datetime.now(timezone.utc).replace(tzinfo=None)
+        db.commit()
+        return {'status':'generated','source_count':len(posts),
+                'priorities':len(report['priorities']),'paid_provider_called':True}
+    finally:
+        db.close()

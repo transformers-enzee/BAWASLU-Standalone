@@ -117,6 +117,7 @@ def startup():
             conn.execute(text('ALTER TABLE workspace_banner_assets ENABLE ROW LEVEL SECURITY'))
             conn.execute(text('ALTER TABLE monitoring_insight_briefs ENABLE ROW LEVEL SECURITY'))
             conn.execute(text('ALTER TABLE candidate_intelligence_briefs ENABLE ROW LEVEL SECURITY'))
+            conn.execute(text('ALTER TABLE candidate_intelligence_landscape_briefs ENABLE ROW LEVEL SECURITY'))
             conn.execute(text('ALTER TABLE candidate_intelligence_auto_settings ENABLE ROW LEVEL SECURITY'))
             # Ordinary PostgreSQL test databases need not define Supabase roles.
             for db_role in ('anon', 'authenticated'):
@@ -124,6 +125,7 @@ def startup():
                     conn.execute(text('REVOKE ALL ON workspace_banner_assets FROM ' + db_role))
                     conn.execute(text('REVOKE ALL ON monitoring_insight_briefs FROM ' + db_role))
                     conn.execute(text('REVOKE ALL ON candidate_intelligence_briefs FROM ' + db_role))
+                    conn.execute(text('REVOKE ALL ON candidate_intelligence_landscape_briefs FROM ' + db_role))
                     conn.execute(text('REVOKE ALL ON candidate_intelligence_auto_settings FROM ' + db_role))
     from .db import SessionLocal
     db=SessionLocal()
@@ -154,7 +156,7 @@ def startup():
     from .candidate_intelligence_settings import runtime_available as candidate_brief_runtime_available
     if candidate_brief_runtime_available():
         import threading, time
-        from .candidate_intelligence_auto import run_once as candidate_brief_auto_cycle
+        from .candidate_intelligence_auto import run_landscape_once as candidate_brief_auto_cycle
         def candidate_brief_worker_loop():
             # Deliberately fixed 3-minute read-only scan: the database-backed
             # settings can be switched on/off without restarting Render.

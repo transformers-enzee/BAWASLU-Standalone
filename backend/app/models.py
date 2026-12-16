@@ -386,6 +386,22 @@ class CandidateIntelligenceAutoSettings(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
+class CandidateIntelligenceLandscapeBrief(Base):
+    """Cross-candidate, scoped and evidence-grounded Candidate Intelligence snapshot."""
+    __tablename__ = 'candidate_intelligence_landscape_briefs'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    actor_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    scope_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    scope_json: Mapped[str] = mapped_column(Text, default='{}', nullable=False)
+    source_fingerprint: Mapped[str] = mapped_column(String(64), default='', nullable=False)
+    result_json: Mapped[str] = mapped_column(Text, default='{}', nullable=False)
+    model: Mapped[str] = mapped_column(String(100), default='', nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    __table_args__ = (UniqueConstraint('actor_id', 'scope_key',
+                                       name='uq_candidate_landscape_actor_scope'),)
+
+
 class CandidateIntelligenceBrief(Base):
     """Manual, source-grounded candidate conversation summary (not a violation assessment)."""
     __tablename__='candidate_intelligence_briefs'

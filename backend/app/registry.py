@@ -164,6 +164,10 @@ def registry_action(db:Session,p,action,data,id=None):
         from .candidate_intelligence_settings import action as candidate_auto_settings_action
         return candidate_auto_settings_action(db,p,action,data or {})
 
+    if action in ('candidateIntelligenceLandscapeStatus','candidateIntelligenceLandscapeGenerate','candidateIntelligenceLandscapeEvidence'):
+        from .candidate_intelligence_landscape import action as candidate_landscape_action
+        return candidate_landscape_action(db,p,action,data or {})
+
     if action in ('candidateIntelligenceBriefStatus','candidateIntelligenceBriefGenerate'):
         from .candidate_intelligence_brief import candidate_intelligence_action
         return candidate_intelligence_action(db,p,action,id,data or {})

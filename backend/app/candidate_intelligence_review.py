@@ -81,3 +81,45 @@ def reviewed_status_for_groups(db, profile, groups):
             decisions.setdefault(rid,set()).add(decision)
     # Only explicitly reviewed sources can be labelled No Violation Identified.
     return _status_from_review(decisions, source_ids)
+
+
+def source_review_states(db, profile, source_ids):
+    """Current authorized officer-review markers for evidence drawer rows.
+
+    Absence of a review is 'not_recorded', not a violation finding, and
+    relevance/AI flags do not count as officer review.
+    """
+    ids={int(x) for x in source_ids if str(x).isdigit()}
+    statuses={rid:'not_recorded' for rid in ids}
+    if not ids:return statuses
+    links=set()
+    for batch in _chunks(sorted(ids)):
+        links.update((cid,rid) for cid,rid in
+                     db.query(CampaignEvidence.campaign_id,CampaignEvidence.result_id)
+                     .filter(CampaignEvidence.result_id.in_(batch),
+                             CampaignEvidence.match_method!='WATCHLIST_ACCOUNT').all())
+    campaigns={cid:db.get(MonitoringCampaign,cid) for cid,_ in links}
+    authorized={(cid,rid) for cid,rid in links if campaigns.get(cid) and
+                allowed(profile,campaigns[cid])}
+    if not authorized:return statuses
+    keys={str(cid)+':'+str(rid) for cid,rid in authorized}
+    events={}
+    for batch in _chunks(sorted(keys)):
+        for event in db.query(AuditEvent).filter(
+                AuditEvent.subject_type==GATE1_AUDIT_SUBJECT,
+                AuditEvent.action==DECISION_ACTION,
+                AuditEvent.subject_id.in_(batch)
+            ).order_by(AuditEvent.id.desc()).all():
+            events.setdefault(event.subject_id,event)
+    if not events:return statuses
+    sources={}
+    for batch in _chunks(sorted({rid for _,rid in authorized})):
+        sources.update({x.id:x for x in db.query(SocialListeningResult)
+                        .filter(SocialListeningResult.id.in_(batch)).all()})
+    for cid,rid in authorized:
+        event=events.get(str(cid)+':'+str(rid))
+        if not event or rid not in sources:continue
+        payload=audit_payload(event)
+        if officer_decision_is_current(payload,sources[rid]):
+            statuses[rid]='reviewed'
+    return statuses

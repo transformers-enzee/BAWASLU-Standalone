@@ -71,7 +71,7 @@ def _post_data(db, profile, candidate_id, period):
         if not key:
             continue
         unique.setdefault(key, {
-            'id': str(post.get('id')), 'date': date,
+            'id': str(post.get('id')), 'source_key': key, 'date': date,
             'platform': str(post.get('platform') or '')[:50],
             'relation': str(post.get('relation') or ''),
             'text': text[:1000],

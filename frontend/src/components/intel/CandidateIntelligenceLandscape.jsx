@@ -1,0 +1,307 @@
+import {useCallback,useEffect,useMemo,useState} from 'react';
+import {Link,useNavigate} from 'react-router-dom';
+import {ArrowRight,ChevronDown,ChevronUp,ClipboardCopy,ExternalLink,FileSearch,Search,X} from 'lucide-react';
+import {registry} from '@/components/intel/useIntel';
+
+const STRINGS={
+ en:{
+  briefing:'Situation Briefing',briefDescription:'Evidence-grounded context for the active monitoring selection.',
+  summary:'Intelligence Summary',focus:'Supervision focus',needs:'What BAWASLU needs to know',
+  priority:'Priority Intelligence & Actions',priorityDescription:'Key issues and recommended actions for the selected context.',
+  viewEvidence:'View evidence',evidence:'Supporting Evidence',evidenceDescription:'Exact saved Candidate Listening posts cited by this intelligence.',
+  loading:'Loading saved Candidate Intelligence briefing…',
+  generating:'Analyzing saved posts and preparing the bilingual intelligence report…',
+  missing:'No AI-generated landscape briefing is saved for this selection.',
+  generate:'Generate AI briefing (uses API credits)',regenerate:'Regenerate report (uses API credits)',
+  storage:'Briefing storage has not been initialized on this deployment. Apply the additive database migration.',
+  error:'The AI report could not be loaded or generated. No invented findings were substituted.',
+  action:'Recommended action',outcome:'Expected outcome',gaps:'Information gaps',
+  unit:'Suggested responsible unit',steps:'Supporting steps',
+  more:'More details',less:'Less details',prepare:'Prepare assignment',
+  overview:'Source basis',sourcePosts:'distinct saved posts',candidates:'registered candidates',
+  updated:'Generated',aiModel:'AI model',priorities:'priorities',notices:'Evidence is not a finding; all operational decisions require authorized officer review.',
+  noPriorities:'No evidence-supported priorities were identified. No filler cards are shown.',
+  expand:'Expand priority',collapse:'Collapse priority',all:'All',count:'cited source posts',
+  reviewed:'Officer-reviewed',unreviewed:'Not reviewed',reviewUnknown:'Review not recorded',
+  provider:'Platform',association:'Candidate association',category:'Issue category',
+  search:'Search evidence by text, record or platform',statuses:'All review statuses',
+  allPlatforms:'All platforms',allCandidates:'All candidates',allIssues:'All issue categories',
+  newest:'Newest first',oldest:'Oldest first',results:'matching records',page:'Page',
+  excerpt:'Original excerpt & source context',source:'Open original source',
+  sourceMissing:'Original source URL not available',close:'Close',
+  selected:'selected',draft:'Assignment draft',copyDraft:'Copy assignment draft',
+  draftIntro:'Review the cited records and copy this draft into the authorized Case Management workflow. No case is created automatically.',
+  noSelection:'Select at least one supporting source before preparing an assignment.',
+  openCases:'Open Case Management',none:'No matching evidence in the authorized saved sources.',
+  reportScope:'Across all candidates in the selected jurisdiction and period.',
+  sourceLimit:'Only registered candidates and saved, accessible public posts are included.',
+  auto:'Automatically refreshed',manual:'Manually generated',disclaimer:'AI summarizes public source discussion; it does not establish misconduct, violations or candidate responsibility.',
+  evidenceUnavailable:'Cited posts could not be retrieved from the currently authorized source population.',
+  clear:'Clear filters',
+ },
+ id:{
+  briefing:'Ringkasan Situasi',briefDescription:'Konteks berdasarkan bukti untuk pemantauan yang dipilih.',
+  summary:'Ringkasan Intelijen',focus:'Fokus Pengawasan',needs:'Hal yang Perlu Diketahui BAWASLU',
+  priority:'Prioritas Intelijen & Tindakan',priorityDescription:'Isu penting dan langkah tindak lanjut untuk konteks yang dipilih.',
+  viewEvidence:'Lihat bukti',evidence:'Bukti Pendukung',evidenceDescription:'Unggahan tersimpan yang menjadi rujukan intelijen ini.',
+  loading:'Memuat ringkasan Intelijen Kandidat tersimpan…',
+  generating:'Menganalisis unggahan tersimpan dan menyiapkan laporan intelijen dwibahasa…',
+  missing:'Belum ada ringkasan intelijen AI untuk pilihan ini.',
+  generate:'Buat ringkasan AI (menggunakan kredit API)',regenerate:'Buat ulang laporan (menggunakan kredit API)',
+  storage:'Penyimpanan ringkasan belum diinisialisasi. Terapkan migrasi basis data tambahan.',
+  error:'Laporan AI tidak dapat dimuat atau dibuat. Tidak ada temuan buatan yang ditampilkan.',
+  action:'Tindakan yang Direkomendasikan',outcome:'Hasil yang Diharapkan',gaps:'Kekurangan Informasi',
+  unit:'Unit yang Disarankan',steps:'Langkah Pendukung',
+  more:'Detail lainnya',less:'Sembunyikan detail',prepare:'Siapkan penugasan',
+  overview:'Dasar sumber',sourcePosts:'unggahan tersimpan unik',candidates:'kandidat terdaftar',
+  updated:'Dibuat',aiModel:'Model AI',priorities:'prioritas',notices:'Bukti bukan temuan; setiap keputusan operasional memerlukan tinjauan petugas berwenang.',
+  noPriorities:'Tidak ada prioritas yang didukung bukti. Tidak menampilkan kartu buatan.',
+  expand:'Buka prioritas',collapse:'Tutup prioritas',all:'Semua',count:'unggahan sumber yang dirujuk',
+  reviewed:'Ditinjau petugas',unreviewed:'Belum ditinjau',reviewUnknown:'Status tinjauan belum tercatat',
+  provider:'Platform',association:'Keterkaitan kandidat',category:'Kategori isu',
+  search:'Cari bukti berdasarkan teks, catatan atau platform',statuses:'Semua status tinjauan',
+  allPlatforms:'Semua platform',allCandidates:'Semua kandidat',allIssues:'Semua kategori isu',
+  newest:'Terbaru dahulu',oldest:'Terlama dahulu',results:'catatan yang cocok',page:'Halaman',
+  excerpt:'Kutipan asli & konteks sumber',source:'Buka sumber asli',
+  sourceMissing:'URL sumber asli tidak tersedia',close:'Tutup',
+  selected:'dipilih',draft:'Draf Penugasan',copyDraft:'Salin draf penugasan',
+  draftIntro:'Tinjau sumber dan salin draf ini ke alur Manajemen Kasus yang berwenang. Tidak ada kasus dibuat otomatis.',
+  noSelection:'Pilih sedikitnya satu sumber pendukung sebelum menyiapkan penugasan.',
+  openCases:'Buka Manajemen Kasus',none:'Tidak ada bukti yang cocok dalam sumber tersimpan yang diizinkan.',
+  reportScope:'Mencakup semua kandidat dalam wilayah dan periode yang dipilih.',
+  sourceLimit:'Hanya kandidat terdaftar dan unggahan publik tersimpan yang dapat diakses.',
+  auto:'Diperbarui otomatis',manual:'Dibuat manual',disclaimer:'AI merangkum percakapan sumber publik; bukan penetapan pelanggaran atau tanggung jawab kandidat.',
+  evidenceUnavailable:'Unggahan rujukan tidak dapat diambil dari sumber yang diizinkan saat ini.',
+  clear:'Hapus filter',
+ }
+};
+const number=n=>new Intl.NumberFormat('en-US').format(Number(n)||0);
+const safeDate=(s,lang)=>{if(!s)return '—';const d=new Date(s);return Number.isNaN(d.getTime())?String(s).slice(0,10):new Intl.DateTimeFormat(lang==='id'?'id-ID':'en-US',{dateStyle:'medium'}).format(d)};
+function Header({number:section,title,description,action}){
+ return <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e6e8eb] px-5 py-4">
+  <div><h2 className="flex items-baseline gap-2 text-[18px] font-bold text-[#162638]"><span className="text-[13px] font-black text-[#8f1928]">{section}</span>{title}</h2><p className="mt-1 text-sm text-slate-500">{description}</p></div>{action}
+ </div>
+}
+const box='overflow-hidden rounded-xl border border-[#e0e4e9] bg-white shadow-sm';
+const secondaryButton='rounded-lg border border-[#dce0e5] bg-white px-3 py-2 text-[13px] font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-40';
+const primaryButton='rounded-lg bg-[#891c2a] px-3 py-2 text-[13px] font-semibold text-white hover:bg-[#751521] disabled:opacity-40';
+const filterStyle='h-11 w-full rounded-lg border border-[#dce0e5] bg-white px-3 text-[13px] text-slate-700';
+
+function Detail({heading,children}){return <div><h4 className="mb-2 text-[14px] font-bold text-[#193044]">{heading}</h4><div className="text-[13px] leading-6 text-slate-600">{children}</div></div>}
+
+export default function CandidateIntelligenceLandscape({period,region,tier,language='en'}){
+ const navigate=useNavigate(),t=STRINGS[language==='id'?'id':'en'];
+ const [result,setResult]=useState({status:'loading'}),[error,setError]=useState('');
+ const [busy,setBusy]=useState(false),[expanded,setExpanded]=useState(['priority-1']);
+ const [drawer,setDrawer]=useState(null),[records,setRecords]=useState([]),[drawerBusy,setDrawerBusy]=useState(false);
+ const [search,setSearch]=useState(''),[status,setStatus]=useState('all'),[platform,setPlatform]=useState('all'),[candidate,setCandidate]=useState('all'),[issue,setIssue]=useState('all'),[sort,setSort]=useState('new'),[page,setPage]=useState(1);
+ const [selected,setSelected]=useState([]),[draft,setDraft]=useState(false),[draftText,setDraftText]=useState('');
+ const scope={period_days:period,jurisdiction:region,tier};
+ const scopeKey=period+'|'+region+'|'+tier;
+ const update=useCallback(async()=>{
+  try{
+   const next=await registry('candidateIntelligenceLandscapeStatus',scope);
+   setResult(next||{status:'missing'});setError('');
+  }catch(e){setResult({status:'error'});setError(e?.response?.data?.error||e?.message||t.error)}
+ },[scopeKey]);
+ useEffect(()=>{
+  let active=true;
+  setResult({status:'loading'});setError('');
+  const refresh=()=>registry('candidateIntelligenceLandscapeStatus',scope).then(next=>{
+   if(active&&!busy)setResult(next||{status:'missing'});
+  }).catch(e=>{if(active){setResult({status:'error'});setError(e?.response?.data?.error||e?.message||t.error)}});
+  refresh();
+  const interval=setInterval(refresh,45000);
+  return ()=>{active=false;clearInterval(interval)};
+ },[scopeKey]);
+ const report=result.status==='ready'?result.report:null;
+ const field=(item,key)=>item?.[key+(language==='id'?'_id':'_en')]||'';
+ const priorities=report?.priorities||[];
+ const date=result.generated_at?safeDate(result.generated_at,language):'';
+ const generate=async()=>{
+  if(busy)return;
+  setBusy(true);setError('');
+  try{
+   const response=await registry('candidateIntelligenceLandscapeGenerate',
+    {...scope,confirm_ai_cost:true,force:result.status==='ready'});
+   if(response?.status!=='ready'||!response.report)throw Error('Incomplete Candidate Intelligence report');
+   setResult(response);setExpanded(['priority-1']);
+  }catch(e){setError(e?.response?.data?.error||e?.message||t.error)}
+  finally{setBusy(false)}
+ };
+ const openEvidence=async(priorityId=null,prepare=false)=>{
+  if(!report)return;
+  setDrawer(priorityId||'briefing');setRecords([]);setDrawerBusy(true);setDraft(false);setDraftText('');
+  setSearch('');setStatus('all');setPlatform('all');setCandidate('all');setIssue('all');setSort('new');setPage(1);setSelected([]);
+  try{
+   const response=await registry('candidateIntelligenceLandscapeEvidence',
+     {...scope,priority_id:priorityId||''});
+   if(response.status!=='ready')throw Error(t.evidenceUnavailable);
+   setRecords(response.evidence||[]);
+   if(prepare)setDraft(true);
+  }catch(e){setError(e?.response?.data?.error||e?.message||t.evidenceUnavailable)}
+  finally{setDrawerBusy(false)}
+ };
+ const closeDrawer=()=>{setDrawer(null);setSelected([]);setDraft(false)};
+ useEffect(()=>{
+  if(!drawer)return;
+  const onKey=e=>{if(e.key==='Escape')closeDrawer()};
+  document.addEventListener('keydown',onKey);
+  return ()=>document.removeEventListener('keydown',onKey);
+ },[drawer]);
+ const currentPriority=priorities.find(p=>p.id===drawer);
+ const options={
+  platforms:[...new Set(records.map(x=>x.platform).filter(Boolean))].sort(),
+  candidates:[...new Set(records.flatMap(x=>(x.candidates||[]).map(c=>c.name)))].sort()
+ };
+ const filtered=records.filter(record=>{
+  const needle=search.toLowerCase().trim();
+  return (!needle||[record.id,record.text,record.platform,(record.candidates||[]).map(c=>c.name).join(' ')].join(' ').toLowerCase().includes(needle))
+   &&(status==='all'||(record.review_status||'not_recorded')===status)
+   &&(platform==='all'||record.platform===platform)
+   &&(candidate==='all'||(record.candidates||[]).some(c=>c.name===candidate))
+   &&(issue==='all'||issue===(currentPriority?.id||'briefing'));
+ }).sort((a,b)=>sort==='old'?String(a.date).localeCompare(String(b.date)):String(b.date).localeCompare(String(a.date)));
+ const pageSize=8,pageCount=Math.max(1,Math.ceil(filtered.length/pageSize));
+ const listing=filtered.slice((Math.min(page,pageCount)-1)*pageSize,Math.min(page,pageCount)*pageSize);
+ const checked=id=>selected.includes(id);
+ const toggleChecked=id=>setSelected(prev=>prev.includes(id)?prev.filter(x=>x!==id):[...prev,id]);
+ const prepareDraft=()=>{
+  if(!selected.length)return;
+  const sources=records.filter(x=>selected.includes(x.id));
+  const text=[
+   'BAWASLU — CANDIDATE INTELLIGENCE ASSIGNMENT DRAFT',
+   'Scope: '+JSON.stringify(report?.scope||scope),
+   'Topic: '+(field(currentPriority,'title')||field(report,'headline')),
+   'Context: '+(field(currentPriority,'finding')||field(report,'summary')),
+   'Recommended verification: '+(field(currentPriority,'action')||field(report,'supervision_focus')),
+   'Information gaps: '+field(currentPriority,'information_gaps'),
+   'Source references ('+sources.length+'):',
+   ...sources.map(x=>x.id+' | '+x.date+' | '+x.platform+' | '+x.url),
+   'DRAFT ONLY — requires authorized officer review; no violation finding.'
+  ].join('\n');
+  setDraftText(text);setDraft(true);
+ };
+ const footnote=report?number(report.analyzed_saved_posts)+' '+t.sourcePosts+' · '+number(report.registered_candidates?.length)+' '+t.candidates+' · '+t.updated+': '+date+' · '+t.aiModel+': '+(result.model||'—'):'';
+ return <>
+  <section className={box} data-testid="candidate-landscape-briefing">
+   <Header number="03" title={t.briefing} description={t.briefDescription}
+    action={<button type="button" className={secondaryButton} disabled={!report} onClick={()=>openEvidence()}><FileSearch size={15} className="mr-2 inline"/>{t.viewEvidence}</button>}/>
+   <div className="space-y-4 px-5 py-5">
+    {error&&<p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{error}</p>}
+    {result.status==='storage_unavailable'&&<p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t.storage}</p>}
+    {busy||result.status==='loading'?<p role="status" className="py-7 text-sm text-slate-600">{busy?t.generating:t.loading}</p>:
+    report?<><div className="rounded-lg border-l-[3px] border-[#931d2e] bg-[#faf4f4] px-6 py-5" data-testid="candidate-landscape-summary">
+       <p className="text-xs font-bold uppercase tracking-[0.09em] text-slate-500">{t.summary}</p>
+       <h3 className="mt-3 text-[20px] font-bold leading-snug text-[#142b40]">{field(report,'headline')}</h3>
+       <p className="mt-3 text-[15px] leading-7 text-[#263d50]">{field(report,'summary')}</p>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+       <div className="rounded-lg border border-[#dce0e6] bg-white px-4 py-4"><h3 className="text-base font-bold text-[#152b40]">{t.focus}</h3><p className="mt-2 text-sm leading-6 text-slate-600">{field(report,'supervision_focus')}</p></div>
+       <div className="rounded-lg border border-[#dce0e6] bg-white px-4 py-4"><h3 className="text-base font-bold text-[#152b40]">{t.needs}</h3><p className="mt-2 text-sm leading-6 text-slate-600">{field(report,'needs_to_know')}</p></div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+       <p className="text-xs leading-5 text-slate-500">{t.overview}: {footnote} · {result.generation_mode==='AUTO'?t.auto:t.manual}</p>
+       <button type="button" className="text-xs font-semibold text-[#8f1d2a] underline underline-offset-2" onClick={generate} disabled={busy}>{t.regenerate}</button>
+      </div>
+      {field(report,'limitations')&&<p className="text-xs text-slate-500">{field(report,'limitations')}</p>}
+     </>:<div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-slate-300 p-5">
+      <p className="text-sm text-slate-600">{t.missing}</p>
+      <button type="button" disabled={busy||result.status==='storage_unavailable'} onClick={generate} className={primaryButton}>{t.generate}</button>
+     </div>}
+    <p className="text-xs text-slate-500">{t.disclaimer}</p>
+   </div>
+  </section>
+  <section className={box} data-testid="candidate-landscape-priorities">
+   <Header number="04" title={t.priority} description={t.priorityDescription}
+    action={<span className="rounded-md bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600">{priorities.length} {t.priorities}</span>}/>
+   <div className="space-y-3 px-5 py-5">
+    {!priorities.length?<p className="rounded-lg border border-dashed border-slate-200 p-5 text-sm text-slate-600">{report?t.noPriorities:t.missing}</p>:priorities.map((item,index)=>{
+     const open=expanded.includes(item.id),cited=item.evidence_ids?.length||0;
+     return <article key={item.id} data-testid="candidate-priority-card" className="overflow-hidden rounded-lg border border-[#dce0e5] bg-white">
+      <div className="space-y-3 px-5 py-5">
+       <div className="flex flex-wrap items-start justify-between gap-3">
+        <h3 className="text-[18px] font-bold text-[#193044]">{field(item,'title')}</h3>
+        <span className="text-xs text-slate-500">{number(cited)} {t.count}</span>
+       </div>
+       <p className="text-[14px] leading-7 text-slate-600">{field(item,'finding')}</p>
+       <div><h4 className="text-[14px] font-bold text-[#193044]">{t.action}</h4><p className="mt-1.5 text-[14px] leading-6 text-slate-600">{field(item,'action')}</p></div>
+      </div>
+      {open&&<div data-testid="candidate-priority-expanded" className="grid gap-5 border-y border-[#e3e7eb] bg-[#fbfbfc] px-5 py-5 sm:grid-cols-2">
+       <div className="space-y-5"><Detail heading={t.outcome}>{field(item,'outcome')}</Detail><Detail heading={t.unit}>{field(item,'responsible_unit')}</Detail></div>
+       <div className="space-y-5"><Detail heading={t.gaps}>{field(item,'information_gaps')}</Detail>
+        <Detail heading={t.steps}><ol className="list-decimal space-y-1 pl-4">{(item['supporting_steps_'+(language==='id'?'id':'en')]||[]).map((step,k)=><li key={k}>{step}</li>)}</ol></Detail>
+       </div>
+      </div>}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+       <button type="button" aria-expanded={open} onClick={()=>setExpanded(prev=>open?prev.filter(x=>x!==item.id):[...prev,item.id])}
+        className="flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-[#8a202d]">{open?t.less:t.more}{open?<ChevronUp size={14}/>:<ChevronDown size={14}/>}</button>
+       <div className="flex flex-wrap gap-2">
+        <button type="button" className={secondaryButton} onClick={()=>openEvidence(item.id)}>{t.viewEvidence} ({number(cited)})</button>
+        <button type="button" className={primaryButton} onClick={()=>openEvidence(item.id,true)}>{t.prepare}<ArrowRight size={14} className="ml-1 inline"/></button>
+       </div>
+      </div>
+     </article>
+    })}
+    <p className="text-xs text-slate-500">{t.notices}</p>
+   </div>
+  </section>
+  {drawer&&<div className="fixed inset-0 z-[100] flex justify-end bg-[#0e1724]/55" onMouseDown={e=>{if(e.target===e.currentTarget)closeDrawer()}} data-testid="candidate-evidence-overlay">
+   <aside role="dialog" aria-modal="true" aria-label={t.evidence} className="flex h-full w-full max-w-[850px] flex-col overflow-hidden bg-white shadow-2xl" data-testid="candidate-evidence-drawer">
+    <div className="flex items-start justify-between gap-3 bg-[#811924] px-6 py-5 text-white">
+     <div><h2 className="text-[20px] font-bold">{t.evidence}</h2><p className="mt-1 text-sm text-red-100">{field(currentPriority,'title')||t.reportScope}</p></div>
+     <button type="button" aria-label={t.close} onClick={closeDrawer} className="rounded-lg border border-white/25 px-3 py-2 hover:bg-white/10"><X size={17}/></button>
+    </div>
+    <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
+     {drawerBusy?<p role="status" className="text-sm">{t.loading}</p>:<>
+      <div className="grid grid-cols-3 rounded-lg border border-slate-200 px-4 py-3">
+       <div><p className="text-xs text-slate-500">{t.evidence}</p><strong className="mt-1 block text-lg">{number(records.length)}</strong></div>
+       <div><p className="text-xs text-slate-500">{t.reviewed}</p><strong className="mt-1 block text-lg">{number(records.filter(x=>x.review_status==='reviewed').length)}</strong></div>
+       <div><p className="text-xs text-slate-500">{t.unreviewed}</p><strong className="mt-1 block text-lg">{number(records.filter(x=>x.review_status!=='reviewed').length)}</strong></div>
+      </div>
+      <p className="text-xs text-slate-500">{t.evidenceDescription}</p>
+      <label className="relative block"><Search size={17} className="absolute left-3 top-3 text-slate-400"/><input aria-label={t.search} className={filterStyle+' pl-10'} value={search} placeholder={t.search} onChange={e=>{setSearch(e.target.value);setPage(1)}}/></label>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+       <select aria-label={t.statuses} className={filterStyle} value={status} onChange={e=>{setStatus(e.target.value);setPage(1)}}><option value="all">{t.statuses}</option><option value="reviewed">{t.reviewed}</option><option value="not_recorded">{t.reviewUnknown}</option></select>
+       <select aria-label={t.provider} className={filterStyle} value={platform} onChange={e=>{setPlatform(e.target.value);setPage(1)}}><option value="all">{t.allPlatforms}</option>{options.platforms.map(x=><option key={x} value={x}>{x}</option>)}</select>
+       <select aria-label={t.association} className={filterStyle} value={candidate} onChange={e=>{setCandidate(e.target.value);setPage(1)}}><option value="all">{t.allCandidates}</option>{options.candidates.map(x=><option key={x} value={x}>{x}</option>)}</select>
+       <select aria-label={t.category} className={filterStyle} value={issue} onChange={e=>{setIssue(e.target.value);setPage(1)}}><option value="all">{t.allIssues}</option>{currentPriority&&<option value={currentPriority.id}>{field(currentPriority,'title')}</option>}</select>
+       <select aria-label="Sort evidence" className={filterStyle} value={sort} onChange={e=>setSort(e.target.value)}><option value="new">{t.newest}</option><option value="old">{t.oldest}</option></select>
+      </div>
+      <div className="flex items-center justify-between text-xs text-slate-500"><span>{filtered.length} {t.results}</span><span>{t.page} {Math.min(page,pageCount)} / {pageCount}</span></div>
+      {!filtered.length&&<p className="rounded-lg border border-slate-200 p-4 text-sm text-slate-500">{t.none}</p>}
+      {listing.map(record=><article key={record.id} className="rounded-lg border border-slate-200 px-4 py-4" data-testid="candidate-evidence-record">
+       <div className="flex items-start gap-3">
+        <input aria-label={'Select source '+record.id} type="checkbox" checked={checked(record.id)} onChange={()=>toggleChecked(record.id)} className="mt-1 h-4 w-4"/>
+        <div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-3">
+         <span className="text-xs text-slate-500">#{record.id} · {record.platform||'—'} · {safeDate(record.date,language)}</span>
+         <span className="rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-800">{record.review_status==='reviewed'?t.reviewed:t.reviewUnknown}</span>
+        </div>
+        <h3 className="mt-1 text-sm font-semibold text-[#173248]">{(record.text||'').slice(0,120)}{(record.text||'').length>120?'…':''}</h3>
+        <p className="mt-1 text-xs text-slate-500">{(record.candidates||[]).map(x=>x.name).join(', ')}</p>
+        </div>
+       </div>
+       <details className="mt-3 border-t border-slate-200 pt-3 text-sm">
+        <summary className="cursor-pointer text-[13px] font-semibold text-[#841b2a]">{t.excerpt}</summary>
+        <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">{record.text}</p>
+        <div className="mt-3 flex flex-wrap gap-3 text-xs text-slate-500"><span>{t.provider}: {record.platform}</span><span>{t.updated}: {safeDate(record.date,language)}</span></div>
+        {record.url?<a href={record.url} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-[#8f1c2b] hover:underline">{t.source}<ExternalLink size={13}/></a>:<p className="mt-3 text-xs text-slate-500">{t.sourceMissing}</p>}
+       </details>
+      </article>)}
+      {filtered.length>pageSize&&<div className="flex items-center justify-between text-xs"><button className={secondaryButton} disabled={page<=1} onClick={()=>setPage(x=>Math.max(1,x-1))}>Previous</button><span>{t.page} {page} / {pageCount}</span><button className={secondaryButton} disabled={page>=pageCount} onClick={()=>setPage(x=>Math.min(pageCount,x+1))}>Next</button></div>}
+      {draft&&<div className="rounded-lg border border-[#ddc2c4] bg-[#fffafa] p-4">
+       <h3 className="text-sm font-bold text-[#811b2a]">{t.draft}</h3>
+       <p className="mt-1 text-xs text-slate-600">{t.draftIntro}</p>
+       {selected.length?<><textarea aria-label={t.draft} className="mt-3 min-h-[120px] w-full rounded border border-slate-300 bg-white p-3 text-xs" value={draftText} onChange={e=>setDraftText(e.target.value)}/>
+        <div className="mt-2 flex flex-wrap gap-2"><button className={secondaryButton} onClick={()=>navigator.clipboard?.writeText(draftText)}><ClipboardCopy size={13} className="mr-1 inline"/>{t.copyDraft}</button><Link className={secondaryButton} to="/case-management">{t.openCases}<ArrowRight size={13} className="ml-1 inline"/></Link></div></>:<p className="mt-2 text-xs text-amber-700">{t.noSelection}</p>}
+      </div>}
+     </>}
+    </div>
+    <div className="flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-6 py-3">
+     <div><p className="text-sm font-bold text-[#183043]">{selected.length} {t.selected}</p><p className="text-[11px] text-slate-500">{t.sourceLimit}</p></div>
+     <button type="button" disabled={!selected.length||drawerBusy} onClick={prepareDraft} className={primaryButton}>{t.prepare}<ArrowRight size={14} className="ml-1 inline"/></button>
+    </div>
+   </aside>
+  </div>}
+ </>;
+}

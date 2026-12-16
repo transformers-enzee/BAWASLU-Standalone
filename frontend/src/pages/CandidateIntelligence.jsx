@@ -6,6 +6,7 @@ import {LineChart,Line,ResponsiveContainer,CartesianGrid,Tooltip,XAxis,YAxis,Are
 import {useLanguage} from '@/lib/LanguageContext';
 import {registry,useRegistry} from '@/components/intel/useIntel';
 import {useBannerAssets} from '@/components/intel/BannerArtwork';
+import CandidateIntelligenceLandscape from '@/components/intel/CandidateIntelligenceLandscape';
 
 // Candidate Intelligence intentionally has no fixture candidates or synthetic metrics.
 // Counts and daily buckets come from the same scoped, deduplicated Watchlist feed.
@@ -95,7 +96,6 @@ export default function CandidateIntelligence(){
  const {language}=useLanguage(),t=strings[language==='id'?'id':'en'],locale=language==='id'?'id-ID':'en-US';
  const {items,loading:registryLoading,error:registryError}=useRegistry({candidateOnly:true});
  const {assets}=useBannerAssets();
- const [briefState,setBriefState]=useState({status:'missing'}),[briefBusy,setBriefBusy]=useState(false),[briefError,setBriefError]=useState('');
  const [snapshots,setSnapshots]=useState({}),[pending,setPending]=useState(false),[refreshKey,setRefreshKey]=useState(0),[region,setRegion]=useState('all'),[tier,setTier]=useState('all'),[period,setPeriod]=useState(30),[metric,setMetric]=useState('mentions'),[overviewSort,setOverviewSort]=useState('mentions'),[hiddenSeries,setHiddenSeries]=useState([]),[selected,setSelected]=useState('all'),[pickedDate,setPickedDate]=useState(null);
  const candidates=useMemo(()=>items.filter(c=>c.type==='Candidate'&&c.status!=='Inactive'),[items]);
  useEffect(()=>{
@@ -152,41 +152,6 @@ export default function CandidateIntelligence(){
  const reset=()=>{setRegion('all');setTier('all');setPeriod(30);setMetric('mentions');setOverviewSort('mentions');setHiddenSeries([]);setSelected('all');setPickedDate(null)};
  const chosen=focus.find(x=>String(x.id)===available);
  const selectedDatePosts=pickedDate?focus.reduce((a,c)=>a+int(c.daily.find(d=>d.date===pickedDate)?.mentions),0):null;
- const briefingCandidate=chosen||[...byCandidate].filter(c=>!c.missing&&c.mentions>0).sort((a,b)=>b.mentions-a.mentions)[0]||null;
- const briefingId=briefingCandidate?String(briefingCandidate.id):null;
- useEffect(()=>{
-   if(!briefingId){setBriefState({status:'missing'});return}
-   let active=true;setBriefState({status:'loading'});setBriefError('');
-   const update=()=>{
-     registry('candidateIntelligenceBriefStatus',{period_days:period},briefingId).then(result=>{
-       if(active&&!briefBusy)setBriefState(result||{status:'missing'});
-     }).catch(error=>{
-       if(active){setBriefState({status:'error'});setBriefError(error?.message||t.briefError)}
-     });
-   };
-   update();
-   // Read-only polling. Language changes render the SAME bilingual saved
-   // report and never trigger generation or additional paid model calls.
-   const timer=setInterval(update,45000);
-   return ()=>{active=false;clearInterval(timer)};
- },[briefingId,period,refreshKey]);
- async function generateBrief(){
-   if(!briefingId||briefBusy)return;
-   setBriefBusy(true);setBriefError('');
-   try{
-     const response=await registry('candidateIntelligenceBriefGenerate',
-       {period_days:period,confirm_ai_cost:true,force:briefState.status==='ready'},briefingId);
-     if(response?.status!=='ready'||!response?.brief)throw Error('AI report did not return evidence');
-     setBriefState(response);
-   }catch(error){setBriefError(error?.message||t.briefError)}
-   finally{setBriefBusy(false)}
- }
- const readyBrief=briefState.status==='ready'?briefState.brief:null;
- const localized=id=>readyBrief?.[id+(language==='id'?'_id':'_en')]||'';
- const formattedGenerated=briefState.generated_at?new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short'}).format(new Date(briefState.generated_at)):null;
- const sourceLinks=items=><div className="mt-3 flex flex-wrap items-center gap-2 text-xs"><span className="font-semibold text-slate-500">{t.sourceLinks}:</span>{(items||[]).map(source=>source.url?<a key={source.id} target="_blank" rel="noopener noreferrer" href={source.url} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-[#a52a2f] hover:underline">{source.platform||'Post'} #{source.id}</a>:<span key={source.id} className="rounded-md border px-2 py-1">#{source.id}</span>)}</div>;
- const aiAction=briefingId?<button type="button" disabled={briefBusy||['loading','storage_unavailable'].includes(briefState.status)} onClick={generateBrief} className="rounded-lg border border-[#a52a2f] px-3 py-2 text-xs font-semibold text-[#a52a2f] disabled:cursor-wait disabled:opacity-60">{briefBusy?t.generating:readyBrief?t.regenerate:t.generate}</button>:null;
-
  return <div data-testid="candidate-intelligence-live" className="mx-auto max-w-[1500px] space-y-4 pb-8">
   <header className="v211-section-banner"><div><p className="v211-kicker">{language==='id'?'Pusat Komando':'Command Centre'}</p><h1>{t.title}</h1><p>{t.subtitle}</p></div></header>
   <section aria-label={language==='id'?'Filter intelijen':'Intelligence filters'} className={cls+' grid grid-cols-1 gap-3 p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end'} data-testid="candidate-intelligence-filters">
@@ -258,36 +223,6 @@ export default function CandidateIntelligence(){
    <div className="flex flex-wrap items-center gap-3 px-5 pb-2 pt-3 text-[11px] text-slate-500"><div className="flex flex-wrap gap-3">{['positive','neutral','negative'].map((key,i)=><span className="inline-flex items-center gap-1.5" key={key}><i className="h-2 w-2 rounded-full" style={{backgroundColor:['#358567','#d2a23c','#bd5058'][i]}}/>{t[key]}</span>)}</div><span className="ml-auto">{t.coverage}</span></div>
    <p className="px-5 pb-4 text-[11px] text-slate-500">{t.reviewDisclaimer}</p>
   </Section>
-  <Section number="03" title={t.brief} description={t.briefDescription} action={aiAction}>
-   <div className="space-y-3 p-5">
-    {briefError&&<p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">{briefError}</p>}
-    {briefState.status==='storage_unavailable'&&<p role="alert" data-testid="candidate-brief-schema-not-ready" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t.storageUnavailable}</p>}
-    {briefBusy||briefState.status==='loading'?<p role="status" className="text-sm text-slate-600">{briefBusy?t.generating:t.loading}</p>:
-    briefState.status==='storage_unavailable'?null:
-    <div className="rounded-lg bg-[#f9f3f3] p-4">
-      <p className="text-xs font-bold uppercase text-[#a52a2f]">{t.summaryLabel}</p>
-      <h3 className="mt-2 font-semibold">{briefingCandidate?.name||t.allCandidates}</h3>
-      {readyBrief?<><p className="mt-2 text-sm leading-relaxed text-slate-800">{localized('briefing')}</p>
-        <p className="mt-3 text-xs text-slate-500">{t.sourcePosts}: {fmt(readyBrief.analyzed_saved_posts||0)} · {t.provider}: {briefState.model||'—'}{formattedGenerated?' · '+t.generatedAt+': '+formattedGenerated:''}{briefState.generation_mode?' · '+(briefState.generation_mode==='AUTO'?t.autoLabel:t.manualLabel):''}</p>
-        {sourceLinks(readyBrief.briefing_sources)}
-        {localized('limitations')&&<p className="mt-3 text-xs text-slate-500">{t.limitations}: {localized('limitations')}</p>}
-      </>:<p className="mt-2 text-sm text-slate-700">{t.notGenerated}</p>}
-    </div>}
-    {available==='all'&&briefingCandidate&&<p className="text-xs text-slate-500">{t.onlyCandidate}</p>}
-    <p className="text-xs text-slate-500">{t.autoStatus}</p>
-    <p className="text-xs text-slate-500">{t.aiNotice}</p>
-   </div>
-  </Section>
-  <Section number="04" title={t.priority} description={t.priorityDescription}>
-    <div className="space-y-3 p-5">
-      {readyBrief&&readyBrief.priorities?.length?readyBrief.priorities.map((item,i)=><article key={i} className="rounded-lg border border-slate-200 p-4">
-        <h3 className="font-semibold text-slate-900">{language==='id'?item.title_id:item.title_en}</h3>
-        <p className="mt-2 text-sm leading-relaxed text-slate-700">{language==='id'?item.explanation_id:item.explanation_en}</p>
-        <p className="mt-2 text-sm text-slate-600"><strong>{language==='id'?'Langkah verifikasi':'Suggested verification'}:</strong> {language==='id'?item.verification_id:item.verification_en}</p>
-        {sourceLinks(item.sources)}
-      </article>):<p className="text-sm text-slate-700">{readyBrief?t.priorityEmpty:t.noPriority}</p>}
-      <p className="text-xs text-slate-500">{t.aiNotice}</p>
-    </div>
-  </Section>
+  <CandidateIntelligenceLandscape period={period} region={region} tier={tier} language={language}/>
  </div>
 }

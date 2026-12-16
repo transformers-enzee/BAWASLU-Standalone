@@ -517,11 +517,19 @@ def wrong_language(text,language):
 def has_document_evidence(finding):
     return finding.get("group")=="DOCUMENTS" or (finding.get("group")=="COMPARISON" and any(e.get("id","").startswith("D") for e in finding.get("evidence",[])))
 
+# Passage IDs are private model bookkeeping, not public citation labels.
+# The renderer continues to attach the real server-owned evidence IDs.
+PROSE_SOURCE_MARKERS=re.compile(r"\[(?:[DWI]\d+(?:-P\d+)?)(?:\s*[,;]\s*[DWI]\d+(?:-P\d+)?)*\](?!\()",re.I)
+
 def clean_finding_text(text):
     # The evidence panel retains the original quotations and source metadata.
     # Only remove explicit presentation metadata, never legal statements.
     lines=text.splitlines()
-    return "\n".join(line for line in lines if not re.match(r"^\s*(?:\*\*)?(?:Evidence(?:\s*\([DWI]\d+\))?|Source|Locator|Excerpt|Read status|Bukti|Kutipan|Sumber)(?:\*\*)?\s*:",line,re.I)).strip()
+    cleaned="\n".join(line for line in lines if not re.match(r"^\s*(?:\*\*)?(?:Evidence(?:\s*\([DWI]\d+(?:-P\d+)?\))?|Source|Locator|Excerpt|Read status|Bukti|Kutipan|Sumber)(?:\*\*)?\s*:",line,re.I))
+    cleaned=PROSE_SOURCE_MARKERS.sub("",cleaned)
+    # A model may put a second period after its raw passage marker.
+    cleaned=re.sub(r"(?:(?<=[.!?])|(?<=[.!?]\*\*))[ \t]+\.(?=\s|$)","",cleaned)
+    return re.sub(r"[ \t]+(?=[.!?](?:\s|$))","",cleaned).strip()
 
 def normalize_finding_language(question,findings,sources,call,credentials):
     language=response_language(question)
@@ -920,7 +928,7 @@ def present_document_answer(result,question,call,credentials,explicit_public=Fal
                     or type(paragraph) is not int or not 1<=paragraph<=last_paragraph+1 or paragraph<last_paragraph
                     or not isinstance(heading,str) or len(heading)>100 or "\n" in heading or (heading and (paragraph==last_paragraph or re.search(r"^\s*(?:#|\d+[.)]|PDF\b|WWW\b|Knowledge Depository\b|General Research\b)",heading,re.I)))
                     or not isinstance(txt,str) or (lang and (wrong_language(txt,lang) or wrong_language(heading,lang)))
-                    or re.search(r"\[(?:D|W|I)\d+(?:-P\d+)?(?:\s*,\s*(?:D|W|I)\d+(?:-P\d+)?)*\]",txt,re.I)
+                    or PROSE_SOURCE_MARKERS.search(txt)
                     or re.search(r"(?im)^\s*(?:#{1,6}\s*)?(?:PDF|WWW|Knowledge Depository|General Research|Worldwide Search)\s+(?:findings|results|answer)\b",txt)):break
                 # Reject detached web-first openings before the model audit.
                 if not candidates and has_document and not any(i.startswith("D") for i in selected):break
@@ -1088,6 +1096,13 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
     def finish(result):
         if result.get("findings") and "presentation_findings" not in result and any(has_document_evidence(f) for f in result["findings"]):
             result=present_document_answer(result,q,call,creds,explicit_public=bool(mixed_sections))
+        # A mixed answer is only complete when the actual user-facing prose
+        # retains verified evidence from both requested source groups.
+        if result.get("automatic_enrichment") and result.get("status")=="COMPLETE":
+            visible=result.get("presentation_findings",result.get("findings",[]))
+            if not any(e["id"].startswith("W") for f in visible for e in f.get("evidence",[])):
+                result=dict(result,status="PARTIAL",limitations=result.get("limitations",[])+[
+                    "No independently supported public findings were retained in the presented answer; the document portion is incomplete without supplementary public context."])
         result=release(result)
         if followup_builder and any(has_document_evidence(f) for f in result.get("findings",[])):
             # A failed optional model call must not discard the answer. Recheck

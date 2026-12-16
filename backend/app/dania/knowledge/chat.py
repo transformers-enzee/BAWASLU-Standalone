@@ -161,7 +161,7 @@ def mixed_sections(db,args,q):
 # Automatic enrichment uses only fixed, pre-reviewed public query strings.
 # Neither the filename nor document excerpts become public search terms.
 AUTO_EXPLAIN=re.compile(r"\b(?:explain|describe|elaborate|understand|what (?:is|are|does|do)|how (?:does|do|can|should|would)|why (?:is|are|does|do)|jelaskan|uraikan|terangkan|apa (?:itu|arti|manfaat|tujuan)|apakah (?:tujuan|fungsi|maksud)|bagaimana|bagaimanakah|mengapa)\b",re.I)
-AUTO_OPTOUT=re.compile(r"\b(?:only|solely|exclusively|without (?:the )?(?:web|internet|external)|no (?:web|internet|external)|do not (?:search|browse|use)|don't (?:search|browse|use)|hanya|tanpa|jangan)\b",re.I)
+AUTO_OPTOUT=re.compile(r"\b(?:only|solely|exclusively|(?:without|no|exclude|avoid) (?:the )?(?:www|worldwide web|web|internet|external|public sources?)|do not (?:search|browse|use)|don't (?:search|browse|use)|hanya|tanpa|jangan)\b",re.I)
 AUTO_SENSITIVE=re.compile(r"\b(?:confidential|restricted|private|internal|rahasia|terbatas|personal|personnel|payroll|password|case number|nama pelapor|identitas|investigation|investigasi)\b",re.I)
 AUTO_TOPICS=(
     (r"\b(?:election logistics|electoral logistics|ballot distribution|polling materials|logistik pemilihan|logistik pemilu|logistik pilihan raya|distribusi surat suara|pengedaran kertas undi)\b",
@@ -212,7 +212,7 @@ AUTO_TOPICS=(
     (r"\b(?:data quality|data validation|data integrity|kualitas data|validasi data|integritas data)\b",
      "General data quality validation completeness and integrity principles",
      "Prinsip umum kualitas validasi kelengkapan dan integritas data"),
-    (r"\b(?:election supervision reports?|election monitoring reports?|monitoring reports?|report intake|report handling|follow[- ]up actions?|laporan pengawasan|pengurusan laporan|pengelolaan laporan|penerimaan laporan|penanganan laporan|tindak lanjut laporan|tindakan susulan)\b",
+    (r"\b(?:(?:election |electoral )?supervision reports?|election monitoring reports?|monitoring reports?|report verification|report intake|report handling|follow[- ]up actions?|laporan pengawasan|laporan penyeliaan|pengesahan laporan|verifikasi laporan|pengurusan laporan|pengelolaan laporan|penerimaan laporan|penanganan laporan|tindak lanjut laporan|tindakan susulan)\b",
      "Indonesian public election supervision report intake required information supporting evidence authorized receiving officers verification follow-up action tracking and administrative closure official Bawaslu guidance",
      "Panduan resmi Bawaslu Indonesia mengenai penerimaan laporan pengawasan informasi yang diperlukan bukti pendukung verifikasi petugas penerima tindak lanjut dan penutupan administrasi"),
     (r"\b(?:incident management|incident reporting|incident response|manajemen insiden|pelaporan insiden|penanganan insiden)\b",
@@ -232,21 +232,20 @@ AUTO_TOPICS=(
 # Requests asking what a named source says about a topic are evidence
 # extraction, not a request for a broader explanatory research answer.
 AUTO_SOURCE_CONTENT=re.compile(r"\bwhat does\b.{1,220}\bsay about\b",re.I)
+# Supporting WWW research is not a request to switch away from the document.
+# Do not send the user's mixed question to search; only catalogue topics leave
+# the private reasoning boundary. Explicit WWW-only and opt-out remain separate.
+SUPPORTING_PUBLIC=re.compile(r"\b(?:www|worldwide web|public web|web sources?|public sources?|external (?:web |public )?sources?|official (?:indonesian |bawaslu |government )?(?:sources?|websites?)|sumber (?:resmi|rasmi|publik|awam|eksternal|luar)|laman (?:resmi|rasmi)|situs resmi|internet)\b",re.I)
+NEW_PUBLIC_TOPIC=re.compile(r"\b(?:new topic|unrelated question|topik baru|soalan baharu)\b",re.I)
+SUPPORTING_DOCUMENT_REFERENCE=re.compile(r"\b(?:previously (?:referenced|uploaded|discussed)|previous|same|selected|referenced|this|that|active)\s+(?:pdf|document|file)\b|\b(?:dokumen|berkas|fail)\s+(?:ini|itu|tersebut|sebelumnya|terdahulu)\b",re.I)
+SUPPORTING_BACK_REFERENCE=re.compile(r"\b(?:this|that|the previous|your previous|the preceding)\s+(?:answer|explanation|discussion|procedure|workflow)\b|\b(?:these|those|the previous)\s+(?:steps|stages|findings|requirements|procedures)\b|\b(?:pdf|document|doc|dokumen)\s+(?:and|with|dan|serta)\s+(?:the\s+)?(?:www|web|internet|public sources?|sumber (?:resmi|rasmi|publik))\b",re.I)
 
 def auto_web_blocked(question):
     q=normalize(question)
     return bool(AUTO_OPTOUT.search(q) or AUTO_SENSITIVE.search(q))
 
-def automatic_public_query(question,rows,*,prior=None):
-    q=normalize(question)
-    # An attempted explicit multipart request that failed the public-safety
-    # checks must not silently acquire a different automatic web request.
-    # Never derive a search topic from prior findings, private excerpts or
-    # a previous question. Prior context can only prohibit enrichment.
-    if prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior["question"])):
-        return None
-    if auto_web_blocked(q) or AUTO_SOURCE_CONTENT.search(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q) or orchestrator.PUBLIC_HINT.search(q) or re.search(r"\b(?:www|compare|versus|bandingkan)\b",q,re.I):
-        return None
+def public_intent_text(q,rows):
+    """Local classification only: remove exact document metadata, then check the remainder."""
     spans=set()
     for row in rows:
         for ref in (row.get("filename"),row.get("title"),row.get("document_number"),row.get("document_id"),row.get("version_id")):
@@ -255,10 +254,25 @@ def automatic_public_query(question,rows,*,prior=None):
     chars=list(q)
     for start,end in spans:chars[start:end]=" "*(end-start)
     task="".join(chars)
-    if not AUTO_EXPLAIN.search(task) or explicit_reference(task) and REFERENCE.search(task):
+    if explicit_reference(task) and REFERENCE.search(task):
         return None
     if re.search(r"https?://|[\w.+-]+@[\w.-]+|[0-9]{5,}",task,re.I) or not safe_for_public(task):
         return None
+    return task
+
+def automatic_public_query(question,rows,*,prior=None,supporting=False):
+    q=normalize(question)
+    # An attempted explicit multipart request that failed the public-safety
+    # checks must not silently acquire a different automatic web request.
+    # Never derive a search topic from prior findings, private excerpts or
+    # a previous question. Prior context can only prohibit enrichment.
+    if prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior["question"])):
+        return None
+    if auto_web_blocked(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q):return None
+    if not supporting and (AUTO_SOURCE_CONTENT.search(q) or orchestrator.PUBLIC_HINT.search(q) or re.search(r"\b(?:www|compare|versus|bandingkan)\b",q,re.I)):
+        return None
+    task=public_intent_text(q,rows)
+    if task is None or not (AUTO_EXPLAIN.search(task) or supporting):return None
     indonesian=orchestrator.response_language(task) in ("Indonesian","Malay")
     # One bounded public request: choose the earliest explicit topic in the
     # current task. Catalogue order breaks ties; no private query expansion.
@@ -298,7 +312,7 @@ OFFICER_FOLLOWUP=re.compile(r"^(?:as (?:an? |the )?(?:bawaslu )?officer,?\s+)?wh
 OFFICER_CONTEXT_FOLLOWUP=re.compile(r"^(?:(?:as (?:an? |the )?(?:bawaslu |election )?(?:officer|supervisor),?\s+)?(?:what (?:should|can|must) (?:i|we|officers?|supervisors?) do(?: then| next| now| in practice| about (?:this|that|it))?|how (?:should|can) (?:i|we|officers?) (?:apply|implement|handle|act on) (?:this|that|it|these|those)(?: in practice)?)|(?:sebagai (?:seorang )?(?:pegawai|petugas|pengawas)(?: bawaslu)?,?\s+)?(?:apa(?:kah)? yang (?:harus|perlu|patut|boleh) saya (?:lakukan|buat)(?: sekarang| seterusnya| selanjutnya)?|bagaimana(?:kah)? saya (?:harus|perlu|boleh) (?:bertindak|menerapkan ini|melaksanakan ini)))[?.!\s]*$",re.I)
 
 def related_followup(q):
-    return bool((re.search(r"\b(?:these responsibilities|these duties|these tasks|tugas tersebut)\b",q,re.I) and not SEMANTIC_PUBLIC.search(q)) or OFFICER_FOLLOWUP.fullmatch(q) or OFFICER_CONTEXT_FOLLOWUP.fullmatch(q) or FOLLOWUP_REFERENCE.fullmatch(q) or MORE_REFERENCE.fullmatch(q) or PRACTICAL_FOLLOWUP.fullmatch(q) or SHORT_CONTEXT.fullmatch(q) or DEICTIC_DOCUMENT.search(q))
+    return bool((SUPPORTING_PUBLIC.search(q) and (SUPPORTING_DOCUMENT_REFERENCE.search(q) or SUPPORTING_BACK_REFERENCE.search(q)) and not NEW_PUBLIC_TOPIC.search(q)) or (re.search(r"\b(?:these responsibilities|these duties|these tasks|tugas tersebut)\b",q,re.I) and not SEMANTIC_PUBLIC.search(q)) or OFFICER_FOLLOWUP.fullmatch(q) or OFFICER_CONTEXT_FOLLOWUP.fullmatch(q) or FOLLOWUP_REFERENCE.fullmatch(q) or MORE_REFERENCE.fullmatch(q) or PRACTICAL_FOLLOWUP.fullmatch(q) or SHORT_CONTEXT.fullmatch(q) or DEICTIC_DOCUMENT.search(q))
 
 # Keep only a server-owned public topic string across private turns, not a
 # previous question, filename, document content or model-generated query.
@@ -363,6 +377,19 @@ def topic_followup(q,prior):
     return automatic_public_query(q,[])==topic
 
 def pdf_public_query(q,rows,prior=None):
+    # This resolver is called only after the selected version was authorized.
+    # A supporting request can legitimately contain "WWW" without switching to
+    # web-only. Preserve all previous privacy, source-mode and opt-out guards.
+    if auto_web_blocked(q) or PDF_ONLY_REQUEST.search(q) or WWW_ONLY_REQUEST.search(q):return None
+    if prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior.get("question",""))):return None
+    if supported_document(rows) and SUPPORTING_PUBLIC.search(q) and (explicit_reference(q) or prior):
+        if NEW_PUBLIC_TOPIC.search(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q) or public_intent_text(normalize(q),rows) is None:
+            return None
+        selected=automatic_public_query(q,rows,prior=prior,supporting=True)
+        if selected:return selected
+        # Use a vetted previous topic or fixed metadata-classified topic, not
+        # the document title, the mixed question or any previous passages.
+        return default_pdf_topic(q,rows,prior)
     if (prior and prior.get("web_topic") in LOGISTICS_TOPICS
         and not prior.get("web_enrichment_blocked") and not auto_web_blocked(prior.get("question",""))
         and not auto_web_blocked(q) and not explicit_reference(q) and not SEMANTIC_PUBLIC.search(q)

@@ -14,6 +14,11 @@ MONITORING = re.compile(r"\b(?:smart\s*radar|social listening|candidate (?:liste
 CANDIDATE = re.compile(r"\b(?:candidate|kandidat|calon|watchlist|own posts?|mentions?|unggahan|postingan)\b", re.I)
 PROJECT = re.compile(r"\b(?:social listening|projects?|projek|proyek|captured posts|percakapan)\b", re.I)
 FOLLOWUP = re.compile(r"\b(?:mentions?|own posts?|compare|what about|bagaimana dengan|bandingkan|lanjutkan|supporting|sources?|evidence|explain further|elaborate|bukti|sumber)\b", re.I)
+# Evidence/citation words alone are not continuation instructions.
+CONTINUATION = re.compile(r"^\s*(?:what about|how about|and what about|and the|and those|compare (?:them|both|the two)|show (?:me )?(?:the|those|their) (?:original |supporting )?(?:posts|sources|evidence)|(?:explain|elaborate)(?: on)? (?:further|that|those|your previous)|bagaimana dengan|lanjutkan|bandingkan keduanya|tunjukkan (?:bukti|sumber))\b", re.I)
+SOCIAL_MODULE = re.compile(r"\b(?:social listening|monitoring projects?|proyek|projek|projects?)\b", re.I)
+CANDIDATE_MODULE = re.compile(r"\b(?:candidate (?:listening|tracking)|watchlist|own(?:[- ]account)?[- ](?:posts?|matches)|registered[- ]account[- ]posts?|unggahan sendiri|postingan sendiri)\b", re.I)
+BOTH_MODULES = re.compile(r"\b(?:both (?:monitoring )?modules|all monitoring modules|kedua modul|kedua-dua modul)\b", re.I)
 MAX_PROJECTS = 4
 MAX_PROFILES = 3
 PAGE_SIZE = 50
@@ -175,8 +180,10 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
     projects_available = profiles_available = False
     project_list_complete = False
     query = question
-    if prior_question and FOLLOWUP.search(question):
+    inherit = False
+    if not force and prior_question and FOLLOWUP.search(question):
         query = question + "\n" + prior_question
+        inherit = True
     explicit = bool(MONITORING.search(query))
     try:
         directory = campaign_action(db, grant, "listCampaigns", {})
@@ -199,6 +206,14 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
         db.rollback()
         LOG.exception("DANIA_MONITORING_PROFILE_LIST_UNAVAILABLE")
         warnings.append("Authorized Candidate Listening profile list unavailable.")
+    if force:
+        current_profiles = [p for p in profiles if any(_contains(question,n) for n in [p.get("name"), *(p.get("candidate_aliases") or [])])]
+        current_projects = [p for p in projects if _contains(question,p.get("name"))]
+        # A newly specified scope supersedes the earlier question. Only a genuine
+        # dependent follow-up may inherit the previous subject and date range.
+        inherit = bool(prior_question and CONTINUATION.search(question) and not current_profiles and not current_projects and not SOCIAL_MODULE.search(question) and not re.search(r"\b(?:candidate listening|candidate tracking|watchlist)\b",question,re.I) and not BOTH_MODULES.search(question))
+        if inherit:
+            query = question + "\n" + prior_question
     named_profiles = [p for p in profiles if any(_contains(query, n) for n in [p.get("name"), *(p.get("candidate_aliases") or [])])]
     named_projects = [p for p in projects if _contains(query, p.get("name"))]
     handled = force or explicit or bool(named_profiles) or bool(named_projects and PROJECT.search(query))
@@ -206,7 +221,7 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
         return [], [], False
 
     start, end = _window(question, today)
-    if not start and prior_question and FOLLOWUP.search(question):
+    if not start and inherit:
         start, end = _window(prior_question, today)
     period = (start + " to " + end) if start else "all stored dates (no date filter)"
     topic_match = re.search(r"\b(?:about|regarding|concerning|tentang|mengenai|terkait)\s+([^?\n]{1,120})", question, re.I)
@@ -222,8 +237,23 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
     warnings.append("Monitoring counts are permission-scoped stored records, not a measure of public opinion. " + ("Full review requested; coverage is checked against the matching records." if full else "Posts retrieved are bounded evidence samples, not an exhaustive corpus analysis."))
     candidate_requested = bool(named_profiles or CANDIDATE.search(query))
     project_requested = bool(PROJECT.search(query) or named_projects)
-    if force and named_profiles and relations != {"OWN_POST", "THIRD_PARTY_MENTION"} and not PROJECT.search(question):
-        project_requested = False
+    if force:
+        social_scope = bool(SOCIAL_MODULE.search(query))
+        candidate_scope = bool(CANDIDATE_MODULE.search(query))
+        both_scope = bool(BOTH_MODULES.search(question))
+        if social_scope and not candidate_scope and not both_scope:
+            # A candidate name inside a project topic is not a request to read the watchlist.
+            candidate_requested, project_requested = False, True
+            named_profiles = []
+        elif candidate_scope and not social_scope and not both_scope:
+            candidate_requested, project_requested = True, False
+            named_projects = []
+        elif both_scope or (social_scope and candidate_scope):
+            candidate_requested = project_requested = True
+        elif named_profiles and not named_projects:
+            candidate_requested, project_requested = True, False
+        elif named_projects and not named_profiles:
+            candidate_requested, project_requested = False, True
     selected_projects = named_projects or projects
     selected_profiles = named_profiles
     broad_watchlist = bool(re.search(r"\b(?:all|every|each|semua|setiap)\s+(?:registered\s+|monitored\s+)?(?:candidates?|profiles?|watchlist|kandidat|calon|profil)\b|\bboth (?:monitoring )?modules\b|\b(?:social listening\s+and\s+candidate listening|candidate listening\s+and\s+social listening)\b", question, re.I))
@@ -236,19 +266,19 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
     if candidate_requested and not selected_profiles and not re.search(r"\b(?:list|who|siapa|daftar|how many|berapa|watchlist)\b", question, re.I):
         warnings.append("No uniquely named authorized watchlist profile matched; specify a registered profile or alias for individual post evidence.")
     # Multiple ambiguous name matches must not silently become one identity.
-    if len(named_profiles) > 1:
+    if len(named_profiles) > 1 and not broad_watchlist:
         warnings.append("Multiple authorized watchlist profiles matched the name/alias; distinguish them by profile ID or exact name before attributing any post.")
         selected_profiles = []
     if candidate_requested or not project_requested:
         if profiles_available:
             scope_rows.append(_snapshot("CL-REGISTRY", "Candidate Listening · authorized watchlist",
                 "Visible watchlist profiles: " + str(len(profiles)) + ". Names: " + ", ".join(str(p.get("name") or "") for p in profiles[:30]) + ". A watchlist registration does not establish formal electoral candidacy."))
-        if len(selected_profiles) > MAX_PROFILES:
+        if len(selected_profiles) > MAX_PROFILES and not full:
             warnings.append("Candidate post retrieval is limited to " + str(MAX_PROFILES) + " profiles; specify a profile for fuller coverage.")
         # Listing the registry does not require pulling unrelated individual feeds.
         if not named_profiles and re.search(r"\b(?:list|who|siapa|daftar|how many|berapa)\b", question, re.I):
             selected_profiles = []
-        for profile in selected_profiles[:MAX_PROFILES]:
+        for profile in (selected_profiles if full else selected_profiles[:MAX_PROFILES]):
             ident = str(profile["id"])
             name = str(profile.get("name") or ident)
             linked = [a for a in accounts if str(a.get("watchlist_id")) == ident]
@@ -286,8 +316,11 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
                             continue
                         status = str(row.get("identity_status") or "UNVERIFIED") + "; " + str(row.get("match_method") or "") + "; not a legal finding"
                         post_prefix = "CL-" if relation == "OWN_POST" else "CL-M-"
-                        posts.append(_post(post_prefix + ident + "-" + str(row["id"]), name + " · " + label + " · " + str(row.get("platform") or ""),
-                            row.get("text"), row.get("url"), row.get("published_at"), status))
+                        evidence = _post(post_prefix + ident + "-" + str(row["id"]), name + " · " + label + " · " + str(row.get("platform") or ""),
+                            row.get("text"), row.get("url"), row.get("published_at"), status)
+                        evidence["monitoring_scope_id"] = prefix + ident
+                        evidence["monitoring_relation"] = relation
+                        posts.append(evidence)
             except Exception:
                 db.rollback()
                 LOG.exception("DANIA_MONITORING_CANDIDATE_FEED_UNAVAILABLE")
@@ -304,14 +337,14 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
         if exact_count:
             # Never substitute another project or sum potentially overlapping projects.
             selected_projects = named_projects if len(named_projects) == 1 else []
-        if len(selected_projects) > MAX_PROJECTS:
+        if len(selected_projects) > MAX_PROJECTS and not full:
             warnings.append("Post retrieval is limited to " + str(MAX_PROJECTS) + " projects; specify a project for fuller coverage.")
         # A quoted project name which did not resolve is not a request to
         # inspect other projects. Do not imply that it exists or is accessible.
         if not named_projects and re.search(r"\b(?:project|proyek|projek)\s+[\x22\x27“]", question, re.I):
             selected_projects = []
             warnings.append("The named project was not found among authorized projects; no unrelated project was substituted.")
-        for project in selected_projects[:MAX_PROJECTS]:
+        for project in (selected_projects if full else selected_projects[:MAX_PROJECTS]):
             cid = str(project["id"])
             name = str(project.get("name") or cid)
             try:
@@ -339,8 +372,10 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
                 for row in result.get("evidence", []):
                     if not row.get("id"):
                         continue
-                    posts.append(_post("SL-" + cid + "-" + str(row["id"]), name + " · saved post · " + str(row.get("platform") or ""),
-                        row.get("text_content"), row.get("canonical_url"), row.get("published_at"), "SAVED_POST_NOT_LEGAL_FINDING; sentiment: " + str(row.get("sentiment") or "UNKNOWN")))
+                    evidence = _post("SL-" + cid + "-" + str(row["id"]), name + " · saved post · " + str(row.get("platform") or ""),
+                        row.get("text_content"), row.get("canonical_url"), row.get("published_at"), "SAVED_POST_NOT_LEGAL_FINDING; sentiment: " + str(row.get("sentiment") or "UNKNOWN"))
+                    evidence["monitoring_scope_id"] = "SL-PROJECT-" + cid
+                    posts.append(evidence)
             except Exception:
                 db.rollback()
                 LOG.exception("DANIA_MONITORING_PROJECT_FEED_UNAVAILABLE")
@@ -381,7 +416,12 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
             # underlying selector. URL overlap must not erase a requested item.
             if len(all_posts) > budget:
                 warnings.append("Full review exceeds the per-request record budget; analysis will be partial. Narrow the project or date range.")
-            evidence = all_posts
+            # Share the bounded request budget across scopes rather than letting a
+            # large project starve all later projects or candidate relations.
+            buckets = {}
+            for item in all_posts:
+                buckets.setdefault(item.get("monitoring_scope_id", ""), []).append(item)
+            evidence = [bucket[i] for i in range(max(map(len,buckets.values()),default=0)) for bucket in buckets.values() if i < len(bucket)]
         selected = evidence[:budget]
         if len(scope) > 8:
             warnings.append("Some scope descriptions are outside the direct synthesis packet; coverage is retained per returned scope.")

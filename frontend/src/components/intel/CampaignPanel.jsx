@@ -146,6 +146,9 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const [removingCampaign,setRemovingCampaign]=useState(null),[removeTyped,setRemoveTyped]=useState(''),[removeError,setRemoveError]=useState('');
  const [discoverCampaign,setDiscoverCampaign]=useState(null),[discoverPreview,setDiscoverPreview]=useState(null);
  const [collectionDialogOpen,setCollectionDialogOpen]=useState(false);
+ // A stable, synchronous terminal receipt prevents late provider status polls
+ // from replacing saved counts before React finishes committing state updates.
+ const finalCollectionRef=useRef(null);
 
  const [discoverRun,setDiscoverRun]=useState(null),[discoverBusy,setDiscoverBusy]=useState(false),[discoverPreviewBusy,setDiscoverPreviewBusy]=useState(false),[discoverError,setDiscoverError]=useState('');
  const activationRestoreOnce=useRef(false);
@@ -231,12 +234,16 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  // run in the background; do not keep the collection popup open for that phase.
  const collectionFinished=run=>['COMPLETED','PARTIAL'].includes(run?.status)&&run?.stage!=='COLLECTING';
  function closeCompletedCollection(run){
+  const key=String(run?.run_id||'');
+  if(key&&finalCollectionRef.current?.id===key)return;
+  const finalRun={...run,stage:'COLLECTION_COMPLETE'};
+  if(key)finalCollectionRef.current={id:key,run:finalRun};
   window.localStorage.removeItem('bawaslu-active-discover-run');
   setActivationSaved(null);
   // Keep the final checkpoint visible until the officer dismisses it.
   // Clearing state immediately hid the 100% result and accepted post totals.
   setDiscoverPreview(null);
-  setDiscoverRun({...run,stage:'COLLECTION_COMPLETE'});setDiscoverError('');
+  setDiscoverRun(finalRun);setDiscoverError('');
   const outcome=run.collection_progress||{};
   const origin=outcome.source_mode==='LOCAL_REUSE'?'Saved project evidence reused. ':
     outcome.source_mode==='PROVIDER_CACHED'?'Previously collected provider results reused. ':
@@ -254,6 +261,8 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   if(!candidateCollection)refresh();
  }
  function handleDiscoverStatus(result){
+  if(result?.run_id!=null&&finalCollectionRef.current?.id===String(result.run_id))
+   return; // The terminal receipt is authoritative for the already-finished run.
   if(collectionFinished(result)){closeCompletedCollection(result);return}
   setDiscoverRun(previous=>{
    // Read-only status polls and manual refresh can finish out of order.
@@ -296,6 +305,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  },[discoverRun?.run_id,discoverRun?.stage,discoverCampaign?.id]);
 
  async function checkDiscover(c,options=null){
+   finalCollectionRef.current=null;
    setCollectionDialogOpen(true);
    setDiscoverCampaign(c);if(options===null)setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');setDiscoverPreviewBusy(true);
    try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverPreview',id:c.id,data:{production_collection:true,...(options||{})}});
@@ -321,6 +331,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  }
  async function launchDiscover(options=null){
    if(!discoverCampaign||!discoverPreview||discoverBusy||discoverPreviewBusy||discoverError)return;
+   finalCollectionRef.current=null;
    if(discoverPreview.development_credit_options&&(!options||options.development_budget_mode!==discoverPreview.development_budget_mode||(options.development_credit_cap??null)!==(discoverPreview.development_credit_cap??null)||(options.development_credit_cap!=null&&(options.search_pages!==discoverPreview.search_pages||options.development_credit_cap!==discoverPreview.credit_cap)))){setDiscoverError('Apply and confirm the development budget first. No paid collection started.');return;}
    if(options?.development_budget_mode==='FULL'&&!window.confirm('Start the full-depth collection with an allowance of '+discoverPreview.credit_cap+' SocialCrawl credits?'))return;
    if(discoverPreview.prior_collection_ack_required&&!window.confirm('A previous collection can be recovered or its charge is uncertain. Check the project dashboard first. Starting a new collection can incur additional charges. Continue?'))return;
@@ -914,6 +925,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     if(terminal){
      window.localStorage.removeItem('bawaslu-active-discover-run');setActivationSaved(null);
     }
+    finalCollectionRef.current=null;
     setDiscoverCampaign(null);setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');
     setCollectionDialogOpen(false);
     // Refresh saved candidate posts after dismissal; the callback remounts

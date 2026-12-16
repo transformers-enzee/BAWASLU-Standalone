@@ -5,7 +5,7 @@ test('Social Listening shows durable provider/export progress without invented c
  const campaign={id:1,name:'Collection Progress QA',description:'Fixture monitoring project',
   status:'DRAFT',search_mode:'KEYWORDS',primary_keywords:['bawaslu'],
   secondary_keywords:[],platforms:['youtube'],evidence_count:0,run_count:0};
- let statusCalls=0,startCalls=0;
+ let statusCalls=0,startCalls=0,finishCollection=false;
  await page.route('**/api/functions/socialListening',async route=>{
   const req=route.request().postDataJSON();
   if(req.action==='listCampaigns')return route.fulfill({json:{campaigns:[campaign]}});
@@ -23,6 +23,14 @@ test('Social Listening shows durable provider/export progress without invented c
   }
   if(req.action==='campaignDiscoverStatus'){
     statusCalls++;
+    if(finishCollection)return route.fulfill({json:{
+      run_id:'41',status:'COMPLETED',stage:'AWAITING_MANUAL_ASSESSMENT',
+      posts_saved:83,credits_used:4,collection_progress:{
+       phase:'COMPLETE',exported_rows:100,expected_rows:100,
+       pages_committed:4,export_percent:100,
+       verified_percentage_scope:'COMPLETED'
+      }
+    }});
     const exporting=statusCalls>1,rows=statusCalls>2?70:25;
     return route.fulfill({json:{
      run_id:'41',status:'RUNNING',stage:'COLLECTING',posts_saved:exporting?12:0,
@@ -69,5 +77,14 @@ test('Social Listening shows durable provider/export progress without invented c
  const reopened=page.getByRole('dialog',{name:'Activation and AI assessment progress'});
  await expect(reopened.getByTestId('social-listening-collection-progress')).toBeVisible();
  await expect(reopened.getByTestId('collection-exported-rows')).toHaveText('70 / 100');
+ finishCollection=true;
+ const final=reopened.getByTestId('social-listening-collection-progress');
+ await expect(final).toHaveAttribute('data-progress-phase','COMPLETE',{timeout:12000});
+ await expect(final.getByTestId('collection-exported-rows')).toHaveText('100 / 100');
+ await expect(final.getByTestId('collection-posts-saved')).toHaveText('83');
+ await expect(final.getByTestId('collection-committed-pages')).toHaveText('4');
+ await expect(final.getByRole('progressbar')).toHaveAttribute('aria-valuenow','100');
+ await reopened.getByRole('button',{name:'Close progress popup'}).click();
+ await expect(reopened).toHaveCount(0);
  expect(startCalls).toBe(1);
 });

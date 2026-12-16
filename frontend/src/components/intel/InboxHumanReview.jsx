@@ -739,16 +739,16 @@ export default function InboxHumanReview(){
         <div className="min-w-0 md:border-l md:border-slate-200 md:pl-5" data-testid="gate1-review-summary" aria-label={T('Review Summary','Ringkasan Tinjauan')}>
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <div className="text-xs text-slate-500">{T('Total cases','Total kasus')}</div>
-              <div data-i18n-exempt="" className="text-xl font-bold tabular-nums text-slate-900">{displayCount(decisionStatusCounts.all)}</div>
+              <div className="text-sm font-medium text-slate-500">{T('Total cases','Total kasus')}</div>
+              <div data-i18n-exempt="" className="text-3xl font-bold tabular-nums text-slate-900">{displayCount(decisionStatusCounts.all)}</div>
             </div>
             <div>
-              <div className="text-xs text-slate-500">{T('Completed','Selesai')}</div>
-              <div data-i18n-exempt="" className="text-xl font-bold tabular-nums text-emerald-800">{displayCount((decisionStatusCounts.completed_non_violation||0)+(decisionStatusCounts.completed_violation||0)+(decisionStatusCounts.completed_not_relevant||0))}</div>
+              <div className="text-sm font-medium text-slate-500">{T('Completed','Selesai')}</div>
+              <div data-i18n-exempt="" className="text-3xl font-bold tabular-nums text-emerald-800">{displayCount((decisionStatusCounts.completed_non_violation||0)+(decisionStatusCounts.completed_violation||0)+(decisionStatusCounts.completed_not_relevant||0))}</div>
             </div>
             <div>
-              <div className="text-xs text-slate-500">{T('Pending','Tertunda')}</div>
-              <div data-i18n-exempt="" className="text-xl font-bold tabular-nums text-amber-800">{displayCount(decisionStatusCounts.pending)}</div>
+              <div className="text-sm font-medium text-slate-500">{T('Pending','Tertunda')}</div>
+              <div data-i18n-exempt="" className="text-3xl font-bold tabular-nums text-amber-800">{displayCount(decisionStatusCounts.pending)}</div>
             </div>
           </div>
           {!decisionStatusCountsAreTotals&&<div role="status" className="mt-1 text-xs text-slate-500">{T('Loading campaign totals…','Memuat total kampanye…')}</div>}

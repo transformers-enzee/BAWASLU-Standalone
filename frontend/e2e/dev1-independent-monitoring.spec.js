@@ -250,11 +250,15 @@ test('Candidate Listening requires an explicitly reviewed credit cap and shows l
   }
   if(req.action==='campaignDiscoverStatus'){
    statusChecks++;
+   const providerWorking=statusChecks===1;
    return route.fulfill({json:{
-    run_id:'641',status:'RUNNING',stage:'COLLECTING',posts_saved:3,
-    credits_used:1,collection_progress:{phase:'EXPORTING',
-     exported_rows:3,expected_rows:10,pages_committed:1,export_percent:30,
-     verified_percentage_scope:'EXPORTED_PROVIDER_ROWS'}
+    run_id:'641',status:'RUNNING',stage:'COLLECTING',posts_saved:providerWorking?0:3,
+    credits_used:providerWorking?0:1,collection_progress:providerWorking?
+     {phase:'PROVIDER_RUNNING',provider_state:'running',updated_at:new Date().toISOString(),
+      provider_progress:{searches_completed:2,searches_planned:8,rows_found:6,stage:'SEARCHING'},
+      verified_percentage_scope:'UNKNOWN'}:
+     {phase:'EXPORTING',exported_rows:3,expected_rows:10,pages_committed:1,
+      export_percent:30,verified_percentage_scope:'EXPORTED_PROVIDER_ROWS'}
    }});
   }
   return route.continue();
@@ -289,6 +293,8 @@ test('Candidate Listening requires an explicitly reviewed credit cap and shows l
   development_budget_mode:'CAPPED',search_pages:1,signature:'signed-5'
  });
  await expect(dialog.getByTestId('social-listening-collection-progress')).toBeVisible();
+ await expect(dialog.getByTestId('collection-provider-operations')).toContainText('2 / 8 provider searches completed');
+ await expect(dialog.getByTestId('collection-provider-rows')).toContainText('6 matching rows');
  await expect(dialog.getByTestId('social-listening-collection-progress')).toHaveAttribute('data-progress-phase','EXPORTING',{timeout:15000});
  await expect(dialog.getByTestId('collection-exported-rows')).toContainText('/ 10');
  await dialog.getByRole('button',{name:'Close progress popup'}).click();

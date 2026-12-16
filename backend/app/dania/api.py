@@ -402,6 +402,8 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             generated,status=engine.generate(cfg,history,combined,public["status"],
                                              profile_context(grant),key,model,base)
     answer_audit={"status":"NOT_RUN","items":[],"missing_requests":[]}
+    if batched is not None and batch_meta.get("answer_quality"):
+        answer_audit=batch_meta["answer_quality"]
     # An independent completeness pass prevents the synthesis model from silently
     # abandoning individual parts of a broad user question.
     multi_part=len(cfg.get("research_dimensions") or [])>1 or bool(web.BROAD.search(cfg["question"]))
@@ -544,6 +546,10 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         answer["body"]=(answer.get("body") or "")+"\n\n"+note
     if answer_audit.get("status")=="GAPS_FOUND":
         gaps=answer_audit.get("missing_requests") or []
+        if batched is not None and batch_meta.get("answer_quality"):
+            language=engine.general_response_language(cfg)
+            notice={"English":"Answer completeness remains unverified: not all requested explanations and evidence could be validated.","Indonesian":"Kelengkapan jawaban belum terverifikasi: tidak semua penjelasan dan bukti yang diminta dapat divalidasi.","Malay":"Kelengkapan jawapan belum disahkan: tidak semua penjelasan dan bukti yang diminta dapat disahkan."}
+            answer["body"]=(answer.get("body") or "")+"\n\n"+notice.get(language,notice["English"])
         warnings.append("Some requested answer sections remain incomplete: "+
                         "; ".join(gaps[:5]))
         language=engine.general_response_language(cfg)

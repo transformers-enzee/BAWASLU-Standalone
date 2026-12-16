@@ -227,3 +227,51 @@ def test_inventory_distinguishes_empty_unavailable_and_truncated(corpus, monkeyp
         "campaigns": [{"id": "10", "name": "Visible fixture"}], "total": 5})
     rows, _, _ = monitoring.collect(db, grant, question, force=True)
     assert "complete total is not verified" in monitoring.inventory_answer(question, rows)["body"]
+
+
+def test_qa02_exact_project_count_uses_project_card_not_post_payload(corpus, monkeypatch):
+    import uuid
+    from app.dania import api
+    from app.dania.knowledge import chat as knowledge_chat
+    db, grant, calls, projects, _ = corpus
+    projects[0].update(name="BAWASLU", evidence_count=123)
+    projects.append({"id": "13", "name": "Second authorized fixture", "status": "Draft", "evidence_count": 456})
+    grant.update({"role": "Provincial Administrator", "province": "Jawa Barat",
+                  "permissions": {"view_intelligence": True}})
+    monkeypatch.setattr(api, "grant_for", lambda *args: grant)
+    monkeypatch.setattr(knowledge_chat, "maybe_answer", lambda *args, **kwargs: None)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Exact project count must not invoke public research or model")
+    monkeypatch.setattr(api.web, "research", forbidden)
+    monkeypatch.setattr(api.engine, "generate", forbidden)
+    monkeypatch.setattr(api.engine, "ensure_general_answer_quality", forbidden)
+    conversation = str(uuid.uuid4())
+    def ask(question):
+        return api.chat({"question": question, "sourceMode": "SMARTRADAR_ONLY",
+                         "conversationId": conversation}, SimpleNamespace(id=42), db)
+    first = ask("How many Social Listening projects are available, and what are their names?")
+    assert "Available authorized Social Listening projects: 2." in first["answer"]["body"]
+    result = ask("How many captured posts are available in the BAWASLU Social Listening project?")
+    assert "Captured posts available in BAWASLU: **123**." in result["answer"]["body"]
+    assert "[[SL-PROJECT-10]]" in result["answer"]["body"]
+    assert "456" not in result["answer"]["body"]
+    assert result["research_trail"]["read_public_count"] == 0
+    assert result["research_trail"]["public_status"] == "NOT_SELECTED"
+    assert not any(c[0] == "campaignCapturedPosts" for c in calls)
+    projects[0]["evidence_count"] = 0
+    zero = ask("How many captured posts are available in the BAWASLU Social Listening project?")
+    assert "BAWASLU: **0**." in zero["answer"]["body"]
+    unknown = ask("How many captured posts are available in the Unknown project?")
+    assert "count could not be verified" in unknown["answer"]["body"]
+    assert unknown["answer"]["source_ids"] == []
+
+
+def test_qa02_does_not_substitute_unfiltered_count_for_filtered_query(corpus):
+    db, grant, calls, projects, _ = corpus
+    projects[0]["evidence_count"] = 987
+    question = "How many captured posts in the Election oversight project in the last 7 days?"
+    rows, _, _ = monitoring.collect(db, grant, question, today="2026-12-15", force=True)
+    assert monitoring.inventory_answer(question, rows) is None
+    search = next(c[1]["search"] for c in calls if c[0] == "campaignCapturedPosts")
+    assert (search["from"], search["to"]) == ("2026-12-09", "2026-12-15")
+    assert any("394" in r["excerpt"] for r in rows if r["id"] == "SL-PROJECT-10")

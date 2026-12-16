@@ -59,6 +59,18 @@ def _schema():
     })
 
 
+# Shared by DANIA's public and authorized document synthesis. This is answer
+# guidance only: it must not be used to broaden retrieval or permissions.
+ANSWER_DEPTH_GUIDANCE=(
+ "Match the user's requested depth: answer simple questions directly, but for substantive SOP, policy, regulatory, operational, comparative or scenario questions provide a developed explanation rather than a summary or bare outline. "
+ "For each material point explain what it means, why it matters and its practical implication. For a workflow explain the ordered action, responsible role, prerequisite, purpose, expected record or outcome, and any decision or escalation condition where supported. Preserve exceptions and conditional branches; if a role, deadline, authority or outcome is not established, say so rather than inventing it. "
+ "For scenario questions distinguish given facts from missing information and assumptions; analyze relevant risks, consequences of incorrect handling, plausible alternatives and appropriate next steps, including the reason for each recommendation. Do not treat an allegation, simulation or hypothetical example as a verified case. "
+ "Distinguish explicit source requirements, analytical interpretations and suggested practices. Explain material conflicts, scope, dates and legal applicability; use substantive, current official material when available and say when amendments or currentness cannot be confirmed from eligible evidence. Do not present a QA exercise, unofficial SOP or draft as official procedure. "
+ "For requested operational memorandums, evidence handovers, verification reports, checklists and follow-up reports, provide a complete review-ready draft or template in the requested form; leave unknown names, dates, case details and approvals as clearly labelled placeholders, and mark hypothetical examples. Never fabricate an official finding or imply authorization. "
+ "For longer answers use meaningful topic headings, real numbered steps, one bullet per item and useful comparisons where appropriate; selectively bold the direct answer, important actions, roles, deadlines and risks, not entire paragraphs or citations. Keep the user's current language throughout and use relevant prior context for the current follow-up without repeating the previous answer. Conclude with actionable next steps when useful, not generic filler. "
+ "Prefer concrete evidence-based detail over length for its own sake. Where evidence is limited, give the strongest supported explanation and identify what cannot be confirmed. ")
+
+
 SYSTEM=(
  "You are DANIA AI: an open-ended general-purpose research, thinking and writing "
  "assistant available to authorised SmartRadar users. You can discuss ANY "
@@ -166,7 +178,8 @@ SYSTEM=(
  "Never send communications, make official determinations, assign tasks or "
  "take external actions automatically. "
  "In follow_up_suggestions propose three or four distinct concise next questions in the user language, grounded in the actual answer and conversation. Explore evidence gaps, alternative interpretations or useful next steps without assuming unverified facts. Respect the selected source and conversation mode; never request disclosure of private material or automatic external actions. Use plain questions, no URLs or citations. If no useful next question exists, return an empty array. "
- "Return the required JSON schema; empty draft, table cells, or arrays are fine."
+ "Return the required JSON schema; empty draft, table cells, or arrays are fine. "
+ + ANSWER_DEPTH_GUIDANCE
 )
 
 
@@ -399,6 +412,7 @@ def review_scope(cfg,raw,key,model,base):
             "any lawful topic, in the same language as that question. Split "
             "the user's explicit asks into up to eight separate obligations. "
             "Check that the entire answer is in the specified response_language, every heading has substantive content, lists are complete, and the final sentence is complete. Check each cited factual or legal claim against the supplied eligible source excerpts; a source ID alone does not prove a claim. Distinguish official requirements from recommendations. If evidence does not support the claim, require a correction or a clearly qualified limitation. "
+            "For a substantive procedural or scenario request, a generic outline is not enough when the supplied evidence supports concrete steps, role boundaries, reasons, conditions, risks and outcomes. Check those requested details and distinguish a grounded recommendation from a mandatory requirement. Do not demand details absent from the evidence. "
             "For each, use ANSWERED when there is a substantive reply, "
             "DISCLOSED_GAP when the answer clearly identifies unavailable "
             "evidence and gives the strongest justified partial answer, or "
@@ -675,7 +689,7 @@ def ensure_general_answer_quality(raw,status,cfg,history,sources,web_status,scop
             if not issues:return best,status,[]
     if key:
         revised_cfg=dict(cfg,answer_quality_requirements=issues+[
-            "Rewrite the complete answer in the server-specified response language from the original question and eligible evidence. Do not merely translate a broken outline. Address each part, fill headings with supported explanations, finish lists and paragraphs, and explicitly qualify any real evidence gaps. Preserve source attribution and distinguish official requirements from recommendations."
+            "Rewrite the complete answer in the server-specified response language from the original question and eligible evidence. Do not merely translate a broken outline. Address each part, fill headings with supported explanations, finish lists and paragraphs, and explicitly qualify any real evidence gaps. Preserve source attribution and distinguish official requirements from recommendations. Develop the supported reasons, procedures and practical implications rather than only listing headings."
         ])
         revised,revision_status=generate(revised_cfg,history,sources,web_status,scope,key,model,base)
         if revision_status=="COMPLETE" and isinstance(revised,dict):

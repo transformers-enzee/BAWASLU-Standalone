@@ -28,7 +28,7 @@ class ReviewedCommandCentreTests(unittest.TestCase):
 
     def test_gate_matrix(self):
         self.assertIsNone(classify_pair(self.campaign,self.source,None))
-        for relevance in ("NOT_RELEVANT","UNCERTAIN","INSUFFICIENT_INFORMATION"):
+        for relevance in ("NOT_RELEVANT","UNCERTAIN","INSUFFICIENT_INFORMATION","UNABLE_TO_DETERMINE"):
             self.assertIsNone(classify_pair(self.campaign,self.source,self.decision(relevance)))
         self.assertIsNone(classify_pair(self.campaign,self.source,self.decision(violation="INSUFFICIENT_INFORMATION")))
         self.assertFalse(classify_pair(self.campaign,self.source,self.decision(violation="NON_VIOLATION"),self.fields())["operations"])
@@ -393,11 +393,20 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             potential_issue_signals_json="[]",public_concern_signals_json="[]")
         self.assertEqual(direct_intelligence(self.campaign,self.source,assessment,electoral_workspace=True),
                          {"operations":True,"reputation":True})
-        pending=self.decision(relevance="UNCERTAIN",violation=None)
-        self.assertEqual(electoral_review_alert(self.campaign,self.source,assessment,event=pending)["status"],"OFFICER_PENDING")
-        incomplete=electoral_review_alert(self.campaign,self.source,assessment,event=self.decision())
-        self.assertEqual(incomplete["status"],"OFFICER_FIELDS_INCOMPLETE")
-        self.assertEqual(set(incomplete["missing_fields"]),{"country","province","involved_party"})
+        for value in ("UNCERTAIN","INSUFFICIENT_INFORMATION","UNABLE_TO_DETERMINE"):
+            pending=self.decision(relevance=value,violation=None)
+            self.assertIsNone(electoral_review_alert(self.campaign,self.source,assessment,event=pending))
+            self.assertIsNone(electoral_review_alert(self.campaign,self.source,assessment,event=self.decision(violation=value)))
+        self.assertIsNone(electoral_review_alert(self.campaign,self.source,assessment,event=self.decision()))
+        jurisdiction_only=self.fields(snapshot={"incident_jurisdiction":json.dumps({"country":"Indonesia","province":"Jawa Barat"})})
+        parties_only=self.fields(snapshot={"candidate_names":json.dumps([{"name":"Example","role":"Reported party"}])})
+        for snapshot,group,missing in [(jurisdiction_only,"involved_parties",{"involved_party"}),
+                                       (parties_only,"incident_jurisdiction",{"country","province"})]:
+            incomplete=electoral_review_alert(self.campaign,self.source,assessment,event=self.decision(),field_event=snapshot)
+            self.assertEqual(incomplete["status"],"OFFICER_FIELDS_INCOMPLETE")
+            self.assertEqual(incomplete["missing_group"],group)
+            self.assertEqual(set(incomplete["missing_fields"]),missing)
+        self.assertIsNone(electoral_review_alert(self.campaign,self.source,assessment,event=self.decision(),field_event=self.fields(source_integrity_digest="stale")))
         self.assertIsNone(electoral_review_alert(self.campaign,self.source,assessment,event=self.decision(),field_event=self.fields()))
         self.assertIsNone(electoral_review_alert(self.campaign,self.source,assessment,event=self.decision(relevance="NOT_RELEVANT")))
         self.assertIsNone(electoral_review_alert(self.campaign,self.source,assessment,event=self.decision(qa_audit_only=True)))
@@ -428,7 +437,7 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             db.add_all([SocialListeningRun(id=1),SocialListeningRun(id=2)])
             texts="Public discussion in Jawa Barat about electoral procedures and potential inducements."
             sources={}
-            for i in range(1,13):
+            for i in range(1,16):
                 source=SocialListeningResult(id=i,run_id=2 if i==9 else 1,
                     provider="SOCIALCRAWL",provider_result_id="ordinary-"+str(i),
                     platform="youtube",published_at="2026-12-01T12:00:00Z",text_content=texts)
@@ -442,7 +451,7 @@ class ReviewedCommandCentreTests(unittest.TestCase):
                     assessment_version=version,model_version=model,relevance_label=relevance,
                     relevance_confidence="0.9",topic_labels_json=json.dumps(topics or ["Electoral Operations"]),
                     potential_issue_signals_json=json.dumps(signals or []),public_concern_signals_json="[]"))
-            for i in range(1,13):
+            for i in range(1,16):
                 assessed(9 if i==8 else 12,i,relevance="IRRELEVANT" if i==2 else "UNCERTAIN" if i==11 else "RELEVANT",
                     model="PRISM_PENDING_OPENAI" if i==7 else "SAVED",
                     signals=[{"signal_type":"POTENTIAL_VIOLATION","category_id":1,
@@ -457,11 +466,11 @@ class ReviewedCommandCentreTests(unittest.TestCase):
                         "source_integrity_digest":source_integrity_digest(sources[rid]),
                         "canonical_ai_assessment_preserved":True,"qa_audit_only":False}))
                 db.add(row);db.flush();return row.id
-            def fields(rid,complete):
+            def fields(rid,complete,jurisdiction=True):
                 db.add(AuditEvent(subject_type=GATE1_AUDIT_SUBJECT,subject_id=f"12:{rid}",action=OPERATIONAL_ACTION,
                     changes_json=json.dumps({"source_integrity_digest":source_integrity_digest(sources[rid]),
                         "qa_audit_only":False,"snapshot":{"incident_jurisdiction":json.dumps(
-                        {"country":"Indonesia","province":"Jawa Barat"}),
+                        {"country":"Indonesia","province":"Jawa Barat"} if jurisdiction else {}),
                         "candidate_names":json.dumps([{"name":"Example","role":"Reported party"}] if complete else [])}})))
             revision=event(2,"RELEVANT","POTENTIAL_VIOLATION","MONEY_POLITICS")
             fields(2,True)
@@ -470,6 +479,10 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             fields(5,False)
             event(6,"NOT_RELEVANT")
             event(12,"RELEVANT","NON_VIOLATION")
+            event(13,"RELEVANT","POTENTIAL_VIOLATION","MONEY_POLITICS")
+            event(14,"RELEVANT","POTENTIAL_VIOLATION","MONEY_POLITICS")
+            fields(14,True,jurisdiction=False)
+            event(15,"RELEVANT","UNABLE_TO_DETERMINE")
             db.commit()
             def summary(**kwargs):
                 return reviewed_summary(db,officer,electoral_workspace=True,**kwargs)
@@ -477,9 +490,11 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             self.assertTrue(response["complete"])
             op=response["operations"]
             self.assertEqual((op["eligible_cases"],op["direct_records"],op["reviewed_cases"]),(3,2,1))
-            self.assertEqual(op["review_alerts"]["total"],4)
-            self.assertEqual(dict(op["review_alerts"]["by_status"]),{
-                "AI_REVIEW_REQUIRED":2,"OFFICER_PENDING":1,"OFFICER_FIELDS_INCOMPLETE":1})
+            self.assertEqual(op["review_alerts"]["total"],2)
+            self.assertEqual(dict(op["review_alerts"]["by_status"]),{"AI_REVIEW_REQUIRED":2})
+            self.assertEqual(op["additional_violation_insights"]["total"],2)
+            self.assertEqual(dict(op["additional_violation_insights"]["by_missing_group"]),
+                             {"incident_jurisdiction":1,"involved_parties":1})
             group=next(g for g in op["groups"] if g["type"]=="verify")
             self.assertEqual(group["sample_officer_review"]["decision_revision"],revision)
             self.assertIsNone(group["sample_annotation"])
@@ -492,19 +507,40 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             self.assertEqual(saved["assessment_version"],2)
             self.assertEqual(saved["ai_screening"],"NO_POTENTIAL_VIOLATION_IDENTIFIED")
             alert_evidence=summary(detail_view="operations",detail_kind="review_alert")["evidence"]
-            self.assertEqual(alert_evidence["total"],4)
-            self.assertEqual({r["result_id"] for r in alert_evidence["items"]},{"3","4","5","11"})
+            self.assertEqual(alert_evidence["total"],2)
+            self.assertEqual({r["result_id"] for r in alert_evidence["items"]},{"3","11"})
             ai_alert=next(r for r in alert_evidence["items"] if r["result_id"]=="3")
             self.assertEqual((ai_alert["ai_screening"],ai_alert["ai_signal_count"]),("POTENTIAL_VIOLATION",1))
             incomplete=summary(topic="MONEY_POLITICS",detail_view="operations",
-                               detail_kind="review_alert",detail_key="OFFICER_FIELDS_INCOMPLETE")
+                               detail_kind="additional_violation",detail_key="involved_parties")
             self.assertEqual(incomplete["operations"]["eligible_cases"],1)
             self.assertEqual(incomplete["evidence"]["total"],1)
             self.assertEqual(incomplete["evidence"]["items"][0]["missing_fields"],["involved_party"])
-            self.assertEqual(summary(region="Jawa Barat")["operations"]["review_alerts"]["total"],4)
-            event(2,"NOT_RELEVANT");db.commit()
+            pending_details=summary(detail_view="operations",detail_kind="additional_violation")["evidence"]
+            self.assertEqual({r["result_id"] for r in pending_details["items"]},{"5","14"})
+            self.assertEqual(summary(region="Jawa Barat")["operations"]["review_alerts"]["total"],2)
+            self.assertEqual(summary(region="Jawa Barat")["operations"]["additional_violation_insights"]["total"],2)
+            # Same real field snapshots drive the Human Review queue/counts.
+            from app.inbox_human_queue import campaign_decision_status_counts, paginated_review_queue
+            with patch("app.inbox_human_queue._result_in_scope",side_effect=lambda db,p,source:source.run_id==1):
+                counts=campaign_decision_status_counts(db,officer,12)
+                self.assertEqual(counts["completed_violation"],1)
+                self.assertEqual(counts["pending"],3)
+                self.assertEqual(counts["unable_to_determine"],2)
+                queue=paginated_review_queue(db,officer,12,decision_status="pending")
+                self.assertEqual({r["result_id"] for r in queue["items"]},{"5","13","14"})
+                queue=paginated_review_queue(db,officer,12,decision_status="unable_to_determine")
+                self.assertEqual({r["result_id"] for r in queue["items"]},{"4","15"})
+            # Completing missing parties promotes to operational; clearing all
+            # remaining fields removes from Additional Insights without promoting.
+            fields(5,True);fields(14,False,jurisdiction=False);db.commit()
+            updated=summary()["operations"]
+            self.assertEqual(updated["reviewed_cases"],2)
+            self.assertEqual(updated["additional_violation_insights"]["total"],0)
+            event(2,"NOT_RELEVANT");event(5,"NOT_RELEVANT");db.commit()
             revised=summary()["operations"]
             self.assertEqual((revised["eligible_cases"],revised["reviewed_cases"]),(2,0))
             self.assertFalse(any(g["type"]=="verify" for g in revised["groups"]))
-            self.assertEqual(revised["review_alerts"]["total"],4)
+            self.assertEqual(revised["review_alerts"]["total"],2)
+            self.assertEqual(revised["additional_violation_insights"]["total"],0)
             self.assertFalse(response["paid_provider_called"])

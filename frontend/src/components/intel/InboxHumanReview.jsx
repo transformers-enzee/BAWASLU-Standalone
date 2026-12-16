@@ -79,6 +79,9 @@ const actionLabels={
   REVIEW_UNKNOWN_LABEL:'Unknown label — investigate'
 };
 
+const normalizeOfficerChoice=value=>['UNCERTAIN','INSUFFICIENT_INFORMATION','UNABLE_TO_DETERMINE'].includes(value)?'UNABLE_TO_DETERMINE':value||'';
+const presentOperationalField=value=>typeof value==='string'&&!!value.trim()&&!['unknown','unavailable','not available','n/a','none','null','-','—'].includes(value.trim().toLowerCase());
+
 export default function InboxHumanReview(){
   const {language}=useLanguage();
   const T=(en,id)=>language==='id'?id:en;
@@ -250,8 +253,8 @@ export default function InboxHumanReview(){
         if(!active)return;
         setOfficerDecision(result);
         const saved=result?.decision||{};
-        setOfficerRelevance(saved.election_relevance||'');
-        setOfficerViolation(saved.violation_assessment||'');
+        setOfficerRelevance(normalizeOfficerChoice(saved.election_relevance));
+        setOfficerViolation(normalizeOfficerChoice(saved.violation_assessment));
         setRelevanceRationale(saved.relevance_rationale||'');
         setViolationRationale(saved.violation_rationale||'');
         setCorrectionBasis(saved.correction_basis||'');
@@ -317,8 +320,8 @@ export default function InboxHumanReview(){
   function parseJurisdiction(raw){
     try{return raw?JSON.parse(raw):{};}catch{return {};}
   }
-  const jurisdictionComplete=Boolean(jurisdictionRecord?.value?.country?.trim()&&jurisdictionRecord?.value?.province?.trim());
-  const involvedPartiesComplete=Boolean(involvedPartiesRecord?.hasSaved&&Object.values(involvedPartiesRecord?.value||{}).some(rows=>Array.isArray(rows)&&rows.some(row=>String(row.name||'').trim()&&String(row.role||'').trim())));
+  const jurisdictionComplete=Boolean(presentOperationalField(jurisdictionRecord?.value?.country)&&presentOperationalField(jurisdictionRecord?.value?.province));
+  const involvedPartiesComplete=Boolean(involvedPartiesRecord?.hasSaved&&Object.values(involvedPartiesRecord?.value||{}).some(rows=>Array.isArray(rows)&&rows.some(row=>presentOperationalField(row.name)&&presentOperationalField(row.role))));
   const normalizeJurisdiction=value=>Object.fromEntries(['country','province','city','district','specific_location'].map(key=>[key,String(value?.[key]||'').trim()]));
   const normalizePartyRows=rows=>(rows||[]).map(x=>({name:String(x.name||'').trim(),role:String(x.role||'').trim(),notes:String(x.notes||'').trim()})).filter(x=>x.name||x.role||x.notes);
   const jurisdictionChanged=Boolean(jurisdictionRecord&&JSON.stringify(normalizeJurisdiction(jurisdictionDraft))!==JSON.stringify(normalizeJurisdiction(jurisdictionRecord.value)));
@@ -345,7 +348,7 @@ export default function InboxHumanReview(){
       });
       const next={...jurisdictionRecord,revision:result.revision||jurisdictionRecord.revision+1,hasSaved:true,value};
       setJurisdictionRecord(next);
-      setJurisdictionPanelOpen(false);setAuditPage(1);setAuditRefresh(v=>v+1);
+      setJurisdictionPanelOpen(false);setAuditPage(1);setAuditRefresh(v=>v+1);setVersion(v=>v+1);
       setSuccess(T('Incident jurisdiction saved.','Wilayah kejadian berhasil disimpan.'));
     }catch(e){setError(e.message||T('Unable to save incident jurisdiction','Tidak dapat menyimpan wilayah kejadian'));}
     finally{setJurisdictionSaving(false);}
@@ -369,7 +372,7 @@ export default function InboxHumanReview(){
       const hasSavedParty=Object.values(savedParties).some(rows=>rows.some(row=>row.name.trim()&&row.role.trim()));
       setInvolvedPartiesRecord({...involvedPartiesRecord,revision:result.revision||involvedPartiesRecord.revision+1,hasSaved:hasSavedParty,value:savedParties});
       setInvolvedPartiesDraft(savedParties);
-      setInvolvedPartiesPanelOpen(false);setAuditPage(1);setAuditRefresh(v=>v+1);
+      setInvolvedPartiesPanelOpen(false);setAuditPage(1);setAuditRefresh(v=>v+1);setVersion(v=>v+1);
       setSuccess(hasSavedParty?T('Involved parties saved.','Pihak terkait berhasil disimpan.'):T('Involved parties cleared. Review remains Pending until at least one party is recorded.','Pihak terkait dihapus. Tinjauan tetap Tertunda sampai minimal satu pihak dicatat.'));
     }catch(e){setError(e.message||T('Unable to save involved parties','Tidak dapat menyimpan pihak terkait'));}
     finally{setInvolvedPartiesSaving(false);}
@@ -384,7 +387,7 @@ export default function InboxHumanReview(){
   };
   const previousDecision=officerDecision?.decision;
   const isDecisionRevision=Boolean(officerDecision?.decision_revision);
-  const decisionChanged=Boolean(previousDecision&&Object.keys(decisionDraft).some(key=>(previousDecision[key]??'')!==(decisionDraft[key]??'')));
+  const decisionChanged=Boolean(previousDecision&&Object.keys(decisionDraft).some(key=>['election_relevance','violation_assessment'].includes(key)?normalizeOfficerChoice(previousDecision[key])!==normalizeOfficerChoice(decisionDraft[key]):(previousDecision[key]??'')!==(decisionDraft[key]??'')));
   const revisionRequired=isDecisionRevision&&(decisionChanged||!officerDecision?.decision_current);
   const revisionBlocked=isDecisionRevision&&(!revisionRequired||revisionJustification.trim().length<10);
   const canEditOfficerDecision=Boolean(detail?.can_review_information&&detail?.can_correct_relevance);
@@ -589,11 +592,11 @@ export default function InboxHumanReview(){
     const relevance=String(decision.election_relevance||'').toUpperCase();
     const violation=String(decision.violation_assessment||'').toUpperCase();
     if(relevance==='NOT_RELEVANT')return 'completed_not_relevant';
-    if(relevance==='UNCERTAIN'||relevance==='INSUFFICIENT_INFORMATION'||
-       (relevance==='RELEVANT'&&violation==='INSUFFICIENT_INFORMATION'))return 'pending';
+    if(normalizeOfficerChoice(relevance)==='UNABLE_TO_DETERMINE'||
+       (relevance==='RELEVANT'&&normalizeOfficerChoice(violation)==='UNABLE_TO_DETERMINE'))return 'unable_to_determine';
     if(relevance==='RELEVANT'&&violation==='NON_VIOLATION')return 'completed_non_violation';
     if(relevance==='RELEVANT'&&violation==='POTENTIAL_VIOLATION'){
-      return item.information_review_status==='OFFICER_VERIFIED'?'completed_violation':'pending';
+      return item.operational_completeness?.complete?'completed_violation':'pending';
     }
     return 'pending';
   };
@@ -602,9 +605,10 @@ export default function InboxHumanReview(){
     completed_non_violation:{label:T('Non-Violation','Bukan Pelanggaran'),tone:'bg-emerald-100 text-emerald-900'},
     completed_violation:{label:T('Violation','Pelanggaran'),tone:'bg-emerald-100 text-emerald-900'},
     completed_not_relevant:{label:T('Not Relevant','Tidak Relevan'),tone:'bg-slate-100 text-slate-700'},
-    pending:{label:T('Pending','Tertunda'),tone:'bg-amber-100 text-amber-900'}
+    pending:{label:T('Pending','Tertunda'),tone:'bg-amber-100 text-amber-900'},
+    unable_to_determine:{label:T('Unable to Determine','Belum Dapat Ditentukan'),tone:'bg-slate-200 text-slate-800'}
   };
-  const decisionStatusOrder={unreviewed:0,completed_non_violation:1,completed_violation:2,completed_not_relevant:3,pending:4};
+  const decisionStatusOrder={unreviewed:0,completed_non_violation:1,completed_violation:2,completed_not_relevant:3,pending:4,unable_to_determine:5};
   // Population totals are independent of the selected decision filter and cursor.
   const decisionStatusCounts=String(sample?.campaign_id??'')===String(campaignId)&&sample?.decision_status_counts?.is_population_total
     ?sample.decision_status_counts:{};
@@ -616,7 +620,8 @@ export default function InboxHumanReview(){
     ['completed_non_violation',T('Non-Violation','Bukan Pelanggaran')],
     ['completed_violation',T('Violation','Pelanggaran')],
     ['completed_not_relevant',T('Not Relevant','Tidak Relevan')],
-    ['pending',T('Pending','Tertunda')]
+    ['pending',T('Pending','Tertunda')],
+    ['unable_to_determine',T('Unable to Determine','Belum Dapat Ditentukan')]
   ];
   const queuePlatform=raw=>{
     const key=String(raw||'').trim().toLowerCase();
@@ -710,13 +715,12 @@ export default function InboxHumanReview(){
     if(savedOfficerDecisionStale)return {label:T('Pending — Revalidation Required','Tertunda — Perlu Validasi Ulang'),detail:T('The original source has changed since this officer decision was saved. Review the current evidence and submit a new decision.','Sumber asli berubah sejak keputusan petugas disimpan. Periksa bukti terbaru dan kirim keputusan baru.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};
     if(!savedRelevance)return null;
     if(savedRelevance==='NOT_RELEVANT')return {label:T('Reviewed — Not Relevant','Ditinjau — Tidak Relevan'),detail:T('Excluded from active Electoral Operations; source evidence remains stored.','Dikeluarkan dari Operasi Pemilu aktif; bukti sumber tetap tersimpan.'),tone:'border-slate-200 bg-slate-100 text-slate-700'};
-    if(savedRelevance==='UNCERTAIN')return {label:T('Pending — Relevance Uncertain','Tertunda — Relevansi Belum Pasti'),detail:T('This case remains pending until election relevance can be determined.','Kasus ini tetap tertunda sampai relevansi pemilunya dapat ditentukan.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};
-    if(savedRelevance==='INSUFFICIENT_INFORMATION')return {label:T('Pending — More Information Needed','Tertunda — Memerlukan Informasi Tambahan'),detail:T('More source information is needed before deciding election relevance.','Informasi sumber tambahan diperlukan sebelum menentukan relevansi pemilu.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};
-    if(savedRelevance==='RELEVANT'&&savedViolation==='INSUFFICIENT_INFORMATION')return {label:T('Pending — Violation Assessment','Tertunda — Penilaian Pelanggaran'),detail:T('Election relevance is confirmed, but more information is needed to assess potential violation.','Relevansi pemilu sudah dikonfirmasi, tetapi informasi tambahan diperlukan untuk menilai potensi pelanggaran.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};
-    if(savedRelevance==='RELEVANT'&&savedViolation==='POTENTIAL_VIOLATION'&&(!jurisdictionComplete||!involvedPartiesComplete))return {label:T('Pending — Review Details Incomplete','Tertunda — Detail Pemeriksaan Belum Lengkap'),detail:T('Country, Province and at least one involved party are required to complete this review.','Negara, Provinsi, dan minimal satu pihak terkait wajib diisi untuk menyelesaikan tinjauan ini.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};
+    if(normalizeOfficerChoice(savedRelevance)==='UNABLE_TO_DETERMINE'||(savedRelevance==='RELEVANT'&&normalizeOfficerChoice(savedViolation)==='UNABLE_TO_DETERMINE'))return {label:T('Unable to Determine','Belum Dapat Ditentukan'),detail:T('The assessment cannot yet be determined. This case remains in Human Review only.','Penilaian belum dapat ditentukan. Kasus ini tetap berada di Tinjauan Petugas saja.'),tone:'border-slate-200 bg-slate-100 text-slate-800'};
+    if(savedRelevance==='RELEVANT'&&savedViolation==='POTENTIAL_VIOLATION'&&(jurisdictionLoading||involvedPartiesLoading||!jurisdictionRecord||!involvedPartiesRecord))return {label:T('Checking review details','Memeriksa detail tinjauan'),detail:T('Saved field completeness is not yet available.','Kelengkapan bidang tersimpan belum tersedia.'),tone:'border-slate-200 bg-slate-100 text-slate-700'};
+    if(savedRelevance==='RELEVANT'&&savedViolation==='POTENTIAL_VIOLATION'&&(!jurisdictionComplete||!involvedPartiesComplete))return {label:T('Pending — Review Details Incomplete','Tertunda — Detail Pemeriksaan Belum Lengkap'),detail:jurisdictionComplete!==involvedPartiesComplete?T('One required section is incomplete. The case remains in Human Review and appears in Additional Violation Insights, not operational priorities.','Satu bagian wajib belum lengkap. Kasus tetap di Tinjauan Petugas dan muncul di Wawasan Pelanggaran Tambahan, bukan prioritas operasional.'):T('Both required sections are incomplete. The case remains in Human Review only.','Kedua bagian wajib belum lengkap. Kasus tetap berada di Tinjauan Petugas saja.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};
     if(savedRelevance==='RELEVANT'&&savedViolation==='POTENTIAL_VIOLATION')return {label:T('Completed — Ready for Command Centre','Selesai — Siap ke Command Centre'),detail:T('The officer decision is complete and the required jurisdiction and involved parties are recorded. This is an operational classification, not a confirmed legal finding.','Keputusan petugas selesai dan wilayah kejadian serta pihak terkait sudah dicatat. Ini adalah klasifikasi operasional, bukan penetapan pelanggaran hukum.'),tone:'border-emerald-200 bg-emerald-50 text-emerald-900'};
     if(savedRelevance==='RELEVANT'&&savedViolation==='NON_VIOLATION')return {label:T('Completed — Ready for Command Centre','Selesai — Siap ke Command Centre'),detail:T('The officer decision is complete. The case is classified as relevant and non-violation and is ready for the appropriate Command Centre view.','Keputusan petugas selesai. Kasus diklasifikasikan relevan dan bukan pelanggaran, serta siap untuk tampilan Command Centre yang sesuai.'),tone:'border-emerald-200 bg-emerald-50 text-emerald-900'};
-    return {label:T('Pending Review','Menunggu Tinjauan'),detail:T('The officer decision needs further review.','Keputusan petugas memerlukan peninjauan lebih lanjut.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};
+    return {label:T('Review Required','Perlu Tinjauan'),detail:T('The officer decision needs further review.','Keputusan petugas memerlukan peninjauan lebih lanjut.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};
   })();
   return <div className="space-y-4" data-testid="inbox-human-gate1">
     <header className="rounded-2xl bg-gradient-to-r from-[#801b24] to-[#a52a2f] text-white px-6 py-5 md:px-8 flex flex-col sm:flex-row sm:items-center gap-4">
@@ -728,7 +732,7 @@ export default function InboxHumanReview(){
     </header>
 
     <section className="intel-card p-3 space-y-3" data-testid="gate1-campaign-toolbar">
-      <div className="grid items-center gap-4 md:grid-cols-[minmax(220px,2fr)_minmax(0,3fr)]">
+      <div className="grid items-center gap-4 lg:grid-cols-[minmax(220px,1fr)_minmax(0,3fr)]">
         <label className="block min-w-0 text-sm font-semibold">{T('Campaign','Kampanye')}
           <select aria-label="Human Review campaign" className="intel-input mt-1 w-full" value={campaignId} disabled={loading}
             onChange={e=>chooseCampaign(e.target.value)}>
@@ -737,7 +741,7 @@ export default function InboxHumanReview(){
           </select>
         </label>
         <div className="min-w-0 md:border-l md:border-slate-200 md:pl-5" data-testid="gate1-review-summary" aria-label={T('Review Summary','Ringkasan Tinjauan')}>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
               <div className="text-sm font-medium text-slate-500">{T('Total cases','Total kasus')}</div>
               <div data-i18n-exempt="" className="text-3xl font-bold tabular-nums text-slate-900">{displayCount(decisionStatusCounts.all)}</div>
@@ -749,6 +753,10 @@ export default function InboxHumanReview(){
             <div>
               <div className="text-sm font-medium text-slate-500">{T('Pending','Tertunda')}</div>
               <div data-i18n-exempt="" className="text-3xl font-bold tabular-nums text-amber-800">{displayCount(decisionStatusCounts.pending)}</div>
+            </div>
+            <div>
+              <div className="text-sm font-medium leading-tight text-slate-500">{T('Unable to Determine','Belum Dapat Ditentukan')}</div>
+              <div data-i18n-exempt="" className="text-3xl font-bold tabular-nums text-slate-700">{displayCount(decisionStatusCounts.unable_to_determine)}</div>
             </div>
           </div>
           {!decisionStatusCountsAreTotals&&<div role="status" className="mt-1 text-xs text-slate-500">{T('Loading campaign totals…','Memuat total kampanye…')}</div>}
@@ -892,19 +900,18 @@ export default function InboxHumanReview(){
                 <option value="">{T('Select election relevance…','Pilih relevansi pemilu…')}</option>
                 <option value="RELEVANT">{T('Relevant','Relevan')}</option>
                 <option value="NOT_RELEVANT">{T('Not Relevant','Tidak Relevan')}</option>
-                <option value="UNCERTAIN">{T('Uncertain','Belum Pasti')}</option>
-                <option value="INSUFFICIENT_INFORMATION">{T('Insufficient Information','Informasi Tidak Cukup')}</option>
+                <option value="UNABLE_TO_DETERMINE">{T('Unable to Determine','Belum Dapat Ditentukan')}</option>
               </select>
 
             </fieldset>
             {officerRelevance==='RELEVANT'&&<fieldset className="space-y-2 border-t border-slate-100 pt-3">
               <legend className="text-xs font-semibold text-slate-800">{T('2. Does this case indicate a potential electoral violation?','2. Apakah kasus ini menunjukkan indikasi potensi pelanggaran pemilu?')}</legend>
               <select data-testid="gate1-officer-violation-assessment" disabled={!canEditOfficerDecision} aria-label={T('Violation assessment decision','Keputusan penilaian pelanggaran')} className="intel-input mt-1 w-full"
-                value={officerViolation} onChange={e=>{setOfficerViolation(e.target.value);if(e.target.value!=='POTENTIAL_VIOLATION')setCorrectionBasis('');if(!['POTENTIAL_VIOLATION','INSUFFICIENT_INFORMATION'].includes(e.target.value))setAdditionalInformation('');}}>
+                value={officerViolation} onChange={e=>{setOfficerViolation(e.target.value);if(e.target.value!=='POTENTIAL_VIOLATION')setCorrectionBasis('');if(!['POTENTIAL_VIOLATION','UNABLE_TO_DETERMINE'].includes(e.target.value))setAdditionalInformation('');}}>
                 <option value="">{T('Select violation assessment…','Pilih penilaian pelanggaran…')}</option>
                 <option value="NON_VIOLATION">{T('Non-Violation','Bukan Pelanggaran')}</option>
                 <option value="POTENTIAL_VIOLATION">{T('Potential Violation','Potensi Pelanggaran')}</option>
-                <option value="INSUFFICIENT_INFORMATION">{T('Insufficient Information','Informasi Tidak Cukup')}</option>
+                <option value="UNABLE_TO_DETERMINE">{T('Unable to Determine','Belum Dapat Ditentukan')}</option>
               </select>
               {officerViolation==='POTENTIAL_VIOLATION'&&<div className="block text-xs font-semibold">{T('3. Correction Basis *','3. Dasar Koreksi *')}
                 <OfficerReferenceDropdown testId="gate1-officer-correction-basis" label={T('Correction Basis','Dasar Koreksi')} disabled={!canEditOfficerDecision} value={correctionBasis} options={correctionBasisOptions} onChange={setCorrectionBasis} language={language} placeholder={T('Select correction basis…','Pilih dasar koreksi…')}/>

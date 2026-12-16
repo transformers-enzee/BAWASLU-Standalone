@@ -27,7 +27,7 @@ from .inbox_radar import _normalized_platform
 from .inbox_provinces import matching_source_provinces
 from .inbox_publication_gate import (
     OPERATIONAL_ACTION, is_routing_qa, latest_snapshot_eligibility,
-    operational_fields_from_event, operational_completeness, _structured, reputation_sentiment,
+    operational_fields_from_event, operational_completeness, additional_violation_missing_group, _structured, reputation_sentiment,
 )
 
 MAX_CAMPAIGNS = 1000
@@ -351,17 +351,21 @@ def electoral_review_alert(campaign, source, assessment, *, event=None, field_ev
             return None
         return {"status":"OFFICER_DECISION_STALE", "reason":route["reason"],
                 "province":"", "correction_basis":""}
-    if route["reason"] == "PENDING_DECISION" and (ai_electoral or decision.get("election_relevance") == "RELEVANT"):
-        return {"status":"OFFICER_PENDING", "reason":route["reason"], "province":"",
-                "correction_basis":""}
+    # An undetermined officer decision stays exclusively in Human Review.
+    # Do not fall back to AI-only alerts for an already-reviewed case.
+    if route["reason"] in ("UNABLE_TO_DETERMINE", "PENDING_DECISION"):
+        return None
     if route["reason"] == "OPERATIONAL_INFORMATION_INCOMPLETE":
         fields = operational_fields_from_event(field_event, source)["fields"]
         completeness = operational_completeness(fields)
-        if completeness["complete"]:
+        missing_group = additional_violation_missing_group(completeness)
+        if missing_group is None:
+            # Both complete => operational; both incomplete => Human Review only.
             return None
         jurisdiction = _structured(fields.get("incident_jurisdiction", {}).get("effective"), dict)
         return {"status":"OFFICER_FIELDS_INCOMPLETE", "reason":route["reason"],
-                "province":str(jurisdiction.get("province") or "").strip(),
+                "missing_group":missing_group,
+                "province":str(jurisdiction.get("province") or "").strip() if missing_group == "involved_parties" else "",
                 "correction_basis":str(decision.get("correction_basis") or ""),
                 "missing_fields":[name for name in ("country", "province", "involved_party") if not completeness[name]]}
     return None
@@ -373,8 +377,9 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                      electoral_workspace=False):
     if (len(region) > 160 or len(topic) > 160 or len(detail_key) > 160
             or detail_view not in ("", "operations", "reputation")
-            or detail_kind not in ("", "all", "topic", "concern", "mention", "province", "platform", "date", "sentiment", "group", "review_alert")
-            or (detail_kind == "review_alert" and (not electoral_workspace or detail_view != "operations"))
+            or detail_kind not in ("", "all", "topic", "concern", "mention", "province", "platform", "date", "sentiment", "group", "review_alert", "additional_violation")
+            or (detail_kind in ("review_alert", "additional_violation") and (not electoral_workspace or detail_view != "operations"))
+            or (detail_kind == "additional_violation" and detail_key not in ("", "incident_jurisdiction", "involved_parties"))
             or (electoral_workspace and (audit or semantic_input is not None))
             or bool(detail_view) != bool(detail_kind) or not 0 <= detail_offset <= 2000):
         raise HTTPException(422, "Invalid intelligence filter")
@@ -464,6 +469,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
     details = []
     detail_total = 0
     review_alerts = {"total":0, "by_status":Counter()}
+    additional_violation_insights = {"total":0, "by_missing_group":Counter()}
 
     def evidence_item(pair, source, day, record, assessment, event=None, alert=None):
         item = {"campaign_id":str(pair.campaign_id), "result_id":str(source.id),
@@ -487,6 +493,8 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             if alert:
                 item["review_alert_reason"] = alert["reason"]
                 item["missing_fields"] = alert.get("missing_fields",[])
+                if alert.get("missing_group"):
+                    item["missing_group"] = alert["missing_group"]
         return item
 
     def include_alert(pair, source, day, assessment, correction, event, alert):
@@ -503,15 +511,23 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                   "platform":_normalized_platform(source.platform),
                   "sentiment":reputation_sentiment(assessment,correction)["label"],
                   "correction_basis":basis}
-        if alert["status"] in ("OFFICER_PENDING","OFFICER_FIELDS_INCOMPLETE"):
+        if alert["status"] == "OFFICER_FIELDS_INCOMPLETE":
             record["officer_review"] = saved_officer_context(event)
             record["violation_assessment"] = (record["officer_review"] or {}).get("violation_assessment","")
         options["operations"]["topics"].update(record["filter_topics"])
         if not matches_record(record, region, topic, region_basis=region_basis):
             return
-        review_alerts["total"] += 1
-        review_alerts["by_status"][alert["status"]] += 1
-        if detail_kind == "review_alert" and (not detail_key or detail_key == alert["status"]):
+        missing_group = alert.get("missing_group")
+        if missing_group:
+            # Separate pending insights from review alerts and every operational total.
+            additional_violation_insights["total"] += 1
+            additional_violation_insights["by_missing_group"][missing_group] += 1
+            matched = detail_kind == "additional_violation" and (not detail_key or detail_key == missing_group)
+        else:
+            review_alerts["total"] += 1
+            review_alerts["by_status"][alert["status"]] += 1
+            matched = detail_kind == "review_alert" and (not detail_key or detail_key == alert["status"])
+        if matched:
             detail_total += 1
             if detail_offset < detail_total <= detail_offset + 10:
                 details.append(evidence_item(pair,source,day,record,assessment,event,alert))
@@ -718,6 +734,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             key=lambda g: (g["type"] != "verify", -g["total"], g["label"].casefold(), g["id"]))
     if electoral_workspace:
         summaries["operations"]["review_alerts"] = review_alerts
+        summaries["operations"]["additional_violation_insights"] = additional_violation_insights
         summaries["operations"]["data_basis"] = "LATEST_SAVED_ASSESSMENT_AND_CURRENT_OFFICER_DECISION"
     result = {"complete": True, "counting_unit": "CAMPAIGN_SOURCE_PAIR",
             "publication_date_basis": "SOURCE_PUBLISHED_AT_UTC",

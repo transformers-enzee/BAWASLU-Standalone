@@ -16,6 +16,8 @@ from .officer_sentiment import OfficerSentimentCorrection
 from .socialcrawl import _result_in_scope
 from .inbox_gate_real_qa_v1867 import projection,reviewed_state,QA_ID
 from .inbox_gate1_attention_v1882 import attention_reasons
+from .inbox_publication_gate import (OPERATIONAL_ACTION, operational_fields_from_event,
+    operational_completeness, officer_undetermined)
 from .intelligence_assessment_v11 import project_assessment
 from .inbox_gate_integrity import (
     GATE1_AUDIT_SUBJECT, STATUS_FILTERS, review_projection,
@@ -122,6 +124,22 @@ def _classified_batch(db, officer, campaign_id, links):
         for row in officer_rows
     }
 
+    # Batch-read the same persisted operational field snapshots as Command Centre.
+    # A legacy information-review flag cannot establish jurisdiction or parties.
+    field_names = [row.subject_id for row, payload in officer_decisions.values()
+                   if isinstance(payload.get("decision"), dict)
+                   and payload["decision"].get("election_relevance") == "RELEVANT"
+                   and payload["decision"].get("violation_assessment") == "POTENTIAL_VIOLATION"]
+    field_events = {}
+    if field_names and campaign_id != QA_ID:
+        latest_fields = (db.query(func.max(AuditEvent.id).label("event_id"))
+            .filter(AuditEvent.subject_type == GATE1_AUDIT_SUBJECT,
+                    AuditEvent.action == OPERATIONAL_ACTION,
+                    AuditEvent.subject_id.in_(field_names))
+            .group_by(AuditEvent.subject_id).subquery())
+        field_events = {row.subject_id: row for row in db.query(AuditEvent)
+                        .join(latest_fields, AuditEvent.id == latest_fields.c.event_id).all()}
+
     results = {}
     for sid in scoped:
         assessment = assessments.get(sid)
@@ -153,6 +171,20 @@ def _classified_batch(db, officer, campaign_id, links):
         # the original source. A later AI assessment/version alone must not
         # turn a still-valid human decision back into Unreviewed.
         officer_decision_current = officer_decision_is_current(officer_payload, sources[sid]) if officer_event is not None else False
+        completeness = operational_completeness({})
+        if (officer_decision_current and isinstance(officer_decision, dict)
+                and officer_decision.get("election_relevance") == "RELEVANT"
+                and officer_decision.get("violation_assessment") == "POTENTIAL_VIOLATION"):
+            if campaign_id == QA_ID:
+                # Controlled QA remains isolated; use its existing effective-field projection.
+                if assessment is not None:
+                    from .inbox_human_full_review_v1868 import full_projection
+                    projection_fields = full_projection(db, campaign_id, sid, assessment, sources[sid])
+                    if not projection_fields.get("history_truncated"):
+                        completeness = operational_completeness(projection_fields.get("fields"))
+            else:
+                snapshot = operational_fields_from_event(field_events.get(f"{campaign_id}:{sid}"), sources[sid])
+                completeness = operational_completeness(snapshot["fields"])
         attention = attention_reasons(
             label, state, sources[sid], assessment, campaign_id,
             officer_decision=officer_decision,
@@ -164,6 +196,7 @@ def _classified_batch(db, officer, campaign_id, links):
         results[sid] = {
             **state,
             "officer_decision": officer_decision,
+            "operational_completeness": completeness,
             "officer_decision_current": officer_decision_current,
             "officer_decision_stale": bool(officer_event is not None and not officer_decision_current),
             "relevance_basis": qa["relevance_basis"] if qa is not None else saved_relevance_basis(assessment),
@@ -193,14 +226,12 @@ def _officer_decision_status(entry):
     violation = str(decision.get("violation_assessment") or "").upper()
     if relevance == "NOT_RELEVANT":
         return "completed_not_relevant"
-    if relevance in ("UNCERTAIN", "INSUFFICIENT_INFORMATION") or (
-        relevance == "RELEVANT" and violation == "INSUFFICIENT_INFORMATION"
-    ):
-        return "pending"
+    if officer_undetermined(relevance, violation):
+        return "unable_to_determine"
     if relevance == "RELEVANT" and violation == "NON_VIOLATION":
         return "completed_non_violation"
     if relevance == "RELEVANT" and violation == "POTENTIAL_VIOLATION":
-        return "completed_violation" if entry.get("information_review_status") == "OFFICER_VERIFIED" else "pending"
+        return "completed_violation" if (entry.get("operational_completeness") or {}).get("complete") else "pending"
     return "pending"
 
 
@@ -215,7 +246,7 @@ def _queue_eligible(entry, category, review_status, focus):
 
 DECISION_FILTERS = frozenset({
     "all", "unreviewed", "completed_non_violation", "completed_violation",
-    "completed_not_relevant", "pending",
+    "completed_not_relevant", "pending", "unable_to_determine",
 })
 
 
@@ -262,6 +293,7 @@ def campaign_decision_status_counts(db, officer, campaign_id, category="all", re
         "completed_violation": counts.get("completed_violation", 0),
         "completed_not_relevant": counts.get("completed_not_relevant", 0),
         "pending": counts.get("pending", 0),
+        "unable_to_determine": counts.get("unable_to_determine", 0),
         "scope": "all_authorized_ordinary_campaign_evidence",
         "is_population_total": True,
     }

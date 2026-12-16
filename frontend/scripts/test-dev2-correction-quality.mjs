@@ -100,7 +100,7 @@ for(const marker of [
   'officerDecision(campaignId,selectedId)',
   'saveOfficerDecision(campaignId,detail.result_id',
   'NOT_RELEVANT',
-  'INSUFFICIENT_INFORMATION',
+  'UNABLE_TO_DETERMINE',
   'POTENTIAL_VIOLATION',
   "detail.can_review_information",
   "detail.can_correct_relevance",
@@ -109,9 +109,7 @@ for(const marker of [
   "gate1-officer-violation-assessment",
   "Select election relevance…",
   "Select violation assessment…",
-  "Pending — Relevance Uncertain",
-  "Pending — More Information Needed",
-  "Pending — Violation Assessment",
+  "Unable to Determine",
   "Completed — Ready for Command Centre",
   "Completed — Ready for Command Centre",
   "gate1-officer-decision-status-detail"
@@ -177,7 +175,7 @@ assert.ok(unifiedQueue.includes('data-testid="gate1-review-summary"'), 'Compact 
 assert.ok(unifiedQueue.includes("T('Total cases','Total kasus')"), 'Summary shows total campaign cases');
 assert.ok(unifiedQueue.includes("T('Completed','Selesai')"), 'Summary shows completed cases');
 assert.ok(unifiedQueue.includes("T('Pending','Tertunda')"), 'Summary shows pending cases');
-assert.ok(unifiedQueue.includes('grid items-center gap-4 md:grid-cols-[minmax(220px,2fr)_minmax(0,3fr)]'), 'Campaign and summary share a vertically aligned responsive row');
+assert.ok(unifiedQueue.includes('grid items-center gap-4 lg:grid-cols-[minmax(220px,1fr)_minmax(0,3fr)]'), 'Campaign and summary share a vertically aligned responsive row');
 const campaignToolbar=unifiedQueue.slice(unifiedQueue.indexOf('data-testid="gate1-campaign-toolbar"'),unifiedQueue.indexOf('data-testid="gate1-decision-status-filters"'));
 assert.ok(campaignToolbar.includes('md:border-l md:border-slate-200 md:pl-5'), 'Summary uses a divider instead of a nested card');
 assert.ok(!campaignToolbar.includes("T('All Human Review cases'"), 'Redundant summary footer is removed');
@@ -211,7 +209,9 @@ assert.ok(unifiedQueue.includes("data-testid=\"gate1-decision-status-filters\"")
 assert.ok(unifiedQueue.includes("if(hasDecision&&!item.officer_decision_current)return 'pending'"), 'Stale saved officer decisions must be Pending, not Unreviewed');
 assert.ok(unifiedQueue.includes("officerDecision?.decision_current?officerDecision.decision:null"), 'Case Overview must only treat a current source-bound officer decision as completed');
 assert.ok(unifiedQueue.includes("savedOfficerDecisionStale"), 'Case Overview must surface stale officer decisions as pending revalidation');
-console.log('PASS DEV2 decision status queue: unreviewed, completed outcomes and pending filters');
+assert.ok(inbox.includes('decisionStatusCounts.unable_to_determine')&&inbox.includes('jurisdictionComplete!==involvedPartiesComplete'));
+assert.ok(inbox.includes('item.operational_completeness?.complete'));
+console.log('PASS DEV2 decision status queue: unreviewed, completed, pending and unable-to-determine filters');
 const {fetchReviewPage,reviewPageRange}=await import('../src/components/intel/reviewQueuePagination.mjs');
 const fixture=Array.from({length:227},(_,i)=>({result_id:i+1}));
 const request=async(cursor,size)=>{

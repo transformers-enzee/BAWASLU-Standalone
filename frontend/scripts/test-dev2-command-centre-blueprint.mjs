@@ -283,4 +283,6 @@ assert.ok(electoralWorkspace.includes('electoral_workspace:true')&&electoralWork
 assert.ok(electoralWorkspace.includes('current?.direct_records')&&electoralWorkspace.includes('current?.reviewed_cases')&&electoralWorkspace.includes('current?.review_alerts'));
 assert.ok(electoralWorkspace.includes("drawer?.kind==='alerts'?'review_alert'")&&electoralWorkspace.includes("drawer?.kind==='all'?'all'"));
 assert.ok(electoralWorkspace.includes('r.ai_screening')&&electoralWorkspace.includes('sample_officer_review')&&electoralWorkspace.includes('Open Human Review'));
-console.log('PASS Electoral Intelligence saved AI, current officer decisions, separate pending alerts and evidence wiring');
+assert.ok(electoralWorkspace.includes('current?.additional_violation_insights')&&electoralWorkspace.includes("drawer?.kind==='pendingViolation'?'additional_violation'"));
+assert.ok(electoralWorkspace.includes('by_missing_group')&&electoralWorkspace.includes('electoral-pending-violation-insight'));
+console.log('PASS Electoral Intelligence saved AI, current officer decisions, separate pending violation insights and evidence wiring');

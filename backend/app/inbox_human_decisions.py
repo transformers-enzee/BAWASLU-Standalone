@@ -19,8 +19,8 @@ from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, source_integrity_digest, 
 
 router = APIRouter(prefix="/api/inbox/human-review", tags=["inbox-human-review"])
 
-RELEVANCE_VALUES = frozenset(("RELEVANT", "NOT_RELEVANT", "UNCERTAIN", "INSUFFICIENT_INFORMATION"))
-VIOLATION_VALUES = frozenset(("NON_VIOLATION", "POTENTIAL_VIOLATION", "INSUFFICIENT_INFORMATION"))
+RELEVANCE_VALUES = frozenset(("RELEVANT", "NOT_RELEVANT", "UNABLE_TO_DETERMINE", "UNCERTAIN", "INSUFFICIENT_INFORMATION"))
+VIOLATION_VALUES = frozenset(("NON_VIOLATION", "POTENTIAL_VIOLATION", "UNABLE_TO_DETERMINE", "INSUFFICIENT_INFORMATION"))
 LEGACY_CORRECTION_BASES = frozenset(("SOURCE_MISMATCH","WRONG_ATTRIBUTION","MISSING_CONTEXT","CONTEXT_ERROR","OUTSIDE_SCOPE","FICTION_SATIRE","INSUFFICIENT_EVIDENCE","OTHER"))
 CORRECTION_BASES = frozenset(("MISINFORMATION_HOAX","HATE_SPEECH","SARA_INCITEMENT","COORDINATED_INAUTHENTIC_BEHAVIOUR","DEEPFAKE_DECEPTIVE_MEDIA","DECEPTIVE_IMPERSONATION","FALSE_ALLEGATIONS_CAMPAIGN_INSULTS","MONEY_POLITICS","POLITICIZATION_GOVERNMENT_ASSISTANCE","MISUSE_GOVERNMENT_RESOURCES_AUTHORITY","CAMPAIGN_FINANCING_VIOLATIONS","ASN_NEUTRALITY_VIOLATION","TNI_POLRI_NEUTRALITY_VIOLATION","VILLAGE_OFFICIAL_NEUTRALITY_VIOLATION","PROHIBITED_CAMPAIGN_PARTICIPATION","CAMPAIGN_OUTSIDE_SCHEDULE","QUIET_PERIOD_CAMPAIGNING","PROHIBITED_CAMPAIGN_LOCATION","SOCIAL_MEDIA_CAMPAIGN_ADVERTISING","CAMPAIGN_MATERIAL_VIOLATIONS","VOTER_INTIMIDATION_COERCION_VIOLENCE","VOTER_REGISTRATION_VOTING_IRREGULARITIES","VOTE_COUNTING_RESULT_MANIPULATION","ELECTION_ORGANIZER_MISCONDUCT","OTHER_SPECIFIED"))
 DECISION_ACTION = "GATE1_UNIFIED_OFFICER_DECISION"
@@ -152,6 +152,12 @@ def routing_eligibility(campaign_id: int, result_id: int,
         completeness = {"resolved": False, "basis": "NOT_REQUIRED", "complete": False}
     result["operational_completeness_resolved"] = completeness["resolved"]
     result["operational_completeness"] = completeness
+    # Preview only: exact-one-field-group pending insights are not operational eligibility.
+    from .inbox_publication_gate import additional_violation_missing_group
+    missing_group = (additional_violation_missing_group(completeness)
+                     if result["reason"] == "OPERATIONAL_INFORMATION_INCOMPLETE"
+                     and completeness["resolved"] and not result["qa_simulation"] else None)
+    result["additional_violation_insights"] = {"eligible": bool(missing_group), "missing_group": missing_group}
     result["reputation_sentiment"] = (resolve_reputation_sentiment(db, campaign, source)
                                       if result["eligibility"]["reputation"] else None)
     return result

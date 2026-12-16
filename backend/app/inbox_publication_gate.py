@@ -6,6 +6,23 @@ and recompute completeness from current effective, authorized case data.
 from .inbox_gate_integrity import audit_payload, officer_decision_is_current
 
 
+UNDETERMINED_OFFICER_VALUES = frozenset(("UNABLE_TO_DETERMINE", "UNCERTAIN", "INSUFFICIENT_INFORMATION"))
+
+
+def officer_undetermined(relevance, violation):
+    return (isinstance(relevance, str) and relevance in UNDETERMINED_OFFICER_VALUES) or (
+        relevance == "RELEVANT" and isinstance(violation, str) and violation in UNDETERMINED_OFFICER_VALUES)
+
+
+def additional_violation_missing_group(completeness):
+    """Exactly one mandatory field group must be complete for additional insights."""
+    jurisdiction = bool(completeness.get("country") and completeness.get("province"))
+    parties = bool(completeness.get("involved_party"))
+    if jurisdiction == parties:
+        return None
+    return "involved_parties" if jurisdiction else "incident_jurisdiction"
+
+
 def evaluate_eligibility(campaign_id, result_id, decision, *, current=False,
                          operational_complete=False, qa_only=False):
     decision = decision if isinstance(decision, dict) else {}
@@ -22,6 +39,8 @@ def evaluate_eligibility(campaign_id, result_id, decision, *, current=False,
         reason = "STALE_DECISION"
     elif relevance == "NOT_RELEVANT":
         reason = "NOT_RELEVANT"
+    elif officer_undetermined(relevance, violation):
+        reason = "UNABLE_TO_DETERMINE"
     elif not relevant_decision:
         reason = "PENDING_DECISION"
     elif violation == "POTENTIAL_VIOLATION" and not operations:

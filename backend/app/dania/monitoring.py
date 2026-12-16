@@ -229,7 +229,7 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
     if topic:
         topic = re.split(r"\s+(?:in the last|over the past|during the last|from \d{4}|dalam \d+|selama \d+)\b", topic, maxsplit=1, flags=re.I)[0].strip()
         # Do not mistake a date or named project/profile for a content phrase.
-        if any(_contains(topic, p.get("name")) for p in named_projects + named_profiles):
+        if any(_contains(topic, p.get("name")) for p in named_projects) or (not SOCIAL_MODULE.search(question) and any(_contains(topic,p.get("name")) for p in named_profiles)):
             topic = ""
     full = force and exhaustive_request(question) and not project_inventory_request(question) and not project_post_count_request(question)
     read_limit = SMART_CORPUS_LIMIT if full else PAGE_SIZE
@@ -256,7 +256,7 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
             candidate_requested, project_requested = False, True
     selected_projects = named_projects or projects
     selected_profiles = named_profiles
-    broad_watchlist = bool(re.search(r"\b(?:all|every|each|semua|setiap)\s+(?:registered\s+|monitored\s+)?(?:candidates?|profiles?|watchlist|kandidat|calon|profil)\b|\bboth (?:monitoring )?modules\b|\b(?:social listening\s+and\s+candidate listening|candidate listening\s+and\s+social listening)\b", question, re.I))
+    broad_watchlist = bool(BOTH_MODULES.search(question) or re.search(r"\b(?:all|every|each|semua|setiap)\s+(?:registered\s+|monitored\s+)?(?:candidates?|profiles?|watchlist|kandidat|calon|profil)\b|\bboth (?:monitoring )?modules\b|\b(?:social listening\s+and\s+candidate listening|candidate listening\s+and\s+social listening)\b", question, re.I))
     if not named_profiles and broad_watchlist and not re.search(r"\b(?:list|who|siapa|daftar|how many|berapa)\b", question, re.I):
         selected_profiles = profiles
         candidate_requested = True
@@ -320,6 +320,7 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
                             row.get("text"), row.get("url"), row.get("published_at"), status)
                         evidence["monitoring_scope_id"] = prefix + ident
                         evidence["monitoring_relation"] = relation
+                        evidence["monitoring_match_method"] = row.get("match_method") or "UNKNOWN"
                         posts.append(evidence)
             except Exception:
                 db.rollback()
@@ -368,6 +369,9 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
                     ". Returned evidence sample: " + str(len(result.get("evidence", []))) + ". Project search mode: " + str(project.get("search_mode") or ""))
                 if exact_count and type(result["total"]) is int and result["total"] >= 0:
                     row["project_post_count"] = {"name": name, "total": result["total"]}
+                if "sentiment_counts" in result:
+                    row["sentiment_summary"] = {"counts":result["sentiment_counts"],"labelled_scope":"retrieved project records only","available":result["sentiment_available"],"complete":result["sentiment_available"] and len(result.get("evidence", []))==result["total"]}
+                    row["excerpt"] += ". Stored sentiment labels (officer correction, then latest saved AI): " + ", ".join(k+": "+str(v) for k,v in result["sentiment_counts"].items()) + (". All matching records covered." if row["sentiment_summary"]["complete"] else ". Partial or unavailable label coverage; do not extrapolate.")
                 scope_rows.append(_scope_coverage(row, result["total"], len(result.get("evidence", []))))
                 for row in result.get("evidence", []):
                     if not row.get("id"):

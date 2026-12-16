@@ -440,7 +440,7 @@ def test_full_review_batches_cover_large_corpus_and_disclose_partial_failure(mon
     assert status=="COMPLETE" and len(set(received))==194 and len(meta["reviewed_ids"])==194
     assert not meta["failures"] and len([r for r in sources if r["type"]=="SAVED_MONITORING_BATCH"])==10
     def partial(cfg,history,sources,*args):
-        if sources[0]["id"]=="SL-1-0":
+        if sources[0]["id"].startswith("SL-1-") and int(sources[0]["id"].split("-")[-1])<20:
             return {"table":{"rows":[]}},"COMPLETE"
         if cfg.get("monitoring_batch_synthesis"):
             return {"body":"Partial summary"},"COMPLETE"
@@ -448,7 +448,10 @@ def test_full_review_batches_cover_large_corpus_and_disclose_partial_failure(mon
     monkeypatch.setattr(engine,"generate",partial)
     raw,status,sources,meta=monitoring_analysis.analyze(cfg,[],rows,{},"offline","fixture","")
     assert len(meta["reviewed_ids"])==174
-    assert meta["failures"]==[{"batch":1,"status":"BATCH_COVERAGE_INCOMPLETE","records":20}]
+    assert len(meta["failures"])==1 and meta["failures"][0]["batch"]==1
+    assert meta["failures"][0]["records"]==20 and meta["unresolved_records"]==20
+    assert set(meta["failures"][0]["missing_ids"])=={"SL-1-"+str(i) for i in range(20)}
+    assert meta["retry_calls"]<=monitoring_analysis.MAX_RECOVERY_PER_BATCH
 
 
 @pytest.mark.parametrize("question, expected", [
@@ -503,29 +506,42 @@ def test_qa03_05_08_exact_scope_and_complete_review_in_one_conversation(corpus, 
         raise AssertionError("SmartRadar only cannot call public research")
     monkeypatch.setattr(api.web,"research",forbidden)
     packets=[]
+    fail_once=set()
     def generate(cfg,history,sources,*a):
         assert not history, "Fresh scope must not inherit unrelated answer text"
         packet=engine.model_sources(cfg,sources)
         originals=[s for s in packet if s["type"]=="SAVED_SOCIAL" and s["eligible"]]
         if originals:
+            if len(originals)==20 and not fail_once:
+                fail_once.add(originals[0]["id"])
+                return {"table":{"rows":[]}},"COMPLETE"
             packets.extend(s["id"] for s in originals)
             return {"table":{"rows":[[s["id"],"Synthetic scoped finding","AMBIGUOUS_CONTEXT"] for s in originals]}},"COMPLETE"
         assert cfg.get("monitoring_batch_synthesis")
         delivered=sum(len(s["excerpt"].splitlines()) for s in packet if s["type"]=="SAVED_MONITORING_BATCH")
         assert delivered==len(packets)
         return {"title":"Scoped monitoring summary","body":"Synthetic evidence-based answer",
-                "draft":"","table":{"title":"","columns":[],"rows":[]},"open_questions":[],
+                "draft":"","table":{"title":"Incorrect model counts","columns":["Dataset","Reviewed"],"rows":[["Wrong","99999"]]},"open_questions":[],
                 "source_ids":[],"follow_up_suggestions":[]},"COMPLETE"
     monkeypatch.setattr(api.engine,"generate",generate)
     conversation=str(uuid.uuid4())
     def ask(question):
         packets.clear()
         calls.clear()
+        fail_once.clear()
         result=api.chat({"question":question,"sourceMode":"SMARTRADAR_ONLY",
             "conversationId":conversation},SimpleNamespace(id=56),db)
         assert result["research_trail"]["public_status"]=="NOT_SELECTED"
         assert result["research_trail"]["read_public_count"]==0
-        return result["research_trail"]["monitoring_coverage"], result["answer"]["body"]
+        cov=result["research_trail"]["monitoring_coverage"]
+        if cov["retrieved"]>30:
+            assert result["answer"]["table"]["title"]=="Verified monitoring coverage"
+            assert "99999" not in str(result["answer"]["table"])
+            assert sum(int(r[3]) for r in result["answer"]["table"]["rows"])==cov["reviewed"]
+            assert sum(int(r[4]) for r in result["answer"]["table"]["rows"])==cov["matching"]-cov["reviewed"]
+            assert cov["recovered_batches"]>=1
+            assert "supplied_directly" not in cov
+        return cov, result["answer"]["body"]
     cov,body=ask("Analyze all 12 own-account posts collected for Example Public Profile on 2026-11-01.")
     assert cov["matching"]==cov["reviewed"]==12
     assert all(x.startswith("CL-20-") for x in packets)
@@ -608,3 +624,54 @@ def test_related_candidate_review_marks_missing_context_as_ambiguous(monkeypatch
     notes,ids,status=monitoring_analysis._batch({"question":"Review related mentions"},[row],{},"offline","fixture","")
     assert status=="COMPLETE" and ids==[row["id"]]
     assert notes[row["id"]].startswith("AMBIGUOUS_CONTEXT:")
+
+
+def test_recovery_preserves_partial_rows_and_splits_missing_ids(monkeypatch):
+    from app.dania import engine, monitoring_analysis as ma
+    from app.unified_ai.saved import make
+    rows=[make("SL-1-"+str(i),"SAVED_SOCIAL","Synthetic","Fixture "+str(i),"https://example.org/"+str(i)) for i in range(20)]
+    calls=[]
+    def generate(cfg,history,sources,*args):
+        ids=[r["id"] for r in sources]
+        calls.append(ids)
+        if len(calls)==1:
+            ids=ids[:8]
+        elif len(ids)>6:
+            ids=[]
+        return {"table":{"rows":[[i,"Validated fixture note"] for i in ids]}},"COMPLETE"
+    monkeypatch.setattr(engine,"generate",generate)
+    notes,ids,status,stats=ma._recover({"question":"Review all posts"},rows,{},"offline","fixture","",ma.RecoveryBudget())
+    assert status=="COMPLETE" and len(ids)==len(notes)==20 and not stats["missing_ids"]
+    assert len(calls)>2
+    assert all(not set(c).intersection(calls[0][:8]) for c in calls[1:])
+    assert set(ids)=={r["id"] for r in rows}
+
+
+def test_recovery_single_unresolved_record_not_counted_or_cited(monkeypatch):
+    from app.dania import engine, monitoring_analysis as ma
+    from app.unified_ai.saved import make
+    rows=[make("SL-1-"+str(i),"SAVED_SOCIAL","Synthetic","Fixture "+str(i),"https://example.org/"+str(i)) for i in range(20)]
+    def generate(cfg,history,sources,*args):
+        if cfg.get("monitoring_batch_synthesis"):
+            return {"body":"Partial findings"},"COMPLETE"
+        return {"table":{"rows":[[r["id"],"Validated note"] for r in sources if r["id"]!="SL-1-7"]}},"COMPLETE"
+    monkeypatch.setattr(engine,"generate",generate)
+    cfg={"question":"Analyze all posts","source_mode":"SMARTRADAR_ONLY","monitoring_coverage":{"matching":20}}
+    raw,status,sources,meta=ma.analyze(cfg,[],rows,{},"offline","fixture","")
+    assert len(meta["reviewed_ids"])==19 and meta["unresolved_records"]==1
+    assert meta["successful_batches"]==0 and len(meta["failures"])==1
+    assert meta["failures"][0]["missing_ids"]==["SL-1-7"]
+    assert "SL-1-7" not in raw["source_ids"]
+    assert len(raw["table"]["rows"])==19
+
+
+def test_non_retryable_model_error_stops_recovery(monkeypatch):
+    from app.dania import engine, monitoring_analysis as ma
+    calls=[]
+    def generate(*args):
+        calls.append(1)
+        return None,"MODEL_HTTP_401"
+    monkeypatch.setattr(engine,"generate",generate)
+    rows=[{"id":"fixture"}]
+    notes,ids,status,stats=ma._recover({"question":"Review"},rows,{},"offline","fixture","",ma.RecoveryBudget())
+    assert status=="MODEL_HTTP_401" and not ids and len(calls)==1 and stats["missing_ids"]==["fixture"]

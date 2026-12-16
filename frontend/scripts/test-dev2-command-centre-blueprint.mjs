@@ -313,6 +313,8 @@ console.log('PASS compact electoral reads, sequential scoped/detail requests and
 assert.ok(electoralWorkspace.includes("electoralCoverageStats(result.state==='ready'?current:null)"));
 assert.ok(electoralWorkspace.includes("T('Source mentions','Penyebutan sumber'),stats.relatedRecords")&&electoralWorkspace.includes("T('Officer Reviewed','Ditinjau petugas'),stats.officerReviewed")&&electoralWorkspace.includes("T('AI Assessed','Dinilai AI'),stats.aiAssessed"));
 assert.ok(electoralWorkspace.includes('electoral-regions-mentioned')&&electoralWorkspace.includes('fmt(regionalCoverage(summary,allowed)?.mentions)'));
+const electoralMapCanvas=electoralWorkspace.slice(electoralWorkspace.indexOf('data-testid="electoral-map-canvas"'),electoralWorkspace.indexOf('aria-live="polite"',electoralWorkspace.indexOf('data-testid="electoral-map-canvas"')));
+assert.ok(electoralMapCanvas.includes('absolute bottom-2 left-2')&&electoralMapCanvas.includes('electoral-regions-mentioned'));
 assert.ok(electoralWorkspace.includes("drawer?.kind==='all'?'all'"));
 assert.ok(!electoralWorkspace.includes('electoral-review-alerts')&&!electoralWorkspace.includes('Human Review alerts')&&!electoralWorkspace.includes('current?.review_alerts')&&!electoralWorkspace.includes("drawer?.kind==='alerts'")&&!electoralWorkspace.includes("open('alerts'"));
 // The removed alert counter must not leave a free variable in the source breakdown.
@@ -320,6 +322,7 @@ assert.ok(!/\balerts\b/i.test(electoralWorkspace)&&!electoralWorkspace.includes(
 const electoralSupervision=electoralWorkspace.slice(electoralWorkspace.indexOf("aria-label={T('Electoral Intelligence & Supervision'"),electoralWorkspace.indexOf('<section id="electoral-priorities"',electoralWorkspace.indexOf("aria-label={T('Electoral Intelligence & Supervision'")));
 assert.ok(!electoralSupervision.includes('electoral-source-breakdown')&&!electoralSupervision.includes('Selected coverage')&&!electoralSupervision.includes('Province associations')&&!electoralSupervision.includes('Officer-classified'));
 assert.ok(electoralSupervision.includes('Intelligence Overview')&&electoralSupervision.includes(' - {overviewName}')&&electoralSupervision.includes('What the sources discuss'));
+assert.ok(electoralSupervision.includes('font-bold text-[22px] leading-snug break-words border-b border-[#dfe4e8] pb-3'));
 assert.ok(electoralSupervision.includes('View intelligence details')&&electoralSupervision.includes('View related intelligence'));
 assert.ok(electoralSupervision.includes('electoral-province')&&!electoralWorkspace.includes('All authorized regions'));
 assert.ok(electoralWorkspace.includes('electoralRegionalColors[regionalBand(n)]')&&electoralWorkspace.includes('electoralRegionalColors.map'));
@@ -334,5 +337,5 @@ assert.equal((electoralWorkspace.match(/<ElectoralSituationAnalysis /g)||[]).len
 assert.ok(electoralSupervision.includes('<ExecutiveSituationBriefing actionsOnly')&&electoralSupervision.includes('<RegionalProvinceCombobox large'));
 assert.ok(electoralWorkspace.includes("open('case',{caseKey})")&&electoralWorkspace.includes("drawer?.kind==='case'?'case'"));
 assert.ok(situationAnalysis.includes('ELECTORAL_TWO_PARAGRAPH_BRIEFING_V1')&&situationAnalysis.includes('onEvidence(part.caseKey)')&&situationAnalysis.includes('paragraphs.length===2'));
-assert.ok(situationAnalysis.includes('electoral-situation-paragraph')&&!situationAnalysis.includes('electoral-situation-observation')&&!situationAnalysis.includes('What remains unclear:'));
+assert.ok(situationAnalysis.includes('text-justify text-slate-800')&&situationAnalysis.includes('electoral-situation-paragraph')&&!situationAnalysis.includes('electoral-situation-observation')&&!situationAnalysis.includes('What remains unclear:'));
 console.log('PASS compact two-paragraph Electoral Situation Briefing with exact source links');

@@ -1,20 +1,19 @@
 import {test, expect} from './fixtures/local-admin.js';
 
 
-test('release navigation exposes every completed administrator module',async({page})=>{
+test('release navigation exposes active modules and hides deferred modules',async({page})=>{
 
   await page.goto('/');
   const nav=page.locator('aside');
-  // V2.11 groups visible routes by Intelligence, Operations, Resources and Administration.
-  // Older Data Sources and Validation routes remain authenticated but are not sidebar items.
-  const modules=['Command Centre (New)','Command Centre (Old)','Electoral Intelligence',
+  // Staging's compact sidebar exposes active modules without removing authenticated routes.
+  const modules=['Command Centre','Electoral Intelligence',
     'BAWASLU Intelligence','Candidate Intelligence','Monitoring','Social Listening',
-    'Candidate Listening','Human Review','Case Management','AI-5 Assistant',
-    'DANIA AI Assistant','Knowledge Depository','Registry','Manage Users','Quota'];
+    'Candidate Listening','Human Review','AI-5 Assistant'];
   for(const name of modules){
     await expect(nav.getByRole('link',{name,exact:true})).toBeVisible();
   }
-  for(const hidden of ['Data Sources','Validation']){
+  for(const hidden of ['Data Sources','Validation','Command Centre (New)','Command Centre (Old)',
+    'Case Management','DANIA AI Assistant','Knowledge Depository','Registry','Manage Users','Quota']){
     await expect(nav.getByRole('link',{name:hidden,exact:true})).toHaveCount(0);
   }
   await expect(nav.locator('a[href="/management/ai-5"]')).toBeVisible();
@@ -25,7 +24,11 @@ test('release navigation exposes every completed administrator module',async({pa
   }
   await expect(nav.getByRole('link',{name:/^Watchlist$/i})).toHaveCount(0);
   await expect(nav.getByRole('link',{name:/^Add Intelligence$/i})).toHaveCount(0);
-  await expect(page.locator('header').getByRole('link',{name:/^Add Intelligence$/i})).toBeVisible();
+  const addMenu=page.getByTestId('add-monitoring-menu');
+  await expect(addMenu.locator('summary')).toBeVisible();
+  await addMenu.locator('summary').click();
+  await expect(addMenu.getByRole('link',{name:'Social Listening Project'})).toHaveAttribute('href','/social-listening?create=1');
+  await expect(addMenu.getByRole('link',{name:'Candidate Listening Profile'})).toHaveAttribute('href','/watchlist?create=1');
 });
 
 test('completed module routes remain authenticated, error-free and free of paid-provider navigation calls',async({page})=>{

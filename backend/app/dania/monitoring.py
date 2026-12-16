@@ -17,7 +17,31 @@ FOLLOWUP = re.compile(r"\b(?:mentions?|own posts?|compare|what about|bagaimana d
 MAX_PROJECTS = 4
 MAX_PROFILES = 3
 PAGE_SIZE = 50
-MAX_POSTS = 8
+MAX_POSTS = 8  # legacy mixed-source allowance
+SMART_DIRECT_LIMIT = 24
+SMART_CORPUS_LIMIT = 600
+
+
+def exhaustive_request(question):
+    """Full review and broad corpus summaries, not simple inventory/count questions."""
+    return bool(re.search(r"\b(?:all|every|each|entire|complete|full|semua|seluruh|setiap|keseluruhan|lengkap)\b", question, re.I)
+        or (re.search(r"\b(?:analys[ei][sz]e|analysis|summari[sz]e|summary|analisis|ringkas|ringkasan|report|laporan)\b", question, re.I)
+            and re.search(r"\b(?:project|social listening|candidate listening|monitoring|public conversations|own.account posts|related mentions)\b", question, re.I)))
+
+
+def requested_relations(question):
+    own = bool(re.search(r"\b(?:own(?:[- ]account)?[- ](?:posts?|matches)|registered[- ]account[- ]posts?|unggahan sendiri|postingan sendiri)\b", question, re.I))
+    related = bool(re.search(r"\b(?:related (?:saved )?(?:posts?|mentions?)|third[- ]party (?:posts?|mentions?)|mentions?|sebutan|pihak ketiga)\b", question, re.I))
+    if own and not related:
+        return {"OWN_POST"}
+    if related and not own:
+        return {"THIRD_PARTY_MENTION"}
+    return {"OWN_POST", "THIRD_PARTY_MENTION"}
+
+
+def _scope_coverage(row, total, retrieved):
+    row["monitoring_coverage"] = {"total": total, "retrieved": retrieved}
+    return row
 
 
 def project_inventory_request(question):
@@ -189,7 +213,10 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
         # Do not mistake a date or named project/profile for a content phrase.
         if any(_contains(topic, p.get("name")) for p in named_projects + named_profiles):
             topic = ""
-    warnings.append("Monitoring counts are permission-scoped stored records, not a measure of public opinion. Posts retrieved are bounded evidence samples, not an exhaustive corpus analysis.")
+    full = force and exhaustive_request(question) and not project_inventory_request(question) and not project_post_count_request(question)
+    read_limit = SMART_CORPUS_LIMIT if full else PAGE_SIZE
+    relations = requested_relations(question) if force else {"OWN_POST", "THIRD_PARTY_MENTION"}
+    warnings.append("Monitoring counts are permission-scoped stored records, not a measure of public opinion. " + ("Full review requested; coverage is checked against the matching records." if full else "Posts retrieved are bounded evidence samples, not an exhaustive corpus analysis."))
     candidate_requested = bool(named_profiles or CANDIDATE.search(query))
     project_requested = bool(PROJECT.search(query) or named_projects)
     selected_projects = named_projects or projects
@@ -227,13 +254,15 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
             try:
                 # Match the current independent Candidate Listening UI contract.
                 # Related posts are not restricted to one Social Listening project.
-                lean = monitoring_read.candidate_posts(db, grant, ident, start=start, end=end, limit=PAGE_SIZE) if direct_read else None
+                lean = monitoring_read.candidate_posts(db, grant, ident, start=start, end=end, limit=read_limit) if direct_read else None
                 if lean is not None:
                     warnings.extend(lean["warnings"])
                 for relation, label, count_key, prefix in (
                     ("OWN_POST", "own-account matches", "own_posts", "CL-OWN-"),
                     ("THIRD_PARTY_MENTION", "related saved posts", "related_posts", "CL-MENTIONS-"),
                 ):
+                    if relation not in relations:
+                        continue
                     if lean is not None:
                         feed = {count_key: lean["totals"][relation], "posts": lean["samples"][relation]}
                     else:
@@ -243,10 +272,10 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
                     if start and lean is None:
                         sample = [row for row in sample if start <= str(row.get("published_at") or "")[:10] <= end]
                         warnings.append("Candidate feed date filtering covers the retrieved sample only; all-time totals are separate, not date-range totals.")
-                    scope_rows.append(_snapshot(prefix + ident, name + " · " + label,
+                    scope_rows.append(_scope_coverage(_snapshot(prefix + ident, name + " · " + label,
                         (("Selected period: " + period) if lean is not None and start else "All saved dates") + ": " + str(feed[count_key]) + " authorized source groups. " +
                         "Evidence sample for " + period + ": " + str(len(sample)) +
-                        ". Registered account match is not proof of personal authorship; a related post is not confirmed attribution or a legal finding."))
+                        ". Registered account match is not proof of personal authorship; a related post is not confirmed attribution or a legal finding."), feed[count_key], len(sample)))
                     for row in sample:
                         if row.get("relation") != relation or not row.get("id"):
                             continue
@@ -291,7 +320,7 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
                     scope_rows.append(row)
                     continue
                 if direct_read:
-                    result = monitoring_read.project_posts(db, grant, cid, topic=topic, start=start, end=end, limit=PAGE_SIZE)
+                    result = monitoring_read.project_posts(db, grant, cid, topic=topic, start=start, end=end, limit=read_limit)
                 else:
                     result = campaign_action(db, grant, "campaignCapturedPosts", {
                         "page": 1, "page_size": PAGE_SIZE,
@@ -301,7 +330,7 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
                     ". Returned evidence sample: " + str(len(result.get("evidence", []))) + ". Project search mode: " + str(project.get("search_mode") or ""))
                 if exact_count and type(result["total"]) is int and result["total"] >= 0:
                     row["project_post_count"] = {"name": name, "total": result["total"]}
-                scope_rows.append(row)
+                scope_rows.append(_scope_coverage(row, result["total"], len(result.get("evidence", []))))
                 for row in result.get("evidence", []):
                     if not row.get("id"):
                         continue
@@ -332,9 +361,22 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
     # highest-scoring family; overlap is not independent corroboration.
     pools = [[r for r in evidence if r["id"].startswith(prefix) and not (prefix == "CL-" and r["id"].startswith("CL-M-"))]
              for prefix in ("SL-", "CL-", "CL-M-")]
-    evidence = [pool[i] for i in range(MAX_POSTS) for pool in pools if i < len(pool)]
+    budget = SMART_CORPUS_LIMIT if full else SMART_DIRECT_LIMIT if force else MAX_POSTS
+    evidence = [pool[i] for i in range(budget) for pool in pools if i < len(pool)]
     if len([p for p in pools if p]) > 1:
         warnings.append("A source may appear in both modules or relations; overlapping records are not independent corroboration.")
     if len(scope) > 8:
         warnings.append("Some project/profile scope summaries are omitted from the model evidence budget; narrow the request.")
+    if force:
+        # Full reviews keep distinct saved record IDs, even if URLs/text overlap.
+        # Duplicate captures are not independent corroboration.
+        if full:
+            all_posts = [r for r in unique if r["type"] == "SAVED_SOCIAL"]
+            if len(all_posts) > budget:
+                warnings.append("Full review exceeds the per-request record budget; analysis will be partial. Narrow the project or date range.")
+            evidence = all_posts
+        selected = evidence[:budget]
+        if len(scope) > 8:
+            warnings.append("Some scope descriptions are outside the direct synthesis packet; coverage is retained per returned scope.")
+        return scope + selected, list(dict.fromkeys(warnings)), True
     return scope[:8] + evidence[:MAX_POSTS], list(dict.fromkeys(warnings)), True

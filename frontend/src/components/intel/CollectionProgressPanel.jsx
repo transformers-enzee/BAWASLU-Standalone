@@ -19,9 +19,12 @@ export default function CollectionProgressPanel({run,statusUnavailable=false}){
  const exported=Number.isSafeInteger(progress.exported_rows)&&progress.exported_rows>=0?progress.exported_rows:null;
  const expected=Number.isSafeInteger(progress.expected_rows)&&progress.expected_rows>=0?progress.expected_rows:null;
  const pages=Number.isSafeInteger(progress.pages_committed)&&progress.pages_committed>=0?progress.pages_committed:0;
- const percent=phase==='EXPORTING'&&progress.verified_percentage_scope==='EXPORTED_PROVIDER_ROWS'&&
+ const percent=phase==='COMPLETE'&&progress.verified_percentage_scope==='COMPLETED'?100:
+  phase==='EXPORTING'&&progress.verified_percentage_scope==='EXPORTED_PROVIDER_ROWS'&&
   Number.isFinite(progress.export_percent)&&progress.export_percent>=0&&progress.export_percent<100
    ?progress.export_percent:null;
+ const updatingAt=typeof progress.updated_at==='string'&&Number.isFinite(Date.parse(progress.updated_at))
+  ?new Date(progress.updated_at).toLocaleTimeString():null;
  const saved=Number.isSafeInteger(run?.posts_saved)&&run.posts_saved>=0?run.posts_saved:null;
  return <section className="space-y-3" aria-label="Social Listening collection progress"
   data-testid="social-listening-collection-progress" data-progress-phase={phase}>
@@ -52,18 +55,24 @@ export default function CollectionProgressPanel({run,statusUnavailable=false}){
       phase==='EXPORTING'?'Importing posts; provider total unavailable':
       names[phase]+'; no reliable percentage'}
     className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
-    <div className="h-full w-2/5 animate-pulse rounded-full bg-[#a63843]"/>
+    <div className="bawaslu-indeterminate-progress h-full w-1/3 rounded-full bg-[#a63843]"/>
    </div>}
-  <div className="grid grid-cols-2 gap-2 text-xs">
+  <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
    <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
-    <span className="block text-slate-500">Provider posts imported</span>
-    <strong data-testid="collection-exported-rows" className="mt-0.5 block text-base text-[#19324a]">
+    <span className="block text-slate-500">Provider rows processed</span>
+    <strong data-testid="collection-exported-rows" className="mt-0.5 block text-base tabular-nums text-[#19324a]">
      {exported===null?'Pending':exported.toLocaleString()}{expected!==null&&expected>0?' / '+expected.toLocaleString():''}
     </strong>
    </div>
    <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
-    <span className="block text-slate-500">Export pages saved</span>
-    <strong data-testid="collection-committed-pages" className="mt-0.5 block text-base text-[#19324a]">
+    <span className="block text-slate-500">Posts accepted and saved</span>
+    <strong data-testid="collection-posts-saved" className="mt-0.5 block text-base tabular-nums text-[#19324a]">
+     {saved===null?'Pending':saved.toLocaleString()}
+    </strong>
+   </div>
+   <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+    <span className="block text-slate-500">Export pages completed</span>
+    <strong data-testid="collection-committed-pages" className="mt-0.5 block text-base tabular-nums text-[#19324a]">
      {pages.toLocaleString()}
     </strong>
    </div>
@@ -74,8 +83,9 @@ export default function CollectionProgressPanel({run,statusUnavailable=false}){
     :phase==='EXPORTING'
      ?(percent!==null?'The percentage describes export delivery only, not total search completion.':
        'Saved page and row counts update as export pages are committed; total delivery size is not yet verified.')
-     :'Final saved results are available in the monitoring project.'}
-   {saved!==null&&saved>0?' Accepted project posts so far: '+saved.toLocaleString()+'.':''}
+     :phase==='COMPLETE'?'All provider export pages have been committed; accepted posts may be fewer than processed provider rows.'
+      :'Check the run status before collecting again.'}
+   {updatingAt?' Last confirmed update: '+updatingAt+'.':''}
    {Number.isFinite(run?.credits_used)?' Credits recorded: '+run.credits_used+'.':''}
   </p>
   {statusUnavailable&&<p role="alert" className="text-xs text-amber-900">

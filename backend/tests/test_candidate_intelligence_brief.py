@@ -63,10 +63,10 @@ def test_generator_filters_to_selected_period_and_deduplicates(monkeypatch):
         observed.append(payload)
         assert payload['published_after'] <= today
         return {'total': 3, 'posts': [
-            {'id': 1, 'canonical_source_id': 'social:1', 'published_at': today,
+            {'id': 1, 'canonical_source_id': 'social:1', 'source_group_id': 'same-public-source', 'published_at': today,
              'platform': 'facebook', 'text': 'A public message', 'url': 'https://example.org/1',
              'relation': 'THIRD_PARTY_MENTION', 'engagement_total': 10},
-            {'id': 1, 'canonical_source_id': 'social:1', 'published_at': today,
+            {'id': 3, 'canonical_source_id': 'social:3', 'source_group_id': 'same-public-source', 'published_at': today,
              'platform': 'facebook', 'text': 'A public message', 'url': 'https://example.org/1',
              'relation': 'OWN_POST', 'engagement_total': 10},
             {'id': 2, 'canonical_source_id': 'social:2', 'published_at': older,

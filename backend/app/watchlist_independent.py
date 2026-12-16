@@ -3,6 +3,7 @@ No related-post provider requests, automatic reassessment or schema changes.
 """
 from types import SimpleNamespace
 import json
+import hashlib
 from datetime import date,datetime,timedelta,timezone
 from .watchlist_independent_contract import (CONTRACT,approved_names,alias_matches,relation,source_key,capture_snapshot,capture_conflicts)
 from .candidate_identity_v13 import platform,handle,normalize_name,literal_name
@@ -395,6 +396,7 @@ def profile_feed(db,p,id,data):
             variants.append({'id':str(other.id),'text':(other.text_content or '')[:1000],
                              'published_at':other.published_at,'platform':other.platform})
         posts.append({'id':str(row.id),'canonical_source_id':'social:'+str(row.id),
+            'source_group_id':hashlib.sha256(repr(group['key']).encode('utf-8')).hexdigest(),
             'source_group':{'record_count':group['count'],'status':'REVIEW_VARIANTS' if reasons else 'SAVED_SOURCE_GROUP',
                             'reasons':sorted(reasons),'other_captures':variants,
                             'additional_captures_omitted':max(0,group['count']-1-len(variants)),

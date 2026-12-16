@@ -65,7 +65,7 @@ def _post_data(db, profile, candidate_id, period):
         if not text:
             continue
         # One canonical saved post can have both own/related labels.
-        key = str(post.get('canonical_source_id') or post.get('id') or '')
+        key = str(post.get('source_group_id') or post.get('canonical_source_id') or post.get('id') or '')
         if not key:
             continue
         unique.setdefault(key, {

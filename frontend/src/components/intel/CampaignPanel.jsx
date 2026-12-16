@@ -233,8 +233,10 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  function closeCompletedCollection(run){
   window.localStorage.removeItem('bawaslu-active-discover-run');
   setActivationSaved(null);
-  setCollectionDialogOpen(false);
-  setDiscoverCampaign(null);setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');
+  // Keep the final checkpoint visible until the officer dismisses it.
+  // Clearing state immediately hid the 100% result and accepted post totals.
+  setDiscoverPreview(null);
+  setDiscoverRun({...run,stage:'COLLECTION_COMPLETE'});setDiscoverError('');
   const sourceRows=run.collection_diagnostics?.unique_candidates??run.collection_diagnostics?.newly_saved_source_rows;
   setNotice(run.posts_saved>0
    ?'SocialCrawl collection finished. '+run.posts_saved+' accepted posts; '+(run.credits_used??0)+' credits spent. '+(run.stage==='AWAITING_MANUAL_ASSESSMENT'?'Saved for manual AI assessment.':'Check the assessment status for saved evidence.')
@@ -249,11 +251,25 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   if(!discoverRun?.run_id||!discoverCampaign?.id||
    !['COLLECTING','ASSESSING','NEEDS_ATTENTION','NO_NEW_POSTS'].includes(discoverRun.stage||'COLLECTING'))return;
   let active=true;
-  let timer;
+  let timer,quietPolls=0,lastCheckpoint='';
   const poll=async()=>{
-   try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverStatus',id:discoverCampaign.id,data:{run_id:discoverRun.run_id}});if(!active)return;handleDiscoverStatus(r.data);if(collectionFinished(r.data)||r.data?.status==='FAILED')return}
-   catch(e){if(active)setDiscoverError(e.response?.data?.detail||e.message||'Progress refresh unavailable')}
-   if(active)timer=setTimeout(poll,4000);
+   try{
+    const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverStatus',id:discoverCampaign.id,data:{run_id:discoverRun.run_id}});
+    if(!active)return;
+    const updated=r.data||{};
+    const marker=JSON.stringify([updated.status,updated.stage,updated.posts_saved,
+      updated.credits_used,updated.collection_progress?.phase,
+      updated.collection_progress?.exported_rows,
+      updated.collection_progress?.pages_committed,
+      updated.collection_progress?.updated_at]);
+    quietPolls=marker===lastCheckpoint?quietPolls+1:0;
+    lastCheckpoint=marker;
+    handleDiscoverStatus(updated);
+    if(collectionFinished(updated)||updated.status==='FAILED')return;
+   }catch(e){if(active)setDiscoverError(e.response?.data?.detail||e.message||'Progress refresh unavailable')}
+   // Fast while actual checkpoints advance; back off while the provider
+   // has no new data. Polling is read-only and never spends provider credits.
+   if(active)timer=setTimeout(poll,quietPolls>=3?4000:1800);
   };
   poll();
   return ()=>{active=false;clearTimeout(timer)};
@@ -868,9 +884,9 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   onCollectionOptions={options=>checkDiscover(discoverCampaign,options)}
   onResume={()=>resumeAssessment(discoverRun,discoverCampaign)}
   onClose={()=>{
-    if(discoverRun?.run_id&&discoverRun?.status!=='FAILED'){
-     // Both workspaces minimize the same progress popup; the read-only poll
-     // continues in the page and never submits another paid request.
+    if(discoverRun?.run_id&&discoverRun?.status!=='FAILED'&&!collectionFinished(discoverRun)){
+     // Both workspaces minimize the same progress popup; read-only polling
+     // continues in-page with no additional SocialCrawl credits.
      setCollectionDialogOpen(false);
      return;
     }

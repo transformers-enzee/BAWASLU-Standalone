@@ -565,3 +565,46 @@ def test_dependent_followup_keeps_profile_without_reusing_own_post_filter(corpus
     assert any(r["id"]=="CL-M-20-31" for r in rows)
     assert not any(r["id"]=="CL-20-32" for r in rows)
     assert not any(c[0]=="campaignCapturedPosts" for c in calls)
+
+
+def test_saved_sentiment_reuses_latest_assessment_and_officer_override():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.db import Base
+    from app.models import MonitoringCampaign, SocialListeningRun, SocialListeningResult, EvidenceAssessment
+    from app.officer_sentiment import OfficerSentimentCorrection
+    from app.dania.monitoring_read import _saved_sentiment
+    db_engine=create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(db_engine)
+    try:
+        with Session(db_engine) as db:
+            project=MonitoringCampaign(name="Synthetic sentiment project",created_by="1")
+            run=SocialListeningRun(query_json="{}",status="COMPLETED")
+            db.add_all([project,run]);db.flush()
+            posts=[SocialListeningResult(run_id=run.id,platform="x",content_type="post",text_content="Fixture "+str(i)) for i in range(3)]
+            db.add_all(posts);db.flush()
+            db.add_all([
+                EvidenceAssessment(campaign_id=project.id,result_id=posts[0].id,assessment_version=1,sentiment="NEGATIVE"),
+                EvidenceAssessment(campaign_id=project.id,result_id=posts[0].id,assessment_version=2,sentiment="POSITIVE"),
+                EvidenceAssessment(campaign_id=project.id,result_id=posts[1].id,assessment_version=1,sentiment="NEGATIVE"),
+                OfficerSentimentCorrection(campaign_id=project.id,result_id=posts[1].id,sentiment="NEUTRAL",rationale="Synthetic QA correction",actor_id=1)])
+            db.commit()
+            rows=[{"id":str(p.id)} for p in posts]
+            counts,available=_saved_sentiment(db,project.id,rows)
+            assert available
+            assert counts=={"POSITIVE":1,"NEGATIVE":0,"NEUTRAL":1,"UNCLASSIFIED":1}
+            assert [r["sentiment"] for r in rows]==["POSITIVE","NEUTRAL","UNCLASSIFIED"]
+    finally:
+        db_engine.dispose()
+
+
+def test_related_candidate_review_marks_missing_context_as_ambiguous(monkeypatch):
+    from app.dania import engine, monitoring_analysis
+    from app.unified_ai.saved import make
+    row=make("CL-M-20-1","SAVED_SOCIAL","Synthetic name match","Generic finance content","https://example.org/1")
+    row["monitoring_relation"]="THIRD_PARTY_MENTION"
+    row["monitoring_scope_id"]="CL-MENTIONS-20"
+    monkeypatch.setattr(engine,"generate",lambda *a:({"table":{"rows":[[row["id"],"Generic finance reference"]]}},"COMPLETE"))
+    notes,ids,status=monitoring_analysis._batch({"question":"Review related mentions"},[row],{},"offline","fixture","")
+    assert status=="COMPLETE" and ids==[row["id"]]
+    assert notes[row["id"]].startswith("AMBIGUOUS_CONTEXT:")

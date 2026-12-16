@@ -719,13 +719,13 @@ export default function InboxHumanReview(){
     return {label:T('Pending Review','Menunggu Tinjauan'),detail:T('The officer decision needs further review.','Keputusan petugas memerlukan peninjauan lebih lanjut.'),tone:'border-amber-200 bg-amber-50 text-amber-900'};
   })();
   return <div className="space-y-4" data-testid="inbox-human-gate1">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h2 className="text-xl font-bold text-slate-900">{T('Human Review · Gate 1','Tinjauan Petugas · Gate 1')}</h2>
-        <p className="text-sm text-slate-600">{T('Review saved election information, including posts excluded from the standard Inbox. Not a legal violation finding.','Periksa informasi pemilu tersimpan, termasuk unggahan yang dikecualikan dari Inbox biasa. Bukan temuan pelanggaran hukum.')}</p>
+    <header className="rounded-2xl bg-gradient-to-r from-[#801b24] to-[#a52a2f] text-white px-6 py-5 md:px-8 flex flex-col sm:flex-row sm:items-center gap-4">
+      <div className="min-w-0 flex-1">
+        <h2 className="text-2xl md:text-3xl font-bold">{T('Human Review','Tinjauan Petugas')}</h2>
+        <p className="mt-2 text-sm text-[#f9e9e6]">{T('Review saved election information, including posts excluded from the standard Inbox. Not a legal violation finding.','Periksa informasi pemilu tersimpan, termasuk unggahan yang dikecualikan dari Inbox biasa. Bukan temuan pelanggaran hukum.')}</p>
       </div>
-      <a className="intel-ghost text-sm" href="/inbox">{T('Back to standard Inbox','Kembali ke Inbox biasa')}</a>
-    </div>
+      <a className="inline-flex shrink-0 self-start sm:self-center items-center justify-center whitespace-nowrap rounded-lg border border-white/40 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" href="/inbox">{T('Back to standard Inbox','Kembali ke Inbox biasa')}</a>
+    </header>
 
     <section className="intel-card p-3 space-y-3" data-testid="gate1-campaign-toolbar">
       <div className="grid items-start gap-3 xl:grid-cols-[minmax(220px,.8fr)_minmax(0,1.2fr)]">

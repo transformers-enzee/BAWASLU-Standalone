@@ -460,7 +460,7 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
   const visible=claims.map(f=>({f,prose:cleanClaim(f)})).filter(x=>x.prose);
   const ids=[...new Set(visible.flatMap(({f})=>(f.evidence||[]).map(e=>e.id)))].filter(key=>allowed.has(key)).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
   const links=ids.map(key=>'[\\['+key+'\\]](#'+id(key)+')').join('');
-  let prose=visible.map((x,i)=>(i?(structured(x.f)||structured(visible[i-1].f)?'\n\n':' '):'')+x.prose).join('');
+  let prose=visible.some(x=>structured(x.f))?visible.map((x,i)=>(i?(structured(x.f)||structured(visible[i-1].f)?'\n\n':' '):'')+x.prose).join(''):visible.map(x=>x.prose).join(' ');
   if(highlightOpening)prose=openingEmphasis(prose);
   if(links&&prose&&!/[.!?](?:\*\*)?$/.test(prose)&&!/\|$/.test(prose))prose+='.';
   return prose+(links?(/\|$/.test(prose)?'\n\n':' ')+links:'');

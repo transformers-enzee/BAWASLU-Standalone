@@ -83,8 +83,12 @@ export default function CollectionProgressPanel({run,statusUnavailable=false}){
     aria-valuetext={phase==='PROVIDER_RUNNING'?'Provider search counts not yet reported':
       phase==='EXPORTING'?'Importing posts; provider total unavailable':
       names[phase]+'; no reliable percentage'}
-    className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
-    <div className="bawaslu-indeterminate-progress h-full w-1/3 rounded-full bg-[#a63843]"/>
+    className="flex h-2.5 w-full items-center justify-center rounded-full bg-slate-100">
+    <span className="flex items-center gap-2" aria-hidden="true">
+     <span className="h-1 w-1 animate-pulse rounded-full bg-[#a63843]"/>
+     <span className="h-1 w-1 animate-pulse rounded-full bg-[#a63843]"/>
+     <span className="h-1 w-1 animate-pulse rounded-full bg-[#a63843]"/>
+    </span>
    </div>}
   <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
    <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">

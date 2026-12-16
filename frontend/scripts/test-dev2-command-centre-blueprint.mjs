@@ -283,6 +283,9 @@ assert.ok(electoralWorkspace.includes('electoral_workspace:true')&&electoralWork
 assert.ok(electoralWorkspace.includes('current?.direct_records')&&electoralWorkspace.includes('current?.reviewed_cases'));
 assert.ok(electoralWorkspace.includes("drawer?.kind==='all'?'all'"));
 assert.ok(!electoralWorkspace.includes('electoral-review-alerts')&&!electoralWorkspace.includes('Human Review alerts')&&!electoralWorkspace.includes('current?.review_alerts')&&!electoralWorkspace.includes("drawer?.kind==='alerts'")&&!electoralWorkspace.includes("open('alerts'"));
+// The removed alert counter must not leave a free variable in the source breakdown.
+assert.ok(!/\balerts\b/i.test(electoralWorkspace)&&!electoralWorkspace.includes('Separate review alerts')&&!electoralWorkspace.includes('Peringatan tinjauan terpisah'),'No removed alerts reference may survive in Electoral Intelligence');
+assert.ok(electoralWorkspace.includes('electoral-source-breakdown')&&electoralWorkspace.includes('Saved AI monitoring')&&electoralWorkspace.includes('Officer reviewed'));
 assert.ok(electoralWorkspace.includes('r.ai_screening')&&electoralWorkspace.includes('sample_officer_review')&&electoralWorkspace.includes('Open Human Review'));
 assert.ok(electoralWorkspace.includes('current?.additional_violation_insights')&&electoralWorkspace.includes("drawer?.kind==='pendingViolation'?'additional_violation'"));
 assert.ok(electoralWorkspace.includes('by_missing_group')&&electoralWorkspace.includes('electoral-pending-violation-insight'));

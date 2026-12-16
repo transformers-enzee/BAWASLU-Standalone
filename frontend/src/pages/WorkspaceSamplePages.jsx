@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {useOutletContext} from 'react-router-dom';
-import {Map,MapPin,FileText,RefreshCw,ChevronRight,Plus,Minus,RotateCcw,Maximize,Minimize,X} from 'lucide-react';
+import {Map,MapPin,FileText,ChevronRight,Plus,Minus,RotateCcw,Maximize,Minimize,X} from 'lucide-react';
 import {useLiveSummary,reportingBounds,summaryStatus,groupTitle} from '@/components/intel/CommandCentreLive';
 import ExecutiveSituationBriefing from '@/components/intel/ExecutiveSituationBriefing';
 import ElectoralSituationAnalysis from '@/components/intel/ElectoralSituationAnalysis';
@@ -284,16 +284,19 @@ function ElectoralWorkspace(){
   <header className="rounded-2xl bg-gradient-to-r from-[#801b24] to-[#a52a2f] text-white px-6 py-5 md:px-8 flex flex-col sm:flex-row sm:items-center gap-4">
    <div className="min-w-0 flex-1">
     <h1 className="text-2xl md:text-3xl font-bold">{T('Electoral Intelligence','Intelijen Pemilu')}</h1>
-    <p className="mt-2 text-sm text-[#f9e9e6]">{T('Understand the situation. Examine the evidence. Coordinate supervision.','Pahami situasi. Periksa bukti. Koordinasikan pengawasan.')}</p>
+    <p className="mt-2 text-sm text-[#f9e9e6]">{T('Monitor electoral developments and potential violations across Indonesia to support BAWASLU’s evidence-based supervision and follow-up.','Pantau perkembangan pemilu dan potensi pelanggaran di seluruh Indonesia untuk mendukung pengawasan dan tindak lanjut BAWASLU berbasis bukti.')}</p>
    </div>
   </header>
-  <section aria-label={T('Intelligence filters','Filter intelijen')} className={electoralPanel+' p-4 space-y-3'}><h2 className="font-semibold text-base">{T('Intelligence filters','Filter intelijen')}</h2>
-   <div className="grid gap-3 md:grid-cols-3">
-    <label className="text-xs font-semibold text-slate-600">{T('Supervision jurisdiction','Yurisdiksi pengawasan')}<select disabled className={electoralInput}><option>{scope}</option></select></label>
-    <label className="text-xs font-semibold text-slate-600">{T('Reporting period','Periode pelaporan')}<select className={electoralInput} value={period} onChange={e=>{setPeriod(e.target.value);setDrawer(null)}}>{periods.map(([v,en,id])=><option key={v} value={v}>{T(en,id)}</option>)}</select></label>
-    <label className="text-xs font-semibold text-slate-600">{T('Issue focus','Fokus isu')}<select className={electoralInput} value={topic} disabled={!main.data&&!topic} onChange={e=>{setTopic(e.target.value);setDrawer(null)}}><option value="">{T('All saved topics','Semua topik tersimpan')}</option>{[...new Set([...topics,...(topic?[topic]:[])])].map(t=><option key={t} value={t}>{/^[A-Z][A-Z_]+$/.test(t)?groupTitle({type:'verify',basis:'OFFICER_CORRECTION_BASIS',label:t},language):t}</option>)}</select></label>
-    {period==='custom'&&<><label className="text-xs font-semibold">{T('From','Dari')}<input type="date" className={electoralInput} value={from} max={to||undefined} onChange={e=>{setFrom(e.target.value);setDrawer(null)}}/></label><label className="text-xs font-semibold">{T('To','Sampai')}<input type="date" className={electoralInput} value={to} min={from||undefined} onChange={e=>{setTo(e.target.value);setDrawer(null)}}/></label></>}
-   </div><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-slate-500">{T('Publication date (UTC)','Tanggal publikasi (UTC)')}</p><div className="flex flex-wrap gap-2"><button type="button" className={electoralButton+' !text-xs'} onClick={reset}>{T('Reset filters','Atur ulang filter')}</button><button type="button" className={electoralButton+' !text-xs'} disabled={!params||main.state==='loading'} onClick={()=>{setDrawer(null);setReload(r=>r+1)}}><RefreshCw size={14}/>{T('Refresh intelligence','Segarkan intelijen')}</button></div></div>
+  <section aria-label={T('Intelligence filters','Filter intelijen')} className={electoralPanel+' p-4'}>
+   <div className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+    <label className="block min-w-0 text-base font-semibold text-slate-700">
+     <span className="flex flex-wrap items-baseline justify-between gap-x-2"><span>{T('Reporting period','Periode pelaporan')}</span><span className="text-xs font-normal text-slate-500">{T('Publication date (UTC)','Tanggal publikasi (UTC)')}</span></span>
+     <select className={electoralInput} value={period} onChange={e=>{setPeriod(e.target.value);setDrawer(null)}}>{periods.map(([v,en,id])=><option key={v} value={v}>{T(en,id)}</option>)}</select>
+    </label>
+    <label className="block min-w-0 text-base font-semibold text-slate-700">{T('Issue topic','Topik isu')}<select className={electoralInput} value={topic} disabled={!main.data&&!topic} onChange={e=>{setTopic(e.target.value);setDrawer(null)}}><option value="">{T('All saved topics','Semua topik tersimpan')}</option>{[...new Set([...topics,...(topic?[topic]:[])])].map(t=><option key={t} value={t}>{/^[A-Z][A-Z_]+$/.test(t)?groupTitle({type:'verify',basis:'OFFICER_CORRECTION_BASIS',label:t},language):t}</option>)}</select></label>
+    <button type="button" className={electoralButton+' min-h-[42px] whitespace-nowrap'} onClick={reset}>{T('Reset filters','Atur ulang filter')}</button>
+    {period==='custom'&&<><label className="block min-w-0 text-base font-semibold text-slate-700">{T('From','Dari')}<input type="date" className={electoralInput} value={from} max={to||undefined} onChange={e=>{setFrom(e.target.value);setDrawer(null)}}/></label><label className="block min-w-0 text-base font-semibold text-slate-700">{T('To','Sampai')}<input type="date" className={electoralInput} value={to} min={from||undefined} onChange={e=>{setTo(e.target.value);setDrawer(null)}}/></label></>}
+   </div>
   </section>
   {(main.state!=='ready'||result.state!=='ready')&&<p role={main.state==='error'||result.state==='error'?'alert':'status'} className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">{summaryStatus(main.state!=='ready'?main:result,T)} {T('No substitute figures are shown.','Tidak ada angka pengganti yang ditampilkan.')}</p>}
   <section className={electoralPanel} aria-label={T('Electoral Intelligence & Supervision','Intelijen dan Pengawasan Pemilu')}>

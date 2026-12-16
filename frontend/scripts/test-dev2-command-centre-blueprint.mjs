@@ -288,6 +288,15 @@ assert.equal(electoralBanner[0].match(/<h1 className="([^"]+)"/)[1],humanReviewB
 assert.equal(electoralBanner[0].match(/<p className="([^"]+)"/)[1],humanReviewBanner[0].match(/<p className="([^"]+)"/)[1]);
 assert.ok(!electoralBanner[0].includes('Electoral operations')&&!electoralBanner[0].includes('Operasi pemilu'));
 console.log('PASS Electoral Intelligence banner matches Human Review styling without eyebrow');
+const filterToolbar=electoralWorkspace.slice(electoralWorkspace.indexOf("<section aria-label={T('Intelligence filters','Filter intelijen')}")).split('</section>')[0];
+assert.ok(electoralBanner[0].includes('Monitor electoral developments and potential violations across Indonesia'));
+assert.ok(!filterToolbar.includes('<h2')&&!filterToolbar.includes('Supervision jurisdiction')&&!filterToolbar.includes('Refresh intelligence'));
+assert.ok(filterToolbar.includes('md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]'));
+assert.ok(filterToolbar.indexOf('Reporting period')<filterToolbar.indexOf('Issue topic')&&filterToolbar.indexOf('Issue topic')<filterToolbar.indexOf('Reset filters'));
+assert.ok(filterToolbar.includes("period==='custom'")&&filterToolbar.includes("T('From','Dari')")&&filterToolbar.includes("T('To','Sampai')"));
+assert.ok(filterToolbar.includes('Publication date (UTC)')&&filterToolbar.includes('onClick={reset}'));
+assert.equal((filterToolbar.match(/text-base font-semibold text-slate-700/g)||[]).length,4);
+console.log('PASS compact electoral filters with enlarged labels and intact custom dates');
 assert.ok(electoralWorkspace.includes('electoral_workspace:true')&&electoralWorkspace.includes('useLiveSummary(access,params,reload)'));
 assert.ok(electoralWorkspace.includes('electoral_compact:true'));
 assert.ok(electoralWorkspace.includes("province&&main.state==='ready'?scopedParams:null"));

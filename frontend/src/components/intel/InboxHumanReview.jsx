@@ -843,22 +843,22 @@ export default function InboxHumanReview(){
                 {T('Open original source','Buka sumber asli')}
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+            <div className="grid grid-cols-2 items-start gap-x-4 gap-y-3 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-3 sm:grid-cols-3 xl:grid-cols-[minmax(0,.65fr)_minmax(0,.85fr)_minmax(0,1.65fr)_minmax(0,1.25fr)_minmax(0,1.4fr)]">
               <div className="min-w-0">
-                <p className="text-[10px] text-slate-500">{T('Case','Kasus')}</p>
-                <p className="text-sm font-bold text-slate-900">#{detail.result_id}</p>
+                <p className="text-xs font-medium leading-4 text-slate-500">{T('Case','Kasus')}</p>
+                <p className="mt-1 text-sm font-semibold leading-6 text-slate-900">#{detail.result_id}</p>
 
               </div>
-              <div><p className="text-[10px] text-slate-500">{T('Platform','Platform')}</p><p className="mt-1 text-xs font-semibold">{detail.platform||'—'}</p></div>
-              <div><p className="text-[10px] text-slate-500">{T('Publication date','Tanggal publikasi')}</p><p className="mt-1 text-xs font-semibold">{formatPublicationDate(detail.published_at)}</p></div>
-              <div><p className="text-[10px] text-slate-500">{T('Source completeness','Kelengkapan sumber')}</p>
-                <span className={'mt-1 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold '+(sourceCompleteness==='Complete'?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-800')}>
-                  {sourceCompleteness==='Complete'?<CheckCircle2 className="h-3 w-3"/>:<AlertTriangle className="h-3 w-3"/>}{T(sourceCompleteness,sourceCompleteness==='Complete'?'Lengkap':sourceCompleteness==='Partial'?'Sebagian':'Belum tercatat')}
+              <div className="min-w-0"><p className="text-xs font-medium leading-4 text-slate-500">{T('Platform','Platform')}</p><p className="mt-1 text-sm font-semibold leading-6 text-slate-900">{detail.platform||'—'}</p></div>
+              <div className="min-w-0"><p className="text-xs font-medium leading-4 text-slate-500">{T('Publication date','Tanggal publikasi')}</p><p className="mt-1 text-sm font-semibold leading-6 text-slate-900">{formatPublicationDate(detail.published_at)}</p></div>
+              <div className="min-w-0"><p className="text-xs font-medium leading-4 text-slate-500">{T('Source completeness','Kelengkapan sumber')}</p>
+                <span className={'mt-1 inline-flex min-h-6 items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-semibold leading-5 '+(sourceCompleteness==='Complete'?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-800')}>
+                  {sourceCompleteness==='Complete'?<CheckCircle2 className="h-3.5 w-3.5 shrink-0"/>:<AlertTriangle className="h-3.5 w-3.5 shrink-0"/>}{T(sourceCompleteness,sourceCompleteness==='Complete'?'Lengkap':sourceCompleteness==='Partial'?'Sebagian':'Belum tercatat')}
                 </span>
               </div>
-              <div><p className="text-[10px] text-slate-500">{T('Information completeness','Kelengkapan informasi')}</p>
-                <span className={'mt-1 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold '+(informationCompleteness==='Complete'?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-800')}>
-                  {informationCompleteness==='Complete'?<CheckCircle2 className="h-3 w-3"/>:<AlertTriangle className="h-3 w-3"/>}{T(informationCompleteness,informationCompleteness==='Complete'?'Lengkap':informationCompleteness==='Not assessed'?'Belum dinilai':'Perlu ditinjau')}
+              <div className="min-w-0"><p className="text-xs font-medium leading-4 text-slate-500">{T('Information completeness','Kelengkapan informasi')}</p>
+                <span className={'mt-1 inline-flex min-h-6 items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-semibold leading-5 '+(informationCompleteness==='Complete'?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-800')}>
+                  {informationCompleteness==='Complete'?<CheckCircle2 className="h-3.5 w-3.5 shrink-0"/>:<AlertTriangle className="h-3.5 w-3.5 shrink-0"/>}{T(informationCompleteness,informationCompleteness==='Complete'?'Lengkap':informationCompleteness==='Not assessed'?'Belum dinilai':'Perlu ditinjau')}
                 </span>
               </div>
             </div>

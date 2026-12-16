@@ -14,6 +14,47 @@ def _nonnegative(value):
     return value if type(value) is int and value >= 0 else None
 
 
+def provider_progress(status):
+    """Sanitize only documented read-only SocialCrawl run progress.
+
+    These counts measure upstream searches, NOT the local post export or
+    progress of the overall collection. Never guess missing denominators.
+    """
+    if not isinstance(status, dict):
+        return {}
+    upstream = status.get('progress')
+    upstream = upstream if isinstance(upstream, dict) else {}
+    groups = upstream.get('by_group')
+    groups = groups if isinstance(groups, dict) else {}
+    group_totals = []
+    for value in groups.values():
+        if not isinstance(value, dict):
+            continue
+        done = _nonnegative(value.get('legs_done'))
+        planned = _nonnegative(value.get('legs_planned'))
+        if done is not None and planned is not None and done <= planned:
+            group_totals.append((done, planned))
+    completed = _nonnegative(upstream.get('legs_finished'))
+    planned = _nonnegative(upstream.get('legs_planned'))
+    if group_totals:
+        completed = sum(pair[0] for pair in group_totals)
+        planned = sum(pair[1] for pair in group_totals)
+    if planned is None or planned <= 0 or completed is None or completed > planned:
+        completed = None
+        planned = None
+    rows = _nonnegative(upstream.get('rows_kept'))
+    steps = upstream.get('stage')
+    steps = steps if isinstance(steps, dict) else {}
+    # Use provider-labelled stages only as status text, not percentages.
+    stage = ('DELIVERING' if steps.get('V') == 'done' else
+             'JUDGING' if steps.get('J') in ('running','pending') or
+                           steps.get('S') == 'done' else
+             'SEARCHING')
+    result = {'searches_completed':completed,'searches_planned':planned,
+              'rows_found':rows,'stage':stage}
+    return result if any(v is not None for v in (completed, planned, rows)) or steps else {}
+
+
 def collection_progress(run, meta):
     meta = meta if isinstance(meta, dict) else {}
     state = meta.get('collection_progress')
@@ -45,6 +86,8 @@ def collection_progress(run, meta):
     elif phase == 'COMPLETE':
         percent = 100
     status_time = state.get('updated_at') or meta.get('worker_heartbeat_at')
+    provider_live = meta.get('provider_live_progress')
+    provider_live = provider_live if isinstance(provider_live, dict) else {}
     return {
         'phase': phase,
         'provider_state': str(state.get('provider_state') or '')[:50],
@@ -55,6 +98,13 @@ def collection_progress(run, meta):
         'updated_at': status_time,
         'verified_percentage_scope': 'EXPORTED_PROVIDER_ROWS' if percent is not None and phase == 'EXPORTING'
                                      else 'COMPLETED' if phase == 'COMPLETE' else 'UNKNOWN',
+        'provider_progress': {
+            'searches_completed':_nonnegative(provider_live.get('searches_completed')),
+            'searches_planned':_nonnegative(provider_live.get('searches_planned')),
+            'rows_found':_nonnegative(provider_live.get('rows_found')),
+            'stage':provider_live.get('stage') if provider_live.get('stage') in
+                    ('SEARCHING','JUDGING','DELIVERING') else None,
+        },
         'paid_provider_called': False,
     }
 

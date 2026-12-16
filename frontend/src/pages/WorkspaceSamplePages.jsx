@@ -281,7 +281,12 @@ function ElectoralWorkspace(){
  const statRows=[[Map,T('Regions mentioned','Wilayah disebutkan'),coverage?.mentions],[MapPin,T('Recorded jurisdictions','Yurisdiksi tercatat'),coverage?.jurisdictions],[FileText,national?T('National records','Catatan nasional'):T('Authorized records','Catatan dalam cakupan'),summary?.eligible_cases]];
  const periodLabel=period==='custom'?from+' – '+to:T(...(periods.find(p=>p[0]===period)||periods[3]).slice(1));
  return <main data-testid="electoral-intelligence-live" data-i18n-exempt="true" className="mx-auto max-w-[1480px] space-y-4 text-[#202a36]">
-  <header className="rounded-[10px] bg-[#801b24] px-5 py-5 md:px-7 md:py-6 text-white"><p className="text-[11px] font-semibold uppercase tracking-[.13em] text-white/85">{T('Electoral operations','Operasi pemilu')}</p><h1 className="mt-1 text-[27px] leading-tight font-bold">{T('Electoral Intelligence','Intelijen Pemilu')}</h1><p className="mt-2 text-sm text-white/90">{T('Understand the situation. Examine the evidence. Coordinate supervision.','Pahami situasi. Periksa bukti. Koordinasikan pengawasan.')}</p></header>
+  <header className="rounded-2xl bg-gradient-to-r from-[#801b24] to-[#a52a2f] text-white px-6 py-5 md:px-8 flex flex-col sm:flex-row sm:items-center gap-4">
+   <div className="min-w-0 flex-1">
+    <h1 className="text-2xl md:text-3xl font-bold">{T('Electoral Intelligence','Intelijen Pemilu')}</h1>
+    <p className="mt-2 text-sm text-[#f9e9e6]">{T('Understand the situation. Examine the evidence. Coordinate supervision.','Pahami situasi. Periksa bukti. Koordinasikan pengawasan.')}</p>
+   </div>
+  </header>
   <section aria-label={T('Intelligence filters','Filter intelijen')} className={electoralPanel+' p-4 space-y-3'}><h2 className="font-semibold text-base">{T('Intelligence filters','Filter intelijen')}</h2>
    <div className="grid gap-3 md:grid-cols-3">
     <label className="text-xs font-semibold text-slate-600">{T('Supervision jurisdiction','Yurisdiksi pengawasan')}<select disabled className={electoralInput}><option>{scope}</option></select></label>

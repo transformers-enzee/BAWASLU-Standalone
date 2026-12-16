@@ -279,6 +279,15 @@ console.log('PASS simplified regional supervision and evidence-first navigation'
 
 // Dedicated Electoral Intelligence uses the same authorized endpoint; review alerts are not duplicated outside Human Review.
 const electoralWorkspace=read('../src/pages/WorkspaceSamplePages.jsx');
+const humanReviewBannerSource=read('../src/components/intel/InboxHumanReview.jsx');
+const humanReviewBanner=humanReviewBannerSource.match(/<header className="(rounded-2xl bg-gradient-to-r[^"]+)">[\s\S]*?<\/header>/);
+const electoralBanner=electoralWorkspace.slice(electoralWorkspace.indexOf('<main data-testid="electoral-intelligence-live"')).match(/<header className="([^"]+)">[\s\S]*?<\/header>/);
+assert.ok(humanReviewBanner&&electoralBanner);
+assert.equal(electoralBanner[1],humanReviewBanner[1],'Electoral banner must match Human Review dimensions and red gradient');
+assert.equal(electoralBanner[0].match(/<h1 className="([^"]+)"/)[1],humanReviewBanner[0].match(/<h2 className="([^"]+)"/)[1]);
+assert.equal(electoralBanner[0].match(/<p className="([^"]+)"/)[1],humanReviewBanner[0].match(/<p className="([^"]+)"/)[1]);
+assert.ok(!electoralBanner[0].includes('Electoral operations')&&!electoralBanner[0].includes('Operasi pemilu'));
+console.log('PASS Electoral Intelligence banner matches Human Review styling without eyebrow');
 assert.ok(electoralWorkspace.includes('electoral_workspace:true')&&electoralWorkspace.includes('useLiveSummary(access,params,reload)'));
 assert.ok(electoralWorkspace.includes('electoral_compact:true'));
 assert.ok(electoralWorkspace.includes("province&&main.state==='ready'?scopedParams:null"));

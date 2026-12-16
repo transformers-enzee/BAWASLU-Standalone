@@ -44,10 +44,17 @@ def extract_pdf(filename, raw):
         deadline=time.monotonic()+45
         with tempfile.TemporaryDirectory(prefix="dania-visual-ocr-") as tmp:
             folder=Path(tmp);path=folder/"original.pdf";path.write_bytes(raw)
-            for number,page in enumerate(reader.pages,1):
+            # Prioritize missing text pages over optional enrichment of
+            # already-readable pages. Late scanned appendices must get OCR time.
+            indexed={c["page"] for c in chunks}
+            ordered=sorted(enumerate(reader.pages,1),key=lambda item:(item[0] in indexed,item[0]))
+            for number,page in ordered:
                 if time.monotonic()>=deadline or total>=MAX_CHARS:break
                 if not visual.visual_page(page):continue
                 value=visual.ocr_page(path,number,folder,deadline)
+                if not value and number not in indexed and recovery_tools_ready() and time.monotonic()<deadline:
+                    try:value,_=_recover_page(path,number,deadline,folder)
+                    except HTTPException:pass
                 if not value or not any(c.isalnum() for c in value):continue
                 existing=[c for c in chunks if c["page"]==number]
                 # Separate evidence provenance; never replace native passages.

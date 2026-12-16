@@ -1568,7 +1568,8 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     with eng.begin() as conn:
         conn.execute(text("UPDATE public.dania_knowledge_screening SET status='ERROR',assessment=CAST(:assessment AS jsonb) WHERE version_id=:vid"),
                      {"vid":error_doc["version_id"],"assessment":json.dumps({"reason":"Synthetic AI service failure"})})
-    assert screened_queue("PENDING","screening-qa-error")==[]
+    assert screened_queue("PENDING","screening-qa-error")[0]["screening_status"]=="ERROR"
+    assert not screened_queue("PENDING","screening-qa-error")[0]["can_approve"]
     error_url=base+"/reviewer/documents/"+error_doc["version_id"]+"/approve"
     assert client.post(error_url,headers=reviewer_auth,json={"category":"OTHER","category_label":"Election Reference Materials","reason":"Inspected original and verified institutional relevance.","manual_override":True}).status_code==409
     # Automatic recovery retries eligible historic errors without a reviewer action.
@@ -1584,7 +1585,8 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     manual_doc=new_upload("screening-qa-manual.csv",b"topic,content\nmanual,BAWASLU electoral oversight procedures verified by a human reviewer.")
     manual_vid=manual_doc["version_id"]
     manual_url=base+"/reviewer/documents/"+manual_vid+"/approve"
-    assert screened_queue("PENDING","screening-qa-manual")==[]
+    assert len(screened_queue("PENDING","screening-qa-manual"))==1
+    assert not screened_queue("PENDING","screening-qa-manual")[0]["can_approve"]
     assert client.post(manual_url,headers=reviewer_auth,json={"category":"SOP","manual_override":True,"reason":"Inspected original and confirmed relevance."}).status_code==409
     with eng.begin() as conn:
         conn.execute(text("UPDATE public.dania_knowledge_screening SET status='RUNNING',claim_token='stale-test-claim',lease_until=now()+interval '10 minutes' WHERE version_id=:vid"),{"vid":manual_vid})
@@ -1597,6 +1599,67 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-uncertain"}).json()["documents"]==[]
     dup=client.post(base+"/upload",headers=auth("west"),files={"file":("renamed.csv",b"topic,content\nregulation,BAWASLU supervisors verify electoral campaign compliance under their assigned oversight authority.","text/csv")})
     assert dup.status_code==409,dup.text
+
+    # Dev3 regression: an existing mixed PDF with a missing image-only page
+    # must appear in Pending Review immediately, then recover in the worker
+    # without reupload/reviewer intervention. No approval or sharing bypass.
+    from app.dania.knowledge import visual
+    from PIL import Image,ImageDraw,ImageFont
+    from reportlab.lib.utils import ImageReader
+    image=Image.new("RGB",(1400,500),"white")
+    draw=ImageDraw.Draw(image);font=ImageFont.truetype("DejaVuSans.ttf",48)
+    draw.text((45,70),"BAWASLU synthetic report reference SIM-BWS-047",fill="black",font=font)
+    draw.text((45,210),"Deadline 20 November 2026",fill="black",font=font)
+    b=io.BytesIO();c=canvas.Canvas(b)
+    c.drawString(50,700,"Synthetic BAWASLU election monitoring report");c.showPage()
+    c.drawImage(ImageReader(image),25,450,width=540,height=193);c.showPage();c.save()
+    raw=b.getvalue()
+    with monkeypatch.context() as patch:
+        patch.setattr(visual,"ocr_page",lambda *a:"")
+        patch.setattr(ingestion,"recovery_tools_ready",lambda:False)
+        upload_response=client.post(base+"/upload",headers=auth("west"),files={"file":("screening-multimodal-recovery.pdf",raw,"application/pdf")})
+    assert upload_response.status_code==201,upload_response.text
+    lost=upload_response.json();lost_vid=lost["version_id"]
+    assert lost["readable_pages"]==1 and lost["pages"]==2
+    pending=screened_queue("PENDING","screening-multimodal-recovery")[0]
+    assert pending["version_id"]==lost_vid and pending["screening_status"]=="QUEUED"
+    assert not pending["can_approve"] and not pending["ai_analysis_complete"]
+    assert not screened_queue("RELEVANT","screening-multimodal-recovery")
+    assert client.post(base+"/reviewer/documents/"+lost_vid+"/approve",headers=reviewer_auth).status_code==422
+    with eng.begin() as conn:
+        originals=conn.execute(text("SELECT id,text_content FROM public.dania_knowledge_chunks WHERE version_id=:vid"),{"vid":lost_vid}).all()
+        conn.execute(text("UPDATE public.dania_knowledge_screening SET next_attempt_at=now()+interval '1 day'"))
+        conn.execute(text("UPDATE public.dania_knowledge_screening SET status='INCOMPLETE',attempts=1,next_attempt_at=now()-interval '1 minute' WHERE version_id=:vid"),{"vid":lost_vid})
+    assert screened_queue("PENDING","screening-multimodal-recovery")[0]["screening_status"]=="INCOMPLETE"
+    assert not screened_queue("PENDING","screening-multimodal-recovery")[0]["can_approve"]
+    # Dedicated PostgreSQL CI installs the actual local recovery tools.
+    # Model transport is always offline and checks the recovered content.
+    monkeypatch.setattr(visual,"observations",lambda *a,**k:([],False))
+    def report_screen(system,payload,schema,name,credentials):
+        passages=payload["passages"]
+        evidence=next(p for p in passages if "SIM-BWS-047" in p["text"])
+        return {"outcome":"RELEVANT","category":"REPORT","confidence":"HIGH","summary":"Synthetic BAWASLU monitoring report","reason":"Synthetic electoral monitoring report","document_nature":"SIMULATION","indicators":[],"evidence":[{"id":evidence["id"],"quote":evidence["text"][:100]}]}
+    if not ingestion.recovery_tools_ready():
+        monkeypatch.setattr(ingestion,"recovery_tools_ready",lambda:True)
+        monkeypatch.setattr(ingestion,"_recover_page",lambda *a:("BAWASLU synthetic report reference SIM-BWS-047 Deadline 20 November 2026","OCR text - verify original"))
+    assert screening._run(eng,("synthetic","test","https://example.invalid"),report_screen)
+    ready_report=screened_queue("PENDING","screening-multimodal-recovery")[0]
+    assert ready_report["screening_status"]=="RELEVANT" and ready_report["ai_analysis_complete"]
+    assert ready_report["document_type"]=="REPORT" and ready_report["readable_pages"]==2
+    assert ready_report["can_approve"]
+    assert ready_report["screening_assessment"]["automatic_pdf_recovery"]["ocr_pages"]==[2]
+    with eng.begin() as conn:
+        current=conn.execute(text("SELECT id,text_content FROM public.dania_knowledge_chunks WHERE version_id=:vid AND page=1"),{"vid":lost_vid}).all()
+        assert current==originals
+        assert conn.execute(text("SELECT review_status,ai_processing_allowed FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":lost_vid}).one()==("PENDING_REVIEW",False)
+        assert conn.execute(text("SELECT count(*) FROM public.dania_knowledge_chunks WHERE version_id=:vid AND page=2"),{"vid":lost_vid}).scalar()>0
+    owner_doc=client.get(base+"/documents",headers=auth("west"),params={"q":"screening-multimodal-recovery"}).json()["documents"][0]
+    assert owner_doc["version_id"]==lost_vid and owner_doc["document_type"]=="REPORT" and owner_doc["ai_analysis_complete"]
+    assert client.get(base+"/documents",headers=auth("east"),params={"q":"screening-multimodal-recovery"}).json()["documents"]==[]
+    assert client.get(base+"/versions/"+lost_vid+"/download",headers=auth("west")).content==raw
+    assert client.post(base+"/reviewer/documents/"+lost_vid+"/approve",headers=reviewer_auth).status_code==200
+    assert not screened_queue("PENDING","screening-multimodal-recovery")
+    assert screened_queue("RELEVANT","screening-multimodal-recovery")[0]["document_type"]=="REPORT"
 
 def test_screening_retains_provisional_summary_if_verifier_fails():
     from app.dania.knowledge import screening
@@ -2073,6 +2136,7 @@ def test_dania_pdf_recovery_ocr_scanned_page(monkeypatch):
     from app.dania.knowledge import visual
     with monkeypatch.context() as patch:
         patch.setattr(visual,"ocr_page",lambda *a:"")
+        patch.setattr(ingestion,"recovery_tools_ready",lambda:False)
         original=ingestion.extract_pdf("scan.pdf",b.getvalue())
     assert original["readable_pages"]==1
     recovered=ingestion.recover_pdf("scan.pdf",b.getvalue(),{1},2,original["extracted_chars"])

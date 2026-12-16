@@ -461,11 +461,9 @@ def reviewer_documents(background_tasks:BackgroundTasks,q:str=Query("",max_lengt
     if space=="REJECTED":screen_filter+=" AND approval_status='REJECTED'"
     if space=="PENDING":
         screen_filter+=" AND (approval_status='PENDING APPROVAL' OR (version_id IS NULL AND approval_status='NOT ELIGIBLE')) AND NOT coalesce("+relevant+",false)"
-    if screening.required() and space=="PENDING":
-        if not screen_ready:
-            screen_filter+=" AND false"
-        else:
-            screen_filter+=" AND processing_status='PROCESSED' AND classification<>'RESTRICTED' AND EXISTS(SELECT 1 FROM "+screening.TABLE+" s JOIN public.dania_knowledge_versions sv ON sv.id=s.version_id AND sv.content_sha256=s.content_sha256 WHERE s.version_id=queue.version_id AND "+screening.complete_sql("s")+")"
+    # Pending Review is an intake queue, not a readiness gate. Show every
+    # persisted pending version immediately; can_approve and approve_version
+    # still enforce complete extraction, AI screening, and authorization.
     rows=db.execute(text("SELECT queue.*"+select_extra+" FROM ("+query+""") queue WHERE (:q='' OR strpos(lower(concat_ws(' ',id,version_id,title,filename,document_type,classification,scope,issuer,document_number,processing_status,approval_status)),lower(:q))>0)
       AND (:status='ALL' OR (:status='PENDING' AND approval_status='PENDING APPROVAL') OR approval_status=:status)
       """+screen_filter+" ORDER BY uploaded_at DESC,id,version_id LIMIT 51 OFFSET :offset"),dict(args,q=q.strip(),offset=offset,status=status)).mappings().all()
@@ -492,7 +490,9 @@ def reviewer_documents(background_tasks:BackgroundTasks,q:str=Query("",max_lengt
             if pending and d["ai_analysis_complete"] and suggested in (*screening.CATEGORIES,"OTHER"):d["document_type"]=suggested
         if d["review_status"]=="REJECTED" and d["version_id"]:
             d["rejection_reason"]=db.execute(text("SELECT review_note FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":d["version_id"]}).scalar()
-        d["review_guidance"]=("DANIA will automatically retry analysis; this document is not ready for review."
+        d["review_guidance"]=("DANIA will automatically attempt to recover missing PDF pages; approval remains blocked until complete."
+                              if pending and (screen_status=="INCOMPLETE" or d["processing_status"]=="PROCESSING FAILED") and d["classification"]!="RESTRICTED" else
+                              "DANIA will automatically retry analysis; approval remains blocked until complete."
                               if pending and screen_status=="ERROR" else
                               "AI assessments disagree or lack sufficient evidence. Confirm the category and explain the decision."
                               if pending and screen_status=="UNCERTAIN" else "")

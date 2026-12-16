@@ -60,7 +60,7 @@ issuer, context or quotes. Write a concise readable overview of the actual conte
 including duties, procedures, dates or requirements only when explicitly supported.
 Use indicators for short substantive key points from the document, not AI diagnostics.
 Use reason to explain the actual institutional connection. Choose the closest supported category based on actual content; use OTHER for documents outside the taxonomy. Never leave classification blank.
-Distinguish simulations, samples, drafts and training material from official claims.
+Distinguish simulations, samples, drafts and training material from official claims.\nClassify the substantive document type separately from document nature: a simulated activity report is REPORT,\nnot TRAINING merely because it is a sample. TRAINING is for instructional or training materials.
 Never infer official authenticity or legal authority from a filename or BAWASLU mentions.
 Confidence is an estimate, not a probability.
 Respond in the document language (English or Bahasa Indonesia)."""
@@ -178,12 +178,65 @@ def run_pending(bind):
     finally:
         WORKER.release()
 
+def _recover_claimed_pdf(db,vid,claim,meta,chunks):
+    """Recover a pending PDF's missing pages from its verified original.
+    No user action, replacement of existing passages, or approval transition.
+    A version/claim lock guards the atomic index addition after local OCR.
+    """
+    from . import ingestion,visual,private_processing
+    existing={c["page"] for c in chunks}
+    if not existing or len(existing)!=meta["readable_pages"] or not existing<=set(range(1,meta["pages"]+1)):
+        raise ValueError("Inconsistent existing PDF index")
+    original=db.execute(text("""SELECT filename,storage_path,file_size_bytes,content_sha256,content_bytes
+        FROM public.dania_knowledge_versions WHERE id=:vid AND review_status='PENDING_REVIEW'
+        AND classification<>'RESTRICTED' AND file_format='PDF' AND content_sha256=:digest"""),
+        {"vid":vid,"digest":meta["content_sha256"]}).mappings().first()
+    if original is None:raise ValueError("Original unavailable")
+    raw=visual.original_bytes(db,original);filename=original["filename"]
+    db.rollback()
+    recovered=ingestion.recover_pdf(filename,raw,existing,meta["pages"],meta["extracted_chars"])
+    # The existing recovery helper validates all missing pages, including
+    # confidently blank pages. Never mark arbitrary failed pages as readable.
+    additions=[dict(c,id=str(uuid.uuid4()),vid=vid,
+                    section_label=visual.OCR_LABEL if c["page"] in recovered["ocr_pages"] else c["section_label"])
+               for c in recovered["chunks"]]
+    current=db.execute(text("""SELECT review_status,classification,content_sha256,pages,readable_pages,extracted_chars
+        FROM public.dania_knowledge_versions WHERE id=:vid FOR UPDATE"""),{"vid":vid}).mappings().first()
+    if (not current or current["review_status"]!="PENDING_REVIEW" or
+        any(current[k]!=meta[k] for k in ("classification","content_sha256","pages","readable_pages","extracted_chars"))):
+        raise ValueError("Document changed during OCR recovery")
+    lease=db.execute(text("SELECT claim_token,status FROM "+TABLE+" WHERE version_id=:vid FOR UPDATE"),{"vid":vid}).mappings().first()
+    if not lease or lease["claim_token"]!=claim or lease["status"]!="RUNNING":
+        raise ValueError("Screening lease changed")
+    current_ids=set(db.execute(text("SELECT id FROM public.dania_knowledge_chunks WHERE version_id=:vid"),{"vid":vid}).scalars())
+    if current_ids!={c["id"] for c in chunks}:raise ValueError("Existing index changed")
+    if additions:
+        if private_processing.schema_ready(db):
+            vectors=[private_processing.embedding(c["text_content"]) for c in additions]
+            if any(len(v)!=128 or not any(v) for v in vectors):raise ValueError("Recovered PDF embedding is invalid")
+            db.execute(text("""INSERT INTO public.dania_knowledge_chunks(id,version_id,page,sequence,section_label,text_content,locator_kind,embedding)
+                VALUES (:id,:vid,:page,:sequence,:section_label,:text_content,:locator_kind,CAST(:embedding AS real[]))"""),
+                [dict(c,embedding=v) for c,v in zip(additions,vectors)])
+        else:
+            db.execute(text("""INSERT INTO public.dania_knowledge_chunks(id,version_id,page,sequence,section_label,text_content,locator_kind)
+                VALUES (:id,:vid,:page,:sequence,:section_label,:text_content,:locator_kind)"""),additions)
+    db.execute(text("UPDATE public.dania_knowledge_versions SET readable_pages=pages,extracted_chars=:chars WHERE id=:vid"),
+               {"vid":vid,"chars":recovered["extracted_chars"]})
+    audit={"automatic_pdf_recovery":{"pages":recovered["pages"],"ocr_pages":recovered["ocr_pages"],
+               "blank_pages":recovered["blank_pages"],"added_passages":len(additions)}}
+    db.execute(text("UPDATE "+TABLE+" SET assessment=assessment||CAST(:audit AS jsonb),updated_at=now(),lease_until=now()+interval '10 minutes' WHERE version_id=:vid AND claim_token=:claim"),
+               {"vid":vid,"claim":claim,"audit":json.dumps(audit)})
+    db.commit()
+    LOG.info("DANIA automatic PDF recovery complete version=%s pages=%s passages=%s",vid,meta["pages"],len(additions))
+    return sorted(chunks+additions,key=lambda c:(c["page"],c["sequence"])),audit
+
 def _run(bind,credentials,call):
     from . import orchestrator,private_processing,governance,visual
     with Session(bind=bind) as db:
         if not ready(db):return False
         # Recover eligible historical failures automatically, with bounded attempts and cooldown.
-        db.execute(text("UPDATE "+TABLE+" s SET status='QUEUED',attempts=0,claim_token=NULL,lease_until=NULL,next_attempt_at=now(),updated_at=now() FROM public.dania_knowledge_versions v WHERE v.id=s.version_id AND v.content_sha256=s.content_sha256 AND (v.review_status='PENDING_REVIEW' OR (v.review_status='APPROVED' AND v.reviewed_by IS NULL)) AND v.classification<>'RESTRICTED' AND v.pages=v.readable_pages AND EXISTS(SELECT 1 FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id) AND s.next_attempt_at<=now() AND ((s.status='ERROR' AND s.updated_at<now()-interval '15 minutes') OR (s.status IN ('RELEVANT','UNCERTAIN','IRRELEVANT') AND NOT "+complete_sql("s")+"))"))
+        db.execute(text("UPDATE "+TABLE+" s SET status='QUEUED',claim_token=NULL,lease_until=NULL,updated_at=now() FROM public.dania_knowledge_versions v WHERE v.id=s.version_id AND v.content_sha256=s.content_sha256 AND v.review_status='PENDING_REVIEW' AND v.file_format='PDF' AND v.classification<>'RESTRICTED' AND v.readable_pages<v.pages AND s.status='INCOMPLETE' AND s.attempts<3 AND s.next_attempt_at<=now()"))
+        db.execute(text("UPDATE "+TABLE+" s SET status='QUEUED',attempts=0,claim_token=NULL,lease_until=NULL,next_attempt_at=now(),updated_at=now() FROM public.dania_knowledge_versions v WHERE v.id=s.version_id AND v.content_sha256=s.content_sha256 AND (v.review_status='PENDING_REVIEW' OR (v.review_status='APPROVED' AND v.reviewed_by IS NULL)) AND v.classification<>'RESTRICTED' AND (v.pages=v.readable_pages OR (v.review_status='PENDING_REVIEW' AND v.file_format='PDF' AND v.readable_pages<v.pages)) AND EXISTS(SELECT 1 FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id) AND s.next_attempt_at<=now() AND ((s.status='ERROR' AND s.updated_at<now()-interval '15 minutes') OR (s.status IN ('RELEVANT','UNCERTAIN','IRRELEVANT') AND NOT "+complete_sql("s")+"))"))
         db.execute(text("UPDATE "+TABLE+" SET status='ERROR',assessment=assessment||CAST(:reason AS jsonb),claim_token=NULL,lease_until=NULL,updated_at=now() WHERE status='RUNNING' AND lease_until<now() AND attempts>=3"),
                    {"reason":json.dumps({"reason":"Repeatedly interrupted screening; administrator review required."})})
         claim=str(uuid.uuid4())
@@ -199,7 +252,7 @@ def _run(bind,credentials,call):
         db.commit()
         if not row:return False
         row=dict(row);vid=row["version_id"]
-        meta=dict(db.execute(text("SELECT classification,pages,readable_pages,content_sha256,effective_date,supersedes_version_id FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":vid}).mappings().one())
+        meta=dict(db.execute(text("SELECT classification,pages,readable_pages,content_sha256,effective_date,supersedes_version_id,file_format,review_status,extracted_chars FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":vid}).mappings().one())
         chunks=[dict(c) for c in db.execute(text("SELECT id,page,sequence,section_label,locator_kind,text_content FROM public.dania_knowledge_chunks WHERE version_id=:vid ORDER BY page,sequence"),{"vid":vid}).mappings()]
         db.rollback()
 
@@ -210,12 +263,20 @@ def _run(bind,credentials,call):
                 heartbeat.commit()
             return call(system,payload,schema,name,creds)
 
-        visual_chunks=[]
+        visual_chunks=[];recovery_audit={}
+        # Incomplete older uploads and OCR timeouts enter the same durable job.
+        if meta['classification']!='RESTRICTED' and meta['content_sha256']==row['content_sha256'] and meta['file_format']=='PDF' and meta['review_status']=='PENDING_REVIEW' and meta['readable_pages']<meta['pages']:
+            try:
+                chunks,recovery_audit=_recover_claimed_pdf(db,vid,claim,meta,chunks)
+                meta['readable_pages']=meta['pages']
+            except Exception as exc:
+                db.rollback()
+                LOG.warning('DANIA automatic PDF recovery incomplete version=%s error_type=%s',vid,type(exc).__name__)
         try:
             if meta["classification"]=="RESTRICTED":
                 status="BLOCKED";assessment={"reason":"Restricted document; existing policy prohibits AI screening."}
             elif meta["content_sha256"]!=row["content_sha256"] or meta["pages"]!=meta["readable_pages"] or not chunks:
-                status="INCOMPLETE";assessment={"reason":"Document content coverage is incomplete or inconsistent."}
+                status="INCOMPLETE";assessment={"reason":"Document content coverage is incomplete or inconsistent. Automatic PDF recovery will retry when eligible; approval remains blocked." if row["attempts"]<3 else "Document content coverage remains incomplete after recovery attempts. Review the original or contact the administrator; approval remains blocked."}
             else:
                 # Derived vision observations must never become the basis of a
                 # human-review screening decision. OCR passages retain their labels.
@@ -246,6 +307,7 @@ def _run(bind,credentials,call):
         except Exception:
             status="QUEUED" if row["attempts"]<3 else "ERROR"
             assessment={"reason":"AI screening unavailable or invalid response; no relevance decision was made."}
+        assessment={**recovery_audit,**assessment}
         db.rollback()
 
         current=db.execute(text("SELECT document_id,content_sha256,review_status,reviewed_by,effective_date,supersedes_version_id,classification FROM public.dania_knowledge_versions WHERE id=:vid FOR UPDATE"),
@@ -256,7 +318,7 @@ def _run(bind,credentials,call):
             db.rollback();return True
 
         result=db.execute(text("UPDATE "+TABLE+" SET status=CAST(:status AS varchar),assessment=CASE WHEN :preserve THEN assessment||CAST(:assessment AS jsonb) ELSE CAST(:assessment AS jsonb) END,claim_token=NULL,lease_until=NULL,next_attempt_at=now()+CAST(:retry_delay AS integer)*interval '1 second',updated_at=now() WHERE version_id=:vid AND claim_token=:claim"),
-                          {"status":status,"preserve":status in ("QUEUED","ERROR"),"retry_delay":900 if status=="ERROR" else 30,"assessment":json.dumps(assessment,ensure_ascii=False),"vid":vid,"claim":claim})
+                          {"status":status,"preserve":status in ("QUEUED","ERROR"),"retry_delay":900 if status in ("ERROR","INCOMPLETE") else 30,"assessment":json.dumps(assessment,ensure_ascii=False),"vid":vid,"claim":claim})
         if not result.rowcount:
             db.rollback();return True
 

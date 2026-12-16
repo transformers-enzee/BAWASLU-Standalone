@@ -729,7 +729,7 @@ export default function InboxHumanReview(){
 
     <section className="intel-card p-3 space-y-3" data-testid="gate1-campaign-toolbar">
       <div className="grid items-center gap-4 md:grid-cols-[minmax(220px,2fr)_minmax(0,3fr)]">
-        <label className="block min-w-0 text-xs font-semibold">{T('Campaign','Kampanye')}
+        <label className="block min-w-0 text-sm font-semibold">{T('Campaign','Kampanye')}
           <select aria-label="Human Review campaign" className="intel-input mt-1 w-full" value={campaignId} disabled={loading}
             onChange={e=>chooseCampaign(e.target.value)}>
             <option value="">{T('Select campaign','Pilih kampanye')}</option>
@@ -766,7 +766,7 @@ export default function InboxHumanReview(){
     <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(310px,.78fr)_minmax(0,1.55fr)]">
       <section className="intel-card flex min-h-[560px] min-w-0 flex-col gap-3 p-3" aria-label="Human Review source queue">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="font-bold text-base">{T('Review Queue','Antrean Tinjauan')}</h3>
+          <h3 className="font-bold text-lg">{T('Review Queue','Antrean Tinjauan')}</h3>
         </div>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label={T('Officer decision status filter','Filter status keputusan petugas')} data-testid="gate1-decision-status-filters">
           {decisionStatusFilterOptions.map(([value,label])=>
@@ -831,7 +831,7 @@ export default function InboxHumanReview(){
 
       <div className="min-w-0 space-y-3">
         <section className="intel-card p-3 space-y-3" aria-label="Human Review case overview" data-testid="gate1-case-overview">
-          <h3 className="font-bold text-sm">{T('Case Overview','Ringkasan Kasus')}</h3>
+          <h3 className="font-bold text-base">{T('Case Overview','Ringkasan Kasus')}</h3>
           {detail?<>
             <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2" data-testid="gate1-source-title">
               <p className="text-sm font-semibold leading-5 text-slate-900 break-words">

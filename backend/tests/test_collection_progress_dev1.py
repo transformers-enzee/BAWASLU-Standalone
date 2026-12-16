@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from app.collection_progress import collection_progress, update_collection_progress
+from app.collection_progress import collection_progress, update_collection_progress, provider_progress
 from app.raw_insight_sampling import RawInsightSampler
 
 
@@ -180,3 +180,48 @@ def test_export_resumes_exact_partial_page_without_double_counting():
     assert final['collection_progress']['exported_rows']==125
     assert final['collection_progress']['pages_committed']==1
     assert 'full_export_inflight' not in final
+
+
+def test_real_socialcrawl_search_progress_is_distinct_from_local_export():
+    provider={'status':'running','progress':{
+        'rows_kept':17,'stage':{'S':'running','J':'pending','V':'pending'},
+        'by_group':{'main':{'legs_done':3,'legs_planned':8},
+                    'secondary':{'legs_done':2,'legs_planned':4}}}}
+    live=provider_progress(provider)
+    assert live['searches_completed']==5
+    assert live['searches_planned']==12
+    assert live['rows_found']==17
+    state=collection_progress(run(),{
+        'provider_live_progress':live,
+        'collection_progress':{'phase':'PROVIDER_RUNNING','updated_at':'2026-12-16T00:00:00Z'}})
+    assert state['provider_progress']==live
+    assert state['export_percent'] is None
+    assert state['verified_percentage_scope']=='UNKNOWN'
+    assert state['exported_rows'] is None
+    assert state['paid_provider_called'] is False
+
+
+def test_provider_progress_missing_or_invalid_counts_never_invents_percentage():
+    assert provider_progress({'status':'queued'})=={}
+    assert provider_progress({'progress':{'rows_kept':'100',
+        'by_group':{'main':{'legs_done':9,'legs_planned':2}}}})=={
+        'searches_completed':None,'searches_planned':None,
+        'rows_found':None,'stage':'SEARCHING'}
+    assert provider_progress({'progress':{'legs_finished':4,'legs_planned':10,
+        'rows_kept':6,'stage':{'S':'running'}}})=={
+        'searches_completed':4,'searches_planned':10,
+        'rows_found':6,'stage':'SEARCHING'}
+
+
+def test_partially_saved_provider_results_keep_true_search_and_export_counts():
+    upstream=provider_progress({'progress':{
+        'rows_kept':286,'by_group':{'default':{'legs_done':5,'legs_planned':5}},
+        'stage':{'S':'done','J':'done','V':'done'}}})
+    meta={'provider_live_progress':upstream}
+    update_collection_progress(meta,'COMPLETE',exported_rows=286,expected_rows=286,
+        pages_committed=1,provider_state='paused')
+    result=collection_progress(run('PARTIAL'),meta)
+    assert result['provider_progress']['rows_found']==286
+    assert result['exported_rows']==286
+    assert result['export_percent']==100
+    assert result['pages_committed']==1

@@ -62,6 +62,35 @@ class ReviewedCommandCentreTests(unittest.TestCase):
                 command_centre_summary(user=object(),db=object())
             read.assert_not_called()
 
+    def test_compact_admission_wait_releases_connection(self):
+        from unittest.mock import Mock
+        from app.inbox_human_decisions import command_centre_summary
+        db=Mock()
+        with patch("app.inbox_human_gate._read_enabled"), \
+             patch("app.inbox_human_decisions._grant",return_value={"id":"test"}), \
+             patch("app.inbox_human_decisions._electoral_scan_slots") as slots, \
+             patch("app.command_centre_reviewed.reviewed_summary") as read:
+            def unavailable(*args,**kwargs):
+                db.rollback.assert_called_once()
+                return False
+            slots.acquire.side_effect=unavailable
+            with self.assertRaises(HTTPException) as failure:
+                command_centre_summary(user=object(),db=db,electoral_workspace=True,electoral_compact=True)
+            self.assertEqual(failure.exception.status_code,503)
+            read.assert_not_called()
+            slots.release.assert_not_called()
+
+    def test_exact_text_caches_do_not_reuse_changed_text(self):
+        from app.inbox_provinces import matching_source_provinces
+        from app.command_centre_executive import source_theme_matches
+        original=matching_source_provinces("Jawa Barat dan Bali")
+        self.assertIn("Bali",original)
+        original.clear()
+        self.assertIn("Bali",matching_source_provinces("Jawa Barat dan Bali"))
+        self.assertNotIn("Bali",matching_source_provinces("Jawa Barat saja"))
+        self.assertIn("money_politics",dict(source_theme_matches("operations","tentang politik uang")))
+        self.assertNotIn("money_politics",dict(source_theme_matches("operations","tentang daftar pemilih")))
+
     def test_sentiment_precedence_and_unknown(self):
         from app.inbox_publication_gate import reputation_sentiment
         self.assertEqual(reputation_sentiment(SimpleNamespace(id=1,sentiment="NEGATIVE"),SimpleNamespace(id=2,sentiment="POSITIVE"))["label"],"POSITIVE")
@@ -577,10 +606,37 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             event(14,"RELEVANT","POTENTIAL_VIOLATION","MONEY_POLITICS")
             fields(14,True,jurisdiction=False)
             event(15,"RELEVANT","UNABLE_TO_DETERMINE")
+            # Include a fresh saved information event to catch accidental lazy
+            # loads of actor/time after the compact path releases its connection.
+            assessment=db.query(EvidenceAssessment).filter_by(campaign_id=12,result_id=1,assessment_version=2).one()
+            db.add(AuditEvent(subject_type=GATE1_AUDIT_SUBJECT,subject_id="12:1",
+                action="GATE1_INFORMATION_DECISION",actor_id="test",occurred_at="2026-12-02T00:00:00Z",
+                changes_json=json.dumps({"status":"OFFICER_VERIFIED","assessment_id":assessment.id,
+                    "sentiment_correction_id":None,"source_integrity_digest":source_integrity_digest(sources[1])})))
             db.commit()
             def summary(**kwargs):
                 return reviewed_summary(db,officer,electoral_workspace=True,**kwargs)
+            def compact(**kwargs):
+                # HTTP path has its own read-only session. Assert that heavy
+                # analysis runs without holding a database connection.
+                from app.command_centre_reviewed import add_situation
+                with Session(engine) as read_db:
+                    def connection_free(*args,**kw):
+                        self.assertFalse(read_db.in_transaction())
+                        return add_situation(*args,**kw)
+                    with patch("app.command_centre_reviewed.add_situation",side_effect=connection_free), \
+                         patch("app.command_centre_reviewed.semantic.input_diagnostics",side_effect=AssertionError("legacy diagnostics not requested")):
+                        result=reviewed_summary(read_db,officer,electoral_workspace=True,electoral_compact=True,**kwargs)
+                    self.assertFalse(read_db.in_transaction())
+                    return result
             response=summary()
+            compact_response=compact()
+            self.assertTrue(compact_response["complete"])
+            self.assertIsNone(compact_response["reputation"])
+            self.assertNotIn("semantic",compact_response["operations"])
+            for key,value in compact_response["operations"].items():
+                self.assertEqual(value,response["operations"][key],key)
+            self.assertEqual(compact_response["filter_options"]["operations"],response["filter_options"]["operations"])
             self.assertTrue(response["complete"])
             op=response["operations"]
             self.assertEqual((op["eligible_cases"],op["direct_records"],op["reviewed_cases"]),(3,2,1))
@@ -598,12 +654,25 @@ class ReviewedCommandCentreTests(unittest.TestCase):
                 self.assertEqual(summary(detail_view="operations",detail_kind="case",detail_key=excluded)["evidence"]["total"],0)
             self.assertEqual(summary(region="Jawa Tengah",detail_view="operations",detail_kind="case",detail_key="12:2")["evidence"]["total"],0)
             self.assertEqual(summary(region="Jawa Barat")["operations"]["situation_analysis"]["eligible_records"],3)
+            regional_full=summary(region="Jawa Barat")["operations"]
+            for key,value in compact(region="Jawa Barat")["operations"].items():
+                self.assertEqual(value,regional_full[key],key)
+            for query in (dict(detail_kind="all"),dict(detail_kind="case",detail_key="12:2"),
+                          dict(detail_kind="additional_violation"),dict(detail_kind="review_alert"),
+                          dict(detail_kind="all",detail_offset=1),dict(detail_kind="all",region="Jawa Tengah")):
+                full_detail=summary(detail_view="operations",**query)
+                compact_detail=compact(detail_view="operations",**query)
+                self.assertEqual(compact_detail["evidence"],full_detail["evidence"])
+                self.assertIsNone(compact_detail["operations"])
+                self.assertIsNone(compact_detail["reputation"])
             self.assertEqual(op["review_alerts"]["total"],2)
             self.assertEqual(dict(op["review_alerts"]["by_status"]),{"AI_REVIEW_REQUIRED":2})
             self.assertEqual(op["additional_violation_insights"]["total"],2)
             self.assertEqual(dict(op["additional_violation_insights"]["by_missing_group"]),
                              {"incident_jurisdiction":1,"involved_parties":1})
             group=next(g for g in op["groups"] if g["type"]=="verify")
+            self.assertEqual(compact(detail_view="operations",detail_kind="group",detail_key=group["id"])["evidence"],
+                summary(detail_view="operations",detail_kind="group",detail_key=group["id"])["evidence"])
             self.assertEqual(group["sample_officer_review"]["decision_revision"],revision)
             self.assertIsNone(group["sample_annotation"])
             self.assertEqual(group["sample_officer_review"]["violation_rationale"],"Current saved rationale for verification")
@@ -643,10 +712,13 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             # remaining fields removes from Additional Insights without promoting.
             fields(5,True);fields(14,False,jurisdiction=False);db.commit()
             updated=summary()["operations"]
+            self.assertEqual(compact()["operations"]["additional_violation_insights"],updated["additional_violation_insights"])
+            self.assertEqual(compact()["operations"]["reviewed_cases"],2)
             self.assertEqual(updated["reviewed_cases"],2)
             self.assertEqual(updated["additional_violation_insights"]["total"],0)
             event(2,"NOT_RELEVANT");event(5,"NOT_RELEVANT");db.commit()
             revised=summary()["operations"]
+            self.assertEqual(compact()["operations"]["situation_analysis"],revised["situation_analysis"])
             self.assertEqual((revised["eligible_cases"],revised["reviewed_cases"]),(2,0))
             self.assertFalse(any(g["type"]=="verify" for g in revised["groups"]))
             self.assertEqual(revised["situation_analysis"]["eligible_records"],2)

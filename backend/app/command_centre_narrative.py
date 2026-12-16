@@ -76,32 +76,38 @@ def candidate_phrases(text):
     """
     body = str(text or "")[:1200]
     words = list(WORD.finditer(body))[:MAX_WORDS]
+    # Precompute attributes once per word, not for every overlapping 4–7 word
+    # window. A gap or noisy token invalidates every longer window at that start.
+    tokens = [w.group() for w in words]
+    folded = [w.casefold() for w in tokens]
+    meaningful_word = [len(w)>=3 and w not in GENERIC for w in folded]
+    anchor_word = [len(t)>=3 and t[0].isupper() and w not in GENERIC
+                   for t,w in zip(tokens,folded)]
+    noise_word = [w in ("http","https","www") or w in NOISE for w in folded]
+    gaps = [body[a.end():b.start()].isspace() for a,b in zip(words,words[1:])]
     candidates = {}
-    for i in range(len(words)):
-        for n in (4, 5, 6, 7):
-            run = words[i:i+n]
-            if len(run) != n:
+    for i, first in enumerate(words):
+        if folded[i] in GENERIC or (first.start() and body[first.start()-1] in "@#./"):
+            continue
+        anchors = set()
+        meaningful = set()
+        for j in range(i,min(i+7,len(words))):
+            if noise_word[j] or (j>i and not gaps[j-1]):
+                break
+            if anchor_word[j]:
+                anchors.add(folded[j])
+            if meaningful_word[j]:
+                meaningful.add(folded[j])
+            n = j-i+1
+            if n<4 or folded[j] in GENERIC or len(anchors)<2 or len(meaningful)<3:
                 continue
-            # Only whitespace between words, no sentence boundaries or links.
-            if any(not body[a.end():b.start()].isspace() for a,b in zip(run,run[1:])):
+            last = words[j]
+            if last.end()<len(body) and body[last.end()] in "@#/":
                 continue
-            if (run[0].start() and body[run[0].start()-1] in "@#./") or (
-                    run[-1].end() < len(body) and body[run[-1].end()] in "@#/"):
+            phrase = body[first.start():last.end()]
+            if len(phrase)>96 or '"' in phrase or "“" in phrase or "”" in phrase:
                 continue
-            tokens = [w.group() for w in run]
-            folded = [w.casefold() for w in tokens]
-            if folded[0] in GENERIC or folded[-1] in GENERIC or any(w in ("http","https","www") or w in NOISE for w in folded):
-                continue
-            anchors = {w.casefold() for w in tokens if len(w) >= 3 and w[0].isupper() and w.casefold() not in GENERIC}
-            meaningful = {w for w in folded if len(w) >= 3 and w not in GENERIC}
-            # Require multiple distinctive name-like anchors; no claim that
-            # capitalization constitutes verified named-entity recognition.
-            if len(anchors) < 2 or len(meaningful) < 3:
-                continue
-            phrase = body[run[0].start():run[-1].end()]
-            if len(phrase) > 96 or '"' in phrase or "“" in phrase or "”" in phrase:
-                continue
-            key = " ".join(folded)
+            key = " ".join(folded[i:j+1])
             candidates.setdefault(key, (phrase, len(meaningful), n))
     return candidates
 

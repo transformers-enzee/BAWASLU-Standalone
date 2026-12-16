@@ -280,6 +280,11 @@ console.log('PASS simplified regional supervision and evidence-first navigation'
 // Dedicated Electoral Intelligence uses the same authorized endpoint; review alerts are not duplicated outside Human Review.
 const electoralWorkspace=read('../src/pages/WorkspaceSamplePages.jsx');
 assert.ok(electoralWorkspace.includes('electoral_workspace:true')&&electoralWorkspace.includes('useLiveSummary(access,params,reload)'));
+assert.ok(electoralWorkspace.includes('electoral_compact:true'));
+assert.ok(electoralWorkspace.includes("province&&main.state==='ready'?scopedParams:null"));
+assert.ok(electoralWorkspace.includes("result.state==='ready'?detailParams:null"));
+assert.ok(live.includes('setTimeout(read,150)')&&live.includes('clearTimeout(timer)'));
+console.log('PASS compact electoral reads, sequential scoped/detail requests and debounced filters');
 assert.ok(electoralWorkspace.includes('current?.direct_records')&&electoralWorkspace.includes('current?.reviewed_cases'));
 assert.ok(electoralWorkspace.includes("drawer?.kind==='all'?'all'"));
 assert.ok(!electoralWorkspace.includes('electoral-review-alerts')&&!electoralWorkspace.includes('Human Review alerts')&&!electoralWorkspace.includes('current?.review_alerts')&&!electoralWorkspace.includes("drawer?.kind==='alerts'")&&!electoralWorkspace.includes("open('alerts'"));

@@ -4,6 +4,9 @@ Decisions are append-only AuditEvent snapshots. They do not mutate source
 evidence or canonical AI assessments and do not publish or route cases.
 """
 import json
+import logging
+from threading import BoundedSemaphore
+from time import perf_counter
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -24,6 +27,10 @@ VIOLATION_VALUES = frozenset(("NON_VIOLATION", "POTENTIAL_VIOLATION", "UNABLE_TO
 LEGACY_CORRECTION_BASES = frozenset(("SOURCE_MISMATCH","WRONG_ATTRIBUTION","MISSING_CONTEXT","CONTEXT_ERROR","OUTSIDE_SCOPE","FICTION_SATIRE","INSUFFICIENT_EVIDENCE","OTHER"))
 CORRECTION_BASES = frozenset(("MISINFORMATION_HOAX","HATE_SPEECH","SARA_INCITEMENT","COORDINATED_INAUTHENTIC_BEHAVIOUR","DEEPFAKE_DECEPTIVE_MEDIA","DECEPTIVE_IMPERSONATION","FALSE_ALLEGATIONS_CAMPAIGN_INSULTS","MONEY_POLITICS","POLITICIZATION_GOVERNMENT_ASSISTANCE","MISUSE_GOVERNMENT_RESOURCES_AUTHORITY","CAMPAIGN_FINANCING_VIOLATIONS","ASN_NEUTRALITY_VIOLATION","TNI_POLRI_NEUTRALITY_VIOLATION","VILLAGE_OFFICIAL_NEUTRALITY_VIOLATION","PROHIBITED_CAMPAIGN_PARTICIPATION","CAMPAIGN_OUTSIDE_SCHEDULE","QUIET_PERIOD_CAMPAIGNING","PROHIBITED_CAMPAIGN_LOCATION","SOCIAL_MEDIA_CAMPAIGN_ADVERTISING","CAMPAIGN_MATERIAL_VIOLATIONS","VOTER_INTIMIDATION_COERCION_VIOLENCE","VOTER_REGISTRATION_VOTING_IRREGULARITIES","VOTE_COUNTING_RESULT_MANIPULATION","ELECTION_ORGANIZER_MISCONDUCT","OTHER_SPECIFIED"))
 DECISION_ACTION = "GATE1_UNIFIED_OFFICER_DECISION"
+
+# Keep concurrent expensive Electoral scans below the six-connection pool.
+# Waiting requests release their auth read transaction first.
+_electoral_scan_slots = BoundedSemaphore(2)
 
 
 class OfficerDecisionIn(BaseModel):
@@ -275,16 +282,35 @@ def command_centre_summary(date_from: str | None = None, date_to: str | None = N
                            region: str = "", topic: str = "", detail_view: str = "",
                            detail_kind: str = "", detail_key: str = "", detail_offset: int = 0,
                            audit: bool = False, audit_cursor: str = "", region_basis: str = "either",
-                           electoral_workspace: bool = False):
+                           electoral_workspace: bool = False, electoral_compact: bool = False):
     from .inbox_human_gate import _read_enabled
     from .command_centre_reviewed import reviewed_summary
     _read_enabled()
     officer = _grant(db, user, "view_intelligence")
-    return reviewed_summary(db, officer, date_from, date_to, region=region, topic=topic,
-                            detail_view=detail_view, detail_kind=detail_kind,
-                            detail_key=detail_key, detail_offset=detail_offset, audit=audit,
-                            audit_cursor=audit_cursor, region_basis=region_basis,
-                            electoral_workspace=electoral_workspace)
+    def read(current_officer):
+        return reviewed_summary(db, current_officer, date_from, date_to, region=region, topic=topic,
+                                detail_view=detail_view, detail_kind=detail_kind,
+                                detail_key=detail_key, detail_offset=detail_offset, audit=audit,
+                                audit_cursor=audit_cursor, region_basis=region_basis,
+                                electoral_workspace=electoral_workspace, electoral_compact=electoral_compact)
+    if not electoral_compact:
+        return read(officer)
+    started = perf_counter()
+    # Wait without holding one of the shared database pool's connections.
+    db.rollback()
+    if not _electoral_scan_slots.acquire(timeout=20):
+        raise HTTPException(503, "Electoral intelligence is busy; retry shortly")
+    waited = perf_counter()-started
+    try:
+        # Re-check access after waiting; never return a cached authorization.
+        result = read(_grant(db, user, "view_intelligence"))
+        # Operational timing only: no source text, tokens, or officer identifiers.
+        logging.getLogger("uvicorn.error").info(
+            "electoral_compact_summary complete=%s detail=%s elapsed_ms=%d wait_ms=%d",
+            result.get("complete"), bool(detail_view), (perf_counter()-started)*1000, waited*1000)
+        return result
+    finally:
+        _electoral_scan_slots.release()
 
 
 class SemanticBriefingIn(BaseModel):

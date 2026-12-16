@@ -4,6 +4,7 @@ These describe source text/saved geographic signals, not confirmed jurisdiction.
 Match names on token boundaries so 'Bali' is not inferred from 'kembali'.
 """
 import re
+from functools import lru_cache
 from sqlalchemy import or_, func
 from .geography import INDONESIAN_PROVINCE_ALIASES, PROVINCE_BY_CODE
 from .processing_hints import PROVINCE_ALIASES, INCIDENT_REGENCY_PROVINCES
@@ -29,11 +30,22 @@ for canonical,variants in _variant_sets.items():
     pattern=r'(?<![a-z0-9_])(?:'+terms+r')(?![a-z0-9_])'
     _PATTERNS[canonical]=(pattern,re.compile(pattern))
 
+def _match_provinces(body):
+    return tuple(name for name,(_,pattern) in _PATTERNS.items() if pattern.search(body))
+
+
+# Only deterministic text-to-label results, never authorized rows or counts.
+# Large inputs are analyzed but are not retained in process memory.
+_cached_provinces = lru_cache(maxsize=512)(_match_provinces)
+
+
 def matching_source_provinces(text,geographic_signals_json=''):
-    body=str(text or '').casefold()
-    saved=str(geographic_signals_json or '').casefold()
-    return sorted((name for name,(_,pattern) in _PATTERNS.items()
-        if pattern.search(body) or pattern.search(saved)),key=str.casefold)
+    def matches(value):
+        body=str(value or '').casefold()
+        if not body:
+            return ()
+        return (_cached_provinces(body) if len(body)<=8192 else _match_provinces(body))
+    return sorted(set(matches(text)) | set(matches(geographic_signals_json)),key=str.casefold)
 
 def province_match_expression(text_column,signals_column,province):
     selected=_PATTERNS.get(str(province or '').strip())

@@ -248,10 +248,11 @@ function ElectoralWorkspace(){
  const national=access?.geographic_scope==='Nationwide';
  const scope=national?T('Indonesia — National','Indonesia — Nasional'):[access?.regency_city,access?.province].filter(Boolean).join(', ')||T('Assigned scope','Cakupan penugasan');
  const selectedName=province?.name||scope;
- const date=reportingBounds(period,from,to),params=date?{...date,electoral_workspace:true,...(topic?{topic}:{})}:null;
+ const date=reportingBounds(period,from,to),params=date?{...date,electoral_workspace:true,electoral_compact:true,...(topic?{topic}:{})}:null;
  const main=useLiveSummary(access,params,reload);
  const scopedParams=params&&province?{...params,region:province.name,region_basis:'either'}:params;
- const regional=useLiveSummary(access,province?scopedParams:null,reload);
+ // The national map/overview must finish before a second scoped scan starts.
+ const regional=useLiveSummary(access,province&&main.state==='ready'?scopedParams:null,reload);
  const result=province?regional:main,summary=main.data?.operations,current=result.data?.operations;
  const groups=current?.groups||[],preview=priorityGroups(groups);
  const extra=groups.filter(g=>g.type==='verify'&&!preview.some(p=>p.id===g.id)&&g.total>0);
@@ -264,9 +265,11 @@ function ElectoralWorkspace(){
  const topics=main.data?.filter_options?.operations?.topics||[];
  const detailKind=drawer?.kind==='evidence'&&drawer.group?'group':drawer?.kind==='pendingViolation'?'additional_violation':drawer?.kind==='case'?'case':drawer?.kind==='all'?'all':'';
  const detailParams=detailKind&&scopedParams?{...scopedParams,detail_view:'operations',detail_kind:detailKind,detail_key:detailKind==='group'?drawer.group.id:detailKind==='additional_violation'?drawer.group?.missingGroup||'':detailKind==='case'?drawer.group?.caseKey||'':'',detail_offset:offset}:null;
- const detail=useLiveSummary(access,detailParams,reload);
- // Re-read on return to this browser tab; no polling or AI reruns.
- useEffect(()=>{const visible=()=>{if(document.visibilityState==='visible')setReload(r=>r+1)};document.addEventListener('visibilitychange',visible);return()=>document.removeEventListener('visibilitychange',visible)},[]);
+ const detail=useLiveSummary(access,result.state==='ready'?detailParams:null,reload);
+ const overviewState=useRef(main.state);overviewState.current=main.state;
+ // Re-read on returning to the tab, but never abort and duplicate an
+ // already-running overview. No polling, stale data cache or AI reruns.
+ useEffect(()=>{const visible=()=>{if(document.visibilityState==='visible'&&overviewState.current!=='loading')setReload(r=>r+1)};document.addEventListener('visibilitychange',visible);return()=>document.removeEventListener('visibilitychange',visible)},[]);
  const open=(kind,group=null)=>{if(!dialogue.current?.open)trigger.current=document.activeElement;setOffset(0);setDrawer({kind,group})};
  const close=()=>{setDrawer(null);requestAnimationFrame(()=>trigger.current?.focus?.())};
  useEffect(()=>{if(drawer&&!dialogue.current?.open)dialogue.current?.showModal();else if(!drawer&&dialogue.current?.open)dialogue.current.close()},[drawer]);

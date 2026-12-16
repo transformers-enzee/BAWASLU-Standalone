@@ -14,11 +14,20 @@ export function reportingBounds(period,from,to){
 export function useLiveSummary(access,params,reload){
  const key=params&&access?.id?JSON.stringify([access.id,access.geographic_scope,access.province,access.regency_city,params,reload]):null;
  const [response,setResponse]=useState(null);
- useEffect(()=>{if(!key)return;const c=new AbortController();base44.inboxHumanReview.commandCentreSummary(params,c.signal).then(data=>{if(!c.signal.aborted)setResponse({key,data:data?.complete===true?data:null,error:data?.complete!==true?data?.reason||'INCOMPLETE':null})}).catch(()=>{if(!c.signal.aborted)setResponse({key,error:'READ_FAILED'})});return()=>c.abort()},[key]);
+ useEffect(()=>{
+  if(!key)return;
+  const c=new AbortController();
+  const read=()=>base44.inboxHumanReview.commandCentreSummary(params,c.signal).then(data=>{if(!c.signal.aborted)setResponse({key,data:data?.complete===true?data:null,error:data?.complete!==true?data?.reason||'INCOMPLETE':null})}).catch(error=>{if(!c.signal.aborted)setResponse({key,error:error?.status===503&&params?.electoral_compact?'BUSY':'READ_FAILED'})});
+  // Coalesce rapid filter changes and React's setup/cleanup replay before
+  // issuing an expensive electoral scan. Other workspaces retain their timing.
+  const timer=params?.electoral_compact?setTimeout(read,150):null;
+  if(timer===null)read();
+  return()=>{if(timer!==null)clearTimeout(timer);c.abort()};
+ },[key]);
  return !key?{state:'idle'}:response?.key!==key?{state:'loading'}:response.error?{state:'error',reason:response.error}:{state:'ready',data:response.data};
 }
 export function summaryStatus(response,T){
- return response.state==='loading'?T('Loading authorized intelligence…','Memuat intelijen yang diizinkan…'):response.state==='idle'?T('Select a valid period and authorized scope.','Pilih periode dan cakupan akses yang valid.'):response.state==='error'?T('Intelligence unavailable. Refresh or use the existing data audit.','Intelijen tidak tersedia. Segarkan atau gunakan audit data yang tersedia.'):T('Intelligence loaded','Intelijen dimuat');
+ return response.state==='loading'?T('Loading authorized intelligence…','Memuat intelijen yang diizinkan…'):response.state==='idle'?T('Select a valid period and authorized scope.','Pilih periode dan cakupan akses yang valid.'):response.state==='error'?(response.reason==='BUSY'?T('Intelligence is busy. Refresh shortly.','Intelijen sedang sibuk. Segarkan sesaat lagi.'):T('Intelligence unavailable. Refresh or use the existing data audit.','Intelijen tidak tersedia. Segarkan atau gunakan audit data yang tersedia.')):T('Intelligence loaded','Intelijen dimuat');
 }
 export function groupTitle(g,language){return priorityGroupLabel(g,language)}
 const btn='rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50';

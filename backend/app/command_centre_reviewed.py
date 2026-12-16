@@ -17,7 +17,7 @@ from .officer_sentiment import OfficerSentimentCorrection
 from .socialcrawl import _result_in_scope
 from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, INFORMATION_SOURCE_FIELDS, review_projection, audit_payload
 from .geography import province_code_for
-from .command_centre_executive import empty_briefing, add_briefing_record, finish_briefing, PATTERNS
+from .command_centre_executive import empty_briefing, add_briefing_record, finish_briefing, source_theme_matches
 from . import command_centre_semantic as semantic
 from .command_centre_saved_briefing import inspect_saved, empty_saved, add_saved
 from .command_centre_regional_context import add_regional, finish_regional
@@ -129,7 +129,8 @@ def latest_information_events(db, keys):
                 AuditEvent.subject_id.in_(keys))
         .group_by(AuditEvent.subject_id).subquery())
     return {e.subject_id:e for e in db.query(AuditEvent).options(load_only(
-        AuditEvent.id, AuditEvent.subject_id, AuditEvent.changes_json
+        AuditEvent.id, AuditEvent.subject_id, AuditEvent.changes_json,
+        AuditEvent.actor_id, AuditEvent.occurred_at
     )).join(latest, AuditEvent.id == latest.c.event_id).all()}
 
 
@@ -372,11 +373,22 @@ def electoral_review_alert(campaign, source, assessment, *, event=None, field_ev
     return None
 
 
+def _release_read_connection(db):
+    # Only the compact HTTP read path calls this, never a write or semantic job.
+    # Detach the explicitly loaded rows before ending the read transaction so
+    # Python text analysis cannot prolong checkout from the small shared pool.
+    if db.new or db.dirty or db.deleted:
+        raise RuntimeError("Electoral summary requires a read-only session")
+    db.expunge_all()
+    db.rollback()
+
+
 def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", topic="",
                      detail_view="", detail_kind="", detail_key="", detail_offset=0, audit=False,
                      audit_cursor="", region_basis="either", semantic_input=None,
-                     electoral_workspace=False):
-    if (len(region) > 160 or len(topic) > 160 or len(detail_key) > 160
+                     electoral_workspace=False, electoral_compact=False):
+    if ((electoral_compact and (not electoral_workspace or detail_view not in ('', 'operations')))
+            or len(region) > 160 or len(topic) > 160 or len(detail_key) > 160
             or detail_view not in ("", "operations", "reputation")
             or detail_kind not in ("", "all", "topic", "concern", "mention", "province", "platform", "date", "sentiment", "group", "review_alert", "additional_violation", "case")
             or (detail_kind in ("review_alert", "additional_violation", "case") and (not electoral_workspace or detail_view != "operations"))
@@ -440,6 +452,16 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                          or_(AuditEvent.id.isnot(None), and_(relevant,
                              or_(EvidenceAssessment.model_version.is_(None),
                                  ~func.upper(EvidenceAssessment.model_version).in_(PRELIMINARY_MODELS)))))
+        if electoral_compact and detail_kind == "case":
+            # A source link carries the exact campaign/result identity. No
+            # nationwide scan is required to authorize and route this one pair.
+            # PostgreSQL integer columns cannot accept unbounded Python ints.
+            case_campaign, case_result = (int(v) for v in detail_key.split(":"))
+            if 0 < case_campaign <= 2147483647 and 0 < case_result <= 2147483647:
+                query = query.filter(CampaignEvidence.campaign_id == case_campaign,
+                                     CampaignEvidence.result_id == case_result)
+            else:
+                query = query.filter(literal(False))
         if cursor:
             query = query.filter(or_(CampaignEvidence.campaign_id > cursor[0],
                 and_(CampaignEvidence.campaign_id == cursor[0], CampaignEvidence.result_id > cursor[1])))
@@ -452,11 +474,14 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 return unavailable_summary("INTELLIGENCE_PAIR_SCAN_LIMIT")
             pairs = pairs[:limit]
             next_cursor = f"{pairs[-1].campaign_id}:{pairs[-1].result_id}"
-    summaries = {view: empty_perspective() for view in ("operations", "reputation")}
+    if electoral_compact:
+        _release_read_connection(db)
+    detail_only = electoral_compact and bool(detail_view)
+    summaries = {view: empty_perspective() for view in (("operations",) if electoral_compact else ("operations", "reputation"))}
     groups = {view: {} for view in summaries}
     briefings = {view: empty_briefing() for view in summaries}
     saved_briefings = {view: empty_saved() for view in summaries}
-    semantic_scan = not audit and not detail_view and not region
+    semantic_scan = not electoral_compact and not audit and not detail_view and not region
     regional_context = {}
     situation = empty_situation() if electoral_workspace and not detail_view else None
     regional_scan = not audit and not detail_view and semantic_input is None
@@ -541,8 +566,9 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             per_campaign.setdefault(pair.campaign_id, Counter())[reason] += 1
 
     run_scope = {}
-    for offset in range(0,len(pairs),BATCH):
-        batch = pairs[offset:offset+BATCH]
+    batch_size = 200 if electoral_compact else BATCH
+    for offset in range(0,len(pairs),batch_size):
+        batch = pairs[offset:offset+batch_size]
         sources = {s.id:s for s in db.query(SocialListeningResult).options(load_only(
             *[getattr(SocialListeningResult, name) for name in INFORMATION_SOURCE_FIELDS]
         )).filter(SocialListeningResult.id.in_({p.result_id for p in batch})).all()}
@@ -568,10 +594,13 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 continue
             scoped.append((pair,source,day))
         if not scoped:
+            if electoral_compact:
+                _release_read_connection(db)
             continue
+        decision_ids = [p.decision_id for p,_,_ in scoped if p.decision_id is not None]
         events = {e.id:e for e in db.query(AuditEvent).options(load_only(
             AuditEvent.id, AuditEvent.changes_json
-        )).filter(AuditEvent.id.in_([p.decision_id for p,_,_ in scoped if p.decision_id is not None])).all()}
+        )).filter(AuditEvent.id.in_(decision_ids)).all()} if decision_ids else {}
         needs_fields = []
         eligible_pairs = []
         direct_pairs = [(p.campaign_id, s.id) for p,s,_ in scoped if p.decision_id is None]
@@ -599,6 +628,8 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             fields = {e.subject_id:e for e in db.query(AuditEvent).options(load_only(
                 AuditEvent.id, AuditEvent.subject_id, AuditEvent.changes_json
             )).join(latest,AuditEvent.id == latest.c.event_id).all()}
+        if electoral_compact:
+            _release_read_connection(db)
         for pair,source,day in scoped:
             key = (pair.campaign_id, source.id)
             assessment = assessments.get(key)
@@ -651,6 +682,8 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 continue
             route_name = "BOTH" if all(routes.values()) else "OPERATIONS_ONLY" if routes["operations"] else "REPUTATION_ONLY"
             disposition(pair, ("OFFICER_" if reviewed else "DIRECT_") + route_name)
+            if electoral_compact and not routes["operations"]:
+                continue
             topics, concerns = saved_labels(assessment)
             # Saved AI annotations remain labelled as such, even for reviewed cases.
             # They do not replace the officer's violation classification.
@@ -663,7 +696,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                       "platform": _normalized_platform(source.platform),
                       "sentiment": reputation_sentiment(assessment, correction)["label"]}
             for view, enabled in routes.items():
-                if not enabled:
+                if not enabled or view not in summaries:
                     continue
                 record.pop("filter_topics",None)
                 record.pop("officer_review",None)
@@ -682,8 +715,19 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                     options[view]["jurisdictions"].add(province)
                 if not matches_record(record, region, topic, region_basis=region_basis):
                     continue
+                if detail_only:
+                    # The drawer consumes only the authorized evidence page.
+                    # Do not generate briefing, regional context, or other totals.
+                    if detail_kind == "group":
+                        record["groups"] = evidence_groups(record, view)
+                    case_key = f"{pair.campaign_id}:{source.id}"
+                    if (case_key == detail_key if detail_kind == "case" else matches_record(record, region, topic, detail_kind, detail_key, region_basis)):
+                        detail_total += 1
+                        if detail_offset < detail_total <= detail_offset + 10:
+                            details.append(evidence_item(pair,source,day,record,assessment,event))
+                    continue
                 add_record(summaries[view], record)
-                if not audit:
+                if not audit and not electoral_compact:
                     add_briefing_record(briefings[view], view, source.text_content, record,
                                         f"{pair.campaign_id}:{source.id}")
                 context = []
@@ -710,7 +754,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 source_themes = []
                 if (semantic_scan or (electoral_workspace and view == "operations" and regional_scan)) and semantic_input is None:
                     body = str(source.text_content or "")[:50000]
-                    source_themes = [key for key, pattern in PATTERNS[view].items() if pattern.search(body)]
+                    source_themes = [key for key, _ in source_theme_matches(view, body)]
                 for group in record["groups"]:
                     add_group(groups[view], group, record, context, case_key, source_themes)
                 if situation is not None and view == "operations":
@@ -720,7 +764,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                     if detail_offset < detail_total <= detail_offset + 10:
                         details.append(evidence_item(pair,source,day,record,assessment,event))
     for view in summaries:
-        if not audit:
+        if not audit and not electoral_compact:
             summaries[view]["executive_briefing"] = finish_briefing(briefings[view])
         if semantic_scan:
             summaries[view]["saved_briefing"] = saved_briefings[view]
@@ -750,6 +794,12 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                                for view, filters in options.items()},
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "date_from": date_from, "date_to": date_to, "paid_provider_called": False}
+    if electoral_compact:
+        # An omitted perspective is not a zero count. The standard API remains unchanged.
+        result["reputation"] = None
+        if detail_only:
+            result["operations"] = None
+            result["filter_options"] = {}
     if detail_view:
         result["evidence"] = {"total": detail_total, "offset": detail_offset, "items": details,
                               "has_more": detail_offset + len(details) < detail_total}

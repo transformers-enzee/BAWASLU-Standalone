@@ -6,7 +6,7 @@ clustering. Repeated normalized text is counted once per subject; existing
 campaign/source counts elsewhere are unchanged.
 """
 from hashlib import sha256
-from .command_centre_executive import PATTERNS, BASIS
+from .command_centre_executive import PATTERNS, BASIS, source_theme_matches
 from .command_centre_narrative import remember_document, build_narrative
 
 METHOD = "ELECTORAL_SAVED_EVIDENCE_SYNTHESIS_V1"
@@ -34,7 +34,7 @@ def _subjects(body, record):
         key = BASIS.get(basis)
         return [(key or "officer:" + basis, "SUBJECT" if key else "OFFICER_BASIS",
                  basis if not key else key)]
-    keys = [key for key, pattern in PATTERNS["operations"].items() if pattern.search(body)]
+    keys = [key for key, _ in source_theme_matches("operations",body)]
     if keys:
         return [(key, "SUBJECT", key) for key in keys]
     # Labels are a fallback, not evidence of a particular reported practice.
@@ -56,6 +56,7 @@ def add_situation(state, text, record, context, case_key):
     if subjects:
         state["matched_records"] += 1
     remember_document(state, fingerprint, body, subjects, record, context, case_key)
+    matches = dict(source_theme_matches("operations",body)) if subjects else {}
     for key, kind, label in subjects:
         row = state["subjects"].setdefault(key, {"key": key, "kind": kind, "label": label,
             "direct_records": 0, "reviewed_records": 0, "texts": {},
@@ -63,7 +64,7 @@ def add_situation(state, text, record, context, case_key):
         reviewed = bool(record.get("reviewed"))
         row["reviewed_records" if reviewed else "direct_records"] += 1
         pattern = PATTERNS["operations"].get(key)
-        match = pattern.search(body[:50000]) if pattern else None
+        match = matches.get(key)
         # A saved annotation can only represent a recognized subject if its
         # validated original quote contains that subject. Topic-only fallback
         # shows the source-linked annotation as a case example, not a finding.

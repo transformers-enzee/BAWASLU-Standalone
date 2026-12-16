@@ -373,7 +373,9 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
         # Full reviews keep distinct saved record IDs, even if URLs/text overlap.
         # Duplicate captures are not independent corroboration.
         if full:
-            all_posts = [r for r in unique if r["type"] == "SAVED_SOCIAL"]
+            all_posts = [{**r, "duplicate_of": ""} for r in unique if r["type"] == "SAVED_SOCIAL"]
+            # Each input is a distinct authorized record or source group from the
+            # underlying selector. URL overlap must not erase a requested item.
             if len(all_posts) > budget:
                 warnings.append("Full review exceeds the per-request record budget; analysis will be partial. Narrow the project or date range.")
             evidence = all_posts

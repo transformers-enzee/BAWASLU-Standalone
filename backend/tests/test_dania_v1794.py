@@ -105,6 +105,10 @@ def test_web_only_never_loads_internal_records_including_mode_switch(monkeypatch
 
 def test_mixed_mode_uses_public_then_authorised_and_filters_on_switch(monkeypatch):
     mock_access(monkeypatch)
+    # This fixture exercises the legacy mixed-source fallback, with no real DB.
+    # Explicitly stub the new monitoring selector (covered in its own tests).
+    from app.dania import monitoring
+    monkeypatch.setattr(monitoring, "collect", lambda *args, **kwargs: ([], [], False))
     calls=[]
     published=source()
     saved=source("SAVED_SOCIAL","SOCIAL-740","SAVED_SNAPSHOT")

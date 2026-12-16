@@ -13,6 +13,14 @@ async function request(path,options={}){
  return response;
 }
 const initial={title:'',issuer:'',document_number:'',document_type:'',version_label:'',effective_date:'',classification:'INTERNAL',previous_version_id:''};
+function detectedCategory(doc){
+ if(doc.review_status==='PENDING_REVIEW'&&doc.screening_status){
+  if(doc.ai_assessment_available===true||doc.ai_analysis_complete===true)
+   return doc.document_type&&doc.document_type!=='OTHER'?categoryLabel(doc.document_type):doc.screening_outcome==='UNMATCHED'?'No matching existing category':'Needs reviewer classification';
+  return ['QUEUED','RUNNING'].includes(doc.screening_status)?'Analyzing document…':'Needs reviewer classification';
+ }
+ return doc.category_label||(doc.document_type&&doc.document_type!=='OTHER'?categoryLabel(doc.document_type):'Other document');
+}
 const accessLabels={OWNER:'Original owner',USER:'Individual assignment',REGION:'Regional assignment',DEPARTMENT:'Department assignment',ALL_USERS:'All authorized users'};
 export default function DANIAKnowledgeDepository({active=true,onAskDania}){
  const [docs,setDocs]=useState([]),[permissions,setPermissions]=useState(null),[query,setQuery]=useState(''),[searched,setSearched]=useState(''),[offset,setOffset]=useState(0);
@@ -34,8 +42,8 @@ export default function DANIAKnowledgeDepository({active=true,onAskDania}){
    if(!alive.current||!isActive.current||ticket!==seq.current||captured!==token())return;
    if(!Array.isArray(data.documents))throw Error('Invalid document list');
    setDocs(data.documents.filter(d=>d.review_status!=='REJECTED'));
-   const completed=data.documents.find(d=>d.is_owner===true&&pendingPopup.current.has(d.version_id)&&d.ai_analysis_complete===true);
-   if(completed){pendingPopup.current.delete(completed.version_id);setCategoryPopup(completed);setNotice('AI analysis completed. Document ready for reviewer confirmation.');}
+   const completed=data.documents.find(d=>d.is_owner===true&&pendingPopup.current.has(d.version_id)&&d.assessment_source!=='LOCAL_EXCERPTS'&&(d.ai_assessment_available===true||d.ai_analysis_complete===true));
+   if(completed){pendingPopup.current.delete(completed.version_id);setCategoryPopup(completed);setNotice(completed.ai_analysis_complete?'AI analysis completed. Document ready for reviewer confirmation.':'Preliminary AI category generated. Reviewer verification required.');}
    setPermissions(data);setHasMore(data.has_more===true);setSearched(q);setOffset(start);lastSearch.current={q,offset:start};
   }catch(e){if(alive.current&&ticket===seq.current){setError(e.message);setDocs([]);setPermissions(null);setHasMore(false);setReviewTarget(null);setAudit(null);}}
   finally{if(alive.current&&ticket===seq.current)setLoading(false);}
@@ -94,7 +102,7 @@ export default function DANIAKnowledgeDepository({active=true,onAskDania}){
    const result=await (await request('/upload',{method:'POST',body:payload})).json();
    if(!alive.current)return;
    if(result.version_id)pendingPopup.current.add(result.version_id);
-   setNotice('Document uploaded. DANIA will prepare the category and summary before submitting it for review.');
+   setNotice('Document uploaded. DANIA will analyze and route it automatically for reviewer decision.');
    setForm(initial);setFile(null);if(fileInput.current)fileInput.current.value='';setShowUpload(false);setQuery('');lastSearch.current={q:'',offset:0};if(isActive.current)await load('',0);
   }catch(e){if(alive.current)setError(e.message);}
   finally{if(alive.current)setBusy(false);}
@@ -124,7 +132,7 @@ export default function DANIAKnowledgeDepository({active=true,onAskDania}){
   {permissions?.screening_ready===false&&<p className="dk-note">The DANIA screening database update is required. Authorized users can open the upload form, but submission and approval are paused until the update is installed. Refresh after the database update.</p>}
   {error&&<p role="alert" className="dk-error">{error}</p>}
   {notice&&<p role="status" className="dk-success">{notice}</p>}
-  {categoryPopup&&<section role="dialog" aria-label="Document category detected" className="dk-card dk-category-popup space-y-2"><h2>Document analysed</h2><p>{categoryPopup.title}</p><div className="dk-category-display"><span>Detected category</span><p>{categoryPopup.category_label||(categoryPopup.document_type&&categoryPopup.document_type!=='OTHER'?categoryLabel(categoryPopup.document_type):'Other document')}</p></div>{categoryPopup.document_summary&&<div><strong>Document Summary</strong><p className="whitespace-pre-wrap break-words">{categoryPopup.document_summary}</p></div>}{categoryPopup.document_nature&&<p className="dk-muted">Document nature: {categoryPopup.document_nature.replaceAll('_',' ').toLowerCase()}</p>}<p className="dk-muted">Pending review. Sharing requires approval and assigned access.</p><div className="flex flex-wrap gap-2">{categoryPopup.can_ask_dania&&onAskDania&&<button type="button" className="dk-button dk-primary" onClick={()=>{if(onAskDania(categoryPopup))setCategoryPopup(null)}}>Ask DANIA</button>}<button type="button" className="dk-button" onClick={()=>setCategoryPopup(null)}>Done</button></div></section>}
+  {categoryPopup&&<section role="dialog" aria-label="Document category detected" className="dk-card dk-category-popup space-y-2"><h2>Document analysed</h2><p>{categoryPopup.title}</p><div className="dk-category-display"><span>Detected category</span><p>{detectedCategory(categoryPopup)}</p></div>{categoryPopup.document_summary&&<div><strong>Document Summary</strong><p className="whitespace-pre-wrap break-words">{categoryPopup.document_summary}</p></div>}{categoryPopup.document_nature&&<p className="dk-muted">Document nature: {categoryPopup.document_nature.replaceAll('_',' ').toLowerCase()}</p>}<p className="dk-muted">{categoryPopup.ai_analysis_complete?'Awaiting reviewer confirmation.':'Preliminary analysis from readable content; verification required.'} Sharing requires approval and assigned access.</p><div className="flex flex-wrap gap-2">{categoryPopup.can_ask_dania&&onAskDania&&<button type="button" className="dk-button dk-primary" onClick={()=>{if(onAskDania(categoryPopup))setCategoryPopup(null)}}>Ask DANIA</button>}<button type="button" className="dk-button" onClick={()=>setCategoryPopup(null)}>Done</button></div></section>}
   {audit&&<section aria-label="Document audit history" className="dk-card space-y-2"><div className="flex justify-between gap-2"><h2>Audit history: {audit.title} · {audit.version}</h2><button type="button" className="dk-button" onClick={()=>setAudit(null)}>Close audit</button></div>{audit.events.map((e,i)=><p key={i} className="dk-muted">{e.created_at} · {e.action} {e.actor_user_id!=null?' · Reviewer/account ID '+e.actor_user_id:''} {e.note?' · '+e.note:''}</p>)}</section>}
   {reviewTarget&&<form className="dk-card space-y-3" onSubmit={review} aria-label="Withdraw document version"><h2>Withdraw {reviewTarget.title} · {reviewTarget.version_label}</h2><label className="dk-fields">Withdrawal reason<input required maxLength={1000} value={reviewForm.note} onChange={e=>setReviewForm({note:e.target.value})}/></label><div className="flex gap-2"><button type="submit" disabled={busy} className="dk-button dk-primary">Withdraw version</button><button type="button" className="dk-button" onClick={()=>setReviewTarget(null)} disabled={busy}>Cancel</button></div></form>}
   {showUpload&&<form hidden={loading||!permissions?.can_upload} className="dk-card space-y-3" onSubmit={upload}>
@@ -157,10 +165,10 @@ export default function DANIAKnowledgeDepository({active=true,onAskDania}){
      {!permissions?.reviewer_workflow&&['AUTO_QA','SYSTEM_AUTO'].includes(doc.approval_method)&&<details className="dk-muted"><summary>Validation results</summary>{Object.entries(doc.validation_results||{}).map(([key,value])=><p key={key}>{key}: {String(value)}</p>)}</details>}
      {doc.reviewed_at&&<p className="dk-muted">Reviewed: {doc.reviewed_at} · Reviewer account ID: {doc.reviewed_by}</p>}
       </div></details>
-     {doc.screening_status&&doc.review_status==='PENDING_REVIEW'&&<p className="dk-muted">{doc.ai_analysis_complete?'AI Analysis Completed · Awaiting reviewer confirmation':'Document preparation — not yet submitted for review'}</p>}
-      <p className="dk-status">{permissions?.private_mode&&doc.review_status==='PENDING_REVIEW'?(doc.ai_analysis_complete===false?'DOCUMENT PREPARATION':'PENDING REVIEW'):doc.review_status.replaceAll('_',' ')} · {doc.can_ask_privately?'Private AI analysis allowed':doc.ai_processing_allowed?'AI processing allowed':'AI processing not allowed'}</p>
+     {doc.screening_status&&doc.review_status==='PENDING_REVIEW'&&<p className="dk-muted">{doc.ai_analysis_complete?'AI Analysis Completed · Awaiting reviewer confirmation':doc.assessment_source==='LOCAL_EXCERPTS'?(['QUEUED','RUNNING'].includes(doc.screening_status)?'Content preview available · AI confirmation pending':'Content preview available · Reviewer verification required'):doc.ai_assessment_available?'Preliminary AI assessment · Reviewer verification required':['QUEUED','RUNNING'].includes(doc.screening_status)?'Automatic document analysis in progress':'Original document requires reviewer verification'}</p>}
+      <p className="dk-status">{permissions?.private_mode&&doc.review_status==='PENDING_REVIEW'?'PENDING REVIEW':doc.review_status.replaceAll('_',' ')} · {doc.can_ask_privately?'Private AI analysis allowed':doc.ai_processing_allowed?'AI processing allowed':'AI processing not allowed'}</p>
      {doc.can_ask_privately&&<p className="dk-access">Private AI analysis available to you only · Not approved for distribution.</p>}
-     {(doc.file_format||'PDF')==='PDF'&&doc.readable_pages<doc.pages&&<p className="dk-muted">Some pages have no extractable text; analysis is limited to indexed pages. Full extraction is required for approval.</p>}</div>
+     {(doc.file_format||'PDF')==='PDF'&&doc.readable_pages<doc.pages&&<p className="dk-muted">Some pages require OCR recovery. Reviewers can verify the original; AI analysis is limited to indexed evidence.</p>}</div>
     <div className="dk-library-actions"><div className="flex flex-wrap gap-2 items-center">
     {onAskDania&&<button type="button" className="dk-button dk-primary" disabled={busy||loading||doc.can_ask_dania!==true||(doc.review_status!=='APPROVED'&&!(doc.is_owner===true&&doc.can_ask_privately===true))} aria-label={'Ask DANIA about '+doc.title} onClick={()=>{if(!onAskDania(doc))setNotice('Document handoff was not completed. Finish any active chat request or keep your existing draft.')}}>Ask DANIA</button>}
     <button type="button" className="dk-button" disabled={busy||loading} aria-label={'Download '+doc.title} onClick={()=>download(doc)}><Download size={15}/> Original file</button>
@@ -169,7 +177,7 @@ export default function DANIAKnowledgeDepository({active=true,onAskDania}){
     {(doc.is_owner!==false&&(permissions?.private_mode||permissions?.qa_auto_approval||doc.can_review||doc.can_revise))&&<button type="button" className="dk-button" disabled={busy||loading} onClick={()=>showAudit(doc)}>Audit history</button>}
     {!permissions?.private_mode&&!permissions?.qa_auto_approval&&doc.can_revise&&permissions?.can_upload&&<button type="button" className="dk-button" disabled={busy||loading} onClick={()=>startRevision(doc)}>Upload revision</button>}
     </div>
-    <div className="dk-category-display" aria-label="Document category"><span>Category</span><p>{doc.category_label||(doc.document_type&&doc.document_type!=='OTHER'?categoryLabel(doc.document_type):doc.ai_analysis_complete?'Other document':'Not yet available')}</p></div>
+    <div className="dk-category-display" aria-label="Document category"><span>Category</span><p>{detectedCategory(doc)}</p></div>
     </div>
    </article>)}</div>}
    {(offset>0||hasMore)&&<div className="flex gap-2 items-center"><button type="button" disabled={loading||offset===0} className="dk-button" onClick={()=>load(searched,Math.max(0,offset-50))}>Previous</button><span className="dk-muted">Page {Math.floor(offset/50)+1}</span><button type="button" disabled={loading||!hasMore} className="dk-button" onClick={()=>load(searched,offset+50)}>Next</button></div>}

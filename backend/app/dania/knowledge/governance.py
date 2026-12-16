@@ -62,6 +62,18 @@ def provenance(args):
 def current(args):
     return CURRENT.replace(PROVENANCE,provenance(args))
 
+def distribution_eligible(args):
+    """A manual original-only approval may be distributed as a file, never as AI evidence."""
+    if not args.get("screening_ready"):return current(args)
+    original_only="""(v.review_status='APPROVED' AND v.ai_processing_allowed IS FALSE
+      AND v.classification<>'RESTRICTED' AND """+provenance(args)+"""
+      AND (v.effective_date IS NULL OR v.effective_date<=:today)
+      AND (v.expires_on IS NULL OR v.expires_on>=:today)
+      AND EXISTS (SELECT 1 FROM public.dania_knowledge_screening ds WHERE ds.version_id=v.id
+        AND ds.content_sha256=v.content_sha256 AND ds.human_decision->>'manual_review'='true'
+        AND ds.human_decision->>'original_verified'='true'))"""
+    return "("+current(args)+" OR "+original_only+")"
+
 def owner_draft(args):
     # Explicit personal analysis only; never an institutional approval or distribution grant.
     if not args.get("private_mode") or not args.get("screening_ready"):return "FALSE"
@@ -107,7 +119,7 @@ def assigned_access(args,kind=None):
           SELECT 1 FROM public.dania_knowledge_department_memberships dm
           JOIN public.dania_knowledge_departments dd ON dd.id=dm.department_id
           WHERE dm.department_id=da.department_id AND dm.user_id=:uid AND dm.revoked_at IS NULL))"""
-    return "(" + current(args) + """ AND EXISTS (
+    return "(" + distribution_eligible(args) + """ AND EXISTS (
       SELECT 1 FROM public.dania_knowledge_assignments da
       WHERE da.version_id=v.id AND da.revoked_at IS NULL"""+kind_clause+""" AND (
         (da.audience_kind='USER' AND da.recipient_user_id=:uid)
@@ -183,9 +195,10 @@ def review(db,args,vid,body,*,one_click=False,screening_review=None):
          reviewed_by=:uid,reviewed_at=now(),review_note=:note WHERE id=:vid"""),{"vid":vid,"uid":args["uid"],"note":note.strip()})
     else:
         from . import screening
-        screening.authorize(db,vid,did,args["uid"],screening_review if one_click else body.get("screening_review"))
+        indexed=screening.authorize(db,vid,did,args["uid"],screening_review if one_click else body.get("screening_review"),
+                                    manual_allowed=bool(args.get("dedicated_reviewer")))
         rank=7 if one_click else body.get("authority_rank")
-        consent=(row["classification"]!="RESTRICTED") if one_click else body.get("ai_processing_allowed")
+        consent=(row["classification"]!="RESTRICTED" and indexed is not False) if one_click else body.get("ai_processing_allowed")
         if type(rank) is not int or not 1<=rank<=7 or type(consent) is not bool:
             raise HTTPException(422,"Explicit reviewer-assigned authority rank and AI consent required")
         if row["classification"]=="RESTRICTED" and consent:
@@ -231,6 +244,27 @@ def is_library_overview(question):
 def has_eligible_documents(db,args):
     return bool(db.execute(text("SELECT EXISTS (SELECT 1 FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE "+document_access(args)+" AND "+current(args)+")"),dict(args,today=today())).scalar())
 
+def retrieval_scope(args,ids,historical):
+    scope=document_access(args)+" AND "+current(args)
+    if args.get("owner_draft_chat") and ids and not historical:
+        scope=document_access(args)+" AND "+chat_eligible(args)
+    if historical:
+        if not ids:raise HTTPException(422,"Select specific versions for historical comparison")
+        scope=owner_access(args)+""" AND v.review_status IN ('APPROVED','SUPERSEDED') AND
+            v.ai_processing_allowed IS TRUE AND v.classification<>'RESTRICTED'
+            AND """+provenance(args)
+    return scope
+
+def visual_originals(db,args,ids,historical=False):
+    """Same version authorization predicate as passage retrieval; never expose bytes to clients."""
+    if not ids:return []
+    scope=retrieval_scope(args,ids,historical)
+    return [dict(r) for r in db.execute(text("""SELECT v.id AS version_id,v.storage_path,v.file_size_bytes,
+        v.content_sha256,v.content_bytes FROM public.dania_knowledge_documents d
+        JOIN public.dania_knowledge_versions v ON v.document_id=d.id WHERE """+scope+
+        " AND v.file_format='PDF' AND v.id=ANY(CAST(:ids AS varchar[]))"),
+        dict(args,today=today(),ids=ids)).mappings().all()]
+
 def retrieve(db,args,question,version_ids=None,historical=False,limit=16,*,verify_only=False):
     """Current consented passages by default. Explicit historical comparison only."""
     ids=version_ids or []
@@ -239,16 +273,7 @@ def retrieve(db,args,question,version_ids=None,historical=False,limit=16,*,verif
     terms=[x for x in tokens if x not in stop][:24]
     overview=not ids and not historical and is_library_overview(question)
     query="" if overview else " | ".join(terms)
-    scope=document_access(args)+" AND "+current(args)
-    if args.get("owner_draft_chat") and ids and not historical:
-        scope=document_access(args)+" AND "+chat_eligible(args)
-    if historical:
-        if not ids:raise HTTPException(422,"Select specific versions for historical comparison")
-        # Sharing is version-specific and current-only; historical access
-        # remains owner-only.
-        scope=owner_access(args)+""" AND v.review_status IN ('APPROVED','SUPERSEDED') AND
-            v.ai_processing_allowed IS TRUE AND v.classification<>'RESTRICTED'
-            AND """+provenance(args)
+    scope=retrieval_scope(args,ids,historical)
     args=dict(args,today=today(),query=query,ids=ids,lim=limit)
     if args.get("private_mode") and not ids:raise HTTPException(422,"Specify an authorized private document")
     if ids:
@@ -264,7 +289,7 @@ def retrieve(db,args,question,version_ids=None,historical=False,limit=16,*,verif
       (SELECT count(*) FROM public.dania_knowledge_chunks allc WHERE allc.version_id=v.id) AS version_chunk_count,
       c.locator_kind,c.section_label,c.text_content,
       CASE WHEN :query='' THEN 0 ELSE
-        ts_rank_cd(to_tsvector('simple',c.text_content),to_tsquery('simple',:query))
+        ts_rank_cd(to_tsvector('simple',c.section_label||' '||c.text_content),to_tsquery('simple',:query))
         + 0.5 * ts_rank_cd(to_tsvector('simple',d.title||' '||d.document_number||' '||d.issuer),to_tsquery('simple',:query))
       END AS relevance
       FROM public.dania_knowledge_documents d JOIN public.dania_knowledge_versions v ON v.document_id=d.id
@@ -274,7 +299,7 @@ def retrieve(db,args,question,version_ids=None,historical=False,limit=16,*,verif
         query_sql=query_sql.replace("END AS relevance", "END + COALESCE((SELECT sum(pair.x*pair.y) FROM unnest(c.embedding,CAST(:embedding AS real[])) AS pair(x,y)),0) AS relevance")
     query_sql+=scope+""" AND (cardinality(CAST(:ids AS varchar[]))=0 OR v.id=ANY(CAST(:ids AS varchar[])))
       AND (cardinality(CAST(:ids AS varchar[]))>0 OR :query='' OR
-        to_tsvector('simple',d.title||' '||d.document_number||' '||d.issuer||' '||c.text_content) @@ to_tsquery('simple',:query))
+        to_tsvector('simple',d.title||' '||d.document_number||' '||d.issuer||' '||c.section_label||' '||c.text_content) @@ to_tsquery('simple',:query))
 """
     if ids or overview:
         query_sql='WITH matches AS ('+query_sql+') SELECT * FROM (SELECT matches.*, row_number() OVER (PARTITION BY version_id ORDER BY relevance DESC,page,sequence) AS position FROM matches) ranked ORDER BY position,relevance DESC,authority_rank,version_id LIMIT :lim'

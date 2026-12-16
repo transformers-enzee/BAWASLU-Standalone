@@ -1,0 +1,229 @@
+name: DANIA SmartRadar Dev3 release candidate - gated GHCR image
+
+on:
+  push:
+    branches:
+      - feat/dania-smartradar-dev3-20261215
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: bawaslu-dania-smartradar-candidate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-publish:
+    needs: [synchronized-full-regression, monitoring-contract]
+    if: always() && (github.ref == 'refs/heads/feat/dania-smartradar-dev3-20261215') && needs.synchronized-full-regression.result == 'success' && needs.monitoring-contract.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    services:
+      knowledge-db:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: dania_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d dania_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - name: Checkout exact Dev3 source revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Docker build inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f Dockerfile
+          test -f backend/requirements.txt
+          test -f frontend/package.json
+          grep -q '^FROM backend-base AS runtime$' Dockerfile
+      - name: Read Developer 3 build version
+        id: dev3_version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(cat backend/app/ai6/BUILD_VERSION)"
+          [[ "$version" =~ ^[1-9][0-9]*\.(0|[1-9])$ ]] || { echo "Invalid Dev3 build version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git log -1 --format=%s | grep -Fq '[qa-only]'; then
+            echo "qa_only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "qa_only=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Run isolated AI6 offline tests
+        working-directory: backend
+        run: python3 -m unittest discover -s tests -p 'test_ai6_*.py' -v
+      - name: Install backend dependencies for DANIA QA
+        working-directory: backend
+        run: python3 -m pip install -r requirements.txt
+      - name: Install local PDF recovery tools for DANIA QA
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng tesseract-ocr-ind
+      - name: Run DANIA baseline and AI5 regression tests
+        working-directory: backend
+        env:
+          DATABASE_URL: "sqlite:///:memory:"
+          OPENAI_API_KEY: ""
+        run: python3 -m pytest -q tests/test_dania*.py tests/test_ai5*.py
+      - name: Verify DANIA knowledge migration and access on isolated PostgreSQL
+        working-directory: backend
+        env:
+          DATABASE_URL: "sqlite:///:memory:"
+          DANIA_KNOWLEDGE_QA_DATABASE_URL: "postgresql+psycopg://postgres:synthetic-ci-only@127.0.0.1:5432/dania_ci"
+          OPENAI_API_KEY: ""
+        run: python3 -m pytest -q tests/test_dania_knowledge_depository.py
+      - name: Check DANIA frontend registration contract
+        run: node frontend/scripts/test-dania-registration.mjs
+      - name: Generate offline DANIA development schema
+        working-directory: backend
+        env:
+          DATABASE_URL: "sqlite:///:memory:"
+          BAWASLU_STARTUP_READ_ONLY: "1"
+          OPENAI_API_KEY: ""
+        run: python -m scripts.generate_dania_development_schema ../dania-development-schema.sql
+      - name: Publish schema-only setup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dania-development-schema
+          path: dania-development-schema.sql
+          if-no-files-found: error
+      - name: Check DANIA modern UI contracts
+        run: node frontend/scripts/test-dania-workspace.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install frontend test dependencies
+        working-directory: frontend
+        run: npm install --no-audit --no-fund
+      - name: Install Chromium for isolated browser QA
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Test DANIA workspace in Chromium
+        working-directory: frontend
+        run: npx playwright test --config=playwright.dania.config.js
+      - name: Upload DANIA browser QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dania-ui-qa
+          path: frontend/dania-test-results/
+          if-no-files-found: ignore
+      - name: Configure Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Authenticate to GitHub Container Registry
+        if: steps.dev3_version.outputs.qa_only != 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and publish Dev3 image
+        id: publish
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          target: dania-runtime
+          platforms: linux/amd64
+          push: ${{ steps.dev3_version.outputs.qa_only != 'true' }}
+          build-args: |
+            BAWASLU_BUILD_VERSION=${{ steps.dev3_version.outputs.version }}
+            BAWASLU_BUILD_COMMIT=${{ github.sha }}
+          tags: |
+            ghcr.io/transformers-enzee/bawaslu-standalone:dev3-smartradar-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/transformers-enzee/BAWASLU-Standalone
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.title=BAWASLU Dev3 AI Knowledge
+          cache-from: type=gha,scope=bawaslu-dev3-ai-knowledge
+          cache-to: type=gha,mode=max,scope=bawaslu-dev3-ai-knowledge,ignore-error=true
+          provenance: false
+      - name: Record immutable Render image reference
+        if: steps.dev3_version.outputs.qa_only != 'true'
+        shell: bash
+        env:
+          IMAGE_DIGEST: ${{ steps.publish.outputs.digest }}
+          DEV3_VERSION: ${{ steps.dev3_version.outputs.version }}
+        run: |
+          set -euo pipefail
+          case "$IMAGE_DIGEST" in sha256:*) ;; *) echo "Missing image digest"; exit 1 ;; esac
+          {
+            echo "## Dev3 AI Knowledge image published"
+            echo ""
+            echo "Build version: ${DEV3_VERSION}"
+            echo "Commit: \`${GITHUB_SHA}\`"
+            echo "Render image: \`ghcr.io/transformers-enzee/bawaslu-standalone@${IMAGE_DIGEST}\`"
+            echo "Commit-specific candidate only; existing branch alias is not updated."
+            echo ""
+            echo "This workflow does not trigger a Render deployment."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Independent full-suite result; do not suppress inherited staging failures.
+  monitoring-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OPENAI_API_KEY: ""
+      SOCIALCRAWL_API_KEY: ""
+      DATABASE_URL: "sqlite:///:memory:"
+      PYTHONPATH: "."
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt
+      - name: Validate current monitoring selectors and DANIA contracts
+        working-directory: backend
+        run: |
+          python -m py_compile app/dania/monitoring.py app/dania/api.py
+          python -m pytest -q tests/test_dania_smartradar_monitoring.py tests/test_intelligence_assessment_v13_watchlist_database.py tests/test_intelligence_assessment_v13_independent_watchlist.py
+
+  synchronized-full-regression:
+    if: github.ref == 'refs/heads/feat/dania-smartradar-dev3-20261215'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: qa_local_only
+          POSTGRES_DB: bawaslu_dev1_activation_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U qa -d bawaslu_dev1_activation_qa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt
+      - name: Full offline backend regression (compare with staging baseline)
+        working-directory: backend
+        env:
+          PYTHONPATH: .
+          DATABASE_URL: 'sqlite:///:memory:'
+          OPENAI_API_KEY: ""
+          SOCIALCRAWL_API_KEY: ""
+          BAWASLU_DEV1_DISPOSABLE_POSTGRES: 'YES'
+          BAWASLU_TEST_DATABASE_URL: 'postgresql+psycopg://qa:qa_local_only@127.0.0.1:5432/bawaslu_dev1_activation_qa'
+          BAWASLU_DUAL_LAYER: '0'
+          BAWASLU_AUTO_AI_SCREENING_ENABLED: 'false'
+          BAWASLU_AI_WORKER_ENABLED: 'false'
+          BAWASLU_WATCHLIST_AUTO_FETCH_ENABLED: 'false'
+        run: pytest -q

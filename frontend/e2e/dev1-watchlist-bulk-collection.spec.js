@@ -75,8 +75,11 @@ test('Candidate Listening previews a multi-platform collection and queues only a
  await expect(dialog.getByTestId('bulk-account-state-102')).toContainText(/Collecting|COMPLETED|Queued/);
  await expect(dialog.getByTestId('bulk-account-state-101')).toContainText('COMPLETED',{timeout:15000});
  await expect(dialog.getByTestId('bulk-account-state-102')).toContainText('COMPLETED');
+ await expect(dialog.getByTestId('collection-progress-view')).toBeVisible();
+ await expect(dialog.getByTestId('account-collection-saved')).toHaveText('2');
+ await expect(dialog.getByRole('progressbar')).toHaveAttribute('aria-valuenow','100');
  expect(paidCalls).toBe(1);
- await dialog.getByRole('button',{name:'Close',exact:true}).click();
+ await dialog.getByRole('button',{name:'Done',exact:true}).click();
  await expect(page.getByTestId('choose-individual-account')).toBeVisible();
  await page.getByTestId('choose-individual-account').click();
  await expect(page.locator('.v18-watch-account-choice')).toHaveCount(3);
@@ -121,4 +124,50 @@ test('Every supported platform exposes an approved cursor recovery to ordinary m
  await expect(page.getByRole('button',{name:'Continue saved collection'})).toHaveCount(7);
  await expect(page.locator('.v18-source-card').last().getByRole('button',{name:'Collect latest posts'})).toBeDisabled();
  expect(paidCalls).toBe(0);
+});
+
+test('Single-account collection uses the shared progress view and shows counts only after a verified receipt',async({page})=>{
+ const candidate={id:'1',name:'Single account QA',type:'Candidate',status:'Active',candidate_aliases:[]};
+ const account={id:'101',watchlist_id:'1',platform:'instagram',handle:'@qa_single',url:'https://instagram.com/qa_single'};
+ let started=false,finish=false,paidCalls=0;
+ await page.route('**/api/functions/registry',async route=>{
+  const {action,data}=route.request().postDataJSON();
+  if(action==='list')return route.fulfill({json:{items:[candidate],accounts:[account]}});
+  if(action==='independentWatchlistCounts')return route.fulfill({json:{
+   contract:'BAWASLU_INDEPENDENT_WATCHLIST_V1',counts:{'1':{own_posts:0,related_posts:0}},counts_only:true
+  }});
+  if(action==='independentWatchlistFeed')return route.fulfill({json:{
+   watchlist_id:'1',page:1,relation:'OWN_POST',related_lookback_days:null,own_posts:0,related_posts:0,posts:[],total:0
+  }});
+  if(action==='watchlistSyncStatus')return route.fulfill({json:{
+   manual_fetch_available:true,accounts:[{account_id:'101',platform:'instagram',
+    identity_status:'REGISTERED_PROFILE_URL_MATCH',state:started&&!finish?'RUNNING':'WAITING',
+    latest_collection:finish?{run_id:'new-receipt',status:'COMPLETED',new_posts:7,credits_used:2}:null}]
+  }});
+  if(action==='requestAccountFetch'){
+   expect(data).toMatchObject({account_id:'101',confirmed:true});
+   started=true;paidCalls++;
+   return route.fulfill({json:{status:'QUEUED'}});
+  }
+  return route.continue();
+ });
+ await page.goto('/watchlist?person=1&view=own');
+ const collect=page.getByRole('button',{name:'Collect latest posts',exact:true});
+ await expect(collect).toBeEnabled();
+ page.once('dialog',prompt=>prompt.accept());
+ await collect.click();
+ const dialog=page.getByTestId('watchlist-single-collection-dialog');
+ await expect(dialog.getByTestId('collection-progress-view')).toBeVisible();
+ await expect(dialog.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow',/./);
+ await expect(dialog.getByTestId('collection-final-metrics')).toHaveCount(0);
+ await dialog.getByRole('button',{name:'Close account collection'}).click();
+ await expect(dialog).toHaveCount(0);
+ await page.getByRole('button',{name:'View account collection progress'}).click();
+ await expect(dialog).toBeVisible();
+ finish=true;
+ await expect(dialog.getByTestId('account-collection-saved')).toHaveText('7',{timeout:12000});
+ await expect(dialog.getByRole('progressbar')).toHaveAttribute('aria-valuenow','100');
+ await expect(dialog.getByText('2 recorded credits')).toHaveCount(0);
+ await dialog.getByRole('button',{name:'Done',exact:true}).click();
+ expect(paidCalls).toBe(1);
 });

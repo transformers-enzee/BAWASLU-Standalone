@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const panel=read('src/components/intel/CollectionProgressPanel.jsx');
+const view=read('src/components/intel/CollectionProgressView.jsx');
+const accountPanel=read('src/components/intel/WatchlistAccountProgress.jsx');
+const bulk=read('src/components/intel/WatchlistBulkCollectDialog.jsx');
+const watch=read('src/pages/Watchlist.jsx');
 const dialog=read('src/components/intel/AssessmentProgressDialog.jsx');
 const dashboard=read('src/components/intel/CampaignPanel.jsx');
 const status=readFileSync(new URL('../../backend/app/activation_assessment.py',import.meta.url),'utf8');
@@ -12,9 +16,15 @@ const insight=readFileSync(new URL('../../backend/app/monitoring_insights.py',im
 assert.ok(dialog.includes('<CollectionProgressPanel run={run}'), 'Collecting modal must render live checkpoint panel');
 assert.ok(panel.includes('data-progress-phase={phase}')&&panel.includes('collection-exported-rows'),
  'UI must show durable stage and exported-row counts');
-assert.ok(panel.includes('collection-committed-pages'), 'UI must show committed export pages');
+assert.ok(view.includes('terminal&&metrics.length>0')&&!panel.includes('collection-committed-pages'),
+ 'Outcome counts are visible only on terminal progress; export page diagnostics stay out of the officer UI');
+assert.ok(panel.includes('<CollectionProgressView')&&accountPanel.includes('<CollectionProgressView')&&
+ bulk.includes('<WatchlistAccountProgress')&&watch.includes('<WatchlistAccountProgress'),
+ 'Listening and both channel collection flows must share the same progress presentation');
+assert.ok(!panel.includes('Search stopped at credit limit')&&panel.includes('Available results saved within the configured collection limit'),
+ 'Credit-limited outcomes must retain a concise coverage qualifier without the warning banner');
 assert.ok(panel.includes('collection-reuse-status')&&panel.includes('collection-partial-status')&&
- panel.includes('collection-terminal-no-meter')&&panel.includes('delivered_export_complete'),
+ view.includes('collection-terminal-no-meter')&&panel.includes('delivered_export_complete'),
  'Cached and partial runs must show their actual origin, credit limit and verified export coverage');
 assert.ok(dashboard.includes("outcome.source_mode==='PROVIDER_CACHED'")&&
  dashboard.includes("outcome.partial_reason==='CREDIT_LIMIT'"),

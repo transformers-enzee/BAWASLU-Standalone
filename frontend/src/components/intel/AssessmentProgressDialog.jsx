@@ -85,6 +85,7 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
  const collecting=(['QUEUED','RUNNING'].includes(run?.status)||run?.status==='FAILED'||stage==='COLLECTION_COMPLETE')&&stage!=='ASSESSING';
  const verifiedPercent=count>0?Math.max(0,Math.min(100,Math.round(done/count*100))):null;
  const statusUnavailable=Boolean(error&&run);
+ const collectionTerminal=collecting&&['COMPLETED','PARTIAL','FAILED'].includes(run?.status);
  return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 p-4" onMouseDown={e=>{if(e.target===e.currentTarget)onClose?.()}}>
   <section className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label={candidateCollectionMode?'Candidate Listening collection confirmation and progress':'Activation and AI assessment progress'}>
    <header className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
@@ -175,11 +176,12 @@ export default function AssessmentProgressDialog({title,run,onRefresh,onResume,o
      {showDeveloperTools&&run.budget&&<div className="text-xs text-slate-600 space-y-1"><p>Remaining controlled AI request allowance: {run.budget.available||0}. The actual charge depends on provider token usage.</p><p>Daily remaining: {run.budget.daily_remaining??'Unknown'} · Lifetime remaining: {run.budget.lifetime_remaining??'Unknown'} · {run.assessment_continuous_mode?'Requests per processing batch: ':'Requests per test run: '}{run.budget.per_run??'Unknown'}</p>{!!run.budget.blockers?.length&&<p role="alert" className="text-amber-900">AI execution blocked: {run.budget.blockers.map(x=>x.toLowerCase().replaceAll('_',' ')).join(' · ')}</p>}</div>}
      </>}
      {run.error&&<p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">{run.error}</p>}
-     {run.status_reason&&<p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">{run.status_reason}</p>}
-     {stage==='NEEDS_ATTENTION'&&<p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Assessment is paused or requires review, not actively advancing. Failed and ambiguous paid requests are never retried automatically. Only never-sent queued work can resume, with your confirmation.</p>}
+     {run.status_reason&&!(collecting&&run.status_reason==='Collection saved. AI assessment is intentionally manual during development.')&&<p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">{run.status_reason}</p>}
+     {!collecting&&stage==='NEEDS_ATTENTION'&&<p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Assessment is paused or requires review, not actively advancing. Failed and ambiguous paid requests are never retried automatically. Only never-sent queued work can resume, with your confirmation.</p>}
      <div className="flex flex-wrap gap-2">
-      <button type="button" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold" disabled={loading} onClick={onRefresh}>Refresh status</button>
-      {!!run.queued&&!run.processing&&run.resume_available!==false&&onResume&&<button type="button" className="rounded-lg bg-[#a52a2f] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={loading} onClick={onResume}>Resume queued assessments</button>}
+      {(!collecting||statusUnavailable||collectionTerminal||showDeveloperTools)&&<button type="button" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold" disabled={loading} onClick={onRefresh}>Refresh status</button>}
+      {collectionTerminal&&<button type="button" className="rounded-lg bg-[#a52a2f] px-4 py-2 text-sm font-semibold text-white" onClick={onClose}>Done</button>}
+      {!collecting&&!!run.queued&&!run.processing&&run.resume_available!==false&&onResume&&<button type="button" className="rounded-lg bg-[#a52a2f] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={loading} onClick={onResume}>Resume queued assessments</button>}
      </div>
      {stage==='COMPLETED'&&<p className="text-xs text-emerald-800">All eligible sources in this run have been fully assessed. Review relevant findings in Intelligence Inbox; not all captured posts become Inbox cases.</p>}
     </>}

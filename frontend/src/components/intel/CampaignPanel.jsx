@@ -253,16 +253,11 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   setDiscoverRun(finalRun);setDiscoverError('');
   const outcome=run.collection_progress||{};
   const origin=outcome.source_mode==='LOCAL_REUSE'?'Saved project evidence reused. ':
-    outcome.source_mode==='PROVIDER_CACHED'?'Previously collected provider results reused. ':
-    'Provider collection finished. ';
+    outcome.source_mode==='PROVIDER_CACHED'?'Previously collected results reused. ':'Collection finished. ';
   const limitation=run.status==='PARTIAL'?
-    (outcome.partial_reason==='CREDIT_LIMIT'?
-      (outcome.source_mode==='NEW_COLLECTION'?'This provider search stopped at its credit limit; ':
-       'The original provider search stopped at its credit limit; '):
-     'Provider search ended partially; ')+
-    (outcome.delivered_export_complete?'delivered results were processed.':'export recovery may still be needed.'):'';
-  setNotice(origin+(run.posts_saved??0)+' posts accepted; '+
-    (run.credits_used??0)+' SocialCrawl credits recorded for this run. '+limitation);
+    (outcome.delivered_export_complete?
+      (outcome.partial_reason==='CREDIT_LIMIT'?' Available results saved within the configured collection limit.':' Available results saved from a partial search.'):' Collection incomplete; review required.'):'';
+  setNotice(origin+(run.posts_saved??0)+' posts saved.'+limitation);
   // Parent watchlist refresh remounts the candidate panel. Do not destroy
   // the final result before the officer can review credits and saved posts.
   if(!candidateCollection)refresh();

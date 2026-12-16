@@ -25,7 +25,7 @@ test('Social Listening shows durable provider/export progress without invented c
     statusCalls++;
     if(finishCollection)return route.fulfill({json:{
       run_id:'41',status:'COMPLETED',stage:'AWAITING_MANUAL_ASSESSMENT',
-      posts_saved:83,credits_used:4,collection_progress:{
+      posts_saved:83,credits_used:4,status_reason:'Collection saved. AI assessment is intentionally manual during development.',collection_progress:{
        phase:'COMPLETE',exported_rows:100,expected_rows:100,
        pages_committed:4,export_percent:100,
        verified_percentage_scope:'COMPLETED'
@@ -56,17 +56,16 @@ test('Social Listening shows durable provider/export progress without invented c
  await expect(panel).toBeVisible();
  await expect(panel).toHaveAttribute('data-progress-phase','PROVIDER_RUNNING',{timeout:12000});
  await expect(panel.getByTestId('collection-provider-operations')).toContainText('3 / 12 provider searches completed');
- await expect(panel.getByTestId('collection-provider-rows')).toContainText('17 matching rows');
+ await expect(panel.getByTestId('collection-provider-rows')).toContainText('17');
  await expect(panel.getByRole('progressbar')).toHaveAttribute('aria-label','Provider searches completed');
  await expect(panel.getByRole('progressbar')).toHaveAttribute('aria-valuenow','25');
  // 25% is for real upstream search operations, not completed local exports.
- await expect(panel.getByTestId('collection-exported-rows')).toHaveText('Pending');
+ await expect(panel.getByTestId('collection-final-metrics')).toHaveCount(0);
  await expect(panel).toHaveAttribute('data-progress-phase','EXPORTING',{timeout:15000});
- await expect(panel.getByTestId('collection-exported-rows')).toHaveText('25 / 100');
+ await expect(panel.getByTestId('collection-final-metrics')).toHaveCount(0);
  await expect(panel.getByRole('progressbar')).toHaveAttribute('aria-valuenow','25');
- await expect(panel.getByTestId('collection-exported-rows')).toHaveText('70 / 100',{timeout:16000});
- await expect(panel.getByTestId('collection-committed-pages')).toHaveText('3');
- await expect(panel.getByRole('progressbar')).toHaveAttribute('aria-valuenow','70');
+ await expect(panel.getByRole('progressbar')).toHaveAttribute('aria-valuenow','70',{timeout:16000});
+ await expect(panel.getByTestId('collection-final-metrics')).toHaveCount(0);
  expect(startCalls).toBe(1);
  expect(statusCalls).toBeGreaterThanOrEqual(3);
  // The same durable indicator must remain available after the popup is
@@ -78,18 +77,20 @@ test('Social Listening shows durable provider/export progress without invented c
  await expect(inline).toBeVisible();
  const projectProgress=inline.getByTestId('social-listening-collection-progress');
  await expect(projectProgress).toHaveAttribute('data-progress-phase','EXPORTING',{timeout:15000});
- await expect(projectProgress.getByTestId('collection-exported-rows')).toHaveText('70 / 100');
+ await expect(projectProgress.getByTestId('collection-final-metrics')).toHaveCount(0);
  await expect(projectProgress.getByRole('progressbar')).toHaveAttribute('aria-valuenow','70');
  await inline.getByRole('button',{name:'View live progress'}).click();
  const reopened=page.getByRole('dialog',{name:'Activation and AI assessment progress'});
  await expect(reopened.getByTestId('social-listening-collection-progress')).toBeVisible();
- await expect(reopened.getByTestId('collection-exported-rows')).toHaveText('70 / 100');
+ await expect(reopened.getByTestId('collection-final-metrics')).toHaveCount(0);
  finishCollection=true;
  const final=reopened.getByTestId('social-listening-collection-progress');
  await expect(final).toHaveAttribute('data-progress-phase','COMPLETE',{timeout:12000});
  await expect(final.getByTestId('collection-exported-rows')).toHaveText('100 / 100');
  await expect(final.getByTestId('collection-posts-saved')).toHaveText('83');
- await expect(final.getByTestId('collection-committed-pages')).toHaveText('4');
+ await expect(reopened.getByText('Collection saved. AI assessment is intentionally manual during development.')).toHaveCount(0);
+ await expect(final.getByTestId('collection-committed-pages')).toHaveCount(0);
+ await expect(reopened.getByRole('button',{name:'Done',exact:true})).toBeVisible();
  await expect(final.getByRole('progressbar')).toHaveAttribute('aria-valuenow','100');
  await reopened.getByRole('button',{name:'Close progress popup'}).click();
  await expect(reopened).toHaveCount(0);
@@ -134,12 +135,12 @@ test('Cached credit-limited Social Listening collection shows reuse and partial 
  const panel=dialog.getByTestId('social-listening-collection-progress');
  await expect(panel.getByTestId('collection-reuse-status')).toContainText('Previously collected provider results reused',{timeout:15000});
  await expect(panel.getByTestId('collection-reuse-status')).toContainText('No additional SocialCrawl credits');
- await expect(panel.getByTestId('collection-partial-status')).toContainText('Search stopped at credit limit');
- await expect(panel.getByTestId('collection-partial-status')).toContainText('original provider collection');
+ await expect(panel.getByTestId('collection-partial-status')).toContainText('within the configured collection limit');
+ await expect(panel.getByText('Search stopped at credit limit')).toHaveCount(0);
  await expect(panel.getByTestId('collection-exported-rows')).toHaveText('286 / 286');
  await expect(panel.getByTestId('collection-posts-saved')).toHaveText('258');
  await expect(panel.getByRole('progressbar')).toHaveAttribute('aria-valuenow','100');
- await expect(panel.getByTestId('collection-progress-context')).toContainText('100% means all DELIVERED');
+ await expect(panel.getByTestId('collection-partial-status')).toContainText('More results may remain');
  expect(starts).toBe(1);
  expect(statusCalls).toBeGreaterThanOrEqual(1);
 });

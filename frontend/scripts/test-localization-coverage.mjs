@@ -119,10 +119,11 @@ assert.ok(progressDialog.includes('{collecting&&<CollectionProgressPanel run={ru
  'Collection needs a persistent live progress panel');
 assert.ok(collectionPanel.includes("verified_percentage_scope==='EXPORTED_PROVIDER_ROWS'"),
  'Only verified export totals may show a percentage');
-assert.ok(collectionPanel.includes('aria-valuetext='),
+const collectionView=read('src/components/intel/CollectionProgressView.jsx');
+assert.ok(collectionView.includes('aria-valuetext='),
  'Unknown provider progress must be represented as indeterminate');
-assert.ok(collectionPanel.includes('collection-exported-rows')&&collectionPanel.includes('collection-committed-pages'),
- 'Saved result and export-page counts must be visible during collection');
+assert.ok(collectionPanel.includes('collection-exported-rows')&&collectionView.includes('terminal&&metrics.length>0')&&!collectionPanel.includes('collection-committed-pages'),
+ 'Saved result counts must be visible after collection; export-page counts must stay hidden');
 assert.ok(progressDialog.includes('{!collecting&&<>'),
  'Detailed AI assessment cards are only displayed after collection');
 // SocialCrawl collection cap is 100, while AI assessment remains independent.

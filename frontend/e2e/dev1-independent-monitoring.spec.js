@@ -311,9 +311,10 @@ test('Candidate Listening requires an explicitly reviewed credit cap and shows l
  });
  await expect(dialog.getByTestId('social-listening-collection-progress')).toBeVisible();
  await expect(dialog.getByTestId('collection-provider-operations')).toContainText('2 / 8 provider searches completed');
- await expect(dialog.getByTestId('collection-provider-rows')).toContainText('6 matching rows');
+ await expect(dialog.getByTestId('collection-provider-rows')).toContainText('6');
  await expect(dialog.getByTestId('social-listening-collection-progress')).toHaveAttribute('data-progress-phase','EXPORTING',{timeout:15000});
- await expect(dialog.getByTestId('collection-exported-rows')).toContainText('/ 10');
+ await expect(dialog.getByTestId('collection-final-metrics')).toHaveCount(0);
+ await expect(dialog.getByRole('progressbar')).toHaveAttribute('aria-valuenow','30');
  await dialog.getByRole('button',{name:'Close progress popup'}).click();
  await expect(dialog).toHaveCount(0);
  const inline=panel.getByTestId('candidate-listening-inline-progress');
@@ -323,7 +324,7 @@ test('Candidate Listening requires an explicitly reviewed credit cap and shows l
  await expect(dialog).toBeVisible();
  finishCachedPartial=true;
  await expect(dialog.getByTestId('collection-reuse-status')).toContainText('Previously collected provider results reused',{timeout:12000});
- await expect(dialog.getByTestId('collection-partial-status')).toContainText('credit limit');
+ await expect(dialog.getByTestId('collection-partial-status')).toContainText('configured collection limit');
  await expect(dialog.getByTestId('collection-posts-saved')).toHaveText('258');
  await expect(dialog.getByTestId('collection-exported-rows')).toHaveText('286 / 286');
  // Late polling from before the final provider response may arrive afterward.
@@ -331,7 +332,7 @@ test('Candidate Listening requires an explicitly reviewed credit cap and shows l
  sendOldSnapshot=true;
  await dialog.getByRole('button',{name:'Refresh status'}).click();
  await expect(dialog.getByTestId('collection-posts-saved')).toHaveText('258');
- await expect(dialog.getByTestId('collection-partial-status')).toContainText('credit limit');
+ await expect(dialog.getByTestId('collection-partial-status')).toContainText('configured collection limit');
  const viewsBeforeClose=candidateViewCalls;
  await dialog.getByRole('button',{name:'Close progress popup'}).click();
  await expect(dialog).toHaveCount(0);

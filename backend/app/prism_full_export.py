@@ -78,10 +78,49 @@ def ingest_full_export(db,c,run,meta,data,nxt,status,checkpoint,store,safe_url):
             raise ValueError('Provider export row missing source identity')
         if complete and next_cursor is not None:raise ValueError('Conflicting provider export marker')
         if not complete and not next_cursor:raise ValueError('Provider export did not return a continuation cursor')
-        run,meta=checkpoint(status,status.get('run_id'),persist=False)
-        for offset in range(0,len(items),100):
-            run.result_count=store(db,run,c,items[offset:offset+100],full_assessment=True,commit=False)
+        # One JSONL page can contain hundreds of posts. Save verifiable
+        # sub-page checkpoints so officers see real imported/saved counts,
+        # rather than 0/252 until the entire page finishes processing.
+        # The upstream page cursor is NOT advanced until the complete page
+        # and its terminal marker are validated and committed.
+        page_digest=hashlib.sha256(json.dumps(
+            [items,next_cursor,complete],sort_keys=True,ensure_ascii=False,
+            separators=(',',':')).encode('utf-8')).hexdigest()
+        page_key=cursor_key(cursor)
+        in_flight=meta.get('full_export_inflight')
+        if in_flight is not None:
+            if (not isinstance(in_flight,dict) or
+                in_flight.get('cursor_key')!=page_key or
+                in_flight.get('digest')!=page_digest or
+                type(in_flight.get('processed')) is not int or
+                not 0<=in_flight['processed']<=len(items) or
+                type(in_flight.get('base_exported')) is not int):
+                raise ValueError('Saved partial export page changed; recovery review required')
+            processed=in_flight['processed']
+            base_exported=in_flight['base_exported']
+        else:
+            processed=0
+            base_exported=int((meta.get('collection_progress') or {}).get('exported_rows') or 0)
+        kept=(meta.get('provider_diagnostics') or {}).get('kept') if meta.get('provider_diagnostics_current') is not False else None
+        for offset in range(processed,len(items),50):
+            run,meta=checkpoint(status,status.get('run_id'),persist=False)
+            end=min(offset+50,len(items))
+            run.result_count=store(db,run,c,items[offset:end],full_assessment=True,commit=False)
             db.flush()
+            meta=json.loads(run.query_json or '{}')
+            meta['full_export_inflight']={
+                'cursor_key':page_key,'digest':page_digest,
+                'base_exported':base_exported,'processed':end}
+            update_collection_progress(
+                meta,'EXPORTING',exported_rows=base_exported+end,
+                expected_rows=kept if type(kept) is int and kept>=0 else None,
+                pages_committed=max(0,len(seen)-1),
+                provider_state=str(status.get('status') or 'completed'))
+            run.query_json=json.dumps(meta,ensure_ascii=False)
+            # Each committed count corresponds to *saved* evidence, not
+            # an optimistic client timer or a download byte estimate.
+            db.commit()
+        run,meta=checkpoint(status,status.get('run_id'),persist=False)
         meta=json.loads(run.query_json or '{}')
         diag=meta.get('collection_diagnostics') or {}
         kept=(meta.get('provider_diagnostics') or {}).get('kept') if meta.get('provider_diagnostics_current') is not False else None
@@ -92,8 +131,10 @@ def ingest_full_export(db,c,run,meta,data,nxt,status,checkpoint,store,safe_url):
         meta['provider_limit_reached']=bool(type(requested) is int and requested>0 and
             (scanned>=requested or (type(kept) is int and kept>=requested)))
         if version is not None:meta['full_export_provider_version']=version
-        previous_progress=meta.get('collection_progress') or {}
-        cumulative_rows=int(previous_progress.get('exported_rows') or 0)+len(items)
+        # The committed sub-page chunks already advanced this counter.
+        # Never count the same page twice after a crash/recovery replay.
+        cumulative_rows=base_exported+len(items)
+        meta.pop('full_export_inflight',None)
         update_collection_progress(
             meta,'COMPLETE' if complete else 'EXPORTING',
             exported_rows=cumulative_rows,

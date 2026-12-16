@@ -1,0 +1,31 @@
+import {test, expect} from './fixtures/local-admin.js';
+
+test('candidate intelligence uses coherent fictional filters and English/Indonesian labels', async ({page})=>{
+  await page.goto('/workspace-status/candidate');
+  const dashboard=page.getByTestId('workspace-sample-candidate');
+  await expect(dashboard.getByRole('heading',{name:'Candidate Intelligence',exact:true})).toBeVisible();
+  await expect(dashboard).toContainText('Fictional sample data');
+  await expect(dashboard.getByRole('heading',{name:'Candidate Intelligence Trend'})).toBeVisible();
+  await expect(dashboard.getByRole('heading',{name:'Candidate Intelligence Overview'})).toBeVisible();
+  await expect(dashboard.getByRole('heading',{name:'Situation Briefing'})).toBeVisible();
+  await expect(dashboard.getByRole('heading',{name:'Priority Intelligence & Actions'})).toBeVisible();
+  await dashboard.getByLabel('Jurisdiction',{exact:true}).selectOption('Jawa Tengah');
+  await expect(dashboard.getByRole('button',{name:/Candidate B/}).first()).toBeVisible();
+  await expect(dashboard.getByRole('button',{name:/Candidate A/})).toHaveCount(0);
+  await dashboard.getByLabel('Trend metric').selectOption('sentiment');
+  await expect(dashboard.getByLabel('Candidate',{exact:true})).toHaveValue('B');
+  await expect(dashboard.getByText('Candidate B').last()).toBeVisible();
+  await dashboard.getByRole('button',{name:'More details'}).first().click();
+  await expect(dashboard.getByText('Expected outcome')).toBeVisible();
+  await page.locator('header button[aria-label="Bahasa Indonesia"]').click();
+  await expect(dashboard.getByRole('heading',{name:'Intelijen Kandidat',exact:true})).toBeVisible();
+  await expect(dashboard.getByRole('heading',{name:'Tren Intelijen Kandidat'})).toBeVisible();
+  await expect(dashboard.getByRole('heading',{name:'Ringkasan Intelijen Kandidat'})).toBeVisible();
+  await expect(dashboard.getByText('Hasil yang diharapkan')).toBeVisible();
+  await expect(dashboard.getByLabel('Wilayah',{exact:true})).toHaveValue('Jawa Tengah');
+  await dashboard.getByRole('button',{name:'Atur ulang filter'}).click();
+  await expect(dashboard.getByLabel('Wilayah',{exact:true})).toHaveValue('all');
+  await expect(dashboard.getByRole('button',{name:/Kandidat A/}).first()).toBeVisible();
+  await page.locator('header button[aria-label="English"]').click();
+  await expect(dashboard.getByRole('heading',{name:'Candidate Intelligence',exact:true})).toBeVisible();
+});

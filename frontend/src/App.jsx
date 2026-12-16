@@ -33,6 +33,7 @@ import AI5Assistant from '@/pages/AI5Assistant';
 import DANIAWorkspace from '@/pages/DANIAWorkspace';
 import WorkspaceSectionStatus from '@/pages/WorkspaceSectionStatus';
 import WorkspaceSamplePages from '@/pages/WorkspaceSamplePages';
+import CandidateIntelligence from '@/pages/CandidateIntelligence';
 import DANIAReviewer from '@/pages/DANIAReviewer';
 import OfficerDecisionAssistant from '@/pages/OfficerDecisionAssistant';
 import ManagementHome from '@/pages/ManagementHome';
@@ -122,7 +123,7 @@ const AuthenticatedApp = () => {
             {!demoLocation && <Route path="/dania-knowledge" element={knowledgeEnabled?<Navigate to="/dania-ai?panel=knowledge" replace />:<WorkspaceSectionStatus section="knowledge"/>} />}
             {!demoLocation && <Route path="/workspace-status/electoral" element={<WorkspaceSamplePages section="electoral"/>} />}
             {!demoLocation && <Route path="/workspace-status/bawaslu" element={<WorkspaceSamplePages section="bawaslu"/>} />}
-            {!demoLocation && <Route path="/workspace-status/candidate" element={<WorkspaceSamplePages section="candidate"/>} />}
+            {!demoLocation && <Route path="/workspace-status/candidate" element={<CandidateIntelligence/>} />}
             {!demoLocation && <Route path="/case-management" element={<WorkspaceSamplePages section="cases"/>} />}
             {!demoLocation && <Route path="/monitoring" element={<WorkspaceSamplePages section="monitoring"/>} />}
             <Route path="/ai-assistant-v2-new" element={<OfficerDecisionAssistant workspace="OPERATIONS" />} />

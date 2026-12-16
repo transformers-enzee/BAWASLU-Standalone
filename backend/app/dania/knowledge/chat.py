@@ -260,6 +260,21 @@ def public_intent_text(q,rows):
         return None
     return task
 
+def election_lifecycle_topic(task):
+    """Resolve the actual task before the broad officer/logistics fallback."""
+    election=re.search(r"\b(?:elections?|pemilu|pemilihan|pilihan raya|bawaslu)\b",task,re.I)
+    roles=re.search(r"\b(?:responsibilities|duties|roles|mandate|functions|tugas|wewenang|kewenangan|kewajiban|tanggung jawab|tanggungjawab|peranan)\b",task,re.I)
+    lifecycle=(re.search(r"\b(?:before|pre[- ]election|sebelum|pra[- ]?pemilu)\b",task,re.I) and
+               re.search(r"\b(?:during|on election day|selama|saat|semasa|ketika)\b",task,re.I) and
+               re.search(r"\b(?:after|post[- ]election|setelah|sesudah|selepas|pasca[- ]?pemilu)\b",task,re.I))
+    all_stages=re.search(r"\b(?:all (?:election )?stages|every (?:election )?stage|election lifecycle|seluruh tahapan|setiap tahapan|semua peringkat)\b",task,re.I)
+    broad_roles=(roles and re.search(r"\b(?:bawaslu (?:officers?|officials?|supervisors?)|election (?:officers?|supervisors?)|pengawas pemilu|petugas bawaslu|pegawai bawaslu)\b",task,re.I)
+        and not re.search(r"\b(?:voting|vote counting|polling stations?|pemungutan suara|penghitungan suara|pengundian|pengiraan undi)\b",task,re.I)
+        and not any(re.search(pattern,task,re.I) for i,(pattern,_,_) in enumerate(AUTO_TOPICS) if i!=1))
+    if election and (lifecycle or (roles and all_stages) or broad_roles):
+        return orchestrator.ELECTION_DUTIES_TOPIC_ID if orchestrator.response_language(task) in ("Indonesian","Malay") else orchestrator.ELECTION_DUTIES_TOPIC_EN
+    return None
+
 def automatic_public_query(question,rows,*,prior=None,supporting=False):
     q=normalize(question)
     # An attempted explicit multipart request that failed the public-safety
@@ -273,6 +288,8 @@ def automatic_public_query(question,rows,*,prior=None,supporting=False):
         return None
     task=public_intent_text(q,rows)
     if task is None or not (AUTO_EXPLAIN.search(task) or supporting):return None
+    lifecycle=election_lifecycle_topic(task)
+    if lifecycle:return lifecycle
     indonesian=orchestrator.response_language(task) in ("Indonesian","Malay")
     # One bounded public request: choose the earliest explicit topic in the
     # current task. Catalogue order breaks ties; no private query expansion.
@@ -324,7 +341,7 @@ AI_LOGISTICS_TOPIC="Public election logistics oversight applications of document
 PUBLIC_RULES_TOPIC="Public Indonesian election oversight regulations and official Bawaslu KPU election supervision guidance voting counting procedures and implementation"
 PUBLIC_PDF_TOPIC="Public authoritative guidance on institutional rules procedures implementation evidence verification and regulatory applicability"
 PUBLIC_SOP_TOPIC="Public guidance on quality assurance and standard operating procedures evidence recording review accountability and escalation tracking"
-PUBLIC_TOPICS=PUBLIC_TOPICS | {GENERAL_OFFICER_TOPIC,AI_LOGISTICS_TOPIC,PUBLIC_RULES_TOPIC,PUBLIC_PDF_TOPIC,PUBLIC_SOP_TOPIC}
+PUBLIC_TOPICS=PUBLIC_TOPICS | orchestrator.ELECTION_DUTIES_TOPICS | {GENERAL_OFFICER_TOPIC,AI_LOGISTICS_TOPIC,PUBLIC_RULES_TOPIC,PUBLIC_PDF_TOPIC,PUBLIC_SOP_TOPIC}
 
 def supported_document(rows):
     # Use the same supported file extensions as private document references.
@@ -350,6 +367,8 @@ def default_pdf_topic(q,rows,prior=None):
         for pattern,english,indonesia in AUTO_TOPICS:
             if re.search(pattern,metadata,re.I):
                 return indonesia if re.search(r"\b(?:berdasarkan|menurut|jelaskan|bagaimana|apa|ringkas)\b",q,re.I) else english
+        if re.search(r"\b(?:election supervision|electoral supervision|pengawasan pemilu|pengawasan pemilihan)\b",metadata,re.I):
+            return orchestrator.ELECTION_DUTIES_TOPIC_ID if orchestrator.response_language(q) in ("Indonesian","Malay") else orchestrator.ELECTION_DUTIES_TOPIC_EN
         return PUBLIC_RULES_TOPIC
     return PUBLIC_PDF_TOPIC
 LOGISTICS_TOPICS=frozenset({GENERAL_OFFICER_TOPIC,AUTO_TOPICS[0][1],AUTO_TOPICS[0][2],AI_LOGISTICS_TOPIC})

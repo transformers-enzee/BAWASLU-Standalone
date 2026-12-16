@@ -254,8 +254,8 @@ def model_sources(cfg,sources):
                  "document_type":row.get("document_type") or "",
                  "search_dimensions":row.get("search_dimensions") or [],
                  "eligible":permitted,"warning":row.get("reason") or "",
-                 "excerpt":relevant_passage({**row,
-                    "evidence_intent":cfg.get("evidence_intent")},cfg.get("question"))
+                 "excerpt":(str(row.get("excerpt") or "")[:12000] if cfg.get("monitoring_batch_synthesis") and row.get("type") in ("SAVED_MONITORING_BATCH","SAVED_MONITORING_SCOPE") else relevant_passage({**row,
+                    "evidence_intent":cfg.get("evidence_intent")},cfg.get("question")))
                     if permitted else ""}
         packet.append(source)
     return packet
@@ -272,7 +272,7 @@ def model_trace(cfg,sources):
                 "excerpt_preview":r["excerpt"][:520],
                 "sent_characters":len(r["excerpt"])}
                 for r in packet if r["eligible"] and
-                str(r.get("type") or "").startswith("PUBLIC_")],
+                (str(r.get("type") or "").startswith("PUBLIC_") or (cfg.get("source_mode")=="SMARTRADAR_ONLY" and str(r.get("type") or "").startswith("SAVED_")))],
             "excluded_source_ids":[row["id"] for row in sources
                                    if row.get("id") not in ids]}
 
@@ -295,6 +295,11 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
       "prior_conversation_not_independent_evidence":history,
       "sources":model_sources(cfg,sources),
       "approval_required":True}
+    if cfg.get("source_mode")=="SMARTRADAR_ONLY" and cfg.get("monitoring_coverage") is not None:
+        context["monitoring_coverage"]=cfg["monitoring_coverage"]
+        context["monitoring_review_instructions"]="Use the actual evidence records provided, not just aggregate counts. For explicit all/every/item-level requests, cover each requested record and preserve exact original citations. Distinguish available records, records actually supplied and reviewed; do not claim complete review when evidence is missing."
+    if cfg.get("monitoring_batch_synthesis"):
+        context["monitoring_review_instructions"]+=" In this final batch synthesis, original IDs listed in eligible derived batch notes may also be cited; derived notes are not independent evidence. Preserve every relevant item in an exhaustive timeline and report review gaps."
     model_req={"model":model,"store":False,"max_output_tokens":8500,
         "text":{"format":{"type":"json_schema","name":"dania_open_ended_answer",
                           "strict":True,"schema":_schema()}},

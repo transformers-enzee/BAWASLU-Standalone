@@ -83,7 +83,7 @@ def _call_model(messages, schema, name, max_tokens=1700):
     api_key = os.getenv('OPENAI_API_KEY', '').strip()
     if not api_key:
         raise ValueError('OPENAI_API_KEY is not configured for Candidate Intelligence')
-    model = os.getenv('OPENAI_CANDIDATE_INSIGHTS_MODEL', '').strip() or openai_triage_model()
+    model = openai_triage_model()  # Reuse the existing OPENAI_MODEL configuration
     payload = {'model': model, 'store': False, 'input': messages,
                'text': {'format': {'type': 'json_schema', 'name': name,
                                    'strict': True, 'schema': schema}},

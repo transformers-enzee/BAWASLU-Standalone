@@ -119,3 +119,37 @@ test('automatic Candidate Listening report is bilingual without extra paid model
  await expect(dash).toContainText('Saved posts discuss an official public event.');
  expect(paidCalls).toBe(0);
 });
+
+test('Candidate Intelligence admin settings are saved in-app without new environment configuration',async({page})=>{
+ let saved=null;
+ const settings={enabled:false,max_calls_24h:0,period_days:30,min_refresh_minutes:15,
+   candidate_ids:[],api_key_configured:true,runtime_available:true,active:false};
+ await page.route('**/api/functions/registry',async route=>{
+  const request=route.request().postDataJSON()||{};
+  if(request.action==='candidateIntelligenceAutoSettingsGet'){
+   return route.fulfill({status:200,contentType:'application/json',
+    body:JSON.stringify({settings,paid_provider_called:false})});
+  }
+  if(request.action==='candidateIntelligenceAutoSettingsSave'){
+   saved=request.data;
+   return route.fulfill({status:200,contentType:'application/json',
+    body:JSON.stringify({settings:{...settings,...request.data,active:true},paid_provider_called:false})});
+  }
+  return route.continue();
+ });
+ await page.goto('/administration');
+ const panel=page.getByTestId('candidate-auto-settings');
+ await expect(panel).toBeVisible();
+ await expect(panel.getByText('Automatic refresh off')).toBeVisible();
+ await panel.getByLabel('Daily API call limit').fill('12');
+ await panel.getByLabel('AI reporting period').selectOption('7');
+ await panel.getByLabel('Minimum refresh interval').selectOption('30');
+ await panel.getByRole('checkbox',{name:'Refresh AI briefing when new candidate posts are saved'}).check();
+ await panel.getByRole('checkbox',{name:/I authorize automatic paid API calls/}).check();
+ await panel.getByRole('button',{name:'Save AI settings'}).click();
+ await expect(panel).toContainText('Settings saved.');
+ await expect.poll(()=>saved?.max_calls_24h).toBe(12);
+ expect(saved?.period_days).toBe(7);
+ expect(saved?.min_refresh_minutes).toBe(30);
+ expect(saved?.confirm_paid_api).toBe(true);
+});

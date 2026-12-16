@@ -373,6 +373,19 @@ class MonitoringCampaign(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
+class CandidateIntelligenceAutoSettings(Base):
+    """Administrator-maintained paid AI settings; never includes API secrets."""
+    __tablename__='candidate_intelligence_auto_settings'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    max_calls_24h: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    period_days: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    min_refresh_minutes: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
+    candidate_ids_json: Mapped[str] = mapped_column(Text, default='[]', nullable=False)
+    updated_by: Mapped[str] = mapped_column(String(128), default='', nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 class CandidateIntelligenceBrief(Base):
     """Manual, source-grounded candidate conversation summary (not a violation assessment)."""
     __tablename__='candidate_intelligence_briefs'

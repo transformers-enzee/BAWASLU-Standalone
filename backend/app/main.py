@@ -117,12 +117,14 @@ def startup():
             conn.execute(text('ALTER TABLE workspace_banner_assets ENABLE ROW LEVEL SECURITY'))
             conn.execute(text('ALTER TABLE monitoring_insight_briefs ENABLE ROW LEVEL SECURITY'))
             conn.execute(text('ALTER TABLE candidate_intelligence_briefs ENABLE ROW LEVEL SECURITY'))
+            conn.execute(text('ALTER TABLE candidate_intelligence_auto_settings ENABLE ROW LEVEL SECURITY'))
             # Ordinary PostgreSQL test databases need not define Supabase roles.
             for db_role in ('anon', 'authenticated'):
                 if conn.execute(text('SELECT 1 FROM pg_roles WHERE rolname=:name'), {'name': db_role}).scalar():
                     conn.execute(text('REVOKE ALL ON workspace_banner_assets FROM ' + db_role))
                     conn.execute(text('REVOKE ALL ON monitoring_insight_briefs FROM ' + db_role))
                     conn.execute(text('REVOKE ALL ON candidate_intelligence_briefs FROM ' + db_role))
+                    conn.execute(text('REVOKE ALL ON candidate_intelligence_auto_settings FROM ' + db_role))
     from .db import SessionLocal
     db=SessionLocal()
     try:
@@ -149,20 +151,20 @@ def startup():
     # Independent opt-in descriptive Candidate Listening briefings. This is
     # separate from automated legal/violation assessment, and never calls a
     # paid provider without an explicit 24-hour model-call quota.
-    from .candidate_intelligence_auto import enabled as candidate_brief_auto_enabled
-    if candidate_brief_auto_enabled():
+    from .candidate_intelligence_settings import runtime_available as candidate_brief_runtime_available
+    if candidate_brief_runtime_available():
         import threading, time
         from .candidate_intelligence_auto import run_once as candidate_brief_auto_cycle
         def candidate_brief_worker_loop():
-            poll = max(60, min(3600, int(
-                os.getenv('BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_POLL_SECONDS', '180'))))
+            # Deliberately fixed 3-minute read-only scan: the database-backed
+            # settings can be switched on/off without restarting Render.
             while True:
                 try:
                     candidate_brief_auto_cycle()
                 except Exception:
                     logging.getLogger(__name__).exception(
                         'Candidate Intelligence auto briefing cycle failed')
-                time.sleep(poll)
+                time.sleep(180)
         threading.Thread(target=candidate_brief_worker_loop,
                          name='bawaslu-candidate-intelligence-briefing',
                          daemon=True).start()

@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import text
 from .db import SessionLocal
 from .models import AuditEvent, CandidateIntelligenceBrief, WatchlistItem
+from .candidate_intelligence_settings import is_enabled, settings, runtime_available
 from .candidate_intelligence_brief import (
     AUTO_ACTOR, PERIODS, VERSION, BATCH_SIZE, MAX_POSTS, _post_data, _make_brief,
     digest, evidence_fingerprint,
@@ -23,38 +24,6 @@ LOG = logging.getLogger(__name__)
 ATTEMPT = 'CANDIDATE_INTELLIGENCE_AUTO_ATTEMPT'
 SUCCESS = 'CANDIDATE_INTELLIGENCE_AUTO_SUCCESS'
 ADVISORY_KEY = 846120261216
-
-
-def _integer(name, default=0, low=0, high=10000):
-    try:
-        return max(low, min(high, int(os.getenv(name, str(default)))))
-    except (ValueError, TypeError):
-        return default
-
-
-def enabled():
-    return (os.getenv('BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_ENABLED', '').lower() == 'true'
-            and bool(os.getenv('OPENAI_API_KEY', '').strip())
-            and _integer('BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_MAX_CALLS_24H') > 0
-            and os.getenv('BAWASLU_STARTUP_READ_ONLY', '').lower() not in ('1', 'true', 'yes'))
-
-
-def settings():
-    days = _integer('BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_PERIOD_DAYS', 30, 7, 90)
-    if days not in PERIODS:
-        days = 30
-    raw_ids = os.getenv('BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_CANDIDATE_IDS', '').strip()
-    if raw_ids:
-        ids = {int(x.strip()) for x in raw_ids.split(',') if x.strip().isdigit()}
-    else:
-        ids = None
-    return {
-        'period_days': days,
-        'ids': ids,
-        'max_calls': _integer('BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_MAX_CALLS_24H', 0, 0, 1000),
-        'min_minutes': _integer('BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_MIN_REFRESH_MINUTES', 15, 5, 1440),
-        'retry_minutes': _integer('BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_RETRY_MINUTES', 60, 15, 1440),
-    }
 
 
 def system_profile():
@@ -102,13 +71,15 @@ def run_once():
     A transaction-scoped advisory lock serializes budget reservation across
     multiple Render instances. Never log or publish the source text.
     """
-    if not enabled():
+    if not runtime_available():
         return {'status': 'disabled', 'paid_provider_called': False}
-    conf = settings()
     now = datetime.now(timezone.utc)
     today = now.replace(tzinfo=None)
     db = SessionLocal()
     try:
+        conf = settings(db)
+        if not is_enabled(db, conf):
+            return {'status': 'disabled', 'paid_provider_called': False}
         budget_blocked = False
         if db.bind.dialect.name == 'postgresql':
             lock = db.execute(text('SELECT pg_try_advisory_xact_lock(:key)'),

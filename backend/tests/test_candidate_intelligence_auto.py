@@ -1,29 +1,42 @@
-"""Offline-only contract tests for paid Candidate Intelligence auto-refresh."""
+"""Offline tests for database-backed Candidate Intelligence auto settings."""
 import json
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.db import Base
-from app.models import AuditEvent, CandidateIntelligenceBrief, WatchlistItem
+from app.models import (
+    AuditEvent, CandidateIntelligenceBrief, CandidateIntelligenceAutoSettings,
+    WatchlistItem,
+)
 from app import candidate_intelligence_auto as worker
 from app import candidate_intelligence_brief as brief
+from app import candidate_intelligence_settings as cfg
 
 
-def test_default_off_and_explicit_daily_budget(monkeypatch):
-    monkeypatch.delenv('BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_ENABLED', raising=False)
-    monkeypatch.setenv('OPENAI_API_KEY', 'qa-dummy-not-used')
-    monkeypatch.setenv('BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_MAX_CALLS_24H', '6')
-    assert not worker.enabled()
-    monkeypatch.setenv('BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_ENABLED', 'true')
-    monkeypatch.setenv('BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_MAX_CALLS_24H', '0')
-    assert not worker.enabled()
-    monkeypatch.setenv('BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_MAX_CALLS_24H', '6')
-    assert worker.enabled()
-    monkeypatch.setenv('BAWASLU_STARTUP_READ_ONLY', 'true')
-    assert not worker.enabled()
+def make_session():
+    engine = create_engine('sqlite://', connect_args={'check_same_thread': False},
+                           poolclass=StaticPool)
+    Base.metadata.create_all(engine, tables=[
+        WatchlistItem.__table__, CandidateIntelligenceBrief.__table__,
+        CandidateIntelligenceAutoSettings.__table__, AuditEvent.__table__])
+    return engine, sessionmaker(bind=engine, expire_on_commit=False)
+
+
+def national_admin():
+    return {'id': '1', 'name': 'QA Administrator', 'role': 'National Administrator',
+            'status': 'Active', 'geographic_scope': 'Nationwide',
+            'permissions': {'administration': True, 'manage_users': True,
+                            'view_intelligence': True}}
+
+
+def configuration(enabled=True, calls=8, ids=None):
+    return {'enabled': enabled, 'max_calls_24h': calls,
+            'period_days': 30, 'min_refresh_minutes': 15,
+            'candidate_ids': ids or [], 'confirm_paid_api': enabled}
 
 
 def source(i, engagement=5):
@@ -33,7 +46,47 @@ def source(i, engagement=5):
             'engagement_total': engagement}
 
 
-def test_new_evidence_only_and_cached_chunk_budget():
+def test_database_defaults_disabled_and_admin_save_requires_explicit_paid_confirmation(monkeypatch):
+    engine, factory = make_session()
+    db = factory()
+    try:
+        monkeypatch.setenv('OPENAI_API_KEY', 'fake-offline-qa-secret')
+        monkeypatch.delenv('BAWASLU_STARTUP_READ_ONLY', raising=False)
+        # None of the feature-specific env vars are consulted.
+        monkeypatch.setenv('BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_ENABLED', 'true')
+        monkeypatch.setenv('BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_MAX_CALLS_24H', '999')
+        assert cfg.settings(db)['enabled'] is False
+        assert cfg.settings(db)['max_calls'] == 0
+        assert not cfg.is_enabled(db)
+        assert cfg.action(db, national_admin(), 'candidateIntelligenceAutoSettingsGet', {})['settings']['enabled'] is False
+        with pytest.raises(PermissionError):
+            cfg.action(db, {**national_admin(), 'role': 'National Analyst'},
+                       'candidateIntelligenceAutoSettingsSave', configuration())
+        with pytest.raises(ValueError, match='confirmation'):
+            cfg.action(db, national_admin(), 'candidateIntelligenceAutoSettingsSave',
+                       {**configuration(), 'confirm_paid_api': False})
+        with pytest.raises(ValueError, match='whole number'):
+            cfg.action(db, national_admin(), 'candidateIntelligenceAutoSettingsSave',
+                       {**configuration(), 'max_calls_24h': 1.5})
+        result = cfg.action(db, national_admin(), 'candidateIntelligenceAutoSettingsSave',
+                            configuration())
+        assert result['settings']['active'] is True
+        assert cfg.is_enabled(db)
+        assert db.query(AuditEvent).filter(
+            AuditEvent.action == 'CANDIDATE_INTELLIGENCE_AUTO_SETTINGS_UPDATED').count() == 1
+        cfg.action(db, national_admin(), 'candidateIntelligenceAutoSettingsSave',
+                   configuration(enabled=False, calls=8))
+        assert not cfg.is_enabled(db)
+        monkeypatch.setenv('BAWASLU_STARTUP_READ_ONLY', 'true')
+        with pytest.raises(ValueError, match='read-only'):
+            cfg.action(db, national_admin(), 'candidateIntelligenceAutoSettingsSave',
+                       configuration())
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_changed_evidence_and_cached_chunk_budget():
     posts = [source(i) for i in range(1, 72)]
     first = brief.evidence_fingerprint(11, 30, posts)
     altered = [{**posts[0], 'engagement_total': 500}] + posts[1:]
@@ -46,27 +99,22 @@ def test_new_evidence_only_and_cached_chunk_budget():
     assert worker.planned_calls(posts, old) == 3
 
 
-def test_automated_report_is_scope_protected_and_no_model_runs_on_read(monkeypatch):
-    engine = create_engine('sqlite://', connect_args={'check_same_thread': False},
-                           poolclass=StaticPool)
-    Base.metadata.create_all(engine, tables=[WatchlistItem.__table__,
-                                             CandidateIntelligenceBrief.__table__,
-                                             AuditEvent.__table__])
-    session = sessionmaker(bind=engine, expire_on_commit=False)
-    db = session()
+def test_auto_snapshot_secure_and_paid_calls_only_after_changed_saved_posts(monkeypatch):
+    engine, factory = make_session()
+    db = factory()
     try:
         candidate = WatchlistItem(id=11, name='Registered Candidate',
                                   type='Candidate', status='Active', province='')
         db.add(candidate)
         db.commit()
-        monkeypatch.setenv('BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_ENABLED', 'true')
-        monkeypatch.setenv('OPENAI_API_KEY', 'qa-dummy-not-used')
-        monkeypatch.setenv('BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_MAX_CALLS_24H', '8')
+        monkeypatch.setenv('OPENAI_API_KEY', 'fake-offline-qa-secret')
         monkeypatch.delenv('BAWASLU_STARTUP_READ_ONLY', raising=False)
-        monkeypatch.setattr(worker, 'SessionLocal', session)
+        cfg.action(db, national_admin(), 'candidateIntelligenceAutoSettingsSave', configuration())
+        monkeypatch.setattr(worker, 'SessionLocal', factory)
         posts = [source(1), source(2)]
         monkeypatch.setattr(worker, '_post_data', lambda *_: (list(posts), len(posts)))
         calls = []
+
         def fake_model(captured, name, days, previous=None):
             calls.append([p['id'] for p in captured])
             return ({
@@ -74,59 +122,53 @@ def test_automated_report_is_scope_protected_and_no_model_runs_on_read(monkeypat
                 'briefing_en': 'Saved posts discuss a public event.',
                 'briefing_id': 'Unggahan tersimpan membahas acara publik.',
                 'briefing_sources': [{'id': '1', 'url': 'https://example.org/1'}],
-                'priorities': [], '_chunk_cache': [], 'analyzed_saved_posts': len(captured)
+                'priorities': [], '_chunk_cache': [],
+                'analyzed_saved_posts': len(captured),
             }, 'fake-qa-model')
+
         monkeypatch.setattr(worker, '_make_brief', fake_model)
-        first = worker.run_once()
-        assert first['status'] == 'generated'
+        assert worker.run_once()['status'] == 'generated'
         assert calls == [['1', '2']]
-        before = db.query(CandidateIntelligenceBrief).one()
-        assert before.actor_id == brief.AUTO_ACTOR
+        row = db.query(CandidateIntelligenceBrief).one()
+        assert row.actor_id == brief.AUTO_ACTOR
         assert db.query(AuditEvent).filter(AuditEvent.action == worker.ATTEMPT).count() == 1
-        # Read-only profile status must not call any paid generation function.
         monkeypatch.setattr(brief, 'authorized_candidate', lambda *_: candidate)
-        nationwide = worker.system_profile()
-        regional = {**nationwide, 'id': 'officer', 'geographic_scope': 'Province',
-                    'province': 'Jawa Barat'}
         status = brief.candidate_intelligence_action(
-            db, nationwide, 'candidateIntelligenceBriefStatus', '11',
-            {'period_days': 30})
+            db, {**national_admin(), 'permissions': {'view_intelligence': True}},
+            'candidateIntelligenceBriefStatus', '11', {'period_days': 30})
         assert status['status'] == 'ready' and status['generation_mode'] == 'AUTO'
-        assert status['brief']['briefing_en'].startswith('Saved posts')
         assert status['brief']['briefing_id'].startswith('Unggahan tersimpan')
         assert '_chunk_cache' not in status['brief']
-        assert not status['paid_provider_called']
+        assert status['paid_provider_called'] is False
+        regional = {**national_admin(), 'geographic_scope': 'Province', 'province': 'Jawa Barat'}
         assert brief.candidate_intelligence_action(
             db, regional, 'candidateIntelligenceBriefStatus', '11',
             {'period_days': 30})['status'] == 'missing'
-        # Return to an unchanged older snapshot: no new paid calls.
-        old = (datetime.now(timezone.utc) - timedelta(minutes=20))
-        before.updated_at = old.replace(tzinfo=None)
-        json_data = json.loads(before.result_json)
-        json_data['_auto_attempted_at'] = old.isoformat()
-        before.result_json = json.dumps(json_data)
+        old = datetime.now(timezone.utc) - timedelta(minutes=20)
+        row.updated_at = old.replace(tzinfo=None)
+        previous = json.loads(row.result_json)
+        previous['_auto_attempted_at'] = old.isoformat()
+        row.result_json = json.dumps(previous)
         db.commit()
         assert worker.run_once()['status'] == 'unchanged'
         assert len(calls) == 1
-        assert db.query(AuditEvent).filter(AuditEvent.action == worker.ATTEMPT).count() == 1
-        # A concurrent reservation must suppress duplicate paid requests,
-        # but successful snapshots need only the 15-minute coalescing window.
         posts.append(source(3))
-        current = json.loads(before.result_json)
-        current['_auto_in_progress'] = True
-        current['_auto_attempted_at'] = datetime.now(timezone.utc).isoformat()
-        before.result_json = json.dumps(current)
+        previous['_auto_in_progress'] = True
+        previous['_auto_attempted_at'] = datetime.now(timezone.utc).isoformat()
+        row.result_json = json.dumps(previous)
         db.commit()
         assert worker.run_once()['status'] == 'unchanged'
-        assert len(calls) == 1
-        current['_auto_in_progress'] = False
-        current['_auto_attempted_at'] = old.isoformat()
-        before.result_json = json.dumps(current)
+        previous['_auto_in_progress'] = False
+        previous['_auto_attempted_at'] = old.isoformat()
+        row.result_json = json.dumps(previous)
         db.commit()
-        result = worker.run_once()
-        assert result['status'] == 'generated'
+        assert worker.run_once()['status'] == 'generated'
         assert calls == [['1', '2'], ['1', '2', '3']]
         assert db.query(AuditEvent).filter(AuditEvent.action == worker.ATTEMPT).count() == 2
+        # Admin can halt refreshes immediately without redeploying or changing env.
+        cfg.action(db, national_admin(), 'candidateIntelligenceAutoSettingsSave',
+                   configuration(enabled=False))
+        assert worker.run_once()['status'] == 'disabled'
     finally:
         db.close()
         engine.dispose()

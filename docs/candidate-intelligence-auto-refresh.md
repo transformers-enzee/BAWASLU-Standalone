@@ -30,29 +30,35 @@
 9. The last successful snapshot is retained when generation fails, rather than
    being replaced with invented text. No automatic violation recommendation.
 
-## Controls (Render environment; explicit administrator opt-in)
+## Controls: Administration, not Render environment variables
 
-- `OPENAI_API_KEY`: existing secret, server-side only.
-- `OPENAI_CANDIDATE_INSIGHTS_MODEL`: model with Responses API structured-output
-  support. Keep consistent across batch and rollup calls.
-- `BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_ENABLED=true`: explicit enablement,
-  false/missing is safe default.
-- `BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_MAX_CALLS_24H=20`: example positive
-  **daily reserved API call ceiling** (not a monetary ceiling). Must be set;
-  missing/zero disables worker.
-- `BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_PERIOD_DAYS=30`: one of 7,14,30,90.
-  Only the configured period is automatically generated; other periods remain
-  available for manual generation.
-- `BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_MIN_REFRESH_MINUTES=15`: per-candidate
-  coalescing period. A few new posts within the window cause one refresh.
-- `BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_RETRY_MINUTES=60`: do not repeatedly
-  spend on unsuccessful attempts.
-- `BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_POLL_SECONDS=180`: saved-post scan interval.
-- `BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_CANDIDATE_IDS=1,2,3` (optional):
-  allowlisted candidate IDs. Omit for all active candidates.
-- `BAWASLU_STARTUP_READ_ONLY=true` disables this worker, respecting the
-  shared-staging database protection. Use a separate approved writable worker,
-  not a silent override of staging read-only mode.
+- Visit **Administration → Candidate Intelligence AI Settings** using a
+  Nationwide Administrator account. This is restricted by server-side
+  `manage_users` and `administration` permissions.
+- Toggle automatic paid refresh explicitly. Defaults **OFF**.
+- Set a positive **Maximum paid model calls / 24 hours** (e.g. 20). This is
+  a conservative count of reserved paid model calls, not a monetary limit.
+- Select a **Reporting period** (7/14/30/90 days) and a **minimum refresh
+  interval** (default 15 minutes). Select specific candidates if desired;
+  otherwise all active candidates are eligible.
+- Check the separate cost authorization checkbox and save. The settings are
+  saved in the application database, audited, and picked up by the worker
+  without restarting the service.
+- The backend scans for changes every three minutes. No new environment
+  settings are necessary for this feature.
+
+**Keep existing server secrets and deployment safety flags where they belong:**
+`OPENAI_API_KEY` remains a Render secret and is never transmitted to the
+browser. `BAWASLU_STARTUP_READ_ONLY=true` disables automated writes as
+before. The worker is not started in read-only mode. The application shows
+the reason when paid refresh cannot be enabled. Do not disable read-only
+protection blindly on shared staging.
+
+The database table `candidate_intelligence_auto_settings` stores one
+non-secret settings row. The table is created by the application's existing
+SQLAlchemy startup schema mechanism in an authorized writable environment,
+with RLS enabled and direct anon/authenticated grants revoked on PostgreSQL.
+No settings row means no paid calls, regardless of legacy feature env vars.
 
 ## Operational safety
 - The only automatic paid requests are source-text summarization and concise

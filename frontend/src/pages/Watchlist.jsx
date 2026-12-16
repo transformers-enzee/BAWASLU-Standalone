@@ -309,7 +309,7 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
     setSync(r);
     const s=r.accounts?.find(x=>String(x.account_id)===pendingAccount.id),receipt=s?.latest_collection;
     if(receipt&&receipt.run_id!==pendingAccount.previousRun&&['COMPLETED','PARTIAL','FAILED'].includes(receipt.status)){
-     setPendingAccount(null);setAccountNotice({id:pendingAccount.id,receipt,message:(receipt.attribution_gap?'Some returned posts could not be attributed to this account. ':'')+(receipt.provider_outcome_uncertain?'Provider outcome requires review. ':'')});setTick(x=>x+1);return;
+     setPendingAccount(null);setAccountNotice({id:pendingAccount.id,receipt,message:(receipt.status==='COMPLETED'&&receipt.new_posts===0?'No new posts found; saved posts retained. ':'')+(receipt.attribution_gap?'Some returned posts could not be attributed to this account. ':'')+(receipt.provider_outcome_uncertain?'Provider outcome requires review. ':'')});setTick(x=>x+1);return;
     }
    }catch(e){if(!active)return;setAccountNotice({id:pendingAccount.id,message:'Could not refresh collection status. '+errorText(e)})}
    if(!active)return;

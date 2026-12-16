@@ -1114,7 +1114,6 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
      </article>)}
      {!visible.length&&<div className="v18-empty">{displayCampaigns.length?'No projects match your search or status.':'No projects yet. Create a project to start monitoring.'}</div>}
     </div>}
-    {collectionDialog}
     {<Dialog.Root open={Boolean(removingCampaign)} onOpenChange={open=>{if(!open&&!saving){setRemovingCampaign(null);setRemoveTyped('');setRemoveError('')}}}>
       <Dialog.Portal>
        <Dialog.Overlay className="v18-project-remove-overlay"/>
@@ -1529,5 +1528,6 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    {evidenceError&&<p role="alert" className="text-red-700 text-sm">{evidenceError}</p>}
   </div>
   </div>}
+  {collectionDialog}
  </section>
 }

@@ -54,6 +54,8 @@ assert.ok(dashboard.includes('setSettledDiscoverRun(finalRun)')&&
  dashboard.includes('run={shownDiscoverRun}')&&
  dashboard.includes('setSettledDiscoverRun(null)'),
  'Both listening modules must show one immutable terminal receipt without mixed stale counters');
+assert.ok(dashboard.trimEnd().endsWith('{collectionDialog}\n </section>\n}'),
+ 'The Social Listening modal must be mounted outside the project directory/detail split so View live progress works after navigation');
 assert.ok(dashboard.includes('setCollectionDialogOpen(false)')&&
  dashboard.includes("window.localStorage.getItem('bawaslu-active-discover-run')"),
  'Dismissed popup and navigation must not discard a running collection');

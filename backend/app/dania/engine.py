@@ -242,7 +242,10 @@ def model_sources(cfg,sources):
               ("READ","SAVED_SNAPSHOT") and not s.get("duplicate_of")]
     rest=[s for s in sources if s not in eligible]
     packet=[]
-    for row in (eligible+rest)[:MODEL_SOURCE_LIMIT]:
+    # Final SmartRadar batch synthesis contains compact derived notes, not the
+    # full raw corpus. 800 records / 20 per batch + one scope descriptor.
+    limit=41 if cfg.get("source_mode")=="SMARTRADAR_ONLY" and cfg.get("monitoring_batch_synthesis") else MODEL_SOURCE_LIMIT
+    for row in (eligible+rest)[:limit]:
         permitted=row in eligible
         source={ "id":row["id"],"type":row.get("type"),
                  "title":row.get("title"),

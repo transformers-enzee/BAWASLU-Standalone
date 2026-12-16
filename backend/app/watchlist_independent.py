@@ -306,6 +306,57 @@ def profile_feed(db,p,id,data):
         engagement_by_id.get(g['representative'],0) if sort=='engagement' else 0,
         g['filtered_order'][0],g['filtered_order'][1]
     ),reverse=sort!='oldest')
+
+    # Candidate Intelligence uses the SAME authorized, grouped saved source
+    # population as Candidate Listening. Summaries never use AI assessment
+    # flags or the currently visible page as a proxy for overall coverage.
+    intelligence_metrics=None
+    if data.get('include_intelligence_metrics') is True:
+        representative_ids=list({g['representative'] for g in filtered})
+        source_metrics={}
+        for offset in range(0,len(representative_ids),300):
+            chunk=representative_ids[offset:offset+300]
+            for rid,published,engagement_raw in db.query(
+                    SocialListeningResult.id,SocialListeningResult.published_at,
+                    SocialListeningResult.engagement_json).filter(
+                        SocialListeningResult.id.in_(chunk)).all():
+                source_metrics[rid]=(published,_captured_post_metrics(engagement_raw).get('engagement_total'))
+        daily={}
+        seen_keys=set()
+        total_engagement=0
+        known_engagement_posts=0
+        undated_posts=0
+        own=related=0
+        recent_utc=datetime.now(timezone.utc).date()
+        for group in filtered:
+            # A contradictory own/related classification is reported to review;
+            # it must not inflate the distinct captured-source trend.
+            if group['key'] in seen_keys:continue
+            seen_keys.add(group['key'])
+            if group['role']=='OWN_POST':own+=1
+            else:related+=1
+            published,metric=source_metrics.get(group['representative'],('',None))
+            raw_date=str(published or '')[:10]
+            try:published_day=date.fromisoformat(raw_date)
+            except (TypeError,ValueError):undated_posts+=1;continue
+            if published_day>recent_utc:continue
+            day=daily.setdefault(raw_date,{'date':raw_date,'mentions':0,'engagement':0,
+                'engagement_available_posts':0,'own_posts':0,'related_posts':0})
+            day['mentions']+=1
+            day['own_posts' if group['role']=='OWN_POST' else 'related_posts']+=1
+            if metric is not None:
+                day['engagement']+=metric
+                day['engagement_available_posts']+=1
+        intelligence_metrics={
+            'contract':'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
+            'source':'INDEPENDENT_WATCHLIST_AUTHORIZED_SAVED_EVIDENCE',
+            'total_unique_saved_posts':len(seen_keys),
+            'own_posts':own,'related_posts':related,
+            'undated_posts':undated_posts,
+            'daily':sorted(daily.values(),key=lambda x:x['date']),
+            'reported_engagement_only':True,
+            'paid_provider_called':False,
+        }
     total=len(filtered)
     visible=filtered[(page-1)*size:page*size]
     source_ids={g['representative'] for g in visible}
@@ -351,6 +402,7 @@ def profile_feed(db,p,id,data):
             'approved_names':names,'canonical_candidate_id':'candidate:'+str(w.id),
             **({'central_relevance':central_view.payload()} if central_view else {}),
             'related_lookback_days':days,'source_group_conflicts':sum(bool(g['reasons'] or len(roles_by_key[g['key']])>1) for g in filtered),'related_source':'AUTHORIZED_SAVED_EVIDENCE_ONLY','additional_collection_credits':0,
+            **({'intelligence_metrics':intelligence_metrics} if intelligence_metrics is not None else {}),
             'paid_provider_called':False,'publication_authorized':False}
 
 def related_search(db,p,id,data,execute=False):

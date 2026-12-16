@@ -10,7 +10,7 @@ import {compileBooleanPostSearch} from '@/lib/booleanPostSearch.mjs';
 import {useLanguage} from '@/lib/LanguageContext';
 import {correctedSentimentPost,overlaySentimentCorrections,sentimentCorrectionKey} from '@/lib/sentimentFeedState';
 const platformName=v=>({tiktok:'TikTok',instagram:'Instagram',youtube:'YouTube',facebook:'Facebook',threads:'Threads',twitter:'X',x:'X',reddit:'Reddit',linkedin:'LinkedIn',online_news:'Online News'}[String(v||'').toLowerCase()]||String(v||'Unknown source'));
-function Post({post,campaignId,onCorrected,isEnglish,layout='list'}){
+function Post({post,campaignId,onCorrected,isEnglish,layout='list',onAnalyze}){
  const [imageError,setImageError]=useState(false),[expanded,setExpanded]=useState(false);
  const [reason,setReason]=useState(null),[reasonBusy,setReasonBusy]=useState(false),[reasonError,setReasonError]=useState('');
  const currentRelevance=post.central_relevance;
@@ -45,6 +45,7 @@ function Post({post,campaignId,onCorrected,isEnglish,layout='list'}){
   </div>
   <div className="v18-collected-post-actions">
    <span className={'v18-post-status v18-post-status-'+label.toLowerCase().replace(/\s+/g,'-')}>{label}</span>
+   {onAnalyze&&state!=='COMPATIBLE_SAVED_ASSESSMENT'&&<button type="button" className="v18-post-analyze" onClick={()=>onAnalyze(post)}>{isEnglish?'Analyze with AI':'Analisis dengan AI'}</button>}
    <button type="button" className="v18-post-view-details" aria-haspopup="dialog" onClick={()=>setExpanded(true)}><span aria-hidden="true">›</span>{isEnglish?'View details':'Lihat rincian'}</button>
   </div>
   <PostDetailsDrawer open={expanded} onClose={()=>setExpanded(false)} title={isEnglish?'Post details':'Rincian unggahan'} subtitle={isEnglish?'Original evidence & AI assessment':'Bukti asli dan penilaian AI'}>
@@ -86,7 +87,7 @@ function FacetFilterGroup({label,options,selected,onChange,format,defaultOpen=fa
  </section>;
 }
 
-export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCorrected,initialSearchMode='standard',showModeTabs=true}){
+export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCorrected,onAnalyzePost,initialSearchMode='standard',showModeTabs=true}){
  const {language}=useLanguage();
  const isEnglish=language==='en';
  const t=(en,id)=>isEnglish?en:id;
@@ -247,7 +248,7 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
    </div>
   </div>
   {error&&<p role="alert" className="v18-collected-fetch-error">{t('Unable to load saved post search:','Gagal memuat pencarian unggahan:')} {error}.</p>}
-  {searchMode==='boolean'&&booleanSearch.error?null:visible.length?<div data-testid="captured-posts-display" data-layout={layout} className={layout==='gallery'?'v18-collected-gallery':'v18-collected-list'}>{visible.map(post=><Post key={post.id} post={post} isEnglish={isEnglish} campaignId={campaignId} layout={layout} onCorrected={correction=>onCorrectionSaved(post,correction)}/>)}</div>:loading?<p role="status" className="v18-collected-empty">{t('Loading captured posts…','Memuat unggahan…')}</p>:error?null:<p className="v18-collected-empty">{t('No captured posts match these filters.','Tidak ada unggahan yang cocok dengan filter ini.')}</p>}
+  {searchMode==='boolean'&&booleanSearch.error?null:visible.length?<div data-testid="captured-posts-display" data-layout={layout} className={layout==='gallery'?'v18-collected-gallery':'v18-collected-list'}>{visible.map(post=><Post key={post.id} post={post} isEnglish={isEnglish} campaignId={campaignId} layout={layout} onCorrected={correction=>onCorrectionSaved(post,correction)} onAnalyze={onAnalyzePost}/>)}</div>:loading?<p role="status" className="v18-collected-empty">{t('Loading captured posts…','Memuat unggahan…')}</p>:error?null:<p className="v18-collected-empty">{t('No captured posts match these filters.','Tidak ada unggahan yang cocok dengan filter ini.')}</p>}
   {!loading&&!error&&!booleanSearch.error&&(history.length>0||nextCursor)&&<div className="v18-collected-pagination"><button type="button" className="intel-ghost" disabled={!history.length} onClick={()=>setPaging({key:pagingKey,history:history.slice(0,-1)})}>{t('Previous page','Halaman sebelumnya')}</button><span>{t('Page','Halaman')} {history.length+1}</span><button type="button" className="intel-ghost" disabled={!nextCursor} onClick={()=>setPaging({key:pagingKey,history:[...history,nextCursor]})}>{t('Next page','Halaman berikutnya')}</button></div>}
   <details className="v18-collected-tools" aria-label="Document assessment tools"><summary>{t('Document assessment tools','Alat penilaian dokumen')}</summary><ProjectDocumentAssessment key={String(campaignId)} campaignId={campaignId} isEnglish={isEnglish}/></details>
  </section>;

@@ -18,6 +18,8 @@ import ProvinceHeatmap from '@/components/intel/ProvinceHeatmap';
 import AssessmentPilotPreview from '@/components/intel/AssessmentPilotPreview';
 import CapturedPostList from '@/components/intel/CapturedPostList';
 import AssessmentProgressDialog from '@/components/intel/AssessmentProgressDialog';
+import PostDetailsDrawer from '@/components/intel/PostDetailsDrawer';
+import SingleAssessmentFeedback from '@/components/intel/SingleAssessmentFeedback';
 import CollectionProgressPanel from '@/components/intel/CollectionProgressPanel';
 import AssessmentOperationsPanel from '@/components/intel/AssessmentOperationsPanel';
 import ProjectAssessmentReadiness from '@/components/intel/ProjectAssessmentReadiness';
@@ -622,6 +624,21 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   catch(e){setSingleNotice(e.response?.data?.detail||e.message||'Preview unavailable')}
   finally{setSingleBusy(false)}
  }
+ // Collected Posts rows cannot tell from the feed whether a post already has a saved
+ // relevance assessment, so fall back to the versioned reanalysis preview when the
+ // backend reports one. Both paths still need the officer's explicit cost confirmation.
+ async function previewSingleAuto(item){
+  if(!selected||singleBusy)return;
+  setSingleBusy(true);setSingleNotice('');setSinglePreview(null);setSingleResult(null);
+  try{const r=await base44.functions.invoke('socialListening',{action:'campaignSingleAssessmentPreview',id:selected.id,data:{result_id:item.id}});setSinglePreview(r.data)}
+  catch(e){
+   const detail=e.response?.data?.detail||e.message||'';
+   if(/already assessed/i.test(detail)){
+    try{const r=await base44.functions.invoke('socialListening',{action:'campaignSingleReanalysisPreview',id:selected.id,data:{result_id:item.id}});setSinglePreview(r.data)}
+    catch(err){setSingleNotice(err.response?.data?.detail||err.message||'Preview unavailable')}
+   }else setSingleNotice(detail||'Preview unavailable');
+  }finally{setSingleBusy(false)}
+ }
  async function startSingle(){
   if(!selected||!singlePreview||singleBusy)return;
   if(!window.confirm('Confirm exactly one billable AI assessment for post #'+singlePreview.result_id+'? SocialCrawl credits: 0.'))return;
@@ -648,6 +665,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     if(saved?.job_state==='FAILED'){setSingleNotice('Assessment failed for post #'+resultId+(saved.job_error?': '+saved.job_error:'.'));return}
     if(post?.assessment_status==='ASSESSED'&&saved?.relevance_label&&saved.assessment_version!==baselineVersion){
       setSingleResult({...saved,result_id:String(resultId)});
+      setAuthorRefreshKey(v=>v+1);
       setSingleNotice('');
       return;
     }
@@ -1306,9 +1324,10 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     {humanVerifiedError&&<p role="alert" className="mt-2 text-red-700">{humanVerifiedError}</p>}
    </details>
     </section>}
-    {campaignSection==='posts'&&<CapturedPostList key={selected.id} campaignId={selected.id} initialSearchMode={selected.search_mode==='BOOLEAN'?'boolean':'standard'} showModeTabs={true} refreshKey={authorRefreshKey}
+    {campaignSection==='posts'&&<CapturedPostList key={selected.id} campaignId={selected.id} initialSearchMode={selected.search_mode==='BOOLEAN'?'boolean':'standard'} showModeTabs={true} refreshKey={authorRefreshKey} onAnalyzePost={previewSingleAuto}
       onSentimentCorrected={()=>refreshSentimentViews().catch(e=>
        setDashboardError(e.response?.data?.detail||e.message||'Sentiment was saved but dashboard refresh failed'))}/>}
+    {campaignSection==='posts'&&<PostDetailsDrawer open={Boolean(singlePreview||singleNotice||singleResult)} onClose={()=>{setSinglePreview(null);setSingleNotice('');setSingleResult(null)}} title={singlePreview?'AI assessment · Post #'+singlePreview.result_id:'AI assessment'} subtitle="Confirm one post, then review the saved result"><SingleAssessmentFeedback preview={singlePreview} busy={singleBusy} onConfirm={startSingle} onCancel={()=>setSinglePreview(null)} notice={singleNotice} result={singleResult}/></PostDetailsDrawer>}
    {new URLSearchParams(window.location.search).get('tab')==='watchlist'&&!window.__BAWASLU_DEMO_REPLICA__&&<p className="text-sm">Candidate tracking has moved to the independent <Link to="/watchlist" className="font-semibold underline">Watchlist workspace</Link>.</p>}
    {window.__BAWASLU_DEMO_REPLICA__&&campaignSection==='watchlist'&&<iframe title="Candidate Watchlist within selected project" scrolling="no" onLoad={event=>{
     const frame=event.currentTarget;
@@ -1512,14 +1531,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   <div className="min-w-0 flex-1 space-y-1"><div className="flex items-center gap-2"><strong className="capitalize">{platformLabel(item.platform)} · {item.content_type||'Post'}</strong><span className="text-slate-500">{item.published_at?String(item.published_at).slice(0,10):'Undated'}</span></div><p className="line-clamp-3 text-slate-700 whitespace-pre-wrap break-words">{item.text_content||'No source text'}</p></div>
   <SentimentMarker value={item.sentiment} details={item.sentiment_details}/>
  </a><button type="button" className="intel-ghost text-xs" disabled={singleBusy} onClick={()=>previewSingle(item,false)}>Analyze with AI · Post #{item.id}</button><button type="button" className="intel-ghost text-xs" disabled={singleBusy} onClick={()=>previewSingle(item,true)}>Reanalyze with AI · Post #{item.id}</button></div>})}{!visibleCapturedPosts.length&&<p className="text-xs p-3 text-slate-500">No loaded posts match the selected source, search, date or sentiment filters.</p>}</div>:<p className="text-xs text-slate-500">No captured evidence yet</p>}
- {singlePreview&&<div className="rounded-lg border border-amber-300 p-3 space-y-2 text-xs" role="status"><strong>Post #{singlePreview.result_id} · {singlePreview.reanalysis?'Versioned AI reanalysis':'AI analysis'} cost preview</strong><p>Exactly {singlePreview.estimated_ai_requests} AI request · SocialCrawl credits: {singlePreview.socialcrawl_credits} · {singlePreview.estimated_ai_cost}.</p><button type="button" className="intel-button" disabled={singleBusy||!singlePreview.ai_key_configured} onClick={startSingle}>Confirm paid AI analysis for this post</button><button type="button" className="intel-ghost ml-2" onClick={()=>setSinglePreview(null)}>Cancel</button>{!singlePreview.ai_key_configured&&<p>AI provider key not configured.</p>}</div>}
- {singleNotice&&<p role="status" className="text-xs">{singleNotice}</p>}
- {singleResult&&<div className="rounded-lg border border-teal-300 bg-teal-50 p-3 space-y-1 text-xs" role="status" data-testid="single-assessment-result">
-  <strong>Post #{singleResult.result_id} · AI assessment saved (version {singleResult.assessment_version})</strong>
-  <p><span className="font-semibold">Relevance:</span> {singleResult.relevance_label||'—'} · confidence {singleResult.relevance_confidence||'—'} · model {singleResult.model_version||'—'}</p>
-  {singleResult.sentiment&&<p><span className="font-semibold">Sentiment:</span> {singleResult.sentiment}{singleResult.sentiment_explanation?' · '+singleResult.sentiment_explanation:''}</p>}
-  {singleResult.explanation&&<p className="whitespace-pre-wrap break-words"><span className="font-semibold">Explanation:</span> {singleResult.explanation}</p>}
- </div>}
+ {<SingleAssessmentFeedback preview={singlePreview} busy={singleBusy} onConfirm={startSingle} onCancel={()=>setSinglePreview(null)} notice={singleNotice} result={singleResult}/>}
  <p className="text-xs text-slate-500">Up to 40 matching posts displayed from the loaded 200 hottest stored posts (up to 5,000 scanned). Filters do not search outside the loaded set.</p>
  </section>
  <section hidden className="hidden" aria-label="Project demographics">

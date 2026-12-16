@@ -79,3 +79,43 @@ test('candidate trend legend toggles lines and overview sort uses saved metric t
  await expect(dash.getByLabel('Sort overview')).toHaveValue('mentions');
  await expect(firstRow).toContainText('QA Candidate One');
 });
+
+test('automatic Candidate Listening report is bilingual without extra paid model calls', async({page})=>{
+ let paidCalls=0;
+ const date=new Date().toISOString().slice(0,10);
+ await page.route('**/api/functions/registry',async route=>{
+  const data=route.request().postDataJSON()||{};
+  const send=body=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
+  if(data.action==='list')return send({items:[{id:'11',name:'Registered Candidate',type:'Candidate',status:'Active'}],accounts:[]});
+  if(data.action==='independentWatchlistFeed')return send({intelligence_metrics:{
+   contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
+   daily:[{date,mentions:8,engagement:46,engagement_available_posts:8,own_posts:2,related_posts:6}]}});
+  if(data.action==='candidateIntelligenceBriefStatus')return send({
+   status:'ready',generation_mode:'AUTO',model:'test-model',generated_at:new Date().toISOString(),
+   paid_provider_called:false,
+   brief:{version:'CANDIDATE_LISTENING_BRIEF_V2',
+    candidate_name:'Registered Candidate',analyzed_saved_posts:8,
+    briefing_en:'Saved posts discuss an official public event.',
+    briefing_id:'Unggahan tersimpan membahas acara publik resmi.',
+    briefing_sources:[{id:'11',url:'https://example.org/post/11',platform:'facebook'}],
+    priorities:[{title_en:'Verify public event schedule',title_id:'Periksa jadwal acara publik',
+     explanation_en:'Saved posts mention scheduling.',explanation_id:'Unggahan membahas penjadwalan.',
+     verification_en:'Check an authoritative calendar.',verification_id:'Periksa kalender resmi.',
+     sources:[{id:'11',url:'https://example.org/post/11',platform:'facebook'}]}],
+    limitations_en:'Saved sample only.',limitations_id:'Hanya unggahan yang tersimpan.'}});
+  if(data.action==='candidateIntelligenceBriefGenerate'){paidCalls++;return send({error:'Not expected'})}
+  return route.continue();
+ });
+ await page.goto('/workspace-status/candidate');
+ const dash=page.getByTestId('candidate-intelligence-live');
+ await expect(dash).toContainText('Saved posts discuss an official public event.');
+ await expect(dash).toContainText('Verify public event schedule');
+ await expect(dash).toContainText('Automatically refreshed');
+ await page.locator('header button[aria-pressed]').nth(1).click();
+ await expect(dash).toContainText('Unggahan tersimpan membahas acara publik resmi.');
+ await expect(dash).toContainText('Periksa jadwal acara publik');
+ await expect(dash).toContainText('Diperbarui otomatis');
+ await page.locator('header button[aria-pressed]').nth(0).click();
+ await expect(dash).toContainText('Saved posts discuss an official public event.');
+ expect(paidCalls).toBe(0);
+});

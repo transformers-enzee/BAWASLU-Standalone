@@ -18,7 +18,8 @@ from .models import CandidateIntelligenceBrief
 from .openai_triage import OPENAI_DEFAULT_BASE_URL, _response_output_text, openai_triage_model
 from .watchlist_independent import authorized_candidate, profile_feed
 
-VERSION = 'CANDIDATE_LISTENING_BRIEF_V1'
+VERSION = 'CANDIDATE_LISTENING_BRIEF_V2'
+AUTO_ACTOR = '__candidate_intelligence_automated_nationwide__'
 PERIODS = (7, 14, 30, 90)
 MAX_POSTS = 1500
 BATCH_SIZE = 35
@@ -174,16 +175,34 @@ def _synthesize(observations, candidate, count, period, engagement):
                        schema, 'candidate_intelligence_summary', 2000)
 
 
-def _make_brief(posts, name, days):
+def _make_brief(posts, name, days, previous=None):
     if not posts:
         raise ValueError('No saved candidate text posts in this period; there is nothing for AI to summarize')
     chunks = [posts[offset:offset + BATCH_SIZE] for offset in range(0, len(posts), BATCH_SIZE)]
-    observations = []
+    # Reuse source-identical AI batches on the next saved-post refresh.
+    # The rollup is always regenerated, but unchanged chunks incur no API cost.
+    cached = {}
+    if isinstance(previous, dict) and previous.get('version') == VERSION:
+        for item in previous.get('_chunk_cache', []):
+            if isinstance(item, dict) and isinstance(item.get('fingerprint'), str):
+                cached[item['fingerprint']] = item
+    batch_results = [None] * len(chunks)
+    missing = []
+    for index, chunk in enumerate(chunks):
+        key = digest([VERSION, name, chunk])
+        hit = cached.get(key)
+        if hit and isinstance(hit.get('observations'), list):
+            batch_results[index] = {'fingerprint': key, 'observations': hit['observations']}
+        else:
+            missing.append((index, key, chunk))
     model = ''
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        for group, result in zip(chunks, pool.map(lambda subset: _chunk(subset, name), chunks)):
-            entries, model = result
-            observations.extend(entries)
+    if missing:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            results = list(pool.map(lambda item: _chunk(item[2], name), missing))
+        for (index, key, _), (entries, resolved_model) in zip(missing, results):
+            batch_results[index] = {'fingerprint': key, 'observations': entries}
+            model = resolved_model
+    observations = [item for result in batch_results for item in result['observations']]
     if not observations:
         raise ValueError('Saved posts did not provide enough identifiable content for an AI briefing')
     reported = sum(int(p['engagement_total']) for p in posts
@@ -219,7 +238,28 @@ def _make_brief(posts, name, days):
             'limitations_en': str(outcome.get('limitations_en') or '')[:500],
             'limitations_id': str(outcome.get('limitations_id') or '')[:500],
             'source_count_method': 'All distinct saved source posts with valid dates and non-empty text in the selected period; duplicate captures suppressed',
-            'legal_assessment_performed': False}, model
+            'legal_assessment_performed': False, '_chunk_cache': batch_results}, model
+
+
+def evidence_fingerprint(candidate_id, period_days, posts):
+    # New saved evidence changes this fingerprint; engagement-only refreshes
+    # do not burn additional AI credits.
+    return digest([VERSION, candidate_id, period_days, [
+        (post['id'], post['date'], post['text'], post['url'], post['relation'])
+        for post in posts
+    ]])
+
+
+def public_brief(data):
+    if not isinstance(data, dict):
+        return {}
+    return {key: value for key, value in data.items() if not key.startswith('_')}
+
+
+def brief_payload(row, origin):
+    return {'status': 'ready', 'brief': public_brief(json.loads(row.result_json)),
+            'model': row.model, 'generated_at': row.updated_at.isoformat()+'Z',
+            'generation_mode': origin, 'paid_provider_called': False}
 
 
 def candidate_intelligence_action(db, profile, action, candidate_id, data):
@@ -233,11 +273,26 @@ def candidate_intelligence_action(db, profile, action, candidate_id, data):
     row = db.query(CandidateIntelligenceBrief).filter_by(
         candidate_id=w.id, actor_id=actor, period_days=days).one_or_none()
     if action == 'candidateIntelligenceBriefStatus':
-        if row is None:
+        # Nationwide automatic snapshots cannot bypass a regional officer's
+        # underlying run/evidence access scope.
+        automated = None
+        if profile.get('geographic_scope') == 'Nationwide':
+            automated = db.query(CandidateIntelligenceBrief).filter_by(
+                candidate_id=w.id, actor_id=AUTO_ACTOR, period_days=days).one_or_none()
+        def has_complete_report(candidate_row):
+            if not candidate_row or not candidate_row.result_json:
+                return False
+            try:
+                item = json.loads(candidate_row.result_json)
+                return bool(item.get('briefing_en') and item.get('briefing_id') and
+                            item.get('briefing_sources'))
+            except (ValueError, TypeError, AttributeError):
+                return False
+        selected = max((r for r in (row, automated) if has_complete_report(r)),
+                       key=lambda r:r.updated_at, default=None)
+        if selected is None:
             return {'status': 'missing', 'paid_provider_called': False}
-        return {'status': 'ready', 'brief': json.loads(row.result_json),
-                'model': row.model, 'generated_at': row.updated_at.isoformat()+'Z',
-                'paid_provider_called': False}
+        return brief_payload(selected, 'AUTO' if selected.actor_id == AUTO_ACTOR else 'MANUAL')
     if action != 'candidateIntelligenceBriefGenerate':
         raise ValueError('Unknown Candidate Intelligence action')
     if not has(profile, 'add_intelligence'):
@@ -245,12 +300,11 @@ def candidate_intelligence_action(db, profile, action, candidate_id, data):
     if data.get('confirm_ai_cost') is not True:
         raise ValueError('Confirm the chargeable AI generation request')
     posts, total_saved = _post_data(db, profile, w.id, days)
-    fingerprint = digest([VERSION, w.id, days, posts])
+    fingerprint = evidence_fingerprint(w.id, days, posts)
     if row and row.source_fingerprint == fingerprint and data.get('force') is not True:
-        return {'status': 'ready', 'brief': json.loads(row.result_json),
-                'model': row.model, 'generated_at': row.updated_at.isoformat()+'Z',
-                'cached': True, 'paid_provider_called': False}
-    brief, model = _make_brief(posts, w.name, days)
+        return {**brief_payload(row, 'MANUAL'), 'cached': True}
+    brief, model = _make_brief(posts, w.name, days,
+                               json.loads(row.result_json) if row else None)
     brief['total_candidate_saved_source_groups'] = total_saved
     if row is None:
         row = CandidateIntelligenceBrief(candidate_id=w.id, actor_id=actor, period_days=days)
@@ -260,6 +314,5 @@ def candidate_intelligence_action(db, profile, action, candidate_id, data):
     row.model = model
     row.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.commit()
-    return {'status': 'ready', 'brief': brief, 'model': model,
-            'generated_at': row.updated_at.isoformat()+'Z',
-            'cached': False, 'paid_provider_called': True}
+    return {**brief_payload(row, 'MANUAL'), 'cached': False,
+            'paid_provider_called': True}

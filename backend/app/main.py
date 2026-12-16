@@ -146,6 +146,27 @@ def startup():
         threading.Thread(target=watchlist_worker_loop,
                          name='bawaslu-watchlist-worker',daemon=True).start()
 
+    # Independent opt-in descriptive Candidate Listening briefings. This is
+    # separate from automated legal/violation assessment, and never calls a
+    # paid provider without an explicit 24-hour model-call quota.
+    from .candidate_intelligence_auto import enabled as candidate_brief_auto_enabled
+    if candidate_brief_auto_enabled():
+        import threading, time
+        from .candidate_intelligence_auto import run_once as candidate_brief_auto_cycle
+        def candidate_brief_worker_loop():
+            poll = max(60, min(3600, int(
+                os.getenv('BAWASLU_CANDIDATE_INTELLIGENCE_AUTO_POLL_SECONDS', '180'))))
+            while True:
+                try:
+                    candidate_brief_auto_cycle()
+                except Exception:
+                    logging.getLogger(__name__).exception(
+                        'Candidate Intelligence auto briefing cycle failed')
+                time.sleep(poll)
+        threading.Thread(target=candidate_brief_worker_loop,
+                         name='bawaslu-candidate-intelligence-briefing',
+                         daemon=True).start()
+
     # A specifically authorized, one-time initial Watchlist fetch is separate
     # from recurring monitoring. The worker checks DB state before spending,
     # and the 24-hour credit cap remains enforced by watchlist_auto._claim.

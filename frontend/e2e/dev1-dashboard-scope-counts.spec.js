@@ -81,8 +81,11 @@ test('filtered YouTube evidence atomically replaces every dashboard metric and r
  await expect(page.getByRole('region',{name:'Sentiment distribution'})).toContainText('Negative 41');
  await expect(page.getByRole('region',{name:'Sentiment distribution'})).toContainText('Neutral 18');
  await expect(page.getByRole('region',{name:'Sentiment distribution'})).toContainText('Positive 6');
- const trend=page.locator('[aria-label="posts trend by platform"]');
+ // The chart's accessible name changes with the selected metric. Keep
+ // targeting the current chart rather than a stale "posts" aria-label.
+ const trend=page.locator('[aria-label$=" trend by platform"]');
  await expect(trend).toBeVisible();
+ await expect(trend).toHaveAttribute('aria-label','posts trend by platform');
  await expect(trend).toContainText('YouTube');
  await expect(trend).not.toContainText('TikTok');
  // The tooltip must be derived from the current date, including reverse
@@ -110,6 +113,7 @@ test('filtered YouTube evidence atomically replaces every dashboard metric and r
  await hoverTrendDate('2026-11-11',20);
  await hoverTrendDate('2026-11-12',36);
  await page.getByRole('button',{name:'Engagement',exact:true}).click();
+ await expect(trend).toHaveAttribute('aria-label','engagement trend by platform');
  // Changing the metric must reset any previous post count and render 350.
  const secondDot=trend.locator('circle[data-trend-date="2026-11-11"]').first();
  await secondDot.scrollIntoViewIfNeeded();

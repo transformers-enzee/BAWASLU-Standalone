@@ -83,7 +83,7 @@ test('filtered YouTube evidence atomically replaces every dashboard metric and r
  await expect(page.getByRole('region',{name:'Sentiment distribution'})).toContainText('Positive 6');
  // The chart's accessible name changes with the selected metric. Keep
  // targeting the current chart rather than a stale "posts" aria-label.
- const trend=page.locator('[aria-label$=" trend by platform"]');
+ const trend=page.locator('[role="img"][aria-label$=" trend by platform"]');
  await expect(trend).toBeVisible();
  await expect(trend).toHaveAttribute('aria-label','posts trend by platform');
  await expect(trend).toContainText('YouTube');

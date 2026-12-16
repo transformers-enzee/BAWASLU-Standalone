@@ -365,3 +365,87 @@ def test_smartradar_only_real_db_both_modules_reach_answer_model(monkeypatch):
             assert db.query(SocialListeningResult).count() == 4
     finally:
         db_engine.dispose()
+
+
+def test_qa07_all_twelve_own_posts_exclude_related_and_reach_review(corpus, monkeypatch):
+    import uuid
+    from app import registry
+    from app.dania import api, engine
+    from app.dania.knowledge import chat as knowledge_chat
+    db, grant, calls, _, profiles = corpus
+    profiles[0]["name"] = "Example Public Profile"
+    original = registry.registry_action
+    def feed(session, principal, action, data, ident=None):
+        if action != "independentWatchlistFeed":
+            return original(session, principal, action, data, ident)
+        calls.append((action, data, ident))
+        assert data["relation"] == "OWN_POST"
+        return {"own_posts": 12, "related_posts": 262, "posts": [
+            {"id": str(100+i), "relation":"OWN_POST", "text":"Synthetic own activity "+str(i),
+             "url":"https://example.org/post/"+str(i), "published_at":"2026-11-"+str(i+1).zfill(2),
+             "platform":"tiktok"} for i in range(12)]}
+    monkeypatch.setattr(registry, "registry_action", feed)
+    grant.update({"role":"Provincial Administrator","permissions":{"view_intelligence":True}})
+    monkeypatch.setattr(api,"grant_for",lambda *a:grant)
+    monkeypatch.setattr(knowledge_chat,"maybe_answer",lambda *a,**k:None)
+    monkeypatch.setenv("OPENAI_API_KEY","synthetic-offline-key")
+    def forbidden(*a,**k):
+        raise AssertionError("Public research is not permitted")
+    monkeypatch.setattr(api.web,"research",forbidden)
+    reviewed=[]
+    def generate(cfg, history, sources, *a):
+        packet=engine.model_sources(cfg,sources)
+        originals=[s for s in packet if s["type"]=="SAVED_SOCIAL" and s["eligible"]]
+        if originals:
+            reviewed.extend(s["id"] for s in originals)
+            return {"title":"Batch","body":"Reviewed synthetic posts","draft":"",
+                    "table":{"title":"Records","columns":["Source ID","Relevant finding"],
+                             "rows":[[s["id"],s["excerpt"]] for s in originals]},
+                    "open_questions":[],"follow_up_suggestions":[],"source_ids":[]}, "COMPLETE"
+        assert cfg["monitoring_batch_synthesis"]
+        assert any("CL-20-111" in s["excerpt"] for s in packet)
+        return {"title":"Own posts","body":"Synthetic activity summary [[SR-BATCH-1]]","draft":"",
+                "table":{"title":"","columns":[],"rows":[]},"open_questions":[],
+                "source_ids":["SR-BATCH-1"],"follow_up_suggestions":[]}, "COMPLETE"
+    monkeypatch.setattr(api.engine,"generate",generate)
+    result=api.chat({"question":"Analyze all 12 own-account posts collected for Example Public Profile. Summarize the activity timeline with original source citations.",
+                     "sourceMode":"SMARTRADAR_ONLY","conversationId":str(uuid.uuid4())},SimpleNamespace(id=52),db)
+    assert len(set(reviewed))==12
+    assert len(result["answer"]["table"]["rows"])==12
+    assert result["research_trail"]["monitoring_coverage"]["reviewed"]==12
+    assert result["research_trail"]["monitoring_coverage"]["matching"]==12
+    assert "Reviewed in completed batches: 12" in result["answer"]["body"]
+    assert result["research_trail"]["read_public_count"]==0
+    assert all(not s["id"].startswith("CL-M-") for s in result["research_trail"]["sources"])
+
+
+def test_full_review_batches_cover_large_corpus_and_disclose_partial_failure(monkeypatch):
+    from app.dania import engine, monitoring_analysis
+    from app.unified_ai.saved import make
+    rows=[make("SL-1-"+str(i),"SAVED_SOCIAL","Synthetic post","Saved evidence "+str(i),
+               "https://example.org/"+str(i)) for i in range(194)]
+    received=[]
+    def generate(cfg,history,sources,*args):
+        packet=engine.model_sources(cfg,sources)
+        original=[s for s in packet if s["type"]=="SAVED_SOCIAL"]
+        if original:
+            received.extend(s["id"] for s in original)
+            return {"table":{"rows":[[s["id"],"Synthetic fact"] for s in original]}},"COMPLETE"
+        assert cfg["monitoring_batch_synthesis"]
+        assert sum(len(s.get("excerpt","").splitlines()) for s in packet if s["type"]=="SAVED_MONITORING_BATCH")==194
+        return {"body":"Synthetic final summary"},"COMPLETE"
+    monkeypatch.setattr(engine,"generate",generate)
+    cfg={"question":"Analyze all posts","source_mode":"SMARTRADAR_ONLY","monitoring_coverage":{"matching":194}}
+    raw,status,sources,meta=monitoring_analysis.analyze(cfg,[],rows,{},"offline","fixture","")
+    assert status=="COMPLETE" and len(set(received))==194 and len(meta["reviewed_ids"])==194
+    assert not meta["failures"] and len([r for r in sources if r["type"]=="SAVED_MONITORING_BATCH"])==10
+    def partial(cfg,history,sources,*args):
+        if sources[0]["id"]=="SL-1-0":
+            return {"table":{"rows":[]}},"COMPLETE"
+        if cfg.get("monitoring_batch_synthesis"):
+            return {"body":"Partial summary"},"COMPLETE"
+        return {"table":{"rows":[[s["id"],"Synthetic fact"] for s in sources]}},"COMPLETE"
+    monkeypatch.setattr(engine,"generate",partial)
+    raw,status,sources,meta=monitoring_analysis.analyze(cfg,[],rows,{},"offline","fixture","")
+    assert len(meta["reviewed_ids"])==174
+    assert meta["failures"]==[{"batch":1,"status":"BATCH_COVERAGE_INCOMPLETE","records":20}]

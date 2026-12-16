@@ -200,11 +200,18 @@ assert.ok(framework.includes('drawerGroups.map(g=>')&&framework.includes('onClic
 assert.ok(live.includes('sample.quote')&&live.includes('hideReference')&&live.includes('not a group-level finding'));
 console.log('PASS evidence-gated priority presentation, topic-specific review guidance, and accessible unlabelled data');
 
-const {regionalCount,regionalCoverage,regionalBand,regionalViewBox}=await import('../src/lib/commandCentreRegional.mjs');
+const {regionalCount,regionalCoverage,electoralCoverageStats,electoralRegionalColors,regionalBand,regionalViewBox}=await import('../src/lib/commandCentreRegional.mjs');
 assert.equal(regionalCount({'Daerah Istimewa Yogyakarta':3,'Bali':2},'DI Yogyakarta'),3);
 assert.equal(regionalCount({'Papua Barat':3},'Papua'),0);
 assert.deepEqual(regionalCoverage({mentions:{'Bali':4,'Jawa Barat':6},provinces:{Bali:1}},[{name:'Bali'}]),{mentions:1,jurisdictions:1});
 assert.equal(regionalCoverage(null,[]),null);
+const electoralRegions=[{code:'51',name:'Bali'},{code:'32',name:'Jawa Barat'}];
+assert.deepEqual(electoralCoverageStats({mentions:{Bali:6,'Jawa Barat':4},provinces:{Bali:2,'Jawa Barat':3},eligible_cases:11},electoralRegions),{regionsMentioned:2,recordedJurisdictions:5,relatedRecords:11});
+assert.deepEqual(electoralCoverageStats({mentions:{Bali:6,'Jawa Barat':1},provinces:{Bali:2,'Jawa Barat':1},eligible_cases:7},electoralRegions,electoralRegions[0]),{regionsMentioned:1,recordedJurisdictions:2,relatedRecords:7});
+assert.deepEqual(electoralCoverageStats({mentions:{'Jawa Barat':1},provinces:{Bali:2},eligible_cases:2},electoralRegions,electoralRegions[0]),{regionsMentioned:0,recordedJurisdictions:2,relatedRecords:2});
+assert.deepEqual(electoralCoverageStats(null,electoralRegions,electoralRegions[0]),{regionsMentioned:null,recordedJurisdictions:null,relatedRecords:null});
+assert.deepEqual(electoralCoverageStats({},electoralRegions),{regionsMentioned:null,recordedJurisdictions:null,relatedRecords:null});
+assert.deepEqual(electoralRegionalColors,['#dce5e8','#f4c5c8','#de8187','#a52a2f']);
 assert.deepEqual([0,1,5,6,15,16].map(regionalBand),[0,1,1,2,2,3]);
 assert.deepEqual(regionalViewBox(1),[0,0,1000,430]);
 assert.deepEqual(regionalViewBox(2,[0,0]),[0,0,500,215]);
@@ -304,12 +311,18 @@ assert.ok(electoralWorkspace.includes("province&&main.state==='ready'?scopedPara
 assert.ok(electoralWorkspace.includes("result.state==='ready'?detailParams:null"));
 assert.ok(live.includes('setTimeout(read,150)')&&live.includes('clearTimeout(timer)'));
 console.log('PASS compact electoral reads, sequential scoped/detail requests and debounced filters');
-assert.ok(electoralWorkspace.includes('current?.direct_records')&&electoralWorkspace.includes('current?.reviewed_cases'));
+assert.ok(electoralWorkspace.includes("electoralCoverageStats(result.state==='ready'?current:null,allowed,province)"));
+assert.ok(electoralWorkspace.includes("T('Related records','Catatan terkait'),stats.relatedRecords")&&electoralWorkspace.includes("T('Recorded jurisdiction','Yurisdiksi tercatat'),stats.recordedJurisdictions"));
 assert.ok(electoralWorkspace.includes("drawer?.kind==='all'?'all'"));
 assert.ok(!electoralWorkspace.includes('electoral-review-alerts')&&!electoralWorkspace.includes('Human Review alerts')&&!electoralWorkspace.includes('current?.review_alerts')&&!electoralWorkspace.includes("drawer?.kind==='alerts'")&&!electoralWorkspace.includes("open('alerts'"));
 // The removed alert counter must not leave a free variable in the source breakdown.
 assert.ok(!/\balerts\b/i.test(electoralWorkspace)&&!electoralWorkspace.includes('Separate review alerts')&&!electoralWorkspace.includes('Peringatan tinjauan terpisah'),'No removed alerts reference may survive in Electoral Intelligence');
-assert.ok(electoralWorkspace.includes('electoral-source-breakdown')&&electoralWorkspace.includes('Saved AI monitoring')&&electoralWorkspace.includes('Officer reviewed'));
+const electoralSupervision=electoralWorkspace.slice(electoralWorkspace.indexOf("aria-label={T('Electoral Intelligence & Supervision'"),electoralWorkspace.indexOf("T('Situation briefing','Ringkasan situasi')",electoralWorkspace.indexOf("aria-label={T('Electoral Intelligence & Supervision'")));
+assert.ok(!electoralSupervision.includes('electoral-source-breakdown')&&!electoralSupervision.includes('Selected coverage')&&!electoralSupervision.includes('Province associations')&&!electoralSupervision.includes('Officer-classified'));
+assert.ok(electoralSupervision.includes('Intelligence Overview')&&electoralSupervision.includes(' - {overviewName}')&&electoralSupervision.includes('What the sources discuss'));
+assert.ok(electoralSupervision.includes('View intelligence details')&&electoralSupervision.includes('View related intelligence'));
+assert.ok(electoralSupervision.includes('electoral-province')&&!electoralWorkspace.includes('All authorized regions'));
+assert.ok(electoralWorkspace.includes('electoralRegionalColors[regionalBand(n)]')&&electoralWorkspace.includes('electoralRegionalColors.map'));
 assert.ok(electoralWorkspace.includes('r.ai_screening')&&electoralWorkspace.includes('sample_officer_review')&&electoralWorkspace.includes('Open Human Review'));
 assert.ok(electoralWorkspace.includes('current?.additional_violation_insights')&&electoralWorkspace.includes("drawer?.kind==='pendingViolation'?'additional_violation'"));
 assert.ok(electoralWorkspace.includes('by_missing_group')&&electoralWorkspace.includes('electoral-pending-violation-insight'));

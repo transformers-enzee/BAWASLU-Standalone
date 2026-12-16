@@ -23,7 +23,10 @@ def _batch(cfg, rows, scope, key, model, base):
         "Do not omit sources or assume allegations are true. Preserve dates and "
         "source attribution where material. Do not combine records. "
         "This is partial evidence for a later overall synthesis.")
-    raw, status = engine.generate(prompt, [], rows, "NOT_SELECTED", scope, key, model, base)
+    try:
+        raw, status = engine.generate(prompt, [], rows, "NOT_SELECTED", scope, key, model, base)
+    except Exception:
+        return None, [], "BATCH_REVIEW_ERROR"
     if status != "COMPLETE" or not isinstance(raw, dict):
         return None, [], status
     table = raw.get("table") or {}
@@ -63,9 +66,10 @@ def analyze(cfg, history, sources, scope, key, model, base):
         # Preserve exact source IDs and dates; the note is derived analysis,
         # not an independently observed source. Stay inside make()'s excerpt cap.
         lines = [ident + " " + str(by_id[ident].get("published_at") or "unknown")[:10] +
-                 ": " + notes[ident][:70] for ident in ids]
+                 ": " + notes[ident][:110] for ident in ids]
         row = make("SR-BATCH-" + str(i), "SAVED_MONITORING_BATCH", "SmartRadar reviewed batch " + str(i),
                    "\n".join(lines), review="DERIVED_REVIEW_NOT_INDEPENDENT_EVIDENCE")
+        row["excerpt"] = "\n".join(lines)  # Preserve every compact item note for final synthesis.
         row["reason"] = "Derived per-record notes; use only the original source IDs listed in this batch. Not independent corroboration."
         row["original_source_ids"] = ids
         derived.append(row)
@@ -75,15 +79,22 @@ def analyze(cfg, history, sources, scope, key, model, base):
     scope_row = make("SR-REVIEW-SCOPE", "SAVED_MONITORING_SCOPE", "SmartRadar review coverage",
                      ("Returned records: " + str(len(records)) + "; reviewed in successful batches: " +
                       str(len(reviewed)) + "; failed batches: " + str(len(failures)) + ".\n" + scope_text)[:2200])
+    scope_row["excerpt"] = ("Returned records: " + str(len(records)) + "; reviewed in successful batches: " +
+                            str(len(reviewed)) + "; failed batches: " + str(len(failures)) + ".\n" + scope_text)[:12000]
     synthesis = [scope_row] + derived
     if not derived:
         return None, "MONITORING_BATCH_REVIEW_FAILED", synthesis, {"reviewed_ids": [], "failures": failures, "retrieved": len(records)}
     final_cfg = dict(cfg)
+    final_cfg["monitoring_batch_synthesis"] = True
+    final_cfg["monitoring_coverage"] = {**cfg.get("monitoring_coverage", {}), "reviewed": len(reviewed), "failed_batches": len(failures)}
     final_cfg["answer_quality_requirements"] = list(cfg.get("answer_quality_requirements") or []) + [
         "Synthesize all successful SmartRadar review batches. They are derived notes from original saved sources, not independent evidence.",
         "Cite batch IDs and the exact original source IDs listed in their notes. Never cite an invented source or claim unreviewed posts were examined.",
         "Report actual reviewed coverage and limitations. Do not turn counts of overlapping categories into unique post counts.",
         "If the user requests an exhaustive timeline, include all relevant dated records in the reviewed batches, grouped by date if necessary."
     ]
-    raw, status = engine.generate(final_cfg, history, synthesis, "NOT_SELECTED", scope, key, model, base)
+    try:
+        raw, status = engine.generate(final_cfg, history, synthesis, "NOT_SELECTED", scope, key, model, base)
+    except Exception:
+        raw, status = None, "MONITORING_SYNTHESIS_ERROR"
     return raw, status, synthesis, {"reviewed_ids": reviewed, "failures": failures, "retrieved": len(records)}

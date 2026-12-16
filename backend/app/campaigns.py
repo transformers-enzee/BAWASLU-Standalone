@@ -622,8 +622,11 @@ def campaign_action(db:Session,p,action,data,id=None):
             CampaignEvidence.match_method!='WATCHLIST_ACCOUNT').first()
         item=db.get(SocialListeningResult,int(rid))
         if not link or not item or not _result_in_scope(db,p,item):raise ValueError('Post unavailable')
-        from .sentiment_processing import relevance_is_assessed
-        assessed=relevance_is_assessed(_current_assessment(db,campaign.id,item.id))
+        # A placeholder topic-classifier row (PRISM_PENDING_OPENAI) carries a
+        # label but is not a completed relevance assessment; the post still
+        # needs the first full AI assessment, exactly as the queue treats it.
+        from .activation_assessment import needs_full_assessment
+        assessed=not needs_full_assessment(_current_assessment(db,campaign.id,item.id))
         reanalysis=action in ('campaignSingleReanalysisPreview','campaignSingleReanalysisStart')
         if assessed and not reanalysis:raise ValueError('Already assessed; choose Reanalyze with AI')
         if not assessed and reanalysis:raise ValueError('No previous relevance assessment; choose Analyze with AI')

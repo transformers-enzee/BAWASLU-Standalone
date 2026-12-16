@@ -277,11 +277,12 @@ assert.ok(!regionalBrief.includes('Source distribution')&&!regionalBrief.include
 for(const title of ['What needs attention?','Why it matters','Suggested next step','Related evidence groups'])assert.ok(regionalBrief.includes(title));
 console.log('PASS simplified regional supervision and evidence-first navigation');
 
-// Dedicated Electoral Intelligence uses the same read-only authorized endpoint; alerts and eligible records remain separate.
+// Dedicated Electoral Intelligence uses the same authorized endpoint; review alerts are not duplicated outside Human Review.
 const electoralWorkspace=read('../src/pages/WorkspaceSamplePages.jsx');
 assert.ok(electoralWorkspace.includes('electoral_workspace:true')&&electoralWorkspace.includes('useLiveSummary(access,params,reload)'));
-assert.ok(electoralWorkspace.includes('current?.direct_records')&&electoralWorkspace.includes('current?.reviewed_cases')&&electoralWorkspace.includes('current?.review_alerts'));
-assert.ok(electoralWorkspace.includes("drawer?.kind==='alerts'?'review_alert'")&&electoralWorkspace.includes("drawer?.kind==='all'?'all'"));
+assert.ok(electoralWorkspace.includes('current?.direct_records')&&electoralWorkspace.includes('current?.reviewed_cases'));
+assert.ok(electoralWorkspace.includes("drawer?.kind==='all'?'all'"));
+assert.ok(!electoralWorkspace.includes('electoral-review-alerts')&&!electoralWorkspace.includes('Human Review alerts')&&!electoralWorkspace.includes('current?.review_alerts')&&!electoralWorkspace.includes("drawer?.kind==='alerts'")&&!electoralWorkspace.includes("open('alerts'"));
 assert.ok(electoralWorkspace.includes('r.ai_screening')&&electoralWorkspace.includes('sample_officer_review')&&electoralWorkspace.includes('Open Human Review'));
 assert.ok(electoralWorkspace.includes('current?.additional_violation_insights')&&electoralWorkspace.includes("drawer?.kind==='pendingViolation'?'additional_violation'"));
 assert.ok(electoralWorkspace.includes('by_missing_group')&&electoralWorkspace.includes('electoral-pending-violation-insight'));

@@ -152,7 +152,6 @@ def _synthesize(observations, candidate, count, period, engagement):
         'required': ['briefing_en', 'briefing_id', 'briefing_evidence_ids',
                      'priorities', 'limitations_en', 'limitations_id'],
         'additionalProperties': False}
-    }
     system = (
         'Write a concise, neutral source-grounded Candidate Listening Situation Briefing '
         'and at most 3 Priority Intelligence & Actions cards for BAWASLU officers. '

@@ -32,9 +32,12 @@ def exhaustive_request(question):
 def requested_relations(question):
     own = bool(re.search(r"\b(?:own(?:[- ]account)?[- ](?:posts?|matches)|registered[- ]account[- ]posts?|unggahan sendiri|postingan sendiri)\b", question, re.I))
     related = bool(re.search(r"\b(?:related (?:saved )?(?:posts?|mentions?)|third[- ]party (?:posts?|mentions?)|mentions?|sebutan|pihak ketiga)\b", question, re.I))
+    # "public posts and related mentions" is an inclusive request, not a
+    # third-party-only request. Keep both streams in combined-module summaries.
+    inclusive_posts = bool(re.search(r"\b(?:public|saved|collected|captured)\s+posts?\s*(?:,?\s*(?:and|plus|as well as)|,)\s*(?:the\s+)?(?:related|third[- ]party)\b|\b(?:postingan|unggahan)\s+(?:publik|tersimpan)\s+dan\s+(?:sebutan|mention)", question, re.I))
     if own and not related:
         return {"OWN_POST"}
-    if related and not own:
+    if related and not own and not inclusive_posts:
         return {"THIRD_PARTY_MENTION"}
     return {"OWN_POST", "THIRD_PARTY_MENTION"}
 

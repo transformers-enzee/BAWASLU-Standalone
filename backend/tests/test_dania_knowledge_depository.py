@@ -1726,6 +1726,26 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert not owner_partial["ai_analysis_complete"] and owner_partial["readable_pages"]==1
     assert downloadable("east",pv)==404
 
+    # Post-approval OCR must resume even after historical attempts were exhausted.
+    # Preserve the human decision, category, original bytes and existing passage IDs.
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.dania_knowledge_screening SET attempts=3,next_attempt_at=now()+interval '1 day' WHERE version_id=:vid"),{"vid":pv})
+        before=conn.execute(text("SELECT review_status,reviewed_by,reviewed_at,ai_processing_allowed,content_sha256 FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":pv}).one()
+        human=conn.execute(text("SELECT human_decision FROM public.dania_knowledge_screening WHERE version_id=:vid"),{"vid":pv}).scalar()
+        first_passages=conn.execute(text("SELECT id,text_content FROM public.dania_knowledge_chunks WHERE version_id=:vid AND page=1"),{"vid":pv}).all()
+    assert screening._run(eng,("synthetic","test","https://example.invalid"),report_screen)
+    recovered=screened_queue("RELEVANT","screening-manual-partial")[0]
+    assert recovered["processing_status"]=="PROCESSED" and recovered["approval_status"]=="APPROVED"
+    assert recovered["readable_pages"]==recovered["pages"]==2 and recovered["ai_analysis_complete"]
+    assert recovered["document_type"]=="SOP" # human category, not model's REPORT
+    assert recovered["screening_assessment"]["automatic_pdf_recovery"]["ocr_pages"]==[2]
+    with eng.connect() as conn:
+        assert conn.execute(text("SELECT review_status,reviewed_by,reviewed_at,ai_processing_allowed,content_sha256 FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":pv}).one()==before
+        assert conn.execute(text("SELECT human_decision FROM public.dania_knowledge_screening WHERE version_id=:vid"),{"vid":pv}).scalar()==human
+        assert conn.execute(text("SELECT id,text_content FROM public.dania_knowledge_chunks WHERE version_id=:vid AND page=1"),{"vid":pv}).all()==first_passages
+        assert conn.execute(text("SELECT count(*) FROM public.dania_knowledge_chunks WHERE version_id=:vid AND page=2 AND text_content LIKE '%SIM-BWS-047%'"),{"vid":pv}).scalar()>0
+    assert downloadable("east",pv)==404 and client.get(purl+"/download",headers=reviewer_auth).content==partial_raw
+
     # Valid scan-only originals are retained as real versions even when OCR produces
     # zero text. No AI category is invented; authorized manual decision is audited.
     zero=io.BytesIO();scan=canvas.Canvas(zero)
@@ -1759,6 +1779,14 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     with eng.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM public.dania_knowledge_audit_events WHERE version_id=:vid AND action='MANUAL_ORIGINAL_VERIFIED'"),{"vid":zv}).scalar()==1
     revoke(grant.json()["id"])
+    assert downloadable("east",zv)==404
+    # Recover original-only approvals locally without external AI consent or
+    # changing their approval/distribution state.
+    assert screening._run(eng,("synthetic","test","https://example.invalid"),lambda *a:pytest.fail("Original-only approval must not send text to a model"))
+    recovered_zero=screened_queue("RELEVANT","screening-scan-only")[0]
+    assert recovered_zero["readable_pages"]==recovered_zero["pages"]==1
+    with eng.connect() as conn:
+        assert conn.execute(text("SELECT review_status,ai_processing_allowed FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":zv}).one()==("APPROVED",False)
     assert downloadable("east",zv)==404
 
 def test_screening_retains_provisional_summary_if_verifier_fails():

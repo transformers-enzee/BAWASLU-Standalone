@@ -608,7 +608,7 @@ def reviewer_retry_processing(version_id:str,identity=Depends(reviewer_access),d
         db.rollback();raise HTTPException(503,"PDF recovery could not be confirmed")
 
 @router.post("/reviewer/documents/{version_id}/approve")
-def reviewer_approve(version_id:str,body:dict|None=None,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+def reviewer_approve(version_id:str,background_tasks:BackgroundTasks,body:dict|None=None,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
     user,args=identity
     try:
         row=review_row(db,args,version_id,lock=True)
@@ -632,7 +632,10 @@ def reviewer_approve(version_id:str,body:dict|None=None,identity=Depends(reviewe
                 raise HTTPException(403,"Reviewer jurisdiction changed during approval")
         fresh_args.update(review=True,private_mode=False,qa_auto=False,qa_auto_active=False,system_active=False,dedicated_reviewer=True)
         result=governance.review(db,fresh_args,version_id,{},one_click=True,screening_review=body)
-        db.commit();return private_json(result)
+        db.commit()
+        if fresh_args.get("screening_ready") and row["readable_pages"]<row["pages"]:
+            background_tasks.add_task(screening.run_pending,db.get_bind())
+        return private_json(result)
     except HTTPException:
         db.rollback();raise
     except SQLAlchemyError:

@@ -194,8 +194,10 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
     project_requested = bool(PROJECT.search(query) or named_projects)
     selected_projects = named_projects or projects
     selected_profiles = named_profiles
-    if not named_profiles and re.search(r"\b(?:all|every|each|semua|setiap|both modules|both monitoring modules)\b", question, re.I) and not re.search(r"\b(?:list|who|siapa|daftar|how many|berapa)\b", question, re.I):
+    broad_watchlist = bool(re.search(r"\b(?:all|every|each|semua|setiap)\s+(?:registered\s+|monitored\s+)?(?:candidates?|profiles?|watchlist|kandidat|calon|profil)\b|\bboth (?:monitoring )?modules\b|\b(?:social listening\s+and\s+candidate listening|candidate listening\s+and\s+social listening)\b", question, re.I))
+    if not named_profiles and broad_watchlist and not re.search(r"\b(?:list|who|siapa|daftar|how many|berapa)\b", question, re.I):
         selected_profiles = profiles
+        candidate_requested = True
     # Do not retrieve individual feeds merely because a name was unknown or a
     # generic watchlist/monitoring question was asked. A list can be answered
     # from registry metadata; individual evidence needs a resolved profile.

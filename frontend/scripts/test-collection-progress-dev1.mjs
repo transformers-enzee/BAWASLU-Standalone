@@ -21,7 +21,7 @@ assert.ok(status.includes("'collection_progress': collection_state"),
  'Status response must expose the persisted collection state');
 assert.ok(worker.includes("update_collection_progress("),
  'Export worker must commit stage checkpoints');
-assert.ok(dashboard.includes("campaignDiscoverStatus")&&dashboard.includes('setTimeout(poll,4000)'),
+assert.ok(dashboard.includes("campaignDiscoverStatus")&&dashboard.includes('setTimeout(poll,quietPolls>=3?4000:1800)'),
  'Live collection status must poll the existing authenticated read-only endpoint');
 assert.ok(dashboard.includes('candidateCollectionMode={Boolean(candidateCollection)}'),
  'Candidate Listening and Social Listening must render the same progress dialog');

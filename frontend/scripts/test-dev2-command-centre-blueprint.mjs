@@ -366,3 +366,12 @@ assert.ok(feedbackPage.includes('bawaslu_workspace:true')&&feedbackPage.includes
 assert.ok(feedbackPage.includes('Public Feedback Landscape')&&feedbackPage.includes('Priority intelligence & actions')&&feedbackPage.includes('text-justify'));
 assert.ok(feedbackPage.includes('No substitute figures are shown.')&&feedbackPage.includes('no case, assignment or status is saved'));
 console.log('PASS authorized BAWASLU feedback projection UI, treemap, sentiment, bilingual briefing and read-only evidence workflow');
+
+// BAWASLU overview keeps the briefing and scoped sentiment together; evidence remains accessible from priorities and offices.
+const feedbackOverview=feedbackPage.slice(feedbackPage.indexOf('<aside className='),feedbackPage.indexOf('</aside>'));
+assert.ok(feedbackOverview.includes('Intelligence Overview'));
+assert.ok(feedbackOverview.indexOf('overview.map(')>=0&&feedbackOverview.indexOf("T('Public sentiment'")>feedbackOverview.indexOf('overview.map('));
+assert.equal((feedbackPage.match(/T\('Public sentiment'/g)||[]).length,1);
+for(const removed of ["What the sources discuss","View supporting evidence","View related intelligence"])assert.ok(!feedbackOverview.includes(removed),removed);
+assert.ok(feedbackPage.includes("T('View evidence'")&&feedbackPage.includes("T('Prepare follow-up'")&&feedbackOverview.includes("T('Referenced BAWASLU offices'"));
+console.log('PASS compact BAWASLU overview: briefing followed by public sentiment and preserved priority evidence');

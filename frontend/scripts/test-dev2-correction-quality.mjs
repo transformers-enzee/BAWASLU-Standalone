@@ -177,8 +177,14 @@ assert.ok(unifiedQueue.includes('data-testid="gate1-review-summary"'), 'Compact 
 assert.ok(unifiedQueue.includes("T('Total cases','Total kasus')"), 'Summary shows total campaign cases');
 assert.ok(unifiedQueue.includes("T('Completed','Selesai')"), 'Summary shows completed cases');
 assert.ok(unifiedQueue.includes("T('Pending','Tertunda')"), 'Summary shows pending cases');
-assert.ok(unifiedQueue.includes('grid items-start gap-3 xl:grid-cols-[minmax(220px,.8fr)_minmax(0,1.2fr)]'), 'Campaign and summary align to the top without vertical blank space');
-assert.ok(unifiedQueue.includes("campaigns.find(item=>String(item.id)===String(campaignId))?.name"), 'Review Summary is explicitly scoped to the selected campaign');
+assert.ok(unifiedQueue.includes('grid items-center gap-4 md:grid-cols-[minmax(220px,2fr)_minmax(0,3fr)]'), 'Campaign and summary share a vertically aligned responsive row');
+const campaignToolbar=unifiedQueue.slice(unifiedQueue.indexOf('data-testid="gate1-campaign-toolbar"'),unifiedQueue.indexOf('data-testid="gate1-decision-status-filters"'));
+assert.ok(campaignToolbar.includes('md:border-l md:border-slate-200 md:pl-5'), 'Summary uses a divider instead of a nested card');
+assert.ok(!campaignToolbar.includes("T('All Human Review cases'"), 'Redundant summary footer is removed');
+assert.ok(campaignToolbar.includes("T('Loading campaign totals…'"), 'Loading totals remain visible');
+assert.ok(campaignToolbar.includes('value={campaignId}')&&campaignToolbar.includes('chooseCampaign(e.target.value)'), 'Campaign selector retains selected campaign binding');
+assert.ok(!campaignToolbar.includes("campaigns.find(item=>String(item.id)===String(campaignId))?.name"), 'Selected campaign name is not duplicated in the summary');
+assert.ok(campaignToolbar.includes('displayCount(decisionStatusCounts.all)')&&campaignToolbar.includes('displayCount(decisionStatusCounts.pending)')&&campaignToolbar.includes('decisionStatusCounts.completed_non_violation||0')&&campaignToolbar.includes('decisionStatusCounts.completed_violation||0')&&campaignToolbar.includes('decisionStatusCounts.completed_not_relevant||0'), 'Summary retains all population count calculations');
 assert.ok(!unifiedQueue.includes('gate1-advanced-filters'), 'More filters and QA statistics panel is removed');
 assert.ok(!unifiedQueue.includes('const priority=Number(Boolean(b.requires_human_attention))'), 'Queue no longer prioritizes records using the temporary attention classification');
 assert.ok(!unifiedQueue.includes("T('Needs Attention','Perlu Perhatian')"), 'Needs Attention labels are temporarily removed');

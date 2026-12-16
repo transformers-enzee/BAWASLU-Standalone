@@ -152,3 +152,36 @@ def test_1988_display_removes_raw_passage_markers_and_evidence_dump():
     assert "Article 4(2)" in clean and "Pasal 5 ayat (3)" in clean
     assert "**Record reports.**" in clean
     assert o.PROSE_SOURCE_MARKERS.search("[D1-P1; D1-P2]")
+
+
+def test_1989_presentation_preserves_question_relevant_web_with_different_pdf_terminology():
+    # Reproduce the PostgreSQL integration failure: the approved PDF describes
+    # categories without naming the topic, while the independently reviewed
+    # public evidence explicitly explains risk classification.
+    q="Based on BAWASLU ONLINE MONITORING POLICY.pdf, explain the risk classification."
+    sources=[{"id":"D1","group":"DOCUMENTS","excerpt":"High: Content that may seriously affect election integrity."},
+             {"id":"W1","group":"WEB","excerpt":"General risk classification can support prioritization."},
+             {"id":"W2","group":"WEB","excerpt":"Rain forecasts depend on humidity."}]
+    findings=[{"group":s["group"],"text":s["excerpt"],"evidence":[{"id":s["id"],"quote":s["excerpt"]}]} for s in sources]
+    result={"status":"COMPLETE","automatic_enrichment":True,"sources":sources,"findings":findings,"limitations":[]}
+    assert not o._presentation_themes(findings[0]["text"])&o._presentation_themes(findings[1]["text"])
+    assert o._public_matches_question(findings[1],q)
+    assert not o._public_matches_question(findings[2],q)
+    # A failed rewrite or a rewrite that silently drops the pertinent public
+    # claim must preserve it in the verified fallback, without inventing links.
+    def drop_web(system,packet,schema,name,credentials):
+        assert name=="dania_answer_presentation"
+        return {"paragraphs":[{"text":findings[0]["text"],"finding_ids":["F1"],"source_ids":["D1"],"paragraph":1,"heading":""}]}
+    for model in (lambda *a:None,drop_web):
+        rows=o.present_document_answer(result,q,model,("k","m","b"))["presentation_findings"]
+        assert [f["evidence"][0]["id"] for f in rows]==["D1","W1"]
+        assert rows[0]["paragraph"]==rows[1]["paragraph"]
+        assert all(len(f["evidence"])==1 for f in rows)
+
+
+def test_1989_report_fallback_does_not_import_formal_complaint_deadlines():
+    q="Explain the supervision report verification and follow-up steps using official WWW sources."
+    doc={"group":"DOCUMENTS","text":"Verify supporting evidence.","evidence":[{"id":"D1","quote":"Verify supporting evidence."}]}
+    unrelated={"group":"WEB","text":"A submission deadline applies to eligible reporters of formal complaints.","evidence":[{"id":"W1","quote":"A submission deadline applies to eligible reporters of formal complaints."}]}
+    rows=o._presentation_fallback({"findings":[doc,unrelated],"automatic_enrichment":True},q)
+    assert [f["evidence"][0]["id"] for f in rows]==["D1"]

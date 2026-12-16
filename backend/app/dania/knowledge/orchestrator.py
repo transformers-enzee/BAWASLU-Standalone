@@ -746,6 +746,16 @@ def _presentation_terms(text):
 def _presentation_themes(text):
     return {i for i,pattern in enumerate(_PRESENTATION_THEMES) if pattern.search(text)}
 
+def _public_matches_question(finding,question):
+    # Supplementary sources can explain the requested topic even when the PDF
+    # uses different terminology (e.g. High/Medium/Low instead of "risk
+    # classification"). Exclude file names and generic request language.
+    q=_language_text(question.split("\nPrevious discussion",1)[0])
+    generic={"based","explain","describe","detail","practical","examples","public","official","sources","source","www","web","pdf","document","bawaslu","jelaskan","berdasarkan","terangkan","sumber","resmi","rasmi","dokumen"}
+    text=finding["text"]
+    overlap=(_presentation_terms(q)&_presentation_terms(text))-generic
+    return len(overlap)>=2 or bool(overlap and _presentation_themes(q)&_presentation_themes(text))
+
 def _presentation_bold(text):
     """Add emphasis without changing any audited wording."""
     text=clean_finding_text(text) or text
@@ -831,6 +841,11 @@ def _presentation_fallback(result,question,explicit_public=False):
             scores.append((common,overlap))
         best=max(range(len(scores)),key=lambda i:scores[i])
         if scores[best][0] or scores[best][1]>=2:buckets[best].append(finding)
+        elif result.get("automatic_enrichment") and _public_matches_question(finding,question):
+            # The independently verified public context is responsive to the
+            # question, not necessarily corroboration of a specific PDF claim.
+            # Keep its own citation in the same topical flow after the PDF.
+            buckets[best].append(finding)
         elif explicit_public:unmatched.append(finding)
     ordered=[]
     for index,(doc,nearby) in enumerate(zip(docs,buckets),1):
@@ -967,6 +982,8 @@ def present_document_answer(result,question,call,credentials,explicit_public=Fal
                     (_presentation_themes(f["text"])&_presentation_themes(doc["text"])) or
                     len(_presentation_terms(f["text"])&_presentation_terms(doc["text"]))>=2
                     for doc in findings if has_document_evidence(doc)) for f in findings)
+                relevant_public=relevant_public or bool(result.get("automatic_enrichment") and any(
+                    f.get("group")=="WEB" and _public_matches_question(f,question) for f in findings))
                 already_integrated=any(f.get("group")=="COMPARISON" and has_document_evidence(f) and any(e["id"].startswith("W") for e in f["evidence"]) for f in findings)
                 if has_doc and not detached and (not (explicit_public or relevant_public or already_integrated) or not has_public or has_web):
                     review=call(PRESENTATION_REVIEW_SYSTEM,{"question":question,"original_findings":findings,

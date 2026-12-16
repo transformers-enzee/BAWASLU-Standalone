@@ -9,14 +9,51 @@ test('Candidate Intelligence keeps all four sections bilingual and never display
  await expect(dash).not.toContainText('Candidate B');
  await expect(dash).not.toContainText('Fictional sample data');
  await dash.getByLabel('Trend metric').selectOption('engagement');
+ await expect(dash.getByLabel('Sort overview')).toHaveValue('mentions');
  await dash.getByLabel('Reporting period').selectOption('7');
  await page.locator('header button[aria-pressed]').nth(1).click();
  await expect(dash.getByRole('heading',{name:'Intelijen Kandidat',exact:true})).toBeVisible();
  await expect(dash.getByRole('heading',{name:'Tren Intelijen Kandidat'})).toBeVisible();
  await expect(dash.getByRole('heading',{name:'Ringkasan Intelijen Kandidat'})).toBeVisible();
  await expect(dash.getByLabel('Periode laporan')).toHaveValue('7');
+ await expect(dash.getByLabel('Urutkan ringkasan')).toHaveValue('mentions');
  await dash.getByRole('button',{name:'Atur ulang filter'}).click();
  await expect(dash.getByLabel('Periode laporan')).toHaveValue('30');
  await page.locator('header button[aria-pressed]').nth(0).click();
  await expect(dash.getByRole('heading',{name:'Candidate Intelligence',exact:true})).toBeVisible();
+});
+
+test('candidate trend legend toggles lines and overview sort uses saved metric totals',async({page})=>{
+ const date=new Date().toISOString().slice(0,10);
+ await page.route('**/api/functions/registry',async route=>{
+  const payload=route.request().postDataJSON()||{};
+  if(payload.action==='list')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({items:[
+   {id:'11',name:'QA Candidate One',type:'Candidate',status:'Active',province:''},
+   {id:'12',name:'QA Candidate Two',type:'Candidate',status:'Active',province:''}
+  ],accounts:[]})});
+  if(payload.action==='independentWatchlistFeed'){
+   const first=String(payload.id)==='11';
+   return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({intelligence_metrics:{
+    contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
+    daily:[{date,mentions:first?35:12,engagement:first?80:900,engagement_available_posts:first?35:12,own_posts:3,related_posts:first?32:9}]
+   }})});
+  }
+  return route.continue();
+ });
+ await page.goto('/workspace-status/candidate');
+ const dash=page.getByTestId('candidate-intelligence-live');
+ await expect(dash.getByRole('button',{name:'Hide candidate line: QA Candidate One'})).toBeVisible();
+ const firstRow=dash.locator('tbody tr').first();
+ await expect(firstRow).toContainText('QA Candidate One');
+ await dash.getByLabel('Sort overview').selectOption('engagement');
+ await expect(firstRow).toContainText('QA Candidate Two');
+ const firstLine=dash.getByRole('button',{name:'Hide candidate line: QA Candidate One'});
+ await firstLine.click();
+ await expect(dash.getByRole('button',{name:'Show candidate line: QA Candidate One'})).toHaveAttribute('aria-pressed','false');
+ await expect(dash.getByRole('button',{name:'Show all'})).toBeVisible();
+ await dash.getByRole('button',{name:'Show all'}).click();
+ await expect(dash.getByRole('button',{name:'Hide candidate line: QA Candidate One'})).toHaveAttribute('aria-pressed','true');
+ await dash.getByRole('button',{name:'Reset filters'}).click();
+ await expect(dash.getByLabel('Sort overview')).toHaveValue('mentions');
+ await expect(firstRow).toContainText('QA Candidate One');
 });

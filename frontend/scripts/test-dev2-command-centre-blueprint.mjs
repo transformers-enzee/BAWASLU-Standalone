@@ -347,3 +347,22 @@ assert.ok(electoralWorkspace.includes("open('case',{caseKey})")&&electoralWorksp
 assert.ok(situationAnalysis.includes('ELECTORAL_TWO_PARAGRAPH_BRIEFING_V1')&&situationAnalysis.includes('onEvidence(part.caseKey)')&&situationAnalysis.includes('paragraphs.length===2'));
 assert.ok(situationAnalysis.includes('text-justify text-slate-800')&&situationAnalysis.includes('electoral-situation-paragraph')&&!situationAnalysis.includes('electoral-situation-observation')&&!situationAnalysis.includes('What remains unclear:'));
 console.log('PASS compact two-paragraph Electoral Situation Briefing with exact source links');
+
+const feedbackModel=await import('../src/lib/bawasluFeedback.mjs');
+const feedbackPage=read('../src/pages/BawasluIntelligencePage.jsx');
+const feedbackBucket={records:2,reviewed:1,sentiments:{POSITIVE:1,NEGATIVE:1,NEUTRAL:0,UNCLASSIFIED:0}};
+const landscape={totals:feedbackBucket,topics:{complaints:{...feedbackBucket,subtopics:{followup:feedbackBucket}},access:{records:1,reviewed:0,sentiments:{NEUTRAL:1}}},regions:{32:feedbackBucket},offices:{},unattributed:{records:0}};
+assert.equal(feedbackModel.dominant(feedbackBucket),'MIXED');
+assert.equal(feedbackModel.share(feedbackBucket,'NEGATIVE'),50);
+assert.equal(feedbackModel.orderedTopics(landscape)[0].key,'complaints');
+assert.equal(feedbackModel.orderedTopics(landscape,'complaints')[0].sub,'followup');
+const tiles=feedbackModel.treemap(feedbackModel.orderedTopics(landscape));
+assert.ok(Math.abs(tiles.reduce((n,t)=>n+t.w*t.h,0)-10000)<0.01);
+assert.equal(feedbackModel.feedbackNarrative(landscape,'en','Indonesia').length,2);
+assert.equal(feedbackModel.feedbackNarrative(landscape,'id','Indonesia').length,2);
+assert.deepEqual(feedbackModel.feedbackNarrative(null,'en','Indonesia'),[]);
+assert.ok(electoralWorkspace.includes("if(section==='bawaslu')return <BawasluIntelligencePage/>"));
+assert.ok(feedbackPage.includes('bawaslu_workspace:true')&&feedbackPage.includes("detail_view:'reputation'")&&feedbackPage.includes('feedback_office'));
+assert.ok(feedbackPage.includes('Public Feedback Landscape')&&feedbackPage.includes('Priority intelligence & actions')&&feedbackPage.includes('text-justify'));
+assert.ok(feedbackPage.includes('No substitute figures are shown.')&&feedbackPage.includes('no case, assignment or status is saved'));
+console.log('PASS authorized BAWASLU feedback projection UI, treemap, sentiment, bilingual briefing and read-only evidence workflow');

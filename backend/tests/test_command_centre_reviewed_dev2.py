@@ -733,3 +733,80 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             self.assertEqual(revised["review_alerts"]["total"],2)
             self.assertEqual(revised["additional_violation_insights"]["total"],0)
             self.assertFalse(response["paid_provider_called"])
+
+    def test_bawaslu_workspace_feedback_projection_and_live_scope(self):
+        from app import command_centre_bawaslu as feedback
+        from app.command_centre_reviewed import reviewed_summary, DECISION_ACTION
+        from app.inbox_gate_integrity import GATE1_AUDIT_SUBJECT
+        from app.db import Base
+        from app.models import MonitoringCampaign, SocialListeningRun, SocialListeningResult, CampaignEvidence, EvidenceAssessment, AuditEvent, EvidenceReview
+        from app.officer_sentiment import OfficerSentimentCorrection
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import Session
+        record={"topics":["BAWASLU Reputation"],"concerns":["Complaint access & follow-up"],"sentiment":"NEGATIVE","reviewed":True}
+        f=feedback.feedback_record(record,"Bawaslu Provinsi Jawa Barat menjelaskan cara melapor dan status laporan. Bawaslu Kota Bandung menyampaikan status laporan.")
+        self.assertEqual(f["province_codes"],["32"])
+        self.assertEqual(len(f["offices"]),2)
+        self.assertEqual(f["subjects"]["complaints"],["followup","reporting"])
+        self.assertTrue(feedback.matches_feedback(f,"Jawa Barat","complaints","followup","province:32"))
+        self.assertFalse(feedback.matches_feedback(f,"Jawa Tengah"))
+        self.assertIsNone(feedback.feedback_record({"topics":["Public Information"],"concerns":[]},"A discussion in Jawa Barat."))
+        neutral=feedback.feedback_record({"topics":["BAWASLU Reputation"],"concerns":[]},"Bawaslu membahas pemilu di Jawa Barat.")
+        self.assertEqual(neutral["province_codes"],[])
+        self.assertEqual(neutral["sentiment"],"UNCLASSIFIED")
+        self.assertEqual(feedback.feedback_record(record,"Bawaslu Papua Barat Daya")["province_codes"],["96"])
+        bucket=feedback.empty_landscape()
+        feedback.add_feedback(bucket,f)
+        self.assertEqual(bucket["totals"]["records"],1)
+        self.assertEqual(bucket["regions"]["32"]["records"],1)
+        self.assertEqual(bucket["topics"]["complaints"]["records"],1)
+        self.assertEqual(bucket["totals"]["reviewed"],1)
+        self.assertEqual(bucket["totals"]["sentiments"]["NEGATIVE"],1)
+        self.assertEqual(sum(o["records"] for o in bucket["offices"].values()),2)
+        engine=create_engine("sqlite://")
+        models=(MonitoringCampaign,SocialListeningRun,SocialListeningResult,CampaignEvidence,EvidenceAssessment,AuditEvent,EvidenceReview,OfficerSentimentCorrection)
+        Base.metadata.create_all(engine,tables=[m.__table__ for m in models])
+        self.addCleanup(engine.dispose)
+        officer={"id":"test","role":"National Analyst","status":"Active","geographic_scope":"Nationwide"}
+        with Session(engine) as db, patch("app.command_centre_reviewed._result_in_scope",side_effect=lambda db,p,s:s.run_id==1):
+            db.add(MonitoringCampaign(id=12,name="Feedback",created_by="test",status="ACTIVE"))
+            db.add_all([SocialListeningRun(id=1),SocialListeningRun(id=2)])
+            sources={}
+            for i in range(1,6):
+                body=("Bawaslu Provinsi Jawa Barat menjelaskan cara melapor dan status laporan." if i!=3 else "Information about a public meeting in Jawa Barat.")
+                source=SocialListeningResult(id=i,run_id=2 if i==5 else 1,provider="SOCIALCRAWL",provider_result_id="feedback-"+str(i),
+                    platform="youtube",published_at="2026-12-0"+str(i)+"T12:00:00Z",text_content=body)
+                sources[i]=source;db.add(source);db.add(CampaignEvidence(campaign_id=12,result_id=i,match_method="KEYWORD"))
+                db.add(EvidenceAssessment(campaign_id=12,result_id=i,assessment_version=1,model_version="SAVED",
+                    relevance_label="RELEVANT",relevance_confidence="0.9",topic_labels_json=json.dumps(["Public Information"] if i==3 else ["BAWASLU Reputation"]),
+                    potential_issue_signals_json="[]",public_concern_signals_json=json.dumps([] if i==3 else [{"concern":"Complaint access & follow-up"}]),
+                    sentiment="NEGATIVE" if i==2 else "NEUTRAL"))
+            db.flush()
+            for i,rel,viol in [(2,"RELEVANT","NON_VIOLATION"),(4,"UNCERTAIN",None)]:
+                db.add(AuditEvent(subject_type=GATE1_AUDIT_SUBJECT,subject_id=f"12:{i}",action=DECISION_ACTION,
+                    changes_json=json.dumps({"decision":{"election_relevance":rel,"violation_assessment":viol},
+                        "source_integrity_digest":source_integrity_digest(sources[i]),"canonical_ai_assessment_preserved":True,"qa_audit_only":False})))
+            db.commit()
+        def read(**kw):
+            with Session(engine) as db, patch("app.command_centre_reviewed._result_in_scope",side_effect=lambda db,p,s:s.run_id==1):
+                response=reviewed_summary(db,officer,bawaslu_workspace=True,**kw)
+                self.assertFalse(db.in_transaction())
+                self.assertFalse(response["paid_provider_called"])
+                self.assertIsNone(response["operations"])
+                return response
+        result=read()
+        self.assertTrue(result["complete"])
+        landscape=result["reputation"]["feedback_landscape"]
+        self.assertEqual(landscape["totals"]["records"],2)
+        self.assertEqual(landscape["totals"]["reviewed"],1)
+        self.assertEqual(landscape["totals"]["sentiments"]["NEGATIVE"],1)
+        self.assertEqual(landscape["regions"]["32"]["records"],2)
+        self.assertEqual(read(topic="complaints",region="Jawa Barat")["reputation"]["feedback_landscape"]["totals"]["records"],2)
+        self.assertEqual(read(region="Jawa Tengah")["reputation"]["feedback_landscape"]["totals"]["records"],0)
+        def detail(**kw):
+            return read(detail_view="reputation",detail_kind="all",**kw)["evidence"]
+        self.assertEqual([r["result_id"] for r in detail()["items"]],["2","1"])
+        self.assertEqual([r["result_id"] for r in detail(feedback_status="monitoring")["items"]],["1"])
+        self.assertEqual([r["result_id"] for r in detail(feedback_status="reviewed",feedback_sentiment="NEGATIVE",feedback_office="province:32",feedback_platform="YouTube",feedback_search="status laporan")["items"]],["2"])
+        self.assertEqual(detail(feedback_search="not present")["total"],0)
+        self.assertEqual(detail(feedback_sort="old")["items"][0]["result_id"],"1")

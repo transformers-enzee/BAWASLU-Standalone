@@ -19,6 +19,7 @@ from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, INFORMATION_SOURCE_FIELDS
 from .geography import province_code_for
 from .command_centre_executive import empty_briefing, add_briefing_record, finish_briefing, source_theme_matches
 from . import command_centre_semantic as semantic
+from . import command_centre_bawaslu as bawaslu
 from .command_centre_saved_briefing import inspect_saved, empty_saved, add_saved
 from .command_centre_regional_context import add_regional, finish_regional
 from .command_centre_situation import empty_situation, add_situation, finish_situation
@@ -386,8 +387,20 @@ def _release_read_connection(db):
 def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", topic="",
                      detail_view="", detail_kind="", detail_key="", detail_offset=0, audit=False,
                      audit_cursor="", region_basis="either", semantic_input=None,
-                     electoral_workspace=False, electoral_compact=False):
-    if ((electoral_compact and (not electoral_workspace or detail_view not in ('', 'operations')))
+                     electoral_workspace=False, electoral_compact=False, bawaslu_workspace=False,
+                     feedback_subtopic="", feedback_office="", feedback_status="", feedback_platform="",
+                     feedback_sentiment="", feedback_search="", feedback_sort="new"):
+    compact = electoral_compact or bawaslu_workspace
+    if ((bawaslu_workspace and (electoral_workspace or electoral_compact or audit or semantic_input is not None
+                                or detail_view not in ("", "reputation") or detail_kind not in ("", "all")
+                                or (topic and topic not in bawaslu.TOPIC_KEYS)
+                                or (region and not province_code_for(region))))
+            or (not bawaslu_workspace and any((feedback_subtopic,feedback_office,feedback_status,feedback_platform,feedback_sentiment,feedback_search)))
+            or feedback_status not in ("", "reviewed", "monitoring")
+            or feedback_sentiment not in ("", *bawaslu.SENTIMENTS)
+            or feedback_sort not in ("new","old")
+            or any(len(v)>160 for v in (feedback_subtopic,feedback_office,feedback_platform,feedback_search))
+            or (electoral_compact and (not electoral_workspace or detail_view not in ('', 'operations')))
             or len(region) > 160 or len(topic) > 160 or len(detail_key) > 160
             or detail_view not in ("", "operations", "reputation")
             or detail_kind not in ("", "all", "topic", "concern", "mention", "province", "platform", "date", "sentiment", "group", "review_alert", "additional_violation", "case")
@@ -474,16 +487,18 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 return unavailable_summary("INTELLIGENCE_PAIR_SCAN_LIMIT")
             pairs = pairs[:limit]
             next_cursor = f"{pairs[-1].campaign_id}:{pairs[-1].result_id}"
-    if electoral_compact:
+    if compact:
         _release_read_connection(db)
-    detail_only = electoral_compact and bool(detail_view)
-    summaries = {view: empty_perspective() for view in (("operations",) if electoral_compact else ("operations", "reputation"))}
+    detail_only = compact and bool(detail_view)
+    summaries = {view: empty_perspective() for view in (("reputation",) if bawaslu_workspace else ("operations",) if electoral_compact else ("operations", "reputation"))}
+    feedback_landscape = bawaslu.empty_landscape() if bawaslu_workspace else None
+    feedback_details = []
     if electoral_workspace:
         summaries["operations"]["ai_assessed_records"] = 0
     groups = {view: {} for view in summaries}
     briefings = {view: empty_briefing() for view in summaries}
     saved_briefings = {view: empty_saved() for view in summaries}
-    semantic_scan = not electoral_compact and not audit and not detail_view and not region
+    semantic_scan = not compact and not audit and not detail_view and not region
     regional_context = {}
     situation = empty_situation() if electoral_workspace and not detail_view else None
     regional_scan = not audit and not detail_view and semantic_input is None
@@ -568,7 +583,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             per_campaign.setdefault(pair.campaign_id, Counter())[reason] += 1
 
     run_scope = {}
-    batch_size = 200 if electoral_compact else BATCH
+    batch_size = 200 if compact else BATCH
     for offset in range(0,len(pairs),batch_size):
         batch = pairs[offset:offset+batch_size]
         sources = {s.id:s for s in db.query(SocialListeningResult).options(load_only(
@@ -596,7 +611,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 continue
             scoped.append((pair,source,day))
         if not scoped:
-            if electoral_compact:
+            if compact:
                 _release_read_connection(db)
             continue
         decision_ids = [p.decision_id for p,_,_ in scoped if p.decision_id is not None]
@@ -615,7 +630,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 if route["reason"] == "OPERATIONAL_INFORMATION_INCOMPLETE":
                     needs_fields.append(f"{pair.campaign_id}:{source.id}")
         assessment_pairs = ([(p.campaign_id, source.id) for p,source,_ in scoped]
-                            if audit or electoral_workspace else eligible_pairs + direct_pairs)
+                            if audit or electoral_workspace or bawaslu_workspace else eligible_pairs + direct_pairs)
         assessments = latest_pair_rows(db, EvidenceAssessment, assessment_pairs, assessment=True)
         corrections = latest_pair_rows(db, OfficerSentimentCorrection, assessment_pairs)
         info = latest_information_events(db, [f"{c}:{r}" for c,r in direct_pairs])
@@ -630,7 +645,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             fields = {e.subject_id:e for e in db.query(AuditEvent).options(load_only(
                 AuditEvent.id, AuditEvent.subject_id, AuditEvent.changes_json
             )).join(latest,AuditEvent.id == latest.c.event_id).all()}
-        if electoral_compact:
+        if compact:
             _release_read_connection(db)
         for pair,source,day in scoped:
             key = (pair.campaign_id, source.id)
@@ -684,7 +699,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 continue
             route_name = "BOTH" if all(routes.values()) else "OPERATIONS_ONLY" if routes["operations"] else "REPUTATION_ONLY"
             disposition(pair, ("OFFICER_" if reviewed else "DIRECT_") + route_name)
-            if electoral_compact and not routes["operations"]:
+            if (electoral_compact and not routes["operations"]) or (bawaslu_workspace and not routes["reputation"]):
                 continue
             topics, concerns = saved_labels(assessment)
             # Saved AI annotations remain labelled as such, even for reviewed cases.
@@ -692,11 +707,40 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             record = {"reviewed": reviewed, "topics": topics, "concerns": concerns,
                       "violation_assessment": (item or {}).get("violation_assessment", ""),
                       "correction_basis": (item or {}).get("correction_basis", ""),
-                      "mentions": matching_source_provinces(source.text_content,
+                      "mentions": [] if bawaslu_workspace else matching_source_provinces(source.text_content,
                           getattr(assessment, "geographic_signals_json", None)),
                       "province": province, "city": str((item or {}).get("city") or "").strip(), "date": day.isoformat() if day else "",
                       "platform": _normalized_platform(source.platform),
                       "sentiment": reputation_sentiment(assessment, correction)["label"]}
+            if bawaslu_workspace:
+                feedback = bawaslu.feedback_record(record,source.text_content)
+                if feedback is None:
+                    continue
+                options["reputation"]["topics"].update(feedback["subjects"])
+                options["reputation"]["regions"].update(feedback["province_codes"])
+                if not bawaslu.matches_feedback(feedback,region,topic,feedback_subtopic,feedback_office):
+                    continue
+                if detail_only:
+                    if (feedback_status and (feedback_status == "reviewed") != feedback["reviewed"]
+                            or feedback_platform and feedback_platform.casefold() != record["platform"].casefold()
+                            or feedback_sentiment and feedback_sentiment != feedback["sentiment"]):
+                        continue
+                    query_text=feedback_search.casefold().strip()
+                    if query_text and query_text not in " ".join((str(source.text_content or ""), str(source.id),
+                            str(pair.campaign_id), campaigns[pair.campaign_id].name or "", record["platform"],
+                            " ".join(ref["label"] for ref in feedback["offices"]))).casefold():
+                        continue
+                    evidence=evidence_item(pair,source,day,record,assessment,event)
+                    evidence.update({"institutional_topics":feedback["subjects"],"office_references":feedback["offices"],
+                                     "office_province_codes":feedback["province_codes"],"concerns":concerns,
+                                     "sentiment":feedback["sentiment"],"source_stage":"OFFICER_REVIEWED" if reviewed else "SAVED_AI_MONITORING",
+                                     "sentiment_basis":reputation_sentiment(assessment,correction)["basis"],
+                                     "officer_review":saved_officer_context(event) if reviewed else None})
+                    feedback_details.append(evidence)
+                else:
+                    add_record(summaries["reputation"],record)
+                    bawaslu.add_feedback(feedback_landscape,feedback)
+                continue
             for view, enabled in routes.items():
                 if not enabled or view not in summaries:
                     continue
@@ -736,7 +780,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                             and str(assessment.relevance_label or "").upper() in
                             ("RELEVANT", "HIGHLY_RELEVANT", "IRRELEVANT", "UNCERTAIN")):
                         summaries[view]["ai_assessed_records"] += 1
-                if not audit and not electoral_compact:
+                if not audit and not compact:
                     add_briefing_record(briefings[view], view, source.text_content, record,
                                         f"{pair.campaign_id}:{source.id}")
                 context = []
@@ -773,7 +817,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                     if detail_offset < detail_total <= detail_offset + 10:
                         details.append(evidence_item(pair,source,day,record,assessment,event))
     for view in summaries:
-        if not audit and not electoral_compact:
+        if not audit and not compact:
             summaries[view]["executive_briefing"] = finish_briefing(briefings[view])
         if semantic_scan:
             summaries[view]["saved_briefing"] = saved_briefings[view]
@@ -796,6 +840,21 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
         summaries["operations"]["review_alerts"] = review_alerts
         summaries["operations"]["additional_violation_insights"] = additional_violation_insights
         summaries["operations"]["data_basis"] = "LATEST_SAVED_ASSESSMENT_AND_CURRENT_OFFICER_DECISION"
+    if bawaslu_workspace:
+        summaries["reputation"]["feedback_landscape"] = feedback_landscape
+        if detail_only:
+            # Filter before pagination; publication day, not campaign IDs.
+            feedback_details.sort(key=lambda row:(int(row["campaign_id"]),int(row["result_id"])))
+            def timestamp(row):
+                try:
+                    value = datetime.fromisoformat(str(row.get("published_at")).replace("Z","+00:00"))
+                    return (value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc))
+                except (ValueError, TypeError):
+                    return None
+            feedback_details.sort(key=lambda row:timestamp(row) or datetime.min.replace(tzinfo=timezone.utc),reverse=feedback_sort=="new")
+            feedback_details.sort(key=lambda row:timestamp(row) is None)
+            detail_total = len(feedback_details)
+            details = feedback_details[detail_offset:detail_offset+10]
     result = {"complete": True, "counting_unit": "CAMPAIGN_SOURCE_PAIR",
             "publication_date_basis": "SOURCE_PUBLISHED_AT_UTC",
             **summaries,
@@ -808,6 +867,11 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
         result["reputation"] = None
         if detail_only:
             result["operations"] = None
+            result["filter_options"] = {}
+    if bawaslu_workspace:
+        result["operations"] = None
+        if detail_only:
+            result["reputation"] = None
             result["filter_options"] = {}
     if detail_view:
         result["evidence"] = {"total": detail_total, "offset": detail_offset, "items": details,

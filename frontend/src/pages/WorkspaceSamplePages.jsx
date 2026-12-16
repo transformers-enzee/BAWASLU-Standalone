@@ -12,11 +12,11 @@ import {priorityGroups,groupGuidance,prioritySourceSubjects} from '@/lib/command
 import {Link} from 'react-router-dom';
 import {Radio,Users,Shield,BookOpen,ArrowRight,Briefcase,Sparkles,Newspaper} from 'lucide-react';
 import {useLanguage} from '@/lib/LanguageContext';
+import BawasluIntelligencePage from './BawasluIntelligencePage';
 
 // Remaining sample workspaces are fictional, static, and independent of the operational system.
 // Electoral Intelligence is implemented separately below using the authorized read-only summary.
 const domains={
- bawaslu:{name:['BAWASLU Intelligence','Intelijen BAWASLU'],icon:Shield,topics:[['Public guidance','Panduan publik'],['Service accessibility','Akses layanan'],['Institutional information','Informasi kelembagaan']],numbers:[18,12,6]},
  candidate:{name:['Candidate Intelligence','Intelijen Kandidat'],icon:Users,topics:[['Fictional profile A','Profil fiktif A'],['Fictional profile B','Profil fiktif B'],['Fictional profile C','Profil fiktif C']],numbers:[3,2,4]}
 };
 const quota=[
@@ -36,6 +36,7 @@ function Stat({label,value}){return <div className="intel-card p-4"><p>{label}</
 export default function WorkspaceSamplePages({section}){
  const {language}=useLanguage(),id=language==='id',T=(en,local)=>id?local:en,L=pair=>pair[id?1:0],N=n=>n.toLocaleString(id?'id-ID':'en-US');
  if(section==='electoral')return <ElectoralWorkspace/>;
+ if(section==='bawaslu')return <BawasluIntelligencePage/>;
  const notice=<div role="note" className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"><BookOpen size={17} className="mt-0.5 shrink-0" aria-hidden="true"/><span>{T('Fictional sample data for interface review only. No live records, requests, assignments, billing or quota changes.','Data contoh fiktif hanya untuk tinjauan antarmuka. Tidak ada catatan langsung, permintaan, penugasan, penagihan, atau perubahan kuota.')}</span></div>;
  const wrap=(title,kicker,description,children)=><div data-testid={'workspace-sample-'+section} data-i18n-exempt="true" className="max-w-[1500px] mx-auto space-y-5"><Banner title={title} kicker={kicker} description={description}/>{notice}{children}</div>;
  if(section==='monitoring')return <div data-testid="workspace-sample-monitoring" data-i18n-exempt="true" className="mx-auto max-w-[1500px] space-y-4">

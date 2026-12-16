@@ -282,7 +282,10 @@ def command_centre_summary(date_from: str | None = None, date_to: str | None = N
                            region: str = "", topic: str = "", detail_view: str = "",
                            detail_kind: str = "", detail_key: str = "", detail_offset: int = 0,
                            audit: bool = False, audit_cursor: str = "", region_basis: str = "either",
-                           electoral_workspace: bool = False, electoral_compact: bool = False):
+                           electoral_workspace: bool = False, electoral_compact: bool = False,
+                           bawaslu_workspace: bool = False, feedback_subtopic: str = "", feedback_office: str = "",
+                           feedback_status: str = "", feedback_platform: str = "", feedback_sentiment: str = "",
+                           feedback_search: str = "", feedback_sort: str = "new"):
     from .inbox_human_gate import _read_enabled
     from .command_centre_reviewed import reviewed_summary
     _read_enabled()
@@ -292,22 +295,26 @@ def command_centre_summary(date_from: str | None = None, date_to: str | None = N
                                 detail_view=detail_view, detail_kind=detail_kind,
                                 detail_key=detail_key, detail_offset=detail_offset, audit=audit,
                                 audit_cursor=audit_cursor, region_basis=region_basis,
-                                electoral_workspace=electoral_workspace, electoral_compact=electoral_compact)
-    if not electoral_compact:
+                                electoral_workspace=electoral_workspace, electoral_compact=electoral_compact,
+                                bawaslu_workspace=bawaslu_workspace, feedback_subtopic=feedback_subtopic,
+                                feedback_office=feedback_office, feedback_status=feedback_status,
+                                feedback_platform=feedback_platform, feedback_sentiment=feedback_sentiment,
+                                feedback_search=feedback_search, feedback_sort=feedback_sort)
+    if not (electoral_compact or bawaslu_workspace):
         return read(officer)
     started = perf_counter()
     # Wait without holding one of the shared database pool's connections.
     db.rollback()
     if not _electoral_scan_slots.acquire(timeout=20):
-        raise HTTPException(503, "Electoral intelligence is busy; retry shortly")
+        raise HTTPException(503, "BAWASLU intelligence is busy; retry shortly" if bawaslu_workspace else "Electoral intelligence is busy; retry shortly")
     waited = perf_counter()-started
     try:
         # Re-check access after waiting; never return a cached authorization.
         result = read(_grant(db, user, "view_intelligence"))
         # Operational timing only: no source text, tokens, or officer identifiers.
         logging.getLogger("uvicorn.error").info(
-            "electoral_compact_summary complete=%s detail=%s elapsed_ms=%d wait_ms=%d",
-            result.get("complete"), bool(detail_view), (perf_counter()-started)*1000, waited*1000)
+            "%s_compact_summary complete=%s detail=%s elapsed_ms=%d wait_ms=%d",
+            "bawaslu" if bawaslu_workspace else "electoral", result.get("complete"), bool(detail_view), (perf_counter()-started)*1000, waited*1000)
         return result
     finally:
         _electoral_scan_slots.release()

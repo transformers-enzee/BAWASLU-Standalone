@@ -17,10 +17,10 @@ export function useLiveSummary(access,params,reload){
  useEffect(()=>{
   if(!key)return;
   const c=new AbortController();
-  const read=()=>base44.inboxHumanReview.commandCentreSummary(params,c.signal).then(data=>{if(!c.signal.aborted)setResponse({key,data:data?.complete===true?data:null,error:data?.complete!==true?data?.reason||'INCOMPLETE':null})}).catch(error=>{if(!c.signal.aborted)setResponse({key,error:error?.status===503&&params?.electoral_compact?'BUSY':'READ_FAILED'})});
+  const read=()=>base44.inboxHumanReview.commandCentreSummary(params,c.signal).then(data=>{if(!c.signal.aborted)setResponse({key,data:data?.complete===true?data:null,error:data?.complete!==true?data?.reason||'INCOMPLETE':null})}).catch(error=>{if(!c.signal.aborted)setResponse({key,error:error?.status===503&&(params?.electoral_compact||params?.bawaslu_workspace)?'BUSY':'READ_FAILED'})});
   // Coalesce rapid filter changes and React's setup/cleanup replay before
   // issuing an expensive electoral scan. Other workspaces retain their timing.
-  const timer=params?.electoral_compact?setTimeout(read,150):null;
+  const timer=(params?.electoral_compact||params?.bawaslu_workspace)?setTimeout(read,150):null;
   if(timer===null)read();
   return()=>{if(timer!==null)clearTimeout(timer);c.abort()};
  },[key]);

@@ -83,3 +83,100 @@ def test_raw_samples_span_quiet_peak_and_multiple_platforms():
     assert {r['platform'] for r in chosen} >= {'youtube','x','facebook','tiktok'}
     assert len(chosen)==len({r['id'] for r in chosen})
     assert all('text_content' in r for r in chosen)
+
+
+def test_full_export_commits_truthful_intermediate_progress_without_provider_calls():
+    """A single 252-row provider page must not display 0/252 until the end."""
+    from app.prism_full_export import ingest_full_export
+    saved=[]
+    progress={'phase':'EXPORTING','exported_rows':0,'expected_rows':252,'pages_committed':0}
+    meta={'full_collection':True,'body':{'limit':500},
+          'provider_diagnostics':{'kept':252},'provider_diagnostics_current':True,
+          'collection_progress':progress}
+    record=SimpleNamespace(status='RUNNING',result_count=0,credits_used=51,
+                           query_json=json.dumps(meta),cached=False,error_text='')
+    campaign=SimpleNamespace(id=8,last_success_at=None)
+    class Database:
+        def flush(self):pass
+        def commit(self):
+            row=json.loads(record.query_json)
+            state=row.get('collection_progress') or {}
+            if state.get('phase')=='EXPORTING':
+                saved.append((state.get('exported_rows'),state.get('pages_committed'),
+                              record.result_count))
+    db=Database()
+    def checkpoint(*args,**kwargs):
+        return record,json.loads(record.query_json)
+    def store(_db,_run,_campaign,chunk,**kwargs):
+        assert 0<len(chunk)<=50
+        assert kwargs['full_assessment'] and kwargs['commit'] is False
+        return record.result_count+len(chunk)
+    posts=[{'id':str(n),'platform':'instagram'} for n in range(252)]
+    with patch('app.prism_discover.reconcile_collection_jobs'):
+        ingest_full_export(db,campaign,record,meta,{'items':posts},{},
+                           {'status':'completed','run_id':'run_fixture'},
+                           checkpoint,store,lambda x:x)
+    assert [row[0] for row in saved]==[50,100,150,200,250,252]
+    assert all(row[1]==0 for row in saved)  # Page not committed prematurely.
+    assert [row[2] for row in saved]==[50,100,150,200,250,252]
+    state=json.loads(record.query_json)
+    assert state['collection_progress']['phase']=='COMPLETE'
+    assert state['collection_progress']['exported_rows']==252
+    assert state['collection_progress']['pages_committed']==1
+    assert state['full_export_complete'] is True
+    assert 'full_export_inflight' not in state
+    assert record.result_count==252
+    assert record.status=='COMPLETED'
+
+
+def test_export_resumes_exact_partial_page_without_double_counting():
+    """Committed sub-page offsets fence replay of the same paid export."""
+    from app.prism_full_export import ingest_full_export
+    meta={'full_collection':True,'body':{'limit':500},
+          'provider_diagnostics':{'kept':125},'provider_diagnostics_current':True,
+          'collection_progress':{'phase':'EXPORTING','exported_rows':0}}
+    record=SimpleNamespace(status='RUNNING',result_count=0,credits_used=2,
+                           query_json=json.dumps(meta),cached=False,error_text='')
+    campaign=SimpleNamespace(id=8,last_success_at=None)
+    failed=[False]
+    class Database:
+        def flush(self):pass
+        def commit(self):
+            progress=json.loads(record.query_json).get('collection_progress') or {}
+            if progress.get('exported_rows')==100 and not failed[0]:
+                failed[0]=True
+                raise RuntimeError('simulated process death after committed batch')
+    db=Database()
+    def checkpoint(*args,**kwargs):return record,json.loads(record.query_json)
+    def store(_db,_run,_c,chunk,**kwargs):return record.result_count+len(chunk)
+    posts=[{'id':str(i),'platform':'youtube'} for i in range(125)]
+    with patch('app.prism_discover.reconcile_collection_jobs'):
+        try:
+            ingest_full_export(db,campaign,record,meta,{'items':posts},{},
+                               {'status':'completed','run_id':'run_fixture'},
+                               checkpoint,store,lambda x:x)
+            assert False,'Expected simulated worker stop'
+        except RuntimeError as exc:
+            assert 'simulated process death' in str(exc)
+        partial=json.loads(record.query_json)
+        assert partial['full_export_inflight']['processed']==100
+        assert partial['collection_progress']['exported_rows']==100
+        assert record.result_count==100
+        changed=[dict(post) for post in posts]
+        changed[0]['id']='different'
+        try:
+            ingest_full_export(db,campaign,record,partial,{'items':changed},{},
+                               {'status':'completed','run_id':'run_fixture'},
+                               checkpoint,store,lambda x:x)
+            assert False,'Changed provider page must not be silently accepted'
+        except ValueError as exc:
+            assert 'Saved partial export page changed' in str(exc)
+        assert record.result_count==100
+        ingest_full_export(db,campaign,record,partial,{'items':posts},{},
+                           {'status':'completed','run_id':'run_fixture'},
+                           checkpoint,store,lambda x:x)
+    final=json.loads(record.query_json)
+    assert record.result_count==125
+    assert final['collection_progress']['exported_rows']==125
+    assert final['collection_progress']['pages_committed']==1
+    assert 'full_export_inflight' not in final

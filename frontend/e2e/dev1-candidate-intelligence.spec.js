@@ -17,7 +17,7 @@ test('candidate intelligence uses coherent fictional filters and English/Indones
   await expect(dashboard.getByText('Candidate B').last()).toBeVisible();
   await dashboard.getByRole('button',{name:'More details'}).first().click();
   await expect(dashboard.getByText('Expected outcome')).toBeVisible();
-  await page.locator('header button[aria-label="Bahasa Indonesia"]').click();
+  await page.locator('header button[aria-pressed]').nth(1).click();
   await expect(dashboard.getByRole('heading',{name:'Intelijen Kandidat',exact:true})).toBeVisible();
   await expect(dashboard.getByRole('heading',{name:'Tren Intelijen Kandidat'})).toBeVisible();
   await expect(dashboard.getByRole('heading',{name:'Ringkasan Intelijen Kandidat'})).toBeVisible();
@@ -26,6 +26,6 @@ test('candidate intelligence uses coherent fictional filters and English/Indones
   await dashboard.getByRole('button',{name:'Atur ulang filter'}).click();
   await expect(dashboard.getByLabel('Wilayah',{exact:true})).toHaveValue('all');
   await expect(dashboard.getByRole('button',{name:/Kandidat A/}).first()).toBeVisible();
-  await page.locator('header button[aria-label="English"]').click();
+  await page.locator('header button[aria-pressed]').nth(0).click();
   await expect(dashboard.getByRole('heading',{name:'Candidate Intelligence',exact:true})).toBeVisible();
 });

@@ -151,6 +151,12 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const finalCollectionRef=useRef(null);
 
  const [discoverRun,setDiscoverRun]=useState(null),[discoverBusy,setDiscoverBusy]=useState(false),[discoverPreviewBusy,setDiscoverPreviewBusy]=useState(false),[discoverError,setDiscoverError]=useState('');
+ // An immutable final receipt is displayed independently of in-flight poll
+ // state, so provider origin, post counts and credits cannot be mixed.
+ const [settledDiscoverRun,setSettledDiscoverRun]=useState(null);
+ const shownDiscoverRun=settledDiscoverRun?.run_id!=null&&
+  String(settledDiscoverRun.run_id)===String(discoverRun?.run_id)
+   ?settledDiscoverRun:discoverRun;
  const activationRestoreOnce=useRef(false);
  // Persisted run IDs are accessible via explicit campaign activation, but a
  // page visit must NEVER reopen the progress modal automatically.
@@ -238,6 +244,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   if(key&&finalCollectionRef.current?.id===key)return;
   const finalRun={...run,stage:'COLLECTION_COMPLETE'};
   if(key)finalCollectionRef.current={id:key,run:finalRun};
+  setSettledDiscoverRun(finalRun);
   window.localStorage.removeItem('bawaslu-active-discover-run');
   setActivationSaved(null);
   // Keep the final checkpoint visible until the officer dismisses it.
@@ -306,6 +313,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
 
  async function checkDiscover(c,options=null){
    finalCollectionRef.current=null;
+   setSettledDiscoverRun(null);
    setCollectionDialogOpen(true);
    setDiscoverCampaign(c);if(options===null)setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');setDiscoverPreviewBusy(true);
    try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverPreview',id:c.id,data:{production_collection:true,...(options||{})}});
@@ -332,6 +340,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  async function launchDiscover(options=null){
    if(!discoverCampaign||!discoverPreview||discoverBusy||discoverPreviewBusy||discoverError)return;
    finalCollectionRef.current=null;
+   setSettledDiscoverRun(null);
    if(discoverPreview.development_credit_options&&(!options||options.development_budget_mode!==discoverPreview.development_budget_mode||(options.development_credit_cap??null)!==(discoverPreview.development_credit_cap??null)||(options.development_credit_cap!=null&&(options.search_pages!==discoverPreview.search_pages||options.development_credit_cap!==discoverPreview.credit_cap)))){setDiscoverError('Apply and confirm the development budget first. No paid collection started.');return;}
    if(options?.development_budget_mode==='FULL'&&!window.confirm('Start the full-depth collection with an allowance of '+discoverPreview.credit_cap+' SocialCrawl credits?'))return;
    if(discoverPreview.prior_collection_ack_required&&!window.confirm('A previous collection can be recovered or its charge is uncertain. Check the project dashboard first. Starting a new collection can incur additional charges. Continue?'))return;
@@ -907,7 +916,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const visible=displayCampaigns.filter(x=>(statusFilter==='all'||(statusFilter==='ACTIVE'?x.status!=='DRAFT'&&x.status!=='PAUSED':x.status===statusFilter))&&(x.name+' '+x.description+' '+(x.primary_keywords||[]).join(' ')+' '+(x.boolean_query||'')).toLowerCase().includes(query.toLowerCase()));
  const collectionDialog=discoverCampaign&&collectionDialogOpen&&<AssessmentProgressDialog
   title={(candidateCollection?'Collect Latest Mentions · ':'Activate · ')+discoverCampaign.name}
-  preview={discoverPreview} run={discoverRun} error={discoverError} loading={discoverBusy} previewLoading={discoverPreviewBusy}
+  preview={discoverPreview} run={shownDiscoverRun} error={discoverError} loading={discoverBusy} previewLoading={discoverPreviewBusy}
 
   onConfirm={launchDiscover} onReuse={reuseDiscover} onRefresh={()=>refreshDiscover()}
   showDeveloperTools={developerTools}
@@ -921,11 +930,12 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
      setCollectionDialogOpen(false);
      return;
     }
-    const terminal=collectionFinished(discoverRun)||discoverRun?.status==='FAILED';
+    const terminal=collectionFinished(shownDiscoverRun)||shownDiscoverRun?.status==='FAILED';
     if(terminal){
      window.localStorage.removeItem('bawaslu-active-discover-run');setActivationSaved(null);
     }
     finalCollectionRef.current=null;
+    setSettledDiscoverRun(null);
     setDiscoverCampaign(null);setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');
     setCollectionDialogOpen(false);
     // Refresh saved candidate posts after dismissal; the callback remounts
@@ -944,7 +954,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   </div>
   {discoverRun?.run_id&&!collectionDialogOpen&&<div className="space-y-3 rounded-xl border border-[#e2ced0] bg-white p-4" data-testid="candidate-listening-inline-progress">
    <div className="flex items-center justify-between gap-3"><strong className="text-sm text-[#19324a]">Candidate Listening collection progress</strong><button type="button" className="intel-ghost" onClick={()=>setCollectionDialogOpen(true)}>View live progress</button></div>
-   <CollectionProgressPanel run={discoverRun} statusUnavailable={Boolean(discoverError)}/>
+   <CollectionProgressPanel run={shownDiscoverRun} statusUnavailable={Boolean(discoverError)}/>
    {discoverError&&<p role="alert" className="text-xs text-amber-800">{discoverError}</p>}
   </div>}
   {collectionDialog}
@@ -1146,7 +1156,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
       <strong className="text-sm text-[#19324a]">Social Listening collection progress</strong>
       <button type="button" className="intel-ghost" onClick={()=>setCollectionDialogOpen(true)}>View live progress</button>
      </div>
-     <CollectionProgressPanel run={discoverRun} statusUnavailable={Boolean(discoverError)}/>
+     <CollectionProgressPanel run={shownDiscoverRun} statusUnavailable={Boolean(discoverError)}/>
      {discoverError&&<p role="alert" className="text-xs text-amber-800">{discoverError}</p>}
     </section>}
 

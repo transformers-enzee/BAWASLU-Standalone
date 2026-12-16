@@ -102,6 +102,12 @@ def ingest_full_export(db,c,run,meta,data,nxt,status,checkpoint,store,safe_url):
             processed=0
             base_exported=int((meta.get('collection_progress') or {}).get('exported_rows') or 0)
         kept=(meta.get('provider_diagnostics') or {}).get('kept') if meta.get('provider_diagnostics_current') is not False else None
+        # A false provider completion marker must reject the entire page
+        # BEFORE the first intermediate commit, preserving the old safety
+        # contract: never persist incomplete retained data as final evidence.
+        already_scanned=int((meta.get('collection_diagnostics') or {}).get('raw_provider_items') or 0)
+        if complete and type(kept) is int and kept>already_scanned+len(items)-processed:
+            raise ValueError('Provider reports additional retained rows; export completeness cannot be verified')
         for offset in range(processed,len(items),50):
             run,meta=checkpoint(status,status.get('run_id'),persist=False)
             end=min(offset+50,len(items))

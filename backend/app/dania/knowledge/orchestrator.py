@@ -984,7 +984,7 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
         raise HTTPException(503,"Internal model processing is disabled; administrator approval required")
     key,model,base=_credentials(public_only=chosen==("WEB",));creds=(key,model,base)
     statuses={x:"NOT_SELECTED" for x in ("WEB","DOCUMENTS","INTERNAL")}
-    sources=[];module_status={};warnings=[]
+    sources=[];docs=[];module_status={};warnings=[]
     # Do permission-sensitive retrieval before invoking external public search.
     # No previously saved mixed-source conversation is included.
     if "DOCUMENTS" in chosen:

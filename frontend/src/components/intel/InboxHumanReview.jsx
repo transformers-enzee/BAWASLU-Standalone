@@ -740,15 +740,15 @@ export default function InboxHumanReview(){
           <div className="grid grid-cols-3 gap-3">
             <div>
               <div className="text-xs text-slate-500">{T('Total cases','Total kasus')}</div>
-              <div className="text-xl font-bold tabular-nums text-slate-900">{displayCount(decisionStatusCounts.all)}</div>
+              <div data-i18n-exempt="" className="text-xl font-bold tabular-nums text-slate-900">{displayCount(decisionStatusCounts.all)}</div>
             </div>
             <div>
               <div className="text-xs text-slate-500">{T('Completed','Selesai')}</div>
-              <div className="text-xl font-bold tabular-nums text-emerald-800">{displayCount((decisionStatusCounts.completed_non_violation||0)+(decisionStatusCounts.completed_violation||0)+(decisionStatusCounts.completed_not_relevant||0))}</div>
+              <div data-i18n-exempt="" className="text-xl font-bold tabular-nums text-emerald-800">{displayCount((decisionStatusCounts.completed_non_violation||0)+(decisionStatusCounts.completed_violation||0)+(decisionStatusCounts.completed_not_relevant||0))}</div>
             </div>
             <div>
               <div className="text-xs text-slate-500">{T('Pending','Tertunda')}</div>
-              <div className="text-xl font-bold tabular-nums text-amber-800">{displayCount(decisionStatusCounts.pending)}</div>
+              <div data-i18n-exempt="" className="text-xl font-bold tabular-nums text-amber-800">{displayCount(decisionStatusCounts.pending)}</div>
             </div>
           </div>
           {!decisionStatusCountsAreTotals&&<div role="status" className="mt-1 text-xs text-slate-500">{T('Loading campaign totals…','Memuat total kampanye…')}</div>}

@@ -101,7 +101,9 @@ export default function CollectionProgressPanel({run,statusUnavailable=false}){
       index===phaseIndex?'border-[#a63843] bg-[#fdf4f4] text-[#86202a]':
        'border-slate-200 bg-slate-50 text-slate-500')}>
       <span className="block font-semibold">{number} · {label}</span>
-      <span className="mt-1 block">{index<phaseIndex?'Done':index===phaseIndex?'In progress':'Pending'}</span>
+      <span className="mt-1 block">{phase==='INCOMPLETE'&&index===phaseIndex?'Needs review':
+        phase==='FAILED'&&index===phaseIndex?'Stopped':
+        index<phaseIndex?'Done':index===phaseIndex?'In progress':'Pending'}</span>
     </div>)}
   </div>
   {percent!==null?
@@ -109,6 +111,11 @@ export default function CollectionProgressPanel({run,statusUnavailable=false}){
     aria-valuenow={percent} className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
     <div className="h-full rounded-full bg-emerald-600 transition-all duration-500"
       style={{width:percent+'%'}}/>
+   </div>:
+   (phase==='INCOMPLETE'||phase==='FAILED')?
+   <div role="status" data-testid="collection-terminal-no-meter"
+    className="rounded-lg bg-slate-100 px-3 py-2 text-xs text-amber-800">
+    No reliable completion percentage is available. The run is not actively progressing.
    </div>:
    <div role="progressbar" aria-label="Collection stage in progress"
     aria-valuetext={phase==='PROVIDER_RUNNING'?(reused?'Processing previously collected results':'Provider search counts not yet reported'):

@@ -242,7 +242,9 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     outcome.source_mode==='PROVIDER_CACHED'?'Previously collected provider results reused. ':
     'Provider collection finished. ';
   const limitation=run.status==='PARTIAL'?
-    (outcome.partial_reason==='CREDIT_LIMIT'?'Original provider search stopped at its credit limit; ':
+    (outcome.partial_reason==='CREDIT_LIMIT'?
+      (outcome.source_mode==='NEW_COLLECTION'?'This provider search stopped at its credit limit; ':
+       'The original provider search stopped at its credit limit; '):
      'Provider search ended partially; ')+
     (outcome.delivered_export_complete?'delivered results were processed.':'export recovery may still be needed.'):'';
   setNotice(origin+(run.posts_saved??0)+' posts accepted; '+

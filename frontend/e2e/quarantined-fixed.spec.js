@@ -1,10 +1,11 @@
 import { test, expect } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import config from '../playwright.config.js';
 
 const ADMIN_EMAIL='admin@bawaslu.local';
 const ADMIN_PASSWORD=config.webServer?.[0]?.env?.BAWASLU_BOOTSTRAP_ADMIN_PASSWORD;
-const ANALYST_EMAIL='qa.fixed.analyst@example.com';
-const ANALYST_PASSWORD=['qa','fixed','analyst','local'].join('-');
+const ANALYST_EMAIL=`qa.fixed.${randomUUID()}@example.com`;
+const ANALYST_PASSWORD=randomUUID();
 
 async function loginToken(request,email,password){
   const r=await request.post('/api/auth/login',{data:{email,password}});
@@ -37,7 +38,10 @@ async function uiLogin(page,email,password){
   await page.waitForURL(url=>!url.pathname.startsWith('/login'));
 }
 
-test.beforeEach(async({request})=>{await ensureAnalyst(request);});
+test.beforeEach(async({request})=>{
+  if(!config.webServer || !['127.0.0.1','localhost'].includes(new URL(config.use.baseURL).hostname)) throw new Error('QA auth fixture requires an isolated local backend');
+  await ensureAnalyst(request);
+});
 
 test('fixed provincial analyst navigation selectors',async({page})=>{
   await uiLogin(page,ANALYST_EMAIL,ANALYST_PASSWORD);
@@ -48,7 +52,11 @@ test('fixed provincial analyst navigation selectors',async({page})=>{
     await expect(nav.locator('a[href="'+href+'"]')).toHaveCount(0);
   }
   await expect(nav.getByRole('link',{name:/add intelligence/i})).toHaveCount(0);
-  await expect(page.locator('header').getByRole('link',{name:/add intelligence/i})).toBeVisible();
+  const addMenu=page.getByTestId('add-monitoring-menu');
+  await expect(addMenu.locator('summary')).toBeVisible();
+  await addMenu.locator('summary').click();
+  await expect(addMenu.getByRole('link',{name:'Social Listening Project'})).toHaveAttribute('href','/social-listening?create=1');
+  await expect(addMenu.getByRole('link',{name:'Candidate Listening Profile'})).toHaveCount(0);
   await expect(nav.getByRole('link',{name:/data sources/i})).toHaveCount(0);
   await expect(nav.getByRole('link',{name:/validation/i})).toHaveCount(0);
   await expect(nav.getByRole('link',{name:/administration|manage users/i})).toHaveCount(0);

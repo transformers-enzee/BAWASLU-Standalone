@@ -339,6 +339,16 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     cfg["research_dimensions"]=public.get("dimensions",[])
     cfg["research_coverage"]=public.get("coverage",[])
     cfg["comparative_coverage"]=public.get("comparative_coverage")
+    smart_review=cfg["source_mode"]=="SMARTRADAR_ONLY" and use_tools and monitoring_handled
+    if smart_review:
+        from .monitoring import exhaustive_request
+        coverage_scopes=[{"source_id":r["id"],"title":r["title"],**r["monitoring_coverage"]}
+                         for r in combined if isinstance(r.get("monitoring_coverage"),dict)]
+        supplied=[r for r in engine.model_sources(cfg,combined) if r["eligible"] and r["type"]=="SAVED_SOCIAL"]
+        cfg["monitoring_coverage"]={"scopes":coverage_scopes,"exhaustive_requested":exhaustive_request(cfg["question"]),
+            "matching":sum(r["total"] for r in coverage_scopes),
+            "retrieved":sum(r.get("type")=="SAVED_SOCIAL" for r in combined),"supplied_directly":len(supplied),
+            "counting_note":"Source groups across modules and relations may overlap; this is not a unique post count."}
     packet=engine.model_trace(cfg,combined)
     cfg["comparative_evidence_summaries"]=[
         {"title":p.get("title",""),"date":p.get("publication_date",""),
@@ -366,16 +376,29 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     if cfg["source_mode"]=="SMARTRADAR_ONLY" and use_tools and monitoring_handled:
         from .monitoring import inventory_answer
         inventory=inventory_answer(cfg["question"],combined,engine.general_response_language(cfg))
+    batched=None
+    batch_sources=[]
     if inventory is not None:
         generated,status=inventory,"COMPLETE"
     else:
-        generated,status=engine.generate(cfg,history,combined,public["status"],
-                                         profile_context(grant),key,model,base)
+        if smart_review and cfg["monitoring_coverage"]["exhaustive_requested"]:
+            from .monitoring_analysis import analyze
+            batched=analyze(cfg,history,combined,profile_context(grant),key,model,base)
+        if batched is not None:
+            generated,status,batch_sources,batch_meta=batched
+            cfg["monitoring_coverage"].update(batch_meta)
+            cfg["monitoring_coverage"]["reviewed"]=len(batch_meta["reviewed_ids"])
+            if batch_meta["failures"]:
+                warnings.append("Some SmartRadar review batches failed or omitted records; full review is incomplete.")
+            combined=combined+batch_sources
+        else:
+            generated,status=engine.generate(cfg,history,combined,public["status"],
+                                             profile_context(grant),key,model,base)
     answer_audit={"status":"NOT_RUN","items":[],"missing_requests":[]}
     # An independent completeness pass prevents the synthesis model from silently
     # abandoning individual parts of a broad user question.
     multi_part=len(cfg.get("research_dimensions") or [])>1 or bool(web.BROAD.search(cfg["question"]))
-    if inventory is None and use_tools and key and multi_part and status=="COMPLETE":
+    if inventory is None and batched is None and use_tools and key and multi_part and status=="COMPLETE":
         cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
         answer_audit=engine.review_scope(cfg,generated,key,model,base)
         missing_evidence=answer_audit.get("missing_requests") or []
@@ -443,13 +466,18 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                 warnings.append("Completeness revision unavailable ("+
                                 revision_status+"); retaining first answer.")
     evidence_trace=engine.model_trace(cfg,combined)
+    if batched is not None:
+        synthesis_cfg={**cfg,"monitoring_batch_synthesis":True}
+        evidence_trace=engine.model_trace(synthesis_cfg,batch_sources)
+        evidence_trace["source_ids"]=list(dict.fromkeys(batch_meta["reviewed_ids"]+evidence_trace["source_ids"]))
+        evidence_trace["excluded_source_ids"]=[r["id"] for r in combined if r["id"] not in evidence_trace["source_ids"]]
     incomplete=[r["name"] for r in cfg["research_coverage"]
                 if r.get("status")!="COVERED"]
     if incomplete:
         warnings.append("Research coverage remains incomplete: "+", ".join(incomplete[:6]))
     before_quality=generated
-    if inventory is not None:
-        pass  # Already exact, localized and source-grounded; no model rewrite.
+    if inventory is not None or batched is not None:
+        pass  # Preserve exact or batch-grounded output; no rewrite with a truncated packet.
     elif cfg["mode"]=="GENERAL_RESEARCH":
         generated,status,quality_issues=engine.ensure_general_answer_quality(generated,status,cfg,history,combined,public["status"],profile_context(grant),key,model,base)
         if quality_issues:
@@ -457,10 +485,32 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     else:
         generated=engine.repair_answer_language(generated,cfg,key,model,base)
     # Completeness must describe the final version, not a pre-translation draft.
-    if inventory is None and generated!=before_quality and use_tools and key and multi_part and status=="COMPLETE":
+    if inventory is None and batched is None and generated!=before_quality and use_tools and key and multi_part and status=="COMPLETE":
         cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
         answer_audit=engine.review_scope(cfg,generated,key,model,base)
+    if batched is not None:
+        # Unreviewed originals must not become eligible merely because they were retrieved.
+        allowed_review=set(batch_meta["reviewed_ids"])
+        combined=[{**r,"read_status":"NOT_REVIEWED"} if r.get("type")=="SAVED_SOCIAL" and r["id"] not in allowed_review else r for r in combined]
     answer=engine.sanitize(generated,combined,cfg,public["status"])
+    if smart_review and inventory is None and cfg["monitoring_coverage"]["scopes"]:
+        cov=cfg["monitoring_coverage"]
+        n= cov.get("reviewed",cov["supplied_directly"] if status=="COMPLETE" else 0)
+        # A direct packet is delivery, not independent verification of per-item review.
+        if batched is not None:
+            coverage_label="Reviewed in completed batches"
+        else:
+            coverage_label="Supplied to answer model"
+        language=engine.general_response_language(cfg)
+        labels={"English":("Evidence coverage",coverage_label,"matching source records/groups","retrieved","Full coverage is not established; narrow the scope or retry."),
+                "Indonesian":("Cakupan bukti","Ditinjau dalam kelompok selesai" if batched is not None else "Diberikan kepada model","catatan/kelompok sumber yang cocok","diambil","Cakupan penuh belum terverifikasi; persempit cakupan atau coba lagi."),
+                "Malay":("Liputan bukti","Disemak dalam kelompok selesai" if batched is not None else "Diberikan kepada model","rekod/kumpulan sumber sepadan","diperoleh","Liputan penuh belum disahkan; kecilkan skop atau cuba lagi.")}
+        head,review_label,matching_label,retrieved_label,partial=labels.get(language,labels["English"])
+        cov["delivered_or_reviewed"]=n
+        note=f"{head}: {cov['matching']} {matching_label}; {cov['retrieved']} {retrieved_label}; {review_label}: {n}."
+        if n<cov["matching"] or status!="COMPLETE" or any("limited to" in w or "unavailable" in w or "could not be retrieved" in w for w in warnings):
+            note+=" "+partial
+        answer["body"]=(answer.get("body") or "")+"\n\n"+note
     if answer_audit.get("status")=="GAPS_FOUND":
         gaps=answer_audit.get("missing_requests") or []
         warnings.append("Some requested answer sections remain incomplete: "+
@@ -476,10 +526,18 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         answer["follow_up_suggestions"]=[]
         warnings.append("DANIA AI answer generation is unavailable ("+status+
                         "); no fabricated source-based reply was substituted.")
+    # Keep full citation metadata for the entire review; avoid persisting hundreds
+    # of unnecessary raw excerpts in the owner-private saved chat.
+    stored_sources=combined[:40]
+    if smart_review:
+        cited=set(answer.get("source_ids") or [])|set(engine.SOURCE_TAG.findall(str(answer)))
+        stored_sources=[r if i<40 or r["id"] in cited or r.get("type")!="SAVED_SOCIAL" else
+                        {**r,"excerpt":"","read_status":"REFERENCE_ONLY"}
+                        for i,r in enumerate(combined)]
     turn_id=secrets.token_hex(16)
     record={"turn_id":turn_id,"question":cfg["question"],"mode":cfg["mode"],
             "action_mode":cfg["action_mode"],"source_mode":cfg["source_mode"],
-            "answer":answer,"sources":combined[:40],"used_saved":bool(saved),
+            "answer":answer,"sources":stored_sources,"used_saved":bool(saved),
             "used_public":bool(public.get("sources")),
             "used_attachment":bool(attached),
             "searched_at":public.get("as_of"),
@@ -496,7 +554,8 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                     " ".join(answer.get("open_questions") or [])])))),
                 "model_passages":evidence_trace["passages"],
                 "excluded_source_ids":evidence_trace["excluded_source_ids"],
-                "answer_audit":answer_audit},
+                "answer_audit":answer_audit,
+                "monitoring_coverage":cfg.get("monitoring_coverage")},
             "created_at":datetime.now(timezone.utc).isoformat()}
     state.add_turn(user,conversation_id,grant,record)
     if isinstance(db,Session):
@@ -511,7 +570,8 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         # Compatibility with offline DANIA AI research fixtures that supply a
         # non-database placeholder; production requests always use Session.
         saving={"status":"NOT_SAVED"}
-    trail={"sources":[display(s) for s in combined[:40]],
+    trail={"sources":[display(s) for s in (combined if smart_review else combined[:40])],
+           "monitoring_coverage":cfg.get("monitoring_coverage"),
            "public_status":public["status"],"searched_at":public.get("as_of"),
            "attempts":public.get("attempts",[]),
            "requested_dimensions":cfg.get("research_dimensions",[]),

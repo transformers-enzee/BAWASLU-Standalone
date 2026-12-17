@@ -57,3 +57,7 @@
 @media(max-width:650px){.mo-header{flex-direction:column;align-items:stretch;gap:11px}.mo-header h1{font-size:25px}.mo-switch{width:100%}.mo-switch button{flex:1;font-size:10px;padding:8px 5px}.mo-hero{grid-template-columns:1fr}.mo-brief{padding:16px}.mo-brief-icon{display:none}.mo-brief-foot{padding-left:0}.mo-brief-foot>span:last-child{margin-left:0}.mo-clock{border-left:0;border-top:1px solid #e4d3d3;flex-direction:row;flex-wrap:wrap;gap:9px;padding:12px}.mo-clock svg{width:55px;height:55px}.mo-clock-digital{font-size:21px}.mo-clock small{display:none}.mo-panel-head{padding-top:12px}.mo-panel-foot{flex-wrap:wrap}.mo-platform-rows{gap:5px}}
 @media(prefers-reduced-motion:reduce){.mo-area,.mo-ribbon-line,.mo-track-fill,.mo-ring-segment{animation:none;opacity:1;stroke-dashoffset:0;transform:none}}
 .mo-meter-top svg{flex:0 0 auto;overflow:visible;touch-action:none}
+
+.mo-activity-svg{touch-action:pan-y}
+.mo-activity-svg [data-testid="monitoring-ribbon-hitarea"]{cursor:crosshair;outline:none}
+.mo-activity-svg [data-testid="monitoring-ribbon-hitarea"]:focus-visible{outline:2px solid #801b24}

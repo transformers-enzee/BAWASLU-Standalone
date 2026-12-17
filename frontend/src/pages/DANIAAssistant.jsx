@@ -1,9 +1,10 @@
-import {useState,useRef,useEffect} from 'react';
+import {useState,useRef,useEffect,useId} from 'react';
 import {Link,useOutletContext} from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import WelcomeScreen from '../components/dania/WelcomeScreen.jsx';
 import ResponseActions from '../components/dania/ResponseActions.jsx';
 import '../components/dania/workspace.css';
+import {citationCatalog,compactGroups,citedIds,sourceKind} from '../lib/daniaCitations.js';
 import {canExpandSavedChats,savedChatsForDisplay,historyLabel,HISTORY_FILTERS} from '../lib/daniaSavedChats.js';
 import {ArrowRight,Paperclip,Link2,Trash2,Plus,Download,FileText,Loader2,Sparkles,ShieldCheck,Globe2,RotateCcw,Save,Share2,Bookmark,Mail,MessageCircle,Copy,Check,X,Pencil,MessagesSquare,History,Search,ChevronDown,ChevronUp} from 'lucide-react';
 
@@ -100,26 +101,35 @@ function daniaPipeTables(){
   visit(tree);
  };
 }
-function Markdown({value,trail,privateLinks}){
- const rows=trail?.sources||[];
- const byId=new Map(rows.map(s=>[s.id,s]));
- const urls=new Set(rows.map(s=>s.resolved_url||s.url).filter(Boolean));
- const compactLabel=(s,label)=>{const title=String(label||'');const index=rows.filter(x=>String(x.type||'').startsWith('PUBLIC_')).findIndex(x=>x.id===s?.id);return index>=0&&(!title||/%[0-9a-f]{2}/i.test(title)||/^download(?:\.[a-z]+)?$/i.test(title)||title.length>100)?'[W'+(index+1)+']':title;};
- const safe=String(value||'').replace(/\[\[([A-Z0-9:_-]{3,80})\]\]/g,(_,key)=>{
-  const s=byId.get(key);if(!s)return '';
-  const dest=s.url?.startsWith('https://')?(s.resolved_url||s.url):'#dania-source-'+s.id;
-  const label=compactLabel(s,String((s.title||s.id)+(s.published_at?' ('+String(s.published_at).slice(0,10)+')':'')).replace(/[\[\]]/g,'').slice(0,118));
-  return '['+label.replace(/[\[\]]/g,m=>'\\'+m)+']('+dest+')';
+function Markdown({value,trail,privateLinks,onSources,referencePanelId}){
+ const catalog=citationCatalog(trail?.sources||[]);
+ const {byId,byUrl}=catalog;
+ const groups=new Map();
+ const safe=String(value||'').replace(/(?:\[\[[A-Z0-9:_-]{3,80}\]\])(?:[ \t]*\[\[[A-Z0-9:_-]{3,80}\]\])*/g,run=>{
+  const ids=[...run.matchAll(/\[\[([A-Z0-9:_-]{3,80})\]\]/g)].map(m=>m[1]);
+  return compactGroups(ids,catalog).map(group=>{
+   const key='#dania-citation-group-'+groups.size;
+   groups.set(key,group);
+   return '[\\['+group.label.slice(1,-1)+'\\]]('+key+')';
+  }).join('');
  });
+ function reference(group,children){
+  const source=byId.get(group.ids[0]),single=group.ids.length===1;
+  // One reference opens the original URL. A group, or a snapshot without
+  // an external link, opens the corresponding authorised reference rows.
+  const direct=single&&source?.originalUrl;
+  const label=group.label||children;
+  return <a href={direct||(referencePanelId?'#'+referencePanelId:'#')} title={single?source?.title:'View '+group.ids.length+' supporting sources'}
+    target={direct?'_blank':undefined} rel={direct?'noopener noreferrer':undefined}
+    className="dania-citation dania-inline-citation" onClick={direct?undefined:e=>{e.preventDefault();onSources?.(group.ids);}}>{label}</a>;
+ }
  return <div className="dania-rich-answer">
   <ReactMarkdown remarkPlugins={[daniaPipeTables]} components={{
    a:({href,children})=>{
     if(privateLinks?.has(href))return <a href={href} className="dania-citation dania-inline-citation" onClick={()=>{const target=document.getElementById(href.slice(1));if(target){target.open=true;if(target.parentElement?.tagName==='DETAILS')target.parentElement.open=true;}}}>{children}</a>;
-    const ok=urls.has(href)||(href?.startsWith('#dania-source-')&&byId.has(href.slice('#dania-source-'.length)));
-    const source=rows.find(s=>(s.resolved_url||s.url)===href);
-    const label=typeof children==='string'?compactLabel(source,children):children;
-    return ok?<a href={href} target={href.startsWith('#')?undefined:'_blank'}
-      rel={href.startsWith('#')?undefined:'noopener noreferrer'} className="dania-citation">{label}</a>:<span>{children}</span>;
+    if(groups.has(href))return reference(groups.get(href),children);
+    const source=byUrl.get(href)|| (href?.startsWith('#dania-source-')?byId.get(href.slice('#dania-source-'.length)):null);
+    return source?reference({ids:[source.id],label:'['+source.label+']'},children):<span>{children}</span>;
    },
    h1:({children})=><h2>{children}</h2>,
    h2:({children})=><h3>{children}</h3>,
@@ -131,61 +141,64 @@ function Markdown({value,trail,privateLinks}){
   }}>{safe}</ReactMarkdown>
  </div>;
 }
-function Trail({result}){
+function useReferencePanel(turnId){
+ const panel=useRef(null);
+ const id='dania-sources-'+useId().replace(/:/g,'');
+ const [selected,setSelected]=useState(null);
+ useEffect(()=>setSelected(null),[turnId]);
+ function show(ids){
+  setSelected(ids);
+  if(panel.current){
+   panel.current.open=true;
+   requestAnimationFrame(()=>{
+    panel.current?.scrollIntoView({block:'nearest',behavior:'smooth'});
+    panel.current?.querySelector('summary')?.focus({preventScroll:true});
+   });
+  }
+ }
+ return {panel,id,selected,show,clear:()=>setSelected(null)};
+}
+function Trail({result,answer,controls,showConsulted=true}){
  const t=result.research_trail||{};
- return <details data-testid="dania-research-trail" className="rounded-xl border border-slate-200 p-4">
-  <summary className="cursor-pointer text-sm font-semibold text-[#173950]">Research Trail · consulted sources, dates and access</summary>
-  <div className="mt-3 space-y-2 text-xs text-slate-700">
-   <p>Source mode: <strong>{result.source_mode?.replaceAll('_',' ')}</strong> · Public search: <strong>{t.public_status||'Not selected'}</strong></p>
-   <p>Public pages read: {t.read_public_count??0} · Saved records: {t.saved_count??0} · Uploaded/link sections: {t.attachment_count??0}</p>
-   {t.searched_at&&<p>Research consulted: {t.searched_at} (not continuously updated)</p>}
-   {t.evidence_intent&&<p>Evidence requested: <strong>{t.evidence_intent.replaceAll('_',' ')}</strong>{t.budget?.max_pages?' · Maximum selected pages: '+t.budget.max_pages:''}</p>}
-   {t.comparative_coverage&&<p>Qualitative comparison coverage: <strong>{t.comparative_coverage.status}</strong>{t.comparative_coverage.reason?' · '+t.comparative_coverage.reason:''}</p>}
-   {!!t.coverage?.length&&<div className="rounded border border-slate-200 p-2">
-    <strong>Coverage of the requested question</strong>
-    {(t.coverage||[]).map((x,i)=><p key={i}>{x.name}: <strong>{x.status}</strong>{x.reason?' · '+x.reason:''}</p>)}
-   </div>}
-   {(t.attempts||[]).map((x,i)=><div key={i} className="rounded border border-slate-200 p-2">
-    <p>{x.phase}{x.dimension?' · '+x.dimension:''}: {x.status} · {x.discovered||0} leads{x.query?' · Query: '+x.query:''}{x.provider_queries?.length?' · Provider searched: '+x.provider_queries.join(' | '):''}</p>
-    {!!x.leads?.length&&<details className="mt-1"><summary className="cursor-pointer">Discovered pages and reading status ({x.leads.length} shown)</summary>
-     <ul className="mt-1 space-y-1">{x.leads.map((lead,j)=><li key={j}>
-      <strong>{lead.selected?'Opened':'Not opened'}</strong>{lead.read_status?' · '+lead.read_status:''} · {lead.title||lead.url}
-      {lead.reason?' · '+lead.reason:''}
-      {lead.url?.startsWith('https://')&&<> · <a href={lead.url} target="_blank" rel="noopener noreferrer" className="text-blue-800 underline">Source</a></>}
-     </li>)}</ul>
+ const catalog=citationCatalog(t.sources||[]);
+ const used=citedIds(answer||result.answer,catalog);
+ const cited=catalog.rows.filter(s=>used.has(s.id));
+ const other=catalog.rows.filter(s=>!used.has(s.id));
+ const visible=controls?.selected?catalog.rows.filter(s=>controls.selected.includes(s.id)):cited;
+ const incomplete=(t.warnings||[]).filter(w=>/partial|unavailable|insufficient|not authorized|could not be|no matching|not all|limit reached|incomplete|no internal records|no attributable|not established/i.test(String(w)));
+ function row(s){
+  const title=s.title||'Saved reference';
+  const date=String(s.published_at||'').slice(0,10);
+  return <li key={s.id} data-testid="dania-source-row" className="flex gap-2 py-1.5 min-w-0">
+   <span className="shrink-0 font-semibold text-[#802536]">[{s.label}]</span>
+   <div className="min-w-0 flex-1">
+    {s.originalUrl?<a href={s.originalUrl} target="_blank" rel="noopener noreferrer" className="dania-citation break-words">{title}</a>:<span className="break-words font-medium">{title}</span>}
+    <p className="text-[11px] text-slate-500">{sourceKind(s)}{date?' · '+date:''}{s.section&&s.prefix!=='R'?' · '+s.section:''}</p>
+    {!s.originalUrl&&<details className="mt-1 text-[11px] text-slate-600"><summary className="cursor-pointer">Source details</summary>
+     <p className="break-words">{s.id}{s.section?' · '+s.section:''}</p>
+     {/Original record IDs:/i.test(s.reason||'')&&<p>{String(s.reason).split(/Original record IDs:/i)[1].trim().replace(/^/,'Original record IDs: ')}</p>}
+     {s.type==='SAVED_RADAR_SUMMARY'&&<p>Computed from saved monitoring records; not a confirmed legal finding.</p>}
     </details>}
-   </div>)}
-   {!!t.answer_audit?.items?.length&&<div className="rounded border border-slate-200 p-2">
-    <strong>Final answer coverage check</strong>
-    {t.answer_audit.items.map((x,i)=><p key={i}>{x.request}: <strong>{x.status}</strong>{x.reason?' · '+x.reason:''}</p>)}
-   </div>}
-   {!!t.model_source_ids?.length&&<p>Sources passed to answer model: {t.model_source_ids.map(id=>(t.sources||[]).find(s=>s.id===id)?.title||id).join('; ')}</p>}
-   {!!t.model_passages?.length&&<details className="rounded border border-slate-200 p-2">
-    <summary className="cursor-pointer font-semibold">Readable public passages actually passed to the answer model ({t.model_passages.length})</summary>
-    <div className="mt-2 space-y-2">
-     {t.model_passages.map((p,i)=><div key={p.id||i} className="rounded bg-slate-50 p-2">
-       <strong>{p.title||p.id}</strong> · {p.publication_date||'date unknown'} · {p.sent_characters||0} characters{p.document_type?' · '+p.document_type:''}
-       {!!p.search_dimensions?.length&&<p>Search dimensions: {p.search_dimensions.join(', ')}</p>}
-       <p className="mt-1 whitespace-pre-wrap">{p.excerpt_preview||'No preview'}</p>
-     </div>)}
-    </div>
+   </div>
+  </li>;
+ }
+ return <details id={controls?.id} ref={controls?.panel} data-testid="dania-research-trail" className="rounded-lg border border-slate-200 px-3 py-2.5">
+  <summary className="cursor-pointer text-sm font-semibold text-[#173950]">Sources &amp; References <span className="ml-1 text-xs font-normal text-slate-500">· {cited.length} {cited.length===1?'source':'sources'}{incomplete.length?' · limited coverage':''}</span></summary>
+  <div className="mt-2 text-xs text-slate-700">
+   {controls?.selected&&<div className="flex items-center justify-between gap-2 pb-1.5"><span>{visible.length} supporting {visible.length===1?'source':'sources'}</span><button type="button" onClick={controls.clear} className="text-[#802536] underline">Show all</button></div>}
+   {visible.length?<ul className="divide-y divide-slate-100">{visible.map(row)}</ul>:<p className="py-1.5 text-slate-500">No attributable source cited in this answer.</p>}
+   {showConsulted&&!controls?.selected&&other.length>0&&<details className="mt-2 border-t border-slate-100 pt-2">
+    <summary className="cursor-pointer text-slate-500">Other consulted sources ({other.length})</summary>
+    <ul className="mt-1 divide-y divide-slate-100">{other.map(row)}</ul>
    </details>}
-   {!!t.excluded_source_ids?.length&&<p>Retrieved sources outside the model context limit: {t.excluded_source_ids.join(', ')}</p>}
-   {!!t.cited_source_ids?.length&&<p>Sources cited in reply: {t.cited_source_ids.map(id=>(t.sources||[]).find(s=>s.id===id)?.title||id).join('; ')}</p>}
-   {!!t.model_source_ids?.length&&<p>Supplied but not cited: {t.model_source_ids.filter(id=>!(t.cited_source_ids||[]).includes(id)).map(id=>(t.sources||[]).find(s=>s.id===id)?.title||id).join('; ')||'None'}</p>}
-   {(t.warnings||[]).map((x,i)=><p key={i} className="rounded bg-amber-50 p-2 text-amber-900">{x}</p>)}
-   {(t.sources||[]).map(s=><section key={s.id} id={'dania-source-'+s.id} data-testid="dania-source-row" className="scroll-mt-24 rounded-lg border border-slate-200 p-3">
-    <div className="flex flex-wrap justify-between gap-2"><strong>{s.id} · {s.title}</strong>
-     <span className="font-semibold">{s.read_status==='READ'?'Read / extracted':s.read_status==='SAVED_SNAPSHOT'?'Fixed saved record':s.read_status==='SNIPPET_ONLY'?'Snippet only, not read':'Inaccessible / not read'}</span></div>
-    <p>Type: {s.type} · Provenance: {s.basis} · Published: {s.published_at||'unknown'}</p>
-    {s.section&&<p>File section: {s.section}</p>}
-    {s.document_type?.includes('PARTIAL')&&<p className="text-amber-900">Only part of this document was extracted: {s.document_type}</p>}
-    {!!s.search_dimensions?.length&&<p>Discovered for: {s.search_dimensions.join(", ")}</p>}
-    {s.reason&&<p className="text-amber-900">{s.reason}</p>}
-    {s.url?.startsWith('https://')&&<a className="block break-all text-blue-800 underline" href={s.resolved_url||s.url} target="_blank" rel="noopener noreferrer">Open original source</a>}
-   </section>)}
-   {!t.sources?.length&&<p>No attributable supporting source for this turn.</p>}
-   <p className="text-slate-500">Research results, saved records and supplied documents can contain mistakes or allegations. Verify before relying on them for official BAWASLU decisions.</p>
+   {(t.searched_at||incomplete.length>0||t.read_public_count!=null||t.saved_count!=null)&&<details className="mt-2 border-t border-slate-100 pt-2">
+    <summary className="cursor-pointer font-medium text-slate-600">Research details{incomplete.length?' · limited coverage':''}</summary>
+    {t.searched_at&&<p className="mt-1">Consulted: {String(t.searched_at).slice(0,10)}</p>}
+    {t.read_public_count!=null&&<p className="mt-1">Public pages read: {t.read_public_count}</p>}
+    {t.saved_count!=null&&<p className="mt-1">Saved references supplied: {t.saved_count}</p>}
+    {incomplete.length>0&&<p className="mt-1 text-amber-800">Some sources or requested evidence may be unavailable or incomplete. Review cited evidence before relying on the findings.</p>}
+   </details>}
+   {!!cited.some(s=>s.prefix==='R')&&<p className="mt-2 text-[11px] text-slate-500">Saved monitoring evidence may contain allegations. Verify before treating them as confirmed violations.</p>}
   </div>
  </details>;
 }
@@ -195,6 +208,8 @@ function Response({item,conversationId,sourceMode,activeSourceMode,savedChatId,a
  const [variant,setVariant]=useState(null);
  const [variants,setVariants]=useState(item.response_variants||{});
  const [includeTrail,setIncludeTrail]=useState(false);
+ const referencePanel=useReferencePanel(item.turn_id);
+ useEffect(()=>{referencePanel.clear()},[variant]);
  const [working,setWorking]=useState('');
  const [error,setError]=useState('');
  async function download(ext){
@@ -218,14 +233,14 @@ function Response({item,conversationId,sourceMode,activeSourceMode,savedChatId,a
   </div>
   <ResponseActions item={item} variants={variants} selected={variant} onSelect={setVariant} disabled={actionsDisabled} canTransform={!!savedChatId&&activeSourceMode===sourceMode} onTransform={async(action,language)=>{const result=await request("/api/dania-ai/saved/"+encodeURIComponent(savedChatId)+"/response-action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({conversationId,turnId:item.turn_id,sourceMode:activeSourceMode,action,language})});if(result.turn_id!==item.turn_id||result.conversation_id!==conversationId)throw Error("Response identity mismatch");setVariants(v=>({...v,[result.variant.key]:result.variant}));setVariant(result.variant);}}/>
   {variant&&<p data-testid="dania-variant-label" className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-[#173950]">{variant.label} · AI reformatted version, not independently verified. Original answer retained.</p>}
-  <div data-testid="dania-answer" className="dania-answer-text"><Markdown value={variant?variant.text:a.body} trail={t}/></div>
+  <div data-testid="dania-answer" className="dania-answer-text"><Markdown value={variant?variant.text:a.body} trail={t} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></div>
   {!variant&&!!table.columns?.length&&<section className="space-y-2">
    <h3 className="text-sm font-bold">{table.title||'Structured comparison'}</h3>
    <div className="dania-table-scroll" role="region" aria-label="Structured comparison table" tabIndex={0}>
     <table className="dania-answer-table"><thead><tr>
      {table.columns.map((x,i)=><th key={i} scope="col">{x}</th>)}</tr></thead>
      <tbody>{(table.rows||[]).map((row,i)=><tr key={i}>
-      {table.columns.map((_,j)=><td key={j}><Markdown value={row[j]||''} trail={t}/></td>)}</tr>)}</tbody>
+      {table.columns.map((_,j)=><td key={j}><Markdown value={row[j]||''} trail={t} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></td>)}</tr>)}</tbody>
     </table>
    </div>
   </section>}
@@ -241,7 +256,7 @@ function Response({item,conversationId,sourceMode,activeSourceMode,savedChatId,a
    </div>
   </section>}
   {!variant&&!!a.open_questions?.length&&<details className="text-xs"><summary className="cursor-pointer font-semibold">Open questions and assumptions</summary>
-   <ul className="list-disc pl-5">{a.open_questions.map((x,i)=><li key={i}><Markdown value={x} trail={t}/></li>)}</ul>
+   <ul className="list-disc pl-5">{a.open_questions.map((x,i)=><li key={i}><Markdown value={x} trail={t} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></li>)}</ul>
   </details>}
   <div className="flex flex-wrap items-center gap-2">
    <span className="text-xs font-bold text-[#173950]">{variant?"Download original":"Download"}</span>
@@ -250,7 +265,7 @@ function Response({item,conversationId,sourceMode,activeSourceMode,savedChatId,a
     <Download size={14}/>{ext==='docx'?'Word':ext==='xlsx'?'Excel':'PDF'}</button>)}
    <label className="flex items-center gap-1.5 text-xs text-slate-700">
     <input type="checkbox" checked={includeTrail} onChange={e=>setIncludeTrail(e.target.checked)}
-      aria-label="Include detailed Research Trail appendix in PDF"/> Research Trail appendix (PDF)
+      aria-label="Include detailed Research Trail appendix in PDF"/> Detailed references appendix (PDF)
    </label>
    <button type="button" className="intel-ghost text-xs" onClick={()=>onShare?.(item.turn_id)}>
     <Share2 size={14}/> {variant?"Share original":"Share"}</button>
@@ -259,31 +274,31 @@ function Response({item,conversationId,sourceMode,activeSourceMode,savedChatId,a
   </div>
   {working&&<p role="status" className="text-xs text-slate-600">{working}</p>}
   {error&&<p role="alert" className="text-xs text-red-800">{error}</p>}
-  <Trail result={item}/>
+  <Trail result={item} answer={variant?{body:variant.text}:{...a,draft}} controls={referencePanel}/>
   <p className="text-[11px] text-slate-500">Exports are authenticated. DANIA AI has not sent any messages or official actions.</p>
  </article>;
 }
 
-function SharedAnswers({snapshot}){
- const answers=snapshot?.answers||[];
- return <div className="space-y-4">
-  {answers.map((t,i)=><article key={t.turn_id||i} className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+function SharedAnswer({t,i}){
+ const referencePanel=useReferencePanel(t.turn_id);
+ const trail={...(t.research_trail||{}),sources:t.sources||[]};
+ return <article className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
    <div className="rounded-lg bg-slate-50 p-3 text-sm"><strong>Question {i+1}:</strong> {t.question}</div>
-   <Markdown value={t.answer?.body} trail={{sources:t.sources||[]}}/>
+   <Markdown value={t.answer?.body} trail={trail} onSources={referencePanel.show} referencePanelId={referencePanel.id}/>
    {!!t.answer?.table?.columns?.length&&<div className="overflow-auto">
     <h3 className="mb-2 text-sm font-semibold">{t.answer.table.title||'Comparison'}</h3>
     <table className="w-full border text-left text-xs"><thead><tr>{t.answer.table.columns.map((c,k)=><th key={k} className="border p-2">{c}</th>)}</tr></thead>
      <tbody>{(t.answer.table.rows||[]).map((row,j)=><tr key={j}>{row.map((v,k)=><td className="border p-2 align-top" key={k}>
-      <Markdown value={v} trail={{sources:t.sources||[]}}/></td>)}</tr>)}</tbody></table>
+      <Markdown value={v} trail={trail} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></td>)}</tr>)}</tbody></table>
    </div>}
-   {!!t.answer?.draft&&<section><h3 className="text-sm font-semibold">Draft (read-only)</h3><Markdown value={t.answer.draft} trail={{sources:t.sources||[]}}/></section>}
+   {!!t.answer?.draft&&<section><h3 className="text-sm font-semibold">Draft (read-only)</h3><Markdown value={t.answer.draft} trail={trail} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></section>}
    {!!t.answer?.open_questions?.length&&<details className="text-xs"><summary>Evidence limits</summary>
-    {t.answer.open_questions.map((q,k)=><Markdown key={k} value={q} trail={{sources:t.sources||[]}}/>)}</details>}
-   {!!t.research_trail&&<details className="rounded-lg border border-slate-200 p-3 text-xs"><summary className="cursor-pointer font-semibold">Research Trail</summary>
-    <Trail result={{source_mode:'WEB_ONLY',research_trail:t.research_trail}}/>
-   </details>}
-  </article>)}
- </div>;
+    {t.answer.open_questions.map((q,k)=><Markdown key={k} value={q} trail={trail} onSources={referencePanel.show} referencePanelId={referencePanel.id}/>)}</details>}
+   <Trail result={{...t,research_trail:trail}} controls={referencePanel} showConsulted={!!t.research_trail}/>
+  </article>;
+}
+function SharedAnswers({snapshot}){
+ return <div className="space-y-4">{(snapshot?.answers||[]).map((t,i)=><SharedAnswer key={t.turn_id||i} t={t} i={i}/>)}</div>;
 }
 
 function ShareDialog({initial,conversationId,messages,onClose,onShared}){
@@ -363,7 +378,7 @@ function ShareDialog({initial,conversationId,messages,onClose,onShared}){
      className="mt-1 w-full rounded border p-2 text-sm"/></label>
    <div className="flex flex-wrap gap-3 text-xs">
     <label className="flex items-center gap-2"><input type="checkbox" checked={includeTrail}
-      onChange={e=>invalidate(()=>setIncludeTrail(e.target.checked))}/> Include Research Trail</label>
+      onChange={e=>invalidate(()=>setIncludeTrail(e.target.checked))}/> Include research details</label>
     <label className="flex items-center gap-2">Link expires after
      <select value={expiryDays} onChange={e=>invalidate(()=>setExpiryDays(Number(e.target.value)))}
       className="rounded border p-1"><option value={1}>1 day</option><option value={7}>7 days</option><option value={30}>30 days</option></select>

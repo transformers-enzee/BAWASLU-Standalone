@@ -108,31 +108,79 @@ def _export_blocks(body):
 
 # Parse only the inline formatting already used by DANIA. Unmatched punctuation
 # is kept verbatim, including underscores in names and exact legal references.
-_INLINE=re.compile(r"(\[\[[A-Z0-9:_-]{3,80}\]\]|\[[^\]\n]+\]\(https://[^\s)]+\)|https://[^\s<>()\]]+|\*\*[^*\n]+\*\*|__[^_\n]+__|(?<!\*)\*[^*\n]+\*|(?<![\w_])_[^_\n]+_(?![\w_])|\x60[^\x60\n]+\x60)")
+_INLINE=re.compile(r"(\[\[[A-Z0-9:_-]{3,80}\]\]|\[[^\]\n]+\]\((?:https://[^\s)]+|#dania-source-[A-Z0-9:_-]{3,80})\)|https://[^\s<>()\]]+|\*\*[^*\n]+\*\*|__[^_\n]+__|(?<!\*)\*[^*\n]+\*|(?<![\w_])_[^_\n]+_(?![\w_])|\x60[^\x60\n]+\x60)")
 
 
 def _approved_url(source):
-    url=str(source.get("resolved_url") or source.get("url") or "")
-    return url if url.startswith("https://") and source.get("read_status") in ("READ","SAVED_SNAPSHOT") and not source.get("duplicate_of") else ""
+    if source.get("read_status") not in ("READ","SAVED_SNAPSHOT") or source.get("duplicate_of"):
+        return ""
+    return next((url for url in (source.get("resolved_url"),source.get("url"))
+                 if isinstance(url,str) and re.fullmatch(r"https://[^\s]+",url,re.I)),"")
+
+
+def _citation_index(rows):
+    """Stable display labels only; same source order as the DANIA workspace."""
+    counts={};index={}
+    for row in rows:
+        if not row.get("id") or row.get("read_status") not in ("READ","SAVED_SNAPSHOT") or row.get("duplicate_of") or row["id"] in index:
+            continue
+        kind=str(row.get("type") or "")
+        prefix="W" if kind.startswith("PUBLIC_") else "D" if kind=="SAVED_LEGAL" else "R" if kind.startswith("SAVED_") else "A" if kind.startswith("ATTACHMENT_") else "S"
+        counts[prefix]=counts.get(prefix,0)+1
+        index[row["id"]]={**row,"_citation_label":prefix+str(counts[prefix])}
+    return index
+
+
+def _citation_target(source):
+    return _approved_url(source) or "#dania_"+source["_citation_label"]
+
+
+def _compact_label(source):
+    return "["+source["_citation_label"]+"]"
+
+
+def _displayed_sources(turn,edited,index):
+    """Include only references present in the exported answer, plus attachments."""
+    body,table,questions=_export_outline(turn,edited)
+    values=[turn.get("answer",{}).get("title",""),body,table.get("title",""),*(table.get("columns") or []),*questions]
+    for row in table.get("rows") or []:
+        values.extend(row)
+    combined="\n".join(str(v or "") for v in values)
+    ids=set(CITE.findall(combined))
+    urls=set(re.findall(r"https://[^\s<>()\]]+",combined))
+    urls={u.rstrip(".,;:!?") for u in urls}
+    ids.update(re.findall(r"\]\(#dania-source-([A-Z0-9:_-]{3,80})\)",combined))
+    return [r for r in index.values() if r["id"] in ids or (_approved_url(r) and any(u in urls for u in (r.get("url"),r.get("resolved_url"))))
+            or str(r.get("type") or "").startswith("ATTACHMENT_")]
 
 
 def _inline_parts(text,sources,bold=False,italic=False,code=False):
     """One inline rendering contract, retaining existing citation ownership."""
     value=str(text or "")
-    urls={_approved_url(row) for row in sources.values()}-{""}
+    value=re.sub(r"(\[\[[A-Z0-9:_-]{3,80}\]\])(?:[ \t]*\1)+",r"\1",value)
+    urls={}
+    for row in sources.values():
+        if _approved_url(row):
+            for url in (row.get("resolved_url"),row.get("url")):
+                if isinstance(url,str) and url.startswith("https://"):
+                    urls.setdefault(url,row)
     cursor=0
     for match in _INLINE.finditer(value):
         if match.start()>cursor:yield (value[cursor:match.start()],bold,italic,code,"")
         token=match[0]
         if cite:=CITE.fullmatch(token):
             source=sources.get(cite[1])
-            yield (_source_label(source) if source else "[citation unavailable]",bold,italic,code,_approved_url(source) if source else "")
+            yield (_compact_label(source) if source else "[citation unavailable]",bold,italic,code,_citation_target(source) if source else "")
         elif token.startswith("["):
             label,url=token[1:].split("](",1);url=url[:-1]
-            yield (label,bold,italic,code,url if url in urls else "")
+            source=urls.get(url)
+            if url.startswith("#dania-source-"):
+                source=sources.get(url[len("#dania-source-"):])
+            yield (_compact_label(source) if source else label,bold,italic,code,_citation_target(source) if source else "")
         elif token.startswith("https://"):
             url=token.rstrip(".,;:!?")
-            yield (url,bold,italic,code,url if url in urls else "")
+            source=urls.get(url)
+            yield (_compact_label(source) if source else url,bold,italic,code,_citation_target(source) if source else "")
             if token[len(url):]:yield (token[len(url):],bold,italic,code,"")
         elif token.startswith(("**","__")):
             yield from _inline_parts(token[2:-2],sources,True,italic,code)
@@ -240,9 +288,7 @@ def create_pdf(turn,edited="",include_research_trail=False):
        "code":ParagraphStyle("DANIACode",fontName="Courier",fontSize=9,leading=12,
                      spaceAfter=1,leftIndent=8,alignment=TA_LEFT)
     }
-    eligible={row["id"]:row for row in turn.get("sources",[])
-              if row.get("id") and row.get("read_status") in ("READ","SAVED_SNAPSHOT")
-              and not row.get("duplicate_of")}
+    eligible=_citation_index(turn.get("sources",[]))
     story=[Paragraph(_markup(turn.get("answer",{}).get("title") or "DANIA AI Research",eligible),styles["title"])]
     body,table,questions=_export_outline(turn,edited)
     def append_table(data,caption=True):
@@ -304,18 +350,18 @@ def create_pdf(turn,edited="",include_research_trail=False):
         story.append(Paragraph("Open questions and evidence limits",styles["h2"]))
         for question in questions:
             story.append(Paragraph(_markup(question,eligible),styles["list"],bulletText="•"))
-    story.append(Paragraph("Sources and provenance",styles["h2"]))
-    selected=list(_sources(turn))
+    story.append(Paragraph("Sources &amp; References",styles["h2"]))
+    selected=_displayed_sources(turn,edited,eligible)
     if not selected:
         story.append(Paragraph("No verified sources were cited.",styles["small"]))
     for source in selected:
         title=html.escape(_source_label(source))
-        date=html.escape(str(source.get("published_at") or "publication date unknown")[:30])
-        status=html.escape(str(source.get("read_status") or "unknown"))
-        url=str(source.get("resolved_url") or source.get("url") or "")
+        url=_approved_url(source)
         label=("<link href='"+html.escape(url,quote=True)+"' color='#135F8B'>"+
-                title+"</link>") if _approved_url(source) else title
-        story.append(Paragraph(label+" — "+status+" — "+date,styles["small"]))
+                title+"</link>") if url else title
+        anchor="<a name='dania_"+source["_citation_label"]+"'/>"
+        record=(" — "+html.escape(str(source["id"]))) if not url else ""
+        story.append(Paragraph(anchor+html.escape(_compact_label(source))+" "+label+record,styles["small"]))
     # The main answer ends with findings, caveats and the clickable source list.
     # Audit detail is OPT-IN so a few trail lines never form an orphan final page.
     trace=turn.get("research_trace") or {}
@@ -410,8 +456,12 @@ def _docx_cited(paragraph,text,source_index):
             if italic:run.italic=True
             if code:run.font.name="Courier New"
             continue
-        rid=paragraph.part.relate_to(url,RT.HYPERLINK,is_external=True)
-        link=OxmlElement("w:hyperlink");link.set(qn("r:id"),rid)
+        link=OxmlElement("w:hyperlink")
+        if url.startswith("#dania_"):
+            link.set(qn("w:anchor"),url[1:])
+        else:
+            rid=paragraph.part.relate_to(url,RT.HYPERLINK,is_external=True)
+            link.set(qn("r:id"),rid)
         run=OxmlElement("w:r");props=OxmlElement("w:rPr")
         for tag,val in (("color","135F8B"),("u","single")):
             element=OxmlElement("w:"+tag);element.set(qn("w:val"),val);props.append(element)
@@ -484,8 +534,7 @@ def create_docx(turn,edited=""):
         style.paragraph_format.alignment=align;style.paragraph_format.space_after=Pt(4)
         style.paragraph_format.keep_with_next=False;style.paragraph_format.keep_together=False
         if name=="DANIA Code":style.font.name="Courier New"
-    index={s["id"]:s for s in turn.get("sources",[]) if s.get("id") and
-           s.get("read_status") in ("READ","SAVED_SNAPSHOT") and not s.get("duplicate_of")}
+    index=_citation_index(turn.get("sources",[]))
     _docx_cited(doc.add_paragraph(style="Title"),turn.get("answer",{}).get("title") or "DANIA AI Research",index)
     body,table,questions=_export_outline(turn,edited)
     nums={}
@@ -538,12 +587,28 @@ def create_docx(turn,edited=""):
     if questions:
         doc.add_heading("Open questions and evidence limits",level=2)
         for question in questions:add_list("bullet",question,0,"questions")
-    doc.add_heading("Sources and provenance",level=2)
-    selected=list(_sources(turn))
-    for source in selected:
+    doc.add_heading("Sources & References",level=2)
+    selected=_displayed_sources(turn,edited,index)
+    for n,source in enumerate(selected,1):
         paragraph=doc.add_paragraph(style="DANIA Source")
-        _docx_cited(paragraph,"[["+str(source["id"])+"]]",index)
-        paragraph.add_run(" — "+str(source.get("read_status") or "unknown"))
+        start=OxmlElement("w:bookmarkStart");start.set(qn("w:id"),str(n));start.set(qn("w:name"),"dania_"+source["_citation_label"])
+        paragraph._p.append(start)
+        paragraph.add_run(_compact_label(source)+" ")
+        title=_source_label(source)
+        url=_approved_url(source)
+        if url:
+            # Retain readable titles with external hyperlinks at the end.
+            from docx.opc.constants import RELATIONSHIP_TYPE as RT
+            rid=paragraph.part.relate_to(url,RT.HYPERLINK,is_external=True)
+            link=OxmlElement("w:hyperlink");link.set(qn("r:id"),rid)
+            run=OxmlElement("w:r");props=OxmlElement("w:rPr")
+            for tag,val in (("color","135F8B"),("u","single")):
+                element=OxmlElement("w:"+tag);element.set(qn("w:val"),val);props.append(element)
+            run.append(props);value=OxmlElement("w:t");value.text=title
+            run.append(value);link.append(run);paragraph._p.append(link)
+        else:
+            paragraph.add_run(title+" — "+str(source["id"]))
+        end=OxmlElement("w:bookmarkEnd");end.set(qn("w:id"),str(n));paragraph._p.append(end)
     if not selected:doc.add_paragraph("No source citations attached.",style="DANIA Source")
     doc.add_paragraph("Prepared for review. No external communication was sent.",style="DANIA Source")
     footer=section.footer.paragraphs[0];footer.alignment=WD_ALIGN_PARAGRAPH.RIGHT

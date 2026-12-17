@@ -440,7 +440,7 @@ test('professional DANIA answer renders headings, numbered lists, pipe tables an
  await expect(main.getByRole('columnheader',{name:'Risk'})).toBeVisible();
  await expect(main.getByRole('cell',{name:'High',exact:true}).locator('strong')).toHaveText('High');
  await expect(main.locator('pre')).toContainText('| Code | Remains |');
- await expect(main.getByRole('link',{name:'Synthetic source'})).toHaveAttribute('href','https://example.org/report');
+ await expect(main.getByRole('link',{name:'[W1]',exact:true})).toHaveAttribute('href','https://example.org/report');
  await expect(main.getByRole('link',{name:'Unverified link'})).toHaveCount(0);
  await expect(page.getByRole('region',{name:'Structured comparison table'}).getByRole('columnheader',{name:'Source'})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
@@ -733,7 +733,7 @@ test('1981 exact English election supervision question renders complete sections
  await expect(main.locator('ol li')).toHaveCount(3);
  await expect(main.locator('ol li').last()).toContainText('Refer to an authorized officer.');
  await expect(main.getByText('Confirm the applicable official requirements before acting.')).toBeVisible();
- await expect(main.getByRole('link',{name:'Synthetic source'}).first()).toHaveAttribute('href','https://example.org/report');
+ await expect(main.getByRole('link',{name:'[W1]',exact:true}).first()).toHaveAttribute('href','https://example.org/report');
  await expect(main.getByText('document observations and verify evidence',{exact:true})).toHaveCSS('color','rgb(180, 35, 44)');
 });
 
@@ -817,4 +817,43 @@ test('document gap opens with supported answers and discloses WWW-only evidence 
  await expect(main.getByRole('link',{name:'[W1]',exact:true})).toBeVisible();
  await expect(main.getByRole('link',{name:'[D1]',exact:true})).toHaveCount(0);
  await expect(main.locator('details > summary').first()).toContainText('WWW saja · Bukti PDF belum terverifikasi');
+});
+
+test('1998 compact SmartRadar references open only the cited evidence, with no inline source titles or technical logs',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const data=answer(route.request().postDataJSON());
+  data.answer.body='The monitoring records indicate a recurring issue. [[RADAR-SUMMARY-ONE]] [[SOCIAL-1]] [[SOCIAL-2]][[SOCIAL-2]] [[WEB-TEST-1]].\n\nA separate observation. [[SOCIAL-1]]';
+  data.research_trail.sources=[
+   {id:'RADAR-SUMMARY-ONE',type:'SAVED_RADAR_SUMMARY',title:'SmartRadar reviewed batch 1',read_status:'SAVED_SNAPSHOT'},
+   {id:'SOCIAL-1',type:'SAVED_SOCIAL',title:'SmartRadar reviewed batch 2',url:'https://example.invalid/post/1',read_status:'SAVED_SNAPSHOT',published_at:'2026-12-01'},
+   {id:'SOCIAL-2',type:'SAVED_SOCIAL',title:'SmartRadar reviewed batch 3',url:'https://example.invalid/post/2',read_status:'SAVED_SNAPSHOT'},
+   {id:'WEB-TEST-1',type:'PUBLIC_REPORT',title:'Official guidance',url:'https://example.invalid/law',read_status:'READ'},
+   {id:'SOCIAL-3',type:'SAVED_SOCIAL',title:'Other consulted post',read_status:'SAVED_SNAPSHOT'},
+   {id:'WEB-UNREAD',type:'PUBLIC_REPORT',title:'Unverified result',url:'https://example.invalid/unread',read_status:'SNIPPET_ONLY'}];
+  data.research_trail.attempts=[{phase:'Technical debug query',query:'Sensitive internal query',status:'OK'}];
+  return route.fulfill({json:data});
+ });
+ await page.goto(fixture);
+ await page.getByRole('button',{name:/SmartRadar only/}).click();
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Analyze the saved monitoring records');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const main=page.getByTestId('dania-answer'),panel=page.getByTestId('dania-research-trail');
+ await expect(main.getByRole('link',{name:'[R1–R3]',exact:true})).toBeVisible();
+ await expect(main.getByRole('link',{name:'[W1]',exact:true})).toHaveAttribute('href','https://example.invalid/law');
+ await expect(main.getByRole('link',{name:'[R2]',exact:true})).toHaveAttribute('href','https://example.invalid/post/1');
+ await expect(main).not.toContainText('SmartRadar reviewed batch');
+ await expect(panel.locator('summary').first()).toContainText('Sources & References · 4 sources');
+ await expect(panel).not.toHaveAttribute('open','');
+ await main.getByRole('link',{name:'[R1–R3]',exact:true}).click();
+ await expect(panel).toHaveAttribute('open','');
+ await expect(panel.getByTestId('dania-source-row')).toHaveCount(3);
+ await expect(panel.getByRole('link',{name:'SmartRadar reviewed batch 2'})).toHaveAttribute('href','https://example.invalid/post/1');
+ await expect(panel).not.toContainText('Technical debug query');
+ await panel.getByRole('button',{name:'Show all'}).click();
+ await expect(panel.getByText('Official guidance')).toBeVisible();
+ await expect(panel.getByText('Other consulted post')).not.toBeVisible();
+ await expect(panel.getByText('Unverified result')).toHaveCount(0);
+ await panel.getByText('Other consulted sources (1)').click();
+ await expect(panel.getByText('Other consulted post')).toBeVisible();
 });

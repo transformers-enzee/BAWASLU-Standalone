@@ -1,5 +1,6 @@
 import {useState} from 'react';
-import {CircleAlert,FileSearch,ChevronRight,MapPin} from 'lucide-react';
+import {CircleAlert,FileSearch,ChevronRight,MapPin,ClipboardList,ChevronDown,X} from 'lucide-react';
+import {Popover,PopoverTrigger,PopoverContent} from '@/components/ui/popover';
 import {groupTitle} from './CommandCentreLive';
 import {topicLabel} from '@/lib/bawasluFeedback.mjs';
 
@@ -24,6 +25,31 @@ function ActionsPopover({actions,language,index}){
  </div>;
 }
 
+function ElectoralActionsPopover({actions,language}){
+ const [open,setOpen]=useState(false);
+ const T=(en,id)=>language==='id'?id:en;
+ const label=T('Recommended Actions','Rekomendasi Tindakan');
+ return <Popover open={open} onOpenChange={setOpen}>
+   <PopoverTrigger asChild>
+    <button type="button" className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[#eadad7] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#922b28] hover:bg-[#fdf6f4] focus-visible:ring-2 focus-visible:ring-[#a52a2f]">
+     <ClipboardList size={15} aria-hidden="true" className="shrink-0"/><span className="text-left">{label}</span><ChevronDown size={14} aria-hidden="true" className={'shrink-0 transition-transform '+(open?'rotate-180':'')}/>
+    </button>
+   </PopoverTrigger>
+   <PopoverContent align="end" sideOffset={8} collisionPadding={12} aria-label={label} className="w-[calc(100vw_-_1.5rem)] max-w-sm max-h-[min(70vh,var(--radix-popover-content-available-height))] overflow-y-auto rounded-xl border-[#e3d9d7] bg-white p-0 shadow-lg">
+    <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-[#eadfdd] bg-[#faf5f4] px-4 py-3">
+     <h5 className="flex items-center gap-2 text-sm font-semibold text-[#801b24]"><ClipboardList size={17} aria-hidden="true" className="shrink-0"/>{label}</h5>
+     <button type="button" onClick={()=>setOpen(false)} aria-label={T('Close recommended actions','Tutup rekomendasi tindakan')} className="shrink-0 rounded-md p-1 text-slate-600 hover:bg-[#f0e3e1] focus-visible:ring-2 focus-visible:ring-[#a52a2f]"><X size={17}/></button>
+    </div>
+    <ol className="list-none divide-y divide-slate-100 px-4 py-1">
+     {actions.map((a,i)=><li key={i} className="flex items-start gap-3 py-3">
+      <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#f8eae7] text-xs font-bold text-[#922b28]">{i+1}</span>
+      <p className="min-w-0 break-words text-sm leading-relaxed text-slate-700">{a[language]}</p>
+     </li>)}
+    </ol>
+   </PopoverContent>
+ </Popover>;
+}
+
 function Metadata({card,evidence,language,priority,perspective}){
  const T=(en,id)=>language==='id'?id:en;
  const rows=card.evidence_ids.map(k=>evidence[k]).filter(Boolean);
@@ -42,31 +68,40 @@ function Metadata({card,evidence,language,priority,perspective}){
  const mentions=[...new Set(rows.flatMap(r=>r.mentions||[]))];
  const aiPriority=rows.some(r=>r.source_stage==='AI_PRIORITY_REVIEW_REQUIRED');
  const categories=[...new Set(rows.flatMap(r=>r.correction_basis?[groupTitle({type:'verify',basis:'OFFICER_CORRECTION_BASIS',label:r.correction_basis},language)]:(r.topics||[])))];
- return <div className="mt-1.5 text-xs text-slate-600 space-y-1">
-  <p className="flex items-start gap-1.5"><MapPin aria-hidden="true" size={15} className="shrink-0 text-[#a52a2f]"/><span>{places.length?places.join(' · '):priority&&!aiPriority?T('Incident location undetermined','Lokasi kejadian belum ditentukan'):mentions.length?T('Source mentions: ','Penyebutan sumber: ')+mentions.join(', '):T('Location not established','Lokasi belum ditetapkan')}</span></p>
-  {priority&&aiPriority&&<p className="font-semibold text-amber-800">{T('AI-assessed signal · Human Review required','Sinyal dinilai AI · wajib ditinjau petugas')}</p>}
+ const sourceOnly=!places.length&&!(priority&&!aiPriority)&&mentions.length>0;
+ const location=places.length?places.join(' · '):priority&&!aiPriority?T('Incident location undetermined','Lokasi kejadian belum ditentukan'):mentions.length?mentions.join(', '):T('Location not established','Lokasi belum ditetapkan');
+ const locationHint=sourceOnly?T('Location mentioned by sources; not a verified jurisdiction.','Lokasi disebut oleh sumber; bukan yurisdiksi terverifikasi.'):undefined;
+ return <div className="mt-2 space-y-1.5 text-xs text-slate-600">
+  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+   <p className="flex min-w-0 items-start gap-1.5" title={locationHint}><MapPin aria-hidden="true" size={15} className="mt-px shrink-0 text-[#a52a2f]"/><span className="break-words">{location}{sourceOnly&&<span className="sr-only"> — {locationHint}</span>}</span></p>
+   {priority&&aiPriority&&<span title={T('AI-assessed signal. Human Review required before case preparation.','Sinyal dinilai AI. Tinjauan petugas diperlukan sebelum persiapan kasus.')} className="inline-flex shrink-0 items-center rounded-full bg-amber-50 px-2 py-1 font-semibold text-amber-800">{T('AI assessment','Penilaian AI')}</span>}
+  </div>
   {!!categories.length&&<p className="font-medium break-words">{categories.slice(0,3).join(' · ')}</p>}
  </div>;
 }
 
 function Card({card,index,language,evidence,priority,onEvidence,onRelated,perspective}){
  const T=(en,id)=>language==='id'?id:en;
- return <article className={panel+' flex flex-col gap-3 p-4'} data-testid={perspective==='reputation'?'bawaslu-priority-card':priority?'electoral-priority-card':'electoral-fyi-card'}>
-  <div><span className={'inline-block rounded-md px-2.5 py-1 text-xs font-bold '+(priority?'bg-[#fbe9df] text-[#a43717]':'bg-[#e5f3ea] text-[#17633b]')}>{priority?T('Priority','Prioritas'):T('For Your Information','Buat Diketahui')}</span></div>
+ const electoral=perspective!=='reputation';
+ return <article className={panel+' flex flex-col gap-3 p-4'+(electoral&&priority?' self-start':'')} data-testid={perspective==='reputation'?'bawaslu-priority-card':priority?'electoral-priority-card':'electoral-fyi-card'}>
+  <div className="flex flex-wrap items-center justify-between gap-2">
+   <span className={'inline-block rounded-md px-2.5 py-1 text-xs font-bold '+(priority?'bg-[#fbe9df] text-[#a43717]':'bg-[#e5f3ea] text-[#17633b]')}>{priority?T('Priority','Prioritas'):T('For Your Information','Buat Diketahui')}</span>
+   {priority&&electoral&&<ElectoralActionsPopover actions={card.actions} language={language}/>}
+  </div>
   <div>
    <div className="flex items-start gap-2"><h3 className={priority?'text-lg md:text-xl font-bold leading-snug break-words flex-1 min-w-0':'text-base font-bold leading-snug break-words flex-1 min-w-0'}>{card.title[language]}</h3>
-    {priority&&<ActionsPopover actions={card.actions} language={language} index={index}/>}
+    {priority&&!electoral&&<ActionsPopover actions={card.actions} language={language} index={index}/>}
    </div>
    <Metadata card={card} evidence={evidence} language={language} priority={priority} perspective={perspective}/>
   </div>
   <div className="border-t pt-3 space-y-3">
    {priority&&<h4 className="font-semibold text-sm">{T('Intelligence','Intelijen')}</h4>}
    <p className="text-sm leading-relaxed break-words text-slate-800">{card.intelligence[language]}</p>
-   {priority&&<div className="space-y-1.5"><h4 className="font-semibold text-sm">{T('Why It Matters','Mengapa Penting')}</h4><p className="text-sm leading-relaxed text-slate-700">{card.why[language]}</p></div>}
+   {priority&&<div className={'space-y-1.5'+(electoral?' rounded-lg border border-slate-100 bg-slate-50 p-3':'')}><h4 className="font-semibold text-sm">{T('Why It Matters','Mengapa Penting')}</h4><p className="text-sm leading-relaxed break-words text-slate-700">{card.why[language]}</p></div>}
   </div>
-  <div className="mt-auto flex flex-col gap-2 border-t pt-3">
-   <button type="button" className={secondary} onClick={()=>onEvidence(card)}><FileSearch size={16}/>{T('View Evidence','Lihat Bukti')}<ChevronRight size={15}/></button>
-   {priority&&<button type="button" onClick={()=>onRelated(card)} className={primary}>{T('View Related Intelligence','Lihat Intelijen Terkait')}<ChevronRight size={15}/></button>}
+  <div className={'mt-auto gap-2 border-t pt-3 '+(electoral&&priority?'grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]':'flex flex-col')}>
+   <button type="button" className={secondary+' min-w-0'} onClick={()=>onEvidence(card)}><FileSearch size={16} className="shrink-0"/><span>{T('View Evidence','Lihat Bukti')}</span><ChevronRight size={15} className="shrink-0"/></button>
+   {priority&&<button type="button" onClick={()=>onRelated(card)} className={primary+' min-w-0'}><span>{T('View Related Intelligence','Lihat Intelijen Terkait')}</span><ChevronRight size={15} className="shrink-0"/></button>}
   </div>
  </article>;
 }

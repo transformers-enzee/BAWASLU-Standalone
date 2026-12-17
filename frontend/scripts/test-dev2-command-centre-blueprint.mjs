@@ -389,6 +389,13 @@ assert.ok(generatedPriority.includes('lg:grid-cols-2')&&generatedPriority.includ
 assert.ok(generatedPriority.includes("T('Priority','Prioritas')")&&generatedPriority.includes("T('For Your Information','Buat Diketahui')"));
 assert.ok(generatedPriority.includes('onMouseEnter')&&generatedPriority.includes('CircleAlert')&&generatedPriority.includes('aria-expanded'));
 assert.ok(generatedPriority.includes('card.intelligence[language]')&&generatedPriority.includes('card.why[language]'));
+assert.ok(generatedPriority.includes("T('AI assessment','Penilaian AI')")&&!generatedPriority.includes("T('Source mentions: '"));
+assert.ok(generatedPriority.includes('Location mentioned by sources; not a verified jurisdiction.')&&generatedPriority.includes('Human Review required before case preparation.'));
+assert.ok(generatedPriority.includes('<Popover open={open} onOpenChange={setOpen}>')&&generatedPriority.includes('<PopoverTrigger asChild>')&&generatedPriority.includes('collisionPadding={12}')&&generatedPriority.includes('Close recommended actions'));
+assert.ok(generatedPriority.includes('list-none divide-y divide-slate-100')&&generatedPriority.includes('aria-hidden="true" className="flex h-6 w-6 shrink-0'));
+assert.ok(generatedPriority.includes('priority&&electoral&&<ElectoralActionsPopover')&&generatedPriority.includes('priority&&!electoral&&<ActionsPopover'));
+assert.ok(generatedPriority.includes('rounded-lg border border-slate-100 bg-slate-50 p-3')&&generatedPriority.includes('sm:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]'));
+console.log('PASS compact Electoral priority card, AI assessment label, source location context, and structured responsive recommended actions');
 assert.ok(electoralWorkspace.includes('generateElectoralBriefing')&&electoralWorkspace.includes('signature:ai.signature')&&electoralWorkspace.includes('generated.output.overview.paragraph1'));
 assert.ok(electoralWorkspace.includes('generatedDrawer')&&electoralWorkspace.includes('Prepare Case Management handoff'));
 console.log('PASS bilingual manual generation, two-by-two grid, recommendation popover and evidence handoff');

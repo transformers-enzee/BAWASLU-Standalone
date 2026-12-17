@@ -80,3 +80,37 @@
 @media(prefers-reduced-motion:reduce){
  .mo-roll-digit,.mo-roll-ghost{will-change:auto}
 }
+
+
+/* Compact Monitoring dashboard: one desktop viewport, with scrolling restored
+   for tablet/phone and browser zoom. This is scoped to /monitoring only. */
+@media(min-width:1101px) and (min-height:650px){
+ body:has(.mo-page){overflow:hidden}
+ .mo-page{height:100%;min-height:0;max-height:100%;overflow:hidden;padding-bottom:0;gap:10px}
+ .mo-header{flex:0 0 48px;min-height:0}
+ .mo-header h1{font-size:25px}
+ .mo-hero{flex:0 0 130px;min-height:0}
+ .mo-brief{padding:14px 17px 11px}
+ .mo-brief h2{font-size:16px;line-height:1.26;margin:3px 0}
+ .mo-brief-foot{padding-top:6px;margin-top:5px}
+ .mo-clock svg{width:55px;height:55px}
+ .mo-clock-digital{font-size:21px}
+ .mo-panels{flex:1 1 auto;min-height:0;height:auto;gap:10px}
+ .mo-panel{height:100%;min-height:0}
+ .mo-chart-panel .mo-ribbon{flex:1 1 auto;min-height:0;padding:1px 8px 0}
+ .mo-chart-panel .mo-activity-svg{flex:1 1 auto;min-height:0;max-height:none;height:100%;width:100%}
+ .mo-chart-caption{font-size:9px}
+ .mo-panel-head{padding:8px 12px 0}
+ .mo-total strong{font-size:30px}
+ .mo-meter-top{padding:3px 12px 4px;gap:8px}
+ .mo-meter-top svg{width:68px;height:68px}
+ .mo-meter-total strong{font-size:24px}
+ .mo-platform-rows{padding:0 10px;min-height:0;gap:0}
+ .mo-platform-row{padding:2px 3px}
+ .mo-platform-name img{width:19px;height:19px}
+ .mo-track{margin-top:3px}
+ .mo-panel-foot{padding:7px 10px}
+}
+@media(min-width:1101px) and (max-height:649px){
+ .mo-page{height:auto}
+}

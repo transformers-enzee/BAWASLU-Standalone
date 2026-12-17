@@ -1060,3 +1060,44 @@ test('200.3 long document-led response remains readable with exact source links'
  await expect(rows.first().locator('h3')).toHaveText('Operational priorities');
  await expect(rows.nth(1).locator('h3')).toHaveCount(0);
 });
+
+test('200.5 official BPS and KPU archived evidence renders actual line and bar after cited analysis',async({page})=>{
+ const {readFileSync}=await import('node:fs');
+ const archive=JSON.parse(readFileSync(new URL('../../backend/app/dania/statistical_archive.json',import.meta.url),'utf8'));
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const req=route.request().postDataJSON(),data=answer(req);
+  const population=req.question.includes('BPS'),metric=population?'population':'dpt';
+  const pubs=archive.publications.filter(s=>s.metric===metric);
+  const byYear=new Map();
+  const sources=pubs.map(s=>{
+   const id='WEB-ARCHIVE-'+s.key.toUpperCase();
+   for(const [year,value] of Object.entries(s.values)){
+    if(!byYear.has(year))byYear.set(year,{label:year,value:Number(value.replaceAll('.','').replace(',','.'))*(s.unit==='thousand_people'?1000:1),source_id:id});
+   }
+   return {id,title:s.title,url:s.url,type:'PUBLIC_OFFICIAL',read_status:'SAVED_SNAPSHOT',basis:'VERIFIED_PUBLIC_ARCHIVE',section:s.section};
+  });
+  const points=[...byYear.values()].sort((a,b)=>a.label.localeCompare(b.label));
+  const first=points[0],last=points.at(-1),title=population?'Jumlah penduduk Indonesia':'DPT nasional';
+  data.answer.body='**Perubahan terukur:** '+first.label+' '+first.value+' menjadi '+last.label+' '+last.value+'. Arsip publikasi resmi. '+sources.map(s=>'[['+s.id+']]').join(' ');
+  data.answer.charts=[{type:population?'line':'bar',title,unit:'Jiwa',language:'Indonesian',points,annual_series:true,missing_periods:[]}];
+  data.research_trail.sources=sources;
+  data.research_trail.read_public_count=0;
+  return route.fulfill({json:data});
+ });
+ await page.setViewportSize({width:390,height:844});await page.goto(fixture);
+ for(const [question,count,selector] of [
+  ['Analisis perkembangan jumlah penduduk Indonesia berdasarkan statistik resmi BPS dari tahun 2020 hingga 2025.',6,'.recharts-line-dot'],
+  ['Bandingkan jumlah pemilih terdaftar pada Pemilu 2014, 2019 dan 2024 berdasarkan data resmi KPU. Jelaskan trennya.',3,'.recharts-bar-rectangle']
+ ]){
+  await page.getByLabel('Ask DANIA AI',{exact:true}).fill(question);
+  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+  const response=page.getByTestId('dania-response').last(),chart=response.getByTestId('dania-chart');
+  await expect(chart).toBeVisible();
+  await expect(chart.locator(selector)).toHaveCount(count);
+  await expect(response.getByTestId('dania-answer')).toContainText('Perubahan terukur');
+  await expect(chart.locator('a[data-citation-id="W1"]')).toHaveAttribute('href',/^https:\/\/(?:[^/]+\.)?(?:bps|kpu)\.go\.id\//);
+  expect(await response.evaluate(n=>!!(n.querySelector('[data-testid=dania-answer]').compareDocumentPosition(n.querySelector('[data-testid=dania-chart]'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  await chart.screenshot({path:'dania-test-results/2005-'+(count===6?'population-line':'dpt-bar')+'.png'});
+ }
+});

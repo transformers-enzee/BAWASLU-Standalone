@@ -32,6 +32,7 @@ export function citationName(s){
   if(domain('jdih.bawaslu.go.id'))return 'JDIH Bawaslu';
   if(domain('bawaslu.go.id'))return 'BAWASLU';
   if(domain('kpu.go.id'))return 'KPU';
+  if(s.basis==='VERIFIED_PUBLIC_ARCHIVE'&&domain('bps.go.id'))return 'BPS';
   if(domain('peraturan.bpk.go.id'))return 'BPK';
   return host&&host.length<=22?host:'Web';
  }
@@ -72,10 +73,11 @@ export function citedIds(answer,catalog){
  return used;
 }
 export function sourceKind(s){
- if(s.prefix==='W')return 'Web';
+ if(s.prefix==='W')return s.basis==='VERIFIED_PUBLIC_ARCHIVE'?'Web · archived publication':'Web';
  if(s.prefix==='D')return 'Document';
  if(s.prefix==='A')return 'Attachment';
  if(s.type==='SAVED_RADAR_SUMMARY')return 'Monitoring analysis';
  if(s.type==='SAVED_RADAR_PROFILE')return 'Monitoring configuration';
  return s.prefix==='R'?'Saved monitoring evidence':'Source';
 }
+

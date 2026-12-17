@@ -332,7 +332,7 @@ def _dpt_recap_total(source,year):
         if not match:continue
         groups={}
         for line in match[1].splitlines():
-            row=re.match(r'^\s*(LK|PR|JML)\s+(.*)',line,re.I)
+            row=re.search(r'(?:^\s*|\s{2,})(LK|PR|JML)\s+(.*)',line,re.I)
             if not row:continue
             vals=[number(n[0]) for n in NUM.finditer(row[2])]
             if len(vals)>=3 and all(v is not None and v==int(v) for v in vals[-3:]):
@@ -634,24 +634,10 @@ def private(result,question):
     return build({},sources,question,result.get("response_language") or "English",private_parts=parts)
 
 
-def recover_national_dpt(rows,question,language):
-    """Conservative degraded-mode answer for a failed national DPT synthesis.
-
-    Not a new general answer generator. Match only literal, unambiguous official
-    national DPT observations; incompatible, unread or conflicting years stay
-    missing. Never infer a local population, a causal explanation or a vote total.
-    """
-    targets=statistics.years(question)
-    if statistics.metric(question)!='dpt' or not 2<=len(targets)<=5 or not statistics.COMPARISON.search(question):return None
-    if statistics.LEGAL.search(question) or re.search(r"\b(?:provinsi|province|kabupaten|kota|district|daerah|region|local|candidate|calon|perempuan|laki-laki|male|female|domestic|overseas|dalam negeri|luar negeri)\b",question,re.I):return None
-    if not re.search(r"\b(?:pemilu|election|kpu|indonesia|nasional|national)\b",question,re.I):return None
-    lang={"English":0,"Indonesian":1,"Malay":2}.get(language,0)
-    labels=("National registered voters (DPT)","Jumlah pemilih terdaftar nasional (DPT)","Jumlah pengundi berdaftar nasional (DPT)")
-    intro=("The following national DPT figures are supported by the official publications retrieved.","Angka DPT nasional berikut didukung oleh publikasi resmi yang berhasil dibaca.","Angka DPT nasional berikut disokong oleh penerbitan rasmi yang berjaya dibaca.")
-    limitation=("This comparison uses only the verified official register figures, not voter turnout or ballots cast. The 2014 presidential register may differ from the legislative election register.","Perbandingan ini hanya mencakup angka DPT resmi yang terverifikasi, bukan partisipasi atau surat suara. DPT Pilpres 2014 dapat berbeda dari DPT pemilu legislatif.","Perbandingan ini terhad kepada angka DPT rasmi yang disahkan, bukan kadar penyertaan atau kertas undi. Daftar Pilpres 2014 mungkin berbeza daripada daftar pilihan raya legislatif.")
-    unavailable=("Not verified","Belum terverifikasi","Belum disahkan")
-    sources=[s for s in rows[:14] if eligible(s) and s.get('type')=='PUBLIC_OFFICIAL']
-    output=[];lines=[];ids=[]
+def dpt_observations(rows,targets,question):
+    """Collect all verified values, including conflicts, for each year."""
+    sources=[s for s in rows[:40] if eligible(s) and s.get('type')=='PUBLIC_OFFICIAL']
+    found={}
     for year in sorted(targets):
         matches={}
         for s in sources:
@@ -669,6 +655,30 @@ def recover_national_dpt(rows,question,language):
                 if len(values)>40:break
             for val in sorted(values)[:40]:
                 if _metric_observation(s,year,val,'dpt',question):matches.setdefault(val,[]).append(s['id'])
+        if matches:found[year]=matches
+    return found
+
+
+def recover_national_dpt(rows,question,language):
+    """Conservative degraded-mode answer for a failed national DPT synthesis.
+
+    Not a new general answer generator. Match only literal, unambiguous official
+    national DPT observations; incompatible, unread or conflicting years stay
+    missing. Never infer a local population, a causal explanation or a vote total.
+    """
+    targets=statistics.years(question)
+    if statistics.metric(question)!='dpt' or not 2<=len(targets)<=5 or not statistics.COMPARISON.search(question):return None
+    if statistics.LEGAL.search(question) or re.search(r"\b(?:provinsi|province|kabupaten|kota|district|daerah|region|local|candidate|calon|perempuan|laki-laki|male|female|domestic|overseas|dalam negeri|luar negeri)\b",question,re.I):return None
+    if not re.search(r"\b(?:pemilu|election|kpu|indonesia|nasional|national)\b",question,re.I):return None
+    lang={"English":0,"Indonesian":1,"Malay":2}.get(language,0)
+    labels=("National registered voters (DPT)","Jumlah pemilih terdaftar nasional (DPT)","Jumlah pengundi berdaftar nasional (DPT)")
+    intro=("The following national DPT figures are supported by the official publications retrieved.","Angka DPT nasional berikut didukung oleh publikasi resmi yang berhasil dibaca.","Angka DPT nasional berikut disokong oleh penerbitan rasmi yang berjaya dibaca.")
+    limitation=("This comparison uses only the verified official register figures, not voter turnout or ballots cast. The 2014 presidential register may differ from the legislative election register.","Perbandingan ini hanya mencakup angka DPT resmi yang terverifikasi, bukan partisipasi atau surat suara. DPT Pilpres 2014 dapat berbeda dari DPT pemilu legislatif.","Perbandingan ini terhad kepada angka DPT rasmi yang disahkan, bukan kadar penyertaan atau kertas undi. Daftar Pilpres 2014 mungkin berbeza daripada daftar pilihan raya legislatif.")
+    unavailable=("Not verified","Belum terverifikasi","Belum disahkan")
+    found=dpt_observations(rows,targets,question)
+    output=[];lines=[];ids=[]
+    for year in sorted(targets):
+        matches=found.get(year,{})
         if len(matches)!=1:
             output.append([year,unavailable[lang],""]);continue
         value,owners=next(iter(matches.items()));sid=owners[0];ids.append(sid)
@@ -679,4 +689,15 @@ def recover_national_dpt(rows,question,language):
     missing=[row[0] for row in output if not row[2]]
     note=("Unverified or conflicting periods: ","Periode yang belum terverifikasi atau datanya bertentangan: ","Tempoh yang belum disahkan atau mempunyai data bercanggah: ")
     body=intro[lang]+'\n\n'+ '\n\n'.join(lines)+(('\n\n'+note[lang]+', '.join(missing)+'.') if missing else '')+'\n\n'+limitation[lang]
+    # Written trend remains available even when the user opts out of charts.
+    verified=[(row[0],number(row[1]),row[2]) for row in output if row[2]]
+    if len(verified)>=2:
+        first,last=verified[0],verified[-1]
+        delta=last[1]-first[1]
+        sign='+' if delta>0 else '−' if delta<0 else ''
+        change=f'{abs(int(delta)):,}'
+        pct=f'{abs(delta/first[1]*100):.2f}'
+        if lang==1:change=change.replace(',','.');pct=pct.replace('.',',')
+        trend=("**Measured change ({a}–{b}):** {sign}{d} voters ({sign}{p}%).", "**Perubahan terukur ({a}–{b}):** {sign}{d} pemilih ({sign}{p}%).", "**Perubahan terukur ({a}–{b}):** {sign}{d} pengundi ({sign}{p}%).")[lang]
+        body+='\n\n'+trend.format(a=first[0],b=last[0],sign=sign,d=change,p=pct)+' '+first[2]+' '+last[2]
     return {'title':labels[lang],'body':body,'draft':'','table':{'title':labels[lang],'columns':[("Year","Tahun","Tahun")[lang],labels[lang],("Source","Sumber","Sumber")[lang]],'rows':output},'source_ids':list(dict.fromkeys(ids)),'open_questions':[],'follow_up_suggestions':[]}

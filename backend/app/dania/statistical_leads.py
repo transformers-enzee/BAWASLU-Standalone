@@ -3,11 +3,11 @@ import re
 from . import statistics
 
 _BPS_TABLE="https://www.bps.go.id/id/statistics-table/2/MTk3NSMy/mid-year-population-"
-_BPS_2020_24="https://web-api.bps.go.id/download.php?f=7iMOFy8UIO2kbJ0E5biizk1UQnRibForNUpXUGxEZUxaL0JhY09Nb29neFdPTjJVUExYOVFqZUZiNTluZ1JaNmFRZnpENXNCM3hJWHVqSXRmRnZIMzQrQ0NQUUtDcGJQc01sYzY1SWhMenRkVC94Uit1bXNPN25seWFRbkd3OU45UFRRc3BPTzFMNXdpZSswY1licnpFWTQvaW5QMVNjZXg0VVFwMDh4RSsrUlZaVG5Lak42YzNKdzlkZkNwUEpXck1WVEZrNkdYYWVHdVRZV3p5NC9qZThxdjIvTVJ0NEN4bFNXZW5ueWJZblhvS1NoRURVMEJCOXJzN0c2VWlwNll2aU5Ea3I2dG82dGtKc3FONzRKdWtScWVJVytIQk1mN3BPclNRPT0%3D#page=162"
-_BPS_2025="https://web-api.bps.go.id/download.php?f=wL73dHqilga3NnXbwNMqkFFQY0Vpa2ZYWVd4akM3T0RuajJnK2JNTnE2dFBwYzlwK0NiTXlUN2hvbU9sR09VZjVmV29OeTJ3b1kyMmM1S3FtNnJ3aXptVlZWMVp0TzBLdkJSTlRrQmRpT2tnWlVpcGhLSFppeC82c0V3eWVBQ3JoZ0tXdDVJK1lyallVaW1BOVVYaWk3WTVWWmNTYUUxNmliM3VRclAwUHA4Nnl2ZWlrUVhPdXNGbUNabGY2M28wbkhlQnJUNHR3MGUrTzU5bFJQRTZpRXFTMDJEbTVIMXNwWVN6dFlybU82QTJoZmR2V0JsYUM3eE9Ub3JFWDF1eHFLY1JzN0pqWURkZzQzMGs%3D#page=177"
+_BPS_2020_24="https://www.bps.go.id/id/publication/2025/06/20/63d723755172c429560055db/pendapatan-nasional-indonesia-2020-2024#page=162"
+_BPS_2025="https://aceh.bps.go.id/id/publication/2025/02/28/7f5ac7bf4db9fde8b4644778/provinsi-aceh-dalam-angka-2025.html#page=682"
 _KPU={"2014":("https://www.kpu.go.id/koleksigambar/PPWP_-_Nasional_Rekapitulasi_2014_-_New_-_Final_2014_07_22.pdf#page=5","KPU 2014 presidential election national recap"),
       "2019":("https://www.kpu.go.id/koleksigambar/Rilis_Refleksi_2020.pdf#page=1","KPU Rilis Refleksi 2020"),
-      "2024":("https://www.kpu.go.id/berita/baca/11702/d","KPU national DPT announcement")}
+      "2024":("https://www.kpu.go.id/dmdocument/170125731628.%20Rilis%20Update%20Pemenuhan%20Logistik%20Pemilu%20Tahun%202024-Masukan%20Sekjen_rev.pdf#page=2","KPU national DPT and election logistics release")}
 _SUBSCOPE=re.compile(r'\b(?:provinsi|province|kabupaten|kota|district|daerah|region|local|candidate|calon|perempuan|laki-laki|male|female|domestic|overseas|dalam negeri|luar negeri|umur|age|kelompok|urban|rural|malaysia|singapura|singapore)\b',re.I)
 
 def national_request(question,key):

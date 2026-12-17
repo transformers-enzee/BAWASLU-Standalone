@@ -19,7 +19,7 @@ from app.models import User
 from app.dania import attachments as parsers
 from .radar import collect as saved_research, RADAR_REQUEST
 from app.ai4.core import profile_context
-from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,research_budget as budget
+from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,research_budget as budget
 
 def dania_enabled():
     return os.getenv("BAWASLU_DANIA_ENABLED", "").strip().lower() in ("true", "1")
@@ -324,6 +324,10 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                     "attempts":[{"phase":"follow-up","status":"PREVIOUSLY_READ",
                                  "discovered":len(prior_public)}]}
         else:public["status"]="NOT_NEEDED"
+    # Public historical tables may fill missing periods, only after a real
+    # web research attempt and within the original Web-only permission scope.
+    if statistical_turn and not attached and key and not web.foreign_jurisdiction(public_question) and web.safe_for_public(public_question) and os.getenv("BAWASLU_ASSISTANT_WEB_SEARCH","true").lower() not in ("off","false","no","0"):
+        public=statistical_archive.augment(public,public_question,cfg["today"])
     if cfg["source_mode"]!="WEB_ONLY":
         if use_tools:
             saved,warnings=saved_research(db,grant,cfg["question"],{
@@ -335,7 +339,9 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                                "PRIOR_READ_SNAPSHOT","NOT_NEEDED"):
         warnings.append("Public search unavailable or insufficient ("+public["status"]+
                         "); no internal records were substituted for a Web-only request.")
-    if public["status"]=="PRIOR_READ_SNAPSHOT":
+    if public.get("statistical_archive_used"):
+        warnings.append("Previously inspected official historical publications fill missing live statistical observations; live research was attempted.")
+    elif public["status"]=="PRIOR_READ_SNAPSHOT":
         warnings.append("This revision uses earlier read public pages; no new search was run.")
     if not use_tools and not last and before:
         warnings.append("Earlier material is unavailable under this source setting. "
@@ -376,8 +382,16 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     verified_population=None
     if statistical_turn and not attached:
         verified_population=statistical_series.population(combined,cfg["question"],cfg["today"],engine.general_response_language(cfg))
+    verified_dpt=None
+    if statistical_turn and not attached and statistical_archive.eligible_question(cfg["question"])=="dpt":
+        candidate_dpt=charts.recover_national_dpt(combined,cfg["question"],engine.general_response_language(cfg))
+        if candidate_dpt and sum(bool(r[2]) for r in candidate_dpt["table"]["rows"])>=2:
+            verified_dpt=candidate_dpt
+    verified_series=bool(verified_population or verified_dpt)
     if verified_population:
         generated,status=verified_population[0],"COMPLETE" if not verified_population[2] else "PARTIAL"
+    elif verified_dpt:
+        generated,status=verified_dpt,"COMPLETE" if all(r[2] for r in verified_dpt["table"]["rows"]) else "PARTIAL"
     elif use_tools and cfg["source_mode"]=="SMARTRADAR_ONLY" and not saved:
         # Do not invent an operational monitoring answer without saved records.
         generated,status=engine.no_radar_evidence(cfg),"PARTIAL"
@@ -388,7 +402,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     # An independent completeness pass prevents the synthesis model from silently
     # abandoning individual parts of a broad user question.
     multi_part=len(cfg.get("research_dimensions") or [])>1 or bool(web.BROAD.search(cfg["question"]))
-    if not verified_population and use_tools and key and multi_part and status=="COMPLETE" and (not statistical_turn or budget.request_remaining(cfg)>24):
+    if not verified_series and use_tools and key and multi_part and status=="COMPLETE" and (not statistical_turn or budget.request_remaining(cfg)>24):
         cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
         answer_audit=engine.review_scope(cfg,generated,key,model,base)
         missing_evidence=answer_audit.get("missing_requests") or []
@@ -461,7 +475,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     if incomplete:
         warnings.append("Research coverage remains incomplete: "+", ".join(incomplete[:6]))
     before_quality=generated
-    if verified_population:
+    if verified_series:
         pass  # Already grounded in verified publication rows; no second model call.
     elif cfg["mode"]=="GENERAL_RESEARCH":
         generated,status,quality_issues=engine.ensure_general_answer_quality(generated,status,cfg,history,combined,public["status"],profile_context(grant),key,model,base)
@@ -473,7 +487,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     if generated!=before_quality and use_tools and key and multi_part and status=="COMPLETE" and (not statistical_turn or budget.request_remaining(cfg)>12):
         cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
         answer_audit=engine.review_scope(cfg,generated,key,model,base)
-    grounded_fallback=bool(verified_population)
+    grounded_fallback=verified_series
     if statistical_turn and not isinstance(generated,dict):
         generated=charts.recover_national_dpt(combined,cfg["question"],engine.general_response_language(cfg))
         if generated:
@@ -498,13 +512,13 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                 answer["open_questions"].append(note)
     if status!="COMPLETE":
         answer["follow_up_suggestions"]=[]
-        if not verified_population:
+        if not verified_series:
             warnings.append("DANIA AI answer generation is unavailable ("+status+
                             "); no fabricated source-based reply was substituted.")
     # Optional presentation metadata only; no retrieval, model call or new facts.
     # Build from the FINAL answer and the same permission-filtered source set
     # that will be persisted and delivered. A chart error cannot lose the answer.
-    if (status=="COMPLETE" or grounded_fallback) and not answer.get("draft") and not (RADAR_REQUEST.search(cfg["question"]) and cfg["source_mode"] in ("WEB_SMARTRADAR","SMARTRADAR_ONLY") and not saved):
+    if (status=="COMPLETE" or grounded_fallback or (statistical_turn and status=="PARTIAL")) and not answer.get("draft") and not (RADAR_REQUEST.search(cfg["question"]) and cfg["source_mode"] in ("WEB_SMARTRADAR","SMARTRADAR_ONLY") and not saved):
         try:
             candidate=generated.get("charts") if isinstance(generated,dict) else []
             if cfg["source_mode"]=="SMARTRADAR_ONLY":candidate=[]
@@ -525,6 +539,8 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                 answer["charts"]=visual
         except Exception as exc:
             LOG.info("DANIA optional chart rejected: %s",type(exc).__name__)
+    if statistical_turn or any(s.get("basis")==statistical_archive.BASIS for s in combined):
+        statistical_archive.note(answer,combined,engine.general_response_language(cfg))
     turn_id=secrets.token_hex(16)
     record={"turn_id":turn_id,"question":cfg["question"],"mode":cfg["mode"],
             "action_mode":cfg["action_mode"],"source_mode":cfg["source_mode"],

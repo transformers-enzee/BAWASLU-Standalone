@@ -5,6 +5,7 @@ normal article reader this retains short numeric table cells and page/sheet
 locations. No spreadsheet formulas, external links or macros are executed.
 """
 import csv
+import html
 import io
 import re
 import zipfile
@@ -154,12 +155,22 @@ def parse(raw,kind,url,question,page_hints=()):
     return None
 
 
+def _bps_download(raw,url):
+    """Resolve a BPS publication's current download link, not an expired token."""
+    host=(urlsplit(url).hostname or "").lower()
+    if not (host=="bps.go.id" or host.endswith(".bps.go.id")) or "/publication/" not in urlsplit(url).path:
+        return None
+    markup=html.unescape(raw.decode("utf-8",errors="replace")).replace(r"\/", "/")
+    match=re.search(r'https://web-api\.bps\.go\.id/download\.php\?f=[A-Za-z0-9%_+\-/=]{20,1800}',markup)
+    return match[0] if match and shared.safe_url(match[0]) else None
+
+
 def read(source,question,client_factory=None):
     url=source['url'];current=url
     result={"url":url,"title":str(source.get('title') or '')[:170],"snippet":str(source.get('snippet') or '')[:500],
             "excerpt":"","read_status":"INACCESSIBLE","published_at":"","updated_at":"","document_type":"","reason":"Public statistical publication unavailable"}
     deadline=time.monotonic()+budget.remaining(12)
-    for _ in range(3):
+    for _ in range(4):
         remaining=min(deadline-time.monotonic(),budget.remaining(12))
         if remaining<0.1:break
         # Only government statistical publications; redirects must remain safe
@@ -177,7 +188,8 @@ def read(source,question,client_factory=None):
                 try:
                     if response.status_code in (301,302,303,307,308):
                         location=response.headers.get('location');current=urljoin(current,location) if location else '';continue
-                    if response.status_code!=200:break
+                    if response.status_code!=200:
+                        result["reason"]=f"Official publication returned HTTP {response.status_code}";break
                     kind=response.headers.get('content-type','').lower()
                     generic=not kind or 'octet-stream' in kind or 'download' in kind
                     if not generic and not any(x in kind for x in ('html','pdf','csv','tab-separated','spreadsheetml')):break
@@ -211,6 +223,11 @@ def read(source,question,client_factory=None):
                             if prefix.startswith(b'PK\x03\x04') and re.search(r'\.xlsx(?:$|[?";\s])',current+' '+response.headers.get('content-disposition',''),re.I):kind='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
                             else:break
                         if 'pdf' not in kind and total>MAX_BYTES:break
+                        if 'html' in kind:
+                            download=_bps_download(path.read_bytes(),current)
+                            if download and download!=current:
+                                current=download
+                                continue
                         acquired=_PARSE_SLOTS.acquire(timeout=max(0,min(deadline-time.monotonic(),budget.remaining(5))))
                         if not acquired:break
                         try:
@@ -219,7 +236,10 @@ def read(source,question,client_factory=None):
                             with budget.limit(max(0,deadline-time.monotonic())):content=parse(payload,kind,current,question,hints)
                         finally:_PARSE_SLOTS.release()
                         if content:
-                            resolved=current+('#page='+str(hints[0]) if hints and 'pdf' in kind else '')
+                            resolved=(url if '/publication/' in urlsplit(url).path and (urlsplit(url).hostname or '').endswith('bps.go.id') else current+('#page='+str(hints[0]) if hints and 'pdf' in kind else ''))
+                            if resolved==url and current!=url and 'pdf' in kind:
+                                content["title"]=result["title"] or content["title"]
+                                if hints:content["section"]="PDF pages around "+", ".join(map(str,hints))
                             result.update(content,read_status='READ',resolved_url=resolved,reason='Public statistical publication retrieved; excerpt is bounded')
                     break
                 finally:response.close()

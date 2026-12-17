@@ -18,7 +18,7 @@ VAL=re.compile(r'(?<!\w)\d+(?:[.,]\d+)*(?!\w)')
 def _official(source):
     try:host=(urlsplit(source.get('resolved_url') or source.get('url') or '').hostname or '').lower()
     except ValueError:return False
-    return (host=='bps.go.id' or host.endswith('.bps.go.id')) and source.get('type')=='PUBLIC_OFFICIAL' and source.get('read_status')=='READ' and source.get('id') and not source.get('duplicate_of')
+    return (host=='bps.go.id' or host.endswith('.bps.go.id')) and source.get('type')=='PUBLIC_OFFICIAL' and (source.get('read_status')=='READ' or (source.get('read_status')=='SAVED_SNAPSHOT' and source.get('basis')=='VERIFIED_PUBLIC_ARCHIVE')) and source.get('id') and not source.get('duplicate_of')
 
 def _count(value,thousands):
     # Indonesian publication punctuation; grouped thousands and decimal comma,
@@ -38,7 +38,7 @@ def _count(value,thousands):
     except InvalidOperation:return None
     return int(n) if 100_000_000<=n<=1_000_000_000 and n==n.to_integral_value() else None
 
-def observations(source,targets):
+def observation_values(source,targets):
     if not _official(source):return {}
     raw=str(source.get('excerpt') or '')[:18000]
     found={}
@@ -101,7 +101,10 @@ def observations(source,targets):
                     cols=re.split(r'\s{2,}',candidate.strip())
                     cells=[c.strip().rstrip('*') for c in cols if re.fullmatch(r'\d+(?:[.,]\d+)*\s*\**',c.strip()) and len(c.strip())>=5]
                     if len(cells)==len(header):add(header,cells,True);break
-    return {y:next(iter(v)) for y,v in found.items() if len(v)==1}
+    return found
+
+def observations(source,targets):
+    return {y:next(iter(v)) for y,v in observation_values(source,targets).items() if len(v)==1}
 
 _COMPLEX=re.compile(r'\b(?:causes?|why|policy|recommendations?|impacts?|reasons?|mengapa|penyebab|kebijakan|rekomendasi|dampak|faktor|forecast|predict|ramalan|prediksi)\b',re.I)
 
@@ -110,8 +113,9 @@ def population(rows,question,today,language):
     targets=[y for y in statistics.requested_years(question) if y<=str(today)[:4]]
     found={}
     for source in rows[:40]:
-        for year,value in observations(source,targets).items():
-            found.setdefault(year,{}).setdefault(value,[]).append(source['id'])
+        for year,values in observation_values(source,targets).items():
+            for value in values:
+                found.setdefault(year,{}).setdefault(value,[]).append(source['id'])
     points=[(year,next(iter(values)),next(iter(values.values()))[0]) for year,values in sorted(found.items()) if len(values)==1]
     if len(points)<2:return None
     lang={'English':0,'Indonesian':1,'Malay':2}.get(language,0)

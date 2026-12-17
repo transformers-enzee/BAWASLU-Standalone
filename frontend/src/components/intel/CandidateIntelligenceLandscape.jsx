@@ -270,7 +270,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
       </div>
       <div className="flex justify-end">
        <button type="button" className="text-xs font-semibold text-[#8f1d2a] underline underline-offset-2 disabled:opacity-50" onClick={()=>generate()} disabled={busy}>{t.regenerate}</button>
-      </div>}
+      </div>
      </>:<div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-slate-300 p-5">
       <p className="text-sm text-slate-600">{t.missing}</p>
       <button type="button" disabled={busy||result.status==='storage_unavailable'||(result.status==='error'&&!failures.length)} onClick={()=>generate()} className={primaryButton}>{t.generate}</button>

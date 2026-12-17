@@ -634,8 +634,10 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             self.assertTrue(compact_response["complete"])
             self.assertIsNone(compact_response["reputation"])
             self.assertNotIn("semantic",compact_response["operations"])
+            self.assertEqual(compact_response["operations"]["ai_briefing"]["status"],"DISABLED")
             for key,value in compact_response["operations"].items():
-                self.assertEqual(value,response["operations"][key],key)
+                if key != "ai_briefing":
+                    self.assertEqual(value,response["operations"][key],key)
             self.assertEqual(compact_response["filter_options"]["operations"],response["filter_options"]["operations"])
             self.assertTrue(response["complete"])
             op=response["operations"]
@@ -661,7 +663,8 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             self.assertEqual(summary(region="Jawa Barat")["operations"]["situation_analysis"]["eligible_records"],3)
             regional_full=summary(region="Jawa Barat")["operations"]
             for key,value in compact(region="Jawa Barat")["operations"].items():
-                self.assertEqual(value,regional_full[key],key)
+                if key != "ai_briefing":
+                    self.assertEqual(value,regional_full[key],key)
             for query in (dict(detail_kind="all"),dict(detail_kind="case",detail_key="12:2"),
                           dict(detail_kind="additional_violation"),dict(detail_kind="review_alert"),
                           dict(detail_kind="all",detail_offset=1),dict(detail_kind="all",region="Jawa Tengah")):
@@ -700,6 +703,13 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             self.assertEqual(incomplete["evidence"]["items"][0]["missing_fields"],["involved_party"])
             pending_details=summary(detail_view="operations",detail_kind="additional_violation")["evidence"]
             self.assertEqual({r["result_id"] for r in pending_details["items"]},{"5","14"})
+            snapshot_input = {}
+            compact(briefing_input=snapshot_input)
+            snapshot = snapshot_input["snapshot"]
+            self.assertEqual(set(snapshot.records), {"12:1","13:1","12:2","12:5","12:14"})
+            self.assertEqual({k for k,r in snapshot.records.items() if r["priority_eligible"]},{"12:2","12:5","12:14"})
+            self.assertEqual(snapshot.records["12:5"]["source_stage"],"OFFICER_FIELDS_INCOMPLETE")
+            self.assertNotIn("12:3",snapshot.records)  # AI-only review-required stays in Human Review
             self.assertEqual(summary(region="Jawa Barat")["operations"]["review_alerts"]["total"],2)
             self.assertEqual(summary(region="Jawa Barat")["operations"]["additional_violation_insights"]["total"],2)
             # Same real field snapshots drive the Human Review queue/counts.
@@ -810,3 +820,112 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         self.assertEqual([r["result_id"] for r in detail(feedback_status="reviewed",feedback_sentiment="NEGATIVE",feedback_office="province:32",feedback_platform="YouTube",feedback_search="status laporan")["items"]],["2"])
         self.assertEqual(detail(feedback_search="not present")["total"],0)
         self.assertEqual(detail(feedback_sort="old")["items"][0]["result_id"],"1")
+
+
+class ElectoralBilingualGenerationTests(unittest.TestCase):
+    def setUp(self):
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import Session
+        from app.models import ElectoralBriefingCache
+        from app import electoral_ai_briefing as ai
+        self.ai = ai
+        self.engine = create_engine("sqlite:///:memory:")
+        ElectoralBriefingCache.__table__.create(self.engine)
+        self.db = Session(self.engine)
+        self.officer = {"id":"1","role":"National Administrator","status":"Active","geographic_scope":"Nationwide",
+                        "permissions":{"view_intelligence":True,"administration":True}}
+        self.selection = {"date_from":"","date_to":"","topic":"","region":"","region_basis":"either"}
+        self.env = patch.dict("os.environ", {"ELECTORAL_BRIEFING_AI_ENABLED":"true","OPENAI_API_KEY":"test-only",
+                       "OPENAI_BASE_URL":"https://api.openai.com/v1","OPENAI_MODEL":"fake-model",
+                       "ELECTORAL_BRIEFING_MODEL":"","ELECTORAL_BRIEFING_DAILY_LIMIT":"2"})
+        self.env.start()
+        self.snapshot = self.make_snapshot()
+        phrase = lambda en,id: {"en":en,"id":id}
+        self.raw = {"overview":{"paragraph1":phrase("A reported event.","Peristiwa yang dilaporkan."),
+                                "paragraph2":phrase("It warrants attention.","Hal ini patut diperhatikan."),"evidence_ids":["12:1","12:2"]},
+                    "priorities":[{"title":phrase("Reported incident","Kejadian dilaporkan"),"intelligence":phrase("Report details.","Rincian laporan."),
+                    "why":phrase("Electoral concern.","Perhatian elektoral."),"actions":[phrase("Check evidence.","Periksa bukti."),phrase("Verify context.","Verifikasi konteks.")],"evidence_ids":["12:1"]}],
+                    "fyi":[{"title":phrase("Election discussion","Diskusi pemilu"),"intelligence":phrase("Public discussion.","Diskusi publik."),"evidence_ids":["12:2"]}]}
+
+    def tearDown(self):
+        self.db.close()
+        self.engine.dispose()
+        self.env.stop()
+
+    def make_snapshot(self,revision=1):
+        snapshot = self.ai.Snapshot()
+        for key,priority in (("12:1",True),("12:2",False)):
+            source = SimpleNamespace(text_content="Public source " + key)
+            decision = {"violation_assessment":"POTENTIAL_VIOLATION"} if priority else None
+            evidence={"officer_review":decision,"violation_assessment":"POTENTIAL_VIOLATION" if priority else "",
+                      "excerpt":source.text_content,"topics":["Electoral Operations"],"source_stage":"OFFICER_REVIEWED" if priority else "SAVED_AI_MONITORING"}
+            snapshot.add(key,source,None,None,{},evidence,revision if priority else None)
+        return snapshot
+
+    def test_one_provider_request_persists_both_languages_and_no_repeated_cost(self):
+        from unittest.mock import MagicMock
+        self.assertEqual(self.ai.state(self.db,self.officer,self.selection,self.snapshot)["status"],"READY")
+        client = MagicMock()
+        client.__enter__.return_value.post.return_value.json.return_value = {"status":"completed","output_text":json.dumps(self.raw)}
+        with patch.object(self.ai.httpx,"Client",return_value=client):
+            result = self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
+            self.assertEqual(result,{"status":"GENERATED","paid_provider_called":True})
+            client.__enter__.return_value.post.assert_called_once()
+            payload=client.__enter__.return_value.post.call_args.kwargs["json"]
+            self.assertFalse(payload["store"])
+            self.assertTrue(payload["text"]["format"]["strict"])
+            self.db.close()
+            from sqlalchemy.orm import Session
+            self.db=Session(self.engine)
+            state=self.ai.state(self.db,self.officer,self.selection,self.snapshot)
+            self.assertEqual(state["status"],"CURRENT")
+            self.assertEqual(state["result"]["output"],self.raw)
+            self.assertEqual(set(state["result"]["evidence"]),{"12:1","12:2"})
+            read_only={**self.officer,"id":"2","role":"National Leadership","permissions":{"view_intelligence":True}}
+            self.assertEqual(self.ai.state(self.db,read_only,self.selection,self.snapshot)["status"],"CURRENT")
+            self.assertFalse(self.ai.state(self.db,read_only,self.selection,self.snapshot)["can_generate"])
+            self.assertEqual(self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)["status"],"CURRENT")
+            client.__enter__.return_value.post.assert_called_once()
+            changed=self.make_snapshot(revision=2)
+            stale=self.ai.state(self.db,self.officer,self.selection,changed)
+            self.assertEqual(stale["status"],"UPDATED_DATA")
+            self.assertIsNone(stale["result"])
+            with self.assertRaises(HTTPException) as exc:
+                self.ai.generate(self.db,self.officer,self.selection,changed,self.snapshot.signature)
+            self.assertEqual(exc.exception.status_code,409)
+
+    def test_invalid_bilingual_or_ineligible_evidence_is_rejected(self):
+        import copy
+        for change in ("missing_language","unreviewed_priority","invented_id","duplicate_group"):
+            raw=copy.deepcopy(self.raw)
+            if change=="missing_language": del raw["priorities"][0]["title"]["id"]
+            elif change=="unreviewed_priority": raw["priorities"][0]["evidence_ids"]=["12:2"]
+            elif change=="invented_id": raw["fyi"][0]["evidence_ids"]=["999:9"]
+            else: raw["priorities"].append(copy.deepcopy(raw["priorities"][0]))
+            with self.assertRaises(ValueError):
+                self.ai.validate(raw,self.snapshot.provider_records())
+
+    def test_provider_failure_leaves_no_result_and_counts_attempt(self):
+        with patch.object(self.ai,"provider_call",side_effect=ValueError("mock failure")) as call:
+            with self.assertRaises(HTTPException) as exc:
+                self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
+            self.assertEqual(exc.exception.status_code,502)
+            state=self.ai.state(self.db,self.officer,self.selection,self.snapshot)
+            self.assertEqual(state["status"],"BUSY_OR_LIMIT")
+            self.assertIsNone(state["result"])
+            with self.assertRaises(HTTPException) as again:
+                self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
+            self.assertEqual(again.exception.status_code,429)
+            call.assert_called_once()
+
+    def test_disabling_feature_and_read_only_role_never_call_provider(self):
+        viewer={**self.officer,"role":"National Leadership","permissions":{"view_intelligence":True}}
+        with patch.object(self.ai,"provider_call") as call:
+            with self.assertRaises(HTTPException) as exc:
+                self.ai.generate(self.db,viewer,self.selection,self.snapshot,self.snapshot.signature)
+            self.assertEqual(exc.exception.status_code,403)
+            with patch.dict("os.environ",{"ELECTORAL_BRIEFING_AI_ENABLED":"false"}):
+                self.assertEqual(self.ai.state(self.db,self.officer,self.selection,self.snapshot)["status"],"DISABLED")
+                with self.assertRaises(HTTPException):
+                    self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
+            call.assert_not_called()

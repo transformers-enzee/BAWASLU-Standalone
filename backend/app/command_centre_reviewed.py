@@ -19,6 +19,7 @@ from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, INFORMATION_SOURCE_FIELDS
 from .geography import province_code_for
 from .command_centre_executive import empty_briefing, add_briefing_record, finish_briefing, source_theme_matches
 from . import command_centre_semantic as semantic
+from . import electoral_ai_briefing as electoral_ai
 from . import command_centre_bawaslu as bawaslu
 from .command_centre_saved_briefing import inspect_saved, empty_saved, add_saved
 from .command_centre_regional_context import add_regional, finish_regional
@@ -389,8 +390,11 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                      audit_cursor="", region_basis="either", semantic_input=None,
                      electoral_workspace=False, electoral_compact=False, bawaslu_workspace=False,
                      feedback_subtopic="", feedback_office="", feedback_status="", feedback_platform="",
-                     feedback_sentiment="", feedback_search="", feedback_sort="new"):
+                     feedback_sentiment="", feedback_search="", feedback_sort="new",
+                     briefing_input=None):
     compact = electoral_compact or bawaslu_workspace
+    if briefing_input is not None and not (electoral_workspace and electoral_compact and not detail_view and not audit):
+        raise HTTPException(422, "Invalid briefing input selection")
     if ((bawaslu_workspace and (electoral_workspace or electoral_compact or audit or semantic_input is not None
                                 or detail_view not in ("", "reputation") or detail_kind not in ("", "all")
                                 or (topic and topic not in bawaslu.TOPIC_KEYS)
@@ -515,6 +519,9 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
     detail_total = 0
     review_alerts = {"total":0, "by_status":Counter()}
     additional_violation_insights = {"total":0, "by_missing_group":Counter()}
+    # Only authorized compact overview reads participate; no external call on GET.
+    ai_selection = {"date_from":date_from or "", "date_to":date_to or "", "topic":topic, "region":region, "region_basis":region_basis}
+    snapshot = electoral_ai.Snapshot() if electoral_compact and not detail_view and (electoral_ai.enabled() or briefing_input is not None) else None
 
     def evidence_item(pair, source, day, record, assessment, event=None, alert=None):
         item = {"campaign_id":str(pair.campaign_id), "result_id":str(source.id),
@@ -522,7 +529,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 "platform":record["platform"], "published_at":source.published_at,
                 "source_url":source.canonical_url, "excerpt":str(source.text_content or "")[:360],
                 "reviewed":record["reviewed"], "topics":record["topics"], "province":record["province"],
-                "mentions":record["mentions"], "sentiment":record["sentiment"],
+                "mentions":record["mentions"], "city":record.get("city",""), "sentiment":record["sentiment"],
                 "violation_assessment":record.get("violation_assessment",""),
                 "correction_basis":record.get("correction_basis","")}
         if electoral_workspace:
@@ -541,6 +548,20 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 if alert.get("missing_group"):
                     item["missing_group"] = alert["missing_group"]
         return item
+
+    def briefing_parties(field_event, source):
+        if not field_event:
+            return []
+        snapshot_fields = operational_fields_from_event(field_event,source)["fields"]
+        parties = []
+        for key in ("candidate_names","political_parties","organizations"):
+            for row in _structured(snapshot_fields.get(key,{}).get("effective"),list)[:8]:
+                if isinstance(row,dict):
+                    name = str(row.get("name") or row.get("label") or "").strip()[:180]
+                    role = str(row.get("role") or row.get("type") or "").strip()[:100]
+                    if name and role:
+                        parties.append({"name":name,"role":role})
+        return parties[:12]
 
     def include_alert(pair, source, day, assessment, correction, event, alert):
         nonlocal detail_total
@@ -568,6 +589,13 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             additional_violation_insights["total"] += 1
             additional_violation_insights["by_missing_group"][missing_group] += 1
             matched = detail_kind == "additional_violation" and (not detail_key or detail_key == missing_group)
+            if snapshot is not None:
+                field_event = fields.get(f"{pair.campaign_id}:{source.id}")
+                if missing_group == "involved_parties":
+                    jurisdiction = _structured(operational_fields_from_event(field_event,source)["fields"].get("incident_jurisdiction",{}).get("effective"),dict)
+                    record["city"] = str(jurisdiction.get("city") or "").strip()
+                snapshot.add(f"{pair.campaign_id}:{source.id}", source, assessment, correction, record,
+                             evidence_item(pair,source,day,record,assessment,event,alert), getattr(event,"id",None), getattr(field_event,"id",None), briefing_parties(field_event,source))
         else:
             review_alerts["total"] += 1
             review_alerts["by_status"][alert["status"]] += 1
@@ -772,6 +800,10 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                         if detail_offset < detail_total <= detail_offset + 10:
                             details.append(evidence_item(pair,source,day,record,assessment,event))
                     continue
+                if snapshot is not None and view == "operations":
+                    field_event = fields.get(f"{pair.campaign_id}:{source.id}")
+                    snapshot.add(f"{pair.campaign_id}:{source.id}", source, assessment, correction, record,
+                                 evidence_item(pair,source,day,record,assessment,event), pair.decision_id, getattr(field_event,"id",None), briefing_parties(field_event,source))
                 add_record(summaries[view], record)
                 # AI-assessed is a provenance count, not the exclusive direct route.
                 # Reuse the latest assessment already loaded in this authorized scan.
@@ -840,6 +872,14 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
         summaries["operations"]["review_alerts"] = review_alerts
         summaries["operations"]["additional_violation_insights"] = additional_violation_insights
         summaries["operations"]["data_basis"] = "LATEST_SAVED_ASSESSMENT_AND_CURRENT_OFFICER_DECISION"
+        if electoral_compact and not detail_view:
+            if briefing_input is not None:
+                briefing_input.update(snapshot=snapshot, selection=ai_selection)
+            elif snapshot is not None:
+                summaries["operations"]["ai_briefing"] = electoral_ai.state(db,officer,ai_selection,snapshot)
+                _release_read_connection(db)
+            else:
+                summaries["operations"]["ai_briefing"] = {"enabled":False,"can_generate":electoral_ai.can_generate(officer),"status":"DISABLED","result":None}
     if bawaslu_workspace:
         summaries["reputation"]["feedback_landscape"] = feedback_landscape
         if detail_only:

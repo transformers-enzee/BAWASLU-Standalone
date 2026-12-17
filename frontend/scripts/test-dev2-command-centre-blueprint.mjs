@@ -326,23 +326,28 @@ assert.ok(electoralSupervision.includes('font-bold text-[22px] leading-snug brea
 assert.ok(electoralSupervision.includes('View intelligence details')&&electoralSupervision.includes('View related intelligence'));
 assert.ok(electoralSupervision.includes('electoral-province')&&!electoralWorkspace.includes('All authorized regions'));
 assert.ok(electoralWorkspace.includes('electoralRegionalColors[regionalBand(n)]')&&electoralWorkspace.includes('electoralRegionalColors.map'));
-assert.ok(electoralWorkspace.includes('r.ai_screening')&&electoralWorkspace.includes('sample_officer_review')&&electoralWorkspace.includes('Open Human Review'));
+assert.ok(electoralWorkspace.includes('r.ai_screening')&&electoralWorkspace.includes('r.officer_review')&&electoralWorkspace.includes('Open Human Review'));
 assert.ok(electoralWorkspace.includes('current?.additional_violation_insights')&&electoralWorkspace.includes("drawer?.kind==='pendingViolation'?'additional_violation'"));
-assert.ok(electoralWorkspace.includes('by_missing_group')&&electoralWorkspace.includes('electoral-pending-violation-insight'));
-console.log('PASS Electoral Intelligence saved AI, current officer decisions, separate pending violation insights and evidence wiring');
+assert.ok(electoralWorkspace.includes('View eligible pending evidence')&&!electoralWorkspace.includes('electoral-pending-violation-insight'));
+console.log('PASS Electoral Intelligence saved AI, current officer decisions, eligible pending evidence and evidence wiring');
 
 const situationAnalysis=read('../src/components/intel/ElectoralSituationAnalysis.jsx');
 assert.ok(electoralSupervision.indexOf('Intelligence Overview')<electoralSupervision.indexOf('<ElectoralSituationAnalysis compact')&&electoralSupervision.indexOf('<ElectoralSituationAnalysis compact')<electoralSupervision.indexOf('What the sources discuss'));
 assert.equal((electoralWorkspace.match(/<ElectoralSituationAnalysis /g)||[]).length,1);
 assert.ok(!electoralWorkspace.includes('<ExecutiveSituationBriefing')&&electoralSupervision.includes('<RegionalProvinceCombobox large'));
-const electoralPriorityPanel=electoralWorkspace.slice(electoralWorkspace.indexOf('<section id="electoral-priorities"'),electoralWorkspace.indexOf("aria-label={T('Additional Violation Insights'"));
-const electoralAdditionalPanel=electoralWorkspace.slice(electoralWorkspace.indexOf("aria-label={T('Additional Violation Insights'"),electoralWorkspace.indexOf('<dialog ref={dialogue}'));
-for(const panel of [electoralPriorityPanel,electoralAdditionalPanel]){
- assert.ok(panel.includes('border-b border-[#dfe4e8] flex flex-wrap gap-3 items-center px-4 py-4'));
- assert.ok(panel.includes('rounded-lg bg-[#f9e8e9] text-[#a52a2f] p-2.5')&&panel.includes('text-xl font-semibold text-[#a52a2f]'));
-}
-assert.ok(electoralPriorityPanel.includes('<ListChecks size={24}/>')&&electoralPriorityPanel.includes('Explore all records')&&electoralPriorityPanel.includes('<ElectoralPriority'));
-assert.ok(electoralAdditionalPanel.includes('<ShieldAlert size={24}/>')&&!electoralAdditionalPanel.includes('Other officer-identified potential violations')&&electoralAdditionalPanel.includes('Pending cases are excluded from operational totals'));
+const electoralPriorityPanel=electoralWorkspace.slice(electoralWorkspace.indexOf('<section id="electoral-priorities"'),electoralWorkspace.indexOf('<dialog ref={dialogue}'));
+const generatedPriority=read('../src/components/intel/ElectoralGeneratedPriority.jsx');
+assert.ok(electoralPriorityPanel.includes('border-b border-[#dfe4e8] flex flex-wrap gap-3 items-center px-4 py-4'));
+assert.ok(electoralPriorityPanel.includes('rounded-lg bg-[#f9e8e9] text-[#a52a2f] p-2.5')&&electoralPriorityPanel.includes('text-xl font-semibold text-[#a52a2f]'));
+assert.ok(electoralPriorityPanel.includes('<ListChecks size={24}/>')&&electoralPriorityPanel.includes('Explore all records')&&electoralPriorityPanel.includes('<ElectoralGeneratedPriority'));
+assert.ok(!electoralWorkspace.includes("aria-label={T('Additional Violation Insights'")&&electoralPriorityPanel.includes('excluded from operational totals'));
+assert.ok(generatedPriority.includes('lg:grid-cols-2')&&generatedPriority.includes('Array.from({length:3}')&&generatedPriority.includes('Array.from({length:2}'));
+assert.ok(generatedPriority.includes("T('Priority','Prioritas')")&&generatedPriority.includes("T('For Your Information','Buat Diketahui')"));
+assert.ok(generatedPriority.includes('onMouseEnter')&&generatedPriority.includes('CircleAlert')&&generatedPriority.includes('aria-expanded'));
+assert.ok(generatedPriority.includes('card.intelligence[language]')&&generatedPriority.includes('card.why[language]'));
+assert.ok(electoralWorkspace.includes('generateElectoralBriefing')&&electoralWorkspace.includes('signature:ai.signature')&&electoralWorkspace.includes('generated.output.overview.paragraph1'));
+assert.ok(electoralWorkspace.includes('generatedDrawer')&&electoralWorkspace.includes('Prepare Case Management handoff'));
+console.log('PASS bilingual manual generation, two-by-two grid, recommendation popover and evidence handoff');
 assert.ok(electoralWorkspace.includes("open('case',{caseKey})")&&electoralWorkspace.includes("drawer?.kind==='case'?'case'"));
 assert.ok(situationAnalysis.includes('ELECTORAL_TWO_PARAGRAPH_BRIEFING_V1')&&situationAnalysis.includes('onEvidence(part.caseKey)')&&situationAnalysis.includes('paragraphs.length===2'));
 assert.ok(situationAnalysis.includes('text-justify text-slate-800')&&situationAnalysis.includes('electoral-situation-paragraph')&&!situationAnalysis.includes('electoral-situation-observation')&&!situationAnalysis.includes('What remains unclear:'));

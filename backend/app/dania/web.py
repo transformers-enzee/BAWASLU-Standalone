@@ -470,7 +470,13 @@ def focused_research(question,key,model,base,as_of):
     rows=result.get("rows") or []
     # Prefer direct full-text publications over catalogue detail pages, without
     # rejecting official metadata records that actually contain substantive text.
-    ranked=sorted(rows,key=lambda row: (0 if re.search(r"\.pdf(?:$|[?#])",str(row.get("url","")),re.I) else 1 if not re.search(r"/(?:detail|details|peraturan)/",str(row.get("url","")),re.I) else 2))
+    def rank(row):
+        url=str(row.get("url",""))
+        host=(urlsplit(url).hostname or "").lower().rstrip(".")
+        authority=0 if host=="bawaslu.go.id" or host.endswith(".bawaslu.go.id") else 1 if host.endswith(".go.id") and official(url) else 2 if official(url) else 3
+        format_rank=0 if re.search(r"\.pdf(?:$|[?#])",url,re.I) else 1 if not re.search(r"/(?:detail|details|peraturan)/",url,re.I) else 2
+        return authority,format_rank
+    ranked=sorted(rows,key=rank)
     candidates=_select_candidates([("supplementary context",ranked)],set(),12)
     pages=_read_batch(candidates)
     readable=[p for p in pages if p.get("read_status")=="READ" and p.get("excerpt")]

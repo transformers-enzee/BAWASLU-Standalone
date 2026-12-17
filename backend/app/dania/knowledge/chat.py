@@ -255,7 +255,8 @@ def integrated_support_intent(q):
 
 def auto_web_blocked(question):
     q=normalize(question)
-    return bool(AUTO_OPTOUT.search(q) or AUTO_SENSITIVE.search(q))
+    scope=re.sub(r"\b(?:official Indonesian sources only|Indonesian sources only|only (?:official )?Indonesian sources|hanya sumber (?:resmi )?Indonesia|sumber (?:resmi )?Indonesia saja)\b"," ",q,flags=re.I)
+    return bool(AUTO_OPTOUT.search(scope) or AUTO_SENSITIVE.search(q))
 
 def public_intent_text(q,rows):
     """Local classification only: remove exact document metadata, then check the remainder."""
@@ -341,8 +342,10 @@ DEICTIC_DOCUMENT=re.compile(r"\b(?:based on|according to|from|in|using|refer(?:r
 OFFICER_FOLLOWUP=re.compile(r"^(?:as (?:an? |the )?(?:bawaslu )?officer,?\s+)?what should (?:i|we|officers?) do(?: then| next| now| about (?:this|that))?[?.!\s]*$",re.I)
 OFFICER_CONTEXT_FOLLOWUP=re.compile(r"^(?:(?:as (?:an? |the )?(?:bawaslu |election )?(?:officer|supervisor),?\s+)?(?:what (?:should|can|must) (?:i|we|officers?|supervisors?) do(?: then| next| now| in practice| about (?:this|that|it))?|how (?:should|can) (?:i|we|officers?) (?:apply|implement|handle|act on) (?:this|that|it|these|those)(?: in practice)?)|(?:sebagai (?:seorang )?(?:pegawai|petugas|pengawas)(?: bawaslu)?,?\s+)?(?:apa(?:kah)? yang (?:harus|perlu|patut|boleh) saya (?:lakukan|buat)(?: sekarang| seterusnya| selanjutnya)?|bagaimana(?:kah)? saya (?:harus|perlu|boleh) (?:bertindak|menerapkan ini|melaksanakan ini)))[?.!\s]*$",re.I)
 
+PROCEDURE_FOLLOWUP=re.compile(r"^(?:(?:and |also |what about |how about )?(?:what (?:is|are) |can you explain )?(?:its|their|these|those|the above)\s+(?:deadlines?|requirements?|exceptions?|risks?|responsibilities|procedures?|steps?|consequences?)|(?:bagaimana|apa|berapa)(?:kah)?\s+(?:tenggat|batas waktu|tempoh|syarat|persyaratan|risiko|pengecualian|prosedur|tanggung jawab|akibat)(?:nya|\s+(?:tersebut|ini|itu)))[?.!\s]*$",re.I)
+
 def related_followup(q):
-    return bool((SUPPORTING_PUBLIC.search(q) and (SUPPORTING_DOCUMENT_REFERENCE.search(q) or SUPPORTING_BACK_REFERENCE.search(q) or SUPPORTING_TOPIC_REFERENCE.search(q)) and not NEW_PUBLIC_TOPIC.search(q)) or (re.search(r"\b(?:these responsibilities|these duties|these tasks|tugas tersebut)\b",q,re.I) and not SEMANTIC_PUBLIC.search(q)) or OFFICER_FOLLOWUP.fullmatch(q) or OFFICER_CONTEXT_FOLLOWUP.fullmatch(q) or FOLLOWUP_REFERENCE.fullmatch(q) or MORE_REFERENCE.fullmatch(q) or PRACTICAL_FOLLOWUP.fullmatch(q) or SHORT_CONTEXT.fullmatch(q) or DEICTIC_DOCUMENT.search(q))
+    return bool(PROCEDURE_FOLLOWUP.fullmatch(q) or (SUPPORTING_PUBLIC.search(q) and (SUPPORTING_DOCUMENT_REFERENCE.search(q) or SUPPORTING_BACK_REFERENCE.search(q) or SUPPORTING_TOPIC_REFERENCE.search(q)) and not NEW_PUBLIC_TOPIC.search(q)) or (re.search(r"\b(?:these responsibilities|these duties|these tasks|tugas tersebut)\b",q,re.I) and not SEMANTIC_PUBLIC.search(q)) or OFFICER_FOLLOWUP.fullmatch(q) or OFFICER_CONTEXT_FOLLOWUP.fullmatch(q) or FOLLOWUP_REFERENCE.fullmatch(q) or MORE_REFERENCE.fullmatch(q) or PRACTICAL_FOLLOWUP.fullmatch(q) or SHORT_CONTEXT.fullmatch(q) or DEICTIC_DOCUMENT.search(q))
 
 # Keep only a server-owned public topic string across private turns, not a
 # previous question, filename, document content or model-generated query.
@@ -433,6 +436,7 @@ def pdf_public_query(q,rows,prior=None):
     if current:return current
     if not supported_document(rows):return None
     if auto_web_blocked(q) or MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q) or SEMANTIC_PUBLIC.search(q):return None
+    if public_intent_text(normalize(q),rows) is None:return None
     if re.search(r"\b(?:compare|versus|bandingkan)\b",q,re.I):return None
     # Broad officer guidance uses a fixed public query, never private text.
     if not prior and explicit_reference(q) and re.search(r"\b(?:officers?|daily work|practical application|apply (?:it|them)|petugas|pengawas|penerapan)\b",q,re.I):return GENERAL_OFFICER_TOPIC
@@ -688,7 +692,7 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
                         "evidence":[{"id":e["id"]} for e in f.get("evidence",[]) if e.get("id")]}
             safe={k:result[k] for k in ("status","selected_sources","source_status","limitations",
                   "context_available","context_continued","context_resolution","follow_up_suggestions",
-                  "automatic_enrichment","response_language","presentation_language_gap","presentation_omitted_document_ids","public_stage_gap","public_missing_stages","public_integration_gap") if k in result}
+                  "automatic_enrichment","response_language","presentation_language_gap","presentation_omitted_document_ids","public_stage_gap","public_missing_stages","public_integration_gap","public_research_gaps") if k in result}
             safe["findings"]=[safe_finding(f) for f in result.get("findings",[])]
             if "presentation_findings" in result:
                 safe["presentation_findings"]=[safe_finding(f) for f in result["presentation_findings"]]

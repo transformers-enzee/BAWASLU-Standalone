@@ -349,6 +349,29 @@ def _existing_thumbnail(item, include_expired=False):
             return candidate
     return ''
 
+def _batch_inbox_thumbnails(db, records):
+    """Extract optional source thumbnails with one narrow query per 300 posts.
+
+    Calling _existing_thumbnail on ORM posts whose raw payload is deferred
+    triggers a separate SELECT per record. Projection avoids that N+1.
+    The full provider payload never enters the Inbox response.
+    """
+    from .models import SocialListeningResult
+    from types import SimpleNamespace
+    if not records:
+        return
+    ids=sorted({int(x['id']) for x in records})
+    found={}
+    for offset in range(0,len(ids),300):
+        batch=ids[offset:offset+300]
+        rows=db.query(SocialListeningResult.id,SocialListeningResult.raw_payload_json).filter(
+            SocialListeningResult.id.in_(batch)).all()
+        for rid,raw in rows:
+            found[rid]=_existing_thumbnail(SimpleNamespace(raw_payload_json=raw))
+    for record in records:
+        record['thumbnail_url']=found.get(int(record['id']),'')
+
+
 def _current_assessment(db,campaign_id,result_id):
     from .models import EvidenceAssessment
     return (db.query(EvidenceAssessment).filter_by(campaign_id=campaign_id,result_id=result_id)
@@ -1373,7 +1396,7 @@ def campaign_action(db:Session,p,action,data,id=None):
                 processing=source_hints(item.text_content)
                 records.append({'id':str(item.id),'campaign_id':str(campaign.id),'campaign_name':campaign.name,
                     'platform':item.platform,'text_content':item.text_content,'canonical_url':item.canonical_url,
-                    'thumbnail_url':_existing_thumbnail(item),
+                    'thumbnail_url':'',
                     'author_name':item.author_name,'author_display':__import__('app.author_recovery',fromlist=['display_author']).display_author(item)[0],
                     'published_at':item.published_at,
                     'engagement_total':captured_engagement,'views':captured_views,
@@ -1402,6 +1425,7 @@ def campaign_action(db:Session,p,action,data,id=None):
                     'flag_reviewed_at':latest_review.created_at.isoformat() if latest_review else None,
                     'flag_review_history':review_history,
                     'can_review_flag':has(p,'human_validation'),'active_issue_categories':active_categories})
+        _batch_inbox_thumbnails(db,records)
         if requested_result and campaign_id:
             records.sort(key=lambda row:int(str(row['id'])==requested_result and str(row['campaign_id'])==campaign_id),reverse=True)
         from .candidate_registry import attach_candidate_ids

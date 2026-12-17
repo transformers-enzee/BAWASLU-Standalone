@@ -385,6 +385,14 @@ def profile_feed(db,p,id,data):
             'sentiment_denominator':'CLASSIFIED_SAVED_POSTS_ONLY',
             'paid_provider_called':False,
         }
+    if data.get('metrics_only') is True:
+        if data.get('include_intelligence_metrics') is not True:
+            raise ValueError('Metrics-only reads require the intelligence metrics contract')
+        # Do not load the paginated post's full ORM row, thumbnails or linked
+        # assessment payloads when only dashboard metrics are requested.
+        return {'contract':CONTRACT,'watchlist_id':str(w.id),
+                'intelligence_metrics':intelligence_metrics,
+                'paid_provider_called':False,'metrics_only':True}
     total=len(filtered)
     visible=filtered[(page-1)*size:page*size]
     source_ids={g['representative'] for g in visible}
@@ -438,3 +446,53 @@ def related_search(db,p,id,data,execute=False):
     # Old browser sessions and direct API calls must not bypass the cost boundary.
     authorized_candidate(db,p,id,manage=True)
     raise ValueError('Independent related-post collection is disabled. Use saved Watchlist evidence or Social Listening Projects.')
+
+
+def candidate_intelligence_metrics_batch(db, profile, data):
+    """One scoped request for all registered candidate metrics.
+
+    Reuses profile_feed's identical authorization, dedup, sentiment and
+    officer-review semantics. Only the small dashboard projection is returned.
+    The in-memory cache is short lived, scoped to the full authenticated profile,
+    and never survives a manual metrics refresh.
+    """
+    from .access import has, allowed
+    from .models import WatchlistItem
+    from .candidate_metrics_read_cache import read
+    if not has(profile,'view_intelligence'):
+        raise PermissionError('No candidate intelligence permission')
+    if not isinstance(data,dict):
+        raise ValueError('Invalid candidate metrics request')
+    ids=data.get('candidate_ids')
+    if not isinstance(ids,list) or len(ids)>60 or any(
+            type(x) is not int or x<1 for x in ids):
+        raise ValueError('Provide up to 60 registered candidate IDs')
+    if len(set(ids))!=len(ids):
+        raise ValueError('Candidate IDs must be distinct')
+    requested=sorted(ids)
+    if not requested:
+        return {'contract':'BAWASLU_CANDIDATE_INTELLIGENCE_METRICS_BATCH_V1',
+                'metrics':{},'paid_provider_called':False}
+    # Re-authorize on EVERY request, including cache hits; never reuse a cached
+    # result after registry access changes without checking the caller's rights.
+    selected=db.query(WatchlistItem).filter(
+        WatchlistItem.id.in_(requested),
+        WatchlistItem.type=='Candidate',
+        WatchlistItem.status!='Inactive').all()
+    if len(selected)!=len(requested) or any(not allowed(profile,c) for c in selected):
+        raise PermissionError('Candidate metrics are not available in this scope')
+    def calculate():
+        result={}
+        for candidate_id in requested:
+            view=profile_feed(db,profile,str(candidate_id),{
+                'relation':'ALL','sort':'latest','page':1,'page_size':1,
+                'include_intelligence_metrics':True,'metrics_only':True})
+            metrics=view.get('intelligence_metrics')
+            if not metrics or metrics.get('contract')!='BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1':
+                raise ValueError('Candidate metrics contract is unavailable')
+            result[str(candidate_id)]=metrics
+        return {'contract':'BAWASLU_CANDIDATE_INTELLIGENCE_METRICS_BATCH_V1',
+                'metrics':result,'paid_provider_called':False}
+    from datetime import datetime, timezone
+    return read(profile,{'candidate_ids':requested,'utc_date':datetime.now(timezone.utc).date().isoformat()},
+                calculate,force=data.get('force_refresh') is True)

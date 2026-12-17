@@ -111,7 +111,11 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
    if(active&&!busy)setResult(next||{status:'missing'});
   }).catch(e=>{if(active){setResult({status:'error'});setError(e?.response?.data?.error||e?.message||t.error)}});
   refresh();
-  const interval=setInterval(refresh,45000);
+  // Passive status checks do not need a database round-trip every 45 seconds.
+  // Avoid polling hidden tabs; manual generation updates the view immediately.
+  const interval=setInterval(()=>{
+   if(document.visibilityState!=='hidden')refresh();
+  },180000);
   return ()=>{active=false;clearInterval(interval)};
  },[scopeKey]);
  const report=result.status==='ready'?result.report:null;

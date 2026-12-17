@@ -172,6 +172,10 @@ def registry_action(db:Session,p,action,data,id=None):
         from .candidate_intelligence_brief import candidate_intelligence_action
         return candidate_intelligence_action(db,p,action,id,data or {})
 
+    if action=='candidateIntelligenceMetricsBatch':
+        from .watchlist_independent import candidate_intelligence_metrics_batch
+        return candidate_intelligence_metrics_batch(db,p,data or {})
+
     if action=='independentWatchlistCounts':
         from .watchlist_independent import directory_counts
         return directory_counts(db,p,data or {})

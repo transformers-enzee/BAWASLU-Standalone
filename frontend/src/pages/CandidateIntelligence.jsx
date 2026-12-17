@@ -99,15 +99,30 @@ export default function CandidateIntelligence(){
  const [snapshots,setSnapshots]=useState({}),[pending,setPending]=useState(false),[refreshKey,setRefreshKey]=useState(0),[region,setRegion]=useState('all'),[tier,setTier]=useState('all'),[period,setPeriod]=useState(30),[metric,setMetric]=useState('mentions'),[overviewSort,setOverviewSort]=useState('mentions'),[hiddenSeries,setHiddenSeries]=useState([]),[selected,setSelected]=useState('all'),[pickedDate,setPickedDate]=useState(null);
  const candidates=useMemo(()=>items.filter(c=>c.type==='Candidate'&&c.status!=='Inactive'),[items]);
  useEffect(()=>{
-   if(!candidates.length)return;
+   if(!candidates.length){setSnapshots({});setPending(false);return}
    let active=true;setPending(true);
-   Promise.all(candidates.map(async c=>{
-    try{
-      const response=await registry('independentWatchlistFeed',{relation:'ALL',sort:'latest',page:1,page_size:1,include_intelligence_metrics:true},String(c.id));
-      if(!response?.intelligence_metrics||response.intelligence_metrics.contract!=='BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1')throw Error('Candidate metrics contract unavailable');
-      return [String(c.id),{data:response.intelligence_metrics}];
-    }catch(error){return [String(c.id),{error:error?.message||'Unable to read candidate sources'}]}
-   })).then(rows=>{if(active){setSnapshots(Object.fromEntries(rows));setPending(false)}}).catch(()=>{if(active)setPending(false)});
+   const candidateIds=candidates.map(c=>Number(c.id));
+   registry('candidateIntelligenceMetricsBatch',{
+     candidate_ids:candidateIds,
+     force_refresh:refreshKey>0
+   }).then(response=>{
+     if(!active)return;
+     if(response?.contract!=='BAWASLU_CANDIDATE_INTELLIGENCE_METRICS_BATCH_V1')
+       throw Error('Candidate metrics batch contract unavailable');
+     const values={};
+     for(const c of candidates){
+       const data=response?.metrics?.[String(c.id)];
+       values[String(c.id)]=data?{data}:{error:'Unable to read candidate sources'};
+     }
+     setSnapshots(values);
+     setPending(false);
+   }).catch(error=>{
+     if(!active)return;
+     setSnapshots(Object.fromEntries(candidates.map(c=>[String(c.id),{
+       error:error?.message||'Unable to read candidate sources'
+     }])));
+     setPending(false);
+   });
    return ()=>{active=false};
  },[JSON.stringify(candidates.map(c=>c.id)),refreshKey]);
  const regions=[...new Set(candidates.map(c=>c.province).filter(Boolean))].sort();

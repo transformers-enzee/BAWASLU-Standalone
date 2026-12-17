@@ -73,6 +73,16 @@ test('candidate overview sparkline colour follows latest daily direction',async(
    {id:'42',name:'Trending Up',type:'Candidate',status:'Active'},
    {id:'43',name:'Unchanged Trend',type:'Candidate',status:'Active'}
   ],accounts:[]});
+  if(req.action==='candidateIntelligenceMetricsBatch')return send({
+   contract:'BAWASLU_CANDIDATE_INTELLIGENCE_METRICS_BATCH_V1',
+   metrics:Object.fromEntries(req.data.candidate_ids.map(id=>[String(id),{
+    contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
+    daily:samples[String(id)].map(row=>({
+     ...row,engagement:row.mentions*3,engagement_available_posts:row.mentions,
+     own_posts:0,related_posts:row.mentions
+    }))
+   }]))
+  });
   if(req.action==='independentWatchlistFeed')return send({
    intelligence_metrics:{contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
     daily:samples[String(req.id)].map(row=>({
@@ -103,6 +113,16 @@ test('Candidate Intelligence matches HTML overview columns and one-row desktop f
    {id:'31',name:'QA Candidate with Sentiment',type:'Candidate',status:'Active',related_election:'Presidential Election',province:'Jawa Barat'},
    {id:'32',name:'QA Candidate without Sentiment',type:'Candidate',status:'Active',related_election:'Governor Election',province:'Jawa Barat'}
   ],accounts:[]});
+  if(body.action==='candidateIntelligenceMetricsBatch')return reply({
+    contract:'BAWASLU_CANDIDATE_INTELLIGENCE_METRICS_BATCH_V1',
+    metrics:Object.fromEntries(body.data.candidate_ids.map(id=>{
+     const first=String(id)==='31';
+     return [String(id),{contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
+      daily:[{date:today,mentions:first?20:9,engagement:first?100:50,
+       engagement_available_posts:first?20:9,
+       sentiment_counts:first?{positive:10,neutral:5,negative:5}:{positive:0,neutral:0,negative:0}}]}];
+    }))
+  });
   if(body.action==='independentWatchlistFeed'){
    const first=String(body.id)==='31';
    return reply({intelligence_metrics:{
@@ -158,6 +178,14 @@ test('prototype-aligned chart includes Sentiment, numbered sections and compact 
   if(data.action==='list')return send({items:[
    {id:'21',name:'QA Registered Candidate',status:'Active',type:'Candidate',related_election:'Presidential Election'}
   ],accounts:[]});
+  if(data.action==='candidateIntelligenceMetricsBatch')return send({
+   contract:'BAWASLU_CANDIDATE_INTELLIGENCE_METRICS_BATCH_V1',
+   metrics:Object.fromEntries(data.data.candidate_ids.map(id=>[String(id),{
+    contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
+    daily:[{date:today,mentions:5,engagement:18,engagement_available_posts:5,
+     sentiment_counts:{positive:3,neutral:1,negative:1}}]
+   }]))
+  });
   if(data.action==='independentWatchlistFeed')return send({intelligence_metrics:{
    contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
    daily:[{date:today,mentions:5,engagement:18,engagement_available_posts:5,
@@ -198,6 +226,15 @@ test('Candidate Intelligence rows navigate to Candidate Listening and pills use 
     {id:'78',name:'Candidate Without Review',type:'Candidate',status:'Active'},
     {id:'79',name:'Candidate Cleared By Review',type:'Candidate',status:'Active'}
    ],accounts:[]});
+  if(req.action==='candidateIntelligenceMetricsBatch')return send({
+    contract:'BAWASLU_CANDIDATE_INTELLIGENCE_METRICS_BATCH_V1',
+    metrics:Object.fromEntries(req.data.candidate_ids.map(id=>[String(id),{
+     contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
+     violation_status:String(id)==='77'?'POTENTIAL_VIOLATION':String(id)==='79'?'NO_VIOLATION_IDENTIFIED':'NO_VIOLATION_RECORDED',
+     daily:[{date:today,mentions:12,engagement:60,engagement_available_posts:12,
+      sentiment_counts:{positive:6,neutral:3,negative:3}}]
+    }]))
+  });
   if(req.action==='independentWatchlistFeed')return send({intelligence_metrics:{
    contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
    violation_status:String(req.id)==='77'?'POTENTIAL_VIOLATION':String(req.id)==='79'?'NO_VIOLATION_IDENTIFIED':'NO_VIOLATION_RECORDED',
@@ -261,6 +298,13 @@ test('landscape briefing follows HTML and evidence drawer is linked to saved pos
   const q=route.request().postDataJSON()||{};
   const respond=data=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
   if(q.action==='list')return respond({items:[{id:'11',name:'QA One',type:'Candidate',status:'Active'}],accounts:[]});
+  if(q.action==='candidateIntelligenceMetricsBatch')return respond({
+    contract:'BAWASLU_CANDIDATE_INTELLIGENCE_METRICS_BATCH_V1',
+    metrics:Object.fromEntries(q.data.candidate_ids.map(id=>[String(id),{
+     contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
+     daily:[{date,mentions:4,engagement:5,engagement_available_posts:4}]
+    }]))
+  });
   if(q.action==='independentWatchlistFeed')return respond({intelligence_metrics:{
    contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
    daily:[{date,mentions:4,engagement:5,engagement_available_posts:4}]}});

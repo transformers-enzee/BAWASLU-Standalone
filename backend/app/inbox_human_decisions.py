@@ -393,3 +393,41 @@ def electoral_briefing(body: ElectoralBriefingIn, user: User = Depends(current_u
     if not ai.can_generate(officer):
         raise HTTPException(403,"National administrator required")
     return ai.generate(db,officer,inputs["selection"],inputs["snapshot"],body.signature,test_refresh=body.test_refresh)
+
+
+class ReputationClassificationIn(BaseModel):
+    date_from: str | None = None
+    date_to: str | None = None
+    signature: str = Field(min_length=64,max_length=64)
+
+
+@router.post("/command-centre/bawaslu-topic-classification")
+def bawaslu_topic_classification(body: ReputationClassificationIn, user: User = Depends(current_user),
+                                 db: Session = Depends(get_db)):
+    from .inbox_human_gate import _read_enabled
+    from .command_centre_reviewed import reviewed_summary
+    from . import bawaslu_reputation_ai as ai
+    _read_enabled()
+    officer = _grant(db,user,"view_intelligence")
+    if not ai.can_generate(officer):
+        raise HTTPException(403,"National administrator required")
+    if not ai.enabled():
+        raise HTTPException(503,"BAWASLU reputation AI classification is not configured")
+    db.rollback()
+    if not _electoral_scan_slots.acquire(timeout=20):
+        raise HTTPException(503,"BAWASLU intelligence is busy; retry shortly")
+    inputs = {}
+    try:
+        officer = _grant(db,user,"view_intelligence")
+        if not ai.can_generate(officer):
+            raise HTTPException(403,"National administrator required")
+        result = reviewed_summary(db,officer,body.date_from,body.date_to,bawaslu_workspace=True,reputation_input=inputs)
+        if not result.get("complete") or "candidates" not in inputs:
+            raise HTTPException(503,"Authorized evidence selection unavailable")
+    finally:
+        _electoral_scan_slots.release()
+    db.rollback()
+    officer = _grant(db,user,"view_intelligence")
+    if not ai.can_generate(officer):
+        raise HTTPException(403,"National administrator required")
+    return ai.generate(db,officer,inputs["candidates"],body.signature)

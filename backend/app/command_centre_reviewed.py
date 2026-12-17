@@ -21,6 +21,7 @@ from .command_centre_executive import empty_briefing, add_briefing_record, finis
 from . import command_centre_semantic as semantic
 from . import electoral_ai_briefing as electoral_ai
 from . import command_centre_bawaslu as bawaslu
+from . import bawaslu_reputation_ai as reputation_ai
 from .command_centre_saved_briefing import inspect_saved, empty_saved, add_saved, source_quote
 from .command_centre_regional_context import add_regional, finish_regional
 from .command_centre_situation import empty_situation, add_situation, finish_situation
@@ -467,8 +468,10 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                      electoral_workspace=False, electoral_compact=False, bawaslu_workspace=False,
                      feedback_subtopic="", feedback_office="", feedback_status="", feedback_platform="",
                      feedback_sentiment="", feedback_search="", feedback_sort="new",
-                     briefing_input=None):
+                     briefing_input=None, reputation_input=None):
     compact = electoral_compact or bawaslu_workspace
+    if reputation_input is not None and not (bawaslu_workspace and not detail_view and not audit and not region and not topic):
+        raise HTTPException(422, "Invalid reputation classification selection")
     if briefing_input is not None and not (electoral_workspace and electoral_compact and not detail_view and not audit):
         raise HTTPException(422, "Invalid briefing input selection")
     if ((bawaslu_workspace and (electoral_workspace or electoral_compact or audit or semantic_input is not None
@@ -581,6 +584,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
     summaries = {view: empty_perspective() for view in (("reputation",) if bawaslu_workspace else ("operations",) if electoral_compact else ("operations", "reputation"))}
     feedback_landscape = bawaslu.empty_landscape() if bawaslu_workspace else None
     feedback_details = []
+    feedback_candidates = []
     if electoral_workspace:
         summaries["operations"]["ai_assessed_records"] = 0
     groups = {view: {} for view in summaries}
@@ -841,10 +845,11 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 feedback = bawaslu.feedback_record(record,source.text_content)
                 if feedback is None:
                     continue
-                options["reputation"]["topics"].update(feedback["subjects"])
-                options["reputation"]["regions"].update(feedback["province_codes"])
-                if not bawaslu.matches_feedback(feedback,region,topic,feedback_subtopic,feedback_office):
-                    continue
+                # Legacy phrase matching above establishes the existing institutional
+                # capture population only. Display topics are exclusive, AI-cached
+                # and versioned; no model call is made inside this read.
+                evidence = None
+                officer_context = saved_officer_context(event) if reviewed else None
                 if detail_only:
                     if (feedback_status and (feedback_status == "reviewed") != feedback["reviewed"]
                             or feedback_platform and feedback_platform.casefold() != record["platform"].casefold()
@@ -856,17 +861,15 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                             " ".join(ref["label"] for ref in feedback["offices"]))).casefold():
                         continue
                     evidence=evidence_item(pair,source,day,record,assessment,event)
-                    evidence.update({"institutional_topics":feedback["subjects"],"office_references":feedback["offices"],
+                    evidence.update({"office_references":feedback["offices"],
                                      "office_province_codes":feedback["province_codes"],"concerns":concerns,
                                      "sentiment":feedback["sentiment"],"source_stage":"OFFICER_REVIEWED" if reviewed else (reputation_stage or "SAVED_AI_MONITORING"),
                                      "assessment_model":getattr(assessment,"model_version",None),
                                      "assessment_version":getattr(assessment,"assessment_version",None),
                                      "sentiment_basis":reputation_sentiment(assessment,correction)["basis"],
-                                     "officer_review":saved_officer_context(event) if reviewed else None})
-                    feedback_details.append(evidence)
-                else:
-                    add_record(summaries["reputation"],record)
-                    bawaslu.add_feedback(feedback_landscape,feedback)
+                                     "officer_review":officer_context})
+                candidate = reputation_ai.candidate(f"{key[0]}:{key[1]}",source,assessment,correction,record,officer_context)
+                feedback_candidates.append((candidate,record,feedback,evidence))
                 continue
             for view, enabled in routes.items():
                 if not enabled or view not in summaries:
@@ -947,6 +950,33 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                     detail_total += 1
                     if detail_offset < detail_total <= detail_offset + 10:
                         details.append(evidence_item(pair,source,day,record,assessment,event))
+    if bawaslu_workspace:
+        candidates = [candidate for candidate,_,_,_ in feedback_candidates]
+        cached, classification = reputation_ai.read(db,officer,candidates)
+        _release_read_connection(db)
+        if reputation_input is not None:
+            reputation_input["candidates"] = candidates
+        if not detail_only:
+            # The classification worklist is period-wide, independent of a
+            # topic or province filter. Only currently authorized pairs enter it.
+            summaries["reputation"]["topic_classification"] = classification
+        for candidate,record,feedback,evidence in feedback_candidates:
+            label = cached.get(candidate["key"])
+            primary = label["topic"] if label else "pending"
+            subtopic = label["subtopic"] if label else "unspecified"
+            feedback["subjects"] = {primary:[subtopic]}
+            options["reputation"]["topics"].add(primary)
+            options["reputation"]["regions"].update(feedback["province_codes"])
+            if not bawaslu.matches_feedback(feedback,region,topic,feedback_subtopic,feedback_office):
+                continue
+            if detail_only:
+                evidence.update(institutional_topics=feedback["subjects"],
+                    classification_status="AI_CLASSIFIED" if label else "AWAITING_CLASSIFICATION",
+                    classification_quote=label["quote"] if label else None)
+                feedback_details.append(evidence)
+            else:
+                add_record(summaries["reputation"],record)
+                bawaslu.add_feedback(feedback_landscape,feedback)
     for view in summaries:
         if not audit and not compact:
             summaries[view]["executive_briefing"] = finish_briefing(briefings[view])

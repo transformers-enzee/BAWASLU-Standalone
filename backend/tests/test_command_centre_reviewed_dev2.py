@@ -815,7 +815,7 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         from app.command_centre_reviewed import reviewed_summary, DECISION_ACTION
         from app.inbox_gate_integrity import GATE1_AUDIT_SUBJECT
         from app.db import Base
-        from app.models import MonitoringCampaign, SocialListeningRun, SocialListeningResult, CampaignEvidence, EvidenceAssessment, AuditEvent, EvidenceReview
+        from app.models import MonitoringCampaign, SocialListeningRun, SocialListeningResult, CampaignEvidence, EvidenceAssessment, AuditEvent, EvidenceReview, ElectoralBriefingCache
         from app.officer_sentiment import OfficerSentimentCorrection
         from sqlalchemy import create_engine
         from sqlalchemy.orm import Session
@@ -840,7 +840,7 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         self.assertEqual(bucket["totals"]["sentiments"]["NEGATIVE"],1)
         self.assertEqual(sum(o["records"] for o in bucket["offices"].values()),2)
         engine=create_engine("sqlite://")
-        models=(MonitoringCampaign,SocialListeningRun,SocialListeningResult,CampaignEvidence,EvidenceAssessment,AuditEvent,EvidenceReview,OfficerSentimentCorrection)
+        models=(MonitoringCampaign,SocialListeningRun,SocialListeningResult,CampaignEvidence,EvidenceAssessment,AuditEvent,EvidenceReview,OfficerSentimentCorrection,ElectoralBriefingCache)
         Base.metadata.create_all(engine,tables=[m.__table__ for m in models])
         self.addCleanup(engine.dispose)
         officer={"id":"test","role":"National Analyst","status":"Active","geographic_scope":"Nationwide"}
@@ -877,6 +877,22 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         self.assertEqual(landscape["totals"]["reviewed"],1)
         self.assertEqual(landscape["totals"]["sentiments"]["NEGATIVE"],1)
         self.assertEqual(landscape["regions"]["32"]["records"],2)
+        self.assertEqual(landscape["topics"]["pending"]["records"],2)
+        self.assertEqual(read(topic="complaints",region="Jawa Barat")["reputation"]["feedback_landscape"]["totals"]["records"],0)
+        # Cache only exact current authorized pairs; the existing region/topic
+        # filters and evidence drawer must consume the same exclusive AI label.
+        inputs={}
+        read(reputation_input=inputs)
+        self.assertEqual(len(inputs["candidates"]),2)
+        with Session(engine) as db:
+            for candidate in inputs["candidates"]:
+                db.add(ElectoralBriefingCache(key=candidate["key"],signature=candidate["signature"],
+                    payload_json=json.dumps({"topic":"complaints","subtopic":"followup","quote":"status laporan"})))
+            db.commit()
+        classified=read()["reputation"]
+        self.assertEqual(classified["feedback_landscape"]["topics"]["complaints"]["records"],2)
+        self.assertEqual(classified["topic_classification"]["status"],"CURRENT")
+        self.assertEqual(sum(b["records"] for b in classified["feedback_landscape"]["topics"].values()),2)
         self.assertEqual(read(topic="complaints",region="Jawa Barat")["reputation"]["feedback_landscape"]["totals"]["records"],2)
         self.assertEqual(read(region="Jawa Tengah")["reputation"]["feedback_landscape"]["totals"]["records"],0)
         def detail(**kw):
@@ -953,6 +969,7 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         self.assertTrue(summary["complete"])
         landscape=summary["reputation"]["feedback_landscape"]
         self.assertEqual(landscape["totals"]["records"],24)
+        self.assertEqual(landscape["topics"]["pending"]["records"],24)
         self.assertEqual(landscape["totals"]["reviewed"],0)
         self.assertEqual(landscape["totals"]["sentiments"],{"NEGATIVE":13,"NEUTRAL":6,"POSITIVE":5,"UNCLASSIFIED":0})
         self.assertEqual(landscape["regions"]["32"]["records"],24)
@@ -971,6 +988,120 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         # becomes an Electoral Intelligence operational case.
         electoral=read(electoral_workspace=True,electoral_compact=True,detail_view="operations",detail_kind="case",detail_key="12:1")
         self.assertEqual(electoral["evidence"]["total"],0)
+
+
+class BawasluReputationClassificationTests(unittest.TestCase):
+    def setUp(self):
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import Session
+        from app.models import ElectoralBriefingCache
+        from app import bawaslu_reputation_ai as ai
+        self.ai=ai
+        self.engine=create_engine("sqlite:///:memory:")
+        ElectoralBriefingCache.__table__.create(self.engine)
+        self.db=Session(self.engine)
+        self.officer={"id":"1","role":"National Administrator","status":"Active","geographic_scope":"Nationwide",
+                      "permissions":{"view_intelligence":True,"administration":True}}
+        self.env=patch.dict("os.environ",{"OPENAI_API_KEY":"test-only","OPENAI_BASE_URL":"https://api.openai.com/v1",
+                                         "OPENAI_MODEL":"mock-model","BAWASLU_REPUTATION_AI_ENABLED":"true"})
+        self.env.start()
+
+    def tearDown(self):
+        self.db.close()
+        self.engine.dispose()
+        self.env.stop()
+
+    def make(self,i,body="Bawaslu menjelaskan status laporan.",assessment_id=None,officer=None):
+        source=SimpleNamespace(text_content=body)
+        assessment=SimpleNamespace(id=assessment_id or i,assessment_version=1,model_version="SAVED",
+            public_concern_signals_json="[]")
+        record={"topics":["BAWASLU Reputation"],"reviewed":bool(officer),"date":"2026-12-01","sentiment":"NEUTRAL"}
+        return self.ai.candidate(f"12:{i}",source,assessment,None,record,officer)
+
+    def labels(self,batch):
+        return {c["key"]:{"topic":"complaints","subtopic":"followup","quote":"status laporan"} for c in batch}
+
+    def status(self,rows):
+        _,state=self.ai.read(self.db,self.officer,rows)
+        self.db.rollback()
+        return state
+
+    def test_registry_and_topic_validation(self):
+        from app.bawaslu_reputation_registry import REGISTRY, TOPIC_KEYS
+        self.assertEqual(len(REGISTRY),8)
+        self.assertEqual(TOPIC_KEYS[-2:],("unclassified","pending"))
+        item=self.make(1)
+        row={"id":"12:1","topic":"complaints","subtopic":"followup","quote":"status laporan"}
+        self.assertEqual(self.ai.validate({"records":[row]},[item])[item["key"]]["topic"],"complaints")
+        for changed in ({"topic":"integrity"},{"topic":"pending"},{"quote":"invented source"},
+                        {"id":"99:1"},{"topic":"unclassified","subtopic":"unspecified"}):
+            with self.assertRaises(self.ai.BriefingFailure):
+                self.ai.validate({"records":[{**row,**changed}]},[item])
+        with self.assertRaises(self.ai.BriefingFailure):
+            self.ai.validate({"records":[row,row]},[item])
+        result=self.ai.validate({"records":[{"id":"12:1","topic":"unclassified","subtopic":"unspecified","quote":""}]},[item])
+        self.assertEqual(result[item["key"]]["topic"],"unclassified")
+
+    def test_manual_batch_cache_reuse_and_invalidation(self):
+        rows=[self.make(i) for i in range(1,32)]
+        with patch.object(self.ai,"provider_call",side_effect=self.labels) as provider:
+            initial=self.status(rows)
+            self.assertEqual(initial["pending_records"],31)
+            self.assertEqual(initial["status"],"READY")
+            provider.assert_not_called()
+            result=self.ai.generate(self.db,self.officer,rows,initial["signature"])
+            self.assertEqual(result["classified_records"],30)
+            after=self.status(rows)
+            self.assertEqual(after["pending_records"],1)
+            self.assertEqual(after["processed_records"],30)
+            with self.assertRaises(HTTPException) as stale:
+                self.ai.generate(self.db,self.officer,rows,initial["signature"])
+            self.assertEqual(stale.exception.status_code,409)
+            self.ai.generate(self.db,self.officer,rows,after["signature"])
+            current=self.status(rows)
+            self.assertEqual(current["status"],"CURRENT")
+            self.assertEqual(current["processed_records"],31)
+            self.assertFalse(self.ai.generate(self.db,self.officer,rows,current["signature"])["paid_provider_called"])
+            self.assertEqual(provider.call_count,2)
+            changed=[self.make(1,body="Bawaslu menjelaskan status laporan. Perkembangan baru.")]+rows[1:]
+            self.assertEqual(self.status(changed)["pending_records"],1)
+            revised=[self.make(1,assessment_id=900)]+rows[1:]
+            self.assertEqual(self.status(revised)["pending_records"],1)
+            reviewed=[self.make(1,officer={"decision_revision":5,"election_relevance":"RELEVANT"})]+rows[1:]
+            self.assertEqual(self.status(reviewed)["pending_records"],1)
+            with self.assertRaises(HTTPException) as denied:
+                self.ai.generate(self.db,{**self.officer,"role":"National Analyst"},rows,current["signature"])
+            self.assertEqual(denied.exception.status_code,403)
+            self.assertEqual(provider.call_count,2)
+
+    def test_failed_output_never_cached_and_budget_cooldown(self):
+        rows=[self.make(1)]
+        initial=self.status(rows)
+        with patch.object(self.ai,"provider_call",return_value={rows[0]["key"]:{"topic":"integrity","subtopic":"ethics","quote":"invented"}}) as provider:
+            with self.assertRaises(HTTPException) as failed:
+                self.ai.generate(self.db,self.officer,rows,initial["signature"])
+            self.assertEqual(failed.exception.status_code,502)
+            state=self.status(rows)
+            self.assertEqual(state["pending_records"],1)
+            self.assertEqual(state["status"],"COOLDOWN")
+            with self.assertRaises(HTTPException) as blocked:
+                self.ai.generate(self.db,self.officer,rows,state["signature"])
+            self.assertEqual(blocked.exception.status_code,429)
+            provider.assert_called_once()
+
+    def test_disabled_and_daily_limit(self):
+        rows=[self.make(1),self.make(2)]
+        with patch.dict("os.environ",{"OPENAI_BASE_URL":"https://unapproved.example/v1"}):
+            self.assertEqual(self.status(rows)["status"],"DISABLED")
+        with patch.object(self.ai,"DAILY_LIMIT",1), patch.object(self.ai,"BATCH_SIZE",1), patch.object(self.ai,"provider_call",side_effect=self.labels) as provider:
+            self.ai.generate(self.db,self.officer,rows,self.status(rows)["signature"])
+            state=self.status(rows)
+            self.assertEqual(state["status"],"DAILY_LIMIT")
+            self.assertEqual(state["pending_records"],1)
+            with self.assertRaises(HTTPException) as err:
+                self.ai.generate(self.db,self.officer,rows,state["signature"])
+            self.assertEqual(err.exception.status_code,429)
+            provider.assert_called_once()
 
 
 class ElectoralBilingualGenerationTests(unittest.TestCase):

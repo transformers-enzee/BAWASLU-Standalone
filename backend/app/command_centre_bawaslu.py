@@ -61,7 +61,7 @@ ALIASES = {
     "access": ("Accessibility & Responsiveness","Service responsiveness","Service accessibility","Service access","Contact channels","Public service","Responsivitas layanan"),
     "claims": ("Institutional Claims & Clarification","Institutional claims","Factual clarification","Context clarification","Klarifikasi institusional"),
 }
-TOPIC_KEYS = tuple(PATTERNS) + ("unclassified",)
+from .bawaslu_reputation_registry import TOPIC_KEYS
 SENTIMENTS = ("POSITIVE", "NEUTRAL", "NEGATIVE", "UNCLASSIFIED")
 
 def normalized(value):
@@ -142,7 +142,7 @@ def add_bucket(bucket, feedback):
     bucket["sentiments"][feedback["sentiment"]]+=1
 
 def empty_landscape():
-    return {"method":"SAVED_LABEL_AND_SOURCE_REFERENCE_V1","totals":empty_bucket(),
+    return {"method":"AI_EXCLUSIVE_REPUTATION_TOPIC_V1","totals":empty_bucket(),
             "topics":{},"regions":{},"offices":{},"unattributed":empty_bucket(),"unlocated":empty_bucket()}
 
 def add_feedback(landscape, feedback):

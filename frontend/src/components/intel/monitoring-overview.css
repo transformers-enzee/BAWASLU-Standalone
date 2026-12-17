@@ -63,3 +63,20 @@
 .mo-activity-svg{touch-action:pan-y}
 .mo-activity-svg [data-testid="monitoring-ribbon-hitarea"]{cursor:crosshair;outline:none}
 .mo-activity-svg [data-testid="monitoring-ribbon-hitarea"]:focus-visible{outline:2px solid #801b24}
+
+/* Source Readout-style digit roll and always-visible delta badge. */
+.mo-roll-number{display:inline-grid;white-space:pre;line-height:1.16}
+.mo-roll-number::before{content:attr(data-measure);visibility:hidden;grid-area:1/1}
+.mo-roll-digits{display:flex;grid-area:1/1;margin:-4px -6px;padding:4px 6px;
+ mask-image:linear-gradient(to bottom,transparent,#000 21%,#000 81%,transparent)}
+.mo-roll-glyph{position:relative;display:inline-block}
+.mo-roll-digit{display:block;will-change:transform,opacity}
+.mo-roll-ghost{position:absolute;left:0;top:0;will-change:transform,opacity}
+.mo-roll-ghost::before{content:attr(data-in)}
+.mo-total .mo-delta{display:inline-flex;align-items:center;border-radius:8px;padding:5px 9px;
+ background:color-mix(in srgb,currentColor 9%,transparent);line-height:1.15;
+ font-size:12px;font-weight:700;align-self:center}
+.mo-total .mo-delta.is-new,.mo-total .mo-delta.is-flat{background:#f0f1f1}
+@media(prefers-reduced-motion:reduce){
+ .mo-roll-digit,.mo-roll-ghost{will-change:auto}
+}

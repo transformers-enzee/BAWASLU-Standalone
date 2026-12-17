@@ -31,6 +31,29 @@ LEGAL_UNIT = re.compile(r"\b(?:article|pasal|ayat|regulation|peraturan|perbawasl
 PALETTE=("#802536","#B65A68","#365C71","#64748B","#9C755F","#75618C","#4A7864","#9A853D","#485A74","#C07D60","#7D6173","#536B6E")
 
 
+# Presentation intent only; neither grants access nor changes evidence validation.
+BAR_REQUEST=re.compile(r"\b(?:bar\s+(?:chart|graph)|column chart|diagram batang|grafik batang|carta bar|graf bar)\b",re.I)
+LINE_REQUEST=re.compile(r"\b(?:line\s+(?:chart|graph)|grafik garis|diagram garis|carta garis|graf garis|time series|timeline|trends?|tren)\b",re.I)
+PIE_REQUEST=re.compile(r"\b(?:pie\s+chart|doughnut|donut chart|diagram lingkaran|carta pai)\b",re.I)
+VISUAL_REQUEST=re.compile(r"\b(?:charts?|graphs?|visuali[sz]ation|visuali[sz]e|grafik|graf|carta|diagram|timeline)\b",re.I)
+TABLE_REQUEST=re.compile(r"\b(?:in (?:a )?table|as (?:a )?table|show (?:a |the )?table|include (?:a |the )?table|table format|dalam (?:bentuk )?(?:tabel|jadual)|tampilkan tabel|buat tabel)\b",re.I)
+NO_TABLE=re.compile(r"\b(?:no tables?|without (?:a )?table|not (?:a )?table|tanpa (?:tabel|jadual)|jangan (?:buat|tampilkan) tabel)\b",re.I)
+def visual_requested(question):
+    return bool(VISUAL_REQUEST.search(question or "") and not NO_CHART.search(question or ""))
+def table_requested(question):
+    return bool(TABLE_REQUEST.search(question or "") and not NO_TABLE.search(question or ""))
+def prefer_type(visual,question):
+    """Honor explicit vertical bars; never force invented temporal order/shares."""
+    if NO_CHART.search(question or ""):return []
+    if BAR_REQUEST.search(question or ""):
+        return [dict(c,type="bar") if c["type"] in ("line","doughnut") else c for c in visual]
+    if LINE_REQUEST.search(question or ""):
+        return [dict(c,type="line",points=sorted(c["points"],key=lambda p:chrono(p["label"])))
+                if c["type"]=="bar" and not c.get("missing_periods") and all(chrono(p["label"]) for p in c["points"]) else c for c in visual]
+    # A pie chart must be approved by the existing distribution validator.
+    # Summing percentages alone does not prove mutually exclusive categories.
+    return visual
+
 def norm(s):
     return " ".join(str(s or "").replace("**","").replace("__","").split()).casefold()
 
@@ -581,6 +604,64 @@ def _table_candidate(answer,sources):
         if len(points)==len(rows):
             title=clean_field(table.get("title"),130) or unit
             return [{"type":"line" if all(chrono(x["label"]) for x in points) else "bar","title":title,"unit":unit,"period":"","points":points}]
+    return []
+
+
+def official_column_chart(answer,rows,question,language):
+    """Recover a chart from an actual official table column, not loose nearby
+    numbers. This is used only in ordinary Web-only statistical answers.
+    """
+    if NO_CHART.search(question) or not statistics.requested(question) or re.search(r"\b(?:hypothetical|fictional|hipotetis|simulasi|rekaan)\b",question,re.I):return []
+    table=answer.get("table") or {};cols=table.get("columns") or [];entries=table.get("rows") or []
+    if len(cols)<2 or not 2<=len(entries)<=12:return []
+    sources={s["id"]:s for s in rows if eligible(s) and s.get("type")=="PUBLIC_OFFICIAL" and s.get("read_status")=="READ" and str(s.get("url") or "").startswith("https://")}
+    for j in range(1,len(cols)):
+        unit=clean_field(cols[j],60)
+        if not unit or LEGAL_UNIT.search(unit) or not DATA_INTENT.search(unit) or norm(unit) in ("value","values","figure","figures","number","numbers","data","nilai","angka","jumlah","total","bilangan"):continue
+        wanted=[]
+        for row in entries:
+            if len(row)<=j:break
+            label=clean_field(CITE.sub("",str(row[0])),48)
+            raw=CITE.sub("",str(row[j])).strip().rstrip("%").strip()
+            v=number(raw)
+            ids=set(CITE.findall(" ".join(map(str,row))+" "+str(table.get("title") or "")))
+            if not label or v is None or not ids:break
+            wanted.append((label,v,ids))
+        if len(wanted)!=len(entries) or len({norm(x[0]) for x in wanted})!=len(wanted):continue
+        for sid,source in sources.items():
+            if not all(sid in ids for _,_,ids in wanted):continue
+            groups={}
+            for line in str(source["excerpt"]).splitlines():
+                if " :: " not in line:continue
+                h,r=line.split(" :: ",1)
+                location=re.match(r"^\[Table (\d+) row \d+\]\s*",h)
+                if not location:continue # only distinct HTML tables with actual headers
+                h=h[location.end():]
+                headers=[norm(x) for x in h.split("|")];cells=[x.strip() for x in r.split("|")]
+                if len(headers)!=len(cells) or len(headers)<2:continue
+                # Require the identical source measurement heading and category
+                # heading, not a generic value column or mixed metrics.
+                if norm(cols[0])!=headers[0] or norm(unit) not in headers[1:]:continue
+                column=headers.index(norm(unit))
+                context=tuple(norm(cells[k]) for k in range(1,len(headers)) if k!=column and re.search(r"\b(?:unit|satuan|period|periode|scope|wilayah|year|tahun|stage|tahap|definition|definisi)\b",headers[k]))
+                key=(location[1],tuple(headers),context)
+                value=number(cells[column].strip().rstrip("%"))
+                if value is not None:groups.setdefault(key,{}).setdefault(norm(cells[0]),set()).add(value)
+            for group,found in groups.items():
+                if not all(found.get(norm(label))=={value} for label,value,_ in wanted):continue
+                required=statistics.requested_years(question)
+                if required and not all(y in statistics.YEAR.findall(" ".join([*group[1],*group[2],*found])) for y in required):continue
+                points=[{"label":label,"value":value,"source_id":sid} for label,value,_ in wanted]
+                title=clean_field(str(table.get("title") or ""),130) or unit
+                if re.search(r"\b(?:confirmed violations?|proven fraud|actual violations?|pelanggaran terbukti|pelanggaran terkonfirmasi|pelanggaran disahkan)\b",title,re.I):continue
+                if not any(p["value"]!=0 for p in points):continue
+                if all(chrono(p["label"]) for p in points):
+                    points.sort(key=lambda p:chrono(p["label"]));typ="line"
+                    # Unobserved requested years stay missing; avoid implied continuation.
+                    missing=sorted(set(statistics.requested_years(question))-{p["label"] for p in points})
+                    if missing:typ="bar"
+                else:typ="bar";missing=[]
+                return [{"type":typ,"title":title,"unit":unit,"period":"","points":points,"language":language,"missing_periods":missing}]
     return []
 
 

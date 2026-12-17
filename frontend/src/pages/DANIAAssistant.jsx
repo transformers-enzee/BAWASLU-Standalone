@@ -3,7 +3,7 @@ import {Link,useOutletContext} from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import WelcomeScreen from '../components/dania/WelcomeScreen.jsx';
 import ResponseActions from '../components/dania/ResponseActions.jsx';
-import DaniaCharts from '../components/dania/DaniaCharts.jsx';
+import DaniaCharts,{visibleCharts} from '../components/dania/DaniaCharts.jsx';
 import '../components/dania/workspace.css';
 import {citationCatalog,compactSelection,citationName,citedIds,sourceKind} from '../lib/daniaCitations.js';
 import {verifiedReadingGroups,claimReadingText} from '../lib/daniaAnswerLayout.js';
@@ -261,6 +261,12 @@ function Response({item,conversationId,sourceMode,activeSourceMode,savedChatId,a
  const [variants,setVariants]=useState(item.response_variants||{});
  const [includeTrail,setIncludeTrail]=useState(false);
  const referencePanel=useReferencePanel(item.turn_id);
+ const sourceById=citationCatalog(t.sources||[]).byId;
+ const primary=!variant&&!a.draft&&a.visual_primary===true&&visibleCharts(a.charts,sourceById).length>0;
+ const hideTable=!variant&&a.hide_statistical_table===true&&(primary||!a.charts?.length);
+ const paragraphs=primary?String(a.body||'').split(/\n\s*\n/):[];
+ const opening=paragraphs[0]||'',findings=paragraphs.slice(1).join('\n\n');
+
  useEffect(()=>{referencePanel.clear()},[variant]);
  const [working,setWorking]=useState('');
  const [error,setError]=useState('');
@@ -285,8 +291,10 @@ function Response({item,conversationId,sourceMode,activeSourceMode,savedChatId,a
   </div>
   <ResponseActions item={item} variants={variants} selected={variant} onSelect={setVariant} disabled={actionsDisabled} canTransform={!!savedChatId&&activeSourceMode===sourceMode} onTransform={async(action,language)=>{const result=await request("/api/dania-ai/saved/"+encodeURIComponent(savedChatId)+"/response-action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({conversationId,turnId:item.turn_id,sourceMode:activeSourceMode,action,language})});if(result.turn_id!==item.turn_id||result.conversation_id!==conversationId)throw Error("Response identity mismatch");setVariants(v=>({...v,[result.variant.key]:result.variant}));setVariant(result.variant);}}/>
   {variant&&<p data-testid="dania-variant-label" className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-[#173950]">{variant.label} · AI reformatted version, not independently verified. Original answer retained.</p>}
-  <div data-testid="dania-answer" className="dania-answer-text"><Markdown value={variant?variant.text:a.body} trail={t} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></div>
-  {!variant&&!!table.columns?.length&&<section className="space-y-2">
+  <div data-testid="dania-answer" className="dania-answer-text"><Markdown value={variant?variant.text:primary?opening:a.body} trail={t} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></div>
+  {primary&&<DaniaCharts charts={a.charts} sourceById={sourceById} primary renderCitations={entries=><CitationCluster entries={entries} onSources={referencePanel.show} referencePanelId={referencePanel.id}/>}/>}
+  {primary&&findings&&<div data-testid="dania-chart-findings" className="dania-answer-text"><Markdown value={findings} trail={t} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></div>}
+  {!variant&&!hideTable&&!!table.columns?.length&&<section className="space-y-2">
    <h3 className="text-sm font-bold">{table.title||'Structured comparison'}</h3>
    <div className="dania-table-scroll" role="region" aria-label="Structured comparison table" tabIndex={0}>
     <table className="dania-answer-table"><thead><tr>
@@ -310,7 +318,7 @@ function Response({item,conversationId,sourceMode,activeSourceMode,savedChatId,a
   {!variant&&!!a.open_questions?.length&&<details className="text-xs"><summary className="cursor-pointer font-semibold">Open questions and assumptions</summary>
    <ul className="list-disc pl-5">{a.open_questions.map((x,i)=><li key={i}><Markdown value={x} trail={t} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></li>)}</ul>
   </details>}
-  {!variant&&!a.draft&&<DaniaCharts charts={a.charts} sourceById={citationCatalog(t.sources||[]).byId}
+  {!variant&&!primary&&!a.draft&&<DaniaCharts charts={a.charts} sourceById={citationCatalog(t.sources||[]).byId}
     renderCitations={entries=><CitationCluster entries={entries} onSources={referencePanel.show} referencePanelId={referencePanel.id}/>}/>}
   <div className="flex flex-wrap items-center gap-2">
    <span className="text-xs font-bold text-[#173950]">{variant?"Download original":"Download"}</span>
@@ -336,10 +344,16 @@ function Response({item,conversationId,sourceMode,activeSourceMode,savedChatId,a
 function SharedAnswer({t,i}){
  const referencePanel=useReferencePanel(t.turn_id);
  const trail={...(t.research_trail||{}),sources:t.sources||[]};
+ const sourceById=citationCatalog(trail.sources).byId;
+ const primary=!t.answer?.draft&&t.answer?.visual_primary===true&&visibleCharts(t.answer.charts,sourceById).length>0;
+ const hideTable=t.answer?.hide_statistical_table===true&&(primary||!t.answer?.charts?.length);
+ const paragraphs=primary?String(t.answer.body||'').split(/\n\s*\n/):[];
  return <article className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
    <div className="rounded-lg bg-slate-50 p-3 text-sm"><strong>Question {i+1}:</strong> {t.question}</div>
-   <Markdown value={t.answer?.body} trail={trail} onSources={referencePanel.show} referencePanelId={referencePanel.id}/>
-   {!!t.answer?.table?.columns?.length&&<div className="overflow-auto">
+   <Markdown value={primary?paragraphs[0]:t.answer?.body} trail={trail} onSources={referencePanel.show} referencePanelId={referencePanel.id}/>
+   {primary&&<DaniaCharts charts={t.answer?.charts} sourceById={sourceById} primary renderCitations={entries=><CitationCluster entries={entries} onSources={referencePanel.show} referencePanelId={referencePanel.id}/>}/>}
+   {primary&&paragraphs.length>1&&<Markdown value={paragraphs.slice(1).join('\n\n')} trail={trail} onSources={referencePanel.show} referencePanelId={referencePanel.id}/>}
+   {!hideTable&&!!t.answer?.table?.columns?.length&&<div className="overflow-auto">
     <h3 className="mb-2 text-sm font-semibold">{t.answer.table.title||'Comparison'}</h3>
     <table className="w-full border text-left text-xs"><thead><tr>{t.answer.table.columns.map((c,k)=><th key={k} className="border p-2">{c}</th>)}</tr></thead>
      <tbody>{(t.answer.table.rows||[]).map((row,j)=><tr key={j}>{row.map((v,k)=><td className="border p-2 align-top" key={k}>
@@ -348,7 +362,7 @@ function SharedAnswer({t,i}){
    {!!t.answer?.draft&&<section><h3 className="text-sm font-semibold">Draft (read-only)</h3><Markdown value={t.answer.draft} trail={trail} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></section>}
    {!!t.answer?.open_questions?.length&&<details className="text-xs"><summary>Evidence limits</summary>
     {t.answer.open_questions.map((q,k)=><Markdown key={k} value={q} trail={trail} onSources={referencePanel.show} referencePanelId={referencePanel.id}/>)}</details>}
-   {!t.answer?.draft&&<DaniaCharts charts={t.answer?.charts} sourceById={citationCatalog(trail.sources).byId}
+   {!primary&&!t.answer?.draft&&<DaniaCharts charts={t.answer?.charts} sourceById={citationCatalog(trail.sources).byId}
     renderCitations={entries=><CitationCluster entries={entries} onSources={referencePanel.show} referencePanelId={referencePanel.id}/>}/>}
    <Trail result={{...t,research_trail:trail}} controls={referencePanel} showConsulted={!!t.research_trail}/>
   </article>;

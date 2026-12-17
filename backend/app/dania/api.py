@@ -19,7 +19,7 @@ from app.models import User
 from app.dania import attachments as parsers
 from .radar import collect as saved_research, RADAR_REQUEST
 from app.ai4.core import profile_context
-from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,research_budget as budget
+from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,bawaslu_series,research_budget as budget
 
 def dania_enabled():
     return os.getenv("BAWASLU_DANIA_ENABLED", "").strip().lower() in ("true", "1")
@@ -305,6 +305,8 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         from .radar import public_context_query
         public_question=public_context_query(public_question)
     statistical_turn=(cfg["source_mode"]=="WEB_ONLY" and cfg["mode"]=="GENERAL_RESEARCH" and use_tools and statistics.requested(public_question))
+    chart_first=(cfg["source_mode"]=="WEB_ONLY" and cfg["mode"]=="GENERAL_RESEARCH" and not attached and not charts.NO_CHART.search(public_question) and (statistics.requested(public_question) or charts.visual_requested(public_question)))
+    cfg["chart_first"]=chart_first
     if statistical_turn:cfg["_statistical_deadline"]=time.monotonic()+budget.REQUEST_SECONDS
     if cfg["source_mode"]!="SMARTRADAR_ONLY":
         if use_tools:
@@ -328,6 +330,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     # web research attempt and within the original Web-only permission scope.
     if statistical_turn and not attached and key and not web.foreign_jurisdiction(public_question) and web.safe_for_public(public_question) and os.getenv("BAWASLU_ASSISTANT_WEB_SEARCH","true").lower() not in ("off","false","no","0"):
         public=statistical_archive.augment(public,public_question,cfg["today"])
+        public=bawaslu_series.augment(public,public_question,cfg["today"])
     if cfg["source_mode"]!="WEB_ONLY":
         if use_tools:
             saved,warnings=saved_research(db,grant,cfg["question"],{
@@ -387,9 +390,12 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         candidate_dpt=charts.recover_national_dpt(combined,cfg["question"],engine.general_response_language(cfg))
         if candidate_dpt and sum(bool(r[2]) for r in candidate_dpt["table"]["rows"])>=2:
             verified_dpt=candidate_dpt
-    verified_series=bool(verified_population or verified_dpt)
+    verified_bawaslu=bawaslu_series.recover(combined,cfg["question"],engine.general_response_language(cfg)) if statistical_turn and not attached and not web.foreign_jurisdiction(public_question) else None
+    verified_series=bool(verified_population or verified_dpt or verified_bawaslu)
     if verified_population:
         generated,status=verified_population[0],"COMPLETE" if not verified_population[2] else "PARTIAL"
+    elif verified_bawaslu:
+        generated,status=verified_bawaslu[0],"COMPLETE" if len(verified_bawaslu[1]["points"])==7 and re.search(r"\b(?:prevention|pencegahan)\b",cfg["question"],re.I) else "PARTIAL"
     elif verified_dpt:
         generated,status=verified_dpt,"COMPLETE" if all(r[2] for r in verified_dpt["table"]["rows"]) else "PARTIAL"
     elif use_tools and cfg["source_mode"]=="SMARTRADAR_ONLY" and not saved:
@@ -525,7 +531,8 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             language=engine.general_response_language(cfg)
             visual=(statistical_series.chart_for_answer(answer,verified_population,cfg["question"],language) if verified_population
                     else charts.build(answer,combined[:40],cfg["question"],language,candidate))
-            if not visual and statistical_turn and not verified_population and not attached and not statistical_series._COMPLEX.search(cfg["question"]) and not charts.NO_CHART.search(cfg["question"]):
+            if verified_bawaslu and not charts.NO_CHART.search(cfg["question"]):visual=[verified_bawaslu[1]]
+            if not visual and statistical_turn and not verified_population and not verified_bawaslu and not attached and not statistical_series._COMPLEX.search(cfg["question"]) and not charts.NO_CHART.search(cfg["question"]):
                 recovery=charts.recover_national_dpt(combined,cfg["question"],language)
                 if recovery:
                     recovered=engine.sanitize(recovery,combined,cfg,public["status"])
@@ -534,11 +541,24 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                         answer["table"]=recovered["table"]
                         answer["body"]=recovered["body"]
                         answer["source_ids"]=recovered["source_ids"]
+            if chart_first and not visual and not verified_bawaslu:
+                visual=charts.official_column_chart(answer,combined,cfg["question"],language)
+            if cfg["mode"]=="GENERAL_RESEARCH" and not attached:visual=charts.prefer_type(visual,cfg["question"])
             if visual:
                 charts.explain_annual(answer,visual,engine.general_response_language(cfg))
                 answer["charts"]=visual
         except Exception as exc:
             LOG.info("DANIA optional chart rejected: %s",type(exc).__name__)
+    # Presentation only for general answers with a validated chart, including
+    # preexisting SmartRadar charts. No changes to SmartRadar retrieval or scope.
+    chart_presentation=chart_first or (cfg["mode"]=="GENERAL_RESEARCH" and not attached and bool(answer.get("charts")) and not charts.NO_CHART.search(cfg["question"]))
+    if chart_presentation and not answer.get("draft"):
+        if answer.get("charts"):
+            answer["visual_primary"]=True
+        # Keep raw numeric rows internally for verification and exports; do
+        # not render a duplicate table in the main chart-oriented answer.
+        if (answer.get("charts") or charts.visual_requested(cfg["question"])) and not charts.table_requested(cfg["question"]):
+            answer["hide_statistical_table"]=True
     if statistical_turn or any(s.get("basis")==statistical_archive.BASIS for s in combined):
         statistical_archive.note(answer,combined,engine.general_response_language(cfg))
     turn_id=secrets.token_hex(16)

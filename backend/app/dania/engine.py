@@ -332,10 +332,16 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
       "prior_conversation_not_independent_evidence":history,
       "sources":model_sources(cfg,sources),
       "approval_required":True}
+    chart_guidance=(
+        "\nFor this public statistical question, if meaningful comparable numeric evidence exists, make the verified chart the primary presentation. Begin with one short direct paragraph; then provide a short findings paragraph with the significant comparisons, units, dates and citations. "
+        "Supply exact labelled values in the structured table field for chart verification even when no table was requested, not as a Markdown table in body. Honor the user's explicit bar/line/doughnut request when data supports it; prefer vertical category bars, chronological lines and complete percentage distributions. "
+        "For a requested category breakdown search evidence for the same metric, categories, year and scope; never mix prevention activities, cases, posts, voting sites or different election types. If the requested total is unavailable, provide a qualified comparable subset only if its actual metric is identified, and state the limitation concisely. "
+        "Do not provide long prose before the visualization, or repeat every plotted number in text. Never invent data, infer missing years, or change the user's requested source access."
+    ) if cfg.get("chart_first") else ""
     model_req={"model":model,"store":False,"max_output_tokens":8500,
         "text":{"format":{"type":"json_schema","name":"dania_open_ended_answer",
                           "strict":True,"schema":_schema()}},
-        "input":[{"role":"system","content":SYSTEM},
+        "input":[{"role":"system","content":SYSTEM+chart_guidance},
                  {"role":"user","content":json.dumps(context,ensure_ascii=False)}]}
     try:
         timeout=min(budget.request_remaining(cfg,90),budget.remaining(90))

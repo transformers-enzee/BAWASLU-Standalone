@@ -573,6 +573,8 @@ def _research(question,key,model,base,as_of,recent=None):
     observation=None if simple_series else qualitative_comparison_requirement(question,intent)
     attempts=[];buckets=[];seen_query=set()
     planned=[("full question",question,False)]
+    if statistics.requested(question) and re.search(r"\bBAWASLU\b",question,re.I) and not foreign_jurisdiction(question):
+        planned.append(("official Bawaslu statistical datasets",(question[:275]+" official dataset, numerical table by category or period, Satu Data Bawaslu (satudata.bawaslu.go.id), JDIH or PPID Bawaslu publication")[:500],False))
     if observation:
         planned.append(("comparative observations",observation["query"],False))
     search_dimensions=([dimensions[0],dimensions[len(dimensions)//2],dimensions[-1]] if simple_series and len(dimensions)>3 else dimensions)
@@ -588,7 +590,7 @@ def _research(question,key,model,base,as_of,recent=None):
         if jurisdiction and jurisdiction not in query.casefold():
             query += "; jurisdiction: " + jurisdiction + " official legal and government sources"
         return (label,query,scoped_discover(query,key,search_model,base,as_of,newest,international_sources_requested(question)))
-    entry_points=statistical_leads.leads(question) if simple_series else []
+    entry_points=statistical_leads.leads(question) if simple_series or statistical_leads.bawaslu_prevention_request(question) else []
     direct=_select_candidates([("official statistical entry points",entry_points)],set(),initial_limit,True)
     direct_pages=_read_batch(direct,question) if direct else []
     if direct:

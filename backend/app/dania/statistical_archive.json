@@ -11,7 +11,13 @@
       "published_at": "2025-06-20",
       "section": "Lampiran 22, printed p. 142 (PDF p. 162), national mid-year population, thousand people; 2023/2024 release columns marked preliminary/very preliminary",
       "unit": "thousand_people",
-      "values": {"2020": "270.203,9", "2021": "272.679,2", "2022": "275.719,9", "2023": "278.696,2", "2024": "281.603,8"}
+      "values": {
+        "2020": "270.203,9",
+        "2021": "272.679,2",
+        "2022": "275.719,9",
+        "2023": "278.696,2",
+        "2024": "281.603,8"
+      }
     },
     {
       "key": "bps-aceh-figures-2025-national-total",
@@ -21,7 +27,13 @@
       "published_at": "2025-02-28",
       "section": "Tabel 14.1, printed pp. 595–596 (PDF pp. 681–682), Indonesia row; mid-year population projections based on SP2020",
       "unit": "thousand_people",
-      "values": {"2021": "272.679,2", "2022": "275.719,9", "2023": "278.696,2", "2024": "281.603,8", "2025": "284.438,8"}
+      "values": {
+        "2021": "272.679,2",
+        "2022": "275.719,9",
+        "2023": "278.696,2",
+        "2024": "281.603,8",
+        "2025": "284.438,8"
+      }
     },
     {
       "key": "kpu-presidential-recap-2014",
@@ -31,7 +43,9 @@
       "published_at": "2014-07-22",
       "section": "PDF p. 5, I.A.1, DPT only (not DPTb, DPK or turnout); Pilpres, national total",
       "unit": "people",
-      "values": {"2014": "190.307.698"},
+      "values": {
+        "2014": "190.307.698"
+      },
       "domestic": "188.268.987",
       "overseas": "2.038.711"
     },
@@ -43,7 +57,9 @@
       "published_at": "",
       "section": "PDF p. 1, DPT for the 2019 simultaneous election",
       "unit": "people",
-      "values": {"2019": "192.770.611"},
+      "values": {
+        "2019": "192.770.611"
+      },
       "domestic": "190.779.466",
       "overseas": "1.991.145"
     },
@@ -55,9 +71,59 @@
       "published_at": "2023",
       "section": "PDF p. 2, national DPT under Keputusan KPU 857/2023",
       "unit": "people",
-      "values": {"2024": "204.807.222"},
+      "values": {
+        "2024": "204.807.222"
+      },
       "domestic": "203.056.748",
       "overseas": "1.750.474"
     }
-  ]
+  ],
+  "bawaslu_prevention": {
+    "title": "Perbawaslu No. 3 Tahun 2025 — Renstra Bawaslu 2025–2029",
+    "url": "https://ppidapp.bawaslu.go.id/api/services/file/public/dip/32/1777258687880-Renstra%20Bawaslu%202025-2029.pdf#page=13",
+    "published_at": "2025-11-26",
+    "verified_on": "2026-12-17",
+    "section": "Annex, p. 13, Tables 5 and 6; Pemilu 2024 column (not Pilkada)",
+    "rows": [
+      [
+        "Identifikasi Kerawanan",
+        "39.225",
+        "27.155"
+      ],
+      [
+        "Pendidikan",
+        "3.060",
+        "2.014"
+      ],
+      [
+        "Partisipasi Masyarakat",
+        "3.765",
+        "4.021"
+      ],
+      [
+        "Kerja sama",
+        "3.765",
+        "4.213"
+      ],
+      [
+        "Publikasi",
+        "10.986",
+        "10.734"
+      ],
+      [
+        "Naskah Dinas",
+        "30.976",
+        "25.840"
+      ],
+      [
+        "Kegiatan Lainnya",
+        "53.735",
+        "32.611"
+      ]
+    ],
+    "totals": [
+      "147.946",
+      "106.588"
+    ]
+  }
 }

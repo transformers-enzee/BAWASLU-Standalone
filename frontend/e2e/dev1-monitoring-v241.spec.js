@@ -236,9 +236,9 @@ test('Monitoring activity badge stays percentage-only when previous date has zer
  // the badge stays percentage-only by showing an em dash.
  await page.mouse.move(box.x+box.width/29,y);
  await expect(page.getByTestId('monitoring-ribbon-tooltip')).toHaveAttribute('data-active-index','1');
- await expect(badge).toContainText('—');
+ await expect(badge).toContainText('+100.0%');
  await expect(badge).toHaveAttribute('data-delta-reason','zero');
- await expect(badge).toHaveAttribute('title',/percentage growth is undefined/);
+ await expect(badge).toHaveAttribute('title',/visual convention, not a mathematical percentage increase/);
  // Day 3: four posts after 717 yields a genuine negative percentage.
  await page.mouse.move(box.x+box.width*2/29,y);
  await expect(page.getByTestId('monitoring-ribbon-tooltip')).toHaveAttribute('data-active-index','2');
@@ -267,9 +267,9 @@ test('Initial selected date does not inherit huge period delta; sparse previous 
  const box=await hit.boundingBox();expect(box).toBeTruthy();
  await page.mouse.move(box.x+box.width*.01,box.y+box.height/2);
  await expect(page.getByTestId('monitoring-ribbon-tooltip')).toHaveAttribute('data-active-index','0');
- await expect(badge).toHaveText('—');
+ await expect(badge).toHaveText('0.0%');
  await expect(badge).toHaveAttribute('data-delta-reason','first');
- await expect(badge).toHaveAttribute('title',/No previous collection bucket/);
+ await expect(badge).toHaveAttribute('title',/visual placeholder, not a measured change/);
 });
 
 test('Monitoring translates natively when the workspace language toggles to Indonesian',async({page})=>{

@@ -16,7 +16,7 @@ from app.auth import current_user
 from app.access import profile,has
 from app.models import User
 from app.dania import attachments as parsers
-from .radar import collect as saved_research
+from .radar import collect as saved_research, RADAR_REQUEST
 from app.ai4.core import profile_context
 from . import state,web,engine,export,persistence,response_actions
 
@@ -71,6 +71,12 @@ def needs_tools(cfg,prior,attached):
     # public search, including when source-mode permissions made the prior
     # answer unavailable. Disclose that missing context rather than searching.
     if REWRITE.search(q) or APPLY.search(q):
+        # "Ringkas percakapan ... Social Listening" requests a new
+        # monitoring scan, not a rewrite of an earlier answer. Explicit
+        # reference-turn edits still reuse that answer's authorized snapshot.
+        if cfg["source_mode"] != "WEB_ONLY" and not cfg.get("reference_turn_id") and (
+                RADAR_REQUEST.search(q) or (prior is None and re.match(r"^\s*ringkas(?:lah|kan)?\b", q, re.I))):
+            return True
         return False
     if attached and ATTACHMENT_ONLY.search(q) and not NEW_EXTERNAL.search(q):
         return False
@@ -256,8 +262,8 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     else:
         private=maybe_answer(db,user,grant,cfg,body,skip_generic=bool(cfg["reference_turn_id"] or REWRITE.search(q) or APPLY.search(q) or ATTACHMENT_ONLY.search(q)))
     if private is not None:return private
-    if knowledge_enabled() or re.search(r"\bsmart\s*radar\b|\bsocial listening project\b|\bwatchlists?\b",q,re.I):
-        if knowledge_orchestrator.INTERNAL_HINT.search(q) and not knowledge_orchestrator.CONCEPTUAL.search(q) and cfg["source_mode"]=="WEB_ONLY" and not cfg["reference_turn_id"]:
+    if knowledge_enabled() or RADAR_REQUEST.search(q):
+        if (knowledge_orchestrator.INTERNAL_HINT.search(q) or RADAR_REQUEST.search(q)) and not knowledge_orchestrator.CONCEPTUAL.search(q) and cfg["source_mode"]=="WEB_ONLY" and not cfg["reference_turn_id"]:
             raise HTTPException(422,"Select Web + SmartRadar or SmartRadar only for authorized operational intelligence. No private operational query was sent to public research.")
     cfg["evidence_intent"]=web.evidence_intent(cfg["question"])
     conversation_id=body.get("conversationId")
@@ -291,9 +297,15 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     base=(os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1").strip()
     public={"status":"NOT_SELECTED","sources":[],"as_of":None,"attempts":[]}
     saved=[];warnings=[]
+    public_question=cfg["question"]
+    if cfg["source_mode"]=="WEB_SMARTRADAR" and RADAR_REQUEST.search(public_question) and not knowledge_orchestrator.CONCEPTUAL.search(public_question):
+        # Public search should receive only a fixed general legal topic,
+        # never private watchlist names, saved post text or internal IDs.
+        from .radar import public_context_query
+        public_question=public_context_query(public_question)
     if cfg["source_mode"]!="SMARTRADAR_ONLY":
         if use_tools:
-            public=web.research(cfg["question"],key,model,base,cfg["today"],cfg["recent"])
+            public=web.research(public_question,key,model,base,cfg["today"],cfg["recent"])
         elif last:
             kept=source_mode_filter(last.get("sources",[]),cfg["source_mode"],attached)
             prior_public=[r for r in kept if str(r.get("type","")).startswith("PUBLIC_")]

@@ -64,7 +64,10 @@ def test_all_project_and_watchlist_pages_scanned_and_duplicates_grouped(monkeypa
 
 def test_smart_radar_partial_scan_and_no_fake_web_substitution(monkeypatch):
     monkeypatch.setattr(radar,"MAX_PAGES",1)
-    monkeypatch.setattr(campaigns,"campaign_action",lambda *a:{"campaigns":[{"id":"1","name":"Project One"}],"total":1})
+    def campaign(db,g,a,d,id=None):
+        if a=="listCampaigns":return {"campaigns":[{"id":"1","name":"Project One"}],"total":1}
+        return {"evidence":[saved(7,"Synthetic source netralitas")],"total":201}
+    monkeypatch.setattr(campaigns,"campaign_action",campaign)
     def watch(db,g,a,d,id=None):
         if a=="list":return {"items":[{"id":"8","name":"Candidate One","type":"Candidate"}]}
         return {"posts":[saved(7,"Synthetic source netralitas")],"total":51}
@@ -72,7 +75,7 @@ def test_smart_radar_partial_scan_and_no_fake_web_substitution(monkeypatch):
     monkeypatch.setattr(domain,"list_intelligence",lambda *a:[])
     rows,warnings=radar.collect(object(),GRANT,"SmartRadar netralitas",{"smartRadar":True})
     assert any("limit reached" in w for w in warnings)
-    assert any("Not all authorized projects" in w for w in warnings)
+    assert any("Not all authorized watchlists" in w for w in warnings)
     assert "Coverage: partial" in rows[0]["excerpt"]
     assert "No relevant authorized SmartRadar" in engine.no_radar_evidence({"question":"Show SmartRadar findings","response_language":"English"})["body"]
 

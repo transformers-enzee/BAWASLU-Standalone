@@ -3,7 +3,9 @@
 Reuse current read-only selectors with the authenticated grant. No provider
 collection, AI assessment jobs, writes, or change to the shared AI-5 selector.
 """
-from collections import Counter
+from collections import Counter, deque
+from contextlib import nullcontext
+import logging
 import hashlib
 import re
 from app.unified_ai.saved import make, score, terms, SOCIAL_IDS, FORMAL_IDS
@@ -14,6 +16,7 @@ from app.unified_ai.contract import window
 # of the whole matched scan plus representative traceable original records.
 MAX_PAGES = 240
 MAX_EXAMPLES = 24
+LOG = logging.getLogger(__name__)
 GENERIC = set("""smart radar smartradar social listening project projects watchlist watchlists
 monitoring pemantauan pantauan records data findings temuan record rekod saved available tersedia
 analyse analyze analysis analisis analisa main key penting utama summarize ringkasan rangkum
@@ -28,7 +31,80 @@ frequently frequency often frequent common paling sering terbanyak terbukti duga
 dasar hukum legal law rules regulation regulations peraturan resmi official konteks context
 perlu further dinginkan verify distinct duplicates duplicate duplikat berbeda terkait mengenai
 tolong saya ingin give me provide please review summary overall dataset population actual
-yang dan untuk pada tentang apa bagaimana most often paling selalu show detail""".split())
+yang dan untuk pada tentang apa bagaimana most often paling selalu show detail
+publik public awam dikumpulkan terkumpul dikutip dikumpul collected captured capture captures
+proyek projek campaign campaigns kegiatan program from across across all keseluruhan
+ringkas ringkasan ringkaskan rangkumkan merangkum merumuskan rumuskan rumusan tampilkan
+jelaskan berikan uraikan paparkan terangkan senaraikan sebutkan gambaran overview keseluruhan
+percakapan perbualan perbincangan conversation conversations discussions discourse
+pantau dipantau dipantauan pemantauan pengawasan monitoring monitored terkini terbaru
+calon candidate candidates kandidat listening tracking berdasarkan terdapat tersedia
+minggu month months setiap serta sebutkan berhubungan hubungan mengenai mengenai antara
+registered terdaftar berdaftar profile profiles profil daftar senarai accounts account akun akaun
+posts post posting postings unggahan unggahan-unggahan kiriman mentions mention publikasi publication
+sendiri own pihak third party ketiga related keterkaitan saling keseluruhan ringkasan
+semak lihat tunjukkan cari carikan paparkan tanggal dates date waktu tempoh rentang periode period
+laporkan laporan lengkap komprehensif comprehensive detailed detail utama penting isi content
+dibicarakan diperbincangkan dibahas dibahaskan dibagikan dibincangkan masyarakat awam
+menunjukkan memperlihatkan terkandung terkumpul dipantau terpantau berdasarkan berikut diketahui
+berkembang dominan menonjol ramai banyak perhatian reaksi tanggapan respon respons
+indonesian indonesia indonesian-language
+january february march april june july august september october november december januari februari maret mei juni juli agustus oktober november desember
+""".split())
+
+
+
+# Distinguish a request to retrieve monitoring material from a request to
+# rewrite a previous answer. Source words never become mandatory post text.
+RADAR_REQUEST = re.compile(r"\b(?:smart\s*radar|social listening|candidate listening|candidate tracking|watchlists?|daftar pantauan|senarai pantau|proyek pemantauan|projek pemantauan|SOCIAL-\d+)\b", re.I)
+PROFILE_REQUEST = re.compile(r"\b(?:registered accounts?|source accounts?|watchlist profiles?|akun (?:resmi|terdaftar)|akaun berdaftar|profil (?:watchlist|calon|kandidat)|configured keywords|kata kunci (?:proyek|projek)|monitoring keywords)\b", re.I)
+IRRELEVANT = {"IRRELEVANT", "NOT_RELEVANT", "UNRELATED", "NOT RELEVANT"}
+
+
+def public_context_query(question):
+    # Only approved fixed public legal topics derived from generic keywords
+    # in the user's request, not from evidence or registry contents.
+    facets = (
+        (r"\b(?:netralitas|neutrality|ASN|civil servants?)\b", "ASN neutrality and election supervision"),
+        (r"\b(?:politik uang|money politics|vote buying)\b", "vote buying and campaign finance restrictions"),
+        (r"\b(?:hoaks|hoax|disinformasi|misinformation|disinformation)\b", "election disinformation and campaign oversight"),
+        (r"\b(?:kampanye|campaign)\b", "election campaign rules and restrictions"),
+        (r"\b(?:TPS|pemungutan suara|penghitungan suara|vote counting|polling)\b", "polling and vote-counting supervision"),
+    )
+    matched = [topic for pattern, topic in facets if re.search(pattern, question, re.I)]
+    return "Official Bawaslu and JDIH Bawaslu Indonesian election and regional election regulations on " + (
+        "; ".join(matched) if matched else "election monitoring, preliminary violation reports and verification of public social media evidence")
+
+
+def retrieval_terms(question):
+    return {t for t in terms(question) - GENERIC if not t.isdigit()} | {
+        t.casefold() for t in re.findall(r"\b(?:ASN|TPS|DPT|KPU|PKD|KPPS|PPK)\b", question, re.I)}
+
+
+def _read(db, operation):
+    # Isolate a failed read so a missing optional selector does not poison the
+    # remaining PostgreSQL transaction. No commit, provider request or write.
+    from sqlalchemy.orm import Session
+    with db.begin_nested() if isinstance(db, Session) else nullcontext():
+        return operation()
+
+
+def _project_relevance(db, project_id, captured):
+    """Latest saved labels for already-authorized captured IDs only."""
+    from sqlalchemy.orm import Session
+    if not isinstance(db, Session):
+        return {}
+    from app.models import EvidenceAssessment
+    ids = [int(_safe_id(r)) for r in captured if _safe_id(r)]
+    if not ids:
+        return {}
+    rows = (db.query(EvidenceAssessment.result_id, EvidenceAssessment.relevance_label, EvidenceAssessment.model_version)
+        .filter(EvidenceAssessment.campaign_id == int(project_id), EvidenceAssessment.result_id.in_(ids))
+        .order_by(EvidenceAssessment.assessment_version.desc(), EvidenceAssessment.id.desc()).all())
+    latest = {}
+    for rid, label, version in rows:
+        latest.setdefault(str(rid), "" if version == "PRISM_PENDING_OPENAI" else str(label or "").upper())
+    return latest
 
 
 def _norm(value):
@@ -63,31 +139,97 @@ def _scan(fetch, rows_key, budget, warnings, name, *, cursor=False, size=100):
             rows = result.get(rows_key)
             if not isinstance(rows, list):
                 raise ValueError("Unexpected saved-source response")
-            yield from (r for r in rows if isinstance(r, dict))
+        except Exception as exc:
+            LOG.warning("DANIA SmartRadar selector failed: %s", type(exc).__name__)
+            warnings.append(name + ": saved records could not be fully read.")
+            return
+        try:
             if cursor:
                 pagination = result.get("pagination") or {}
                 more = pagination.get("has_more")
                 next_token = pagination.get("next_cursor")
-                if more is False:
-                    return
-                if more is not True or not next_token or next_token in seen:
-                    raise ValueError("Incomplete cursor")
-                seen.add(next_token)
-                token = next_token
+                if more is True:
+                    if not next_token or next_token in seen:
+                        raise ValueError("Incomplete cursor")
+                    seen.add(next_token)
+                    token = next_token
+                elif more is not False:
+                    raise ValueError("Missing cursor coverage")
             else:
                 total = result.get("total")
                 more = result.get("has_more")
                 if more is False or (isinstance(total, int) and page * size >= total):
-                    return
-                if more is not True and not isinstance(total, int):
+                    more = False
+                elif not rows or (more is not True and not isinstance(total, int)):
                     raise ValueError("Missing page coverage")
-                if not rows:
-                    raise ValueError("Missing page")
+                else:
+                    more = True
                 page += 1
-        except Exception:
+        except ValueError:
             warnings.append(name + ": saved records could not be fully read.")
+            more = False
+        yield [r for r in rows if isinstance(r, dict)], more
+        if not more:
             return
-    warnings.append(name + ": retrieval page limit reached; coverage is partial.")
+
+
+def _minimal_project_directory(db, grant):
+    # If the dashboard listing is capped or optional view fields fail, use
+    # the same authorized campaign records, without dashboard-only queries.
+    from app.access import allowed
+    from app.models import MonitoringCampaign
+    import json
+    out = []
+    for c in db.query(MonitoringCampaign).order_by(MonitoringCampaign.id.desc()).all():
+        if not allowed(grant, c) or str(c.status or "").upper() in {"DELETED", "RETIRED"}:
+            continue
+        item = {"id": str(c.id), "name": c.name, "status": c.status}
+        for key in ("primary_keywords", "secondary_keywords"):
+            try:
+                item[key] = _labels(json.loads(getattr(c, key + "_json") or "[]"))
+            except (ValueError, TypeError):
+                item[key] = []
+        out.append(item)
+    return out
+
+
+def _minimal_watchlist_directory(db, grant):
+    from app.access import allowed
+    from app.models import WatchlistItem, SourceAccount
+    from app.serializers import watchlist, source_account
+    visible = [w for w in db.query(WatchlistItem).all() if allowed(grant, w)]
+    ids = [w.id for w in visible]
+    accounts = [source_account(a) for a in db.query(SourceAccount).filter(SourceAccount.watchlist_id.in_(ids)).all()
+                if allowed(grant, a)] if ids else []
+    return [watchlist(w) for w in visible], accounts
+
+
+def _minimal_project_captures(db, grant, project_id, args):
+    # Read-only fallback on dashboard enrichment failure. Identical campaign,
+    # account-only exclusion, and geographic checks as campaignCapturedPosts.
+    from app.access import has, allowed
+    from app.models import MonitoringCampaign, CampaignEvidence, SocialListeningResult
+    from app.socialcrawl import _result_in_scope
+    campaign = db.get(MonitoringCampaign, int(project_id))
+    if not campaign or not has(grant, "view_intelligence") or not allowed(grant, campaign):
+        raise PermissionError("Campaign unavailable")
+    query = (db.query(SocialListeningResult)
+             .join(CampaignEvidence, CampaignEvidence.result_id == SocialListeningResult.id)
+             .filter(CampaignEvidence.campaign_id == campaign.id,
+                     CampaignEvidence.match_method != "WATCHLIST_ACCOUNT")
+             .order_by(CampaignEvidence.id.desc()))
+    page, size = args["page"], args["page_size"]
+    start = (page - 1) * size
+    rows, total = [], 0
+    for post in query.yield_per(200):
+        if not _result_in_scope(db, grant, post):
+            continue
+        if start <= total < start + size:
+            rows.append({"id": str(post.id), "text_content": post.text_content,
+                         "canonical_url": post.canonical_url, "platform": post.platform,
+                         "published_at": post.published_at})
+        total += 1
+    return {"evidence": rows, "total": total, "has_more": page * size < total}
 
 
 def _group(records, row, label, collection, *, assessed=False):
@@ -151,6 +293,7 @@ def _source(row):
     text = (row["text"][:1400] + "\nSaved context: " + context +
         "\nRelation: " + (_joined(row["relations"]) or "project capture") +
         "; recorded sentiment: " + (_joined(row["sentiments"]) or "unclassified") +
+        "; saved relevance: " + ("relevant assessment recorded" if row["relevant"] else "not established") +
         "; review: " + (_joined(row["reviews"]) or "not established") +
         "; preliminary flagged issues: " + (_joined(row["issues"]) or ("flagged, category unspecified" if row["flagged"] else "none recorded; not a finding of no violation")) +
         "; source record IDs: " + ", ".join(sorted(row["captures"])[:20]))
@@ -163,7 +306,7 @@ def _source(row):
 
 
 def _summary(rows, scanned, warnings, question, projects, watchlists):
-    sentiments, topics, issues, affiliations = Counter(), Counter(), Counter(), Counter()
+    sentiments, topics, issues, affiliations, relations = Counter(), Counter(), Counter(), Counter(), Counter()
     for r in rows:
         sentiment = next(iter(r["sentiments"])) if len(r["sentiments"]) == 1 else "CONFLICTING" if r["sentiments"] else "UNCLASSIFIED"
         sentiments[sentiment] += 1
@@ -171,6 +314,7 @@ def _summary(rows, scanned, warnings, question, projects, watchlists):
         if r["flagged"]:
             issues.update(r["issues"] or {"Flagged; category unspecified"})
         affiliations.update(r["contexts"])
+        relations.update(r["relations"])
     def top(counter):
         return ", ".join(f"{k}: {v}" for k, v in counter.most_common(8)) or "none recorded"
     dates = sorted(r["date"][:10] for r in rows if re.match(r"\d{4}-\d{2}-\d{2}", r["date"]))
@@ -178,6 +322,9 @@ def _summary(rows, scanned, warnings, question, projects, watchlists):
             f"{projects} project(s), {watchlists} watchlist(s) checked; {scanned} distinct saved record IDs scanned. "
             f"{len(rows)} matched source groups after exact-repeat grouping; {sum(len(r['captures'])-1 for r in rows)} additional matching captures grouped. "
             f"Publication dates: {dates[0]+' to '+dates[-1] if dates else 'not established'}. "
+            f"Recurring saved topics: {top(topics)}. Flagged issue labels: {top(issues)}. "
+            f"Account/mention relations (overlapping): {top(relations)}. "
+            f"{sum(not r['relevant'] for r in rows)} groups have no recorded relevant assessment in these feeds. "
             f"Recorded sentiment distribution (matched source groups, not public-opinion polling): {top(sentiments)}. "
             f"{sum(r['flagged'] for r in rows)} groups carry preliminary flags; "
             f"{sum(r['flagged'] and not r['reviews'].intersection({'FLAG_CONFIRMED','FLAG_DISMISSED','FURTHER_INVESTIGATION'}) for r in rows)} flagged groups have no recorded officer triage decision; "
@@ -185,9 +332,9 @@ def _summary(rows, scanned, warnings, question, projects, watchlists):
             f"{sum('FLAG_DISMISSED' in r['reviews'] for r in rows)} have dismissed flags in at least one scope; "
             f"{sum(not r['flagged'] for r in rows)} have no current recorded flag, not a finding of no violation. "
             "Flags, flag confirmations and dismissals are review states, not legal determinations. "
-            f"Recurring saved topics: {top(topics)}. Flagged issue labels: {top(issues)}. "
             f"Project/watchlist associations (overlapping): {top(affiliations)}. "
-            "Counts describe retrieved matching saved records, not unique incidents, confirmed violations or nationwide trends.")
+            "Counts describe retrieved matching saved records, not unique incidents, confirmed violations or nationwide trends. "
+            f"Up to {MAX_EXAMPLES} representative source excerpts accompany these totals.")
     # Unique query snapshot ID; no user identifiers or private content in ID.
     ident = hashlib.sha256((question + "|" + str(len(rows))).encode()).hexdigest()[:12].upper()
     source = make("RADAR-SUMMARY-" + ident, "SAVED_RADAR_SUMMARY",
@@ -206,20 +353,29 @@ def collect(db, grant, question, selected, date_window=None):
     from app.registry import registry_action
     from app.domain import list_intelligence
     warnings, records = [], {}
+    scanned_ids = set()
+    accounts = []
     budget = [MAX_PAGES]
     projects, watchlists = [], []
     try:
-        listing = campaign_action(db, grant, "listCampaigns", {})
+        listing = _read(db, lambda: campaign_action(db, grant, "listCampaigns", {}))
         projects = [x for x in listing.get("campaigns", []) if _safe_id(x) and str(x.get("status") or "").upper() not in {"DELETED", "RETIRED"}]
         if isinstance(listing.get("total"), int) and listing["total"] > len(listing.get("campaigns", [])):
-            warnings.append("Project directory is bounded by the existing authorized selector.")
+            projects = _read(db, lambda: _minimal_project_directory(db, grant))
     except Exception:
-        warnings.append("Social Listening project directory unavailable.")
+        try:
+            projects = _read(db, lambda: _minimal_project_directory(db, grant))
+        except Exception:
+            warnings.append("Social Listening project directory unavailable.")
     try:
-        listing = registry_action(db, grant, "list", {})
+        listing = _read(db, lambda: registry_action(db, grant, "list", {}))
         watchlists = [x for x in listing.get("items", []) if _safe_id(x)]
+        accounts = [x for x in listing.get("accounts", []) if _safe_id(x)]
     except Exception:
-        warnings.append("Watchlist directory unavailable.")
+        try:
+            watchlists, accounts = _read(db, lambda: _minimal_watchlist_directory(db, grant))
+        except Exception:
+            warnings.append("Watchlist directory unavailable.")
 
     # Enumerate projects and watchlists, not a single recent inbox page or only
     # two named candidates. Prioritize explicitly named scopes before scan.
@@ -230,39 +386,82 @@ def collect(db, grant, question, selected, date_window=None):
     watchlist_ids=set(re.findall(r"\bwatchlist\s*(?:id\s*|#\s*)?(\d+)\b",question,re.I))
     projects.sort(key=lambda x: not (named(x) or str(x["id"]) in project_ids))
     watchlists.sort(key=lambda x: not (named(x) or str(x["id"]) in watchlist_ids))
-    # Read Watchlists first, including independent candidate related/own feed,
-    # so a large project corpus cannot silently starve the watchlist scan.
-    checked_watchlists = checked_projects = 0
+    # Round-robin one page per authorized feed. A large watchlist cannot
+    # exhaust the shared budget before project captures have been inspected.
+    feeds = deque()
+    seen_projects, seen_watchlists = set(), set()
+    def project_captures(item, args):
+        try:
+            return _read(db, lambda: campaign_action(db, grant, "campaignCapturedPosts", args, item["id"]))
+        except Exception:
+            result = _read(db, lambda: _minimal_project_captures(db, grant, item["id"], args))
+            warnings.append("Project: " + str(item.get("name") or item["id"]) + ": captured posts read without optional dashboard enrichment.")
+            return result
+    for item in projects:
+        label = "Project: " + str(item.get("name") or item["id"])
+        feeds.append((item, label, "project", False, _scan(
+            lambda args, i=item: project_captures(i, args),
+            "evidence", budget, warnings, label + " captures", size=200)))
+        feeds.append((item, label, "project", True, _scan(
+            lambda args, i=item: _read(db, lambda: campaign_action(db, grant, "campaignIntelligenceInbox", {**args, "campaign_id": str(i["id"])})),
+            "findings", budget, warnings, label + " assessed inbox", cursor=True, size=100)))
     for item in watchlists:
-        if not budget[0]:
-            warnings.append("Not all authorized watchlists were scanned.")
-            break
         label = "Watchlist: " + str(item.get("name") or item["id"])
         action = "independentWatchlistFeed" if item.get("type") == "Candidate" else "watchlistCapturedFeed"
-        for row in _scan(lambda args: registry_action(db, grant, action, {**args, **({"sort": "latest"} if action == "independentWatchlistFeed" else {})}, item["id"]),
-                         "posts", budget, warnings, label, size=50):
-            _group(records, row, label, "watchlist")
-        checked_watchlists += 1
-    for item in projects:
-        if not budget[0]:
-            warnings.append("Not all authorized projects were scanned.")
-            break
-        label = "Project: " + str(item.get("name") or item["id"])
-        # Saved assessments identify potential issues and officer review state.
-        for row in _scan(lambda args: campaign_action(db, grant, "campaignIntelligenceInbox", {**args, "campaign_id": str(item["id"])}),
-                         "findings", budget, warnings, label + " assessed inbox", cursor=True, size=100):
-            _group(records, row, label, "project", assessed=True)
-        # Include saved captures not yet in the assessed-relevant Inbox.
-        for row in _scan(lambda args: campaign_action(db, grant, "campaignCapturedPosts", args, item["id"]),
-                         "evidence", budget, warnings, label + " captures", size=200):
-            _group(records, row, label, "project")
-        checked_projects += 1
+        feeds.append((item, label, "watchlist", False, _scan(
+            lambda args, i=item, a=action: _read(db, lambda: registry_action(db, grant, a, {**args, **({"sort": "latest"} if a == "independentWatchlistFeed" else {})}, i["id"])),
+            "posts", budget, warnings, label, size=50)))
+    feeds = deque(sorted(feeds, key=lambda f: (f[3], not (named(f[0]) or str(f[0]["id"]) in (project_ids if f[2]=="project" else watchlist_ids)))))
+    while feeds and budget[0] > 0:
+        item, label, collection, assessed, feed = feeds.popleft()
+        next_page = next(feed, None)
+        if next_page is None:
+            continue
+        batch, more = next_page
+        (seen_projects if collection == "project" else seen_watchlists).add(str(item["id"]))
+        relevance = {}
+        if collection == "project" and not assessed:
+            try:
+                relevance = _read(db, lambda: _project_relevance(db, item["id"], batch))
+            except Exception:
+                warnings.append(label + ": saved relevance labels could not be read.")
+        for row in batch:
+            if _safe_id(row):
+                scanned_ids.add(_safe_id(row))
+            if relevance.get(_safe_id(row)) in IRRELEVANT:
+                continue
+            _group(records, row, label, collection, assessed=assessed)
+            # The source selector already groups candidate captures. Keep
+            # original IDs and available distinct text variants; never reuse
+            # an assessment for a different capture.
+            if collection == "watchlist":
+                source_group = row.get("source_group") or {}
+                for variant in source_group.get("other_captures", []):
+                    if not isinstance(variant, dict) or not _safe_id(variant):
+                        continue
+                    scanned_ids.add(_safe_id(variant))
+                    same_text = _norm(variant.get("text")) == _norm(row.get("text") or row.get("text_content"))
+                    if same_text and _safe_id(row) in records:
+                        records[_safe_id(row)]["captures"].add(_safe_id(variant))
+                    else:
+                        _group(records, {**variant, "relation": row.get("relation")}, label, collection)
+                if source_group.get("additional_captures_omitted"):
+                    warnings.append(label + ": some duplicate capture variants are not exposed by the existing feed.")
+        if more:
+            feeds.append((item, label, collection, assessed, feed))
+    # Report the cap only if a feed actually has another page.
+    if feeds and not budget[0]:
+        warnings.append("SmartRadar retrieval page limit reached; coverage is partial.")
+    checked_projects, checked_watchlists = len(seen_projects), len(seen_watchlists)
+    if checked_projects < len(projects):
+        warnings.append("Not all authorized projects were scanned.")
+    if checked_watchlists < len(watchlists):
+        warnings.append("Not all authorized watchlists were scanned.")
 
     explicit_ids = set(SOCIAL_IDS.findall(question))
     requested_formal = {x.upper() for x in FORMAL_IDS.findall(question)}
     period = date_window or window(question)
-    search_terms = {t for t in terms(question) - GENERIC if not t.isdigit()}
-    search_terms.update(t.casefold() for t in re.findall(r"\b(?:ASN|TPS|DPT|KPU|PKD|KPPS|PPK)\b",question,re.I))
+    search_terms = retrieval_terms(question)
     selected_contexts = {"Project: " + str(x.get("name") or x["id"]) for x in projects if named(x) or str(x["id"]) in project_ids}
     selected_contexts |= {"Watchlist: " + str(x.get("name") or x["id"]) for x in watchlists if named(x) or str(x["id"]) in watchlist_ids}
     missing_scope=bool(project_ids-{str(x["id"]) for x in projects} or watchlist_ids-{str(x["id"]) for x in watchlists})
@@ -278,7 +477,7 @@ def collect(db, grant, question, selected, date_window=None):
             continue
         if requested_formal and not explicit_ids:
             continue
-        if explicit_ids and r["id"] not in explicit_ids:
+        if explicit_ids and not explicit_ids.intersection(r["captures"]):
             continue
         if selected_contexts and not selected_contexts.intersection(r["contexts"]) and not explicit_ids:
             continue
@@ -287,12 +486,15 @@ def collect(db, grant, question, selected, date_window=None):
         hay = _norm(r["text"] + " " + _joined(r["topics"] | r["issues"] | r["contexts"]))
         if not explicit_ids and search_terms and not any(re.search(r"(?<!\w)" + re.escape(t) + r"(?!\w)", hay) for t in search_terms):
             continue
-        if not explicit_ids and not search_terms and not selected_contexts and not (r["relevant"] or r["watchlists"] or r["flagged"]):
+        # For an overview, authorized project captures are valid evidence
+        # even if awaiting assessment; explicit NOT_RELEVANT project rows
+        # were excluded above. The model must label unassessed captures.
+        if not explicit_ids and not search_terms and not selected_contexts and not (r["projects"] or r["watchlists"]):
             continue
         matched.append(r)
     matched = _deduplicate(matched)
     matched.sort(key=lambda r: (score(question, r["text"] + " " + _joined(r["topics"] | r["issues"])), r["flagged"], r["date"]), reverse=True)
-    if explicit_ids - set(records):
+    if explicit_ids - {rid for r in records.values() for rid in r["captures"]}:
         warnings.append("One or more named social records are unavailable in the authorized scan.")
     # Diversify representative evidence rather than allowing the largest feed
     # or most repeated topic to exhaust the entire model context.
@@ -308,7 +510,7 @@ def collect(db, grant, question, selected, date_window=None):
             chosen.append(row); seen_ids.add(row["id"])
     rows = [_source(r) for r in chosen]
     if matched:
-        rows.insert(0, _summary(matched, len(records), warnings, question, checked_projects, checked_watchlists))
+        rows.insert(0, _summary(matched, len(scanned_ids), warnings, question, checked_projects, checked_watchlists))
         # Context and representative IDs preserve traceability. A keyword list
         # is a configured monitoring query, not proof a post matches it.
         keyword_groups=[]
@@ -320,17 +522,43 @@ def collect(db, grant, question, selected, date_window=None):
         if keyword_groups:
             rows[0]["section"]=("Configured monitoring keywords (not verified findings): "+"; ".join(keyword_groups))[:500]
     else:
-        warnings.append("No matching saved Social Listening or Watchlist evidence was established in this scan.")
+        warnings.append(f"No matching saved monitoring posts; {checked_projects} authorized project(s), "
+                        f"{checked_watchlists} watchlist(s) yielded pages; {len(scanned_ids)} distinct saved records examined.")
+    if PROFILE_REQUEST.search(question) and not missing_scope and not explicit_ids and not requested_formal:
+        for item in [*projects, *watchlists]:
+            is_project = item in projects
+            label = ("Project: " if is_project else "Watchlist: ") + str(item.get("name") or item["id"])
+            if selected_contexts and label not in selected_contexts:
+                continue
+            if search_terms and not any(t in _norm(label) for t in search_terms):
+                continue
+            if is_project:
+                if not re.search(r"\b(?:keywords?|kata kunci)\b", question, re.I):
+                    continue
+                detail = "Configured monitoring keywords: " + ", ".join(_labels(item.get("primary_keywords")) + _labels(item.get("secondary_keywords")))
+            else:
+                if not re.search(r"\b(?:accounts?|akun|akaun|profiles?|profil)\b", question, re.I):
+                    continue
+                registered = [a for a in accounts if str(a.get("watchlist_id")) == str(item["id"])]
+                detail = "Registered account associations (not verified personal authorship): " + "; ".join(
+                    f"{a.get('platform','')} {a.get('handle','')} {a.get('url','')}" for a in registered)
+                if not registered:
+                    detail += "none returned."
+            rows.append(make(("RADAR-PROJECT-" if is_project else "RADAR-WATCHLIST-") + str(item["id"]),
+                             "SAVED_RADAR_PROFILE", label, detail + "\nConfiguration only; not evidence of monitoring findings or violations."))
+            if len(rows) >= MAX_EXAMPLES + 10:
+                break
     # Preserve existing officer-reviewed intelligence support; never silently
     # use old legal-library pages for a question without a KD reference.
     try:
         formal = []
-        for item in list_intelligence(db, grant):
+        formal_rows = _read(db, lambda: list_intelligence(db, grant)) if requested_formal or rows or not RADAR_REQUEST.search(question) else []
+        for item in formal_rows:
             rid = str(getattr(item, "intelligence_id", "") or "")
             content = str(getattr(item, "original_content", "") or "")
             title = str(getattr(item, "title", "") or "")
             rank = score(question, title + " " + content)
-            if rid and (rid.upper() in requested_formal or (not requested_formal and not explicit_ids and rank)):
+            if rid and (rid.upper() in requested_formal or (not requested_formal and not explicit_ids and search_terms and rank)):
                 formal.append((rank, make(rid, "SAVED_INTELLIGENCE", title or rid, content or title,
                     getattr(item, "source_url", ""), getattr(item, "publication_datetime", "") or getattr(item, "publication_date", ""),
                     review=getattr(item, "verification_status", "") or getattr(item, "review_status", ""))))

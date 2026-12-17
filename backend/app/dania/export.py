@@ -259,11 +259,20 @@ def _export_charts(turn,edited,index):
     for chart in (turn.get("answer",{}).get("charts") or [])[:2]:
         if not isinstance(chart,dict) or chart.get("type") not in ("bar","line","doughnut"):continue
         points=chart.get("points")
-        if not isinstance(points,list) or not 2<=len(points)<=12:continue
+        if not isinstance(points,list) or not 2<=len(points)<=(40 if chart.get("public_statistical") is True else 12):continue
         if not all(isinstance(p,dict) and isinstance(p.get("label"),str) and type(p.get("value")) in (int,float)
                    and abs(p["value"])<=1e15 and math.isfinite(p["value"]) and p.get("source_id") in used for p in points):continue
         if chart["type"]=="doughnut" and (any(p["value"]<0 for p in points) or sum(p["value"] for p in points)<=0):continue
-        out.append(chart)
+        if len(points)>12:
+            if chart["type"]=="doughnut":continue  # never split a percentage denominator
+            # Keep public large datasets printable while retaining every
+            # observation. The existing export image format is unchanged.
+            chunks=(len(points)+11)//12
+            for part in range(chunks):
+                start=part*len(points)//chunks;end=(part+1)*len(points)//chunks
+                block=points[start:end]
+                out.append({**chart,"title":str(chart.get("title") or "")+f" ({part+1}/{chunks})","points":block})
+        else:out.append(chart)
     return out
 
 

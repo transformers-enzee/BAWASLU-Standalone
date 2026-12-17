@@ -45,11 +45,19 @@ def validate(body,grant):
             "reference_turn_id":ref}
 
 
-def _schema():
+def _schema(public_charts=False):
     def s():return {"type":"string"}
     def ar(t):return {"type":"array","items":t}
     def obj(props):return {"type":"object","properties":props,
                           "required":list(props),"additionalProperties":False}
+    chart_schema=CHART_SCHEMA
+    if public_charts:
+        import copy
+        chart_schema=copy.deepcopy(CHART_SCHEMA)
+        points=chart_schema["items"]["properties"]["points"]["items"]
+        for field in ("source_label","source_unit"):
+            points["properties"][field]=s()
+            points["required"].append(field)
     return obj({
         "body":s(),
         "draft":s(),
@@ -58,7 +66,7 @@ def _schema():
         "follow_up_suggestions":ar(s()),
         "source_ids":ar(s()),
         "title":s(),
-        "charts":CHART_SCHEMA
+        "charts":chart_schema
     })
 
 
@@ -336,11 +344,11 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
         "\nFor this public statistical question, if meaningful comparable numeric evidence exists, write a complete, coherent explanation first: directly answer the question, explain the measure and coverage, compare meaningful values and trends, and clarify limitations with citations. Display the chart only after the written explanation and key findings. "
         "Supply exact labelled values in the structured table field for chart verification even when no table was requested, not as a Markdown table in body. Honor the user's explicit bar/line/doughnut request when data supports it; prefer vertical category bars, chronological lines and complete percentage distributions. "
         "For a requested category breakdown search evidence for the same metric, categories, year and scope; never mix prevention activities, cases, posts, voting sites or different election types. If the requested total is unavailable, provide a qualified comparable subset only if its actual metric is identified, and state the limitation concisely. "
-        "Use enough well-structured paragraphs to explain the findings, without repeating every plotted number or padding the answer. Supply chart metadata for every relevant comparable dataset; use exact quotes and labels in the original source language even when the answer is translated. Generate the visual from the measured values, never from website chart images. Never invent data, infer missing years, or change the user's requested source access."
+        "Use enough well-structured paragraphs to explain the findings, without repeating every plotted number or padding the answer. Supply non-empty chart metadata whenever at least two relevant comparable observations are available; retain all relevant verified categories or dates, up to 40 per public dataset rather than arbitrarily dropping observations. Do not rely on prose alone. In each point, label is the translated display label used in the cited answer; source_label and source_unit reproduce the exact original category/date and measured unit, quote is a short verbatim source passage containing that pair and unit. For a table quote include its original row and header. For a timeline use explicit measured dates or months, never an event with a guessed value. Prefer one source for a category breakdown; if sources disagree, select a single complete, clearly cited series and explain the discrepancy. Ensure every plotted point appears as a label and value in the cited prose or table, even when the chart request is not explicit. Generate the visual from the measured values, never from website chart images. Never invent data, infer missing years, or change the user's requested source access."
     ) if cfg.get("chart_first") else ""
     model_req={"model":model,"store":False,"max_output_tokens":8500,
         "text":{"format":{"type":"json_schema","name":"dania_open_ended_answer",
-                          "strict":True,"schema":_schema()}},
+                          "strict":True,"schema":_schema(public_charts=bool(cfg.get("chart_first")))}},
         "input":[{"role":"system","content":SYSTEM+chart_guidance},
                  {"role":"user","content":json.dumps(context,ensure_ascii=False)}]}
     try:
@@ -701,7 +709,7 @@ def repair_answer_language(raw,cfg,key,model,base,*,allow_partial=True):
     if key and budget.request_remaining(cfg)>12:
         payload={"question":cfg["question"],"language":language,"answer":raw}
         fixed=budget.model_call(cfg,orchestrator._call,("Translate ALL answer fields into the requested language, including short headings and list introductions. Preserve all factual claims, exact numbers, citation tags, source IDs, links, table structure and uncertainty. Never omit paragraphs or list items or add facts. Preserve official names and document titles.",
-            payload,_schema(),"dania_general_language_repair",(key,model,base)),None)
+            payload,_schema(public_charts=bool(cfg.get("chart_first"))),"dania_general_language_repair",(key,model,base)),None)
         if isinstance(fixed,dict) and not _mixed_language(fixed,language) and sorted(SOURCE_TAG.findall(json.dumps(raw)))==sorted(SOURCE_TAG.findall(json.dumps(fixed))) and sorted(raw.get("source_ids") or [])==sorted(fixed.get("source_ids") or []):
             review=budget.model_call(cfg,orchestrator._call,("Independently verify every claim, number, citation association, qualification and complete section/list structure is preserved in the translation and all prose is in the requested language. Reject missing paragraphs or headings without their explanations.",
                 dict(payload,translated=fixed),orchestrator.AUDIT_SCHEMA,"dania_general_language_review",(key,model,base)),None)

@@ -524,11 +524,12 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     # Optional presentation metadata only; no retrieval, model call or new facts.
     # Build from the FINAL answer and the same permission-filtered source set
     # that will be persisted and delivered. A chart error cannot lose the answer.
-    if (status=="COMPLETE" or grounded_fallback or (statistical_turn and status=="PARTIAL")) and not answer.get("draft") and not (RADAR_REQUEST.search(cfg["question"]) and cfg["source_mode"] in ("WEB_SMARTRADAR","SMARTRADAR_ONLY") and not saved):
+    if (status=="COMPLETE" or grounded_fallback or ((statistical_turn or chart_first) and status=="PARTIAL")) and not answer.get("draft") and not (RADAR_REQUEST.search(cfg["question"]) and cfg["source_mode"] in ("WEB_SMARTRADAR","SMARTRADAR_ONLY") and not saved):
+        visual=[]
+        candidate=generated.get("charts") if isinstance(generated,dict) else []
+        language=engine.general_response_language(cfg)
         try:
-            candidate=generated.get("charts") if isinstance(generated,dict) else []
             if cfg["source_mode"]=="SMARTRADAR_ONLY":candidate=[]
-            language=engine.general_response_language(cfg)
             visual=(statistical_series.chart_for_answer(answer,verified_population,cfg["question"],language) if verified_population
                     else charts.build(answer,combined[:40],cfg["question"],language,candidate))
             if verified_bawaslu and not charts.NO_CHART.search(cfg["question"]):visual=[verified_bawaslu[1]]
@@ -541,19 +542,33 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                         answer["table"]=recovered["table"]
                         answer["body"]=recovered["body"]
                         answer["source_ids"]=recovered["source_ids"]
-            if chart_first and not visual and not verified_bawaslu:
-                visual=charts.official_column_chart(answer,combined,cfg["question"],language)
-                if not visual:
-                    visual=public_chart_recovery.recover(answer,combined,cfg["question"],language,candidate)
-            if chart_first and visual and charts.PIE_REQUEST.search(cfg["question"]) and not any(c["type"]=="doughnut" for c in visual) and not verified_bawaslu:
-                distribution=public_chart_recovery.recover(answer,combined,cfg["question"],language,candidate)
-                if distribution and distribution[0]["type"]=="doughnut":visual=distribution
+        except Exception as exc:
+            LOG.info("DANIA original chart rejected: %s",type(exc).__name__)
+        # Independent public fallback: a rejected or malformed optional model
+        # proposal cannot suppress a valid alternative. Use the SAME retained
+        # source catalog that the browser and saved turn will display.
+        if chart_first and not verified_bawaslu and not verified_population:
+            try:
+                preferred=public_chart_recovery.preferred_classification(answer,combined[:40],cfg["question"],language)
+                if preferred:visual=preferred
+                elif not visual:
+                    visual=public_chart_recovery.recover(answer,combined[:40],cfg["question"],language,candidate)
+                    if not visual:visual=charts.official_column_chart(answer,combined[:40],cfg["question"],language)
+                elif charts.PIE_REQUEST.search(cfg["question"]) and not any(c["type"]=="doughnut" for c in visual):
+                    distribution=public_chart_recovery.recover(answer,combined[:40],cfg["question"],language,candidate)
+                    if distribution and distribution[0]["type"]=="doughnut":visual=distribution
+                elif charts.LINE_REQUEST.search(cfg["question"]) and not any(c["type"]=="line" for c in visual):
+                    timeline=public_chart_recovery.recover(answer,combined[:40],cfg["question"],language,candidate)
+                    if timeline and timeline[0]["type"]=="line":visual=timeline
+            except Exception as exc:
+                LOG.info("DANIA public chart recovery rejected: %s",type(exc).__name__)
+        try:
             if cfg["mode"]=="GENERAL_RESEARCH" and not attached:visual=charts.prefer_type(visual,cfg["question"])
             if visual:
-                charts.explain_annual(answer,visual,engine.general_response_language(cfg))
+                charts.explain_annual(answer,visual,language)
                 answer["charts"]=visual
         except Exception as exc:
-            LOG.info("DANIA optional chart rejected: %s",type(exc).__name__)
+            LOG.info("DANIA chart presentation rejected: %s",type(exc).__name__)
     # Presentation only for general answers with a validated chart, including
     # preexisting SmartRadar charts. No changes to SmartRadar retrieval or scope.
     chart_presentation=chart_first or (cfg["mode"]=="GENERAL_RESEARCH" and not attached and bool(answer.get("charts")) and not charts.NO_CHART.search(cfg["question"]))
@@ -564,6 +579,11 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         # not render a duplicate table in the main chart-oriented answer.
         if (answer.get("charts") or charts.visual_requested(cfg["question"])) and not charts.table_requested(cfg["question"]):
             answer["hide_statistical_table"]=True
+        if chart_first and charts.visual_requested(cfg["question"]) and not answer.get("charts"):
+            chart_note={"English":"No comparable chart dataset could be independently verified from the cited evidence; no unverified figures were plotted.",
+                        "Indonesian":"Data yang sebanding untuk grafik belum dapat diverifikasi dari sumber yang dikutip; angka yang tidak terverifikasi tidak ditampilkan.",
+                        "Malay":"Data setanding untuk carta belum dapat disahkan daripada sumber yang dipetik; angka yang tidak disahkan tidak dipaparkan."}.get(engine.general_response_language(cfg))
+            if chart_note and chart_note not in answer["open_questions"]:answer["open_questions"].append(chart_note)
     if statistical_turn or any(s.get("basis")==statistical_archive.BASIS for s in combined):
         statistical_archive.note(answer,combined,engine.general_response_language(cfg))
     turn_id=secrets.token_hex(16)

@@ -1131,3 +1131,29 @@ test('200.7 full statistical explanation precedes large category bars and trend 
   await chart.screenshot({path:'dania-test-results/2007-explanation-first-'+(count===7?'bar':count===3?'line':'pie')+'.png'});
  }
 });
+
+test('200.8 recovered violations, monthly timeline and all 38 verified categories render after prose',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const req=route.request().postDataJSON(),data=answer(req),timeline=req.question.includes('timeline'),large=req.question.includes('38 provinces');
+  const values=large?Array.from({length:38},(_,i)=>['Province '+String(i+1).padStart(2,'0'),i+10]):timeline?[['January 2024',20],['February 2024',35],['March 2024',18]]:[['Ethical-code violations',510],['Administrative violations',365],['Other statutory violations',279],['Criminal violations',245]];
+  data.answer.body=large?'**Verified cases in 38 provinces.** [[WEB-TEST-1]]':timeline?'**Measured monthly observations.** [[WEB-TEST-1]]':'**The four published categories sum to 1,399 cases.** A separately reported total differs. [[WEB-TEST-1]]';
+  data.answer.visual_primary=true;data.answer.hide_statistical_table=true;
+  data.answer.charts=[{type:timeline?'line':'bar',title:timeline?'Monthly cases':'Classified electoral cases',unit:'Cases',period:'2024',language:'English',public_statistical:true,points:values.map(([label,value])=>({label,value,source_id:'WEB-TEST-1'}))}];
+  return route.fulfill({json:data});
+ });
+ await page.setViewportSize({width:390,height:844});await page.goto(fixture);
+ for(const [query,count,selector] of [
+  ['How many electoral violations were recorded by BAWASLU during the 2024 General Election? Categorize the cases by violation type and present the results in a bar chart.',4,'.recharts-bar-rectangle'],
+  ['Show monthly cases on a timeline',3,'.recharts-line-dot'],
+  ['Compare cases in all 38 provinces using a bar chart',38,'.recharts-bar-rectangle']
+ ]){
+  await page.getByLabel('Ask DANIA AI',{exact:true}).fill(query);
+  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+  const res=page.getByTestId('dania-response').last(),chart=res.getByTestId('dania-chart');
+  await expect(chart).toBeVisible();await expect(chart.locator(selector)).toHaveCount(count);
+  expect(await res.evaluate(n=>!!(n.querySelector('[data-testid=dania-answer]').compareDocumentPosition(n.querySelector('[data-testid=dania-chart]'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+  await chart.screenshot({path:'dania-test-results/2008-recovered-'+count+'.png'});
+ }
+});

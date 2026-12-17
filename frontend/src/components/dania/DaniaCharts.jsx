@@ -15,7 +15,7 @@ function Visual({chart,primary=false}){
  const height=primary?340:chart.type==='bar'?Math.max(200,Math.min(440,points.length*34+48)):260;
  const verticalBars=primary&&chart.type==='bar';
  return <div className="dania-chart-plot" aria-hidden="true" style={{height,minWidth:0,maxWidth:"100%"}}>
-  <div style={{height:"100%",overflowX:verticalBars?"auto":undefined}}><div style={{height:"100%",minWidth:verticalBars?Math.max(300,points.length*84):0}}>
+  <div style={{height:"100%",overflowX:verticalBars||(chart.public_statistical&&points.length>12)?"auto":undefined}}><div style={{height:"100%",minWidth:verticalBars?Math.max(300,points.length*84):chart.public_statistical&&points.length>12?points.length*55:0}}>
   <ResponsiveContainer width="100%" height="100%">
    {chart.type==='line'?<LineChart data={points} margin={{top:12,right:18,left:0,bottom:12}}>
     <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false}/>
@@ -46,7 +46,7 @@ export function visibleCharts(charts,sourceById){
  // visualization missing one of its authorized citation owners.
  return (Array.isArray(charts)?charts:[]).slice(0,2).filter(c=>
   ['bar','line','doughnut'].includes(c?.type)&&typeof c.title==='string'&&typeof c.unit==='string'&&
-  Array.isArray(c.points)&&c.points.length>=2&&c.points.length<=12&&
+  Array.isArray(c.points)&&c.points.length>=2&&c.points.length<=(c.public_statistical===true?40:12)&&
   c.points.every(p=>typeof p.label==='string'&&Number.isFinite(p.value)&&sourceById.has(p.source_id)));
 }
 export default function DaniaCharts({charts,sourceById,renderCitations,primary=false}){

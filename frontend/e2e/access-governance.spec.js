@@ -209,7 +209,9 @@ test('monitoring dashboard and resource sample pages render with isolated saved 
  await expect(overview.getByRole('link',{name:'Candidate Listening'})).toHaveAttribute('href','/watchlist');
  await expect(page.locator('.mo-ring-segment')).toHaveCount(48);
  expect(reads).toBeGreaterThan(0);
- for(const [path,section] of [['/workspace-status/electoral','electoral'],['/workspace-status/bawaslu','bawaslu'],['/workspace-status/candidate','candidate'],['/case-management','cases'],['/administration/quota','quota']]){
+ await page.goto('/workspace-status/candidate');
+ await expect(page.getByTestId('candidate-intelligence-live')).toBeVisible();
+ for(const [path,section] of [['/workspace-status/electoral','electoral'],['/workspace-status/bawaslu','bawaslu'],['/case-management','cases'],['/administration/quota','quota']]){
   await page.goto(path);
   await expect(page.getByTestId('workspace-sample-'+section)).toContainText('Fictional sample data');
  }

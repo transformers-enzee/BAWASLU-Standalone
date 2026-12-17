@@ -5,6 +5,7 @@ import {groupTitle} from './CommandCentreLive';
 import {topicLabel} from '@/lib/bawasluFeedback.mjs';
 
 const panel='rounded-[10px] border border-[#dfe4e8] bg-white min-w-0';
+const electoralPanel='rounded-[10px] border-2 border-[#b9c4ce] bg-white min-w-0';
 const secondary='inline-flex items-center justify-center gap-2 rounded-[7px] border border-[#dfe4e8] bg-white px-3 py-2 text-sm font-semibold text-[#202a36] hover:bg-slate-50';
 const primary='inline-flex items-center justify-center gap-2 rounded-[7px] bg-[#801b24] px-3 py-2 text-sm font-semibold text-white hover:bg-[#a52a2f]';
 
@@ -35,12 +36,12 @@ function ElectoralActionsPopover({actions,language}){
      <ClipboardList size={15} aria-hidden="true" className="shrink-0"/><span className="text-left">{label}</span><ChevronDown size={14} aria-hidden="true" className={'shrink-0 transition-transform '+(open?'rotate-180':'')}/>
     </button>
    </PopoverTrigger>
-   <PopoverContent align="end" sideOffset={8} collisionPadding={12} aria-label={label} className="w-[calc(100vw_-_1.5rem)] max-w-sm max-h-[min(70vh,var(--radix-popover-content-available-height))] overflow-y-auto rounded-xl border-[#e3d9d7] bg-white p-0 shadow-lg">
-    <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-[#eadfdd] bg-[#faf5f4] px-4 py-3">
+   <PopoverContent align="end" sideOffset={8} collisionPadding={12} aria-label={label} className="w-[calc(100vw_-_1.5rem)] max-w-sm max-h-[min(70vh,var(--radix-popover-content-available-height))] overflow-y-auto rounded-xl border-[1.5px] border-[#c1cbd4] bg-white p-0 shadow-lg">
+    <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b-[1.5px] border-[#c1cbd4] bg-[#faf5f4] px-4 py-3">
      <h5 className="flex items-center gap-2 text-sm font-semibold text-[#801b24]"><ClipboardList size={17} aria-hidden="true" className="shrink-0"/>{label}</h5>
      <button type="button" onClick={()=>setOpen(false)} aria-label={T('Close recommended actions','Tutup rekomendasi tindakan')} className="shrink-0 rounded-md p-1 text-slate-600 hover:bg-[#f0e3e1] focus-visible:ring-2 focus-visible:ring-[#a52a2f]"><X size={17}/></button>
     </div>
-    <ol className="list-none divide-y divide-slate-100 px-4 py-1">
+    <ol className="list-none divide-y divide-[#c1cbd4] px-4 py-1">
      {actions.map((a,i)=><li key={i} className="flex items-start gap-3 py-3">
       <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#f8eae7] text-xs font-bold text-[#922b28]">{i+1}</span>
       <p className="min-w-0 break-words text-sm leading-relaxed text-slate-700">{a[language]}</p>
@@ -83,7 +84,7 @@ function Metadata({card,evidence,language,priority,perspective}){
 function Card({card,index,language,evidence,priority,onEvidence,onRelated,perspective}){
  const T=(en,id)=>language==='id'?id:en;
  const electoral=perspective!=='reputation';
- return <article className={panel+' flex flex-col gap-3 p-4'+(electoral&&priority?' self-start':'')} data-testid={perspective==='reputation'?'bawaslu-priority-card':priority?'electoral-priority-card':'electoral-fyi-card'}>
+ return <article className={(electoral?electoralPanel:panel)+' flex flex-col gap-3 p-4'+(electoral&&priority?' self-start':'')} data-testid={perspective==='reputation'?'bawaslu-priority-card':priority?'electoral-priority-card':'electoral-fyi-card'}>
   <div className="flex flex-wrap items-center justify-between gap-2">
    <span className={'inline-block rounded-md px-2.5 py-1 text-xs font-bold '+(priority?'bg-[#fbe9df] text-[#a43717]':'bg-[#e5f3ea] text-[#17633b]')}>{priority?T('Priority','Prioritas'):T('For Your Information','Buat Diketahui')}</span>
    {priority&&electoral&&<ElectoralActionsPopover actions={card.actions} language={language}/>}
@@ -94,12 +95,12 @@ function Card({card,index,language,evidence,priority,onEvidence,onRelated,perspe
    </div>
    <Metadata card={card} evidence={evidence} language={language} priority={priority} perspective={perspective}/>
   </div>
-  <div className="border-t pt-3 space-y-3">
+  <div className={(electoral?'border-t-[1.5px] border-[#c1cbd4]':'border-t')+' pt-3 space-y-3'}>
    {priority&&<h4 className="font-semibold text-sm">{T('Intelligence','Intelijen')}</h4>}
    <p className="text-sm leading-relaxed break-words text-slate-800">{card.intelligence[language]}</p>
-   {priority&&<div className={'space-y-1.5'+(electoral?' rounded-lg border border-slate-100 bg-slate-50 p-3':'')}><h4 className="font-semibold text-sm">{T('Why It Matters','Mengapa Penting')}</h4><p className="text-sm leading-relaxed break-words text-slate-700">{card.why[language]}</p></div>}
+   {priority&&<div className={'space-y-1.5'+(electoral?' rounded-lg border-[1.5px] border-[#c1cbd4] bg-slate-50 p-3':'')}><h4 className="font-semibold text-sm">{T('Why It Matters','Mengapa Penting')}</h4><p className="text-sm leading-relaxed break-words text-slate-700">{card.why[language]}</p></div>}
   </div>
-  <div className={'mt-auto gap-2 border-t pt-3 '+(electoral&&priority?'grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]':'flex flex-col')}>
+  <div className={'mt-auto gap-2 pt-3 '+(electoral?'border-t-[1.5px] border-[#c1cbd4] ':'border-t ')+(electoral&&priority?'grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]':'flex flex-col')}>
    <button type="button" className={secondary+' min-w-0'} onClick={()=>onEvidence(card)}><FileSearch size={16} className="shrink-0"/><span>{T('View Evidence','Lihat Bukti')}</span><ChevronRight size={15} className="shrink-0"/></button>
    {priority&&<button type="button" onClick={()=>onRelated(card)} className={primary+' min-w-0'}><span>{T('View Related Intelligence','Lihat Intelijen Terkait')}</span><ChevronRight size={15} className="shrink-0"/></button>}
   </div>
@@ -108,7 +109,7 @@ function Card({card,index,language,evidence,priority,onEvidence,onRelated,perspe
 
 export default function ElectoralGeneratedPriority({generated,language,onEvidence,onRelated,status,perspective="electoral"}){
  const lang=language==='id'?'id':'en',T=(en,id)=>lang==='id'?id:en;
- if(!generated)return <p role="status" className={panel+' p-4 text-sm text-slate-600'}>{status}</p>;
+ if(!generated)return <p role="status" className={(perspective==='reputation'?panel:electoralPanel)+' p-4 text-sm text-slate-600'}>{status}</p>;
  const {output,evidence}=generated;
  const priorities=output.priorities||[],fyi=output.fyi||[];
  if(perspective==='reputation')return priorities.length?<div className="grid gap-3 lg:grid-cols-2" data-testid="bawaslu-generated-grid">{priorities.map((card,i)=><Card key={i} card={card} index={i} language={lang} evidence={evidence} priority onEvidence={onEvidence} onRelated={onRelated} perspective={perspective}/>)}</div>:<p className="text-sm text-slate-600">{T('No supported institutional priority in this selection.','Tidak ada prioritas institusional yang didukung bukti pada pilihan ini.')}</p>;
@@ -116,9 +117,9 @@ export default function ElectoralGeneratedPriority({generated,language,onEvidenc
  // Empty slots report the real absence of supported intelligence; never
  // supply example cards or re-label generic discussion as a violation.
  return <div className="grid gap-3 lg:grid-cols-2" data-testid="electoral-generated-grid">
-   {Array.from({length:3},(_,i)=>priorities[i]?<Card key={i} card={priorities[i]} index={i} language={lang} evidence={evidence} priority onEvidence={onEvidence} onRelated={onRelated}/>:<div key={i} className={panel+' p-4 min-h-[100px] flex items-center justify-center text-center text-sm text-slate-500'}>{T('No further supported priority intelligence.','Tidak ada intelijen prioritas tambahan yang didukung bukti.')}</div>)}
+   {Array.from({length:3},(_,i)=>priorities[i]?<Card key={i} card={priorities[i]} index={i} language={lang} evidence={evidence} priority onEvidence={onEvidence} onRelated={onRelated}/>:<div key={i} className={electoralPanel+' p-4 min-h-[100px] flex items-center justify-center text-center text-sm text-slate-500'}>{T('No further supported priority intelligence.','Tidak ada intelijen prioritas tambahan yang didukung bukti.')}</div>)}
    <div className="grid gap-3 content-start lg:grid-rows-2" data-testid="electoral-fyi-stack">
-    {Array.from({length:2},(_,i)=>fyi[i]?<Card key={i} card={fyi[i]} index={i} language={lang} evidence={evidence} onEvidence={onEvidence}/>:<div key={i} className={panel+' p-4 min-h-[100px] flex items-center justify-center text-center text-sm text-slate-500'}>{T('No further supported information.','Tidak ada informasi tambahan yang didukung bukti.')}</div>)}
+    {Array.from({length:2},(_,i)=>fyi[i]?<Card key={i} card={fyi[i]} index={i} language={lang} evidence={evidence} onEvidence={onEvidence}/>:<div key={i} className={electoralPanel+' p-4 min-h-[100px] flex items-center justify-center text-center text-sm text-slate-500'}>{T('No further supported information.','Tidak ada informasi tambahan yang didukung bukti.')}</div>)}
    </div>
  </div>;
 }

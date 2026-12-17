@@ -349,7 +349,7 @@ assert.ok(!/\balerts\b/i.test(electoralWorkspace)&&!electoralWorkspace.includes(
 const electoralSupervision=electoralWorkspace.slice(electoralWorkspace.indexOf("aria-label={T('Electoral Intelligence & Supervision'"),electoralWorkspace.indexOf('<section id="electoral-priorities"',electoralWorkspace.indexOf("aria-label={T('Electoral Intelligence & Supervision'")));
 assert.ok(!electoralSupervision.includes('electoral-source-breakdown')&&!electoralSupervision.includes('Selected coverage')&&!electoralSupervision.includes('Province associations')&&!electoralSupervision.includes('Officer-classified'));
 assert.ok(electoralSupervision.includes('Intelligence Overview')&&electoralSupervision.includes(' - {overviewName}')&&electoralSupervision.includes('What the sources discuss'));
-assert.ok(electoralSupervision.includes('font-bold text-[22px] leading-snug break-words border-b border-[#dfe4e8] pb-3'));
+assert.ok(electoralSupervision.includes('font-bold text-[22px] leading-snug break-words border-b-[1.5px] border-[#c1cbd4] pb-3'));
 assert.ok(!electoralSupervision.includes('View intelligence details')&&!electoralSupervision.includes('View related intelligence'));
 assert.ok(!electoralWorkspace.includes('Coverage, not risk.')&&!electoralWorkspace.includes('Mentions by province'));
 assert.ok(!electoralWorkspace.includes('One-time test update available, even without new posts.')&&!electoralSupervision.includes('AI-generated draft · not a legal finding')&&!electoralSupervision.includes('Based on a bounded selection of'));
@@ -381,7 +381,7 @@ assert.equal((electoralWorkspace.match(/<ElectoralSituationAnalysis /g)||[]).len
 assert.ok(!electoralWorkspace.includes('<ExecutiveSituationBriefing')&&electoralSupervision.includes('<RegionalProvinceCombobox large'));
 const electoralPriorityPanel=electoralWorkspace.slice(electoralWorkspace.indexOf('<section id="electoral-priorities"'),electoralWorkspace.indexOf('<dialog ref={dialogue}'));
 const generatedPriority=read('../src/components/intel/ElectoralGeneratedPriority.jsx');
-assert.ok(electoralPriorityPanel.includes('border-b border-[#dfe4e8] flex flex-wrap gap-3 items-center px-4 py-4'));
+assert.ok(electoralPriorityPanel.includes('border-b-2 border-[#b9c4ce] flex flex-wrap gap-3 items-center px-4 py-4'));
 assert.ok(electoralPriorityPanel.includes('rounded-lg bg-[#f9e8e9] text-[#a52a2f] p-2.5')&&electoralPriorityPanel.includes('text-xl font-semibold text-[#a52a2f]'));
 assert.ok(electoralPriorityPanel.includes('<ListChecks size={24}/>')&&electoralPriorityPanel.includes('Explore all records')&&electoralPriorityPanel.includes('<ElectoralGeneratedPriority'));
 assert.ok(!electoralWorkspace.includes("aria-label={T('Additional Violation Insights'")&&electoralPriorityPanel.includes('excluded from operational totals'));
@@ -392,10 +392,17 @@ assert.ok(generatedPriority.includes('card.intelligence[language]')&&generatedPr
 assert.ok(generatedPriority.includes("T('AI assessment','Penilaian AI')")&&!generatedPriority.includes("T('Source mentions: '"));
 assert.ok(generatedPriority.includes('Location mentioned by sources; not a verified jurisdiction.')&&generatedPriority.includes('Human Review required before case preparation.'));
 assert.ok(generatedPriority.includes('<Popover open={open} onOpenChange={setOpen}>')&&generatedPriority.includes('<PopoverTrigger asChild>')&&generatedPriority.includes('collisionPadding={12}')&&generatedPriority.includes('Close recommended actions'));
-assert.ok(generatedPriority.includes('list-none divide-y divide-slate-100')&&generatedPriority.includes('aria-hidden="true" className="flex h-6 w-6 shrink-0'));
+assert.ok(generatedPriority.includes('list-none divide-y divide-[#c1cbd4]')&&generatedPriority.includes('aria-hidden="true" className="flex h-6 w-6 shrink-0'));
 assert.ok(generatedPriority.includes('priority&&electoral&&<ElectoralActionsPopover')&&generatedPriority.includes('priority&&!electoral&&<ActionsPopover'));
-assert.ok(generatedPriority.includes('rounded-lg border border-slate-100 bg-slate-50 p-3')&&generatedPriority.includes('sm:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]'));
+assert.ok(generatedPriority.includes('rounded-lg border-[1.5px] border-[#c1cbd4] bg-slate-50 p-3')&&generatedPriority.includes('sm:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]'));
 console.log('PASS compact Electoral priority card, AI assessment label, source location context, and structured responsive recommended actions');
+assert.ok(electoralWorkspace.includes("const electoralPanel='rounded-[10px] border-2 border-[#b9c4ce] bg-white min-w-0'"));
+assert.ok(electoralWorkspace.includes('rounded-lg border-[1.5px] border-[#c1cbd4] bg-[#f0f5f6]')&&electoralWorkspace.includes('border-t-[1.5px] border-[#c1cbd4] bg-white/90'));
+assert.ok(electoralSupervision.includes('rounded-lg border-[1.5px] border-[#c1cbd4] p-3 space-y-3'));
+assert.ok(generatedPriority.includes("const electoralPanel='rounded-[10px] border-2 border-[#b9c4ce] bg-white min-w-0'")&&generatedPriority.includes('(electoral?electoralPanel:panel)')&&generatedPriority.includes("electoral?'border-t-[1.5px] border-[#c1cbd4]':'border-t'"));
+assert.ok(generatedPriority.includes("const panel='rounded-[10px] border border-[#dfe4e8] bg-white min-w-0'")&&generatedPriority.includes("perspective==='reputation'?panel:electoralPanel"));
+console.log('PASS stronger Electoral-only panel outlines, map and overview separation, priority card and popover dividers');
+
 assert.ok(electoralWorkspace.includes('generateElectoralBriefing')&&electoralWorkspace.includes('signature:ai.signature')&&electoralWorkspace.includes('generated.output.overview.paragraph1'));
 assert.ok(electoralWorkspace.includes('generatedDrawer')&&electoralWorkspace.includes('Prepare Case Management handoff'));
 console.log('PASS bilingual manual generation, two-by-two grid, recommendation popover and evidence handoff');

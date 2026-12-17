@@ -260,6 +260,13 @@ test('prototype-aligned chart includes Sentiment, numbered sections and compact 
    contract:'BAWASLU_CANDIDATE_INTELLIGENCE_METRICS_BATCH_V1',
    metrics:Object.fromEntries(data.data.candidate_ids.map(id=>[String(id),{
     contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
+    sentiment_sources:[
+     {date:today,source_key:'qa-positive-1',tone:'positive'},
+     {date:today,source_key:'qa-positive-2',tone:'positive'},
+     {date:today,source_key:'qa-positive-3',tone:'positive'},
+     {date:today,source_key:'qa-neutral-1',tone:'neutral'},
+     {date:today,source_key:'qa-negative-1',tone:'negative'}
+    ],
     daily:[{date:today,mentions:5,engagement:18,engagement_available_posts:5,
      sentiment_counts:{positive:3,neutral:1,negative:1}}]
    }]))
@@ -286,7 +293,12 @@ test('prototype-aligned chart includes Sentiment, numbered sections and compact 
  expect(options).toEqual(['Mentions','Engagement','Sentiment']);
  await root.getByLabel('Trend metric').selectOption('sentiment');
  await expect(root.getByLabel('Select candidate for sentiment trend')).toHaveCount(0);
- await expect(trend.getByText('Daily sentiment volume',{exact:false})).toBeVisible();
+ await expect(chart).toHaveAttribute('aria-label','Daily sentiment volume');
+ await expect(trend.getByText('Daily sentiment volume',{exact:false})).toHaveCount(0);
+ await expect(chart.locator('.recharts-bar')).toHaveCount(3);
+ for(const color of ['#358567','#d2a23c','#bd5058']){
+  await expect(chart.locator(`.recharts-bar-rectangle path[fill="${color}"]`).first()).toBeVisible();
+ }
  await expect(overview.getByRole('columnheader')).toHaveCount(6);
  await expect(overview.getByRole('row').filter({hasText:'QA Registered Candidate'}).getByTestId('candidate-sentiment-share')).toBeVisible();
  await root.getByLabel('Trend metric').selectOption('mentions');

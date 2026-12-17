@@ -19,7 +19,7 @@ from app.models import User
 from app.dania import attachments as parsers
 from .radar import collect as saved_research, RADAR_REQUEST
 from app.ai4.core import profile_context
-from . import state,web,engine,export,persistence,response_actions,charts,statistics,research_budget as budget
+from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,research_budget as budget
 
 def dania_enabled():
     return os.getenv("BAWASLU_DANIA_ENABLED", "").strip().lower() in ("true", "1")
@@ -373,7 +373,12 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                         "draft":edited_draft,
                         "source_ids":[x["id"] for x in combined][:16],
                         "mode":last.get("mode") if last else "GENERAL_RESEARCH"})
-    if use_tools and cfg["source_mode"]=="SMARTRADAR_ONLY" and not saved:
+    verified_population=None
+    if statistical_turn and not attached:
+        verified_population=statistical_series.population(combined,cfg["question"],cfg["today"],engine.general_response_language(cfg))
+    if verified_population:
+        generated,status=verified_population[0],"COMPLETE" if not verified_population[2] else "PARTIAL"
+    elif use_tools and cfg["source_mode"]=="SMARTRADAR_ONLY" and not saved:
         # Do not invent an operational monitoring answer without saved records.
         generated,status=engine.no_radar_evidence(cfg),"PARTIAL"
     else:
@@ -383,7 +388,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     # An independent completeness pass prevents the synthesis model from silently
     # abandoning individual parts of a broad user question.
     multi_part=len(cfg.get("research_dimensions") or [])>1 or bool(web.BROAD.search(cfg["question"]))
-    if use_tools and key and multi_part and status=="COMPLETE" and (not statistical_turn or budget.request_remaining(cfg)>24):
+    if not verified_population and use_tools and key and multi_part and status=="COMPLETE" and (not statistical_turn or budget.request_remaining(cfg)>24):
         cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
         answer_audit=engine.review_scope(cfg,generated,key,model,base)
         missing_evidence=answer_audit.get("missing_requests") or []
@@ -456,7 +461,9 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     if incomplete:
         warnings.append("Research coverage remains incomplete: "+", ".join(incomplete[:6]))
     before_quality=generated
-    if cfg["mode"]=="GENERAL_RESEARCH":
+    if verified_population:
+        pass  # Already grounded in verified publication rows; no second model call.
+    elif cfg["mode"]=="GENERAL_RESEARCH":
         generated,status,quality_issues=engine.ensure_general_answer_quality(generated,status,cfg,history,combined,public["status"],profile_context(grant),key,model,base)
         if quality_issues:
             warnings.append("Final answer quality recovery retained a supported partial answer.")
@@ -466,7 +473,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     if generated!=before_quality and use_tools and key and multi_part and status=="COMPLETE" and (not statistical_turn or budget.request_remaining(cfg)>12):
         cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
         answer_audit=engine.review_scope(cfg,generated,key,model,base)
-    grounded_fallback=False
+    grounded_fallback=bool(verified_population)
     if statistical_turn and not isinstance(generated,dict):
         generated=charts.recover_national_dpt(combined,cfg["question"],engine.general_response_language(cfg))
         if generated:
@@ -491,8 +498,9 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                 answer["open_questions"].append(note)
     if status!="COMPLETE":
         answer["follow_up_suggestions"]=[]
-        warnings.append("DANIA AI answer generation is unavailable ("+status+
-                        "); no fabricated source-based reply was substituted.")
+        if not verified_population:
+            warnings.append("DANIA AI answer generation is unavailable ("+status+
+                            "); no fabricated source-based reply was substituted.")
     # Optional presentation metadata only; no retrieval, model call or new facts.
     # Build from the FINAL answer and the same permission-filtered source set
     # that will be persisted and delivered. A chart error cannot lose the answer.
@@ -500,7 +508,18 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         try:
             candidate=generated.get("charts") if isinstance(generated,dict) else []
             if cfg["source_mode"]=="SMARTRADAR_ONLY":candidate=[]
-            visual=charts.build(answer,combined[:40],cfg["question"],engine.general_response_language(cfg),candidate)
+            language=engine.general_response_language(cfg)
+            visual=(statistical_series.chart_for_answer(answer,verified_population,cfg["question"],language) if verified_population
+                    else charts.build(answer,combined[:40],cfg["question"],language,candidate))
+            if not visual and statistical_turn and not verified_population and not attached and not statistical_series._COMPLEX.search(cfg["question"]) and not charts.NO_CHART.search(cfg["question"]):
+                recovery=charts.recover_national_dpt(combined,cfg["question"],language)
+                if recovery:
+                    recovered=engine.sanitize(recovery,combined,cfg,public["status"])
+                    visual=charts.build(recovered,combined[:40],cfg["question"],language)
+                    if visual:
+                        answer["table"]=recovered["table"]
+                        answer["body"]=recovered["body"]
+                        answer["source_ids"]=recovered["source_ids"]
             if visual:
                 charts.explain_annual(answer,visual,engine.general_response_language(cfg))
                 answer["charts"]=visual

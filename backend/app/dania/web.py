@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 import httpx
 from app.unified_ai.web import safe_url,read_page,official
 from app.unified_ai.contract import safe_for_public
-from . import statistics,research_budget as budget
+from . import statistics,statistical_leads,research_budget as budget
 from .statistical_reader import read as read_statistical_page
 
 RECENT=re.compile(r"\b(latest|today|current|recent|this week|this month|"
@@ -324,7 +324,7 @@ def plan_dimensions(question,key,model,base):
     return dimensions or _fallback_dimensions(question)
 
 
-def _select_candidates(buckets,already,limit):
+def _select_candidates(buckets,already,limit,statistical_pages=False):
     """Reserve page slots across dimensions before filling them with extra results."""
     selected=[];seen=set(already)
     for i in range(max((len(rows) for _,rows in buckets),default=0)):
@@ -332,10 +332,19 @@ def _select_candidates(buckets,already,limit):
             if len(selected)>=limit:break
             if i>=len(rows):continue
             row=rows[i]
-            url=str(row.get("url") or "").split("#")[0]
-            if not safe_url(url) or url in seen:continue
+            raw=str(row.get("url") or "")
+            url=raw.split("#")[0]
+            hint=re.search(r'#page=(\d{1,4})(?:$|&)',raw,re.I) if statistical_pages else None
+            page=int(hint[1]) if hint and 1<=int(hint[1])<=5000 else None
+            if not safe_url(url):continue
+            if url in seen:
+                if page:
+                    for existing in selected:
+                        if existing["url"]==url:
+                            existing["page_hints"]=list(dict.fromkeys(existing.get("page_hints",[])+[page]))[:2]
+                continue
             seen.add(url)
-            selected.append({**row,"url":url,"search_dimensions":[label]})
+            selected.append({**row,"url":url,"search_dimensions":[label],**({"page_hints":[page]} if page else {})})
         if len(selected)>=limit:break
     return selected
 
@@ -566,7 +575,8 @@ def _research(question,key,model,base,as_of,recent=None):
     planned=[("full question",question,False)]
     if observation:
         planned.append(("comparative observations",observation["query"],False))
-    planned.extend((d["name"],d["query"],False) for d in dimensions
+    search_dimensions=([dimensions[0],dimensions[len(dimensions)//2],dimensions[-1]] if simple_series and len(dimensions)>3 else dimensions)
+    planned.extend((d["name"],d["query"],False) for d in search_dimensions
                    if len(dimensions)>1)
     if recent and not (simple_series and not re.search(r"\b(?:latest|current|today|terbaru|terkini|hari ini|semasa)\b",question,re.I)):planned.append(("newest corrections",question,True))
     # Do not repeat identical web searches when a dimension equals the question.
@@ -578,6 +588,11 @@ def _research(question,key,model,base,as_of,recent=None):
         if jurisdiction and jurisdiction not in query.casefold():
             query += "; jurisdiction: " + jurisdiction + " official legal and government sources"
         return (label,query,scoped_discover(query,key,search_model,base,as_of,newest,international_sources_requested(question)))
+    entry_points=statistical_leads.leads(question) if simple_series else []
+    direct=_select_candidates([("official statistical entry points",entry_points)],set(),initial_limit,True)
+    direct_pages=_read_batch(direct,question) if direct else []
+    if direct:
+        attempts.append({"phase":"official entry points","dimension":"official statistical publications","status":"LEADS_AVAILABLE","discovered":len(direct),"leads":[{"url":r["url"],"title":r["title"]} for r in direct]})
     if budget.active():
         findings=budget.ordered(planned,discover_one,lambda x:(x[0],x[1],{"status":"TIMEOUT","rows":[]}),16,"initial discovery")
     else:
@@ -590,14 +605,14 @@ def _research(question,key,model,base,as_of,recent=None):
           "discovered":len(rows),"provider_queries":resp.get("queries",[])[:8],
           "leads":[{"url":r["url"],"title":r.get("title","")} for r in rows[:16]
                    if safe_url(r.get("url"))]})
-    initial=_select_candidates(buckets,set(),initial_limit)
-    pages=_read_batch(initial,question if statistics.requested(question) else None)
+    initial=direct+_select_candidates(buckets,{r['url'] for r in direct},initial_limit-len(direct),bool(statistical))
+    pages=direct_pages+_read_batch(initial[len(direct):],question if statistics.requested(question) else None)
     first,observed=_coverage_pair(dimensions,observation,pages,key,model,base)
     gaps=[d for d,r in zip(dimensions,first) if r["status"]!="COVERED"]
     gaps=gaps[:MAX_DIMENSIONS]
     known={row["url"].split("#")[0] for row in initial}
     follow_buckets=[]
-    if (gaps or (observed and observed["status"]!="COVERED")) and (not budget.active() or budget.remaining()>1):
+    if (gaps or (observed and observed["status"]!="COVERED")) and (not budget.active() or budget.remaining()>(5 if statistical else 1)):
         kind=(" independent primary evidence documented incident findings "
               "investigation outcomes case examples reporting period source dates"
               if intent in ("OBSERVED_OUTCOMES","MIXED")
@@ -625,7 +640,7 @@ def _research(question,key,model,base,as_of,recent=None):
                "provider_queries":resp.get("queries",[])[:8],
                "leads":[{"url":r["url"],"title":r.get("title","")} for r in rows[:16]
                         if safe_url(r.get("url"))]})
-    extra=_select_candidates(follow_buckets,known,total_limit-len(pages))
+    extra=_select_candidates(follow_buckets,known,total_limit-len(pages),bool(statistical))
     pages.extend(_read_batch(extra,question if statistics.requested(question) else None))
     coverage,comparative_coverage=(_coverage_pair(dimensions,observation,pages,key,model,base)
                                    if extra else (first,observed))
@@ -653,7 +668,7 @@ def _research(question,key,model,base,as_of,recent=None):
     result_status=("READ_SOURCES_AVAILABLE" if n else
           "SNIPPET_ONLY" if any(x["read_status"]=="SNIPPET_ONLY" for x in pages) else
           "NO_READABLE_PAGES" if pages else
-          next((v["status"] for v in attempts if v["status"]!="FOUND"),
+          next((v["status"] for v in attempts if v["status"] not in ("FOUND","LEADS_AVAILABLE")),
                "NO_ATTRIBUTABLE_URLS"))
     return {"status":result_status,"sources":pages,"as_of":now,
             "attempts":attempts,"dimensions":dimensions,"coverage":coverage,

@@ -319,6 +319,32 @@ def _year_value(text,year,value):
     return False
 
 
+def _dpt_recap_total(source,year):
+    """Read only a reconciled KPU national presidential recap's DPT block."""
+    from urllib.parse import urlsplit
+    try:host=(urlsplit(source.get("resolved_url") or source.get("url") or "").hostname or "").lower()
+    except ValueError:return None
+    if not (host=="kpu.go.id" or host.endswith(".kpu.go.id")) or source.get("type")!="PUBLIC_OFFICIAL" or source.get("read_status")!="READ":return None
+    for page in re.split(r'(?m)^\[Page \d+\]\s*$',str(source.get("excerpt") or "")):
+        if not re.search(r'\b(?:pemilu|pemilihan umum) presiden dan wakil presiden tahun\s+'+re.escape(year)+r'\b',page,re.I):continue
+        if not re.search(r'luar negeri.*jumlah akhir.*dalam negeri',page,re.I|re.S):continue
+        match=re.search(r'jumlah pemilih terdaftar dalam daftar pemilih tetap\s*\(DPT\)(.{0,1800})',page,re.I|re.S)
+        if not match:continue
+        groups={}
+        for line in match[1].splitlines():
+            row=re.match(r'^\s*(LK|PR|JML)\s+(.*)',line,re.I)
+            if not row:continue
+            vals=[number(n[0]) for n in NUM.finditer(row[2])]
+            if len(vals)>=3 and all(v is not None and v==int(v) for v in vals[-3:]):
+                overseas,total,domestic=vals[-3:]
+                if overseas+domestic==total:groups[row[1].upper()]=(overseas,total,domestic)
+            if len(groups)==3:break
+        if set(groups)=={"LK","PR","JML"} and all(a+b==c for a,b,c in zip(groups["LK"],groups["PR"],groups["JML"])):
+            total=groups["JML"][1]
+            if 1_000_000<=total<=1_000_000_000:return total
+    return None
+
+
 def _metric_observation(source,year,value,key,question):
     """Validate a year/value against literal source evidence and metric scope.
 
@@ -327,6 +353,7 @@ def _metric_observation(source,year,value,key,question):
     metrics require an explicit literal metric and compatible context.
     """
     if not key or key not in statistics.METRICS:return None
+    if key=='dpt' and _dpt_recap_total(source,year)==value:return 'national-dpt'
     raw=norm(source.get("excerpt"));pattern=statistics.METRICS[key]
     # The statistical reader preserves literal column headers alongside each
     # row. Use the exact column index, not the nearest unrelated cell.
@@ -447,11 +474,11 @@ def _annual_table(answer,parts,sources,question):
             # scope term, as well as the same measured metric.
             if not set.intersection(*(set(x) for x in scopes)):continue
         points.sort(key=lambda p:p["label"])
-        requested=set(statistics.years(question))|set(years)
+        requested=set(statistics.requested_years(question))|set(years)
         missing=sorted(requested-{p["label"] for p in points})
         # Independent election rounds/observed years are discrete. A bar does
         # not imply an observed trajectory between the available periods.
-        typ="bar" if missing or len(points)==2 else "line"
+        typ="bar" if key=="dpt" or missing or len(points)==2 or any(int(b["label"])-int(a["label"])!=1 for a,b in zip(points,points[1:])) else "line"
         return [{"type":typ,"title":title,"unit":unit,"period":"","points":points,"missing_periods":missing,"annual_series":True}]
     return []
 
@@ -460,7 +487,7 @@ def _annual_table(answer,parts,sources,question):
 def _annual_prose(answer,parts,sources,question,language):
     key=statistics.metric(question)
     if not key or not statistics.COMPARISON.search(question+" "+str(answer.get("body") or "")):return []
-    targets=statistics.years(question) or statistics.years(str(answer.get("body") or ""))
+    targets=statistics.requested_years(question) or statistics.years(str(answer.get("body") or ""))
     if not 2<=len(targets)<=12:return []
     names={"dpt":("Registered voters (DPT)","Jumlah pemilih terdaftar (DPT)","Jumlah pengundi berdaftar (DPT)"),
            "population":("Population","Jumlah penduduk","Jumlah penduduk"),
@@ -621,7 +648,7 @@ def recover_national_dpt(rows,question,language):
     lang={"English":0,"Indonesian":1,"Malay":2}.get(language,0)
     labels=("National registered voters (DPT)","Jumlah pemilih terdaftar nasional (DPT)","Jumlah pengundi berdaftar nasional (DPT)")
     intro=("The following national DPT figures are supported by the official publications retrieved.","Angka DPT nasional berikut didukung oleh publikasi resmi yang berhasil dibaca.","Angka DPT nasional berikut disokong oleh penerbitan rasmi yang berjaya dibaca.")
-    limitation=("This is a limited, source-verified comparison because full AI synthesis was unavailable.","Perbandingan ini terbatas pada angka terverifikasi karena analisis AI lengkap belum tersedia.","Perbandingan ini terhad kepada angka yang disahkan kerana analisis AI penuh belum tersedia.")
+    limitation=("This comparison uses only the verified official register figures, not voter turnout or ballots cast. The 2014 presidential register may differ from the legislative election register.","Perbandingan ini hanya mencakup angka DPT resmi yang terverifikasi, bukan partisipasi atau surat suara. DPT Pilpres 2014 dapat berbeda dari DPT pemilu legislatif.","Perbandingan ini terhad kepada angka DPT rasmi yang disahkan, bukan kadar penyertaan atau kertas undi. Daftar Pilpres 2014 mungkin berbeza daripada daftar pilihan raya legislatif.")
     unavailable=("Not verified","Belum terverifikasi","Belum disahkan")
     sources=[s for s in rows[:14] if eligible(s) and s.get('type')=='PUBLIC_OFFICIAL']
     output=[];lines=[];ids=[]
@@ -633,6 +660,8 @@ def recover_national_dpt(rows,question,language):
             # DPT observations are whole counts. Validate the actual metric and
             # national scope, not merely a number printed beside a year.
             values=set()
+            recap=_dpt_recap_total(s,year)
+            if recap is not None:values.add(recap)
             for m in statistics.METRICS['dpt'].finditer(excerpt):
                 for hit in NUM.finditer(excerpt[max(0,m.start()-45):m.end()+150]):
                     val=number(hit[0])

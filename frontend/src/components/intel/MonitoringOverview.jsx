@@ -148,7 +148,7 @@ const DELTA = ({value,posts=0,previousPosts=0,comparisonLabel='vs preceding equi
 
 // ActivityRibbon Readout-style rolling glyphs, using the selected sample's
 // index to choose direction and a damped spring to handle rapid scrubbing.
-function AnimatedPostCount({value,selectedBucket,selectedIndex=0,measure}){
+function AnimatedPostCount({value,selectedBucket,selectedIndex=0,measure,copy}){
  const count=Math.max(0,Math.round(Number(value)||0));
  const text=fmt(count),index=selectedIndex;
  const [roll,setRoll]=useState({
@@ -218,7 +218,7 @@ function AnimatedPostCount({value,selectedBucket,selectedIndex=0,measure}){
    filter:blur>.1?'blur('+blur.toFixed(2)+'px)':undefined};
  };
  return <strong data-testid="monitoring-activity-value" data-selected-bucket={selectedBucket||'all'}
-  data-target-value={count} aria-label={text+' posts fetched'}>
+  data-target-value={count} aria-label={text+' '+(copy?.postsFetched||'posts fetched')}>
   <span className="mo-roll-number" data-measure={measure||text} aria-hidden="true">
    <span className="mo-roll-digits">
     {(aligned?before:[roll.from.text]).map((char,i)=>{
@@ -249,7 +249,7 @@ function pointPath(points){
 // The active/past and inactive/future portions follow the supplied
 // ActivityRibbon implementation: a muted full curve with a smooth animated
 // clip over the selected prefix, synchronized scrubber and date stamp.
-function ActivityRibbon({points,period,onIndexChange}){
+function ActivityRibbon({points,period,onIndexChange,copy}){
  const [index,setIndex]=useState(null);
  const clipId='mo-clip-'+useId().replace(/:/g,'');
  const clipRef=useRef(null),pathRef=useRef(null),markerRef=useRef(null);
@@ -347,7 +347,7 @@ function ActivityRibbon({points,period,onIndexChange}){
  }
  const labelIndex=period==='1d'?[0,2,4,6,8,10,11]:period==='7d'?[0,3,6]:[0,7,14,21,29];
  return <div className="mo-ribbon" data-testid="monitoring-activity-ribbon">
-  <svg viewBox="0 0 760 258" role="img" aria-label="Newly saved post volume over selected collection-time windows" className="mo-activity-svg"
+  <svg viewBox="0 0 760 258" role="img" aria-label={copy.chartAria} className="mo-activity-svg"
    onPointerMove={selectFromPointer} onPointerLeave={()=>changeIndex(null)}>
    <defs>
     <linearGradient id="mo-area" x1="0" y1="0" x2="0" y2="1">
@@ -379,10 +379,10 @@ function ActivityRibbon({points,period,onIndexChange}){
    </g>}
    <rect data-testid="monitoring-ribbon-hitarea" x="38" y="12" width="690" height="207"
     fill="transparent" pointerEvents="all" tabIndex={0} role="slider"
-    aria-label="Select collection time bucket" aria-valuemin={0}
+    aria-label={copy.bucketSlider} aria-valuemin={0}
     aria-valuemax={Math.max(0,positions.length-1)}
     aria-valuenow={selectedIndex}
-    aria-valuetext={active?active.label+': '+fmt(active.count)+' posts':'No captured posts'}
+    aria-valuetext={active?active.label+': '+fmt(active.count)+' '+copy.posts:copy.noCaptured}
     onKeyDown={selectFromKeyboard} onFocus={()=>changeIndex(index??0)}
     onBlur={()=>changeIndex(null)}/>
    {[...new Set([...labelIndex,positions.length-1])].filter(i=>positions[i]&&
@@ -395,11 +395,11 @@ function ActivityRibbon({points,period,onIndexChange}){
     <text y="16" textAnchor="middle" fontWeight="650" fontSize="11" fill="#fff">{active.label}</text>
    </g>}
   </svg>
-  <p className="mo-chart-caption">Saved-post collection timestamps · {period==='1d'?'2-hour intervals':'daily intervals'} · WIB</p>
+  <p className="mo-chart-caption">{copy.collectionTimestamps} · {period==='1d'?copy.twoHourlyIntervals:copy.dailyIntervals} · WIB</p>
  </div>;
 }
 
-function MonitoringClock(){
+function MonitoringClock({copy}){
  // Frontend-only preview: the countdown illustrates a two-hour WIB cycle.
  // It is NOT a scheduler, run status, collection trigger or cron prediction.
  const [now,setNow]=useState(()=>Date.now());
@@ -413,9 +413,9 @@ function MonitoringClock(){
  const formatted=[Math.floor(remaining/3600),Math.floor(remaining/60)%60,remaining%60].map(x=>String(x).padStart(2,'0')).join(':');
  const circumference=2*Math.PI*38;
  const progress=(elapsed/7200)*circumference;
- return <div className="mo-clock" data-testid="monitoring-next-run" aria-label="Illustrative two-hour monitoring cycle; not connected to the actual scheduler">
-  <span className="mo-kicker">NEXT CYCLE IN · PREVIEW</span>
-  <svg viewBox="0 0 88 88" width="80" height="80" role="img" aria-label="Current Jakarta time on an analogue clock with two-hour preview progress">
+ return <div className="mo-clock" data-testid="monitoring-next-run" aria-label={copy.clockAria}>
+  <span className="mo-kicker">{copy.clockTitle}</span>
+  <svg viewBox="0 0 88 88" width="80" height="80" role="img" aria-label={copy.clockDial}>
    <circle cx="44" cy="44" r="38" fill="#fff" stroke="#e5dcda" strokeWidth="2"/>
    <circle cx="44" cy="44" r="38" fill="none" stroke="#801b24" strokeWidth="3.5" strokeDasharray={progress+' '+circumference} strokeLinecap="round" transform="rotate(-90 44 44)"/>
    {Array.from({length:12},(_,i)=><line key={i} x1="44" y1="10" x2="44" y2={i%3===0?17:14}
@@ -425,11 +425,11 @@ function MonitoringClock(){
    <circle cx="44" cy="44" r="3" fill="#801b24"/>
   </svg>
   <strong className="mo-clock-digital">{formatted}</strong>
-  <span className="mo-clock-text">Illustrative next slot · {nextHour}:00 WIB</span>
-  <small>Visual demo only · not linked to a cron job</small>
+  <span className="mo-clock-text">{copy.nextSlot} · {nextHour}:00 WIB</span>
+  <small>{copy.clockDisclaimer}</small>
  </div>;
 }
-function PlatformMeter({rows}){
+function PlatformMeter({rows,copy}){
  const [hovered,setHovered]=useState(null);
  const max=Math.max(1,...rows.map(r=>r.posts||0));
  const total=rows.reduce((n,r)=>n+Number(r.posts||0),0);
@@ -458,11 +458,11 @@ function PlatformMeter({rows}){
   const segment=Math.round(angle/(2*Math.PI)*48)%48;
   setHovered(current=>current===distribution[segment]?current:(distribution[segment]||null));
  }
- return <section className="mo-panel mo-platform-panel" aria-label="Platform distribution">
-  <div className="mo-panel-head"><div><span className="mo-kicker">SOURCE COMPOSITION</span><h2>Platform distribution</h2></div></div>
+ return <section className="mo-panel mo-platform-panel" aria-label={copy.platforms}>
+  <div className="mo-panel-head"><div><span className="mo-kicker">{copy.source}</span><h2>{copy.platforms}</h2></div></div>
   <div className="mo-meter-top">
    <svg viewBox="0 0 92 92" width="92" height="92" role="img"
-    aria-label={selected?selected.platform+': '+fmt(selected.posts)+' posts, '+share.toFixed(1)+'% of selected period':'48-segment distribution of captured posts across platforms'}
+    aria-label={selected?platformName(selected.platform,copy)+': '+fmt(selected.posts)+' '+copy.posts+', '+share.toFixed(1)+'% '+copy.totalShare:copy.ringDescription}
     onPointerMove={onRingPointerMove} onPointerLeave={()=>setHovered(null)}>
     <circle cx="46" cy="46" r="38" fill="none" stroke="transparent" strokeWidth="20" pointerEvents="stroke"/>
     {Array.from({length:48},(_,i)=>{
@@ -481,8 +481,8 @@ function PlatformMeter({rows}){
    </svg>
    <div className="mo-meter-total" data-testid="monitoring-meter-selection" data-selected-platform={selected?.platform||'all'}>
     <strong>{fmt(selected?.posts??total)}</strong>
-    <span>{selected?selected.platform+' posts':'unique posts fetched'}</span>
-    <small>{selected?share.toFixed(1)+'% of total · '+changeLabel(selected.change_pct,selected.posts,selected.previous_posts)+' vs prior period':'Current selected period'}</small>
+    <span>{selected?platformName(selected.platform,copy)+' '+copy.platformPosts:copy.uniquePosts}</span>
+    <small>{selected?share.toFixed(1)+'% '+copy.totalShare+' · '+changeLabel(selected.change_pct,selected.posts,selected.previous_posts)+' '+copy.priorPeriod:copy.selectedPeriod}</small>
    </div>
   </div>
   <div className="mo-platform-rows" data-testid="monitoring-platform-rows">
@@ -490,7 +490,7 @@ function PlatformMeter({rows}){
       const source=sourceMap[p.platform]||sourceMap.Other;
       return <button key={p.platform} type="button"
        className={'mo-platform-row'+(hovered===p.platform?' is-selected':'')}
-       aria-label={p.platform+': '+fmt(p.posts)+' posts, '+changeLabel(p.change_pct,p.posts,p.previous_posts)+' change'}
+       aria-label={platformName(p.platform,copy)+': '+fmt(p.posts)+' '+copy.posts+', '+changeLabel(p.change_pct,p.posts,p.previous_posts)+' '+copy.change}
        aria-pressed={hovered===p.platform}
        onMouseEnter={()=>setHovered(p.platform)} onMouseLeave={()=>setHovered(null)}
        onFocus={()=>setHovered(p.platform)} onBlur={()=>setHovered(null)}
@@ -499,19 +499,21 @@ function PlatformMeter({rows}){
         <span className="mo-platform-name">
           {source.icon?<img width="20" height="20" src={'/brand-icons/'+source.icon} alt="" aria-hidden="true"/>:
            <Newspaper size={18} color={source.color} aria-hidden="true"/>}
-          <span>{p.platform}</span>
+          <span>{platformName(p.platform,copy)}</span>
         </span>
         <span className="mo-platform-volume"><strong>{fmt(p.posts)}</strong><DELTA value={p.change_pct} posts={p.posts} previousPosts={p.previous_posts}/></span>
        </span>
        <span className="mo-track"><span className="mo-track-fill" style={{background:source.color,width:((Number(p.posts)||0)/max*100)+'%'}}/></span>
       </button>;
     })}
-    {!rows.length&&<p className="mo-empty">No captured posts in the selected period.</p>}
+    {!rows.length&&<p className="mo-empty">{copy.noPosts}</p>}
   </div>
-  <div className="mo-panel-foot"><span>Bars relative to highest-volume platform · unique saved posts</span><Link to="/watchlist">Candidate Listening <ArrowRight size={13}/></Link></div>
+  <div className="mo-panel-foot"><span>{copy.barsNote}</span><Link to="/watchlist">{copy.candidateLink} <ArrowRight size={13}/></Link></div>
  </section>;
 }
 export default function MonitoringOverview(){
+ const {language}=useLanguage();
+ const copy=MONITORING_COPY[language==='id'?'id':'en'];
  const [scope,setScope]=useState('all'),[period,setPeriod]=useState('1d'),[version,setVersion]=useState(0);
  const [data,setData]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
  const [hoveredPoint,setHoveredPoint]=useState(null);

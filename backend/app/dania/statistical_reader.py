@@ -8,13 +8,23 @@ import csv
 import io
 import re
 import zipfile
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
 from html.parser import HTMLParser
 from urllib.parse import urljoin,urlsplit
 import httpx
 from app.unified_ai import web as shared
-from . import statistics
+from . import statistics,research_budget as budget
 
-MAX_BYTES=4_000_000
+MAX_BYTES=2_000_000
+_PARSE_SLOTS=threading.BoundedSemaphore(1)
+PDF_PAGES=12
+PDF_OUTPUT_BYTES=400_000
 MAX_TEXT=18_000
 
 class Tables(HTMLParser):
@@ -78,18 +88,28 @@ def parse(raw,kind,url,question):
             if len(excerpt)<35:return None
             return {**info,**base,"excerpt":excerpt,"document_type":"HTML_STATISTICAL_TABLES"}
         if 'pdf' in kind:
-            from pypdf import PdfReader
-            doc=PdfReader(io.BytesIO(raw),strict=False)
-            blocks=[]
-            for i,page in enumerate(doc.pages[:24],1):
-                # Bound decompression/extraction per page and never claim full coverage.
-                contents=page.get_contents()
-                if contents and len(contents.get_data())>2_000_000:continue
-                value=(page.extract_text() or '').strip()[:7500]
-                if value:blocks.append(f'[Page {i}]\n{value}')
+            # Native text extraction in an isolated, resource-bounded child.
+            # pypdf decompressed entire untrusted streams before the old size
+            # test; several parallel year searches could kill the web worker.
+            tool=shutil.which('pdftotext')
+            if not tool:return None
+            timeout=budget.remaining(5)
+            if timeout<0.1:return None
+            with tempfile.TemporaryDirectory(prefix='dania-public-stat-') as folder:
+                output=Path(folder)/'text.txt'
+                # Set limits in the child, never in a multi-threaded web
+                # worker; no extra Docker package or unsafe preexec_fn.
+                launcher=('import os,resource,sys; resource.setrlimit(resource.RLIMIT_AS,(134217728,134217728)); '
+                          'resource.setrlimit(resource.RLIMIT_CPU,(4,4)); resource.setrlimit(resource.RLIMIT_FSIZE,(400000,400000)); '
+                          'os.execv(sys.argv[1],sys.argv[1:])')
+                cmd=[sys.executable,'-c',launcher,tool,'-f','1','-l',str(PDF_PAGES),'-layout','-',str(output)]
+                subprocess.run(cmd,input=raw,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=timeout,check=True)
+                with output.open('rb') as stream:text=stream.read(PDF_OUTPUT_BYTES+1)
+                if len(text)>PDF_OUTPUT_BYTES:return None
+            blocks=[f'[Page {i}]\n{value.strip()[:7500]}' for i,value in enumerate(text.decode('utf-8',errors='replace').split('\f')[:PDF_PAGES],1) if value.strip()]
             excerpt=_select(blocks,question)
             if len(excerpt)<35:return None
-            return {**info,"excerpt":excerpt,"document_type":"PDF_STATISTICAL_FIRST_24_PAGES"}
+            return {**info,"excerpt":excerpt,"document_type":"PDF_STATISTICAL_FIRST_12_PAGES"}
         if 'csv' in kind or 'tab-separated' in kind:
             delimiter='\t' if 'tab-separated' in kind else ','
             data=csv.reader(io.StringIO(raw.decode('utf-8-sig',errors='replace')),delimiter=delimiter)
@@ -105,7 +125,7 @@ def parse(raw,kind,url,question):
             from openpyxl import load_workbook
             with zipfile.ZipFile(io.BytesIO(raw)) as z:
                 items=z.infolist()
-                if len(items)>500 or sum(x.file_size for x in items)>20_000_000:return None
+                if len(items)>250 or sum(x.file_size for x in items)>8_000_000:return None
             wb=load_workbook(io.BytesIO(raw),read_only=True,data_only=True,keep_links=False)
             blocks=[]
             try:
@@ -129,7 +149,10 @@ def read(source,question,client_factory=None):
     url=source['url'];current=url
     result={"url":url,"title":str(source.get('title') or '')[:170],"snippet":str(source.get('snippet') or '')[:500],
             "excerpt":"","read_status":"INACCESSIBLE","published_at":"","updated_at":"","document_type":"","reason":"Public statistical publication unavailable"}
-    for _ in range(4):
+    deadline=time.monotonic()+budget.remaining(8)
+    for _ in range(3):
+        remaining=min(deadline-time.monotonic(),budget.remaining(8))
+        if remaining<0.1:break
         # Only government statistical publications; redirects must remain safe
         # and on a recognised public authority. No private URLs or credentials.
         if not shared.safe_url(current) or statistics.official_rank(current,question)>=3:break
@@ -138,9 +161,9 @@ def read(source,question,client_factory=None):
         address=ips[0];host=p.hostname;authority='['+address+']' if ':' in address else address
         pinned='https://'+authority+(p.path or '/')+('?' +p.query if p.query else '')
         try:
-            factory=client_factory or (lambda:httpx.Client(timeout=httpx.Timeout(10,connect=3),trust_env=False,follow_redirects=False))
+            factory=client_factory or (lambda:httpx.Client(timeout=httpx.Timeout(remaining,connect=min(3,remaining)),trust_env=False,follow_redirects=False))
             with factory() as client:
-                req=client.build_request('GET',pinned,headers={'Host':host,'Accept':'text/html,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','User-Agent':'DANIA-Public-Statistical-Research/1.0'},extensions={'sni_hostname':host})
+                req=client.build_request('GET',pinned,headers={'Host':host,'Accept':'text/html,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','User-Agent':'DANIA-Public-Statistical-Research/1.0','Accept-Encoding':'identity'},extensions={'sni_hostname':host})
                 response=client.send(req,stream=True,follow_redirects=False)
                 try:
                     if response.status_code in (301,302,303,307,308):
@@ -148,16 +171,25 @@ def read(source,question,client_factory=None):
                     if response.status_code!=200:break
                     kind=response.headers.get('content-type','').lower()
                     if not any(x in kind for x in ('html','pdf','csv','tab-separated','spreadsheetml')):break
+                    size=response.headers.get('content-length')
+                    if size and int(size)>MAX_BYTES:break
+                    if response.headers.get('content-encoding','identity').lower() not in ('','identity'):break
                     data=bytearray()
                     for chunk in response.iter_bytes(chunk_size=8192):
+                        if time.monotonic()>=deadline or budget.remaining()<0.1:raise TimeoutError('source deadline')
                         data.extend(chunk)
                         if len(data)>MAX_BYTES:raise ValueError('source too large')
-                    content=parse(bytes(data),kind,current,question)
+                    # Bound all heavy publication parsers across concurrent turns.
+                    acquired=_PARSE_SLOTS.acquire(timeout=max(0,min(deadline-time.monotonic(),budget.remaining(2))))
+                    if not acquired:break
+                    try:
+                        with budget.limit(max(0,deadline-time.monotonic())):content=parse(bytes(data),kind,current,question)
+                    finally:_PARSE_SLOTS.release()
                     if content:
                         result.update(content,read_status='READ',resolved_url=current,reason='Public statistical publication retrieved; excerpt is bounded')
                     break
                 finally:response.close()
-        except (httpx.HTTPError,OSError,ValueError,UnicodeError):break
+        except (httpx.HTTPError,OSError,ValueError,UnicodeError,TypeError,AttributeError):break
     if result['read_status']!='READ' and result['snippet']:result['read_status']='SNIPPET_ONLY'
     result.update(type='PUBLIC_OFFICIAL',basis='LIVE_PUBLIC_LOOKUP',location_verified=False)
     return result

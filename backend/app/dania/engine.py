@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from app.dania.web import needs_recent
 from .charts import CHART_SCHEMA,GUIDANCE as CHART_GUIDANCE
-from . import statistics
+from . import statistics,research_budget as budget
 
 SOURCE_TAG=re.compile(r"\[\[([A-Z0-9:_-]{3,80})\]\]")
 URI=re.compile(r"https?://[^\s<>()\]]+",re.I)
@@ -328,7 +328,9 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
         "input":[{"role":"system","content":SYSTEM},
                  {"role":"user","content":json.dumps(context,ensure_ascii=False)}]}
     try:
-        with httpx.Client(timeout=httpx.Timeout(90,connect=8)) as client:
+        timeout=min(budget.request_remaining(cfg,90),budget.remaining(90))
+        if timeout<0.5:return None,"MODEL_TIMEOUT"
+        with httpx.Client(timeout=httpx.Timeout(timeout,connect=min(8,timeout))) as client:
             response=client.post(base.rstrip("/")+"/responses",
                 json=model_req,
                 headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
@@ -339,7 +341,7 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
         return (d,"COMPLETE") if isinstance(d,dict) else (None,"INVALID_MODEL_REPLY")
     except httpx.TimeoutException:return None,"MODEL_TIMEOUT"
     except httpx.HTTPError:return None,"MODEL_NETWORK_ERROR"
-    except (ValueError,KeyError,TypeError):return None,"MODEL_INVALID_JSON"
+    except (ValueError,KeyError,TypeError,AttributeError):return None,"MODEL_INVALID_JSON"
 
 
 
@@ -465,7 +467,9 @@ def review_scope(cfg,raw,key,model,base):
           "input":[{"role":"system","content":prompt},
                    {"role":"user","content":json.dumps(inp,ensure_ascii=False)}]}
     try:
-        with httpx.Client(timeout=httpx.Timeout(32,connect=7)) as client:
+        timeout=budget.request_remaining(cfg,8 if cfg.get("_statistical_deadline") else 32)
+        if timeout<0.5:return {"status":"UNAVAILABLE","items":[],"missing_requests":[]}
+        with httpx.Client(timeout=httpx.Timeout(timeout,connect=min(7,timeout))) as client:
             resp=client.post(base.rstrip("/")+"/responses",json=body,
                    headers={"Authorization":"Bearer "+key,
                             "Content-Type":"application/json"})
@@ -678,13 +682,13 @@ def repair_answer_language(raw,cfg,key,model,base,*,allow_partial=True):
     language=general_response_language(cfg)
     if not isinstance(raw,dict):return raw
     if not _mixed_language(raw,language):return raw
-    if key:
+    if key and budget.request_remaining(cfg)>12:
         payload={"question":cfg["question"],"language":language,"answer":raw}
-        fixed=orchestrator._call("Translate ALL answer fields into the requested language, including short headings and list introductions. Preserve all factual claims, exact numbers, citation tags, source IDs, links, table structure and uncertainty. Never omit paragraphs or list items or add facts. Preserve official names and document titles.",
-            payload,_schema(),"dania_general_language_repair",(key,model,base))
+        fixed=budget.model_call(cfg,orchestrator._call,("Translate ALL answer fields into the requested language, including short headings and list introductions. Preserve all factual claims, exact numbers, citation tags, source IDs, links, table structure and uncertainty. Never omit paragraphs or list items or add facts. Preserve official names and document titles.",
+            payload,_schema(),"dania_general_language_repair",(key,model,base)),None)
         if isinstance(fixed,dict) and not _mixed_language(fixed,language) and sorted(SOURCE_TAG.findall(json.dumps(raw)))==sorted(SOURCE_TAG.findall(json.dumps(fixed))) and sorted(raw.get("source_ids") or [])==sorted(fixed.get("source_ids") or []):
-            review=orchestrator._call("Independently verify every claim, number, citation association, qualification and complete section/list structure is preserved in the translation and all prose is in the requested language. Reject missing paragraphs or headings without their explanations.",
-                dict(payload,translated=fixed),orchestrator.AUDIT_SCHEMA,"dania_general_language_review",(key,model,base))
+            review=budget.model_call(cfg,orchestrator._call,("Independently verify every claim, number, citation association, qualification and complete section/list structure is preserved in the translation and all prose is in the requested language. Reject missing paragraphs or headings without their explanations.",
+                dict(payload,translated=fixed),orchestrator.AUDIT_SCHEMA,"dania_general_language_review",(key,model,base)),None)
             if isinstance(review,dict) and review.get("supported") is True:return fixed
     return _partial_language_answer(raw,cfg) if allow_partial else None
 
@@ -701,11 +705,11 @@ def ensure_general_answer_quality(raw,status,cfg,history,sources,web_status,scop
             best=translated
             issues=general_quality_issues(best,cfg)
             if not issues:return best,status,[]
-    if key:
+    if key and budget.request_remaining(cfg)>12:
         revised_cfg=dict(cfg,answer_quality_requirements=issues+[
             "Rewrite the complete answer in the server-specified response language from the original question and eligible evidence. Do not merely translate a broken outline. Address each part, fill headings with supported explanations, finish lists and paragraphs, and explicitly qualify any real evidence gaps. Preserve source attribution and distinguish official requirements from recommendations. Develop the supported reasons, procedures and practical implications rather than only listing headings."
         ])
-        revised,revision_status=generate(revised_cfg,history,sources,web_status,scope,key,model,base)
+        revised,revision_status=budget.model_call(revised_cfg,generate,(revised_cfg,history,sources,web_status,scope,key,model,base),(None,"MODEL_TIMEOUT"))
         if revision_status=="COMPLETE" and isinstance(revised,dict):
             if _mixed_language(revised,general_response_language(cfg)):
                 revised=repair_answer_language(revised,cfg,key,model,base,allow_partial=False)

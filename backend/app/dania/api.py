@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import logging
+import time
 from datetime import datetime,timezone
 from fastapi import APIRouter,Depends,File,Form,UploadFile,HTTPException,Response
 from fastapi.responses import StreamingResponse
@@ -18,7 +19,7 @@ from app.models import User
 from app.dania import attachments as parsers
 from .radar import collect as saved_research, RADAR_REQUEST
 from app.ai4.core import profile_context
-from . import state,web,engine,export,persistence,response_actions,charts
+from . import state,web,engine,export,persistence,response_actions,charts,statistics,research_budget as budget
 
 def dania_enabled():
     return os.getenv("BAWASLU_DANIA_ENABLED", "").strip().lower() in ("true", "1")
@@ -303,9 +304,18 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         # never private watchlist names, saved post text or internal IDs.
         from .radar import public_context_query
         public_question=public_context_query(public_question)
+    statistical_turn=(cfg["source_mode"]=="WEB_ONLY" and cfg["mode"]=="GENERAL_RESEARCH" and use_tools and statistics.requested(public_question))
+    if statistical_turn:cfg["_statistical_deadline"]=time.monotonic()+budget.REQUEST_SECONDS
     if cfg["source_mode"]!="SMARTRADAR_ONLY":
         if use_tools:
-            public=web.research(public_question,key,model,base,cfg["today"],cfg["recent"])
+            if statistical_turn:
+                try:public=web.research(public_question,key,model,base,cfg["today"],cfg["recent"])
+                except Exception as exc:
+                    # Research failure does not crash the authorized chat; no
+                    # fake evidence and no private source substitution.
+                    LOG.warning("DANIA statistical research unavailable: %s",type(exc).__name__)
+                    public={"status":"RESEARCH_UNAVAILABLE","sources":[],"as_of":None,"attempts":[]}
+            else:public=web.research(public_question,key,model,base,cfg["today"],cfg["recent"])
         elif last:
             kept=source_mode_filter(last.get("sources",[]),cfg["source_mode"],attached)
             prior_public=[r for r in kept if str(r.get("type","")).startswith("PUBLIC_")]
@@ -367,13 +377,13 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         # Do not invent an operational monitoring answer without saved records.
         generated,status=engine.no_radar_evidence(cfg),"PARTIAL"
     else:
-        generated,status=engine.generate(cfg,history,combined,public["status"],
-                                         profile_context(grant),key,model,base)
+        generated,status=budget.model_call(cfg,engine.generate,(cfg,history,combined,public["status"],
+                                         profile_context(grant),key,model,base),(None,"MODEL_TIMEOUT"))
     answer_audit={"status":"NOT_RUN","items":[],"missing_requests":[]}
     # An independent completeness pass prevents the synthesis model from silently
     # abandoning individual parts of a broad user question.
     multi_part=len(cfg.get("research_dimensions") or [])>1 or bool(web.BROAD.search(cfg["question"]))
-    if use_tools and key and multi_part and status=="COMPLETE":
+    if use_tools and key and multi_part and status=="COMPLETE" and (not statistical_turn or budget.request_remaining(cfg)>24):
         cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
         answer_audit=engine.review_scope(cfg,generated,key,model,base)
         missing_evidence=answer_audit.get("missing_requests") or []
@@ -382,10 +392,10 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             cfg,generated,combined)
         missing=list(dict.fromkeys(
             missing_evidence+buried_findings+unused_observations))
-        if missing:
+        if missing and (not statistical_turn or budget.request_remaining(cfg)>22):
             # If the model already received the evidence but relegated useful
             # figures to caveats, rewrite first: no redundant paid search.
-            if cfg["source_mode"]=="WEB_ONLY" and missing_evidence:
+            if cfg["source_mode"]=="WEB_ONLY" and missing_evidence and not statistical_turn:
                 known={str(s.get("url") or "").split("#")[0] for s in combined}
                 rescue=web.fill_answer_gaps(cfg["question"],missing_evidence,key,model,base,
                                             cfg["today"],known)
@@ -423,13 +433,13 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                 "unanswered_parts_to_address_or_explicitly_disclose":missing,
                 "previous_draft_to_rewrite_in_full_not_cite_as_evidence":
                     engine._answer_text(generated)[:9000]}
-            revised,revision_status=engine.generate(cfg,history,combined,
+            revised,revision_status=budget.model_call(cfg,engine.generate,(cfg,history,combined,
                                    public["status"],profile_context(grant),
-                                   key,model,base)
+                                   key,model,base),(None,"MODEL_TIMEOUT"))
             if revision_status=="COMPLETE":
                 generated=revised
                 cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
-                answer_audit=engine.review_scope(cfg,generated,key,model,base)
+                if not statistical_turn or budget.request_remaining(cfg)>12:answer_audit=engine.review_scope(cfg,generated,key,model,base)
                 buried=(engine.main_answer_evidence_gaps(generated)+
                         engine.undiscussed_comparative_observations(
                             cfg,generated,combined))
@@ -453,9 +463,16 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     else:
         generated=engine.repair_answer_language(generated,cfg,key,model,base)
     # Completeness must describe the final version, not a pre-translation draft.
-    if generated!=before_quality and use_tools and key and multi_part and status=="COMPLETE":
+    if generated!=before_quality and use_tools and key and multi_part and status=="COMPLETE" and (not statistical_turn or budget.request_remaining(cfg)>12):
         cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
         answer_audit=engine.review_scope(cfg,generated,key,model,base)
+    grounded_fallback=False
+    if statistical_turn and not isinstance(generated,dict):
+        generated=charts.recover_national_dpt(combined,cfg["question"],engine.general_response_language(cfg))
+        if generated:
+            grounded_fallback=True
+            status="PARTIAL"
+            warnings.append("AI synthesis was unavailable; only independently matched official national-register figures are presented.")
     answer=engine.sanitize(generated,combined,cfg,public["status"])
     if use_tools and cfg["source_mode"]=="WEB_SMARTRADAR" and not saved:
         # Public context may be useful but cannot substitute for the
@@ -479,7 +496,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     # Optional presentation metadata only; no retrieval, model call or new facts.
     # Build from the FINAL answer and the same permission-filtered source set
     # that will be persisted and delivered. A chart error cannot lose the answer.
-    if status=="COMPLETE" and not answer.get("draft") and not (RADAR_REQUEST.search(cfg["question"]) and cfg["source_mode"] in ("WEB_SMARTRADAR","SMARTRADAR_ONLY") and not saved):
+    if (status=="COMPLETE" or grounded_fallback) and not answer.get("draft") and not (RADAR_REQUEST.search(cfg["question"]) and cfg["source_mode"] in ("WEB_SMARTRADAR","SMARTRADAR_ONLY") and not saved):
         try:
             candidate=generated.get("charts") if isinstance(generated,dict) else []
             if cfg["source_mode"]=="SMARTRADAR_ONLY":candidate=[]
@@ -487,8 +504,8 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             if visual:
                 charts.explain_annual(answer,visual,engine.general_response_language(cfg))
                 answer["charts"]=visual
-        except (ValueError,TypeError,KeyError,OverflowError):
-            LOG.info("DANIA optional chart rejected")
+        except Exception as exc:
+            LOG.info("DANIA optional chart rejected: %s",type(exc).__name__)
     turn_id=secrets.token_hex(16)
     record={"turn_id":turn_id,"question":cfg["question"],"mode":cfg["mode"],
             "action_mode":cfg["action_mode"],"source_mode":cfg["source_mode"],

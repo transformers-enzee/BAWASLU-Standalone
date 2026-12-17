@@ -471,6 +471,7 @@ def _annual_prose(answer,parts,sources,question,language):
     if key not in names:return []
     lang={"English":0,"Indonesian":1,"Malay":2}.get(language,0)
     unit=names[key][lang];rows=[]
+    source_values={};checked={}
     for year in targets:
         observed={}
         for text,ids in parts:
@@ -482,8 +483,12 @@ def _annual_prose(answer,parts,sources,question,language):
                 if key in ("turnout","inflation","unemployment") and not re.match(r"\s*(?:%|percent|persen|peratus)",text[n.end():],re.I):continue
                 for sid in sorted(ids):
                     src=sources.get(sid)
-                    if src and str(src.get("type","")).startswith("PUBLIC_") and _metric_observation(src,year,value,key,question):
-                        observed.setdefault(value,set()).add(sid)
+                    if not src or not str(src.get("type","")).startswith("PUBLIC_"):continue
+                    if sid not in source_values:source_values[sid]={number(m[0]) for m in NUM.finditer(str(src.get("excerpt") or ""))}
+                    if value not in source_values[sid]:continue
+                    cache_key=(sid,year,value)
+                    if cache_key not in checked:checked[cache_key]=_metric_observation(src,year,value,key,question)
+                    if checked[cache_key]:observed.setdefault(value,set()).add(sid)
         if len(observed)==1:
             value,owners=next(iter(observed.items()))
             rows.append([year,str(int(value)) if value==int(value) else str(value)," ".join("[["+sid+"]]" for sid in sorted(owners))])
@@ -600,3 +605,49 @@ def private(result,question):
     findings=result.get("presentation_findings",result.get("findings",[]))
     parts=[(str(f.get("text") or ""),{e.get("id") for e in f.get("evidence",[])}) for f in findings]
     return build({},sources,question,result.get("response_language") or "English",private_parts=parts)
+
+
+def recover_national_dpt(rows,question,language):
+    """Conservative degraded-mode answer for a failed national DPT synthesis.
+
+    Not a new general answer generator. Match only literal, unambiguous official
+    national DPT observations; incompatible, unread or conflicting years stay
+    missing. Never infer a local population, a causal explanation or a vote total.
+    """
+    targets=statistics.years(question)
+    if statistics.metric(question)!='dpt' or not 2<=len(targets)<=5 or not statistics.COMPARISON.search(question):return None
+    if statistics.LEGAL.search(question) or re.search(r"\b(?:provinsi|province|kabupaten|kota|district|daerah|region|local|candidate|calon|perempuan|laki-laki|male|female|domestic|overseas|dalam negeri|luar negeri)\b",question,re.I):return None
+    if not re.search(r"\b(?:pemilu|election|kpu|indonesia|nasional|national)\b",question,re.I):return None
+    lang={"English":0,"Indonesian":1,"Malay":2}.get(language,0)
+    labels=("National registered voters (DPT)","Jumlah pemilih terdaftar nasional (DPT)","Jumlah pengundi berdaftar nasional (DPT)")
+    intro=("The following national DPT figures are supported by the official publications retrieved.","Angka DPT nasional berikut didukung oleh publikasi resmi yang berhasil dibaca.","Angka DPT nasional berikut disokong oleh penerbitan rasmi yang berjaya dibaca.")
+    limitation=("This is a limited, source-verified comparison because full AI synthesis was unavailable.","Perbandingan ini terbatas pada angka terverifikasi karena analisis AI lengkap belum tersedia.","Perbandingan ini terhad kepada angka yang disahkan kerana analisis AI penuh belum tersedia.")
+    unavailable=("Not verified","Belum terverifikasi","Belum disahkan")
+    sources=[s for s in rows[:14] if eligible(s) and s.get('type')=='PUBLIC_OFFICIAL']
+    output=[];lines=[];ids=[]
+    for year in sorted(targets):
+        matches={}
+        for s in sources:
+            excerpt=str(s.get('excerpt') or '')[:18000]
+            if year not in excerpt:continue
+            # DPT observations are whole counts. Validate the actual metric and
+            # national scope, not merely a number printed beside a year.
+            values=set()
+            for m in statistics.METRICS['dpt'].finditer(excerpt):
+                for hit in NUM.finditer(excerpt[max(0,m.start()-45):m.end()+150]):
+                    val=number(hit[0])
+                    if val is not None and val>=1 and val==int(val) and not statistics.YEAR.fullmatch(hit[0]):values.add(val)
+                if len(values)>40:break
+            for val in sorted(values)[:40]:
+                if _metric_observation(s,year,val,'dpt',question):matches.setdefault(val,[]).append(s['id'])
+        if len(matches)!=1:
+            output.append([year,unavailable[lang],""]);continue
+        value,owners=next(iter(matches.items()));sid=owners[0];ids.append(sid)
+        shown=f'{int(value):,}'.replace(',','.') if lang==1 else f'{int(value):,}'
+        cite='[['+sid+']]';lines.append(f'{year}: **{shown}** {cite}')
+        output.append([year,shown,cite])
+    if not ids:return None
+    missing=[row[0] for row in output if not row[2]]
+    note=("Unverified or conflicting periods: ","Periode yang belum terverifikasi atau datanya bertentangan: ","Tempoh yang belum disahkan atau mempunyai data bercanggah: ")
+    body=intro[lang]+'\n\n'+ '\n\n'.join(lines)+(('\n\n'+note[lang]+', '.join(missing)+'.') if missing else '')+'\n\n'+limitation[lang]
+    return {'title':labels[lang],'body':body,'draft':'','table':{'title':labels[lang],'columns':[("Year","Tahun","Tahun")[lang],labels[lang],("Source","Sumber","Sumber")[lang]],'rows':output},'source_ids':list(dict.fromkeys(ids)),'open_questions':[],'follow_up_suggestions':[]}

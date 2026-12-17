@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 import httpx
 from app.unified_ai.web import safe_url,read_page,official
 from app.unified_ai.contract import safe_for_public
-from . import statistics
+from . import statistics,research_budget as budget
 from .statistical_reader import read as read_statistical_page
 
 RECENT=re.compile(r"\b(latest|today|current|recent|this week|this month|"
@@ -202,7 +202,9 @@ def discover(question,key,model,base,as_of,newest=False):
           "input":[{"role":"system","content":instructions},
                    {"role":"user","content":question}]}
     try:
-        with httpx.Client(timeout=httpx.Timeout(45,connect=7)) as client:
+        timeout=budget.remaining(45)
+        if timeout<0.1:return {"status":"TIMEOUT","rows":[]}
+        with httpx.Client(timeout=httpx.Timeout(timeout,connect=min(7,timeout))) as client:
             response=client.post(base.rstrip("/")+"/responses",
                headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"},
                json=body)
@@ -232,7 +234,7 @@ def discover(question,key,model,base,as_of,newest=False):
                 "rows":rows,"queries":queries}
     except httpx.TimeoutException:return {"status":"TIMEOUT","rows":[]}
     except httpx.HTTPError:return {"status":"NETWORK_ERROR","rows":[]}
-    except (ValueError,KeyError,TypeError):return {"status":"INVALID_PROVIDER_RESPONSE","rows":[]}
+    except (ValueError,KeyError,TypeError,AttributeError):return {"status":"INVALID_PROVIDER_RESPONSE","rows":[]}
 
 
 def _provider_json(key,model,base,system,payload,schema_name,schema,limit=1100):
@@ -243,7 +245,9 @@ def _provider_json(key,model,base,system,payload,schema_name,schema,limit=1100):
              "input":[{"role":"system","content":system},
                       {"role":"user","content":json.dumps(payload,ensure_ascii=False)}]}
     try:
-        with httpx.Client(timeout=httpx.Timeout(32,connect=7)) as client:
+        timeout=budget.remaining(32)
+        if timeout<0.1:return None
+        with httpx.Client(timeout=httpx.Timeout(timeout,connect=min(7,timeout))) as client:
             response=client.post(base.rstrip("/")+"/responses",
                 json=request,headers={"Authorization":"Bearer "+key,
                                       "Content-Type":"application/json"})
@@ -254,7 +258,7 @@ def _provider_json(key,model,base,system,payload,schema_name,schema,limit=1100):
             for item in data.get("output",[]) if item.get("type")=="message"
             for part in item.get("content",[]) if part.get("type")=="output_text")
         return json.loads(content) if content else None
-    except (httpx.HTTPError,ValueError,TypeError,KeyError):
+    except (httpx.HTTPError,ValueError,TypeError,KeyError,AttributeError):
         return None
 
 
@@ -342,8 +346,14 @@ def _read_batch(items,statistical_question=None):
         if statistical_question and statistics.official_rank(item["url"],statistical_question)<3:
             return read_statistical_page(item,statistical_question+" "+" ".join(item.get("search_dimensions",[])))
         return read_page(item)
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        pages=list(pool.map(reader,items))
+    if budget.active():
+        def unavailable(item):
+            return {"url":item["url"],"title":item.get("title", ""),"snippet":item.get("snippet", ""),
+                    "excerpt":"","read_status":"INACCESSIBLE","type":"PUBLIC_OFFICIAL" if official(item["url"]) else "PUBLIC_REPORT",
+                    "reason":"Statistical source read unavailable within research budget"}
+        pages=budget.ordered(items,reader,unavailable,12,"source read")
+    else:
+        with ThreadPoolExecutor(max_workers=4) as pool:pages=list(pool.map(reader,items))
     allowed=[]
     for row,item in zip(pages,items):
         if item.get("indonesia_only") and not indonesian_publisher(row.get("resolved_url") or row.get("url") or item["url"]):
@@ -482,6 +492,11 @@ def fill_answer_gaps(question,missing,key,model,base,as_of,known_urls):
     return {"sources":pages,"attempts":attempts}
 
 def _coverage_pair(dimensions,observation,pages,key,model,base):
+    if budget.active():
+        batches=[dimensions]+([[observation]] if observation else [])
+        def missing(ds):return [{"name":d["name"],"status":"PARTIAL" if any(r.get("read_status")=="READ" and d["name"] in r.get("search_dimensions",[]) for r in pages) else "MISSING","reason":"Coverage audit unavailable within research budget"} for d in ds]
+        results=budget.ordered(batches,lambda ds:evaluate_coverage(ds,pages,key,model,base),missing,5,"coverage")
+        return results[0],results[1][0] if observation else None
     if not observation:return evaluate_coverage(dimensions,pages,key,model,base),None
     with ThreadPoolExecutor(max_workers=2) as pool:
         ordinary=pool.submit(evaluate_coverage,dimensions,pages,key,model,base)
@@ -512,6 +527,13 @@ def focused_research(question,key,model,base,as_of):
             "sources":pages,"coverage":[]}
 
 def research(question,key,model,base,as_of,recent=None):
+    if statistics.requested(question):
+        with budget.limit(budget.RESEARCH_SECONDS):
+            return _research(question,key,model,base,as_of,recent)
+    return _research(question,key,model,base,as_of,recent)
+
+
+def _research(question,key,model,base,as_of,recent=None):
     now=datetime.now(timezone.utc).isoformat()
     base_result={"status":"PUBLIC_QUERY_BLOCKED","sources":[],"as_of":now,
                  "attempts":[],"dimensions":[],"coverage":[],
@@ -524,22 +546,29 @@ def research(question,key,model,base,as_of,recent=None):
         return {**base_result,"status":"SEARCH_DISABLED"}
     search_model=(os.getenv("OPENAI_WEB_SEARCH_MODEL") or model).strip()
     recent=needs_recent(question) if recent is None else recent
-    dimensions=plan_dimensions(question,key,model,base)
     statistical=statistics.year_dimensions(question)
+    # The years already supply exact independent dimensions for a straightforward
+    # statistical comparison. Do not spend a provider round on redundant planning.
+    simple_series=bool(statistical and not statistics.LEGAL.search(question) and not re.search(r"\b(?:causes?|why|policy|recommendations?|impacts?|reasons?|mengapa|penyebab|kebijakan|rekomendasi|dampak|faktor)\b",question,re.I))
+    if simple_series:dimensions=[]
+    elif budget.active():
+        dimensions=budget.ordered([question],lambda q:plan_dimensions(q,key,model,base),_fallback_dimensions,5,"planning")[0]
+    else:dimensions=plan_dimensions(question,key,model,base)
     if statistical:
         # One reserved search/coverage slot for each explicit year, retaining
         # the other requested dimensions within the existing bounded budget.
         dimensions=statistical+dimensions[:MAX_DIMENSIONS-len(statistical)]
     initial_limit,total_limit=search_budget(dimensions)
+    if budget.active():initial_limit=min(initial_limit,9);total_limit=min(total_limit,14)
     intent=evidence_intent(question)
-    observation=qualitative_comparison_requirement(question,intent)
+    observation=None if simple_series else qualitative_comparison_requirement(question,intent)
     attempts=[];buckets=[];seen_query=set()
     planned=[("full question",question,False)]
     if observation:
         planned.append(("comparative observations",observation["query"],False))
     planned.extend((d["name"],d["query"],False) for d in dimensions
                    if len(dimensions)>1)
-    if recent:planned.append(("newest corrections",question,True))
+    if recent and not (simple_series and not re.search(r"\b(?:latest|current|today|terbaru|terkini|hari ini|semasa)\b",question,re.I)):planned.append(("newest corrections",question,True))
     # Do not repeat identical web searches when a dimension equals the question.
     planned=[x for x in planned if not (
         (x[1],x[2]) in seen_query or seen_query.add((x[1],x[2])))]
@@ -549,8 +578,10 @@ def research(question,key,model,base,as_of,recent=None):
         if jurisdiction and jurisdiction not in query.casefold():
             query += "; jurisdiction: " + jurisdiction + " official legal and government sources"
         return (label,query,scoped_discover(query,key,search_model,base,as_of,newest,international_sources_requested(question)))
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        findings=list(pool.map(discover_one,planned))
+    if budget.active():
+        findings=budget.ordered(planned,discover_one,lambda x:(x[0],x[1],{"status":"TIMEOUT","rows":[]}),16,"initial discovery")
+    else:
+        with ThreadPoolExecutor(max_workers=4) as pool:findings=list(pool.map(discover_one,planned))
     for label,query,resp in findings:
         rows=resp.get("rows") or []
         buckets.append((label,rows))
@@ -566,7 +597,7 @@ def research(question,key,model,base,as_of,recent=None):
     gaps=gaps[:MAX_DIMENSIONS]
     known={row["url"].split("#")[0] for row in initial}
     follow_buckets=[]
-    if gaps or (observed and observed["status"]!="COVERED"):
+    if (gaps or (observed and observed["status"]!="COVERED")) and (not budget.active() or budget.remaining()>1):
         kind=(" independent primary evidence documented incident findings "
               "investigation outcomes case examples reporting period source dates"
               if intent in ("OBSERVED_OUTCOMES","MIXED")
@@ -581,8 +612,10 @@ def research(question,key,model,base,as_of,recent=None):
                 for index,query in enumerate(
                     comparative_observation_queries(question,observation))
                 if safe_for_public(query))
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            more=list(pool.map(discover_one,follow_queries))
+        if budget.active():
+            more=budget.ordered(follow_queries,discover_one,lambda x:(x[0],x[1],{"status":"TIMEOUT","rows":[]}),10,"gap discovery")
+        else:
+            with ThreadPoolExecutor(max_workers=4) as pool:more=list(pool.map(discover_one,follow_queries))
         for label,query,resp in more:
             rows=resp.get("rows") or []
             follow_buckets.append((label,rows))
@@ -627,5 +660,5 @@ def research(question,key,model,base,as_of,recent=None):
             "comparative_coverage":comparative_coverage,
             "evidence_intent":intent,
             "budget":{"initial":initial_limit,"max_pages":total_limit,
-                      "read_pages":len(pages)},
+                      "read_pages":len(pages),**({"time_limited":budget.remaining()<1} if budget.active() else {})},
             "read_count":n}

@@ -40,8 +40,8 @@ const DELTA = ({value,posts=0,previousPosts=0}) => {
 // current rendered number, so up/down transitions stay fluid without jumping.
 function AnimatedPostCount({value,selectedBucket}){
  const target=Math.max(0,Math.round(Number(value)||0));
- const [display,setDisplay]=useState(target);
- const displayedRef=useRef(target);
+ const [display,setDisplay]=useState(0);
+ const displayedRef=useRef(0);
  const frameRef=useRef(null);
  useEffect(()=>{
   const reduced=typeof window!=='undefined' &&

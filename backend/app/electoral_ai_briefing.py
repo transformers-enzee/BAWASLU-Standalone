@@ -24,7 +24,8 @@ from .command_centre_semantic import obj, STR, stable, fingerprint_record, can_g
 from .openai_triage import _response_output_text
 from .command_centre_saved_briefing import inspect_saved
 
-VERSION = "electoral-bilingual-v1"
+VERSION = "electoral-bilingual-v2"
+OVERVIEW_MAX_WORDS = 110
 MAX_RECORDS = 240
 MAX_INPUT_CHARS = 200000
 MAX_OUTPUT_TOKENS = 6500
@@ -159,14 +160,24 @@ actual documented events, allegations, public statements and general discussion.
 mentions do not establish incident jurisdiction. Prioritize current officer decisions.
 Generate faithful, equivalent Indonesian (id) and English (en) versions of EVERY text field
 in one response, with identical facts, uncertainty and evidence references.
-OVERVIEW: exactly two distinct paragraphs per language, no heading and no actions.
-Paragraph 1 explains current monitored electoral developments through notable concrete
-events. Paragraph 2 highlights the most relevant issues for BAWASLU, concrete examples
-and implications for electoral conditions; do not repeat paragraph 1. Identify regions,
-events, institutions and parties only where supported. Select examples by significance,
-public attention, evidence strength and Human Review; never equate discussion volume
-with incidents or generalize monitored coverage to all Indonesia. Be explicit if data
-are insufficient or sampled. Cite supporting record IDs in overview.evidence_ids.
+OVERVIEW: exactly two distinct, compact paragraphs per language, aiming at 65-90 words
+TOTAL per language (hard maximum 110 words, not per paragraph). Shorter is fine if evidence
+is limited. Write 1-3 concise sentences per paragraph, no heading, bullets or actions.
+Paragraph 1 immediately states the most consequential real-world electoral developments
+in the selected scope, with one or two concrete source-supported events, including where,
+who or what happened when known. Distinguish reports, allegations and public discussion.
+Paragraph 2 identifies the most significant issue(s) for BAWASLU and the specific electoral
+implication or unresolved point that follows from the evidence; add substance, not a
+restatement of paragraph 1. Connect issue to concrete evidence without repeating the
+example. Every sentence must deliver a distinct fact, context or implication. No generic
+intro, boilerplate, redundant category lists, record-count recital or generic supervision
+advice. Keep the essential evidentiary qualification in the shortest clear wording.
+Select examples by significance, public attention, evidence strength and Human Review;
+identify locations, institutions and parties only when supported. Neither discussion
+volume nor geographic mentions establish an incident; never generalize beyond monitored
+coverage. If evidence is limited or sampled, say so succinctly rather than inventing details.
+Cite supporting record IDs in overview.evidence_ids. The two languages must preserve
+the same real-world facts and uncertainty.
 PRIORITIES: up to three DISTINCT groups of concrete potential violations with
 priority_eligible=true supporting records. Group multiple sources about the same event.
 Do not force three; prioritize significance, urgency, strength of evidence and latest
@@ -214,6 +225,10 @@ def validate(data, records):
                            "paragraph2": _text_pair(overview["paragraph2"], 2400),
                            "evidence_ids": evidence(overview["evidence_ids"])}, "priorities": [], "fyi": []}
     _require(all(result["overview"]["paragraph1"][l] != result["overview"]["paragraph2"][l] for l in LANGUAGES))
+    # Enforce compactness across BOTH paragraphs for each language. Do not
+    # truncate model output: that could remove caveats or change the meaning.
+    _require(all(sum(len(result["overview"][p][lang].split()) for p in ("paragraph1", "paragraph2")) <= OVERVIEW_MAX_WORDS
+                 for lang in LANGUAGES))
     for kind, cap in (("priorities", 3), ("fyi", 2)):
         cards = data[kind]
         _require(isinstance(cards, list) and len(cards) <= cap)

@@ -970,3 +970,31 @@ class ElectoralBilingualGenerationTests(unittest.TestCase):
                         self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
                     self.assertEqual(exc.exception.status_code,503)
                     call.assert_not_called()
+
+
+    def test_overview_compact_word_limit_in_both_languages(self):
+        import copy
+        valid = copy.deepcopy(self.raw)
+        records = self.snapshot.provider_records()
+        self.assertEqual(self.ai.validate(valid,records)["overview"],valid["overview"])
+        for lang in ("en","id"):
+            # Individually the paragraphs are within character limits, but
+            # together exceed the overview's distinct bilingual word ceiling.
+            invalid = copy.deepcopy(valid)
+            invalid["overview"]["paragraph1"][lang] = "word " * 60 + "first"
+            invalid["overview"]["paragraph2"][lang] = "word " * 60 + "second"
+            with self.assertRaises(ValueError):
+                self.ai.validate(invalid,records)
+        self.assertEqual(self.ai.OVERVIEW_MAX_WORDS,110)
+
+    def test_compact_overview_template_change_requires_manual_regeneration(self):
+        # The template version participates in the cache identity. Changing it
+        # does not silently spend an OpenAI request or present an old draft as current.
+        with patch.object(self.ai,"VERSION","electoral-bilingual-v1"), patch.object(self.ai,"provider_call",return_value={
+                "output":self.raw,"sampled_records":2,"total_records":2,"generated_at":"2026-12-17T00:00:00+00:00"}):
+            self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
+        with patch.object(self.ai,"provider_call") as call:
+            state = self.ai.state(self.db,self.officer,self.selection,self.snapshot)
+            self.assertEqual(state["status"],"READY")
+            self.assertIsNone(state["result"])
+            call.assert_not_called()

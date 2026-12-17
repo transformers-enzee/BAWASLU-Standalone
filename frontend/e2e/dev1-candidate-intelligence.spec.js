@@ -400,3 +400,47 @@ test('Candidate Intelligence creates a complete multi-page filtered PDF without 
  expect(paid).toBe(0);
  await expect(root.getByTestId('candidate-pdf-error')).toHaveCount(0);
 });
+
+
+test('saved briefings cannot leak across dates after late responses and period checks are read-only',async({page})=>{
+ const requests=[];
+ let release30;
+ const delayed30=new Promise(resolve=>{release30=resolve});
+ let sawFirst30=false;
+ const reportFor=days=>({status:'ready',generated_at:'2026-12-17T00:00:00Z',model:'qa',
+  report:{headline_en:'Saved report for '+days+' days',summary_en:'Source-specific saved summary',
+   priorities:[],registered_candidates:[],analyzed_saved_posts:1}});
+ await page.route('**/api/functions/registry',async route=>{
+  const req=route.request().postDataJSON()||{};
+  const reply=output=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(output)});
+  if(req.action==='candidateIntelligenceLandscapeStatus'){
+   const days=req.data.period_days;requests.push(days);
+   if(days===30&&!sawFirst30){sawFirst30=true;await delayed30}
+   return reply(days===7||days===30?reportFor(days):{status:'missing'});
+  }
+  if(req.action==='candidateIntelligenceLandscapeGenerate')throw Error('Checking saved periods must never generate');
+  return route.continue();
+ });
+ try{
+  await page.goto('/workspace-status/candidate');
+  const dash=page.getByTestId('candidate-intelligence-live');
+  const brief=dash.getByTestId('candidate-landscape-briefing');
+  await expect.poll(()=>sawFirst30).toBe(true);
+  await dash.getByLabel('Reporting period').selectOption('7');
+  await expect(brief).toContainText('Saved report for 7 days');
+  release30();
+  await expect(brief).not.toContainText('Saved report for 30 days');
+  const periods=brief.getByTestId('candidate-landscape-periods');
+  await brief.getByRole('button',{name:'Check saved reports'}).click();
+  await expect(periods.getByRole('button',{name:/14 days/})).toContainText('Not generated');
+  await expect(periods.getByRole('button',{name:/90 days/})).toContainText('Not generated');
+  await expect(periods.getByRole('button',{name:/30 days/})).toContainText('Saved');
+  await periods.getByRole('button',{name:/30 days/}).click();
+  await expect(dash.getByLabel('Reporting period')).toHaveValue('30');
+  await expect(brief).toContainText('Saved report for 30 days');
+  await expect(brief).not.toContainText('Saved report for 7 days');
+  await periods.getByRole('button',{name:/14 days/}).click();
+  await expect(brief).toContainText('No AI-generated landscape briefing is saved for this selection.');
+  await expect(brief).not.toContainText('Saved report for 30 days');
+ }finally{release30()}
+});

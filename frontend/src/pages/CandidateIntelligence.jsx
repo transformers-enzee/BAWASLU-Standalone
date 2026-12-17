@@ -95,7 +95,7 @@ export default function CandidateIntelligence(){
  const navigate=useNavigate();
  const {language}=useLanguage(),t=strings[language==='id'?'id':'en'],locale=language==='id'?'id-ID':'en-US';
  const {items,loading:registryLoading,error:registryError}=useRegistry({candidateOnly:true});
- const {assets}=useBannerAssets();
+ const {assets,loading:artworkLoading}=useBannerAssets();
  const [snapshots,setSnapshots]=useState({}),[pending,setPending]=useState(false),[refreshKey,setRefreshKey]=useState(0),[region,setRegion]=useState('all'),[tier,setTier]=useState('all'),[period,setPeriod]=useState(30),[metric,setMetric]=useState('mentions'),[overviewSort,setOverviewSort]=useState('mentions'),[hiddenSeries,setHiddenSeries]=useState([]),[selected,setSelected]=useState('all'),[pickedDate,setPickedDate]=useState(null);
  const [landscapePdfSnapshot,setLandscapePdfSnapshot]=useState({key:'',result:null});
  const [pdfBusy,setPdfBusy]=useState(false),[pdfError,setPdfError]=useState('');
@@ -171,17 +171,17 @@ export default function CandidateIntelligence(){
  const selectedDatePosts=pickedDate?focus.reduce((a,c)=>a+int(c.daily.find(d=>d.date===pickedDate)?.mentions),0):null;
  const pdfScopeReady=landscapePdfSnapshot.key===(period+'|'+region+'|'+tier)&&landscapePdfSnapshot.result?.status!=='loading';
  async function downloadPdf(){
-  if(pdfBusy||pending||registryLoading||!pdfScopeReady)return;
+  if(pdfBusy||pending||registryLoading||artworkLoading||!pdfScopeReady)return;
   setPdfBusy(true);setPdfError('');
   try{
    const {buildCandidateExportSnapshot,downloadCandidateIntelligencePdf}=await import('@/components/intel/candidateIntelligencePdf.mjs');
    const series=metric==='sentiment'?(sentimentFocus?[{id:'sentimentShare',name:sentimentFocus.name,color:'#89939d'}]:[]):
     chartCandidates.filter(c=>!c.missing).map(c=>({id:String(c.id),name:c.name,color:colors[c.index%colors.length]}));
-   const chosenName=available==='all'?'All candidates':focus.find(c=>String(c.id)===available)?.name||'All candidates';
+   const chosenName=available==='all'?t.allCandidates:focus.find(c=>String(c.id)===available)?.name||t.allCandidates;
    const snapshot=buildCandidateExportSnapshot({
     language,filters:{region,tier,period,metric,sort:overviewSort,chartFocus:chosenName,
      hidden:hiddenSeries.map(id=>byCandidate.find(c=>String(c.id)===id)?.name||id)},
-    rows:overviewRows,chart,series,
+    rows:overviewRows.map(row=>({...row,portraitUrl:assets['candidate:'+row.id]?.url||null})),chart,series,
     reportState:landscapePdfSnapshot.result,reportScopeKey:landscapePdfSnapshot.key,
     selectedDate:pickedDate,errors
    });
@@ -191,7 +191,7 @@ export default function CandidateIntelligence(){
  }
  return <div data-testid="candidate-intelligence-live" className="mx-auto max-w-[1500px] space-y-4 pb-8">
   <header className="v211-section-banner flex flex-wrap items-center justify-between gap-3"><div><p className="v211-kicker">{language==='id'?'Pusat Komando':'Command Centre'}</p><h1>{t.title}</h1><p>{t.subtitle}</p></div>
-   <button type="button" aria-label={t.downloadPdf} data-testid="candidate-intelligence-pdf-export" disabled={pdfBusy||registryLoading||pending||!candidates.length||!pdfScopeReady}
+   <button type="button" aria-label={t.downloadPdf} data-testid="candidate-intelligence-pdf-export" disabled={pdfBusy||registryLoading||pending||artworkLoading||!candidates.length||!pdfScopeReady}
     onClick={downloadPdf} className="inline-flex items-center gap-2 rounded-lg border border-white/50 bg-white px-4 py-2.5 text-sm font-semibold text-[#801b24] hover:bg-red-50 disabled:cursor-wait disabled:opacity-60"><Download size={16}/>{pdfBusy?t.preparingPdf:t.downloadPdf}</button>
   </header>
   {pdfError&&<p role="alert" data-testid="candidate-pdf-error" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t.pdfFailed} {pdfError}</p>}
@@ -264,6 +264,7 @@ export default function CandidateIntelligence(){
    <div className="flex flex-wrap items-center gap-3 px-5 pb-2 pt-3 text-[11px] text-slate-500"><div className="flex flex-wrap gap-3">{['positive','neutral','negative'].map((key,i)=><span className="inline-flex items-center gap-1.5" key={key}><i className="h-2 w-2 rounded-full" style={{backgroundColor:['#358567','#d2a23c','#bd5058'][i]}}/>{t[key]}</span>)}</div><span className="ml-auto">{t.coverage}</span></div>
    <p className="px-5 pb-4 text-[11px] text-slate-500">{t.reviewDisclaimer}</p>
   </Section>
-  <CandidateIntelligenceLandscape period={period} region={region} tier={tier} language={language} onSnapshot={setLandscapePdfSnapshot}/>
+  <CandidateIntelligenceLandscape period={period} region={region} tier={tier} language={language} onPeriodChange={days=>{setPeriod(days);setPickedDate(null)}} latestSourceDate={byCandidate.flatMap(c=>c.daily.filter(d=>int(d.mentions)>0).map(d=>d.date)).sort().at(-1)} onSnapshot={setLandscapePdfSnapshot}/>
  </div>
 }
+

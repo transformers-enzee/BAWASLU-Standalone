@@ -56,7 +56,7 @@ export function buildCandidateExportSnapshot({language='en',filters,rows,chart,s
  return {
   language:language==='id'?'id':'en',filters:{...filters},
   rows:(rows||[]).map(c=>({
-   id:String(c.id),name:String(c.name||''),mentions:n(c.mentions),
+   id:String(c.id),name:String(c.name||''),portraitUrl:typeof c.portraitUrl==='string'?c.portraitUrl:null,mentions:n(c.mentions),
    engagement:c.covered?n(c.engagement):null,missing:Boolean(c.missing),
    status:c.violationStatus||'NO_VIOLATION_RECORDED',
    sentiments:{positive:n(c.sentiments?.positive),neutral:n(c.sentiments?.neutral),negative:n(c.sentiments?.negative)},
@@ -70,10 +70,38 @@ export function buildCandidateExportSnapshot({language='en',filters,rows,chart,s
   reportModel:valid?reportState.model:null
  };
 }
-export async function downloadCandidateIntelligencePdf(snapshot){
+// Load only stored, authorized artwork already supplied by the dashboard.
+// Crop to a square and normalize JPEG/PNG/WebP to PDF-compatible JPEG.
+export function loadCandidatePortrait(url){
+ if(!url||typeof Image==='undefined'||typeof document==='undefined')return Promise.resolve(null);
+ return new Promise(resolve=>{
+  const image=new Image();
+  const finish=value=>{clearTimeout(timer);image.onload=null;image.onerror=null;resolve(value)};
+  const timer=setTimeout(()=>finish(null),8000);
+  image.crossOrigin='anonymous';image.referrerPolicy='no-referrer';
+  image.onerror=()=>finish(null);
+  image.onload=()=>{
+   try{
+    const side=Math.min(image.naturalWidth,image.naturalHeight);
+    if(!side)return finish(null);
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=144;
+    const ctx=canvas.getContext('2d');
+    if(!ctx)return finish(null);
+    ctx.fillStyle='#ffffff';ctx.fillRect(0,0,144,144);
+    ctx.drawImage(image,(image.naturalWidth-side)/2,(image.naturalHeight-side)/2,side,side,0,0,144,144);
+    finish(canvas.toDataURL('image/jpeg',.85));
+   }catch{finish(null)}
+  };
+  image.src=url;
+ });
+}
+
+export async function createCandidateIntelligencePdf(snapshot,{loadPortrait=loadCandidatePortrait}={}){
+
  const {jsPDF}=await import('jspdf');
  const pdf=new jsPDF({orientation:'portrait',unit:'mm',format:'a4',compress:true});
  const lang=snapshot.language==='id'?'id':'en',t=TEXT[lang];
+ const portraits=await Promise.all(snapshot.rows.map(async row=>{try{return row.portraitUrl?await loadPortrait(row.portraitUrl):null}catch{return null}}));
  const margin=15,width=180,right=195,bottom=269,footer=282;
  let y=19;
  const setColor=color=>pdf.setTextColor(...color);
@@ -93,13 +121,17 @@ export async function downloadCandidateIntelligencePdf(snapshot){
   }
   y+=after;
  };
- const heading=(text)=>{
-  ensure(16);y+=2;
-  pdf.setDrawColor(...PALETTE.rule);pdf.line(margin,y-4,right,y-4);
-  paragraph(text,{size:13,line:6.3,bold:true,after:4});
+ const heading=(text,follow=10)=>{
+  // Reserve the divider, heading and first content together.
+  ensure(18+follow);
+  pdf.setDrawColor(...PALETTE.rule);pdf.setLineWidth(.22);
+  pdf.line(margin,y+1,right,y+1);
+  y+=10;
+  paragraph(text,{size:13,line:6.3,bold:true,after:2.7});
  };
  const caption=(name,value)=>{
   if(!value)return;
+  ensure(12);
   paragraph(name,{bold:true,size:9,line:4.7,after:0});
   paragraph(value,{size:9.5,line:5,after:4});
  };
@@ -123,27 +155,30 @@ export async function downloadCandidateIntelligencePdf(snapshot){
   [t.jur,f.region==='all'?t.all:f.region],
   [t.period,String(f.period)+' '+(lang==='id'?'hari':'days')],
   [t.tier,f.tier==='all'?t.all:f.tier],
-  [t.trendMetric,f.metric],
+  [t.trendMetric,({mentions:t.mentions,engagement:t.engagement,sentiment:t.sentiment})[f.metric]||f.metric],
   [t.focus,f.chartFocus||t.all],
   [t.sort,f.sort==='engagement'?t.engagement:t.mentions]
  ];
  if(snapshot.selectedDate)labels.push([t.date,snapshot.selectedDate]);
  if(f.hidden?.length)labels.push([t.hidden,f.hidden.join(', ')]);
  for(let i=0;i<labels.length;i+=2){
-  ensure(8);const pair=labels.slice(i,i+2);
+  const pair=labels.slice(i,i+2);
+  pdf.setFont('helvetica','normal');pdf.setFontSize(9);
+  const valueLines=pair.map(([,value])=>pdf.splitTextToSize(clean(value)||'—',86));
+  const height=8+Math.max(...valueLines.map(lines=>lines.length))*4.3;
+  ensure(height);
   pair.forEach(([label,value],index)=>{
    const x=margin+index*92;
    pdf.setFont('helvetica','bold');pdf.setFontSize(8);setColor(PALETTE.muted);pdf.text(clean(label),x,y);
    pdf.setFont('helvetica','normal');pdf.setFontSize(9);setColor(PALETTE.ink);
-   pdf.text(pdf.splitTextToSize(clean(value),86)[0]||'—',x,y+4.3);
-  });y+=11;
+   pdf.text(valueLines[index],x,y+4.3,{lineHeightFactor:1.25});
+  });y+=height;
  }
  if(snapshot.errors)paragraph(t.noData,{color:PALETTE.negative,size:9});
- heading(t.trend);
  const chart=snapshot.chart||[],series=snapshot.series||[];
- ensure(74);
+ heading(t.trend,chart.length&&series.length?66:10);
  if(chart.length&&series.length){
-  const plot={x:margin+14,y:y+5,w:width-21,h:47};
+  const plot={x:margin+14,y:y+2,w:width-21,h:45};
   const values=chart.flatMap(d=>series.map(s=>snapshot.filters.metric==='sentiment'?d.sentimentShare:d[s.id]))
     .filter(v=>v!=null&&Number.isFinite(Number(v))).map(Number);
   const max=snapshot.filters.metric==='sentiment'?100:Math.max(1,...values);
@@ -171,49 +206,71 @@ export async function downloadCandidateIntelligencePdf(snapshot){
   const ticks=[0,Math.floor((chart.length-1)/3),Math.floor(2*(chart.length-1)/3),chart.length-1];
   pdf.setFontSize(7);setColor(PALETTE.muted);
   [...new Set(ticks)].forEach(index=>pdf.text(String(chart[index]?.date||'').slice(5),plot.x+index*unit,plot.y+plot.h+5,{align:'center'}));
-  y=plot.y+plot.h+11;
-  for(const ss of series){
-   const label=clean(ss.name);const approx=pdf.getTextWidth(label)+8;
-   if(y+5>bottom){pdf.addPage();y=20}
-   pdf.setFontSize(8);setColor(PALETTE.ink);pdf.text(label,margin+5,y);
-   const hex=String(ss.color||'#801b24').replace('#','');
-   const rgb=hex.length===6?[0,2,4].map(x=>parseInt(hex.slice(x,x+2),16)):PALETTE.red;
-   pdf.setFillColor(...rgb);pdf.circle(margin+1.5,y-1.3,1.1,'F');
-   y+=4.5;
+  y=plot.y+plot.h+10;
+  // Compact two-column legend with wrapping for long candidate names.
+  for(let i=0;i<series.length;i+=2){
+   pdf.setFont('helvetica','normal');pdf.setFontSize(8);
+   const pair=series.slice(i,i+2);
+   const labels=pair.map(ss=>pdf.splitTextToSize(clean(ss.name),width/2-9));
+   const height=Math.max(...labels.map(lines=>lines.length))*4.2;
+   ensure(height+2);
+   pair.forEach((ss,j)=>{
+    const x=margin+j*width/2;
+    const hex=String(ss.color||'#801b24').replace('#','');
+    const rgb=hex.length===6?[0,2,4].map(k=>parseInt(hex.slice(k,k+2),16)):PALETTE.red;
+    pdf.setFillColor(...rgb);pdf.circle(x+1.5,y-1.1,1.1,'F');
+    setColor(PALETTE.ink);pdf.text(labels[j],x+5,y);
+   });
+   y+=height;
   }
-  y+=4;
+  y+=3;
  }else paragraph(t.noTrend,{size:9,color:PALETTE.muted});
- heading(t.overview);
- const cols=[margin,margin+46,margin+91,margin+115,margin+145];
+ heading(t.overview,28);
+ const cols=[margin,margin+49,margin+94,margin+116,margin+145];
  const head=[t.candidate,t.violations,t.mentions,t.engagement,t.sentiment];
  const drawTableHead=()=>{
-  ensure(12);rect(margin,y-3,width,10,[246,247,249]);
+  ensure(12);rect(margin,y-3,width,9,[246,247,249]);
   pdf.setFontSize(7.5);pdf.setFont('helvetica','bold');setColor(PALETTE.muted);
   head.forEach((name,i)=>pdf.text(name,cols[i]+2,y+3,{maxWidth:(cols[i+1]||right)-cols[i]-3}));y+=10;
  };
  drawTableHead();
- for(const row of snapshot.rows){
-  const nameLines=pdf.splitTextToSize(clean(row.name),43).slice(0,3);
-  const statusLines=pdf.splitTextToSize((statuses[row.status]||statuses.NO_VIOLATION_RECORDED)[0],42).slice(0,3);
-  const ht=Math.max(10,Math.max(nameLines.length,statusLines.length)*4.5+3);
+ for(const [index,row] of snapshot.rows.entries()){
+  pdf.setFontSize(8.3);pdf.setFont('helvetica','bold');
+  const nameLines=pdf.splitTextToSize(clean(row.name),cols[1]-cols[0]-17);
+  pdf.setFont('helvetica','normal');
+  const statusLines=pdf.splitTextToSize((statuses[row.status]||statuses.NO_VIOLATION_RECORDED)[0],cols[2]-cols[1]-4);
+  const ht=Math.max(15,Math.max(nameLines.length,statusLines.length)*4+5);
   if(y+ht>bottom){pdf.addPage();y=20;drawTableHead()}
-  pdf.setDrawColor(...PALETTE.rule);pdf.line(margin,y+ht,right,y+ht);
-  pdf.setFontSize(8.3);pdf.setFont('helvetica','bold');setColor(PALETTE.ink);pdf.text(nameLines,cols[0]+2,y+4);
+  pdf.setDrawColor(...PALETTE.rule);pdf.setLineWidth(.2);pdf.line(margin,y+ht,right,y+ht);
+  const px=cols[0]+2,py=y+(ht-10)/2;
+  let embedded=false;
+  if(portraits[index]){
+   try{pdf.addImage(portraits[index],'JPEG',px,py,10,10);embedded=true}catch{/* malformed/unavailable photo: use initials */}
+  }
+  if(!embedded){
+   rect(px,py,10,10,[239,241,244]);
+   pdf.setFontSize(8);pdf.setFont('helvetica','bold');setColor(PALETTE.muted);
+   const initials=clean(row.name).split(/\s+/).filter(Boolean).slice(0,2).map(word=>word[0].toUpperCase()).join('')||'—';
+   pdf.text(initials,px+5,py+6.2,{align:'center'});
+  }
+  const rowBaseline=y+ht/2+1.1;
+  pdf.setFontSize(8.3);pdf.setFont('helvetica','bold');setColor(PALETTE.ink);
+  pdf.text(nameLines,cols[0]+15,rowBaseline-(nameLines.length-1)*1.65,{lineHeightFactor:1.15});
   pdf.setFont('helvetica','normal');setColor((statuses[row.status]||statuses.NO_VIOLATION_RECORDED)[1]);
-  pdf.text(statusLines,cols[1]+2,y+4);
+  pdf.text(statusLines,cols[1]+2,rowBaseline-(statusLines.length-1)*1.65,{lineHeightFactor:1.15});
   setColor(PALETTE.ink);pdf.setFontSize(8);
-  pdf.text(row.missing?'—':row.mentions.toLocaleString('en-US'),cols[2]+2,y+4);
-  pdf.text(row.engagement==null?t.notAvailable:row.engagement.toLocaleString('en-US'),cols[3]+2,y+4);
+  pdf.text(row.missing?'—':row.mentions.toLocaleString('en-US'),cols[2]+2,rowBaseline);
+  pdf.text(row.engagement==null?t.notAvailable:row.engagement.toLocaleString('en-US'),cols[3]+2,rowBaseline);
   const total=n(row.sentiments.positive)+n(row.sentiments.neutral)+n(row.sentiments.negative);
   if(total>0){
    const percentages=[pct(row.sentiments.positive,total),pct(row.sentiments.neutral,total),pct(row.sentiments.negative,total)];
    const xx=cols[4]+2,bw=right-xx-2;
    let offset=0;
    [PALETTE.green,PALETTE.yellow,PALETTE.negative].forEach((color,i)=>{
-    const w=bw*(percentages[i]/100);pdf.setFillColor(...color);if(w>0)pdf.rect(xx+offset,y+2,w,2.3,'F');offset+=w;
+    const w=bw*([row.sentiments.positive,row.sentiments.neutral,row.sentiments.negative][i]/total);pdf.setFillColor(...color);if(w>0)pdf.rect(xx+offset,rowBaseline-3.3,w,2.3,'F');offset+=w;
    });
-   pdf.setFontSize(7);setColor(PALETTE.muted);pdf.text(percentages.join(' / ')+'%',xx,y+8);
-  }else{pdf.setFontSize(7);setColor(PALETTE.muted);pdf.text(t.noSentiment,cols[4]+2,y+4)}
+   pdf.setFontSize(7);setColor(PALETTE.muted);pdf.text(percentages.join(' / ')+'%',xx,rowBaseline+3.0);
+  }else{pdf.setFontSize(7);setColor(PALETTE.muted);pdf.text(t.noSentiment,cols[4]+2,rowBaseline)}
   y+=ht;
  }
  y+=4;
@@ -255,12 +312,18 @@ export async function downloadCandidateIntelligencePdf(snapshot){
  ensure(14);paragraph(t.disclaimer,{size:8.5,color:PALETTE.muted,after:0});
  const pages=pdf.getNumberOfPages();
  for(let i=1;i<=pages;i++){
-  pdf.setPage(i);pdf.setDrawColor(...PALETTE.rule);pdf.line(margin,275,right,275);
+  pdf.setPage(i);pdf.setDrawColor(...PALETTE.rule);pdf.setLineWidth(.2);pdf.line(margin,275,right,275);
   pdf.setFont('helvetica','normal');pdf.setFontSize(8);setColor(PALETTE.muted);
   pdf.text('BAWASLU · '+t.title,margin,footer);
   pdf.text(String(i)+' / '+String(pages),right,footer,{align:'right'});
  }
+ return pdf;
+}
+export async function downloadCandidateIntelligencePdf(snapshot){
+ const pdf=await createCandidateIntelligencePdf(snapshot);
+ const f=snapshot.filters,lang=snapshot.language==='id'?'id':'en';
  const filename=['BAWASLU_Candidate_Intelligence',new Date().toISOString().slice(0,10),String(f.period)+'d',lang.toUpperCase()].join('_')+'.pdf';
  pdf.save(filename);
  return filename;
 }
+

@@ -6,18 +6,19 @@ import {base44} from '@/api/base44Client';
 export function useBannerAssets(){
  const [assets,setAssets]=useState({});
  const [available,setAvailable]=useState(false);
+ const [loading,setLoading]=useState(true);
  useEffect(()=>{
   let active=true;
   base44.bannerAssets.list().then(data=>{
    if(!active)return;
    setAssets(Object.fromEntries((data.assets||[]).map(asset=>[asset.kind+':'+asset.entity_id,asset])));
    setAvailable(data.storage_configured===true);
-  }).catch(()=>{if(active)setAvailable(false)});
+  }).catch(()=>{if(active)setAvailable(false)}).finally(()=>{if(active)setLoading(false)});
   return ()=>{active=false};
  },[]);
  const onSaved=useCallback(asset=>setAssets(old=>({...old,[asset.kind+':'+asset.entity_id]:asset})),[]);
  const onRemoved=useCallback((kind,id)=>setAssets(old=>{const next={...old};delete next[kind+':'+id];return next}),[]);
- return {assets,available,onSaved,onRemoved};
+ return {assets,available,loading,onSaved,onRemoved};
 }
 
 /** The browser never fetches the pasted URL or receives a Supabase service key. */
@@ -108,3 +109,4 @@ export default function BannerArtwork({kind,id,label,asset,canEdit=false,onSaved
   </>}
  </>;
 }
+

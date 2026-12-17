@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import {buildCandidateExportSnapshot} from '../src/components/intel/candidateIntelligencePdf.mjs';
+import {buildCandidateExportSnapshot,createCandidateIntelligencePdf} from '../src/components/intel/candidateIntelligencePdf.mjs';
 
 const filters={region:'Jawa Tengah',tier:'provincial',period:7,metric:'engagement',
  sort:'engagement',chartFocus:'Candidate Purbaya',hidden:['Other candidate']};
-const rows=[{id:4,name:'Purbaya Yudhi Sadewa',mentions:5,engagement:100,covered:true,
+const rows=[{id:4,name:'Purbaya Yudhi Sadewa',portraitUrl:'https://example.invalid/stored-portrait.jpg',mentions:5,engagement:100,covered:true,
  violationStatus:'NO_VIOLATION_RECORDED',
  sentiments:{positive:1,neutral:3,negative:1},
  daily:[{date:'2026-12-16',mentions:5,engagement:100}]}];
@@ -21,6 +21,7 @@ assert.equal(view.filters.metric,'engagement');
 assert.equal(view.filters.chartFocus,'Candidate Purbaya');
 assert.equal(view.selectedDate,'2026-12-16');
 assert.equal(view.rows[0].sentiments.neutral,3);
+assert.equal(view.rows[0].portraitUrl,rows[0].portraitUrl);
 assert.equal(view.rows[0].status,'NO_VIOLATION_RECORDED');
 assert.equal(view.chart[0]['4'],100);
 assert.equal(view.series.length,1);
@@ -39,3 +40,41 @@ assert.equal(missing.report,null);
 assert.equal(missing.rows[0].engagement,null);
 assert.equal(missing.rows[0].missing,true);
 console.log('Candidate PDF export snapshot contract PASS');
+
+
+// Render actual PDFs using a tiny local JPEG fixture. No network/image provider.
+const fixture='data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAEAAQDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDFooor0DiP/9k=';
+const fixtureRows=Array.from({length:18},(_,index)=>({...rows[0],id:index+1,
+ name:index===1?'QA Candidate Without Photo':'QA Candidate '+index,
+ portraitUrl:index===1?null:index===2?'https://example.invalid/failure.jpg':rows[0].portraitUrl}));
+for(const language of ['en','id']){
+ const render=buildCandidateExportSnapshot({language,filters,rows:fixtureRows,chart:view.chart,
+ series:view.series,reportState:ready,reportScopeKey:'7|Jawa Tengah|provincial'});
+ const seen=[];
+ const pdf=await createCandidateIntelligencePdf(render,{loadPortrait:async url=>{
+  seen.push(url);if(url.includes('failure'))throw Error('Missing photo');return fixture;
+ }});
+ assert.equal(seen.length,17);
+ assert.ok(pdf.getNumberOfPages()>1,'Long overview must paginate');
+ const bytes=Buffer.from(pdf.output('arraybuffer')).toString('latin1');
+ assert.ok(bytes.startsWith('%PDF-'));
+ assert.match(bytes,/\/Subtype\s*\/Image/,'Portrait must be embedded as image data');
+ assert.ok(!bytes.includes('example.invalid'),'Original image URL must not appear in PDF');
+}
+const {landscapeScopeKey,landscapeResultFor,readLandscapePeriods}=await import('../src/components/intel/candidateLandscapePeriods.mjs');
+const thirty={period_days:30,jurisdiction:'all',tier:'all'};
+const seven={...thirty,period_days:7};
+const cache={[landscapeScopeKey(thirty)]:ready};
+assert.equal(landscapeResultFor(cache,thirty),ready);
+assert.equal(landscapeResultFor(cache,seven).status,'loading');
+assert.equal(landscapeResultFor(cache,{...thirty,jurisdiction:'Other'}).status,'loading');
+const checked=[];
+const results=await readLandscapePeriods(thirty,async target=>{
+ checked.push(target);
+ if(target.period_days===90)throw Error('Unavailable');
+ return target.period_days===30?ready:{status:'missing'};
+});
+assert.deepEqual(checked.map(x=>x.period_days),[7,14,30,90]);
+assert.ok(checked.every(x=>x.jurisdiction==='all'&&x.tier==='all'));
+assert.deepEqual(results.map(x=>x.status),['missing','missing','ready','error']);
+console.log('Candidate PDF real rendering and scoped saved-period contracts PASS');

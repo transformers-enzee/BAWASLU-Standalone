@@ -1,7 +1,8 @@
-import {useCallback,useEffect,useMemo,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Link,useNavigate} from 'react-router-dom';
 import {ArrowRight,ChevronDown,ChevronUp,ClipboardCopy,ExternalLink,FileSearch,Search,X} from 'lucide-react';
 import {registry} from '@/components/intel/useIntel';
+import {LANDSCAPE_PERIODS,landscapeScopeKey,landscapeResultFor,readLandscapePeriods} from './candidateLandscapePeriods.mjs';
 
 const STRINGS={
  en:{
@@ -10,6 +11,7 @@ const STRINGS={
   priority:'Priority Intelligence & Actions',priorityDescription:'Key issues and recommended actions for the selected context.',
   viewEvidence:'View evidence',evidence:'Supporting Evidence',evidenceDescription:'Exact saved Candidate Listening posts cited by this intelligence.',
   loading:'Loading saved Candidate Intelligence briefing…',
+  savedPeriods:'Saved report availability',checkPeriods:'Check saved reports',checkingPeriods:'Checking saved reports…',periodReady:'Saved',periodMissing:'Not generated',periodUnknown:'Unavailable',periodUnchecked:'Not checked',newerSources:'Newer source dates are available. The saved briefing may need updating.',
   generating:'Analyzing saved posts and preparing the bilingual intelligence report…',
   missing:'No AI-generated landscape briefing is saved for this selection.',
   generate:'Generate AI briefing (uses API credits)',regenerate:'Regenerate report (uses API credits)',
@@ -45,6 +47,7 @@ const STRINGS={
   priority:'Prioritas Intelijen & Tindakan',priorityDescription:'Isu penting dan langkah tindak lanjut untuk konteks yang dipilih.',
   viewEvidence:'Lihat bukti',evidence:'Bukti Pendukung',evidenceDescription:'Unggahan tersimpan yang menjadi rujukan intelijen ini.',
   loading:'Memuat ringkasan Intelijen Kandidat tersimpan…',
+  savedPeriods:'Ketersediaan laporan tersimpan',checkPeriods:'Periksa laporan tersimpan',checkingPeriods:'Memeriksa laporan tersimpan…',periodReady:'Tersimpan',periodMissing:'Belum dibuat',periodUnknown:'Tidak tersedia',periodUnchecked:'Belum diperiksa',newerSources:'Tersedia sumber bertanggal lebih baru. Ringkasan tersimpan mungkin perlu diperbarui.',
   generating:'Menganalisis unggahan tersimpan dan menyiapkan laporan intelijen dwibahasa…',
   missing:'Belum ada ringkasan intelijen AI untuk pilihan ini.',
   generate:'Buat ringkasan AI (menggunakan kredit API)',regenerate:'Buat ulang laporan (menggunakan kredit API)',
@@ -89,67 +92,101 @@ const filterStyle='h-11 w-full rounded-lg border border-[#dce0e5] bg-white px-3 
 
 function Detail({heading,children}){return <div><h4 className="mb-2 text-[14px] font-bold text-[#193044]">{heading}</h4><div className="text-[13px] leading-6 text-slate-600">{children}</div></div>}
 
-export default function CandidateIntelligenceLandscape({period,region,tier,language='en',onSnapshot}){
+export default function CandidateIntelligenceLandscape({period,region,tier,language='en',latestSourceDate,onPeriodChange,onSnapshot}){
  const navigate=useNavigate(),t=STRINGS[language==='id'?'id':'en'];
- const [result,setResult]=useState({status:'loading'}),[error,setError]=useState('');
- const [busy,setBusy]=useState(false),[expanded,setExpanded]=useState(['priority-1']);
+ const [scopeResults,setScopeResults]=useState({}),[scopeErrors,setScopeErrors]=useState({});
+ const [busyKey,setBusyKey]=useState(''),[expanded,setExpanded]=useState(['priority-1']);
+ const [checkingKey,setCheckingKey]=useState('');
+ const requests=useRef({}),inFlight=useRef(new Set()),activeScope=useRef(''),drawerRequest=useRef(0),drawerScope=useRef(''),checkInFlight=useRef(false);
  const [drawer,setDrawer]=useState(null),[records,setRecords]=useState([]),[drawerBusy,setDrawerBusy]=useState(false);
  const [search,setSearch]=useState(''),[status,setStatus]=useState('all'),[platform,setPlatform]=useState('all'),[candidate,setCandidate]=useState('all'),[issue,setIssue]=useState('all'),[sort,setSort]=useState('new'),[page,setPage]=useState(1);
  const [selected,setSelected]=useState([]),[draft,setDraft]=useState(false),[draftText,setDraftText]=useState('');
  const scope={period_days:period,jurisdiction:region,tier};
- const scopeKey=period+'|'+region+'|'+tier;
- const update=useCallback(async()=>{
+ const scopeKey=landscapeScopeKey(scope);
+ activeScope.current=scopeKey;
+ const result=landscapeResultFor(scopeResults,scope),error=scopeErrors[scopeKey]||'';
+ const busy=Boolean(busyKey),busyHere=busyKey===scopeKey;
+ const groupKey=region+'|'+tier;
+ function publish(target,next,requestId){
+  const key=landscapeScopeKey(target);
+  if(requests.current[key]!==requestId)return;
+  setScopeResults(old=>({...old,[key]:next||{status:'missing'}}));
+  setScopeErrors(old=>({...old,[key]:''}));
+ }
+ async function readStatus(target){
+  const key=landscapeScopeKey(target);
+  if(inFlight.current.has(key))return null;
+  const requestId=(requests.current[key]||0)+1;requests.current[key]=requestId;
   try{
-   const next=await registry('candidateIntelligenceLandscapeStatus',scope);
-   setResult(next||{status:'missing'});setError('');
-  }catch(e){setResult({status:'error'});setError(e?.response?.data?.error||e?.message||t.error)}
- },[scopeKey]);
+   const next=await registry('candidateIntelligenceLandscapeStatus',target);
+   publish(target,next,requestId);
+   return next;
+  }catch(e){
+   if(requests.current[key]===requestId){
+    setScopeResults(old=>({...old,[key]:{status:'error'}}));
+    setScopeErrors(old=>({...old,[key]:e?.response?.data?.error||e?.message||t.error}));
+   }
+   throw e;
+  }
+ }
  useEffect(()=>{
-  let active=true;
-  setResult({status:'loading'});setError('');
-  const refresh=()=>registry('candidateIntelligenceLandscapeStatus',scope).then(next=>{
-   if(active&&!busy)setResult(next||{status:'missing'});
-  }).catch(e=>{if(active){setResult({status:'error'});setError(e?.response?.data?.error||e?.message||t.error)}});
+  const refresh=()=>readStatus(scope).catch(()=>{});
   refresh();
-  // Passive status checks do not need a database round-trip every 45 seconds.
-  // Avoid polling hidden tabs; manual generation updates the view immediately.
-  const interval=setInterval(()=>{
-   if(document.visibilityState!=='hidden')refresh();
-  },180000);
-  return ()=>{active=false;clearInterval(interval)};
+  const interval=setInterval(()=>{if(document.visibilityState!=='hidden')refresh()},180000);
+  return ()=>clearInterval(interval);
  },[scopeKey]);
- // Export only the saved report from the same jurisdiction/period/tier scope.
- // This never triggers another model call and cannot expose a stale selection.
- useEffect(()=>{onSnapshot?.({key:scopeKey,result})},[scopeKey,result,onSnapshot]);
+ // Never relabel a previous response with the newly selected filter.
+ useEffect(()=>{onSnapshot?.({key:scopeKey,result:busyHere?{status:'loading'}:result})},[scopeKey,result,busyHere,onSnapshot]);
+ useEffect(()=>{
+  drawerRequest.current+=1;setDrawer(null);setRecords([]);setSelected([]);setDraft(false);setDrawerBusy(false);setExpanded(['priority-1']);
+ },[scopeKey]);
  const report=result.status==='ready'?result.report:null;
  const field=(item,key)=>item?.[key+(language==='id'?'_id':'_en')]||'';
- const priorities=report?.priorities||[];
+ const priorities=busyHere?[]:report?.priorities||[];
  const date=result.generated_at?safeDate(result.generated_at,language):'';
+ const newerSources=Boolean(result.generated_at&&latestSourceDate&&latestSourceDate>String(result.generated_at).slice(0,10));
  const generate=async()=>{
-  if(busy)return;
-  setBusy(true);setError('');
+  if(busy||inFlight.current.size)return;
+  const key=scopeKey,requestId=(requests.current[key]||0)+1;
+  requests.current[key]=requestId;inFlight.current.add(key);
+  setBusyKey(key);setScopeErrors(old=>({...old,[key]:''}));
   try{
    const response=await registry('candidateIntelligenceLandscapeGenerate',
     {...scope,confirm_ai_cost:true,force:result.status==='ready'});
    if(response?.status!=='ready'||!response.report)throw Error('Incomplete Candidate Intelligence report');
-   setResult(response);setExpanded(['priority-1']);
-  }catch(e){setError(e?.response?.data?.error||e?.message||t.error)}
-  finally{setBusy(false)}
+   publish(scope,response,requestId);
+   if(activeScope.current===key)setExpanded(['priority-1']);
+  }catch(e){setScopeErrors(old=>({...old,[key]:e?.response?.data?.error||e?.message||t.error}))}
+  finally{inFlight.current.delete(key);setBusyKey('')}
+ };
+ const checkSavedPeriods=async()=>{
+  if(checkInFlight.current)return;
+  checkInFlight.current=true;setCheckingKey(groupKey);
+  try{await readLandscapePeriods(scope,async target=>{
+   const next=await readStatus(target);
+   if(!next)throw Error('Report is currently being updated');
+   return next;
+  })}
+  finally{checkInFlight.current=false;setCheckingKey('')}
  };
  const openEvidence=async(priorityId=null,prepare=false)=>{
   if(!report)return;
+  const requestedKey=scopeKey,requestId=++drawerRequest.current;
+  drawerScope.current=requestedKey;
+  const current=()=>activeScope.current===requestedKey&&drawerRequest.current===requestId;
   setDrawer(priorityId||'briefing');setRecords([]);setDrawerBusy(true);setDraft(false);setDraftText('');
   setSearch('');setStatus('all');setPlatform('all');setCandidate('all');setIssue('all');setSort('new');setPage(1);setSelected([]);
   try{
    const response=await registry('candidateIntelligenceLandscapeEvidence',
      {...scope,priority_id:priorityId||''});
+   if(!current())return;
    if(response.status!=='ready')throw Error(t.evidenceUnavailable);
    setRecords(response.evidence||[]);
    if(prepare)setDraft(true);
-  }catch(e){setError(e?.response?.data?.error||e?.message||t.evidenceUnavailable)}
-  finally{setDrawerBusy(false)}
+  }catch(e){if(current())setScopeErrors(old=>({...old,[requestedKey]:e?.response?.data?.error||e?.message||t.evidenceUnavailable}))}
+  finally{if(current())setDrawerBusy(false)}
  };
- const closeDrawer=()=>{setDrawer(null);setSelected([]);setDraft(false)};
+ const closeDrawer=()=>{drawerRequest.current+=1;setDrawer(null);setSelected([]);setDraft(false);setDrawerBusy(false)};
  useEffect(()=>{
   if(!drawer)return;
   const onKey=e=>{if(e.key==='Escape')closeDrawer()};
@@ -193,11 +230,11 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
  return <>
   <section className={box} data-testid="candidate-landscape-briefing">
    <Header number="03" title={t.briefing} description={t.briefDescription}
-    action={<button type="button" className={secondaryButton} disabled={!report} onClick={()=>openEvidence()}><FileSearch size={15} className="mr-2 inline"/>{t.viewEvidence}</button>}/>
+    action={<button type="button" className={secondaryButton} disabled={!report||busyHere} onClick={()=>openEvidence()}><FileSearch size={15} className="mr-2 inline"/>{t.viewEvidence}</button>}/>
    <div className="space-y-4 px-5 py-5">
     {error&&<p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{error}</p>}
     {result.status==='storage_unavailable'&&<p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t.storage}</p>}
-    {busy||result.status==='loading'?<p role="status" className="py-7 text-sm text-slate-600">{busy?t.generating:t.loading}</p>:
+    {busyHere||result.status==='loading'?<p role="status" className="py-7 text-sm text-slate-600">{busyHere?t.generating:t.loading}</p>:
     report?<><div className="rounded-lg border-l-[3px] border-[#931d2e] bg-[#faf4f4] px-6 py-5" data-testid="candidate-landscape-summary">
        <p className="text-xs font-bold uppercase tracking-[0.09em] text-slate-500">{t.summary}</p>
        <h3 className="mt-3 text-[20px] font-bold leading-snug text-[#142b40]">{field(report,'headline')}</h3>
@@ -214,8 +251,26 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
       {field(report,'limitations')&&<p className="text-xs text-slate-500">{field(report,'limitations')}</p>}
      </>:<div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-slate-300 p-5">
       <p className="text-sm text-slate-600">{t.missing}</p>
-      <button type="button" disabled={busy||result.status==='storage_unavailable'} onClick={generate} className={primaryButton}>{t.generate}</button>
+      <button type="button" disabled={busy||result.status==='storage_unavailable'||result.status==='error'} onClick={generate} className={primaryButton}>{t.generate}</button>
      </div>}
+    {newerSources&&<p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">{t.newerSources}</p>}
+    <div className="rounded-lg border border-slate-200 px-4 py-3">
+     <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="text-sm font-semibold text-slate-800">{t.savedPeriods}</h3>
+      <button type="button" className={secondaryButton} onClick={checkSavedPeriods} disabled={!!checkingKey||busy}>{checkingKey===groupKey?t.checkingPeriods:t.checkPeriods}</button>
+     </div>
+     <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="candidate-landscape-periods">
+      {LANDSCAPE_PERIODS.map(days=>{
+       const state=scopeResults[landscapeScopeKey({...scope,period_days:days})]?.status;
+       const label=state==='ready'?t.periodReady:state==='missing'?t.periodMissing:state==='loading'?t.loading:state?t.periodUnknown:t.periodUnchecked;
+       return <button type="button" key={days} aria-pressed={days===period} onClick={()=>onPeriodChange?.(days)}
+        className={'rounded-md border px-3 py-2 text-left hover:bg-slate-50 '+(days===period?'border-[#891c2a] bg-red-50':'border-slate-200')}>
+        <div className="text-sm font-semibold">{days} {language==='id'?'hari':'days'}</div>
+        <div className={'mt-1 text-xs '+(state==='ready'?'text-emerald-700':'text-slate-500')}>{label}</div>
+       </button>
+      })}
+     </div>
+    </div>
     <p className="text-xs text-slate-500">{t.disclaimer}</p>
    </div>
   </section>
@@ -223,7 +278,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
    <Header number="04" title={t.priority} description={t.priorityDescription}
     action={<span className="rounded-md bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600">{priorities.length} {t.priorities}</span>}/>
    <div className="space-y-3 px-5 py-5">
-    {!priorities.length?<p className="rounded-lg border border-dashed border-slate-200 p-5 text-sm text-slate-600">{report?t.noPriorities:t.missing}</p>:priorities.map((item,index)=>{
+    {busyHere||result.status==='loading'?<p role="status" className="py-3 text-sm text-slate-600">{busyHere?t.generating:t.loading}</p>:!priorities.length?<p className="rounded-lg border border-dashed border-slate-200 p-5 text-sm text-slate-600">{report?t.noPriorities:t.missing}</p>:priorities.map((item,index)=>{
      const open=expanded.includes(item.id),cited=item.evidence_ids?.length||0;
      return <article key={item.id} data-testid="candidate-priority-card" className="overflow-hidden rounded-lg border border-[#dce0e5] bg-white">
       <div className="space-y-3 px-5 py-5">
@@ -253,7 +308,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
     <p className="text-xs text-slate-500">{t.notices}</p>
    </div>
   </section>
-  {drawer&&<div className="fixed inset-0 z-[100] flex justify-end bg-[#0e1724]/55" onMouseDown={e=>{if(e.target===e.currentTarget)closeDrawer()}} data-testid="candidate-evidence-overlay">
+  {drawer&&drawerScope.current===scopeKey&&<div className="fixed inset-0 z-[100] flex justify-end bg-[#0e1724]/55" onMouseDown={e=>{if(e.target===e.currentTarget)closeDrawer()}} data-testid="candidate-evidence-overlay">
    <aside role="dialog" aria-modal="true" aria-label={t.evidence} className="flex h-full w-full max-w-[850px] flex-col overflow-hidden bg-white shadow-2xl" data-testid="candidate-evidence-drawer">
     <div className="flex items-start justify-between gap-3 bg-[#811924] px-6 py-5 text-white">
      <div><h2 className="text-[20px] font-bold">{t.evidence}</h2><p className="mt-1 text-sm text-red-100">{field(currentPriority,'title')||t.reportScope}</p></div>
@@ -312,3 +367,4 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
   </div>}
  </>;
 }
+

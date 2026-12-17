@@ -1180,7 +1180,7 @@ test('200.9 historical official source fallback renders four bars, analysis and 
  await expect(res.getByTestId('dania-answer')).toContainText('1,499');
  await expect(res.getByTestId('dania-answer')).toContainText('not live retrieval today');
  await expect(chart.locator('.recharts-bar-rectangle')).toHaveCount(4);
- await expect(chart.locator('a[data-citation-id="WEB-ARCHIVE-BAWASLU-VIOLATIONS-RENSTRA"]')).toHaveCount(1);
+ await expect(chart.locator('a[data-citation-id="W1"]')).toHaveAttribute('href','https://ppidapp.bawaslu.go.id/api/services/file/public/dip/32/1777258687880-Renstra%20Bawaslu%202025-2029.pdf#page=14');
  expect(await res.evaluate(n=>!!(n.querySelector('[data-testid=dania-answer]').compareDocumentPosition(n.querySelector('[data-testid=dania-chart]'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
  await chart.screenshot({path:'dania-test-results/2009-official-archive-bar.png'});
 });

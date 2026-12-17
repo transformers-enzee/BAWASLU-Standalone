@@ -5,7 +5,7 @@ Published-date trends, provider result estimates and collection-run counts are
 intentionally NOT substituted for newly saved posts.
 """
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone, time
+from datetime import date, datetime, timedelta, timezone, time
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -65,10 +65,11 @@ def summary_from_groups(grouped, period, now=None):
     start, previous_start, previous_end, end, points = window(period, now)
     current = defaultdict(int)
     previous = defaultdict(int)
-    last_saved = None
     for day, hour, platform, volume in grouped:
         if day is None:
             continue
+        if isinstance(day, str):
+            day = date.fromisoformat(day)
         instant = datetime.combine(day, time(hour=int(hour), tzinfo=timezone.utc)).astimezone(WIB)
         # Database aggregation groups by UTC hour, so first/last hours have
         # already been restricted to the exact collection-time window in SQL.

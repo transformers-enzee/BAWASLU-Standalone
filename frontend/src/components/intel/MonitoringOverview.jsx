@@ -108,9 +108,11 @@ function PlatformMeter({rows}){
  const total=rows.reduce((n,r)=>n+Number(r.posts||0),0);
  const distribution=useMemo(()=>{
   const raw=rows.map(r=>total?Number(r.posts||0)*48/total:0);
+  if (!total) return Array.from({length:48},()=>null);
   const result=raw.map(Math.floor);
   const ranked=raw.map((v,i)=>({i,frac:v-result[i]})).sort((a,b)=>b.frac-a.frac);
-  for(let i=0;i<48-result.reduce((n,v)=>n+v,0);i++)result[ranked[i%ranked.length].i]++;
+  const remaining=48-result.reduce((n,v)=>n+v,0);
+  for(let i=0;i<remaining;i++)result[ranked[i%ranked.length].i]++;
   return result.flatMap((n,i)=>Array.from({length:n},()=>rows[i]?.platform));
  },[rows,total]);
  const sourceMap=Object.fromEntries(SOURCES.map(p=>[p.name,p]));

@@ -578,38 +578,85 @@ def external_campaign_import_status(run_id:int,user:User=Depends(current_user),d
 
 @app.get('/api/social-listening/campaign/{campaign_id}/export.csv')
 def export_campaign_evidence_csv(campaign_id:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
-    """Stream all campaign evidence without a browser-side row cap."""
-    import csv,io,json
+    """Export ALL captured, authorized project posts, never just the dashboard page."""
+    import csv, io, json
     from fastapi.responses import StreamingResponse
     from sqlalchemy import select
+    from sqlalchemy.orm import load_only
     from .access import allowed
-    from .models import MonitoringCampaign,CampaignEvidence,SocialListeningResult
+    from .socialcrawl import _result_in_scope
+    from .models import MonitoringCampaign, CampaignEvidence, SocialListeningResult
+    from .db import SessionLocal
+    p=profile(db,user)
     campaign=db.get(MonitoringCampaign,campaign_id)
-    if not campaign or not allowed(profile(db,user),campaign):raise HTTPException(404,'Campaign unavailable')
-    fields=['id','provider','provider_result_id','platform','content_type','published_at','author_name',
-            'canonical_url','text_content','engagement_total','likes','comments','shares','views','parent_url']
+    if not campaign or not allowed(p,campaign):
+        raise HTTPException(404,'Campaign unavailable')
+
+    fields=['id','provider','provider_result_id','platform','content_type','published_at',
+            'author_name','canonical_url','text_content','engagement_total',
+            'likes','comments','shares','views','parent_url',
+            'observed_handle','language','review_state','collected_at']
+
+    def spreadsheet_safe(value):
+        """Protect Excel/Sheets from CSV formula injection without deleting content."""
+        text=str(value) if value is not None else ''
+        if text.lstrip(' \t\r\n').startswith(('=','+','-','@')):
+            return "'"+text
+        return text
+
     def stream():
-        output=io.StringIO()
-        writer=csv.writer(output)
-        writer.writerow(fields);yield '\\ufeff'+output.getvalue();output.seek(0);output.truncate(0)
+        output=io.StringIO(newline='')
+        writer=csv.writer(output,lineterminator='\r\n')
+        writer.writerow(fields)
+        yield '\ufeff'+output.getvalue()
+        output.seek(0)
+        output.truncate(0)
+        # Generator runs after the dependency session may close: use an owned
+        # streaming session. Fetch narrow columns, never large raw payload JSON.
         with SessionLocal() as read_db:
-            statement=(select(SocialListeningResult).join(CampaignEvidence,CampaignEvidence.result_id==SocialListeningResult.id)
-                       .where(CampaignEvidence.campaign_id==campaign_id).order_by(SocialListeningResult.id))
-            for record in read_db.execute(statement.execution_options(yield_per=500)).scalars():
-                from .campaigns import _captured_post_metrics
+            statement=(select(SocialListeningResult)
+                .join(CampaignEvidence,CampaignEvidence.result_id==SocialListeningResult.id)
+                .where(CampaignEvidence.campaign_id==campaign_id,
+                       CampaignEvidence.match_method!='WATCHLIST_ACCOUNT')
+                .options(load_only(
+                    SocialListeningResult.id, SocialListeningResult.run_id,
+                    SocialListeningResult.provider, SocialListeningResult.provider_result_id,
+                    SocialListeningResult.platform, SocialListeningResult.content_type,
+                    SocialListeningResult.published_at, SocialListeningResult.author_name,
+                    SocialListeningResult.canonical_url, SocialListeningResult.text_content,
+                    SocialListeningResult.engagement_json, SocialListeningResult.source_identity_json,
+                    SocialListeningResult.observed_handle, SocialListeningResult.language,
+                    SocialListeningResult.review_state, SocialListeningResult.collected_at))
+                .order_by(SocialListeningResult.id)
+                .execution_options(yield_per=250))
+            from .campaigns import _captured_post_metrics
+            for record in read_db.execute(statement).scalars():
+                if not _result_in_scope(read_db,p,record):
+                    continue
                 metrics=_captured_post_metrics(record.engagement_json)
                 try:identity=json.loads(record.source_identity_json or '{}')
                 except (ValueError,TypeError):identity={}
-                data={'id':record.id,'provider':record.provider,'provider_result_id':record.provider_result_id,
-                      'platform':record.platform,'content_type':record.content_type,'published_at':record.published_at,
-                      'author_name':record.author_name,'canonical_url':record.canonical_url,'text_content':record.text_content,
-                      'parent_url':identity.get('parent_url',''),**metrics}
-                writer.writerow([data.get(key,'') for key in fields])
-                yield output.getvalue();output.seek(0);output.truncate(0)
-    from .db import SessionLocal
+                if not isinstance(identity,dict):identity={}
+                data={
+                    'id':record.id,'provider':record.provider,
+                    'provider_result_id':record.provider_result_id,
+                    'platform':record.platform,'content_type':record.content_type,
+                    'published_at':record.published_at,'author_name':record.author_name,
+                    'canonical_url':record.canonical_url,'text_content':record.text_content,
+                    'parent_url':identity.get('parent_url',''),
+                    'observed_handle':record.observed_handle,'language':record.language,
+                    'review_state':record.review_state,'collected_at':record.collected_at,
+                    **metrics,
+                }
+                writer.writerow([spreadsheet_safe(data.get(key,'')) for key in fields])
+                yield output.getvalue()
+                output.seek(0)
+                output.truncate(0)
+
     return StreamingResponse(stream(),media_type='text/csv; charset=utf-8',
-        headers={'Content-Disposition':f'attachment; filename="bawaslu_campaign_{campaign_id}_evidence.csv"',
-                 'Cache-Control':'no-store'})
+        headers={'Content-Disposition':f'attachment; filename="bawaslu_campaign_{campaign_id}_all_captured_posts.csv"',
+                 'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
+
 
 @app.post('/api/social-listening/campaign/{campaign_id}/repair-external-metrics')
 def repair_external_metrics(campaign_id:int,user:User=Depends(current_user),db:Session=Depends(get_db)):

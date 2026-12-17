@@ -89,7 +89,7 @@ const filterStyle='h-11 w-full rounded-lg border border-[#dce0e5] bg-white px-3 
 
 function Detail({heading,children}){return <div><h4 className="mb-2 text-[14px] font-bold text-[#193044]">{heading}</h4><div className="text-[13px] leading-6 text-slate-600">{children}</div></div>}
 
-export default function CandidateIntelligenceLandscape({period,region,tier,language='en'}){
+export default function CandidateIntelligenceLandscape({period,region,tier,language='en',onSnapshot}){
  const navigate=useNavigate(),t=STRINGS[language==='id'?'id':'en'];
  const [result,setResult]=useState({status:'loading'}),[error,setError]=useState('');
  const [busy,setBusy]=useState(false),[expanded,setExpanded]=useState(['priority-1']);
@@ -118,6 +118,9 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
   },180000);
   return ()=>{active=false;clearInterval(interval)};
  },[scopeKey]);
+ // Export only the saved report from the same jurisdiction/period/tier scope.
+ // This never triggers another model call and cannot expose a stale selection.
+ useEffect(()=>{onSnapshot?.({key:scopeKey,result})},[scopeKey,result,onSnapshot]);
  const report=result.status==='ready'?result.report:null;
  const field=(item,key)=>item?.[key+(language==='id'?'_id':'_en')]||'';
  const priorities=report?.priorities||[];

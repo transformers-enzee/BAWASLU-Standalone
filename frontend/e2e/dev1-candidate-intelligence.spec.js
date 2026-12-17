@@ -254,7 +254,7 @@ test('Candidate Intelligence rows navigate to Candidate Listening and pills use 
  await expect(defaultRow.getByTestId('candidate-violation-pill')).toContainText('No violation recorded');
  await expect(cleared.getByTestId('candidate-violation-pill')).toHaveClass(/bg-emerald-50/);
  await expect(violation.getByTestId('candidate-sentiment-share').locator('span[title="Neutral 25.0%"]')).toHaveCSS('background-color','rgb(210, 162, 60)');
- await expect(violation.getByRole('link',{name:'Open Candidate Listening for: Candidate With Review'})).toHaveAttribute('href','/watchlist/77');
+ await expect(violation.getByRole('link',{name:'Open Candidate Listening for: Candidate With Review'})).toHaveAttribute('href','/watchlist?person=77');
  // Enlarged but still prototype-consistent, readable at 1250px desktop.
  await page.setViewportSize({width:1250,height:850});
  const overviewTable=panel.getByRole('table');
@@ -272,7 +272,7 @@ test('Candidate Intelligence rows navigate to Candidate Listening and pills use 
  const sentimentLabels=await violation.getByTestId('candidate-sentiment-share').locator('div').nth(1).evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
  expect(sentimentLabels).toBeGreaterThanOrEqual(11);
  await violation.locator('td').nth(3).click();
- await expect(page).toHaveURL(/\/watchlist\/77$/);
+ await expect(page).toHaveURL(/\/watchlist\?person=77$/);
 });
 
 test('landscape briefing follows HTML and evidence drawer is linked to saved posts',async({page})=>{
@@ -336,4 +336,67 @@ test('landscape briefing follows HTML and evidence drawer is linked to saved pos
  await expect(summary).toContainText('Informasi publik mendominasi percakapan kandidat');
  await expect(priorities).toContainText('Klarifikasi informasi publik');
  expect(calls).toBe(0);
+});
+
+test('legacy candidate URL redirects into the full Candidate Listening profile',async({page})=>{
+ await page.goto('/watchlist/4');
+ await expect(page).toHaveURL(/\/watchlist\?person=4$/);
+ await expect(page.getByRole('heading',{name:'Social Listening',exact:true})).toBeVisible();
+});
+
+test('Candidate Intelligence creates a complete multi-page filtered PDF without calling paid AI',async({page})=>{
+ const day=new Date().toISOString().slice(0,10);
+ let paid=0;
+ const report={
+  headline_en:'Election information is being discussed',summary_en:'Posts discuss information about the election.',
+  headline_id:'Informasi pemilu sedang dibicarakan',summary_id:'Unggahan membahas informasi mengenai pemilu.',
+  supervision_focus_en:'Check official information.',supervision_focus_id:'Periksa informasi resmi.',
+  needs_to_know_en:'Which sources are current?',needs_to_know_id:'Sumber mana yang terbaru?',
+  briefing_evidence_ids:['101','102'],analyzed_saved_posts:2,
+  registered_candidates:['Purbaya Yudhi Sadewa'],
+  priorities:[{id:'priority-1',evidence_ids:['101','102'],
+   title_en:'Public information clarification',title_id:'Klarifikasi informasi publik',
+   finding_en:'Original posts ask about public procedures.',finding_id:'Unggahan asli menanyakan prosedur publik.',
+   action_en:'Check official statements.',action_id:'Periksa pernyataan resmi.',
+   outcome_en:'Official clarification recorded.',outcome_id:'Klarifikasi resmi dicatat.',
+   information_gaps_en:'No published timetable.',information_gaps_id:'Belum ada jadwal resmi.',
+   responsible_unit_en:'Public information unit',responsible_unit_id:'Unit informasi publik',
+   supporting_steps_en:['Check posts','Verify source'],supporting_steps_id:['Periksa unggahan','Verifikasi sumber']}]
+ };
+ await page.route('**/api/functions/registry',async route=>{
+  const req=route.request().postDataJSON()||{};
+  const send=body=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
+  if(req.action==='list')return send({items:[
+   {id:'4',name:'Purbaya Yudhi Sadewa',type:'Candidate',status:'Active',related_election:'Presidential Election',province:'Jawa Tengah'}
+  ],accounts:[]});
+  if(req.action==='candidateIntelligenceMetricsBatch')return send({
+   contract:'BAWASLU_CANDIDATE_INTELLIGENCE_METRICS_BATCH_V1',
+   metrics:{'4':{contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
+    violation_status:'NO_VIOLATION_RECORDED',
+    daily:[{date:day,mentions:12,engagement:242,engagement_available_posts:12,
+      sentiment_counts:{positive:2,neutral:7,negative:3}}]}}
+  });
+  if(req.action==='candidateIntelligenceLandscapeStatus')return send({
+   status:'ready',report,generated_at:new Date().toISOString(),model:'qa-model',
+   generation_mode:'MANUAL',paid_provider_called:false
+  });
+  if(req.action==='candidateIntelligenceLandscapeGenerate'){paid++;return send({status:'error'})}
+  return route.continue();
+ });
+ await page.goto('/workspace-status/candidate');
+ const root=page.getByTestId('candidate-intelligence-live');
+ await expect(root.getByTestId('candidate-landscape-summary')).toContainText('Election information');
+ await root.getByLabel('Reporting period').selectOption('7');
+ await expect(root.getByTestId('candidate-landscape-summary')).toContainText('Election information');
+ await root.getByLabel('Trend metric').selectOption('engagement');
+ const downloadPromise=page.waitForEvent('download');
+ await root.getByTestId('candidate-intelligence-pdf-export').click();
+ const download=await downloadPromise;
+ expect(download.suggestedFilename()).toMatch(/^BAWASLU_Candidate_Intelligence_\d{4}-\d{2}-\d{2}_7d_EN\.pdf$/);
+ const fs=await import('node:fs/promises');
+ const bytes=await fs.readFile(await download.path());
+ expect(bytes.subarray(0,5).toString()).toBe('%PDF-');
+ expect(bytes.length).toBeGreaterThan(4000);
+ expect(paid).toBe(0);
+ await expect(root.getByTestId('candidate-pdf-error')).toHaveCount(0);
 });

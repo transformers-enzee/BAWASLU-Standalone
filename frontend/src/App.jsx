@@ -1,7 +1,7 @@
 import { Toaster } from "@/components/ui/toaster"
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
-import { BrowserRouter as Router, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import PageNotFound from './lib/PageNotFound';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
@@ -23,7 +23,6 @@ import Dev1ReferenceReview from '@/pages/Dev1ReferenceReview';
 import Dev1PublicDocumentDemo from '@/pages/Dev1PublicDocumentDemo';
 import AssessmentQADiagnostics from '@/pages/AssessmentQADiagnostics';
 import Watchlist from '@/pages/Watchlist';
-import WatchlistProfile from '@/pages/WatchlistProfile';
 import WatchlistPosts from '@/pages/WatchlistPosts';
 import Inbox from '@/pages/Inbox';
 import IntelligenceAssistant from '@/pages/IntelligenceAssistant';
@@ -41,6 +40,14 @@ import ManagementHome from '@/pages/ManagementHome';
 const ExistingRouteRedirect=({to})=>{
  const location=useLocation();
  return <Navigate to={{pathname:to,search:location.search,hash:location.hash}} replace/>;
+};
+// Preserve old links while ensuring candidate pages use the same full-featured
+// Watchlist view as the directory (including its tabs and monitoring controls).
+const WatchlistProfileCanonicalRedirect=()=>{
+ const location=useLocation(),{id}=useParams();
+ const query=new URLSearchParams(location.search);
+ query.set('person',String(id||''));
+ return <Navigate to={{pathname:'/watchlist',search:'?'+query.toString(),hash:location.hash}} replace/>;
 };
 // Legacy /casework links are redirected into Intelligence Inbox.
 const LegacyCaseworkRedirect=()=>{
@@ -108,7 +115,7 @@ const AuthenticatedApp = () => {
           <Route element={<AccessGate permission="view_intelligence" />}>
             <Route path="/legacy-home" element={<Navigate to="/" replace />} />
             <Route path="/watchlist" element={<Watchlist />} />
-            <Route path="/watchlist/:id" element={<WatchlistProfile />} />
+            <Route path="/watchlist/:id" element={<WatchlistProfileCanonicalRedirect />} />
             <Route path="/watchlist/:id/posts" element={<WatchlistPosts />} />
             <Route path="/inbox" element={<Inbox />} />
             <Route path="/human-review" element={<ExistingRouteRedirect to="/inbox" />} />

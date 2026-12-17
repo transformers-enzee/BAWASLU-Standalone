@@ -41,12 +41,6 @@ const projectCreationDate=value=>{
 };
 const displayStatus=s=>({PAUSED:'Paused',DRAFT:'Draft',ACTIVE:'Active',INACTIVE:'Inactive',RUNNING:'Active'}[String(s||'').toUpperCase()]||String(s||'Unknown'));
 const projectSearchSummary=c=>c?.search_mode==='BOOLEAN'?String(c.boolean_query||''):(c?.primary_keywords||[]).join(', ');
-// Officer-facing demo shortlist. This is a reversible directory presentation
-// only: no monitoring projects, evidence, runs or settings are deleted.
-export const FEATURED_MONITORING_PROJECTS=Object.freeze([
- 'BAWASLU','Politik Uang','Bandung BAWASLU','Ijazah Gibran'
-]);
-const featuredProjectRank=name=>FEATURED_MONITORING_PROJECTS.findIndex(x=>x.toLocaleLowerCase()===String(name||'').trim().toLocaleLowerCase());
 const platformLabel=value=>({youtube:'YouTube',instagram:'Instagram',tiktok:'TikTok',facebook:'Facebook',threads:'Threads',x:'X',twitter:'X','twitter-ai-search':'X',online_news:'Online news',reddit:'Reddit',linkedin:'LinkedIn'}[String(value||'').toLowerCase()]||String(value||'Unknown'));
 function SentimentBar({values,onSelect}){
  const categories=[{name:'Negative',color:'#dc4545'},{name:'Neutral',color:'#eab308'},{name:'Positive',color:'#16a34a'}];
@@ -142,10 +136,21 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const [wizardStep,setWizardStep]=useState(0);
  const [form,setForm]=useState({...initial}),[selected,setSelected]=useState(null);
  const [query,setQuery]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const [featuredView,setFeaturedView]=useState(()=>
-  new URLSearchParams(window.location.search).get('projects')!=='all');
  const [expandedCampaignKeywords,setExpandedCampaignKeywords]=useState({});
  const [removingCampaign,setRemovingCampaign]=useState(null),[removeTyped,setRemoveTyped]=useState(''),[removeError,setRemoveError]=useState('');
+ const [exportingCampaign,setExportingCampaign]=useState(null);
+ async function downloadProjectCsv(c){
+  if(exportingCampaign!==null)return;
+  setExportingCampaign(String(c.id));setError('');setNotice('');
+  try{
+   // Existing authenticated endpoint streams all captured source posts.
+   await base44.externalImport.downloadCampaign(c.id);
+   setNotice('CSV export downloaded for '+c.name+'. All captured project posts are included.');
+  }catch(error){
+   setError('CSV export failed for '+c.name+': '+(error?.response?.data?.detail||error?.response?.data?.error||error?.message||'Unknown error'));
+  }finally{setExportingCampaign(null)}
+ }
+
  const [discoverCampaign,setDiscoverCampaign]=useState(null),[discoverPreview,setDiscoverPreview]=useState(null);
  const [collectionDialogOpen,setCollectionDialogOpen]=useState(false);
  // A stable, synchronous terminal receipt prevents late provider status polls
@@ -360,10 +365,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  }
 
  const generalCampaigns=campaigns.filter(c=>!c.candidate_project);
- const demoFeaturedCampaigns=generalCampaigns.filter(c=>featuredProjectRank(c.name)>=0)
-  .sort((a,b)=>featuredProjectRank(a.name)-featuredProjectRank(b.name));
- const curatedView=featuredView&&demoFeaturedCampaigns.length>0;
- const displayCampaigns=curatedView?demoFeaturedCampaigns:generalCampaigns;
+ const displayCampaigns=generalCampaigns;
  const summaryStats=monitoringCampaignSummary(displayCampaigns,trackedCount);
  const [sampleText,setSampleText]=useState(''),[keywordPreview,setKeywordPreview]=useState(null),[previewBusy,setPreviewBusy]=useState(false),[previewError,setPreviewError]=useState('');
  const keywordPreviewRequest=useRef(0);
@@ -1087,21 +1089,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
      </div>
     </div>
     {window.__BAWASLU_DEMO_REPLICA__?<DemoSocialListeningStats/>:null}
-    <div className="v18-entry-head"><div><h2>Monitoring projects</h2><p>{visible.length} {visible.length===1?'project':'projects'} available{curatedView?' · selected for overview':''}</p></div></div>
-    {demoFeaturedCampaigns.length>0&&generalCampaigns.length>demoFeaturedCampaigns.length&&
-     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3" data-testid="featured-projects-view">
-      <div className="space-y-0.5"><strong className="text-sm text-[#19324a]">{curatedView?'Featured monitoring projects':'All monitoring projects'}</strong>
-       <p className="text-xs text-slate-600">{curatedView
-        ?(generalCampaigns.length-demoFeaturedCampaigns.length)+' other project(s) hidden from this overview; saved data is unchanged.'
-        :'Includes QA and historical projects. Switch back to the focused overview at any time.'}</p>
-      </div>
-      <div className="flex gap-1 rounded-lg bg-slate-100 p-1" role="group" aria-label="Project directory scope">
-       <button type="button" aria-pressed={curatedView} className={'rounded-md px-3 py-1.5 text-xs font-semibold '+(curatedView?'bg-white text-[#8d1f2e] shadow-sm':'text-slate-600')}
-        onClick={()=>{setFeaturedView(true);setQuery('');setStatusFilter('all')}}>Featured</button>
-       <button type="button" aria-pressed={!curatedView} className={'rounded-md px-3 py-1.5 text-xs font-semibold '+(!curatedView?'bg-white text-[#8d1f2e] shadow-sm':'text-slate-600')}
-        onClick={()=>{setFeaturedView(false);setQuery('');setStatusFilter('all')}}>All projects</button>
-      </div>
-     </div>}
+    <div className="v18-entry-head"><div><h2>Monitoring projects</h2><p>{visible.length} {visible.length===1?'project':'projects'} available</p></div></div>
     <div className="v18-entry-toolbar">
      <label className="v18-search-label"><span aria-hidden="true">⌕</span><input type="search" aria-label="Search projects" placeholder="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/></label>
      <select aria-label="Project status" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}>
@@ -1144,6 +1132,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
         <DropdownMenu.Root>
          <DropdownMenu.Trigger asChild><button type="button" className="v18-card-more-trigger" aria-label={'More actions for '+c.name} title="More actions"><span aria-hidden="true">⋯</span></button></DropdownMenu.Trigger>
          <DropdownMenu.Portal><DropdownMenu.Content side="bottom" align="end" sideOffset={6} collisionPadding={12} className="v18-card-more-popup">
+          <DropdownMenu.Item asChild><button type="button" data-testid={'project-csv-export-'+c.id} onClick={()=>downloadProjectCsv(c)} disabled={exportingCampaign!==null} aria-label={'Export all captured posts to CSV for '+c.name}>{exportingCampaign===String(c.id)?'Preparing CSV…':'Export captured posts (CSV)'}</button></DropdownMenu.Item>
           {c.candidate_project?.watchlist_id&&<DropdownMenu.Item asChild><Link to={'/watchlist?person='+encodeURIComponent(c.candidate_project.watchlist_id)}>Watchlist profile</Link></DropdownMenu.Item>}
           {c.status==='DRAFT'&&<DropdownMenu.Item asChild><button type="button" disabled={saving} onClick={()=>pause(c)}>Pause monitoring</button></DropdownMenu.Item>}
           {c.status==='PAUSED'&&<DropdownMenu.Item asChild><button type="button" disabled={saving} onClick={()=>resumeProject(c)}>Resume project</button></DropdownMenu.Item>}

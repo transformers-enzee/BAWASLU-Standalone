@@ -129,3 +129,34 @@ test('Platforms with no earlier baseline show actual post increase instead of Ne
  await expect(selected).toHaveAttribute('data-selected-platform','Facebook');
  await expect(selected).toContainText('+557 posts');
 });
+
+
+test('Posts fetched uses a smooth count-up and count-down animation on hover',async({page})=>{
+ await mockOverview(page);
+ await page.goto('/monitoring');
+ await page.getByRole('button',{name:'30D',exact:true}).click();
+ const count=page.getByTestId('monitoring-activity-value');
+ await expect(count).toHaveAttribute('data-target-value','3007');
+ await expect(count).toHaveText('3,007');
+ const area=page.getByTestId('monitoring-ribbon-hitarea');
+ const box=await area.boundingBox();
+ expect(box).toBeTruthy();
+ const y=box.y+box.height*.5;
+ // The rendered number should begin tweening from the previous value, rather
+ // than immediately snapping to the new date's count.
+ await page.mouse.move(box.x+box.width*.01,y);
+ await expect(count).toHaveAttribute('data-target-value','7');
+ const nearStart=Number((await count.textContent()).replace(/,/g,''));
+ expect(nearStart).toBeGreaterThan(7);
+ await expect(count).toHaveText('7');
+ // Verify the reverse transition.
+ await page.mouse.move(box.x+box.width*.98,y);
+ await expect(count).toHaveAttribute('data-target-value','210');
+ const earlyUpswing=Number((await count.textContent()).replace(/,/g,''));
+ expect(earlyUpswing).toBeLessThan(210);
+ await expect(count).toHaveText('210');
+ // Leaving the chart restores the selected period's total with animation.
+ await page.mouse.move(box.x+box.width/2,box.y-35);
+ await expect(count).toHaveAttribute('data-target-value','3007');
+ await expect(count).toHaveText('3,007');
+});

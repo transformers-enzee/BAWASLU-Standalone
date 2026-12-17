@@ -19,7 +19,7 @@ from app.models import User
 from app.dania import attachments as parsers
 from .radar import collect as saved_research, RADAR_REQUEST
 from app.ai4.core import profile_context
-from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,bawaslu_series,bawaslu_violation_series,public_chart_recovery,research_budget as budget
+from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,bawaslu_series,bawaslu_violation_series,monthly_series,statistical_leads,public_chart_recovery,research_budget as budget
 
 def dania_enabled():
     return os.getenv("BAWASLU_DANIA_ENABLED", "").strip().lower() in ("true", "1")
@@ -395,7 +395,8 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         if candidate_dpt and sum(bool(r[2]) for r in candidate_dpt["table"]["rows"])>=2:
             verified_dpt=candidate_dpt
     verified_bawaslu=bawaslu_series.recover(combined,cfg["question"],engine.general_response_language(cfg)) if statistical_turn and not attached and not web.foreign_jurisdiction(public_question) else None
-    verified_violations=(bawaslu_violation_series.recover(combined,cfg["question"],engine.general_response_language(cfg))
+    monthly_scope=statistical_leads.monthly_request(cfg["question"]) if statistical_turn and not attached and not web.foreign_jurisdiction(public_question) else None
+    verified_violations=((monthly_series.recover(combined,cfg["question"],engine.general_response_language(cfg)) if monthly_scope else bawaslu_violation_series.recover(combined,cfg["question"],engine.general_response_language(cfg)))
                          if statistical_turn and key and not attached and not web.foreign_jurisdiction(public_question) else None)
     verified_series=bool(verified_population or verified_dpt or verified_bawaslu or verified_violations)
     if verified_population:
@@ -403,7 +404,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     elif verified_bawaslu:
         generated,status=verified_bawaslu[0],"COMPLETE" if len(verified_bawaslu[1]["points"])==7 and re.search(r"\b(?:prevention|pencegahan)\b",cfg["question"],re.I) else "PARTIAL"
     elif verified_violations:
-        generated,status=verified_violations[0],"COMPLETE"
+        generated,status=verified_violations[0],"PARTIAL" if verified_violations[1].get("missing_periods") else "COMPLETE"
     elif verified_dpt:
         generated,status=verified_dpt,"COMPLETE" if all(r[2] for r in verified_dpt["table"]["rows"]) else "PARTIAL"
     elif use_tools and cfg["source_mode"]=="SMARTRADAR_ONLY" and not saved:
@@ -563,7 +564,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         # Independent public fallback: a rejected or malformed optional model
         # proposal cannot suppress a valid alternative. Use the SAME retained
         # source catalog that the browser and saved turn will display.
-        if chart_first and not verified_bawaslu and not verified_population and not verified_violations:
+        if chart_first and not monthly_scope and not verified_bawaslu and not verified_population and not verified_violations:
             try:
                 preferred=public_chart_recovery.preferred_classification(answer,combined[:40],cfg["question"],language)
                 if preferred:visual=preferred
@@ -579,6 +580,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             except Exception as exc:
                 LOG.info("DANIA public chart recovery rejected: %s",type(exc).__name__)
         try:
+            if monthly_scope and not verified_violations:visual=[]  # Never substitute annual or unrelated observations for monthly totals.
             if cfg["mode"]=="GENERAL_RESEARCH" and not attached:visual=charts.prefer_type(visual,cfg["question"])
             if visual:
                 charts.explain_annual(answer,visual,language)

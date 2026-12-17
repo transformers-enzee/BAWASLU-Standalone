@@ -1184,3 +1184,35 @@ test('200.9 historical official source fallback renders four bars, analysis and 
  expect(await res.evaluate(n=>!!(n.querySelector('[data-testid=dania-answer]').compareDocumentPosition(n.querySelector('[data-testid=dania-chart]'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
  await chart.screenshot({path:'dania-test-results/2009-official-archive-bar.png'});
 });
+
+test('201.0 percentage doughnut and monthly timeline render with verified points and no fabricated gaps',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const req=route.request().postDataJSON(),data=answer(req),pie=req.question.includes('percentage');
+  const values=pie?[['Registered',2805],['Not registered',1740]]:[['2024-01',13],['2024-02',25],['2024-04',18],['2024-05',31]];
+  data.answer.body=pie?'**Registered: 61.72%; not registered: 38.28%.** Both use 4,545 matters as the denominator. [[WEB-TEST-1]]':'**Four of five requested months have comparable observations.** March is unverified, not zero. Synthetic test data only. [[WEB-TEST-1]]';
+  data.answer.visual_primary=true;data.answer.hide_statistical_table=true;
+  data.answer.charts=[{type:pie?'doughnut':'line',title:pie?'Percentage distribution':'Monthly monitoring',unit:'Cases',period:pie?'2024':'2024-01 – 2024-05',language:'English',public_statistical:true,...(pie?{}:{monthly_series:true,missing_periods:['2024-03']}),points:values.map(([label,value])=>({label,value,source_id:'WEB-TEST-1'}))}];
+  return route.fulfill({json:data});
+ });
+ await page.setViewportSize({width:390,height:844});await page.goto(fixture);
+ for(const [q,count,selector] of [
+  ['What percentage of electoral violation cases recorded by BAWASLU during the 2024 General Election were registered and not registered? Explain the findings and present the percentage distribution in a pie chart using official BAWASLU statistics.',2,'.recharts-pie-sector'],
+  ['Show monthly monitoring from January to May 2024 in a line chart',4,'.recharts-line-dot']
+ ]){
+  await page.getByLabel('Ask DANIA AI',{exact:true}).fill(q);
+  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+  const res=page.getByTestId('dania-response').last(),chart=res.getByTestId('dania-chart');
+  await expect(chart).toBeVisible();await expect(chart.locator(selector)).toHaveCount(count);
+  if(count===2){
+   await expect(chart.locator('.dania-chart-legend')).toContainText('61.72%');
+   await expect(chart.locator('.dania-chart-legend')).toContainText('38.28%');
+  }else{
+   await expect(chart.locator('.dania-chart-note')).toContainText('2024-03');
+  }
+  await expect(chart.locator('a[data-citation-id="W1"]')).toBeVisible();
+  expect(await res.evaluate(n=>!!(n.querySelector('[data-testid=dania-answer]').compareDocumentPosition(n.querySelector('[data-testid=dania-chart]'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+  await chart.screenshot({path:'dania-test-results/2010-'+(count===2?'distribution':'monthly')+'.png'});
+ }
+});

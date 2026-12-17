@@ -172,7 +172,7 @@ def recover(rows,question,language):
     lang={"English":0,"Indonesian":1,"Malay":2}.get(language,0)
     choose=lambda *args:args[lang]
     def fmt(n):return f"{n:,}".replace(",",".") if lang==1 else f"{n:,}"
-    def pct(n):return f"{n:.1f}".replace(".",",") if lang==1 else f"{n:.1f}"
+    def pct(n,digits=1):return f"{n:.{digits}f}".replace(".",",") if lang==1 else f"{n:.{digits}f}"
     cite=lambda row:"[["+row["id"]+"]]"
     title={"types":choose("Classified electoral violations by type","Pelanggaran Pemilu menurut jenis","Pelanggaran pilihan raya mengikut jenis"),
            "intake":choose("Reported and identified matters","Laporan dan temuan perkara","Laporan dan penemuan kes"),
@@ -230,7 +230,12 @@ def recover(rows,question,language):
                     f"Tabel resmi Bawaslu mencatat **{fmt(total)} perkara dalam kategori {title.lower()} yang ditampilkan** pada Pemilu 2024: ",
                     f"Jadual rasmi Bawaslu merekodkan **{fmt(total)} kes dalam kategori {title.lower()} yang dipaparkan** pada pilihan raya umum 2024: ")+counts+". "+c
         share=pct(100*a["value"]/total) if total else None
-        if share:
+        if share and kind=="registration":
+            aa,bb=pct(100*a["value"]/total,2),pct(100*b["value"]/total,2)
+            body+="\n\n"+choose(f"**{a['label']}: {aa}%**; **{b['label']}: {bb}%**. Both shares use {fmt(total)} matters with a recorded registration status as the denominator.",
+                                    f"**{a['label']}: {aa}%**; **{b['label']}: {bb}%**. Kedua persentase menggunakan {fmt(total)} perkara dengan status registrasi sebagai penyebut.",
+                                    f"**{a['label']}: {aa}%**; **{b['label']}: {bb}%**. Kedua-dua peratus menggunakan {fmt(total)} kes dengan status pendaftaran sebagai penyebut.")+" "+c
+        elif share:
             body+="\n\n"+choose(f"**{a['label']}** accounts for {share}% of the two listed categories.",f"**{a['label']}** mencakup {share}% dari dua kategori tersebut.",f"**{a['label']}** merangkumi {share}% daripada dua kategori tersebut.")+" "+c
         detail={"intake":choose("Reports and findings are intake categories, not confirmed violations.","Laporan dan temuan adalah kategori penerimaan perkara, bukan pelanggaran yang terbukti.","Laporan dan penemuan ialah kategori penerimaan kes, bukan pelanggaran yang disahkan."),
                 "registration":choose("Registration status is not a finding of guilt, investigation completion or enforcement outcome.","Status registrasi tidak menunjukkan pelanggaran terbukti, investigasi selesai atau hasil penindakan.","Status pendaftaran bukan bukti kesalahan, siasatan selesai atau hasil penguatkuasaan."),
@@ -240,7 +245,8 @@ def recover(rows,question,language):
         # against one another. Outcome figures differ from registrations:
         # display the two listed outcomes, but don't imply all cases resolved.
         reconciled=(kind in ("intake","registration") and all(k in values for k in KINDS["intake"]+KINDS["registration"]) and sum(val(k) for k in KINDS["intake"])==sum(val(k) for k in KINDS["registration"]))
-        typ="doughnut" if charts.PIE_REQUEST.search(question) and reconciled and total>0 else "bar"
+        distribution=charts.PIE_REQUEST.search(question) or (kind=="registration" and re.search(r"\b(?:percentage|percent|persen|persentase|peratus|peratusan|distribution|distribusi)\b",question,re.I) and not charts.BAR_REQUEST.search(question))
+        typ="doughnut" if distribution and reconciled and total>0 else "bar"
     unit=choose("Cases","Kasus","Kes")
     chart={"type":typ,"title":title,"unit":unit,"period":period,"points":pts,"language":language,"public_statistical":True}
     answer={"title":title,"body":body,"draft":"","table":{"title":title,"columns":[choose("Category / year","Kategori / tahun","Kategori / tahun"),unit,choose("Source","Sumber","Sumber")],"rows":[[p["label"],fmt(p["value"]),c] for p in pts]},"source_ids":used,"open_questions":[],"follow_up_suggestions":[]}

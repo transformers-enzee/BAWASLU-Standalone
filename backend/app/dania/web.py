@@ -567,7 +567,9 @@ def _research(question,key,model,base,as_of,recent=None):
     # statistical comparison. Do not spend a provider round on redundant planning.
     simple_series=bool(statistical and not statistics.LEGAL.search(question) and not re.search(r"\b(?:causes?|why|policy|recommendations?|impacts?|reasons?|mengapa|penyebab|kebijakan|rekomendasi|dampak|faktor)\b",question,re.I))
     known_category=bool(statistical_leads.violation_request(question)) and not foreign_jurisdiction(question)
-    if simple_series:dimensions=[]
+    monthly_dimensions=statistical_leads.monthly_dimensions(question) if not foreign_jurisdiction(question) else []
+    if monthly_dimensions:dimensions=monthly_dimensions
+    elif simple_series:dimensions=[]
     elif known_category:
         dimensions=[{"name":"National election statistical observations","query":question}]
     elif budget.active():
@@ -580,7 +582,7 @@ def _research(question,key,model,base,as_of,recent=None):
     initial_limit,total_limit=search_budget(dimensions)
     if budget.active():initial_limit=min(initial_limit,9);total_limit=min(total_limit,14)
     intent=evidence_intent(question)
-    observation=None if simple_series or known_category else qualitative_comparison_requirement(question,intent)
+    observation=None if simple_series or known_category or monthly_dimensions else qualitative_comparison_requirement(question,intent)
     attempts=[];buckets=[];seen_query=set()
     planned=[("full question",question,False)]
     if statistics.requested(question) and re.search(r"\bBAWASLU\b",question,re.I) and not foreign_jurisdiction(question):
@@ -600,7 +602,7 @@ def _research(question,key,model,base,as_of,recent=None):
         if jurisdiction and jurisdiction not in query.casefold():
             query += "; jurisdiction: " + jurisdiction + " official legal and government sources"
         return (label,query,scoped_discover(query,key,search_model,base,as_of,newest,international_sources_requested(question)))
-    entry_points=statistical_leads.leads(question) if not jurisdiction and (simple_series or known_category or statistical_leads.bawaslu_prevention_request(question)) else []
+    entry_points=statistical_leads.leads(question) if not jurisdiction and (simple_series or known_category or monthly_dimensions or statistical_leads.bawaslu_prevention_request(question)) else []
     direct=_select_candidates([("official statistical entry points",entry_points)],set(),initial_limit,True)
     direct_pages=_read_batch(direct,question) if direct else []
     if direct:

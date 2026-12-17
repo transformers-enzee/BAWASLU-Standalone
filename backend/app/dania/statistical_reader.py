@@ -21,7 +21,7 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin,urlsplit
 import httpx
 from app.unified_ai import web as shared
-from . import statistics,research_budget as budget
+from . import statistics,statistical_leads,research_budget as budget
 
 MAX_BYTES=2_000_000
 MAX_PDF_BYTES=20_000_000
@@ -184,6 +184,11 @@ def _satu_data_download(raw,url,question):
     parser=Links()
     try:parser.feed(raw.decode("utf-8",errors="replace"))
     except (ValueError,TypeError):return None
+    if statistical_leads.monthly_request(question):
+        # Only a resource explicitly named as monthly is a direct
+        # monthly download candidate. Never pick annual totals by keyword.
+        monthly=[u for u in parser.urls if re.search(r"(?:bulanan|per[_-]bulan|monthly)",urlsplit(u).path,re.I)]
+        return monthly[0] if len(monthly)==1 else None
     if len(parser.urls)==1:return parser.urls[0]
     # English, Indonesian and Malay query terms map to actual Indonesian
     # resource names. A tie is deliberately not guessed.

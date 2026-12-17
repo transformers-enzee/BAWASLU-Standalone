@@ -6,6 +6,7 @@ from .charts import PALETTE
 
 INK="#334155"
 GRID="#E2E8F0"
+PUBLIC_PIE=("#356A9A","#4A7864","#C07D60","#75618C","#9A853D","#64748B")
 
 def font(size):
     try:return ImageFont.truetype("DejaVuSans.ttf",size)
@@ -38,19 +39,20 @@ def png(chart):
     values=[p["value"] for p in points]
     if typ=="doughnut":
         total=sum(values);a=-90
+        palette=PUBLIC_PIE if chart.get("public_statistical") else PALETTE
         if total<=0:raise ValueError("Nonpositive doughnut")
         r=min(195,h//2-20);cx=255;cy=h//2
         for i,p in enumerate(points):
             end=a+p["value"]/total*360
-            d.pieslice((cx-r,cy-r,cx+r,cy+r),a,end,fill=PALETTE[i%len(PALETTE)])
+            d.pieslice((cx-r,cy-r,cx+r,cy+r),a,end,fill=palette[i%len(palette)])
             a=end
         inner=int(r*.56);d.ellipse((cx-inner,cy-inner,cx+inner,cy+inner),fill="white")
         spacing=(h-30)/len(points)
         for i,p in enumerate(points):
             y=18+i*spacing
-            d.rounded_rectangle((510,y+4,530,y+24),radius=4,fill=PALETTE[i%len(PALETTE)])
+            d.rounded_rectangle((510,y+4,530,y+24),radius=4,fill=palette[i%len(palette)])
             d.text((540,y),p["label"],font=small,fill=INK)
-            d.text((w-22,y),value_text(p["value"]),font=numfont,fill=INK,anchor="ra")
+            d.text((w-22,y),value_text(p["value"])+(f" ({100*p['value']/total:.2f}%)" if chart.get("public_statistical") else ""),font=numfont,fill=INK,anchor="ra")
     elif typ=="line":
         lo=min(0,min(values));hi=max(0,max(values))
         if hi==lo:hi=lo+1
@@ -61,13 +63,23 @@ def png(chart):
             v=lo+i*(hi-lo)/4;y=sy(v)
             d.line((x0,y,x1,y),fill=GRID,width=2)
             d.text((x0-10,y),value_text(round(v,4)),font=small,fill=INK,anchor="rm")
-        coords=[(sx(i),sy(v)) for i,v in enumerate(values)]
-        d.line(coords,fill=PALETTE[0],width=5)
-        for i,(x,y) in enumerate(coords):
+        if chart.get("monthly_series"):
+            import re
+            known={p["label"]:p["value"] for p in points}
+            missing=[m for m in chart.get("missing_periods",[]) if isinstance(m,str) and re.fullmatch(r"(?:19|20)\d{2}-(?:0[1-9]|1[0-2])",m)]
+            labels=sorted(set(known)|set(missing))
+            points=[{"label":m,"value":known.get(m)} for m in labels]
+            values=[p["value"] for p in points]
+        coords=[(sx(i),sy(v)) if v is not None else None for i,v in enumerate(values)]
+        for a,b in zip(coords,coords[1:]):
+            if a is not None and b is not None:d.line([a,b],fill=PALETTE[0],width=5)
+        for i,coord in enumerate(coords):
+            d.text((sx(i),y0+16+(i%2)*20),points[i]["label"],font=small,fill=INK,anchor="mt")
+            if coord is None:continue
+            x,y=coord
             d.ellipse((x-6,y-6,x+6,y+6),fill=PALETTE[0])
             if d.textlength(value_text(values[i]),font=small)<(x1-x0)/(len(points)-1)-8:
                 d.text((x,y-13),value_text(values[i]),font=small,fill=INK,anchor="mb")
-            d.text((x,y0+16+(i%2)*20),points[i]["label"],font=small,fill=INK,anchor="mt")
     else:
         lo=min(0,min(values));hi=max(0,max(values))
         if hi==lo:hi=lo+1
@@ -91,3 +103,4 @@ def png(chart):
             d.text((sx(v),h-25),value_text(round(v,4)),font=small,fill=INK,anchor="mt")
     out=io.BytesIO();image.save(out,format="PNG");out.seek(0)
     return out,w,h
+

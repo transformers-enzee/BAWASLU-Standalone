@@ -24,14 +24,70 @@ _BAWASLU_VIOLATION_XLSX = {
 }
 _BAWASLU_CIMAHI = ("https://cimahikota.bawaslu.go.id/berita/bawaslu-rilis-data-penanganan-pelanggaran-pemilu-dan-pemilihan-tahun-2019-2024-apa-jenis", "Bawaslu Cimahi — national handling data published May 2025")
 
+# A month-by-month question is not an election-period total. Recognize
+# both natural-language month ranges and explicit monthly measurements.
+MONTH_NAMES=(
+    ("january","januari","jan"),("february","februari","feb"),
+    ("march","maret","mac","mar"),("april","apr"),("may","mei"),
+    ("june","juni","jun"),("july","juli","jul"),("august","agustus","ogos","aug","agu"),
+    ("september","sep","sept"),("october","oktober","oct","okt"),
+    ("november","nov"),("december","desember","disember","dec","des","dis"),
+)
+MONTH_NUMBER={name:i for i,names in enumerate(MONTH_NAMES,1) for name in names}
+_MONTH_WORD=re.compile(r"\b(?:"+"|".join(MONTH_NUMBER)+r")\b",re.I)
+_MONTHLY=re.compile(r"\b(?:monthly|by month|per month|month.by.month|bulanan|per bulan|setiap bulan|mengikut bulan)\b",re.I)
+def monthly_period(question):
+    return bool(_MONTHLY.search(question) or len(_MONTH_WORD.findall(question))>=2)
+
+def monthly_request(question):
+    """A historical national Bawaslu Pemilu time series, never Pilkada or private data."""
+    years=statistics.requested_years(question)
+    if (len(years)!=1 or not monthly_period(question) or not statistics.requested(question)
+        or not re.search(r"\bbawaslu\b",question,re.I)
+        or not re.search(r"\b(?:elections?|pemilu|pilihan raya umum)\b",question,re.I)
+        or _SUBSCOPE.search(question) or statistics.LEGAL.search(question)
+        or re.search(r"\b(?:pilkada|pemilihan kepala daerah|local elections?|money politics|vote buying|politik uang|politik wang|campaign|kampanye|kempen|social media|media sosial|hypothetical|fictional|simulasi|rekaan|latest|current|today|terbaru|terkini|semasa|weekly|daily|harian|mingguan|by type|jenis pelanggaran|registered|registration|registrasi|investigat\w*|followed up|tindak lanjut)\b",question,re.I)):
+        return None
+    metric=("violations" if re.search(r"\b(?:violations?|pelanggaran)\b",question,re.I)
+            else "monitoring" if re.search(r"\b(?:monitoring activit(?:y|ies)|oversight activit(?:y|ies)|kegiatan pengawasan|aktiviti pemantauan)\b",question,re.I) else None)
+    if not metric:return None
+    months=[MONTH_NUMBER[m.lower()] for m in _MONTH_WORD.findall(question)]
+    if len(months)>=2:
+        # Inclusive range, not an inferred cross-year range.
+        if months[0]>months[-1]:return None
+        lo,hi=months[0],months[-1]
+    elif len(months)==1:return None
+    else:lo,hi=1,12
+    if lo==hi:return None
+    return metric,years[0],lo,hi
+
+def monthly_dimensions(question):
+    scope=monthly_request(question)
+    if not scope:return []
+    metric,year,lo,hi=scope
+    measure="jumlah kasus pelanggaran Pemilu" if metric=="violations" else "jumlah kegiatan pengawasan Pemilu"
+    base=f"Bawaslu RI nasional Indonesia {measure} {year} per bulan data non kumulatif tabel statistik XLSX CSV"
+    # Keep the existing total search/time limits. One national dataset
+    # query and one query focused on the requested date span.
+    id_months=("Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember")
+    span=f"{id_months[lo-1]} hingga {id_months[hi-1]}"
+    return [{"name":"Official monthly dataset","query":base+" Satu Data Bawaslu PPID"},
+            {"name":"Official monthly reporting period","query":base+" "+span+" laporan bulanan nasional bukan Pilkada"}]
+
+# Generic instructions to explain findings do not change the measured
+# registration/intake/category definition. Keep actual findings requests.
+def _metric_question(question):
+    return re.sub(r"\b(?:explain|describe|summari[sz]e|analy[sz]e|interpret)\s+(?:the\s+)?findings\b|\b(?:jelaskan|uraikan|huraikan)\s+(?:hasil|temuan|dapatan)\b","",question,flags=re.I)
+
 def violation_request(question):
     """Only unambiguous national historical Pemilu measures; no nearby-topic substitution."""
-    if (not statistics.requested(question) or not re.search(r"\bbawaslu\b",question,re.I)
+    if (monthly_period(question) or not statistics.requested(question) or not re.search(r"\bbawaslu\b",question,re.I)
         or not re.search(r"\b(?:general election|pemilu|pilihan raya umum)\b",question,re.I)
         or not re.search(r"\b(?:violations?|pelanggaran)\b",question,re.I)
         or _SUBSCOPE.search(question) or statistics.LEGAL.search(question)
         or re.search(r"\b(?:pilkada|pemilihan kepala daerah|local elections?|money politics|vote buying|politik uang|politik wang|hypothetical|fictional|simulasi|rekaan|latest|current|today|terbaru|terkini|semasa|investigat\w*|followed up|follow.up|tindak lanjut|ditindaklanjuti|disiasat|penyelidikan|penyidikan|confirmed violations?|court convictions?|campaign|kampanye|kempen|online|social media|media sosial|by month|monthly|bulanan|daily|harian|by day|by week|mingguan|by province|causes?|why|reasons?|impacts?|recommendations?|mengapa|penyebab|faktor|dampak|cadangan|tindakan pencegahan|prevention|pencegahan)\b",question,re.I)):
         return None
+    question=_metric_question(question)
     years=statistics.requested_years(question)
     if years==["2019","2024"]:
         if re.search(r"\b(?:trend[s]?|tren|compar\w*|banding\w*|perbandingan|perkembangan|perubahan)\b",question,re.I) and not re.search(r"\b(?:type[s]?|jenis|kategori|registered|registration|registrasi|diregistrasi|laporan|temuan|reports|findings|allegations?|dugaan|percentage|percent|persen|peratus)\b",question,re.I):
@@ -48,7 +104,7 @@ def violation_request(question):
 
 def bawaslu_prevention_request(question):
     """Strict national 2024 oversight/prevention category request, not violations."""
-    return (statistics.years(question)==["2024"] and bool(re.search(r"\bbawaslu\b",question,re.I))
+    return (not monthly_period(question) and statistics.years(question)==["2024"] and bool(re.search(r"\bbawaslu\b",question,re.I))
             and bool(re.search(r"\b(?:monitoring activit(?:y|ies)|oversight activit(?:y|ies)|prevention|pencegahan|kegiatan pengawasan|aktiviti pemantauan|aktiviti pencegahan)\b",question,re.I))
             and bool(re.search(r"\b(?:general election|pemilu|pilihan raya umum)\b",question,re.I))
             and not _SUBSCOPE.search(question) and not statistics.LEGAL.search(question)
@@ -63,7 +119,10 @@ def leads(question):
     targets=statistics.requested_years(question)
     rows=[]
     kind=violation_request(question)
-    if kind:
+    monthly=monthly_request(question)
+    if monthly and monthly[0]=="violations" and monthly[1]=="2024":
+        rows=[(_BAWASLU_DATASET,"Satu Data Bawaslu — Pemilu 2024 dataset catalogue (verify monthly coverage)")]
+    elif kind:
         rows=[_BAWASLU_VIOLATIONS,_BAWASLU_CIMAHI]
         if kind!="trend":
             rows.insert(0,_BAWASLU_VIOLATION_XLSX["intake" if kind=="registration" else kind])

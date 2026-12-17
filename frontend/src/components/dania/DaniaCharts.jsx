@@ -1,6 +1,11 @@
 import {Bar,BarChart,CartesianGrid,Cell,Line,LineChart,LabelList,Pie,PieChart,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
 
 const palette=['#802536','#B65A68','#365C71','#64748B','#9C755F','#75618C','#4A7864','#9A853D','#485A74','#C07D60','#7D6173','#536B6E'];
+const publicPiePalette=['#356A9A','#4A7864','#C07D60','#75618C','#9A853D','#64748B'];
+const chartPalette=chart=>chart.public_statistical&&chart.type==='doughnut'?publicPiePalette:palette;
+const percent=(v,total)=>total>0?(100*v/total).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+'%':'';
+const validMonth=v=>typeof v==='string'&&/^(19|20)\d{2}-(0[1-9]|1[0-2])$/.test(v);
+const missingPeriods=chart=>Array.isArray(chart.missing_periods)?chart.missing_periods.filter(y=>typeof y==='string'&&(/^(19|20)\d{2}$/.test(y)||(chart.monthly_series===true&&validMonth(y)))):[];
 const format=v=>Number(v).toLocaleString(undefined,{maximumFractionDigits:10});
 const short=v=>new Intl.NumberFormat(undefined,{notation:'compact',maximumFractionDigits:1}).format(v);
 const label=v=>String(v).length>21?String(v).slice(0,20)+'…':String(v);
@@ -11,23 +16,31 @@ const labels={
 };
 function Visual({chart,primary=false}){
  const points=chart.points,unit=chart.unit;
- const tooltip=<Tooltip formatter={(v)=>[format(v)+' '+unit,unit]} contentStyle={{fontSize:12,borderRadius:8,maxWidth:260,whiteSpace:'normal'}}/>;
+ const colors=chartPalette(chart);
+ const total=points.reduce((sum,p)=>sum+p.value,0);
+ const distribution=chart.public_statistical&&chart.type==='doughnut'&&total>0;
+ // Blank display-only monthly slots retain real time spacing. These are
+ // never evidence points, tooltip values, exported counts, or fake zeros.
+ const plotPoints=chart.monthly_series===true&&chart.public_statistical===true
+  ?[...points,...missingPeriods(chart).filter(validMonth).filter(m=>!points.some(p=>p.label===m)).map(label=>({label,value:null}))].sort((a,b)=>a.label.localeCompare(b.label)):points;
+ const monthTick=v=>validMonth(v)?new Intl.DateTimeFormat(chart.language==='Indonesian'?'id-ID':chart.language==='Malay'?'ms-MY':'en',{month:'short',timeZone:'UTC'}).format(new Date(v+'-01T00:00:00Z')):v;
+ const tooltip=<Tooltip formatter={(v)=>[format(v)+' '+unit+(distribution?' ('+percent(v,total)+')':''),unit]} contentStyle={{fontSize:12,borderRadius:8,maxWidth:260,whiteSpace:'normal'}}/>;
  const height=primary?340:chart.type==='bar'?Math.max(200,Math.min(440,points.length*34+48)):260;
  const verticalBars=primary&&chart.type==='bar';
  return <div className="dania-chart-plot" aria-hidden="true" style={{height,minWidth:0,maxWidth:"100%"}}>
   <div style={{height:"100%",overflowX:verticalBars||(chart.public_statistical&&points.length>12)?"auto":undefined}}><div style={{height:"100%",minWidth:verticalBars?Math.max(300,points.length*84):chart.public_statistical&&points.length>12?points.length*55:0}}>
   <ResponsiveContainer width="100%" height="100%">
-   {chart.type==='line'?<LineChart data={points} margin={{top:12,right:18,left:0,bottom:12}}>
+   {chart.type==='line'?<LineChart data={plotPoints} margin={{top:12,right:18,left:0,bottom:12}}>
     <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false}/>
-    <XAxis dataKey="label" tick={{fontSize:11,fill:'#475569'}} tickMargin={6} minTickGap={10}/>
+    <XAxis dataKey="label" tick={{fontSize:11,fill:'#475569'}} tickMargin={6} minTickGap={10} tickFormatter={chart.monthly_series?monthTick:undefined}/>
     <YAxis tickFormatter={short} tick={{fontSize:11,fill:'#475569'}} width={46}/>
     {tooltip}
-    <Line type="linear" dataKey="value" stroke={primary?"#365C71":palette[0]} strokeWidth={2.5} dot={{r:4}} activeDot={{r:6}} isAnimationActive={false}/>
+    <Line type="linear" dataKey="value" stroke={primary?"#365C71":palette[0]} strokeWidth={2.5} dot={{r:4}} activeDot={{r:6}} connectNulls={false} isAnimationActive={false}/>
    </LineChart>:chart.type==='doughnut'?<PieChart>
     <Pie data={points} dataKey="value" nameKey="label" innerRadius="48%" outerRadius="76%" isAnimationActive={false} paddingAngle={1}>
-     {points.map((p,i)=><Cell key={p.label} fill={palette[i%palette.length]}/>)}
+     {points.map((p,i)=><Cell key={p.label} fill={colors[i%colors.length]}/>)}
     </Pie>{tooltip}
-   </PieChart>:verticalBars?<BarChart data={points} margin={{top:25,right:18,left:0,bottom:14}}>
+   </PieChart>:verticalBars?<BarChart data={plotPoints} margin={{top:25,right:18,left:0,bottom:14}}>
     <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false}/>
     <XAxis dataKey="label" interval={0} height={60} tickMargin={7} tick={{fontSize:10,fill:'#475569'}} tickFormatter={v=>String(v).length>19?String(v).slice(0,18)+'…':String(v)}/>
     <YAxis tickFormatter={short} width={52} tick={{fontSize:11,fill:'#475569'}}/>
@@ -56,11 +69,13 @@ export default function DaniaCharts({charts,sourceById,renderCitations,primary=f
   {valid.map((chart,i)=>{
    const l=labels[chart.language]||labels.English;
    const citations=[...new Set(chart.points.map(p=>p.source_id))].map(id=>sourceById.get(id));
+   const colors=chartPalette(chart),total=chart.points.reduce((sum,p)=>sum+p.value,0);
+   const missing=missingPeriods(chart);
    return <figure data-testid="dania-chart" key={i} className="dania-chart-card" aria-label={chart.title}>
     <figcaption><h3>{chart.title}</h3><p>{chart.unit}{chart.period?' · '+chart.period:''}</p></figcaption>
     <Visual chart={chart} primary={primary}/>
-    {chart.type==='doughnut'&&<div className="dania-chart-legend">{chart.points.map((p,i)=><span key={p.label}><i style={{background:palette[i%palette.length]}}/>{p.label}: {format(p.value)}</span>)}</div>}
-    {Array.isArray(chart.missing_periods)&&chart.missing_periods.length>0&&<p className="dania-chart-note">{l.missing} {chart.missing_periods.filter(y=>/^(19|20)\d{2}$/.test(y)).join(', ')}</p>}
+    {chart.type==='doughnut'&&<div className="dania-chart-legend">{chart.points.map((p,i)=><span key={p.label}><i style={{background:colors[i%colors.length]}}/>{p.label}: {format(p.value)}{chart.public_statistical&&total>0?' ('+percent(p.value,total)+')':''}</span>)}</div>}
+    {missing.length>0&&<p className="dania-chart-note">{l.missing} {missing.join(', ')}</p>}
     {chart.monitoring&&<p className="dania-chart-note">{chart.monitoring_time?l.time:l.monitoring}</p>}
     <details className="dania-chart-data">
      <summary>{l.data}</summary>

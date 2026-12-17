@@ -15,6 +15,8 @@ from urllib.parse import urlsplit
 import httpx
 from app.unified_ai.web import safe_url,read_page,official
 from app.unified_ai.contract import safe_for_public
+from . import statistics
+from .statistical_reader import read as read_statistical_page
 
 RECENT=re.compile(r"\b(latest|today|current|recent|this week|this month|"
                   r"terbaru|terkini|hari ini|minggu ini|update|news|berita|"
@@ -191,6 +193,7 @@ def discover(question,key,model,base,as_of,newest=False):
       "Laws and institutional descriptions are context, not evidence that " 
       "violations occurred or that an authority performed well. "
       "For how-it-works questions prioritize original rules and procedures. "
+      "For quantitative questions retrieve the original official statistical series, tables, election commission decisions, official statistical offices and downloadable data; search each requested reporting period separately. Establish metric, geographic coverage, population, definition, revision and units before comparing; do not substitute turnout, preliminary counts or different reporting scopes. "
       "This is a source-discovery step only; application opens pages separately."
     )
     body={"model":model,"store":False,"tools":[{"type":"web_search"}],
@@ -212,11 +215,12 @@ def discover(question,key,model,base,as_of,newest=False):
             bawaslu_topic=bool(re.search(r"\b(?:bawaslu|pemilu|pilkada|pengawas(?:an)? pemilihan|election oversight)\b",question,re.I))
             def authority(row):
                 host=(urlsplit(row["url"]).hostname or "").lower()
+                if statistics.requested(question) and statistics.official_rank(row["url"],question)<3:return statistics.official_rank(row["url"],question)
                 if bawaslu_topic and (host=="bawaslu.go.id" or host.endswith(".bawaslu.go.id")):return 0
                 return 1 if host.endswith((".go.id",".ac.id")) else 2
             rows.sort(key=authority)
         elif foreign_jurisdiction(question):
-            rows.sort(key=lambda row:0 if official(row["url"]) or re.search(r"(?:^|\.)gov(?:\.[a-z]{2})?$",(urlsplit(row["url"]).hostname or "").lower()) else 1)
+            rows.sort(key=lambda row:statistics.official_rank(row["url"],question) if statistics.requested(question) else 0 if official(row["url"]) or re.search(r"(?:^|\.)gov(?:\.[a-z]{2})?$",(urlsplit(row["url"]).hostname or "").lower()) else 1)
         queries=[]
         for call in calls:
             action=call.get("action") or {}
@@ -332,10 +336,14 @@ def _select_candidates(buckets,already,limit):
     return selected
 
 
-def _read_batch(items):
+def _read_batch(items,statistical_question=None):
     if not items:return []
+    def reader(item):
+        if statistical_question and statistics.official_rank(item["url"],statistical_question)<3:
+            return read_statistical_page(item,statistical_question+" "+" ".join(item.get("search_dimensions",[])))
+        return read_page(item)
     with ThreadPoolExecutor(max_workers=4) as pool:
-        pages=list(pool.map(read_page,items))
+        pages=list(pool.map(reader,items))
     allowed=[]
     for row,item in zip(pages,items):
         if item.get("indonesia_only") and not indonesian_publisher(row.get("resolved_url") or row.get("url") or item["url"]):
@@ -385,6 +393,7 @@ def evaluate_coverage(dimensions,pages,key,model,base):
         "type":"array","items":review_element}},"required":["reviews"],
         "additionalProperties":False}
     data={"dimensions":[d["name"] for d in dimensions],
+          "dimension_queries":[d.get("query","")[:500] for d in dimensions],
           "requested_evidence_kind":evidence_intent(" ".join(d.get("query","") for d in dimensions)),
           "read_pages":[{"title":str(r.get("title") or "")[:150],
              "excerpt":coverage_excerpt(r,dimensions),
@@ -409,7 +418,8 @@ def evaluate_coverage(dimensions,pages,key,model,base):
         "readable observations, examples or institutional responses involving "
         "more than one compared subject; counts for only one subject are MISSING, "
         "even when they are detailed or recent. Comparable numbers are not "
-        "required for qualitative coverage.")
+        "required for qualitative coverage. "
+        "For an Official comparable statistical observation dimension, COVERED requires actual numeric measured data for that exact reporting year, requested metric and geographic scope in readable official evidence. A publication date, isolated digit, different register, provisional/forecast figure or mere mention of the year is not coverage. For these dimensions inspect the requested query to distinguish the metric and scope.")
     result=_provider_json(key,model,base,system,data,"dania_source_coverage",
                           schema,limit=1250)
     mapped={}
@@ -459,7 +469,7 @@ def fill_answer_gaps(question,missing,key,model,base,as_of,known_urls):
                      if safe_url(r.get("url"))]})
         buckets.append((q,rows))
     candidates=_select_candidates(buckets,set(known_urls),6)
-    pages=_read_batch(candidates)
+    pages=_read_batch(candidates,question if statistics.requested(question) else None)
     token=secrets.token_hex(3).upper()
     for index,page in enumerate(pages,1):
         page["id"]=f"WEB-{token}-{index}"
@@ -515,6 +525,11 @@ def research(question,key,model,base,as_of,recent=None):
     search_model=(os.getenv("OPENAI_WEB_SEARCH_MODEL") or model).strip()
     recent=needs_recent(question) if recent is None else recent
     dimensions=plan_dimensions(question,key,model,base)
+    statistical=statistics.year_dimensions(question)
+    if statistical:
+        # One reserved search/coverage slot for each explicit year, retaining
+        # the other requested dimensions within the existing bounded budget.
+        dimensions=statistical+dimensions[:MAX_DIMENSIONS-len(statistical)]
     initial_limit,total_limit=search_budget(dimensions)
     intent=evidence_intent(question)
     observation=qualitative_comparison_requirement(question,intent)
@@ -545,7 +560,7 @@ def research(question,key,model,base,as_of,recent=None):
           "leads":[{"url":r["url"],"title":r.get("title","")} for r in rows[:16]
                    if safe_url(r.get("url"))]})
     initial=_select_candidates(buckets,set(),initial_limit)
-    pages=_read_batch(initial)
+    pages=_read_batch(initial,question if statistics.requested(question) else None)
     first,observed=_coverage_pair(dimensions,observation,pages,key,model,base)
     gaps=[d for d,r in zip(dimensions,first) if r["status"]!="COVERED"]
     gaps=gaps[:MAX_DIMENSIONS]
@@ -556,7 +571,7 @@ def research(question,key,model,base,as_of,recent=None):
               "investigation outcomes case examples reporting period source dates"
               if intent in ("OBSERVED_OUTCOMES","MIXED")
               else " independent primary evidence organizational operation details")
-        follow_queries=[(d["name"],(d["query"]+kind+" "+d["name"])[:500],False)
+        follow_queries=[(d["name"],((d["query"][:250]+"; focus only on "+d["name"].rsplit(": ",1)[-1]+" independent primary evidence original official statistical table or decision; try alternate official archive/data portal") if d["name"].startswith("Official comparable statistical observation:") else (d["query"]+kind+" "+d["name"]))[:500],False)
                         for d in gaps if safe_for_public(d["query"])]
         if observed and observed["status"]!="COVERED":
             # The normal scope audit can be satisfied by figures for only
@@ -578,7 +593,7 @@ def research(question,key,model,base,as_of,recent=None):
                "leads":[{"url":r["url"],"title":r.get("title","")} for r in rows[:16]
                         if safe_url(r.get("url"))]})
     extra=_select_candidates(follow_buckets,known,total_limit-len(pages))
-    pages.extend(_read_batch(extra))
+    pages.extend(_read_batch(extra,question if statistics.requested(question) else None))
     coverage,comparative_coverage=(_coverage_pair(dimensions,observation,pages,key,model,base)
                                    if extra else (first,observed))
     token=secrets.token_hex(3).upper()

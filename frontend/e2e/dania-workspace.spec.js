@@ -1005,3 +1005,28 @@ test('2000 SmartRadar publication chart displays observed-period caveat and save
  await expect(page.getByTestId('dania-research-trail')).toHaveAttribute('open','');
  await expect(page.getByTestId('dania-source-row')).toContainText('SmartRadar computed monitoring analysis');
 });
+
+test('2001 incomplete annual statistics display only verified periods with citations after the analysis',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const data=answer(route.request().postDataJSON());
+  data.research_trail.sources.push({id:'WEB-TEST-2',type:'PUBLIC_OFFICIAL',title:'Synthetic second official report',url:'https://example.org/second',read_status:'READ'});
+  data.answer.body='Jumlah pemilih terdaftar meningkat dari 192.100.000 pada 2019 menjadi 204.200.000 pada 2024. [[WEB-TEST-1]] [[WEB-TEST-2]]';
+  data.answer.charts=[{type:'bar',title:'Jumlah pemilih terdaftar',unit:'pemilih',language:'Indonesian',missing_periods:['2014'],points:[{label:'2019',value:192100000,source_id:'WEB-TEST-1'},{label:'2024',value:204200000,source_id:'WEB-TEST-2'}]}];
+  return route.fulfill({json:data});
+ });
+ await page.goto(fixture);
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Bandingkan DPT 2014, 2019 dan 2024');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const chart=page.getByTestId('dania-chart');
+ await expect(chart).toBeVisible();
+ await expect(chart.locator('.recharts-bar-rectangle')).toHaveCount(2);
+ await expect(chart).toContainText('Periode yang belum terverifikasi atau tidak sebanding tidak ditampilkan: 2014');
+ await chart.getByText('Lihat data',{exact:true}).click();
+ await expect(chart.getByRole('row',{name:/2019/})).toBeVisible();
+ await expect(chart.getByRole('row',{name:/2024/})).toBeVisible();
+ await expect(chart.getByRole('row',{name:/2014/})).toHaveCount(0);
+ await expect(chart.locator('a[data-citation-id="W1"]')).toHaveAttribute('href','https://example.org/report');
+ await expect(chart.locator('a[data-citation-id="W2"]')).toHaveAttribute('href','https://example.org/second');
+ expect(await page.getByTestId('dania-response').evaluate(n=>!!(n.querySelector('[data-testid=dania-answer]').compareDocumentPosition(n.querySelector('[data-testid=dania-chart]'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+});

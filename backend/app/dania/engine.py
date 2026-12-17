@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from app.dania.web import needs_recent
 from .charts import CHART_SCHEMA,GUIDANCE as CHART_GUIDANCE
+from . import statistics
 
 SOURCE_TAG=re.compile(r"\[\[([A-Z0-9:_-]{3,80})\]\]")
 URI=re.compile(r"https?://[^\s<>()\]]+",re.I)
@@ -233,6 +234,9 @@ def relevant_passage(source,question,limit=2800):
         if source.get("evidence_intent")!="INSTITUTIONAL_DESIGN":
             score+=3*len(qualitative.findall(chunk))
         score+=min(3,len(re.findall(r"\b(?:19|20)\d{2}\b|\b\d[\d,.]*\b",chunk)))
+        if statistics.requested(question) and "STATISTICAL" in str(source.get("document_type") or ""):
+            score+=4*sum(y in chunk for y in statistics.years(context))
+            score+=min(6,len(re.findall(r"\d{1,3}(?:[.,]\d{3})+|\d{4,}",chunk)))
         candidates.append((score,i,chunk))
     selected=[(0,full[:650])]
     # Preserve at least one well-supported qualitative passage when observed

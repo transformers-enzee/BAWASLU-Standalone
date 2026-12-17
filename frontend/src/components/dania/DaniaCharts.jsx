@@ -5,9 +5,9 @@ const format=v=>Number(v).toLocaleString(undefined,{maximumFractionDigits:10});
 const short=v=>new Intl.NumberFormat(undefined,{notation:'compact',maximumFractionDigits:1}).format(v);
 const label=v=>String(v).length>21?String(v).slice(0,20)+'…':String(v);
 const labels={
- English:{data:'View data',category:'Category',value:'Value',monitoring:'Shown labels may overlap. Counts refer to matched source groups, not unique people, public-opinion polling or confirmed violations.',time:'Only discussed, observed publication periods are shown. Missing dates are not zero activity; counts are matched source groups, not unique people or confirmed violations.'},
- Indonesian:{data:'Lihat data',category:'Kategori',value:'Nilai',monitoring:'Label dapat tumpang tindih. Angka menunjukkan kelompok sumber yang cocok, bukan jumlah orang unik, hasil survei opini publik, atau pelanggaran yang terbukti.',time:'Hanya periode publikasi tercatat yang dibahas ditampilkan. Tanggal yang tidak tersedia bukan berarti nol aktivitas; angka bukan jumlah orang unik atau pelanggaran terbukti.'},
- Malay:{data:'Lihat data',category:'Kategori',value:'Nilai',monitoring:'Label mungkin bertindih. Angka menunjukkan kumpulan sumber sepadan, bukan jumlah individu unik, tinjauan pendapat awam atau pelanggaran yang disahkan.',time:'Hanya tempoh penerbitan direkodkan yang dibincangkan dipaparkan. Tarikh yang tiada bukan aktiviti sifar; angka bukan jumlah individu unik atau pelanggaran disahkan.'}
+ English:{missing:'Unverified or non-comparable periods not plotted:',data:'View data',category:'Category',value:'Value',monitoring:'Shown labels may overlap. Counts refer to matched source groups, not unique people, public-opinion polling or confirmed violations.',time:'Only discussed, observed publication periods are shown. Missing dates are not zero activity; counts are matched source groups, not unique people or confirmed violations.'},
+ Indonesian:{missing:'Periode yang belum terverifikasi atau tidak sebanding tidak ditampilkan:',data:'Lihat data',category:'Kategori',value:'Nilai',monitoring:'Label dapat tumpang tindih. Angka menunjukkan kelompok sumber yang cocok, bukan jumlah orang unik, hasil survei opini publik, atau pelanggaran yang terbukti.',time:'Hanya periode publikasi tercatat yang dibahas ditampilkan. Tanggal yang tidak tersedia bukan berarti nol aktivitas; angka bukan jumlah orang unik atau pelanggaran terbukti.'},
+ Malay:{missing:'Tempoh yang belum disahkan atau tidak setanding tidak dipaparkan:',data:'Lihat data',category:'Kategori',value:'Nilai',monitoring:'Label mungkin bertindih. Angka menunjukkan kumpulan sumber sepadan, bukan jumlah individu unik, tinjauan pendapat awam atau pelanggaran yang disahkan.',time:'Hanya tempoh penerbitan direkodkan yang dibincangkan dipaparkan. Tarikh yang tiada bukan aktiviti sifar; angka bukan jumlah individu unik atau pelanggaran disahkan.'}
 };
 function Visual({chart}){
  const points=chart.points,unit=chart.unit;
@@ -50,6 +50,7 @@ export default function DaniaCharts({charts,sourceById,renderCitations}){
     <figcaption><h3>{chart.title}</h3><p>{chart.unit}{chart.period?' · '+chart.period:''}</p></figcaption>
     <Visual chart={chart}/>
     {chart.type==='doughnut'&&<div className="dania-chart-legend">{chart.points.map((p,i)=><span key={p.label}><i style={{background:palette[i%palette.length]}}/>{p.label}: {format(p.value)}</span>)}</div>}
+    {Array.isArray(chart.missing_periods)&&chart.missing_periods.length>0&&<p className="dania-chart-note">{l.missing} {chart.missing_periods.filter(y=>/^(19|20)\d{2}$/.test(y)).join(', ')}</p>}
     {chart.monitoring&&<p className="dania-chart-note">{chart.monitoring_time?l.time:l.monitoring}</p>}
     <details className="dania-chart-data">
      <summary>{l.data}</summary>

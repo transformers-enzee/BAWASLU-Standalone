@@ -1,0 +1,163 @@
+"""Bounded, read-only public statistical publications for DANIA (not AI-5).
+
+Reuses the public reader's URL/DNS checks and pinned HTTPS pattern. Unlike the
+normal article reader this retains short numeric table cells and page/sheet
+locations. No spreadsheet formulas, external links or macros are executed.
+"""
+import csv
+import io
+import re
+import zipfile
+from html.parser import HTMLParser
+from urllib.parse import urljoin,urlsplit
+import httpx
+from app.unified_ai import web as shared
+from . import statistics
+
+MAX_BYTES=4_000_000
+MAX_TEXT=18_000
+
+class Tables(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.depth=0;self.row=None;self.cell=None;self.rows=[];self.skip=0;self.header=None;self.table=0;self.row_index=0
+    def handle_starttag(self,tag,attrs):
+        if tag in ('script','style'):self.skip+=1
+        if self.skip:return
+        if tag=='table':
+            self.depth+=1
+            if self.depth==1:self.table+=1;self.header=None;self.row_index=0
+        elif self.depth and tag=='tr':self.row=[]
+        elif self.row is not None and tag in ('td','th'):self.cell=[]
+    def handle_data(self,data):
+        if self.cell is not None and not self.skip:self.cell.append(data)
+    def handle_endtag(self,tag):
+        if tag in ('script','style') and self.skip:self.skip-=1;return
+        if self.skip:return
+        if tag in ('td','th') and self.cell is not None:
+            self.row.append(' '.join(' '.join(self.cell).split())[:240]);self.cell=None
+        elif tag=='tr' and self.row is not None:
+            if self.row and len(self.rows)<700:
+                self.row_index+=1
+                cells=' | '.join(self.row[:24])
+                if self.header is None:self.header=cells
+                self.rows.append(f'[Table {self.table} row {self.row_index}] '+(self.header+' :: ' if self.row_index>1 else '')+cells)
+            self.row=None;self.cell=None
+        elif tag=='table':self.depth=max(0,self.depth-1)
+
+
+def _select(blocks,question,limit=MAX_TEXT):
+    """Retain actual rows/contiguous pages, including their original location."""
+    targets=statistics.years(question)
+    terms={w.casefold() for w in re.findall(r'[A-Za-zÀ-ÿ]{4,}',question)
+           if w.casefold() not in ('data','statistics','official','focus','only','tahun','year','original','table')}
+    scored=[]
+    for index,block in enumerate(blocks):
+        score=5*sum(y in block for y in targets)+sum(w in block.casefold() for w in terms)
+        score+=min(4,len(re.findall(r'\d[\d.,]{2,}',block)))
+        scored.append((score,index,block))
+    chosen=[];used=0
+    # Preserve the opening header and then the most relevant complete blocks.
+    for _,index,block in sorted(scored,key=lambda x:(x[1]!=0,-x[0],x[1])):
+        if used+len(block)+1>limit:continue
+        chosen.append((index,block));used+=len(block)+1
+        if used>=limit-100:break
+    return '\n'.join(block for _,block in sorted(chosen))
+
+
+def parse(raw,kind,url,question):
+    """Return text from actual publication bytes, never provider snippets."""
+    title=urlsplit(url).path.rsplit('/',1)[-1][:170] or 'Statistical publication'
+    info={"title":title,"published_at":"","updated_at":""}
+    try:
+        if 'html' in kind:
+            base=shared.parse_html(raw,url) or {}
+            parser=Tables();parser.feed(raw.decode('utf-8',errors='replace'))
+            tables=_select(parser.rows,question,MAX_TEXT-9000)
+            excerpt='\n'.join(x for x in (str(base.get('excerpt',''))[:9000],tables) if x)
+            if len(excerpt)<35:return None
+            return {**info,**base,"excerpt":excerpt,"document_type":"HTML_STATISTICAL_TABLES"}
+        if 'pdf' in kind:
+            from pypdf import PdfReader
+            doc=PdfReader(io.BytesIO(raw),strict=False)
+            blocks=[]
+            for i,page in enumerate(doc.pages[:24],1):
+                # Bound decompression/extraction per page and never claim full coverage.
+                contents=page.get_contents()
+                if contents and len(contents.get_data())>2_000_000:continue
+                value=(page.extract_text() or '').strip()[:7500]
+                if value:blocks.append(f'[Page {i}]\n{value}')
+            excerpt=_select(blocks,question)
+            if len(excerpt)<35:return None
+            return {**info,"excerpt":excerpt,"document_type":"PDF_STATISTICAL_FIRST_24_PAGES"}
+        if 'csv' in kind or 'tab-separated' in kind:
+            delimiter='\t' if 'tab-separated' in kind else ','
+            data=csv.reader(io.StringIO(raw.decode('utf-8-sig',errors='replace')),delimiter=delimiter)
+            blocks=[];header=None
+            for i,row in enumerate(data,1):
+                if i>4000:break
+                cells=' | '.join(str(v)[:240] for v in row[:24])
+                if header is None:header=cells
+                blocks.append(f'[Row {i}] '+(header+' :: ' if i>1 else '')+cells)
+            excerpt=_select(blocks,question)
+            return {**info,"excerpt":excerpt,"document_type":"PUBLIC_STATISTICAL_CSV_PARTIAL"} if len(excerpt)>=35 else None
+        if 'spreadsheetml' in kind:
+            from openpyxl import load_workbook
+            with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                items=z.infolist()
+                if len(items)>500 or sum(x.file_size for x in items)>20_000_000:return None
+            wb=load_workbook(io.BytesIO(raw),read_only=True,data_only=True,keep_links=False)
+            blocks=[]
+            try:
+                for sheet in wb.worksheets[:8]:
+                    header=None
+                    for i,row in enumerate(sheet.iter_rows(max_row=500,max_col=24,values_only=True),1):
+                        if any(v is not None for v in row):
+                            cells=' | '.join('' if v is None else str(v)[:240] for v in row)
+                            if header is None:header=cells
+                            blocks.append(f'[{sheet.title[:80]} row {i}] '+(header+' :: ' if i>1 else '')+cells)
+            finally:wb.close()
+            excerpt=_select(blocks,question)
+            return {**info,"excerpt":excerpt,"document_type":"PUBLIC_STATISTICAL_XLSX_PARTIAL"} if len(excerpt)>=35 else None
+    except Exception:
+        # Invalid/untrusted document content fails closed.
+        return None
+    return None
+
+
+def read(source,question,client_factory=None):
+    url=source['url'];current=url
+    result={"url":url,"title":str(source.get('title') or '')[:170],"snippet":str(source.get('snippet') or '')[:500],
+            "excerpt":"","read_status":"INACCESSIBLE","published_at":"","updated_at":"","document_type":"","reason":"Public statistical publication unavailable"}
+    for _ in range(4):
+        # Only government statistical publications; redirects must remain safe
+        # and on a recognised public authority. No private URLs or credentials.
+        if not shared.safe_url(current) or statistics.official_rank(current,question)>=3:break
+        p=urlsplit(current);ips=shared.addresses(p.hostname)
+        if not ips:break
+        address=ips[0];host=p.hostname;authority='['+address+']' if ':' in address else address
+        pinned='https://'+authority+(p.path or '/')+('?' +p.query if p.query else '')
+        try:
+            factory=client_factory or (lambda:httpx.Client(timeout=httpx.Timeout(10,connect=3),trust_env=False,follow_redirects=False))
+            with factory() as client:
+                req=client.build_request('GET',pinned,headers={'Host':host,'Accept':'text/html,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','User-Agent':'DANIA-Public-Statistical-Research/1.0'},extensions={'sni_hostname':host})
+                response=client.send(req,stream=True,follow_redirects=False)
+                try:
+                    if response.status_code in (301,302,303,307,308):
+                        location=response.headers.get('location');current=urljoin(current,location) if location else '';continue
+                    if response.status_code!=200:break
+                    kind=response.headers.get('content-type','').lower()
+                    if not any(x in kind for x in ('html','pdf','csv','tab-separated','spreadsheetml')):break
+                    data=bytearray()
+                    for chunk in response.iter_bytes(chunk_size=8192):
+                        data.extend(chunk)
+                        if len(data)>MAX_BYTES:raise ValueError('source too large')
+                    content=parse(bytes(data),kind,current,question)
+                    if content:
+                        result.update(content,read_status='READ',resolved_url=current,reason='Public statistical publication retrieved; excerpt is bounded')
+                    break
+                finally:response.close()
+        except (httpx.HTTPError,OSError,ValueError,UnicodeError):break
+    if result['read_status']!='READ' and result['snippet']:result['read_status']='SNIPPET_ONLY'
+    result.update(type='PUBLIC_OFFICIAL',basis='LIVE_PUBLIC_LOOKUP',location_verified=False)
+    return result

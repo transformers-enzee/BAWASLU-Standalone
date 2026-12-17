@@ -277,6 +277,10 @@ def _chart_captions(chart):
     if chart.get("monitoring_time"):
         note={"Indonesian":"Hanya periode publikasi tercatat yang dibahas ditampilkan. Tanggal yang tidak tersedia bukan nol aktivitas; angka bukan jumlah orang unik atau pelanggaran terbukti.",
               "Malay":"Hanya tempoh penerbitan direkodkan yang dibincangkan dipaparkan. Tarikh yang tiada bukan aktiviti sifar; angka bukan jumlah individu unik atau pelanggaran disahkan."}.get(chart.get("language"),"Only discussed, observed publication periods are shown. Missing dates are not zero activity; counts are matched source groups, not unique people or confirmed violations.")
+    missing=[y for y in chart.get("missing_periods",[]) if isinstance(y,str) and re.fullmatch(r"(?:19|20)\d{2}",y)]
+    if missing:
+        prefix={"English":"Unverified or non-comparable periods not plotted: ","Indonesian":"Periode yang belum terverifikasi atau tidak sebanding tidak ditampilkan: ","Malay":"Tempoh yang belum disahkan atau tidak setanding tidak dipaparkan: "}.get(chart.get("language"),"Unverified or non-comparable periods not plotted: ")
+        note=(note+" " if note else "")+prefix+", ".join(missing)
     return subtitle,refs,note
 
 

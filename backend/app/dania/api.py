@@ -484,7 +484,9 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             candidate=generated.get("charts") if isinstance(generated,dict) else []
             if cfg["source_mode"]=="SMARTRADAR_ONLY":candidate=[]
             visual=charts.build(answer,combined[:40],cfg["question"],engine.general_response_language(cfg),candidate)
-            if visual:answer["charts"]=visual
+            if visual:
+                charts.explain_annual(answer,visual,engine.general_response_language(cfg))
+                answer["charts"]=visual
         except (ValueError,TypeError,KeyError,OverflowError):
             LOG.info("DANIA optional chart rejected")
     turn_id=secrets.token_hex(16)

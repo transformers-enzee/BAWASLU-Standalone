@@ -2,6 +2,7 @@
 import math
 import re
 from datetime import date
+from . import statistics
 
 CHART_SCHEMA = {"type":"array","items":{"type":"object","additionalProperties":False,
     "required":["type","title","unit","period","points"],"properties":{
@@ -11,13 +12,14 @@ CHART_SCHEMA = {"type":"array","items":{"type":"object","additionalProperties":F
             "required":["label","value","source_id","quote"],"properties":{
                 "label":{"type":"string"},"value":{"type":"number"},"source_id":{"type":"string"},"quote":{"type":"string"}}}}}}}
 GUIDANCE = (
-    " When a statistical answer contains comparable, explicitly explained quantitative evidence, optionally supply one or two charts. "
+    " Automatically supply one or two charts whenever the question/context benefits from visualization and comparable measured evidence is available. First decide whether the visualization adds value; do not chart a qualitative question merely because the sources contain incidental numbers. "
     "Each chart must have a descriptive title, a common measurement unit and the actual reporting period (empty if not stated). "
     "For each point provide the label, literal numeric value, one already cited eligible source ID, and an exact short quote from that source containing the label and value. "
     "Explain the figures, key findings, scope, limitations and comparisons in the cited body before the chart; include the values and labels in the body or a cited table. "
     "Never chart legal article numbers, dates without measured values, durations of unrelated legal procedures, invented numbers, forecasts, qualitative rankings or unsupported calculations. "
     "Choose a horizontal bar for categories/comparisons, line only for ordered dated measurements, doughnut only for a documented complete mutually exclusive percentage distribution. "
     "For SmartRadar summarize the saved aggregate counts with their correct units, explicitly distinguishing source groups/assessments from unique posts, sentiment polls and confirmed violations; the server builds aggregate charts from the cited monitoring summary. If server-supplied chart_metrics are relevant to requested trends, explain their measured date counts (explicit date: value), coverage and limitations; only observed periods, not zero-filled missing dates.  "
+    "Search and compare the same measure, geography, reporting population, denominator, stage and revision across periods. Distinguish DPT from turnout, domestic-only counts, supplementary registers and provisional lists. For numerical comparisons calculate the change and percentage change from the actual cited figures where meaningful; explain why it matters without unsupported causal claims. If one requested period is unavailable, explain that once, leave it unplotted (never zero or interpolated), and chart remaining comparable verified observations when at least two remain. Cite each numeric table row even when its source is also cited in the prose. Use a bar for incomplete/non-contiguous periods rather than implying continuous observations. "
     "If data or context is insufficient, if it is not comparable, or if the user requests no chart, return an empty charts array. Do not separate PDF and WWW explanations. ")
 NO_CHART = re.compile(r"\b(?:no charts?|without (?:a )?(?:charts?|graphs?|visuals?)|do not (?:make|show|generate) (?:a )?(?:charts?|graphs?)|(?:tanpa|jangan (?:buat|tampilkan|paparkan))\s+(?:grafik|graf|carta|diagram|chart))\b",re.I)
 DATA_INTENT = re.compile(r"\b(?:statistics?|statistik|data|dataset|survey|survei|trend[s]?|tren|perbandingan|comparison|compare|bandingkan|distribution|distribusi|sentiment|sentimen|percentage|percent|persen(?:tase)?|peratus|jumlah|total|counts?|angka|mentions?|percakapan|posts?|records?|rekod|pemilih|voters?|votes?|suara|population|populasi|penduduk|turnout|partisipasi|growth|pertumbuhan|rates?|kadar|cases?|kasus|kes|figures?)\b",re.I)
@@ -39,11 +41,15 @@ def number(s):
         raw=str(s).strip()
         if "," in raw and "." in raw:
             sep="," if raw.rfind(",")>raw.rfind(".") else "."
-            raw=raw.replace("." if sep=="," else ",","").replace(sep,".")
+            group="." if sep=="," else ","
+            left,right=raw.rsplit(sep,1)
+            if not right.isdigit() or not re.fullmatch(r"[-+]?\d{1,3}(?:"+re.escape(group)+r"\d{3})+",left):return None
+            raw=left.replace(group,"")+"."+right
         elif "," in raw or "." in raw:
             sep="," if "," in raw else "."
             pieces=raw.split(sep)
             if len(pieces)>1 and all(len(x)==3 for x in pieces[1:]):
+                if not re.fullmatch(r"[-+]?\d{1,3}",pieces[0]):return None
                 raw="".join(pieces)
             elif len(pieces)==2:
                 raw=raw.replace(",",".")
@@ -121,7 +127,7 @@ def chrono(label):
     return None
 
 
-def _chart(candidate,parts,srcs,body):
+def _chart(candidate,parts,srcs,body,question=""):
     if not isinstance(candidate,dict):return None
     title=clean_field(candidate.get("title"),130);unit=clean_field(candidate.get("unit"),60)
     period=clean_field(candidate.get("period"),100)
@@ -156,8 +162,13 @@ def _chart(candidate,parts,srcs,body):
     # Do not compare figures across distinct sources with an unstated common
     # reporting period. A genuinely dated line series is the exception.
     owners={p["source_id"] for p in out}
+    annual=all(re.fullmatch(r"(?:19|20)\d{2}",p["label"]) for p in out)
+    if annual and len(owners)>1:
+        key=statistics.metric(unit) or statistics.metric(title) or statistics.metric(question)
+        scopes=[_metric_observation(srcs[p["source_id"]],p["label"],p["value"],key,question) for p in out]
+        if not all(scopes) or (key!="dpt" and not set.intersection(*(set(x) for x in scopes))):return None
     if period and not all(norm(period) in norm(srcs[sid]["excerpt"]) for sid in owners):period=""
-    if len(owners)>1 and not (typ=="line" and all(chrono(p["label"]) for p in out)):
+    if len(owners)>1 and not annual and not (typ=="line" and all(chrono(p["label"]) for p in out)):
         if not period or any(norm(period) not in norm(srcs[sid]["excerpt"]) for sid in owners):return None
     # Avoid inventing a temporal sequence or a part-to-whole comparison.
     if typ=="line":
@@ -271,6 +282,242 @@ def _fallback(parts,srcs,language):
     return out
 
 
+
+def _annual_label(text):
+    raw=norm(text)
+    found=statistics.years(raw)
+    if len(found)!=1:return None
+    # Restrict to a reporting-year label rather than a category with a year.
+    return found[0] if re.fullmatch(r"(?:(?:pemilu|pilkada|pemilihan|election|tahun|year)\s+)?(?:19|20)\d{2}",raw) else None
+
+
+def _year_value(text,year,value):
+    """Find literal numbers near the correct year, allowing value-before-year.
+
+    Delimit clauses so a different year's number cannot validate a point.
+    """
+    raw=norm(text)
+    for hit in NUM.finditer(raw):
+        if number(hit[0])!=value or hit[0]==year:continue
+        lo=max(0,hit.start()-110);hi=min(len(raw),hit.end()+75)
+        near=raw[lo:hi]
+        # Prefer an explicit value-before-year construction ("204 ... pada
+        # Pemilu 2024", "204 voters in 2024") over a previous year's label
+        # separated by 'to/menjadi'.
+        following=raw[hit.end():hit.end()+70]
+        direct=re.match(r"\s*(?:%|[a-zÀ-ÿ]+\s+){0,3}(?:pada|in|for|untuk|bagi|tahun|year)\s+(?:(?:pemilu|pemilihan|election|tahun|year)\s+)?((?:19|20)\d{2})\b",following,re.I)
+        if direct:
+            if direct[1]==year:return True
+            continue
+        pos=hit.start()-lo
+        date_hits=list(statistics.YEAR.finditer(near))
+        if not date_hits:continue
+        # The nearest named reporting year must be the requested one.
+        def distance(y):return min(abs(y.end()-pos),abs(y.start()-(pos+len(hit[0]))))
+        ordered=sorted(date_hits,key=distance)
+        if ordered[0][0]==year and (len(ordered)==1 or distance(ordered[0])<distance(ordered[1])):return True
+    return False
+
+
+def _metric_observation(source,year,value,key,question):
+    """Validate a year/value against literal source evidence and metric scope.
+
+    For DPT, only the published aggregate national register is eligible for
+    a cross-publisher annual comparison, not DPTb or component counts. Other
+    metrics require an explicit literal metric and compatible context.
+    """
+    if not key or key not in statistics.METRICS:return None
+    raw=norm(source.get("excerpt"));pattern=statistics.METRICS[key]
+    # The statistical reader preserves literal column headers alongside each
+    # row. Use the exact column index, not the nearest unrelated cell.
+    for line in str(source.get("excerpt") or "").splitlines():
+        if " :: " not in line:continue
+        headers,cells=line.split(" :: ",1)
+        headers=re.sub(r"^\[[^\]]+\]\s*","",headers).split("|")
+        cells=cells.split("|")
+        if len(headers)!=len(cells) or len(headers)<2:continue
+        date_cols=[i for i,h in enumerate(headers) if re.search(r"\b(?:year|tahun|periode|period|pemilu|election)\b",h,re.I)]
+        if not any(cells[i].strip()==year for i in date_cols):continue
+        for i,h in enumerate(headers):
+            if not pattern.search(h) or number(cells[i].strip().rstrip("%"))!=value or not statistics.comparable_scope(h,key):continue
+            if key=='dpt':
+                if re.search(r"\b(?:dalam negeri|luar negeri|domestic|overseas|male|female|provinsi|kabupaten|kota)\b",h,re.I):continue
+                if not re.search(r"\b(?:nasional|national|nationwide|seluruh indonesia)\b",h,re.I):continue
+                if value<=0 or value!=int(value):continue
+                return 'national-dpt'
+            context=norm(" ".join([str(source.get("title") or ""),line]))
+            words={w for w in re.findall(r"[a-zÀ-ÿ]{4,}",norm(question)) if w not in _SCOPE_STOP and not pattern.fullmatch(w)}
+            scope=tuple(sorted(w for w in words if re.search(r"\b"+re.escape(w)+r"\b",context)))
+            if scope:return scope
+
+    for n in NUM.finditer(raw):
+        if number(n[0])!=value or n[0]==year:continue
+        # Closest metric phrase before a number or immediately after it; do
+        # not use an unrelated occurrence farther away in a long article.
+        before=raw[max(0,n.start()-170):n.start()]
+        after=raw[n.end():n.end()+75]
+        matches=list(pattern.finditer(before));m=matches[-1] if matches else None
+        following=pattern.search(after)
+        # Never accept a subsequent category's metric through a separator.
+        if m:
+            between=before[m.end():]
+            if len(between)>115 or re.search(r"[;.!?](?:\s|$)",between) or NUM.search(between) and any(not statistics.YEAR.fullmatch(x[0]) for x in NUM.finditer(between)):
+                m=None
+        if not m and (not following or following.start()>36 or re.search(r"[;.!?]",after[:following.start()])):continue
+        local=(before[max(0,m.start()-35):] if m else before[-42:])+n[0]+after[:(following.end() if not m else 18)]
+        if not statistics.comparable_scope(local,key):continue
+        if key in ("turnout","inflation","unemployment") and not re.match(r"\s*(?:%|percent|persen|peratus)",after,re.I):continue
+        if key=='dpt':
+            # Exclude any explicitly named component or preliminary register
+            # before the value; 'total ... consists of domestic and overseas'
+            # after the value is a valid national aggregate.
+            if re.search(r"\b(?:dalam negeri|luar negeri|domestic|overseas|foreign|abroad|laki-laki|perempuan|male|female|provinsi|kabupaten|kota)\b",before[m.end():] if m else before[-42:]):continue
+            full=raw[max(0,n.start()-260):n.end()+330]
+            national=bool(re.search(r"\b(?:tingkat nasional|nasional|national|nationwide|seluruh indonesia|across indonesia)\b",full)) or bool(re.search(r"\b(?:dalam negeri|domestic)\b",full) and re.search(r"\b(?:luar negeri|overseas|abroad)\b",full) and re.search(r"\b(?:jumlah|total|sebanyak|register)\b",local))
+            if not national:continue
+            # Nearby component values are never a national DPT observation.
+            if value<1 or value!=int(value):continue
+        # Year must be linked to this measurement, not a publication date.
+        short=raw[max(0,n.start()-135):n.end()+75]
+        if not _year_value(short,year,value):
+            # Support a metric sentence preceded by a contextual election
+            # year, e.g. an official report with the year in the introduction.
+            preceding=raw[max(0,n.start()-550):n.start()]
+            prior=list(statistics.YEAR.finditer(preceding))
+            subsequent=statistics.YEAR.search(after)
+            if not prior or prior[-1][0]!=year or subsequent and subsequent[0]!=year:continue
+            if re.search(r"\b(?:published|publication|diterbitkan|diundangkan|publication date)\b",preceding[max(0,prior[-1].start()-25):prior[-1].end()+10]):continue
+        if key=='dpt':return 'national-dpt'
+        # For generic cross-source series, require a shared substantive
+        # scope term from the question (not just a unit or a calendar year).
+        context=raw[max(0,n.start()-350):n.end()+170]
+        words={w for w in re.findall(r"[a-zÀ-ÿ]{4,}",norm(question)) if w not in _SCOPE_STOP and not pattern.fullmatch(w)}
+        scope=tuple(sorted(w for w in words if re.search(r"\b"+re.escape(w)+r"\b",context)))
+        if scope:return scope
+    return None
+
+
+_SCOPE_STOP=set("what which when how where compare comparison comparing data statistics statistical trend trends year years between across from with about show chart graph total number reported official figure figures count counts increase growth rate rates average percent percentage changes change tingkat jumlah tahun antara bandingkan perbandingan statistik angka data pemilu tersebut untuk dalam dari dengan bagaimana apakah berapa mengenai grafik carta perubahan perkembangan meningkat pertumbuhan berdasarkan jumlah yang pada hingga nilai peratus persen tahunan laporan sumber resmi rasmi".split())
+
+
+def _annual_table(answer,parts,sources,question):
+    """Build an annual series from visible cited numeric table rows.
+
+    Missing cells are not observations. Cross-source values must be verified
+    against the same metric and compatible scope, not just a nearby digit.
+    """
+    table=answer.get("table") or {};cols=table.get("columns") or [];rows=table.get("rows") or []
+    if len(cols)<2 or not 2<=len(rows)<=24:return []
+    body=str(answer.get("body") or "")
+    if len(body.strip())<40 or not statistics.COMPARISON.search(question+" "+body):return []
+    years=[_annual_label(CITE.sub("",str(r[0]))) if isinstance(r,list) and r else None for r in rows]
+    if not all(years) or len(set(years))!=len(years):return []
+    for col in range(1,len(cols)):
+        unit=clean_field(cols[col],60);title=clean_field(CITE.sub("",str(table.get("title") or "")),130) or unit
+        key=statistics.metric(unit) or statistics.metric(title) or statistics.metric(question)
+        if re.search(r"\b(?:change|difference|growth|perubahan|selisih|pertumbuhan|kenaikan|penurunan)\b",unit,re.I):continue
+        if not key or not unit or LEGAL_UNIT.search(unit) or not DATA_INTENT.search(unit+" "+title+" "+question):continue
+        # A change/percentage/turnout column cannot inherit a DPT-count metric.
+        if key=='dpt' and re.search(r"%|persen|percentage|turnout|partisipasi|perubahan|change|growth|selisih",unit,re.I):continue
+        points=[];scopes=[]
+        for row,year in zip(rows,years):
+            if len(row)<=col:continue
+            raw=CITE.sub("",str(row[col])).replace("**","").strip()
+            match=re.fullmatch(r"([-+]?\d+(?:[.,]\d+)*)(?:\s*%)?",raw)
+            value=number(match[1]) if match else None
+            if value is None:continue
+            if key=='dpt' and (value<=0 or value!=int(value)):continue
+            explicit=set(CITE.findall(" ".join(str(x) for x in row)+" "+str(table.get("title") or "")))
+            # Row citation is preferred. For an uncited row, use only a
+            # citation attached to prose that explicitly states this year/value.
+            owners=explicit or set().union(*(ids for text,ids in parts if _year_value(text,year,value)))
+            candidates=[]
+            for sid in sorted(owners):
+                src=sources.get(sid)
+                if not src or not str(src.get("type","")).startswith("PUBLIC_"):continue
+                if key=="dpt" and src.get("type")!="PUBLIC_OFFICIAL":continue
+                scope=_metric_observation(src,year,value,key,question)
+                if scope:candidates.append((0 if src.get("type")=="PUBLIC_OFFICIAL" else 1,sid,scope))
+            if not candidates:continue
+            _,sid,scope=min(candidates,key=lambda x:(x[0],x[1]));scopes.append(scope)
+            points.append({"label":year,"value":value,"source_id":sid})
+        if not 2<=len(points)<=12 or not any(p["value"] for p in points):continue
+        if key!='dpt' and len({p["source_id"] for p in points})>1:
+            # Generic cross-source comparisons require a common substantive
+            # scope term, as well as the same measured metric.
+            if not set.intersection(*(set(x) for x in scopes)):continue
+        points.sort(key=lambda p:p["label"])
+        requested=set(statistics.years(question))|set(years)
+        missing=sorted(requested-{p["label"] for p in points})
+        # Independent election rounds/observed years are discrete. A bar does
+        # not imply an observed trajectory between the available periods.
+        typ="bar" if missing or len(points)==2 else "line"
+        return [{"type":typ,"title":title,"unit":unit,"period":"","points":points,"missing_periods":missing,"annual_series":True}]
+    return []
+
+
+
+def _annual_prose(answer,parts,sources,question,language):
+    key=statistics.metric(question)
+    if not key or not statistics.COMPARISON.search(question+" "+str(answer.get("body") or "")):return []
+    targets=statistics.years(question) or statistics.years(str(answer.get("body") or ""))
+    if not 2<=len(targets)<=12:return []
+    names={"dpt":("Registered voters (DPT)","Jumlah pemilih terdaftar (DPT)","Jumlah pengundi berdaftar (DPT)"),
+           "population":("Population","Jumlah penduduk","Jumlah penduduk"),
+           "cases":("Reported cases","Jumlah kasus yang dilaporkan","Jumlah kes yang dilaporkan"),
+           "turnout":("Voter turnout (%)","Partisipasi pemilih (%)","Kadar penyertaan (%)"),
+           "inflation":("Inflation (%)","Inflasi (%)","Inflasi (%)"),
+           "unemployment":("Unemployment rate (%)","Tingkat pengangguran (%)","Kadar pengangguran (%)")}
+    if key not in names:return []
+    lang={"English":0,"Indonesian":1,"Malay":2}.get(language,0)
+    unit=names[key][lang];rows=[]
+    for year in targets:
+        observed={}
+        for text,ids in parts:
+            if year not in text:continue
+            # Only numeric literals actually discussed in the cited answer.
+            for n in list(NUM.finditer(text))[:80]:
+                value=number(n[0])
+                if value is None or n[0]==year or statistics.YEAR.fullmatch(n[0]) or not _year_value(text,year,value):continue
+                if key in ("turnout","inflation","unemployment") and not re.match(r"\s*(?:%|percent|persen|peratus)",text[n.end():],re.I):continue
+                for sid in sorted(ids):
+                    src=sources.get(sid)
+                    if src and str(src.get("type","")).startswith("PUBLIC_") and _metric_observation(src,year,value,key,question):
+                        observed.setdefault(value,set()).add(sid)
+        if len(observed)==1:
+            value,owners=next(iter(observed.items()))
+            rows.append([year,str(int(value)) if value==int(value) else str(value)," ".join("[["+sid+"]]" for sid in sorted(owners))])
+        else:rows.append([year,"",""])
+    return _annual_table({**answer,"table":{"title":unit,"columns":["Year",unit,"Source"],"rows":rows}},parts,sources,question)
+
+
+def explain_annual(answer,visual,language):
+    """Add a deterministic measured change only when not already explained.
+
+    The source IDs are exactly the plotted endpoints; no causal claim or
+    interpolation. Keep the main answer ahead of the visualization.
+    """
+    for chart in visual:
+        if not chart.get("annual_series"):continue
+        pts=chart["points"];first,last=pts[0],pts[-1]
+        delta=last["value"]-first["value"]
+        body=str(answer.get("body") or "")
+        if any(number(n[0]) is not None and abs(number(n[0]))==abs(delta) for n in NUM.finditer(body)) and statistics.COMPARISON.search(body):continue
+        is_rate="%" in chart["unit"] or statistics.metric(chart["unit"]) in ("turnout","inflation","unemployment")
+        def fmt(value):
+            shown=f"{value:,.2f}".rstrip("0").rstrip(".") if value!=int(value) else f"{int(value):,}"
+            return shown.translate(str.maketrans(",.",".,")) if language=="Indonesian" else shown
+        change=fmt(abs(delta));sign="+" if delta>0 else "−" if delta<0 else ""
+        suffix={"English":" percentage points","Indonesian":" poin persentase","Malay":" mata peratusan"}.get(language," percentage points") if is_rate else ""
+        pct=(" ("+sign+fmt(abs(delta/first["value"]*100))+"%)") if not is_rate and first["value"] and delta else ""
+        template={"English":"**Measured change ({a}–{b}):** {sign}{change}{suffix}{pct}, calculated from the cited published observations.",
+                  "Indonesian":"**Perubahan terukur ({a}–{b}):** {sign}{change}{suffix}{pct}, dihitung dari angka publikasi yang dirujuk.",
+                  "Malay":"**Perubahan terukur ({a}–{b}):** {sign}{change}{suffix}{pct}, dikira daripada angka penerbitan yang dirujuk."}.get(language,"**Measured change ({a}–{b}):** {sign}{change}{suffix}{pct}.")
+        refs=" ".join("[["+sid+"]]" for sid in dict.fromkeys([first["source_id"],last["source_id"]]))
+        answer["body"]=body+"\n\n"+template.format(a=first["label"],b=last["label"],sign=sign,change=change,suffix=suffix,pct=pct)+" "+refs
+        break
+
+
 def _table_candidate(answer,sources):
     table=answer.get("table") or {};cols=table.get("columns") or [];rows=table.get("rows") or []
     if len(cols)<2 or not 2<=len(rows)<=12:return []
@@ -309,16 +556,31 @@ def build(answer,rows,question,language="English",candidates=None,private_parts=
     """Fail closed: no chart if the actual answer and cited data cannot be matched."""
     if NO_CHART.search(question or "") or re.search(r"\b(?:hypothetical|fictional|simulasi|andaikan|hipotetis|rekaan)\b",question or "",re.I):return []
     sources={s["id"]:s for s in rows if isinstance(s,dict) and eligible(s)}
+    if private_parts is None and len(CITE.sub("",str(answer.get("body") or "")).strip())<35:return []
     parts=private_parts if private_parts is not None else segments(answer,sources)
     body=" ".join(p for p,_ in parts)
     if len(body.strip())<40 or not DATA_INTENT.search(str(question)+" "+body):return []
+    # Do not produce a visual from incidental numbers in a procedure or
+    # qualitative explanation. Actual quantitative questions, comparisons and
+    # explicit chart requests remain eligible (including cited follow-ups).
+    if not statistics.requested(question) and not statistics.COMPARISON.search(question or "") and not re.search(r"\b(?:sentimen|sentiment|statistik|statistics|trends?|tren|distribution|distribusi)\b",body,re.I):return []
+    if statistics.LEGAL.search(question or "") and not statistics.requested(question):return []
     charts=_radar(parts,sources,language,question)
     proposals=(candidates if isinstance(candidates,list) else [])[:4]
+    annual=_annual_table(answer,parts,sources,question)
+    if not annual and private_parts is None:annual=_annual_prose(answer,parts,sources,question,language)
+    if annual:charts.extend(annual)
+    # When a candidate fails, fall back to a separately verified table.
+    # Never discard supported table rows because a model proposal was invalid.
     if not proposals:proposals=_table_candidate(answer,sources)
-    for candidate in proposals:
-        chart=_chart(candidate,parts,sources,body)
+    for candidate in ([] if annual else proposals):
+        chart=_chart(candidate,parts,sources,body,question)
         if chart:charts.append(chart)
         if len(charts)>=2:break
+    if not charts:
+        for candidate in _table_candidate(answer,sources):
+            chart=_chart(candidate,parts,sources,body,question)
+            if chart:charts.append(chart)
     if not charts:charts=_fallback(parts,sources,language)
     seen=set();result=[]
     for chart in charts:

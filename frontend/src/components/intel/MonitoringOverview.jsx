@@ -105,9 +105,9 @@ const platformName=(name,copy)=>name==='Online News'?copy.onlineNews:name==='Oth
 const signed = n => n === null || n === undefined ? '—' : (n > 0 ? '+' : '') + Number(n).toFixed(1) + '%';
 const trend = n => n === null || n === undefined ? 'new' : n > 0 ? 'up' : n < 0 ? 'down' : 'flat';
 // Percentage growth from a zero baseline is undefined: show absolute increase.
-const changeLabel = (value,posts=0,previousPosts=0) =>
+const changeLabel = (value,posts=0,previousPosts=0,copy) =>
  (value === null || value === undefined) && Number(previousPosts)===0 && Number(posts)>0
-  ? '+' + fmt(posts) + ' posts' : signed(value);
+  ? '+' + fmt(posts) + ' ' + (copy?.posts||'posts') : signed(value);
 // Consistent, mathematically honest percentages for Monitoring Activity.
 // 0 -> positive has no definable percent increase. Very small baselines can
 // create huge but legitimate ratios (e.g. 1 -> 1,695 = +169,400%).
@@ -136,10 +136,10 @@ const DELTA = ({value,posts=0,previousPosts=0,comparisonLabel='vs preceding equi
   </span>;
  }
  const noBaseline=(value===null||value===undefined)&&Number(previousPosts)===0&&Number(posts)>0;
- const label=changeLabel(value,posts,previousPosts);
+ const label=changeLabel(value,posts,previousPosts,copy);
  const explanation=noBaseline
-  ? 'Previous equivalent period: 0 posts. Percentage change is undefined; showing absolute new posts.'
-  : 'Change in fetched-post volume '+comparisonLabel;
+  ? copy?.zeroBaseline||'Previous equivalent period: 0 posts. Percentage change is undefined; showing absolute new posts.'
+  : (copy?.comparedWith||'Change in fetched-post volume ')+comparisonLabel;
  return <span className={'mo-delta is-'+trend(value)} title={explanation}
   aria-label={noBaseline?label+', no previous baseline for percentage change':'Change '+label}>
   {value>0||noBaseline?'↗ ':value<0?'↘ ':''}{label}
@@ -482,7 +482,7 @@ function PlatformMeter({rows,copy}){
    <div className="mo-meter-total" data-testid="monitoring-meter-selection" data-selected-platform={selected?.platform||'all'}>
     <strong>{fmt(selected?.posts??total)}</strong>
     <span>{selected?platformName(selected.platform,copy)+' '+copy.platformPosts:copy.uniquePosts}</span>
-    <small>{selected?share.toFixed(1)+'% '+copy.totalShare+' · '+changeLabel(selected.change_pct,selected.posts,selected.previous_posts)+' '+copy.priorPeriod:copy.selectedPeriod}</small>
+    <small>{selected?share.toFixed(1)+'% '+copy.totalShare+' · '+changeLabel(selected.change_pct,selected.posts,selected.previous_posts,copy)+' '+copy.priorPeriod:copy.selectedPeriod}</small>
    </div>
   </div>
   <div className="mo-platform-rows" data-testid="monitoring-platform-rows">
@@ -490,7 +490,7 @@ function PlatformMeter({rows,copy}){
       const source=sourceMap[p.platform]||sourceMap.Other;
       return <button key={p.platform} type="button"
        className={'mo-platform-row'+(hovered===p.platform?' is-selected':'')}
-       aria-label={platformName(p.platform,copy)+': '+fmt(p.posts)+' '+copy.posts+', '+changeLabel(p.change_pct,p.posts,p.previous_posts)+' '+copy.change}
+       aria-label={platformName(p.platform,copy)+': '+fmt(p.posts)+' '+copy.posts+', '+changeLabel(p.change_pct,p.posts,p.previous_posts,copy)+' '+copy.change}
        aria-pressed={hovered===p.platform}
        onMouseEnter={()=>setHovered(p.platform)} onMouseLeave={()=>setHovered(null)}
        onFocus={()=>setHovered(p.platform)} onBlur={()=>setHovered(null)}
@@ -501,7 +501,7 @@ function PlatformMeter({rows,copy}){
            <Newspaper size={18} color={source.color} aria-hidden="true"/>}
           <span>{platformName(p.platform,copy)}</span>
         </span>
-        <span className="mo-platform-volume"><strong>{fmt(p.posts)}</strong><DELTA value={p.change_pct} posts={p.posts} previousPosts={p.previous_posts}/></span>
+        <span className="mo-platform-volume"><strong>{fmt(p.posts)}</strong><DELTA value={p.change_pct} posts={p.posts} previousPosts={p.previous_posts} copy={copy}/></span>
        </span>
        <span className="mo-track"><span className="mo-track-fill" style={{background:source.color,width:((Number(p.posts)||0)/max*100)+'%'}}/></span>
       </button>;
@@ -587,7 +587,7 @@ export default function MonitoringOverview(){
          measure={fmt(Math.max(Number(data?.total_posts)||0,...points.map(p=>Number(p.count)||0)))} copy={copy}/>}
      {!loading&&!error&&(()=>{
       // In scrub mode, percentage change follows the selected bucket.
-      // First bucket has no previous bucket: retain period comparison.
+      // First bucket has no preceding bucket; never reuse the period-wide delta.
       const selected=activeBucket!==null;
       const firstBucket=selected&&activeBucket.index===0;
       const current=selected?Number(activeBucket.count)||0:Number(data?.total_posts)||0;

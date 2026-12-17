@@ -82,6 +82,9 @@ def summary_from_groups(grouped, period, now=None):
                 points[idx]["count"] += amount
         elif previous_start <= instant <= previous_end:
             previous[name] += amount
+    # Future two-hour windows are not observed zero-volume collections.
+    if period == "1d":
+        points = points[:(end.hour // 2) + 1]
     rows = [{"platform": name, "posts": current[name], "previous_posts": previous[name],
              "change_pct": percent_change(current[name], previous[name])}
             for name in ORDER if current[name] or previous[name]]

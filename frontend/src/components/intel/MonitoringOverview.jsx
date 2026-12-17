@@ -77,20 +77,25 @@ function ActivityRibbon({points,period,change}){
  </div>;
 }
 
-function MonitoringClock({scheduler}){
+function MonitoringClock(){
+ // Frontend-only preview: the countdown illustrates a two-hour WIB cycle.
+ // It is NOT a scheduler, run status, collection trigger or cron prediction.
  const [now,setNow]=useState(()=>Date.now());
  useEffect(()=>{const i=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(i)},[]);
- const timeParts = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(now);
- const timeObj=Object.fromEntries(timeParts.map(x=>[x.type,Number(x.value)||0]));
- const hourAngle=((timeObj.hour%12)+timeObj.minute/60)*30,minuteAngle=(timeObj.minute+timeObj.second/60)*6;
- const end=scheduler?.enabled&&scheduler?.next_run_at ? Date.parse(scheduler.next_run_at) : NaN;
- const remaining=Number.isFinite(end)?Math.max(0,Math.floor((end-now)/1000)):null;
- const formatted=remaining===null?'--:--:--':[Math.floor(remaining/3600),Math.floor(remaining/60)%60,remaining%60].map(x=>String(x).padStart(2,'0')).join(':');
- return <div className="mo-clock" data-testid="monitoring-next-run" aria-label="Next scheduled collection">
-  <span className="mo-kicker">NEXT COLLECTION IN</span>
-  <svg viewBox="0 0 88 88" width="80" height="80" role="img" aria-label="Current Jakarta time, analogue clock">
+ const wib=new Date(now+7*60*60*1000);
+ const hour=wib.getUTCHours(),minute=wib.getUTCMinutes(),second=wib.getUTCSeconds();
+ const hourAngle=((hour%12)+minute/60)*30,minuteAngle=(minute+second/60)*6;
+ const elapsed=(hour%2)*3600+minute*60+second;
+ const remaining=7200-elapsed;
+ const nextHour=String((hour-(hour%2)+2)%24).padStart(2,'0');
+ const formatted=[Math.floor(remaining/3600),Math.floor(remaining/60)%60,remaining%60].map(x=>String(x).padStart(2,'0')).join(':');
+ const circumference=2*Math.PI*38;
+ const progress=(elapsed/7200)*circumference;
+ return <div className="mo-clock" data-testid="monitoring-next-run" aria-label="Illustrative two-hour monitoring cycle; not connected to the actual scheduler">
+  <span className="mo-kicker">NEXT CYCLE IN · PREVIEW</span>
+  <svg viewBox="0 0 88 88" width="80" height="80" role="img" aria-label="Current Jakarta time on an analogue clock with two-hour preview progress">
    <circle cx="44" cy="44" r="38" fill="#fff" stroke="#e5dcda" strokeWidth="2"/>
-   <circle cx="44" cy="44" r="38" fill="none" stroke="#801b24" strokeWidth="3.5" strokeDasharray="91 240" strokeLinecap="round" transform="rotate(-90 44 44)"/>
+   <circle cx="44" cy="44" r="38" fill="none" stroke="#801b24" strokeWidth="3.5" strokeDasharray={progress+' '+circumference} strokeLinecap="round" transform="rotate(-90 44 44)"/>
    {Array.from({length:12},(_,i)=><line key={i} x1="44" y1="10" x2="44" y2={i%3===0?17:14}
     transform={'rotate('+(i*30)+' 44 44)'} stroke="#9b8689" strokeWidth={i%3===0?1.8:1}/>)}
    <line x1="44" y1="44" x2="44" y2="24" stroke="#34343a" strokeWidth="3" strokeLinecap="round" transform={'rotate('+hourAngle+' 44 44)'}/>
@@ -98,8 +103,8 @@ function MonitoringClock({scheduler}){
    <circle cx="44" cy="44" r="3" fill="#801b24"/>
   </svg>
   <strong className="mo-clock-digital">{formatted}</strong>
-  <span className="mo-clock-text">{remaining===null?'Schedule not configured':'Next run · '+new Date(end).toLocaleTimeString('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'})+' WIB'}</span>
-  <small>{remaining===null?'Current time shown on dial · WIB':'Countdown from the configured scheduler'}</small>
+  <span className="mo-clock-text">Illustrative next slot · {nextHour}:00 WIB</span>
+  <small>Visual demo only · not linked to a cron job</small>
  </div>;
 }
 function PlatformMeter({rows}){
@@ -191,7 +196,7 @@ export default function MonitoringOverview(){
     </div></div>
     <div className="mo-brief-foot"><Clock3 size={15}/><span>{data?.generated_at?'Snapshot checked · '+new Date(data.generated_at).toLocaleTimeString('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'})+' WIB':'Read-only monitoring snapshot'}</span><span>No new collection started by this page</span></div>
    </div>
-   <MonitoringClock scheduler={data?.scheduler}/>
+   <MonitoringClock/>
   </section>
   <div className="mo-panels">
    <section className="mo-panel mo-chart-panel" aria-label="Collection activity">

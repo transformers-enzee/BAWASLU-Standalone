@@ -23,12 +23,12 @@ const trend = n => n === null || n === undefined ? 'new' : n > 0 ? 'up' : n < 0 
 const changeLabel = (value,posts=0,previousPosts=0) =>
  (value === null || value === undefined) && Number(previousPosts)===0 && Number(posts)>0
   ? '+' + fmt(posts) + ' posts' : signed(value);
-const DELTA = ({value,posts=0,previousPosts=0}) => {
+const DELTA = ({value,posts=0,previousPosts=0,comparisonLabel='vs preceding equivalent period'}) => {
  const noBaseline=(value===null||value===undefined)&&Number(previousPosts)===0&&Number(posts)>0;
  const label=changeLabel(value,posts,previousPosts);
  const explanation=noBaseline
   ? 'Previous equivalent period: 0 posts. Percentage change is undefined; showing absolute new posts.'
-  : 'Change in fetched-post volume versus the previous equivalent period';
+  : 'Change in fetched-post volume '+comparisonLabel;
  return <span className={'mo-delta is-' + trend(value)} title={explanation}
   aria-label={noBaseline?label+', no previous baseline for percentage change':'Change '+label}>
   {value>0||noBaseline?'↗ ':value<0?'↘ ':''}{label}
@@ -413,8 +413,16 @@ export default function MonitoringOverview(){
       ? <strong data-testid="monitoring-activity-value">{loading?'…':'—'}</strong>
       : <AnimatedPostCount value={activeBucket?activeBucket.count:data?.total_posts}
          selectedBucket={activeBucket?.label||'all'}/>}
-
-     {!loading&&!error&&!activeBucket&&<DELTA value={data?.change_pct} posts={data?.total_posts} previousPosts={data?.previous_total_posts}/>}
+     {!loading&&!error&&(()=>{
+      // In scrub mode, percentage change follows the selected bucket.
+      // First bucket has no previous bucket: retain period comparison.
+      const hasPrior=activeBucket?.index>0;
+      const current=hasPrior?Number(activeBucket.count)||0:Number(data?.total_posts)||0;
+      const previous=hasPrior?Number(points[activeBucket.index-1]?.count)||0:Number(data?.previous_total_posts)||0;
+      const delta=hasPrior?(previous>0?100*(current-previous)/previous:current===0?0:null):data?.change_pct;
+      return <DELTA value={delta} posts={current} previousPosts={previous}
+       comparisonLabel={hasPrior?'vs previous collection bucket':'vs preceding equivalent period'}/>;
+     })()}
     </div>
     <p className="mo-subtext" data-testid="monitoring-activity-context">
      {activeBucket

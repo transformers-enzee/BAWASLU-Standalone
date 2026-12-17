@@ -3,6 +3,7 @@ import {base44} from '@/api/base44Client';
 import {Clock,Info,Network,Flag} from 'lucide-react';
 import IntelligenceVisual,{ActionSteps} from './IntelligenceVisual';
 import {groupGuidance,groupVisual,priorityGroupLabel,prioritySourceSubjects} from '@/lib/commandCentrePriority.mjs';
+import {liveSummaryScopeKey,liveSummaryRequestKey,liveSummaryState} from '@/lib/liveSummaryState.mjs';
 export function reportingBounds(period,from,to){
  if(period==='all')return {};
  if(period==='custom')return from&&to&&from<=to?{date_from:from,date_to:to}:null;
@@ -11,20 +12,24 @@ export function reportingBounds(period,from,to){
  const end=new Date(),start=new Date(end);start.setUTCDate(start.getUTCDate()-days+1);
  return {date_from:start.toISOString().slice(0,10),date_to:end.toISOString().slice(0,10)};
 }
-export function useLiveSummary(access,params,reload){
- const key=params&&access?.id?JSON.stringify([access.id,access.geographic_scope,access.province,access.regency_city,params,reload]):null;
+export function useLiveSummary(access,params,reload,{retainOnRefresh=false}={}){
+ const scopeKey=liveSummaryScopeKey(access,params),key=liveSummaryRequestKey(scopeKey,reload);
  const [response,setResponse]=useState(null);
  useEffect(()=>{
+  // Never retain data across an authorization or filter boundary, including
+  // logout/idle. Clearing here also prevents returning to a former selection
+  // from exposing its previous response before the fresh read settles.
+  setResponse(previous=>previous?.scopeKey===scopeKey?previous:null);
   if(!key)return;
   const c=new AbortController();
-  const read=()=>base44.inboxHumanReview.commandCentreSummary(params,c.signal).then(data=>{if(!c.signal.aborted)setResponse({key,data:data?.complete===true?data:null,error:data?.complete!==true?data?.reason||'INCOMPLETE':null})}).catch(error=>{if(!c.signal.aborted)setResponse({key,error:error?.status===503&&(params?.electoral_compact||params?.bawaslu_workspace)?'BUSY':'READ_FAILED'})});
+  const read=()=>base44.inboxHumanReview.commandCentreSummary(params,c.signal).then(data=>{if(!c.signal.aborted)setResponse({scopeKey,key,reload,loadedAt:Date.now(),data:data?.complete===true?data:null,error:data?.complete!==true?data?.reason||'INCOMPLETE':null})}).catch(error=>{if(!c.signal.aborted)setResponse({scopeKey,key,reload,loadedAt:Date.now(),error:error?.status===503&&(params?.electoral_compact||params?.bawaslu_workspace)?'BUSY':'READ_FAILED'})});
   // Coalesce rapid filter changes and React's setup/cleanup replay before
   // issuing an expensive electoral scan. Other workspaces retain their timing.
   const timer=(params?.electoral_compact||params?.bawaslu_workspace)?setTimeout(read,150):null;
   if(timer===null)read();
   return()=>{if(timer!==null)clearTimeout(timer);c.abort()};
  },[key]);
- return !key?{state:'idle'}:response?.key!==key?{state:'loading'}:response.error?{state:'error',reason:response.error}:{state:'ready',data:response.data};
+ return liveSummaryState(scopeKey,key,response,retainOnRefresh);
 }
 export function summaryStatus(response,T){
  return response.state==='loading'?T('Loading authorized intelligence…','Memuat intelijen yang diizinkan…'):response.state==='idle'?T('Select a valid period and authorized scope.','Pilih periode dan cakupan akses yang valid.'):response.state==='error'?(response.reason==='BUSY'?T('Intelligence is busy. Refresh shortly.','Intelijen sedang sibuk. Segarkan sesaat lagi.'):T('Intelligence unavailable. Refresh or use the existing data audit.','Intelijen tidak tersedia. Segarkan atau gunakan audit data yang tersedia.')):T('Intelligence loaded','Intelijen dimuat');

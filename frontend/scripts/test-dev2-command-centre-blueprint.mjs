@@ -304,12 +304,39 @@ assert.ok(filterToolbar.includes('Publication date (UTC)')&&filterToolbar.includ
 assert.ok(filterToolbar.includes('bg-[#e9edf1]')&&filterToolbar.includes('hover:bg-[#dfe5eb]'));
 assert.equal((filterToolbar.match(/text-base font-semibold text-slate-700/g)||[]).length,4);
 console.log('PASS compact electoral filters with enlarged labels and intact custom dates');
-assert.ok(electoralWorkspace.includes('electoral_workspace:true')&&electoralWorkspace.includes('useLiveSummary(access,params,reload)'));
+assert.ok(electoralWorkspace.includes('electoral_workspace:true')&&electoralWorkspace.includes('useLiveSummary(access,params,reload,{retainOnRefresh:true})'));
 assert.ok(electoralWorkspace.includes('electoral_compact:true'));
 assert.ok(electoralWorkspace.includes("province&&main.state==='ready'?scopedParams:null"));
 assert.ok(electoralWorkspace.includes("result.state==='ready'?detailParams:null"));
 assert.ok(live.includes('setTimeout(read,150)')&&live.includes('clearTimeout(timer)'));
 console.log('PASS compact electoral reads, sequential scoped/detail requests and debounced filters');
+const {liveSummaryScopeKey,liveSummaryRequestKey,liveSummaryState,shouldRefreshOnReturn}=await import('../src/lib/liveSummaryState.mjs');
+const testAccess={id:'officer-1',role:'National Administrator',status:'Active',geographic_scope:'Nationwide',permissions:{view_intelligence:true}};
+const testParams={electoral_workspace:true,electoral_compact:true,topic:'Electoral Operations'};
+const initialScope=liveSummaryScopeKey(testAccess,testParams), initialRequest=liveSummaryRequestKey(initialScope,0),nextRequest=liveSummaryRequestKey(initialScope,1);
+const prior={scopeKey:initialScope,key:initialRequest,reload:0,loadedAt:1000,data:{operations:{eligible_cases:5}}};
+assert.equal(liveSummaryState(initialScope,initialRequest,null,true).state,'loading');
+assert.equal(liveSummaryState(initialScope,initialRequest,prior,true).refreshing,false);
+assert.deepEqual(liveSummaryState(initialScope,nextRequest,prior,true),{state:'ready',data:prior.data,refreshing:true,loadedAt:1000,settledReload:0});
+assert.equal(liveSummaryState(initialScope,nextRequest,prior,false).state,'loading');
+for(const [access,params] of [[{...testAccess,id:'officer-2'},testParams],[{...testAccess,role:'National Analyst'},testParams],[{...testAccess,permissions:{view_intelligence:false}},testParams],[{...testAccess,geographic_scope:'Province',province:'Jawa Barat'},testParams],[testAccess,{...testParams,region:'Bali'}],[testAccess,{...testParams,topic:'Public Concern'}]]){
+ const scope=liveSummaryScopeKey(access,params);
+ assert.notEqual(scope,initialScope);
+ assert.deepEqual(liveSummaryState(scope,liveSummaryRequestKey(scope,1),prior,true),{state:'loading'});
+}
+assert.deepEqual(liveSummaryState(null,null,prior,true),{state:'idle'});
+assert.equal(liveSummaryState(initialScope,nextRequest,{scopeKey:initialScope,key:nextRequest,reload:1,error:'READ_FAILED'},true).data,undefined);
+assert.equal(liveSummaryState(initialScope,nextRequest,{scopeKey:initialScope,key:nextRequest,reload:1,error:'READ_FAILED'},true).state,'error');
+assert.equal(shouldRefreshOnReturn({hiddenAt:1000,now:59000}),false);
+assert.equal(shouldRefreshOnReturn({hiddenAt:1000,now:61000}),true);
+assert.equal(shouldRefreshOnReturn({hiddenAt:1000,now:61000,loading:true}),false);
+assert.equal(shouldRefreshOnReturn({hiddenAt:1000,now:61000,refreshing:true}),false);
+assert.equal(shouldRefreshOnReturn({hiddenAt:1000,now:3000,retryDueAt:2000}),true);
+assert.equal(shouldRefreshOnReturn({hiddenAt:1000,now:3000,error:true}),true);
+assert.ok(electoralWorkspace.includes('main.settledReload??reload')&&electoralWorkspace.includes('result.settledReload??reload'));
+assert.ok(electoralWorkspace.includes('shouldRefreshOnReturn')&&!electoralWorkspace.includes('No substitute figures are shown.'));
+assert.ok(electoralWorkspace.includes('!generationBusy&&!refreshing'));
+console.log('PASS same-scope background refresh, authorization/filter changes clear data, quick tab switches skip scans');
 assert.ok(electoralWorkspace.includes("electoralCoverageStats(result.state==='ready'?current:null)"));
 assert.ok(electoralWorkspace.includes("T('Source mentions','Penyebutan sumber'),stats.relatedRecords")&&electoralWorkspace.includes("T('Officer Reviewed','Ditinjau petugas'),stats.officerReviewed")&&electoralWorkspace.includes("T('AI Assessed','Dinilai AI'),stats.aiAssessed"));
 assert.ok(electoralWorkspace.includes('electoral-regions-mentioned')&&electoralWorkspace.includes('fmt(regionalCoverage(summary,allowed)?.mentions)'));
@@ -377,7 +404,8 @@ assert.deepEqual(feedbackModel.feedbackNarrative(null,'en','Indonesia'),[]);
 assert.ok(electoralWorkspace.includes("if(section==='bawaslu')return <BawasluIntelligencePage/>"));
 assert.ok(feedbackPage.includes('bawaslu_workspace:true')&&feedbackPage.includes("detail_view:'reputation'")&&feedbackPage.includes('feedback_office'));
 assert.ok(feedbackPage.includes('Public Feedback Landscape')&&feedbackPage.includes('Priority intelligence & actions')&&feedbackPage.includes('text-justify'));
-assert.ok(feedbackPage.includes('No substitute figures are shown.')&&feedbackPage.includes('no case, assignment or status is saved'));
+assert.ok(!feedbackPage.includes('No substitute figures are shown.')&&feedbackPage.includes('no case, assignment or status is saved'));
+assert.ok(feedbackPage.includes('retainOnRefresh:true')&&feedbackPage.includes('shouldRefreshOnReturn')&&feedbackPage.includes('main.settledReload??reload'));
 console.log('PASS authorized BAWASLU feedback projection UI, treemap, sentiment, bilingual briefing and read-only evidence workflow');
 
 // BAWASLU overview keeps the briefing and scoped sentiment together; evidence remains accessible from priorities and offices.

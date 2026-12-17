@@ -4,6 +4,7 @@ import {base44} from '@/api/base44Client';
 import ElectoralGeneratedPriority from '@/components/intel/ElectoralGeneratedPriority';
 import {Map,ClipboardCheck,FileSearch,ListChecks,ShieldAlert,ChevronRight,Plus,Minus,RotateCcw,Maximize,Minimize,X} from 'lucide-react';
 import {useLiveSummary,reportingBounds,summaryStatus,groupTitle} from '@/components/intel/CommandCentreLive';
+import {shouldRefreshOnReturn} from '@/lib/liveSummaryState.mjs';
 import ElectoralSituationAnalysis from '@/components/intel/ElectoralSituationAnalysis';
 import RegionalIntelligenceBrief from '@/components/intel/RegionalIntelligenceBrief';
 import RegionalProvinceCombobox from '@/components/intel/RegionalProvinceCombobox';
@@ -249,11 +250,12 @@ function ElectoralWorkspace(){
  const selectedName=province?.name||scope;
  const overviewName=province?.name||(national?'Indonesia':scope);
  const date=reportingBounds(period,from,to),params=date?{...date,electoral_workspace:true,electoral_compact:true,...(topic?{topic}:{})}:null;
- const main=useLiveSummary(access,params,reload);
+ const main=useLiveSummary(access,params,reload,{retainOnRefresh:true});
  const scopedParams=params&&province?{...params,region:province.name,region_basis:'either'}:params;
  // The national map/overview must finish before a second scoped scan starts.
- const regional=useLiveSummary(access,province&&main.state==='ready'?scopedParams:null,reload);
+ const regional=useLiveSummary(access,province&&main.state==='ready'?scopedParams:null,main.settledReload??reload,{retainOnRefresh:true});
  const result=province?regional:main,summary=main.data?.operations,current=result.data?.operations;
+ const refreshing=!!(main.refreshing||result.refreshing),initialLoading=main.state==='loading'||result.state==='loading';
  const groups=current?.groups||[],preview=priorityGroups(groups);
  const pendingInsights=current?.additional_violation_insights;
  const ai=current?.ai_briefing,generated=ai?.result,lang=language==='id'?'id':'en';
@@ -263,7 +265,7 @@ function ElectoralWorkspace(){
  const retrySeconds=ai?.status==='CURRENT'?ai?.test_refresh?.retry_after_seconds:ai?.retry_after_seconds;
  const currentStatus=testRefresh?T('One-time test update available, even without new posts.','Pembaruan uji coba satu kali tersedia, meski belum ada postingan baru.'):ai?.test_refresh?.status==='BUSY'?T('AI generated. Waiting for another generation to finish.','Dihasilkan AI. Menunggu generasi lain selesai.'):ai?.test_refresh?.status==='COOLDOWN'?T('AI generated. Test update available after cooldown.','Dihasilkan AI. Pembaruan uji coba tersedia setelah jeda.'):ai?.test_refresh?.status==='DAILY_LIMIT'?T('AI generated. Daily generation limit reached.','Dihasilkan AI. Batas generasi harian tercapai.'):T('AI generated','Dihasilkan AI');
  const generationStatus=ai?.status==='CURRENT'?currentStatus:ai?.status==='UPDATED_DATA'?T('New or revised eligible information is available.','Informasi baru atau hasil revisi tersedia.'):ai?.status==='READY'?T('Ready to generate bilingual intelligence.','Siap menghasilkan intelijen dwibahasa.'):ai?.status==='NO_DATA'?T('No eligible intelligence to generate.','Tidak ada intelijen yang memenuhi syarat untuk dihasilkan.'):ai?.status==='BUSY'?T('Another intelligence generation is running. Availability will refresh automatically.','Generasi intelijen lain sedang berjalan. Ketersediaan akan diperbarui otomatis.'):ai?.status==='COOLDOWN'?T('Retry available after a short cooldown (about','Percobaan ulang tersedia setelah jeda singkat (sekitar')+' '+(ai.retry_after_seconds||60)+' '+T('seconds).','detik).'):ai?.status==='DAILY_LIMIT'?T('Daily generation limit reached. Resets at 00:00 UTC.','Batas generasi harian tercapai. Diatur ulang pukul 00.00 UTC.'):ai?.status==='BUSY_OR_LIMIT'?T('Generation is temporarily unavailable.','Generasi sementara tidak tersedia.'):ai?.status==='CACHE_UNAVAILABLE'?T('AI briefing cache is unavailable; contact the administrator.','Cache ringkasan AI belum tersedia; hubungi administrator.'):ai?.status==='DISABLED'?T('AI generation is not configured.','Generasi AI belum dikonfigurasi.'):T('Waiting for authorized data.','Menunggu data yang diizinkan.');
- const canGenerate=!!ai?.can_generate&&ai.enabled&&(['READY','UPDATED_DATA'].includes(ai.status)||testRefresh)&&!generationBusy&&result.state==='ready';
+ const canGenerate=!!ai?.can_generate&&ai.enabled&&(['READY','UPDATED_DATA'].includes(ai.status)||testRefresh)&&!generationBusy&&!refreshing&&result.state==='ready';
  const generate=async()=>{if(!canGenerate)return;setGenerationBusy(true);setGenerationError(null);try{await base44.inboxHumanReview.generateElectoralBriefing({date_from:scopedParams.date_from||null,date_to:scopedParams.date_to||null,topic:scopedParams.topic||'',region:scopedParams.region||'',signature:ai.signature,test_refresh:!!testRefresh});}catch(error){setGenerationError({key:scopeKey,status:error?.status||0,code:error?.data?.detail?.code,testRefresh:!!testRefresh});}finally{setGenerationBusy(false);setReload(r=>r+1)}};
  const failureMessages={
    BUSY:T('Another generation is running.','Generasi lain sedang berjalan.'),
@@ -289,28 +291,41 @@ function ElectoralWorkspace(){
  };
  const generationFailure=generationError?.status===409?T('Evidence changed. Check the refreshed selection.','Bukti berubah. Periksa pilihan yang telah diperbarui.'):failureMessages[generationError?.code]||T('Generation did not finish. Check the service logs for the failure category.','Generasi tidak selesai. Periksa log layanan untuk kategori kegagalan.');
  // Only re-read authorized availability after a temporary block, never call AI
- // in a timer. Existing tab-visibility handling covers a hidden tab.
+ // in a timer. Remember an elapsed deadline while the tab is hidden.
+ const retryDueRef=useRef(null);
  useEffect(()=>{
-   if(result.state!=='ready'||generationBusy||!['BUSY','COOLDOWN'].includes(availabilityStatus))return;
+   if(result.state!=='ready'||generationBusy||refreshing||!['BUSY','COOLDOWN'].includes(availabilityStatus)){retryDueRef.current=null;return;}
    const seconds=Math.min(availabilityStatus==='BUSY'?30:120,Math.max(1,Number(retrySeconds)||60));
+   retryDueRef.current=Date.now()+(seconds+1)*1000;
    const timer=setTimeout(()=>{if(document.visibilityState==='visible')setReload(r=>r+1)},(seconds+1)*1000);
    return()=>clearTimeout(timer);
- },[scopeKey,result.state,generationBusy,availabilityStatus,retrySeconds,reload]);
+ },[scopeKey,result.state,generationBusy,refreshing,availabilityStatus,retrySeconds,reload]);
  const generatedDrawer=['generatedEvidence','related'].includes(drawer?.kind)&&drawer?.signature===ai?.signature&&generated;
  const drawerRows=generatedDrawer?(drawer.group?.evidence_ids||[]).map(k=>generated.evidence[k]).filter(Boolean):[];
  const generatedDetail={state:'ready',data:{evidence:{total:drawerRows.length,items:drawerRows.slice(offset,offset+10),has_more:offset+10<drawerRows.length}}};
  const stats=electoralCoverageStats(result.state==='ready'?current:null);
  const fmt=n=>typeof n==='number'&&Number.isFinite(n)?n.toLocaleString(language==='id'?'id-ID':'en-US'):'—';
  const choices=allowed.map(p=>({value:p.code,label:p.name,search:[p.code,p.en].join(' ')}));
- const status=summaryStatus(result,T);
+ const status=initialLoading?T('Loading…','Memuat…'):summaryStatus(result,T);
  const topics=main.data?.filter_options?.operations?.topics||[];
  const detailKind=drawer?.kind==='evidence'&&drawer.group?'group':drawer?.kind==='pendingViolation'?'additional_violation':drawer?.kind==='case'?'case':drawer?.kind==='all'?'all':'';
  const detailParams=detailKind&&scopedParams?{...scopedParams,detail_view:'operations',detail_kind:detailKind,detail_key:detailKind==='group'?drawer.group.id:detailKind==='additional_violation'?drawer.group?.missingGroup||'':detailKind==='case'?drawer.group?.caseKey||'':'',detail_offset:offset}:null;
- const detail=useLiveSummary(access,result.state==='ready'?detailParams:null,reload);
- const overviewState=useRef(main.state);overviewState.current=main.state;
- // Re-read on returning to the tab, but never abort and duplicate an
- // already-running overview. No routine polling or AI reruns.
- useEffect(()=>{const visible=()=>{if(document.visibilityState==='visible'&&overviewState.current!=='loading')setReload(r=>r+1)};document.addEventListener('visibilitychange',visible);return()=>document.removeEventListener('visibilitychange',visible)},[]);
+ const detail=useLiveSummary(access,result.state==='ready'?detailParams:null,result.settledReload??reload,{retainOnRefresh:true});
+ const overviewState=useRef(null);
+ overviewState.current={loading:initialLoading,refreshing,error:main.state==='error'||result.state==='error',generationBusy};
+ const hiddenAtRef=useRef(document.visibilityState==='hidden'?Date.now():null);
+ // Brief tab switches leave the current authorized view untouched. A longer
+ // absence revalidates in the background, retaining only this same selection.
+ useEffect(()=>{
+   const visible=()=>{
+     if(document.visibilityState==='hidden'){hiddenAtRef.current=Date.now();return;}
+     const hiddenAt=hiddenAtRef.current;hiddenAtRef.current=null;
+     const view=overviewState.current;
+     if(!view?.generationBusy&&shouldRefreshOnReturn({...view,hiddenAt,now:Date.now(),retryDueAt:retryDueRef.current}))setReload(r=>r+1);
+   };
+   document.addEventListener('visibilitychange',visible);
+   return()=>document.removeEventListener('visibilitychange',visible);
+ },[]);
  const open=(kind,group=null)=>{if(!dialogue.current?.open)trigger.current=document.activeElement;setOffset(0);setSelectedKeys([]);setDrawer({kind,group,signature:ai?.signature})};
  const close=()=>{setDrawer(null);requestAnimationFrame(()=>trigger.current?.focus?.())};
  useEffect(()=>{if(['generatedEvidence','related'].includes(drawer?.kind)&&result.state==='ready'&&(!generated||drawer.signature!==ai?.signature))setDrawer(null)},[result.state,ai?.signature,generated,drawer]);
@@ -337,14 +352,14 @@ function ElectoralWorkspace(){
     {period==='custom'&&<><label className="block min-w-0 text-base font-semibold text-slate-700">{T('From','Dari')}<input type="date" className={electoralInput} value={from} max={to||undefined} onChange={e=>{setFrom(e.target.value);setDrawer(null)}}/></label><label className="block min-w-0 text-base font-semibold text-slate-700">{T('To','Sampai')}<input type="date" className={electoralInput} value={to} min={from||undefined} onChange={e=>{setTo(e.target.value);setDrawer(null)}}/></label></>}
    </div>
   </section>
-  {(main.state!=='ready'||result.state!=='ready')&&<p role={main.state==='error'||result.state==='error'?'alert':'status'} className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">{summaryStatus(main.state!=='ready'?main:result,T)} {T('No substitute figures are shown.','Tidak ada angka pengganti yang ditampilkan.')}</p>}
+  {(main.state==='error'||result.state==='error')&&<div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"><span>{summaryStatus(main.state==='error'?main:result,T)}</span><button type="button" className={electoralButton+' !text-xs'} onClick={()=>setReload(r=>r+1)}>{T('Retry','Coba lagi')}</button></div>}
   <section className={electoralPanel} aria-label={T('Electoral Intelligence & Supervision','Intelijen dan Pengawasan Pemilu')}>
    <header className="border-b border-[#dfe4e8] flex flex-wrap gap-3 items-center px-4 py-4"><span className="rounded-lg bg-[#f9e8e9] text-[#a52a2f] p-2.5"><Map size={24}/></span><h2 className="text-xl font-semibold text-[#a52a2f] flex-1 min-w-0">{T('Electoral Intelligence & Supervision','Intelijen dan Pengawasan Pemilu')}</h2><div className="w-full sm:w-[300px] shrink-0"><RegionalProvinceCombobox large testId="electoral-province" value={province?.code||''} options={choices} onChange={choose} disabled={!allowed.length} language={language} label={T('Country / province','Negara / provinsi')} placeholder={national?T('All Indonesia','Seluruh Indonesia'):scope}/></div></header>
    <div className="p-3 md:p-4 space-y-5">
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(250px,1fr)] items-start">
      <div className="space-y-3 min-w-0"><div className="grid grid-cols-1 sm:grid-cols-3 gap-2">{statRows.map(([Icon,label,value])=><article key={label} className={electoralPanel+' p-3 md:p-4 min-w-0'}><Icon size={24} className="text-[#a52a2f]"/><p className="text-3xl md:text-[34px] font-semibold tabular-nums leading-tight mt-2">{fmt(value)}</p><p className="mt-1 text-sm font-semibold text-slate-600 break-words">{label}</p></article>)}</div><ElectoralMap summary={summary} allowed={allowed} selected={province?.code||''} onChoose={choose} T={T} fmt={fmt}/></div>
      <aside className={electoralPanel+' p-4 space-y-4'}><h3 className="font-bold text-[22px] leading-snug break-words border-b border-[#dfe4e8] pb-3">{T('Intelligence Overview','Ringkasan Intelijen')} - {overviewName}</h3>
-      <div className="space-y-2"><button type="button" onClick={generate} disabled={!canGenerate} data-testid="electoral-generate" className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#801b24] px-3 py-2.5 text-sm font-semibold text-white disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed"><Sparkles size={16}/>{generationBusy?T('Generating intelligence…','Menghasilkan intelijen…'):testRefresh?T('Update Intelligence (Test)','Perbarui Intelijen (Uji Coba)'):ai?.status==='CURRENT'||ai?.status==='UPDATED_DATA'?T('Update Intelligence','Perbarui Intelijen'):T('Generate Intelligence','Hasilkan Intelijen')}</button><p role="status" className="text-xs text-slate-500">{generationBusy?T('Generating English and Indonesian together.','Menghasilkan bahasa Inggris dan Indonesia bersamaan.'):generationStatus}{ai?.enabled&&!ai?.can_generate?' · '+T('National administrator generation only','Generasi khusus administrator nasional'):''}</p>{generationError?.key===scopeKey&&(ai?.status!=='CURRENT'||generationError.testRefresh)&&<p role="alert" className="text-sm text-amber-800">{generationFailure}</p>}</div>
+      <div className="space-y-2"><button type="button" onClick={generate} disabled={!canGenerate} data-testid="electoral-generate" className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#801b24] px-3 py-2.5 text-sm font-semibold text-white disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed"><Sparkles size={16}/>{generationBusy?T('Generating intelligence…','Menghasilkan intelijen…'):testRefresh?T('Update Intelligence (Test)','Perbarui Intelijen (Uji Coba)'):ai?.status==='CURRENT'||ai?.status==='UPDATED_DATA'?T('Update Intelligence','Perbarui Intelijen'):T('Generate Intelligence','Hasilkan Intelijen')}</button><p role="status" className="text-xs text-slate-500">{generationBusy?T('Generating English and Indonesian together.','Menghasilkan bahasa Inggris dan Indonesia bersamaan.'):refreshing?T('Checking for updates…','Memeriksa pembaruan…'):initialLoading?T('Loading…','Memuat…'):generationStatus}{ai?.enabled&&!ai?.can_generate?' · '+T('National administrator generation only','Generasi khusus administrator nasional'):''}</p>{generationError?.key===scopeKey&&(ai?.status!=='CURRENT'||generationError.testRefresh)&&<p role="alert" className="text-sm text-amber-800">{generationFailure}</p>}</div>
       {generated?<div className="space-y-3"><p className="text-xs text-slate-500">{T('AI-generated draft · not a legal finding','Draf AI · bukan temuan hukum')} · {generated.generated_at?.slice(0,16).replace('T',' ')} UTC</p>{[generated.output.overview.paragraph1,generated.output.overview.paragraph2].map((p,i)=><p key={i} className="text-sm leading-relaxed text-justify text-slate-800 break-words" data-testid="electoral-ai-overview-paragraph">{p[lang]}</p>)}{generated.sampled_records<generated.total_records&&<p className="text-xs text-slate-500">{T('Based on a bounded selection of','Berdasarkan pilihan terbatas')} {fmt(generated.sampled_records)}/{fmt(generated.total_records)} {T('eligible records','catatan memenuhi syarat')}.</p>}<button type="button" className={electoralButton+' w-full'} onClick={()=>open('generatedEvidence',{...generated.output.overview,title:{en:'Overview evidence',id:'Bukti ringkasan'}})}>{T('View Evidence','Lihat Bukti')}<ChevronRight size={16}/></button></div>:<><p className="text-xs font-medium text-slate-500">{T('Saved-data rule-based preview (not AI-generated)','Pratinjau berbasis aturan dari data tersimpan (bukan hasil AI)')}</p><ElectoralSituationAnalysis compact current={current} status={status} language={language} onEvidence={caseKey=>open('case',{caseKey})}/></>}
       <div className="rounded-lg border border-[#e2e7e5] p-3 space-y-3"><h4 className="font-semibold text-sm">{T('What the sources discuss','Topik yang dibahas sumber')}</h4>{current?preview.length?preview.map(g=><div key={g.id} className="space-y-1"><div className="flex justify-between gap-2 text-xs"><span className="min-w-0 break-words">{groupTitle(g,language)}</span><strong>{fmt(g.total)}</strong></div><div className="h-2 rounded-full bg-slate-100 overflow-hidden"><div className="h-full rounded-full bg-[#236e64]" style={{width:Math.min(100,100*g.total/Math.max(1,current.eligible_cases||1))+'%'}}/></div></div>):<p className="text-sm text-slate-500">{T('No classified groups for this selection.','Tidak ada kelompok terklasifikasi untuk pilihan ini.')}</p>:<p className="text-sm text-slate-500">{status}</p>}<p className="text-xs text-slate-500">{T('Topics may overlap; mentions alone do not establish incident location.','Topik dapat tumpang tindih; penyebutan saja tidak menetapkan lokasi kejadian.')}</p></div>
       <div className="grid gap-2"><button type="button" className={electoralButton} disabled={!current} onClick={()=>open('region')}>{T('View intelligence details','Lihat rincian intelijen')}<ChevronRight size={16}/></button><button type="button" className={electoralGreen} disabled={!current} onClick={()=>document.getElementById('electoral-priorities')?.scrollIntoView({behavior:'smooth',block:'start'})}>{T('View related intelligence','Lihat intelijen terkait')}<ChevronRight size={16}/></button></div>

@@ -1233,6 +1233,45 @@ class ElectoralBilingualGenerationTests(unittest.TestCase):
                 self.ai.generate(self.db,self.officer,self.selection,changed,self.snapshot.signature)
             self.assertEqual(exc.exception.status_code,409)
 
+    def test_inline_reference_markers_removed_from_new_and_cached_bilingual_text(self):
+        from copy import deepcopy
+        raw = deepcopy(self.raw)
+        # Every displayed bilingual field can accidentally contain internal IDs.
+        def mark(pair):
+            return {lang: text.rstrip(".") + " [12:1, 12:2]." if text.endswith(".") else text + " [12:1]"
+                    for lang, text in pair.items()}
+        for name in ("paragraph1", "paragraph2"):
+            raw["overview"][name] = mark(raw["overview"][name])
+        for card in raw["priorities"] + raw["fyi"]:
+            for name in ("title", "intelligence", "why"):
+                if name in card:
+                    card[name] = mark(card[name])
+            if "actions" in card:
+                card["actions"] = [mark(action) for action in card["actions"]]
+        self.assertEqual(self.ai.validate(raw, self.snapshot.provider_records()), self.raw)
+        self.assertEqual(self.ai._display_text("At 07:59 WIB on 2026-12-17 (Article 191), 27 records [12:1; 12:2]."),
+                         "At 07:59 WIB on 2026-12-17 (Article 191), 27 records.")
+        self.assertEqual(self.ai._display_text("A [1:191, 1:241]. B [12:1] [12:2]!"), "A. B!")
+        self.assertEqual(self.ai._display_text("Article [191] at 07:59 WIB"), "Article [191] at 07:59 WIB")
+        with self.assertRaises(ValueError):
+            self.ai._text_pair({"en":"[12:1]", "id":"[12:2]"}, 220)
+        # Simulate an already saved provider response from before this cleanup.
+        payload = {"output": raw, "generated_at": "2026-12-17T07:59:00+00:00",
+                   "sampled_records": 2, "total_records": 2}
+        from app.models import ElectoralBriefingCache
+        key = self.ai.selection_key(self.officer, self.selection)
+        self.db.add(ElectoralBriefingCache(key=key, signature=self.snapshot.signature, payload_json=json.dumps(payload)))
+        self.db.commit()
+        with patch.object(self.ai, "provider_call") as provider:
+            saved = self.ai.state(self.db, self.officer, self.selection, self.snapshot)
+            self.assertEqual(saved["status"], "CURRENT")
+            self.assertEqual(saved["result"]["output"], self.raw)
+            self.assertEqual(saved["result"]["generated_at"], payload["generated_at"])
+            self.assertEqual(saved["result"]["evidence"], self.snapshot.evidence)
+            self.assertEqual(json.loads(self.ai._key_row(self.db, key).payload_json), payload)
+            self.assertFalse(self.ai.generate(self.db, self.officer, self.selection, self.snapshot, self.snapshot.signature)["paid_provider_called"])
+            provider.assert_not_called()
+
     def test_one_time_refresh_is_admin_only_and_shared_across_selections(self):
         from copy import deepcopy
         original = {"output":self.raw,"sampled_records":2,"total_records":2,"generated_at":"2026-12-17T00:00:00+00:00"}
@@ -1550,6 +1589,29 @@ class BawasluBriefingGenerationTests(unittest.TestCase):
             self.assertEqual(self.ai.state(self.db,self.officer,self.selection,changed)["status"],"DAILY_LIMIT")
             self.assertIsNone(electoral._key_row(self.db,electoral.GLOBAL_KEY))
             provider.assert_called_once()
+
+    def test_bawaslu_inline_reference_cleanup_preserves_evidence_and_cached_timestamp(self):
+        from copy import deepcopy
+        from app.models import ElectoralBriefingCache
+        raw = deepcopy(self.raw)
+        raw["overview"]["paragraph1"]["en"] = "Public questions about complaint status [12:1]."
+        raw["priorities"][0]["intelligence"]["id"] = "Sumber menanyakan status pengaduan [12:1]."
+        raw["priorities"][0]["actions"][0]["en"] = "Review source context [12:1]."
+        clean = {**self.raw, "fyi": []}
+        self.assertEqual(self.ai.validate(raw, self.snapshot.provider_records()), clean)
+        payload = {"output": {**raw, "fyi": []}, "sampled_records": 1, "total_records": 1,
+                   "generated_at": "2026-12-17T07:59:00+00:00"}
+        key = self.ai.selection_key(self.officer, self.selection)
+        self.db.add(ElectoralBriefingCache(key=key, signature=self.snapshot.signature, payload_json=json.dumps(payload)))
+        self.db.commit()
+        with patch.object(self.ai, "provider_call") as provider:
+            result = self.ai.state(self.db, self.viewer, self.selection, self.snapshot)
+            self.assertEqual(result["status"], "CURRENT")
+            self.assertEqual(result["result"]["output"], clean)
+            self.assertEqual(result["result"]["generated_at"], payload["generated_at"])
+            self.assertEqual(result["result"]["evidence"], self.snapshot.evidence)
+            self.assertFalse(self.ai.generate(self.db, self.officer, self.selection, self.snapshot, self.snapshot.signature)["paid_provider_called"])
+            provider.assert_not_called()
 
     def test_pending_and_invalid_evidence_do_not_generate(self):
         pending=self.make(pending=True)

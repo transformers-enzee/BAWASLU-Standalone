@@ -8,6 +8,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from datetime import datetime, timezone, timedelta
@@ -38,6 +39,9 @@ GLOBAL_KEY = "global-electoral-briefing-budget"
 # Existing cache table holds a durable, non-personal consumption marker; no migration.
 TEST_REFRESH_KEY = "electoral-briefing-one-time-test-dev2-189.163"
 LANGUAGES = ("en", "id")
+# Strip only bracketed internal campaign/result identifiers, not normal
+# dates, legal article references, counts, or source evidence fields.
+_INLINE_EVIDENCE_MARKER = re.compile(r"(?:[ \t]*\[\s*[0-9]+:[0-9]+(?:\s*[,;]\s*[0-9]+:[0-9]+)*\s*\])+[ \t]*([.,;:!?]?)")
 
 def model():
     return os.getenv("ELECTORAL_BRIEFING_MODEL", "").strip() or os.getenv("OPENAI_MODEL", "").strip()
@@ -189,8 +193,12 @@ intro, heading, bullets, record counts, category lists, or unnecessary transitio
 Select examples for significance, public attention, evidence strength and Human Review.
 Never generalize beyond monitored coverage or treat public discussion or mentions as
 confirmed incidents. If evidence is sparse, say so briefly; do not invent examples.
-Cite exact supporting record IDs in overview.evidence_ids. Both languages must preserve
-the same facts and uncertainty, not word-for-word translations.
+Put exact supporting record IDs ONLY in the structured evidence_ids arrays.
+Never put record IDs, inline citation markers, bracketed references such as
+[1:191, 1:241], or reference-number footnotes in any user-facing title, overview,
+intelligence, why-it-matters or recommended-action text. Source attribution and
+uncertainty must remain in natural language. Both languages must preserve the same
+facts and uncertainty, not word-for-word translations.
 PRIORITIES: up to three DISTINCT groups of concrete potential violations with
 priority_eligible=true supporting records. Use BOTH sources of eligible signals:
 OFFICER_POTENTIAL_VIOLATION (current officer judgment, including eligible incomplete)
@@ -211,7 +219,7 @@ BAWASLU's authority, never an automatic case or finding. No targeting or persuas
 FYI: up to two DISTINCT important electoral developments from non-priority inputs,
 not potential-violation cards. Specific title and one concise narrative (aim 40-70 words)
 integrating context and significance, no actions. No fabricated filler.
-Evidence IDs must be exact provided record IDs, no duplicates or overlap between cards.
+Evidence IDs must be exact provided record IDs in evidence_ids only, no duplicates or overlap between cards.
 Each card requires at least one relevant citation; priorities may cite only priority_eligible
 inputs, FYI only non-priority inputs. Overview may cite both. Don't use any other data.
 FINAL OVERVIEW CHECK: paragraph1 and paragraph2 together should be 45-60 words
@@ -255,12 +263,33 @@ def failure_code(exc):
         return "CACHE_WRITE_FAILED"
     return "GENERATION_FAILED"
 
+def _display_text(text):
+    # Preserve punctuation after an internal reference, e.g. "reported [12:1]."
+    # becomes "reported." Strip no actual source text or structured evidence IDs.
+    return " ".join(_INLINE_EVIDENCE_MARKER.sub(lambda m: m.group(1) or " ", text).split())
+
+
 def _text_pair(value, max_chars):
     _require(isinstance(value, dict) and set(value) == set(LANGUAGES))
+    result = {}
     for lang in LANGUAGES:
         s = value[lang]
         _require(isinstance(s, str) and 0 < len(s.strip()) <= max_chars)
-    return {lang: " ".join(value[lang].split()) for lang in LANGUAGES}
+        result[lang] = _display_text(s)
+        _require(bool(result[lang]))
+    return result
+
+
+def _clean_cached_display_output(value):
+    # Apply the same cleanup to existing saved bilingual narratives at read
+    # time without changing the cache signature, saved payload or evidence IDs.
+    if isinstance(value, dict):
+        if set(value) == set(LANGUAGES) and all(isinstance(value[lang], str) for lang in LANGUAGES):
+            return {lang: _display_text(value[lang]) for lang in LANGUAGES}
+        return {key: _clean_cached_display_output(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_clean_cached_display_output(item) for item in value]
+    return value
 
 def validate(data, records):
     allowed = {r["id"]: r for r in records}
@@ -380,14 +409,14 @@ def state(db, officer, selection, snapshot, *, policy=None):
     if row and row.signature == snapshot.signature and row.payload_json:
         try:
             cached = json.loads(row.payload_json)
-            output = cached["output"]
+            output = _clean_cached_display_output(cached["output"])
             # Re-attach evidence only from this freshly authorized scan, not
             # from cached source text. All references must still be current.
             ids = set(output["overview"]["evidence_ids"])
             for card in output["priorities"] + output["fyi"]:
                 ids.update(card["evidence_ids"])
             if ids and ids.issubset(snapshot.evidence):
-                result.update(status="CURRENT", result={**cached, "evidence": {k: snapshot.evidence[k] for k in ids}})
+                result.update(status="CURRENT", result={**cached, "output": output, "evidence": {k: snapshot.evidence[k] for k in ids}})
                 if result["can_generate"] and policy is None:
                     try:
                         result["test_refresh"] = _test_refresh_status(db, budget)

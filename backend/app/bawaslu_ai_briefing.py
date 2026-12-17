@@ -124,7 +124,12 @@ to BAWASLU's reputation, including positive, neutral or critical perceptions as 
 Paragraph 2: identify the most significant implication for public trust, institutional
 credibility or service and communication quality, without repeating paragraph 1.
 No generic introduction, headings, bullets, counts, recommendations or unsupported
-trend. State uncertainty inline; sparse evidence must be acknowledged. Cite exact IDs.
+trend. State uncertainty inline; sparse evidence must be acknowledged. Put exact
+supporting record IDs ONLY in the structured evidence_ids arrays. Never include
+internal IDs, inline citation markers, bracketed references such as [1:191, 1:241],
+or reference-number footnotes in any user-facing title, overview, intelligence,
+why-it-matters or recommended-action text. Keep source attribution and uncertainty
+in natural language.
 PRIORITIES: up to three distinct, substantive institutional concerns or opportunities
 requiring practical attention (not merely negative sentiment, volume or topic labels).
 Group records about the same issue; no filler if fewer are warranted. A specific title
@@ -135,7 +140,7 @@ Two or three specific recommended actions must be lawful, neutral verification,
 clarification, service improvement or monitoring actions, not legal findings, political
 persuasion, enforcement, targeting, automatic assignments or reputation manipulation.
 Never imply saved AI sentiment or officer review establishes the truth of a public claim.
-Priorities and overview cite exact supplied record IDs; each card must cite at least
+Priorities and overview cite exact supplied record IDs in evidence_ids only; each card must cite at least
 one relevant record; no duplicated evidence across priority cards. Do not force a priority.
 """
 

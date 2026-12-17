@@ -929,3 +929,16 @@ class ElectoralBilingualGenerationTests(unittest.TestCase):
                 with self.assertRaises(HTTPException):
                     self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
             call.assert_not_called()
+
+    def test_missing_cache_schema_does_not_break_summary_or_spend(self):
+        from app.models import ElectoralBriefingCache
+        self.db.rollback()
+        ElectoralBriefingCache.__table__.drop(self.engine)
+        with patch.object(self.ai,"provider_call") as call:
+            state=self.ai.state(self.db,self.officer,self.selection,self.snapshot)
+            self.assertEqual(state["status"],"CACHE_UNAVAILABLE")
+            self.assertIsNone(state["result"])
+            with self.assertRaises(HTTPException) as exc:
+                self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
+            self.assertEqual(exc.exception.status_code,503)
+            call.assert_not_called()

@@ -13,7 +13,8 @@ from datetime import datetime, timezone
 
 import httpx
 from fastapi import HTTPException
-from sqlalchemy import and_, case, update
+from sqlalchemy import case, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
@@ -265,8 +266,15 @@ def state(db, officer, selection, snapshot):
     if not configured:
         return result
     key = selection_key(officer, selection)
-    row = _key_row(db, key)
-    budget = _key_row(db, GLOBAL_KEY)
+    try:
+        row = _key_row(db, key)
+        budget = _key_row(db, GLOBAL_KEY)
+    except SQLAlchemyError:
+        # Render read-only startup deliberately skips DDL. An unapplied cache
+        # migration must never break the existing map, totals or HR workspace.
+        db.rollback()
+        result.update(status="CACHE_UNAVAILABLE")
+        return result
     if row and row.signature == snapshot.signature and row.payload_json:
         try:
             cached = json.loads(row.payload_json)
@@ -293,7 +301,11 @@ def generate(db, officer, selection, snapshot, expected_signature):
     if not snapshot.records or snapshot.signature != expected_signature:
         raise HTTPException(409, "Authorized evidence changed; refresh before generation")
     key = selection_key(officer, selection)
-    current = _key_row(db, key)
+    try:
+        current = _key_row(db, key)
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(503, "Electoral briefing cache migration unavailable")
     if current and current.signature == snapshot.signature and current.payload_json:
         db.rollback()
         return {"status": "CURRENT", "paid_provider_called": False}

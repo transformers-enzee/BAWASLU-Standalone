@@ -405,17 +405,71 @@ assert.ok(generatedPriority.includes("const panel='rounded-[10px] border-2 borde
 assert.ok(generatedPriority.includes("className={panel+' flex flex-col gap-3 p-4'")&&generatedPriority.includes("perspective={perspective}"));
 console.log('PASS stronger shared intelligence panel outlines, map and overview separation, priority card and popover dividers');
 
-assert.ok(electoralWorkspace.includes('generateElectoralBriefing')&&electoralWorkspace.includes('signature:ai.signature')&&electoralWorkspace.includes('generated.output.overview.paragraph1'));
+const periodGeneration=readFileSync(new URL('../src/lib/electoralPeriodGeneration.mjs',import.meta.url),'utf8');
+assert.ok(electoralWorkspace.includes('generateElectoralBriefing')&&periodGeneration.includes('signature:ai.signature')&&electoralWorkspace.includes('generated.output.overview.paragraph1'));
 assert.ok(electoralWorkspace.includes('generatedDrawer')&&electoralWorkspace.includes('Prepare Case Management handoff'));
 console.log('PASS bilingual manual generation, two-by-two grid, recommendation popover and evidence handoff');
 assert.ok(electoralWorkspace.includes("ai?.status==='BUSY'")&&electoralWorkspace.includes("ai?.status==='COOLDOWN'")&&electoralWorkspace.includes("ai?.status==='DAILY_LIMIT'"));
-assert.ok(electoralWorkspace.includes('error?.data?.detail?.code')&&electoralWorkspace.includes('PROVIDER_LIMIT:')&&electoralWorkspace.includes('OUTPUT_VALIDATION:'));
+assert.ok(periodGeneration.includes('error?.data?.detail?.code')&&electoralWorkspace.includes('PROVIDER_LIMIT:')&&electoralWorkspace.includes('OUTPUT_VALIDATION:'));
 assert.ok(electoralWorkspace.includes("['BUSY','COOLDOWN'].includes(availabilityStatus)")&&electoralWorkspace.includes("if(document.visibilityState==='visible')setReload(r=>r+1)"));
 assert.ok(!electoralWorkspace.includes('Reopen this view to check availability before retrying.'));
-assert.ok(electoralWorkspace.includes("ai?.test_refresh?.status==='READY'")&&electoralWorkspace.includes("test_refresh:!!testRefresh")&&electoralWorkspace.includes("Update Intelligence (Test)"));
+assert.ok(electoralWorkspace.includes("ai?.test_refresh?.status==='READY'")&&periodGeneration.includes("test_refresh:!!refresh")&&electoralWorkspace.includes("Update Intelligence (Test)"));
 assert.ok(generatedPriority.includes("AI_PRIORITY_REVIEW_REQUIRED")&&generatedPriority.includes("Human Review required"));
 assert.ok(electoralWorkspace.includes("r.source_stage!=='AI_PRIORITY_REVIEW_REQUIRED'")&&electoralWorkspace.includes("Human Review required before case preparation"));
 console.log('PASS distinct generation availability, one-time test refresh, safe failure messages, read-only refresh');
+const {generateElectoralPeriods,electoralGenerationSelections}=await import('../src/lib/electoralPeriodGeneration.mjs');
+const batchNow=new Date('2026-12-17T18:00:00Z');
+const batchParams={date_from:'2026-09-20',date_to:'2026-12-18',electoral_workspace:true,electoral_compact:true,topic:'Money Politics',region:'Jawa Tengah',region_basis:'either'};
+const windows=electoralGenerationSelections({period:'90d',params:batchParams,now:batchNow});
+assert.deepEqual(windows.map(w=>[w.period,w.params.date_from,w.params.date_to]),[
+ ['7d','2026-12-12','2026-12-18'],['30d','2026-11-19','2026-12-18'],['90d','2026-09-20','2026-12-18'],['all',undefined,undefined]
+]);
+assert.ok(windows.every(w=>w.params.region===batchParams.region&&w.params.topic===batchParams.topic&&w.params.region_basis==='either'&&w.params.electoral_compact));
+const windowKey=p=>p.date_from||'all';
+const cachedWindows=new Map(),calls=[],readCalls=[],progress=[];
+let activeCalls=0;
+const readWindow=async p=>{
+ const k=windowKey(p);readCalls.push(k);
+ return {complete:true,operations:{ai_briefing:{can_generate:true,enabled:true,signature:'signature-'+k,status:cachedWindows.has(k)?'CURRENT':'READY',test_refresh:{status:'READY'}}}};
+};
+const generateWindow=async body=>{
+ assert.equal(++activeCalls,1,'provider requests must be serial');
+ const k=windowKey(body);assert.equal(body.signature,'signature-'+k);
+ assert.equal(body.region,'Jawa Tengah');assert.equal(body.topic,'Money Politics');
+ assert.equal(body.test_refresh,false);calls.push(body);
+ await Promise.resolve();cachedWindows.set(k,body);activeCalls--;
+ return {status:'GENERATED'};
+};
+const batchOptions={period:'90d',params:batchParams,now:batchNow,read:readWindow,generate:generateWindow,onProgress:p=>progress.push(p)};
+assert.deepEqual((await generateElectoralPeriods(batchOptions)).map(p=>p.status),Array(4).fill('GENERATED'));
+assert.equal(calls.length,4);assert.equal(readCalls.length,4);
+assert.equal(calls[3].date_from,null);assert.equal(calls[3].date_to,null);
+assert.deepEqual(progress.map(p=>[p.index,p.total]),[[0,4],[1,4],[2,4],[3,4]]);
+// Switching filter uses the exact same saved windows; retrying does not spend
+// quota on a window already cached.
+assert.deepEqual((await generateElectoralPeriods({...batchOptions,period:'7d'})).map(p=>p.status),Array(4).fill('CURRENT'));
+assert.equal(calls.length,4);
+let refreshCalls=0;
+const refreshResult=await generateElectoralPeriods({...batchOptions,period:'30d',testRefresh:true,generate:async body=>{
+ assert.equal(body.date_from,'2026-11-19');assert.equal(body.test_refresh,true);refreshCalls++;
+ return {status:'GENERATED'};
+}});
+assert.equal(refreshCalls,1);assert.equal(refreshResult[1].status,'GENERATED');
+const partial=await generateElectoralPeriods({...batchOptions,
+ read:async p=>{const k=windowKey(p);return {complete:true,operations:{ai_briefing:{can_generate:true,enabled:true,signature:'signature-'+k,status:k==='all'?'DAILY_LIMIT':k==='2026-12-12'?'NO_DATA':k==='2026-11-19'?'UPDATED_DATA':'READY'}}}},
+ generate:async body=>{if(body.date_from==='2026-11-19')throw {status:409};return {status:'GENERATED'}}
+});
+assert.deepEqual(partial.map(p=>p.status),['NO_DATA','FAILED','GENERATED','FAILED']);
+assert.equal(partial[1].httpStatus,409);assert.equal(partial[3].code,'DAILY_LIMIT');
+assert.deepEqual(electoralGenerationSelections({period:'custom',params:batchParams,now:batchNow}),[{period:'custom',params:batchParams}]);
+let forbiddenReads=0;
+const denied=await generateElectoralPeriods({...batchOptions,read:async()=>{forbiddenReads++;throw {status:403}},generate:()=>assert.fail('Unauthorized provider call')});
+assert.equal(forbiddenReads,1);assert.ok(denied.every(p=>p.httpStatus===403&&p.status==='FAILED'));
+const cancellation=new AbortController();
+assert.deepEqual(await generateElectoralPeriods({...batchOptions,signal:cancellation.signal,read:async()=>{cancellation.abort();return {}},generate:()=>assert.fail('Aborted provider call')}),[]);
+assert.ok(electoralWorkspace.includes('generateElectoralPeriods({period,params:scopedParams')&&electoralWorkspace.includes('electoral-generation-report')&&electoralWorkspace.includes("period!=='custom'&&['CURRENT','NO_DATA'].includes(ai.status)"));
+console.log('PASS one-click generation of all four exact WIB periods, cache reuse, partial failures, custom scope, permissions and cancellation');
+
 assert.ok(electoralWorkspace.includes("open('case',{caseKey})")&&electoralWorkspace.includes("drawer?.kind==='case'?'case'"));
 assert.ok(situationAnalysis.includes('ELECTORAL_TWO_PARAGRAPH_BRIEFING_V1')&&situationAnalysis.includes('onEvidence(part.caseKey)')&&situationAnalysis.includes('paragraphs.length===2'));
 assert.ok(situationAnalysis.includes('text-justify text-slate-800')&&situationAnalysis.includes('electoral-situation-paragraph')&&!situationAnalysis.includes('electoral-situation-observation')&&!situationAnalysis.includes('What remains unclear:'));

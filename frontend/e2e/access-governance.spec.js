@@ -188,20 +188,34 @@ test('V2.11 monitoring group reuses routes and resource layout opens safely', as
   expect(requests).toEqual([]);
 });
 
-// Monitoring is a static navigation guide; the remaining preview pages use fictional samples.
-test('monitoring guide and sample pages render without connecting to operational module APIs', async ({ page }) => {
-  await uiLogin(page, ADMIN_EMAIL, ADMIN_PASSWORD);
-  await page.goto('/monitoring');
-  const guide=page.getByTestId('workspace-sample-monitoring');
-  await expect(guide).toContainText('This page is a navigation guide');
-  await expect(guide.getByRole('link', {name:'Explore Social Listening'})).toHaveAttribute('href','/social-listening');
-  await expect(guide.getByRole('link', {name:'Explore Candidate Listening'})).toHaveAttribute('href','/watchlist');
-  await expect(page.getByTestId('monitoring-source-platforms')).toBeVisible();
-  for (const [path,section] of [['/workspace-status/electoral','electoral'],['/workspace-status/bawaslu','bawaslu'],['/workspace-status/candidate','candidate'],['/case-management','cases'],['/administration/quota','quota']]) {
-    await page.goto(path);
-    await expect(page.getByTestId('workspace-sample-'+section)).toContainText('Fictional sample data');
-  }
-  await expect(page.getByRole('progressbar')).toHaveCount(3);
+// Monitoring now displays scoped saved data. Other workspace preview pages
+// intentionally remain fictional and isolated.
+test('monitoring dashboard and resource sample pages render with isolated saved data',async({page})=>{
+ await uiLogin(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+ let reads=0;
+ await page.route('**/api/monitoring/overview?**',route=>{
+  reads++;
+  return route.fulfill({json:{
+   period:'1d',scope:'all',points:[],total_posts:0,previous_total_posts:0,
+   change_pct:0,platforms:[],generated_at:'2026-12-17T02:00:00Z',
+   comparison:'previous equivalent period'
+  }});
+ });
+ await page.goto('/monitoring');
+ const overview=page.getByTestId('monitoring-v240');
+ await expect(overview.getByRole('heading',{name:'Monitoring',exact:true})).toBeVisible();
+ await expect(page.getByTestId('monitoring-activity-value')).toHaveText('0');
+ await expect(overview.getByRole('link',{name:'Social Listening'})).toHaveAttribute('href','/social-listening');
+ await expect(overview.getByRole('link',{name:'Candidate Listening'})).toHaveAttribute('href','/watchlist');
+ await expect(page.locator('.mo-ring-segment')).toHaveCount(48);
+ expect(reads).toBeGreaterThan(0);
+ await page.goto('/workspace-status/candidate');
+ await expect(page.getByTestId('candidate-intelligence-live')).toBeVisible();
+ for(const [path,section] of [['/workspace-status/electoral','electoral'],['/workspace-status/bawaslu','bawaslu'],['/case-management','cases'],['/administration/quota','quota']]){
+  await page.goto(path);
+  await expect(page.getByTestId('workspace-sample-'+section)).toContainText('Fictional sample data');
+ }
+ await expect(page.getByRole('progressbar')).toHaveCount(3);
 });
 test('quota is not exposed to users without administration permission', async ({ page }) => {
   await uiLogin(page, ANALYST_EMAIL, ANALYST_PASSWORD);

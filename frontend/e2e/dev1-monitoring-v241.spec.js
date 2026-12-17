@@ -27,6 +27,7 @@ test('Monitoring ring renders all 48 colored spokes and hover changes selected p
  const ring=page.locator('.mo-meter-top svg');
  const segments=ring.locator('line.mo-ring-segment');
  await expect(segments).toHaveCount(48);
+ await expect(ring.getByTestId('monitoring-ring-value')).toHaveText('7');
  await page.waitForTimeout(850);
  const positions=await ring.evaluate(svg=>{
   const box=svg.getBoundingClientRect();
@@ -41,6 +42,8 @@ test('Monitoring ring renders all 48 colored spokes and hover changes selected p
  await rows.getByRole('button',{name:/^Facebook:/}).hover();
  await expect(selection).toHaveAttribute('data-selected-platform','Facebook');
  await expect(selection).toContainText('557');
+ await expect(ring.getByTestId('monitoring-ring-value')).toHaveText('18.5%');
+ await expect(ring.locator('text')).toHaveCount(1);
  await expect(selection).toContainText('18.5%');
  expect(await ring.locator('line.mo-ring-segment.is-muted').count()).toBeGreaterThan(25);
  await rows.getByRole('button',{name:/^YouTube:/}).hover();
@@ -77,4 +80,52 @@ test('Monitoring activity tooltip tracks all horizontal positions and keyboard n
  await expect(tooltip).toHaveAttribute('data-active-index','1');
  await area.press('End');
  await expect(tooltip).toHaveAttribute('data-active-index','29');
+});
+
+
+test('ActivityRibbon headline responds to hovering every collection date in both directions',async({page})=>{
+ await mockOverview(page);
+ await page.goto('/monitoring');
+ await page.getByRole('button',{name:'30D',exact:true}).click();
+ const headline=page.getByTestId('monitoring-activity-value');
+ const context=page.getByTestId('monitoring-activity-context');
+ const hit=page.getByTestId('monitoring-ribbon-hitarea');
+ await expect(headline).toHaveText('3,007');
+ const box=await hit.boundingBox();
+ expect(box).toBeTruthy();
+ const y=box.y+box.height*.5;
+ async function hoverAt(fraction,index){
+  await page.mouse.move(box.x+box.width*fraction,y);
+  await expect(headline).toHaveText(String((index+1)*7));
+  await expect(headline).toHaveAttribute('data-selected-bucket','Day '+(index+1));
+  await expect(context).toContainText('Period total: 3,007 posts');
+ }
+ await hoverAt(.01,0);
+ await hoverAt(.98,29);
+ await hoverAt(.43,13);
+ await hoverAt(.17,5);
+ await page.mouse.move(box.x+box.width/2,box.y-35);
+ await expect(headline).toHaveText('3,007');
+ await expect(headline).toHaveAttribute('data-selected-bucket','all');
+ await page.getByRole('button',{name:'7D',exact:true}).click();
+ await expect(headline).toHaveText('3,007');
+});
+
+test('Platforms with no earlier baseline show actual post increase instead of New',async({page})=>{
+ await page.route('**/api/monitoring/overview?**',route=>{
+  const url=new URL(route.request().url());
+  const data=fixture(url.searchParams.get('period')||'7d',url.searchParams.get('scope')||'all');
+  data.platforms[0].change_pct=null;
+  data.platforms[0].previous_posts=0;
+  return route.fulfill({json:data});
+ });
+ await page.goto('/monitoring');
+ const row=page.getByTestId('monitoring-platform-rows').getByRole('button',{name:/^Facebook:/});
+ await expect(row).toContainText('+557 posts');
+ await expect(row).not.toContainText('New');
+ await expect(row.locator('.mo-delta')).toHaveAttribute('title',/Percentage change is undefined/);
+ await row.hover();
+ const selected=page.getByTestId('monitoring-meter-selection');
+ await expect(selected).toHaveAttribute('data-selected-platform','Facebook');
+ await expect(selected).toContainText('+557 posts');
 });

@@ -19,7 +19,7 @@ from app.models import User
 from app.dania import attachments as parsers
 from .radar import collect as saved_research, RADAR_REQUEST
 from app.ai4.core import profile_context
-from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,bawaslu_series,public_chart_recovery,research_budget as budget
+from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,bawaslu_series,bawaslu_violation_series,public_chart_recovery,research_budget as budget
 
 def dania_enabled():
     return os.getenv("BAWASLU_DANIA_ENABLED", "").strip().lower() in ("true", "1")
@@ -307,7 +307,10 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     statistical_turn=(cfg["source_mode"]=="WEB_ONLY" and cfg["mode"]=="GENERAL_RESEARCH" and use_tools and statistics.requested(public_question))
     chart_first=(cfg["source_mode"]=="WEB_ONLY" and cfg["mode"]=="GENERAL_RESEARCH" and not attached and not charts.NO_CHART.search(public_question) and (statistics.requested(public_question) or charts.visual_requested(public_question)))
     cfg["chart_first"]=chart_first
-    if statistical_turn:cfg["_statistical_deadline"]=time.monotonic()+budget.REQUEST_SECONDS
+    if statistical_turn:
+        cfg["_statistical_deadline"]=time.monotonic()+budget.REQUEST_SECONDS
+        if not attached and web.historical_statistics(public_question,cfg["today"]):
+            cfg["recent"]=False
     if cfg["source_mode"]!="SMARTRADAR_ONLY":
         if use_tools:
             if statistical_turn:
@@ -331,6 +334,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     if statistical_turn and not attached and key and not web.foreign_jurisdiction(public_question) and web.safe_for_public(public_question) and os.getenv("BAWASLU_ASSISTANT_WEB_SEARCH","true").lower() not in ("off","false","no","0"):
         public=statistical_archive.augment(public,public_question,cfg["today"])
         public=bawaslu_series.augment(public,public_question,cfg["today"])
+        public=bawaslu_violation_series.augment(public,public_question,cfg["today"])
     if cfg["source_mode"]!="WEB_ONLY":
         if use_tools:
             saved,warnings=saved_research(db,grant,cfg["question"],{
@@ -391,11 +395,15 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         if candidate_dpt and sum(bool(r[2]) for r in candidate_dpt["table"]["rows"])>=2:
             verified_dpt=candidate_dpt
     verified_bawaslu=bawaslu_series.recover(combined,cfg["question"],engine.general_response_language(cfg)) if statistical_turn and not attached and not web.foreign_jurisdiction(public_question) else None
-    verified_series=bool(verified_population or verified_dpt or verified_bawaslu)
+    verified_violations=(bawaslu_violation_series.recover(combined,cfg["question"],engine.general_response_language(cfg))
+                         if statistical_turn and key and not attached and not web.foreign_jurisdiction(public_question) else None)
+    verified_series=bool(verified_population or verified_dpt or verified_bawaslu or verified_violations)
     if verified_population:
         generated,status=verified_population[0],"COMPLETE" if not verified_population[2] else "PARTIAL"
     elif verified_bawaslu:
         generated,status=verified_bawaslu[0],"COMPLETE" if len(verified_bawaslu[1]["points"])==7 and re.search(r"\b(?:prevention|pencegahan)\b",cfg["question"],re.I) else "PARTIAL"
+    elif verified_violations:
+        generated,status=verified_violations[0],"COMPLETE"
     elif verified_dpt:
         generated,status=verified_dpt,"COMPLETE" if all(r[2] for r in verified_dpt["table"]["rows"]) else "PARTIAL"
     elif use_tools and cfg["source_mode"]=="SMARTRADAR_ONLY" and not saved:
@@ -501,6 +509,13 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             status="PARTIAL"
             warnings.append("AI synthesis was unavailable; only independently matched official national-register figures are presented.")
     answer=engine.sanitize(generated,combined,cfg,public["status"])
+    if statistical_turn and not attached and not any(charts.eligible(row) for row in combined):
+        diagnostic=web.statistical_shortfall(public,engine.general_response_language(cfg))
+        if diagnostic:
+            answer["body"]=diagnostic
+            answer["table"]={"title":"","columns":[],"rows":[]}
+            answer["source_ids"]=[]
+            answer["follow_up_suggestions"]=[]
     if use_tools and cfg["source_mode"]=="WEB_SMARTRADAR" and not saved:
         # Public context may be useful but cannot substitute for the
         # requested monitoring evidence.
@@ -533,7 +548,8 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             visual=(statistical_series.chart_for_answer(answer,verified_population,cfg["question"],language) if verified_population
                     else charts.build(answer,combined[:40],cfg["question"],language,candidate))
             if verified_bawaslu and not charts.NO_CHART.search(cfg["question"]):visual=[verified_bawaslu[1]]
-            if not visual and statistical_turn and not verified_population and not verified_bawaslu and not attached and not statistical_series._COMPLEX.search(cfg["question"]) and not charts.NO_CHART.search(cfg["question"]):
+            if verified_violations and not charts.NO_CHART.search(cfg["question"]):visual=[verified_violations[1]]
+            if not visual and statistical_turn and not verified_population and not verified_bawaslu and not verified_violations and not attached and not statistical_series._COMPLEX.search(cfg["question"]) and not charts.NO_CHART.search(cfg["question"]):
                 recovery=charts.recover_national_dpt(combined,cfg["question"],language)
                 if recovery:
                     recovered=engine.sanitize(recovery,combined,cfg,public["status"])
@@ -547,7 +563,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         # Independent public fallback: a rejected or malformed optional model
         # proposal cannot suppress a valid alternative. Use the SAME retained
         # source catalog that the browser and saved turn will display.
-        if chart_first and not verified_bawaslu and not verified_population:
+        if chart_first and not verified_bawaslu and not verified_population and not verified_violations:
             try:
                 preferred=public_chart_recovery.preferred_classification(answer,combined[:40],cfg["question"],language)
                 if preferred:visual=preferred

@@ -1157,3 +1157,30 @@ test('200.8 recovered violations, monthly timeline and all 38 verified categorie
   await chart.screenshot({path:'dania-test-results/2008-recovered-'+count+'.png'});
  }
 });
+
+test('200.9 historical official source fallback renders four bars, analysis and clickable citation',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const req=route.request().postDataJSON(),data=answer(req);
+  const id='WEB-ARCHIVE-BAWASLU-VIOLATIONS-RENSTRA',alternative='WEB-ARCHIVE-BAWASLU-VIOLATIONS-CIMAHI';
+  data.research_trail.sources=[
+   {id,type:'PUBLIC_OFFICIAL',title:'Perbawaslu 3/2025 — Renstra, Table 7',url:'https://ppidapp.bawaslu.go.id/api/services/file/public/dip/32/1777258687880-Renstra%20Bawaslu%202025-2029.pdf#page=14',read_status:'SAVED_SNAPSHOT',basis:'VERIFIED_PUBLIC_ARCHIVE'},
+   {id:alternative,type:'PUBLIC_OFFICIAL',title:'Bawaslu Cimahi — May 2025 release',url:'https://cimahikota.bawaslu.go.id/berita/bawaslu-rilis-data-penanganan-pelanggaran-pemilu-dan-pemilihan-tahun-2019-2024-apa-jenis',read_status:'SAVED_SNAPSHOT',basis:'VERIFIED_PUBLIC_ARCHIVE'}
+  ];
+  data.research_trail.read_public_count=0;
+  data.answer.body='**BAWASLU recorded 1,459 classified violations.** The four categories total 1,499; a separate official release reports 365 rather than 465 administrative violations. [['+id+']] [['+alternative+']]\n\nSource note: previously checked official historical publications, not live retrieval today.';
+  data.answer.visual_primary=true;data.answer.hide_statistical_table=true;
+  data.answer.charts=[{type:'bar',title:'Classified electoral violations by type',unit:'Cases',period:'2024',language:'English',public_statistical:true,points:[['Ethical-code violations',510],['Administrative violations',465],['Other statutory violations',279],['Criminal violations',245]].map(([label,value])=>({label,value,source_id:id}))}];
+  return route.fulfill({json:data});
+ });
+ await page.setViewportSize({width:390,height:844});await page.goto(fixture);
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('How many electoral violations were recorded by BAWASLU during the 2024 General Election? Categorize the cases by violation type and present the results in a bar chart.');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const res=page.getByTestId('dania-response').last(),chart=res.getByTestId('dania-chart');
+ await expect(res.getByTestId('dania-answer')).toContainText('1,499');
+ await expect(res.getByTestId('dania-answer')).toContainText('not live retrieval today');
+ await expect(chart.locator('.recharts-bar-rectangle')).toHaveCount(4);
+ await expect(chart.locator('a[data-citation-id="WEB-ARCHIVE-BAWASLU-VIOLATIONS-RENSTRA"]')).toHaveCount(1);
+ expect(await res.evaluate(n=>!!(n.querySelector('[data-testid=dania-answer]').compareDocumentPosition(n.querySelector('[data-testid=dania-chart]'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+ await chart.screenshot({path:'dania-test-results/2009-official-archive-bar.png'});
+});

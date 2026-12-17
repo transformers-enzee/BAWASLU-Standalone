@@ -125,5 +125,75 @@
       "147.946",
       "106.588"
     ]
+  },
+  "bawaslu_violations": {
+    "title": "Perbawaslu No. 3 Tahun 2025 — Renstra Bawaslu 2025–2029",
+    "url": "https://ppidapp.bawaslu.go.id/api/services/file/public/dip/32/1777258687880-Renstra%20Bawaslu%202025-2029.pdf#page=14",
+    "published_at": "2025-11-26",
+    "verified_on": "2026-12-17",
+    "section": "Annex, pp. 14–15, Table 7 Hasil Penanganan Pelanggaran Pemilu; columns Pemilu 2019 and Pemilu 2024 (not Table 8 Pilkada)",
+    "rows": [
+      [
+        "Temuan",
+        "18.995",
+        "1.134"
+      ],
+      [
+        "Laporan",
+        "4.506",
+        "3.411"
+      ],
+      [
+        "Diregistrasi",
+        "20.999",
+        "2.805"
+      ],
+      [
+        "Tidak Diregistrasi",
+        "2.502",
+        "1.740"
+      ],
+      [
+        "Pelanggaran",
+        "18.564",
+        "1.459"
+      ],
+      [
+        "Bukan Pelanggaran",
+        "2.578",
+        "1.349"
+      ],
+      [
+        "Administratif",
+        "16.134",
+        "465"
+      ],
+      [
+        "Kode Etik",
+        "373",
+        "510"
+      ],
+      [
+        "Tindak Pidana",
+        "582",
+        "245"
+      ],
+      [
+        "Pelanggaran Peraturan Perundang-undangan Lainnya",
+        "1.475",
+        "279"
+      ]
+    ],
+    "comparison": {
+      "title": "Bawaslu Cimahi — Bawaslu Rilis Data Penanganan Pelanggaran Pemilu dan Pemilihan Tahun 2019-2024, Apa Jenis Pelanggaran Tertinggi?",
+      "url": "https://cimahikota.bawaslu.go.id/berita/bawaslu-rilis-data-penanganan-pelanggaran-pemilu-dan-pemilihan-tahun-2019-2024-apa-jenis",
+      "published_at": "2025-05-21",
+      "section": "Kategori Jenis Pelanggaran; Pemilu Serentak tahun 2024, not Pemilihan 2024",
+      "administrative": "365",
+      "ethical": "510",
+      "other": "279",
+      "criminal": "245",
+      "total": "1.459"
+    }
   }
 }

@@ -87,6 +87,13 @@ def comparative_observation_queries(question,requirement):
         "reactions enforcement responses independent investigations")[:500],
     ]
 
+def historical_statistics(question,as_of):
+    """Explicit completed periods are historical, not automatically 'latest'."""
+    years=statistics.requested_years(question)
+    return (statistics.requested(question) and bool(years)
+            and all(y<str(as_of)[:4] for y in years) and not statistics.LEGAL.search(question)
+            and not re.search(r"\b(?:latest|current|today|recent|this week|this month|newest|update|news|berita|terbaru|terkini|hari ini|minggu ini|semasa|yesterday|kemarin|last \d+|past \d+|live|real.time|forecast|prediksi|ramalan)\b",question,re.I))
+
 def needs_recent(question):
     value=question or ""
     if RECENT.search(value):return True
@@ -559,7 +566,10 @@ def _research(question,key,model,base,as_of,recent=None):
     # The years already supply exact independent dimensions for a straightforward
     # statistical comparison. Do not spend a provider round on redundant planning.
     simple_series=bool(statistical and not statistics.LEGAL.search(question) and not re.search(r"\b(?:causes?|why|policy|recommendations?|impacts?|reasons?|mengapa|penyebab|kebijakan|rekomendasi|dampak|faktor)\b",question,re.I))
+    known_category=bool(statistical_leads.violation_request(question)) and not foreign_jurisdiction(question)
     if simple_series:dimensions=[]
+    elif known_category:
+        dimensions=[{"name":"National election statistical observations","query":question}]
     elif budget.active():
         dimensions=budget.ordered([question],lambda q:plan_dimensions(q,key,model,base),_fallback_dimensions,5,"planning")[0]
     else:dimensions=plan_dimensions(question,key,model,base)
@@ -570,7 +580,7 @@ def _research(question,key,model,base,as_of,recent=None):
     initial_limit,total_limit=search_budget(dimensions)
     if budget.active():initial_limit=min(initial_limit,9);total_limit=min(total_limit,14)
     intent=evidence_intent(question)
-    observation=None if simple_series else qualitative_comparison_requirement(question,intent)
+    observation=None if simple_series or known_category else qualitative_comparison_requirement(question,intent)
     attempts=[];buckets=[];seen_query=set()
     planned=[("full question",question,False)]
     if statistics.requested(question) and re.search(r"\bBAWASLU\b",question,re.I) and not foreign_jurisdiction(question):
@@ -590,7 +600,7 @@ def _research(question,key,model,base,as_of,recent=None):
         if jurisdiction and jurisdiction not in query.casefold():
             query += "; jurisdiction: " + jurisdiction + " official legal and government sources"
         return (label,query,scoped_discover(query,key,search_model,base,as_of,newest,international_sources_requested(question)))
-    entry_points=statistical_leads.leads(question) if simple_series or statistical_leads.bawaslu_prevention_request(question) else []
+    entry_points=statistical_leads.leads(question) if not jurisdiction and (simple_series or known_category or statistical_leads.bawaslu_prevention_request(question)) else []
     direct=_select_candidates([("official statistical entry points",entry_points)],set(),initial_limit,True)
     direct_pages=_read_batch(direct,question) if direct else []
     if direct:
@@ -607,7 +617,7 @@ def _research(question,key,model,base,as_of,recent=None):
           "discovered":len(rows),"provider_queries":resp.get("queries",[])[:8],
           "leads":[{"url":r["url"],"title":r.get("title","")} for r in rows[:16]
                    if safe_url(r.get("url"))]})
-    initial=direct+_select_candidates(buckets,{r['url'] for r in direct},initial_limit-len(direct),bool(statistical))
+    initial=direct+_select_candidates(buckets,{r['url'] for r in direct},initial_limit-len(direct),bool(statistics.requested(question)))
     pages=direct_pages+_read_batch(initial[len(direct):],question if statistics.requested(question) else None)
     first,observed=_coverage_pair(dimensions,observation,pages,key,model,base)
     gaps=[d for d,r in zip(dimensions,first) if r["status"]!="COVERED"]
@@ -642,7 +652,7 @@ def _research(question,key,model,base,as_of,recent=None):
                "provider_queries":resp.get("queries",[])[:8],
                "leads":[{"url":r["url"],"title":r.get("title","")} for r in rows[:16]
                         if safe_url(r.get("url"))]})
-    extra=_select_candidates(follow_buckets,known,total_limit-len(pages),bool(statistical))
+    extra=_select_candidates(follow_buckets,known,total_limit-len(pages),bool(statistics.requested(question)))
     pages.extend(_read_batch(extra,question if statistics.requested(question) else None))
     coverage,comparative_coverage=(_coverage_pair(dimensions,observation,pages,key,model,base)
                                    if extra else (first,observed))
@@ -679,3 +689,32 @@ def _research(question,key,model,base,as_of,recent=None):
             "budget":{"initial":initial_limit,"max_pages":total_limit,
                       "read_pages":len(pages),**({"time_limited":budget.remaining()<1} if budget.active() else {})},
             "read_count":n}
+
+
+def statistical_shortfall(public,language):
+    """User-facing distinction between discovery, read and service failures.
+    No technical exception messages or guessed activities are exposed.
+    """
+    status=public.get("status")
+    if status in ("NOT_SELECTED","NOT_NEEDED","READ_SOURCES_AVAILABLE","PRIOR_READ_SNAPSHOT"):return None
+    lang={"English":0,"Indonesian":1,"Malay":2}.get(language,0)
+    if status in ("SEARCH_DISABLED","SEARCH_NOT_CONFIGURED","PUBLIC_QUERY_BLOCKED"):
+        msg=("Public research is unavailable under this request's settings, so I cannot verify the requested figures.",
+             "Riset publik tidak tersedia untuk pengaturan permintaan ini, sehingga angka yang diminta belum dapat diverifikasi.",
+             "Penyelidikan awam tidak tersedia untuk tetapan permintaan ini, maka angka yang diminta belum dapat disahkan.")
+    elif public.get("sources"):
+        msg=("Public research located potential sources, but their numerical data could not be read and verified within the research limit.",
+             "Riset publik menemukan calon sumber, tetapi data angkanya belum dapat dibaca dan diverifikasi dalam batas waktu riset.",
+             "Penyelidikan awam menemui sumber berpotensi, tetapi angka belum dapat dibaca dan disahkan dalam had penyelidikan.")
+    elif status in ("TIMEOUT","RESEARCH_UNAVAILABLE","SEARCH_ERROR","PROVIDER_ERROR") or any(a.get("status")=="TIMEOUT" for a in public.get("attempts",[])):
+        msg=("Public statistical research did not complete successfully. No comparable figures were verified.",
+             "Riset statistik publik tidak berhasil diselesaikan. Belum ada angka sebanding yang terverifikasi.",
+             "Penyelidikan statistik awam tidak berjaya diselesaikan. Tiada angka setanding dapat disahkan.")
+    else:
+        msg=("The public search returned no readable statistical evidence for the requested measure and period.",
+             "Penelusuran publik belum memperoleh bukti statistik yang dapat dibaca untuk ukuran dan periode yang diminta.",
+             "Carian awam belum memperoleh bukti statistik yang boleh dibaca untuk ukuran dan tempoh yang diminta.")
+    tail=("I will not substitute unrelated counts or invent missing figures. A readable official data release or dataset for the requested scope is needed to produce a reliable visualization.",
+          "Angka lain yang tidak sebanding atau angka rekaan tidak digunakan. Diperlukan publikasi statistik resmi yang dapat dibaca untuk cakupan tersebut agar grafik dapat dibuat secara andal.",
+          "Angka yang tidak setanding atau direka tidak digunakan. Penerbitan statistik rasmi yang boleh dibaca bagi skop tersebut diperlukan untuk menghasilkan carta yang boleh dipercayai.")
+    return msg[lang]+" "+tail[lang]

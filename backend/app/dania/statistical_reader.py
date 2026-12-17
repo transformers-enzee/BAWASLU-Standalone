@@ -165,6 +165,38 @@ def _bps_download(raw,url):
     return match[0] if match and shared.safe_url(match[0]) else None
 
 
+def _satu_data_download(raw,url,question):
+    """Follow actual Satu Data spreadsheet links only, with an unambiguous
+    match. Do not treat a catalogue page as the numerical dataset itself.
+    """
+    origin=urlsplit(url)
+    if origin.hostname not in ("satudata.bawaslu.go.id","www.satudata.bawaslu.go.id") or not origin.path.startswith("/dataset/detail/"):return None
+    class Links(HTMLParser):
+        def __init__(self):super().__init__(convert_charrefs=True);self.urls=[]
+        def handle_starttag(self,tag,attrs):
+            if tag!="a":return
+            path=dict(attrs).get("href")
+            if not path:return
+            target=urljoin(url,path)
+            p=urlsplit(target)
+            if p.hostname not in ("satudata.bawaslu.go.id","www.satudata.bawaslu.go.id") or not p.path.startswith("/uploads/datasets/") or not re.search(r"\.(?:xlsx|csv)$",p.path,re.I):return
+            if shared.safe_url(target) and target not in self.urls:self.urls.append(target)
+    parser=Links()
+    try:parser.feed(raw.decode("utf-8",errors="replace"))
+    except (ValueError,TypeError):return None
+    if len(parser.urls)==1:return parser.urls[0]
+    # English, Indonesian and Malay query terms map to actual Indonesian
+    # resource names. A tie is deliberately not guessed.
+    concepts=(
+        (r"\b(?:violation types?|types? of .*violations?|by violation type|jenis pelanggaran|kategori pelanggaran)\b","jenis_pelanggaran"),
+        (r"\b(?:handling outcomes?|hasil penanganan|bukan pelanggaran|non.violations?)\b","hasil_penanganan"),
+        (r"\b(?:reports?|findings?|laporan|temuan|registrasi|registration|registered)\b","laporan_temuan"),
+        (r"\b(?:criminal judgments?|court convictions?|putusan pidana)\b","putusan_pidana"),
+    )
+    selected=[u for u in parser.urls if any(re.search(pattern,question,re.I) and token in urlsplit(u).path.lower() for pattern,token in concepts)]
+    return selected[0] if len(selected)==1 else None
+
+
 def read(source,question,client_factory=None):
     url=source['url'];current=url
     result={"url":url,"title":str(source.get('title') or '')[:170],"snippet":str(source.get('snippet') or '')[:500],
@@ -224,7 +256,8 @@ def read(source,question,client_factory=None):
                             else:break
                         if 'pdf' not in kind and total>MAX_BYTES:break
                         if 'html' in kind:
-                            download=_bps_download(path.read_bytes(),current)
+                            raw_html=path.read_bytes()
+                            download=_bps_download(raw_html,current) or _satu_data_download(raw_html,current,question)
                             if download and download!=current:
                                 current=download
                                 continue

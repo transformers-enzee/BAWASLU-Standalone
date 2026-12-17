@@ -27,7 +27,7 @@ test('Social Listening directory shows all accessible projects and exports all c
  const projectDirectory=page.locator('.v18-project-card');
  await expect(projectDirectory).toHaveCount(5);
  await expect(page.getByTestId('featured-projects-view')).toHaveCount(0);
- await expect(page.getByText('QA Additional Project')).toBeVisible();
+ await expect(page.getByRole('heading',{name:'QA Additional Project',exact:true})).toBeVisible();
  const main=projectDirectory.filter({hasText:'BAWASLU'}).first();
  await main.getByRole('button',{name:'More actions for BAWASLU'}).click();
  const action=page.getByRole('menuitem',{name:'Export all captured posts to CSV for BAWASLU'});

@@ -442,6 +442,40 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         assessment.model_version="PRISM_PENDING_OPENAI"
         self.assertIsNone(electoral_review_alert(self.campaign,self.source,assessment))
 
+    def test_ai_priority_requires_explicit_source_supported_high_relevance_signal(self):
+        from app.command_centre_reviewed import ai_priority_signals, direct_intelligence
+        from copy import deepcopy
+        source = SimpleNamespace(text_content="Example actor allegedly distributed cash to voters in Jawa Barat.")
+        signal = {"category_id":1,"signal_type":"POTENTIAL_VIOLATION",
+                  "evidence_quote":source.text_content,"alleged_actor":"Example actor",
+                  "alleged_activity":"distributed cash to voters",
+                  "attribution_status":"SOURCE_ALLEGATION_UNVERIFIED"}
+        assessment = SimpleNamespace(model_version="SAVED",relevance_label="RELEVANT",relevance_confidence="HIGH",
+                                     topic_labels_json='["Electoral Operations"]',potential_issue_signals_json=json.dumps([signal]))
+        self.assertEqual(len(ai_priority_signals(assessment,source)),1)
+        # This never changes the direct operational review gate.
+        self.assertIsNone(direct_intelligence(self.campaign,source,assessment,electoral_workspace=True))
+        for confidence in ("MEDIUM","LOW",""):
+            weak=deepcopy(assessment);weak.relevance_confidence=confidence
+            self.assertEqual(ai_priority_signals(weak,source),[])
+        for label in ("UNCERTAIN","IRRELEVANT"):
+            weak=deepcopy(assessment);weak.relevance_label=label
+            self.assertEqual(ai_priority_signals(weak,source),[])
+        for change in ({"evidence_quote":"invented unsupported quote"},{"alleged_actor":"Unmentioned actor"},
+                       {"signal_provenance":"KEYWORD_SCREENING"},{"attribution_status":""},{"signal_type":"OTHER"}):
+            weak=deepcopy(assessment);weak.potential_issue_signals_json=json.dumps([{**signal,**change}])
+            self.assertEqual(ai_priority_signals(weak,source),[])
+        for status in ("HELD","REVALIDATION_REQUIRED","EXCLUDED"):
+            self.assertEqual(ai_priority_signals(assessment,source,state={"information_review_status":status}),[])
+        for flag in ("FLAG_DISMISSED","FURTHER_INVESTIGATION","FLAG_CONFIRMED"):
+            self.assertEqual(ai_priority_signals(assessment,source,legacy_flag=flag),[])
+        reported={"category_id":1,"signal_type":"REPORTED_INCIDENT","signal_provenance":"AI_REPORTED_INCIDENT",
+                  "evidence_quote":source.text_content,"explanation":"Source reports a specific alleged payment.","time_context":"CURRENT"}
+        assessment.potential_issue_signals_json=json.dumps([reported])
+        self.assertEqual(len(ai_priority_signals(assessment,source)),1)
+        assessment.model_version="PRISM_PENDING_OPENAI"
+        self.assertEqual(ai_priority_signals(assessment,source),[])
+
     def test_situation_analysis_preserves_provenance_and_deduplicates_text(self):
         from app.command_centre_situation import empty_situation, add_situation, finish_situation
         state=empty_situation()
@@ -743,6 +777,38 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             self.assertEqual(revised["review_alerts"]["total"],2)
             self.assertEqual(revised["additional_violation_insights"]["total"],0)
             self.assertFalse(response["paid_provider_called"])
+            # Strong saved AI signals participate in the AI draft without
+            # becoming audited operational records or changing map totals.
+            source=sources[3]
+            source.text_content="Example actor allegedly distributed cash to voters in Jawa Barat."
+            assessment=db.query(EvidenceAssessment).filter_by(campaign_id=12,result_id=3).one()
+            assessment.relevance_confidence="HIGH"
+            assessment.potential_issue_signals_json=json.dumps([{
+                "category_id":1,"signal_type":"POTENTIAL_VIOLATION","evidence_quote":source.text_content,
+                "alleged_actor":"Example actor","alleged_activity":"distributed cash to voters",
+                "attribution_status":"SOURCE_ALLEGATION_UNVERIFIED"}])
+            db.commit()
+            strong_inputs={}
+            strong_summary=compact(briefing_input=strong_inputs)
+            strong_snapshot=strong_inputs["snapshot"]
+            self.assertEqual(strong_summary["operations"]["eligible_cases"],2)
+            self.assertEqual(strong_summary["operations"]["reviewed_cases"],0)
+            self.assertEqual(strong_snapshot.records["12:3"]["priority_basis"],"AI_SOURCE_SUPPORTED_SIGNAL")
+            self.assertTrue(strong_snapshot.records["12:3"]["priority_eligible"])
+            self.assertEqual(strong_snapshot.evidence["12:3"]["source_stage"],"AI_PRIORITY_REVIEW_REQUIRED")
+            self.assertFalse(strong_snapshot.evidence["12:3"]["reviewed"])
+            self.assertIsNone(strong_snapshot.evidence["12:3"]["officer_review"])
+            self.assertTrue(strong_snapshot.provider_records()[0]["priority_eligible"])
+            self.assertEqual(summary(detail_view="operations",detail_kind="case",detail_key="12:3")["evidence"]["total"],0)
+            outside={}
+            compact(region="Jawa Tengah",briefing_input=outside)
+            self.assertNotIn("12:3",outside["snapshot"].records)
+            # A later human rejection wins; the saved positive AI signal is
+            # not resurrected through the new priority route.
+            event(3,"NOT_RELEVANT");db.commit()
+            after={}
+            compact(briefing_input=after)
+            self.assertNotIn("12:3",after["snapshot"].records)
 
     def test_bawaslu_workspace_feedback_projection_and_live_scope(self):
         from app import command_centre_bawaslu as feedback
@@ -965,6 +1031,24 @@ class ElectoralBilingualGenerationTests(unittest.TestCase):
             self.assertEqual(stale.exception.status_code,409)
             call.assert_called_once()
 
+    def test_ai_only_strong_signal_can_support_priority_but_not_fyi(self):
+        from copy import deepcopy
+        source=SimpleNamespace(text_content="Example actor allegedly distributed cash to voters.")
+        self.snapshot.add("12:3",source,None,None,{},{
+            "source_stage":"AI_PRIORITY_REVIEW_REQUIRED","officer_review":None,
+            "ai_priority_signals":[{"category_id":1,"signal_type":"POTENTIAL_VIOLATION","quote":source.text_content}],
+            "ai_relevance_confidence":"HIGH","topics":["Electoral Operations"],
+            "ai_screening":"POTENTIAL_VIOLATION"},None)
+        records=self.snapshot.provider_records()
+        self.assertEqual([r["priority_basis"] for r in records],
+                         ["OFFICER_POTENTIAL_VIOLATION","AI_SOURCE_SUPPORTED_SIGNAL","MONITORING"])
+        raw=deepcopy(self.raw)
+        raw["priorities"][0]["evidence_ids"]=["12:3"]
+        self.assertEqual(self.ai.validate(raw,records)["priorities"][0]["evidence_ids"],["12:3"])
+        raw["fyi"][0]["evidence_ids"]=["12:3"]
+        with self.assertRaises(ValueError):
+            self.ai.validate(raw,records)
+
     def test_invalid_bilingual_or_ineligible_evidence_is_rejected(self):
         import copy
         for change in ("missing_language","unreviewed_priority","invented_id","duplicate_group"):
@@ -1116,7 +1200,7 @@ class ElectoralBilingualGenerationTests(unittest.TestCase):
     def test_compact_overview_template_change_requires_manual_regeneration(self):
         # The template version participates in the cache identity. Changing it
         # does not silently spend an OpenAI request or present an old draft as current.
-        with patch.object(self.ai,"VERSION","electoral-bilingual-v2"), patch.object(self.ai,"provider_call",return_value={
+        with patch.object(self.ai,"VERSION","electoral-bilingual-v3"), patch.object(self.ai,"provider_call",return_value={
                 "output":self.raw,"sampled_records":2,"total_records":2,"generated_at":"2026-12-17T00:00:00+00:00"}):
             self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
         with patch.object(self.ai,"provider_call") as call:

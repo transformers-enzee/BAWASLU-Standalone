@@ -28,9 +28,11 @@ function Metadata({card,evidence,language,priority}){
  const rows=card.evidence_ids.map(k=>evidence[k]).filter(Boolean);
  const places=[...new Set(rows.filter(r=>r.province).map(r=>[r.city,r.province].filter(Boolean).join(', ')))];
  const mentions=[...new Set(rows.flatMap(r=>r.mentions||[]))];
+ const aiPriority=rows.some(r=>r.source_stage==='AI_PRIORITY_REVIEW_REQUIRED');
  const categories=[...new Set(rows.flatMap(r=>r.correction_basis?[groupTitle({type:'verify',basis:'OFFICER_CORRECTION_BASIS',label:r.correction_basis},language)]:(r.topics||[])))];
  return <div className="mt-1.5 text-xs text-slate-600 space-y-1">
-  <p className="flex items-start gap-1.5"><MapPin aria-hidden="true" size={15} className="shrink-0 text-[#a52a2f]"/><span>{places.length?places.join(' · '):priority?T('Incident location undetermined','Lokasi kejadian belum ditentukan'):mentions.length?T('Source mentions: ','Penyebutan sumber: ')+mentions.join(', '):T('Location not established','Lokasi belum ditetapkan')}</span></p>
+  <p className="flex items-start gap-1.5"><MapPin aria-hidden="true" size={15} className="shrink-0 text-[#a52a2f]"/><span>{places.length?places.join(' · '):priority&&!aiPriority?T('Incident location undetermined','Lokasi kejadian belum ditentukan'):mentions.length?T('Source mentions: ','Penyebutan sumber: ')+mentions.join(', '):T('Location not established','Lokasi belum ditetapkan')}</span></p>
+  {priority&&aiPriority&&<p className="font-semibold text-amber-800">{T('AI-assessed signal · Human Review required','Sinyal dinilai AI · wajib ditinjau petugas')}</p>}
   {!!categories.length&&<p className="font-medium break-words">{categories.slice(0,3).join(' · ')}</p>}
  </div>;
 }

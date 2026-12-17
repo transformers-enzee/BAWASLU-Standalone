@@ -25,7 +25,7 @@ from .command_centre_semantic import obj, STR, stable, fingerprint_record, can_g
 from .openai_triage import OpenAITriageError, _response_output_text
 from .command_centre_saved_briefing import inspect_saved
 
-VERSION = "electoral-bilingual-v3"
+VERSION = "electoral-bilingual-v4"
 OVERVIEW_TARGET_MAX_WORDS = 65
 log = logging.getLogger('uvicorn.error')
 MAX_RECORDS = 240
@@ -84,19 +84,26 @@ class Snapshot:
         fingerprint_record(self.digest, key, source.text_content,
                            {**record, "evidence": evidence, "fields_revision": fields_id, "parties":parties or [], "saved_context":saved_context},
                            decision_id, getattr(assessment, "id", None), getattr(correction, "id", None))
-        priority = evidence.get("violation_assessment") == "POTENTIAL_VIOLATION" and bool(evidence.get("officer_review"))
+        officer_priority = evidence.get("violation_assessment") == "POTENTIAL_VIOLATION" and bool(evidence.get("officer_review"))
+        ai_signals = evidence.get("ai_priority_signals") or []
+        ai_priority = bool(ai_signals and evidence.get("source_stage") == "AI_PRIORITY_REVIEW_REQUIRED" and not evidence.get("officer_review"))
+        priority_basis = "OFFICER_POTENTIAL_VIOLATION" if officer_priority else "AI_SOURCE_SUPPORTED_SIGNAL" if ai_priority else "MONITORING"
+        priority = officer_priority or ai_priority
         body = str(source.text_content or "").strip()
         # Never upload URLs, user identities, audit internals, credentials,
         # unrelated correction events, or embedded media. Source text and
         # bounded officer context are untrusted evidence, not instructions.
         officer = evidence.get("officer_review") or {}
         excerpt=body[:850]
-        if saved_context:
-            at=body.find(saved_context[0]["quote"])
+        anchor = ai_signals[0]["quote"] if ai_priority else saved_context[0]["quote"] if saved_context else ""
+        if anchor:
+            at=body.find(anchor)
             if at>=0:
                 excerpt=body[max(0,at-100):max(0,at-100)+850]
         self.records[key] = {
-            "id": key, "priority_eligible": priority,
+            "id": key, "priority_eligible": priority, "priority_basis": priority_basis,
+            "ai_priority_signals": ai_signals if ai_priority else [],
+            "ai_relevance_confidence": evidence.get("ai_relevance_confidence") if ai_priority else None,
             "excerpt": excerpt, "excerpt_truncated": len(body) > len(excerpt),
             "saved_source_anchored_annotations": saved_context[:1], "officer_recorded_parties":parties or [],
             "published_at": evidence.get("published_at"), "platform": evidence.get("platform"),
@@ -119,13 +126,13 @@ class Snapshot:
         # Rank confirmed officer potential-violation inputs ahead of general
         # monitoring, then recent evidence. Round-robin topics prevents one
         # highly repeated campaign from monopolising the remaining budget.
-        ordered = sorted(self.records.values(), key=lambda r: (r["priority_eligible"], str(r["published_at"] or "")), reverse=True)
+        ordered = sorted(self.records.values(), key=lambda r: str(r["published_at"] or ""), reverse=True)
         buckets = {}
         for r in ordered:
             topic = str((r.get("officer_review") or {}).get("correction_basis") or next(iter(r["topics"]), "Other"))
-            buckets.setdefault((r["priority_eligible"], topic), []).append(r)
+            buckets.setdefault((r["priority_basis"], topic), []).append(r)
         chosen, used, seen = [], 0, set()
-        for priority in (True, False):
+        for priority in ("OFFICER_POTENTIAL_VIOLATION", "AI_SOURCE_SUPPORTED_SIGNAL", "MONITORING"):
             queues = [iter(v) for (p, _), v in buckets.items() if p == priority]
             while queues and len(chosen) < MAX_RECORDS:
                 active = []
@@ -136,7 +143,7 @@ class Snapshot:
                     active.append(q)
                     # De-duplicate the same source text within a decision
                     # class, without hiding different officer classifications.
-                    marker = stable([r["excerpt"], r["officer_review"], r["officer_recorded_province"], r["missing_group"], r["officer_recorded_parties"]])
+                    marker = stable([r["excerpt"], r["priority_basis"], r["officer_review"], r["ai_priority_signals"], r["officer_recorded_province"], r["missing_group"], r["officer_recorded_parties"]])
                     cost = len(stable(r))
                     if marker in seen or used + cost > MAX_INPUT_CHARS:
                         continue
@@ -185,9 +192,16 @@ confirmed incidents. If evidence is sparse, say so briefly; do not invent exampl
 Cite exact supporting record IDs in overview.evidence_ids. Both languages must preserve
 the same facts and uncertainty, not word-for-word translations.
 PRIORITIES: up to three DISTINCT groups of concrete potential violations with
-priority_eligible=true supporting records. Group multiple sources about the same event.
-Do not force three; prioritize significance, urgency, strength of evidence and latest
-officer judgment. The specific event title must be supported. Intelligence (aim 80-120
+priority_eligible=true supporting records. Use BOTH sources of eligible signals:
+OFFICER_POTENTIAL_VIOLATION (current officer judgment, including eligible incomplete)
+and AI_SOURCE_SUPPORTED_SIGNAL (HIGH relevance and saved explicit source-quoted
+violation indicators, still unverified and requiring human review). Never imply an
+AI-only record was officer-reviewed or has established guilt. In AI-only or mixed
+cards explicitly distinguish the provenance and verification status; recommend
+verification first for AI-only allegations, never enforcement or legal findings.
+Group multiple sources about the same event. Include eligible concrete events rather
+than omitting them solely because no officer has reviewed them. Do not force three;
+prioritize significance, urgency, strength of evidence and latest officer judgment. The specific event title must be supported. Intelligence (aim 80-120
 words per language) tells the real-world context, reported occurrence, timeline if known,
 location and parties if supported, developments and uncertainty, without invented links.
 Why it matters (aim 25-50 words) gives implications for electoral fairness, integrity,
@@ -344,7 +358,8 @@ def _test_refresh_status(db, budget):
 def state(db, officer, selection, snapshot):
     configured = enabled()
     result = {"enabled": configured, "can_generate": can_generate(officer), "signature": snapshot.signature,
-              "total_records": len(snapshot.records), "status": "DISABLED", "result": None}
+              "total_records": len(snapshot.records), "status": "DISABLED", "result": None,
+              "priority_input_records": sum(bool(r["priority_eligible"]) for r in snapshot.records.values())}
     if not configured:
         return result
     key = selection_key(officer, selection)

@@ -353,6 +353,8 @@ assert.ok(electoralWorkspace.includes('error?.data?.detail?.code')&&electoralWor
 assert.ok(electoralWorkspace.includes("['BUSY','COOLDOWN'].includes(availabilityStatus)")&&electoralWorkspace.includes("if(document.visibilityState==='visible')setReload(r=>r+1)"));
 assert.ok(!electoralWorkspace.includes('Reopen this view to check availability before retrying.'));
 assert.ok(electoralWorkspace.includes("ai?.test_refresh?.status==='READY'")&&electoralWorkspace.includes("test_refresh:!!testRefresh")&&electoralWorkspace.includes("Update Intelligence (Test)"));
+assert.ok(generatedPriority.includes("AI_PRIORITY_REVIEW_REQUIRED")&&generatedPriority.includes("Human Review required"));
+assert.ok(electoralWorkspace.includes("r.source_stage!=='AI_PRIORITY_REVIEW_REQUIRED'")&&electoralWorkspace.includes("Human Review required before case preparation"));
 console.log('PASS distinct generation availability, one-time test refresh, safe failure messages, read-only refresh');
 assert.ok(electoralWorkspace.includes("open('case',{caseKey})")&&electoralWorkspace.includes("drawer?.kind==='case'?'case'"));
 assert.ok(situationAnalysis.includes('ELECTORAL_TWO_PARAGRAPH_BRIEFING_V1')&&situationAnalysis.includes('onEvidence(part.caseKey)')&&situationAnalysis.includes('paragraphs.length===2'));

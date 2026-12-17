@@ -21,7 +21,7 @@ from .command_centre_executive import empty_briefing, add_briefing_record, finis
 from . import command_centre_semantic as semantic
 from . import electoral_ai_briefing as electoral_ai
 from . import command_centre_bawaslu as bawaslu
-from .command_centre_saved_briefing import inspect_saved, empty_saved, add_saved
+from .command_centre_saved_briefing import inspect_saved, empty_saved, add_saved, source_quote
 from .command_centre_regional_context import add_regional, finish_regional
 from .command_centre_situation import empty_situation, add_situation, finish_situation
 from .intelligence_assessment_v11 import project_assessment, PRELIMINARY_MODELS, OPERATIONS, OPERATIONS_TOPICS
@@ -120,6 +120,54 @@ def direct_intelligence(campaign, source, assessment, *, decision_exists=False,
     if electoral_workspace:
         operations = OPERATIONS in projection["categories"]
     return {"operations": operations, "reputation": reputation}
+
+
+def ai_priority_signals(assessment, source, *, state=None, legacy_flag=None):
+    """Strong saved screening leads, NOT verified violations or publication.
+    
+    Production stores relevance confidence but no separate calibrated violation
+    confidence. Require HIGH relevance plus an explicit, source-anchored
+    concrete violation/incident signal. Never use mere keywords, urgency,
+    generic discussion, low confidence, or override a human disposition.
+    """
+    if assessment is None or legacy_flag in ("FLAG_DISMISSED", "FLAG_CONFIRMED", "FURTHER_INVESTIGATION"):
+        return []
+    if (state or {}).get("information_review_status") in ("HELD", "REVALIDATION_REQUIRED", "EXCLUDED"):
+        return []
+    if str(getattr(assessment,"relevance_confidence","") or "").upper() != "HIGH":
+        return []
+    projection = project_assessment(assessment, source.text_content)
+    if (projection["relevance"] not in ("RELEVANT","HIGHLY_RELEVANT")
+            or projection["violation_screening"] != "POTENTIAL_VIOLATION"
+            or any(reason != "POTENTIAL_VIOLATION_REVIEW_REQUIRED" for reason in projection["review_reasons"])):
+        return []
+    signals = []
+    for raw in _structured(assessment.potential_issue_signals_json,list)[:8]:
+        if not isinstance(raw,dict):
+            continue
+        kind = raw.get("signal_type")
+        category_id = raw.get("category_id")
+        quote = source_quote(raw.get("evidence_quote"),str(source.text_content or ""))
+        if (type(category_id) is not int or category_id <= 0 or not quote or len(quote)<20
+                or raw.get("signal_provenance") in ("KEYWORD_SCREENING","LEGACY_MISSING_TYPE")
+                or raw.get("legal_violation_confirmed") is True):
+            continue
+        if kind == "POTENTIAL_VIOLATION":
+            actor = str(raw.get("alleged_actor") or "").strip()
+            activity = str(raw.get("alleged_activity") or "").strip()
+            # The production worker already validated actor attribution;
+            # require that explicit saved provenance and source grounding.
+            if (raw.get("attribution_status") != "SOURCE_ALLEGATION_UNVERIFIED"
+                    or len(actor)<3 or len(activity)<4 or actor.casefold() not in quote.casefold()):
+                continue
+            signals.append({"category_id":category_id,"signal_type":kind,"quote":quote,
+                            "alleged_actor":actor[:160],"alleged_activity":activity[:160]})
+        elif kind == "REPORTED_INCIDENT" and raw.get("signal_provenance") == "AI_REPORTED_INCIDENT":
+            explanation = str(raw.get("explanation") or "").strip()
+            if explanation and raw.get("time_context") in ("CURRENT","HISTORICAL","UNKNOWN"):
+                signals.append({"category_id":category_id,"signal_type":kind,"quote":quote,
+                                "description":explanation[:400],"time_context":raw["time_context"]})
+    return signals
 
 
 def latest_information_events(db, keys):
@@ -563,7 +611,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                         parties.append({"name":name,"role":role})
         return parties[:12]
 
-    def include_alert(pair, source, day, assessment, correction, event, alert):
+    def include_alert(pair, source, day, assessment, correction, event, alert, ai_priority=None):
         nonlocal detail_total
         if not electoral_workspace or not alert:
             return
@@ -599,6 +647,13 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
         else:
             review_alerts["total"] += 1
             review_alerts["by_status"][alert["status"]] += 1
+            # Strong AI-only leads enter the generated briefing snapshot only.
+            # They remain in Human Review and never alter totals or jurisdiction.
+            if snapshot is not None and ai_priority and event is None and alert["status"] == "AI_REVIEW_REQUIRED":
+                evidence = evidence_item(pair,source,day,record,assessment,None,alert)
+                evidence.update(source_stage="AI_PRIORITY_REVIEW_REQUIRED",
+                                ai_relevance_confidence="HIGH",ai_priority_signals=ai_priority)
+                snapshot.add(f"{pair.campaign_id}:{source.id}",source,assessment,correction,record,evidence,None)
             matched = detail_kind == "review_alert" and (not detail_key or detail_key == alert["status"])
         if matched:
             detail_total += 1
@@ -703,7 +758,8 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                     if electoral_workspace:
                         alert=electoral_review_alert(campaigns[pair.campaign_id],source,assessment,
                                                      state=state,legacy_flag=legacy_flag)
-                        include_alert(pair,source,day,assessment,correction,None,alert)
+                        priority_signals = ai_priority_signals(assessment,source,state=state,legacy_flag=legacy_flag) if snapshot is not None else None
+                        include_alert(pair,source,day,assessment,correction,None,alert,ai_priority=priority_signals)
                     continue
                 routes = direct
             else:

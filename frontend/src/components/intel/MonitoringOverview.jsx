@@ -275,7 +275,7 @@ function ActivityRibbon({points,period,onIndexChange}){
     onKeyDown={selectFromKeyboard} onFocus={()=>changeIndex(index??0)}
     onBlur={()=>changeIndex(null)}/>
    {[...new Set([...labelIndex,positions.length-1])].filter(i=>positions[i]&&
-    (index===null||Math.abs(positions[i].x-positions[index].x)>65)).map(i=>
+    Math.abs(positions[i].x-positions[selectedIndex].x)>65).map(i=>
      <text key={i} x={positions[i].x} y="244"
       textAnchor={i===0?'start':i===positions.length-1?'end':'middle'}
       className="mo-axis-label">{positions[i].label}</text>)}

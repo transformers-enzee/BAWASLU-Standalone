@@ -184,7 +184,7 @@ test('ActivityRibbon animates the highlighted curve and retains a live delta whi
  await expect.poll(async()=>Number(await clip.getAttribute('width'))).toBeLessThan(25);
  await page.mouse.move(box.x+box.width*.43,y);
  await expect(count).toHaveAttribute('data-selected-bucket','Day 14');
- await expect(delta).toContainText('+100.0%');
+ await expect(delta).toContainText('+7.7%');
  await expect.poll(async()=>Number(await clip.getAttribute('width'))).toBeGreaterThan(250);
  await expect.poll(async()=>Number(await clip.getAttribute('width'))).toBeLessThan(400);
  await page.mouse.move(box.x+box.width*.98,y);

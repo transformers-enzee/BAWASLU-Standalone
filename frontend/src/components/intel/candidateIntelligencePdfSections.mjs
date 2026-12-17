@@ -15,7 +15,7 @@ export const REPORT_TEXT={
   coverage:'Engagement excludes unavailable values. Sentiment shares use classified posts only. Violation status requires officer review.',
   disclaimer:'AI observations are not legal findings. Any potential issue or suggested action requires authorized officer review.',
   noPriorities:'No source-supported priority items are available for this scope.',
-  noTrend:'No eligible saved time-series data for this trend.',chartNote:'The chart reflects the selected series; the briefing and overview cover the reporting scope.',sentimentNote:'Shares of classified posts by date; blank dates have no classified posts.'},
+  noTrend:'No eligible saved time-series data for this trend.',chartNote:'The chart reflects the selected series; the briefing and overview cover the reporting scope.',sentimentNote:'Daily number of classified saved posts; bar height shows volume and colors show sentiment counts.'},
  id:{title:'Laporan Intelijen Kandidat',period:'Periode laporan',days:'hari',generated:'Diekspor:',overview:'03  Ringkasan Intelijen Kandidat',
   trend:'02  Tren Intelijen Kandidat',summary:'01  Ringkasan Situasi',priorities:'04  Prioritas Intelijen & Tindakan',
   focus:'Fokus Pengawasan',needs:'Hal yang Perlu Diketahui BAWASLU',finding:'Temuan',action:'Tindakan yang direkomendasikan',outcome:'Hasil yang diharapkan',
@@ -28,7 +28,7 @@ export const REPORT_TEXT={
   coverage:'Interaksi tidak mencakup nilai yang tidak tersedia. Proporsi sentimen menggunakan unggahan terklasifikasi. Status pelanggaran memerlukan peninjauan petugas.',
   disclaimer:'Pengamatan AI bukan temuan hukum. Setiap isu potensial atau tindakan yang disarankan memerlukan peninjauan petugas berwenang.',
   noPriorities:'Belum ada prioritas yang didukung sumber untuk cakupan ini.',
-  noTrend:'Tidak ada data deret waktu untuk tren ini.',chartNote:'Grafik mencerminkan seri yang dipilih; ringkasan dan tinjauan mencakup cakupan laporan.',sentimentNote:'Proporsi unggahan terklasifikasi per tanggal; tanggal kosong tidak memiliki unggahan terklasifikasi.'}
+  noTrend:'Tidak ada data deret waktu untuk tren ini.',chartNote:'Grafik mencerminkan seri yang dipilih; ringkasan dan tinjauan mencakup cakupan laporan.',sentimentNote:'Jumlah unggahan tersimpan terklasifikasi per tanggal; tinggi batang menunjukkan volume dan warna menunjukkan hitungan sentimen.'}
 };
 const field=(item,name,lang)=>clean(item?.[name+'_'+lang]);
 const rgb=hex=>/^#?[0-9a-f]{6}$/i.test(hex||'')?[0,2,4].map(i=>parseInt(hex.replace('#','').slice(i,i+2),16)):C.red;
@@ -51,13 +51,15 @@ export function drawTrend(l,s,t,lang,locale){
  const metric=s.filters.metric;
  l.write(t.daily+' '+(metric==='sentiment'?t.sentiment+(s.sentimentCandidate?' — '+s.sentimentCandidate:''):metric==='engagement'?t.engagement:t.mentions),{size:10,bold:true,after:2});
  const plot={x:l.margin+16,y:l.y+2,w:l.width-22,h:47};
- const values=chart.flatMap(d=>series.map(ser=>d[ser.id])).filter(v=>v!=null&&Number.isFinite(Number(v))).map(Number);
- const max=metric==='sentiment'?100:Math.max(4,Math.ceil(Math.max(1,...values)/4)*4);
+ const values=chart.flatMap(d=>metric==='sentiment'
+  ?SENTIMENT_KEYS.map(key=>Number(d.sentimentCounts?.[key])||0)
+  :series.map(ser=>d[ser.id])).filter(v=>v!=null&&Number.isFinite(Number(v))).map(Number);
+ const max=Math.max(4,Math.ceil(Math.max(1,...(metric==='sentiment'?chart.map(d=>d.classified||0):values))/4)*4);
  const axis=new Intl.NumberFormat(locale,{notation:'compact',maximumFractionDigits:1});
  for(let j=0;j<5;j++){
   const yy=plot.y+j*plot.h/4;
   l.rule(yy,plot.x,plot.x+plot.w);
-  l.line(axis.format(max*(4-j)/4)+(metric==='sentiment'?'%':''),plot.x-3,yy-1.9,{size:8,align:'right',color:C.muted});
+  l.line(axis.format(max*(4-j)/4),plot.x-3,yy-1.9,{size:8,align:'right',color:C.muted});
  }
  const unit=plot.w/(metric==='sentiment'?Math.max(1,chart.length):Math.max(1,chart.length-1));
  const chartX=i=>plot.x+(metric==='sentiment'?(i+.5):i)*unit;
@@ -67,10 +69,10 @@ export function drawTrend(l,s,t,lang,locale){
    if(!day.classified)return;
    let offset=0;
    for(const key of SENTIMENT_KEYS){
-    const share=Math.max(0,Math.min(100-offset,Number(day[key])||0));
+    const volume=Math.max(0,Number(day.sentimentCounts?.[key])||0);
     const color={positive:C.green,neutral:C.yellow,negative:C.negative}[key];
-    if(share>0)l.box(chartX(i)-width/2,plot.y+plot.h*(1-(offset+share)/100),width,plot.h*share/100,color,0);
-    offset+=share;
+    if(volume>0)l.box(chartX(i)-width/2,plot.y+plot.h*(1-(offset+volume)/max),width,plot.h*volume/max,color,0);
+    offset+=volume;
    }
   });
  }else for(const ser of series){

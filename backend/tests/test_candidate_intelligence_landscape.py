@@ -103,3 +103,43 @@ def test_missing_schema_returns_safe_read_only_status(monkeypatch):
             assert not result['paid_provider_called']
     finally:
         engine.dispose()
+
+
+def test_evidence_fetch_only_visits_cited_and_authorized_records(monkeypatch):
+    from app import watchlist_independent
+    a,b=candidate(1,'Registered One'),candidate(2,'Registered Two')
+    calls=[]
+    monkeypatch.setattr(landscape,'_sources',lambda *_:(
+        (_ for _ in ()).throw(AssertionError('Never scan all saved posts for evidence'))))
+    def fake_feed(db,profile,candidate_id,data):
+        calls.append((str(candidate_id),list(data['evidence_result_ids'])))
+        assert data['published_after'] and data['page_size']==50
+        if str(candidate_id)=='1':
+            return {'total':1,'posts':[{
+                'id':'101','published_at':datetime.now(timezone.utc).date().isoformat(),
+                'text':'Authorized evidence','platform':'facebook','url':'https://example.org/101',
+                'relation':'THIRD_PARTY_MENTION'}]}
+        return {'total':0,'posts':[]}
+    monkeypatch.setattr(watchlist_independent,'profile_feed',fake_feed)
+    report={'_evidence_index':{
+        '101':{'candidates':[{'id':'1','name':'Registered One'}]},
+        '103':{'candidates':[{'id':'2','name':'Registered Two'}]}}}
+    rows=landscape._cited_authorized_evidence(
+        None,{},[a,b],{'period_days':14},report,['101','103'])
+    assert [row['id'] for row in rows]==['101']
+    assert rows[0]['candidates']==[{'id':'1','name':'Registered One'}]
+    assert calls==[('1',[101]),('2',[103])]
+
+
+def test_evidence_does_not_return_stale_or_uncited_posts(monkeypatch):
+    from app import watchlist_independent
+    def fake_feed(db,profile,candidate_id,data):
+        assert data['evidence_result_ids']==[500]
+        return {'total':2,'posts':[
+            {'id':'500','published_at':'2020-01-01','text':'Old','platform':'x'},
+            {'id':'777','published_at':datetime.now(timezone.utc).date().isoformat(),
+             'text':'Not cited','platform':'x'}]}
+    monkeypatch.setattr(watchlist_independent,'profile_feed',fake_feed)
+    rows=landscape._cited_authorized_evidence(None,{},[candidate(1,'Registered')],
+        {'period_days':7},{'_evidence_index':{'500':{'candidates':[{'id':'1'}]}}},['500'])
+    assert rows==[]

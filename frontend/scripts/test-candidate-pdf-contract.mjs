@@ -95,7 +95,7 @@ const sentimentSnapshot=buildCandidateExportSnapshot({language:'en',filters:{...
 const sentimentPdf=await createCandidateIntelligencePdf(sentimentSnapshot,{loadPortrait:async()=>fixture});
 const sentimentPrinted=sentimentPdf.internal.pages.flat().join(' ');
 assert.ok(sentimentPrinted.includes('QA candidate'));
-assert.ok(sentimentPrinted.includes('Shares of classified posts by date'));
+assert.ok(sentimentPrinted.includes('Daily number of classified saved posts'));
 for(const key of SENTIMENT_KEYS)assert.ok(sentimentPrinted.includes(key));
 const {landscapeScopeKey,landscapeResultFor,landscapeGenerationTargets,generateLandscapePeriods,matchingLandscapeReport}=await import('../src/components/intel/candidateLandscapePeriods.mjs');
 const thirty={period_days:30,jurisdiction:'all',tier:'all'};

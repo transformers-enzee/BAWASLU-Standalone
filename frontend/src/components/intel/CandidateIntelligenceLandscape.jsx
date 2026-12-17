@@ -90,15 +90,25 @@ const secondaryButton='rounded-lg border border-[#dce0e5] bg-white px-3 py-2 tex
 const primaryButton='rounded-lg bg-[#891c2a] px-3 py-2 text-[13px] font-semibold text-white hover:bg-[#751521] disabled:opacity-40';
 const filterStyle='h-11 w-full rounded-lg border border-[#dce0e5] bg-white px-3 text-[13px] text-slate-700';
 
+function assignmentText(sources,priority,report,scope,language){
+ const suffix=language==='id'?'_id':'_en',field=(x,k)=>x?.[k+suffix]||'';
+ return ['BAWASLU — CANDIDATE INTELLIGENCE ASSIGNMENT DRAFT','Scope: '+JSON.stringify(report?.scope||scope),
+  'Topic: '+(field(priority,'title')||field(report,'headline')),'Context: '+(field(priority,'finding')||field(report,'summary')),
+  'Recommended verification: '+(field(priority,'action')||field(report,'supervision_focus')),
+  'Information gaps: '+field(priority,'information_gaps'),'Source references ('+sources.length+'):',
+  ...sources.map(x=>x.id+' | '+x.date+' | '+x.platform+' | '+(x.url||'')),
+  'DRAFT ONLY — authorized officer review required. No legal finding.'].join('\n');
+}
 function Detail({heading,children}){return <div><h4 className="mb-2 text-[14px] font-bold text-[#193044]">{heading}</h4><div className="text-[13px] leading-6 text-slate-600">{children}</div></div>}
 
 export default function CandidateIntelligenceLandscape({period,region,tier,language='en',latestSourceDate,onSnapshot}){
  const navigate=useNavigate(),t=STRINGS[language==='id'?'id':'en'];
  const [scopeResults,setScopeResults]=useState({}),[scopeErrors,setScopeErrors]=useState({});
- const [busyKey,setBusyKey]=useState(''),[expanded,setExpanded]=useState(['priority-1']);
+ const [busyKey,setBusyKey]=useState(''),[expanded,setExpanded]=useState([]);
  const [batchProgress,setBatchProgress]=useState(null),[batchFailures,setBatchFailures]=useState({});
  const requests=useRef({}),inFlight=useRef(new Set()),activeScope=useRef(''),drawerRequest=useRef(0),drawerScope=useRef('');
  const [drawer,setDrawer]=useState(null),[records,setRecords]=useState([]),[drawerBusy,setDrawerBusy]=useState(false);
+ const [detailId,setDetailId]=useState(null),[drawerError,setDrawerError]=useState(''),[drawerWarning,setDrawerWarning]=useState('');
  const [search,setSearch]=useState(''),[status,setStatus]=useState('all'),[platform,setPlatform]=useState('all'),[candidate,setCandidate]=useState('all'),[issue,setIssue]=useState('all'),[sort,setSort]=useState('new'),[page,setPage]=useState(1);
  const [selected,setSelected]=useState([]),[draft,setDraft]=useState(false),[draftText,setDraftText]=useState('');
  const scope={period_days:period,jurisdiction:region,tier};
@@ -140,7 +150,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
  // Never relabel a previous response with the newly selected filter.
  useEffect(()=>{onSnapshot?.({key:scopeKey,result:busyHere?{status:'loading'}:result})},[scopeKey,result,busyHere,onSnapshot]);
  useEffect(()=>{
-  drawerRequest.current+=1;setDrawer(null);setRecords([]);setSelected([]);setDraft(false);setDrawerBusy(false);setExpanded(['priority-1']);
+  drawerRequest.current+=1;setDrawer(null);setRecords([]);setSelected([]);setDraft(false);setDrawerBusy(false);setExpanded([]);setDetailId(null);setDrawerError('');setDrawerWarning('');
  },[scopeKey]);
  const report=result.status==='ready'?result.report:null;
  const field=(item,key)=>item?.[key+(language==='id'?'_id':'_en')]||'';
@@ -170,7 +180,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
      onResult:(target,response)=>{
       const key=landscapeScopeKey(target);
       publish(target,response,versions[key]);
-      if(activeScope.current===key)setExpanded(['priority-1']);
+      if(activeScope.current===key)setExpanded([]);
      },
      onError:(target,error)=>{
       const key=landscapeScopeKey(target);
@@ -192,25 +202,28 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
   const requestedKey=scopeKey,requestId=++drawerRequest.current;
   drawerScope.current=requestedKey;
   const current=()=>activeScope.current===requestedKey&&drawerRequest.current===requestId;
-  setDrawer(priorityId||'briefing');setRecords([]);setDrawerBusy(true);setDraft(false);setDraftText('');
+  setDrawer(priorityId||'briefing');setDetailId(null);setRecords([]);setDrawerBusy(true);setDrawerError('');setDrawerWarning('');setDraft(false);setDraftText('');
   setSearch('');setStatus('all');setPlatform('all');setCandidate('all');setIssue('all');setSort('new');setPage(1);setSelected([]);
   try{
    const response=await registry('candidateIntelligenceLandscapeEvidence',
      {...scope,priority_id:priorityId||''});
    if(!current())return;
    if(response.status!=='ready')throw Error(t.evidenceUnavailable);
-   setRecords(response.evidence||[]);
-   if(prepare)setDraft(true);
-  }catch(e){if(current())setScopeErrors(old=>({...old,[requestedKey]:e?.response?.data?.error||e?.message||t.evidenceUnavailable}))}
+   const found=response.evidence||[];
+   setRecords(found);
+   const expected=priorityId?(report.priorities||[]).find(x=>x.id===priorityId)?.evidence_ids||[]:report.briefing_evidence_ids||[];
+   if(expected.length>found.length)setDrawerWarning(language==='id'?'Sebagian bukti tidak dapat diakses atau sudah tidak tersedia.':'Some cited posts are no longer accessible or eligible.');
+   if(prepare&&found.length){setSelected(found.map(x=>x.id));setDraftText(assignmentText(found,(report.priorities||[]).find(x=>x.id===priorityId),report,scope,language));setDraft(true)}
+  }catch(e){if(current())setDrawerError(e?.response?.data?.error||e?.message||t.evidenceUnavailable)}
   finally{if(current())setDrawerBusy(false)}
  };
- const closeDrawer=()=>{drawerRequest.current+=1;setDrawer(null);setSelected([]);setDraft(false);setDrawerBusy(false)};
+ const closeDrawer=()=>{drawerRequest.current+=1;setDrawer(null);setSelected([]);setDraft(false);setDrawerBusy(false);setDrawerError('');setDrawerWarning('')};
  useEffect(()=>{
-  if(!drawer)return;
-  const onKey=e=>{if(e.key==='Escape')closeDrawer()};
+  if(!drawer&&!detailId)return;
+  const onKey=e=>{if(e.key==='Escape'){closeDrawer();setDetailId(null)}};
   document.addEventListener('keydown',onKey);
   return ()=>document.removeEventListener('keydown',onKey);
- },[drawer]);
+ },[drawer,detailId]);
  const currentPriority=priorities.find(p=>p.id===drawer);
  const options={
   platforms:[...new Set(records.map(x=>x.platform).filter(Boolean))].sort(),
@@ -230,19 +243,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
  const toggleChecked=id=>setSelected(prev=>prev.includes(id)?prev.filter(x=>x!==id):[...prev,id]);
  const prepareDraft=()=>{
   if(!selected.length)return;
-  const sources=records.filter(x=>selected.includes(x.id));
-  const text=[
-   'BAWASLU — CANDIDATE INTELLIGENCE ASSIGNMENT DRAFT',
-   'Scope: '+JSON.stringify(report?.scope||scope),
-   'Topic: '+(field(currentPriority,'title')||field(report,'headline')),
-   'Context: '+(field(currentPriority,'finding')||field(report,'summary')),
-   'Recommended verification: '+(field(currentPriority,'action')||field(report,'supervision_focus')),
-   'Information gaps: '+field(currentPriority,'information_gaps'),
-   'Source references ('+sources.length+'):',
-   ...sources.map(x=>x.id+' | '+x.date+' | '+x.platform+' | '+x.url),
-   'DRAFT ONLY — requires authorized officer review; no violation finding.'
-  ].join('\n');
-  setDraftText(text);setDraft(true);
+  setDraftText(assignmentText(records.filter(x=>selected.includes(x.id)),currentPriority,report,scope,language));setDraft(true);
  };
  const footnote=report?number(report.analyzed_saved_posts)+' '+t.sourcePosts+' · '+number(report.registered_candidates?.length)+' '+t.candidates+' · '+t.updated+': '+date+' · '+t.aiModel+': '+(result.model||'—'):'';
  return <>
@@ -287,36 +288,32 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
    <Header number="04" title={t.priority} description={t.priorityDescription}
     action={<span className="rounded-md bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600">{priorities.length} {t.priorities}</span>}/>
    <div className="space-y-3 px-5 py-5">
-    {busyHere||result.status==='loading'?<p role="status" className="py-3 text-sm text-slate-600">{busyHere?t.generating:t.loading}</p>:!priorities.length?<p className="rounded-lg border border-dashed border-slate-200 p-5 text-sm text-slate-600">{report?t.noPriorities:t.missing}</p>:priorities.map((item,index)=>{
-     const open=expanded.includes(item.id),cited=item.evidence_ids?.length||0;
-     return <article key={item.id} data-testid="candidate-priority-card" className="overflow-hidden rounded-lg border border-[#dce0e5] bg-white">
-      <div className="space-y-3 px-5 py-5">
-       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h3 className="text-[18px] font-bold text-[#193044]">{field(item,'title')}</h3>
-        <span className="text-xs text-slate-500">{number(cited)} {t.count}</span>
-       </div>
-       <p className="text-[14px] leading-7 text-slate-600">{field(item,'finding')}</p>
-       <div><h4 className="text-[14px] font-bold text-[#193044]">{t.action}</h4><p className="mt-1.5 text-[14px] leading-6 text-slate-600">{field(item,'action')}</p></div>
-      </div>
-      {open&&<div data-testid="candidate-priority-expanded" className="grid gap-5 border-y border-[#e3e7eb] bg-[#fbfbfc] px-5 py-5 sm:grid-cols-2">
-       <div className="space-y-5"><Detail heading={t.outcome}>{field(item,'outcome')}</Detail><Detail heading={t.unit}>{field(item,'responsible_unit')}</Detail></div>
-       <div className="space-y-5"><Detail heading={t.gaps}>{field(item,'information_gaps')}</Detail>
-        <Detail heading={t.steps}><ol className="list-decimal space-y-1 pl-4">{(item['supporting_steps_'+(language==='id'?'id':'en')]||[]).map((step,k)=><li key={k}>{step}</li>)}</ol></Detail>
-       </div>
-      </div>}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
-       <button type="button" aria-expanded={open} onClick={()=>setExpanded(prev=>open?prev.filter(x=>x!==item.id):[...prev,item.id])}
-        className="flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-[#8a202d]">{open?t.less:t.more}{open?<ChevronUp size={14}/>:<ChevronDown size={14}/>}</button>
-       <div className="flex flex-wrap gap-2">
-        <button type="button" className={secondaryButton} onClick={()=>openEvidence(item.id)}>{t.viewEvidence} ({number(cited)})</button>
-        <button type="button" className={primaryButton} onClick={()=>openEvidence(item.id,true)}>{t.prepare}<ArrowRight size={14} className="ml-1 inline"/></button>
-       </div>
-      </div>
-     </article>
-    })}
+    {busyHere||result.status==='loading'?<p role="status" className="py-3 text-sm text-slate-600">{busyHere?t.generating:t.loading}</p>:!priorities.length?<p className="rounded-lg border border-dashed border-slate-200 p-5 text-sm text-slate-600">{report?t.noPriorities:t.missing}</p>:
+     <div className="grid gap-3 lg:grid-cols-2" data-testid="candidate-priority-grid">{priorities.map((item,index)=><article key={item.id} data-testid="candidate-priority-card" className="flex min-h-[225px] flex-col justify-between rounded-xl border border-[#dee3e8] bg-white p-4 shadow-sm hover:shadow-md">
+       <div className="space-y-3"><div className="flex items-start gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#f8edef] text-sm font-black text-[#891c2a]">{String(index+1).padStart(2,'0')}</span>
+        <div className="min-w-0 flex-1"><h3 className="text-[15px] font-bold leading-snug text-[#193044]">{field(item,'title')}</h3><p className="mt-1 text-[11px] text-slate-500">{number(item.evidence_ids?.length||0)} {t.count}</p></div></div>
+        <p className="line-clamp-2 text-[13px] leading-5 text-slate-600">{field(item,'finding')}</p>
+        <div className="rounded-lg bg-[#f7f8fa] p-3"><p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">{t.action}</p><p className="line-clamp-2 text-[13px] font-medium leading-5 text-slate-800">{field(item,'action')}</p></div></div>
+       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3"><button type="button" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8a202d]" onClick={()=>setDetailId(item.id)}>{t.more}<ArrowRight size={14}/></button>
+       <div className="flex gap-2"><button type="button" className={secondaryButton} onClick={()=>openEvidence(item.id)}>{t.viewEvidence} ({number(item.evidence_ids?.length||0)})</button><button type="button" className={primaryButton} onClick={()=>openEvidence(item.id,true)}>{t.prepare}</button></div></div>
+      </article>)}</div>}
     <p className="text-xs text-slate-500">{t.notices}</p>
    </div>
   </section>
+  {detailId&&priorities.some(x=>x.id===detailId)&&<div className="fixed inset-0 z-[95] flex justify-end bg-[#0e1724]/55" data-testid="candidate-priority-detail-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setDetailId(null)}}>
+   <aside role="dialog" aria-modal="true" aria-label={t.more} data-testid="candidate-priority-detail" className="flex h-full w-full max-w-[650px] flex-col bg-white shadow-2xl">
+    <div className="flex items-center justify-between gap-3 bg-[#811924] px-6 py-5 text-white"><h2 className="text-lg font-bold">{t.priority}</h2><button type="button" aria-label={t.close} onClick={()=>setDetailId(null)}><X size={18}/></button></div>
+    {priorities.filter(item=>item.id===detailId).map(item=><div key={item.id} className="flex-1 space-y-5 overflow-y-auto p-6">
+      <h3 className="text-xl font-bold leading-snug text-[#193044]">{field(item,'title')}</h3>
+      <Detail heading={t.summary}>{field(item,'finding')}</Detail><Detail heading={t.action}>{field(item,'action')}</Detail>
+      <div className="grid gap-4 sm:grid-cols-2"><div className="rounded-lg bg-slate-50 p-4"><Detail heading={t.outcome}>{field(item,'outcome')}</Detail></div><div className="rounded-lg bg-slate-50 p-4"><Detail heading={t.unit}>{field(item,'responsible_unit')}</Detail></div></div>
+      <Detail heading={t.gaps}>{field(item,'information_gaps')}</Detail>
+      <Detail heading={t.steps}><ol className="list-decimal space-y-1 pl-5">{(item['supporting_steps_'+(language==='id'?'id':'en')]||[]).map((step,k)=><li key={k}>{step}</li>)}</ol></Detail>
+      <p className="text-xs text-slate-500">{t.notices}</p>
+     </div>)}
+    <div className="flex gap-2 border-t border-slate-200 p-4"><button type="button" className={secondaryButton} onClick={()=>openEvidence(detailId)}>{t.viewEvidence}</button><button type="button" className={primaryButton} onClick={()=>openEvidence(detailId,true)}>{t.prepare}</button></div>
+   </aside>
+  </div>}
   {drawer&&drawerScope.current===scopeKey&&<div className="fixed inset-0 z-[100] flex justify-end bg-[#0e1724]/55" onMouseDown={e=>{if(e.target===e.currentTarget)closeDrawer()}} data-testid="candidate-evidence-overlay">
    <aside role="dialog" aria-modal="true" aria-label={t.evidence} className="flex h-full w-full max-w-[850px] flex-col overflow-hidden bg-white shadow-2xl" data-testid="candidate-evidence-drawer">
     <div className="flex items-start justify-between gap-3 bg-[#811924] px-6 py-5 text-white">
@@ -324,7 +321,8 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
      <button type="button" aria-label={t.close} onClick={closeDrawer} className="rounded-lg border border-white/25 px-3 py-2 hover:bg-white/10"><X size={17}/></button>
     </div>
     <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
-     {drawerBusy?<p role="status" className="text-sm">{t.loading}</p>:<>
+     {drawerBusy?<p role="status" className="rounded-lg bg-slate-50 p-4 text-sm">{t.loading}</p>:drawerError?<div role="alert" className="space-y-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800"><p>{drawerError}</p><button type="button" className={secondaryButton} onClick={()=>openEvidence(drawer==='briefing'?null:drawer,false)}>{language==='id'?'Coba lagi':'Retry evidence retrieval'}</button></div>:<>
+       {drawerWarning&&<p role="status" className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{drawerWarning}</p>}
       <div className="grid grid-cols-3 rounded-lg border border-slate-200 px-4 py-3">
        <div><p className="text-xs text-slate-500">{t.evidence}</p><strong className="mt-1 block text-lg">{number(records.length)}</strong></div>
        <div><p className="text-xs text-slate-500">{t.reviewed}</p><strong className="mt-1 block text-lg">{number(records.filter(x=>x.review_status==='reviewed').length)}</strong></div>

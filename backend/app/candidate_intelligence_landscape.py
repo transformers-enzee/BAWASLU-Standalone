@@ -307,6 +307,64 @@ def _get_row(db,profile,scope_key):
     return chosen,own
 
 
+
+def _cited_authorized_evidence(db, profile, candidates, scope, report, refs):
+    """Bounded read of cited posts with fresh, source-by-source access checks.
+
+    Each response comes from the current Candidate Listening authorization
+    pipeline, not from stale AI snapshots. Never scan the entire population.
+    """
+    from datetime import timedelta
+    from .watchlist_independent import profile_feed
+
+    wanted=list(dict.fromkeys(str(r) for r in refs if str(r).isdigit()))[:40]
+    if not wanted:
+        return []
+    index=report.get('_evidence_index') or {}
+    eligible={str(c.id):c for c in candidates}
+    by_candidate={}
+    for rid in wanted:
+        metadata=index.get(rid)
+        association=[str(item.get('id')) for item in
+                     (metadata.get('candidates') or []) if isinstance(item,dict)
+                     and str(item.get('id')) in eligible] if isinstance(metadata,dict) else []
+        # Legacy report without a saved citation index: bounded fallback.
+        for cid in (association if isinstance(metadata,dict) else eligible):
+            by_candidate.setdefault(cid,set()).add(int(rid))
+    cutoff=(datetime.now(timezone.utc).date()-
+            timedelta(days=scope['period_days']-1)).isoformat()
+    today=datetime.now(timezone.utc).date().isoformat()
+    valid={}
+    for cid, ids in by_candidate.items():
+        query={'relation':'ALL','sort':'latest','page_size':50,
+               'published_after':cutoff,'evidence_result_ids':sorted(ids)}
+        first=profile_feed(db,profile,cid,{**query,'page':1})
+        # Normally one page because at most 40 cited record IDs are requested.
+        pages=min(4,ceil(int(first.get('total') or 0)/50))
+        responses=[first]
+        for page in range(2,pages+1):
+            responses.append(profile_feed(db,profile,cid,{**query,'page':page}))
+        id_strings={str(value) for value in ids}
+        for response in responses:
+            for post in response.get('posts') or []:
+                rid=str(post.get('id') or '')
+                day=str(post.get('published_at') or '')[:10]
+                body=' '.join(str(post.get('text') or '').split())
+                if rid not in wanted or rid not in id_strings:
+                    continue
+                if not body or not cutoff<=day<=today:
+                    continue
+                record=valid.setdefault(rid,{
+                    'id':rid,'date':day,'text':body[:1000],
+                    'platform':str(post.get('platform') or '')[:50],
+                    'url':clean_url(post.get('url')),
+                    'relation':post.get('relation') or '',
+                    'candidates':[]})
+                if not any(item['id']==cid for item in record['candidates']):
+                    record['candidates'].append({'id':cid,'name':eligible[cid].name})
+    return [valid[rid] for rid in wanted if rid in valid]
+
+
 def action(db,profile,action,data):
     if not has(profile,'view_intelligence'):
         raise PermissionError('No candidate intelligence permission')
@@ -334,10 +392,9 @@ def action(db,profile,action,data):
             refs=priority['evidence_ids']
         else:
             refs=report['briefing_evidence_ids']
-        # Re-authorize the exact saved evidence, not an unscoped similar-post search.
-        live,_=_sources(db,profile,candidates,scope['period_days'])
-        valid={p['id']:p for p in live}
-        evidence=[valid[rid] for rid in refs if rid in valid]
+        # Only retrieve cited source IDs, and check access again for each
+        # source via the existing Candidate Listening identity/run checks.
+        evidence=_cited_authorized_evidence(db,profile,candidates,scope,report,refs)
         from .candidate_intelligence_review import source_review_states
         review_states=source_review_states(db,profile,[p['id'] for p in evidence])
         evidence=[{**p,'review_status':review_states.get(int(p['id']),'not_recorded')}

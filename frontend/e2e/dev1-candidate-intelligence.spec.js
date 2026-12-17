@@ -80,6 +80,11 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
    contract:'BAWASLU_CANDIDATE_INTELLIGENCE_METRICS_BATCH_V1',
    metrics:Object.fromEntries(req.data.candidate_ids.map(id=>[String(id),{
     contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
+    sentiment_sources:String(id)==='41'?[
+      {date:today,source_key:'shared-post',tone:'positive'},
+      {date:today,source_key:'neutral-post',tone:'neutral'},
+      {date:today,source_key:'negative-post',tone:'negative'}]:String(id)==='42'?
+      [{date:today,source_key:'shared-post',tone:'positive'}]:[],
     daily:samples[String(id)].map(row=>({
      ...row,engagement:refreshed&&row.date===today?1234:row.mentions*3,engagement_available_posts:row.mentions,
      own_posts:0,related_posts:row.mentions
@@ -126,14 +131,52 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  await dash.getByLabel('Trend metric').selectOption('sentiment');
  await expect(spark('Trending Down')).toHaveAttribute('data-metric','engagement');
  const select=dash.getByLabel('Select candidate for sentiment trend');
- await select.selectOption('42');
- await select.selectOption('41');
- await expect(select.locator('option')).toHaveCount(3);
+ await expect(select).toHaveCount(0);
+ await expect(dash.getByText('All candidates · 3')).toBeVisible();
  const chart=dash.getByTestId('candidate-trend-chart');
  await expect(chart.locator('.recharts-bar')).toHaveCount(3);
  await expect(chart.locator('.recharts-bar-rectangle path[fill="#358567"]').first()).toBeVisible();
  await expect(chart.locator('.recharts-bar-rectangle path[fill="#d2a23c"]').first()).toBeVisible();
  await expect(chart.locator('.recharts-bar-rectangle path[fill="#bd5058"]').first()).toBeVisible();
+});
+
+test('all-candidate sentiment deduplicates shared source identities and follows the period',async({page})=>{
+ const today=new Date().toISOString().slice(0,10);
+ const yesterday=new Date(Date.now()-86400000).toISOString().slice(0,10);
+ await page.route('**/api/functions/registry',async route=>{
+  const payload=route.request().postDataJSON()||{};
+  const send=result=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(result)});
+  if(payload.action==='list')return send({items:[
+   {id:'71',name:'First Candidate',type:'Candidate',status:'Active'},
+   {id:'72',name:'Second Candidate',type:'Candidate',status:'Active'}],accounts:[]});
+  if(payload.action==='candidateIntelligenceMetricsBatch'){
+   const both={
+    '71':{contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',daily:[],
+     sentiment_sources:[
+      {date:today,source_key:'shared',tone:'positive'},
+      {date:today,source_key:'one',tone:'neutral'}]},
+    '72':{contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',daily:[],
+     sentiment_sources:[
+      {date:today,source_key:'shared',tone:'positive'},
+      {date:yesterday,source_key:'two',tone:'negative'}]}}
+   return send({contract:'BAWASLU_CANDIDATE_INTELLIGENCE_METRICS_BATCH_V1',
+    metrics:both});
+  }
+  if(payload.action==='candidateIntelligenceLandscapeStatus')return send({status:'missing'});
+  return route.continue();
+ });
+ await page.goto('/workspace-status/candidate');
+ const dash=page.getByTestId('candidate-intelligence-live');
+ await dash.getByLabel('Trend metric').selectOption('sentiment');
+ await expect(dash.getByText('All candidates · 2')).toBeVisible();
+ await expect(dash.getByLabel('Select candidate for sentiment trend')).toHaveCount(0);
+ const bars=dash.getByTestId('candidate-trend-chart');
+ await expect(bars.locator('.recharts-bar')).toHaveCount(3);
+ // Shared source contributes once, not once per candidate.
+ const value=await bars.locator('.recharts-bar-rectangle').count();
+ expect(value).toBeGreaterThan(0);
+ await dash.getByLabel('Reporting period').selectOption('7');
+ await expect(dash.getByTestId('candidate-trend-chart')).toBeVisible();
 });
 
 test('Candidate Intelligence matches HTML overview columns and one-row desktop filters', async ({page})=>{
@@ -240,8 +283,8 @@ test('prototype-aligned chart includes Sentiment, numbered sections and compact 
  const options=await root.getByLabel('Trend metric').locator('option').allTextContents();
  expect(options).toEqual(['Mentions','Engagement','Sentiment']);
  await root.getByLabel('Trend metric').selectOption('sentiment');
- await expect(root.getByLabel('Select candidate for sentiment trend')).toBeVisible();
- await expect(trend.getByText('Daily sentiment composition',{exact:false})).toBeVisible();
+ await expect(root.getByLabel('Select candidate for sentiment trend')).toHaveCount(0);
+ await expect(trend.getByText('Daily sentiment volume',{exact:false})).toBeVisible();
  await expect(overview.getByRole('columnheader')).toHaveCount(6);
  await expect(overview.getByRole('row').filter({hasText:'QA Registered Candidate'}).getByTestId('candidate-sentiment-share')).toBeVisible();
  await root.getByLabel('Trend metric').selectOption('mentions');
@@ -357,8 +400,13 @@ test('landscape briefing follows HTML and evidence drawer is linked to saved pos
  await expect(summary).toContainText('Supervision focus');
  await expect(summary).toContainText('What BAWASLU needs to know');
  await expect(summary).toContainText('42 distinct saved posts');
- await expect(priorities.getByTestId('candidate-priority-expanded')).toContainText('Information gaps');
- await priorities.getByRole('button',{name:/View evidence/}).click();
+ const card=priorities.getByTestId('candidate-priority-card').first();
+ await expect(card).toBeVisible();
+ await card.getByRole('button',{name:'More details'}).click();
+ const details=page.getByTestId('candidate-priority-detail');
+ await expect(details).toContainText('Information gaps');
+ await details.getByRole('button',{name:'Close'}).click();
+ await priorities.getByRole('button',{name:/View evidence/}).first().click();
  const drawer=page.getByTestId('candidate-evidence-drawer');
  await expect(drawer).toContainText('Public post about candidate information.');
  await drawer.getByRole('checkbox',{name:'Select source 101'}).check();

@@ -34,6 +34,9 @@ MAX_OUTPUT_TOKENS = 6500
 LEASE_SECONDS = 180
 FAILURE_SECONDS = 60
 GLOBAL_KEY = "global-electoral-briefing-budget"
+# One explicitly authorized QA refresh for this development release, across all scopes.
+# Existing cache table holds a durable, non-personal consumption marker; no migration.
+TEST_REFRESH_KEY = "electoral-briefing-one-time-test-dev2-189.163"
 LANGUAGES = ("en", "id")
 
 def model():
@@ -329,6 +332,15 @@ def budget_status(global_row):
         return {"status": "COOLDOWN", "retry_after_seconds": global_row.retry_after - timestamp}
     return {}
 
+def _test_refresh_used(db):
+    marker = _key_row(db, TEST_REFRESH_KEY)
+    return bool(marker and marker.signature)
+
+def _test_refresh_status(db, budget):
+    if _test_refresh_used(db):
+        return {"status": "USED"}
+    return budget_status(budget) or {"status": "READY"}
+
 def state(db, officer, selection, snapshot):
     configured = enabled()
     result = {"enabled": configured, "can_generate": can_generate(officer), "signature": snapshot.signature,
@@ -356,6 +368,12 @@ def state(db, officer, selection, snapshot):
                 ids.update(card["evidence_ids"])
             if ids and ids.issubset(snapshot.evidence):
                 result.update(status="CURRENT", result={**cached, "evidence": {k: snapshot.evidence[k] for k in ids}})
+                if result["can_generate"]:
+                    try:
+                        result["test_refresh"] = _test_refresh_status(db, budget)
+                    except SQLAlchemyError:
+                        db.rollback()
+                        result["test_refresh"] = {"status": "UNAVAILABLE"}
                 return result
         except (ValueError, KeyError, TypeError):
             pass
@@ -364,7 +382,7 @@ def state(db, officer, selection, snapshot):
         result.update(budget_status(budget))
     return result
 
-def generate(db, officer, selection, snapshot, expected_signature):
+def generate(db, officer, selection, snapshot, expected_signature, test_refresh=False):
     if not can_generate(officer):
         raise HTTPException(403, "National administrator required")
     if not enabled():
@@ -377,7 +395,15 @@ def generate(db, officer, selection, snapshot, expected_signature):
     except SQLAlchemyError:
         db.rollback()
         raise HTTPException(503, "Electoral briefing cache migration unavailable")
-    if current and current.signature == snapshot.signature and current.payload_json:
+    is_current = bool(current and current.signature == snapshot.signature and current.payload_json)
+    if test_refresh:
+        # This release's explicit testing override is not a general refresh bypass.
+        if not is_current:
+            raise HTTPException(409, "Test refresh requires current authorized intelligence")
+        if _test_refresh_used(db):
+            db.rollback()
+            return {"status": "CURRENT", "paid_provider_called": False}
+    elif is_current:
         db.rollback()
         return {"status": "CURRENT", "paid_provider_called": False}
     db.rollback()
@@ -399,7 +425,16 @@ def generate(db, officer, selection, snapshot, expected_signature):
     _ensure_row(db, key)
     db.expire_all()
     current = _key_row(db, key)
-    if current.signature == snapshot.signature and current.payload_json:
+    is_current = bool(current.signature == snapshot.signature and current.payload_json)
+    if test_refresh:
+        # Recheck while holding the same database-wide reservation to prevent
+        # simultaneous administrators from spending the one-time allowance twice.
+        _ensure_row(db, TEST_REFRESH_KEY)
+        db.expire_all()
+        if not is_current or _test_refresh_used(db):
+            db.rollback()
+            return {"status": "CURRENT", "paid_provider_called": False}
+    elif is_current:
         db.rollback()
         return {"status": "CURRENT", "paid_provider_called": False}
     db.commit()
@@ -413,6 +448,11 @@ def generate(db, officer, selection, snapshot, expected_signature):
             db.rollback()
             raise BriefingFailure("LEASE_EXPIRED")
         db.execute(update(table).where(table.key == key).values(signature=snapshot.signature, payload_json=stable(payload)))
+        if test_refresh:
+            # Consume only on a successfully committed valid output. If the
+            # provider fails, the old briefing stays available, and a retry
+            # still uses the ordinary cooldown and daily attempt budget.
+            db.execute(update(table).where(table.key == TEST_REFRESH_KEY).values(signature=snapshot.signature))
         db.commit()
         return {"status": "GENERATED", "paid_provider_called": True}
     except Exception as exc:

@@ -894,6 +894,77 @@ class ElectoralBilingualGenerationTests(unittest.TestCase):
                 self.ai.generate(self.db,self.officer,self.selection,changed,self.snapshot.signature)
             self.assertEqual(exc.exception.status_code,409)
 
+    def test_one_time_refresh_is_admin_only_and_shared_across_selections(self):
+        from copy import deepcopy
+        original = {"output":self.raw,"sampled_records":2,"total_records":2,"generated_at":"2026-12-17T00:00:00+00:00"}
+        updated = deepcopy(original)
+        updated["output"]["overview"]["paragraph1"]["en"] = "Updated compact event."
+        updated["generated_at"] = "2026-12-17T01:00:00+00:00"
+        other_selection = {**self.selection,"region":"West Java"}
+        with patch.dict("os.environ",{"ELECTORAL_BRIEFING_DAILY_LIMIT":"5"}), patch.object(self.ai,"provider_call",side_effect=[original,original,updated]) as call:
+            self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
+            self.ai.generate(self.db,self.officer,other_selection,self.snapshot,self.snapshot.signature)
+            before = self.ai.state(self.db,self.officer,self.selection,self.snapshot)
+            self.assertEqual(before["status"],"CURRENT")
+            self.assertEqual(before["test_refresh"]["status"],"READY")
+            # Normal update still does not spend on identical data.
+            self.assertFalse(self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)["paid_provider_called"])
+            viewer = {**self.officer,"role":"National Leadership","permissions":{"view_intelligence":True}}
+            self.assertNotIn("test_refresh",self.ai.state(self.db,viewer,self.selection,self.snapshot))
+            with self.assertRaises(HTTPException) as exc:
+                self.ai.generate(self.db,viewer,self.selection,self.snapshot,self.snapshot.signature,test_refresh=True)
+            self.assertEqual(exc.exception.status_code,403)
+            self.assertEqual(call.call_count,2)
+            out = self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature,test_refresh=True)
+            self.assertTrue(out["paid_provider_called"])
+            after = self.ai.state(self.db,self.officer,self.selection,self.snapshot)
+            self.assertEqual(after["status"],"CURRENT")
+            self.assertEqual(after["test_refresh"]["status"],"USED")
+            self.assertEqual(after["result"]["output"],updated["output"])
+            # One-time grant is global and persists after success.
+            self.db.close()
+            from sqlalchemy.orm import Session
+            self.db = Session(self.engine)
+            for selection in (self.selection,other_selection):
+                self.assertEqual(self.ai.state(self.db,self.officer,selection,self.snapshot)["test_refresh"]["status"],"USED")
+                self.assertFalse(self.ai.generate(self.db,self.officer,selection,self.snapshot,self.snapshot.signature,test_refresh=True)["paid_provider_called"])
+            self.assertEqual(call.call_count,3)
+
+    def test_test_refresh_failure_keeps_cached_result_and_respects_cooldown(self):
+        original = {"output":self.raw,"sampled_records":2,"total_records":2,"generated_at":"2026-12-17T00:00:00+00:00"}
+        with patch.dict("os.environ",{"ELECTORAL_BRIEFING_DAILY_LIMIT":"4"}), patch.object(self.ai,"provider_call",side_effect=[original,ValueError("mock failure"),original]) as call:
+            self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
+            with self.assertRaises(HTTPException) as exc:
+                self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature,test_refresh=True)
+            self.assertEqual(exc.exception.status_code,502)
+            state = self.ai.state(self.db,self.officer,self.selection,self.snapshot)
+            self.assertEqual(state["status"],"CURRENT")
+            self.assertEqual(state["result"]["output"],self.raw)
+            self.assertEqual(state["test_refresh"]["status"],"COOLDOWN")
+            with self.assertRaises(HTTPException) as retry:
+                self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature,test_refresh=True)
+            self.assertEqual(retry.exception.status_code,429)
+            self.assertEqual(call.call_count,2)
+            with patch.object(self.ai,"now",return_value=self.ai.now()+61):
+                self.assertEqual(self.ai.state(self.db,self.officer,self.selection,self.snapshot)["test_refresh"]["status"],"READY")
+                self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature,test_refresh=True)
+            self.assertEqual(call.call_count,3)
+            self.assertEqual(self.ai.state(self.db,self.officer,self.selection,self.snapshot)["test_refresh"]["status"],"USED")
+
+    def test_test_refresh_cannot_bypass_daily_budget_or_evidence_signature(self):
+        original = {"output":self.raw,"sampled_records":2,"total_records":2,"generated_at":"2026-12-17T00:00:00+00:00"}
+        with patch.dict("os.environ",{"ELECTORAL_BRIEFING_DAILY_LIMIT":"1"}), patch.object(self.ai,"provider_call",return_value=original) as call:
+            self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
+            self.assertEqual(self.ai.state(self.db,self.officer,self.selection,self.snapshot)["test_refresh"]["status"],"DAILY_LIMIT")
+            with self.assertRaises(HTTPException) as blocked:
+                self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature,test_refresh=True)
+            self.assertEqual(blocked.exception.status_code,429)
+            self.assertEqual(blocked.exception.detail["code"],"DAILY_LIMIT")
+            with self.assertRaises(HTTPException) as stale:
+                self.ai.generate(self.db,self.officer,self.selection,self.make_snapshot(revision=2),self.snapshot.signature,test_refresh=True)
+            self.assertEqual(stale.exception.status_code,409)
+            call.assert_called_once()
+
     def test_invalid_bilingual_or_ineligible_evidence_is_rejected(self):
         import copy
         for change in ("missing_language","unreviewed_priority","invented_id","duplicate_group"):

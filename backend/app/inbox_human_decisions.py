@@ -359,6 +359,7 @@ class ElectoralBriefingIn(BaseModel):
     topic: str = Field(default="",max_length=160)
     region: str = Field(default="",max_length=160)
     signature: str = Field(min_length=64,max_length=64)
+    test_refresh: bool = False
 
 
 @router.post("/command-centre/electoral-briefing")
@@ -391,4 +392,4 @@ def electoral_briefing(body: ElectoralBriefingIn, user: User = Depends(current_u
     officer = _grant(db,user,"view_intelligence")
     if not ai.can_generate(officer):
         raise HTTPException(403,"National administrator required")
-    return ai.generate(db,officer,inputs["selection"],inputs["snapshot"],body.signature)
+    return ai.generate(db,officer,inputs["selection"],inputs["snapshot"],body.signature,test_refresh=body.test_refresh)

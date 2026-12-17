@@ -62,7 +62,7 @@ def _schema():
 # Shared by DANIA's public and authorized document synthesis. This is answer
 # guidance only: it must not be used to broaden retrieval or permissions.
 ANSWER_DEPTH_GUIDANCE=(
- "Match the user's requested depth: answer simple questions directly, but for substantive SOP, policy, regulatory, operational, comparative or scenario questions provide a developed explanation rather than a summary or bare outline. "
+ "Lead with the direct answer and provide a developed, meaningful explanation, not a bare outline. Match the user's requested depth: concise only when the question is genuinely simple or explicitly asks for brevity. For substantive SOP, policy, regulatory, operational, comparative or scenario questions, cover the material requirements, evidence, reasoning, implications and concrete applications. "
  "For each material point explain what it means, why it matters and its practical implication. For a workflow explain the ordered action, responsible role, prerequisite, purpose, expected record or outcome, and any decision or escalation condition where supported. Preserve exceptions and conditional branches; if a role, deadline, authority or outcome is not established, say so rather than inventing it. "
  "For scenario questions distinguish given facts from missing information and assumptions; analyze relevant risks, consequences of incorrect handling, plausible alternatives and appropriate next steps, including the reason for each recommendation. Do not treat an allegation, simulation or hypothetical example as a verified case. "
  "Distinguish explicit source requirements, analytical interpretations and suggested practices. Explain material conflicts, scope, dates and legal applicability; use substantive, current official material when available and say when amendments or currentness cannot be confirmed from eligible evidence. Do not present a QA exercise, unofficial SOP or draft as official procedure. "
@@ -126,7 +126,7 @@ SYSTEM=(
  "is clearer. Explicitly distinguish unavailable performance evidence from " 
  "well-established institutional structure. "  
  "Infer the intended depth and format from the conversation and current request: "
- "quick questions deserve short replies, substantial questions need reasoned "
+ "quick questions deserve a direct answer with useful context, substantial questions need reasoned "
  "analysis, sources, useful headings or concrete examples. Explore alternatives, "
  "let users challenge conclusions or change topics mid-conversation. "
  "Only ask a focused question when a genuinely missing fact blocks an answer; "
@@ -158,6 +158,8 @@ SYSTEM=(
  "claims. Public snippets or inaccessible pages do NOT establish facts. "
  "User-uploaded files are unverified, with original file name and section. "
  "Saved records are fixed observations, NOT judicial findings. "
+ "For SmartRadar questions, use actual authorized Social Listening Project and Watchlist evidence, never generic public research as a substitute. The SAVED_RADAR_SUMMARY is a deterministic summary of matched saved source groups, not a count of distinct incidents or confirmed violations. Use it for scoped recurring topics, recorded sentiment and review patterns, and cite original saved records for concrete examples. Distinguish own-account associations, third-party mentions, preliminary flags, dismissed or pending flags, officer-reviewed intelligence, and independently verified facts. Do not infer a non-violation from a missing flag, or a violation from a model score, repeated captures, or a triage decision. If SmartRadar evidence is absent, state that specific gap without manufacturing observations. In mixed mode, integrate official published legal context with actual monitoring findings; do not conflate them. "
+ "For foreign law, government and electoral procedure questions, use the relevant jurisdiction's authoritative sources; never force Indonesian or BAWASLU law into a different country's rules. "
  "Distinguish sourced facts, allegations, inferences and uncertainty. "
  "For current events check newer corrections and publication dates, avoid "
  "presenting unverified social samples as national trends. "
@@ -702,6 +704,16 @@ def ensure_general_answer_quality(raw,status,cfg,history,sources,web_status,scop
     return raw,status,issues
 
 
+def no_radar_evidence(cfg):
+    language=general_response_language(cfg)
+    body={
+        "English":"No relevant authorized SmartRadar monitoring records were established for this question. Check the available project, watchlist, topic or date range and ask again. This does not establish that no incidents occurred.",
+        "Indonesian":"Tidak ada catatan pemantauan SmartRadar yang relevan dan dapat diverifikasi dalam cakupan akses untuk pertanyaan ini. Periksa proyek, daftar pantauan, topik atau rentang waktu lalu ajukan kembali. Hal ini tidak membuktikan bahwa tidak ada kejadian.",
+        "Malay":"Tiada rekod pemantauan SmartRadar yang relevan dan dapat disahkan dalam skop akses bagi soalan ini. Semak projek, senarai pantau, topik atau julat tarikh dan tanya semula. Ini tidak membuktikan bahawa tiada kejadian."
+    }[language]
+    return {"title":"","body":body,"draft":"","table":{},"source_ids":[],"open_questions":[],"follow_up_suggestions":[]}
+
+
 def sanitize(raw,sources,cfg,web_status):
     raw=raw if isinstance(raw,dict) else {}
     allowed={r["id"]:r for r in sources
@@ -753,7 +765,7 @@ def sanitize(raw,sources,cfg,web_status):
         "Malay":("Draf disediakan untuk semakan.","Jawapan belum dapat dihasilkan daripada maklumat yang tersedia.","Maklumat ini belum dapat disahkan daripada sumber awam semasa. ","Tiada sumber awam semasa yang dapat disahkan. Semak penerbitan asal yang terkini sebelum menggunakan maklumat yang sensitif terhadap masa.")}[language]
     if not result["body"] and result["draft"]:result["body"]=messages[0]
     if not result["body"]:result["body"]=messages[1]
-    if web_status not in ("NOT_SELECTED","READ_SOURCES_AVAILABLE","PRIOR_READ_SNAPSHOT","NOT_NEEDED"):
+    if web_status not in ("NOT_SELECTED","READ_SOURCES_AVAILABLE","PRIOR_READ_SNAPSHOT","NOT_NEEDED") and not any(str(s.get("type","")).startswith("SAVED_") for s in allowed.values()):
         result["body"]=messages[2]+result["body"]
     if cfg["recent"] and web_status not in ("NOT_SELECTED","READ_SOURCES_AVAILABLE",
                                             "PRIOR_READ_SNAPSHOT") and not allowed:

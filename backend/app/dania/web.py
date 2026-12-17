@@ -141,8 +141,19 @@ def international_source_request(question):
     match=_OTHER_SOURCES.search(text)
     return match.group(0).lower() if match else ""
 
+# A foreign legal/government question already identifies the appropriate
+# jurisdiction even if the user never asks for "international sources".
+_COUNTRY_MENTION=re.compile(r"\b(?:"+_OTHER_COUNTRIES[3:-1]+r"|malaysian|singaporean|thai|filipino|australian|japanese|american|british|chinese|indian|canadian|french|german|south korea|korea selatan|new zealand|selandia baru|taiwan|hong kong|south africa|afrika selatan|netherlands|belanda|spain|spanyol|italy|italia|brazil|brasil|mexico|meksiko|pakistan|bangladesh|sri lanka|cambodia|kamboja|myanmar|laos|timor.leste|turkey|turki|saudi arabia|arab saudi|united arab emirates|uae|united states of america)\b",re.I)
+_JURISDICTION_TOPIC=re.compile(r"\b(?:laws?|legal|legislation|regulations?|constitution|statutes?|acts?|election|electoral|voting|government|public administration|immigration|tax|court|procedures?|undang.undang|hukum|peraturan|regulasi|perlembagaan|konstitusi|akta|pilihan raya|pemilu|pemilihan|pengundian|pemerintah(?:an)?|kerajaan|mahkamah|prosedur|tata cara|imigresen|imigrasi|cukai|pajak)\b",re.I)
+
+def foreign_jurisdiction(question):
+    text=str(question or "")
+    if not _JURISDICTION_TOPIC.search(text):return ""
+    match=_COUNTRY_MENTION.search(text)
+    return match.group(0).lower() if match else ""
+
 def international_sources_requested(question):
-    return bool(international_source_request(question))
+    return bool(international_source_request(question) or foreign_jurisdiction(question))
 
 def indonesian_publisher(url):
     try:host=(urlsplit(str(url)).hostname or "").lower().rstrip(".")
@@ -163,7 +174,7 @@ def discover(question,key,model,base,as_of,newest=False):
            "research and official resources. ")
     international=_SOURCE_SCOPE.get()
     if international is None:international=international_sources_requested(question)
-    country_rule=("Use relevant international sources as explicitly requested. " if international else
+    country_rule=("Use the relevant country's authoritative government, electoral authority, legislation and primary legal sources for foreign jurisdiction questions; do not impose Indonesian law or BAWASLU sources unless the question compares Indonesia. " if international else
         "Find only Indonesian publishers and institutions. Prefer relevant original official Indonesian publications and universities, then credible Indonesian reporting. ")
     instructions=(
       country_rule+
@@ -173,7 +184,7 @@ def discover(question,key,model,base,as_of,newest=False):
       "Use the web_search tool and provide attributable URLs. Never invent links, "
       "publication dates or numbers. Primary research and original reporting "
       "should take precedence where available; official BAWASLU/KPU/JDIH/courts "
-      "matter for election/legal topics but not unrelated ones. "
+      "matter for Indonesian election/legal topics but not unrelated ones. Prioritize bawaslu.go.id, jdih.bawaslu.go.id, KPU and official legal databases for BAWASLU law; retrieve the actual legal provisions, number, title, applicability and any amendment or repeal record; do not assume current status. When the question concerns another country, prioritize that country's primary authorities. "
       "For what-happened/current-situation questions prioritize documented events, " 
       "named cases, official findings, sanction outcomes, monitored incidents, " 
       "independent observations and studies with dates, locations and denominators. "
@@ -198,7 +209,14 @@ def discover(question,key,model,base,as_of,newest=False):
         rows=[dict(row,indonesia_only=not international) for row in rows
               if international or indonesian_publisher(row["url"])]
         if not international:
-            rows.sort(key=lambda row:0 if (urlsplit(row["url"]).hostname or "").lower().endswith((".go.id",".ac.id")) else 1)
+            bawaslu_topic=bool(re.search(r"\b(?:bawaslu|pemilu|pilkada|pengawas(?:an)? pemilihan|election oversight)\b",question,re.I))
+            def authority(row):
+                host=(urlsplit(row["url"]).hostname or "").lower()
+                if bawaslu_topic and (host=="bawaslu.go.id" or host.endswith(".bawaslu.go.id")):return 0
+                return 1 if host.endswith((".go.id",".ac.id")) else 2
+            rows.sort(key=authority)
+        elif foreign_jurisdiction(question):
+            rows.sort(key=lambda row:0 if official(row["url"]) or re.search(r"(?:^|\.)gov(?:\.[a-z]{2})?$",(urlsplit(row["url"]).hostname or "").lower()) else 1)
         queries=[]
         for call in calls:
             action=call.get("action") or {}
@@ -473,7 +491,7 @@ def focused_research(question,key,model,base,as_of):
     def rank(row):
         url=str(row.get("url",""))
         host=(urlsplit(url).hostname or "").lower().rstrip(".")
-        authority=0 if host=="bawaslu.go.id" or host.endswith(".bawaslu.go.id") else 1 if host.endswith(".go.id") and official(url) else 2 if official(url) else 3
+        authority=(0 if official(url) or re.search(r"(?:^|\.)gov(?:\.[a-z]{2})?$",host) else 2) if foreign_jurisdiction(question) else 0 if host=="bawaslu.go.id" or host.endswith(".bawaslu.go.id") else 1 if host.endswith(".go.id") and official(url) else 2 if official(url) else 3
         format_rank=0 if re.search(r"\.pdf(?:$|[?#])",url,re.I) else 1 if not re.search(r"/(?:detail|details|peraturan)/",url,re.I) else 2
         return authority,format_rank
     ranked=sorted(rows,key=rank)
@@ -510,8 +528,11 @@ def research(question,key,model,base,as_of,recent=None):
     # Do not repeat identical web searches when a dimension equals the question.
     planned=[x for x in planned if not (
         (x[1],x[2]) in seen_query or seen_query.add((x[1],x[2])))]
+    jurisdiction=foreign_jurisdiction(question)
     def discover_one(item):
         label,query,newest=item
+        if jurisdiction and jurisdiction not in query.casefold():
+            query += "; jurisdiction: " + jurisdiction + " official legal and government sources"
         return (label,query,scoped_discover(query,key,search_model,base,as_of,newest,international_sources_requested(question)))
     with ThreadPoolExecutor(max_workers=4) as pool:
         findings=list(pool.map(discover_one,planned))

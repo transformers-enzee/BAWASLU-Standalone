@@ -190,7 +190,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         model_calls.append((name,packet))
         if name=="dania_private_context_decision":
             assert packet["previous_findings"]
-            return {"decision":"CONTINUE" if packet["question"]=="How would officers apply these criteria in practice?" else "NEW_TOPIC"}
+            return {"decision":"CONTINUE" if packet["question"] in ("How would officers apply these criteria in practice?","What if a report is classified as high risk?") else "NEW_TOPIC"}
         if name=="dania_private_followups":
             assert packet["findings"] and all(f["id"].startswith("F") for f in packet["findings"])
             return {"suggestions":[{"question":"What does this requirement mean in practice?","finding_id":"F1"}]}
@@ -628,6 +628,11 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
             assert all(e["id"].startswith("D" if f["group"]=="DOCUMENTS" else "W") for f in data["findings"] for e in f["evidence"])
             assert sorted(auto_events)==["DOCUMENT_REVIEW","WEB"]
             auto_events.clear()
+        scenario=normal_chat("west","What if a report is classified as high risk?").json()["private_knowledge"]
+        assert scenario["context_continued"] and scenario["automatic_enrichment"]
+        assert {s["version_id"] for s in scenario["sources"] if s["group"]=="DOCUMENTS"}=={policy_version}
+        assert {e["id"][0] for f in scenario["findings"] for e in f["evidence"]}=={"D","W"}
+        auto_events.clear()
         only=normal_chat("west",auto_q+" Use only the document.").json()
         assert only["private_knowledge"]["selected_sources"]==["DOCUMENTS"]
         next_only=normal_chat("west",follow_q,referenceTurnId=only["turn_id"],privateContextTurnId=only["turn_id"]).json()
@@ -638,6 +643,9 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         auto_events.clear()
         def empty_doc(system,packet,schema,name,credentials):
             if name=="dania_unified_answer":return {"findings":[],"limitations":["No supported answer."]}
+            if name=="dania_mixed_section_answer" and packet["source_group"]=="DOCUMENTS":
+                return {"findings":[]}
+            if name=="dania_grounded_recovery_answer":return {"findings":[]}
             return auto_model(system,packet,schema,name,credentials)
         m.setattr(orchestrator,"_call",empty_doc)
         no_doc=normal_chat("west",auto_q).json()["private_knowledge"]
@@ -717,9 +725,13 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
                 return {"findings":[{"group":"DOCUMENTS","text":line,"evidence":[{"id":src["id"],"quote":line}]} for line in vulnerability_lines],"limitations":[]}
         if name=="dania_unified_review":voting_events.append(("DOCUMENT_REVIEW",None))
         if name=="dania_mixed_section_answer":
+            if packet["source_group"]=="DOCUMENTS":
+                assert packet["question"].startswith(gap_question)
+                return {"findings":[]}
             assert packet["source_group"]=="WEB" and packet["question"].startswith(voting_topic)
             return {"findings":[{"text":packet["passages"][0]["text"],"passage_ids":[packet["passages"][0]["id"]]}]}
         if name=="dania_mixed_section_review":return {"reviews":[{"id":c["id"],"supported":True} for c in packet["candidates"]],"complete":True}
+        if name=="dania_grounded_recovery_answer":return {"findings":[]}
         if name=="dania_source_relationships":return {"comparisons":[]}
         return synthetic_model(system,packet,schema,name,credentials)
     with monkeypatch.context() as m:

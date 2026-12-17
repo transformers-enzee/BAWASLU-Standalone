@@ -70,3 +70,62 @@ def test_isolated_off_stage_sentence_dropped_without_reassigning_evidence():
     assert rows[0]["evidence"]==mixed["evidence"]
     assert rows[1]==DOCS[1]
     assert len(rows)==2
+
+
+import pytest
+from types import SimpleNamespace
+
+@pytest.mark.parametrize("first_answer",["empty","off_stage"])
+@pytest.mark.parametrize("with_public",[True,False])
+def test_polling_pdf_recovers_before_ww_fallback(monkeypatch,first_answer,with_public):
+    """Recover independently supported D evidence even if public research succeeds first."""
+    import app.access as access
+    from app.dania.knowledge import governance
+    vid="11111111-1111-4111-8111-111111111111"
+    passages=[f["text"] for f in DOCS]+[DRIFT["text"]]
+    documents=[{"version_id":vid,"document_id":vid,"chunk_id":str(i),"title":"Synthetic polling training",
+        "filename":FILENAME,"issuer":"Synthetic issuer","document_number":"","version_label":"v1",
+        "effective_date":None,"expires_on":None,"locator_kind":"PDF_PAGE","page":i,"review_status":"APPROVED",
+        "authority_rank":1,"scope":"NATIONAL","file_format":"PDF","pages":3,"readable_pages":3,"text_content":t}
+        for i,t in enumerate(passages,1)]
+    grant={"status":"Active","permissions":{"view_intelligence":True},"geographic_scope":"Nationwide","province_code":"","regency_city_code":""}
+    events=[]
+    def retrieve(db,params,q,ids,historical,limit=24,verify_only=False):
+        assert ids==[vid]
+        return [] if verify_only else documents
+    def public(query,plan,call,creds):
+        assert FILENAME not in query
+        assert all(FILENAME not in q for _,q in plan)
+        events.append("public")
+        return "READ_SOURCES_AVAILABLE",[{"id":f["evidence"][0]["id"],"group":"WEB","title":"Synthetic","url":"https://example.invalid/"+str(i),"excerpt":f["text"]} for i,f in enumerate(PUBLIC)],PUBLIC,True,[]
+    def model(system,packet,schema,name,credentials):
+        if name=="dania_unified_answer":
+            events.append("initial")
+            if first_answer=="empty":return {"findings":[],"limitations":[]}
+            return {"findings":[finding("DOCUMENTS","D3",DRIFT["text"])],"limitations":[]}
+        if name=="dania_unified_review":return {"supported":True}
+        if name=="dania_mixed_section_answer":
+            assert packet["source_group"]=="DOCUMENTS"
+            events.append("recovery")
+            return {"findings":[{"text":x["text"],"passage_ids":[x["id"]]} for x in packet["passages"] if x["source_id"] in ("D1","D2")]}
+        if name=="dania_mixed_section_review":
+            return {"reviews":[{"id":x["id"],"supported":True} for x in packet["candidates"]],"complete":True}
+        if name=="dania_source_relationships":return {"comparisons":[]}
+        return None
+    monkeypatch.setattr(governance,"retrieve",retrieve)
+    monkeypatch.setattr(access,"profile",lambda *a:grant)
+    monkeypatch.setattr(o,"processing_allowed",lambda:True)
+    monkeypatch.setattr(o,"_credentials",lambda **kw:("key","model","base"))
+    monkeypatch.setattr(o,"planned_supplementary_findings",public)
+    result=o.answer(SimpleNamespace(rollback=lambda:None,expire_all=lambda:None),SimpleNamespace(id=1),grant,
+        {"question":QUESTION,"source_mode":"DOCUMENTS_ONLY","version_ids":[vid],"explicit_document_request":True},
+        {},lambda db:None,call=model,automatic_query=p.POLLING_RISK_REGIONAL if with_public else None)
+    assert "recovery" in events
+    assert ("public" in events)==with_public
+    assert not result.get("document_gap")
+    rows=result["presentation_findings"]
+    assert o.has_document_evidence(rows[0])
+    assert all("Kampanye media sosial" not in f["text"] for f in rows)
+    assert {e["id"] for f in rows for e in f["evidence"] if e["id"].startswith("D")}=={"D1","D2"}
+    assert any(o.has_web_evidence(f) for f in rows)==with_public
+    if with_public:assert o.document_led_paragraphs(rows)

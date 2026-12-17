@@ -796,3 +796,25 @@ test('polling risk answer uses Web only by default and renders short document-le
  }
  await expect(rows.first().locator('p')).toHaveText(/Ketidaksesuaian kelayakan pemilih.*Pemeriksaan data DPT.*\[D1\]\[W1\]/);
 });
+
+test('document gap opens with supported answers and discloses WWW-only evidence in sources',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON();
+  return route.fulfill({json:{conversation_id:body.conversationId,turn_id:'6'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{
+    status:'PARTIAL',response_language:'Indonesian',selected_sources:['DOCUMENTS','WEB'],document_gap:true,
+    findings:[{group:'WEB',text:'**Akurasi penghitungan suara** perlu diperiksa.',evidence:[{id:'W1'}]}],
+    sources:[{id:'W1',group:'WEB',title:'Synthetic source',url:'https://example.invalid/count',locator:'Public guidance'}],limitations:[]
+  }}});
+ });
+ await page.goto(fixture+'?knowledge=1');
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Berdasarkan synthetic.pdf, apa potensi kerawanan penghitungan suara?');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const main=page.getByTestId('dania-private-answer');
+ await expect(main).not.toContainText('Informasi ini belum dapat dipastikan dari dokumen');
+ await expect(main.locator('.dania-evidence-finding').first()).toContainText('Akurasi penghitungan suara');
+ await expect(main.locator('.dania-evidence-finding strong')).toHaveCSS('color','rgb(180, 35, 44)');
+ await expect(main.getByRole('link',{name:'[W1]',exact:true})).toBeVisible();
+ await expect(main.getByRole('link',{name:'[D1]',exact:true})).toHaveCount(0);
+ await expect(main.locator('details > summary').first()).toContainText('WWW saja · Bukti PDF belum terverifikasi');
+});

@@ -23,7 +23,7 @@ MODES={"WEB_ONLY":("WEB",),"DOCUMENTS_ONLY":("DOCUMENTS",),"INTERNAL_ONLY":("INT
        "WEB_DOCUMENTS":("WEB","DOCUMENTS"),"WEB_INTERNAL":("WEB","INTERNAL"),
        "DOCUMENTS_INTERNAL":("DOCUMENTS","INTERNAL"),"ALL":("WEB","DOCUMENTS","INTERNAL")}
 DOC_HINT=re.compile(r"\b(knowledge depository|institutional documents?|approved documents?|uploaded documents?|dokumen (internal|resmi|terunggah|disetujui|bawaslu)|repositori|sop bawaslu|repository)\b",re.I)
-INTERNAL_HINT=re.compile(r"\b(smartradar|social listening|candidate tracking|watchlist|intelligence inbox|reviewed intelligence|command cent(?:er|re)|action desk|casework|our (monitoring|cases|internal data)|data internal|pusat komando|penugasan|SOCIAL-\d+|INT-[\w:-]+)\b",re.I)
+INTERNAL_HINT=re.compile(r"\b(smart\s*radar|social listening|candidate tracking|watchlists?|intelligence inbox|reviewed intelligence|command cent(?:er|re)|action desk|casework|our (monitoring|cases|internal data)|data internal|pusat komando|penugasan|SOCIAL-\d+|INT-[\w:-]+)\b",re.I)
 PRIVATE_HINT=re.compile(r"\b(our (monitoring|cases|internal data)|data internal|SOCIAL-\d+|INT-[\w:-]+|confidential|restricted case|rahasia)\b",re.I)
 CONCEPTUAL=re.compile(r"^\s*(what (is|are)|apa itu|define|explain the meaning of)\s+(social listening|candidate tracking|watchlist)\b",re.I)
 PUBLIC_HINT=re.compile(r"\b(worldwide web|public web|web research|external sources?|internet|online news|berita publik|sumber publik|web publik)\b",re.I)
@@ -1640,14 +1640,26 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
         recovered=validated is not None
     # Recover verified-empty practical followups and contextual turns with no public answer.
     recover_context=bool(contextual_followup and explicit_doc_only and (practical_followup or not prefetched_public or not prefetched_public[2]))
-    if explicit_doc_only and (validated is None or ((broad_document or recover_context) and not validated["findings"])):
+    # A named PDF polling-risk overview can yield zero relevant findings even
+    # when authorized passages were retrieved. Do not switch to WWW merely
+    # because the first generation is empty or only covers other stages.
+    regional_polling=bool(explicit_doc_only and public_plan.polling_risk_topic(q)==public_plan.POLLING_RISK_REGIONAL)
+    if regional_polling and validated is not None:
+        validated=dict(validated,findings=_focus_polling_findings(validated["findings"]))
+    recover_polling=bool(regional_polling and bounded)
+    recover_empty=broad_document or recover_context or recover_polling or bool(automatic_query and explicit_doc_only and bounded)
+    if explicit_doc_only and (validated is None or (recover_empty and not validated["findings"])):
         accepted,coverage_complete=mixed_section(q,"DOCUMENTS",bounded,call,creds)
+        if regional_polling and accepted:
+            accepted=_focus_polling_findings(accepted)
         if accepted:
             validated={"findings":accepted,"limitations":[]}
             recovered=True
-    if explicit_doc_only and (automatic_query or recover_context) and (validated is None or ((broad_document or recover_context) and not validated["findings"])):
+    if explicit_doc_only and (automatic_query or recover_context or recover_polling) and (validated is None or (recover_empty and not validated["findings"])):
         # Review each recovered finding independently instead of rejecting the whole answer.
         accepted=grounded_recovery(q,"DOCUMENTS",bounded,call,creds)
+        if regional_polling:
+            accepted=_focus_polling_findings(accepted)
         validated={"findings":accepted,"limitations":[]}
         recovered=bool(accepted)
         coverage_complete=False
@@ -1657,10 +1669,6 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
     if validated is None:
         return release(dict(envelope,status="EVIDENCE_ONLY",limitations=warnings+[
             "Synthesis did not pass "+failure+" and bounded recovery returned no independently supported findings; no unverified findings returned."]))
-    if explicit_doc_only and public_plan.polling_risk_topic(q)==public_plan.POLLING_RISK_REGIONAL:
-        current=_focus_polling_findings(validated["findings"])
-        if current!=validated["findings"]:
-            validated=dict(validated,findings=current)
     document_gap=not validated["findings"] and bool(packet.get("explicit_document_request"))
     if document_gap and not (automatic_query and explicit_doc_only):
         return release(dict(envelope,status="NO_EVIDENCE",limitations=warnings+["The requested information was not found in the retrieved document evidence. No unsupported answer was substituted."]+validated["limitations"]))

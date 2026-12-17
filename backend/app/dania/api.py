@@ -16,7 +16,7 @@ from app.auth import current_user
 from app.access import profile,has
 from app.models import User
 from app.dania import attachments as parsers
-from app.unified_ai.saved import collect as saved_research
+from .radar import collect as saved_research
 from app.ai4.core import profile_context
 from . import state,web,engine,export,persistence,response_actions
 
@@ -86,7 +86,15 @@ def display(row):
 
 
 def source_mode_filter(rows,mode,attached):
-    return state.filter_evidence(rows,mode,{s["id"] for s in attached})
+    filtered=state.filter_evidence(rows,mode,{s["id"] for s in attached})
+    if mode=="WEB_SMARTRADAR" and any(r.get("type")=="SAVED_RADAR_SUMMARY" for r in filtered):
+        # Keep both groups within the existing model and saved-turn context
+        # limits, including after a public completeness retry.
+        from itertools import zip_longest
+        radar=[r for r in filtered if str(r.get("type","")).startswith("SAVED_")]
+        public=[r for r in filtered if not str(r.get("type","")).startswith("SAVED_")]
+        return [r for pair in zip_longest(radar,public) for r in pair if r is not None]
+    return filtered
 
 
 
@@ -248,7 +256,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     else:
         private=maybe_answer(db,user,grant,cfg,body,skip_generic=bool(cfg["reference_turn_id"] or REWRITE.search(q) or APPLY.search(q) or ATTACHMENT_ONLY.search(q)))
     if private is not None:return private
-    if knowledge_enabled():
+    if knowledge_enabled() or re.search(r"\bsmart\s*radar\b|\bsocial listening project\b|\bwatchlists?\b",q,re.I):
         if knowledge_orchestrator.INTERNAL_HINT.search(q) and not knowledge_orchestrator.CONCEPTUAL.search(q) and cfg["source_mode"]=="WEB_ONLY" and not cfg["reference_turn_id"]:
             raise HTTPException(422,"Select Web + SmartRadar or SmartRadar only for authorized operational intelligence. No private operational query was sent to public research.")
     cfg["evidence_intent"]=web.evidence_intent(cfg["question"])
@@ -297,7 +305,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     if cfg["source_mode"]!="WEB_ONLY":
         if use_tools:
             saved,warnings=saved_research(db,grant,cfg["question"],{
-                "smartRadar":True,"legalReferences":True},None)
+                "smartRadar":True,"legalReferences":False},None)
         elif last:
             saved=[s for s in source_mode_filter(last.get("sources",[]),
                     cfg["source_mode"],attached) if str(s.get("type","")).startswith("SAVED_")]
@@ -343,8 +351,12 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                         "draft":edited_draft,
                         "source_ids":[x["id"] for x in combined][:16],
                         "mode":last.get("mode") if last else "GENERAL_RESEARCH"})
-    generated,status=engine.generate(cfg,history,combined,public["status"],
-                                     profile_context(grant),key,model,base)
+    if use_tools and cfg["source_mode"]=="SMARTRADAR_ONLY" and not saved:
+        # Do not invent an operational monitoring answer without saved records.
+        generated,status=engine.no_radar_evidence(cfg),"PARTIAL"
+    else:
+        generated,status=engine.generate(cfg,history,combined,public["status"],
+                                         profile_context(grant),key,model,base)
     answer_audit={"status":"NOT_RUN","items":[],"missing_requests":[]}
     # An independent completeness pass prevents the synthesis model from silently
     # abandoning individual parts of a broad user question.
@@ -361,7 +373,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         if missing:
             # If the model already received the evidence but relegated useful
             # figures to caveats, rewrite first: no redundant paid search.
-            if cfg["source_mode"]!="SMARTRADAR_ONLY" and missing_evidence:
+            if cfg["source_mode"]=="WEB_ONLY" and missing_evidence:
                 known={str(s.get("url") or "").split("#")[0] for s in combined}
                 rescue=web.fill_answer_gaps(cfg["question"],missing_evidence,key,model,base,
                                             cfg["today"],known)
@@ -433,6 +445,10 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
         answer_audit=engine.review_scope(cfg,generated,key,model,base)
     answer=engine.sanitize(generated,combined,cfg,public["status"])
+    if use_tools and cfg["source_mode"]=="WEB_SMARTRADAR" and not saved:
+        # Public context may be useful but cannot substitute for the
+        # requested monitoring evidence.
+        answer["body"] += "\n\n" + engine.no_radar_evidence(cfg)["body"]
     if answer_audit.get("status")=="GAPS_FOUND":
         gaps=answer_audit.get("missing_requests") or []
         warnings.append("Some requested answer sections remain incomplete: "+

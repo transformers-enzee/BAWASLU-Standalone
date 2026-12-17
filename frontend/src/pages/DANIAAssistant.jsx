@@ -6,6 +6,7 @@ import ResponseActions from '../components/dania/ResponseActions.jsx';
 import DaniaCharts from '../components/dania/DaniaCharts.jsx';
 import '../components/dania/workspace.css';
 import {citationCatalog,compactSelection,citationName,citedIds,sourceKind} from '../lib/daniaCitations.js';
+import {verifiedReadingGroups,claimReadingText} from '../lib/daniaAnswerLayout.js';
 import {canExpandSavedChats,savedChatsForDisplay,historyLabel,HISTORY_FILTERS} from '../lib/daniaSavedChats.js';
 import {ArrowRight,Paperclip,Link2,Trash2,Plus,Download,FileText,Loader2,Sparkles,ShieldCheck,Globe2,RotateCcw,Save,Share2,Bookmark,Mail,MessageCircle,Copy,Check,X,Pencil,MessagesSquare,History,Search,ChevronDown,ChevronUp,BookOpen} from 'lucide-react';
 
@@ -525,7 +526,7 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
   if(!direct)return prose;
   const candidate=direct[1].trim();
   const words=candidate.split(/\s+/);
-  if(words.length<2||words.length>38||/[*[\]\x60<>]/.test(candidate))return prose;
+  if(words.length<2||words.length>18||/[*[\]\x60<>]/.test(candidate))return prose;
   const at=first.lastIndexOf(candidate);
   return at>=0?prose.slice(0,at)+'**'+candidate+'**'+prose.slice(at+candidate.length):prose;
  };
@@ -536,20 +537,21 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
   const visible=claims.map(f=>({f,prose:cleanClaim(f)})).filter(x=>x.prose);
   const ids=[...new Set(visible.flatMap(({f})=>(f.evidence||[]).map(e=>e.id)))].filter(key=>allowed.has(key)).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
   const links=ids.map(key=>'[\\['+key+'\\]](#'+id(key)+')').join('');
-  let prose=visible.some(x=>structured(x.f))?visible.map((x,i)=>(i?(structured(x.f)||structured(visible[i-1].f)?'\n\n':' '):'')+x.prose).join(''):visible.map(x=>x.prose).join(' ');
+  let prose=claimReadingText(visible,structured);
   if(highlightOpening)prose=openingEmphasis(prose);
   if(links&&prose&&!/[.!?](?:\*\*)?$/.test(prose)&&!/\|$/.test(prose))prose+='.';
   return prose+(links?(/\|$/.test(prose)?'\n\n':' ')+links:'');
  };
- const paragraphs=[];
+ const verifiedParagraphs=[];
  const structured=f=>/^\s*(?:#{1,6}\s|[-*]\s|\d+[.)]\s|\|)/m.test(f?.text||'');
  findings.forEach((f,i)=>{
-  const last=paragraphs[paragraphs.length-1];
+  const last=verifiedParagraphs[verifiedParagraphs.length-1];
   // Keep verified document and supporting public claims in the same topic.
   // Markdown block boundaries are preserved when rendering lists and tables.
   if(f.paragraph!=null&&last?.id===f.paragraph&&!f.heading&&(r.automatic_enrichment||(!structured(f)&&!last.claims.some(structured))))last.claims.push(f);
-  else paragraphs.push({id:f.paragraph??'legacy-'+i,heading:f.heading,claims:[f]});
+  else verifiedParagraphs.push({id:f.paragraph??'legacy-'+i,heading:f.heading,claims:[f]});
  });
+ const paragraphs=verifiedParagraphs.flatMap(p=>verifiedReadingGroups(p,structured));
  const citedPrivate=new Set([...findings,...conflicts].flatMap(f=>(f.evidence||[]).map(e=>e.id)).filter(key=>allowed.has(key)));
  const privateRow=s=><details key={s.id} id={id(s.id)} className="my-2 rounded border p-2 text-xs"><summary>[{s.id}] {s.filename||s.title} · {s.locator}</summary><p>{s.publisher} {s.version?' · '+labels.version+' '+s.version:''}</p><p className="whitespace-pre-wrap">{s.excerpt}</p>{s.group==='WEB'&&/^https?:\/\//i.test(s.url||'')&&<a className="text-blue-800 underline" href={s.url} target="_blank" rel="noopener noreferrer">{labels.open}</a>}</details>;
  const openingIndex=paragraphs.findIndex(p=>p.claims.some(f=>!structured(f)&&!/^\s*(?:\*\*)?(?:this (?:guide|document)|the document|these (?:values|details)|treat the procedure|dokumen (?:ini|tersebut)|panduan ini).{0,150}\b(?:simulation|training material|fictional|synthetic|QA sample|not an official|simulasi|bukan prosedur|bahan latihan)\b/i.test(f.text||'')));

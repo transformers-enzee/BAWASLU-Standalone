@@ -62,6 +62,16 @@ def _schema():
     })
 
 
+# Presentation only; never changes the eligible evidence or retrieval mode.
+ANSWER_STYLE_GUIDANCE=(
+ "Answer the CURRENT question first, in the user's language. Use prior turns only to resolve references or supply necessary context; do not repeat earlier discussion, answer an old question, or add adjacent subjects just because they occur in the evidence. "
+ "Make the opening a clear, specific answer in one or two sentences, not an overview of what was researched. For substantial answers organize around distinct user-facing topics; use short topical headings for genuinely different sections, or numbered items for actual steps or requested priorities. "
+ "Prefer two to four sentences per thematic paragraph, normally about 50–120 words; start a new paragraph when the point, decision, risk or action changes. This is a readability target, not a content cap: retain all relevant evidence, exceptions, qualifications, numbers and applicable provisions. Use blank lines to separate topics. "
+ "When the user asks how to prioritize, compare or decide in a practical scenario, explain the decision criteria, apply them to the given circumstances, specify the appropriate actions and why, and distinguish a suggested operating approach from a legally mandated ranking. Do not divert into unrelated legal background, previous monitoring topics or procedures not needed for the decision. "
+ "Highlight only important answer-bearing clauses, material findings or actions in **bold** in the existing red emphasis style. Avoid mechanically bolding labels such as Recommendation, Key finding or Main answer, and avoid repeating such labels in every paragraph. Integrate recommendations and reasoning naturally; put each distinct recommendation with its supporting finding. "
+ "Keep citations attached to the claims they actually support, normally at the end of each thematic paragraph or list item. Do not cluster all citations at the end of a long answer; do not invent or relocate source support. Preserve integrated document and web evidence, and disclose genuine uncertainty once, close to the relevant claim rather than as repeated boilerplate. "
+ "Finish with a short actionable conclusion only when it adds value. Do not restate every point, pad the answer, or discard material information merely to make it shorter. ")
+
 # Shared by DANIA's public and authorized document synthesis. This is answer
 # guidance only: it must not be used to broaden retrieval or permissions.
 ANSWER_DEPTH_GUIDANCE=(
@@ -186,7 +196,7 @@ SYSTEM=(
  "In follow_up_suggestions propose three or four distinct concise next questions in the user language, grounded in the actual answer and conversation. Explore evidence gaps, alternative interpretations or useful next steps without assuming unverified facts. Respect the selected source and conversation mode; never request disclosure of private material or automatic external actions. Use plain questions, no URLs or citations. If no useful next question exists, return an empty array. "
  + CHART_GUIDANCE +
  "Return the required JSON schema; empty draft, table cells, or arrays are fine. "
- + ANSWER_DEPTH_GUIDANCE
+ + ANSWER_DEPTH_GUIDANCE + ANSWER_STYLE_GUIDANCE
 )
 
 
@@ -730,6 +740,35 @@ def no_radar_evidence(cfg):
     return {"title":"","body":body,"draft":"","table":{},"source_ids":[],"open_questions":[],"follow_up_suggestions":[]}
 
 
+def _readable_cited_prose(text):
+    """Break unusually long ordinary prose only at existing citation boundaries.
+
+    This is presentation, not synthesis: no claim, tag, legal number, Markdown
+    block, or citation ordering changes. Uncited and ambiguous prose stays intact.
+    """
+    if re.search(r"(?m)^\s*(?:```|~~~)",text):return text
+    blocks=re.split(r"(\n[ \t]*\n)",text)
+    boundary=re.compile(r"(?<=[.!?])(?:\*\*)?[ \t]*(?:\[\[[A-Z0-9:_-]{3,80}\]\][ \t]*)+(?=\S)")
+    for i in range(0,len(blocks),2):
+        block=blocks[i]
+        if ("\n" in block or "`" in block or "|" in block or
+            re.match(r"^\s*(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>|~{3})",block)
+            or len(block.split())<=150):
+            continue
+        cuts=[];start=0
+        for match in boundary.finditer(block):
+            end=match.end()
+            # Never split a Markdown emphasis span or an incomplete sentence.
+            if block[start:end].count("**")%2 or len(block[start:end].split())<95:
+                continue
+            if len(block[end:].split())<25:continue
+            cuts.append(end);start=end
+        if cuts:
+            points=[0,*cuts,len(block)]
+            blocks[i]="\n\n".join(block[a:b].strip() for a,b in zip(points,points[1:]))
+    return "".join(blocks)
+
+
 def sanitize(raw,sources,cfg,web_status):
     raw=raw if isinstance(raw,dict) else {}
     allowed={r["id"]:r for r in sources
@@ -759,7 +798,7 @@ def sanitize(raw,sources,cfg,web_status):
     result={"title":clean(raw.get("title"),150),
             # Generation has a bounded output-token budget. Never slice an
             # otherwise complete answer in the middle of a sentence or section.
-            "body":clean(raw.get("body"),None),
+            "body":_readable_cited_prose(clean(raw.get("body"),None)),
             "draft":clean(raw.get("draft"),16000),
             "table":{"title":"","columns":[],"rows":[]},
             "open_questions":[clean(x,450) for x in (raw.get("open_questions") or [])[:4]

@@ -1030,3 +1030,33 @@ test('2001 incomplete annual statistics display only verified periods with citat
  await expect(chart.locator('a[data-citation-id="W2"]')).toHaveAttribute('href','https://example.org/second');
  expect(await page.getByTestId('dania-response').evaluate(n=>!!(n.querySelector('[data-testid=dania-answer]').compareDocumentPosition(n.querySelector('[data-testid=dania-chart]'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
 });
+
+test('200.3 long document-led response remains readable with exact source links',async({page})=>{
+ await mock(page,[]);
+ const details=n=>Array(n).fill('This synthetic operational check includes a recorded condition and a clear reason.').join(' ');
+ const content=[
+  {group:'DOCUMENTS',paragraph:1,heading:'Operational priorities',text:'**First priority — site security.** '+details(4),evidence:[{id:'D1'}]},
+  {group:'WEB',paragraph:1,text:'Supporting official context for security. '+details(5),evidence:[{id:'W1'}]},
+  {group:'DOCUMENTS',paragraph:1,text:'**Second priority — logistics readiness.** '+details(4),evidence:[{id:'D2'}]},
+  {group:'WEB',paragraph:1,text:'Supporting official context for logistics. '+details(5),evidence:[{id:'W2'}]},
+ ];
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON();
+  return route.fulfill({json:{conversation_id:body.conversationId,turn_id:'e'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{
+   status:'COMPLETE',response_language:'English',automatic_enrichment:true,selected_sources:['DOCUMENTS','WEB'],presentation_findings:content,
+   sources:[{id:'D1',group:'DOCUMENTS',filename:'synthetic.pdf',locator:'Page 1'},{id:'D2',group:'DOCUMENTS',filename:'synthetic.pdf',locator:'Page 2'},
+    {id:'W1',group:'WEB',title:'Security reference',url:'https://example.go.id/security'},{id:'W2',group:'WEB',title:'Logistics reference',url:'https://example.go.id/logistics'}],limitations:[]}}});
+ });
+ await page.goto(fixture+'?knowledge=1');
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Based on synthetic.pdf, how should officers prioritize security and logistics?');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const rows=page.getByTestId('dania-private-answer').locator('.dania-evidence-finding');
+ await expect(rows).toHaveCount(2);
+ for(let i=0;i<2;i++){
+  await expectCitedProse(rows.nth(i).locator('p'),content.slice(i*2,i*2+2).map(f=>f.text.replace(/\*\*/g,'')).join(' '),['D'+(i+1),'W'+(i+1)]);
+  await expect(rows.nth(i).locator('strong')).toHaveCSS('color','rgb(180, 35, 44)');
+  await expect(rows.nth(i).locator('a[data-citation-id="W'+(i+1)+'"]')).toHaveAttribute('href','https://example.go.id/'+(i?'logistics':'security'));
+ }
+ await expect(rows.first().locator('h3')).toHaveText('Operational priorities');
+ await expect(rows.nth(1).locator('h3')).toHaveCount(0);
+});

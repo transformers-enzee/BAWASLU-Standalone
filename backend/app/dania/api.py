@@ -19,7 +19,7 @@ from app.models import User
 from app.dania import attachments as parsers
 from .radar import collect as saved_research, RADAR_REQUEST
 from app.ai4.core import profile_context
-from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,bawaslu_series,research_budget as budget
+from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,bawaslu_series,public_chart_recovery,research_budget as budget
 
 def dania_enabled():
     return os.getenv("BAWASLU_DANIA_ENABLED", "").strip().lower() in ("true", "1")
@@ -543,6 +543,11 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                         answer["source_ids"]=recovered["source_ids"]
             if chart_first and not visual and not verified_bawaslu:
                 visual=charts.official_column_chart(answer,combined,cfg["question"],language)
+                if not visual:
+                    visual=public_chart_recovery.recover(answer,combined,cfg["question"],language,candidate)
+            if chart_first and visual and charts.PIE_REQUEST.search(cfg["question"]) and not any(c["type"]=="doughnut" for c in visual) and not verified_bawaslu:
+                distribution=public_chart_recovery.recover(answer,combined,cfg["question"],language,candidate)
+                if distribution and distribution[0]["type"]=="doughnut":visual=distribution
             if cfg["mode"]=="GENERAL_RESEARCH" and not attached:visual=charts.prefer_type(visual,cfg["question"])
             if visual:
                 charts.explain_annual(answer,visual,engine.general_response_language(cfg))

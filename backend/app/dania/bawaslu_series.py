@@ -87,6 +87,15 @@ def recover(rows,question,language):
     intro=("**BAWASLU reports {n} prevention categories for the 2024 General Election.** This is the verified prevention breakdown, not a total of all election monitoring activities.","**Bawaslu melaporkan {n} kategori kegiatan pencegahan Pemilu 2024.** Rincian ini bukan jumlah seluruh kegiatan pengawasan pemilu.","**Bawaslu melaporkan {n} kategori aktiviti pencegahan pilihan raya umum 2024.** Pecahan ini bukan jumlah semua aktiviti pemantauan pilihan raya.")[lang].format(n=len(p))
     finding=("**{a}** was the largest category ({v}), followed by **{b}** ({w}).","Kategori terbesar adalah **{a}** ({v}), diikuti **{b}** ({w}).","Kategori terbesar ialah **{a}** ({v}), diikuti **{b}** ({w}).")[lang].format(a=p[0]["label"],v=fmt(p[0]["value"]),b=p[1]["label"],w=fmt(p[1]["value"]))
     body=intro+" "+citation+"\n\n"+finding+" "+citation
+    if len(p)>=3:
+        subtotal=sum(x["value"] for x in p)
+        if subtotal:
+            share=100*sum(x["value"] for x in p[:3])/subtotal
+            share_text=f"{share:.1f}".replace(".",",") if lang else f"{share:.1f}"
+            analysis=("Together with {third} ({third_n}), the three largest categories account for **{share}% of the {subtotal} activities listed in the verified categories**. The smallest category is {small} ({small_n}). This shows where recorded prevention activity was concentrated; these counts are not numbers of unique participants, monitoring visits or confirmed electoral violations.",
+                      "Bersama {third} ({third_n}), tiga kategori terbesar mencakup **{share}% dari {subtotal} kegiatan dalam kategori terverifikasi**. Kategori terkecil adalah {small} ({small_n}). Angka ini menunjukkan konsentrasi kegiatan pencegahan yang dicatat, bukan jumlah peserta unik, kunjungan pengawasan atau pelanggaran Pemilu yang terbukti.",
+                      "Bersama {third} ({third_n}), tiga kategori terbesar merangkumi **{share}% daripada {subtotal} aktiviti dalam kategori yang disahkan**. Kategori terkecil ialah {small} ({small_n}). Angka ini menunjukkan tumpuan aktiviti pencegahan yang direkodkan, bukan jumlah peserta unik, lawatan pemantauan atau pelanggaran pilihan raya yang disahkan.")[lang]
+            body+="\n\n"+analysis.format(third=p[2]["label"],third_n=fmt(p[2]["value"]),share=share_text,subtotal=fmt(subtotal),small=p[-1]["label"],small_n=fmt(p[-1]["value"]))+" "+citation
     if len(p)==len(LABELS) and total is not None:
         summed=sum(x["value"] for x in p)
         if summed!=total:

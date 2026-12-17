@@ -150,7 +150,7 @@ def chrono(label):
     return None
 
 
-def _chart(candidate,parts,srcs,body,question=""):
+def _chart(candidate,parts,srcs,body,question="",unit_matches=None):
     if not isinstance(candidate,dict):return None
     title=clean_field(candidate.get("title"),130);unit=clean_field(candidate.get("unit"),60)
     period=clean_field(candidate.get("period"),100)
@@ -163,7 +163,8 @@ def _chart(candidate,parts,srcs,body,question=""):
     # A descriptive title must not assert a new legal or causal finding.
     if re.search(r"\b(?:confirmed violations?|proven fraud|actual violations?|pelanggaran terbukti|pelanggaran terkonfirmasi|pelanggaran disahkan)\b",title,re.I):return None
     context=norm(body)
-    if norm(unit) not in context and not (PCT.fullmatch(unit) and "%" in context):return None
+    matches_unit=unit_matches or (lambda u,t: norm(u) in norm(t) or bool(PCT.fullmatch(u) and "%" in t))
+    if not matches_unit(unit,context):return None
     if period and norm(period) not in context:period=""
     if not any(w in context for w in re.findall(r"[\w-]{4,}",norm(title))):return None
     out=[];seen=set()
@@ -175,7 +176,7 @@ def _chart(candidate,parts,srcs,body,question=""):
         source=srcs.get(sid) if isinstance(sid,str) else None
         if not source or str(source.get("type","")).startswith("SAVED_") and source.get("type")!="SAVED_LEGAL":return None
         if not isinstance(quote,str) or not 3<=len(quote)<=650 or norm(quote) not in norm(source["excerpt"]) or not supported_pair(quote,label,value):return None
-        if norm(unit) not in norm(source["excerpt"]) and not (PCT.fullmatch(unit) and "%" in source["excerpt"]):return None
+        if not matches_unit(unit,source["excerpt"]):return None
         if not any(sid in ids and supported_pair(p,label,value) for p,ids in parts):return None
         out.append({"label":label,"value":value,"source_id":sid});seen.add(norm(label))
     if not any(p["value"]!=0 for p in out):return None

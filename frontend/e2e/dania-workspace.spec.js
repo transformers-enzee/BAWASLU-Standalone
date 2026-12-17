@@ -1102,31 +1102,32 @@ test('200.5 official BPS and KPU archived evidence renders actual line and bar a
  }
 });
 
-test('200.6 chart-first statistical answer shows large category bars and trend lines without duplicated table',async({page})=>{
+test('200.7 full statistical explanation precedes large category bars and trend lines without duplicated table',async({page})=>{
  await mock(page,[]);
  await page.route('**/api/dania-ai/chat',route=>{
-  const req=route.request().postDataJSON(),data=answer(req),trend=req.question.includes('trend');
-  const values=trend?[['2020',270203900],['2021',272679200],['2022',275719900]]:[['Other activities',53735],['Risk identification',39225],['Official correspondence',30976],['Publications',10986],['Public participation',3765],['Cooperation',3765],['Education',3060]];
+  const req=route.request().postDataJSON(),data=answer(req),trend=req.question.includes('trend'),pie=req.question.includes('pie chart');
+  const values=pie?[['Yes',60],['No',40]]:trend?[['2020',270203900],['2021',272679200],['2022',275719900]]:[['Other activities',53735],['Risk identification',39225],['Official correspondence',30976],['Publications',10986],['Public participation',3765],['Cooperation',3765],['Education',3060]];
   data.answer.body='**Verified official statistical data.** [[WEB-TEST-1]]\n\n**Key finding:** the figures are comparable. [[WEB-TEST-1]]';
   data.answer.visual_primary=true;data.answer.hide_statistical_table=true;
   data.answer.table={title:'Retained numeric rows',columns:['Category','Value'],rows:values.map(p=>[p[0],String(p[1])])};
-  data.answer.charts=[{type:trend?'line':'bar',title:trend?'Population trend':'BAWASLU prevention categories',unit:trend?'People':'Activities',period:'2024',language:'English',points:values.map(([label,value])=>({label,value,source_id:'WEB-TEST-1'}))}];
+  data.answer.charts=[{type:pie?'doughnut':trend?'line':'bar',title:pie?'Responses by category':trend?'Population trend':'BAWASLU prevention categories',unit:pie?'Responses':trend?'People':'Activities',period:'2024',language:'English',points:values.map(([label,value])=>({label,value,source_id:'WEB-TEST-1'}))}];
   return route.fulfill({json:data});
  });
  await page.setViewportSize({width:390,height:844});await page.goto(fixture);
  for(const [q,count,selector] of [
   ['BAWASLU monitoring activities in a bar chart',7,'.recharts-bar-rectangle'],
-  ['Show population trend as a line chart',3,'.recharts-line-dot']
+  ['Show population trend as a line chart',3,'.recharts-line-dot'],
+  ['Show survey result as a pie chart',2,'.recharts-pie-sector']
  ]){
   await page.getByLabel('Ask DANIA AI',{exact:true}).fill(q);
   await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
   const res=page.getByTestId('dania-response').last(),chart=res.getByTestId('dania-chart');
   await expect(chart).toBeVisible();await expect(chart.locator(selector)).toHaveCount(count);
-  await expect(res.getByTestId('dania-chart-findings')).toContainText('Key finding');
+  await expect(res.getByTestId('dania-answer')).toContainText('Key finding');
   await expect(res.getByRole('region',{name:'Structured comparison table'})).toHaveCount(0);
-  expect(await res.evaluate(n=>!!(n.querySelector('[data-testid=dania-answer]').compareDocumentPosition(n.querySelector('[data-testid=dania-chart]'))&Node.DOCUMENT_POSITION_FOLLOWING)&&!!(n.querySelector('[data-testid=dania-chart]').compareDocumentPosition(n.querySelector('[data-testid=dania-chart-findings]'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  expect(await res.evaluate(n=>!!(n.querySelector('[data-testid=dania-answer]').compareDocumentPosition(n.querySelector('[data-testid=dania-chart]'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
   expect((await chart.locator('.dania-chart-plot').boundingBox()).height).toBeGreaterThanOrEqual(330);
-  await chart.screenshot({path:'dania-test-results/2006-primary-'+(count===7?'bar':'line')+'.png'});
+  await chart.screenshot({path:'dania-test-results/2007-explanation-first-'+(count===7?'bar':count===3?'line':'pie')+'.png'});
  }
 });

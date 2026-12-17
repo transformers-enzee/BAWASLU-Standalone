@@ -17,9 +17,23 @@ const SOURCES = [
  {name:'Other',icon:null,color:'#9e9ea5'},
 ];
 const fmt = n => Number(n || 0).toLocaleString('en-US');
-const signed = n => n === null || n === undefined ? 'New' : (n > 0 ? '+' : '') + Number(n).toFixed(1) + '%';
+const signed = n => n === null || n === undefined ? '—' : (n > 0 ? '+' : '') + Number(n).toFixed(1) + '%';
 const trend = n => n === null || n === undefined ? 'new' : n > 0 ? 'up' : n < 0 ? 'down' : 'flat';
-const DELTA = ({value}) => <span className={'mo-delta is-' + trend(value)} aria-label={'Change ' + signed(value)}>{value > 0 ? '↗ ' : value < 0 ? '↘ ' : ''}{signed(value)}</span>;
+// Percentage growth from a zero baseline is undefined: show absolute increase.
+const changeLabel = (value,posts=0,previousPosts=0) =>
+ (value === null || value === undefined) && Number(previousPosts)===0 && Number(posts)>0
+  ? '+' + fmt(posts) + ' posts' : signed(value);
+const DELTA = ({value,posts=0,previousPosts=0}) => {
+ const noBaseline=(value===null||value===undefined)&&Number(previousPosts)===0&&Number(posts)>0;
+ const label=changeLabel(value,posts,previousPosts);
+ const explanation=noBaseline
+  ? 'Previous equivalent period: 0 posts. Percentage change is undefined; showing absolute new posts.'
+  : 'Change in fetched-post volume versus the previous equivalent period';
+ return <span className={'mo-delta is-' + trend(value)} title={explanation}
+  aria-label={noBaseline?label+', no previous baseline for percentage change':'Change '+label}>
+  {value>0||noBaseline?'↗ ':value<0?'↘ ':''}{label}
+ </span>;
+};
 
 function pointPath(points){
  if(!points.length)return '';
@@ -183,13 +197,12 @@ function PlatformMeter({rows}){
        stroke={color} strokeWidth={hovered===platform?5.5:4.2}
        strokeLinecap="round" style={{animationDelay:(i*9)+'ms'}}/>;
     })}
-    <text x="46" y="43" fill="#222d38" fontSize={selected?12:15} textAnchor="middle" fontWeight="700">{selected?share.toFixed(1)+'%':activeCount}</text>
-    <text x="46" y="56" fill="#6c727a" fontSize="8" textAnchor="middle">{selected?selected.platform:'Platforms'}</text>
+    <text x="46" y="49" fill="#222d38" fontSize={selected?16:22} textAnchor="middle" fontWeight="750" data-testid="monitoring-ring-value">{selected?share.toFixed(1)+'%':activeCount}</text>
    </svg>
    <div className="mo-meter-total" data-testid="monitoring-meter-selection" data-selected-platform={selected?.platform||'all'}>
     <strong>{fmt(selected?.posts??total)}</strong>
     <span>{selected?selected.platform+' posts':'unique posts fetched'}</span>
-    <small>{selected?share.toFixed(1)+'% of total · '+signed(selected.change_pct)+' vs prior period':'Current selected period'}</small>
+    <small>{selected?share.toFixed(1)+'% of total · '+changeLabel(selected.change_pct,selected.posts,selected.previous_posts)+' vs prior period':'Current selected period'}</small>
    </div>
   </div>
   <div className="mo-platform-rows" data-testid="monitoring-platform-rows">
@@ -197,7 +210,7 @@ function PlatformMeter({rows}){
       const source=sourceMap[p.platform]||sourceMap.Other;
       return <button key={p.platform} type="button"
        className={'mo-platform-row'+(hovered===p.platform?' is-selected':'')}
-       aria-label={p.platform+': '+fmt(p.posts)+' posts, '+signed(p.change_pct)+' change'}
+       aria-label={p.platform+': '+fmt(p.posts)+' posts, '+changeLabel(p.change_pct,p.posts,p.previous_posts)+' change'}
        aria-pressed={hovered===p.platform}
        onMouseEnter={()=>setHovered(p.platform)} onMouseLeave={()=>setHovered(null)}
        onFocus={()=>setHovered(p.platform)} onBlur={()=>setHovered(null)}
@@ -208,7 +221,7 @@ function PlatformMeter({rows}){
            <Newspaper size={18} color={source.color} aria-hidden="true"/>}
           <span>{p.platform}</span>
         </span>
-        <span className="mo-platform-volume"><strong>{fmt(p.posts)}</strong><DELTA value={p.change_pct}/></span>
+        <span className="mo-platform-volume"><strong>{fmt(p.posts)}</strong><DELTA value={p.change_pct} posts={p.posts} previousPosts={p.previous_posts}/></span>
        </span>
        <span className="mo-track"><span className="mo-track-fill" style={{background:source.color,width:((Number(p.posts)||0)/max*100)+'%'}}/></span>
       </button>;

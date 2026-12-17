@@ -18,6 +18,8 @@ import ProvinceHeatmap from '@/components/intel/ProvinceHeatmap';
 import AssessmentPilotPreview from '@/components/intel/AssessmentPilotPreview';
 import CapturedPostList from '@/components/intel/CapturedPostList';
 import AssessmentProgressDialog from '@/components/intel/AssessmentProgressDialog';
+import PostDetailsDrawer from '@/components/intel/PostDetailsDrawer';
+import SingleAssessmentFeedback from '@/components/intel/SingleAssessmentFeedback';
 import CollectionProgressPanel from '@/components/intel/CollectionProgressPanel';
 import AssessmentOperationsPanel from '@/components/intel/AssessmentOperationsPanel';
 import ProjectAssessmentReadiness from '@/components/intel/ProjectAssessmentReadiness';
@@ -39,12 +41,6 @@ const projectCreationDate=value=>{
 };
 const displayStatus=s=>({PAUSED:'Paused',DRAFT:'Draft',ACTIVE:'Active',INACTIVE:'Inactive',RUNNING:'Active'}[String(s||'').toUpperCase()]||String(s||'Unknown'));
 const projectSearchSummary=c=>c?.search_mode==='BOOLEAN'?String(c.boolean_query||''):(c?.primary_keywords||[]).join(', ');
-// Officer-facing demo shortlist. This is a reversible directory presentation
-// only: no monitoring projects, evidence, runs or settings are deleted.
-export const FEATURED_MONITORING_PROJECTS=Object.freeze([
- 'BAWASLU','Politik Uang','Bandung BAWASLU','Ijazah Gibran'
-]);
-const featuredProjectRank=name=>FEATURED_MONITORING_PROJECTS.findIndex(x=>x.toLocaleLowerCase()===String(name||'').trim().toLocaleLowerCase());
 const platformLabel=value=>({youtube:'YouTube',instagram:'Instagram',tiktok:'TikTok',facebook:'Facebook',threads:'Threads',x:'X',twitter:'X','twitter-ai-search':'X',online_news:'Online news',reddit:'Reddit',linkedin:'LinkedIn'}[String(value||'').toLowerCase()]||String(value||'Unknown'));
 function SentimentBar({values,onSelect}){
  const categories=[{name:'Negative',color:'#dc4545'},{name:'Neutral',color:'#eab308'},{name:'Positive',color:'#16a34a'}];
@@ -140,10 +136,21 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const [wizardStep,setWizardStep]=useState(0);
  const [form,setForm]=useState({...initial}),[selected,setSelected]=useState(null);
  const [query,setQuery]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const [featuredView,setFeaturedView]=useState(()=>
-  new URLSearchParams(window.location.search).get('projects')!=='all');
  const [expandedCampaignKeywords,setExpandedCampaignKeywords]=useState({});
  const [removingCampaign,setRemovingCampaign]=useState(null),[removeTyped,setRemoveTyped]=useState(''),[removeError,setRemoveError]=useState('');
+ const [exportingCampaign,setExportingCampaign]=useState(null);
+ async function downloadProjectCsv(c){
+  if(exportingCampaign!==null)return;
+  setExportingCampaign(String(c.id));setError('');setNotice('');
+  try{
+   // Existing authenticated endpoint streams all captured source posts.
+   await base44.externalImport.downloadCampaign(c.id);
+   setNotice('CSV export downloaded for '+c.name+'. All captured project posts are included.');
+  }catch(error){
+   setError('CSV export failed for '+c.name+': '+(error?.response?.data?.detail||error?.response?.data?.error||error?.message||'Unknown error'));
+  }finally{setExportingCampaign(null)}
+ }
+
  const [discoverCampaign,setDiscoverCampaign]=useState(null),[discoverPreview,setDiscoverPreview]=useState(null);
  const [collectionDialogOpen,setCollectionDialogOpen]=useState(false);
  // A stable, synchronous terminal receipt prevents late provider status polls
@@ -358,10 +365,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  }
 
  const generalCampaigns=campaigns.filter(c=>!c.candidate_project);
- const demoFeaturedCampaigns=generalCampaigns.filter(c=>featuredProjectRank(c.name)>=0)
-  .sort((a,b)=>featuredProjectRank(a.name)-featuredProjectRank(b.name));
- const curatedView=featuredView&&demoFeaturedCampaigns.length>0;
- const displayCampaigns=curatedView?demoFeaturedCampaigns:generalCampaigns;
+ const displayCampaigns=generalCampaigns;
  const summaryStats=monitoringCampaignSummary(displayCampaigns,trackedCount);
  const [sampleText,setSampleText]=useState(''),[keywordPreview,setKeywordPreview]=useState(null),[previewBusy,setPreviewBusy]=useState(false),[previewError,setPreviewError]=useState('');
  const keywordPreviewRequest=useRef(0);
@@ -478,6 +482,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   finally{setRecoveryBusy(false)}
  }
  const [singlePreview,setSinglePreview]=useState(null),[singleBusy,setSingleBusy]=useState(false),[singleNotice,setSingleNotice]=useState('');
+ const [singleResult,setSingleResult]=useState(null);
  const [postLookup,setPostLookup]=useState(''),[lookupBusy,setLookupBusy]=useState(false),[lookupError,setLookupError]=useState(''),[lookupPost,setLookupPost]=useState(null);
  async function findPostById(){
   if(!selected||lookupBusy)return;
@@ -616,19 +621,58 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  }
  async function previewSingle(item,reanalysis=false){
   if(!selected||singleBusy)return;
-  setSingleBusy(true);setSingleNotice('');setSinglePreview(null);
+  setSingleBusy(true);setSingleNotice('');setSinglePreview(null);setSingleResult(null);
   try{const r=await base44.functions.invoke('socialListening',{action:reanalysis?'campaignSingleReanalysisPreview':'campaignSingleAssessmentPreview',id:selected.id,data:{result_id:item.id}});setSinglePreview(r.data)}
   catch(e){setSingleNotice(e.response?.data?.detail||e.message||'Preview unavailable')}
   finally{setSingleBusy(false)}
  }
+ // Collected Posts rows cannot tell from the feed whether a post already has a saved
+ // relevance assessment, so fall back to the versioned reanalysis preview when the
+ // backend reports one. Both paths still need the officer's explicit cost confirmation.
+ async function previewSingleAuto(item){
+  if(!selected||singleBusy)return;
+  setSingleBusy(true);setSingleNotice('');setSinglePreview(null);setSingleResult(null);
+  try{const r=await base44.functions.invoke('socialListening',{action:'campaignSingleAssessmentPreview',id:selected.id,data:{result_id:item.id}});setSinglePreview(r.data)}
+  catch(e){
+   const detail=e.response?.data?.detail||e.message||'';
+   if(/already assessed/i.test(detail)){
+    try{const r=await base44.functions.invoke('socialListening',{action:'campaignSingleReanalysisPreview',id:selected.id,data:{result_id:item.id}});setSinglePreview(r.data)}
+    catch(err){setSingleNotice(err.response?.data?.detail||err.message||'Preview unavailable')}
+   }else setSingleNotice(detail||'Preview unavailable');
+  }finally{setSingleBusy(false)}
+ }
  async function startSingle(){
   if(!selected||!singlePreview||singleBusy)return;
   if(!window.confirm('Confirm exactly one billable AI assessment for post #'+singlePreview.result_id+'? SocialCrawl credits: 0.'))return;
-  setSingleBusy(true);setSingleNotice('');
+  const resultId=singlePreview.result_id;
+  setSingleBusy(true);setSingleNotice('');setSingleResult(null);
+  let baselineVersion=null;
   try{
-   await base44.functions.invoke('socialListening',{action:singlePreview.reanalysis?'campaignSingleReanalysisStart':'campaignSingleAssessmentStart',id:selected.id,data:{result_id:singlePreview.result_id,confirm_ai_cost:true}});
-   setSingleNotice('Single-post assessment accepted for post #'+singlePreview.result_id+'. Check Intelligence Inbox after processing.');
+   const before=await base44.functions.invoke('socialListening',{action:'campaignEvidenceById',id:selected.id,data:{result_id:String(resultId)}});
+   baselineVersion=before.data?.post?.assessment?.assessment_version??null;
+  }catch(e){baselineVersion=null}
+  try{
+   await base44.functions.invoke('socialListening',{action:singlePreview.reanalysis?'campaignSingleReanalysisStart':'campaignSingleAssessmentStart',id:selected.id,data:{result_id:resultId,confirm_ai_cost:true}});
    setSinglePreview(null);
+   setSingleNotice('Assessment running for post #'+resultId+'…');
+   // Temporary preview aid: show the saved assessment here instead of
+   // sending the officer to the Intelligence Inbox. Read-only polling.
+   const deadline=Date.now()+90000;
+   while(Date.now()<deadline){
+    await new Promise(r=>setTimeout(r,2500));
+    let post=null;
+    try{const r=await base44.functions.invoke('socialListening',{action:'campaignEvidenceById',id:selected.id,data:{result_id:String(resultId)}});post=r.data?.post||null}
+    catch(e){continue}
+    const saved=post?.assessment;
+    if(saved?.job_state==='FAILED'){setSingleNotice('Assessment failed for post #'+resultId+(saved.job_error?': '+saved.job_error:'.'));return}
+    if(post?.assessment_status==='ASSESSED'&&saved?.relevance_label&&saved.assessment_version!==baselineVersion){
+      setSingleResult({...saved,result_id:String(resultId)});
+      setAuthorRefreshKey(v=>v+1);
+      setSingleNotice('');
+      return;
+    }
+   }
+   setSingleNotice('Post #'+resultId+' is still processing. Check Intelligence Inbox shortly.');
   }catch(e){setSingleNotice(e.response?.data?.detail||e.message||'Start failed')}
   finally{setSingleBusy(false)}
  }
@@ -1045,21 +1089,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
      </div>
     </div>
     {window.__BAWASLU_DEMO_REPLICA__?<DemoSocialListeningStats/>:null}
-    <div className="v18-entry-head"><div><h2>Monitoring projects</h2><p>{visible.length} {visible.length===1?'project':'projects'} available{curatedView?' · selected for overview':''}</p></div></div>
-    {demoFeaturedCampaigns.length>0&&generalCampaigns.length>demoFeaturedCampaigns.length&&
-     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3" data-testid="featured-projects-view">
-      <div className="space-y-0.5"><strong className="text-sm text-[#19324a]">{curatedView?'Featured monitoring projects':'All monitoring projects'}</strong>
-       <p className="text-xs text-slate-600">{curatedView
-        ?(generalCampaigns.length-demoFeaturedCampaigns.length)+' other project(s) hidden from this overview; saved data is unchanged.'
-        :'Includes QA and historical projects. Switch back to the focused overview at any time.'}</p>
-      </div>
-      <div className="flex gap-1 rounded-lg bg-slate-100 p-1" role="group" aria-label="Project directory scope">
-       <button type="button" aria-pressed={curatedView} className={'rounded-md px-3 py-1.5 text-xs font-semibold '+(curatedView?'bg-white text-[#8d1f2e] shadow-sm':'text-slate-600')}
-        onClick={()=>{setFeaturedView(true);setQuery('');setStatusFilter('all')}}>Featured</button>
-       <button type="button" aria-pressed={!curatedView} className={'rounded-md px-3 py-1.5 text-xs font-semibold '+(!curatedView?'bg-white text-[#8d1f2e] shadow-sm':'text-slate-600')}
-        onClick={()=>{setFeaturedView(false);setQuery('');setStatusFilter('all')}}>All projects</button>
-      </div>
-     </div>}
+    <div className="v18-entry-head"><div><h2>Monitoring projects</h2><p>{visible.length} {visible.length===1?'project':'projects'} available</p></div></div>
     <div className="v18-entry-toolbar">
      <label className="v18-search-label"><span aria-hidden="true">⌕</span><input type="search" aria-label="Search projects" placeholder="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/></label>
      <select aria-label="Project status" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}>
@@ -1102,6 +1132,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
         <DropdownMenu.Root>
          <DropdownMenu.Trigger asChild><button type="button" className="v18-card-more-trigger" aria-label={'More actions for '+c.name} title="More actions"><span aria-hidden="true">⋯</span></button></DropdownMenu.Trigger>
          <DropdownMenu.Portal><DropdownMenu.Content side="bottom" align="end" sideOffset={6} collisionPadding={12} className="v18-card-more-popup">
+          <DropdownMenu.Item asChild><button type="button" data-testid={'project-csv-export-'+c.id} onClick={()=>downloadProjectCsv(c)} disabled={exportingCampaign!==null} aria-label={'Export all captured posts to CSV for '+c.name}>{exportingCampaign===String(c.id)?'Preparing CSV…':'Export captured posts (CSV)'}</button></DropdownMenu.Item>
           {c.candidate_project?.watchlist_id&&<DropdownMenu.Item asChild><Link to={'/watchlist?person='+encodeURIComponent(c.candidate_project.watchlist_id)}>Watchlist profile</Link></DropdownMenu.Item>}
           {c.status==='DRAFT'&&<DropdownMenu.Item asChild><button type="button" disabled={saving} onClick={()=>pause(c)}>Pause monitoring</button></DropdownMenu.Item>}
           {c.status==='PAUSED'&&<DropdownMenu.Item asChild><button type="button" disabled={saving} onClick={()=>resumeProject(c)}>Resume project</button></DropdownMenu.Item>}
@@ -1282,9 +1313,10 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     {humanVerifiedError&&<p role="alert" className="mt-2 text-red-700">{humanVerifiedError}</p>}
    </details>
     </section>}
-    {campaignSection==='posts'&&<CapturedPostList key={selected.id} campaignId={selected.id} initialSearchMode={selected.search_mode==='BOOLEAN'?'boolean':'standard'} showModeTabs={true} refreshKey={authorRefreshKey}
+    {campaignSection==='posts'&&<CapturedPostList key={selected.id} campaignId={selected.id} initialSearchMode={selected.search_mode==='BOOLEAN'?'boolean':'standard'} showModeTabs={true} refreshKey={authorRefreshKey} onAnalyzePost={previewSingleAuto}
       onSentimentCorrected={()=>refreshSentimentViews().catch(e=>
        setDashboardError(e.response?.data?.detail||e.message||'Sentiment was saved but dashboard refresh failed'))}/>}
+    {campaignSection==='posts'&&<PostDetailsDrawer open={Boolean(singlePreview||singleNotice||singleResult)} onClose={()=>{setSinglePreview(null);setSingleNotice('');setSingleResult(null)}} title={singlePreview?'AI assessment · Post #'+singlePreview.result_id:'AI assessment'} subtitle="Confirm one post, then review the saved result"><SingleAssessmentFeedback preview={singlePreview} busy={singleBusy} onConfirm={startSingle} onCancel={()=>setSinglePreview(null)} notice={singleNotice} result={singleResult}/></PostDetailsDrawer>}
    {new URLSearchParams(window.location.search).get('tab')==='watchlist'&&!window.__BAWASLU_DEMO_REPLICA__&&<p className="text-sm">Candidate tracking has moved to the independent <Link to="/watchlist" className="font-semibold underline">Watchlist workspace</Link>.</p>}
    {window.__BAWASLU_DEMO_REPLICA__&&campaignSection==='watchlist'&&<iframe title="Candidate Watchlist within selected project" scrolling="no" onLoad={event=>{
     const frame=event.currentTarget;
@@ -1474,6 +1506,9 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     </section>}
   </div>}
  </details>
+ </section>
+ <section className="space-y-2" aria-label="Captured posts and AI assessment">
+ <h5 className="font-semibold">Captured posts and AI assessment</h5>
  <div className="flex flex-wrap gap-2 items-end"><label className="text-xs font-semibold">Source type<select aria-label="Filter captured posts by source type" className="intel-input mt-1 block" value={capturedSourceFilter} onChange={e=>setCapturedSourceFilter(e.target.value)}><option value="ALL">All sources</option><option value="SOCIAL">Social media</option><option value="NEWS">Online News</option></select></label><label className="text-xs font-semibold">Find captured text<input aria-label="Find captured text" type="search" className="intel-input mt-1 block" value={capturedTextFilter} placeholder="Text, author or ID" onChange={e=>setCapturedTextFilter(e.target.value)}/></label><label className="text-xs font-semibold">Sentiment filter<select aria-label="Filter captured posts by sentiment" className="intel-input mt-1 block" value={capturedSentimentFilter} onChange={e=>setCapturedSentimentFilter(e.target.value)}>{[['ALL','All sentiments'],['POSITIVE','Positive'],['NEUTRAL','Neutral'],['NEGATIVE','Negative'],['UNCLASSIFIED','Unclassified']].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label><label className="text-xs font-semibold">Sort posts<select aria-label="Sort captured posts" className="intel-input mt-1 block" value={capturedSentimentSort} onChange={e=>setCapturedSentimentSort(e.target.value)}><option value="HOTTEST">Hottest first</option><option value="CLASSIFIED_FIRST">Classified first</option></select></label><span className="text-xs text-slate-500">{visibleCapturedPosts.length} matching / {evidence.length} loaded</span></div>
  <p className="text-xs text-slate-500">Source, search and sentiment filters use only saved posts. No provider or AI calls.</p>
  {evidenceError&&<p role="alert" className="text-xs text-red-700">{evidenceError}</p>}
@@ -1485,8 +1520,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   <div className="min-w-0 flex-1 space-y-1"><div className="flex items-center gap-2"><strong className="capitalize">{platformLabel(item.platform)} · {item.content_type||'Post'}</strong><span className="text-slate-500">{item.published_at?String(item.published_at).slice(0,10):'Undated'}</span></div><p className="line-clamp-3 text-slate-700 whitespace-pre-wrap break-words">{item.text_content||'No source text'}</p></div>
   <SentimentMarker value={item.sentiment} details={item.sentiment_details}/>
  </a><button type="button" className="intel-ghost text-xs" disabled={singleBusy} onClick={()=>previewSingle(item,false)}>Analyze with AI · Post #{item.id}</button><button type="button" className="intel-ghost text-xs" disabled={singleBusy} onClick={()=>previewSingle(item,true)}>Reanalyze with AI · Post #{item.id}</button></div>})}{!visibleCapturedPosts.length&&<p className="text-xs p-3 text-slate-500">No loaded posts match the selected source, search, date or sentiment filters.</p>}</div>:<p className="text-xs text-slate-500">No captured evidence yet</p>}
- {singlePreview&&<div className="rounded-lg border border-amber-300 p-3 space-y-2 text-xs" role="status"><strong>Post #{singlePreview.result_id} · {singlePreview.reanalysis?'Versioned AI reanalysis':'AI analysis'} cost preview</strong><p>Exactly {singlePreview.estimated_ai_requests} AI request · SocialCrawl credits: {singlePreview.socialcrawl_credits} · {singlePreview.estimated_ai_cost}.</p><button type="button" className="intel-button" disabled={singleBusy||!singlePreview.ai_key_configured} onClick={startSingle}>Confirm paid AI analysis for this post</button><button type="button" className="intel-ghost ml-2" onClick={()=>setSinglePreview(null)}>Cancel</button>{!singlePreview.ai_key_configured&&<p>AI provider key not configured.</p>}</div>}
- {singleNotice&&<p role="status" className="text-xs">{singleNotice}</p>}
+ {<SingleAssessmentFeedback preview={singlePreview} busy={singleBusy} onConfirm={startSingle} onCancel={()=>setSinglePreview(null)} notice={singleNotice} result={singleResult}/>}
  <p className="text-xs text-slate-500">Up to 40 matching posts displayed from the loaded 200 hottest stored posts (up to 5,000 scanned). Filters do not search outside the loaded set.</p>
  </section>
  <section hidden className="hidden" aria-label="Project demographics">

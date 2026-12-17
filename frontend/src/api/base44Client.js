@@ -62,7 +62,7 @@ export const base44 = {
       const response=await fetch(API+'/api/social-listening/campaign/'+encodeURIComponent(campaignId)+'/export.csv',{headers:{Authorization:'Bearer '+token}});
       if(!response.ok)throw apiError(response.status,await response.json().catch(()=>({})));
       const blob=await response.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');
-      a.href=url;a.download='bawaslu_campaign_'+campaignId+'_evidence.csv';document.body.appendChild(a);a.click();a.remove();
+      a.href=url;a.download='bawaslu_campaign_'+campaignId+'_all_captured_posts.csv';document.body.appendChild(a);a.click();a.remove();
       setTimeout(()=>URL.revokeObjectURL(url),30000);
     },
     async repairMetrics(campaignId){return request('/api/social-listening/campaign/'+encodeURIComponent(campaignId)+'/repair-external-metrics',{method:'POST'});},

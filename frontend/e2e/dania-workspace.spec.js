@@ -2,6 +2,12 @@ import {test,expect} from '@playwright/test';
 const fixture='/e2e/dania-fixture.html';
 const saved=['First','Second','Third','Fourth'].map((x,i)=>({id:String(i+1),title:x+' research',updated_at:'2026-12-02T00:00:00Z'}));
 const turn='a'.repeat(32);
+async function expectCitedProse(locator,prose,ids){
+ await expect(locator).toBeVisible();
+ const text=await locator.evaluate(node=>{const copy=node.cloneNode(true);copy.querySelectorAll('[data-testid="dania-citation-cluster"]').forEach(c=>c.remove());return copy.textContent.trim()});
+ expect(text).toBe(prose);
+ for(const id of ids)await expect(locator.locator('a[data-citation-id="'+id+'"]')).toHaveCount(1);
+}
 function answer(body){return {assistant:'DANIA AI',turn_id:turn,conversation_id:body.conversationId,mode:body.mode,action_mode:body.actionMode,source_mode:body.sourceMode,answer:{title:'Synthetic answer',body:'Verified synthetic answer [[WEB-TEST-1]].',draft:'',table:{},open_questions:[],follow_up_suggestions:['What evidence would challenge this finding?','How could this synthetic finding be verified?','Which limitations affect this conclusion?']},research_trail:{sources:[{id:'WEB-TEST-1',type:'PUBLIC_REPORT',title:'Synthetic source',url:'https://example.org/report',read_status:'READ'}],warnings:[],attempts:[],read_public_count:1},save_status:'SAVED',saved_chat_id:'1'};}
 async function mock(page,requests){
  await page.route('**/api/**',route=>{
@@ -345,12 +351,12 @@ test('private mixed answer presents independently verified conflict and both evi
  await expect(answer.getByRole('region',{name:'Source comparison'})).toHaveCount(0);
  await expect(answer.getByText(/Part A|Part B|No verified synthesis available/)).toHaveCount(0);
  const conflict=answer.locator('.dania-evidence-finding').filter({hasText:'The two sources specify different review periods.'});
- await expect(conflict.getByRole('link',{name:'[D1]',exact:true})).toHaveAttribute('href','#dania-private-'+'b'.repeat(32)+'-D1');
- await expect(conflict.getByRole('link',{name:'[W1]',exact:true})).toHaveAttribute('href','#dania-private-'+'b'.repeat(32)+'-W1');
- await conflict.getByRole('link',{name:'[D1]',exact:true}).click();
+ await expect(conflict.locator('a[data-citation-id="D1"]')).toHaveAttribute('href','#dania-private-'+'b'.repeat(32)+'-D1');
+ await expect(conflict.locator('a[data-citation-id="W1"]')).toHaveAttribute('href','https://example.invalid/guidance');
+ await conflict.locator('a[data-citation-id="D1"]').click();
  await expect(answer.locator('#dania-private-'+'b'.repeat(32)+'-D1')).toHaveAttribute('open','');
  await expect(answer.locator('#dania-private-'+'b'.repeat(32)+'-D1')).toContainText('Synthetic policy requires 24 hours.');
- await conflict.getByRole('link',{name:'[W1]',exact:true}).click();
+ await answer.locator('#dania-private-'+'b'.repeat(32)+'-W1 > summary').click();
  await expect(answer.locator('#dania-private-'+'b'.repeat(32)+'-W1')).toHaveAttribute('open','');
  await expect(answer.locator('#dania-private-'+'b'.repeat(32)+'-W1')).toContainText('Public guidance specifies 48 hours.');
  await expect(page.getByTestId('dania-share-chat')).toBeDisabled();
@@ -440,7 +446,7 @@ test('professional DANIA answer renders headings, numbered lists, pipe tables an
  await expect(main.getByRole('columnheader',{name:'Risk'})).toBeVisible();
  await expect(main.getByRole('cell',{name:'High',exact:true}).locator('strong')).toHaveText('High');
  await expect(main.locator('pre')).toContainText('| Code | Remains |');
- await expect(main.getByRole('link',{name:'[W1]',exact:true})).toHaveAttribute('href','https://example.org/report');
+ await expect(main.locator('a[data-citation-id="W1"]')).toHaveAttribute('href','https://example.org/report');
  await expect(main.getByRole('link',{name:'Unverified link'})).toHaveCount(0);
  await expect(page.getByRole('region',{name:'Structured comparison table'}).getByRole('columnheader',{name:'Source'})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
@@ -457,7 +463,7 @@ test('private DANIA answers use consistent typography and evidence links open ex
  const main=page.getByTestId('dania-private-answer');
  await expect(main.getByRole('heading',{name:'Requirements'})).toBeVisible();
  await expect(main.locator('.dania-rich-answer ol > li')).toHaveCount(2);
- await main.getByRole('link',{name:'[D1]',exact:true}).click();
+ await main.locator('a[data-citation-id="D1"]').click();
  await expect(main.locator('details[id="dania-private-'+'9'.repeat(32)+'-D1"]')).toHaveAttribute('open','');
  await expect(main.getByText('Synthetic evidence',{exact:true})).toBeVisible();
 });
@@ -512,7 +518,7 @@ test('inline document and public enumerations render as actual numbered lists',a
  const main=page.getByTestId('dania-private-answer');
  await expect(main.locator('ol > li')).toHaveCount(4);
  await expect(main.locator('ol > li').nth(3)).toContainText('community forums.');
- await expect(main.getByRole('link',{name:'[D1]',exact:true})).toBeVisible();
+ await expect(main.locator('a[data-citation-id="D1"]')).toBeVisible();
 });
 test('public answer supports standalone Unicode bullets and simple tables without outer pipes',async({page})=>{
  await mock(page,[]);
@@ -554,11 +560,15 @@ test('1978 private integrated claims share prose paragraphs with deduplicated en
  await expect(paragraphs.first().locator('strong')).toHaveCSS('font-weight','700');
  await expect(paragraphs.first().locator('p')).toHaveCSS('text-align','justify');
  await expect(paragraphs.nth(1).locator('p')).toHaveCSS('text-align','justify');
- await expect(paragraphs.first().locator('p')).toHaveText('Record the incident time and location with accessible evidence. An authorized officer receives reports. [D1][W1][W2]');
- await expect(paragraphs.first().getByRole('link',{name:'[D1]',exact:true})).toHaveCount(1);
- await expect(paragraphs.nth(1).getByRole('link',{name:'[W1]',exact:true})).toHaveCount(0);
+ await expectCitedProse(paragraphs.first().locator('p'), 'Record the incident time and location with accessible evidence. An authorized officer receives reports.', ['D1','W1']);
+ await expect(paragraphs.first().locator('a[data-citation-id="D1"]')).toHaveCount(1);
+ await expect(paragraphs.nth(1).locator('a[data-citation-id="W1"]')).toHaveCount(0);
  await expect(answer).not.toContainText('Raw document finding');
- await paragraphs.first().getByRole('link',{name:'[W2]',exact:true}).click();
+ await expect(paragraphs.first().locator('a[data-citation-id="W2"]')).toHaveCount(0);
+ await paragraphs.first().getByRole('button',{name:'+1',exact:true}).click();
+ await expect(paragraphs.first().locator('a[data-citation-id="W2"]')).toHaveAttribute('href','https://example.invalid/intake');
+ await answer.locator('.dania-sources-toggle').click();
+ await answer.locator('details[id="dania-private-'+'7'.repeat(32)+'-W2"] > summary').click();
  await expect(answer.locator('details[id="dania-private-'+'7'.repeat(32)+'-W2"]')).toHaveAttribute('open','');
 });
 
@@ -581,7 +591,7 @@ test('1974 document answer keeps the approved opening and topic headings without
  await page.getByLabel('Ask DANIA AI',{exact:true}).fill('What information should be included in a report and how should officers manage follow-up actions in policy.pdf?');
  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
  const answer=page.getByTestId('dania-private-answer');
- await expect(answer.locator('.dania-evidence-finding').first().locator('p')).toHaveText('A report should contain complete incident details and verifiable evidence. [D1][W1]');
+ await expectCitedProse(answer.locator('.dania-evidence-finding').first().locator('p'), 'A report should contain complete incident details and verifiable evidence.', ['D1', 'W1']);
  await expect(answer.getByRole('heading',{name:'Information to include in the report'})).toBeVisible();
  await expect(answer.getByRole('heading',{name:'Managing follow-up actions'})).toBeVisible();
  await expect(answer.locator('ol')).toHaveCount(0);
@@ -633,11 +643,11 @@ test('1992 supplementary WWW stays with the document topic while preserving Mark
  await expect(topics.first().locator('ol li')).toHaveCount(2);
  await expect(topics.first().locator('ol')).not.toContainText('A checklist');
  await expect(topics.first()).toContainText('A checklist can support evidence review.');
- await expect(topics.first().getByRole('link',{name:'[D1]',exact:true})).toHaveCount(1);
- await expect(topics.first().getByRole('link',{name:'[W1]',exact:true})).toHaveCount(1);
+ await expect(topics.first().locator('a[data-citation-id="D1"]')).toHaveCount(1);
+ await expect(topics.first().locator('a[data-citation-id="W1"]')).toHaveCount(1);
  await expect(topics.nth(1)).toContainText('Severity and likelihood help prioritize safety risks.');
- await expect(topics.nth(1).getByRole('link',{name:'[D2]',exact:true})).toHaveCount(1);
- await expect(topics.nth(1).getByRole('link',{name:'[W2]',exact:true})).toHaveCount(1);
+ await expect(topics.nth(1).locator('a[data-citation-id="D2"]')).toHaveCount(1);
+ await expect(topics.nth(1).locator('a[data-citation-id="W2"]')).toHaveCount(1);
  await expect(topics.nth(1).locator('strong')).toContainText('Classify safety risks');
 });
 
@@ -658,7 +668,7 @@ test('1978 removes source enumerators and renders paragraph-end citations withou
  await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain policy.pdf');
  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
  const answer=page.getByTestId('dania-private-answer');
- await expect(answer.locator('.dania-evidence-finding p')).toHaveText('Record the incident details and verify accessible evidence. Preserve original evidence under Article 4(2). [D1][W1]');
+ await expectCitedProse(answer.locator('.dania-evidence-finding p'), 'Record the incident details and verify accessible evidence. Preserve original evidence under Article 4(2).', ['D1', 'W1']);
  await expect(answer.getByText('Some information could not be verified in the requested language.')).toHaveCount(0);
  await expect(answer.getByText('A translation of the following document passages could not be verified:',{exact:false})).toHaveCount(0);
  await expect(answer.locator('ol')).toHaveCount(0);
@@ -682,10 +692,10 @@ test('1978 repeated citations in model and fallback text are rendered once per p
  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
  const paragraphs=page.getByTestId('dania-private-answer').locator('.dania-evidence-finding');
  await expect(paragraphs).toHaveCount(2);
- await expect(paragraphs.first().locator('p')).toHaveText('Record the report number. Record the incident location. Verify the receiving officer. [D1][W1]');
- await expect(paragraphs.nth(1).locator('p')).toHaveText('Keep original evidence under Article 4(2). [D1]');
- await expect(paragraphs.first().getByRole('link',{name:'[D1]',exact:true})).toHaveCount(1);
- await expect(paragraphs.first().getByRole('link',{name:'[W1]',exact:true})).toHaveCount(1);
+ await expectCitedProse(paragraphs.first().locator('p'), 'Record the report number. Record the incident location. Verify the receiving officer.', ['D1', 'W1']);
+ await expectCitedProse(paragraphs.nth(1).locator('p'), 'Keep original evidence under Article 4(2).', ['D1']);
+ await expect(paragraphs.first().locator('a[data-citation-id="D1"]')).toHaveCount(1);
+ await expect(paragraphs.first().locator('a[data-citation-id="W1"]')).toHaveCount(1);
  await expect(paragraphs.first()).not.toContainText('W99');
  await expect(paragraphs.first()).not.toContainText('W1-P17');
 });
@@ -710,7 +720,7 @@ test('1980 opening document paragraph highlights its direct answer when the mode
  await expect(paragraphs.first().locator('strong')).toHaveCount(0);
  await expect(paragraphs.nth(1).locator('strong')).toHaveText('the report number, receipt date, incident location and supporting evidence');
  await expect(paragraphs.nth(1).locator('strong')).toHaveCSS('color','rgb(180, 35, 44)');
- await expect(paragraphs.nth(1).locator('p')).toHaveText('The report should record the report number, receipt date, incident location and supporting evidence. Officers should use authorized receiving channels. [D1][W1]');
+ await expectCitedProse(paragraphs.nth(1).locator('p'), 'The report should record the report number, receipt date, incident location and supporting evidence. Officers should use authorized receiving channels.', ['D1', 'W1']);
  await expect(paragraphs.nth(1).locator('p')).toHaveCSS('text-align','justify');
 });
 
@@ -733,7 +743,7 @@ test('1981 exact English election supervision question renders complete sections
  await expect(main.locator('ol li')).toHaveCount(3);
  await expect(main.locator('ol li').last()).toContainText('Refer to an authorized officer.');
  await expect(main.getByText('Confirm the applicable official requirements before acting.')).toBeVisible();
- await expect(main.getByRole('link',{name:'[W1]',exact:true}).first()).toHaveAttribute('href','https://example.org/report');
+ await expect(main.locator('a[data-citation-id="W1"]').first()).toHaveAttribute('href','https://example.org/report');
  await expect(main.getByText('document observations and verify evidence',{exact:true})).toHaveCSS('color','rgb(180, 35, 44)');
 });
 
@@ -757,7 +767,7 @@ test('1984 DOCX direct procedural answer highlights a substantive clause without
  await expect(paragraphs.nth(1).locator('strong')).toHaveText('an escalation deadline of 37 hours after test-record creation');
  await expect(paragraphs.nth(1).locator('strong')).toHaveCSS('color','rgb(180, 35, 44)');
  await expect(paragraphs.nth(1).locator('strong')).toHaveCSS('font-weight','700');
- await expect(paragraphs.nth(1).locator('p')).toHaveText('The procedure specifies an escalation deadline of 37 hours after test-record creation. Public guidance recommends tracking review actions against recorded deadlines. [D1][W1]');
+ await expectCitedProse(paragraphs.nth(1).locator('p'), 'The procedure specifies an escalation deadline of 37 hours after test-record creation. Public guidance recommends tracking review actions against recorded deadlines.', ['D1', 'W1']);
 });
 
 test('polling risk answer uses Web only by default and renders short document-led risks with red emphasis',async({page})=>{
@@ -791,10 +801,10 @@ test('polling risk answer uses Web only by default and renders short document-le
  for(let i=0;i<2;i++){
   await expect(rows.nth(i).locator('strong')).toHaveCSS('color','rgb(180, 35, 44)');
   await expect(rows.nth(i).locator('strong')).toHaveCSS('font-weight','700');
-  await expect(rows.nth(i).getByRole('link',{name:'[D'+(i+1)+']',exact:true})).toHaveCount(1);
-  await expect(rows.nth(i).getByRole('link',{name:'[W'+(i+1)+']',exact:true})).toHaveCount(1);
+  await expect(rows.nth(i).locator('a[data-citation-id="D'+(i+1)+'"]')).toHaveCount(1);
+  await expect(rows.nth(i).locator('a[data-citation-id="W'+(i+1)+'"]')).toHaveCount(1);
  }
- await expect(rows.first().locator('p')).toHaveText(/Ketidaksesuaian kelayakan pemilih.*Pemeriksaan data DPT.*\[D1\]\[W1\]/);
+ await expect(rows.first().locator('p')).toHaveText(/Ketidaksesuaian kelayakan pemilih.*Pemeriksaan data DPT.*D1 · .*W1 · /);
 });
 
 test('document gap opens with supported answers and discloses WWW-only evidence in sources',async({page})=>{
@@ -814,12 +824,12 @@ test('document gap opens with supported answers and discloses WWW-only evidence 
  await expect(main).not.toContainText('Informasi ini belum dapat dipastikan dari dokumen');
  await expect(main.locator('.dania-evidence-finding').first()).toContainText('Akurasi penghitungan suara');
  await expect(main.locator('.dania-evidence-finding strong')).toHaveCSS('color','rgb(180, 35, 44)');
- await expect(main.getByRole('link',{name:'[W1]',exact:true})).toBeVisible();
- await expect(main.getByRole('link',{name:'[D1]',exact:true})).toHaveCount(0);
+ await expect(main.locator('a[data-citation-id="W1"]')).toBeVisible();
+ await expect(main.locator('a[data-citation-id="D1"]')).toHaveCount(0);
  await expect(main.locator('details > summary').first()).toContainText('WWW saja · Bukti PDF belum terverifikasi');
 });
 
-test('1998 compact SmartRadar references open only the cited evidence, with no inline source titles or technical logs',async({page})=>{
+test('1999 compact SmartRadar and web labels expand extra sources next to the finding',async({page})=>{
  await mock(page,[]);
  await page.route('**/api/dania-ai/chat',route=>{
   const data=answer(route.request().postDataJSON());
@@ -834,26 +844,70 @@ test('1998 compact SmartRadar references open only the cited evidence, with no i
   data.research_trail.attempts=[{phase:'Technical debug query',query:'Sensitive internal query',status:'OK'}];
   return route.fulfill({json:data});
  });
+ await page.setViewportSize({width:390,height:844});
  await page.goto(fixture);
- await page.getByRole('button',{name:/SmartRadar only/}).click();
+ await page.getByRole('button',{name:/Web \+ SmartRadar/}).click();
  await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Analyze the saved monitoring records');
  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
  const main=page.getByTestId('dania-answer'),panel=page.getByTestId('dania-research-trail');
- await expect(main.getByRole('link',{name:'[R1–R3]',exact:true})).toBeVisible();
- await expect(main.getByRole('link',{name:'[W1]',exact:true})).toHaveAttribute('href','https://example.invalid/law');
- await expect(main.getByRole('link',{name:'[R2]',exact:true})).toHaveAttribute('href','https://example.invalid/post/1');
+ const cluster=main.getByTestId('dania-citation-cluster').first();
+ await expect(cluster.locator('a')).toHaveCount(2);
+ await expect(cluster.locator('a[data-citation-id="R1"]')).toHaveText('R1 · SmartRadar');
+ await expect(cluster.getByRole('button',{name:'+2',exact:true})).toBeVisible();
+ await expect(main.locator('a[data-citation-id="W1"]')).toHaveAttribute('href','https://example.invalid/law');
+ await expect(main.locator('a[data-citation-id="R2"]')).toHaveAttribute('href','https://example.invalid/post/1');
  await expect(main).not.toContainText('SmartRadar reviewed batch');
- await expect(panel.locator('summary').first()).toContainText('Sources & References · 4 sources');
+ await expect(panel.locator('summary').first()).toContainText('Sources · 4');
  await expect(panel).not.toHaveAttribute('open','');
- await main.getByRole('link',{name:'[R1–R3]',exact:true}).click();
+ await cluster.getByRole('button',{name:'+2',exact:true}).click();
+ await expect(cluster.locator('a')).toHaveCount(4);
+ await expect(cluster.locator('a[data-citation-id="R3"]')).toHaveAttribute('href','https://example.invalid/post/2');
+ await expect(panel).not.toHaveAttribute('open','');
+ await cluster.getByRole('button',{name:'Less',exact:true}).click();
+ await expect(cluster.locator('a')).toHaveCount(2);
+ await cluster.locator('a[data-citation-id="R1"]').click();
  await expect(panel).toHaveAttribute('open','');
- await expect(panel.getByTestId('dania-source-row')).toHaveCount(3);
+ await expect(panel.getByTestId('dania-source-row')).toHaveCount(1);
+ await panel.getByRole('button',{name:'Show all'}).click();
+ await expect(panel.getByTestId('dania-source-row').filter({hasText:'SmartRadar reviewed batch 2'})).toBeVisible();
  await expect(panel.getByRole('link',{name:'SmartRadar reviewed batch 2'})).toHaveAttribute('href','https://example.invalid/post/1');
  await expect(panel).not.toContainText('Technical debug query');
- await panel.getByRole('button',{name:'Show all'}).click();
  await expect(panel.getByText('Official guidance')).toBeVisible();
  await expect(panel.getByText('Other consulted post')).not.toBeVisible();
  await expect(panel.getByText('Unverified result')).toHaveCount(0);
  await panel.getByText('Other consulted sources (1)').click();
  await expect(panel.getByText('Other consulted post')).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+});
+
+
+test('1999 legacy WWW links and raw references use compact labels without changing code or prose',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const data=answer(route.request().postDataJSON());
+  data.answer.body='**Synthetic main answer.** [[WEB-TEST-1]] [Old source title](https://jdih.bawaslu.go.id/qa-synthetic) [[WEB-TEST-2]] [[WEB-TEST-3]] [[WEB-UNKNOWN]]\n\nCode example: `[[WEB-TEST-1]]`.';
+  data.research_trail.sources=[
+   {id:'WEB-TEST-1',type:'PUBLIC_REPORT',title:'Synthetic JDIH source',url:'https://jdih.bawaslu.go.id/qa-synthetic',read_status:'READ'},
+   {id:'WEB-TEST-2',type:'PUBLIC_REPORT',title:'Synthetic Bawaslu source',url:'https://www.bawaslu.go.id/qa-synthetic',read_status:'READ'},
+   {id:'WEB-TEST-3',type:'PUBLIC_REPORT',title:'Synthetic third source',url:'https://example.invalid/qa',read_status:'READ'}];
+  return route.fulfill({json:data});
+ });
+ await page.goto(fixture);
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain the synthetic sources');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const main=page.getByTestId('dania-answer'),cluster=main.getByTestId('dania-citation-cluster'),panel=page.getByTestId('dania-research-trail');
+ await expect(cluster).toHaveCount(1);
+ await expect(cluster.locator('a')).toHaveCount(2);
+ await expect(cluster.locator('a[data-citation-id="W1"]')).toHaveText('W1 · JDIH Bawaslu');
+ await expect(cluster.locator('a[data-citation-id="W2"]')).toHaveText('W2 · BAWASLU');
+ await expect(cluster.getByRole('button',{name:'+1',exact:true})).toBeVisible();
+ await cluster.getByRole('button',{name:'+1',exact:true}).press('Enter');
+ await expect(cluster.locator('a[data-citation-id="W3"]')).toHaveAttribute('href','https://example.invalid/qa');
+ await expect(main.locator('code')).toHaveText('[[WEB-TEST-1]]');
+ await expect(main.locator('strong')).toHaveText('Synthetic main answer.');
+ await expect(main).not.toContainText('WEB-UNKNOWN');
+ await expect(panel.locator('summary').first()).toHaveText('Sources · 3');
+ await expect(panel).not.toHaveAttribute('open','');
+ await panel.locator('summary').first().click();
+ await expect(panel.getByTestId('dania-source-row')).toHaveCount(3);
 });

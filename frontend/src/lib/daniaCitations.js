@@ -15,24 +15,47 @@ export function citationCatalog(rows=[]){
  }
  return {byId,byUrl,rows:[...byId.values()]};
 }
-export function compactGroups(ids,catalog){
- const entries=[...new Set(ids)].map(id=>catalog.byId.get(id)).filter(Boolean);
- const groups=new Map();
- for(const entry of entries){
-  if(!groups.has(entry.prefix))groups.set(entry.prefix,[]);
-  groups.get(entry.prefix).push(entry);
+// Prefer one representative from each of two source types in mixed claims.
+export function compactSelection(entries){
+ const rows=[...new Map(entries.filter(Boolean).map(s=>[s.id,s])).values()];
+ if(rows.length<=2)return {primary:rows,extra:[]};
+ const second=rows.find(s=>s.prefix!==rows[0].prefix)||rows[1];
+ const primary=[rows[0],second];
+ return {primary,extra:rows.filter(s=>!primary.includes(s))};
+}
+export function citationName(s){
+ const url=s.originalUrl||'';
+ let host='';
+ try{host=new URL(url).hostname.toLowerCase().replace(/^www\./,'')}catch{}
+ const domain=name=>host===name||host.endsWith('.'+name);
+ if(s.prefix==='W'){
+  if(domain('jdih.bawaslu.go.id'))return 'JDIH Bawaslu';
+  if(domain('bawaslu.go.id'))return 'BAWASLU';
+  if(domain('kpu.go.id'))return 'KPU';
+  if(domain('peraturan.bpk.go.id'))return 'BPK';
+  return host&&host.length<=22?host:'Web';
  }
- return [...groups.values()].map(members=>{
-  members.sort((a,b)=>a.number-b.number);
-  const ranges=[];
-  for(const s of members){
-   const last=ranges.at(-1);
-   if(last&&last.end.number+1===s.number)last.end=s;
-   else ranges.push({start:s,end:s});
+ if(s.prefix==='D'){
+  const name=String(s.filename||s.title||'').replace(/\s+/g,' ').trim();
+  return name&&name.length<=22?name:'Document';
+ }
+ if(s.prefix==='A')return 'Attachment';
+ if(s.type==='SAVED_RADAR_SUMMARY')return 'SmartRadar';
+ if(s.type==='SAVED_RADAR_PROFILE')return s.id.startsWith('RADAR-WATCHLIST-')?'Watchlist':'Project';
+ if(s.prefix==='R'){
+  if(domain('x.com')||domain('twitter.com'))return 'X';
+  if(domain('facebook.com')||domain('fb.com'))return 'Facebook';
+  if(domain('instagram.com'))return 'Instagram';
+  if(domain('tiktok.com'))return 'TikTok';
+  if(domain('youtube.com')||domain('youtu.be'))return 'YouTube';
+  if(s.type==='SAVED_SOCIAL'){
+   const scope=String(s.section||'');
+   if(/(?:^|; )Watchlist:/.test(scope)&&!/(?:^|; )Project:/.test(scope))return 'Watchlist';
+   return 'Social Listening';
   }
-  const label=ranges.map(({start,end})=>start===end?start.label:start.label+'–'+end.label).join(', ');
-  return {ids:members.map(s=>s.id),label:'['+(label.length>25?members[0].label+' + '+(members.length-1):label)+']'};
- });
+  return 'SmartRadar';
+ }
+ return 'Source';
 }
 export function citedIds(answer,catalog){
  const table=answer?.table||{};

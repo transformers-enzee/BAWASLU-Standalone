@@ -4,9 +4,9 @@ import ReactMarkdown from 'react-markdown';
 import WelcomeScreen from '../components/dania/WelcomeScreen.jsx';
 import ResponseActions from '../components/dania/ResponseActions.jsx';
 import '../components/dania/workspace.css';
-import {citationCatalog,compactGroups,citedIds,sourceKind} from '../lib/daniaCitations.js';
+import {citationCatalog,compactSelection,citationName,citedIds,sourceKind} from '../lib/daniaCitations.js';
 import {canExpandSavedChats,savedChatsForDisplay,historyLabel,HISTORY_FILTERS} from '../lib/daniaSavedChats.js';
-import {ArrowRight,Paperclip,Link2,Trash2,Plus,Download,FileText,Loader2,Sparkles,ShieldCheck,Globe2,RotateCcw,Save,Share2,Bookmark,Mail,MessageCircle,Copy,Check,X,Pencil,MessagesSquare,History,Search,ChevronDown,ChevronUp} from 'lucide-react';
+import {ArrowRight,Paperclip,Link2,Trash2,Plus,Download,FileText,Loader2,Sparkles,ShieldCheck,Globe2,RotateCcw,Save,Share2,Bookmark,Mail,MessageCircle,Copy,Check,X,Pencil,MessagesSquare,History,Search,ChevronDown,ChevronUp,BookOpen} from 'lucide-react';
 
 const MODES=[['WEB_ONLY','Web only','Default research; authorised named documents with relevant official web support; no SmartRadar records'],
  ['WEB_SMARTRADAR','Web + SmartRadar','Read public and authorised saved sources'],
@@ -101,35 +101,85 @@ function daniaPipeTables(){
   visit(tree);
  };
 }
+// Group only adjacent, authorised citation tokens in the parsed Markdown.
+// Ordinary prose, headings, code, and evidence ownership are unchanged.
+function citationRuns(resolve,groups){
+ return ()=>tree=>{
+  function walk(parent){
+   if(!Array.isArray(parent.children))return;
+   const nodes=parent.children.flatMap(node=>{
+    if(node.type!=='text'){
+     if(!['link','linkReference','code','inlineCode'].includes(node.type))walk(node);
+     return [node];
+    }
+    const out=[];let end=0;
+    for(const m of node.value.matchAll(/\[\[([A-Z0-9:_-]{3,80})\]\]/g)){
+     if(m.index>end)out.push({type:'text',value:node.value.slice(end,m.index)});
+     const url='#dania-source-'+m[1];
+     if(resolve(url))out.push({type:'link',url,children:[{type:'text',value:m[1]}]});
+     end=m.index+m[0].length;
+    }
+    if(!end)return [node];
+    if(end<node.value.length)out.push({type:'text',value:node.value.slice(end)});
+    return out;
+   });
+   const result=[];
+   for(let i=0;i<nodes.length;i++){
+    const node=nodes[i],first=node.type==='link'&&resolve(node.url);
+    if(!first){result.push(node);continue}
+    const entries=[first];let last=i;
+    while(last+1<nodes.length){
+     let next=last+1;
+     while(nodes[next]?.type==='text'&&!nodes[next].value.trim())next++;
+     const source=nodes[next]?.type==='link'&&resolve(nodes[next].url);
+     if(!source)break;
+     entries.push(source);last=next;
+    }
+    const key='#dania-citation-group-'+groups.size;
+    groups.set(key,entries);
+    result.push({type:'link',url:key,children:[{type:'text',value:first.label}]});
+    i=last;
+   }
+   parent.children=result;
+  }
+  walk(tree);
+ };
+}
+function CitationCluster({entries,onSources,referencePanelId}){
+ const {primary,extra}=compactSelection(entries);
+ const [expanded,setExpanded]=useState(false);
+ const moreId='dania-more-'+useId().replace(/:/g,'');
+ function chip(s){
+  const direct=s.originalUrl;
+  const target=direct||s.privateTarget||(referencePanelId?'#'+referencePanelId:'#');
+  const label=s.label+' · '+citationName(s);
+  return <a key={s.id} data-citation-id={s.label} href={target} title={s.title||s.filename||label}
+    target={direct?'_blank':undefined} rel={direct?'noopener noreferrer':undefined}
+    className="dania-inline-citation" onClick={direct?undefined:e=>{
+     if(s.privateTarget){
+      const row=document.getElementById(s.privateTarget.slice(1));
+      if(row){row.open=true;if(row.parentElement?.tagName==='DETAILS')row.parentElement.open=true;row.scrollIntoView({block:'nearest'});}
+     }else{e.preventDefault();onSources?.([s.id]);}
+    }}>{label}</a>;
+ }
+ return <span data-testid="dania-citation-cluster" className="dania-citation-cluster">
+  {primary.map(chip)}
+  {!!extra.length&&<button type="button" className="dania-inline-citation dania-more-citations" aria-expanded={expanded} aria-controls={moreId}
+   title={expanded?'Hide additional sources':'Show '+extra.length+' additional sources'} onClick={()=>setExpanded(v=>!v)}>{expanded?'Less':'+'+extra.length}</button>}
+  {!!extra.length&&<span id={moreId} hidden={!expanded}>{expanded&&extra.map(chip)}</span>}
+ </span>;
+}
 function Markdown({value,trail,privateLinks,onSources,referencePanelId}){
  const catalog=citationCatalog(trail?.sources||[]);
  const {byId,byUrl}=catalog;
  const groups=new Map();
- const safe=String(value||'').replace(/(?:\[\[[A-Z0-9:_-]{3,80}\]\])(?:[ \t]*\[\[[A-Z0-9:_-]{3,80}\]\])*/g,run=>{
-  const ids=[...run.matchAll(/\[\[([A-Z0-9:_-]{3,80})\]\]/g)].map(m=>m[1]);
-  return compactGroups(ids,catalog).map(group=>{
-   const key='#dania-citation-group-'+groups.size;
-   groups.set(key,group);
-   return '[\\['+group.label.slice(1,-1)+'\\]]('+key+')';
-  }).join('');
- });
- function reference(group,children){
-  const source=byId.get(group.ids[0]),single=group.ids.length===1;
-  // One reference opens the original URL. A group, or a snapshot without
-  // an external link, opens the corresponding authorised reference rows.
-  const direct=single&&source?.originalUrl;
-  const label=group.label||children;
-  return <a href={direct||(referencePanelId?'#'+referencePanelId:'#')} title={single?source?.title:'View '+group.ids.length+' supporting sources'}
-    target={direct?'_blank':undefined} rel={direct?'noopener noreferrer':undefined}
-    className="dania-citation dania-inline-citation" onClick={direct?undefined:e=>{e.preventDefault();onSources?.(group.ids);}}>{label}</a>;
- }
+ const resolve=href=>privateLinks?.get(href)||byUrl.get(href)||(href?.startsWith('#dania-source-')?byId.get(href.slice('#dania-source-'.length)):null);
  return <div className="dania-rich-answer">
-  <ReactMarkdown remarkPlugins={[daniaPipeTables]} components={{
+  <ReactMarkdown remarkPlugins={[daniaPipeTables,citationRuns(resolve,groups)]} components={{
    a:({href,children})=>{
-    if(privateLinks?.has(href))return <a href={href} className="dania-citation dania-inline-citation" onClick={()=>{const target=document.getElementById(href.slice(1));if(target){target.open=true;if(target.parentElement?.tagName==='DETAILS')target.parentElement.open=true;}}}>{children}</a>;
-    if(groups.has(href))return reference(groups.get(href),children);
-    const source=byUrl.get(href)|| (href?.startsWith('#dania-source-')?byId.get(href.slice('#dania-source-'.length)):null);
-    return source?reference({ids:[source.id],label:'['+source.label+']'},children):<span>{children}</span>;
+    const entries=groups.get(href);
+    const source=resolve(href);
+    return entries||source?<CitationCluster key={(entries||[source]).map(s=>s.id).join('|')} entries={entries||[source]} onSources={onSources} referencePanelId={referencePanelId}/>:<span>{children}</span>;
    },
    h1:({children})=><h2>{children}</h2>,
    h2:({children})=><h3>{children}</h3>,
@@ -138,7 +188,7 @@ function Markdown({value,trail,privateLinks,onSources,referencePanelId}){
    table:({children})=><div className="dania-table-scroll" role="region" aria-label="Answer table" tabIndex={0}><table className="dania-answer-table">{children}</table></div>,
    th:({children,align})=><th scope="col" style={{textAlign:align||'left'}}>{children}</th>,
    td:({children,align})=><td style={{textAlign:align||'left'}}>{children}</td>,
-  }}>{safe}</ReactMarkdown>
+  }}>{String(value||'')}</ReactMarkdown>
  </div>;
 }
 function useReferencePanel(turnId){
@@ -174,7 +224,7 @@ function Trail({result,answer,controls,showConsulted=true}){
    <div className="min-w-0 flex-1">
     {s.originalUrl?<a href={s.originalUrl} target="_blank" rel="noopener noreferrer" className="dania-citation break-words">{title}</a>:<span className="break-words font-medium">{title}</span>}
     <p className="text-[11px] text-slate-500">{sourceKind(s)}{date?' · '+date:''}{s.section&&s.prefix!=='R'?' · '+s.section:''}</p>
-    {!s.originalUrl&&<details className="mt-1 text-[11px] text-slate-600"><summary className="cursor-pointer">Source details</summary>
+    {!s.originalUrl&&<details open={controls?.selected?.length===1&&controls.selected[0]===s.id?true:undefined} className="mt-1 text-[11px] text-slate-600"><summary className="cursor-pointer">Source details</summary>
      <p className="break-words">{s.id}{s.section?' · '+s.section:''}</p>
      {/Original record IDs:/i.test(s.reason||'')&&<p>{String(s.reason).split(/Original record IDs:/i)[1].trim().replace(/^/,'Original record IDs: ')}</p>}
      {s.type==='SAVED_RADAR_SUMMARY'&&<p>Computed from saved monitoring records; not a confirmed legal finding.</p>}
@@ -182,8 +232,8 @@ function Trail({result,answer,controls,showConsulted=true}){
    </div>
   </li>;
  }
- return <details id={controls?.id} ref={controls?.panel} data-testid="dania-research-trail" className="rounded-lg border border-slate-200 px-3 py-2.5">
-  <summary className="cursor-pointer text-sm font-semibold text-[#173950]">Sources &amp; References <span className="ml-1 text-xs font-normal text-slate-500">· {cited.length} {cited.length===1?'source':'sources'}{incomplete.length?' · limited coverage':''}</span></summary>
+ return <details id={controls?.id} ref={controls?.panel} data-testid="dania-research-trail" className="dania-sources">
+  <summary onClick={controls?.clear} className="dania-sources-toggle"><BookOpen size={14}/> Sources · {cited.length}{incomplete.length?' · limited coverage':''} <ChevronDown size={12}/></summary>
   <div className="mt-2 text-xs text-slate-700">
    {controls?.selected&&<div className="flex items-center justify-between gap-2 pb-1.5"><span>{visible.length} supporting {visible.length===1?'source':'sources'}</span><button type="button" onClick={controls.clear} className="text-[#802536] underline">Show all</button></div>}
    {visible.length?<ul className="divide-y divide-slate-100">{visible.map(row)}</ul>:<p className="py-1.5 text-slate-500">No attributable source cited in this answer.</p>}
@@ -440,18 +490,23 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
  const r=item.private_knowledge||{},findings=r.presentation_findings??(r.findings||[]);
  const language=r.response_language||'English';
  const labels=language==='Malay'?{
-  draft:'Draf peribadi · Menunggu kelulusan institusi. Jangan gunakan sebagai panduan yang diluluskan.',missingDoc:'WWW sahaja · Bukti PDF belum disahkan',missing:'Nyatakan bahagian yang ingin anda gunakan atau berikan sumber awam yang berkaitan supaya saya dapat menerangkan langkah praktikal seterusnya.',languageGap:'Sebahagian maklumat tidak dapat disahkan dalam bahasa yang diminta.',conflict:'Sahkan panduan yang terpakai sebelum bertindak.',sources:'Sumber dan bukti',version:'Versi',open:'Buka sumber asal',follow:'Tanya soalan susulan'
+  draft:'Draf peribadi · Menunggu kelulusan institusi. Jangan gunakan sebagai panduan yang diluluskan.',missingDoc:'WWW sahaja · Bukti PDF belum disahkan',missing:'Nyatakan bahagian yang ingin anda gunakan atau berikan sumber awam yang berkaitan supaya saya dapat menerangkan langkah praktikal seterusnya.',languageGap:'Sebahagian maklumat tidak dapat disahkan dalam bahasa yang diminta.',conflict:'Sahkan panduan yang terpakai sebelum bertindak.',sources:'Sumber',version:'Versi',open:'Buka sumber asal',follow:'Tanya soalan susulan'
  }:language==='Indonesian'?{
-  draft:'Draf pribadi · Menunggu persetujuan institusi. Jangan gunakan sebagai panduan yang disetujui.',missingDoc:'WWW saja · Bukti PDF belum terverifikasi',missing:'Sebutkan bagian yang ingin Anda terapkan atau berikan sumber publik yang relevan agar saya dapat menjelaskan langkah praktis berikutnya.',languageGap:'Sebagian informasi belum dapat diverifikasi dalam bahasa yang diminta.',conflict:'Pastikan panduan yang berlaku sebelum bertindak.',sources:'Sumber dan bukti',version:'Versi',open:'Buka sumber asli',follow:'Ajukan pertanyaan lanjutan'
+  draft:'Draf pribadi · Menunggu persetujuan institusi. Jangan gunakan sebagai panduan yang disetujui.',missingDoc:'WWW saja · Bukti PDF belum terverifikasi',missing:'Sebutkan bagian yang ingin Anda terapkan atau berikan sumber publik yang relevan agar saya dapat menjelaskan langkah praktis berikutnya.',languageGap:'Sebagian informasi belum dapat diverifikasi dalam bahasa yang diminta.',conflict:'Pastikan panduan yang berlaku sebelum bertindak.',sources:'Sumber',version:'Versi',open:'Buka sumber asli',follow:'Ajukan pertanyaan lanjutan'
  }:{
-  draft:'Private draft · Pending institutional approval. Do not rely on it as approved guidance.',missingDoc:"WWW only · PDF evidence not verified",missing:'Please clarify which part you want to apply or provide a relevant public source so I can explain the practical next steps.',languageGap:'Some information could not be verified in the requested language.',conflict:'Please confirm which guidance applies before acting.',sources:'Sources and evidence',version:'Version',open:'Open original source',follow:'Ask a follow-up'
+  draft:'Private draft · Pending institutional approval. Do not rely on it as approved guidance.',missingDoc:"WWW only · PDF evidence not verified",missing:'Please clarify which part you want to apply or provide a relevant public source so I can explain the practical next steps.',languageGap:'Some information could not be verified in the requested language.',conflict:'Please confirm which guidance applies before acting.',sources:'Sources',version:'Version',open:'Open original source',follow:'Ask a follow-up'
  };
  const selected=r.selected_sources||[],hasDoc=findings.some(f=>f.group==='DOCUMENTS'||(f.evidence||[]).some(e=>/^D\d+$/.test(e.id))),hasWeb=findings.some(f=>f.group==='WEB'||(f.evidence||[]).some(e=>/^W\d+$/.test(e.id)));
  const documentGap=!hasDoc&&hasWeb&&selected.includes('DOCUMENTS');
  const conflicts=(r.source_comparison?.comparisons||[]).filter(f=>f.relation==='CONFLICT');
  const id=s=>'dania-private-'+item.turn_id+'-'+s;
  const allowed=new Set((r.sources||[]).map(s=>s.id));
- const privateLinks=new Set([...allowed].map(key=>'#'+id(key)));
+ const privateLinks=new Map((r.sources||[]).map(s=>{
+  const prefix=s.group==='WEB'?'W':s.group==='DOCUMENTS'?'D':s.id[0];
+  const originalUrl=s.group==='WEB'&&/^https?:\/\/[^\s]+$/i.test(s.url||'')?s.url:'';
+  const privateTarget='#'+id(s.id);
+  return [privateTarget,{...s,prefix,label:s.id,originalUrl,privateTarget}];
+ }));
  // dev3-197.8: keep claim-level evidence for audit, but cite the visible
  // paragraph once. Never trust model-authored source labels in prose.
  const openingEmphasis=prose=>{
@@ -490,6 +545,8 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
   if(f.paragraph!=null&&last?.id===f.paragraph&&!f.heading&&(r.automatic_enrichment||(!structured(f)&&!last.claims.some(structured))))last.claims.push(f);
   else paragraphs.push({id:f.paragraph??'legacy-'+i,heading:f.heading,claims:[f]});
  });
+ const citedPrivate=new Set([...findings,...conflicts].flatMap(f=>(f.evidence||[]).map(e=>e.id)).filter(key=>allowed.has(key)));
+ const privateRow=s=><details key={s.id} id={id(s.id)} className="my-2 rounded border p-2 text-xs"><summary>[{s.id}] {s.filename||s.title} · {s.locator}</summary><p>{s.publisher} {s.version?' · '+labels.version+' '+s.version:''}</p><p className="whitespace-pre-wrap">{s.excerpt}</p>{s.group==='WEB'&&/^https?:\/\//i.test(s.url||'')&&<a className="text-blue-800 underline" href={s.url} target="_blank" rel="noopener noreferrer">{labels.open}</a>}</details>;
  const openingIndex=paragraphs.findIndex(p=>p.claims.some(f=>!structured(f)&&!/^\s*(?:\*\*)?(?:this (?:guide|document)|the document|these (?:values|details)|treat the procedure|dokumen (?:ini|tersebut)|panduan ini).{0,150}\b(?:simulation|training material|fictional|synthetic|QA sample|not an official|simulasi|bukan prosedur|bahan latihan)\b/i.test(f.text||'')));
  return <article data-testid="dania-private-answer" className="dania-response space-y-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
   <strong className="flex items-center gap-2 text-sm text-[#173950]"><Sparkles size={17}/> DANIA AI</strong>
@@ -500,7 +557,12 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
   {hasDoc&&!!r.public_research_gaps?.length&&<p className="text-sm">{language==='Malay'?'Perkara yang memerlukan pengesahan rasmi lanjut: ':language==='Indonesian'?'Hal yang masih memerlukan verifikasi resmi: ':'Points requiring further official verification: '}{r.public_research_gaps.join('; ')}.</p>}
   {!findings.length&&<p className="text-sm">{labels.missing}</p>}
   {!!findings.length&&!!r.presentation_omitted_document_ids?.length&&<p className="text-sm">{language==='Malay'?'Bukti yang tersedia belum menjawab semua bahagian soalan.':language==='Indonesian'?'Bukti yang tersedia belum menjawab seluruh bagian pertanyaan.':'The available evidence does not establish every part of the question.'}</p>}
-  {!!r.sources?.length&&<details className="rounded-lg border p-3"><summary className="font-semibold">{labels.sources}{documentGap&&<span className="ml-2 text-xs font-normal text-slate-600">· {labels.missingDoc}</span>}</summary>{r.sources.map(s=><details key={s.id} id={id(s.id)} className="my-2 rounded border p-2 text-xs"><summary>[{s.id}] {s.filename||s.title} · {s.locator}</summary><p>{s.publisher} {s.version?' · '+labels.version+' '+s.version:''}</p><p className="whitespace-pre-wrap">{s.excerpt}</p>{s.group==='WEB'&&/^https?:\/\//i.test(s.url||'')&&<a className="text-blue-800 underline" href={s.url} target="_blank" rel="noopener noreferrer">{labels.open}</a>}</details>)}</details>}
+  {!!r.sources?.length&&<details className="dania-sources"><summary className="dania-sources-toggle"><BookOpen size={14}/>{labels.sources} · {citedPrivate.size}{documentGap&&<span>· {labels.missingDoc}</span>} <ChevronDown size={12}/></summary>
+   {r.sources.filter(s=>citedPrivate.has(s.id)).map(privateRow)}
+   {r.sources.some(s=>!citedPrivate.has(s.id))&&<details className="mt-2 text-xs"><summary>{language==='English'?'Other consulted sources':'Sumber lain yang dirujuk'} ({r.sources.filter(s=>!citedPrivate.has(s.id)).length})</summary>
+    {r.sources.filter(s=>!citedPrivate.has(s.id)).map(privateRow)}
+   </details>}
+  </details>}
   {documentGap&&!r.sources?.length&&<p className="text-xs text-slate-600">{labels.missingDoc}</p>}
   {r.context_available&&<button type="button" className="intel-ghost text-xs" onClick={onFollowUp}>{labels.follow}</button>}
  </article>;

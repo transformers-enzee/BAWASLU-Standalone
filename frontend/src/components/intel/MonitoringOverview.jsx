@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {Activity, ArrowRight, Clock3, FileText, Newspaper, RadioTower, RefreshCw} from 'lucide-react';
 import {base44} from '@/api/base44Client';
@@ -87,17 +87,24 @@ function pointPath(points){
  }
  return p;
 }
+// The active/past and inactive/future portions follow the supplied
+// ActivityRibbon implementation: a muted full curve with a smooth animated
+// clip over the selected prefix, synchronized scrubber and date stamp.
 function ActivityRibbon({points,period,onIndexChange}){
  const [index,setIndex]=useState(null);
+ const clipId='mo-clip-'+useId().replace(/:/g,'');
+ const clipRef=useRef(null),pathRef=useRef(null),markerRef=useRef(null);
+ const hairRef=useRef(null),stampRef=useRef(null),progressRef=useRef(0);
+ const selectedIndex=index===null?Math.max(0,points.length-1):index;
  useEffect(()=>{
   setIndex(null);
   onIndexChange?.(null,null);
  },[points,period,onIndexChange]);
- const {positions,path,area,max} = useMemo(()=>{
-  const W=760,H=258,padX=38,top=18,base=213;
+ const {positions,path,area,max}=useMemo(()=>{
+  const padX=38,top=18,base=213,plotWidth=684;
   const high=Math.max(1,...points.map(p=>Number(p.count)||0));
   const positions=points.map((p,i)=>({
-   x:padX+(points.length===1?0:i*(W-padX*2)/(points.length-1)),
+   x:padX+(points.length===1?0:i*plotWidth/(points.length-1)),
    y:base-((Number(p.count)||0)/high)*(base-top-11),
    ...p
   }));
@@ -105,65 +112,129 @@ function ActivityRibbon({points,period,onIndexChange}){
   const area=positions.length?path+' L '+positions[positions.length-1].x+' '+base+' L '+positions[0].x+' '+base+' Z':'';
   return {positions,path,area,max:high};
  },[points]);
- const active=index===null ? positions[positions.length-1] : positions[index];
- // Match ActivityRibbon's onIndexChange contract, including selection clearing.
+ const active=positions[selectedIndex];
+ // Match the source's cubic ease-out scrub animation. Update SVG geometry
+ // directly per frame so the highlight and marker stay locked together.
+ useEffect(()=>{
+  const target=positions.length<2?1:selectedIndex/(positions.length-1);
+  const from=progressRef.current;
+  const reduce=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const duration=reduce?0:Math.min(260,80+Math.abs(target-from)*350);
+  const started=performance.now();
+  let frame=0;
+  function draw(now){
+   const t=duration?Math.max(0,Math.min(1,(now-started)/duration)):1;
+   const fraction=target+(from-target)*(1-t)**3;
+   progressRef.current=fraction;
+   const x=positions.length===1?positions[0].x:38+684*fraction;
+   const clipWidth=Math.max(0,x-38);
+   clipRef.current?.setAttribute('width',String(clipWidth));
+   if(pathRef.current){
+    const curve=pathRef.current;
+    const length=curve.getTotalLength();
+    let left=0,right=length;
+    for(let i=0;i<13;i++){
+     const middle=(left+right)/2;
+     if(curve.getPointAtLength(middle).x<x)left=middle;
+     else right=middle;
+    }
+    const y=curve.getPointAtLength((left+right)/2).y;
+    markerRef.current?.setAttribute('cx',String(x));
+    markerRef.current?.setAttribute('cy',String(y));
+   }
+   if(hairRef.current){
+    hairRef.current.setAttribute('x1',String(x));
+    hairRef.current.setAttribute('x2',String(x));
+   }
+   if(stampRef.current){
+    stampRef.current.setAttribute('transform','translate('+Math.max(68,Math.min(690,x))+',224)');
+   }
+   if(t<1)frame=requestAnimationFrame(draw);
+  }
+  draw(started);
+  return ()=>cancelAnimationFrame(frame);
+ },[positions,selectedIndex]);
  function changeIndex(next){
   if(index===next)return;
   setIndex(next);
   onIndexChange?.(next,next===null?null:positions[next]);
  }
- // Map the pointer through the SVG viewBox before finding the nearest bucket.
- // The full plot responds, not just narrow invisible areas around points.
  function selectFromPointer(event){
   if(!positions.length)return;
   const svg=event.currentTarget,ctm=svg.getScreenCTM();
   if(!ctm)return;
-  const client=svg.createSVGPoint();
-  client.x=event.clientX;client.y=event.clientY;
-  const cursor=client.matrixTransform(ctm.inverse());
-  if(cursor.x<32||cursor.x>732||cursor.y<10||cursor.y>222){changeIndex(null);return;}
+  const pt=svg.createSVGPoint();
+  pt.x=event.clientX;pt.y=event.clientY;
+  const cursor=pt.matrixTransform(ctm.inverse());
+  if(cursor.x<32||cursor.x>732||cursor.y<10||cursor.y>222){
+   changeIndex(null);return;
+  }
   const first=positions[0].x,last=positions[positions.length-1].x;
   const fraction=last===first?0:Math.max(0,Math.min(1,(cursor.x-first)/(last-first)));
-  const nearest=Math.round(fraction*(positions.length-1));
-  changeIndex(nearest);
+  changeIndex(Math.round(fraction*(positions.length-1)));
  }
  function selectFromKeyboard(event){
   if(!positions.length)return;
   const current=index??0;
-  const next=event.key==='ArrowRight'?Math.min(positions.length-1,current+1):
-   event.key==='ArrowLeft'?Math.max(0,current-1):
-   event.key==='Home'?0:event.key==='End'?positions.length-1:null;
-  if(next!==null){event.preventDefault();changeIndex(next);}
+  const jump=Math.max(1,Math.floor(positions.length/10));
+  const next={
+   ArrowRight:current+1,ArrowUp:current+1,ArrowLeft:current-1,ArrowDown:current-1,
+   Home:0,End:positions.length-1,PageUp:current+jump,PageDown:current-jump
+  }[event.key];
+  if(next!==undefined){
+   event.preventDefault();
+   changeIndex(Math.max(0,Math.min(positions.length-1,next)));
+  }
  }
  const labelIndex=period==='1d'?[0,2,4,6,8,10,11]:period==='7d'?[0,3,6]:[0,7,14,21,29];
  return <div className="mo-ribbon" data-testid="monitoring-activity-ribbon">
   <svg viewBox="0 0 760 258" role="img" aria-label="Newly saved post volume over selected collection-time windows" className="mo-activity-svg"
    onPointerMove={selectFromPointer} onPointerLeave={()=>changeIndex(null)}>
-   <defs><linearGradient id="mo-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#4d9b78" stopOpacity=".28"/><stop offset="1" stopColor="#4d9b78" stopOpacity=".015"/></linearGradient></defs>
+   <defs>
+    <linearGradient id="mo-area" x1="0" y1="0" x2="0" y2="1">
+     <stop offset="0" stopColor="#4e9a79" stopOpacity=".30"/>
+     <stop offset="1" stopColor="#4e9a79" stopOpacity=".01"/>
+    </linearGradient>
+    <clipPath id={clipId}><rect ref={clipRef} data-testid="monitoring-active-clip" x="38" y="0" width="0" height="220"/></clipPath>
+   </defs>
    {[0,0.5,1].map((v,i)=>{
     const y=213-v*184;
-    return <g key={i}><line x1="38" x2="728" y1={y} y2={y} className="mo-gridline"/><text x="31" y={y+4} textAnchor="end" className="mo-axis">{Math.round(max*v).toLocaleString()}</text></g>;
+    return <g key={i}>
+     <line x1="38" x2="728" y1={y} y2={y} className="mo-gridline"/>
+     <text x="31" y={y+4} textAnchor="end" className="mo-axis">{Math.round(max*v).toLocaleString()}</text>
+    </g>;
    })}
-   {area&&<path key={'area-'+period} className="mo-area" d={area} fill="url(#mo-area)"/>}
-   {path&&<path key={'line-'+period} className="mo-ribbon-line" d={path} fill="none" stroke="#4e9a79" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" pathLength="1"/>}
-   {active&&<g data-testid="monitoring-ribbon-tooltip" data-active-index={index===null?positions.length-1:index} data-active-label={active.label} data-active-count={active.count}>
-      <line x1={active.x} x2={active.x} y1="24" y2="213" stroke="#799a86" strokeDasharray="3 4" opacity=".7"/>
-      <circle cx={active.x} cy={active.y} r="5.4" fill="#4e9a79" stroke="white" strokeWidth="2.5"/>
-      <g transform={'translate('+Math.min(609,Math.max(40,active.x-67))+','+Math.max(8,active.y-47)+')'}>
-       <rect width="135" height="31" rx="7" fill="#293633"/>
-       <text x="67.5" y="20" textAnchor="middle" fontSize="12" fontWeight="600" fill="white">{fmt(active.count)} posts · {active.label}</text>
-      </g>
-    </g>}
+   {path&&<path ref={pathRef} d={path} className="mo-muted-line" fill="none" stroke="#99a2a4"
+    strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round"/>}
+   <g data-testid="monitoring-active-curve" clipPath={'url(#'+clipId+')'}>
+    {area&&<path d={area} className="mo-active-area" fill="url(#mo-area)"/>}
+    {path&&<path d={path} className="mo-active-line" fill="none" stroke="#4e9a79"
+     strokeWidth="2.65" strokeLinecap="round" strokeLinejoin="round"/>}
+   </g>
+   {active&&<g data-testid="monitoring-ribbon-tooltip" data-active-index={selectedIndex}
+    data-active-label={active.label} data-active-count={active.count}>
+    <line ref={hairRef} x1={active.x} x2={active.x} y1="25" y2="213"
+     stroke="#4e9a79" strokeWidth="1.1" opacity=".65"/>
+    <circle ref={markerRef} cx={active.x} cy={active.y} r="6.1"
+     fill="#4e9a79" stroke="#fff" strokeWidth="2.4" className="mo-scrubber-point"/>
+   </g>}
    <rect data-testid="monitoring-ribbon-hitarea" x="38" y="12" width="690" height="207"
     fill="transparent" pointerEvents="all" tabIndex={0} role="slider"
-    aria-label="Select collection time bucket"
-    aria-valuemin={0} aria-valuemax={Math.max(0,positions.length-1)}
-    aria-valuenow={index??Math.max(0,positions.length-1)}
+    aria-label="Select collection time bucket" aria-valuemin={0}
+    aria-valuemax={Math.max(0,positions.length-1)}
+    aria-valuenow={selectedIndex}
     aria-valuetext={active?active.label+': '+fmt(active.count)+' posts':'No captured posts'}
     onKeyDown={selectFromKeyboard} onFocus={()=>changeIndex(index??0)}
     onBlur={()=>changeIndex(null)}/>
-   {[...new Set([...labelIndex,positions.length-1])].filter(i=>positions[i]).map(i=><text key={i} x={positions[i].x} y="244"
-     textAnchor={i===0?'start':i===positions.length-1?'end':'middle'} className="mo-axis-label">{positions[i].label}</text>)}
+   {[...new Set([...labelIndex,positions.length-1])].filter(i=>positions[i]&&
+    (index===null||Math.abs(positions[i].x-positions[index].x)>65)).map(i=>
+     <text key={i} x={positions[i].x} y="244"
+      textAnchor={i===0?'start':i===positions.length-1?'end':'middle'}
+      className="mo-axis-label">{positions[i].label}</text>)}
+   {active&&<g ref={stampRef} className="mo-ribbon-stamp" transform={'translate('+Math.max(68,Math.min(690,active.x))+',224)'}>
+    <rect x="-36" y="0" width="72" height="23" rx="6" fill={index===null?'#344540':'#4e9a79'}/>
+    <text y="16" textAnchor="middle" fontWeight="650" fontSize="11" fill="#fff">{active.label}</text>
+   </g>}
   </svg>
   <p className="mo-chart-caption">Saved-post collection timestamps · {period==='1d'?'2-hour intervals':'daily intervals'} · WIB</p>
  </div>;

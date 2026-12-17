@@ -28,10 +28,12 @@
 .mo-activity-svg{width:100%;height:100%;min-height:245px;max-height:340px;display:block;overflow:visible}
 .mo-gridline{stroke:#dce1e3;stroke-dasharray:3 4;stroke-width:1}
 .mo-axis,.mo-axis-label{fill:#76818c;font-size:11px}
-.mo-area{opacity:0;animation:mo-fade 820ms ease-out 170ms forwards}
-.mo-ribbon-line{stroke-dasharray:1;stroke-dashoffset:1;animation:mo-draw 950ms ease-out forwards}
+.mo-muted-line{opacity:.52}
+.mo-active-line{filter:drop-shadow(0 1px 1px #4e9a7924)}
+.mo-active-area{opacity:.95}
+.mo-scrubber-point{filter:drop-shadow(0 0 4px #4e9a7960)}
+.mo-ribbon-stamp{pointer-events:none}
 .mo-chart-caption{padding:0 10px;text-align:right;font-size:10px;color:#82858c}
-@keyframes mo-fade{to{opacity:1}}@keyframes mo-draw{to{stroke-dashoffset:0}}
 .mo-meter-top{display:flex;align-items:center;gap:14px;padding:7px 14px 10px}.mo-meter-total{display:flex;flex-direction:column;gap:2px}.mo-meter-total strong{font-size:27px;line-height:1.1;letter-spacing:-.7px}
 .mo-meter-total span{font-size:11px;color:#69707a}.mo-meter-total small{font-size:10px;color:#9b9ca1}
 .mo-ring-segment{opacity:0;animation:mo-ring-pop 360ms ease-out forwards;transition:stroke .2s,stroke-width .2s,opacity .2s}

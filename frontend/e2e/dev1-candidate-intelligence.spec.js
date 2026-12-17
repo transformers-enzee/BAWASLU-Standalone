@@ -57,11 +57,12 @@ test('Candidate Intelligence admin settings are saved in-app without new environ
  expect(saved?.confirm_paid_api).toBe(true);
 });
 
-test('candidate overview sparkline colour follows latest daily direction',async({page})=>{
+test('candidate sparklines follow selected period, actual volume and refresh; sentiment shows all three shares',async({page})=>{
  const day=offset=>{const d=new Date();d.setUTCHours(0,0,0,0);d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10)};
  const yesterday=day(-1),today=day(0);
+ let refreshed=false;
  const samples={
-  '41':[{date:yesterday,mentions:24},{date:today,mentions:8}],
+  '41':[{date:day(-10),mentions:73},{date:day(-25),mentions:81},{date:day(-80),mentions:95},{date:yesterday,mentions:24},{date:today,mentions:8,sentiment_counts:{positive:3,neutral:3,negative:2}}],
   '42':[{date:yesterday,mentions:4},{date:today,mentions:15}],
   '43':[{date:yesterday,mentions:9},{date:today,mentions:9}]
  };
@@ -73,16 +74,19 @@ test('candidate overview sparkline colour follows latest daily direction',async(
    {id:'42',name:'Trending Up',type:'Candidate',status:'Active'},
    {id:'43',name:'Unchanged Trend',type:'Candidate',status:'Active'}
   ],accounts:[]});
-  if(req.action==='candidateIntelligenceMetricsBatch')return send({
+  if(req.action==='candidateIntelligenceMetricsBatch'){
+   refreshed=Boolean(req.data.force_refresh);
+   return send({
    contract:'BAWASLU_CANDIDATE_INTELLIGENCE_METRICS_BATCH_V1',
    metrics:Object.fromEntries(req.data.candidate_ids.map(id=>[String(id),{
     contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
     daily:samples[String(id)].map(row=>({
-     ...row,engagement:row.mentions*3,engagement_available_posts:row.mentions,
+     ...row,engagement:refreshed&&row.date===today?1234:row.mentions*3,engagement_available_posts:row.mentions,
      own_posts:0,related_posts:row.mentions
     }))
    }]))
   });
+  }
   if(req.action==='independentWatchlistFeed')return send({
    intelligence_metrics:{contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
     daily:samples[String(req.id)].map(row=>({
@@ -101,6 +105,35 @@ test('candidate overview sparkline colour follows latest daily direction',async(
  await expect(spark('Trending Up').locator('path.recharts-area-curve')).toHaveAttribute('stroke','#2f9b62');
  await expect(spark('Unchanged Trend')).toHaveAttribute('data-trend','flat');
  await expect(spark('Unchanged Trend').locator('path.recharts-area-curve')).toHaveAttribute('stroke','#64748b');
+ for(const period of [7,14,30,90]){
+  await dash.getByLabel('Reporting period').selectOption(String(period));
+  await expect(dash.getByRole('columnheader',{name:new RegExp(period+'-Day Trend')})).toBeVisible();
+  await expect(spark('Trending Down')).toHaveAttribute('data-period',String(period));
+  await expect(spark('Trending Down')).toHaveAttribute('data-start',day(1-period));
+  await expect(spark('Trending Down')).toHaveAttribute('data-end',today);
+  const label=await spark('Trending Down').getAttribute('aria-label');
+  // The older observations appear only when their dates are in the selected window.
+  expect(label.includes(': 73')).toBe(period>=14);
+  expect(label.includes(': 81')).toBe(period>=30);
+  expect(label.includes(': 95')).toBe(period>=90);
+ }
+ await dash.getByLabel('Trend metric').selectOption('engagement');
+ await expect(spark('Trending Down')).toHaveAttribute('data-metric','engagement');
+ await expect(spark('Trending Down')).toHaveAttribute('aria-label',/Engagement.*: 285/);
+ await dash.getByRole('button',{name:'Refresh saved data'}).click();
+ await expect.poll(()=>refreshed).toBe(true);
+ await expect(spark('Trending Down')).toHaveAttribute('aria-label',/Engagement.*: 1234/);
+ await dash.getByLabel('Trend metric').selectOption('sentiment');
+ await expect(spark('Trending Down')).toHaveAttribute('data-metric','engagement');
+ const select=dash.getByLabel('Select candidate for sentiment trend');
+ await select.selectOption('42');
+ await select.selectOption('41');
+ await expect(select.locator('option')).toHaveCount(3);
+ const chart=dash.getByTestId('candidate-trend-chart');
+ await expect(chart.locator('.recharts-bar')).toHaveCount(3);
+ await expect(chart.locator('.recharts-bar-rectangle path[fill="#358567"]').first()).toBeVisible();
+ await expect(chart.locator('.recharts-bar-rectangle path[fill="#d2a23c"]').first()).toBeVisible();
+ await expect(chart.locator('.recharts-bar-rectangle path[fill="#bd5058"]').first()).toBeVisible();
 });
 
 test('Candidate Intelligence matches HTML overview columns and one-row desktop filters', async ({page})=>{
@@ -139,7 +172,7 @@ test('Candidate Intelligence matches HTML overview columns and one-row desktop f
  const dash=page.getByTestId('candidate-intelligence-live');
  const table=dash.getByRole('table');
  await expect(table.getByRole('columnheader')).toHaveText([
-  'Candidate','Violation Status','Mentions','Engagement','Sentiment Share','7-Day Trend'
+  'Candidate','Violation Status','Mentions','Engagement','Sentiment Share',/30-Day Trend.*Mentions/s
  ]);
  await expect(table).not.toContainText('Own posts / Posts about them');
  await expect(table).not.toContainText('Source coverage');
@@ -208,7 +241,7 @@ test('prototype-aligned chart includes Sentiment, numbered sections and compact 
  expect(options).toEqual(['Mentions','Engagement','Sentiment']);
  await root.getByLabel('Trend metric').selectOption('sentiment');
  await expect(root.getByLabel('Select candidate for sentiment trend')).toBeVisible();
- await expect(trend.getByText('Leading sentiment share',{exact:false})).toBeVisible();
+ await expect(trend.getByText('Daily sentiment composition',{exact:false})).toBeVisible();
  await expect(overview.getByRole('columnheader')).toHaveCount(6);
  await expect(overview.getByRole('row').filter({hasText:'QA Registered Candidate'}).getByTestId('candidate-sentiment-share')).toBeVisible();
  await root.getByLabel('Trend metric').selectOption('mentions');

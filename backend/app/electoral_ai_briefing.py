@@ -6,10 +6,11 @@ processes. Outputs are drafts, never legal findings or case mutations.
 """
 import hashlib
 import json
+import logging
 import os
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 import httpx
 from fastapi import HTTPException
@@ -21,11 +22,12 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from .access import has
 from .models import ElectoralBriefingCache
 from .command_centre_semantic import obj, STR, stable, fingerprint_record, can_generate
-from .openai_triage import _response_output_text
+from .openai_triage import OpenAITriageError, _response_output_text
 from .command_centre_saved_briefing import inspect_saved
 
 VERSION = "electoral-bilingual-v2"
-OVERVIEW_MAX_WORDS = 110
+OVERVIEW_TARGET_MAX_WORDS = 110
+log = logging.getLogger('uvicorn.error')
 MAX_RECORDS = 240
 MAX_INPUT_CHARS = 200000
 MAX_OUTPUT_TOKENS = 6500
@@ -161,7 +163,7 @@ mentions do not establish incident jurisdiction. Prioritize current officer deci
 Generate faithful, equivalent Indonesian (id) and English (en) versions of EVERY text field
 in one response, with identical facts, uncertainty and evidence references.
 OVERVIEW: exactly two distinct, compact paragraphs per language, aiming at 65-90 words
-TOTAL per language (hard maximum 110 words, not per paragraph). Shorter is fine if evidence
+TOTAL per language (prefer at most 110 words, not per paragraph). Shorter is fine if evidence
 is limited. Write 1-3 concise sentences per paragraph, no heading, bullets or actions.
 Paragraph 1 immediately states the most consequential real-world electoral developments
 in the selected scope, with one or two concrete source-supported events, including where,
@@ -195,16 +197,47 @@ Evidence IDs must be exact provided record IDs, no duplicates or overlap between
 Each card requires at least one relevant citation; priorities may cite only priority_eligible
 inputs, FYI only non-priority inputs. Overview may cite both. Don't use any other data."""
 
-def _require(condition):
+class BriefingFailure(ValueError):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+def _require(condition, code="OUTPUT_VALIDATION"):
     if not condition:
-        raise ValueError("Invalid bilingual briefing output")
+        raise BriefingFailure(code)
+
+def failure_code(exc):
+    # Fixed categories only. Never log provider response text, prompts, secrets,
+    # evidence, or SQL exceptions (which may contain bound parameter values).
+    if isinstance(exc, BriefingFailure):
+        return exc.code
+    if isinstance(exc, httpx.TimeoutException):
+        return "PROVIDER_TIMEOUT"
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        if status in (401, 403):
+            return "PROVIDER_AUTH"
+        if status == 429:
+            return "PROVIDER_LIMIT"
+        if status in (400, 404, 422):
+            return "PROVIDER_REQUEST_REJECTED"
+        return "PROVIDER_UNAVAILABLE" if status >= 500 else "PROVIDER_HTTP_ERROR"
+    if isinstance(exc, httpx.RequestError):
+        return "PROVIDER_CONNECTION"
+    if isinstance(exc, OpenAITriageError):
+        return "OUTPUT_UNAVAILABLE"
+    if isinstance(exc, json.JSONDecodeError):
+        return "OUTPUT_INVALID_JSON"
+    if isinstance(exc, SQLAlchemyError):
+        return "CACHE_WRITE_FAILED"
+    return "GENERATION_FAILED"
 
 def _text_pair(value, max_chars):
     _require(isinstance(value, dict) and set(value) == set(LANGUAGES))
     for lang in LANGUAGES:
         s = value[lang]
-        _require(isinstance(s, str) and 0 < len(s.strip()) <= max_chars and "\n" not in s.strip())
-    return {lang: value[lang].strip() for lang in LANGUAGES}
+        _require(isinstance(s, str) and 0 < len(s.strip()) <= max_chars)
+    return {lang: " ".join(value[lang].split()) for lang in LANGUAGES}
 
 def validate(data, records):
     allowed = {r["id"]: r for r in records}
@@ -212,11 +245,11 @@ def validate(data, records):
     seen = set()
     def evidence(ids, priority=None, unique=False):
         _require(isinstance(ids, list) and 0 < len(ids) <= 24 and all(isinstance(k, str) for k in ids))
-        _require(len(set(ids)) == len(ids) and all(k in allowed for k in ids))
+        _require(len(set(ids)) == len(ids) and all(k in allowed for k in ids), "INVALID_EVIDENCE_REFERENCES")
         if priority is not None:
-            _require(all(allowed[k]["priority_eligible"] is priority for k in ids))
+            _require(all(allowed[k]["priority_eligible"] is priority for k in ids), "INELIGIBLE_EVIDENCE")
         if unique:
-            _require(not seen.intersection(ids))
+            _require(not seen.intersection(ids), "DUPLICATE_EVIDENCE")
             seen.update(ids)
         return ids
     overview = data["overview"]
@@ -225,10 +258,11 @@ def validate(data, records):
                            "paragraph2": _text_pair(overview["paragraph2"], 2400),
                            "evidence_ids": evidence(overview["evidence_ids"])}, "priorities": [], "fyi": []}
     _require(all(result["overview"]["paragraph1"][l] != result["overview"]["paragraph2"][l] for l in LANGUAGES))
-    # Enforce compactness across BOTH paragraphs for each language. Do not
-    # truncate model output: that could remove caveats or change the meaning.
-    _require(all(sum(len(result["overview"][p][lang].split()) for p in ("paragraph1", "paragraph2")) <= OVERVIEW_MAX_WORDS
-                 for lang in LANGUAGES))
+    # Compactness is a writing target, not a reason to discard an otherwise
+    # valid paid response. Do not truncate caveats or automatically retry.
+    words = [sum(len(result["overview"][p][lang].split()) for p in ("paragraph1", "paragraph2")) for lang in LANGUAGES]
+    if max(words) > OVERVIEW_TARGET_MAX_WORDS:
+        log.info("electoral_briefing_overview_length en=%d id=%d", *words)
     for kind, cap in (("priorities", 3), ("fyi", 2)):
         cards = data[kind]
         _require(isinstance(cards, list) and len(cards) <= cap)
@@ -258,7 +292,11 @@ def provider_call(snapshot, selection):
                                headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"].strip()}, json=request)
         response.raise_for_status()
         raw = response.json()
-    _require(raw.get("status") == "completed")
+    _require(isinstance(raw, dict), "OUTPUT_INVALID_JSON")
+    if raw.get("status") == "incomplete":
+        reason = (raw.get("incomplete_details") or {}).get("reason")
+        raise BriefingFailure("OUTPUT_TOKEN_LIMIT" if reason == "max_output_tokens" else "OUTPUT_INCOMPLETE")
+    _require(raw.get("status") == "completed", "OUTPUT_UNAVAILABLE")
     data = validate(json.loads(_response_output_text(raw)), records)
     return {"output": data, "sampled_records": len(records), "total_records": len(snapshot.records),
             "generated_at": datetime.now(timezone.utc).isoformat()}
@@ -272,9 +310,18 @@ def _ensure_row(db, key):
     db.execute(insert(ElectoralBriefingCache).values(key=key, signature="", payload_json="", lease="", lease_until=0,
                 budget_day="", attempts=0, retry_after=0).on_conflict_do_nothing(index_elements=["key"]))
 
-def _budget_available(global_row):
-    return not global_row or ((global_row.budget_day != today() or global_row.attempts < daily_limit())
-                              and global_row.lease_until <= now() and global_row.retry_after <= now())
+def budget_status(global_row):
+    if not global_row:
+        return {}
+    timestamp = now()
+    if global_row.budget_day == today() and global_row.attempts >= daily_limit():
+        reset = datetime.fromisoformat(today()).replace(tzinfo=timezone.utc) + timedelta(days=1)
+        return {"status": "DAILY_LIMIT", "daily_limit": daily_limit(), "reset_at": reset.isoformat()}
+    if global_row.lease_until > timestamp:
+        return {"status": "BUSY", "retry_after_seconds": global_row.lease_until - timestamp}
+    if global_row.retry_after > timestamp:
+        return {"status": "COOLDOWN", "retry_after_seconds": global_row.retry_after - timestamp}
+    return {}
 
 def state(db, officer, selection, snapshot):
     configured = enabled()
@@ -306,8 +353,9 @@ def state(db, officer, selection, snapshot):
                 return result
         except (ValueError, KeyError, TypeError):
             pass
-    result["status"] = ("NO_DATA" if not snapshot.records else "BUSY_OR_LIMIT" if not _budget_available(budget)
-                        else "UPDATED_DATA" if row and row.payload_json else "READY")
+    result["status"] = ("NO_DATA" if not snapshot.records else "UPDATED_DATA" if row and row.payload_json else "READY")
+    if snapshot.records:
+        result.update(budget_status(budget))
     return result
 
 def generate(db, officer, selection, snapshot, expected_signature):
@@ -338,7 +386,9 @@ def generate(db, officer, selection, snapshot, expected_signature):
                 budget_day=day, attempts=case((table.budget_day == day, table.attempts + 1), else_=1))).rowcount
     if reserved != 1:
         db.rollback()
-        raise HTTPException(429, "Electoral generation is busy or daily limit reached")
+        blocked = budget_status(_key_row(db, GLOBAL_KEY))
+        raise HTTPException(429, detail={"code": blocked.get("status", "BUSY"),
+                                        "message": "Electoral generation temporarily unavailable"})
     # Recheck after acquiring the lease; another request may just have completed.
     _ensure_row(db, key)
     db.expire_all()
@@ -355,14 +405,20 @@ def generate(db, officer, selection, snapshot, expected_signature):
                             table.lease_until > now()).values(lease="", lease_until=0, retry_after=0)).rowcount
         if valid != 1:
             db.rollback()
-            raise ValueError("Generation lease expired")
+            raise BriefingFailure("LEASE_EXPIRED")
         db.execute(update(table).where(table.key == key).values(signature=snapshot.signature, payload_json=stable(payload)))
         db.commit()
         return {"status": "GENERATED", "paid_provider_called": True}
-    except Exception:
+    except Exception as exc:
+        code = failure_code(exc)
+        log.warning("electoral_briefing_failed code=%s", code)
         db.rollback()
-        db.execute(update(table).where(table.key == GLOBAL_KEY, table.lease == token)
-                   .values(lease="", lease_until=0, retry_after=now()+FAILURE_SECONDS))
-        db.commit()
-        # Never forward provider error text (potential credentials/source data).
-        raise HTTPException(502, "Electoral AI generation failed; retry after one minute")
+        try:
+            db.execute(update(table).where(table.key == GLOBAL_KEY, table.lease == token)
+                       .values(lease="", lease_until=0, retry_after=now()+FAILURE_SECONDS))
+            db.commit()
+        except SQLAlchemyError:
+            db.rollback()
+            log.warning("electoral_briefing_failed code=CACHE_RELEASE_FAILED")
+            # The bounded lease still expires if the database is unavailable.
+        raise HTTPException(502, detail={"code": code, "message": "Electoral AI generation failed"}) from None

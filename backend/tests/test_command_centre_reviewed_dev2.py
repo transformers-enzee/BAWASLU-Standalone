@@ -911,12 +911,65 @@ class ElectoralBilingualGenerationTests(unittest.TestCase):
                 self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
             self.assertEqual(exc.exception.status_code,502)
             state=self.ai.state(self.db,self.officer,self.selection,self.snapshot)
-            self.assertEqual(state["status"],"BUSY_OR_LIMIT")
+            self.assertEqual(state["status"],"COOLDOWN")
+            self.assertGreater(state["retry_after_seconds"],0)
+            self.assertEqual(exc.exception.detail["code"],"GENERATION_FAILED")
             self.assertIsNone(state["result"])
             with self.assertRaises(HTTPException) as again:
                 self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
             self.assertEqual(again.exception.status_code,429)
+            self.assertEqual(again.exception.detail["code"],"COOLDOWN")
+            with patch.object(self.ai,"now",return_value=self.ai.now()+61):
+                self.assertEqual(self.ai.state(self.db,self.officer,self.selection,self.snapshot)["status"],"READY")
             call.assert_called_once()
+
+    def test_busy_cooldown_daily_limit_are_distinct_and_reads_do_not_spend(self):
+        from app.models import ElectoralBriefingCache
+        ts = self.ai.now()
+        self.ai._ensure_row(self.db,self.ai.GLOBAL_KEY)
+        budget = self.db.get(ElectoralBriefingCache,self.ai.GLOBAL_KEY)
+        budget.budget_day = self.ai.today()
+        budget.attempts = 1
+        budget.lease_until = ts + 90
+        self.db.commit()
+        with patch.object(self.ai,"now",return_value=ts), patch.object(self.ai,"provider_call") as call:
+            state = self.ai.state(self.db,self.officer,self.selection,self.snapshot)
+            self.assertEqual((state["status"],state["retry_after_seconds"]),("BUSY",90))
+            budget.lease_until = 0
+            budget.retry_after = ts + 25
+            self.db.commit()
+            state = self.ai.state(self.db,self.officer,self.selection,self.snapshot)
+            self.assertEqual((state["status"],state["retry_after_seconds"]),("COOLDOWN",25))
+            budget.attempts = 2
+            self.db.commit()
+            state = self.ai.state(self.db,self.officer,self.selection,self.snapshot)
+            self.assertEqual(state["status"],"DAILY_LIMIT")
+            self.assertEqual(state["daily_limit"],2)
+            self.assertIn("reset_at",state)
+            call.assert_not_called()
+
+    def test_provider_limit_is_distinct_from_application_daily_limit(self):
+        request = self.ai.httpx.Request("POST","https://api.openai.com/v1/responses")
+        response = self.ai.httpx.Response(429,request=request,text="sensitive mock response")
+        error = self.ai.httpx.HTTPStatusError("sensitive mock error",request=request,response=response)
+        with patch.object(self.ai,"provider_call",side_effect=error) as call, self.assertLogs("uvicorn.error",level="WARNING") as logs:
+            with self.assertRaises(HTTPException) as exc:
+                self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
+            self.assertEqual(exc.exception.detail["code"],"PROVIDER_LIMIT")
+            self.assertNotIn("sensitive",str(exc.exception.detail))
+            self.assertNotIn("sensitive"," ".join(logs.output))
+            self.assertIn("PROVIDER_LIMIT"," ".join(logs.output))
+            call.assert_called_once()
+
+    def test_incomplete_provider_response_reports_token_limit(self):
+        from unittest.mock import MagicMock
+        client = MagicMock()
+        client.__enter__.return_value.post.return_value.json.return_value = {"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}
+        with patch.object(self.ai.httpx,"Client",return_value=client):
+            with self.assertRaises(HTTPException) as exc:
+                self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
+            self.assertEqual(exc.exception.detail["code"],"OUTPUT_TOKEN_LIMIT")
+            client.__enter__.return_value.post.assert_called_once()
 
     def test_disabling_feature_and_read_only_role_never_call_provider(self):
         viewer={**self.officer,"role":"National Leadership","permissions":{"view_intelligence":True}}
@@ -972,20 +1025,20 @@ class ElectoralBilingualGenerationTests(unittest.TestCase):
                     call.assert_not_called()
 
 
-    def test_overview_compact_word_limit_in_both_languages(self):
+    def test_overview_compact_target_does_not_discard_valid_bilingual_result(self):
         import copy
-        valid = copy.deepcopy(self.raw)
         records = self.snapshot.provider_records()
-        self.assertEqual(self.ai.validate(valid,records)["overview"],valid["overview"])
+        self.assertEqual(self.ai.validate(self.raw,records)["overview"],self.raw["overview"])
         for lang in ("en","id"):
-            # Individually the paragraphs are within character limits, but
-            # together exceed the overview's distinct bilingual word ceiling.
-            invalid = copy.deepcopy(valid)
-            invalid["overview"]["paragraph1"][lang] = "word " * 60 + "first"
-            invalid["overview"]["paragraph2"][lang] = "word " * 60 + "second"
-            with self.assertRaises(ValueError):
-                self.ai.validate(invalid,records)
-        self.assertEqual(self.ai.OVERVIEW_MAX_WORDS,110)
+            valid = copy.deepcopy(self.raw)
+            valid["overview"]["paragraph1"][lang] = "word " * 55 + "first"
+            valid["overview"]["paragraph2"][lang] = "word " * 55 + "second"
+            self.assertEqual(self.ai.validate(valid,records)["overview"],valid["overview"])
+        self.assertEqual(self.ai.OVERVIEW_TARGET_MAX_WORDS,110)
+        self.assertIn("65-90 words",self.ai.PROMPT)
+        valid = copy.deepcopy(self.raw)
+        valid["overview"]["paragraph1"]["en"] = "A reported\n event."
+        self.assertEqual(self.ai.validate(valid,records)["overview"]["paragraph1"]["en"],"A reported event.")
 
     def test_compact_overview_template_change_requires_manual_regeneration(self):
         # The template version participates in the cache identity. Changing it

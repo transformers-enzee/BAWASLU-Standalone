@@ -348,6 +348,11 @@ assert.ok(generatedPriority.includes('card.intelligence[language]')&&generatedPr
 assert.ok(electoralWorkspace.includes('generateElectoralBriefing')&&electoralWorkspace.includes('signature:ai.signature')&&electoralWorkspace.includes('generated.output.overview.paragraph1'));
 assert.ok(electoralWorkspace.includes('generatedDrawer')&&electoralWorkspace.includes('Prepare Case Management handoff'));
 console.log('PASS bilingual manual generation, two-by-two grid, recommendation popover and evidence handoff');
+assert.ok(electoralWorkspace.includes("ai?.status==='BUSY'")&&electoralWorkspace.includes("ai?.status==='COOLDOWN'")&&electoralWorkspace.includes("ai?.status==='DAILY_LIMIT'"));
+assert.ok(electoralWorkspace.includes('error?.data?.detail?.code')&&electoralWorkspace.includes('PROVIDER_LIMIT:')&&electoralWorkspace.includes('OUTPUT_VALIDATION:'));
+assert.ok(electoralWorkspace.includes("['BUSY','COOLDOWN'].includes(ai?.status)")&&electoralWorkspace.includes("if(document.visibilityState==='visible')setReload(r=>r+1)"));
+assert.ok(!electoralWorkspace.includes('Reopen this view to check availability before retrying.'));
+console.log('PASS distinct generation availability and safe failure messages, read-only refresh');
 assert.ok(electoralWorkspace.includes("open('case',{caseKey})")&&electoralWorkspace.includes("drawer?.kind==='case'?'case'"));
 assert.ok(situationAnalysis.includes('ELECTORAL_TWO_PARAGRAPH_BRIEFING_V1')&&situationAnalysis.includes('onEvidence(part.caseKey)')&&situationAnalysis.includes('paragraphs.length===2'));
 assert.ok(situationAnalysis.includes('text-justify text-slate-800')&&situationAnalysis.includes('electoral-situation-paragraph')&&!situationAnalysis.includes('electoral-situation-observation')&&!situationAnalysis.includes('What remains unclear:'));

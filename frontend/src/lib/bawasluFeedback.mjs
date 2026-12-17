@@ -1,8 +1,9 @@
 // Presentation logic for authorized institutional feedback. No synthetic data.
-export const SENTIMENTS=['POSITIVE','NEUTRAL','NEGATIVE','UNCLASSIFIED'];
-export const SENTIMENT_LABELS={POSITIVE:['Positive','Positif'],NEUTRAL:['Neutral','Netral'],NEGATIVE:['Negative','Negatif'],UNCLASSIFIED:['Unclassified','Belum terklasifikasi'],MIXED:['Mixed / tied','Campuran / seimbang']};
-export const SENTIMENT_COLORS={POSITIVE:'#84b89a',NEUTRAL:'#a9b3c0',NEGATIVE:'#c77d82',UNCLASSIFIED:'#dcdde1',MIXED:'#c7bccd',NONE:'#f0f1f3'};
-export const TILE_COLORS={POSITIVE:'#b9d7c5',NEUTRAL:'#d2d9e1',NEGATIVE:'#dcafb2',UNCLASSIFIED:'#e6e7ea',MIXED:'#ddd3e1',NONE:'#f0f1f3'};
+// Only actual saved sentiment categories are displayed. Ties are aggregate, not individual labels.
+export const SENTIMENTS=['POSITIVE','NEGATIVE','NEUTRAL'];
+export const SENTIMENT_LABELS={POSITIVE:['Positive','Positif'],NEUTRAL:['Neutral','Netral'],NEGATIVE:['Negative','Negatif'],MIXED:['Mixed / tied','Campuran / seimbang']};
+export const SENTIMENT_COLORS={POSITIVE:'#84b89a',NEUTRAL:'#a9b3c0',NEGATIVE:'#c77d82',MIXED:'#c7bccd',NONE:'#f0f1f3'};
+export const TILE_COLORS={POSITIVE:'#b9d7c5',NEUTRAL:'#d2d9e1',NEGATIVE:'#dcafb2',MIXED:'#ddd3e1',NONE:'#f0f1f3'};
 export const TOPICS={
  integrity:{name:['Neutrality & Integrity','Netralitas dan Integritas'],sub:{neutrality:['Neutrality','Netralitas'],independence:['Independence','Independensi'],ethics:['Officer ethics','Etika petugas'],conflict_of_interest:['Conflict of interest','Konflik kepentingan'],bias:['Partisanship or bias','Keberpihakan']},imp:['Questions about consistent procedures may identify where safeguards need clearer explanation.','Pertanyaan tentang konsistensi prosedur dapat menunjukkan kebutuhan penjelasan pengamanan.'],action:['Compare specific concerns with documented procedures; distinguish questions from allegations.','Bandingkan persoalan dengan prosedur terdokumentasi; bedakan pertanyaan dan tuduhan.'],unit:['Institutional oversight / internal review','Pengawasan internal']},
  complaints:{name:['Complaint Handling','Penanganan Pengaduan'],sub:{reporting:['Reporting procedures','Prosedur pelaporan'],handling:['Complaint handling','Penanganan pengaduan'],followup:['Complaint follow-up','Tindak lanjut'],timeliness:['Timeliness','Ketepatan waktu']},imp:['Uncertainty about reporting and follow-up may make services harder to navigate.','Ketidakjelasan pelaporan dan tindak lanjut dapat menyulitkan akses layanan.'],action:['Check reporting instructions, case status and response times against authorized service records.','Periksa petunjuk pelaporan, status, dan waktu respons berdasarkan catatan layanan yang sah.'],unit:['Complaint handling / public service','Penanganan pengaduan / pelayanan publik']},
@@ -18,8 +19,9 @@ export const TOPICS={
 export const local=(pair,language)=>pair?.[language==='id'?1:0]||'';
 export function topicLabel(key,language,sub=''){const t=TOPICS[key];return sub?(sub==='unspecified'&&['pending','unclassified'].includes(key)?local(t?.name,language):sub==='unspecified'?local(['Subtopic not identified','Subtopik belum diidentifikasi'],language):local(t?.sub[sub],language)||sub):local(t?.name,language)||key}
 export function fmt(n,language){return typeof n==='number'&&Number.isFinite(n)?n.toLocaleString(language==='id'?'id-ID':'en-US'):'—'}
-export function dominant(bucket){if(!bucket?.records)return 'NONE';const entries=SENTIMENTS.map(k=>[k,bucket.sentiments?.[k]||0]).sort((a,b)=>b[1]-a[1]);return entries[0][1]===entries[1][1]?'MIXED':entries[0][0]}
-export function share(bucket,key){return bucket?.records?100*(bucket.sentiments?.[key]||0)/bucket.records:0}
+export function classifiedSentimentCount(bucket){return SENTIMENTS.reduce((n,k)=>n+(bucket?.sentiments?.[k]||0),0)}
+export function dominant(bucket){if(!classifiedSentimentCount(bucket))return 'NONE';const entries=SENTIMENTS.map(k=>[k,bucket.sentiments?.[k]||0]).sort((a,b)=>b[1]-a[1]);return entries[0][1]===entries[1][1]?'MIXED':entries[0][0]}
+export function share(bucket,key){const n=classifiedSentimentCount(bucket);return n&&SENTIMENTS.includes(key)?100*(bucket.sentiments?.[key]||0)/n:0}
 export function orderedTopics(landscape,topic=''){
  const values=topic?landscape?.topics?.[topic]?.subtopics:landscape?.topics;
  return Object.entries(values||{}).filter(([,b])=>b.records>0).map(([key,b])=>({key,topic:topic||key,sub:topic?key:'',bucket:b})).sort((a,b)=>b.bucket.records-a.bucket.records||a.key.localeCompare(b.key));
@@ -40,7 +42,7 @@ export function feedbackNarrative(landscape,language,scope){
  const id=language==='id',f=n=>fmt(n,language),total=landscape.totals,groups=orderedTopics(landscape).filter(g=>!['unclassified','pending'].includes(g.key)),top=groups[0],second=groups[1];
  const covered=Object.keys(landscape.regions||{}).length,unassigned=landscape.unattributed?.records??0;
  const dominantLabel=dominant(total);
- const sentiment=dominantLabel==='MIXED'?(id?'Sentimen tersimpan tidak menunjukkan satu kategori yang dominan.':'The saved sentiment distribution has no single dominant category.'):(id?'Sentimen '+local(SENTIMENT_LABELS[dominantLabel],language).toLowerCase()+' mencakup '+Math.round(share(total,dominantLabel))+'% catatan.':local(SENTIMENT_LABELS[dominantLabel],language)+' sentiment accounts for '+Math.round(share(total,dominantLabel))+'% of records.');
+ const sentiment=dominantLabel==='NONE'?(id?'Belum tersedia hasil sentimen tersimpan.':'No saved sentiment result is available.'):dominantLabel==='MIXED'?(id?'Sentimen tersimpan tidak menunjukkan satu kategori yang dominan.':'The saved sentiment distribution has no single dominant category.'):(id?'Sentimen '+local(SENTIMENT_LABELS[dominantLabel],language).toLowerCase()+' mencakup '+Math.round(share(total,dominantLabel))+'% catatan dengan hasil sentimen tersimpan.':local(SENTIMENT_LABELS[dominantLabel],language)+' sentiment accounts for '+Math.round(share(total,dominantLabel))+'% of records with saved sentiment.');
  const subjects=top?(id?topicLabel(top.key,language)+' menjadi topik yang paling banyak dikenali ('+f(top.bucket.records)+' catatan)'+(second?', diikuti '+topicLabel(second.key,language)+' ('+f(second.bucket.records)+').':'.'):topicLabel(top.key,language)+' is the most represented recognized subject ('+f(top.bucket.records)+' records)'+(second?', followed by '+topicLabel(second.key,language)+' ('+f(second.bucket.records)+').':'.')):(id?'Belum ada topik institusional spesifik yang telah diklasifikasikan.':'No specific institutional topic has been classified yet.');
  return [
   (id?'Dalam cakupan '+scope+', '+f(total.records)+' catatan masukan institusional tercakup dalam pemantauan. ':'Within '+scope+', '+f(total.records)+' institutional feedback records are included in this selection. ')+subjects+' '+sentiment,

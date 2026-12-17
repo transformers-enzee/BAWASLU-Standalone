@@ -733,7 +733,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 run_scope[source.run_id] = _result_in_scope(db,officer,source)
             if not run_scope[source.run_id]:
                 continue
-            day = publication_day(source.published_at, wib=electoral_compact)
+            day = publication_day(source.published_at, wib=compact)
             if (start or end) and (day is None or (start and day < start) or (end and day > end)):
                 continue
             counts["authorized_period_pairs"] += 1
@@ -994,7 +994,12 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 feedback_details.append(evidence)
             else:
                 if bawaslu_snapshot is not None:
-                    bawaslu_snapshot.add(candidate,record,feedback,evidence,label)
+                    # Retain the canonical provider date of unchanged evidence, as in
+                    # Electoral. Only changed membership/real evidence invalidates
+                    # the previously saved exact-snapshot briefing.
+                    instant_day = publication_day(evidence.get("published_at"))
+                    snapshot_record = {**record, "date":instant_day.isoformat() if instant_day else ""}
+                    bawaslu_snapshot.add(candidate,snapshot_record,feedback,evidence,label)
                 add_record(summaries["reputation"],record)
                 bawaslu.add_feedback(feedback_landscape,feedback)
         if bawaslu_snapshot is not None and topic and topic != "pending":
@@ -1055,7 +1060,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             detail_total = len(feedback_details)
             details = feedback_details[detail_offset:detail_offset+10]
     result = {"complete": True, "counting_unit": "CAMPAIGN_SOURCE_PAIR",
-            "publication_date_basis": "SOURCE_PUBLISHED_AT_WIB" if electoral_compact else "SOURCE_PUBLISHED_AT_UTC",
+            "publication_date_basis": "SOURCE_PUBLISHED_AT_WIB" if compact else "SOURCE_PUBLISHED_AT_UTC",
             **summaries,
             "filter_options": {view: {key: sorted(values, key=str.casefold) for key, values in filters.items()}
                                for view, filters in options.items()},

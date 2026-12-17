@@ -877,7 +877,7 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             for i in range(1,6):
                 body=("Bawaslu Provinsi Jawa Barat menjelaskan cara melapor dan status laporan." if i!=3 else "Information about a public meeting in Jawa Barat.")
                 source=SocialListeningResult(id=i,run_id=2 if i==5 else 1,provider="SOCIALCRAWL",provider_result_id="feedback-"+str(i),
-                    platform="youtube",published_at="2026-12-0"+str(i)+"T12:00:00Z",text_content=body)
+                    platform="youtube",published_at="2026-12-0"+str(i)+("T17:00:00Z" if i==1 else "T12:00:00Z"),text_content=body)
                 sources[i]=source;db.add(source);db.add(CampaignEvidence(campaign_id=12,result_id=i,match_method="KEYWORD"))
                 db.add(EvidenceAssessment(campaign_id=12,result_id=i,assessment_version=1,model_version="SAVED",
                     relevance_label="RELEVANT",relevance_confidence="0.9",topic_labels_json=json.dumps(["Public Information"] if i==3 else ["BAWASLU Reputation"]),
@@ -898,6 +898,14 @@ class ReviewedCommandCentreTests(unittest.TestCase):
                 return response
         result=read()
         self.assertTrue(result["complete"])
+        self.assertEqual(result["publication_date_basis"],"SOURCE_PUBLISHED_AT_WIB")
+        first_day=read(date_from="2026-12-01",date_to="2026-12-01")
+        second_day=read(date_from="2026-12-02",date_to="2026-12-02")
+        self.assertEqual(first_day["reputation"]["feedback_landscape"]["totals"]["records"],0)
+        self.assertEqual(second_day["reputation"]["feedback_landscape"]["totals"]["records"],2)
+        day_inputs={}
+        read(date_from="2026-12-02",date_to="2026-12-02",reputation_input=day_inputs)
+        self.assertEqual({c["input"]["id"] for c in day_inputs["candidates"]},{"12:1","12:2"})
         landscape=result["reputation"]["feedback_landscape"]
         self.assertEqual(landscape["totals"]["records"],2)
         self.assertEqual(landscape["totals"]["reviewed"],1)
@@ -923,6 +931,10 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             snapshot=briefing_inputs["snapshot"]
             self.assertEqual(set(snapshot.records),{"12:1","12:2"})
             self.assertEqual(snapshot.pending_records,0)
+            self.assertEqual(snapshot.records["12:1"]["published_at"],"2026-12-01")
+            day_input={}
+            read(date_from="2026-12-02",date_to="2026-12-02",bawaslu_briefing_input=day_input)
+            self.assertEqual(day_input["snapshot"].signature,snapshot.signature)
             self.assertEqual(snapshot.records["12:2"]["sentiment"],"NEGATIVE")
             self.assertTrue(snapshot.records["12:2"]["officer_reviewed"])
             self.assertEqual(snapshot.evidence["12:1"]["institutional_topics"],{"complaints":["followup"]})
@@ -940,6 +952,9 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         def detail(**kw):
             return read(detail_view="reputation",detail_kind="all",**kw)["evidence"]
         self.assertEqual([r["result_id"] for r in detail()["items"]],["2","1"])
+        self.assertEqual([r["result_id"] for r in detail(date_from="2026-12-02",date_to="2026-12-02")["items"]],["2","1"])
+        self.assertEqual(detail(date_from="2026-12-01",date_to="2026-12-01")["total"],0)
+        self.assertEqual(detail()["items"][1]["published_at"],"2026-12-01T17:00:00Z")
         self.assertEqual([r["result_id"] for r in detail(feedback_status="monitoring")["items"]],["1"])
         self.assertEqual([r["result_id"] for r in detail(feedback_status="reviewed",feedback_sentiment="NEGATIVE",feedback_office="province:32",feedback_platform="YouTube",feedback_search="status laporan")["items"]],["2"])
         self.assertEqual(detail(feedback_search="not present")["total"],0)

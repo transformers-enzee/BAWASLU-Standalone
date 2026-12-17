@@ -402,7 +402,7 @@ test('Candidate Intelligence creates a complete multi-page filtered PDF without 
 });
 
 
-test('saved briefings cannot leak across dates after late responses and period checks are read-only',async({page})=>{
+test('saved briefings cannot leak across dates after late responses or trigger paid generation',async({page})=>{
  const requests=[];
  let release30;
  const delayed30=new Promise(resolve=>{release30=resolve});
@@ -430,17 +430,68 @@ test('saved briefings cannot leak across dates after late responses and period c
   await expect(brief).toContainText('Saved report for 7 days');
   release30();
   await expect(brief).not.toContainText('Saved report for 30 days');
-  const periods=brief.getByTestId('candidate-landscape-periods');
-  await brief.getByRole('button',{name:'Check saved reports'}).click();
-  await expect(periods.getByRole('button',{name:/14 days/})).toContainText('Not generated');
-  await expect(periods.getByRole('button',{name:/90 days/})).toContainText('Not generated');
-  await expect(periods.getByRole('button',{name:/30 days/})).toContainText('Saved');
-  await periods.getByRole('button',{name:/30 days/}).click();
-  await expect(dash.getByLabel('Reporting period')).toHaveValue('30');
+  await expect(brief.getByTestId('candidate-landscape-periods')).toHaveCount(0);
+  await dash.getByLabel('Reporting period').selectOption('30');
   await expect(brief).toContainText('Saved report for 30 days');
   await expect(brief).not.toContainText('Saved report for 7 days');
-  await periods.getByRole('button',{name:/14 days/}).click();
+  await dash.getByLabel('Reporting period').selectOption('14');
   await expect(brief).toContainText('No AI-generated landscape briefing is saved for this selection.');
   await expect(brief).not.toContainText('Saved report for 30 days');
  }finally{release30()}
+});
+
+test('one Generate click prepares independent reports for every period, with retry limited to failures',async({page})=>{
+ const calls=[],saved={};
+ let releaseFirst;
+ const first=new Promise(resolve=>{releaseFirst=resolve});
+ let fail14=true,active=0,maxActive=0;
+ const reportFor=(data)=>({status:'ready',generated_at:new Date().toISOString(),model:'qa',
+  report:{scope:{period_days:data.period_days,jurisdiction:data.jurisdiction,tier:data.tier},
+   headline_en:'Briefing for '+data.period_days+' days',summary_en:'Window-specific summary',
+   analyzed_saved_posts:data.period_days,registered_candidates:[],
+   priorities:[{id:'priority-1',title_en:'Source context for '+data.period_days+' days',evidence_ids:[],supporting_steps_en:[]}]}
+ });
+ await page.route('**/api/functions/registry',async route=>{
+  const req=route.request().postDataJSON()||{};
+  const reply=output=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(output)});
+  const days=req.data?.period_days;
+  if(req.action==='candidateIntelligenceLandscapeStatus')return reply(saved[days]||{status:'missing'});
+  if(req.action==='candidateIntelligenceLandscapeGenerate'){
+   calls.push(req.data);active++;maxActive=Math.max(active,maxActive);
+   try{
+    if(calls.length===1)await first;
+    if(days===14&&fail14){fail14=false;return reply({status:'error'})}
+    const result=reportFor(req.data);saved[days]=result;return reply(result);
+   }finally{active--}
+  }
+  return route.continue();
+ });
+ try{
+  await page.goto('/workspace-status/candidate');
+  const dash=page.getByTestId('candidate-intelligence-live'),brief=dash.getByTestId('candidate-landscape-briefing');
+  await expect(brief.getByTestId('candidate-landscape-periods')).toHaveCount(0);
+  await brief.getByRole('button',{name:/Generate AI briefing for all 4 periods/}).click();
+  const progress=brief.getByTestId('candidate-landscape-batch-progress');
+  await expect(progress).toContainText('0 / 4 processed');
+  await expect(progress).toContainText('30 days');
+  await dash.getByLabel('Reporting period').selectOption('7');
+  await expect(progress).toBeVisible();
+  releaseFirst();
+  await expect(brief).toContainText('Briefing for 7 days');
+  await expect(dash.getByTestId('candidate-landscape-priorities')).toContainText('Source context for 7 days');
+  expect(calls.map(x=>x.period_days)).toEqual([30,7,14,90]);
+  expect(calls.every(x=>x.confirm_ai_cost===true&&x.jurisdiction===calls[0].jurisdiction&&x.tier===calls[0].tier)).toBe(true);
+  expect(maxActive).toBe(1);
+  await expect(brief).toContainText('Some reports could not be prepared: 14 days');
+  await brief.getByRole('button',{name:/Retry unsuccessful reports/}).click();
+  await expect(brief).not.toContainText('Some reports could not be prepared');
+  await expect(progress).toHaveCount(0);
+  expect(calls.map(x=>x.period_days)).toEqual([30,7,14,90,14]);
+  for(const days of [14,90,30,7]){
+   await dash.getByLabel('Reporting period').selectOption(String(days));
+   await expect(brief).toContainText('Briefing for '+days+' days');
+   await expect(dash.getByTestId('candidate-landscape-priorities')).toContainText('Source context for '+days+' days');
+  }
+  expect(calls.length).toBe(5);
+ }finally{releaseFirst()}
 });

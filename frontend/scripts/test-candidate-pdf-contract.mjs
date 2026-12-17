@@ -61,20 +61,32 @@ for(const language of ['en','id']){
  assert.match(bytes,/\/Subtype\s*\/Image/,'Portrait must be embedded as image data');
  assert.ok(!bytes.includes('example.invalid'),'Original image URL must not appear in PDF');
 }
-const {landscapeScopeKey,landscapeResultFor,readLandscapePeriods}=await import('../src/components/intel/candidateLandscapePeriods.mjs');
+const {landscapeScopeKey,landscapeResultFor,landscapeGenerationTargets,generateLandscapePeriods,matchingLandscapeReport}=await import('../src/components/intel/candidateLandscapePeriods.mjs');
 const thirty={period_days:30,jurisdiction:'all',tier:'all'};
 const seven={...thirty,period_days:7};
 const cache={[landscapeScopeKey(thirty)]:ready};
 assert.equal(landscapeResultFor(cache,thirty),ready);
 assert.equal(landscapeResultFor(cache,seven).status,'loading');
 assert.equal(landscapeResultFor(cache,{...thirty,jurisdiction:'Other'}).status,'loading');
-const checked=[];
-const results=await readLandscapePeriods(thirty,async target=>{
- checked.push(target);
+const targets=landscapeGenerationTargets(thirty);
+assert.deepEqual(targets.map(x=>x.period_days),[30,7,14,90]);
+assert.ok(targets.every(x=>x.jurisdiction==='all'&&x.tier==='all'));
+assert.deepEqual(landscapeGenerationTargets(thirty,[14,90]).map(x=>x.period_days),[14,90]);
+const generated=[],progress=[],saved={};
+let active=0;
+const results=await generateLandscapePeriods(targets,async target=>{
+ generated.push(target);active++;
+ assert.equal(active,1,'Provider requests must be sequential');
+ await Promise.resolve();active--;
  if(target.period_days===90)throw Error('Unavailable');
- return target.period_days===30?ready:{status:'missing'};
-});
-assert.deepEqual(checked.map(x=>x.period_days),[7,14,30,90]);
-assert.ok(checked.every(x=>x.jurisdiction==='all'&&x.tier==='all'));
-assert.deepEqual(results.map(x=>x.status),['missing','missing','ready','error']);
-console.log('Candidate PDF real rendering and scoped saved-period contracts PASS');
+ if(target.period_days===14)return {...ready,report:{...ready.report,scope:thirty}};
+ return {...ready,report:{...ready.report,scope:target,headline_en:'Report for '+target.period_days}};
+},{onProgress:p=>progress.push(p),onResult:(target,result)=>{saved[landscapeScopeKey(target)]=result}});
+assert.deepEqual(generated.map(x=>x.period_days),[30,7,14,90]);
+assert.deepEqual(results.map(x=>x.status),['ready','ready','error','error']);
+assert.equal(landscapeResultFor(saved,thirty).report.headline_en,'Report for 30');
+assert.equal(landscapeResultFor(saved,seven).report.headline_en,'Report for 7');
+assert.equal(landscapeResultFor(saved,{...thirty,period_days:14}).status,'loading');
+assert.equal(progress.at(-1).done,4);
+assert.equal(matchingLandscapeReport({...ready,report:{...ready.report,scope:seven}},thirty),false);
+console.log('Candidate PDF real rendering and all-period generation contracts PASS');

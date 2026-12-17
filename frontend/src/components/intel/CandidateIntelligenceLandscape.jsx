@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Link,useNavigate} from 'react-router-dom';
 import {ArrowRight,ChevronDown,ChevronUp,ClipboardCopy,ExternalLink,FileSearch,Search,X} from 'lucide-react';
 import {registry} from '@/components/intel/useIntel';
-import {LANDSCAPE_PERIODS,landscapeScopeKey,landscapeResultFor,readLandscapePeriods} from './candidateLandscapePeriods.mjs';
+import {landscapeGenerationTargets,generateLandscapePeriods,matchingLandscapeReport,landscapeScopeKey,landscapeResultFor} from './candidateLandscapePeriods.mjs';
 
 const STRINGS={
  en:{
@@ -11,10 +11,10 @@ const STRINGS={
   priority:'Priority Intelligence & Actions',priorityDescription:'Key issues and recommended actions for the selected context.',
   viewEvidence:'View evidence',evidence:'Supporting Evidence',evidenceDescription:'Exact saved Candidate Listening posts cited by this intelligence.',
   loading:'Loading saved Candidate Intelligence briefing…',
-  savedPeriods:'Saved report availability',checkPeriods:'Check saved reports',checkingPeriods:'Checking saved reports…',periodReady:'Saved',periodMissing:'Not generated',periodUnknown:'Unavailable',periodUnchecked:'Not checked',newerSources:'Newer source dates are available. The saved briefing may need updating.',
+  generationProgress:'Preparing reports for all reporting periods',generatingPeriod:'Generating report for',days:'days',complete:'processed',failedPeriods:'Some reports could not be prepared:',retryFailed:'Retry unsuccessful reports (uses API credits)',newerSources:'Newer source dates are available. The saved briefing may need updating.',
   generating:'Analyzing saved posts and preparing the bilingual intelligence report…',
   missing:'No AI-generated landscape briefing is saved for this selection.',
-  generate:'Generate AI briefing (uses API credits)',regenerate:'Regenerate report (uses API credits)',
+  generate:'Generate AI briefing for all 4 periods (uses API credits)',regenerate:'Regenerate all 4 reports (uses API credits)',
   storage:'Briefing storage has not been initialized on this deployment. Apply the additive database migration.',
   error:'The AI report could not be loaded or generated. No invented findings were substituted.',
   action:'Recommended action',outcome:'Expected outcome',gaps:'Information gaps',
@@ -47,10 +47,10 @@ const STRINGS={
   priority:'Prioritas Intelijen & Tindakan',priorityDescription:'Isu penting dan langkah tindak lanjut untuk konteks yang dipilih.',
   viewEvidence:'Lihat bukti',evidence:'Bukti Pendukung',evidenceDescription:'Unggahan tersimpan yang menjadi rujukan intelijen ini.',
   loading:'Memuat ringkasan Intelijen Kandidat tersimpan…',
-  savedPeriods:'Ketersediaan laporan tersimpan',checkPeriods:'Periksa laporan tersimpan',checkingPeriods:'Memeriksa laporan tersimpan…',periodReady:'Tersimpan',periodMissing:'Belum dibuat',periodUnknown:'Tidak tersedia',periodUnchecked:'Belum diperiksa',newerSources:'Tersedia sumber bertanggal lebih baru. Ringkasan tersimpan mungkin perlu diperbarui.',
+  generationProgress:'Menyiapkan laporan untuk seluruh periode',generatingPeriod:'Membuat laporan untuk',days:'hari',complete:'diproses',failedPeriods:'Beberapa laporan tidak dapat disiapkan:',retryFailed:'Coba lagi laporan yang gagal (menggunakan kredit API)',newerSources:'Tersedia sumber bertanggal lebih baru. Ringkasan tersimpan mungkin perlu diperbarui.',
   generating:'Menganalisis unggahan tersimpan dan menyiapkan laporan intelijen dwibahasa…',
   missing:'Belum ada ringkasan intelijen AI untuk pilihan ini.',
-  generate:'Buat ringkasan AI (menggunakan kredit API)',regenerate:'Buat ulang laporan (menggunakan kredit API)',
+  generate:'Buat ringkasan AI untuk seluruh 4 periode (menggunakan kredit API)',regenerate:'Buat ulang seluruh 4 laporan (menggunakan kredit API)',
   storage:'Penyimpanan ringkasan belum diinisialisasi. Terapkan migrasi basis data tambahan.',
   error:'Laporan AI tidak dapat dimuat atau dibuat. Tidak ada temuan buatan yang ditampilkan.',
   action:'Tindakan yang Direkomendasikan',outcome:'Hasil yang Diharapkan',gaps:'Kekurangan Informasi',
@@ -92,12 +92,12 @@ const filterStyle='h-11 w-full rounded-lg border border-[#dce0e5] bg-white px-3 
 
 function Detail({heading,children}){return <div><h4 className="mb-2 text-[14px] font-bold text-[#193044]">{heading}</h4><div className="text-[13px] leading-6 text-slate-600">{children}</div></div>}
 
-export default function CandidateIntelligenceLandscape({period,region,tier,language='en',latestSourceDate,onPeriodChange,onSnapshot}){
+export default function CandidateIntelligenceLandscape({period,region,tier,language='en',latestSourceDate,onSnapshot}){
  const navigate=useNavigate(),t=STRINGS[language==='id'?'id':'en'];
  const [scopeResults,setScopeResults]=useState({}),[scopeErrors,setScopeErrors]=useState({});
  const [busyKey,setBusyKey]=useState(''),[expanded,setExpanded]=useState(['priority-1']);
- const [checkingKey,setCheckingKey]=useState('');
- const requests=useRef({}),inFlight=useRef(new Set()),activeScope=useRef(''),drawerRequest=useRef(0),drawerScope=useRef(''),checkInFlight=useRef(false);
+ const [batchProgress,setBatchProgress]=useState(null),[batchFailures,setBatchFailures]=useState({});
+ const requests=useRef({}),inFlight=useRef(new Set()),activeScope=useRef(''),drawerRequest=useRef(0),drawerScope=useRef('');
  const [drawer,setDrawer]=useState(null),[records,setRecords]=useState([]),[drawerBusy,setDrawerBusy]=useState(false);
  const [search,setSearch]=useState(''),[status,setStatus]=useState('all'),[platform,setPlatform]=useState('all'),[candidate,setCandidate]=useState('all'),[issue,setIssue]=useState('all'),[sort,setSort]=useState('new'),[page,setPage]=useState(1);
  const [selected,setSelected]=useState([]),[draft,setDraft]=useState(false),[draftText,setDraftText]=useState('');
@@ -105,8 +105,9 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
  const scopeKey=landscapeScopeKey(scope);
  activeScope.current=scopeKey;
  const result=landscapeResultFor(scopeResults,scope),error=scopeErrors[scopeKey]||'';
- const busy=Boolean(busyKey),busyHere=busyKey===scopeKey;
  const groupKey=region+'|'+tier;
+ const busy=Boolean(busyKey),busyHere=busyKey===groupKey;
+ const failures=batchFailures[groupKey]||[];
  function publish(target,next,requestId){
   const key=landscapeScopeKey(target);
   if(requests.current[key]!==requestId)return;
@@ -119,6 +120,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
   const requestId=(requests.current[key]||0)+1;requests.current[key]=requestId;
   try{
    const next=await registry('candidateIntelligenceLandscapeStatus',target);
+   if(next?.status==='ready'&&!matchingLandscapeReport(next,target))throw Error('Mismatched saved report scope');
    publish(target,next,requestId);
    return next;
   }catch(e){
@@ -145,32 +147,48 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
  const priorities=busyHere?[]:report?.priorities||[];
  const date=result.generated_at?safeDate(result.generated_at,language):'';
  const newerSources=Boolean(result.generated_at&&latestSourceDate&&latestSourceDate>String(result.generated_at).slice(0,10));
- const generate=async()=>{
+ const generate=async(retryOnly=false)=>{
   if(busy||inFlight.current.size)return;
-  const key=scopeKey,requestId=(requests.current[key]||0)+1;
-  requests.current[key]=requestId;inFlight.current.add(key);
-  setBusyKey(key);setScopeErrors(old=>({...old,[key]:''}));
+  const targets=landscapeGenerationTargets(scope,retryOnly?failures.map(f=>f.period):undefined);
+  if(!targets.length)return;
+  // Capture the original region/tier and protect all four period keys against
+  // in-flight status reads. Changing a dashboard filter never redirects the batch.
+  const versions={};
+  for(const target of targets){
+   const key=landscapeScopeKey(target);
+   const requestId=(requests.current[key]||0)+1;
+   requests.current[key]=requestId;versions[key]=requestId;inFlight.current.add(key);
+  }
+  drawerRequest.current+=1;setDrawer(null);setRecords([]);setSelected([]);setDraft(false);setDrawerBusy(false);
+  setBusyKey(groupKey);setBatchFailures(old=>({...old,[groupKey]:[]}));
+  setScopeErrors(old=>({...old,...Object.fromEntries(Object.keys(versions).map(key=>[key,'']))}));
+  const force=!retryOnly&&result.status==='ready';
   try{
-   const response=await registry('candidateIntelligenceLandscapeGenerate',
-    {...scope,confirm_ai_cost:true,force:result.status==='ready'});
-   if(response?.status!=='ready'||!response.report)throw Error('Incomplete Candidate Intelligence report');
-   publish(scope,response,requestId);
-   if(activeScope.current===key)setExpanded(['priority-1']);
-  }catch(e){setScopeErrors(old=>({...old,[key]:e?.response?.data?.error||e?.message||t.error}))}
-  finally{inFlight.current.delete(key);setBusyKey('')}
- };
- const checkSavedPeriods=async()=>{
-  if(checkInFlight.current)return;
-  checkInFlight.current=true;setCheckingKey(groupKey);
-  try{await readLandscapePeriods(scope,async target=>{
-   const next=await readStatus(target);
-   if(!next)throw Error('Report is currently being updated');
-   return next;
-  })}
-  finally{checkInFlight.current=false;setCheckingKey('')}
+   const outcomes=await generateLandscapePeriods(targets,target=>registry('candidateIntelligenceLandscapeGenerate',
+    {...target,confirm_ai_cost:true,force}),{
+     onProgress:setBatchProgress,
+     onResult:(target,response)=>{
+      const key=landscapeScopeKey(target);
+      publish(target,response,versions[key]);
+      if(activeScope.current===key)setExpanded(['priority-1']);
+     },
+     onError:(target,error)=>{
+      const key=landscapeScopeKey(target);
+      const message=error?.response?.data?.error||error?.message||t.error;
+      setScopeErrors(old=>({...old,[key]:message}));
+      // Preserve an older valid saved report if one exists; never substitute a
+      // report for a different window after a failed generation.
+      setScopeResults(old=>old[key]?.status==='ready'?old:{...old,[key]:{status:'error'}});
+     }
+    });
+   setBatchFailures(old=>({...old,[groupKey]:outcomes.filter(x=>x.status==='error')}));
+  }finally{
+   for(const key of Object.keys(versions))inFlight.current.delete(key);
+   setBusyKey('');setBatchProgress(null);
+  }
  };
  const openEvidence=async(priorityId=null,prepare=false)=>{
-  if(!report)return;
+  if(!report||busyHere)return;
   const requestedKey=scopeKey,requestId=++drawerRequest.current;
   drawerScope.current=requestedKey;
   const current=()=>activeScope.current===requestedKey&&drawerRequest.current===requestId;
@@ -234,7 +252,11 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
    <div className="space-y-4 px-5 py-5">
     {error&&<p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{error}</p>}
     {result.status==='storage_unavailable'&&<p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t.storage}</p>}
-    {busyHere||result.status==='loading'?<p role="status" className="py-7 text-sm text-slate-600">{busyHere?t.generating:t.loading}</p>:
+    {busyHere?<div role="status" data-testid="candidate-landscape-batch-progress" className="rounded-lg border border-slate-200 bg-slate-50 px-5 py-4">
+     <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-slate-800"><span>{t.generationProgress}</span><span>{batchProgress?.done||0} / {batchProgress?.total||4} {t.complete}</span></div>
+     <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-valuemin={0} aria-valuemax={batchProgress?.total||4} aria-valuenow={batchProgress?.done||0}><div className="h-full bg-[#891c2a] transition-all" style={{width:((batchProgress?.done||0)/(batchProgress?.total||4)*100)+'%'}}/></div>
+     {batchProgress?.period&&<p className="mt-2 text-xs text-slate-600">{t.generatingPeriod} {batchProgress.period} {t.days}</p>}
+    </div>:result.status==='loading'?<p role="status" className="py-7 text-sm text-slate-600">{t.loading}</p>:
     report?<><div className="rounded-lg border-l-[3px] border-[#931d2e] bg-[#faf4f4] px-6 py-5" data-testid="candidate-landscape-summary">
        <p className="text-xs font-bold uppercase tracking-[0.09em] text-slate-500">{t.summary}</p>
        <h3 className="mt-3 text-[20px] font-bold leading-snug text-[#142b40]">{field(report,'headline')}</h3>
@@ -246,31 +268,18 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
        <p className="text-xs leading-5 text-slate-500">{t.overview}: {footnote} · {result.generation_mode==='AUTO'?t.auto:t.manual}</p>
-       <button type="button" className="text-xs font-semibold text-[#8f1d2a] underline underline-offset-2" onClick={generate} disabled={busy}>{t.regenerate}</button>
+       <button type="button" className="text-xs font-semibold text-[#8f1d2a] underline underline-offset-2" onClick={()=>generate()} disabled={busy}>{t.regenerate}</button>
       </div>
       {field(report,'limitations')&&<p className="text-xs text-slate-500">{field(report,'limitations')}</p>}
      </>:<div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-slate-300 p-5">
       <p className="text-sm text-slate-600">{t.missing}</p>
-      <button type="button" disabled={busy||result.status==='storage_unavailable'||result.status==='error'} onClick={generate} className={primaryButton}>{t.generate}</button>
+      <button type="button" disabled={busy||result.status==='storage_unavailable'||(result.status==='error'&&!failures.length)} onClick={()=>generate()} className={primaryButton}>{t.generate}</button>
      </div>}
     {newerSources&&<p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">{t.newerSources}</p>}
-    <div className="rounded-lg border border-slate-200 px-4 py-3">
-     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="text-sm font-semibold text-slate-800">{t.savedPeriods}</h3>
-      <button type="button" className={secondaryButton} onClick={checkSavedPeriods} disabled={!!checkingKey||busy}>{checkingKey===groupKey?t.checkingPeriods:t.checkPeriods}</button>
-     </div>
-     <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="candidate-landscape-periods">
-      {LANDSCAPE_PERIODS.map(days=>{
-       const state=scopeResults[landscapeScopeKey({...scope,period_days:days})]?.status;
-       const label=state==='ready'?t.periodReady:state==='missing'?t.periodMissing:state==='loading'?t.loading:state?t.periodUnknown:t.periodUnchecked;
-       return <button type="button" key={days} aria-pressed={days===period} onClick={()=>onPeriodChange?.(days)}
-        className={'rounded-md border px-3 py-2 text-left hover:bg-slate-50 '+(days===period?'border-[#891c2a] bg-red-50':'border-slate-200')}>
-        <div className="text-sm font-semibold">{days} {language==='id'?'hari':'days'}</div>
-        <div className={'mt-1 text-xs '+(state==='ready'?'text-emerald-700':'text-slate-500')}>{label}</div>
-       </button>
-      })}
-     </div>
-    </div>
+    {!busyHere&&failures.length>0&&<div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+     <span>{t.failedPeriods} {failures.map(f=>f.period+' '+t.days).join(', ')}</span>
+     <button type="button" className={secondaryButton} disabled={busy} onClick={()=>generate(true)}>{t.retryFailed}</button>
+    </div>}
     <p className="text-xs text-slate-500">{t.disclaimer}</p>
    </div>
   </section>

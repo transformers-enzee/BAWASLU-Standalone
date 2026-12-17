@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {Activity, ArrowRight, Clock3, FileText, Newspaper, RadioTower, RefreshCw} from 'lucide-react';
 import {base44} from '@/api/base44Client';
@@ -34,6 +34,47 @@ const DELTA = ({value,posts=0,previousPosts=0}) => {
   {value>0||noBaseline?'↗ ':value<0?'↘ ':''}{label}
  </span>;
 };
+
+// A real frame-by-frame numeric tween, not an instantaneous React text swap.
+// When the user moves quickly between points the next tween starts from the
+// current rendered number, so up/down transitions stay fluid without jumping.
+function AnimatedPostCount({value,selectedBucket}){
+ const target=Math.max(0,Math.round(Number(value)||0));
+ const [display,setDisplay]=useState(target);
+ const displayedRef=useRef(target);
+ const frameRef=useRef(null);
+ useEffect(()=>{
+  const reduced=typeof window!=='undefined' &&
+   window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const start=Math.max(0,displayedRef.current);
+  if(frameRef.current!==null)cancelAnimationFrame(frameRef.current);
+  if(reduced||start===target){
+   displayedRef.current=target;
+   setDisplay(target);
+   frameRef.current=null;
+   return;
+  }
+  let began=null;
+  const duration=330;
+  const step=timestamp=>{
+   if(began===null)began=timestamp;
+   const progress=Math.min(1,(timestamp-began)/duration);
+   const ease=1-Math.pow(1-progress,3);
+   const current=Math.max(0,Math.round(start+(target-start)*ease));
+   displayedRef.current=current;
+   setDisplay(current);
+   if(progress<1)frameRef.current=requestAnimationFrame(step);
+   else frameRef.current=null;
+  };
+  frameRef.current=requestAnimationFrame(step);
+  return ()=>{if(frameRef.current!==null){cancelAnimationFrame(frameRef.current);frameRef.current=null;}};
+ },[target]);
+ return <strong data-testid="monitoring-activity-value"
+  data-selected-bucket={selectedBucket||'all'}
+  data-target-value={target} aria-label={fmt(target)+' posts fetched'}>
+  {fmt(display)}
+ </strong>;
+}
 
 function pointPath(points){
  if(!points.length)return '';
@@ -297,9 +338,11 @@ export default function MonitoringOverview(){
      </div>
     </div>
     <div className="mo-total">
-     <strong data-testid="monitoring-activity-value" data-selected-bucket={activeBucket?.label||'all'}>
-      {loading?'…':error?'—':fmt(activeBucket?activeBucket.count:data?.total_posts)}
-     </strong>
+     {loading||error
+      ? <strong data-testid="monitoring-activity-value">{loading?'…':'—'}</strong>
+      : <AnimatedPostCount value={activeBucket?activeBucket.count:data?.total_posts}
+         selectedBucket={activeBucket?.label||'all'}/>}
+
      {!loading&&!error&&!activeBucket&&<DELTA value={data?.change_pct} posts={data?.total_posts} previousPosts={data?.previous_total_posts}/>}
     </div>
     <p className="mo-subtext" data-testid="monitoring-activity-context">

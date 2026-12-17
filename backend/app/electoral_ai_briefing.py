@@ -25,8 +25,8 @@ from .command_centre_semantic import obj, STR, stable, fingerprint_record, can_g
 from .openai_triage import OpenAITriageError, _response_output_text
 from .command_centre_saved_briefing import inspect_saved
 
-VERSION = "electoral-bilingual-v2"
-OVERVIEW_TARGET_MAX_WORDS = 110
+VERSION = "electoral-bilingual-v3"
+OVERVIEW_TARGET_MAX_WORDS = 65
 log = logging.getLogger('uvicorn.error')
 MAX_RECORDS = 240
 MAX_INPUT_CHARS = 200000
@@ -162,24 +162,25 @@ actual documented events, allegations, public statements and general discussion.
 mentions do not establish incident jurisdiction. Prioritize current officer decisions.
 Generate faithful, equivalent Indonesian (id) and English (en) versions of EVERY text field
 in one response, with identical facts, uncertainty and evidence references.
-OVERVIEW: exactly two distinct, compact paragraphs per language, aiming at 65-90 words
-TOTAL per language (prefer at most 110 words, not per paragraph). Shorter is fine if evidence
-is limited. Write 1-3 concise sentences per paragraph, no heading, bullets or actions.
-Paragraph 1 immediately states the most consequential real-world electoral developments
-in the selected scope, with one or two concrete source-supported events, including where,
-who or what happened when known. Distinguish reports, allegations and public discussion.
-Paragraph 2 identifies the most significant issue(s) for BAWASLU and the specific electoral
-implication or unresolved point that follows from the evidence; add substance, not a
-restatement of paragraph 1. Connect issue to concrete evidence without repeating the
-example. Every sentence must deliver a distinct fact, context or implication. No generic
-intro, boilerplate, redundant category lists, record-count recital or generic supervision
-advice. Keep the essential evidentiary qualification in the shortest clear wording.
-Select examples by significance, public attention, evidence strength and Human Review;
-identify locations, institutions and parties only when supported. Neither discussion
-volume nor geographic mentions establish an incident; never generalize beyond monitored
-coverage. If evidence is limited or sampled, say so succinctly rather than inventing details.
-Cite supporting record IDs in overview.evidence_ids. The two languages must preserve
-the same real-world facts and uncertainty.
+OVERVIEW: an executive briefing, not a detailed intelligence report. Exactly two short
+paragraphs per language, aiming for 45-60 words TOTAL in English and 45-60 words TOTAL
+in Indonesian; prefer at most 65 words TOTAL in either language. Aim for roughly 25-30
+words per paragraph, one or at most two sentences each. Fewer words are fine.
+Paragraph 1: lead with the one most consequential concrete electoral development;
+add a second only if it is equally significant and fits in one short sentence. Include
+the essential named event, institution, person or location when supported. Omit
+secondary chronology, procedural background and minor details; those belong in
+the detailed priority and FYI cards, not the overview.
+Paragraph 2: state the most important issue(s) for BAWASLU and the concrete electoral
+implication or unresolved fact, without repeating paragraph 1 or recommending actions.
+Preserve necessary qualifiers inline (reported, alleged, proposed, not verified).
+Avoid standalone boilerplate disclaimers; retain the uncertainty itself. No generic
+intro, heading, bullets, record counts, category lists, or unnecessary transitions.
+Select examples for significance, public attention, evidence strength and Human Review.
+Never generalize beyond monitored coverage or treat public discussion or mentions as
+confirmed incidents. If evidence is sparse, say so briefly; do not invent examples.
+Cite exact supporting record IDs in overview.evidence_ids. Both languages must preserve
+the same facts and uncertainty, not word-for-word translations.
 PRIORITIES: up to three DISTINCT groups of concrete potential violations with
 priority_eligible=true supporting records. Group multiple sources about the same event.
 Do not force three; prioritize significance, urgency, strength of evidence and latest
@@ -195,7 +196,12 @@ not potential-violation cards. Specific title and one concise narrative (aim 40-
 integrating context and significance, no actions. No fabricated filler.
 Evidence IDs must be exact provided record IDs, no duplicates or overlap between cards.
 Each card requires at least one relevant citation; priorities may cite only priority_eligible
-inputs, FYI only non-priority inputs. Overview may cite both. Don't use any other data."""
+inputs, FYI only non-priority inputs. Overview may cite both. Don't use any other data.
+FINAL OVERVIEW CHECK: paragraph1 and paragraph2 together should be 45-60 words
+in ENGLISH and separately 45-60 words in INDONESIAN. Prefer 65 words or fewer per
+language. Before returning, compress both overview versions to the essential
+developments and implications, keeping source attribution and uncertainty.
+Do not shorten the separate priorities or FYI narratives to match this overview target."""
 
 class BriefingFailure(ValueError):
     def __init__(self, code):

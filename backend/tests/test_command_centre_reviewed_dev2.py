@@ -1034,8 +1034,10 @@ class ElectoralBilingualGenerationTests(unittest.TestCase):
             valid["overview"]["paragraph1"][lang] = "word " * 55 + "first"
             valid["overview"]["paragraph2"][lang] = "word " * 55 + "second"
             self.assertEqual(self.ai.validate(valid,records)["overview"],valid["overview"])
-        self.assertEqual(self.ai.OVERVIEW_TARGET_MAX_WORDS,110)
-        self.assertIn("65-90 words",self.ai.PROMPT)
+        self.assertEqual(self.ai.OVERVIEW_TARGET_MAX_WORDS,65)
+        self.assertIn("45-60 words TOTAL",self.ai.PROMPT)
+        self.assertIn("FINAL OVERVIEW CHECK",self.ai.PROMPT)
+        self.assertIn("Do not shorten the separate priorities or FYI narratives",self.ai.PROMPT)
         valid = copy.deepcopy(self.raw)
         valid["overview"]["paragraph1"]["en"] = "A reported\n event."
         self.assertEqual(self.ai.validate(valid,records)["overview"]["paragraph1"]["en"],"A reported event.")
@@ -1043,7 +1045,7 @@ class ElectoralBilingualGenerationTests(unittest.TestCase):
     def test_compact_overview_template_change_requires_manual_regeneration(self):
         # The template version participates in the cache identity. Changing it
         # does not silently spend an OpenAI request or present an old draft as current.
-        with patch.object(self.ai,"VERSION","electoral-bilingual-v1"), patch.object(self.ai,"provider_call",return_value={
+        with patch.object(self.ai,"VERSION","electoral-bilingual-v2"), patch.object(self.ai,"provider_call",return_value={
                 "output":self.raw,"sampled_records":2,"total_records":2,"generated_at":"2026-12-17T00:00:00+00:00"}):
             self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
         with patch.object(self.ai,"provider_call") as call:

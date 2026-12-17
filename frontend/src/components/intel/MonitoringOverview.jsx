@@ -1,0 +1,212 @@
+import {useEffect, useMemo, useState} from 'react';
+import {Link} from 'react-router-dom';
+import {Activity, ArrowRight, Clock3, FileText, Newspaper, RadioTower, RefreshCw} from 'lucide-react';
+import {base44} from '@/api/base44Client';
+import './monitoring-overview.css';
+
+// ActivityRibbon-inspired: rounded SVG path, grid, animated draw/area,
+// precise hover index, period controls and delta; no sample token data.
+const SOURCES = [
+ {name:'Facebook',icon:'facebook.svg',color:'#2a7bd5'},
+ {name:'Instagram',icon:'instagram.svg',color:'#ca5185'},
+ {name:'TikTok',icon:'tiktok.svg',color:'#21a99d'},
+ {name:'X',icon:'x.svg',color:'#536172'},
+ {name:'YouTube',icon:'youtube.svg',color:'#e75166'},
+ {name:'Threads',icon:'threads.svg',color:'#9673bf'},
+ {name:'Online News',icon:null,color:'#c39a3b'},
+ {name:'Other',icon:null,color:'#9e9ea5'},
+];
+const fmt = n => Number(n || 0).toLocaleString('en-US');
+const signed = n => n === null || n === undefined ? 'New' : (n > 0 ? '+' : '') + Number(n).toFixed(1) + '%';
+const trend = n => n === null || n === undefined ? 'new' : n > 0 ? 'up' : n < 0 ? 'down' : 'flat';
+const DELTA = ({value}) => <span className={'mo-delta is-' + trend(value)} aria-label={'Change ' + signed(value)}>{value > 0 ? '↗ ' : value < 0 ? '↘ ' : ''}{signed(value)}</span>;
+
+function pointPath(points){
+ if(!points.length)return '';
+ if(points.length===1)return 'M '+points[0].x+' '+points[0].y;
+ // Smooth horizontal cubic interpolation, retaining the true sampled values.
+ let p='M '+points[0].x+' '+points[0].y;
+ for(let i=1;i<points.length;i++){
+  const left=points[i-1],right=points[i],half=(left.x+right.x)/2;
+  p+=' C '+half+' '+left.y+', '+half+' '+right.y+', '+right.x+' '+right.y;
+ }
+ return p;
+}
+function ActivityRibbon({points,period,change}){
+ const [index,setIndex]=useState(null);
+ useEffect(()=>setIndex(null),[points,period]);
+ const {positions,path,area,max} = useMemo(()=>{
+  const W=760,H=258,padX=38,top=18,base=213;
+  const high=Math.max(1,...points.map(p=>Number(p.count)||0));
+  const positions=points.map((p,i)=>({
+   x:padX+(points.length===1?0:i*(W-padX*2)/(points.length-1)),
+   y:base-((Number(p.count)||0)/high)*(base-top-11),
+   ...p
+  }));
+  const path=pointPath(positions);
+  const area=positions.length?path+' L '+positions[positions.length-1].x+' '+base+' L '+positions[0].x+' '+base+' Z':'';
+  return {positions,path,area,max:high};
+ },[points]);
+ const active=index===null ? positions[positions.length-1] : positions[index];
+ const activeIndex=index===null?positions.length-1:index;
+ const labelIndex=period==='1d'?[0,2,4,6,8,10,11]:period==='7d'?[0,3,6]:[0,7,14,21,29];
+ return <div className="mo-ribbon" data-testid="monitoring-activity-ribbon">
+  <svg viewBox="0 0 760 258" role="img" aria-label="Newly saved post volume over selected collection-time windows" className="mo-activity-svg">
+   <defs><linearGradient id="mo-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#4d9b78" stopOpacity=".28"/><stop offset="1" stopColor="#4d9b78" stopOpacity=".015"/></linearGradient></defs>
+   {[0,0.5,1].map((v,i)=>{
+    const y=213-v*184;
+    return <g key={i}><line x1="38" x2="728" y1={y} y2={y} className="mo-gridline"/><text x="31" y={y+4} textAnchor="end" className="mo-axis">{Math.round(max*v).toLocaleString()}</text></g>;
+   })}
+   {area&&<path key={'area-'+period} className="mo-area" d={area} fill="url(#mo-area)"/>}
+   {path&&<path key={'line-'+period} className="mo-ribbon-line" d={path} fill="none" stroke="#4e9a79" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" pathLength="1"/>}
+   {active&&<g>
+      <line x1={active.x} x2={active.x} y1="24" y2="213" stroke="#799a86" strokeDasharray="3 4" opacity=".7"/>
+      <circle cx={active.x} cy={active.y} r="5.4" fill="#4e9a79" stroke="white" strokeWidth="2.5"/>
+      <g transform={'translate('+Math.min(609,Math.max(40,active.x-67))+','+Math.max(8,active.y-47)+')'}>
+       <rect width="135" height="31" rx="7" fill="#293633"/>
+       <text x="67.5" y="20" textAnchor="middle" fontSize="12" fontWeight="600" fill="white">{fmt(active.count)} posts · {active.label}</text>
+      </g>
+    </g>}
+   {positions.map((p,i)=> <rect key={i} x={p.x-16} y="12" width="32" height="207" fill="transparent"
+      onMouseEnter={()=>setIndex(i)} onFocus={()=>setIndex(i)} tabIndex={0}
+      role="button" aria-label={p.label+': '+fmt(p.count)+' newly saved posts'}/>)}
+   {labelIndex.filter(i=>positions[i]).map(i=><text key={i} x={positions[i].x} y="244"
+     textAnchor={i===0?'start':i===positions.length-1?'end':'middle'} className="mo-axis-label">{positions[i].label}</text>)}
+  </svg>
+  <p className="mo-chart-caption">Saved-post collection timestamps · {period==='1d'?'2-hour intervals':'daily intervals'} · WIB</p>
+ </div>;
+}
+
+function MonitoringClock({scheduler}){
+ const [now,setNow]=useState(()=>Date.now());
+ useEffect(()=>{const i=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(i)},[]);
+ const timeParts = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(now);
+ const timeObj=Object.fromEntries(timeParts.map(x=>[x.type,Number(x.value)||0]));
+ const hourAngle=((timeObj.hour%12)+timeObj.minute/60)*30,minuteAngle=(timeObj.minute+timeObj.second/60)*6;
+ const end=scheduler?.enabled&&scheduler?.next_run_at ? Date.parse(scheduler.next_run_at) : NaN;
+ const remaining=Number.isFinite(end)?Math.max(0,Math.floor((end-now)/1000)):null;
+ const formatted=remaining===null?'--:--:--':[Math.floor(remaining/3600),Math.floor(remaining/60)%60,remaining%60].map(x=>String(x).padStart(2,'0')).join(':');
+ return <div className="mo-clock" data-testid="monitoring-next-run" aria-label="Next scheduled collection">
+  <span className="mo-kicker">NEXT COLLECTION IN</span>
+  <svg viewBox="0 0 88 88" width="80" height="80" role="img" aria-label="Current Jakarta time, analogue clock">
+   <circle cx="44" cy="44" r="38" fill="#fff" stroke="#e5dcda" strokeWidth="2"/>
+   <circle cx="44" cy="44" r="38" fill="none" stroke="#801b24" strokeWidth="3.5" strokeDasharray="91 240" strokeLinecap="round" transform="rotate(-90 44 44)"/>
+   {Array.from({length:12},(_,i)=><line key={i} x1="44" y1="10" x2="44" y2={i%3===0?17:14}
+    transform={'rotate('+(i*30)+' 44 44)'} stroke="#9b8689" strokeWidth={i%3===0?1.8:1}/>)}
+   <line x1="44" y1="44" x2="44" y2="24" stroke="#34343a" strokeWidth="3" strokeLinecap="round" transform={'rotate('+hourAngle+' 44 44)'}/>
+   <line x1="44" y1="44" x2="44" y2="17" stroke="#801b24" strokeWidth="2" strokeLinecap="round" transform={'rotate('+minuteAngle+' 44 44)'}/>
+   <circle cx="44" cy="44" r="3" fill="#801b24"/>
+  </svg>
+  <strong className="mo-clock-digital">{formatted}</strong>
+  <span className="mo-clock-text">{remaining===null?'Schedule not configured':'Next run · '+new Date(end).toLocaleTimeString('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'})+' WIB'}</span>
+  <small>{remaining===null?'Current time shown on dial · WIB':'Countdown from the configured scheduler'}</small>
+ </div>;
+}
+function PlatformMeter({rows}){
+ const [hovered,setHovered]=useState(null);
+ const max=Math.max(1,...rows.map(r=>r.posts||0));
+ const total=rows.reduce((n,r)=>n+Number(r.posts||0),0);
+ const distribution=useMemo(()=>{
+  const raw=rows.map(r=>total?Number(r.posts||0)*48/total:0);
+  const result=raw.map(Math.floor);
+  const ranked=raw.map((v,i)=>({i,frac:v-result[i]})).sort((a,b)=>b.frac-a.frac);
+  for(let i=0;i<48-result.reduce((n,v)=>n+v,0);i++)result[ranked[i%ranked.length].i]++;
+  return result.flatMap((n,i)=>Array.from({length:n},()=>rows[i]?.platform));
+ },[rows,total]);
+ const sourceMap=Object.fromEntries(SOURCES.map(p=>[p.name,p]));
+ return <section className="mo-panel mo-platform-panel" aria-label="Platform distribution">
+  <div className="mo-panel-head"><div><span className="mo-kicker">SOURCE COMPOSITION</span><h2>Platform distribution</h2></div></div>
+  <div className="mo-meter-top">
+   <svg viewBox="0 0 92 92" width="90" height="90" aria-label="48-segment platform distribution ring">
+    {Array.from({length:48},(_,i)=>{
+      const platform=distribution[i],color=sourceMap[platform]?.color||'#e6e6e6';
+      return <line key={i} x1="46" y1="5" x2="46" y2="12" stroke={hovered&&hovered!==platform?'#e9e6e6':color}
+       strokeWidth="4.2" strokeLinecap="round" transform={'rotate('+(i*7.5)+' 46 46)'}
+       className="mo-ring-segment" style={{animationDelay:(i*13)+'ms'}}/>;
+    })}
+    <text x="46" y="43" fill="#222d38" fontSize="15" textAnchor="middle" fontWeight="700">{rows.filter(r=>r.posts>0).length}</text>
+    <text x="46" y="56" fill="#6c727a" fontSize="8" textAnchor="middle">Platforms</text>
+   </svg>
+   <div className="mo-meter-total"><strong>{fmt(total)}</strong><span>unique posts fetched</span>
+     <small>Current selected period</small>
+   </div>
+  </div>
+  <div className="mo-platform-rows" data-testid="monitoring-platform-rows">
+    {rows.map(p=>{
+      const source=sourceMap[p.platform]||sourceMap.Other;
+      return <div key={p.platform} className={'mo-platform-row'+(hovered===p.platform?' is-selected':'')}
+       onMouseEnter={()=>setHovered(p.platform)} onMouseLeave={()=>setHovered(null)}
+       onFocus={()=>setHovered(p.platform)} onBlur={()=>setHovered(null)} tabIndex={0}>
+       <div className="mo-platform-main">
+        <span className="mo-platform-name">
+          {source.icon?<img width="20" height="20" src={'/brand-icons/'+source.icon} alt="" aria-hidden="true"/>:
+           <Newspaper size={18} color={source.color} aria-hidden="true"/>}
+          <span>{p.platform}</span>
+        </span>
+        <span className="mo-platform-volume"><strong>{fmt(p.posts)}</strong><DELTA value={p.change_pct}/></span>
+       </div>
+       <div className="mo-track"><div className="mo-track-fill" style={{background:source.color,width:((Number(p.posts)||0)/max*100)+'%'}}/></div>
+      </div>;
+    })}
+    {!rows.length&&<p className="mo-empty">No captured posts in the selected period.</p>}
+  </div>
+  <div className="mo-panel-foot"><span>Bars relative to highest-volume platform · unique saved posts</span><Link to="/watchlist">Candidate Listening <ArrowRight size={13}/></Link></div>
+ </section>;
+}
+export default function MonitoringOverview(){
+ const [scope,setScope]=useState('all'),[period,setPeriod]=useState('1d'),[version,setVersion]=useState(0);
+ const [data,setData]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
+ useEffect(()=>{
+  let alive=true;setLoading(true);setError('');
+  base44.monitoring.overview(period,scope).then(result=>{if(alive)setData(result)})
+   .catch(err=>{if(alive){setData(null);setError(err?.message||'Unable to load monitoring activity')}})
+   .finally(()=>{if(alive)setLoading(false)});
+  return()=>{alive=false};
+ },[period,scope,version]);
+ const rows=useMemo(()=>{
+  const byName=Object.fromEntries((data?.platforms||[]).map(row=>[row.platform,row]));
+  return SOURCES.filter(p=>p.name!=='Other'||byName.Other).map(p=>byName[p.name]||{platform:p.name,posts:0,previous_posts:0,change_pct:0});
+ },[data]);
+ const points=data?.points||[];
+ const lead=rows.slice().sort((a,b)=>b.posts-a.posts)[0];
+ const brief=loading?'Reading authorized monitoring activity…':error?'Monitoring records are unavailable.':!data?.total_posts?
+  'No newly saved posts in the selected collection period.':
+  fmt(data.total_posts)+' distinct posts were saved in this period'+(lead?.posts?' · '+lead.platform+' contributed the largest recorded volume.':'.');
+ return <main className="mo-page" data-testid="monitoring-v240">
+  <header className="mo-header">
+   <div><h1>Monitoring</h1><p>Public-source monitoring · Collection & activity overview</p></div>
+   <nav className="mo-switch" aria-label="Monitoring scope">
+    {[['all','All'],['social','Social Listening'],['candidate','Candidate Listening']].map(([value,label])=>
+     <button key={value} type="button" aria-pressed={scope===value} onClick={()=>setScope(value)}>{label}</button>)}
+   </nav>
+  </header>
+  <section className="mo-hero" aria-label="Monitoring briefing">
+   <div className="mo-brief">
+    <div className="mo-brief-title"><span className="mo-brief-icon"><FileText size={20}/></span><div>
+     <span className="mo-kicker">MONITORING BRIEFING · SAVED DATA</span>
+     <h2>{brief}</h2>
+     <p>{data?.total_posts?'Counts reflect when unique posts entered saved monitoring data, not when the posts were published.':'Open a monitoring module to inspect saved posts and source activity.'}</p>
+    </div></div>
+    <div className="mo-brief-foot"><Clock3 size={15}/><span>{data?.generated_at?'Snapshot checked · '+new Date(data.generated_at).toLocaleTimeString('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'})+' WIB':'Read-only monitoring snapshot'}</span><span>No new collection started by this page</span></div>
+   </div>
+   <MonitoringClock scheduler={data?.scheduler}/>
+  </section>
+  <div className="mo-panels">
+   <section className="mo-panel mo-chart-panel" aria-label="Collection activity">
+    <div className="mo-panel-head"><div><span className="mo-kicker">MONITORING ACTIVITY</span><h2>Posts fetched</h2></div>
+     <div className="mo-range" role="group" aria-label="Timeframe">
+      {[['1d','1D'],['7d','7D'],['30d','30D']].map(([value,label])=>
+       <button type="button" key={value} aria-pressed={period===value} onClick={()=>setPeriod(value)}>{label}</button>)}
+     </div>
+    </div>
+    <div className="mo-total"><strong>{loading?'…':error?'—':fmt(data?.total_posts)}</strong>{!loading&&!error&&<DELTA value={data?.change_pct}/>}</div>
+    <p className="mo-subtext">Distinct saved posts · {scope==='all'?'All monitoring':scope==='social'?'Social Listening':'Candidate Listening'} · {period==='1d'?'Today':period==='7d'?'Last 7 calendar days':'Last 30 calendar days'}</p>
+    {error?<div className="mo-error" role="alert">{error} <button type="button" onClick={()=>setVersion(v=>v+1)}>Retry</button></div>:
+     loading?<p className="mo-loading" role="status">Loading saved collection activity…</p>:
+     <ActivityRibbon key={scope+'-'+period} points={points} period={period} change={data?.change_pct}/>}
+    <div className="mo-panel-foot"><span>{data?.comparison||'Comparisons use previous equivalent periods'} · Not an estimated live feed</span><Link to="/social-listening">Social Listening <ArrowRight size={13}/></Link></div>
+   </section>
+   <PlatformMeter key={scope+'-'+period} rows={loading||error?[]:rows}/>
+  </div>
+ </main>;
+}

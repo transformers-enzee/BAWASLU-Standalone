@@ -34,18 +34,19 @@
 @keyframes mo-fade{to{opacity:1}}@keyframes mo-draw{to{stroke-dashoffset:0}}
 .mo-meter-top{display:flex;align-items:center;gap:14px;padding:7px 14px 10px}.mo-meter-total{display:flex;flex-direction:column;gap:2px}.mo-meter-total strong{font-size:27px;line-height:1.1;letter-spacing:-.7px}
 .mo-meter-total span{font-size:11px;color:#69707a}.mo-meter-total small{font-size:10px;color:#9b9ca1}
-.mo-ring-segment{transform-origin:46px 46px;opacity:0;animation:mo-ring-pop 360ms ease-out forwards;transition:stroke .2s}
+.mo-ring-segment{opacity:0;animation:mo-ring-pop 360ms ease-out forwards;transition:stroke .2s,stroke-width .2s,opacity .2s}
+.mo-ring-segment.is-muted{opacity:.14!important;animation:none}
 @keyframes mo-ring-pop{from{opacity:0}to{opacity:1}}
 .mo-platform-rows{display:flex;flex-direction:column;border-top:1px solid #efe9e8;padding:2px 13px 5px;flex:1;justify-content:space-evenly}
-.mo-platform-row{border-radius:6px;padding:6px 3px;outline-offset:-2px;transition:background 160ms}
+.mo-platform-row{appearance:none;border:0;background:transparent;display:block;width:100%;text-align:left;font:inherit;cursor:pointer;border-radius:6px;padding:6px 3px;outline-offset:-2px;transition:background 160ms}
 .mo-platform-row:hover,.mo-platform-row.is-selected{background:#faf6f5}
 .mo-platform-main{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .mo-platform-name{display:inline-flex;align-items:center;gap:9px;min-width:0;color:#343842;font-size:12px;font-weight:700}
 .mo-platform-name img{width:20px;height:20px;flex-shrink:0;object-fit:contain}
 .mo-platform-volume{display:flex;align-items:center;justify-content:flex-end;gap:8px;white-space:nowrap}
 .mo-platform-volume strong{font-size:12px}.mo-platform-volume .mo-delta{font-size:10px;min-width:52px;text-align:right}
-.mo-track{height:5px;background:#e9e9e9;border-radius:8px;overflow:hidden;margin:5px 1px 0}
-.mo-track-fill{height:100%;border-radius:8px;transform:scaleX(0);transform-origin:left;animation:mo-track-grow 560ms cubic-bezier(.2,.65,.2,1) 100ms forwards}
+.mo-track{display:block;height:5px;background:#e9e9e9;border-radius:8px;overflow:hidden;margin:5px 1px 0}
+.mo-track-fill{display:block;height:100%;border-radius:8px;transform:scaleX(0);transform-origin:left;animation:mo-track-grow 560ms cubic-bezier(.2,.65,.2,1) 100ms forwards}
 @keyframes mo-track-grow{to{transform:scaleX(1)}}
 .mo-panel-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid #eee9e7;padding:10px 13px;color:#8a898a;font-size:10px;line-height:1.3}
 .mo-panel-foot a{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;text-decoration:none;color:var(--mo-red);font-size:11px;font-weight:700}
@@ -55,3 +56,8 @@
 @media(max-width:1100px){.mo-page{padding:0 0 20px}.mo-panels{grid-template-columns:1fr}.mo-panel{min-height:320px}.mo-platform-rows{gap:4px}.mo-activity-svg{max-height:290px}.mo-hero{grid-template-columns:minmax(0,1fr) 210px}}
 @media(max-width:650px){.mo-header{flex-direction:column;align-items:stretch;gap:11px}.mo-header h1{font-size:25px}.mo-switch{width:100%}.mo-switch button{flex:1;font-size:10px;padding:8px 5px}.mo-hero{grid-template-columns:1fr}.mo-brief{padding:16px}.mo-brief-icon{display:none}.mo-brief-foot{padding-left:0}.mo-brief-foot>span:last-child{margin-left:0}.mo-clock{border-left:0;border-top:1px solid #e4d3d3;flex-direction:row;flex-wrap:wrap;gap:9px;padding:12px}.mo-clock svg{width:55px;height:55px}.mo-clock-digital{font-size:21px}.mo-clock small{display:none}.mo-panel-head{padding-top:12px}.mo-panel-foot{flex-wrap:wrap}.mo-platform-rows{gap:5px}}
 @media(prefers-reduced-motion:reduce){.mo-area,.mo-ribbon-line,.mo-track-fill,.mo-ring-segment{animation:none;opacity:1;stroke-dashoffset:0;transform:none}}
+.mo-meter-top svg{flex:0 0 auto;overflow:visible;touch-action:none}
+
+.mo-activity-svg{touch-action:pan-y}
+.mo-activity-svg [data-testid="monitoring-ribbon-hitarea"]{cursor:crosshair;outline:none}
+.mo-activity-svg [data-testid="monitoring-ribbon-hitarea"]:focus-visible{outline:2px solid #801b24}

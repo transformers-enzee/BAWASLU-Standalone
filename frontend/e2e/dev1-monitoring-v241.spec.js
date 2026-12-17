@@ -160,3 +160,58 @@ test('Posts fetched uses a smooth count-up and count-down animation on hover',as
  await expect(count).toHaveAttribute('data-target-value','3007');
  await expect(count).toHaveText('3,007');
 });
+
+
+test('ActivityRibbon animates the highlighted curve and retains a live delta while scrubbing',async({page})=>{
+ await mockOverview(page);
+ await page.goto('/monitoring');
+ await page.getByRole('button',{name:'30D',exact:true}).click();
+ const clip=page.getByTestId('monitoring-active-clip');
+ const active=page.getByTestId('monitoring-active-curve');
+ const muted=page.locator('.mo-muted-line');
+ const delta=page.locator('.mo-total .mo-delta');
+ const count=page.getByTestId('monitoring-activity-value');
+ await expect(active).toBeVisible();
+ await expect(muted).toBeVisible();
+ await expect(delta).toBeVisible();
+ await expect.poll(async()=>Number(await clip.getAttribute('width'))).toBeGreaterThan(650);
+ const hit=page.getByTestId('monitoring-ribbon-hitarea');
+ const box=await hit.boundingBox();expect(box).toBeTruthy();
+ const y=box.y+box.height*.5;
+ await page.mouse.move(box.x+box.width*.01,y);
+ await expect(count).toHaveAttribute('data-selected-bucket','Day 1');
+ await expect(delta).toBeVisible();
+ await expect.poll(async()=>Number(await clip.getAttribute('width'))).toBeLessThan(25);
+ await page.mouse.move(box.x+box.width*.43,y);
+ await expect(count).toHaveAttribute('data-selected-bucket','Day 14');
+ await expect(delta).toContainText('+100.0%');
+ await expect.poll(async()=>Number(await clip.getAttribute('width'))).toBeGreaterThan(250);
+ await expect.poll(async()=>Number(await clip.getAttribute('width'))).toBeLessThan(400);
+ await page.mouse.move(box.x+box.width*.98,y);
+ await expect(count).toHaveAttribute('data-selected-bucket','Day 30');
+ await expect(delta).toBeVisible();
+ await expect.poll(async()=>Number(await clip.getAttribute('width'))).toBeGreaterThan(650);
+ await page.mouse.move(box.x+box.width/2,box.y-35);
+ await expect(count).toHaveAttribute('data-selected-bucket','all');
+ await expect(delta).toContainText('+651.8%');
+ await expect.poll(async()=>Number(await clip.getAttribute('width'))).toBeGreaterThan(650);
+});
+
+test('Rolling post readout uses directional glyphs and preserves accessibility',async({page})=>{
+ await mockOverview(page);
+ await page.goto('/monitoring');
+ await page.getByRole('button',{name:'30D',exact:true}).click();
+ const readout=page.getByTestId('monitoring-activity-value');
+ await expect(readout).toHaveAttribute('data-target-value','3007');
+ await expect(readout).toHaveAttribute('aria-label','3,007 posts fetched');
+ await expect(readout).toHaveText('3,007');
+ const box=await page.getByTestId('monitoring-ribbon-hitarea').boundingBox();
+ expect(box).toBeTruthy();
+ await page.mouse.move(box.x+box.width*.17,box.y+box.height*.5);
+ await expect(readout).toHaveAttribute('data-target-value','42');
+ await expect(readout).toHaveAttribute('aria-label','42 posts fetched');
+ await expect(readout).toHaveText('42');
+ await page.mouse.move(box.x+box.width*.98,box.y+box.height*.5);
+ await expect(readout).toHaveAttribute('data-target-value','210');
+ await expect(readout).toHaveText('210');
+});

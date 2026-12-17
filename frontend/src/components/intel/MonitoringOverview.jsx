@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {Activity, ArrowRight, Clock3, FileText, Newspaper, RadioTower, RefreshCw} from 'lucide-react';
 import {base44} from '@/api/base44Client';
@@ -35,44 +35,92 @@ const DELTA = ({value,posts=0,previousPosts=0,comparisonLabel='vs preceding equi
  </span>;
 };
 
-// A real frame-by-frame numeric tween, not an instantaneous React text swap.
-// When the user moves quickly between points the next tween starts from the
-// current rendered number, so up/down transitions stay fluid without jumping.
-function AnimatedPostCount({value,selectedBucket}){
- const target=Math.max(0,Math.round(Number(value)||0));
- const [display,setDisplay]=useState(0);
- const displayedRef=useRef(0);
- const frameRef=useRef(null);
- useEffect(()=>{
-  const reduced=typeof window!=='undefined' &&
-   window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  const start=Math.max(0,displayedRef.current);
-  if(frameRef.current!==null)cancelAnimationFrame(frameRef.current);
-  if(reduced||start===target){
-   displayedRef.current=target;
-   setDisplay(target);
-   frameRef.current=null;
-   return;
+// ActivityRibbon Readout-style rolling glyphs, using the selected sample's
+// index to choose direction and a damped spring to handle rapid scrubbing.
+function AnimatedPostCount({value,selectedBucket,selectedIndex=0,measure}){
+ const count=Math.max(0,Math.round(Number(value)||0));
+ const text=fmt(count),index=selectedIndex;
+ const [roll,setRoll]=useState({
+  from:{text:'0',index:0},to:{text:'0',index:0},
+  direction:1,position:0,velocity:0
+ });
+ const target=useRef({text:'0',index:0}),start=useRef(()=>{});
+ useLayoutEffect(()=>{
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+  const wheel={from:target.current,to:target.current,direction:1,position:0,velocity:0};
+  let frame=0,last=0;
+  function settle(){
+   cancelAnimationFrame(frame);
+   frame=0;
+   wheel.from=wheel.to=target.current;
+   wheel.position=wheel.velocity=0;
+   setRoll({...wheel});
   }
-  let began=null;
-  const duration=330;
-  const step=timestamp=>{
-   if(began===null)began=timestamp;
-   const progress=Math.min(1,(timestamp-began)/duration);
-   const ease=1-Math.pow(1-progress,3);
-   const current=Math.max(0,Math.round(start+(target-start)*ease));
-   displayedRef.current=current;
-   setDisplay(current);
-   if(progress<1)frameRef.current=requestAnimationFrame(step);
-   else frameRef.current=null;
+  function tick(now){
+   const goal=target.current;
+   const reverse=(goal.index-wheel.from.index)*wheel.direction<0;
+   const dest=goal.text===wheel.from.text?0:goal.text===wheel.to.text?1:reverse?-1:2;
+   const dt=Math.max(0,Math.min((now-last)/1000,.05));
+   last=now;
+   const rate=dest===2||dest===-1?18:27;
+   const distance=wheel.position-dest,slope=wheel.velocity+rate*distance,decay=Math.exp(-rate*dt);
+   wheel.position=dest+(distance+slope*dt)*decay;
+   wheel.velocity=(wheel.velocity-rate*slope*dt)*decay;
+   if(dest===2&&wheel.position>=1){
+    wheel.from=wheel.to;wheel.to=goal;wheel.position-=1;
+   }else if(dest===-1&&wheel.position<=0){
+    wheel.to=wheel.from;wheel.from=goal;wheel.position+=1;
+   }
+   if((dest===0&&wheel.position<.002)||(dest===1&&wheel.position>.998)){
+    settle();return;
+   }
+   setRoll({...wheel});
+   frame=requestAnimationFrame(tick);
+  }
+  start.current=()=>{
+   const next=target.current;
+   if(reduced.matches){settle();return;}
+   if(frame){
+    if(wheel.position<.03&&(next.index-wheel.from.index)*wheel.direction>0)wheel.to=next;
+    return;
+   }
+   if(next.text===wheel.from.text){wheel.from=next;return;}
+   wheel.direction=next.index>=wheel.from.index?1:-1;
+   wheel.to=next;
+   last=performance.now();
+   frame=requestAnimationFrame(tick);
   };
-  frameRef.current=requestAnimationFrame(step);
-  return ()=>{if(frameRef.current!==null){cancelAnimationFrame(frameRef.current);frameRef.current=null;}};
- },[target]);
- return <strong data-testid="monitoring-activity-value"
-  data-selected-bucket={selectedBucket||'all'}
-  data-target-value={target} aria-label={fmt(target)+' posts fetched'}>
-  {fmt(display)}
+  reduced.addEventListener('change',settle);
+  return ()=>{cancelAnimationFrame(frame);reduced.removeEventListener('change',settle);};
+ },[]);
+ useLayoutEffect(()=>{
+  target.current={text,index};
+  start.current();
+ },[text,index]);
+ const before=Array.from(roll.from.text),after=Array.from(roll.to.text);
+ const aligned=before.length===after.length;
+ const blur=Math.min(1.05,Math.abs(roll.velocity)*.072);
+ const style=offset=>{
+  const y=(offset-roll.position)*roll.direction;
+  return {transform:'translateY('+(y*84)+'%) scaleY('+(1-y*y*.15)+')',
+   opacity:Math.min(1,(1-Math.abs(y))*2.5),
+   filter:blur>.1?'blur('+blur.toFixed(2)+'px)':undefined};
+ };
+ return <strong data-testid="monitoring-activity-value" data-selected-bucket={selectedBucket||'all'}
+  data-target-value={count} aria-label={text+' posts fetched'}>
+  <span className="mo-roll-number" data-measure={measure||text} aria-hidden="true">
+   <span className="mo-roll-digits">
+    {(aligned?before:[roll.from.text]).map((char,i)=>{
+     const next=aligned?after[i]:roll.to.text;
+     return <span className="mo-roll-glyph" key={i}>
+      {char===next?char:<>
+       <span className="mo-roll-digit" style={style(0)}>{char}</span>
+       <span className="mo-roll-ghost" style={style(1)} data-in={next}/>
+      </>}
+     </span>;
+    })}
+   </span>
+  </span>
  </strong>;
 }
 
@@ -412,7 +460,9 @@ export default function MonitoringOverview(){
      {loading||error
       ? <strong data-testid="monitoring-activity-value">{loading?'…':'—'}</strong>
       : <AnimatedPostCount value={activeBucket?activeBucket.count:data?.total_posts}
-         selectedBucket={activeBucket?.label||'all'}/>}
+         selectedBucket={activeBucket?.label||'all'}
+         selectedIndex={activeBucket?.index??points.length}
+         measure={fmt(Math.max(Number(data?.total_posts)||0,...points.map(p=>Number(p.count)||0)))}/>}
      {!loading&&!error&&(()=>{
       // In scrub mode, percentage change follows the selected bucket.
       // First bucket has no previous bucket: retain period comparison.

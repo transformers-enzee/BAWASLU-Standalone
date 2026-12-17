@@ -412,7 +412,15 @@ test('landscape briefing follows HTML and evidence drawer is linked to saved pos
  await drawer.getByRole('checkbox',{name:'Select source 101'}).check();
  await drawer.getByRole('button',{name:/Prepare assignment/}).click();
  await expect(drawer.getByRole('textbox',{name:'Assignment draft'})).toContainText('Source references (1)');
+ const draftPosition=await drawer.getByRole('textbox',{name:'Assignment draft'}).boundingBox();
+ const evidencePosition=await drawer.getByTestId('candidate-evidence-record').first().boundingBox();
+ expect(draftPosition.y).toBeLessThan(evidencePosition.y);
+ await drawer.getByRole('checkbox',{name:'Select source 101'}).uncheck();
+ await expect(drawer.getByRole('textbox',{name:'Assignment draft'})).toHaveCount(0);
  await drawer.getByRole('button',{name:'Close'}).click();
+ await priorities.getByRole('button',{name:/Prepare assignment/}).first().click();
+ await expect(page.getByTestId('candidate-evidence-drawer').getByRole('textbox',{name:'Assignment draft'})).toContainText('Source references (1)');
+ await page.getByTestId('candidate-evidence-drawer').getByRole('button',{name:'Close'}).click();
  await page.locator('header button[aria-pressed]').nth(1).click();
  await expect(summary).toContainText('Informasi publik mendominasi percakapan kandidat');
  await expect(priorities).toContainText('Klarifikasi informasi publik');

@@ -240,7 +240,11 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
  const pageSize=8,pageCount=Math.max(1,Math.ceil(filtered.length/pageSize));
  const listing=filtered.slice((Math.min(page,pageCount)-1)*pageSize,Math.min(page,pageCount)*pageSize);
  const checked=id=>selected.includes(id);
- const toggleChecked=id=>setSelected(prev=>prev.includes(id)?prev.filter(x=>x!==id):[...prev,id]);
+ const toggleChecked=id=>{
+  setSelected(prev=>prev.includes(id)?prev.filter(x=>x!==id):[...prev,id]);
+  // Keep the draft consistent with the currently selected verified sources.
+  setDraft(false);setDraftText('');
+ };
  const prepareDraft=()=>{
   if(!selected.length)return;
   setDraftText(assignmentText(records.filter(x=>selected.includes(x.id)),currentPriority,report,scope,language));setDraft(true);
@@ -323,6 +327,12 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
     <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
      {drawerBusy?<p role="status" className="rounded-lg bg-slate-50 p-4 text-sm">{t.loading}</p>:drawerError?<div role="alert" className="space-y-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800"><p>{drawerError}</p><button type="button" className={secondaryButton} onClick={()=>openEvidence(drawer==='briefing'?null:drawer,false)}>{language==='id'?'Coba lagi':'Retry evidence retrieval'}</button></div>:<>
        {drawerWarning&&<p role="status" className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{drawerWarning}</p>}
+      {draft&&<div className="rounded-lg border border-[#ddc2c4] bg-[#fffafa] p-4">
+       <h3 className="text-sm font-bold text-[#811b2a]">{t.draft}</h3>
+       <p className="mt-1 text-xs text-slate-600">{t.draftIntro}</p>
+       {selected.length?<><textarea aria-label={t.draft} className="mt-3 min-h-[120px] w-full rounded border border-slate-300 bg-white p-3 text-xs" value={draftText} onChange={e=>setDraftText(e.target.value)}/>
+        <div className="mt-2 flex flex-wrap gap-2"><button className={secondaryButton} onClick={()=>navigator.clipboard?.writeText(draftText)}><ClipboardCopy size={13} className="mr-1 inline"/>{t.copyDraft}</button><Link className={secondaryButton} to="/case-management">{t.openCases}<ArrowRight size={13} className="ml-1 inline"/></Link></div></>:<p className="mt-2 text-xs text-amber-700">{t.noSelection}</p>}
+      </div>}
       <div className="grid grid-cols-3 rounded-lg border border-slate-200 px-4 py-3">
        <div><p className="text-xs text-slate-500">{t.evidence}</p><strong className="mt-1 block text-lg">{number(records.length)}</strong></div>
        <div><p className="text-xs text-slate-500">{t.reviewed}</p><strong className="mt-1 block text-lg">{number(records.filter(x=>x.review_status==='reviewed').length)}</strong></div>
@@ -358,12 +368,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
        </details>
       </article>)}
       {filtered.length>pageSize&&<div className="flex items-center justify-between text-xs"><button className={secondaryButton} disabled={page<=1} onClick={()=>setPage(x=>Math.max(1,x-1))}>Previous</button><span>{t.page} {page} / {pageCount}</span><button className={secondaryButton} disabled={page>=pageCount} onClick={()=>setPage(x=>Math.min(pageCount,x+1))}>Next</button></div>}
-      {draft&&<div className="rounded-lg border border-[#ddc2c4] bg-[#fffafa] p-4">
-       <h3 className="text-sm font-bold text-[#811b2a]">{t.draft}</h3>
-       <p className="mt-1 text-xs text-slate-600">{t.draftIntro}</p>
-       {selected.length?<><textarea aria-label={t.draft} className="mt-3 min-h-[120px] w-full rounded border border-slate-300 bg-white p-3 text-xs" value={draftText} onChange={e=>setDraftText(e.target.value)}/>
-        <div className="mt-2 flex flex-wrap gap-2"><button className={secondaryButton} onClick={()=>navigator.clipboard?.writeText(draftText)}><ClipboardCopy size={13} className="mr-1 inline"/>{t.copyDraft}</button><Link className={secondaryButton} to="/case-management">{t.openCases}<ArrowRight size={13} className="ml-1 inline"/></Link></div></>:<p className="mt-2 text-xs text-amber-700">{t.noSelection}</p>}
-      </div>}
+
      </>}
     </div>
     <div className="flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-6 py-3">

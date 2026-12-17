@@ -48,6 +48,11 @@ class ReviewedCommandCentreTests(unittest.TestCase):
     def test_dates_and_incomplete_totals(self):
         self.assertEqual(str(publication_day("2026-12-07T01:00:00+08:00")),"2026-12-06")
         self.assertIsNone(publication_day("unknown"))
+        self.assertEqual(str(publication_day("2026-12-17T17:00:00Z",wib=True)),"2026-12-18")
+        self.assertEqual(str(publication_day("2026-12-17T16:59:59Z",wib=True)),"2026-12-17")
+        self.assertEqual(str(publication_day("2026-12-17T18:00:00",wib=True)),"2026-12-18")
+        self.assertEqual(str(publication_day("2026-12-18T00:30:00+08:00",wib=True)),"2026-12-17")
+        self.assertIsNone(publication_day("unknown",wib=True))
         with self.assertRaises(HTTPException):
             date_bounds("2026-12-07","2026-12-01")
         result=unavailable_summary("REVIEWED_PAIR_SCAN_LIMIT")
@@ -809,6 +814,27 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             after={}
             compact(briefing_input=after)
             self.assertNotIn("12:3",after["snapshot"].records)
+            # Selected publication dates apply WIB midnight in the dedicated
+            # Electoral view only; source instants remain untouched.
+            db.add(SocialListeningResult(id=16,run_id=1,provider="SOCIALCRAWL",
+                provider_result_id="wib-boundary",platform="youtube",
+                published_at="2026-12-01T17:30:00Z",text_content=texts))
+            db.add(CampaignEvidence(campaign_id=12,result_id=16,match_method="KEYWORD"))
+            assessed(12,16)
+            db.commit()
+            detail={"detail_view":"operations","detail_kind":"case","detail_key":"12:16"}
+            dec1=compact(date_from="2026-12-01",date_to="2026-12-01",**detail)
+            dec2=compact(date_from="2026-12-02",date_to="2026-12-02",**detail)
+            self.assertEqual(dec1["publication_date_basis"],"SOURCE_PUBLISHED_AT_WIB")
+            self.assertEqual(dec1["evidence"]["total"],0)
+            self.assertEqual(dec2["evidence"]["total"],1)
+            self.assertEqual(dec2["evidence"]["items"][0]["published_at"],"2026-12-01T17:30:00Z")
+            utc=summary(date_from="2026-12-01",date_to="2026-12-01",**detail)
+            self.assertEqual(utc["publication_date_basis"],"SOURCE_PUBLISHED_AT_UTC")
+            self.assertEqual(utc["evidence"]["total"],1)
+            wib_input={}
+            compact(date_from="2026-12-02",date_to="2026-12-02",briefing_input=wib_input)
+            self.assertIn("12:16",wib_input["snapshot"].records)
 
     def test_bawaslu_workspace_feedback_projection_and_live_scope(self):
         from app import command_centre_bawaslu as feedback

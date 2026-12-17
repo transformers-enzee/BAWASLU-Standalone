@@ -7,7 +7,7 @@ A cap breach returns unavailable totals instead of misleading partial counts.
 """
 from collections import Counter
 from hashlib import sha256
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timezone, timedelta
 from sqlalchemy import String, cast, func, literal, tuple_, and_, or_, case
 from sqlalchemy.orm import load_only, aliased
 from fastapi import HTTPException
@@ -42,10 +42,15 @@ AUDIT_PAGE = 100
 DECISION_ACTION = "GATE1_UNIFIED_OFFICER_DECISION"
 
 
-def publication_day(value):
+WIB = timezone(timedelta(hours=7))
+
+
+def publication_day(value, *, wib=False):
     try:
         dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        return (dt.astimezone(timezone.utc) if dt.tzinfo else dt).date()
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(WIB if wib else timezone.utc).date()
     except (ValueError, TypeError):
         return None
 
@@ -728,7 +733,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 run_scope[source.run_id] = _result_in_scope(db,officer,source)
             if not run_scope[source.run_id]:
                 continue
-            day = publication_day(source.published_at)
+            day = publication_day(source.published_at, wib=electoral_compact)
             if (start or end) and (day is None or (start and day < start) or (end and day > end)):
                 continue
             counts["authorized_period_pairs"] += 1
@@ -911,7 +916,12 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                     continue
                 if snapshot is not None and view == "operations":
                     field_event = fields.get(f"{pair.campaign_id}:{source.id}")
-                    snapshot.add(f"{pair.campaign_id}:{source.id}", source, assessment, correction, record,
+                    # Preserve the original instant-based briefing fingerprint for
+                    # unchanged evidence; a WIB filter that changes membership still
+                    # invalidates the exact snapshot. The display/grouping day is WIB.
+                    instant_day = publication_day(source.published_at)
+                    snapshot_record = {**record, "date":instant_day.isoformat() if instant_day else ""}
+                    snapshot.add(f"{pair.campaign_id}:{source.id}", source, assessment, correction, snapshot_record,
                                  evidence_item(pair,source,day,record,assessment,event), pair.decision_id, getattr(field_event,"id",None), briefing_parties(field_event,source))
                 add_record(summaries[view], record)
                 # AI-assessed is a provenance count, not the exclusive direct route.
@@ -1045,7 +1055,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             detail_total = len(feedback_details)
             details = feedback_details[detail_offset:detail_offset+10]
     result = {"complete": True, "counting_unit": "CAMPAIGN_SOURCE_PAIR",
-            "publication_date_basis": "SOURCE_PUBLISHED_AT_UTC",
+            "publication_date_basis": "SOURCE_PUBLISHED_AT_WIB" if electoral_compact else "SOURCE_PUBLISHED_AT_UTC",
             **summaries,
             "filter_options": {view: {key: sorted(values, key=str.casefold) for key, values in filters.items()}
                                for view, filters in options.items()},

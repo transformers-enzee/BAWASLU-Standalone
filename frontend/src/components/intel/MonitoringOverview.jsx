@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {Activity, ArrowRight, Clock3, FileText, Newspaper, RadioTower, RefreshCw} from 'lucide-react';
 import {base44} from '@/api/base44Client';
@@ -23,56 +23,104 @@ const trend = n => n === null || n === undefined ? 'new' : n > 0 ? 'up' : n < 0 
 const changeLabel = (value,posts=0,previousPosts=0) =>
  (value === null || value === undefined) && Number(previousPosts)===0 && Number(posts)>0
   ? '+' + fmt(posts) + ' posts' : signed(value);
-const DELTA = ({value,posts=0,previousPosts=0}) => {
+const DELTA = ({value,posts=0,previousPosts=0,comparisonLabel='vs preceding equivalent period'}) => {
  const noBaseline=(value===null||value===undefined)&&Number(previousPosts)===0&&Number(posts)>0;
  const label=changeLabel(value,posts,previousPosts);
  const explanation=noBaseline
   ? 'Previous equivalent period: 0 posts. Percentage change is undefined; showing absolute new posts.'
-  : 'Change in fetched-post volume versus the previous equivalent period';
+  : 'Change in fetched-post volume '+comparisonLabel;
  return <span className={'mo-delta is-' + trend(value)} title={explanation}
   aria-label={noBaseline?label+', no previous baseline for percentage change':'Change '+label}>
   {value>0||noBaseline?'↗ ':value<0?'↘ ':''}{label}
  </span>;
 };
 
-// A real frame-by-frame numeric tween, not an instantaneous React text swap.
-// When the user moves quickly between points the next tween starts from the
-// current rendered number, so up/down transitions stay fluid without jumping.
-function AnimatedPostCount({value,selectedBucket}){
- const target=Math.max(0,Math.round(Number(value)||0));
- const [display,setDisplay]=useState(0);
- const displayedRef=useRef(0);
- const frameRef=useRef(null);
- useEffect(()=>{
-  const reduced=typeof window!=='undefined' &&
-   window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  const start=Math.max(0,displayedRef.current);
-  if(frameRef.current!==null)cancelAnimationFrame(frameRef.current);
-  if(reduced||start===target){
-   displayedRef.current=target;
-   setDisplay(target);
-   frameRef.current=null;
-   return;
+// ActivityRibbon Readout-style rolling glyphs, using the selected sample's
+// index to choose direction and a damped spring to handle rapid scrubbing.
+function AnimatedPostCount({value,selectedBucket,selectedIndex=0,measure}){
+ const count=Math.max(0,Math.round(Number(value)||0));
+ const text=fmt(count),index=selectedIndex;
+ const [roll,setRoll]=useState({
+  from:{text:'0',index:0},to:{text:'0',index:0},
+  direction:1,position:0,velocity:0
+ });
+ const target=useRef({text:'0',index:0}),start=useRef(()=>{});
+ useLayoutEffect(()=>{
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+  const wheel={from:target.current,to:target.current,direction:1,position:0,velocity:0};
+  let frame=0,last=0;
+  function settle(){
+   cancelAnimationFrame(frame);
+   frame=0;
+   wheel.from=wheel.to=target.current;
+   wheel.position=wheel.velocity=0;
+   setRoll({...wheel});
   }
-  let began=null;
-  const duration=330;
-  const step=timestamp=>{
-   if(began===null)began=timestamp;
-   const progress=Math.min(1,(timestamp-began)/duration);
-   const ease=1-Math.pow(1-progress,3);
-   const current=Math.max(0,Math.round(start+(target-start)*ease));
-   displayedRef.current=current;
-   setDisplay(current);
-   if(progress<1)frameRef.current=requestAnimationFrame(step);
-   else frameRef.current=null;
+  function tick(now){
+   const goal=target.current;
+   const reverse=(goal.index-wheel.from.index)*wheel.direction<0;
+   const dest=goal.text===wheel.from.text?0:goal.text===wheel.to.text?1:reverse?-1:2;
+   const dt=Math.max(0,Math.min((now-last)/1000,.05));
+   last=now;
+   const rate=dest===2||dest===-1?18:27;
+   const distance=wheel.position-dest,slope=wheel.velocity+rate*distance,decay=Math.exp(-rate*dt);
+   wheel.position=dest+(distance+slope*dt)*decay;
+   wheel.velocity=(wheel.velocity-rate*slope*dt)*decay;
+   if(dest===2&&wheel.position>=1){
+    wheel.from=wheel.to;wheel.to=goal;wheel.position-=1;
+   }else if(dest===-1&&wheel.position<=0){
+    wheel.to=wheel.from;wheel.from=goal;wheel.position+=1;
+   }
+   if((dest===0&&wheel.position<.002)||(dest===1&&wheel.position>.998)){
+    settle();return;
+   }
+   setRoll({...wheel});
+   frame=requestAnimationFrame(tick);
+  }
+  start.current=()=>{
+   const next=target.current;
+   if(reduced.matches){settle();return;}
+   if(frame){
+    if(wheel.position<.03&&(next.index-wheel.from.index)*wheel.direction>0)wheel.to=next;
+    return;
+   }
+   if(next.text===wheel.from.text){wheel.from=next;return;}
+   wheel.direction=next.index>=wheel.from.index?1:-1;
+   wheel.to=next;
+   last=performance.now();
+   frame=requestAnimationFrame(tick);
   };
-  frameRef.current=requestAnimationFrame(step);
-  return ()=>{if(frameRef.current!==null){cancelAnimationFrame(frameRef.current);frameRef.current=null;}};
- },[target]);
- return <strong data-testid="monitoring-activity-value"
-  data-selected-bucket={selectedBucket||'all'}
-  data-target-value={target} aria-label={fmt(target)+' posts fetched'}>
-  {fmt(display)}
+  reduced.addEventListener('change',settle);
+  return ()=>{cancelAnimationFrame(frame);reduced.removeEventListener('change',settle);};
+ },[]);
+ useLayoutEffect(()=>{
+  target.current={text,index};
+  start.current();
+ },[text,index]);
+ const before=Array.from(roll.from.text),after=Array.from(roll.to.text);
+ const aligned=before.length===after.length;
+ const blur=Math.min(1.05,Math.abs(roll.velocity)*.072);
+ const style=offset=>{
+  const y=(offset-roll.position)*roll.direction;
+  return {transform:'translateY('+(y*84)+'%) scaleY('+(1-y*y*.15)+')',
+   opacity:Math.min(1,(1-Math.abs(y))*2.5),
+   filter:blur>.1?'blur('+blur.toFixed(2)+'px)':undefined};
+ };
+ return <strong data-testid="monitoring-activity-value" data-selected-bucket={selectedBucket||'all'}
+  data-target-value={count} aria-label={text+' posts fetched'}>
+  <span className="mo-roll-number" data-measure={measure||text} aria-hidden="true">
+   <span className="mo-roll-digits">
+    {(aligned?before:[roll.from.text]).map((char,i)=>{
+     const next=aligned?after[i]:roll.to.text;
+     return <span className="mo-roll-glyph" key={i}>
+      {char===next?char:<>
+       <span className="mo-roll-digit" style={style(0)}>{char}</span>
+       <span className="mo-roll-ghost" style={style(1)} data-in={next}/>
+      </>}
+     </span>;
+    })}
+   </span>
+  </span>
  </strong>;
 }
 
@@ -87,17 +135,24 @@ function pointPath(points){
  }
  return p;
 }
+// The active/past and inactive/future portions follow the supplied
+// ActivityRibbon implementation: a muted full curve with a smooth animated
+// clip over the selected prefix, synchronized scrubber and date stamp.
 function ActivityRibbon({points,period,onIndexChange}){
  const [index,setIndex]=useState(null);
+ const clipId='mo-clip-'+useId().replace(/:/g,'');
+ const clipRef=useRef(null),pathRef=useRef(null),markerRef=useRef(null);
+ const hairRef=useRef(null),stampRef=useRef(null),progressRef=useRef(0);
+ const selectedIndex=index===null?Math.max(0,points.length-1):index;
  useEffect(()=>{
   setIndex(null);
   onIndexChange?.(null,null);
  },[points,period,onIndexChange]);
- const {positions,path,area,max} = useMemo(()=>{
-  const W=760,H=258,padX=38,top=18,base=213;
+ const {positions,path,area,max}=useMemo(()=>{
+  const padX=38,top=18,base=213,plotWidth=684;
   const high=Math.max(1,...points.map(p=>Number(p.count)||0));
   const positions=points.map((p,i)=>({
-   x:padX+(points.length===1?0:i*(W-padX*2)/(points.length-1)),
+   x:padX+(points.length===1?0:i*plotWidth/(points.length-1)),
    y:base-((Number(p.count)||0)/high)*(base-top-11),
    ...p
   }));
@@ -105,65 +160,129 @@ function ActivityRibbon({points,period,onIndexChange}){
   const area=positions.length?path+' L '+positions[positions.length-1].x+' '+base+' L '+positions[0].x+' '+base+' Z':'';
   return {positions,path,area,max:high};
  },[points]);
- const active=index===null ? positions[positions.length-1] : positions[index];
- // Match ActivityRibbon's onIndexChange contract, including selection clearing.
+ const active=positions[selectedIndex];
+ // Match the source's cubic ease-out scrub animation. Update SVG geometry
+ // directly per frame so the highlight and marker stay locked together.
+ useEffect(()=>{
+  const target=positions.length<2?1:selectedIndex/(positions.length-1);
+  const from=progressRef.current;
+  const reduce=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const duration=reduce?0:Math.min(260,80+Math.abs(target-from)*350);
+  const started=performance.now();
+  let frame=0;
+  function draw(now){
+   const t=duration?Math.max(0,Math.min(1,(now-started)/duration)):1;
+   const fraction=target+(from-target)*(1-t)**3;
+   progressRef.current=fraction;
+   const x=positions.length===1?positions[0].x:38+684*fraction;
+   const clipWidth=Math.max(0,x-38);
+   clipRef.current?.setAttribute('width',String(clipWidth));
+   if(pathRef.current){
+    const curve=pathRef.current;
+    const length=curve.getTotalLength();
+    let left=0,right=length;
+    for(let i=0;i<13;i++){
+     const middle=(left+right)/2;
+     if(curve.getPointAtLength(middle).x<x)left=middle;
+     else right=middle;
+    }
+    const y=curve.getPointAtLength((left+right)/2).y;
+    markerRef.current?.setAttribute('cx',String(x));
+    markerRef.current?.setAttribute('cy',String(y));
+   }
+   if(hairRef.current){
+    hairRef.current.setAttribute('x1',String(x));
+    hairRef.current.setAttribute('x2',String(x));
+   }
+   if(stampRef.current){
+    stampRef.current.setAttribute('transform','translate('+Math.max(68,Math.min(690,x))+',224)');
+   }
+   if(t<1)frame=requestAnimationFrame(draw);
+  }
+  draw(started);
+  return ()=>cancelAnimationFrame(frame);
+ },[positions,selectedIndex]);
  function changeIndex(next){
   if(index===next)return;
   setIndex(next);
   onIndexChange?.(next,next===null?null:positions[next]);
  }
- // Map the pointer through the SVG viewBox before finding the nearest bucket.
- // The full plot responds, not just narrow invisible areas around points.
  function selectFromPointer(event){
   if(!positions.length)return;
   const svg=event.currentTarget,ctm=svg.getScreenCTM();
   if(!ctm)return;
-  const client=svg.createSVGPoint();
-  client.x=event.clientX;client.y=event.clientY;
-  const cursor=client.matrixTransform(ctm.inverse());
-  if(cursor.x<32||cursor.x>732||cursor.y<10||cursor.y>222){changeIndex(null);return;}
+  const pt=svg.createSVGPoint();
+  pt.x=event.clientX;pt.y=event.clientY;
+  const cursor=pt.matrixTransform(ctm.inverse());
+  if(cursor.x<32||cursor.x>732||cursor.y<10||cursor.y>222){
+   changeIndex(null);return;
+  }
   const first=positions[0].x,last=positions[positions.length-1].x;
   const fraction=last===first?0:Math.max(0,Math.min(1,(cursor.x-first)/(last-first)));
-  const nearest=Math.round(fraction*(positions.length-1));
-  changeIndex(nearest);
+  changeIndex(Math.round(fraction*(positions.length-1)));
  }
  function selectFromKeyboard(event){
   if(!positions.length)return;
   const current=index??0;
-  const next=event.key==='ArrowRight'?Math.min(positions.length-1,current+1):
-   event.key==='ArrowLeft'?Math.max(0,current-1):
-   event.key==='Home'?0:event.key==='End'?positions.length-1:null;
-  if(next!==null){event.preventDefault();changeIndex(next);}
+  const jump=Math.max(1,Math.floor(positions.length/10));
+  const next={
+   ArrowRight:current+1,ArrowUp:current+1,ArrowLeft:current-1,ArrowDown:current-1,
+   Home:0,End:positions.length-1,PageUp:current+jump,PageDown:current-jump
+  }[event.key];
+  if(next!==undefined){
+   event.preventDefault();
+   changeIndex(Math.max(0,Math.min(positions.length-1,next)));
+  }
  }
  const labelIndex=period==='1d'?[0,2,4,6,8,10,11]:period==='7d'?[0,3,6]:[0,7,14,21,29];
  return <div className="mo-ribbon" data-testid="monitoring-activity-ribbon">
   <svg viewBox="0 0 760 258" role="img" aria-label="Newly saved post volume over selected collection-time windows" className="mo-activity-svg"
    onPointerMove={selectFromPointer} onPointerLeave={()=>changeIndex(null)}>
-   <defs><linearGradient id="mo-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#4d9b78" stopOpacity=".28"/><stop offset="1" stopColor="#4d9b78" stopOpacity=".015"/></linearGradient></defs>
+   <defs>
+    <linearGradient id="mo-area" x1="0" y1="0" x2="0" y2="1">
+     <stop offset="0" stopColor="#4e9a79" stopOpacity=".30"/>
+     <stop offset="1" stopColor="#4e9a79" stopOpacity=".01"/>
+    </linearGradient>
+    <clipPath id={clipId}><rect ref={clipRef} data-testid="monitoring-active-clip" x="38" y="0" width="0" height="220"/></clipPath>
+   </defs>
    {[0,0.5,1].map((v,i)=>{
     const y=213-v*184;
-    return <g key={i}><line x1="38" x2="728" y1={y} y2={y} className="mo-gridline"/><text x="31" y={y+4} textAnchor="end" className="mo-axis">{Math.round(max*v).toLocaleString()}</text></g>;
+    return <g key={i}>
+     <line x1="38" x2="728" y1={y} y2={y} className="mo-gridline"/>
+     <text x="31" y={y+4} textAnchor="end" className="mo-axis">{Math.round(max*v).toLocaleString()}</text>
+    </g>;
    })}
-   {area&&<path key={'area-'+period} className="mo-area" d={area} fill="url(#mo-area)"/>}
-   {path&&<path key={'line-'+period} className="mo-ribbon-line" d={path} fill="none" stroke="#4e9a79" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" pathLength="1"/>}
-   {active&&<g data-testid="monitoring-ribbon-tooltip" data-active-index={index===null?positions.length-1:index} data-active-label={active.label} data-active-count={active.count}>
-      <line x1={active.x} x2={active.x} y1="24" y2="213" stroke="#799a86" strokeDasharray="3 4" opacity=".7"/>
-      <circle cx={active.x} cy={active.y} r="5.4" fill="#4e9a79" stroke="white" strokeWidth="2.5"/>
-      <g transform={'translate('+Math.min(609,Math.max(40,active.x-67))+','+Math.max(8,active.y-47)+')'}>
-       <rect width="135" height="31" rx="7" fill="#293633"/>
-       <text x="67.5" y="20" textAnchor="middle" fontSize="12" fontWeight="600" fill="white">{fmt(active.count)} posts · {active.label}</text>
-      </g>
-    </g>}
+   {path&&<path ref={pathRef} d={path} className="mo-muted-line" fill="none" stroke="#99a2a4"
+    strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round"/>}
+   <g data-testid="monitoring-active-curve" clipPath={'url(#'+clipId+')'}>
+    {area&&<path d={area} className="mo-active-area" fill="url(#mo-area)"/>}
+    {path&&<path d={path} className="mo-active-line" fill="none" stroke="#4e9a79"
+     strokeWidth="2.65" strokeLinecap="round" strokeLinejoin="round"/>}
+   </g>
+   {active&&<g data-testid="monitoring-ribbon-tooltip" data-active-index={selectedIndex}
+    data-active-label={active.label} data-active-count={active.count}>
+    <line ref={hairRef} x1={active.x} x2={active.x} y1="25" y2="213"
+     stroke="#4e9a79" strokeWidth="1.1" opacity=".65"/>
+    <circle ref={markerRef} cx={active.x} cy={active.y} r="6.1"
+     fill="#4e9a79" stroke="#fff" strokeWidth="2.4" className="mo-scrubber-point"/>
+   </g>}
    <rect data-testid="monitoring-ribbon-hitarea" x="38" y="12" width="690" height="207"
     fill="transparent" pointerEvents="all" tabIndex={0} role="slider"
-    aria-label="Select collection time bucket"
-    aria-valuemin={0} aria-valuemax={Math.max(0,positions.length-1)}
-    aria-valuenow={index??Math.max(0,positions.length-1)}
+    aria-label="Select collection time bucket" aria-valuemin={0}
+    aria-valuemax={Math.max(0,positions.length-1)}
+    aria-valuenow={selectedIndex}
     aria-valuetext={active?active.label+': '+fmt(active.count)+' posts':'No captured posts'}
     onKeyDown={selectFromKeyboard} onFocus={()=>changeIndex(index??0)}
     onBlur={()=>changeIndex(null)}/>
-   {[...new Set([...labelIndex,positions.length-1])].filter(i=>positions[i]).map(i=><text key={i} x={positions[i].x} y="244"
-     textAnchor={i===0?'start':i===positions.length-1?'end':'middle'} className="mo-axis-label">{positions[i].label}</text>)}
+   {[...new Set([...labelIndex,positions.length-1])].filter(i=>positions[i]&&
+    Math.abs(positions[i].x-positions[selectedIndex].x)>65).map(i=>
+     <text key={i} x={positions[i].x} y="244"
+      textAnchor={i===0?'start':i===positions.length-1?'end':'middle'}
+      className="mo-axis-label">{positions[i].label}</text>)}
+   {active&&<g ref={stampRef} className="mo-ribbon-stamp" transform={'translate('+Math.max(68,Math.min(690,active.x))+',224)'}>
+    <rect x="-36" y="0" width="72" height="23" rx="6" fill={index===null?'#344540':'#4e9a79'}/>
+    <text y="16" textAnchor="middle" fontWeight="650" fontSize="11" fill="#fff">{active.label}</text>
+   </g>}
   </svg>
   <p className="mo-chart-caption">Saved-post collection timestamps · {period==='1d'?'2-hour intervals':'daily intervals'} · WIB</p>
  </div>;
@@ -341,9 +460,19 @@ export default function MonitoringOverview(){
      {loading||error
       ? <strong data-testid="monitoring-activity-value">{loading?'…':'—'}</strong>
       : <AnimatedPostCount value={activeBucket?activeBucket.count:data?.total_posts}
-         selectedBucket={activeBucket?.label||'all'}/>}
-
-     {!loading&&!error&&!activeBucket&&<DELTA value={data?.change_pct} posts={data?.total_posts} previousPosts={data?.previous_total_posts}/>}
+         selectedBucket={activeBucket?.label||'all'}
+         selectedIndex={activeBucket?.index??points.length}
+         measure={fmt(Math.max(Number(data?.total_posts)||0,...points.map(p=>Number(p.count)||0)))}/>}
+     {!loading&&!error&&(()=>{
+      // In scrub mode, percentage change follows the selected bucket.
+      // First bucket has no previous bucket: retain period comparison.
+      const hasPrior=activeBucket?.index>0;
+      const current=hasPrior?Number(activeBucket.count)||0:Number(data?.total_posts)||0;
+      const previous=hasPrior?Number(points[activeBucket.index-1]?.count)||0:Number(data?.previous_total_posts)||0;
+      const delta=hasPrior?(previous>0?100*(current-previous)/previous:current===0?0:null):data?.change_pct;
+      return <DELTA value={delta} posts={current} previousPosts={previous}
+       comparisonLabel={hasPrior?'vs previous collection bucket':'vs preceding equivalent period'}/>;
+     })()}
     </div>
     <p className="mo-subtext" data-testid="monitoring-activity-context">
      {activeBucket

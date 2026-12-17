@@ -407,7 +407,19 @@ assert.ok(feedbackPage.includes("r.source_stage==='AI_TOPIC_CLASSIFIED'")&&feedb
 assert.deepEqual(Object.keys(feedbackModel.TOPICS),['integrity','complaints','supervision','transparency','information','access','education','credibility','unclassified','pending']);
 assert.equal(feedbackModel.topicLabel('credibility','en'),'Institutional Credibility');
 assert.equal(feedbackModel.topicLabel('integrity','id','ethics'),'Etika petugas');
-assert.ok(feedbackPage.includes("classifyBawasluTopics({...date,signature:classification.signature})")&&feedbackPage.includes('disabled={!classificationReady}')&&feedbackPage.includes('classification.pending_records>0'));
+assert.ok(feedbackPage.includes("classifyBawasluTopics({...date,signature:classification.signature})")&&feedbackPage.includes('},[automaticKey]);')&&!feedbackPage.includes('bawaslu-classify-topics')&&!feedbackPage.includes('records per click'));
+const {autoClassificationKey,topicClassificationKey}=await import('../src/lib/bawasluTopicAutomation.mjs');
+const autoAccess={id:'admin-1'},autoStatus={enabled:true,can_generate:true,status:'READY',pending_records:24,signature:'a'.repeat(64)};
+const autoContext={access:autoAccess,classification:autoStatus,visible:true,ready:true,active:false,attempted:new Set()};
+const autoKey=autoClassificationKey(autoContext);
+assert.equal(autoKey,topicClassificationKey(autoAccess,autoStatus));
+for(const change of [{visible:false},{ready:false},{active:true},{access:{}},{attempted:new Set([autoKey])},
+ {classification:{...autoStatus,enabled:false}},{classification:{...autoStatus,can_generate:false}},
+ {classification:{...autoStatus,status:'BUSY'}},{classification:{...autoStatus,status:'CURRENT',pending_records:0}},
+ {classification:{...autoStatus,status:'DAILY_LIMIT'}},{classification:{...autoStatus,status:'COOLDOWN'}},
+ {classification:{...autoStatus,signature:'invalid'}}])assert.equal(autoClassificationKey({...autoContext,...change}),null);
+assert.notEqual(autoClassificationKey({...autoContext,attempted:new Set([autoKey]),classification:{...autoStatus,signature:'b'.repeat(64),pending_records:5}}),null);
+assert.notEqual(topicClassificationKey({id:'admin-2'},autoStatus),autoKey);
 assert.ok(feedbackPage.includes('Public Feedback Landscape')&&feedbackPage.includes('Priority intelligence & actions')&&feedbackPage.includes('text-justify'));
 assert.ok(!feedbackPage.includes('No substitute figures are shown.')&&feedbackPage.includes('no case, assignment or status is saved'));
 assert.ok(feedbackPage.includes('retainOnRefresh:true')&&feedbackPage.includes('shouldRefreshOnReturn')&&feedbackPage.includes('main.settledReload??reload'));

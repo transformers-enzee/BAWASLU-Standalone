@@ -1,6 +1,6 @@
-"""Manual AI reputation classification with exact per-record durable caching.
+"""Foreground-triggered AI reputation classification with exact per-record caching.
 
-No provider calls from GET; one bounded batch per authorized administrator click.
+No provider calls from GET; one bounded batch per authorized administrator request.
 Reuse the already migrated private cache table with distinct namespace and budget.
 Saved labels are analytical metadata, not evidence assessments or legal findings.
 """

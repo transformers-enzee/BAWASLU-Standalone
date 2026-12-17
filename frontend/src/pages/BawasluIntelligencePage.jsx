@@ -4,6 +4,7 @@ import {base44} from '@/api/base44Client';
 import {MessageSquare,Map,Building2,ListChecks,ChevronRight,Plus,Minus,RotateCcw,Maximize,Minimize,X,Search} from 'lucide-react';
 import {useLiveSummary,reportingBounds,summaryStatus} from '@/components/intel/CommandCentreLive';
 import {shouldRefreshOnReturn} from '@/lib/liveSummaryState.mjs';
+import {autoClassificationKey,topicClassificationKey} from '@/lib/bawasluTopicAutomation.mjs';
 import RegionalProvinceCombobox from '@/components/intel/RegionalProvinceCombobox';
 import {PROVINCES} from '@/components/intel/officerDecisionReferences.mjs';
 import {canBrowseProvince} from '@/lib/commandCentreFramework.mjs';
@@ -51,7 +52,10 @@ export default function BawasluIntelligencePage(){
  const {language}=useLanguage(),T=(en,id)=>language==='id'?id:en,{access}=useOutletContext();
  const [period,setPeriod]=useState('all'),[from,setFrom]=useState(''),[to,setTo]=useState(''),[topic,setTopic]=useState(''),[tile,setTile]=useState(''),[provinceCode,setProvinceCode]=useState(''),[mode,setMode]=useState('topic'),[reload,setReload]=useState(0);
  const [drawer,setDrawer]=useState(null),[offset,setOffset]=useState(0),[statusFilter,setStatusFilter]=useState(''),[platform,setPlatform]=useState(''),[sentiment,setSentiment]=useState(''),[searchInput,setSearchInput]=useState(''),[search,setSearch]=useState(''),[sort,setSort]=useState('new'),[chosen,setChosen]=useState({}),[copied,setCopied]=useState(false);
- const [classifying,setClassifying]=useState(false),[classifyError,setClassifyError]=useState(false);
+ const [classifying,setClassifying]=useState(false),[classifyError,setClassifyError]=useState(null);
+ const [pageVisible,setPageVisible]=useState(()=>document.visibilityState!=='hidden');
+ const attemptedClassifications=useRef(new Set()),mounted=useRef(false);
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
  const dialog=useRef(null),trigger=useRef(null);
  const allowed=useMemo(()=>PROVINCES.filter(p=>canBrowseProvince(access,p.name)),[access?.geographic_scope,access?.province]);
  const province=allowed.find(p=>p.code===provinceCode),national=access?.geographic_scope==='Nationwide',scope=province?.name||(national?'Indonesia':[access?.regency_city,access?.province].filter(Boolean).join(', ')||T('Assigned scope','Cakupan penugasan')),effectiveTopic=tile||topic;
@@ -60,10 +64,12 @@ export default function BawasluIntelligencePage(){
  const scoped=useLiveSummary(access,scopedNeeded&&main.state==='ready'?scopedParams:null,main.settledReload??reload,{retainOnRefresh:true}),result=scopedNeeded?scoped:main,base=main.data?.reputation?.feedback_landscape,current=result.data?.reputation?.feedback_landscape;
  const refreshing=!!(main.refreshing||result.refreshing),initialLoading=main.state==='loading'||result.state==='loading';
  const classification=main.data?.reputation?.topic_classification;
- const classificationReady=classification?.can_generate&&classification.status==='READY'&&classification.pending_records>0&&!initialLoading&&!refreshing&&!classifying&&main.state==='ready';
+ const classificationKey=topicClassificationKey(access,classification);
+ const automaticKey=autoClassificationKey({access,classification,visible:pageVisible,
+   ready:!!date&&!initialLoading&&!refreshing&&main.state==='ready',active:classifying,attempted:attemptedClassifications.current});
  const classificationStatus=classification?({
    CURRENT:T('All records classified','Semua catatan telah diklasifikasikan'),
-   READY:T('New or changed records awaiting classification','Catatan baru atau berubah menunggu klasifikasi'),
+   READY:classification.can_generate?T('New or changed records queued for automatic classification','Catatan baru atau berubah dalam antrean klasifikasi otomatis'):T('Awaiting an authorized administrator','Menunggu administrator yang berwenang'),
    BUSY:T('Classification in progress','Klasifikasi sedang berlangsung'),
    COOLDOWN:T('Wait before retrying','Tunggu sebelum mencoba lagi'),
    DAILY_LIMIT:T('Daily classification limit reached','Batas klasifikasi harian tercapai'),
@@ -79,17 +85,25 @@ export default function BawasluIntelligencePage(){
   const timer=setTimeout(()=>{if(document.visibilityState!=='hidden')setReload(r=>r+1)},delay);
   return()=>clearTimeout(timer);
  },[classification?.status,classification?.retry_after_seconds,classification?.reset_at,main.settledReload]);
- const classify=async()=>{
-  if(!classificationReady)return;
-  setClassifying(true);setClassifyError(false);
-  try{
-   await base44.inboxHumanReview.classifyBawasluTopics({...date,signature:classification.signature});
-   setDrawer(null);setChosen({});setCopied(false);
-   if(topic==='pending')setTopic('');
-   if(tile==='pending')setTile('');
-  }catch{setClassifyError(true)}
-  finally{setReload(r=>r+1);setClassifying(false)}
- };
+ // Start only from a settled, foreground authorized read. Each signature
+ // is attempted at most once per mounted view; a completed batch changes
+ // the pending-set signature and naturally advances to the next batch.
+ // Do not abort an already accepted server request on navigation; no new
+ // batches start while this view is hidden or unmounted.
+ useEffect(()=>{
+  if(!automaticKey||attemptedClassifications.current.has(automaticKey)||document.visibilityState==='hidden')return;
+  attemptedClassifications.current.add(automaticKey);
+  setClassifying(true);setClassifyError(null);
+  (async()=>{
+   try{
+    await base44.inboxHumanReview.classifyBawasluTopics({...date,signature:classification.signature});
+   }catch{
+    if(mounted.current)setClassifyError(automaticKey);
+   }finally{
+    if(mounted.current){setReload(r=>r+1);setClassifying(false)}
+   }
+  })();
+ },[automaticKey]);
  const status=initialLoading?T('Loading…','Memuat…'):summaryStatus(result,T);
  const detailParams=drawer&&scopedParams?{...scopedParams,detail_view:'reputation',detail_kind:'all',detail_offset:offset,...(drawer.topic?{topic:drawer.topic}:{}),...(drawer.sub?{feedback_subtopic:drawer.sub}:{}),...(drawer.office?{feedback_office:drawer.office}:{}),...(statusFilter?{feedback_status:statusFilter}:{}),...(platform?{feedback_platform:platform}:{}),...(sentiment?{feedback_sentiment:sentiment}:{}),...(search?{feedback_search:search}:{}),feedback_sort:sort}:null;
  const detail=useLiveSummary(access,result.state==='ready'?detailParams:null,result.settledReload??reload,{retainOnRefresh:true}),evidence=detail.data?.evidence;
@@ -101,7 +115,9 @@ export default function BawasluIntelligencePage(){
  const hiddenAtRef=useRef(document.visibilityState==='hidden'?Date.now():null);
  useEffect(()=>{
   const visible=()=>{
-   if(document.visibilityState==='hidden'){hiddenAtRef.current=Date.now();return;}
+   const isVisible=document.visibilityState!=='hidden';
+   setPageVisible(isVisible);
+   if(!isVisible){hiddenAtRef.current=Date.now();return;}
    const hiddenAt=hiddenAtRef.current;hiddenAtRef.current=null;
    if(shouldRefreshOnReturn({...mainState.current,hiddenAt,now:Date.now()}))setReload(r=>r+1);
   };
@@ -129,9 +145,9 @@ export default function BawasluIntelligencePage(){
   </div></section>
   {(main.state==='error'||result.state==='error')&&<div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950 flex flex-wrap gap-3 items-center"><span className="flex-1">{summaryStatus(main.state==='error'?main:result,T)}</span><button type="button" className={button} onClick={()=>setReload(n=>n+1)}>{T('Try again','Coba lagi')}</button></div>}
   <section className={panel}><Heading Icon={MessageSquare} title={T('Public Feedback Landscape','Lanskap Masukan Publik')}>
-   {classification?.can_generate&&<button type="button" data-testid="bawaslu-classify-topics" className={primary} disabled={!classificationReady} onClick={classify}>{classifying?T('Classifying…','Mengklasifikasikan…'):T('Classify topics','Klasifikasikan topik')}</button>}<div className="w-full sm:w-[300px]"><RegionalProvinceCombobox large testId="bawaslu-province" value={province?.code||''} options={choices} onChange={code=>{chooseProvince(code);if(code)setMode('region')}} disabled={!allowed.length} language={language} label={T('Country / province','Negara / provinsi')} placeholder={national?T('All Indonesia','Seluruh Indonesia'):scope}/></div></Heading>
-   {classification&&<div className="px-4 pt-3 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2" role="status"><span><strong>{fmt(classification.processed_records,language)} / {fmt(classification.total_records,language)}</strong> {T('AI topic-classified in reporting period (all topics)','Diklasifikasikan AI pada periode pelaporan (semua topik)')} · {classificationStatus}</span>{classification.pending_records>0&&classification.can_generate&&<span>{T('Up to','Hingga')} {classification.batch_size} {T('records per click','catatan per klik')}</span>}</div>}
-   {classifyError&&<p role="alert" className="mx-4 mt-2 text-sm text-amber-800">{T('Classification could not finish. Check availability before retrying.','Klasifikasi belum selesai. Periksa ketersediaan sebelum mencoba lagi.')}</p>}
+   <div className="w-full sm:w-[300px]"><RegionalProvinceCombobox large testId="bawaslu-province" value={province?.code||''} options={choices} onChange={code=>{chooseProvince(code);if(code)setMode('region')}} disabled={!allowed.length} language={language} label={T('Country / province','Negara / provinsi')} placeholder={national?T('All Indonesia','Seluruh Indonesia'):scope}/></div></Heading>
+   {classification&&<div className="px-4 pt-3 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2" role="status" aria-live="polite"><span><strong>{fmt(classification.processed_records,language)} / {fmt(classification.total_records,language)}</strong> {T('Records processed by AI in reporting period (all topics)','Catatan diproses AI pada periode pelaporan (semua topik)')} · {classifying?T('Automatically classifying…','Mengklasifikasikan otomatis…'):classificationStatus}</span></div>}
+   {classifyError&&classifyError===classificationKey&&classification?.pending_records>0&&!classifying&&<p role="alert" className="mx-4 mt-2 text-sm text-amber-800">{T('Automatic classification could not finish. Reopen this view after availability is restored; completed records remain cached.','Klasifikasi otomatis belum selesai. Buka kembali tampilan ini setelah layanan tersedia; catatan yang telah selesai tetap tersimpan.')}</p>}
    <div className="p-3 md:p-4 grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(285px,1fr)] items-start">
     <div className="space-y-3 min-w-0"><div className="grid grid-cols-1 sm:grid-cols-3 gap-2">{stats.map(([Icon,l,v])=><article key={l} className={panel+' p-3 md:p-4'}><Icon size={24} className="text-[#a52a2f]"/><p className="text-3xl md:text-[34px] font-semibold tabular-nums leading-tight mt-2">{fmt(v,language)}</p><p className="mt-1 text-sm font-semibold text-slate-600">{l}</p></article>)}</div>
      <div className={panel+' p-3 space-y-3'}><div className="flex items-center flex-wrap gap-2"><div className="inline-flex rounded-lg border bg-slate-100 p-1 gap-1">{[['topic',T('Topic landscape','Lanskap topik')],['region',T('Regional map','Peta wilayah')]].map(([m,label])=><button key={m} type="button" aria-pressed={mode===m} onClick={()=>{setMode(m);if(m==='topic')chooseProvince('');else setTile('')}} className={'rounded-md px-3 py-2 text-sm font-semibold '+(mode===m?'bg-white text-[#a52a2f] shadow-sm':'text-slate-600')}>{label}</button>)}</div>{tile&&<button type="button" className={button+' ml-auto'} onClick={()=>setTile('')}>{T('Clear topic selection','Hapus pilihan topik')}</button>}</div>

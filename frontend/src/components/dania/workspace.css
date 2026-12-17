@@ -62,7 +62,7 @@
 .dania-rich-answer > :first-child{margin-top:0}
 .dania-rich-answer > :last-child{margin-bottom:0}
 .dania-rich-answer p{margin:0 0 .8em;white-space:normal;font-size:inherit;line-height:inherit}
-.dania-rich-answer h2,.dania-rich-answer h3,.dania-rich-answer h4,.dania-rich-answer h5,.dania-rich-answer h6{font-weight:650;color:#802536;line-height:1.4;margin:1.15em 0 .45em}
+.dania-rich-answer h2,.dania-rich-answer h3,.dania-rich-answer h4,.dania-rich-answer h5,.dania-rich-answer h6{font-weight:650;color:inherit;line-height:1.4;margin:1.15em 0 .45em}
 .dania-rich-answer h2{font-size:1.25em}
 .dania-rich-answer h3{font-size:1.12em}
 .dania-rich-answer h4,.dania-rich-answer h5,.dania-rich-answer h6{font-size:1em}
@@ -71,7 +71,7 @@
 .dania-rich-answer ul{list-style-type:disc}
 .dania-rich-answer ol{list-style-type:decimal}
 .dania-rich-answer li{padding-inline-start:.2em;margin:.3em 0}
-.dania-rich-answer li::marker{color:#802536;font-weight:600}
+.dania-rich-answer li::marker{color:inherit;font-weight:600}
 .dania-rich-answer li > p{margin:0 0 .35em}
 .dania-rich-answer li > ul,.dania-rich-answer li > ol{margin:.3em 0 .45em}
 .dania-rich-answer blockquote{border-inline-start:3px solid #d9b9c0;padding:.35em .85em;margin:.85em 0;color:#475569;background:#fcf8f9}
@@ -98,8 +98,8 @@
 
 /* Reading rhythm for both web and institutional answers. */
 .dania-rich-answer p{margin-bottom:1em;text-align:justify;text-justify:inter-word}
-/* DEV3 197.9: only answer emphasis is red; headings, controls and citations retain their existing styles. */
-.dania-rich-answer :is(p,li,td)>strong,.dania-rich-answer :is(p,li,td)>em>strong{color:#B4232C;font-weight:700}
+/* DANIA answer emphasis uses default text colour; navigation and citations unchanged. */
+.dania-rich-answer :is(p,li,td)>strong,.dania-rich-answer :is(p,li,td)>em>strong{color:inherit;font-weight:700}
 .dania-rich-answer li{text-align:justify;text-justify:inter-word}
 .dania-rich-answer :is(h2,h3,h4,h5,h6,th) strong{color:inherit}
 .dania-rich-answer .dania-citation{font-weight:400}

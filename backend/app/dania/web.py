@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 import httpx
 from app.unified_ai.web import safe_url,read_page,official
 from app.unified_ai.contract import safe_for_public
+from .research_policy import legal_topic, official_legal_rank
 
 RECENT=re.compile(r"\b(latest|today|current|recent|this week|this month|"
                   r"terbaru|terkini|hari ini|minggu ini|update|news|berita|"
@@ -165,8 +166,9 @@ def discover(question,key,model,base,as_of,newest=False):
     if international is None:international=international_sources_requested(question)
     country_rule=("Use relevant international sources as explicitly requested. " if international else
         "Find only Indonesian publishers and institutions. Prefer relevant original official Indonesian publications and universities, then credible Indonesian reporting. ")
+    legal_rule=("For Indonesian election oversight, first search JDIH BAWASLU, official BAWASLU, peraturan.go.id and official legal databases, then KPU and other Indonesian authorities. Read the original full text and official status metadata. Search for regulation number, year, title, exact article and amendments or repeal; do not infer status from publication date. Prioritize exact provisions and applicability. " if legal_topic(question) else "")
     instructions=(
-      country_rule+
+      country_rule+legal_rule+
       "DANIA AI is a GENERAL RESEARCH assistant, not restricted to election oversight. "
       "Today: "+as_of+". "+scope+
       "Search in the language of the question and another language where helpful. "
@@ -198,7 +200,7 @@ def discover(question,key,model,base,as_of,newest=False):
         rows=[dict(row,indonesia_only=not international) for row in rows
               if international or indonesian_publisher(row["url"])]
         if not international:
-            rows.sort(key=lambda row:0 if (urlsplit(row["url"]).hostname or "").lower().endswith((".go.id",".ac.id")) else 1)
+            rows.sort(key=lambda row:official_legal_rank(row["url"]) if legal_topic(question) else (0 if (urlsplit(row["url"]).hostname or "").lower().endswith((".go.id",".ac.id")) else 1))
         queries=[]
         for call in calls:
             action=call.get("action") or {}
@@ -470,7 +472,7 @@ def focused_research(question,key,model,base,as_of):
     rows=result.get("rows") or []
     # Prefer direct full-text publications over catalogue detail pages, without
     # rejecting official metadata records that actually contain substantive text.
-    ranked=sorted(rows,key=lambda row: (0 if re.search(r"\.pdf(?:$|[?#])",str(row.get("url","")),re.I) else 1 if not re.search(r"/(?:detail|details|peraturan)/",str(row.get("url","")),re.I) else 2))
+    ranked=sorted(rows,key=lambda row: (official_legal_rank(row.get("url")) if legal_topic(question) else 0, 0 if re.search(r"\.pdf(?:$|[?#])",str(row.get("url","")),re.I) else 1))
     candidates=_select_candidates([("supplementary context",ranked)],set(),12)
     pages=_read_batch(candidates)
     readable=[p for p in pages if p.get("read_status")=="READ" and p.get("excerpt")]
@@ -496,6 +498,8 @@ def research(question,key,model,base,as_of,recent=None):
     observation=qualitative_comparison_requirement(question,intent)
     attempts=[];buckets=[];seen_query=set()
     planned=[("full question",question,False)]
+    if legal_topic(question):
+        planned.append(("official legal text and status", (question+" JDIH BAWASLU peraturan resmi pasal status berlaku perubahan pencabutan")[:1000], True))
     if observation:
         planned.append(("comparative observations",observation["query"],False))
     planned.extend((d["name"],d["query"],False) for d in dimensions

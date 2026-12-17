@@ -603,7 +603,7 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
         args=dict(args,owner_draft_chat=True)
     result=orchestrator.answer(db,user,grant,request,args,api.ensure_schema,mixed_sections=sections,automatic_query=public_research_request(automatic,q) if automatic else None,
         followup_builder=(lambda result,call,credentials:private_followups(q,result,call,credentials)) if conversation_id and cfg["source_mode"]=="WEB_ONLY" else None,
-        contextual_followup=bool(prior),practical_followup=bool(prior and (OFFICER_FOLLOWUP.fullmatch(q) or OFFICER_CONTEXT_FOLLOWUP.fullmatch(q))))
+        contextual_followup=bool(prior),practical_followup=bool(prior and (OFFICER_FOLLOWUP.fullmatch(q) or OFFICER_CONTEXT_FOLLOWUP.fullmatch(q))),topical_public=bool(cfg.get("default_research")))
     if (not personal_draft and not sections and not automatic and cfg["source_mode"]=="WEB_ONLY"
         and supported_document(eligible)
         and not auto_web_blocked(q) and not (prior and prior.get("web_enrichment_blocked"))

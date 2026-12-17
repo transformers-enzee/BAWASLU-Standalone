@@ -101,3 +101,16 @@ class Storage:
                 return self._read(client,path,size,digest)
         except (httpx.HTTPError,ValueError,TypeError,AttributeError):
             raise HTTPException(503,"Private file unavailable") from None
+
+
+    def remove(self,paths):
+        """Idempotent private-bucket removal using verified server credentials."""
+        if not paths or any(not PATH.fullmatch(path) for path in paths):
+            raise HTTPException(503,"Invalid knowledge storage reference")
+        try:
+            with self.client() as client:
+                self.private(client)
+                response=client.request("DELETE",self.base+"/object/"+BUCKET,json={"prefixes":paths})
+                response.raise_for_status()
+        except (httpx.HTTPError,ValueError,TypeError,AttributeError):
+            raise HTTPException(503,"Private storage cleanup pending") from None

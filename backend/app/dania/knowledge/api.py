@@ -17,7 +17,7 @@ from app.db import get_db
 from app.models import User,AccessGrant
 from app.geography import PROVINCE_BY_CODE,REGENCY_BY_CODE,profile_region_codes
 from .ingestion import MAX_BYTES,extract_document,recover_pdf
-from . import storage,governance,orchestrator,internal,qa_approval,private_processing,screening
+from . import storage,governance,orchestrator,internal,qa_approval,private_processing,screening,deletion
 
 def knowledge_enabled():
     return all(os.getenv(k,"").strip().lower() in ("true","1") for k in
@@ -125,6 +125,8 @@ def documents(background_tasks:BackgroundTasks,q:str=Query("",max_length=200),of
     p=grant(db,user);ensure_schema(db)
     args=params(user,p,db);args.update({"q":q.strip(),"offset":offset,"category":category.strip().upper()})
     screen_ready=screening.required() and screening.ready(db)
+    deletion_ready=deletion.ready(db)
+    if deletion_ready:background_tasks.add_task(deletion.cleanup_pending,db.get_bind(),user.id)
     if screen_ready:background_tasks.add_task(screening.run_pending,db.get_bind())
     visible=screening.hidden_sql() if screen_ready else (" AND v.review_status<>'REJECTED'" if screening.required() else "")
     audience_filter={"all":"TRUE","mine":governance.OWNER,"assigned":"(NOT "+governance.OWNER+" AND "+governance.assigned_access(args)+")"}[view]
@@ -144,6 +146,7 @@ def documents(background_tasks:BackgroundTasks,q:str=Query("",max_length=200),of
     documents_out=[]
     for row in rows[:50]:
         item=dict(row)
+        item["can_delete"]=bool(deletion_ready and item["is_owner"])
         paths=["OWNER"] if item["is_owner"] else []
         for kind in ("USER","REGION","DEPARTMENT","ALL_USERS"):
             if item.pop("access_"+kind.lower()):paths.append(kind)
@@ -171,13 +174,36 @@ def documents(background_tasks:BackgroundTasks,q:str=Query("",max_length=200),of
         if item["review_status"]=="APPROVED" and item["reviewed_by"] is None:
             item["review_status"]="PENDING_REVIEW"
         documents_out.append(item)
-    return private_json({"documents":documents_out,"has_more":len(rows)>50,
+    return private_json({"documents":documents_out,"has_more":len(rows)>50,"document_management_ready":deletion_ready,
             "assignment_schema_ready":args["assignment_schema_ready"],
             "can_upload":can_upload(p) and bool(backend),"screening_ready":screen_ready,"upload_scope":own_scope(p)[0] if can_upload(p) else None,
             "storage_enabled":bool(backend),"storage_backend":backend,
             "qa_auto_approval":args["qa_auto_active"],"qa_auto_reason":args["qa_auto_reason"],
             "qa_auto_requested":args["qa_auto"],"approval_schema_ready":args["approval_schema_ready"],
             "private_mode":args["private_mode"],"reviewer_workflow":args["private_mode"],"system_auto_approval":args["system_active"],"system_auto_reason":args["system_reason"],"assistant_ready":orchestrator.enabled() and orchestrator.processing_allowed()})
+
+@router.get("/documents/manageable")
+def manageable_documents(user:User=Depends(current_user),db:Session=Depends(get_db)):
+    p=grant(db,user);ensure_schema(db)
+    return private_json({"documents":deletion.manageable(db,params(user,p,db))})
+
+@router.post("/documents/delete")
+def delete_documents(body:dict,background_tasks:BackgroundTasks,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    p=grant(db,user);ensure_schema(db)
+    try:
+        ids=deletion.delete(db,params(user,p,db),body)
+    except HTTPException:
+        db.rollback();raise
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(409,"Document deletion could not be completed; no selection was committed")
+    background_tasks.add_task(deletion.cleanup_pending,db.get_bind(),user.id)
+    return private_json({"deleted_ids":ids,"deleted_count":len(ids),"storage_cleanup":"PENDING_OR_COMPLETE"})
+
+@router.get("/documents/deletion-history")
+def deletion_history(user:User=Depends(current_user),db:Session=Depends(get_db)):
+    grant(db,user);ensure_schema(db)
+    return private_json({"events":deletion.history(db,user.id)})
 
 def intake_ready(db):
     return db.execute(text("SELECT to_regclass('public.dania_knowledge_intake') IS NOT NULL")).scalar() is True

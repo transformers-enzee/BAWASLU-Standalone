@@ -7,7 +7,8 @@ import '../components/dania/workspace.css';
 import {canExpandSavedChats,savedChatsForDisplay,historyLabel,HISTORY_FILTERS} from '../lib/daniaSavedChats.js';
 import {ArrowRight,Paperclip,Link2,Trash2,Plus,Download,FileText,Loader2,Sparkles,ShieldCheck,Globe2,RotateCcw,Save,Share2,Bookmark,Mail,MessageCircle,Copy,Check,X,Pencil,MessagesSquare,History,Search,ChevronDown,ChevronUp} from 'lucide-react';
 
-const MODES=[['WEB_ONLY','Web only','Public research; no saved SmartRadar records'],
+const MODES=[['DEFAULT','Default','WWW-led research; authorised document and SmartRadar support only when relevant'],
+ ['WEB_ONLY','Web only','Public research only; no private document or SmartRadar records'],
  ['WEB_SMARTRADAR','Web + SmartRadar','Read public and authorised saved sources'],
  ['SMARTRADAR_ONLY','SmartRadar only','Authorised saved sources; no new public search']];
 const makeId=()=>{
@@ -104,7 +105,7 @@ function Markdown({value,trail,privateLinks}){
  const rows=trail?.sources||[];
  const byId=new Map(rows.map(s=>[s.id,s]));
  const urls=new Set(rows.map(s=>s.resolved_url||s.url).filter(Boolean));
- const compactLabel=(s,label)=>{const title=String(label||'');const index=rows.filter(x=>String(x.type||'').startsWith('PUBLIC_')).findIndex(x=>x.id===s?.id);return index>=0&&(!title||/%[0-9a-f]{2}/i.test(title)||/^download(?:\.[a-z]+)?$/i.test(title)||title.length>100)?'[W'+(index+1)+']':title;};
+ const compactLabel=(s,label)=>{const title=String(label||'');const index=rows.filter(x=>String(x.type||'').startsWith('PUBLIC_')).findIndex(x=>x.id===s?.id);return index>=0?'[W'+(index+1)+']':title;};
  const safe=String(value||'').replace(/\[\[([A-Z0-9:_-]{3,80})\]\]/g,(_,key)=>{
   const s=byId.get(key);if(!s)return '';
   const dest=s.url?.startsWith('https://')?(s.resolved_url||s.url):'#dania-source-'+s.id;
@@ -119,7 +120,7 @@ function Markdown({value,trail,privateLinks}){
     const source=rows.find(s=>(s.resolved_url||s.url)===href);
     const label=typeof children==='string'?compactLabel(source,children):children;
     return ok?<a href={href} target={href.startsWith('#')?undefined:'_blank'}
-      rel={href.startsWith('#')?undefined:'noopener noreferrer'} className="dania-citation">{label}</a>:<span>{children}</span>;
+      rel={href.startsWith('#')?undefined:'noopener noreferrer'} className="dania-citation" onClick={()=>{if(href.startsWith('#')){let target=document.getElementById(href.slice(1));while(target){if(target.tagName==='DETAILS')target.open=true;target=target.parentElement;}}}}>{label}</a>:<span>{children}</span>;
    },
    h1:({children})=><h2>{children}</h2>,
    h2:({children})=><h3>{children}</h3>,
@@ -133,59 +134,32 @@ function Markdown({value,trail,privateLinks}){
 }
 function Trail({result}){
  const t=result.research_trail||{};
+ const sources=t.sources||[];
+ const cited=new Set(Array.isArray(t.cited_source_ids)?t.cited_source_ids:[]);
+ if(!cited.size&&result.answer){for(const m of JSON.stringify(result.answer).matchAll(/\[\[([A-Z0-9:_-]{3,80})\]\]/g))cited.add(m[1]);}
+ const used=sources.filter(s=>cited.has(s.id)&&['READ','SAVED_SNAPSHOT','REFERENCE_ONLY'].includes(s.read_status));
  return <details data-testid="dania-research-trail" className="rounded-xl border border-slate-200 p-4">
-  <summary className="cursor-pointer text-sm font-semibold text-[#173950]">Research Trail · consulted sources, dates and access</summary>
+  <summary className="cursor-pointer text-sm font-semibold">Sources &amp; Research Details ({used.length})</summary>
   <div className="mt-3 space-y-2 text-xs text-slate-700">
-   <p>Source mode: <strong>{result.source_mode?.replaceAll('_',' ')}</strong> · Public search: <strong>{t.public_status||'Not selected'}</strong></p>
-   <p>Public pages read: {t.read_public_count??0} · Saved records: {t.saved_count??0} · Uploaded/link sections: {t.attachment_count??0}</p>
-   {t.searched_at&&<p>Research consulted: {t.searched_at} (not continuously updated)</p>}
-   {t.evidence_intent&&<p>Evidence requested: <strong>{t.evidence_intent.replaceAll('_',' ')}</strong>{t.budget?.max_pages?' · Maximum selected pages: '+t.budget.max_pages:''}</p>}
-   {t.comparative_coverage&&<p>Qualitative comparison coverage: <strong>{t.comparative_coverage.status}</strong>{t.comparative_coverage.reason?' · '+t.comparative_coverage.reason:''}</p>}
-   {!!t.coverage?.length&&<div className="rounded border border-slate-200 p-2">
-    <strong>Coverage of the requested question</strong>
-    {(t.coverage||[]).map((x,i)=><p key={i}>{x.name}: <strong>{x.status}</strong>{x.reason?' · '+x.reason:''}</p>)}
-   </div>}
-   {(t.attempts||[]).map((x,i)=><div key={i} className="rounded border border-slate-200 p-2">
-    <p>{x.phase}{x.dimension?' · '+x.dimension:''}: {x.status} · {x.discovered||0} leads{x.query?' · Query: '+x.query:''}{x.provider_queries?.length?' · Provider searched: '+x.provider_queries.join(' | '):''}</p>
-    {!!x.leads?.length&&<details className="mt-1"><summary className="cursor-pointer">Discovered pages and reading status ({x.leads.length} shown)</summary>
-     <ul className="mt-1 space-y-1">{x.leads.map((lead,j)=><li key={j}>
-      <strong>{lead.selected?'Opened':'Not opened'}</strong>{lead.read_status?' · '+lead.read_status:''} · {lead.title||lead.url}
-      {lead.reason?' · '+lead.reason:''}
-      {lead.url?.startsWith('https://')&&<> · <a href={lead.url} target="_blank" rel="noopener noreferrer" className="text-blue-800 underline">Source</a></>}
-     </li>)}</ul>
-    </details>}
-   </div>)}
-   {!!t.answer_audit?.items?.length&&<div className="rounded border border-slate-200 p-2">
-    <strong>Final answer coverage check</strong>
-    {t.answer_audit.items.map((x,i)=><p key={i}>{x.request}: <strong>{x.status}</strong>{x.reason?' · '+x.reason:''}</p>)}
-   </div>}
-   {!!t.model_source_ids?.length&&<p>Sources passed to answer model: {t.model_source_ids.map(id=>(t.sources||[]).find(s=>s.id===id)?.title||id).join('; ')}</p>}
-   {!!t.model_passages?.length&&<details className="rounded border border-slate-200 p-2">
-    <summary className="cursor-pointer font-semibold">Readable public passages actually passed to the answer model ({t.model_passages.length})</summary>
-    <div className="mt-2 space-y-2">
-     {t.model_passages.map((p,i)=><div key={p.id||i} className="rounded bg-slate-50 p-2">
-       <strong>{p.title||p.id}</strong> · {p.publication_date||'date unknown'} · {p.sent_characters||0} characters{p.document_type?' · '+p.document_type:''}
-       {!!p.search_dimensions?.length&&<p>Search dimensions: {p.search_dimensions.join(', ')}</p>}
-       <p className="mt-1 whitespace-pre-wrap">{p.excerpt_preview||'No preview'}</p>
-     </div>)}
+   {used.length===0&&<p>No cited source was recorded for this answer.</p>}
+   {used.map(s=>{
+    const index=sources.filter(x=>String(x.type||'').startsWith('PUBLIC_')).findIndex(x=>x.id===s.id);
+    return <section key={s.id} id={'dania-source-'+s.id} data-testid="dania-source-row" className="scroll-mt-24 rounded-lg border border-slate-200 p-3">
+     <strong>{index>=0?'[W'+(index+1)+'] ':''}{s.title||s.id}</strong>
+     <p>{s.published_at?String(s.published_at).slice(0,10):''}{s.section?' · '+s.section:''}</p>
+     <p>{s.read_status==='READ'?'Read / extracted':'Saved monitoring evidence · not independent verification'}</p>
+     {s.url?.startsWith('https://')&&<a className="block break-all text-blue-800 underline" href={s.resolved_url||s.url} target="_blank" rel="noopener noreferrer">Open original source</a>}
+    </section>})}
+   <details className="rounded border border-slate-200 p-3"><summary className="cursor-pointer font-semibold">Research details</summary>
+    <div className="mt-2 space-y-1">
+     {t.searched_at&&<p>Research consulted: {String(t.searched_at).slice(0,10)}</p>}
+     <p>Public pages read: {t.read_public_count??0} · Saved records: {t.saved_count??0}</p>
+     {!!t.coverage?.length&&<div><strong>Question coverage</strong>{t.coverage.map((x,i)=><p key={i}>{x.name}: {x.status==='COVERED'?'Supported':'Partially supported or unverified'}</p>)}</div>}
+     {t.monitoring_coverage&&<div><strong>Monitoring evidence coverage</strong><p>Matching: {t.monitoring_coverage.matching} · Retrieved: {t.monitoring_coverage.retrieved} · Reviewed: {t.monitoring_coverage.reviewed??'Not independently batch-reviewed'}</p></div>}
+     {!!t.answer_audit?.items?.length&&<p>Answer coverage checked against available evidence.</p>}
+     {sources.some(s=>s.read_status==='SNIPPET_ONLY')&&<p>Some other research leads could not be read and were not used as verified evidence.</p>}
     </div>
-   </details>}
-   {!!t.excluded_source_ids?.length&&<p>Retrieved sources outside the model context limit: {t.excluded_source_ids.join(', ')}</p>}
-   {!!t.cited_source_ids?.length&&<p>Sources cited in reply: {t.cited_source_ids.map(id=>(t.sources||[]).find(s=>s.id===id)?.title||id).join('; ')}</p>}
-   {!!t.model_source_ids?.length&&<p>Supplied but not cited: {t.model_source_ids.filter(id=>!(t.cited_source_ids||[]).includes(id)).map(id=>(t.sources||[]).find(s=>s.id===id)?.title||id).join('; ')||'None'}</p>}
-   {(t.warnings||[]).map((x,i)=><p key={i} className="rounded bg-amber-50 p-2 text-amber-900">{x}</p>)}
-   {(t.sources||[]).map(s=><section key={s.id} id={'dania-source-'+s.id} data-testid="dania-source-row" className="scroll-mt-24 rounded-lg border border-slate-200 p-3">
-    <div className="flex flex-wrap justify-between gap-2"><strong>{s.id} · {s.title}</strong>
-     <span className="font-semibold">{s.read_status==='READ'?'Read / extracted':s.read_status==='SAVED_SNAPSHOT'?'Fixed saved record':s.read_status==='SNIPPET_ONLY'?'Snippet only, not read':'Inaccessible / not read'}</span></div>
-    <p>Type: {s.type} · Provenance: {s.basis} · Published: {s.published_at||'unknown'}</p>
-    {s.section&&<p>File section: {s.section}</p>}
-    {s.document_type?.includes('PARTIAL')&&<p className="text-amber-900">Only part of this document was extracted: {s.document_type}</p>}
-    {!!s.search_dimensions?.length&&<p>Discovered for: {s.search_dimensions.join(", ")}</p>}
-    {s.reason&&<p className="text-amber-900">{s.reason}</p>}
-    {s.url?.startsWith('https://')&&<a className="block break-all text-blue-800 underline" href={s.resolved_url||s.url} target="_blank" rel="noopener noreferrer">Open original source</a>}
-   </section>)}
-   {!t.sources?.length&&<p>No attributable supporting source for this turn.</p>}
-   <p className="text-slate-500">Research results, saved records and supplied documents can contain mistakes or allegations. Verify before relying on them for official BAWASLU decisions.</p>
+   </details>
   </div>
  </details>;
 }
@@ -280,7 +254,7 @@ function SharedAnswers({snapshot}){
    {!!t.answer?.open_questions?.length&&<details className="text-xs"><summary>Evidence limits</summary>
     {t.answer.open_questions.map((q,k)=><Markdown key={k} value={q} trail={{sources:t.sources||[]}}/>)}</details>}
    {!!t.research_trail&&<details className="rounded-lg border border-slate-200 p-3 text-xs"><summary className="cursor-pointer font-semibold">Research Trail</summary>
-    <Trail result={{source_mode:'WEB_ONLY',research_trail:t.research_trail}}/>
+    <Trail result={{source_mode:'WEB_ONLY',research_trail:t.research_trail,answer:t.answer}}/>
    </details>}
   </article>)}
  </div>;
@@ -425,14 +399,16 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
  const r=item.private_knowledge||{},findings=r.presentation_findings??(r.findings||[]);
  const language=r.response_language||'English';
  const labels=language==='Malay'?{
-  draft:'Draf peribadi · Menunggu kelulusan institusi. Jangan gunakan sebagai panduan yang diluluskan.',missingDoc:'Maklumat ini tidak dapat disahkan daripada dokumen. Berikut ialah panduan awam yang berkaitan.',missingWeb:'Jawapan ini berdasarkan dokumen; maklumat awam tambahan yang boleh dipercayai tidak ditemui.',missing:'Nyatakan bahagian yang ingin anda gunakan atau berikan sumber awam yang berkaitan supaya saya dapat menerangkan langkah praktikal seterusnya.',languageGap:'Sebahagian maklumat tidak dapat disahkan dalam bahasa yang diminta.',conflict:'Sahkan panduan yang terpakai sebelum bertindak.',sources:'Sumber dan bukti',version:'Versi',open:'Buka sumber asal',follow:'Tanya soalan susulan'
+  draft:'Draf peribadi · Menunggu kelulusan institusi. Jangan gunakan sebagai panduan yang diluluskan.',missingDoc:'Maklumat ini tidak dapat disahkan daripada dokumen. Berikut ialah panduan awam yang berkaitan.',missingWeb:'Jawapan ini berdasarkan dokumen; maklumat awam tambahan yang boleh dipercayai tidak ditemui.',missing:'Nyatakan bahagian yang ingin anda gunakan atau berikan sumber awam yang berkaitan supaya saya dapat menerangkan langkah praktikal seterusnya.',languageGap:'Sebahagian maklumat tidak dapat disahkan dalam bahasa yang diminta.',conflict:'Sahkan panduan yang terpakai sebelum bertindak.',sources:'Sumber & Butiran Penyelidikan',version:'Versi',open:'Buka sumber asal',follow:'Tanya soalan susulan'
  }:language==='Indonesian'?{
-  draft:'Draf pribadi · Menunggu persetujuan institusi. Jangan gunakan sebagai panduan yang disetujui.',missingDoc:'Informasi ini belum dapat dipastikan dari dokumen. Berikut panduan publik yang relevan.',missingWeb:'Jawaban ini berdasarkan dokumen; informasi publik tambahan yang dapat dipercaya tidak ditemukan.',missing:'Sebutkan bagian yang ingin Anda terapkan atau berikan sumber publik yang relevan agar saya dapat menjelaskan langkah praktis berikutnya.',languageGap:'Sebagian informasi belum dapat diverifikasi dalam bahasa yang diminta.',conflict:'Pastikan panduan yang berlaku sebelum bertindak.',sources:'Sumber dan bukti',version:'Versi',open:'Buka sumber asli',follow:'Ajukan pertanyaan lanjutan'
+  draft:'Draf pribadi · Menunggu persetujuan institusi. Jangan gunakan sebagai panduan yang disetujui.',missingDoc:'Informasi ini belum dapat dipastikan dari dokumen. Berikut panduan publik yang relevan.',missingWeb:'Jawaban ini berdasarkan dokumen; informasi publik tambahan yang dapat dipercaya tidak ditemukan.',missing:'Sebutkan bagian yang ingin Anda terapkan atau berikan sumber publik yang relevan agar saya dapat menjelaskan langkah praktis berikutnya.',languageGap:'Sebagian informasi belum dapat diverifikasi dalam bahasa yang diminta.',conflict:'Pastikan panduan yang berlaku sebelum bertindak.',sources:'Sumber & Detail Riset',version:'Versi',open:'Buka sumber asli',follow:'Ajukan pertanyaan lanjutan'
  }:{
-  draft:'Private draft · Pending institutional approval. Do not rely on it as approved guidance.',missingDoc:"I couldn't establish the answer from the document itself. Here is relevant public guidance.",missingWeb:"I couldn't find reliable additional public information for this question, so the answer relies on the document.",missing:'Please clarify which part you want to apply or provide a relevant public source so I can explain the practical next steps.',languageGap:'Some information could not be verified in the requested language.',conflict:'Please confirm which guidance applies before acting.',sources:'Sources and evidence',version:'Version',open:'Open original source',follow:'Ask a follow-up'
+  draft:'Private draft · Pending institutional approval. Do not rely on it as approved guidance.',missingDoc:"I couldn't establish the answer from the document itself. Here is relevant public guidance.",missingWeb:"I couldn't find reliable additional public information for this question, so the answer relies on the document.",missing:'Please clarify which part you want to apply or provide a relevant public source so I can explain the practical next steps.',languageGap:'Some information could not be verified in the requested language.',conflict:'Please confirm which guidance applies before acting.',sources:'Sources & Research Details',version:'Version',open:'Open original source',follow:'Ask a follow-up'
  };
  const selected=r.selected_sources||[],hasDoc=findings.some(f=>f.group==='DOCUMENTS'||(f.evidence||[]).some(e=>/^D\d+$/.test(e.id))),hasWeb=findings.some(f=>f.group==='WEB'||(f.evidence||[]).some(e=>/^W\d+$/.test(e.id)));
  const conflicts=(r.source_comparison?.comparisons||[]).filter(f=>f.relation==='CONFLICT');
+ const usedIds=new Set([...findings,...conflicts].flatMap(f=>(f.evidence||[]).map(e=>e.id)));
+ const usedSources=(r.sources||[]).filter(s=>usedIds.has(s.id));
  const id=s=>'dania-private-'+item.turn_id+'-'+s;
  const allowed=new Set((r.sources||[]).map(s=>s.id));
  const privateLinks=new Set([...allowed].map(key=>'#'+id(key)));
@@ -483,7 +459,7 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
   {hasDoc&&!hasWeb&&selected.includes('WEB')&&!r.automatic_enrichment&&<p className="text-sm">{labels.missingWeb}</p>}
   {!findings.length&&<p className="text-sm">{labels.missing}</p>}
   {!!findings.length&&!!r.presentation_omitted_document_ids?.length&&<p className="text-sm">{language==='Malay'?'Bukti yang tersedia belum menjawab semua bahagian soalan.':language==='Indonesian'?'Bukti yang tersedia belum menjawab seluruh bagian pertanyaan.':'The available evidence does not establish every part of the question.'}</p>}
-  {!!r.sources?.length&&<details className="rounded-lg border p-3"><summary className="font-semibold">{labels.sources}</summary>{r.sources.map(s=><details key={s.id} id={id(s.id)} className="my-2 rounded border p-2 text-xs"><summary>[{s.id}] {s.filename||s.title} · {s.locator}</summary><p>{s.publisher} {s.version?' · '+labels.version+' '+s.version:''}</p><p className="whitespace-pre-wrap">{s.excerpt}</p>{s.group==='WEB'&&/^https?:\/\//i.test(s.url||'')&&<a className="text-blue-800 underline" href={s.url} target="_blank" rel="noopener noreferrer">{labels.open}</a>}</details>)}</details>}
+  {!!usedSources.length&&<details className="rounded-lg border p-3"><summary className="font-semibold">{labels.sources} ({usedSources.length})</summary>{usedSources.map(s=><details key={s.id} id={id(s.id)} className="my-2 rounded border p-2 text-xs"><summary>[{s.id}] {s.filename||s.title} · {s.locator}</summary><p>{s.publisher} {s.version?' · '+labels.version+' '+s.version:''}</p><p className="whitespace-pre-wrap">{s.excerpt}</p>{s.group==='WEB'&&/^https?:\/\//i.test(s.url||'')&&<a className="text-blue-800 underline" href={s.url} target="_blank" rel="noopener noreferrer">{labels.open}</a>}</details>)}</details>}
   {r.context_available&&<button type="button" className="intel-ghost text-xs" onClick={onFollowUp}>{labels.follow}</button>}
  </article>;
 }
@@ -494,7 +470,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
  const [conversationId,setConversationId]=useState(makeId);
  const [mode,setMode]=useState('GENERAL_RESEARCH');
  const [actionMode,setActionMode]=useState(workspace==='MANAGEMENT'?'MANAGEMENT':'OPERATIONAL');
- const [sourceMode,setSourceMode]=useState('WEB_ONLY');
+ const [sourceMode,setSourceMode]=useState('DEFAULT');
  const [question,setQuestion]=useState(new URLSearchParams(window.location.search).get('q')||'');
  const sessionToken=window.localStorage.getItem('bawaslu_access_token')||'';
  const previousToken=useRef(sessionToken);
@@ -556,7 +532,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
  const selectedPrivate=!!refTurn&&messages.some(m=>m.data?.turn_id===refTurn&&m.data?.private_knowledge);
  function chooseSuggestion(q){
   if(privateLatest){
-   if(!privateLatest.context_available||sourceMode!=='WEB_ONLY'||busy||processing)return;
+   if(!privateLatest.context_available||sourceMode!=='DEFAULT'||busy||processing)return;
    if(question.trim()&&question!==q&&!window.confirm('Replace your unsent question with this document follow-up?'))return;
    followup(q,latestAnswer.turn_id,'');
   }else followup(q,latestAnswer.turn_id,draftRevisions[latestAnswer.turn_id]??latestAnswer.answer?.draft??'');
@@ -618,7 +594,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
    setConversationId(r.conversation_id);setMessages(r.messages);
    setAttachments([]);setCurrentSavedId(r.id);setSaveStatus('Saved');
    const last=[...(r.messages||[])].reverse().find(m=>m.role==='assistant')?.data;
-   if(last){setMode('GENERAL_RESEARCH');setSourceMode(last.source_mode||'WEB_ONLY');
+   if(last){setMode('GENERAL_RESEARCH');setSourceMode(last.source_mode==='WEB_ONLY'?'DEFAULT':(last.source_mode||'DEFAULT'));
     setActionMode(last.action_mode||'OPERATIONAL')}
    setQuestion('');setRefTurn(null);setEditedRefDraft('');setLinkOpen(false);setLinkValue('');setShareDialog(null);
    setDraftRevisions({});setReopenNote(r.attachments_note||'');onOpenConversation?.();
@@ -666,7 +642,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
   fetch('/api/dania-ai/conversation/'+conversationId,{method:'DELETE',headers:headers()}).catch(()=>{});
   const nextId=makeId();activeConversation.current=nextId;
   setConversationId(nextId);setMessages([]);setAttachments([]);setQuestion('');setLinkOpen(false);setLinkValue('');setShareDialog(null);
-  setMode('GENERAL_RESEARCH');setSourceMode('WEB_ONLY');setRefTurn(null);setEditedRefDraft('');setError('');
+  setMode('GENERAL_RESEARCH');setSourceMode('DEFAULT');setRefTurn(null);setEditedRefDraft('');setError('');
   setCurrentSavedId(null);setSaveStatus('');setDraftRevisions({});setReopenNote('');onOpenConversation?.();
  }
  async function upload(event){
@@ -701,7 +677,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
   try{
    const r=await request('/api/dania-ai/chat',{method:'POST',
     headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({question:q,mode,actionMode,sourceMode,conversationId,
+    body:JSON.stringify({question:q,mode,actionMode,sourceMode,explicitWebOnly:sourceMode==='WEB_ONLY',conversationId,
       referenceTurnId:refTurn,editedDraft:editedRefDraft,...(privateContextTurnId?{privateContextTurnId}:{})})});
    if(activeConversation.current!==target||(window.localStorage.getItem('bawaslu_access_token')||'')!==requestToken)return;
    if(r.conversation_id!==target)throw Error('Answer belongs to a different conversation. Please retry.');
@@ -852,14 +828,14 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
    </div>
    <div>
     <h2 className="mb-2 text-xs font-bold uppercase tracking-wide">Source access</h2>
-    <div data-testid="dania-source-modes" role="group" aria-label="DANIA AI source mode" className="grid gap-2 sm:grid-cols-3">
+    <div data-testid="dania-source-modes" role="group" aria-label="DANIA AI source mode" className="grid gap-2 sm:grid-cols-4">
      {MODES.map(([value,name,caption])=><button type="button" key={value} disabled={busy}
       aria-pressed={sourceMode===value} onClick={()=>{if(value===sourceMode&&selectedPrivate)return;if(selectedPrivate)setQuestion('');setSourceMode(value);setRefTurn(null);setEditedRefDraft('')}}
       className={'rounded-lg border px-2.5 py-2 text-left '+(sourceMode===value?'border-red-800 bg-red-50':'border-slate-200 bg-slate-50')}>
       <strong className="block text-sm">{name}</strong><span className="sr-only">{caption}</span>
      </button>)}
     </div>
-    <p className="mt-2 text-[11px] text-slate-500">{MODES.find(([value])=>value===sourceMode)?.[2]}. Web only excludes saved SmartRadar records, including earlier mixed-source evidence. Explicitly name your approved document (filename, title or reference) for a document-first answer, with separate public research when a safe general topic is available. Say “use only the document” to exclude WWW.</p>
+    <p className="mt-2 text-[11px] text-slate-500">{MODES.find(([value])=>value===sourceMode)?.[2]}. Default prioritises WWW, with relevant authorised support. Name an approved document for a document-led answer with integrated public research. Say “use only the document” for PDF-only research.</p>
    </div>
   </section>
   <div className="dania-thread" ref={threadRef} aria-label="Conversation messages" aria-busy={!!openingChat}>
@@ -868,7 +844,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
    <div key={i} ref={i===messages.length-1?lastUserRef:null} className="ml-auto max-w-[88%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-[#e9eff5] px-4 py-3 text-sm text-slate-900">{m.text}</div>:
    m.data.private_knowledge?<PrivateKnowledgeAnswer key={conversationId+':private:'+i} item={m.data} onFollowUp={()=>{if(busy||processing)return;setQuestion('');setRefTurn(m.data.turn_id);setEditedRefDraft('');composerInput.current?.focus()}}/>:
    <Response key={conversationId+":"+i+":"+(m.data.turn_id||i)} item={m.data} conversationId={conversationId}
-    sourceMode={m.data.source_mode||sourceMode} activeSourceMode={sourceMode} savedChatId={currentSavedId} actionsDisabled={busy||processing} onFollowUp={followup}
+    sourceMode={m.data.source_mode||sourceMode} activeSourceMode={sourceMode==='DEFAULT'?(m.data.source_mode||'WEB_ONLY'):sourceMode} savedChatId={currentSavedId} actionsDisabled={busy||processing} onFollowUp={followup}
     onShare={id=>setShareDialog({scope:'ANSWER',turnId:id})}
     onDraftChange={(id,text)=>setDraftRevisions(v=>({...v,[id]:text}))}
     onDraftSave={saveDraft}/>)}</div>
@@ -909,8 +885,8 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
    {!!latestAnswer&&(!privateLatest||suggestions.length>0)&&!busy&&!openingChat&&<section data-testid="dania-follow-up-suggestions" aria-label="Suggested follow-up questions" className="mb-2 border-b border-slate-200 pb-2">
     <h3 className="mb-1 flex items-center gap-2 text-xs font-semibold text-[#173950]"><Sparkles size={14}/> Explore further</h3>
     {privateLatest&&<p className="mb-2 text-xs text-slate-600">Based on this private document answer. Access is checked again when you send.</p>}
-    {missingAttachment?<p className="text-xs text-slate-600">This answer used a previously uploaded file. Reattach the document and ask a fresh question to continue.</p>:suggestions.length?<div className="grid gap-1 sm:grid-cols-2">{suggestions.map((q,i)=><button key={latestAnswer.turn_id+":"+i} type="button" disabled={processing||sourceMode!==(privateLatest?'WEB_ONLY':latestAnswer.source_mode)} onClick={()=>chooseSuggestion(q)} className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-left text-xs leading-4 text-[#173950] hover:border-slate-500">{q}</button>)}</div>:<p data-testid="dania-suggestions-empty" className="text-xs text-slate-600">No follow-up suggestions were saved for this answer. Ask a new question to generate relevant suggestions.</p>}
-    {suggestions.length>0&&!missingAttachment&&sourceMode!==(privateLatest?'WEB_ONLY':latestAnswer.source_mode)&&<p className="mt-1 text-xs text-slate-600">Return to the answer’s source mode to use these suggestions.</p>}
+    {missingAttachment?<p className="text-xs text-slate-600">This answer used a previously uploaded file. Reattach the document and ask a fresh question to continue.</p>:suggestions.length?<div className="grid gap-1 sm:grid-cols-2">{suggestions.map((q,i)=><button key={latestAnswer.turn_id+":"+i} type="button" disabled={processing||sourceMode!=='DEFAULT'&&sourceMode!==(privateLatest?'WEB_ONLY':latestAnswer.source_mode)} onClick={()=>chooseSuggestion(q)} className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-left text-xs leading-4 text-[#173950] hover:border-slate-500">{q}</button>)}</div>:<p data-testid="dania-suggestions-empty" className="text-xs text-slate-600">No follow-up suggestions were saved for this answer. Ask a new question to generate relevant suggestions.</p>}
+    {suggestions.length>0&&!missingAttachment&&sourceMode!=='DEFAULT'&&sourceMode!==(privateLatest?'WEB_ONLY':latestAnswer.source_mode)&&<p className="mt-1 text-xs text-slate-600">Return to the answer’s source mode to use these suggestions.</p>}
    </section>}
    {refTurn&&messages.some(m=>m.data?.turn_id===refTurn&&m.data?.private_knowledge)&&<div className="mb-2 flex items-center justify-between gap-2 rounded-md border border-[#dfd4d7] px-3 py-2 text-xs text-[#802536]"><span>Continuing selected private document answer</span><button type="button" className="underline" onClick={()=>{setRefTurn(null);setQuestion('');setEditedRefDraft('')}}>Clear reference</button></div>}
    <form className="space-y-2" onSubmit={e=>{e.preventDefault();submit()}}>

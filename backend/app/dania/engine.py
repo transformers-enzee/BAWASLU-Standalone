@@ -11,6 +11,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from app.dania.web import needs_recent
+from .research_policy import DEFAULT_WEIGHTS, source_weights
 
 SOURCE_TAG=re.compile(r"\[\[([A-Z0-9:_-]{3,80})\]\]")
 URI=re.compile(r"https?://[^\s<>()\]]+",re.I)
@@ -28,7 +29,8 @@ def validate(body,grant):
         raise HTTPException(422,"Question must contain 1–3200 characters")
     mode=str(body.get("mode") or "GENERAL_RESEARCH").upper()
     action=str(body.get("actionMode") or "OPERATIONAL").upper()
-    sources=str(body.get("sourceMode") or "WEB_ONLY").upper()
+    requested=str(body.get("sourceMode") or "DEFAULT").upper()
+    sources="WEB_ONLY" if requested=="DEFAULT" else requested
     if mode not in MODES or action not in ACTIONS or sources not in SOURCE_MODES:
         raise HTTPException(422,"Invalid DANIA AI mode or source selection")
     if mode=="BAWASLU_ACTION" and action=="MANAGEMENT" and grant.get("role") not in MANAGEMENT_ROLES:
@@ -40,7 +42,8 @@ def validate(body,grant):
         raise HTTPException(422,"Invalid referenced conversation turn")
     return {"question":question.strip(),"response_language":general_response_language({"question":question.strip()}),"mode":mode,"action_mode":action,
             "source_mode":sources,"today":today,"recent":needs_recent(question),
-            "reference_turn_id":ref}
+            "reference_turn_id":ref,"default_research":requested=="DEFAULT",
+            "source_weights":dict(DEFAULT_WEIGHTS) if requested=="DEFAULT" else source_weights(explicit=requested)}
 
 
 def _schema():
@@ -70,8 +73,8 @@ SYSTEM=(
  "measured outcomes. Laws and institutional descriptions are context and do "
  "not prove that events happened or that performance was good. For questions "
  "about how a system works, institutional rules and process are central. "
- "Historical findings describe their own period, not current performance. "
- "Lead with the strongest finding and develop its implications. Cite concrete "
+ "Historical findings describe their own period, not current performance. For BAWASLU legal questions, verify exact regulation title, number, year and article against read official evidence. Explicitly distinguish current status confirmed by official evidence from unknown or historical status. Never manufacture legal duties, cite unopened search leads as law, or infer guilt from monitoring. "
+ "Lead with the strongest finding and develop its implications. Use Markdown bold for direct answers and decisive terms, and complete sequential numbering. Integrate monitoring patterns and public legal context by subject, not by source. Never force an evidence quota: source weights are guidance only. Cite concrete "
  "examples, dates, and figures where sources support them. Explain exactly "
  "what each figure measures, its event, time period, population and whether "
  "it counts reports, allegations, verified findings or sanctions. Place useful "
@@ -244,7 +247,7 @@ def model_sources(cfg,sources):
     packet=[]
     # Final SmartRadar batch synthesis contains compact derived notes, not the
     # full raw corpus. 800 records / 20 per batch + one scope descriptor.
-    limit=41 if cfg.get("source_mode")=="SMARTRADAR_ONLY" and cfg.get("monitoring_batch_synthesis") else MODEL_SOURCE_LIMIT
+    limit=(41 + (30 if cfg.get("source_mode")=="WEB_SMARTRADAR" else 0)) if cfg.get("monitoring_batch_synthesis") else MODEL_SOURCE_LIMIT
     for row in (eligible+rest)[:limit]:
         permitted=row in eligible
         source={ "id":row["id"],"type":row.get("type"),
@@ -289,6 +292,7 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
           if cfg["mode"]=="BAWASLU_ACTION" else "NOT_SELECTED",
       "office_when_action_requested":scope if cfg["mode"]=="BAWASLU_ACTION" else {},
       "source_mode":cfg["source_mode"],"public_search_status":web_status,
+      "source_priority_weights":cfg.get("source_weights"),
       "requested_dimensions":cfg.get("research_dimensions",[]),
       "dimension_coverage":cfg.get("research_coverage",[]),
       "comparative_coverage":cfg.get("comparative_coverage"),
@@ -298,11 +302,11 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
       "prior_conversation_not_independent_evidence":history,
       "sources":model_sources(cfg,sources),
       "approval_required":True}
-    if cfg.get("source_mode")=="SMARTRADAR_ONLY" and cfg.get("monitoring_coverage") is not None:
+    if cfg.get("source_mode") in ("SMARTRADAR_ONLY","WEB_SMARTRADAR") and cfg.get("monitoring_coverage") is not None:
         context["monitoring_coverage"]=cfg["monitoring_coverage"]
         context["monitoring_review_instructions"]="Use the actual evidence records provided, not just aggregate counts. For explicit all/every/item-level requests, cover each requested record and preserve exact original citations. Distinguish available records, records actually supplied and reviewed; do not claim complete review when evidence is missing."
     if cfg.get("monitoring_batch_synthesis"):
-        context["monitoring_review_instructions"]+=" In this final batch synthesis, original IDs listed in eligible derived batch notes may also be cited; derived notes are not independent evidence. Preserve every relevant item in an exhaustive timeline and report review gaps."
+        context["monitoring_review_instructions"]=context.get("monitoring_review_instructions","")+" In this final batch synthesis, original IDs listed in eligible derived batch notes may also be cited; derived notes are not independent evidence. Preserve every relevant item in an exhaustive timeline and report review gaps."
     model_req={"model":model,"store":False,"max_output_tokens":8500,
         "text":{"format":{"type":"json_schema","name":"dania_open_ended_answer",
                           "strict":True,"schema":_schema()}},
@@ -406,7 +410,7 @@ def review_scope(cfg,raw,key,model,base):
     prompt=("Check ANSWER COMPLETENESS for the original user's question, on "
             "any lawful topic, in the same language as that question. Split "
             "the user's explicit asks into up to eight separate obligations. "
-            "Check that the entire answer is in the specified response_language, every heading has substantive content, lists are complete, and the final sentence is complete. Check each cited factual or legal claim against the supplied eligible source excerpts; a source ID alone does not prove a claim. Distinguish official requirements from recommendations. If evidence does not support the claim, require a correction or a clearly qualified limitation. "
+            "Check that the entire answer is in the specified response_language, every heading has substantive content, lists are complete, and the final sentence is complete. Check each cited factual or legal claim against the supplied eligible source excerpts; a source ID alone does not prove a claim. Distinguish official requirements from recommendations. For Indonesian election law, verify each regulation number, title, year, article and claimed current or repealed status from the eligible official passages; absence of a repeal notice does not prove current validity. If evidence does not support the claim, require a correction or a clearly qualified limitation. "
             "For each, use ANSWERED when there is a substantive reply, "
             "DISCLOSED_GAP when the answer clearly identifies unavailable "
             "evidence and gives the strongest justified partial answer, or "

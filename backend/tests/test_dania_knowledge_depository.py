@@ -1873,6 +1873,43 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         assert not session.execute(text("SELECT EXISTS(SELECT 1 FROM public.dania_knowledge_screening WHERE version_id=:vid)"),{"vid":uncertain["version_id"]}).scalar()
         assert session.execute(text("SELECT review_status FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":uncertain["version_id"]}).scalar()=="REJECTED"
         session.commit()
+    # Dev3 deletion acceptance: exercise actual PostgreSQL constraints with
+    # existing synthetic owner documents, not a live institutional database.
+    migration=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612170001_dania_document_deletion.sql"
+    with eng.connect() as conn:
+        conn.connection.driver_connection.execute(migration.read_text(),prepare=False)
+        conn.commit()
+    monkeypatch.setattr(storage,"store_for",lambda db:store)
+    monkeypatch.setattr(store,"remove",lambda paths:[store.objects.pop(path,None) for path in paths],raising=False)
+    managed=client.get(base+"/documents/manageable",headers=auth("west"))
+    assert managed.status_code==200,managed.text
+    west_ids=[d["id"] for d in managed.json()["documents"]]
+    assert len(west_ids)>=3
+    selected=west_ids[:3]
+    # Confirmation, authentication and mixed-owner selections are fail closed.
+    assert client.post(base+"/documents/delete",headers=auth("west"),json={"document_ids":[selected[0]],"confirm":False}).status_code==422
+    assert client.post(base+"/documents/delete",headers=auth("east"),json={"document_ids":[selected[0]],"confirm":True}).status_code==403
+    assert client.post(base+"/documents/delete",json={"document_ids":[selected[0]],"confirm":True}).status_code==401
+    with eng.connect() as conn:
+        vids=conn.execute(text("SELECT id FROM public.dania_knowledge_versions WHERE document_id=ANY(CAST(:ids AS varchar[]))"),{"ids":selected}).scalars().all()
+        before_count=conn.execute(text("SELECT count(*) FROM public.dania_knowledge_documents")).scalar()
+    first=client.post(base+"/documents/delete",headers=auth("west"),json={"document_ids":selected[:1],"confirm":True})
+    assert first.status_code==200,first.text
+    assert first.json()["deleted_count"]==1
+    rest=client.post(base+"/documents/delete",headers=auth("west"),json={"document_ids":selected[1:],"confirm":True})
+    assert rest.status_code==200,rest.text
+    assert rest.json()["deleted_count"]==2
+    with eng.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM public.dania_knowledge_documents")).scalar()==before_count-3
+        assert conn.execute(text("SELECT count(*) FROM public.dania_knowledge_versions WHERE id=ANY(CAST(:ids AS varchar[]))"),{"ids":vids}).scalar()==0
+        assert conn.execute(text("SELECT count(*) FROM public.dania_knowledge_chunks WHERE version_id=ANY(CAST(:ids AS varchar[]))"),{"ids":vids}).scalar()==0
+        assert conn.execute(text("SELECT count(*) FROM public.dania_knowledge_deletion_events WHERE document_id=ANY(CAST(:ids AS varchar[])) AND storage_cleaned_at IS NOT NULL"),{"ids":selected}).scalar()==3
+    for vid in vids:
+        assert client.get(base+"/versions/"+vid+"/download",headers=auth("west")).status_code==404
+    events=client.get(base+"/documents/deletion-history",headers=auth("west")).json()["events"]
+    assert set(selected).issubset({d["document_id"] for d in events})
+    assert not set(selected).intersection({d["id"] for d in client.get(base+"/documents/manageable",headers=auth("west")).json()["documents"]})
+
 
 def test_screening_retains_provisional_summary_if_verifier_fails():
     from app.dania.knowledge import screening

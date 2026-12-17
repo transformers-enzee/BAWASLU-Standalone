@@ -28,6 +28,7 @@ export default function DANIAKnowledgeDepository({active=true,onAskDania}){
  const [form,setForm]=useState(initial),[file,setFile]=useState(null);
  const [showUpload,setShowUpload]=useState(false),[reviewTarget,setReviewTarget]=useState(null);
  const [audit,setAudit]=useState(null);
+ const [selection,setSelection]=useState([]),[confirmDelete,setConfirmDelete]=useState(false),[deleteHistory,setDeleteHistory]=useState(null);
  const [libraryView,setLibraryView]=useState('all'),[reviewAuthorized,setReviewAuthorized]=useState(false),[manage,setManage]=useState(false);
  const viewRef=useRef('all'),categoryRef=useRef('');
  const [categoryFilter,setCategoryFilter]=useState('');
@@ -50,7 +51,7 @@ export default function DANIAKnowledgeDepository({active=true,onAskDania}){
  }
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;seq.current++}},[]);
  // Revalidate current access each time the officer opens the embedded panel.
- useEffect(()=>{if(active)load(lastSearch.current.q,lastSearch.current.offset);else{seq.current++;setLoading(true);setPermissions(null);setDocs([]);setHasMore(false);setReviewTarget(null);setAudit(null);setManage(false);}},[active]);
+ useEffect(()=>{if(active)load(lastSearch.current.q,lastSearch.current.offset);else{seq.current++;setLoading(true);setPermissions(null);setDocs([]);setHasMore(false);setReviewTarget(null);setAudit(null);setManage(false);setSelection([]);setConfirmDelete(false);setDeleteHistory(null);}},[active]);
  useEffect(()=>{
   if(!active){setReviewAuthorized(false);return}
   let current=true;let generation=0;
@@ -60,7 +61,7 @@ export default function DANIAKnowledgeDepository({active=true,onAskDania}){
    try{const result=await(await request('/reviewer/access')).json();if(current&&g===generation&&captured===token())setReviewAuthorized(result.authorized===true)}
    catch{if(current&&g===generation){setReviewAuthorized(false);setManage(false)}}
   }
-  const changed=event=>{if(event.key==='bawaslu_access_token'||event.key===null){setReviewAuthorized(false);setManage(false);setDocs([]);setAudit(null);pendingPopup.current.clear();setCategoryPopup(null);check();load('',0)}};
+  const changed=event=>{if(event.key==='bawaslu_access_token'||event.key===null){setReviewAuthorized(false);setManage(false);setDocs([]);setAudit(null);pendingPopup.current.clear();setCategoryPopup(null);setSelection([]);setConfirmDelete(false);setDeleteHistory(null);check();load('',0)}};
   check();window.addEventListener('focus',check);window.addEventListener('storage',changed);
   return()=>{current=false;generation++;window.removeEventListener('focus',check);window.removeEventListener('storage',changed)};
  },[active]);
@@ -107,6 +108,32 @@ export default function DANIAKnowledgeDepository({active=true,onAskDania}){
   }catch(e){if(alive.current)setError(e.message);}
   finally{if(alive.current)setBusy(false);}
  }
+ function toggleSelection(doc){
+  if(busy||doc.can_delete!==true)return;
+  setSelection(old=>old.includes(doc.id)?old.filter(id=>id!==doc.id):[...old,doc.id]);
+ }
+ async function selectAll(){
+  if(busy||permissions?.document_management_ready!==true)return;
+  setBusy(true);setError('');const captured=token();
+  try{const data=await(await request('/documents/manageable')).json();
+   if(alive.current&&isActive.current&&captured===token())setSelection([...new Set((data.documents||[]).map(d=>d.id))]);
+  }catch(e){if(alive.current&&isActive.current)setError(e.message)}finally{if(alive.current)setBusy(false)}
+ }
+ async function deleteSelected(){
+  if(busy||!confirmDelete||!selection.length)return;
+  setBusy(true);setError('');setNotice('');const captured=token(),ids=[...selection];
+  try{const data=await(await request('/documents/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({document_ids:ids,confirm:true})})).json();
+   if(!alive.current||!isActive.current||captured!==token())return;
+   setSelection([]);setConfirmDelete(false);setAudit(null);setCategoryPopup(null);
+   setNotice(data.deleted_count+' document(s) deleted. Private file cleanup is recorded in deletion history.');
+   await load(searched,0);
+  }catch(e){if(alive.current&&isActive.current&&captured===token()){setError(e.message);setConfirmDelete(false)}}finally{if(alive.current)setBusy(false)}
+ }
+ async function showDeletionHistory(){
+  if(busy)return;setBusy(true);setError('');const captured=token();
+  try{const data=await(await request('/documents/deletion-history')).json();if(alive.current&&isActive.current&&captured===token())setDeleteHistory(data.events||[])}
+  catch(e){if(alive.current&&isActive.current)setError(e.message)}finally{if(alive.current)setBusy(false)}
+ }
  async function download(doc){
   if(busy)return;setBusy(true);setError('');
   try{
@@ -149,11 +176,28 @@ export default function DANIAKnowledgeDepository({active=true,onAskDania}){
    
    <div className="flex flex-wrap gap-2"><button className="dk-button dk-primary" disabled={busy||!file||permissions?.screening_ready===false} type="submit">{busy?'Saving…':'Upload'}</button><button className="dk-button" type="button" disabled={busy} onClick={()=>setShowUpload(false)}>Cancel</button></div>
   </form>}
+  {permissions?.document_management_ready===true&&<section className="dk-card space-y-2" aria-label="Document Management">
+   <div className="flex flex-wrap items-center justify-between gap-2"><h2>Document Management</h2><span role="status">{selection.length} selected</span></div>
+   <div className="flex flex-wrap gap-2">
+    <button type="button" className="dk-button" onClick={selectAll} disabled={busy||loading||confirmDelete}>Select All</button>
+    <button type="button" className="dk-button" onClick={()=>{setSelection([]);setConfirmDelete(false)}} disabled={busy||!selection.length}>Cancel selection</button>
+    <button type="button" className="dk-button" onClick={()=>setConfirmDelete(true)} disabled={busy||loading||!selection.length}>Delete Selected</button>
+    <button type="button" className="dk-button" onClick={showDeletionHistory} disabled={busy}>Deletion history</button>
+   </div>
+   {confirmDelete&&<div role="alertdialog" aria-label="Confirm document deletion" className="dk-card space-y-2">
+    <p>Delete {selection.length} selected document(s), including their versions, extracted passages and originals? This cannot be undone.</p>
+    <div className="flex gap-2"><button type="button" className="dk-button" disabled={busy} onClick={()=>setConfirmDelete(false)}>Cancel</button><button type="button" className="dk-button dk-primary" disabled={busy} onClick={deleteSelected}>Confirm Delete</button></div>
+   </div>}
+   {deleteHistory&&<div className="space-y-1"><div className="flex justify-between"><strong>Deletion history</strong><button type="button" className="dk-button" onClick={()=>setDeleteHistory(null)}>Close history</button></div>
+    {deleteHistory.length===0?<p>No deletion history.</p>:deleteHistory.map(e=><p key={e.document_id} className="dk-muted break-all">{e.document_id} · Account {e.actor_user_id} · {e.deleted_at} · {e.storage_cleaned_at?'Cleanup completed':'Storage cleanup pending'}</p>)}
+   </div>}
+  </section>}
   <section className="dk-card space-y-3" aria-label="Knowledge documents">
    <div className="flex flex-wrap gap-2 items-center justify-between"><div><h2>Institutional documents</h2><p className="dk-muted">To ask about an eligible private upload or approved document, select Ask DANIA or mention its exact reference in General Assistant.</p><p className="dk-muted">Your owned documents and documents explicitly assigned to you. Approval does not share documents.</p></div><button type="button" className="dk-button" disabled={busy||loading} onClick={()=>load(searched,offset)}><RefreshCw size={15}/> Refresh</button></div>
    <div className="dk-library-tabs" aria-label="Document library views">{[['all','All My Knowledge'],['mine','My Documents'],['assigned','Assigned to Me']].map(([id,label])=><button key={id} type="button" className="dk-button" aria-pressed={libraryView===id} onClick={()=>changeView(id)}>{label}</button>)}</div>
    <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();load(query,0)}}><label className="dk-search"><Search size={16}/><input aria-label="Search documents" placeholder="Search document name or ID" maxLength={200} value={query} onChange={e=>setQuery(e.target.value)}/></label><select aria-label="Document category filter" value={categoryFilter} onChange={e=>{categoryRef.current=e.target.value;setCategoryFilter(e.target.value);load(query,0)}}><option value="">All Categories</option>{Object.entries(categories).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select><button type="submit" className="dk-button" disabled={loading||busy}>Search</button></form>
    {loading?<p role="status" className="dk-muted">Loading documents…</p>:!permissions?<p className="dk-muted">Document list could not be loaded. Use Refresh to retry.</p>:docs.length===0?<p className="dk-muted">No accessible matching documents.</p>:<div className="dk-list">{docs.map(doc=><article key={doc.version_id} className="dk-document">
+    {doc.can_delete===true&&<input type="checkbox" aria-label={'Select '+doc.title} checked={selection.includes(doc.id)} onChange={()=>toggleSelection(doc)} disabled={busy||confirmDelete} className="mt-1 shrink-0"/>}
     <FileText size={21} className="shrink-0 text-[#801b24] mt-1"/>
     <div className="min-w-0 flex-1 space-y-1"><h3>{doc.title}</h3><p className="dk-access">{doc.is_owner===false?'Assigned to you · Owner account '+(doc.owner_user_id??'unknown'):doc.is_owner===true?'Owned by you':'Authorized document'}</p><p className="dk-muted">Owned By: {doc.is_owner?"You":"Account "+(doc.owner_user_id??"unknown")}</p>
       <details data-testid="dk-document-details" className="dk-muted"><summary className="cursor-pointer font-semibold text-[#802536] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#bc641e]">Document details</summary><div className="mt-2 space-y-1 break-words">

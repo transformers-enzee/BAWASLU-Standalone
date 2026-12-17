@@ -144,7 +144,8 @@ def analyze(cfg, history, sources, scope, key, model, base):
         # Preserve exact source IDs and dates; the note is derived analysis,
         # not an independently observed source. Stay inside make()'s excerpt cap.
         lines = [ident + " [" + str(by_id[ident].get("monitoring_scope_id") or "scope not specified") + "] " + str(by_id[ident].get("published_at") or "unknown")[:10] +
-                 ": " + notes[ident][:140] for ident in ids]
+                 ": " + notes[ident][:140] for ident in ids if cfg.get("source_mode")!="WEB_SMARTRADAR" or not re.match(r"^(?:NO_RELEVANT_CONTEXT|not relevant\b|tidak relevan\b)",notes[ident],re.I)]
+        if not lines:continue
         row = make("SR-BATCH-" + str(i), "SAVED_MONITORING_BATCH", "SmartRadar reviewed batch " + str(i),
                    "\n".join(lines), review="DERIVED_REVIEW_NOT_INDEPENDENT_EVIDENCE")
         row["excerpt"] = "\n".join(lines)  # Preserve every compact item note for final synthesis.
@@ -164,8 +165,9 @@ def analyze(cfg, history, sources, scope, key, model, base):
                       str(len(reviewed)) + "; failed batches: " + str(len(failures)) + ".\n" + scope_text)[:2200])
     scope_row["excerpt"] = ("Returned records: " + str(len(records)) + "; reviewed in successful batches: " +
                             str(len(reviewed)) + "; failed batches: " + str(len(failures)) + ".\n" + scope_text)[:12000]
-    synthesis = [scope_row] + derived
-    if not derived:
+    public = [r for r in sources if str(r.get("type","")).startswith("PUBLIC_") and r.get("read_status")=="READ"] if cfg.get("source_mode")=="WEB_SMARTRADAR" else []
+    synthesis = [scope_row] + derived + public
+    if not derived and not public:
         return None, "MONITORING_BATCH_REVIEW_FAILED", synthesis, review_meta
     final_cfg = dict(cfg)
     final_cfg["monitoring_batch_synthesis"] = True
@@ -182,7 +184,7 @@ def analyze(cfg, history, sources, scope, key, model, base):
     final_cfg["monitoring_coverage"] = actual
     final_cfg["comparative_evidence_summaries"] = []
     final_cfg["answer_quality_requirements"] = list(cfg.get("answer_quality_requirements") or []) + [
-        "Synthesize all successful SmartRadar review batches. They are derived notes from original saved sources, not independent evidence.",
+        "Synthesize all successful SmartRadar review batches. They are derived notes from original saved sources, not independent evidence. Filter notes marked not relevant or NO_RELEVANT_CONTEXT out of substantive findings. Group recurring issues; distinguish allegations, verified information, and unverified claims. Integrate relevant public legal context in the same paragraphs with its own citations when provided.",
         "Cite batch IDs and the exact original source IDs listed in their notes. Never cite an invented source or claim unreviewed posts were examined.",
         "The application appends authoritative coverage numbers and tables. Do not repeat or estimate processing counts, coverage percentages or batch statistics in prose or tables. Describe the substantive findings and any limitations qualitatively. Do not treat overlapping categories as unique posts.",
         "Address each requested project and candidate relation separately before combining findings. Never use a different scope to support a scope-specific finding.",
@@ -191,19 +193,19 @@ def analyze(cfg, history, sources, scope, key, model, base):
         "If the user requests an exhaustive timeline, include all relevant dated records in the reviewed batches, grouped by date if necessary."
     ]
     from . import monitoring_quality
-    validated = monitoring_quality.synthesize(final_cfg,history,synthesis,scope,key,model,base,reviewed)
+    validated = monitoring_quality.synthesize(final_cfg,history,synthesis,scope,key,model,base,reviewed) if not public else None
     if validated is not None:
         raw,status,quality=validated
         review_meta["answer_quality"]=quality
     else:
         try:
-            raw, status = engine.generate(final_cfg, history, synthesis, "NOT_SELECTED", scope, key, model, base)
+            raw, status = engine.generate(final_cfg, history, synthesis, "READ_SOURCES_AVAILABLE" if public else "NOT_SELECTED", scope, key, model, base)
         except Exception:
             raw, status = None, "MONITORING_SYNTHESIS_ERROR"
     # For a small explicit exhaustive review, guarantee that every successful
     # per-record note is visible with its original citation and date. Synthesis
     # is still model-generated; the table is derived from validated batch rows.
-    if status == "COMPLETE" and isinstance(raw, dict) and validated is None and explicit_all and len(reviewed) <= 30:
+    if status == "COMPLETE" and isinstance(raw, dict) and validated is None and explicit_all and len(reviewed) <= 30 and not public:
         language = engine.general_response_language(cfg)
         labels = {"English": ("Reviewed records", ["Date", "Evidence note", "Original source"]),
                   "Indonesian": ("Catatan yang ditinjau", ["Tanggal", "Catatan bukti", "Sumber asli"]),

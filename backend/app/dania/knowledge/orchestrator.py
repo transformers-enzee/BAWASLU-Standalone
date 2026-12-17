@@ -138,7 +138,7 @@ ANSWER_SYSTEM=("You are the BAWASLU DANIA Unified Intelligence Orchestrator. Fol
  "When answer_scope is present, answer that narrower task directly rather than attempting the unavailable comparison. "
  "For multipart questions address each supported part separately and identify genuinely unsupported parts. "
  "An internal allegation, dashboard aggregate, registry or review status is not a legal conclusion or independent confirmation. "
- "Historical versions are not current law; respect issuer, applicability and scope. Authority rank is a reviewer-assigned priority, not a legally certified hierarchy. "
+ "Historical versions are not current law; respect issuer, applicability and scope. Authority rank is a reviewer-assigned priority, not a legally certified hierarchy. Verify actual regulation title, number, year and article against read official evidence, and distinguish confirmed current status from unknown or superseded status. For document-led mixed research, preserve the PDF answer as the foundation and integrate relevant official public evidence inside the same logical explanation. Never use public sources as evidence for private institutional facts. "
  "For each finding provide exact contiguous quotes from the source excerpts and actual IDs in the evidence field only. Never repeat source metadata, raw quotations, URLs, passage identifiers or retrieval diagnostics inside the answer text. "
  "If sources conflict, explain the disagreement; if coverage is insufficient, identify the gap. "
  "Do not claim comprehensive analysis from bounded excerpts. Never claim a source was searched when its status is unavailable. "
@@ -945,7 +945,7 @@ def present_document_answer(result,question,call,credentials,explicit_public=Fal
     return fallback()
 
 
-def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=None,automatic_query=None,followup_builder=None,contextual_followup=False,practical_followup=False):
+def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=None,automatic_query=None,followup_builder=None,contextual_followup=False,practical_followup=False,topical_public=False):
     call=timed_model_call(call or _call)
     if not has(grant,"view_intelligence"):raise HTTPException(403,"Active officer access required")
     q=body.get("question")
@@ -1132,6 +1132,16 @@ def answer(db,user,grant,body,params,ensure_schema,call=None,*,mixed_sections=No
     broad_document=bool(automatic_query and explicit_doc_only and re.search(r"\b(?:main things|key points|key takeaways|overview|summari[sz]e|daily work|pokok|ringkas|gambaran umum)\b",q.split("\nPrevious discussion",1)[0],re.I))
     prefetched_public=None
     if automatic_query and explicit_doc_only:
+        # Reuse the approved Dev3 public-topic vocabulary. Only fixed public
+        # facets leave the private reasoning boundary; no filename, raw question
+        # or excerpt is ever copied into the public search.
+        if topical_public:
+            from . import public_plan
+            facets=public_plan.plan(automatic_query,q,[x for x in bounded if x.get("group")=="DOCUMENTS"])
+            if facets:
+                candidate="; ".join(query for _,query in facets[:2])
+                if len(candidate)<=1000 and safe_for_public(candidate) and not PRIVATE_HINT.search(candidate) and not DOC_HINT.search(candidate):
+                    automatic_query=candidate
         # PDF retrieval and authorization have completed. Run public search,
         # public generation and independent public review concurrently with
         # the private document answer. Neither worker receives the other scope.

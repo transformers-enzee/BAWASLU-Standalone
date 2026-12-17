@@ -167,13 +167,13 @@ def _eligible_project(p):
     return bool(p.get("id")) and not (p.get("candidate_project") or p.get("hidden") is True or p.get("archived") is True or str(p.get("status") or "").casefold() == "archived")
 
 
-def collect(db, grant, question, *, today="", prior_question="", force=False):
+def collect(db, grant, question, *, today="", prior_question="", force=False, batch_mixed=False):
     """Return (sources, warnings, handled). All selectors use the caller grant."""
     from app.campaigns import campaign_action
     from app.registry import registry_action
     from sqlalchemy.orm import Session
     from . import monitoring_read
-    direct_read = force and isinstance(db, Session)
+    direct_read = (force or batch_mixed) and isinstance(db, Session)
 
     warnings, scope_rows, posts = [], [], []
     projects, profiles, accounts = [], [], []
@@ -231,13 +231,13 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
         # Do not mistake a date or named project/profile for a content phrase.
         if any(_contains(topic, p.get("name")) for p in named_projects) or (not SOCIAL_MODULE.search(question) and any(_contains(topic,p.get("name")) for p in named_profiles)):
             topic = ""
-    full = force and exhaustive_request(question) and not project_inventory_request(question) and not project_post_count_request(question)
+    full = (force and exhaustive_request(question) or batch_mixed) and not project_inventory_request(question) and not project_post_count_request(question)
     read_limit = SMART_CORPUS_LIMIT if full else PAGE_SIZE
-    relations = requested_relations(question) if force else {"OWN_POST", "THIRD_PARTY_MENTION"}
+    relations = requested_relations(question) if (force or batch_mixed) else {"OWN_POST", "THIRD_PARTY_MENTION"}
     warnings.append("Monitoring counts are permission-scoped stored records, not a measure of public opinion. " + ("Full review requested; coverage is checked against the matching records." if full else "Posts retrieved are bounded evidence samples, not an exhaustive corpus analysis."))
     candidate_requested = bool(named_profiles or CANDIDATE.search(query))
     project_requested = bool(PROJECT.search(query) or named_projects)
-    if force:
+    if force or batch_mixed:
         social_scope = bool(SOCIAL_MODULE.search(query))
         candidate_scope = bool(CANDIDATE_MODULE.search(query))
         both_scope = bool(BOTH_MODULES.search(question))
@@ -411,11 +411,23 @@ def collect(db, grant, question, *, today="", prior_question="", force=False):
         warnings.append("A source may appear in both modules or relations; overlapping records are not independent corroboration.")
     if len(scope) > 8:
         warnings.append("Some project/profile scope summaries are omitted from the model evidence budget; narrow the request.")
-    if force:
+    if force or batch_mixed:
         # Full reviews keep distinct saved record IDs, even if URLs/text overlap.
         # Duplicate captures are not independent corroboration.
         if full:
             all_posts = [{**r, "duplicate_of": ""} for r in unique if r["type"] == "SAVED_SOCIAL"]
+            if batch_mixed:
+                # Exact duplicate content in the same scope is one evidence item.
+                # Retain cross-scope or materially different records as distinct.
+                canonical={}
+                for item in all_posts:
+                    key=(item.get("monitoring_scope_id"),str(item.get("url") or "").split("#")[0],
+                         " ".join(str(item.get("excerpt") or "").casefold().split()))
+                    if key[1] and key[2] and key in canonical:
+                        item["duplicate_of"]=canonical[key]
+                    else:canonical[key]=item["id"]
+                if any(r.get("duplicate_of") for r in all_posts):
+                    warnings.append("Exact duplicate captures are linked to their original evidence and not independently counted as corroboration.")
             # Each input is a distinct authorized record or source group from the
             # underlying selector. URL overlap must not erase a requested item.
             if len(all_posts) > budget:

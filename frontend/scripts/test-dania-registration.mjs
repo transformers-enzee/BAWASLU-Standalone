@@ -64,7 +64,7 @@ assert.ok(!privateAnswer.includes('p.claims.map(markdownClaim)'));
 assert.ok(!privateAnswer.includes('A translation of the following document passages could not be verified'));
 assert.ok(privateAnswer.includes('privateLinks={privateLinks}'));
 assert.ok(privateAnswer.includes('allowed.has(key)'));
-assert.ok(privateAnswer.includes('Sources and evidence'));
+assert.ok(privateAnswer.includes('Sources & Research Details'));
 assert.ok(privateAnswer.includes('{labels.sources}'));
 for(const obsolete of ['DANIA AI · Document-based answering','Part A','Part B','No verified synthesis available','No independently supported findings available','Source comparison'])assert.ok(!privateAnswer.includes(obsolete),obsolete);
 assert.ok(!page.includes('DANIA_UNIFIED_REQUIRED'));

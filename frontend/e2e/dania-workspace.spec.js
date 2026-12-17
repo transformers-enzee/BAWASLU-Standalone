@@ -45,7 +45,7 @@ test('chat retains source selection, followup reference and attachment behavior'
  await expect(page.getByTestId('dania-use-bawaslu')).toHaveCount(0);
  await expect(page.getByTestId('dania-modes').getByRole('button')).toHaveCount(1);
  await expect(page.getByTestId('dania-modes').getByRole('button',{name:/General Research/})).toHaveAttribute('aria-pressed','true');
- await expect(page.getByTestId('dania-source-modes').getByRole('button')).toHaveCount(3);
+ await expect(page.getByTestId('dania-source-modes').getByRole('button')).toHaveCount(4);
  await page.getByTestId('dania-source-modes').getByRole('button',{name:/Web \+ SmartRadar/}).click();
  await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Assess a synthetic source.');
  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
@@ -399,7 +399,7 @@ test('private follow-up suggestions use latest answer, prepare a scoped draft an
  page.once('dialog',d=>d.accept());await suggestion.click();
  await expect(composer).toHaveValue('What does this rule mean in practice?');
  expect(requests.length).toBe(1);
- await page.locator('button[aria-pressed="true"]').filter({hasText:/Web only/i}).click();
+ await page.getByRole('button',{name:/^Default WWW-led research/}).click();
  await expect(composer).toHaveValue('What does this rule mean in practice?');
  await expect(page.getByText('Continuing selected private document answer')).toBeVisible();
  await page.getByRole('button',{name:'Clear reference',exact:true}).click();
@@ -432,13 +432,13 @@ test('professional DANIA answer renders headings, numbered lists, pipe tables an
  await expect(main.locator('ol').nth(1).locator('li')).toHaveCount(2);
  await expect(main.getByText('A clear explanation with important evidence.',{exact:true})).toBeVisible();
  await expect(main.locator('p').filter({hasText:'A clear explanation with important evidence.'})).toHaveCSS('text-align','justify');
- await expect(main.locator('strong').filter({hasText:'important evidence'})).toHaveCSS('color','rgb(180, 35, 44)');
+ await expect(main.locator('strong').filter({hasText:'important evidence'})).toHaveCSS('color','rgb(37, 50, 66)');
  await expect(main.locator('strong').filter({hasText:'important evidence'})).toHaveCSS('font-weight','700');
  await expect(main.getByRole('table')).toHaveCount(1);
  await expect(main.getByRole('columnheader',{name:'Risk'})).toBeVisible();
  await expect(main.getByRole('cell',{name:'High',exact:true}).locator('strong')).toHaveText('High');
  await expect(main.locator('pre')).toContainText('| Code | Remains |');
- await expect(main.getByRole('link',{name:'Synthetic source'})).toHaveAttribute('href','https://example.org/report');
+ await expect(main.getByRole('link',{name:'[W1]'})).toHaveAttribute('href','https://example.org/report');
  await expect(main.getByRole('link',{name:'Unverified link'})).toHaveCount(0);
  await expect(page.getByRole('region',{name:'Structured comparison table'}).getByRole('columnheader',{name:'Source'})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
@@ -548,7 +548,7 @@ test('1978 private integrated claims share prose paragraphs with deduplicated en
  const paragraphs=answer.locator('.dania-evidence-finding');
  await expect(paragraphs).toHaveCount(2);
  await expect(paragraphs.first().locator('strong')).toHaveText('incident time and location');
- await expect(paragraphs.first().locator('strong')).toHaveCSS('color','rgb(180, 35, 44)');
+ await expect(paragraphs.first().locator('strong')).toHaveCSS('color','rgb(37, 50, 66)');
  await expect(paragraphs.first().locator('strong')).toHaveCSS('font-weight','700');
  await expect(paragraphs.first().locator('p')).toHaveCSS('text-align','justify');
  await expect(paragraphs.nth(1).locator('p')).toHaveCSS('text-align','justify');
@@ -677,7 +677,7 @@ test('1980 opening document paragraph highlights its direct answer when the mode
  await expect(paragraphs).toHaveCount(2);
  await expect(paragraphs.first().locator('strong')).toHaveCount(0);
  await expect(paragraphs.nth(1).locator('strong')).toHaveText('the report number, receipt date, incident location and supporting evidence');
- await expect(paragraphs.nth(1).locator('strong')).toHaveCSS('color','rgb(180, 35, 44)');
+ await expect(paragraphs.nth(1).locator('strong')).toHaveCSS('color','rgb(37, 50, 66)');
  await expect(paragraphs.nth(1).locator('p')).toHaveText('The report should record the report number, receipt date, incident location and supporting evidence. Officers should use authorized receiving channels. [D1][W1]');
  await expect(paragraphs.nth(1).locator('p')).toHaveCSS('text-align','justify');
 });
@@ -701,8 +701,8 @@ test('1981 exact English election supervision question renders complete sections
  await expect(main.locator('ol li')).toHaveCount(3);
  await expect(main.locator('ol li').last()).toContainText('Refer to an authorized officer.');
  await expect(main.getByText('Confirm the applicable official requirements before acting.')).toBeVisible();
- await expect(main.getByRole('link',{name:'Synthetic source'}).first()).toHaveAttribute('href','https://example.org/report');
- await expect(main.getByText('document observations and verify evidence',{exact:true})).toHaveCSS('color','rgb(180, 35, 44)');
+ await expect(main.getByRole('link',{name:'[W1]'}).first()).toHaveAttribute('href','https://example.org/report');
+ await expect(main.getByText('document observations and verify evidence',{exact:true})).toHaveCSS('color','rgb(37, 50, 66)');
 });
 
 test('1984 DOCX direct procedural answer highlights a substantive clause without changing evidence',async({page})=>{
@@ -723,7 +723,33 @@ test('1984 DOCX direct procedural answer highlights a substantive clause without
  const paragraphs=page.getByTestId('dania-private-answer').locator('.dania-evidence-finding');
  await expect(paragraphs.first().locator('strong')).toHaveCount(0);
  await expect(paragraphs.nth(1).locator('strong')).toHaveText('an escalation deadline of 37 hours after test-record creation');
- await expect(paragraphs.nth(1).locator('strong')).toHaveCSS('color','rgb(180, 35, 44)');
+ await expect(paragraphs.nth(1).locator('strong')).toHaveCSS('color','rgb(37, 50, 66)');
  await expect(paragraphs.nth(1).locator('strong')).toHaveCSS('font-weight','700');
  await expect(paragraphs.nth(1).locator('p')).toHaveText('The procedure specifies an escalation deadline of 37 hours after test-record creation. Public guidance recommends tracking review actions against recorded deadlines. [D1][W1]');
+});
+
+
+test('Default research and cited-only research details',async({page})=>{
+ const requests=[];await mock(page,requests);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON();requests.push(body);
+  const data=answer({...body,sourceMode:'WEB_ONLY'});
+  data.research_trail.cited_source_ids=['WEB-TEST-1'];
+  data.research_trail.sources.push({id:'WEB-UNUSED',type:'PUBLIC_REPORT',title:'Unused lead',url:'https://example.org/unused',read_status:'READ'});
+  data.research_trail.attempts=[{query:'Internal provider debugging detail',status:'READ'}];
+  return route.fulfill({json:data});
+ });
+ await page.goto(fixture);
+ await expect(page.getByRole('button',{name:/^Default/})).toHaveAttribute('aria-pressed','true');
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain a public research topic.');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ expect(requests[0].sourceMode).toBe('DEFAULT');
+ await expect(page.getByTestId('dania-answer').getByRole('link',{name:'[W1]'})).toHaveAttribute('href','https://example.org/report');
+ const trail=page.getByTestId('dania-research-trail');
+ await trail.locator('summary').first().click();
+ await expect(trail.getByTestId('dania-source-row')).toHaveCount(1);
+ await expect(trail.getByText('Unused lead')).toHaveCount(0);
+ await trail.getByText('Research details',{exact:true}).click();
+ await expect(trail.getByText(/Public pages read:/)).toBeVisible();
+ await expect(trail.getByText('Internal provider debugging detail')).toHaveCount(0);
 });

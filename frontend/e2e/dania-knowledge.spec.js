@@ -662,3 +662,43 @@ test('upload completion popup requires both detected category and AI summary',as
  await expect(popup.getByText('Legal & Regulations',{exact:true})).toBeVisible();
  await expect(popup.getByText('DANIA detected electoral oversight duties.',{exact:true})).toBeVisible();
 });
+
+
+test('Document Management selects all eligible pages, cancels, confirms and preserves shared files',async({page})=>{
+ const base={title:'Owned policy 1',id:'d1',version_id:'v1',filename:'policy.pdf',document_type:'GUIDANCE',issuer:'Synthetic',version_label:'v1',scope:'NATIONAL',pages:1,readable_pages:1,indexed_chunks:1,review_status:'APPROVED',is_owner:true,can_delete:true,ai_processing_allowed:true};
+ let docs=[base,{...base,id:'d2',version_id:'v2',title:'Owned policy 2'},{...base,id:'shared',version_id:'vs',title:'Assigned policy',is_owner:false,can_delete:false}];
+ let deletes=[];
+ await page.route('**/api/dania-knowledge/**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path.endsWith('/reviewer/access'))return route.fulfill({status:403,json:{detail:'Not reviewer'}});
+  if(path.endsWith('/manageable'))return route.fulfill({json:{documents:docs.filter(x=>x.can_delete).map(x=>({id:x.id,title:x.title}))}});
+  if(path.endsWith('/deletion-history'))return route.fulfill({json:{events:deletes.flatMap(ids=>ids.map(id=>({document_id:id,actor_user_id:1,deleted_at:'2026-12-17',storage_cleaned_at:'2026-12-17'})))}});
+  if(path.endsWith('/delete')){
+   const body=route.request().postDataJSON(); expect(body.confirm).toBe(true);
+   deletes.push(body.document_ids);docs=docs.filter(d=>!body.document_ids.includes(d.id));
+   return route.fulfill({json:{deleted_count:body.document_ids.length,deleted_ids:body.document_ids}});
+  }
+  return route.fulfill({json:{documents:docs,document_management_ready:true,private_mode:true,reviewer_workflow:true,has_more:false}});
+ });
+ await page.goto(fixture);
+ const management=page.getByRole('region',{name:'Document Management'});
+ await expect(management).toBeVisible();
+ await expect(page.getByLabel('Select Assigned policy')).toHaveCount(0);
+ await page.getByLabel('Select Owned policy 1').check();
+ await expect(management).toContainText('1 selected');
+ await management.getByRole('button',{name:'Cancel selection'}).click();
+ await expect(management).toContainText('0 selected');
+ await management.getByRole('button',{name:'Select All'}).click();
+ await expect(management).toContainText('2 selected');
+ await management.getByRole('button',{name:'Delete Selected'}).click();
+ await expect(page.getByRole('alertdialog',{name:'Confirm document deletion'})).toBeVisible();
+ await page.getByRole('alertdialog').getByRole('button',{name:'Cancel',exact:true}).click();
+ expect(deletes).toHaveLength(0);
+ await management.getByRole('button',{name:'Delete Selected'}).click();
+ await page.getByRole('alertdialog').getByRole('button',{name:'Confirm Delete',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Assigned policy',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Owned policy 1',exact:true})).toHaveCount(0);
+ expect(deletes).toEqual([['d1','d2']]);
+ await management.getByRole('button',{name:'Deletion history'}).click();
+ await expect(management.getByText(/d1 · Account 1/)).toBeVisible();
+});

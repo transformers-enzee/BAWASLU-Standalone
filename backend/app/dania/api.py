@@ -234,20 +234,26 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     from .knowledge import orchestrator as knowledge_orchestrator
     q=cfg["question"]
     from .knowledge.chat import maybe_answer,WWW_ONLY_REQUEST,PDF_ONLY_REQUEST,explicit_public_override
-    public_override=bool(WWW_ONLY_REQUEST.search(q))
+    from .research_policy import default_monitoring,source_weights,legal_topic
+    pdf_only=bool(PDF_ONLY_REQUEST.search(q))
+    public_override=bool(WWW_ONLY_REQUEST.search(q)) or body.get("explicitWebOnly") is True
     if public_override:
         if PDF_ONLY_REQUEST.search(q):raise HTTPException(422,"Choose either PDF-only or WWW-only research.")
         prior_private=state.private_context(user,body.get("conversationId"),grant)
-        safe_query=explicit_public_override(q,prior_private)
+        safe_query=explicit_public_override(q if WWW_ONLY_REQUEST.search(q) else q+" WWW only",prior_private)
         # The ordinary public path does not consume private turns. A fixed
         # topic replaces any private document reference before web research.
         if safe_query:cfg["question"]=q=safe_query
         cfg["source_mode"]="WEB_ONLY"
+        cfg["source_weights"]=source_weights(explicit="WWW_ONLY")
         if prior_private and cfg["reference_turn_id"]==prior_private["turn_id"]:cfg["reference_turn_id"]=None
         private=None
     else:
         private=maybe_answer(db,user,grant,cfg,body,skip_generic=bool(cfg["reference_turn_id"] or REWRITE.search(q) or APPLY.search(q) or ATTACHMENT_ONLY.search(q)))
     if private is not None:return private
+    if cfg.get("default_research") and not public_override:
+        if default_monitoring(q):cfg["source_mode"]="WEB_SMARTRADAR"
+        cfg["source_weights"]=source_weights(monitoring=cfg["source_mode"]=="WEB_SMARTRADAR")
     if knowledge_enabled():
         if knowledge_orchestrator.INTERNAL_HINT.search(q) and not knowledge_orchestrator.CONCEPTUAL.search(q) and cfg["source_mode"]=="WEB_ONLY" and not cfg["reference_turn_id"]:
             raise HTTPException(422,"Select Web + SmartRadar or SmartRadar only for authorized operational intelligence. No private operational query was sent to public research.")
@@ -261,7 +267,20 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     state.conversation(user,conversation_id,grant,True)
     state.clear_private_active(user,conversation_id,grant)
     before=state.turns(user,conversation_id,grant)
-    attached=state.attachments_for(user,conversation_id,grant)
+    if cfg.get("default_research") and not public_override and cfg.get("reference_turn_id"):
+        target=next((t for t in before if t.get("turn_id")==cfg["reference_turn_id"]),None)
+        if target and target.get("used_saved"):
+            cfg["source_mode"]="WEB_SMARTRADAR"
+            cfg["source_weights"]=source_weights(monitoring=True)
+    attached=[] if public_override else state.attachments_for(user,conversation_id,grant)
+    if pdf_only:
+        attached=[s for s in attached if s.get("type")=="ATTACHMENT_PDF"]
+        if not attached:
+            raise HTTPException(422,"Select an authorised Knowledge Depository PDF or upload a PDF for PDF-only research. No public search was performed.")
+        cfg["source_mode"]="WEB_ONLY"
+        cfg["source_weights"]=source_weights(explicit="PDF_ONLY")
+        before=[]
+        cfg["reference_turn_id"]=None
     attached_ids={s["id"] for s in attached}
     if ATTACHMENT_ONLY.search(cfg["question"]) and re.match(r"^\s*(?:please\s+)?(?:summari[sz]e|analyse|analyze|review|read|compare|extract|ringkas(?:kan|lah)?|analisis|bandingkan|telaah)\b",cfg["question"],re.I) and not any(s.get("type") in ("ATTACHMENT_PDF","ATTACHMENT_DOCX","ATTACHMENT_TXT") for s in attached):
         raise HTTPException(422,"Upload or reattach the requested document in this conversation before asking DANIA to analyse it.")
@@ -277,7 +296,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                src["id"] not in attached_ids for src in selected.get("sources",[])):
             raise HTTPException(409,"The referenced turn used a removed attachment. Create a new answer first.")
         last=selected
-    use_tools=needs_tools(cfg,last,attached)
+    use_tools=not pdf_only and needs_tools(cfg,last,attached)
     key=os.getenv("OPENAI_API_KEY","").strip()
     model=(os.getenv("OPENAI_DANIA_MODEL") or os.getenv("OPENAI_AI5_MODEL") or os.getenv("OPENAI_MODEL") or "gpt-4.1-mini").strip()
     base=(os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1").strip()
@@ -291,7 +310,8 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         saved,warnings,monitoring_handled=monitoring_research(
             db,grant,cfg["question"],today=cfg["today"],
             prior_question=str(last.get("question","")) if last else "",
-            force=cfg["source_mode"]=="SMARTRADAR_ONLY")
+            force=cfg["source_mode"]=="SMARTRADAR_ONLY",
+            batch_mixed=cfg["source_mode"]=="WEB_SMARTRADAR")
     monitoring_public_boundary=monitoring_handled or bool(last and last.get("used_saved") and cfg["source_mode"]=="WEB_SMARTRADAR")
     if cfg["source_mode"]!="SMARTRADAR_ONLY":
         if use_tools:
@@ -339,7 +359,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     cfg["research_dimensions"]=public.get("dimensions",[])
     cfg["research_coverage"]=public.get("coverage",[])
     cfg["comparative_coverage"]=public.get("comparative_coverage")
-    smart_review=cfg["source_mode"]=="SMARTRADAR_ONLY" and use_tools and monitoring_handled
+    smart_review=cfg["source_mode"] in ("SMARTRADAR_ONLY","WEB_SMARTRADAR") and use_tools and monitoring_handled
     if smart_review:
         from .monitoring import exhaustive_request
         coverage_scopes=[{"source_id":r["id"],"title":r["title"],**r["monitoring_coverage"],
@@ -387,7 +407,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     if inventory is not None:
         generated,status=inventory,"COMPLETE"
     else:
-        if smart_review and cfg["monitoring_coverage"]["exhaustive_requested"]:
+        if smart_review and (cfg["monitoring_coverage"]["exhaustive_requested"] or cfg["source_mode"]=="WEB_SMARTRADAR"):
             from .monitoring_analysis import analyze
             batched=analyze(cfg,history,combined,profile_context(grant),key,model,base)
         if batched is not None:
@@ -397,7 +417,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             cfg["monitoring_coverage"]["reviewed"]=len(batch_meta["reviewed_ids"])
             if batch_meta["failures"]:
                 warnings.append("Some SmartRadar review batches failed or omitted records; full review is incomplete.")
-            combined=combined+batch_sources
+            combined=combined+[r for r in batch_sources if r["id"] not in {x["id"] for x in combined}]
         else:
             generated,status=engine.generate(cfg,history,combined,public["status"],
                                              profile_context(grant),key,model,base)
@@ -406,7 +426,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         answer_audit=batch_meta["answer_quality"]
     # An independent completeness pass prevents the synthesis model from silently
     # abandoning individual parts of a broad user question.
-    multi_part=len(cfg.get("research_dimensions") or [])>1 or bool(web.BROAD.search(cfg["question"]))
+    multi_part=len(cfg.get("research_dimensions") or [])>1 or bool(web.BROAD.search(cfg["question"])) or legal_topic(cfg["question"])
     if inventory is None and batched is None and use_tools and key and multi_part and status=="COMPLETE":
         cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
         answer_audit=engine.review_scope(cfg,generated,key,model,base)
@@ -534,7 +554,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         if len(cov["scopes"])>1:
             # Deterministic coverage for every scope, even if synthesis omitted a project.
             note+="\n\n"+"\n".join("- "+section["title"]+": "+str(section["total"])+" "+matching_label+"; "+str(section["retrieved_for_answer"])+" "+retrieved_label+"; "+review_label+": "+str(section["delivered_or_reviewed"])+". [["+section["source_id"]+"]]" for section in cov["scopes"])
-        if batched is not None and (len(cov["scopes"])>1 or cov["retrieved"]>30):
+        if cfg["source_mode"]=="SMARTRADAR_ONLY" and batched is not None and (len(cov["scopes"])>1 or cov["retrieved"]>30):
             # The model can write qualitative findings, but the application is
             # the only authority for numeric review coverage tables.
             title,cols={"English":("Verified monitoring coverage",["Dataset","Matching","Retrieved","Reviewed","Not reviewed"]),
@@ -543,7 +563,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             answer["table"]={"title":title,"columns":cols,"rows":[
                 [section["title"],str(section["total"]),str(section["retrieved_for_answer"]),str(section["delivered_or_reviewed"]),str(max(0,section["total"]-section["delivered_or_reviewed"]))]
                 for section in cov["scopes"]]}
-        answer["body"]=(answer.get("body") or "")+"\n\n"+note
+        if cfg["source_mode"]=="SMARTRADAR_ONLY":answer["body"]=(answer.get("body") or "")+"\n\n"+note
     if answer_audit.get("status")=="GAPS_FOUND":
         gaps=answer_audit.get("missing_requests") or []
         if batched is not None and batch_meta.get("answer_quality"):

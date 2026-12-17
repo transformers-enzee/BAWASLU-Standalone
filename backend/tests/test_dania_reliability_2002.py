@@ -39,11 +39,20 @@ def test_pdf_native_bounded_extraction(monkeypatch):
     data=io.BytesIO();doc=canvas.Canvas(data)
     doc.drawString(45,700,'Synthetic national DPT statistics 2019: 192100000 registered voters.')
     doc.showPage();doc.save()
+    assert statistical_reader.shutil.which('pdftotext'), 'Install poppler-utils for native DANIA PDF regression'
     result=statistical_reader.parse(data.getvalue(),'application/pdf','https://kpu.go.id/synthetic.pdf','Compare registered voters 2019 and 2024')
     assert result and '192100000' in result['excerpt'] and '[Page 1]' in result['excerpt']
     def timeout(*a,**k):raise statistical_reader.subprocess.TimeoutExpired('synthetic',1)
     monkeypatch.setattr(statistical_reader.subprocess,'run',timeout)
     assert statistical_reader.parse(data.getvalue(),'application/pdf','https://kpu.go.id/synthetic.pdf','Compare registered voters') is None
+
+
+def test_missing_native_pdf_reader_is_safe(monkeypatch):
+    monkeypatch.setattr(statistical_reader.shutil,'which',lambda _:None)
+    calls=[]
+    monkeypatch.setattr(statistical_reader.subprocess,'run',lambda *a,**k:calls.append(a))
+    assert statistical_reader.parse(b'%PDF synthetic','application/pdf','https://kpu.go.id/synthetic.pdf','Compare registered voters') is None
+    assert calls==[]
 
 
 def test_degraded_dpt_answer_only_matches_actual_read_official_sources():

@@ -193,6 +193,11 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - run: pip install -r backend/requirements.txt
+      - name: Install native PDF reader for DANIA statistical regression
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils
+          pdftotext -v
       - name: Full offline backend regression (compare with staging baseline)
         working-directory: backend
         env:

@@ -169,8 +169,9 @@ export default function CandidateIntelligence(){
  const reset=()=>{setRegion('all');setTier('all');setPeriod(30);setMetric('mentions');setOverviewSort('mentions');setHiddenSeries([]);setSelected('all');setPickedDate(null)};
  const chosen=focus.find(x=>String(x.id)===available);
  const selectedDatePosts=pickedDate?focus.reduce((a,c)=>a+int(c.daily.find(d=>d.date===pickedDate)?.mentions),0):null;
+ const pdfScopeReady=landscapePdfSnapshot.key===(period+'|'+region+'|'+tier)&&landscapePdfSnapshot.result?.status!=='loading';
  async function downloadPdf(){
-  if(pdfBusy||pending||registryLoading)return;
+  if(pdfBusy||pending||registryLoading||!pdfScopeReady)return;
   setPdfBusy(true);setPdfError('');
   try{
    const {buildCandidateExportSnapshot,downloadCandidateIntelligencePdf}=await import('@/components/intel/candidateIntelligencePdf.mjs');
@@ -190,7 +191,7 @@ export default function CandidateIntelligence(){
  }
  return <div data-testid="candidate-intelligence-live" className="mx-auto max-w-[1500px] space-y-4 pb-8">
   <header className="v211-section-banner flex flex-wrap items-center justify-between gap-3"><div><p className="v211-kicker">{language==='id'?'Pusat Komando':'Command Centre'}</p><h1>{t.title}</h1><p>{t.subtitle}</p></div>
-   <button type="button" aria-label={t.downloadPdf} data-testid="candidate-intelligence-pdf-export" disabled={pdfBusy||registryLoading||pending||!candidates.length}
+   <button type="button" aria-label={t.downloadPdf} data-testid="candidate-intelligence-pdf-export" disabled={pdfBusy||registryLoading||pending||!candidates.length||!pdfScopeReady}
     onClick={downloadPdf} className="inline-flex items-center gap-2 rounded-lg border border-white/50 bg-white px-4 py-2.5 text-sm font-semibold text-[#801b24] hover:bg-red-50 disabled:cursor-wait disabled:opacity-60"><Download size={16}/>{pdfBusy?t.preparingPdf:t.downloadPdf}</button>
   </header>
   {pdfError&&<p role="alert" data-testid="candidate-pdf-error" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t.pdfFailed} {pdfError}</p>}

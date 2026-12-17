@@ -431,3 +431,44 @@ def bawaslu_topic_classification(body: ReputationClassificationIn, user: User = 
     if not ai.can_generate(officer):
         raise HTTPException(403,"National administrator required")
     return ai.generate(db,officer,inputs["candidates"],body.signature)
+
+
+class BawasluBriefingIn(BaseModel):
+    date_from: str | None = None
+    date_to: str | None = None
+    topic: str = Field(default="",max_length=160)
+    region: str = Field(default="",max_length=160)
+    signature: str = Field(min_length=64,max_length=64)
+
+
+@router.post("/command-centre/bawaslu-briefing")
+def bawaslu_briefing(body: BawasluBriefingIn, user: User = Depends(current_user),
+                    db: Session = Depends(get_db)):
+    from .inbox_human_gate import _read_enabled
+    from .command_centre_reviewed import reviewed_summary
+    from . import bawaslu_ai_briefing as ai
+    _read_enabled()
+    officer = _grant(db,user,"view_intelligence")
+    if not ai.can_generate(officer):
+        raise HTTPException(403,"National administrator required")
+    if not ai.enabled():
+        raise HTTPException(503,"BAWASLU AI generation is not configured")
+    db.rollback()
+    if not _electoral_scan_slots.acquire(timeout=20):
+        raise HTTPException(503,"BAWASLU intelligence is busy; retry shortly")
+    inputs = {}
+    try:
+        officer = _grant(db,user,"view_intelligence")
+        if not ai.can_generate(officer):
+            raise HTTPException(403,"National administrator required")
+        result = reviewed_summary(db,officer,body.date_from,body.date_to,region=body.region,topic=body.topic,
+                                  bawaslu_workspace=True,bawaslu_briefing_input=inputs)
+        if not result.get("complete") or "snapshot" not in inputs:
+            raise HTTPException(503,"Authorized evidence selection unavailable")
+    finally:
+        _electoral_scan_slots.release()
+    db.rollback()
+    officer = _grant(db,user,"view_intelligence")
+    if not ai.can_generate(officer):
+        raise HTTPException(403,"National administrator required")
+    return ai.generate(db,officer,inputs["selection"],inputs["snapshot"],body.signature)

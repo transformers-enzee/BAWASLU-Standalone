@@ -889,6 +889,22 @@ class ReviewedCommandCentreTests(unittest.TestCase):
                 db.add(ElectoralBriefingCache(key=candidate["key"],signature=candidate["signature"],
                     payload_json=json.dumps({"topic":"complaints","subtopic":"followup","quote":"status laporan"})))
             db.commit()
+        from app import bawaslu_ai_briefing as briefing
+        # The generation snapshot must match the exact authorized dashboard scope.
+        with patch.object(briefing,"enabled",return_value=True):
+            briefing_inputs={}
+            read(topic="complaints",region="Jawa Barat",bawaslu_briefing_input=briefing_inputs)
+            snapshot=briefing_inputs["snapshot"]
+            self.assertEqual(set(snapshot.records),{"12:1","12:2"})
+            self.assertEqual(snapshot.pending_records,0)
+            self.assertEqual(snapshot.records["12:2"]["sentiment"],"NEGATIVE")
+            self.assertTrue(snapshot.records["12:2"]["officer_reviewed"])
+            self.assertEqual(snapshot.evidence["12:1"]["institutional_topics"],{"complaints":["followup"]})
+            self.assertNotIn("source_url",snapshot.records["12:1"])
+            unrelated={}
+            read(region="Jawa Tengah",bawaslu_briefing_input=unrelated)
+            self.assertEqual(unrelated["snapshot"].records,{})
+            self.assertEqual(read(topic="complaints",region="Jawa Barat")["reputation"]["ai_briefing"]["signature"],snapshot.signature)
         classified=read()["reputation"]
         self.assertEqual(classified["feedback_landscape"]["topics"]["complaints"]["records"],2)
         self.assertEqual(classified["topic_classification"]["status"],"CURRENT")
@@ -1424,3 +1440,98 @@ class ElectoralBilingualGenerationTests(unittest.TestCase):
             self.assertEqual(state["status"],"READY")
             self.assertIsNone(state["result"])
             call.assert_not_called()
+
+
+class BawasluBriefingGenerationTests(unittest.TestCase):
+    def setUp(self):
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import Session
+        from app.models import ElectoralBriefingCache
+        from app import bawaslu_ai_briefing as ai
+        self.ai=ai
+        self.engine=create_engine("sqlite://")
+        ElectoralBriefingCache.__table__.create(self.engine)
+        self.db=Session(self.engine)
+        self.addCleanup(self.engine.dispose)
+        self.addCleanup(self.db.close)
+        self.officer={"id":"1","role":"National Administrator","status":"Active","geographic_scope":"Nationwide",
+                      "permissions":{"administration":True,"view_intelligence":True}}
+        self.viewer={**self.officer,"role":"National Analyst","permissions":{"view_intelligence":True}}
+        self.selection={"date_from":"","date_to":"","topic":"","region":""}
+        self.env=patch.dict("os.environ",{"OPENAI_API_KEY":"test-only","OPENAI_MODEL":"fake-model",
+                   "OPENAI_BASE_URL":"https://api.openai.com/v1","BAWASLU_BRIEFING_AI_ENABLED":"true","BAWASLU_BRIEFING_DAILY_LIMIT":"1"})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.snapshot=self.make()
+        pair=lambda en,id:{"en":en,"id":id}
+        self.raw={"overview":{"paragraph1":pair("Public questions about complaint status.","Pertanyaan publik tentang status pengaduan."),
+             "paragraph2":pair("Clarifying procedures may support trust.","Kejelasan prosedur dapat mendukung kepercayaan."),
+             "evidence_ids":["12:1"]},"priorities":[{"title":pair("Complaint status","Status pengaduan"),
+             "intelligence":pair("Sources ask about complaint status.","Sumber menanyakan status pengaduan."),
+             "why":pair("Uncertainty may affect trust.","Ketidakpastian dapat memengaruhi kepercayaan."),
+             "actions":[pair("Review source context.","Tinjau konteks sumber."),pair("Check available procedures.","Periksa prosedur yang tersedia.")],
+             "evidence_ids":["12:1"]}]}
+
+    def make(self,signature="old",pending=False):
+        snapshot=self.ai.Snapshot()
+        candidate={"signature":signature,"input":{"id":"12:1","source_excerpt":"Bawaslu complaint status",
+                   "excerpt_truncated":False,"source_anchored_concerns":[],"current_officer_context":{}}}
+        snapshot.add(candidate,{"date":"2026-12-16","platform":"News"},
+            {"sentiment":"NEGATIVE","reviewed":False,"offices":[]},
+            {"source_stage":"AI_TOPIC_CLASSIFIED","source_url":"https://example.test","institutional_topics":{"complaints":["followup"]}},
+            None if pending else {"topic":"complaints","subtopic":"followup","quote":"complaint status"})
+        return snapshot
+
+    def test_separate_cache_bilingual_reuse_budget_and_stale(self):
+        from app import electoral_ai_briefing as electoral
+        output=self.ai.validate(self.raw,self.snapshot.provider_records())
+        payload={"output":output,"sampled_records":1,"total_records":1,"generated_at":"2026-12-17T00:00:00+00:00"}
+        self.assertNotEqual(self.ai.selection_key(self.officer,self.selection),electoral.selection_key(self.officer,self.selection))
+        with patch.object(self.ai,"provider_call",return_value=payload) as provider:
+            state=self.ai.state(self.db,self.officer,self.selection,self.snapshot)
+            self.assertEqual(state["status"],"READY")
+            provider.assert_not_called()
+            with self.assertRaises(HTTPException) as viewer:
+                self.ai.generate(self.db,self.viewer,self.selection,self.snapshot,self.snapshot.signature)
+            self.assertEqual(viewer.exception.status_code,403)
+            self.assertTrue(self.ai.generate(self.db,self.officer,self.selection,self.snapshot,state["signature"])["paid_provider_called"])
+            saved=self.ai.state(self.db,self.viewer,self.selection,self.snapshot)
+            self.assertEqual(saved["status"],"CURRENT")
+            self.assertEqual(saved["result"]["output"],output)
+            self.assertEqual(list(saved["result"]["evidence"]),["12:1"])
+            self.assertNotIn("test_refresh",saved)
+            self.assertFalse(self.ai.generate(self.db,self.officer,self.selection,self.snapshot,state["signature"])["paid_provider_called"])
+            changed=self.make(signature="new")
+            self.assertNotEqual(changed.signature,self.snapshot.signature)
+            with self.assertRaises(HTTPException) as stale:
+                self.ai.generate(self.db,self.officer,self.selection,changed,state["signature"])
+            self.assertEqual(stale.exception.status_code,409)
+            self.assertEqual(self.ai.state(self.db,self.officer,self.selection,changed)["status"],"DAILY_LIMIT")
+            self.assertIsNone(electoral._key_row(self.db,electoral.GLOBAL_KEY))
+            provider.assert_called_once()
+
+    def test_pending_and_invalid_evidence_do_not_generate(self):
+        pending=self.make(pending=True)
+        with patch.object(self.ai,"provider_call") as provider:
+            self.assertEqual(self.ai.state(self.db,self.officer,self.selection,pending)["status"],"AWAITING_CLASSIFICATION")
+            with self.assertRaises(HTTPException) as err:
+                self.ai.generate(self.db,self.officer,self.selection,pending,pending.signature)
+            self.assertEqual(err.exception.status_code,409)
+            provider.assert_not_called()
+        from copy import deepcopy
+        for ids in (["missing:1"],["12:1","12:1"]):
+            bad=deepcopy(self.raw)
+            bad["priorities"][0]["evidence_ids"]=ids
+            with self.assertRaises(ValueError):
+                self.ai.validate(bad,self.snapshot.provider_records())
+        self.assertNotIn("source_url",self.snapshot.provider_records()[0])
+
+    def test_failed_generation_cooldown_and_no_cache(self):
+        with patch.object(self.ai,"provider_call",side_effect=ValueError("test failure")) as provider:
+            with self.assertRaises(HTTPException) as failure:
+                self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
+            self.assertEqual(failure.exception.status_code,502)
+            self.assertIsNone(self.ai.state(self.db,self.officer,self.selection,self.snapshot)["result"])
+            # Failed attempts count toward the same budget as successful attempts.
+            self.assertEqual(self.ai.state(self.db,self.officer,self.selection,self.snapshot)["status"],"DAILY_LIMIT")
+            provider.assert_called_once()

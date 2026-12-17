@@ -333,13 +333,14 @@ def _ensure_row(db, key):
     db.execute(insert(ElectoralBriefingCache).values(key=key, signature="", payload_json="", lease="", lease_until=0,
                 budget_day="", attempts=0, retry_after=0).on_conflict_do_nothing(index_elements=["key"]))
 
-def budget_status(global_row):
+def budget_status(global_row, limit=None):
+    limit = daily_limit() if limit is None else limit
     if not global_row:
         return {}
     timestamp = now()
-    if global_row.budget_day == today() and global_row.attempts >= daily_limit():
+    if global_row.budget_day == today() and global_row.attempts >= limit:
         reset = datetime.fromisoformat(today()).replace(tzinfo=timezone.utc) + timedelta(days=1)
-        return {"status": "DAILY_LIMIT", "daily_limit": daily_limit(), "reset_at": reset.isoformat()}
+        return {"status": "DAILY_LIMIT", "daily_limit": limit, "reset_at": reset.isoformat()}
     if global_row.lease_until > timestamp:
         return {"status": "BUSY", "retry_after_seconds": global_row.lease_until - timestamp}
     if global_row.retry_after > timestamp:
@@ -355,17 +356,21 @@ def _test_refresh_status(db, budget):
         return {"status": "USED"}
     return budget_status(budget) or {"status": "READY"}
 
-def state(db, officer, selection, snapshot):
-    configured = enabled()
+def state(db, officer, selection, snapshot, *, policy=None):
+    # Other briefing perspectives may reuse the exact cache protocol while
+    # providing independent namespaces, prompts and limits.
+    configured = policy.enabled() if policy else enabled()
+    global_key = policy.GLOBAL_KEY if policy else GLOBAL_KEY
+    limit = policy.daily_limit() if policy else daily_limit()
     result = {"enabled": configured, "can_generate": can_generate(officer), "signature": snapshot.signature,
               "total_records": len(snapshot.records), "status": "DISABLED", "result": None,
               "priority_input_records": sum(bool(r["priority_eligible"]) for r in snapshot.records.values())}
     if not configured:
         return result
-    key = selection_key(officer, selection)
+    key = (policy.selection_key if policy else selection_key)(officer, selection)
     try:
         row = _key_row(db, key)
-        budget = _key_row(db, GLOBAL_KEY)
+        budget = _key_row(db, global_key)
     except SQLAlchemyError:
         # Render read-only startup deliberately skips DDL. An unapplied cache
         # migration must never break the existing map, totals or HR workspace.
@@ -383,7 +388,7 @@ def state(db, officer, selection, snapshot):
                 ids.update(card["evidence_ids"])
             if ids and ids.issubset(snapshot.evidence):
                 result.update(status="CURRENT", result={**cached, "evidence": {k: snapshot.evidence[k] for k in ids}})
-                if result["can_generate"]:
+                if result["can_generate"] and policy is None:
                     try:
                         result["test_refresh"] = _test_refresh_status(db, budget)
                     except SQLAlchemyError:
@@ -394,22 +399,27 @@ def state(db, officer, selection, snapshot):
             pass
     result["status"] = ("NO_DATA" if not snapshot.records else "UPDATED_DATA" if row and row.payload_json else "READY")
     if snapshot.records:
-        result.update(budget_status(budget))
+        result.update(budget_status(budget, limit))
     return result
 
-def generate(db, officer, selection, snapshot, expected_signature, test_refresh=False):
+def generate(db, officer, selection, snapshot, expected_signature, test_refresh=False, *, policy=None):
+    global_key = policy.GLOBAL_KEY if policy else GLOBAL_KEY
+    limit = policy.daily_limit() if policy else daily_limit()
+    label = "BAWASLU" if policy else "Electoral"
+    if policy and test_refresh:
+        raise HTTPException(422, "Test refresh is not supported")
     if not can_generate(officer):
         raise HTTPException(403, "National administrator required")
-    if not enabled():
-        raise HTTPException(503, "Electoral AI generation is not configured")
+    if not (policy.enabled() if policy else enabled()):
+        raise HTTPException(503, f"{label} AI generation is not configured")
     if not snapshot.records or snapshot.signature != expected_signature:
         raise HTTPException(409, "Authorized evidence changed; refresh before generation")
-    key = selection_key(officer, selection)
+    key = (policy.selection_key if policy else selection_key)(officer, selection)
     try:
         current = _key_row(db, key)
     except SQLAlchemyError:
         db.rollback()
-        raise HTTPException(503, "Electoral briefing cache migration unavailable")
+        raise HTTPException(503, f"{label} briefing cache migration unavailable")
     is_current = bool(current and current.signature == snapshot.signature and current.payload_json)
     if test_refresh:
         # This release's explicit testing override is not a general refresh bypass.
@@ -423,19 +433,19 @@ def generate(db, officer, selection, snapshot, expected_signature, test_refresh=
         return {"status": "CURRENT", "paid_provider_called": False}
     db.rollback()
     token, timestamp, day = uuid.uuid4().hex, now(), today()
-    _ensure_row(db, GLOBAL_KEY)
+    _ensure_row(db, global_key)
     # A single transaction reserves the global slot; a second request cannot
     # pass even across processes. Failed attempts also count against budget.
     table = ElectoralBriefingCache
-    reserved = db.execute(update(table).where(table.key == GLOBAL_KEY, table.lease_until <= timestamp,
-        table.retry_after <= timestamp, (table.budget_day != day) | (table.attempts < daily_limit()))
+    reserved = db.execute(update(table).where(table.key == global_key, table.lease_until <= timestamp,
+        table.retry_after <= timestamp, (table.budget_day != day) | (table.attempts < limit))
         .values(lease=token, lease_until=timestamp + LEASE_SECONDS,
                 budget_day=day, attempts=case((table.budget_day == day, table.attempts + 1), else_=1))).rowcount
     if reserved != 1:
         db.rollback()
-        blocked = budget_status(_key_row(db, GLOBAL_KEY))
+        blocked = budget_status(_key_row(db, global_key), limit)
         raise HTTPException(429, detail={"code": blocked.get("status", "BUSY"),
-                                        "message": "Electoral generation temporarily unavailable"})
+                                        "message": f"{label} generation temporarily unavailable"})
     # Recheck after acquiring the lease; another request may just have completed.
     _ensure_row(db, key)
     db.expire_all()
@@ -454,10 +464,10 @@ def generate(db, officer, selection, snapshot, expected_signature, test_refresh=
         return {"status": "CURRENT", "paid_provider_called": False}
     db.commit()
     try:
-        payload = provider_call(snapshot, selection)
+        payload = (policy.provider_call if policy else provider_call)(snapshot, selection)
         # No cached result is returned directly: the next read re-authorizes its
         # exact snapshot. If new data arrived while generating, it remains stale.
-        valid = db.execute(update(table).where(table.key == GLOBAL_KEY, table.lease == token,
+        valid = db.execute(update(table).where(table.key == global_key, table.lease == token,
                             table.lease_until > now()).values(lease="", lease_until=0, retry_after=0)).rowcount
         if valid != 1:
             db.rollback()
@@ -472,14 +482,14 @@ def generate(db, officer, selection, snapshot, expected_signature, test_refresh=
         return {"status": "GENERATED", "paid_provider_called": True}
     except Exception as exc:
         code = failure_code(exc)
-        log.warning("electoral_briefing_failed code=%s", code)
+        log.warning("%s_briefing_failed code=%s", label.lower(), code)
         db.rollback()
         try:
-            db.execute(update(table).where(table.key == GLOBAL_KEY, table.lease == token)
+            db.execute(update(table).where(table.key == global_key, table.lease == token)
                        .values(lease="", lease_until=0, retry_after=now()+FAILURE_SECONDS))
             db.commit()
         except SQLAlchemyError:
             db.rollback()
-            log.warning("electoral_briefing_failed code=CACHE_RELEASE_FAILED")
+            log.warning("%s_briefing_failed code=CACHE_RELEASE_FAILED", label.lower())
             # The bounded lease still expires if the database is unavailable.
-        raise HTTPException(502, detail={"code": code, "message": "Electoral AI generation failed"}) from None
+        raise HTTPException(502, detail={"code": code, "message": f"{label} AI generation failed"}) from None

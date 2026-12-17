@@ -942,3 +942,31 @@ class ElectoralBilingualGenerationTests(unittest.TestCase):
                 self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
             self.assertEqual(exc.exception.status_code,503)
             call.assert_not_called()
+
+
+    def test_existing_openai_configuration_needs_no_new_environment_variables(self):
+        import os
+        from unittest.mock import MagicMock
+        with patch.dict(os.environ):
+            for key in ("ELECTORAL_BRIEFING_AI_ENABLED","ELECTORAL_BRIEFING_MODEL","ELECTORAL_BRIEFING_DAILY_LIMIT"):
+                os.environ.pop(key,None)
+            self.assertEqual(self.ai.daily_limit(),12)
+            self.assertTrue(self.ai.enabled())
+            client=MagicMock()
+            client.__enter__.return_value.post.return_value.json.return_value={"status":"completed","output_text":json.dumps(self.raw)}
+            with patch.object(self.ai.httpx,"Client",return_value=client):
+                self.assertEqual(self.ai.state(self.db,self.officer,self.selection,self.snapshot)["status"],"READY")
+                client.__enter__.return_value.post.assert_not_called()
+                result=self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
+                self.assertEqual(result,{"status":"GENERATED","paid_provider_called":True})
+                client.__enter__.return_value.post.assert_called_once()
+                self.assertEqual(self.ai.state(self.db,self.officer,self.selection,self.snapshot)["status"],"CURRENT")
+                client.__enter__.return_value.post.assert_called_once()
+            for key, value in (("OPENAI_API_KEY",""),("OPENAI_MODEL",""),("OPENAI_BASE_URL","https://other.example/v1"),("ELECTORAL_BRIEFING_AI_ENABLED","false")):
+                with patch.dict(os.environ,{key:value}), patch.object(self.ai,"provider_call") as call:
+                    self.assertFalse(self.ai.enabled())
+                    self.assertEqual(self.ai.state(self.db,self.officer,self.selection,self.snapshot)["status"],"DISABLED")
+                    with self.assertRaises(HTTPException) as exc:
+                        self.ai.generate(self.db,self.officer,self.selection,self.snapshot,self.snapshot.signature)
+                    self.assertEqual(exc.exception.status_code,503)
+                    call.assert_not_called()

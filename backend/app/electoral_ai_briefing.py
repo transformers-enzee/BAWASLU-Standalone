@@ -37,9 +37,11 @@ def model():
     return os.getenv("ELECTORAL_BRIEFING_MODEL", "").strip() or os.getenv("OPENAI_MODEL", "").strip()
 
 def enabled():
-    # Separate opt-in from legacy pilot. Never send evidence to an arbitrary
-    # OpenAI-compatible host. No keys or source data in logs.
-    return (os.getenv("ELECTORAL_BRIEFING_AI_ENABLED", "").strip().lower() == "true"
+    # Existing OpenAI credentials are sufficient for manual generation.
+    # Explicit false remains an administrator kill switch. Read paths never
+    # contact the provider, and the POST still requires an authorized admin.
+    # Never send evidence to an arbitrary compatible host.
+    return (os.getenv("ELECTORAL_BRIEFING_AI_ENABLED", "true").strip().lower() == "true"
             and bool(os.getenv("OPENAI_API_KEY", "").strip()) and bool(model())
             and os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/") == "https://api.openai.com/v1")
 

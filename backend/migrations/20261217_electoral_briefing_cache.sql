@@ -1,6 +1,7 @@
 -- Apply ONLY to the dedicated BAWASLU database, not GovIntel.
--- Required for BAWASLU_STARTUP_READ_ONLY deployments before enabling
--- ELECTORAL_BRIEFING_AI_ENABLED. This additive migration does not touch sources,
+-- Required for BAWASLU_STARTUP_READ_ONLY deployments before manual AI generation.
+-- No new environment variable is required with existing valid OpenAI configuration.
+-- This additive migration does not touch sources,
 -- assessments, existing review decisions or existing operational tables.
 BEGIN;
 CREATE TABLE IF NOT EXISTS public.electoral_briefing_cache (

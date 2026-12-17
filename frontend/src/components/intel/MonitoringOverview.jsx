@@ -113,7 +113,7 @@ function PlatformMeter({rows}){
  const total=rows.reduce((n,r)=>n+Number(r.posts||0),0);
  const distribution=useMemo(()=>{
   const raw=rows.map(r=>total?Number(r.posts||0)*48/total:0);
-  if (!total) return Array.from({length:48},()=>null);
+  if(!total)return Array.from({length:48},()=>null);
   const result=raw.map(Math.floor);
   const ranked=raw.map((v,i)=>({i,frac:v-result[i]})).sort((a,b)=>b.frac-a.frac);
   const remaining=48-result.reduce((n,v)=>n+v,0);
@@ -121,39 +121,69 @@ function PlatformMeter({rows}){
   return result.flatMap((n,i)=>Array.from({length:n},()=>rows[i]?.platform));
  },[rows,total]);
  const sourceMap=Object.fromEntries(SOURCES.map(p=>[p.name,p]));
+ const selected=rows.find(row=>row.platform===hovered)||null;
+ const share=selected&&total?100*Number(selected.posts||0)/total:0;
+ const activeCount=rows.filter(r=>r.posts>0).length;
+ function onRingPointerMove(event){
+  if(!total)return;
+  const svg=event.currentTarget,ctm=svg.getScreenCTM();
+  if(!ctm)return;
+  const client=svg.createSVGPoint();client.x=event.clientX;client.y=event.clientY;
+  const point=client.matrixTransform(ctm.inverse());
+  const dx=point.x-46,dy=point.y-46,radius=Math.hypot(dx,dy);
+  if(radius<27||radius>48){setHovered(null);return;}
+  const angle=(Math.atan2(dx,-dy)+Math.PI*2)%(Math.PI*2);
+  const segment=Math.round(angle/(2*Math.PI)*48)%48;
+  setHovered(current=>current===distribution[segment]?current:(distribution[segment]||null));
+ }
  return <section className="mo-panel mo-platform-panel" aria-label="Platform distribution">
   <div className="mo-panel-head"><div><span className="mo-kicker">SOURCE COMPOSITION</span><h2>Platform distribution</h2></div></div>
   <div className="mo-meter-top">
-   <svg viewBox="0 0 92 92" width="90" height="90" aria-label="48-segment platform distribution ring">
+   <svg viewBox="0 0 92 92" width="92" height="92" role="img"
+    aria-label={selected?selected.platform+': '+fmt(selected.posts)+' posts, '+share.toFixed(1)+'% of selected period':'48-segment distribution of captured posts across platforms'}
+    onPointerMove={onRingPointerMove} onPointerLeave={()=>setHovered(null)}>
+    <circle cx="46" cy="46" r="38" fill="none" stroke="transparent" strokeWidth="20" pointerEvents="stroke"/>
     {Array.from({length:48},(_,i)=>{
-      const platform=distribution[i],color=sourceMap[platform]?.color||'#e6e6e6';
-      return <line key={i} x1="46" y1="5" x2="46" y2="12" stroke={hovered&&hovered!==platform?'#e9e6e6':color}
-       strokeWidth="4.2" strokeLinecap="round" transform={'rotate('+(i*7.5)+' 46 46)'}
-       className="mo-ring-segment" style={{animationDelay:(i*13)+'ms'}}/>;
+      const platform=distribution[i],color=sourceMap[platform]?.color||'#e0e0e0';
+      const angle=i*2*Math.PI/48;
+      // Explicit endpoints: mixing SVG rotate and CSS transform-origin
+      // double-rotates each spoke and clips most of the ring.
+      const x1=46+Math.sin(angle)*34,y1=46-Math.cos(angle)*34;
+      const x2=46+Math.sin(angle)*41,y2=46-Math.cos(angle)*41;
+      return <line key={i} className={'mo-ring-segment'+(hovered&&hovered!==platform?' is-muted':'')}
+       data-ring-platform={platform||'none'} x1={x1} y1={y1} x2={x2} y2={y2}
+       stroke={color} strokeWidth={hovered===platform?5.5:4.2}
+       strokeLinecap="round" style={{animationDelay:(i*9)+'ms'}}/>;
     })}
-    <text x="46" y="43" fill="#222d38" fontSize="15" textAnchor="middle" fontWeight="700">{rows.filter(r=>r.posts>0).length}</text>
-    <text x="46" y="56" fill="#6c727a" fontSize="8" textAnchor="middle">Platforms</text>
+    <text x="46" y="43" fill="#222d38" fontSize={selected?12:15} textAnchor="middle" fontWeight="700">{selected?share.toFixed(1)+'%':activeCount}</text>
+    <text x="46" y="56" fill="#6c727a" fontSize="8" textAnchor="middle">{selected?selected.platform:'Platforms'}</text>
    </svg>
-   <div className="mo-meter-total"><strong>{fmt(total)}</strong><span>unique posts fetched</span>
-     <small>Current selected period</small>
+   <div className="mo-meter-total" data-testid="monitoring-meter-selection" data-selected-platform={selected?.platform||'all'}>
+    <strong>{fmt(selected?.posts??total)}</strong>
+    <span>{selected?selected.platform+' posts':'unique posts fetched'}</span>
+    <small>{selected?share.toFixed(1)+'% of total · '+signed(selected.change_pct)+' vs prior period':'Current selected period'}</small>
    </div>
   </div>
   <div className="mo-platform-rows" data-testid="monitoring-platform-rows">
     {rows.map(p=>{
       const source=sourceMap[p.platform]||sourceMap.Other;
-      return <div key={p.platform} className={'mo-platform-row'+(hovered===p.platform?' is-selected':'')}
+      return <button key={p.platform} type="button"
+       className={'mo-platform-row'+(hovered===p.platform?' is-selected':'')}
+       aria-label={p.platform+': '+fmt(p.posts)+' posts, '+signed(p.change_pct)+' change'}
+       aria-pressed={hovered===p.platform}
        onMouseEnter={()=>setHovered(p.platform)} onMouseLeave={()=>setHovered(null)}
-       onFocus={()=>setHovered(p.platform)} onBlur={()=>setHovered(null)} tabIndex={0}>
-       <div className="mo-platform-main">
+       onFocus={()=>setHovered(p.platform)} onBlur={()=>setHovered(null)}
+       onClick={()=>setHovered(p.platform)}>
+       <span className="mo-platform-main">
         <span className="mo-platform-name">
           {source.icon?<img width="20" height="20" src={'/brand-icons/'+source.icon} alt="" aria-hidden="true"/>:
            <Newspaper size={18} color={source.color} aria-hidden="true"/>}
           <span>{p.platform}</span>
         </span>
         <span className="mo-platform-volume"><strong>{fmt(p.posts)}</strong><DELTA value={p.change_pct}/></span>
-       </div>
-       <div className="mo-track"><div className="mo-track-fill" style={{background:source.color,width:((Number(p.posts)||0)/max*100)+'%'}}/></div>
-      </div>;
+       </span>
+       <span className="mo-track"><span className="mo-track-fill" style={{background:source.color,width:((Number(p.posts)||0)/max*100)+'%'}}/></span>
+      </button>;
     })}
     {!rows.length&&<p className="mo-empty">No captured posts in the selected period.</p>}
   </div>

@@ -911,3 +911,97 @@ test('1999 legacy WWW links and raw references use compact labels without changi
  await panel.locator('summary').first().click();
  await expect(panel.getByTestId('dania-source-row')).toHaveCount(3);
 });
+
+test('2000 chart follows the cited written answer, displays exact data and compact links on mobile',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const data=answer(route.request().postDataJSON());
+  data.answer.body='**Recorded cases are higher in East.** The synthetic report compares East: 120 cases and West: 75 cases. [[WEB-TEST-1]]';
+  data.answer.charts=[{type:'bar',title:'Reported cases',unit:'cases',period:'2024',language:'English',points:[{label:'East',value:120,source_id:'WEB-TEST-1'},{label:'West',value:75,source_id:'WEB-TEST-1'}]}];
+  return route.fulfill({json:data});
+ });
+ await page.setViewportSize({width:390,height:844});await page.goto(fixture);
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Compare cases in the synthetic report');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const response=page.getByTestId('dania-response'),chart=response.getByTestId('dania-chart');
+ await expect(response.getByTestId('dania-answer')).toContainText('Recorded cases are higher in East');
+ await expect(chart).toBeVisible();
+ await expect(chart.locator('.recharts-bar-rectangle')).toHaveCount(2);
+ await expect(chart.getByRole('heading',{name:'Reported cases'})).toBeVisible();
+ await expect(chart.locator('a[data-citation-id="W1"]')).toHaveAttribute('href','https://example.org/report');
+ await chart.getByText('View data',{exact:true}).click();
+ await expect(chart.getByRole('row',{name:'East 120'})).toBeVisible();
+ await expect(chart.getByRole('row',{name:'West 75'})).toBeVisible();
+ expect(await response.evaluate(n=>!!(n.querySelector('[data-testid=dania-answer]').compareDocumentPosition(n.querySelector('[data-testid=dania-chart]'))&Node.DOCUMENT_POSITION_FOLLOWING)&&!!(n.querySelector('[data-testid=dania-chart]').compareDocumentPosition(n.querySelector('[data-testid=dania-research-trail]'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+ await chart.screenshot({path:'dania-test-results/chart-mobile.png'});
+});
+
+test('2000 authorized line and doughnut charts; missing evidence suppresses a chart',async({page})=>{
+ await mock(page,[]);
+ let requests=0;
+ await page.route('**/api/dania-ai/chat',route=>{
+  const data=answer(route.request().postDataJSON());
+  data.answer.body='The synthetic report includes measured trends and a complete percentage distribution. [[WEB-TEST-1]]';
+  const pts=[{label:'2023',value:30,source_id:'WEB-TEST-1'},{label:'2024',value:40,source_id:'WEB-TEST-1'}];
+  data.answer.charts=requests++?[{type:'bar',title:'Unavailable source',unit:'cases',points:[pts[0],{...pts[1],source_id:'UNAUTHORIZED'}]}]:[
+   {type:'line',title:'Cases over time',unit:'cases',points:pts},
+   {type:'doughnut',title:'Complete shares',unit:'%',points:[{label:'A',value:40,source_id:'WEB-TEST-1'},{label:'B',value:60,source_id:'WEB-TEST-1'}]}];
+  return route.fulfill({json:data});
+ });
+ await page.goto(fixture);
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Compare trend and shares');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await expect(page.getByTestId('dania-chart')).toHaveCount(2);
+ await expect(page.locator('.recharts-line-dot')).toHaveCount(2);
+ await expect(page.locator('.recharts-pie-sector')).toHaveCount(2);
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Try unauthorized chart');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await expect(page.getByTestId('dania-response')).toHaveCount(2);
+ await expect(page.getByTestId('dania-response').last().getByTestId('dania-chart')).toHaveCount(0);
+});
+
+test('2000 private document chart preserves authorized citation anchors and written context',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const b=route.request().postDataJSON();
+  return route.fulfill({json:{conversation_id:b.conversationId,turn_id:'d'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{
+   status:'COMPLETE',response_language:'English',findings:[{group:'DOCUMENTS',text:'The document records East: 120 cases and West: 75 cases. East has more recorded cases.',evidence:[{id:'D1'}]}],
+   sources:[{id:'D1',group:'DOCUMENTS',filename:'QA-statistics.pdf',locator:'Page 1',excerpt:'East: 120 cases, West: 75 cases'}],
+   charts:[{type:'bar',title:'Document case data',unit:'cases',period:'2024',points:[{label:'East',value:120,source_id:'D1'},{label:'West',value:75,source_id:'D1'}]}]}}});
+ });
+ await page.goto(fixture+'?knowledge=1');
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Compare case data in QA-statistics.pdf');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const main=page.getByTestId('dania-private-answer'),chart=main.getByTestId('dania-chart');
+ await expect(chart).toBeVisible();
+ await expect(main.locator('.dania-evidence-finding')).toContainText('East has more recorded cases');
+ await chart.locator('a[data-citation-id="D1"]').click();
+ await expect(main.locator('#dania-private-'+'d'.repeat(32)+'-D1')).toHaveAttribute('open','');
+ await expect(main.locator('#dania-private-'+'d'.repeat(32)+'-D1')).toContainText('East: 120 cases');
+});
+
+test('2000 SmartRadar publication chart displays observed-period caveat and saved evidence details',async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const data=answer(route.request().postDataJSON());
+  data.answer.body='Recorded publication periods: 2026-01-01: 2 groups and 2026-01-03: 1 group. Missing dates are not zero activity. [[RADAR-SUMMARY-1]]';
+  data.research_trail.sources=[{id:'RADAR-SUMMARY-1',type:'SAVED_RADAR_SUMMARY',read_status:'SAVED_SNAPSHOT',title:'SmartRadar computed monitoring analysis'}];
+  data.answer.charts=[{type:'line',title:'Publication-date trend',unit:'Matched source groups',period:'2026-01-01 – 2026-01-03',monitoring:true,monitoring_time:true,points:[
+   {label:'2026-01-01',value:2,source_id:'RADAR-SUMMARY-1'},{label:'2026-01-03',value:1,source_id:'RADAR-SUMMARY-1'}]}];
+  return route.fulfill({json:data});
+ });
+ await page.goto(fixture);
+ await page.getByRole('button',{name:/SmartRadar only/}).click();
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Analyze monitoring trend');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const chart=page.getByTestId('dania-chart');
+ await expect(chart.locator('.recharts-line-dot')).toHaveCount(2);
+ await expect(chart).toContainText('Missing dates are not zero activity');
+ await chart.getByText('View data',{exact:true}).click();
+ await expect(chart.getByRole('row',{name:'2026-01-01 2'})).toBeVisible();
+ await expect(chart.getByRole('row',{name:'2026-01-02'})).toHaveCount(0);
+ await chart.locator('a[data-citation-id="R1"]').click();
+ await expect(page.getByTestId('dania-research-trail')).toHaveAttribute('open','');
+ await expect(page.getByTestId('dania-source-row')).toContainText('SmartRadar computed monitoring analysis');
+});

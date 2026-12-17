@@ -18,7 +18,7 @@ from app.models import User
 from app.dania import attachments as parsers
 from .radar import collect as saved_research, RADAR_REQUEST
 from app.ai4.core import profile_context
-from . import state,web,engine,export,persistence,response_actions
+from . import state,web,engine,export,persistence,response_actions,charts
 
 def dania_enabled():
     return os.getenv("BAWASLU_DANIA_ENABLED", "").strip().lower() in ("true", "1")
@@ -476,6 +476,17 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         answer["follow_up_suggestions"]=[]
         warnings.append("DANIA AI answer generation is unavailable ("+status+
                         "); no fabricated source-based reply was substituted.")
+    # Optional presentation metadata only; no retrieval, model call or new facts.
+    # Build from the FINAL answer and the same permission-filtered source set
+    # that will be persisted and delivered. A chart error cannot lose the answer.
+    if status=="COMPLETE" and not answer.get("draft") and not (RADAR_REQUEST.search(cfg["question"]) and cfg["source_mode"] in ("WEB_SMARTRADAR","SMARTRADAR_ONLY") and not saved):
+        try:
+            candidate=generated.get("charts") if isinstance(generated,dict) else []
+            if cfg["source_mode"]=="SMARTRADAR_ONLY":candidate=[]
+            visual=charts.build(answer,combined[:40],cfg["question"],engine.general_response_language(cfg),candidate)
+            if visual:answer["charts"]=visual
+        except (ValueError,TypeError,KeyError,OverflowError):
+            LOG.info("DANIA optional chart rejected")
     turn_id=secrets.token_hex(16)
     record={"turn_id":turn_id,"question":cfg["question"],"mode":cfg["mode"],
             "action_mode":cfg["action_mode"],"source_mode":cfg["source_mode"],

@@ -11,6 +11,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from app.dania.web import needs_recent
+from .charts import CHART_SCHEMA,GUIDANCE as CHART_GUIDANCE
 
 SOURCE_TAG=re.compile(r"\[\[([A-Z0-9:_-]{3,80})\]\]")
 URI=re.compile(r"https?://[^\s<>()\]]+",re.I)
@@ -55,7 +56,8 @@ def _schema():
         "open_questions":ar(s()),
         "follow_up_suggestions":ar(s()),
         "source_ids":ar(s()),
-        "title":s()
+        "title":s(),
+        "charts":CHART_SCHEMA
     })
 
 
@@ -68,6 +70,7 @@ ANSWER_DEPTH_GUIDANCE=(
  "Distinguish explicit source requirements, analytical interpretations and suggested practices. Explain material conflicts, scope, dates and legal applicability; use substantive, current official material when available and say when amendments or currentness cannot be confirmed from eligible evidence. Do not present a QA exercise, unofficial SOP or draft as official procedure. "
  "For requested operational memorandums, evidence handovers, verification reports, checklists and follow-up reports, provide a complete review-ready draft or template in the requested form; leave unknown names, dates, case details and approvals as clearly labelled placeholders, and mark hypothetical examples. Never fabricate an official finding or imply authorization. "
  "For longer answers use meaningful topic headings, real numbered steps, one bullet per item and useful comparisons where appropriate; selectively bold the direct answer, important actions, roles, deadlines and risks, not entire paragraphs or citations. Keep the user's current language throughout and use relevant prior context for the current follow-up without repeating the previous answer. Conclude with actionable next steps when useful, not generic filler. "
+ "When explaining actual statistical data, keep the comparable categories, labels, exact measured values, common units, reporting periods and their citations in readable prose or a compact table. For cited numeric lists, use category: value unit when natural. Never convert legal numbering or qualitative findings into statistics. "
  "Prefer concrete evidence-based detail over length for its own sake. Where evidence is limited, give the strongest supported explanation and identify what cannot be confirmed. ")
 
 
@@ -180,6 +183,7 @@ SYSTEM=(
  "Never send communications, make official determinations, assign tasks or "
  "take external actions automatically. "
  "In follow_up_suggestions propose three or four distinct concise next questions in the user language, grounded in the actual answer and conversation. Explore evidence gaps, alternative interpretations or useful next steps without assuming unverified facts. Respect the selected source and conversation mode; never request disclosure of private material or automatic external actions. Use plain questions, no URLs or citations. If no useful next question exists, return an empty array. "
+ + CHART_GUIDANCE +
  "Return the required JSON schema; empty draft, table cells, or arrays are fine. "
  + ANSWER_DEPTH_GUIDANCE
 )
@@ -272,6 +276,10 @@ def model_sources(cfg,sources):
                  "excerpt":relevant_passage({**row,
                     "evidence_intent":cfg.get("evidence_intent")},cfg.get("question"))
                     if permitted else ""}
+        if permitted and row.get("type")=="SAVED_RADAR_SUMMARY" and row.get("chart_metrics"):
+            # Server-computed, scoped date counts are not a new search or
+            # a model estimate. They are available for explanation and charts.
+            source["chart_metrics"]=row["chart_metrics"]
         packet.append(source)
     return packet
 

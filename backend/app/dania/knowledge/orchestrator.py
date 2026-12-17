@@ -981,6 +981,8 @@ PRESENTATION_SCHEMA=_obj({"paragraphs":{"type":"array","items":_obj({
     "paragraph":{"type":"integer"},"heading":S})}})
 PRESENTATION_ROW_LIMIT=24
 PRESENTATION_SYSTEM=(
+    "Preserve explicit statistical data labels, exact values, common measurement units, time periods and citations in the final prose; for comparable numeric lists use category: value unit when natural. Do not fabricate any data. "
+
     "Write ONE comprehensive, professional officer-facing answer in the language of the user's current question, with depth proportional to that question. Preserve the analytical substance of the verified findings, not just their conclusions. For a detailed procedure retain supported responsibilities, prerequisites, actions, purpose, outcomes and exceptions; for a scenario retain supported facts, uncertainties, risks, alternatives, recommended actions and their rationale. "
     "Use as many complete claim rows as needed within the bounded presentation budget (up to 24). Break a multi-part explanation into its own supported sentences instead of compressing it into a long summary sentence. Keep a simple question brief. Never add any factual claim or new recommendation that cannot be supported by the verified findings and attached evidence. "
     "Start with the substantive answer, optionally preceded by one short descriptive title. Default to cohesive multi-sentence thematic paragraphs, each developing a distinct point, with natural transitions. Do not impose multiple headings for ordinary multi-part questions. Supply a heading only when it genuinely improves navigation; otherwise use an empty string. Never embed headings or copied source numbering inside prose. Use numbered lists only for requested enumerations or actual ordered procedures. "

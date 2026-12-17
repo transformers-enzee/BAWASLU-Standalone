@@ -340,6 +340,21 @@ def _summary(rows, scanned, warnings, question, projects, watchlists):
     source = make("RADAR-SUMMARY-" + ident, "SAVED_RADAR_SUMMARY",
                   "SmartRadar · matched saved-record analysis", text)
     source["reason"] = "Computed from authorized saved records; counts are not legal decisions. See original cited records for examples."
+    # Derived visualization metadata only: same deduplicated, authorized
+    # matched source groups. Missing publication dates are never zero-filled.
+    from datetime import date
+    dated=[]
+    for raw in dates:
+        try:dated.append(date.fromisoformat(raw))
+        except ValueError:continue
+    if dated:
+        for granularity,fmt in (("day","%Y-%m-%d"),("month","%Y-%m"),("year","%Y")):
+            counts=Counter(d.strftime(fmt) for d in dated)
+            if 2<=len(counts)<=12:
+                source["chart_metrics"]={"publication_counts":[{"label":key,"value":counts[key]} for key in sorted(counts)],
+                    "granularity":granularity,"dated_groups":len(dated),"matched_groups":len(rows),
+                    "basis":"One recorded publication date per matched source group; only observed periods; not new collection, unique people or confirmed violations."}
+                break
     return source
 
 

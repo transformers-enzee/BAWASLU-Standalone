@@ -3,6 +3,7 @@ import {Link,useOutletContext} from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import WelcomeScreen from '../components/dania/WelcomeScreen.jsx';
 import ResponseActions from '../components/dania/ResponseActions.jsx';
+import DaniaCharts from '../components/dania/DaniaCharts.jsx';
 import '../components/dania/workspace.css';
 import {citationCatalog,compactSelection,citationName,citedIds,sourceKind} from '../lib/daniaCitations.js';
 import {canExpandSavedChats,savedChatsForDisplay,historyLabel,HISTORY_FILTERS} from '../lib/daniaSavedChats.js';
@@ -308,6 +309,8 @@ function Response({item,conversationId,sourceMode,activeSourceMode,savedChatId,a
   {!variant&&!!a.open_questions?.length&&<details className="text-xs"><summary className="cursor-pointer font-semibold">Open questions and assumptions</summary>
    <ul className="list-disc pl-5">{a.open_questions.map((x,i)=><li key={i}><Markdown value={x} trail={t} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></li>)}</ul>
   </details>}
+  {!variant&&!a.draft&&<DaniaCharts charts={a.charts} sourceById={citationCatalog(t.sources||[]).byId}
+    renderCitations={entries=><CitationCluster entries={entries} onSources={referencePanel.show} referencePanelId={referencePanel.id}/>}/>}
   <div className="flex flex-wrap items-center gap-2">
    <span className="text-xs font-bold text-[#173950]">{variant?"Download original":"Download"}</span>
    {['pdf','docx','xlsx'].map(ext=><button type="button" key={ext} onClick={()=>download(ext)}
@@ -344,6 +347,8 @@ function SharedAnswer({t,i}){
    {!!t.answer?.draft&&<section><h3 className="text-sm font-semibold">Draft (read-only)</h3><Markdown value={t.answer.draft} trail={trail} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></section>}
    {!!t.answer?.open_questions?.length&&<details className="text-xs"><summary>Evidence limits</summary>
     {t.answer.open_questions.map((q,k)=><Markdown key={k} value={q} trail={trail} onSources={referencePanel.show} referencePanelId={referencePanel.id}/>)}</details>}
+   {!t.answer?.draft&&<DaniaCharts charts={t.answer?.charts} sourceById={citationCatalog(trail.sources).byId}
+    renderCitations={entries=><CitationCluster entries={entries} onSources={referencePanel.show} referencePanelId={referencePanel.id}/>}/>}
    <Trail result={{...t,research_trail:trail}} controls={referencePanel} showConsulted={!!t.research_trail}/>
   </article>;
 }
@@ -557,6 +562,8 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
   {hasDoc&&!!r.public_research_gaps?.length&&<p className="text-sm">{language==='Malay'?'Perkara yang memerlukan pengesahan rasmi lanjut: ':language==='Indonesian'?'Hal yang masih memerlukan verifikasi resmi: ':'Points requiring further official verification: '}{r.public_research_gaps.join('; ')}.</p>}
   {!findings.length&&<p className="text-sm">{labels.missing}</p>}
   {!!findings.length&&!!r.presentation_omitted_document_ids?.length&&<p className="text-sm">{language==='Malay'?'Bukti yang tersedia belum menjawab semua bahagian soalan.':language==='Indonesian'?'Bukti yang tersedia belum menjawab seluruh bagian pertanyaan.':'The available evidence does not establish every part of the question.'}</p>}
+  <DaniaCharts charts={r.charts} sourceById={new Map([...privateLinks.values()].map(s=>[s.id,s]))}
+   renderCitations={entries=><CitationCluster entries={entries}/>}/>
   {!!r.sources?.length&&<details className="dania-sources"><summary className="dania-sources-toggle"><BookOpen size={14}/>{labels.sources} · {citedPrivate.size}{documentGap&&<span>· {labels.missingDoc}</span>} <ChevronDown size={12}/></summary>
    {r.sources.filter(s=>citedPrivate.has(s.id)).map(privateRow)}
    {r.sources.some(s=>!citedPrivate.has(s.id))&&<details className="mt-2 text-xs"><summary>{language==='English'?'Other consulted sources':'Sumber lain yang dirujuk'} ({r.sources.filter(s=>!citedPrivate.has(s.id)).length})</summary>

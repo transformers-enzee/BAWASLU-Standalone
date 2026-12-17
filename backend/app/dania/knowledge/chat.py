@@ -692,6 +692,16 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
     if prior:result["context_continued"]=True
     if semantic:result["context_resolution"]="SEMANTIC"
     saving=None
+    # Charts are derived only from the final, authorized document findings.
+    # Keep raw evidence excerpts out of persisted chart metadata.
+    if not personal_draft and result.get("status") in ("COMPLETE","PARTIAL"):
+        from .. import charts
+        try:
+            result.setdefault("response_language",cfg.get("response_language") or orchestrator.response_language(q))
+            visual=charts.private(result,q)
+            if visual:result["charts"]=visual
+        except (ValueError,TypeError,KeyError,OverflowError):
+            LOG.info("DANIA optional document chart rejected")
     # Pending drafts and denied or unsupported requests remain session-only.
     if not personal_draft and conversation_id and result.get("context_available") and any(
         orchestrator.has_document_evidence(f) for f in result.get("findings",[])):
@@ -703,7 +713,7 @@ def maybe_answer(db,user,grant,cfg,body,skip_generic=False):
                         "evidence":[{"id":e["id"]} for e in f.get("evidence",[]) if e.get("id")]}
             safe={k:result[k] for k in ("status","selected_sources","source_status","limitations",
                   "context_available","context_continued","context_resolution","follow_up_suggestions",
-                  "automatic_enrichment","response_language","presentation_language_gap","presentation_omitted_document_ids","public_stage_gap","public_missing_stages","public_integration_gap","public_research_gaps") if k in result}
+                  "automatic_enrichment","response_language","presentation_language_gap","presentation_omitted_document_ids","public_stage_gap","public_missing_stages","public_integration_gap","public_research_gaps","charts") if k in result}
             safe["findings"]=[safe_finding(f) for f in result.get("findings",[])]
             if "presentation_findings" in result:
                 safe["presentation_findings"]=[safe_finding(f) for f in result["presentation_findings"]]

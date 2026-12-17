@@ -86,6 +86,8 @@
    for tablet/phone and browser zoom. This is scoped to /monitoring only. */
 @media(min-width:1101px) and (min-height:650px){
  body:has(.mo-page){overflow:hidden}
+ .mo-monitoring-shell{height:100dvh;overflow:hidden}
+ .mo-monitoring-main{height:calc(100dvh - 92px);overflow:hidden;padding:12px 20px}
  .mo-page{height:100%;min-height:0;max-height:100%;overflow:hidden;padding-bottom:0;gap:10px}
  .mo-header{flex:0 0 48px;min-height:0}
  .mo-header h1{font-size:25px}

@@ -113,10 +113,10 @@ const changeLabel = (value,posts=0,previousPosts=0,copy) =>
 // create huge but legitimate ratios (e.g. 1 -> 1,695 = +169,400%).
 // Cap the visible badge at >999% while retaining the actual result in tooltip.
 const activityPercent = (value,posts=0,previousPosts=0,firstBucket=false) => {
- if(firstBucket)return {label:'—',direction:'flat',reason:'first'};
- if(previousPosts<=0 && posts>0)return {label:'—',direction:'flat',reason:'zero'};
+ if(firstBucket)return {label:'0.0%',direction:'flat',reason:'first'};
+ if(previousPosts<=0 && posts>0)return {label:'+100.0%',direction:'up',reason:'zero'};
  if(previousPosts<=0 && posts===0)return {label:'0.0%',direction:'flat',reason:'empty'};
- if(value===null||value===undefined||!Number.isFinite(value))return {label:'—',direction:'flat',reason:'unknown'};
+ if(value===null||value===undefined||!Number.isFinite(value))return {label:'0.0%',direction:'flat',reason:'unknown'};
  if(value>999)return {label:'>999%',direction:'up',reason:'capped'};
  if(value< -999)return {label:'<−999%',direction:'down',reason:'capped'};
  return {label:signed(value),direction:trend(value),reason:'standard'};
@@ -124,11 +124,11 @@ const activityPercent = (value,posts=0,previousPosts=0,firstBucket=false) => {
 const DELTA = ({value,posts=0,previousPosts=0,comparisonLabel='vs preceding equivalent period',percentageOnly=false,firstBucket=false,copy}) => {
  if(percentageOnly){
   const output=activityPercent(value,posts,previousPosts,firstBucket);
-  const explain=output.reason==='first'?copy?.firstBucketNoComparison||'No previous collection bucket is available for comparison.'
-   :output.reason==='zero'?copy?.zeroBaseline||'Previous bucket had zero posts; percentage growth is undefined.'
+  const explain=output.reason==='first'?(copy?.firstBucketNoComparison||'No previous collection bucket is available for comparison.')+' 0.0% is only a visual placeholder, not a measured change.'
+   :output.reason==='zero'?(copy?.zeroBaseline||'Previous bucket had zero posts; percentage growth is undefined.')+' +100.0% is only a visual convention, not a mathematical percentage increase.'
    :output.reason==='empty'?copy?.bothZero||'Both buckets contain zero posts.'
    :output.reason==='capped'?(copy?.smallBaseline||'Percentage capped for readability. Exact growth: ')+signed(value)+' ('+fmt(previousPosts)+' → '+fmt(posts)+' '+(copy?.posts||'posts')+').'
-   :output.reason==='unknown'?copy?.unknownComparison||'Comparison unavailable.'
+   :output.reason==='unknown'?(copy?.unknownComparison||'Comparison unavailable.')+' 0.0% is a visual placeholder.'
    :(copy?.comparedWith||'Change in fetched-post volume ') + comparisonLabel;
   return <span data-testid="monitoring-activity-delta" className={'mo-delta is-'+output.direction}
    data-delta-reason={output.reason} title={explain} aria-label={output.label+', '+explain}>

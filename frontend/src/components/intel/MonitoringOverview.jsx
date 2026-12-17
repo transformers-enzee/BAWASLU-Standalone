@@ -23,23 +23,41 @@ const trend = n => n === null || n === undefined ? 'new' : n > 0 ? 'up' : n < 0 
 const changeLabel = (value,posts=0,previousPosts=0) =>
  (value === null || value === undefined) && Number(previousPosts)===0 && Number(posts)>0
   ? '+' + fmt(posts) + ' posts' : signed(value);
-const DELTA = ({value,posts=0,previousPosts=0,comparisonLabel='vs preceding equivalent period',percentageOnly=false}) => {
+// Consistent, mathematically honest percentages for Monitoring Activity.
+// 0 -> positive has no definable percent increase. Very small baselines can
+// create huge but legitimate ratios (e.g. 1 -> 1,695 = +169,400%).
+// Cap the visible badge at >999% while retaining the actual result in tooltip.
+const activityPercent = (value,posts=0,previousPosts=0,firstBucket=false) => {
+ if(firstBucket)return {label:'—',direction:'flat',reason:'first'};
+ if(previousPosts<=0 && posts>0)return {label:'—',direction:'flat',reason:'zero'};
+ if(previousPosts<=0 && posts===0)return {label:'0.0%',direction:'flat',reason:'empty'};
+ if(value===null||value===undefined||!Number.isFinite(value))return {label:'—',direction:'flat',reason:'unknown'};
+ if(value>999)return {label:'>999%',direction:'up',reason:'capped'};
+ if(value< -999)return {label:'<−999%',direction:'down',reason:'capped'};
+ return {label:signed(value),direction:trend(value),reason:'standard'};
+};
+const DELTA = ({value,posts=0,previousPosts=0,comparisonLabel='vs preceding equivalent period',percentageOnly=false,firstBucket=false,copy}) => {
+ if(percentageOnly){
+  const output=activityPercent(value,posts,previousPosts,firstBucket);
+  const explain=output.reason==='first'?copy?.firstBucketNoComparison||'No previous collection bucket is available for comparison.'
+   :output.reason==='zero'?copy?.zeroBaseline||'Previous bucket had zero posts; percentage growth is undefined.'
+   :output.reason==='empty'?copy?.bothZero||'Both buckets contain zero posts.'
+   :output.reason==='capped'?(copy?.smallBaseline||'Percentage capped for readability. Exact growth: ')+signed(value)+' ('+fmt(previousPosts)+' → '+fmt(posts)+' '+(copy?.posts||'posts')+').'
+   :output.reason==='unknown'?copy?.unknownComparison||'Comparison unavailable.'
+   :(copy?.comparedWith||'Change in fetched-post volume ') + comparisonLabel;
+  return <span data-testid="monitoring-activity-delta" className={'mo-delta is-'+output.direction}
+   data-delta-reason={output.reason} title={explain} aria-label={output.label+', '+explain}>
+   {output.direction==='up'?'↗ ':output.direction==='down'?'↘ ':''}{output.label}
+  </span>;
+ }
  const noBaseline=(value===null||value===undefined)&&Number(previousPosts)===0&&Number(posts)>0;
- // The chart badge uses a UI convention: moving from zero to nonzero is
- // shown as +100.0%. This is NOT a mathematically defined growth rate.
- // A tooltip makes that distinction explicit; valid baselines use actual %.
- const displayValue=percentageOnly && noBaseline ? 100
-  : percentageOnly && (value===null||value===undefined) ? 0 : value;
- const label=percentageOnly?signed(displayValue):changeLabel(value,posts,previousPosts);
- const explanation=percentageOnly&&noBaseline
-  ? 'From 0 to '+fmt(posts)+' posts '+comparisonLabel+': +100.0% is a display convention, not a mathematically defined growth percentage.'
-  : noBaseline
-    ? 'Previous equivalent period: 0 posts. Percentage change is undefined; showing absolute new posts.'
-    : 'Change in fetched-post volume '+comparisonLabel;
- const direction=trend(displayValue);
- return <span className={'mo-delta is-' + direction} title={explanation}
-  aria-label={noBaseline&&percentageOnly?label+', from zero (display convention)':'Change '+label}>
-  {displayValue>0?'↗ ':displayValue<0?'↘ ':''}{label}
+ const label=changeLabel(value,posts,previousPosts);
+ const explanation=noBaseline
+  ? 'Previous equivalent period: 0 posts. Percentage change is undefined; showing absolute new posts.'
+  : 'Change in fetched-post volume '+comparisonLabel;
+ return <span className={'mo-delta is-'+trend(value)} title={explanation}
+  aria-label={noBaseline?label+', no previous baseline for percentage change':'Change '+label}>
+  {value>0||noBaseline?'↗ ':value<0?'↘ ':''}{label}
  </span>;
 };
 
@@ -474,12 +492,13 @@ export default function MonitoringOverview(){
      {!loading&&!error&&(()=>{
       // In scrub mode, percentage change follows the selected bucket.
       // First bucket has no previous bucket: retain period comparison.
-      const hasPrior=activeBucket?.index>0;
-      const current=hasPrior?Number(activeBucket.count)||0:Number(data?.total_posts)||0;
-      const previous=hasPrior?Number(points[activeBucket.index-1]?.count)||0:Number(data?.previous_total_posts)||0;
-      const delta=hasPrior?(previous>0?100*(current-previous)/previous:current===0?0:null):data?.change_pct;
-      return <DELTA value={delta} posts={current} previousPosts={previous} percentageOnly
-       comparisonLabel={hasPrior?'vs previous collection bucket':'vs preceding equivalent period'}/>;
+      const selected=activeBucket!==null;
+      const firstBucket=selected&&activeBucket.index===0;
+      const current=selected?Number(activeBucket.count)||0:Number(data?.total_posts)||0;
+      const previous=selected?Number(points[activeBucket.index-1]?.count)||0:Number(data?.previous_total_posts)||0;
+      const delta=selected?(firstBucket?null:previous>0?100*(current-previous)/previous:current===0?0:null):data?.change_pct;
+      return <DELTA value={delta} posts={current} previousPosts={previous} percentageOnly firstBucket={firstBucket}
+       comparisonLabel={selected?copy.previousBucket:copy.previousPeriod} copy={copy}/>;
      })()}
     </div>
     <p className="mo-subtext" data-testid="monitoring-activity-context">

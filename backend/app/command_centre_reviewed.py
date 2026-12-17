@@ -240,6 +240,34 @@ def saved_labels(assessment):
     return topics, concerns
 
 
+def reputation_monitoring_stage(assessment, source, state, direct):
+    """Institutional monitoring is not the operational publication gate.
+
+    The older OpenAI *topic classifier* already saved a real topic label,
+    although its output is preliminary for violation screening. Accept only
+    a relevant, explicit reputation classification here; provider-only pending
+    jobs, held/stale/excluded evidence and absent source text remain excluded.
+    The caller still enforces authorized scope and current human decisions.
+    """
+    if assessment is None or not str(source.text_content or "").strip():
+        return None
+    if str(assessment.relevance_label or "").upper() not in ("RELEVANT", "HIGHLY_RELEVANT"):
+        return None
+    topics, _ = saved_labels(assessment)
+    if "BAWASLU Reputation" not in topics:
+        return None
+    if state.get("information_review_status") in ("HELD", "REVALIDATION_REQUIRED", "EXCLUDED"):
+        return None
+    model = str(assessment.model_version or "").upper()
+    if model == "PRISM_OPENAI_TOPIC_CLASSIFIER":
+        return "AI_TOPIC_CLASSIFIED"
+    if model in PRELIMINARY_MODELS:
+        return None
+    # Violation screening or review triage concerns do not erase an explicit
+    # institutional discussion. Expose these as unverified, not officer results.
+    return "SAVED_AI_MONITORING" if direct and direct["reputation"] else "AI_REVIEW_REQUIRED"
+
+
 def direct_exclusion(assessment, source, state, legacy_flag):
     if assessment is None:
         return "NO_SAVED_ASSESSMENT"
@@ -513,10 +541,18 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                             EvidenceAssessment.potential_issue_signals_json.contains("POTENTIAL_VIOLATION"),
                             EvidenceAssessment.potential_issue_signals_json.contains("REPORTED_INCIDENT"))
                 relevant=or_(relevant,and_(func.upper(EvidenceAssessment.relevance_label)=="UNCERTAIN",context))
+            model_allowed = or_(EvidenceAssessment.model_version.is_(None),
+                                ~func.upper(EvidenceAssessment.model_version).in_(PRELIMINARY_MODELS))
+            if bawaslu_workspace:
+                # The topic classifier produced a persisted AI topic even
+                # without a subsequent full legal/violation assessment.
+                # Keep the same latest-pair selection and exact label check
+                # below. This exception is ONLY for institutional monitoring.
+                model_allowed = or_(model_allowed, and_(
+                    func.upper(EvidenceAssessment.model_version) == "PRISM_OPENAI_TOPIC_CLASSIFIER",
+                    EvidenceAssessment.topic_labels_json.contains('"BAWASLU Reputation"')))
             query = query.filter(CampaignEvidence.match_method != "WATCHLIST_ACCOUNT",
-                         or_(AuditEvent.id.isnot(None), and_(relevant,
-                             or_(EvidenceAssessment.model_version.is_(None),
-                                 ~func.upper(EvidenceAssessment.model_version).in_(PRELIMINARY_MODELS)))))
+                         or_(AuditEvent.id.isnot(None), and_(relevant, model_allowed)))
         if electoral_compact and detail_kind == "case":
             # A source link carries the exact campaign/result identity. No
             # nationwide scan is required to authorize and route this one pair.
@@ -746,6 +782,7 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             reviewed = pair.decision_id is not None
             province = ""
             item = None
+            reputation_stage = None
             event = events.get(pair.decision_id) if reviewed else None
             if not reviewed:
                 state = review_projection(info.get(f"{key[0]}:{key[1]}"), assessment, correction, source)
@@ -753,6 +790,10 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                 direct = direct_intelligence(campaigns[pair.campaign_id], source, assessment,
                                              review_state=state, legacy_flag=legacy_flag,
                                              electoral_workspace=electoral_workspace)
+                if bawaslu_workspace:
+                    reputation_stage = reputation_monitoring_stage(assessment, source, state, direct)
+                    if reputation_stage:
+                        direct = {"operations": False, "reputation": True}
                 if direct is None:
                     disposition(pair, direct_exclusion(assessment, source, state, legacy_flag))
                     if electoral_workspace:
@@ -817,7 +858,9 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                     evidence=evidence_item(pair,source,day,record,assessment,event)
                     evidence.update({"institutional_topics":feedback["subjects"],"office_references":feedback["offices"],
                                      "office_province_codes":feedback["province_codes"],"concerns":concerns,
-                                     "sentiment":feedback["sentiment"],"source_stage":"OFFICER_REVIEWED" if reviewed else "SAVED_AI_MONITORING",
+                                     "sentiment":feedback["sentiment"],"source_stage":"OFFICER_REVIEWED" if reviewed else (reputation_stage or "SAVED_AI_MONITORING"),
+                                     "assessment_model":getattr(assessment,"model_version",None),
+                                     "assessment_version":getattr(assessment,"assessment_version",None),
                                      "sentiment_basis":reputation_sentiment(assessment,correction)["basis"],
                                      "officer_review":saved_officer_context(event) if reviewed else None})
                     feedback_details.append(evidence)

@@ -403,6 +403,7 @@ assert.equal(feedbackModel.feedbackNarrative(landscape,'id','Indonesia').length,
 assert.deepEqual(feedbackModel.feedbackNarrative(null,'en','Indonesia'),[]);
 assert.ok(electoralWorkspace.includes("if(section==='bawaslu')return <BawasluIntelligencePage/>"));
 assert.ok(feedbackPage.includes('bawaslu_workspace:true')&&feedbackPage.includes("detail_view:'reputation'")&&feedbackPage.includes('feedback_office'));
+assert.ok(feedbackPage.includes("r.source_stage==='AI_TOPIC_CLASSIFIED'")&&feedbackPage.includes("r.source_stage==='AI_REVIEW_REQUIRED'"));
 assert.ok(feedbackPage.includes('Public Feedback Landscape')&&feedbackPage.includes('Priority intelligence & actions')&&feedbackPage.includes('text-justify'));
 assert.ok(!feedbackPage.includes('No substitute figures are shown.')&&feedbackPage.includes('no case, assignment or status is saved'));
 assert.ok(feedbackPage.includes('retainOnRefresh:true')&&feedbackPage.includes('shouldRefreshOnReturn')&&feedbackPage.includes('main.settledReload??reload'));

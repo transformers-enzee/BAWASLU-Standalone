@@ -888,6 +888,91 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         self.assertEqual(detail(feedback_sort="old")["items"][0]["result_id"],"1")
 
 
+    def test_bawaslu_capture_legacy_topic_classifier_without_operational_promotion(self):
+        """Replay the export's 21 legacy topic-classified + 3 full records, with synthetic content."""
+        from app.command_centre_reviewed import reviewed_summary, DECISION_ACTION
+        from app.inbox_gate_integrity import GATE1_AUDIT_SUBJECT
+        from app.db import Base
+        from app.models import MonitoringCampaign, SocialListeningRun, SocialListeningResult, CampaignEvidence, EvidenceAssessment, AuditEvent, EvidenceReview
+        from app.officer_sentiment import OfficerSentimentCorrection
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import Session
+        from collections import Counter
+        engine=create_engine("sqlite://")
+        models=(MonitoringCampaign,SocialListeningRun,SocialListeningResult,CampaignEvidence,EvidenceAssessment,AuditEvent,EvidenceReview,OfficerSentimentCorrection)
+        Base.metadata.create_all(engine,tables=[m.__table__ for m in models])
+        self.addCleanup(engine.dispose)
+        officer={"id":"test","role":"National Analyst","status":"Active","geographic_scope":"Nationwide"}
+        with Session(engine) as db:
+            db.add(MonitoringCampaign(id=12,name="Feedback",created_by="test",status="ACTIVE"))
+            db.add_all([SocialListeningRun(id=1),SocialListeningRun(id=2)])
+            sources={}
+            assessments={}
+            text="Bawaslu Provinsi Jawa Barat menjelaskan status laporan dan pengawasan pemilu."
+            def add(i,model="PRISM_OPENAI_TOPIC_CLASSIFIER",relevance="RELEVANT",topics=None,signals=None,run=1,method="KEYWORD"):
+                source=SocialListeningResult(id=i,run_id=run,provider="SOCIALCRAWL",provider_result_id="capture-"+str(i),
+                    platform="youtube",published_at="2026-10-01T12:00:00Z",text_content=text)
+                sources[i]=source
+                db.add(source)
+                db.add(CampaignEvidence(campaign_id=12,result_id=i,match_method=method))
+                row=EvidenceAssessment(campaign_id=12,result_id=i,assessment_version=1,model_version=model,
+                    relevance_label=relevance,relevance_confidence="" if i<=21 else "HIGH",
+                    topic_labels_json=json.dumps(["BAWASLU Reputation"] if topics is None else topics),
+                    potential_issue_signals_json=json.dumps(signals or []),public_concern_signals_json="[]",
+                    sentiment="NEGATIVE" if i<=13 else "NEUTRAL" if i<=19 else "POSITIVE")
+                assessments[i]=row
+                db.add(row)
+            for i in range(1,25):
+                add(i,model="PRISM_OPENAI_TOPIC_CLASSIFIER" if i<=21 else "SAVED",
+                    signals=[{"category_id":4,"signal_type":"REPORTED_INCIDENT","evidence_quote":text}] if i==24 else [])
+            add(25,model="PRISM_PENDING_OPENAI")  # provider-only placeholder, even if mislabeled
+            add(26,relevance="IRRELEVANT")
+            add(27,topics=["Public Information"])  # Bawaslu mention alone is not a reputation label
+            add(28,run=2)  # unauthorized source
+            add(29,method="WATCHLIST_ACCOUNT")
+            add(30)  # subsequent human rejection
+            add(31)  # held source
+            add(32)  # latest saved classification supersedes old reputation tag
+            add(33)  # current unable to determine decision
+            db.flush()
+            db.add(EvidenceAssessment(campaign_id=12,result_id=32,assessment_version=2,model_version="SAVED",
+                relevance_label="RELEVANT",topic_labels_json='["Public Information"]',
+                potential_issue_signals_json="[]",public_concern_signals_json="[]"))
+            for i,rel in ((30,"NOT_RELEVANT"),(33,"UNABLE_TO_DETERMINE")):
+                db.add(AuditEvent(subject_type=GATE1_AUDIT_SUBJECT,subject_id=f"12:{i}",action=DECISION_ACTION,
+                    changes_json=json.dumps(dict(decision=dict(election_relevance=rel),
+                        source_integrity_digest=source_integrity_digest(sources[i]),canonical_ai_assessment_preserved=True,qa_audit_only=False))))
+            db.add(AuditEvent(subject_type=GATE1_AUDIT_SUBJECT,subject_id="12:31",action="GATE1_INFORMATION_DECISION",
+                changes_json=json.dumps(dict(status="HELD",assessment_id=assessments[31].id,sentiment_correction_id=None,
+                    source_integrity_digest=source_integrity_digest(sources[31])))))
+            db.commit()
+        def read(**kw):
+            with Session(engine) as db, patch("app.command_centre_reviewed._result_in_scope",side_effect=lambda db,p,s:s.run_id==1):
+                return reviewed_summary(db,officer,**kw)
+        summary=read(bawaslu_workspace=True)
+        self.assertTrue(summary["complete"])
+        landscape=summary["reputation"]["feedback_landscape"]
+        self.assertEqual(landscape["totals"]["records"],24)
+        self.assertEqual(landscape["totals"]["reviewed"],0)
+        self.assertEqual(landscape["totals"]["sentiments"],{"NEGATIVE":13,"NEUTRAL":6,"POSITIVE":5,"UNCLASSIFIED":0})
+        self.assertEqual(landscape["regions"]["32"]["records"],24)
+        self.assertEqual(read(bawaslu_workspace=True,date_from="2026-12-01")["reputation"]["feedback_landscape"]["totals"]["records"],0)
+        results=[]
+        for offset in (0,10,20):
+            detail=read(bawaslu_workspace=True,detail_view="reputation",detail_kind="all",detail_offset=offset,
+                        feedback_status="monitoring")["evidence"]
+            self.assertEqual(detail["total"],24)
+            results.extend(detail["items"])
+        self.assertEqual({r["result_id"] for r in results},{str(i) for i in range(1,25)})
+        self.assertEqual(Counter(r["source_stage"] for r in results),
+                         {"AI_TOPIC_CLASSIFIED":21,"SAVED_AI_MONITORING":2,"AI_REVIEW_REQUIRED":1})
+        self.assertTrue(all(not r["reviewed"] for r in results))
+        # Neither the preliminary reputation topic nor its dashboard status
+        # becomes an Electoral Intelligence operational case.
+        electoral=read(electoral_workspace=True,electoral_compact=True,detail_view="operations",detail_kind="case",detail_key="12:1")
+        self.assertEqual(electoral["evidence"]["total"],0)
+
+
 class ElectoralBilingualGenerationTests(unittest.TestCase):
     def setUp(self):
         from sqlalchemy import create_engine

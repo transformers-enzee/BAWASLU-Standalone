@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {Activity, ArrowRight, Clock3, FileText, Newspaper, RadioTower, RefreshCw} from 'lucide-react';
 import {base44} from '@/api/base44Client';
@@ -46,9 +46,12 @@ function pointPath(points){
  }
  return p;
 }
-function ActivityRibbon({points,period,change}){
+function ActivityRibbon({points,period,onIndexChange}){
  const [index,setIndex]=useState(null);
- useEffect(()=>setIndex(null),[points,period]);
+ useEffect(()=>{
+  setIndex(null);
+  onIndexChange?.(null,null);
+ },[points,period,onIndexChange]);
  const {positions,path,area,max} = useMemo(()=>{
   const W=760,H=258,padX=38,top=18,base=213;
   const high=Math.max(1,...points.map(p=>Number(p.count)||0));
@@ -62,6 +65,12 @@ function ActivityRibbon({points,period,change}){
   return {positions,path,area,max:high};
  },[points]);
  const active=index===null ? positions[positions.length-1] : positions[index];
+ // Match ActivityRibbon's onIndexChange contract, including selection clearing.
+ function changeIndex(next){
+  if(index===next)return;
+  setIndex(next);
+  onIndexChange?.(next,next===null?null:positions[next]);
+ }
  // Map the pointer through the SVG viewBox before finding the nearest bucket.
  // The full plot responds, not just narrow invisible areas around points.
  function selectFromPointer(event){
@@ -71,11 +80,11 @@ function ActivityRibbon({points,period,change}){
   const client=svg.createSVGPoint();
   client.x=event.clientX;client.y=event.clientY;
   const cursor=client.matrixTransform(ctm.inverse());
-  if(cursor.x<32||cursor.x>732||cursor.y<10||cursor.y>222){setIndex(null);return;}
+  if(cursor.x<32||cursor.x>732||cursor.y<10||cursor.y>222){changeIndex(null);return;}
   const first=positions[0].x,last=positions[positions.length-1].x;
   const fraction=last===first?0:Math.max(0,Math.min(1,(cursor.x-first)/(last-first)));
   const nearest=Math.round(fraction*(positions.length-1));
-  setIndex(current=>current===nearest?current:nearest);
+  changeIndex(nearest);
  }
  function selectFromKeyboard(event){
   if(!positions.length)return;
@@ -83,12 +92,12 @@ function ActivityRibbon({points,period,change}){
   const next=event.key==='ArrowRight'?Math.min(positions.length-1,current+1):
    event.key==='ArrowLeft'?Math.max(0,current-1):
    event.key==='Home'?0:event.key==='End'?positions.length-1:null;
-  if(next!==null){event.preventDefault();setIndex(next);}
+  if(next!==null){event.preventDefault();changeIndex(next);}
  }
  const labelIndex=period==='1d'?[0,2,4,6,8,10,11]:period==='7d'?[0,3,6]:[0,7,14,21,29];
  return <div className="mo-ribbon" data-testid="monitoring-activity-ribbon">
   <svg viewBox="0 0 760 258" role="img" aria-label="Newly saved post volume over selected collection-time windows" className="mo-activity-svg"
-   onPointerMove={selectFromPointer} onPointerLeave={()=>setIndex(null)}>
+   onPointerMove={selectFromPointer} onPointerLeave={()=>changeIndex(null)}>
    <defs><linearGradient id="mo-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#4d9b78" stopOpacity=".28"/><stop offset="1" stopColor="#4d9b78" stopOpacity=".015"/></linearGradient></defs>
    {[0,0.5,1].map((v,i)=>{
     const y=213-v*184;
@@ -110,8 +119,8 @@ function ActivityRibbon({points,period,change}){
     aria-valuemin={0} aria-valuemax={Math.max(0,positions.length-1)}
     aria-valuenow={index??Math.max(0,positions.length-1)}
     aria-valuetext={active?active.label+': '+fmt(active.count)+' posts':'No captured posts'}
-    onKeyDown={selectFromKeyboard} onFocus={()=>setIndex(current=>current??0)}
-    onBlur={()=>setIndex(null)}/>
+    onKeyDown={selectFromKeyboard} onFocus={()=>changeIndex(index??0)}
+    onBlur={()=>changeIndex(null)}/>
    {[...new Set([...labelIndex,positions.length-1])].filter(i=>positions[i]).map(i=><text key={i} x={positions[i].x} y="244"
      textAnchor={i===0?'start':i===positions.length-1?'end':'middle'} className="mo-axis-label">{positions[i].label}</text>)}
   </svg>

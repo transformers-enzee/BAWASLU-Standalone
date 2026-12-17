@@ -243,6 +243,15 @@ function PlatformMeter({rows}){
 export default function MonitoringOverview(){
  const [scope,setScope]=useState('all'),[period,setPeriod]=useState('1d'),[version,setVersion]=useState(0);
  const [data,setData]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
+ const [hoveredPoint,setHoveredPoint]=useState(null);
+ const handleRibbonIndexChange=useCallback((index,point)=>{
+  setHoveredPoint(current=>{
+   if(!point)return null;
+   if(current?.index===index&&current?.count===point.count&&current?.label===point.label)return current;
+   return {index,label:point.label,count:point.count};
+  });
+ },[]);
+ useEffect(()=>setHoveredPoint(null),[scope,period,version]);
  useEffect(()=>{
   let alive=true;setLoading(true);setError('');
   base44.monitoring.overview(period,scope).then(result=>{if(alive)setData(result)})
@@ -255,6 +264,7 @@ export default function MonitoringOverview(){
   return SOURCES.filter(p=>p.name!=='Other'||byName.Other).map(p=>byName[p.name]||{platform:p.name,posts:0,previous_posts:0,change_pct:0});
  },[data]);
  const points=data?.points||[];
+ const activeBucket=!loading&&!error?hoveredPoint:null;
  const lead=rows.slice().sort((a,b)=>b.posts-a.posts)[0];
  const brief=loading?'Reading authorized monitoring activity…':error?'Monitoring records are unavailable.':!data?.total_posts?
   'No newly saved posts in the selected collection period.':
@@ -286,11 +296,20 @@ export default function MonitoringOverview(){
        <button type="button" key={value} aria-pressed={period===value} onClick={()=>setPeriod(value)}>{label}</button>)}
      </div>
     </div>
-    <div className="mo-total"><strong>{loading?'…':error?'—':fmt(data?.total_posts)}</strong>{!loading&&!error&&<DELTA value={data?.change_pct}/>}</div>
-    <p className="mo-subtext">Distinct saved posts · {scope==='all'?'All monitoring':scope==='social'?'Social Listening':'Candidate Listening'} · {period==='1d'?'Today':period==='7d'?'Last 7 calendar days':'Last 30 calendar days'}</p>
+    <div className="mo-total">
+     <strong data-testid="monitoring-activity-value" data-selected-bucket={activeBucket?.label||'all'}>
+      {loading?'…':error?'—':fmt(activeBucket?activeBucket.count:data?.total_posts)}
+     </strong>
+     {!loading&&!error&&!activeBucket&&<DELTA value={data?.change_pct} posts={data?.total_posts} previousPosts={data?.previous_total_posts}/>}
+    </div>
+    <p className="mo-subtext" data-testid="monitoring-activity-context">
+     {activeBucket
+      ? activeBucket.label+' · '+(period==='1d'?'2-hour collection window':'daily collection')+' · Period total: '+fmt(data?.total_posts)+' posts'
+      : 'Distinct saved posts · '+(scope==='all'?'All monitoring':scope==='social'?'Social Listening':'Candidate Listening')+' · '+(period==='1d'?'Today':period==='7d'?'Last 7 calendar days':'Last 30 calendar days')}
+    </p>
     {error?<div className="mo-error" role="alert">{error} <button type="button" onClick={()=>setVersion(v=>v+1)}>Retry</button></div>:
      loading?<p className="mo-loading" role="status">Loading saved collection activity…</p>:
-     <ActivityRibbon key={scope+'-'+period} points={points} period={period} change={data?.change_pct}/>}
+     <ActivityRibbon key={scope+'-'+period} points={points} period={period} onIndexChange={handleRibbonIndexChange}/>}
     <div className="mo-panel-foot"><span>{data?.comparison||'Comparisons use previous equivalent periods'} · Not an estimated live feed</span><Link to="/social-listening">Social Listening <ArrowRight size={13}/></Link></div>
    </section>
    <PlatformMeter key={scope+'-'+period} rows={loading||error?[]:rows}/>

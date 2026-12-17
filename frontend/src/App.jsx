@@ -32,6 +32,7 @@ import AI5Assistant from '@/pages/AI5Assistant';
 import DANIAWorkspace from '@/pages/DANIAWorkspace';
 import WorkspaceSectionStatus from '@/pages/WorkspaceSectionStatus';
 import WorkspaceSamplePages from '@/pages/WorkspaceSamplePages';
+import MonitoringOverview from '@/components/intel/MonitoringOverview';
 import CandidateIntelligence from '@/pages/CandidateIntelligence';
 import DANIAReviewer from '@/pages/DANIAReviewer';
 import OfficerDecisionAssistant from '@/pages/OfficerDecisionAssistant';
@@ -132,7 +133,7 @@ const AuthenticatedApp = () => {
             {!demoLocation && <Route path="/workspace-status/bawaslu" element={<WorkspaceSamplePages section="bawaslu"/>} />}
             {!demoLocation && <Route path="/workspace-status/candidate" element={<CandidateIntelligence/>} />}
             {!demoLocation && <Route path="/case-management" element={<WorkspaceSamplePages section="cases"/>} />}
-            {!demoLocation && <Route path="/monitoring" element={<WorkspaceSamplePages section="monitoring"/>} />}
+            {!demoLocation && <Route path="/monitoring" element={<MonitoringOverview/>} />}
             <Route path="/ai-assistant-v2-new" element={<OfficerDecisionAssistant workspace="OPERATIONS" />} />
              <Route path="/management" element={<ManagementHome />} />
              <Route path="/management/assistant" element={<IntelligenceAssistant workspace="MANAGEMENT" />} />

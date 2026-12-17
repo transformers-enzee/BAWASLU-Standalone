@@ -54,9 +54,11 @@ from .inbox_human_handoff import router as inbox_human_handoff_router
 from .inbox_human_full_review_v1868 import router as inbox_human_full_review_router
 from .seed import seed
 from .banner_assets import router as banner_assets_router
+from .monitoring_overview import router as monitoring_overview_router
 
 app=FastAPI(title='BAWASLU Intelligence Standalone',version='0.1.0')
 app.include_router(banner_assets_router)
+app.include_router(monitoring_overview_router)
 app.include_router(governance_persistence_router)
 app.include_router(inbox_human_gate_router)
 app.include_router(inbox_human_corrections_router)

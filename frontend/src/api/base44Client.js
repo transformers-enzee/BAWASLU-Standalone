@@ -37,6 +37,7 @@ async function request(path, options={}){
 }
 
 export const base44 = {
+  monitoring:{overview:(period='1d',scope='all')=>request('/api/monitoring/overview?'+new URLSearchParams({period,scope}),{cache:'no-store'})},
   radar:{
     dashboard:()=>request('/api/smart-radar/dashboard'),
     issueDistribution:()=>request('/api/smart-radar/issue-distribution')

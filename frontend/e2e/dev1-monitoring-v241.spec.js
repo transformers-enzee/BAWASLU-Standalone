@@ -232,12 +232,13 @@ test('Monitoring activity badge stays percentage-only when previous date has zer
  const badge=page.locator('.mo-total .mo-delta');
  const box=await hit.boundingBox();expect(box).toBeTruthy();
  const y=box.y+box.height/2;
- // Day 2: 717 collected posts after a day with zero. Display +100% by
- // explicit UI convention, never '+717 posts' in the chart badge.
+ // Day 2: 717 posts after zero. A percentage increase is undefined;
+ // the badge stays percentage-only by showing an em dash.
  await page.mouse.move(box.x+box.width/29,y);
  await expect(page.getByTestId('monitoring-ribbon-tooltip')).toHaveAttribute('data-active-index','1');
- await expect(badge).toContainText('+100.0%');
- await expect(badge).toHaveAttribute('title',/display convention, not a mathematically defined growth percentage/);
+ await expect(badge).toContainText('—');
+ await expect(badge).toHaveAttribute('data-delta-reason','zero');
+ await expect(badge).toHaveAttribute('title',/percentage growth is undefined/);
  // Day 3: four posts after 717 yields a genuine negative percentage.
  await page.mouse.move(box.x+box.width*2/29,y);
  await expect(page.getByTestId('monitoring-ribbon-tooltip')).toHaveAttribute('data-active-index','2');
@@ -245,4 +246,62 @@ test('Monitoring activity badge stays percentage-only when previous date has zer
  await expect(badge).not.toContainText('posts');
  await page.mouse.move(box.x+box.width/2,box.y-35);
  await expect(badge).toContainText('+651.8%');
+});
+
+
+test('Initial selected date does not inherit huge period delta; sparse previous periods are capped honestly',async({page})=>{
+ await page.route('**/api/monitoring/overview?**',route=>{
+  const url=new URL(route.request().url());
+  const data=fixture(url.searchParams.get('period')||'7d',url.searchParams.get('scope')||'all');
+  data.total_posts=1695;
+  data.previous_total_posts=1;
+  data.change_pct=169400;
+  return route.fulfill({json:data});
+ });
+ await page.goto('/monitoring');
+ await page.getByRole('button',{name:'7D',exact:true}).click();
+ const badge=page.getByTestId('monitoring-activity-delta');
+ await expect(badge).toContainText('>999%');
+ await expect(badge).toHaveAttribute('title',/169400.0%.*1 → 1,695/);
+ const hit=page.getByTestId('monitoring-ribbon-hitarea');
+ const box=await hit.boundingBox();expect(box).toBeTruthy();
+ await page.mouse.move(box.x+box.width*.01,box.y+box.height/2);
+ await expect(page.getByTestId('monitoring-ribbon-tooltip')).toHaveAttribute('data-active-index','0');
+ await expect(badge).toHaveText('—');
+ await expect(badge).toHaveAttribute('data-delta-reason','first');
+ await expect(badge).toHaveAttribute('title',/No previous collection bucket/);
+});
+
+test('Monitoring translates natively when the workspace language toggles to Indonesian',async({page})=>{
+ await mockOverview(page);
+ await page.goto('/monitoring');
+ const dashboard=page.getByTestId('monitoring-v240');
+ await expect(dashboard.getByRole('heading',{name:'Monitoring',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Bahasa Indonesia'}).click();
+ await expect(dashboard.getByRole('heading',{name:'Pemantauan',exact:true})).toBeVisible();
+ await expect(dashboard.getByRole('heading',{name:'Unggahan dikumpulkan'})).toBeVisible();
+ await expect(dashboard.getByRole('heading',{name:'Distribusi platform'})).toBeVisible();
+ await expect(dashboard).toContainText('RINGKASAN PEMANTAUAN · DATA TERSIMPAN');
+ await expect(dashboard).toContainText('Hanya simulasi tampilan');
+ await expect(dashboard.getByRole('button',{name:'Pemantauan Kandidat'})).toBeVisible();
+ await page.getByRole('button',{name:'English'}).click();
+ await expect(dashboard.getByRole('heading',{name:'Monitoring',exact:true})).toBeVisible();
+ await expect(dashboard.getByRole('heading',{name:'Posts fetched'})).toBeVisible();
+});
+
+test('Monitoring cards fit in one desktop viewport with no page scroll',async({page})=>{
+ await mockOverview(page);
+ for(const [width,height] of [[1280,720],[1366,768],[1440,900]]){
+  await page.setViewportSize({width,height});
+  await page.goto('/monitoring');
+  const layout=await page.evaluate(()=>{
+   const rect=document.querySelector('.mo-panels')?.getBoundingClientRect();
+   const last=document.querySelector('.mo-platform-row:last-of-type')?.getBoundingClientRect();
+   return {scrollHeight:document.documentElement.scrollHeight,innerHeight:innerHeight,
+    panelsBottom:rect?.bottom,lastBottom:last?.bottom};
+  });
+  expect(layout.scrollHeight).toBeLessThanOrEqual(height+2);
+  expect(layout.panelsBottom).toBeLessThanOrEqual(height);
+  expect(layout.lastBottom).toBeLessThanOrEqual(height);
+ }
 });

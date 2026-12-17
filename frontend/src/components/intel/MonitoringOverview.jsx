@@ -2,6 +2,7 @@ import {useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useStat
 import {Link} from 'react-router-dom';
 import {Activity, ArrowRight, Clock3, FileText, Newspaper, RadioTower, RefreshCw} from 'lucide-react';
 import {base44} from '@/api/base44Client';
+import {useLanguage} from '@/lib/LanguageContext';
 import './monitoring-overview.css';
 
 // ActivityRibbon-inspired: rounded SVG path, grid, animated draw/area,
@@ -17,35 +18,137 @@ const SOURCES = [
  {name:'Other',icon:null,color:'#9e9ea5'},
 ];
 const fmt = n => Number(n || 0).toLocaleString('en-US');
+const MONITORING_COPY={
+ en:{
+  heading:'Monitoring',intro:'Public-source monitoring · Collection & activity overview',
+  all:'All',social:'Social Listening',candidate:'Candidate Listening',
+  briefing:'MONITORING BRIEFING · SAVED DATA',loadingBrief:'Reading authorized monitoring activity…',
+  unavailableBrief:'Monitoring records are unavailable.',
+  emptyBrief:'No newly saved posts in the selected collection period.',
+  savedBrief:n=>fmt(n)+' distinct posts were saved in this period',
+  leadingBrief:name=>' · '+name+' contributed the largest recorded volume.',
+  evidenceNote:'Counts reflect when unique posts entered saved monitoring data, not when the posts were published.',
+  emptyNote:'Open a monitoring module to inspect saved posts and source activity.',
+  snapshot:'Snapshot checked',readonly:'Read-only monitoring snapshot',
+  noCollection:'No new collection started by this page',
+  clockTitle:'NEXT CYCLE IN · PREVIEW',clockAria:'Illustrative two-hour monitoring cycle; not connected to the actual scheduler',
+  clockDial:'Current Jakarta time on an analogue clock with two-hour preview progress',
+  nextSlot:'Illustrative next slot',clockDisclaimer:'Visual demo only · not linked to a cron job',
+  activity:'MONITORING ACTIVITY',fetched:'Posts fetched',source:'SOURCE COMPOSITION',
+  platforms:'Platform distribution',platform:'Platforms',uniquePosts:'unique posts fetched',
+  selectedPeriod:'Current selected period',totalShare:'of total',priorPeriod:'vs prior period',
+  noPosts:'No captured posts in the selected period.',
+  barsNote:'Bars relative to highest-volume platform · unique saved posts',
+  posts:'posts',postsFetched:'posts fetched',oneDay:'Today',
+  week:'Last 7 calendar days',month:'Last 30 calendar days',
+  distinct:'Distinct saved posts',total:'Period total',daily:'daily collection',
+  twoHourly:'2-hour collection window',collectionTimestamps:'Saved-post collection timestamps',
+  twoHourlyIntervals:'2-hour intervals',dailyIntervals:'daily intervals',
+  previousBucket:'vs previous collection bucket',previousPeriod:'vs preceding equivalent period',
+  comparedWith:'Change in fetched-post volume ',smallBaseline:'Percentage capped for readability. Exact growth: ',
+  zeroBaseline:'Previous bucket had zero posts; percentage growth is undefined.',
+  firstBucketNoComparison:'No previous collection bucket is available for comparison.',
+  bothZero:'Both buckets contain zero posts.',unknownComparison:'Comparison unavailable.',
+  error:'Unable to load monitoring activity',retry:'Retry',
+  fetching:'Loading saved collection activity…',scope:'Monitoring scope',timeframe:'Timeframe',
+  chartAria:'Newly saved post volume over selected collection-time windows',
+  bucketSlider:'Select collection time bucket',noCaptured:'No captured posts',
+  notLive:'Not an estimated live feed',scopeSummary:'All monitoring',
+  socialLink:'Social Listening',candidateLink:'Candidate Listening',periodLabel:'Selected period',
+  onlineNews:'Online News',other:'Other',sourceCompositionAria:'Platform distribution',
+  ringDescription:'48-segment distribution of captured posts across platforms',
+  sourceCount:'sources',platformPosts:'posts',change:'Change'
+ },
+ id:{
+  heading:'Pemantauan',intro:'Pemantauan sumber publik · Ikhtisar pengumpulan dan aktivitas',
+  all:'Semua',social:'Pemantauan Media Sosial',candidate:'Pemantauan Kandidat',
+  briefing:'RINGKASAN PEMANTAUAN · DATA TERSIMPAN',loadingBrief:'Memuat aktivitas pemantauan sesuai kewenangan…',
+  unavailableBrief:'Data pemantauan tidak tersedia.',
+  emptyBrief:'Belum ada unggahan baru yang tersimpan dalam periode yang dipilih.',
+  savedBrief:n=>fmt(n)+' unggahan unik tersimpan dalam periode ini',
+  leadingBrief:name=>' · '+name+' mencatat volume terbanyak.',
+  evidenceNote:'Jumlah dihitung berdasarkan waktu unggahan tersimpan, bukan waktu unggahan dipublikasikan.',
+  emptyNote:'Buka modul pemantauan untuk melihat unggahan tersimpan dan aktivitas sumber.',
+  snapshot:'Data diperiksa',readonly:'Ringkasan pemantauan tersimpan',
+  noCollection:'Halaman ini tidak memulai pengumpulan baru',
+  clockTitle:'SIKLUS BERIKUTNYA · PRATINJAU',clockAria:'Simulasi siklus pemantauan dua jam; tidak terhubung ke penjadwal',
+  clockDial:'Jam analog waktu Jakarta dan progres simulasi dua jam',
+  nextSlot:'Simulasi jadwal berikutnya',clockDisclaimer:'Hanya simulasi tampilan · tidak terhubung ke cron',
+  activity:'AKTIVITAS PEMANTAUAN',fetched:'Unggahan dikumpulkan',source:'KOMPOSISI SUMBER',
+  platforms:'Distribusi platform',platform:'Platform',uniquePosts:'unggahan unik dikumpulkan',
+  selectedPeriod:'Periode terpilih',totalShare:'dari total',priorPeriod:'vs periode sebelumnya',
+  noPosts:'Tidak ada unggahan terkumpul dalam periode terpilih.',
+  barsNote:'Panjang batang dibandingkan platform tertinggi · unggahan unik tersimpan',
+  posts:'unggahan',postsFetched:'unggahan dikumpulkan',oneDay:'Hari ini',
+  week:'7 hari kalender terakhir',month:'30 hari kalender terakhir',
+  distinct:'Unggahan unik tersimpan',total:'Total periode',daily:'pengumpulan harian',
+  twoHourly:'interval pengumpulan 2 jam',collectionTimestamps:'Waktu unggahan tersimpan',
+  twoHourlyIntervals:'interval 2 jam',dailyIntervals:'interval harian',
+  previousBucket:'dibanding interval pengumpulan sebelumnya',previousPeriod:'dibanding periode setara sebelumnya',
+  comparedWith:'Perubahan volume unggahan ',smallBaseline:'Persentase dibatasi agar mudah dibaca. Kenaikan sebenarnya: ',
+  zeroBaseline:'Interval sebelumnya berisi 0 unggahan; persentase pertumbuhan tidak terdefinisi.',
+  firstBucketNoComparison:'Tidak ada interval pengumpulan sebelumnya sebagai pembanding.',
+  bothZero:'Kedua interval berisi 0 unggahan.',unknownComparison:'Perbandingan tidak tersedia.',
+  error:'Gagal memuat aktivitas pemantauan',retry:'Coba lagi',
+  fetching:'Memuat aktivitas pengumpulan tersimpan…',scope:'Cakupan pemantauan',timeframe:'Rentang waktu',
+  chartAria:'Jumlah unggahan baru berdasarkan waktu pengumpulan',
+  bucketSlider:'Pilih interval pengumpulan',noCaptured:'Tidak ada unggahan terkumpul',
+  notLive:'Bukan umpan langsung yang diperkirakan',scopeSummary:'Semua pemantauan',
+  socialLink:'Pemantauan Media Sosial',candidateLink:'Pemantauan Kandidat',periodLabel:'Periode terpilih',
+  onlineNews:'Berita Daring',other:'Lainnya',sourceCompositionAria:'Distribusi platform',
+  ringDescription:'Distribusi 48 segmen unggahan terkumpul menurut platform',
+  sourceCount:'sumber',platformPosts:'unggahan',change:'Perubahan'
+ }
+};
+const platformName=(name,copy)=>name==='Online News'?copy.onlineNews:name==='Other'?copy.other:name;
+
 const signed = n => n === null || n === undefined ? '—' : (n > 0 ? '+' : '') + Number(n).toFixed(1) + '%';
 const trend = n => n === null || n === undefined ? 'new' : n > 0 ? 'up' : n < 0 ? 'down' : 'flat';
 // Percentage growth from a zero baseline is undefined: show absolute increase.
-const changeLabel = (value,posts=0,previousPosts=0) =>
+const changeLabel = (value,posts=0,previousPosts=0,copy) =>
  (value === null || value === undefined) && Number(previousPosts)===0 && Number(posts)>0
-  ? '+' + fmt(posts) + ' posts' : signed(value);
-const DELTA = ({value,posts=0,previousPosts=0,comparisonLabel='vs preceding equivalent period',percentageOnly=false}) => {
+  ? '+' + fmt(posts) + ' ' + (copy?.posts||'posts') : signed(value);
+// Consistent, mathematically honest percentages for Monitoring Activity.
+// 0 -> positive has no definable percent increase. Very small baselines can
+// create huge but legitimate ratios (e.g. 1 -> 1,695 = +169,400%).
+// Cap the visible badge at >999% while retaining the actual result in tooltip.
+const activityPercent = (value,posts=0,previousPosts=0,firstBucket=false) => {
+ if(firstBucket)return {label:'—',direction:'flat',reason:'first'};
+ if(previousPosts<=0 && posts>0)return {label:'—',direction:'flat',reason:'zero'};
+ if(previousPosts<=0 && posts===0)return {label:'0.0%',direction:'flat',reason:'empty'};
+ if(value===null||value===undefined||!Number.isFinite(value))return {label:'—',direction:'flat',reason:'unknown'};
+ if(value>999)return {label:'>999%',direction:'up',reason:'capped'};
+ if(value< -999)return {label:'<−999%',direction:'down',reason:'capped'};
+ return {label:signed(value),direction:trend(value),reason:'standard'};
+};
+const DELTA = ({value,posts=0,previousPosts=0,comparisonLabel='vs preceding equivalent period',percentageOnly=false,firstBucket=false,copy}) => {
+ if(percentageOnly){
+  const output=activityPercent(value,posts,previousPosts,firstBucket);
+  const explain=output.reason==='first'?copy?.firstBucketNoComparison||'No previous collection bucket is available for comparison.'
+   :output.reason==='zero'?copy?.zeroBaseline||'Previous bucket had zero posts; percentage growth is undefined.'
+   :output.reason==='empty'?copy?.bothZero||'Both buckets contain zero posts.'
+   :output.reason==='capped'?(copy?.smallBaseline||'Percentage capped for readability. Exact growth: ')+signed(value)+' ('+fmt(previousPosts)+' → '+fmt(posts)+' '+(copy?.posts||'posts')+').'
+   :output.reason==='unknown'?copy?.unknownComparison||'Comparison unavailable.'
+   :(copy?.comparedWith||'Change in fetched-post volume ') + comparisonLabel;
+  return <span data-testid="monitoring-activity-delta" className={'mo-delta is-'+output.direction}
+   data-delta-reason={output.reason} title={explain} aria-label={output.label+', '+explain}>
+   {output.direction==='up'?'↗ ':output.direction==='down'?'↘ ':''}{output.label}
+  </span>;
+ }
  const noBaseline=(value===null||value===undefined)&&Number(previousPosts)===0&&Number(posts)>0;
- // The chart badge uses a UI convention: moving from zero to nonzero is
- // shown as +100.0%. This is NOT a mathematically defined growth rate.
- // A tooltip makes that distinction explicit; valid baselines use actual %.
- const displayValue=percentageOnly && noBaseline ? 100
-  : percentageOnly && (value===null||value===undefined) ? 0 : value;
- const label=percentageOnly?signed(displayValue):changeLabel(value,posts,previousPosts);
- const explanation=percentageOnly&&noBaseline
-  ? 'From 0 to '+fmt(posts)+' posts '+comparisonLabel+': +100.0% is a display convention, not a mathematically defined growth percentage.'
-  : noBaseline
-    ? 'Previous equivalent period: 0 posts. Percentage change is undefined; showing absolute new posts.'
-    : 'Change in fetched-post volume '+comparisonLabel;
- const direction=trend(displayValue);
- return <span className={'mo-delta is-' + direction} title={explanation}
-  aria-label={noBaseline&&percentageOnly?label+', from zero (display convention)':'Change '+label}>
-  {displayValue>0?'↗ ':displayValue<0?'↘ ':''}{label}
+ const label=changeLabel(value,posts,previousPosts,copy);
+ const explanation=noBaseline
+  ? copy?.zeroBaseline||'Previous equivalent period: 0 posts. Percentage change is undefined; showing absolute new posts.'
+  : (copy?.comparedWith||'Change in fetched-post volume ')+comparisonLabel;
+ return <span className={'mo-delta is-'+trend(value)} title={explanation}
+  aria-label={noBaseline?label+', no previous baseline for percentage change':'Change '+label}>
+  {value>0||noBaseline?'↗ ':value<0?'↘ ':''}{label}
  </span>;
 };
 
 // ActivityRibbon Readout-style rolling glyphs, using the selected sample's
 // index to choose direction and a damped spring to handle rapid scrubbing.
-function AnimatedPostCount({value,selectedBucket,selectedIndex=0,measure}){
+function AnimatedPostCount({value,selectedBucket,selectedIndex=0,measure,copy}){
  const count=Math.max(0,Math.round(Number(value)||0));
  const text=fmt(count),index=selectedIndex;
  const [roll,setRoll]=useState({
@@ -115,7 +218,7 @@ function AnimatedPostCount({value,selectedBucket,selectedIndex=0,measure}){
    filter:blur>.1?'blur('+blur.toFixed(2)+'px)':undefined};
  };
  return <strong data-testid="monitoring-activity-value" data-selected-bucket={selectedBucket||'all'}
-  data-target-value={count} aria-label={text+' posts fetched'}>
+  data-target-value={count} aria-label={text+' '+(copy?.postsFetched||'posts fetched')}>
   <span className="mo-roll-number" data-measure={measure||text} aria-hidden="true">
    <span className="mo-roll-digits">
     {(aligned?before:[roll.from.text]).map((char,i)=>{
@@ -146,7 +249,7 @@ function pointPath(points){
 // The active/past and inactive/future portions follow the supplied
 // ActivityRibbon implementation: a muted full curve with a smooth animated
 // clip over the selected prefix, synchronized scrubber and date stamp.
-function ActivityRibbon({points,period,onIndexChange}){
+function ActivityRibbon({points,period,onIndexChange,copy}){
  const [index,setIndex]=useState(null);
  const clipId='mo-clip-'+useId().replace(/:/g,'');
  const clipRef=useRef(null),pathRef=useRef(null),markerRef=useRef(null);
@@ -244,7 +347,7 @@ function ActivityRibbon({points,period,onIndexChange}){
  }
  const labelIndex=period==='1d'?[0,2,4,6,8,10,11]:period==='7d'?[0,3,6]:[0,7,14,21,29];
  return <div className="mo-ribbon" data-testid="monitoring-activity-ribbon">
-  <svg viewBox="0 0 760 258" role="img" aria-label="Newly saved post volume over selected collection-time windows" className="mo-activity-svg"
+  <svg viewBox="0 0 760 258" role="img" aria-label={copy.chartAria} className="mo-activity-svg"
    onPointerMove={selectFromPointer} onPointerLeave={()=>changeIndex(null)}>
    <defs>
     <linearGradient id="mo-area" x1="0" y1="0" x2="0" y2="1">
@@ -276,10 +379,10 @@ function ActivityRibbon({points,period,onIndexChange}){
    </g>}
    <rect data-testid="monitoring-ribbon-hitarea" x="38" y="12" width="690" height="207"
     fill="transparent" pointerEvents="all" tabIndex={0} role="slider"
-    aria-label="Select collection time bucket" aria-valuemin={0}
+    aria-label={copy.bucketSlider} aria-valuemin={0}
     aria-valuemax={Math.max(0,positions.length-1)}
     aria-valuenow={selectedIndex}
-    aria-valuetext={active?active.label+': '+fmt(active.count)+' posts':'No captured posts'}
+    aria-valuetext={active?active.label+': '+fmt(active.count)+' '+copy.posts:copy.noCaptured}
     onKeyDown={selectFromKeyboard} onFocus={()=>changeIndex(index??0)}
     onBlur={()=>changeIndex(null)}/>
    {[...new Set([...labelIndex,positions.length-1])].filter(i=>positions[i]&&
@@ -292,11 +395,11 @@ function ActivityRibbon({points,period,onIndexChange}){
     <text y="16" textAnchor="middle" fontWeight="650" fontSize="11" fill="#fff">{active.label}</text>
    </g>}
   </svg>
-  <p className="mo-chart-caption">Saved-post collection timestamps · {period==='1d'?'2-hour intervals':'daily intervals'} · WIB</p>
+  <p className="mo-chart-caption">{copy.collectionTimestamps} · {period==='1d'?copy.twoHourlyIntervals:copy.dailyIntervals} · WIB</p>
  </div>;
 }
 
-function MonitoringClock(){
+function MonitoringClock({copy}){
  // Frontend-only preview: the countdown illustrates a two-hour WIB cycle.
  // It is NOT a scheduler, run status, collection trigger or cron prediction.
  const [now,setNow]=useState(()=>Date.now());
@@ -310,9 +413,9 @@ function MonitoringClock(){
  const formatted=[Math.floor(remaining/3600),Math.floor(remaining/60)%60,remaining%60].map(x=>String(x).padStart(2,'0')).join(':');
  const circumference=2*Math.PI*38;
  const progress=(elapsed/7200)*circumference;
- return <div className="mo-clock" data-testid="monitoring-next-run" aria-label="Illustrative two-hour monitoring cycle; not connected to the actual scheduler">
-  <span className="mo-kicker">NEXT CYCLE IN · PREVIEW</span>
-  <svg viewBox="0 0 88 88" width="80" height="80" role="img" aria-label="Current Jakarta time on an analogue clock with two-hour preview progress">
+ return <div className="mo-clock" data-testid="monitoring-next-run" aria-label={copy.clockAria}>
+  <span className="mo-kicker">{copy.clockTitle}</span>
+  <svg viewBox="0 0 88 88" width="80" height="80" role="img" aria-label={copy.clockDial}>
    <circle cx="44" cy="44" r="38" fill="#fff" stroke="#e5dcda" strokeWidth="2"/>
    <circle cx="44" cy="44" r="38" fill="none" stroke="#801b24" strokeWidth="3.5" strokeDasharray={progress+' '+circumference} strokeLinecap="round" transform="rotate(-90 44 44)"/>
    {Array.from({length:12},(_,i)=><line key={i} x1="44" y1="10" x2="44" y2={i%3===0?17:14}
@@ -322,11 +425,11 @@ function MonitoringClock(){
    <circle cx="44" cy="44" r="3" fill="#801b24"/>
   </svg>
   <strong className="mo-clock-digital">{formatted}</strong>
-  <span className="mo-clock-text">Illustrative next slot · {nextHour}:00 WIB</span>
-  <small>Visual demo only · not linked to a cron job</small>
+  <span className="mo-clock-text">{copy.nextSlot} · {nextHour}:00 WIB</span>
+  <small>{copy.clockDisclaimer}</small>
  </div>;
 }
-function PlatformMeter({rows}){
+function PlatformMeter({rows,copy}){
  const [hovered,setHovered]=useState(null);
  const max=Math.max(1,...rows.map(r=>r.posts||0));
  const total=rows.reduce((n,r)=>n+Number(r.posts||0),0);
@@ -355,11 +458,11 @@ function PlatformMeter({rows}){
   const segment=Math.round(angle/(2*Math.PI)*48)%48;
   setHovered(current=>current===distribution[segment]?current:(distribution[segment]||null));
  }
- return <section className="mo-panel mo-platform-panel" aria-label="Platform distribution">
-  <div className="mo-panel-head"><div><span className="mo-kicker">SOURCE COMPOSITION</span><h2>Platform distribution</h2></div></div>
+ return <section className="mo-panel mo-platform-panel" aria-label={copy.platforms}>
+  <div className="mo-panel-head"><div><span className="mo-kicker">{copy.source}</span><h2>{copy.platforms}</h2></div></div>
   <div className="mo-meter-top">
    <svg viewBox="0 0 92 92" width="92" height="92" role="img"
-    aria-label={selected?selected.platform+': '+fmt(selected.posts)+' posts, '+share.toFixed(1)+'% of selected period':'48-segment distribution of captured posts across platforms'}
+    aria-label={selected?platformName(selected.platform,copy)+': '+fmt(selected.posts)+' '+copy.posts+', '+share.toFixed(1)+'% '+copy.totalShare:copy.ringDescription}
     onPointerMove={onRingPointerMove} onPointerLeave={()=>setHovered(null)}>
     <circle cx="46" cy="46" r="38" fill="none" stroke="transparent" strokeWidth="20" pointerEvents="stroke"/>
     {Array.from({length:48},(_,i)=>{
@@ -378,8 +481,8 @@ function PlatformMeter({rows}){
    </svg>
    <div className="mo-meter-total" data-testid="monitoring-meter-selection" data-selected-platform={selected?.platform||'all'}>
     <strong>{fmt(selected?.posts??total)}</strong>
-    <span>{selected?selected.platform+' posts':'unique posts fetched'}</span>
-    <small>{selected?share.toFixed(1)+'% of total · '+changeLabel(selected.change_pct,selected.posts,selected.previous_posts)+' vs prior period':'Current selected period'}</small>
+    <span>{selected?platformName(selected.platform,copy)+' '+copy.platformPosts:copy.uniquePosts}</span>
+    <small>{selected?share.toFixed(1)+'% '+copy.totalShare+' · '+changeLabel(selected.change_pct,selected.posts,selected.previous_posts,copy)+' '+copy.priorPeriod:copy.selectedPeriod}</small>
    </div>
   </div>
   <div className="mo-platform-rows" data-testid="monitoring-platform-rows">
@@ -387,7 +490,7 @@ function PlatformMeter({rows}){
       const source=sourceMap[p.platform]||sourceMap.Other;
       return <button key={p.platform} type="button"
        className={'mo-platform-row'+(hovered===p.platform?' is-selected':'')}
-       aria-label={p.platform+': '+fmt(p.posts)+' posts, '+changeLabel(p.change_pct,p.posts,p.previous_posts)+' change'}
+       aria-label={platformName(p.platform,copy)+': '+fmt(p.posts)+' '+copy.posts+', '+changeLabel(p.change_pct,p.posts,p.previous_posts,copy)+' '+copy.change}
        aria-pressed={hovered===p.platform}
        onMouseEnter={()=>setHovered(p.platform)} onMouseLeave={()=>setHovered(null)}
        onFocus={()=>setHovered(p.platform)} onBlur={()=>setHovered(null)}
@@ -396,19 +499,21 @@ function PlatformMeter({rows}){
         <span className="mo-platform-name">
           {source.icon?<img width="20" height="20" src={'/brand-icons/'+source.icon} alt="" aria-hidden="true"/>:
            <Newspaper size={18} color={source.color} aria-hidden="true"/>}
-          <span>{p.platform}</span>
+          <span>{platformName(p.platform,copy)}</span>
         </span>
-        <span className="mo-platform-volume"><strong>{fmt(p.posts)}</strong><DELTA value={p.change_pct} posts={p.posts} previousPosts={p.previous_posts}/></span>
+        <span className="mo-platform-volume"><strong>{fmt(p.posts)}</strong><DELTA value={p.change_pct} posts={p.posts} previousPosts={p.previous_posts} copy={copy}/></span>
        </span>
        <span className="mo-track"><span className="mo-track-fill" style={{background:source.color,width:((Number(p.posts)||0)/max*100)+'%'}}/></span>
       </button>;
     })}
-    {!rows.length&&<p className="mo-empty">No captured posts in the selected period.</p>}
+    {!rows.length&&<p className="mo-empty">{copy.noPosts}</p>}
   </div>
-  <div className="mo-panel-foot"><span>Bars relative to highest-volume platform · unique saved posts</span><Link to="/watchlist">Candidate Listening <ArrowRight size={13}/></Link></div>
+  <div className="mo-panel-foot"><span>{copy.barsNote}</span><Link to="/watchlist">{copy.candidateLink} <ArrowRight size={13}/></Link></div>
  </section>;
 }
 export default function MonitoringOverview(){
+ const {language}=useLanguage();
+ const copy=MONITORING_COPY[language==='id'?'id':'en'];
  const [scope,setScope]=useState('all'),[period,setPeriod]=useState('1d'),[version,setVersion]=useState(0);
  const [data,setData]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
  const [hoveredPoint,setHoveredPoint]=useState(null);
@@ -431,35 +536,44 @@ export default function MonitoringOverview(){
   const byName=Object.fromEntries((data?.platforms||[]).map(row=>[row.platform,row]));
   return SOURCES.filter(p=>p.name!=='Other'||byName.Other).map(p=>byName[p.name]||{platform:p.name,posts:0,previous_posts:0,change_pct:0});
  },[data]);
- const points=data?.points||[];
+ const points=useMemo(()=>{
+  const raw=data?.points||[];
+  if(language!=='id')return raw;
+  return raw.map(p=>{
+   if(period==='1d'||!p.date)return p;
+   const date=new Date(p.date);
+   if(!Number.isFinite(date.getTime()))return p;
+   return {...p,label:new Intl.DateTimeFormat('id-ID',{day:'numeric',month:'short',timeZone:'Asia/Jakarta'}).format(date)};
+  });
+ },[data?.points,period,language]);
  const activeBucket=!loading&&!error?hoveredPoint:null;
  const lead=rows.slice().sort((a,b)=>b.posts-a.posts)[0];
- const brief=loading?'Reading authorized monitoring activity…':error?'Monitoring records are unavailable.':!data?.total_posts?
-  'No newly saved posts in the selected collection period.':
-  fmt(data.total_posts)+' distinct posts were saved in this period'+(lead?.posts?' · '+lead.platform+' contributed the largest recorded volume.':'.');
- return <main className="mo-page" data-testid="monitoring-v240">
+ const brief=loading?copy.loadingBrief:error?copy.unavailableBrief:!data?.total_posts?
+  copy.emptyBrief:
+  copy.savedBrief(data.total_posts)+(lead?.posts?copy.leadingBrief(platformName(lead.platform,copy)):'.');
+ return <main className="mo-page" data-testid="monitoring-v240" data-i18n-exempt="true" lang={language}>
   <header className="mo-header">
-   <div><h1>Monitoring</h1><p>Public-source monitoring · Collection & activity overview</p></div>
-   <nav className="mo-switch" aria-label="Monitoring scope">
-    {[['all','All'],['social','Social Listening'],['candidate','Candidate Listening']].map(([value,label])=>
+   <div><h1>{copy.heading}</h1><p>{copy.intro}</p></div>
+   <nav className="mo-switch" aria-label={copy.scope}>
+    {[['all',copy.all],['social',copy.social],['candidate',copy.candidate]].map(([value,label])=>
      <button key={value} type="button" aria-pressed={scope===value} onClick={()=>setScope(value)}>{label}</button>)}
    </nav>
   </header>
-  <section className="mo-hero" aria-label="Monitoring briefing">
+  <section className="mo-hero" aria-label={copy.briefing}>
    <div className="mo-brief">
     <div className="mo-brief-title"><span className="mo-brief-icon"><FileText size={20}/></span><div>
-     <span className="mo-kicker">MONITORING BRIEFING · SAVED DATA</span>
+     <span className="mo-kicker">{copy.briefing}</span>
      <h2>{brief}</h2>
-     <p>{data?.total_posts?'Counts reflect when unique posts entered saved monitoring data, not when the posts were published.':'Open a monitoring module to inspect saved posts and source activity.'}</p>
+     <p>{data?.total_posts?copy.evidenceNote:copy.emptyNote}</p>
     </div></div>
-    <div className="mo-brief-foot"><Clock3 size={15}/><span>{data?.generated_at?'Snapshot checked · '+new Date(data.generated_at).toLocaleTimeString('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'})+' WIB':'Read-only monitoring snapshot'}</span><span>No new collection started by this page</span></div>
+    <div className="mo-brief-foot"><Clock3 size={15}/><span>{data?.generated_at?copy.snapshot+' · '+new Date(data.generated_at).toLocaleTimeString(language==='id'?'id-ID':'en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'})+' WIB':copy.readonly}</span><span>{copy.noCollection}</span></div>
    </div>
-   <MonitoringClock/>
+   <MonitoringClock copy={copy}/>
   </section>
   <div className="mo-panels">
-   <section className="mo-panel mo-chart-panel" aria-label="Collection activity">
-    <div className="mo-panel-head"><div><span className="mo-kicker">MONITORING ACTIVITY</span><h2>Posts fetched</h2></div>
-     <div className="mo-range" role="group" aria-label="Timeframe">
+   <section className="mo-panel mo-chart-panel" aria-label={copy.activity}>
+    <div className="mo-panel-head"><div><span className="mo-kicker">{copy.activity}</span><h2>{copy.fetched}</h2></div>
+     <div className="mo-range" role="group" aria-label={copy.timeframe}>
       {[['1d','1D'],['7d','7D'],['30d','30D']].map(([value,label])=>
        <button type="button" key={value} aria-pressed={period===value} onClick={()=>setPeriod(value)}>{label}</button>)}
      </div>
@@ -470,29 +584,30 @@ export default function MonitoringOverview(){
       : <AnimatedPostCount value={activeBucket?activeBucket.count:data?.total_posts}
          selectedBucket={activeBucket?.label||'all'}
          selectedIndex={activeBucket?.index??points.length}
-         measure={fmt(Math.max(Number(data?.total_posts)||0,...points.map(p=>Number(p.count)||0)))}/>}
+         measure={fmt(Math.max(Number(data?.total_posts)||0,...points.map(p=>Number(p.count)||0)))} copy={copy}/>}
      {!loading&&!error&&(()=>{
       // In scrub mode, percentage change follows the selected bucket.
-      // First bucket has no previous bucket: retain period comparison.
-      const hasPrior=activeBucket?.index>0;
-      const current=hasPrior?Number(activeBucket.count)||0:Number(data?.total_posts)||0;
-      const previous=hasPrior?Number(points[activeBucket.index-1]?.count)||0:Number(data?.previous_total_posts)||0;
-      const delta=hasPrior?(previous>0?100*(current-previous)/previous:current===0?0:null):data?.change_pct;
-      return <DELTA value={delta} posts={current} previousPosts={previous} percentageOnly
-       comparisonLabel={hasPrior?'vs previous collection bucket':'vs preceding equivalent period'}/>;
+      // First bucket has no preceding bucket; never reuse the period-wide delta.
+      const selected=activeBucket!==null;
+      const firstBucket=selected&&activeBucket.index===0;
+      const current=selected?Number(activeBucket.count)||0:Number(data?.total_posts)||0;
+      const previous=selected?Number(points[activeBucket.index-1]?.count)||0:Number(data?.previous_total_posts)||0;
+      const delta=selected?(firstBucket?null:previous>0?100*(current-previous)/previous:current===0?0:null):data?.change_pct;
+      return <DELTA value={delta} posts={current} previousPosts={previous} percentageOnly firstBucket={firstBucket}
+       comparisonLabel={selected?copy.previousBucket:copy.previousPeriod} copy={copy}/>;
      })()}
     </div>
     <p className="mo-subtext" data-testid="monitoring-activity-context">
      {activeBucket
-      ? activeBucket.label+' · '+(period==='1d'?'2-hour collection window':'daily collection')+' · Period total: '+fmt(data?.total_posts)+' posts'
-      : 'Distinct saved posts · '+(scope==='all'?'All monitoring':scope==='social'?'Social Listening':'Candidate Listening')+' · '+(period==='1d'?'Today':period==='7d'?'Last 7 calendar days':'Last 30 calendar days')}
+      ? activeBucket.label+' · '+(period==='1d'?copy.twoHourly:copy.daily)+' · '+copy.total+': '+fmt(data?.total_posts)+' '+copy.posts
+      : copy.distinct+' · '+(scope==='all'?copy.scopeSummary:scope==='social'?copy.social:copy.candidate)+' · '+(period==='1d'?copy.oneDay:period==='7d'?copy.week:copy.month)}
     </p>
-    {error?<div className="mo-error" role="alert">{error} <button type="button" onClick={()=>setVersion(v=>v+1)}>Retry</button></div>:
-     loading?<p className="mo-loading" role="status">Loading saved collection activity…</p>:
-     <ActivityRibbon key={scope+'-'+period} points={points} period={period} onIndexChange={handleRibbonIndexChange}/>}
-    <div className="mo-panel-foot"><span>{data?.comparison||'Comparisons use previous equivalent periods'} · Not an estimated live feed</span><Link to="/social-listening">Social Listening <ArrowRight size={13}/></Link></div>
+    {error?<div className="mo-error" role="alert">{error} <button type="button" onClick={()=>setVersion(v=>v+1)}>{copy.retry}</button></div>:
+     loading?<p className="mo-loading" role="status">{copy.fetching}</p>:
+     <ActivityRibbon key={scope+'-'+period+'-'+language} points={points} period={period} onIndexChange={handleRibbonIndexChange} copy={copy}/>}
+    <div className="mo-panel-foot"><span>{copy.previousPeriod} · {copy.notLive}</span><Link to="/social-listening">{copy.socialLink} <ArrowRight size={13}/></Link></div>
    </section>
-   <PlatformMeter key={scope+'-'+period} rows={loading||error?[]:rows}/>
+   <PlatformMeter key={scope+'-'+period} rows={loading||error?[]:rows} copy={copy}/>
   </div>
  </main>;
 }

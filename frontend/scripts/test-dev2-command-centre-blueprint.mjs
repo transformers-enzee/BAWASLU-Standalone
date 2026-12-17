@@ -338,7 +338,7 @@ assert.ok(electoralWorkspace.includes('shouldRefreshOnReturn')&&!electoralWorksp
 assert.ok(electoralWorkspace.includes('!generationBusy&&!refreshing'));
 console.log('PASS same-scope background refresh, authorization/filter changes clear data, quick tab switches skip scans');
 assert.ok(electoralWorkspace.includes("electoralCoverageStats(result.state==='ready'?current:null)"));
-assert.ok(electoralWorkspace.includes("T('Source mentions','Penyebutan sumber'),stats.relatedRecords")&&electoralWorkspace.includes("T('Officer Reviewed','Ditinjau petugas'),stats.officerReviewed")&&electoralWorkspace.includes("T('AI Assessed','Dinilai AI'),stats.aiAssessed"));
+assert.ok(electoralWorkspace.includes("T('Source mentions','Penyebutan sumber'),stats.relatedRecords")&&electoralWorkspace.includes("T('Officer Reviewed','Ditinjau petugas'),stats.officerReviewed")&&electoralWorkspace.includes("T('Potential Violation','Potensi Pelanggaran'),stats.aiAssessed"));
 assert.ok(electoralWorkspace.includes('electoral-regions-mentioned')&&electoralWorkspace.includes('fmt(regionalCoverage(summary,allowed)?.mentions)'));
 const electoralMapCanvas=electoralWorkspace.slice(electoralWorkspace.indexOf('data-testid="electoral-map-canvas"'),electoralWorkspace.indexOf('aria-live="polite"',electoralWorkspace.indexOf('data-testid="electoral-map-canvas"')));
 assert.ok(electoralMapCanvas.includes('absolute bottom-2 left-2')&&electoralMapCanvas.includes('electoral-regions-mentioned'));

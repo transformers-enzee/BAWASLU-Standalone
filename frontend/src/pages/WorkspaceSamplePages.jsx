@@ -337,7 +337,7 @@ function ElectoralWorkspace(){
  useEffect(()=>{if(drawer&&!dialogue.current?.open)dialogue.current?.showModal();else if(!drawer&&dialogue.current?.open)dialogue.current.close()},[drawer]);
  const choose=code=>{if(code===''||allowed.some(p=>p.code===code)){setProvinceCode(code);setDrawer(null)}};
  const reset=()=>{setPeriod('all');setFrom('');setTo('');setTopic('');choose('')};
- const statRows=[[Map,T('Source mentions','Penyebutan sumber'),stats.relatedRecords],[ClipboardCheck,T('Officer Reviewed','Ditinjau petugas'),stats.officerReviewed],[FileSearch,T('AI Assessed','Dinilai AI'),stats.aiAssessed]];
+ const statRows=[[Map,T('Source mentions','Penyebutan sumber'),stats.relatedRecords],[ClipboardCheck,T('Officer Reviewed','Ditinjau petugas'),stats.officerReviewed],[FileSearch,T('Potential Violation','Potensi Pelanggaran'),stats.aiAssessed]];
  const periodLabel=period==='custom'?from+' – '+to:T(...(periods.find(p=>p[0]===period)||periods[3]).slice(1));
  return <main data-testid="electoral-intelligence-live" data-i18n-exempt="true" className="mx-auto max-w-[1480px] space-y-4 text-[#202a36]">
   <header className="rounded-2xl bg-gradient-to-r from-[#801b24] to-[#a52a2f] text-white px-6 py-5 md:px-8 flex flex-col sm:flex-row sm:items-center gap-4">

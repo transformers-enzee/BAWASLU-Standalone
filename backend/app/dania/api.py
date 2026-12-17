@@ -17,7 +17,8 @@ from app.auth import current_user
 from app.access import profile,has
 from app.models import User
 from app.dania import attachments as parsers
-from .radar import collect as saved_research, RADAR_REQUEST
+from .radar import collect as saved_research, RADAR_REQUEST, MIXED_OPERATIONAL, PROFILE_REQUEST
+from . import mixed_sources
 from app.ai4.core import profile_context
 from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,bawaslu_series,bawaslu_violation_series,monthly_series,statistical_leads,public_chart_recovery,research_budget as budget
 
@@ -76,7 +77,7 @@ def needs_tools(cfg,prior,attached):
         # monitoring scan, not a rewrite of an earlier answer. Explicit
         # reference-turn edits still reuse that answer's authorized snapshot.
         if cfg["source_mode"] != "WEB_ONLY" and not cfg.get("reference_turn_id") and (
-                RADAR_REQUEST.search(q) or (prior is None and re.match(r"^\s*ringkas(?:lah|kan)?\b", q, re.I))):
+                RADAR_REQUEST.search(q) or (cfg["source_mode"]=="WEB_SMARTRADAR" and MIXED_OPERATIONAL.search(q)) or (prior is None and re.match(r"^\s*ringkas(?:lah|kan)?\b", q, re.I))):
             return True
         return False
     if attached and ATTACHMENT_ONLY.search(q) and not NEW_EXTERNAL.search(q):
@@ -94,7 +95,7 @@ def display(row):
 
 def source_mode_filter(rows,mode,attached):
     filtered=state.filter_evidence(rows,mode,{s["id"] for s in attached})
-    if mode=="WEB_SMARTRADAR" and any(r.get("type")=="SAVED_RADAR_SUMMARY" for r in filtered):
+    if mode=="WEB_SMARTRADAR" and any(str(r.get("type","")).startswith("SAVED_") for r in filtered):
         # Keep both groups within the existing model and saved-turn context
         # limits, including after a public completeness retry.
         from itertools import zip_longest
@@ -299,7 +300,8 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     public={"status":"NOT_SELECTED","sources":[],"as_of":None,"attempts":[]}
     saved=[];warnings=[]
     public_question=cfg["question"]
-    if cfg["source_mode"]=="WEB_SMARTRADAR" and RADAR_REQUEST.search(public_question) and not knowledge_orchestrator.CONCEPTUAL.search(public_question):
+    mixed_mode=cfg["source_mode"]=="WEB_SMARTRADAR"
+    if mixed_mode and (RADAR_REQUEST.search(public_question) or MIXED_OPERATIONAL.search(public_question)) and not knowledge_orchestrator.CONCEPTUAL.search(public_question):
         # Public search should receive only a fixed general legal topic,
         # never private watchlist names, saved post text or internal IDs.
         from .radar import public_context_query
@@ -320,6 +322,15 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                     # fake evidence and no private source substitution.
                     LOG.warning("DANIA statistical research unavailable: %s",type(exc).__name__)
                     public={"status":"RESEARCH_UNAVAILABLE","sources":[],"as_of":None,"attempts":[]}
+            elif mixed_mode:
+                try:
+                    # A slow public branch must not prevent the saved-data branch
+                    # from running. Existing bounded research phases are reused.
+                    with budget.limit(35):
+                        public=web.research(public_question,key,model,base,cfg["today"],cfg["recent"])
+                except Exception as exc:
+                    LOG.warning("DANIA mixed WWW research unavailable: %s",type(exc).__name__)
+                    public={"status":"RESEARCH_UNAVAILABLE","sources":[],"as_of":None,"attempts":[]}
             else:public=web.research(public_question,key,model,base,cfg["today"],cfg["recent"])
         elif last:
             kept=source_mode_filter(last.get("sources",[]),cfg["source_mode"],attached)
@@ -337,11 +348,20 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         public=bawaslu_violation_series.augment(public,public_question,cfg["today"])
     if cfg["source_mode"]!="WEB_ONLY":
         if use_tools:
-            saved,warnings=saved_research(db,grant,cfg["question"],{
-                "smartRadar":True,"legalReferences":False},None)
+            if mixed_mode:
+                try:
+                    saved,warnings=saved_research(db,grant,cfg["question"],{
+                        "smartRadar":True,"legalReferences":False,"mixed_mode":True},None)
+                except Exception as exc:
+                    LOG.warning("DANIA mixed SmartRadar retrieval unavailable: %s",type(exc).__name__)
+                    saved=[];warnings=["Authorized SmartRadar retrieval was unavailable."]
+            else:
+                saved,warnings=saved_research(db,grant,cfg["question"],{
+                    "smartRadar":True,"legalReferences":False},None)
         elif last:
             saved=[s for s in source_mode_filter(last.get("sources",[]),
                     cfg["source_mode"],attached) if str(s.get("type","")).startswith("SAVED_")]
+    radar_warnings=list(warnings) if mixed_mode else []
     if public["status"] not in ("NOT_SELECTED","READ_SOURCES_AVAILABLE",
                                "PRIOR_READ_SNAPSHOT","NOT_NEEDED"):
         warnings.append("Public search unavailable or insufficient ("+public["status"]+
@@ -502,6 +522,35 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     if generated!=before_quality and use_tools and key and multi_part and status=="COMPLETE" and (not statistical_turn or budget.request_remaining(cfg)>12):
         cfg["answer_audit_sources"]=[s for s in engine.model_sources(cfg,combined) if s["eligible"]]
         answer_audit=engine.review_scope(cfg,generated,key,model,base)
+    mixed_fallback=False
+    if mixed_mode and use_tools:
+        # Audit the evidence that actually reached synthesis, not source IDs
+        # declared by the model or unread search results.
+        delivered=set(engine.model_trace(cfg,combined)["source_ids"])
+        mixed_evidence=[s for s in combined if s["id"] in delivered][:40]
+        absent=mixed_sources.missing(generated,mixed_evidence)
+        if absent and key and budget.request_remaining(cfg)>12 and (isinstance(generated,dict) or status=="MODEL_INCOMPLETE"):
+            repair=dict(cfg,answer_quality_requirements=[
+                "Rewrite one coherent answer using BOTH independently read public sources and relevant authorized SmartRadar records when available. Include concrete saved monitoring findings or scoped aggregate counts in the main answer with their actual saved source citations, and official public findings/context with their actual WWW citations. Connect them without claiming the web confirms individual saved allegations. Do not cite source IDs merely in a list."
+            ],answer_revision={"omitted_available_source_groups":absent,
+                "previous_draft_to_rewrite_in_full_not_cite_as_evidence":engine._answer_text(generated)[:9000]})
+            revised,revision_status=budget.model_call(repair,engine.generate,
+                (repair,history,combined,public["status"],profile_context(grant),key,model,base),(None,"MODEL_TIMEOUT"))
+            if revision_status=="COMPLETE" and isinstance(revised,dict) and not mixed_sources.missing(revised,mixed_evidence) and not engine.general_quality_issues(revised,cfg):
+                generated,status=revised,revision_status
+                absent=[]
+        if "monitoring" in absent:
+            note,sid=mixed_sources.supported_monitoring_note(mixed_evidence,engine.general_response_language(cfg))
+            if note:
+                if not isinstance(generated,dict):generated={"title":"","body":"","draft":"","table":{},"source_ids":[]}
+                generated["body"]=(generated.get("body") or "").strip()+("\n\n" if generated.get("body") else "")+note
+                generated["source_ids"]=list(dict.fromkeys([sid,*(generated.get("source_ids") or [])]))[:18]
+                mixed_fallback=True
+                status="PARTIAL"
+        for kind in mixed_sources.missing(generated,mixed_evidence):
+            warnings.append("Available "+kind+" evidence was not reliably integrated in the generated answer.")
+            if status=="COMPLETE":status="PARTIAL"
+        if mixed_fallback:warnings.append("A verified saved-record summary was retained after incomplete AI synthesis.")
     grounded_fallback=verified_series
     if statistical_turn and not isinstance(generated,dict):
         generated=charts.recover_national_dpt(combined,cfg["question"],engine.general_response_language(cfg))
@@ -517,10 +566,21 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             answer["table"]={"title":"","columns":[],"rows":[]}
             answer["source_ids"]=[]
             answer["follow_up_suggestions"]=[]
-    if use_tools and cfg["source_mode"]=="WEB_SMARTRADAR" and not saved:
-        # Public context may be useful but cannot substitute for the
-        # requested monitoring evidence.
-        answer["body"] += "\n\n" + engine.no_radar_evidence(cfg)["body"]
+    mixed_status=None
+    if mixed_mode:
+        mixed_status=mixed_sources.status(answer,combined[:40],saved,radar_warnings,attempted=use_tools)
+        language=engine.general_response_language(cfg)
+        if mixed_fallback:mixed_status["status"]="PARTIAL_FALLBACK"
+        if use_tools and not mixed_status["monitoring_available"] and not (PROFILE_REQUEST.search(cfg["question"]) and saved):
+            # A profile or formal reference is not a captured monitoring post.
+            answer["body"] += "\n\n" + engine.no_radar_evidence(cfg)["body"]
+            if status=="COMPLETE" and (RADAR_REQUEST.search(cfg["question"]) or MIXED_OPERATIONAL.search(cfg["question"])):status="PARTIAL"
+        if use_tools:
+            for kind in mixed_sources.missing(answer,combined[:40]):
+                answer["body"]+="\n\n"+mixed_sources.gap_note(kind,language)
+            if not mixed_status["public_available"] and mixed_status["monitoring_available"]:
+                answer["body"]+="\n\n"+mixed_sources.gap_note("no_public",language)
+                if status=="COMPLETE":status="PARTIAL"
     if answer_audit.get("status")=="GAPS_FOUND":
         gaps=answer_audit.get("missing_requests") or []
         warnings.append("Some requested answer sections remain incomplete: "+
@@ -534,7 +594,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                 answer["open_questions"].append(note)
     if status!="COMPLETE":
         answer["follow_up_suggestions"]=[]
-        if not verified_series:
+        if not verified_series and not mixed_fallback and not (mixed_mode and status=="PARTIAL"):
             warnings.append("DANIA AI answer generation is unavailable ("+status+
                             "); no fabricated source-based reply was substituted.")
     # Optional presentation metadata only; no retrieval, model call or new facts.
@@ -624,7 +684,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                     " ".join(answer.get("open_questions") or [])])))),
                 "model_passages":evidence_trace["passages"],
                 "excluded_source_ids":evidence_trace["excluded_source_ids"],
-                "answer_audit":answer_audit},
+                "answer_audit":answer_audit,**({"mixed_sources":mixed_status} if mixed_status is not None else {})},
             "created_at":datetime.now(timezone.utc).isoformat()}
     state.add_turn(user,conversation_id,grant,record)
     if isinstance(db,Session):
@@ -659,7 +719,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                          str(x.get("type","")).startswith("PUBLIC_") for x in combined),
            "saved_count":sum(str(x.get("type","")).startswith("SAVED_") for x in combined),
            "attachment_count":sum(str(x.get("type","")).startswith("ATTACHMENT_") for x in combined),
-           "warnings":warnings,"retention":"IN_PROCESS_UP_TO_12_HOURS"}
+           "warnings":warnings,"retention":"IN_PROCESS_UP_TO_12_HOURS",**({"mixed_sources":mixed_status} if mixed_status is not None else {})}
     return {"assistant":"DANIA AI","turn_id":turn_id,"conversation_id":conversation_id,
             "mode":cfg["mode"],"action_mode":cfg["action_mode"],
             "source_mode":cfg["source_mode"],"answer":answer,

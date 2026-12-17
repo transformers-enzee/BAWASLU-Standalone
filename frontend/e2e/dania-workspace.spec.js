@@ -1216,3 +1216,34 @@ test('201.0 percentage doughnut and monthly timeline render with verified points
   await chart.screenshot({path:'dania-test-results/2010-'+(count===2?'distribution':'monthly')+'.png'});
  }
 });
+
+test('201.1 mixed-source request submits correct mode and displays actual WWW and SmartRadar citations and coverage',async({page})=>{
+ await mock(page,[]);
+ const calls=[];
+ await page.route('**/api/dania-ai/chat',route=>{
+  const req=route.request().postDataJSON();calls.push(req);
+  const data=answer(req);
+  data.answer.body='Saved monitoring records describe a neutrality discussion. [[SOCIAL-740]] Public guidance provides separate verification context. [[WEB-TEST-1]]';
+  data.research_trail.sources=[
+   {id:'SOCIAL-740',type:'SAVED_SOCIAL',title:'Synthetic saved post',url:'https://example.invalid/saved-post',read_status:'SAVED_SNAPSHOT'},
+   {id:'WEB-TEST-1',type:'PUBLIC_OFFICIAL',title:'Synthetic official guidance',url:'https://example.invalid/official-guidance',read_status:'READ'}
+  ];
+  data.research_trail.saved_count=1;data.research_trail.read_public_count=1;
+  data.research_trail.mixed_sources={status:'BOTH_CITED',public_cited:1,monitoring_cited:1,monitoring_posts:1,matched_groups:1,projects_checked:2,watchlists_checked:2};
+  return route.fulfill({json:data});
+ });
+ await page.goto(fixture);
+ await page.getByRole('button',{name:/Web \+ SmartRadar/}).click();
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Compare SmartRadar neutrality findings with official public guidance.');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ expect(calls[0].sourceMode).toBe('WEB_SMARTRADAR');
+ const res=page.getByTestId('dania-response').last();
+ await expect(res.getByTestId('dania-answer').locator('a[data-citation-id="R1"]')).toBeVisible();
+ await expect(res.getByTestId('dania-answer').locator('a[data-citation-id="W1"]')).toBeVisible();
+ const panel=res.getByTestId('dania-research-trail');
+ await panel.locator('summary').first().click();
+ await panel.getByText('Research details',{exact:true}).click();
+ await expect(panel.getByTestId('dania-mixed-coverage')).toContainText('WWW citations used: 1 · SmartRadar citations used: 1');
+ await expect(panel.getByTestId('dania-mixed-coverage')).toContainText('Projects checked: 2 · Watchlists checked: 2');
+ await expect(panel.getByTestId('dania-mixed-coverage')).toContainText('Both source groups cited.');
+});

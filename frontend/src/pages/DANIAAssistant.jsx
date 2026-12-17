@@ -248,6 +248,12 @@ function Trail({result,answer,controls,showConsulted=true}){
     {t.searched_at&&<p className="mt-1">Consulted: {String(t.searched_at).slice(0,10)}</p>}
     {t.read_public_count!=null&&<p className="mt-1">Public pages read: {t.read_public_count}</p>}
     {t.saved_count!=null&&<p className="mt-1">Saved references supplied: {t.saved_count}</p>}
+    {t.mixed_sources&&<div data-testid="dania-mixed-coverage" className="mt-1 text-slate-600">
+     <p>WWW citations used: {t.mixed_sources.public_cited??0} · SmartRadar citations used: {t.mixed_sources.monitoring_cited??0}</p>
+     <p>Authorized saved posts supplied: {t.mixed_sources.monitoring_posts??0}{Number.isInteger(t.mixed_sources.matched_groups)?' · Matched source groups: '+t.mixed_sources.matched_groups:''}</p>
+     {Number.isInteger(t.mixed_sources.projects_checked)&&<p>Projects checked: {t.mixed_sources.projects_checked} · Watchlists checked: {t.mixed_sources.watchlists_checked}</p>}
+     {t.mixed_sources.status==='BOTH_CITED'?<p>Both source groups cited.</p>:t.mixed_sources.status==='PARTIAL_FALLBACK'?<p>Partial synthesis; verified saved-record summary retained.</p>:t.mixed_sources.status==='NO_MATCHING_MONITORING'?<p>No matching authorized monitoring records.</p>:t.mixed_sources.status==='PUBLIC_UNAVAILABLE'?<p>Readable public evidence unavailable.</p>:t.mixed_sources.status==='UNAVAILABLE_OR_PARTIAL'?<p>Monitoring retrieval unavailable or partial.</p>:t.mixed_sources.status==='INCOMPLETE_SYNTHESIS'?<p>Source integration incomplete.</p>:null}
+    </div>}
     {incomplete.length>0&&<p className="mt-1 text-amber-800">Some sources or requested evidence may be unavailable or incomplete. Review cited evidence before relying on the findings.</p>}
    </details>}
    {!!cited.some(s=>s.prefix==='R')&&<p className="mt-2 text-[11px] text-slate-500">Saved monitoring evidence may contain allegations. Verify before treating them as confirmed violations.</p>}

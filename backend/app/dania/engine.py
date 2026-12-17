@@ -346,10 +346,18 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
         "For a requested category breakdown search evidence for the same metric, categories, year and scope; never mix prevention activities, cases, posts, voting sites or different election types. If the requested total is unavailable, provide a qualified comparable subset only if its actual metric is identified, and state the limitation concisely. "
         "Use enough well-structured paragraphs to explain the findings, without repeating every plotted number or padding the answer. Supply non-empty chart metadata whenever at least two relevant comparable observations are available; retain all relevant verified categories or dates, up to 40 per public dataset rather than arbitrarily dropping observations. Do not rely on prose alone. In each point, label is the translated display label used in the cited answer; source_label and source_unit reproduce the exact original category/date and measured unit, quote is a short verbatim source passage containing that pair and unit. For a table quote include its original row and header. For a timeline use explicit measured dates or months, never an event with a guessed value. Prefer one source for a category breakdown; if sources disagree, select a single complete, clearly cited series and explain the discrepancy. Ensure every plotted point appears as a label and value in the cited prose or table, even when the chart request is not explicit. Generate the visual from the measured values, never from website chart images. Never invent data, infer missing years, or change the user's requested source access."
     ) if cfg.get("chart_first") else ""
+    mixed_guidance=""
+    if cfg.get("source_mode")=="WEB_SMARTRADAR":
+        # model_sources entries use the eligible flag and contain actual
+        # passages; never promote a profile or unread page to evidence.
+        public=[r for r in context["sources"] if r["eligible"] and str(r.get("type","")).startswith("PUBLIC_")]
+        monitoring=[r for r in context["sources"] if r["eligible"] and r.get("type") in ("SAVED_SOCIAL","SAVED_RADAR_SUMMARY")]
+        mixed_guidance="\nWeb + SmartRadar is explicitly selected. Use both relevant source groups if supplied. Cite meaningful observed saved monitoring findings and official/public context in the same responsive explanation, including concrete saved examples or scoped summary counts and their dates where available. Cite the actual source at each claim. No inference that a public regulatory source confirms a saved allegation, no invented monitoring or figures, no compulsory use of irrelevant evidence. If either group is missing, state the specific gap rather than implying it contributed."
+        if public and monitoring:mixed_guidance+=" Both groups have eligible passages in this request: do not silently omit either group or only list its source IDs."
     model_req={"model":model,"store":False,"max_output_tokens":8500,
         "text":{"format":{"type":"json_schema","name":"dania_open_ended_answer",
                           "strict":True,"schema":_schema(public_charts=bool(cfg.get("chart_first")))}},
-        "input":[{"role":"system","content":SYSTEM+chart_guidance},
+        "input":[{"role":"system","content":SYSTEM+chart_guidance+mixed_guidance},
                  {"role":"user","content":json.dumps(context,ensure_ascii=False)}]}
     try:
         timeout=min(budget.request_remaining(cfg,90),budget.remaining(90))

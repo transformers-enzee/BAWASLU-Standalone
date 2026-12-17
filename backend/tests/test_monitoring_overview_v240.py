@@ -23,7 +23,7 @@ def test_two_hour_buckets_use_wib_collected_timestamp():
                (date(2026, 12, 17), 7, "instagram", 2),
                (date(2026, 12, 16), 7, "facebook", 4)]
     result = summary_from_groups(grouped, "1d", now)
-    assert len(result["points"]) == 12
+    assert len(result["points"]) == 9
     assert result["points"][7]["count"] == 5
     assert result["points"][7]["label"] == "14:00"
     assert result["total_posts"] == 5

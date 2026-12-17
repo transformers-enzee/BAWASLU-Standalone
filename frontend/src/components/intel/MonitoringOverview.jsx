@@ -70,7 +70,7 @@ function ActivityRibbon({points,period,change}){
    {positions.map((p,i)=> <rect key={i} x={p.x-16} y="12" width="32" height="207" fill="transparent"
       onMouseEnter={()=>setIndex(i)} onFocus={()=>setIndex(i)} tabIndex={0}
       role="button" aria-label={p.label+': '+fmt(p.count)+' newly saved posts'}/>)}
-   {labelIndex.filter(i=>positions[i]).map(i=><text key={i} x={positions[i].x} y="244"
+   {[...new Set([...labelIndex,positions.length-1])].filter(i=>positions[i]).map(i=><text key={i} x={positions[i].x} y="244"
      textAnchor={i===0?'start':i===positions.length-1?'end':'middle'} className="mo-axis-label">{positions[i].label}</text>)}
   </svg>
   <p className="mo-chart-caption">Saved-post collection timestamps · {period==='1d'?'2-hour intervals':'daily intervals'} · WIB</p>

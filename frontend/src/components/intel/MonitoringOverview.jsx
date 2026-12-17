@@ -2,6 +2,7 @@ import {useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useStat
 import {Link} from 'react-router-dom';
 import {Activity, ArrowRight, Clock3, FileText, Newspaper, RadioTower, RefreshCw} from 'lucide-react';
 import {base44} from '@/api/base44Client';
+import {useLanguage} from '@/lib/LanguageContext';
 import './monitoring-overview.css';
 
 // ActivityRibbon-inspired: rounded SVG path, grid, animated draw/area,
@@ -17,6 +18,90 @@ const SOURCES = [
  {name:'Other',icon:null,color:'#9e9ea5'},
 ];
 const fmt = n => Number(n || 0).toLocaleString('en-US');
+const MONITORING_COPY={
+ en:{
+  heading:'Monitoring',intro:'Public-source monitoring · Collection & activity overview',
+  all:'All',social:'Social Listening',candidate:'Candidate Listening',
+  briefing:'MONITORING BRIEFING · SAVED DATA',loadingBrief:'Reading authorized monitoring activity…',
+  unavailableBrief:'Monitoring records are unavailable.',
+  emptyBrief:'No newly saved posts in the selected collection period.',
+  savedBrief:n=>fmt(n)+' distinct posts were saved in this period',
+  leadingBrief:name=>' · '+name+' contributed the largest recorded volume.',
+  evidenceNote:'Counts reflect when unique posts entered saved monitoring data, not when the posts were published.',
+  emptyNote:'Open a monitoring module to inspect saved posts and source activity.',
+  snapshot:'Snapshot checked',readonly:'Read-only monitoring snapshot',
+  noCollection:'No new collection started by this page',
+  clockTitle:'NEXT CYCLE IN · PREVIEW',clockAria:'Illustrative two-hour monitoring cycle; not connected to the actual scheduler',
+  clockDial:'Current Jakarta time on an analogue clock with two-hour preview progress',
+  nextSlot:'Illustrative next slot',clockDisclaimer:'Visual demo only · not linked to a cron job',
+  activity:'MONITORING ACTIVITY',fetched:'Posts fetched',source:'SOURCE COMPOSITION',
+  platforms:'Platform distribution',platform:'Platforms',uniquePosts:'unique posts fetched',
+  selectedPeriod:'Current selected period',totalShare:'of total',priorPeriod:'vs prior period',
+  noPosts:'No captured posts in the selected period.',
+  barsNote:'Bars relative to highest-volume platform · unique saved posts',
+  posts:'posts',postsFetched:'posts fetched',oneDay:'Today',
+  week:'Last 7 calendar days',month:'Last 30 calendar days',
+  distinct:'Distinct saved posts',total:'Period total',daily:'daily collection',
+  twoHourly:'2-hour collection window',collectionTimestamps:'Saved-post collection timestamps',
+  twoHourlyIntervals:'2-hour intervals',dailyIntervals:'daily intervals',
+  previousBucket:'vs previous collection bucket',previousPeriod:'vs preceding equivalent period',
+  comparedWith:'Change in fetched-post volume ',smallBaseline:'Percentage capped for readability. Exact growth: ',
+  zeroBaseline:'Previous bucket had zero posts; percentage growth is undefined.',
+  firstBucketNoComparison:'No previous collection bucket is available for comparison.',
+  bothZero:'Both buckets contain zero posts.',unknownComparison:'Comparison unavailable.',
+  error:'Unable to load monitoring activity',retry:'Retry',
+  fetching:'Loading saved collection activity…',scope:'Monitoring scope',timeframe:'Timeframe',
+  chartAria:'Newly saved post volume over selected collection-time windows',
+  bucketSlider:'Select collection time bucket',noCaptured:'No captured posts',
+  notLive:'Not an estimated live feed',scopeSummary:'All monitoring',
+  socialLink:'Social Listening',candidateLink:'Candidate Listening',periodLabel:'Selected period',
+  onlineNews:'Online News',other:'Other',sourceCompositionAria:'Platform distribution',
+  ringDescription:'48-segment distribution of captured posts across platforms',
+  sourceCount:'sources',platformPosts:'posts',change:'Change'
+ },
+ id:{
+  heading:'Pemantauan',intro:'Pemantauan sumber publik · Ikhtisar pengumpulan dan aktivitas',
+  all:'Semua',social:'Pemantauan Media Sosial',candidate:'Pemantauan Kandidat',
+  briefing:'RINGKASAN PEMANTAUAN · DATA TERSIMPAN',loadingBrief:'Memuat aktivitas pemantauan sesuai kewenangan…',
+  unavailableBrief:'Data pemantauan tidak tersedia.',
+  emptyBrief:'Belum ada unggahan baru yang tersimpan dalam periode yang dipilih.',
+  savedBrief:n=>fmt(n)+' unggahan unik tersimpan dalam periode ini',
+  leadingBrief:name=>' · '+name+' mencatat volume terbanyak.',
+  evidenceNote:'Jumlah dihitung berdasarkan waktu unggahan tersimpan, bukan waktu unggahan dipublikasikan.',
+  emptyNote:'Buka modul pemantauan untuk melihat unggahan tersimpan dan aktivitas sumber.',
+  snapshot:'Data diperiksa',readonly:'Ringkasan pemantauan tersimpan',
+  noCollection:'Halaman ini tidak memulai pengumpulan baru',
+  clockTitle:'SIKLUS BERIKUTNYA · PRATINJAU',clockAria:'Simulasi siklus pemantauan dua jam; tidak terhubung ke penjadwal',
+  clockDial:'Jam analog waktu Jakarta dan progres simulasi dua jam',
+  nextSlot:'Simulasi jadwal berikutnya',clockDisclaimer:'Hanya simulasi tampilan · tidak terhubung ke cron',
+  activity:'AKTIVITAS PEMANTAUAN',fetched:'Unggahan dikumpulkan',source:'KOMPOSISI SUMBER',
+  platforms:'Distribusi platform',platform:'Platform',uniquePosts:'unggahan unik dikumpulkan',
+  selectedPeriod:'Periode terpilih',totalShare:'dari total',priorPeriod:'vs periode sebelumnya',
+  noPosts:'Tidak ada unggahan terkumpul dalam periode terpilih.',
+  barsNote:'Panjang batang dibandingkan platform tertinggi · unggahan unik tersimpan',
+  posts:'unggahan',postsFetched:'unggahan dikumpulkan',oneDay:'Hari ini',
+  week:'7 hari kalender terakhir',month:'30 hari kalender terakhir',
+  distinct:'Unggahan unik tersimpan',total:'Total periode',daily:'pengumpulan harian',
+  twoHourly:'interval pengumpulan 2 jam',collectionTimestamps:'Waktu unggahan tersimpan',
+  twoHourlyIntervals:'interval 2 jam',dailyIntervals:'interval harian',
+  previousBucket:'dibanding interval pengumpulan sebelumnya',previousPeriod:'dibanding periode setara sebelumnya',
+  comparedWith:'Perubahan volume unggahan ',smallBaseline:'Persentase dibatasi agar mudah dibaca. Kenaikan sebenarnya: ',
+  zeroBaseline:'Interval sebelumnya berisi 0 unggahan; persentase pertumbuhan tidak terdefinisi.',
+  firstBucketNoComparison:'Tidak ada interval pengumpulan sebelumnya sebagai pembanding.',
+  bothZero:'Kedua interval berisi 0 unggahan.',unknownComparison:'Perbandingan tidak tersedia.',
+  error:'Gagal memuat aktivitas pemantauan',retry:'Coba lagi',
+  fetching:'Memuat aktivitas pengumpulan tersimpan…',scope:'Cakupan pemantauan',timeframe:'Rentang waktu',
+  chartAria:'Jumlah unggahan baru berdasarkan waktu pengumpulan',
+  bucketSlider:'Pilih interval pengumpulan',noCaptured:'Tidak ada unggahan terkumpul',
+  notLive:'Bukan umpan langsung yang diperkirakan',scopeSummary:'Semua pemantauan',
+  socialLink:'Pemantauan Media Sosial',candidateLink:'Pemantauan Kandidat',periodLabel:'Periode terpilih',
+  onlineNews:'Berita Daring',other:'Lainnya',sourceCompositionAria:'Distribusi platform',
+  ringDescription:'Distribusi 48 segmen unggahan terkumpul menurut platform',
+  sourceCount:'sumber',platformPosts:'unggahan',change:'Perubahan'
+ }
+};
+const platformName=(name,copy)=>name==='Online News'?copy.onlineNews:name==='Other'?copy.other:name;
+
 const signed = n => n === null || n === undefined ? '—' : (n > 0 ? '+' : '') + Number(n).toFixed(1) + '%';
 const trend = n => n === null || n === undefined ? 'new' : n > 0 ? 'up' : n < 0 ? 'down' : 'flat';
 // Percentage growth from a zero baseline is undefined: show absolute increase.

@@ -46,6 +46,8 @@ test('chat retains source selection, followup reference and attachment behavior'
  await expect(page.getByTestId('dania-modes').getByRole('button')).toHaveCount(1);
  await expect(page.getByTestId('dania-modes').getByRole('button',{name:/General Research/})).toHaveAttribute('aria-pressed','true');
  await expect(page.getByTestId('dania-source-modes').getByRole('button')).toHaveCount(3);
+ await expect(page.getByTestId('dania-source-modes').getByRole('button',{name:/^Web only/})).toHaveAttribute('aria-pressed','true');
+ await expect(page.getByTestId('dania-source-modes').getByRole('button',{name:/^Default/})).toHaveCount(0);
  await page.getByTestId('dania-source-modes').getByRole('button',{name:/Web \+ SmartRadar/}).click();
  await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Assess a synthetic source.');
  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
@@ -756,4 +758,41 @@ test('1984 DOCX direct procedural answer highlights a substantive clause without
  await expect(paragraphs.nth(1).locator('strong')).toHaveCSS('color','rgb(180, 35, 44)');
  await expect(paragraphs.nth(1).locator('strong')).toHaveCSS('font-weight','700');
  await expect(paragraphs.nth(1).locator('p')).toHaveText('The procedure specifies an escalation deadline of 37 hours after test-record creation. Public guidance recommends tracking review actions against recorded deadlines. [D1][W1]');
+});
+
+test('polling risk answer uses Web only by default and renders short document-led risks with red emphasis',async({page})=>{
+ const requests=[];await mock(page,requests);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON();requests.push(body);
+  return route.fulfill({json:{conversation_id:body.conversationId,source_mode:'WEB_ONLY',turn_id:'c'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{
+   status:'COMPLETE',response_language:'Indonesian',automatic_enrichment:true,selected_sources:['DOCUMENTS','WEB'],
+   presentation_findings:[
+    {group:'DOCUMENTS',paragraph:1,text:'**Ketidaksesuaian kelayakan pemilih** dapat mengganggu penggunaan hak pilih di TPS.',evidence:[{id:'D1'}]},
+    {group:'WEB',paragraph:1,text:'Pemeriksaan data DPT membantu memastikan kelayakan pemilih.',evidence:[{id:'W1'}]},
+    {group:'DOCUMENTS',paragraph:2,text:'**Ketidaktepatan hasil penghitungan** perlu diperhatikan ketika mencatat hasil suara di TPS.',evidence:[{id:'D2'}]},
+    {group:'WEB',paragraph:2,text:'Pencocokan formulir hasil dapat membantu mendeteksi selisih penghitungan.',evidence:[{id:'W2'}]}],
+   sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 1'},
+            {id:'D2',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 2'},
+            {id:'W1',group:'WEB',title:'Synthetic public verification 1',url:'https://example.go.id/voters'},
+            {id:'W2',group:'WEB',title:'Synthetic public verification 2',url:'https://example.go.id/counting'}],
+   limitations:[]}}});
+ });
+ await page.goto(fixture+'?knowledge=1');
+ const modes=page.getByTestId('dania-source-modes');
+ await expect(modes.getByRole('button')).toHaveCount(3);
+ await expect(modes.getByRole('button',{name:/^Web only/})).toHaveAttribute('aria-pressed','true');
+ await expect(modes.getByRole('button',{name:/^Default/})).toHaveCount(0);
+ const q='Berdasarkan QA_POLLING_RULES_SYNTHETIC.pdf, Apa saja potensi kerawanan yang perlu diawasi Bawaslu selama tahapan pemungutan dan penghitungan suara dalam Pemilihan?';
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill(q);
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ expect(requests[0].sourceMode).toBe('WEB_ONLY');
+ const rows=page.getByTestId('dania-private-answer').locator('.dania-evidence-finding');
+ await expect(rows).toHaveCount(2);
+ for(let i=0;i<2;i++){
+  await expect(rows.nth(i).locator('strong')).toHaveCSS('color','rgb(180, 35, 44)');
+  await expect(rows.nth(i).locator('strong')).toHaveCSS('font-weight','700');
+  await expect(rows.nth(i).getByRole('link',{name:'[D'+(i+1)+']',exact:true})).toHaveCount(1);
+  await expect(rows.nth(i).getByRole('link',{name:'[W'+(i+1)+']',exact:true})).toHaveCount(1);
+ }
+ await expect(rows.first().locator('p')).toHaveText(/Ketidaksesuaian kelayakan pemilih.*Pemeriksaan data DPT.*\[D1\]\[W1\]/);
 });

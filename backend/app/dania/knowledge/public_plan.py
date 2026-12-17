@@ -30,7 +30,43 @@ FACETS=(
     ("procurement", r"\b(?:procurement|tender|pengadaan barang|pengadaan jasa|perolehan|kontrak)\b", "pengadaan barang dan jasa pemerintah, prosedur dan akuntabilitas", "public procurement procedures and accountability", "perolehan kerajaan dan akauntabiliti"),
     ("training", r"\b(?:training|capacity building|pelatihan|bimbingan teknis|pembinaan|latihan)\b", "pelatihan, pembinaan dan peningkatan kapasitas petugas", "training and officer capacity building", "latihan dan pembangunan kapasiti pegawai"),
 )
-_INDEX={f[0]:f for f in FACETS}
+# Narrow stage-risk facets are deliberately not part of the generic planner.
+# These fixed public queries contain no document identifiers or private text.
+POLLING_RISK_REGIONAL="Official Bawaslu and KPU polling and vote-counting vulnerabilities in Indonesian regional head elections (Pemilihan Pilkada)"
+POLLING_RISK_GENERAL="Official Bawaslu and KPU polling and vote-counting vulnerabilities in Indonesian elections"
+POLLING_RISK_TOPICS=frozenset((POLLING_RISK_REGIONAL,POLLING_RISK_GENERAL))
+_POLLING_STAGE=re.compile(r"\b(?:pemungutan(?: dan penghitungan)? suara|penghitungan suara|pengundian|pengiraan undi|polling(?: stations?| day)?|voting|vote[- ]?counting|counting votes|TPS)\b",re.I)
+_POLLING_RISK=re.compile(r"\b(?:kerawanan|risiko|rawan|risks?|vulnerabilit(?:y|ies)|irregularit(?:y|ies)|potential (?:violations?|problems?)|potensi pelanggaran|potensi masalah)\b",re.I)
+_REGIONAL=re.compile(r"\b(?:pilkada|pemilihan kepala daerah|regional (?:head )?elections?|dalam Pemilihan(?!\s+umum)|pada Pemilihan(?!\s+umum)|pemilihan (?:gubernur|bupati|wali kota))\b",re.I)
+_POLLING_RISK_FACETS=(
+    ("polling_eligibility",r"\b(?:pemilih|DPT(?:b|k)?|DPK|daftar pemilih|hak pilih|identitas|voter eligibility|voter lists?|voter identification|pengundi)\b","kelayakan pemilih, daftar pemilih dan penggunaan hak pilih di TPS","voter eligibility and access at polling stations","kelayakan pengundi dan hak mengundi"),
+    ("polling_materials",r"\b(?:logistik|surat suara|kertas undi|perlengkapan|kotak suara|ballots?|ballot boxes|polling materials|logistics|surat pemberitahuan)\b","ketersediaan, ketepatan dan keamanan logistik pemungutan suara di TPS","polling materials readiness and security","kesediaan dan keselamatan bahan pengundian"),
+    ("polling_conduct",r"\b(?:intimidasi|intimidation|coercion|politik uang|money politics|vote buying|aksesibilitas|accessibility|kerahasiaan|secrecy|netralitas|neutrality|pemungutan suara|voting procedures?|pemungutan ulang|pungutan suara|pengundian|KPPS)\b","pelaksanaan pemungutan suara yang sah, bebas, aman dan aksesibel; pencegahan intimidasi dan pelanggaran di TPS","lawful, accessible and free polling procedures and safeguards","prosedur pengundian yang sah, bebas dan mudah diakses"),
+    ("polling_count",r"\b(?:penghitungan(?: suara)?|pengiraan undi|vote[- ]?counting|counting votes|tally|surat suara sah|suara tidak sah|hasil penghitungan|berita acara|sertifikat hasil|formulir hasil|saksi|witnesses|selisih suara)\b","keabsahan surat suara, keterbukaan dan akurasi penghitungan suara, pencocokan hasil serta dokumentasi hasil di TPS","ballot validity, transparent counting and accurate polling-station records","kesahan kertas undi, pengiraan dan ketepatan rekod keputusan"),
+)
+_INDEX={f[0]:f for f in FACETS+_POLLING_RISK_FACETS}
+_POLLING_FACET_IDS=tuple(f[0] for f in _POLLING_RISK_FACETS)
+_OUTSIDE_STAGE=re.compile(r"\b(?:kampanye|campaign|media sosial|social media|pencalonan|nomination|PPID|permohonan informasi|rekapitulasi|recapitulation|penetapan hasil|determination of results)\b",re.I)
+_DIRECT_STAGE=re.compile(r"\b(?:TPS|pemungutan(?: dan penghitungan)? suara|penghitungan suara|pengundian|pengiraan undi|polling stations?|polling day|vote[- ]?counting|counting votes|ballots?|surat suara|kotak suara|hak pilih|voter eligibility|KPPS)\b",re.I)
+
+def polling_risk_topic(question):
+    current=question.split("\nPrevious discussion",1)[0]
+    current=re.sub(r"[\w.-]+\.(?:pdf|docx|xlsx|csv)\b"," ",current,flags=re.I)
+    if not (_POLLING_STAGE.search(current) and _POLLING_RISK.search(current)):return None
+    return POLLING_RISK_REGIONAL if _REGIONAL.search(current) else POLLING_RISK_GENERAL
+
+def outside_polling_stage(text):
+    # Reject obvious different-stage digressions, not relevant safeguards
+    # merely because they mention a campaign or the handover of TPS results.
+    return bool(_OUTSIDE_STAGE.search(text) and not _DIRECT_STAGE.search(text))
+
+def polling_finding_relevant(finding):
+    text=finding.get("text","")
+    return not outside_polling_stage(text) and any(
+        matches(facet,text) and any(matches(facet,e.get("quote","")) and
+            not outside_polling_stage(e.get("quote","")) for e in finding.get("evidence",[]))
+        for facet in _POLLING_FACET_IDS)
+
 _ELECTION=re.compile(r"\b(?:bawaslu|kpu|pemilu|pemilihan|election|electoral|pilihan raya)\b",re.I)
 _BROAD=re.compile(r"\b(?:explain|describe|summari[sz]e|overview|main|process|procedure|workflow|steps|jelaskan|terangkan|ringkas|tahapan|prosedur|langkah|alur|utama|peringkat)\b",re.I)
 _GENERAL_BASES=("Public authoritative guidance on institutional","Public guidance on quality assurance","Public Indonesian election oversight regulations","Public nonpartisan election administration oversight")
@@ -58,6 +94,16 @@ def plan(base,question,documents):
     current=re.sub(r"[\w.-]+\.(?:pdf|docx|xlsx|csv)\b"," ",current,flags=re.I)
     text=" ".join(str(d.get("excerpt",""))[:9000] for d in documents[:24])
     domain=bool(_ELECTION.search(current) or _ELECTION.search(text) or _ELECTION.search(base))
+    polling_topic=polling_risk_topic(current)
+    if not polling_topic:polling_topic=next((topic for topic in POLLING_RISK_TOPICS if base.startswith(topic)),None)
+    if polling_topic==POLLING_RISK_REGIONAL or any(base.startswith(topic) for topic in POLLING_RISK_TOPICS):
+        scope="Pemilihan kepala daerah (Pilkada) Indonesia" if polling_topic==POLLING_RISK_REGIONAL else "Pemilu atau Pemilihan Indonesia sesuai jenis dan cakupan sumber"
+        focus="; fokus hanya pada risiko dan pengawasan pemungutan serta penghitungan di TPS, bukan tahapan kampanye, pencalonan, rekapitulasi tingkat lanjut atau penetapan hasil; jangan campurkan peraturan Pemilu dan Pemilihan; jelaskan substansi dan konteks penerapan"
+        selected=_POLLING_RISK_FACETS
+        if not polling_risk_topic(current):
+            specific=[f for f in selected if matches(f[0],current)]
+            if specific:selected=specific
+        return [(facet,scope+": "+topic+focus+_OFFICIAL) for facet,_,topic,_,_ in selected]
     requested=[f[0] for f in FACETS if matches(f[0],current)]
     from_doc=[f[0] for f in FACETS if matches(f[0],text)]
     broad=base.startswith(_GENERAL_BASES)
@@ -90,8 +136,10 @@ def plan(base,question,documents):
 def covers(facet,finding):
     # Evidence itself must address the facet; a model's claim cannot mark a
     # search as successful solely by repeating the requested subject.
+    if facet in _POLLING_FACET_IDS and outside_polling_stage(finding.get("text","")):return False
     return matches(facet,finding.get("text","")) and any(
-        e.get("id","").startswith("W") and matches(facet,e.get("quote","")) for e in finding.get("evidence",[]))
+        e.get("id","").startswith("W") and matches(facet,e.get("quote","")) and
+        (facet not in _POLLING_FACET_IDS or not outside_polling_stage(e.get("quote",""))) for e in finding.get("evidence",[]))
 
 def document_covers(facet,finding):
     return matches(facet,finding.get("text","")) and any(

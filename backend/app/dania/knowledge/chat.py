@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
-from . import api, governance, orchestrator
+from . import api, governance, orchestrator, public_plan
 from app.unified_ai.contract import safe_for_public
 from app.dania import state, web
 
@@ -357,7 +357,7 @@ AI_LOGISTICS_TOPIC="Public election logistics oversight applications of document
 PUBLIC_RULES_TOPIC="Public Indonesian election oversight regulations and official Bawaslu KPU election supervision guidance voting counting procedures and implementation"
 PUBLIC_PDF_TOPIC="Public authoritative guidance on institutional rules procedures implementation evidence verification and regulatory applicability"
 PUBLIC_SOP_TOPIC="Public guidance on quality assurance and standard operating procedures evidence recording review accountability and escalation tracking"
-PUBLIC_TOPICS=PUBLIC_TOPICS | orchestrator.ELECTION_DUTIES_TOPICS | {GENERAL_OFFICER_TOPIC,AI_LOGISTICS_TOPIC,PUBLIC_RULES_TOPIC,PUBLIC_PDF_TOPIC,PUBLIC_SOP_TOPIC}
+PUBLIC_TOPICS=PUBLIC_TOPICS | orchestrator.ELECTION_DUTIES_TOPICS | public_plan.POLLING_RISK_TOPICS | {GENERAL_OFFICER_TOPIC,AI_LOGISTICS_TOPIC,PUBLIC_RULES_TOPIC,PUBLIC_PDF_TOPIC,PUBLIC_SOP_TOPIC}
 
 def supported_document(rows):
     # Use the same supported file extensions as private document references.
@@ -417,6 +417,13 @@ def pdf_public_query(q,rows,prior=None):
     # web-only. Preserve all previous privacy, source-mode and opt-out guards.
     if auto_web_blocked(q) or PDF_ONLY_REQUEST.search(q) or WWW_ONLY_REQUEST.search(q):return None
     if prior and (prior.get("web_enrichment_blocked") or auto_web_blocked(prior.get("question",""))):return None
+    # Classify the exact current stage-risk question after stripping authorized
+    # metadata. Only a fixed public catalogue topic crosses the boundary.
+    if supported_document(rows) and (explicit_reference(q) or prior) and not NEW_PUBLIC_TOPIC.search(q):
+        task=public_intent_text(normalize(q),rows)
+        if task is not None and not (MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q)):
+            polling_topic=public_plan.polling_risk_topic(task)
+            if polling_topic==public_plan.POLLING_RISK_REGIONAL:return polling_topic
     if supported_document(rows) and SUPPORTING_PUBLIC.search(q) and (explicit_reference(q) or prior):
         if NEW_PUBLIC_TOPIC.search(q) or ((MIXED_SPLIT.search(q) or MIXED_ATTRIBUTION.search(q)) and not integrated_support_intent(q)) or public_intent_text(normalize(q),rows) is None:
             return None

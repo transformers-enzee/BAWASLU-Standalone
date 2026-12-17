@@ -7,7 +7,7 @@ import '../components/dania/workspace.css';
 import {canExpandSavedChats,savedChatsForDisplay,historyLabel,HISTORY_FILTERS} from '../lib/daniaSavedChats.js';
 import {ArrowRight,Paperclip,Link2,Trash2,Plus,Download,FileText,Loader2,Sparkles,ShieldCheck,Globe2,RotateCcw,Save,Share2,Bookmark,Mail,MessageCircle,Copy,Check,X,Pencil,MessagesSquare,History,Search,ChevronDown,ChevronUp} from 'lucide-react';
 
-const MODES=[['WEB_ONLY','Web only','Public research; no saved SmartRadar records'],
+const MODES=[['WEB_ONLY','Web only','Default research; authorised named documents with relevant official web support; no SmartRadar records'],
  ['WEB_SMARTRADAR','Web + SmartRadar','Read public and authorised saved sources'],
  ['SMARTRADAR_ONLY','SmartRadar only','Authorised saved sources; no new public search']];
 const makeId=()=>{
@@ -861,7 +861,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
       <strong className="block text-sm">{name}</strong><span className="sr-only">{caption}</span>
      </button>)}
     </div>
-    <p className="mt-2 text-[11px] text-slate-500">{MODES.find(([value])=>value===sourceMode)?.[2]}. Web only excludes saved SmartRadar records, including earlier mixed-source evidence. Explicitly name your approved document (filename, title or reference) for a document-first answer, with separate public research when a safe general topic is available. Say “use only the document” to exclude WWW.</p>
+    <p className="mt-2 text-[11px] text-slate-500">{MODES.find(([value])=>value===sourceMode)?.[2]}. Web only excludes saved SmartRadar records, including earlier mixed-source evidence. Name an approved document for a document-first answer supported by relevant official WWW evidence in the same explanation. Say “use only the document” to exclude WWW or “WWW only” to exclude documents.</p>
    </div>
   </section>
   <div className="dania-thread" ref={threadRef} aria-label="Conversation messages" aria-busy={!!openingChat}>

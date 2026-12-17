@@ -536,35 +536,44 @@ export default function MonitoringOverview(){
   const byName=Object.fromEntries((data?.platforms||[]).map(row=>[row.platform,row]));
   return SOURCES.filter(p=>p.name!=='Other'||byName.Other).map(p=>byName[p.name]||{platform:p.name,posts:0,previous_posts:0,change_pct:0});
  },[data]);
- const points=data?.points||[];
+ const points=useMemo(()=>{
+  const raw=data?.points||[];
+  if(language!=='id')return raw;
+  return raw.map(p=>{
+   if(period==='1d'||!p.date)return p;
+   const date=new Date(p.date);
+   if(!Number.isFinite(date.getTime()))return p;
+   return {...p,label:new Intl.DateTimeFormat('id-ID',{day:'numeric',month:'short',timeZone:'Asia/Jakarta'}).format(date)};
+  });
+ },[data?.points,period,language]);
  const activeBucket=!loading&&!error?hoveredPoint:null;
  const lead=rows.slice().sort((a,b)=>b.posts-a.posts)[0];
- const brief=loading?'Reading authorized monitoring activity…':error?'Monitoring records are unavailable.':!data?.total_posts?
-  'No newly saved posts in the selected collection period.':
-  fmt(data.total_posts)+' distinct posts were saved in this period'+(lead?.posts?' · '+lead.platform+' contributed the largest recorded volume.':'.');
- return <main className="mo-page" data-testid="monitoring-v240">
+ const brief=loading?copy.loadingBrief:error?copy.unavailableBrief:!data?.total_posts?
+  copy.emptyBrief:
+  copy.savedBrief(data.total_posts)+(lead?.posts?copy.leadingBrief(platformName(lead.platform,copy)):'.');
+ return <main className="mo-page" data-testid="monitoring-v240" data-i18n-exempt="true" lang={language}>
   <header className="mo-header">
-   <div><h1>Monitoring</h1><p>Public-source monitoring · Collection & activity overview</p></div>
-   <nav className="mo-switch" aria-label="Monitoring scope">
-    {[['all','All'],['social','Social Listening'],['candidate','Candidate Listening']].map(([value,label])=>
+   <div><h1>{copy.heading}</h1><p>{copy.intro}</p></div>
+   <nav className="mo-switch" aria-label={copy.scope}>
+    {[['all',copy.all],['social',copy.social],['candidate',copy.candidate]].map(([value,label])=>
      <button key={value} type="button" aria-pressed={scope===value} onClick={()=>setScope(value)}>{label}</button>)}
    </nav>
   </header>
-  <section className="mo-hero" aria-label="Monitoring briefing">
+  <section className="mo-hero" aria-label={copy.briefing}>
    <div className="mo-brief">
     <div className="mo-brief-title"><span className="mo-brief-icon"><FileText size={20}/></span><div>
-     <span className="mo-kicker">MONITORING BRIEFING · SAVED DATA</span>
+     <span className="mo-kicker">{copy.briefing}</span>
      <h2>{brief}</h2>
-     <p>{data?.total_posts?'Counts reflect when unique posts entered saved monitoring data, not when the posts were published.':'Open a monitoring module to inspect saved posts and source activity.'}</p>
+     <p>{data?.total_posts?copy.evidenceNote:copy.emptyNote}</p>
     </div></div>
-    <div className="mo-brief-foot"><Clock3 size={15}/><span>{data?.generated_at?'Snapshot checked · '+new Date(data.generated_at).toLocaleTimeString('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'})+' WIB':'Read-only monitoring snapshot'}</span><span>No new collection started by this page</span></div>
+    <div className="mo-brief-foot"><Clock3 size={15}/><span>{data?.generated_at?copy.snapshot+' · '+new Date(data.generated_at).toLocaleTimeString(language==='id'?'id-ID':'en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'})+' WIB':copy.readonly}</span><span>{copy.noCollection}</span></div>
    </div>
-   <MonitoringClock/>
+   <MonitoringClock copy={copy}/>
   </section>
   <div className="mo-panels">
-   <section className="mo-panel mo-chart-panel" aria-label="Collection activity">
-    <div className="mo-panel-head"><div><span className="mo-kicker">MONITORING ACTIVITY</span><h2>Posts fetched</h2></div>
-     <div className="mo-range" role="group" aria-label="Timeframe">
+   <section className="mo-panel mo-chart-panel" aria-label={copy.activity}>
+    <div className="mo-panel-head"><div><span className="mo-kicker">{copy.activity}</span><h2>{copy.fetched}</h2></div>
+     <div className="mo-range" role="group" aria-label={copy.timeframe}>
       {[['1d','1D'],['7d','7D'],['30d','30D']].map(([value,label])=>
        <button type="button" key={value} aria-pressed={period===value} onClick={()=>setPeriod(value)}>{label}</button>)}
      </div>
@@ -575,7 +584,7 @@ export default function MonitoringOverview(){
       : <AnimatedPostCount value={activeBucket?activeBucket.count:data?.total_posts}
          selectedBucket={activeBucket?.label||'all'}
          selectedIndex={activeBucket?.index??points.length}
-         measure={fmt(Math.max(Number(data?.total_posts)||0,...points.map(p=>Number(p.count)||0)))}/>}
+         measure={fmt(Math.max(Number(data?.total_posts)||0,...points.map(p=>Number(p.count)||0)))} copy={copy}/>}
      {!loading&&!error&&(()=>{
       // In scrub mode, percentage change follows the selected bucket.
       // First bucket has no previous bucket: retain period comparison.
@@ -590,15 +599,15 @@ export default function MonitoringOverview(){
     </div>
     <p className="mo-subtext" data-testid="monitoring-activity-context">
      {activeBucket
-      ? activeBucket.label+' · '+(period==='1d'?'2-hour collection window':'daily collection')+' · Period total: '+fmt(data?.total_posts)+' posts'
-      : 'Distinct saved posts · '+(scope==='all'?'All monitoring':scope==='social'?'Social Listening':'Candidate Listening')+' · '+(period==='1d'?'Today':period==='7d'?'Last 7 calendar days':'Last 30 calendar days')}
+      ? activeBucket.label+' · '+(period==='1d'?copy.twoHourly:copy.daily)+' · '+copy.total+': '+fmt(data?.total_posts)+' '+copy.posts
+      : copy.distinct+' · '+(scope==='all'?copy.scopeSummary:scope==='social'?copy.social:copy.candidate)+' · '+(period==='1d'?copy.oneDay:period==='7d'?copy.week:copy.month)}
     </p>
-    {error?<div className="mo-error" role="alert">{error} <button type="button" onClick={()=>setVersion(v=>v+1)}>Retry</button></div>:
-     loading?<p className="mo-loading" role="status">Loading saved collection activity…</p>:
-     <ActivityRibbon key={scope+'-'+period} points={points} period={period} onIndexChange={handleRibbonIndexChange}/>}
-    <div className="mo-panel-foot"><span>{data?.comparison||'Comparisons use previous equivalent periods'} · Not an estimated live feed</span><Link to="/social-listening">Social Listening <ArrowRight size={13}/></Link></div>
+    {error?<div className="mo-error" role="alert">{error} <button type="button" onClick={()=>setVersion(v=>v+1)}>{copy.retry}</button></div>:
+     loading?<p className="mo-loading" role="status">{copy.fetching}</p>:
+     <ActivityRibbon key={scope+'-'+period+'-'+language} points={points} period={period} onIndexChange={handleRibbonIndexChange} copy={copy}/>}
+    <div className="mo-panel-foot"><span>{copy.previousPeriod} · {copy.notLive}</span><Link to="/social-listening">{copy.socialLink} <ArrowRight size={13}/></Link></div>
    </section>
-   <PlatformMeter key={scope+'-'+period} rows={loading||error?[]:rows}/>
+   <PlatformMeter key={scope+'-'+period} rows={loading||error?[]:rows} copy={copy}/>
   </div>
  </main>;
 }

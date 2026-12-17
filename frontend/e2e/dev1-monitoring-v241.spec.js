@@ -215,3 +215,34 @@ test('Rolling post readout uses directional glyphs and preserves accessibility',
  await expect(readout).toHaveAttribute('data-target-value','210');
  await expect(readout).toHaveText('210');
 });
+
+
+test('Monitoring activity badge stays percentage-only when previous date has zero posts',async({page})=>{
+ await page.route('**/api/monitoring/overview?**',route=>{
+  const url=new URL(route.request().url());
+  const data=fixture(url.searchParams.get('period')||'30d',url.searchParams.get('scope')||'all');
+  data.points[0].count=0;
+  data.points[1].count=717;
+  data.points[2].count=4;
+  return route.fulfill({json:data});
+ });
+ await page.goto('/monitoring');
+ await page.getByRole('button',{name:'30D',exact:true}).click();
+ const hit=page.getByTestId('monitoring-ribbon-hitarea');
+ const badge=page.locator('.mo-total .mo-delta');
+ const box=await hit.boundingBox();expect(box).toBeTruthy();
+ const y=box.y+box.height/2;
+ // Day 2: 717 collected posts after a day with zero. Display +100% by
+ // explicit UI convention, never '+717 posts' in the chart badge.
+ await page.mouse.move(box.x+box.width/29,y);
+ await expect(page.getByTestId('monitoring-ribbon-tooltip')).toHaveAttribute('data-active-index','1');
+ await expect(badge).toContainText('+100.0%');
+ await expect(badge).toHaveAttribute('title',/display convention, not a mathematically defined growth percentage/);
+ // Day 3: four posts after 717 yields a genuine negative percentage.
+ await page.mouse.move(box.x+box.width*2/29,y);
+ await expect(page.getByTestId('monitoring-ribbon-tooltip')).toHaveAttribute('data-active-index','2');
+ await expect(badge).toContainText('-99.4%');
+ await expect(badge).not.toContainText('posts');
+ await page.mouse.move(box.x+box.width/2,box.y-35);
+ await expect(badge).toContainText('+651.8%');
+});

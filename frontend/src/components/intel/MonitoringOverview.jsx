@@ -23,15 +23,23 @@ const trend = n => n === null || n === undefined ? 'new' : n > 0 ? 'up' : n < 0 
 const changeLabel = (value,posts=0,previousPosts=0) =>
  (value === null || value === undefined) && Number(previousPosts)===0 && Number(posts)>0
   ? '+' + fmt(posts) + ' posts' : signed(value);
-const DELTA = ({value,posts=0,previousPosts=0,comparisonLabel='vs preceding equivalent period'}) => {
+const DELTA = ({value,posts=0,previousPosts=0,comparisonLabel='vs preceding equivalent period',percentageOnly=false}) => {
  const noBaseline=(value===null||value===undefined)&&Number(previousPosts)===0&&Number(posts)>0;
- const label=changeLabel(value,posts,previousPosts);
- const explanation=noBaseline
-  ? 'Previous equivalent period: 0 posts. Percentage change is undefined; showing absolute new posts.'
-  : 'Change in fetched-post volume '+comparisonLabel;
- return <span className={'mo-delta is-' + trend(value)} title={explanation}
-  aria-label={noBaseline?label+', no previous baseline for percentage change':'Change '+label}>
-  {value>0||noBaseline?'↗ ':value<0?'↘ ':''}{label}
+ // The chart badge uses a UI convention: moving from zero to nonzero is
+ // shown as +100.0%. This is NOT a mathematically defined growth rate.
+ // A tooltip makes that distinction explicit; valid baselines use actual %.
+ const displayValue=percentageOnly && noBaseline ? 100
+  : percentageOnly && (value===null||value===undefined) ? 0 : value;
+ const label=percentageOnly?signed(displayValue):changeLabel(value,posts,previousPosts);
+ const explanation=percentageOnly&&noBaseline
+  ? 'From 0 to '+fmt(posts)+' posts '+comparisonLabel+': +100.0% is a display convention, not a mathematically defined growth percentage.'
+  : noBaseline
+    ? 'Previous equivalent period: 0 posts. Percentage change is undefined; showing absolute new posts.'
+    : 'Change in fetched-post volume '+comparisonLabel;
+ const direction=trend(displayValue);
+ return <span className={'mo-delta is-' + direction} title={explanation}
+  aria-label={noBaseline&&percentageOnly?label+', from zero (display convention)':'Change '+label}>
+  {displayValue>0?'↗ ':displayValue<0?'↘ ':''}{label}
  </span>;
 };
 
@@ -470,7 +478,7 @@ export default function MonitoringOverview(){
       const current=hasPrior?Number(activeBucket.count)||0:Number(data?.total_posts)||0;
       const previous=hasPrior?Number(points[activeBucket.index-1]?.count)||0:Number(data?.previous_total_posts)||0;
       const delta=hasPrior?(previous>0?100*(current-previous)/previous:current===0?0:null):data?.change_pct;
-      return <DELTA value={delta} posts={current} previousPosts={previous}
+      return <DELTA value={delta} posts={current} previousPosts={previous} percentageOnly
        comparisonLabel={hasPrior?'vs previous collection bucket':'vs preceding equivalent period'}/>;
      })()}
     </div>

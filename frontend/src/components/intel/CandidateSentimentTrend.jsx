@@ -17,9 +17,8 @@ export default function CandidateSentimentTrend({chart,t,formatDate,formatNumber
  return <>
   <div className="flex flex-wrap items-center gap-x-5 gap-y-2 py-1 text-xs font-medium text-slate-600" aria-label={t.sentimentShare}>
    {SENTIMENT_KEYS.map(key=><span key={key} className="inline-flex items-center gap-2"><i className="h-3 w-3 rounded-sm" style={{backgroundColor:SENTIMENT_COLORS[key]}}/>{t[key]}</span>)}
-   <span className="inline-flex items-center gap-2"><i className="h-3 w-3 rounded-sm border border-dashed border-slate-400 bg-white"/>{t.blankDates}</span>
   </div>
-  <p className="text-[11px] text-slate-500">{t.dailySentiment}. {hasData?(t.sentimentVolumeExplanation||'Bar height is the number of classified saved posts. Colors show daily counts.'):t.shareNotAvailable}</p>
+  {!hasData&&<p className="text-xs text-slate-500">{t.shareNotAvailable}</p>}
   <div className="h-[270px] w-full min-w-0" aria-label={t.dailySentiment} data-testid="candidate-trend-chart">
    <ResponsiveContainer width="100%" height="100%">
     <BarChart data={volume} margin={{top:12,right:14,left:1,bottom:8}} barCategoryGap={chart.length>30?'12%':'28%'} onClick={e=>{if(e?.activeLabel)onPick(e.activeLabel)}}>

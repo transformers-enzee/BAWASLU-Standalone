@@ -1,8 +1,10 @@
 import {useEffect,useRef,useState} from 'react';
-import {Link,useNavigate} from 'react-router-dom';
-import {ArrowRight,ChevronDown,ChevronUp,ClipboardCopy,ExternalLink,FileSearch,Search,X} from 'lucide-react';
+
+import {ArrowRight,ExternalLink,FileSearch,Search,X} from 'lucide-react';
 import {registry} from '@/components/intel/useIntel';
 import {landscapeGenerationTargets,generateLandscapePeriods,matchingLandscapeReport,landscapeScopeKey,landscapeResultFor} from './candidateLandscapePeriods.mjs';
+import CandidateAssignmentDraft from './CandidateAssignmentDraft';
+import {buildAssignmentDraft,formatAssignmentDraft} from './candidateAssignmentDraft.mjs';
 
 const STRINGS={
  en:{
@@ -11,10 +13,10 @@ const STRINGS={
   priority:'Priority Intelligence & Actions',priorityDescription:'Key issues and recommended actions for the selected context.',
   viewEvidence:'View evidence',evidence:'Supporting Evidence',evidenceDescription:'Exact saved Candidate Listening posts cited by this intelligence.',
   loading:'Loading saved Candidate Intelligence briefing…',
-  generationProgress:'Preparing reports for all reporting periods',generatingPeriod:'Generating report for',days:'days',complete:'processed',failedPeriods:'Some reports could not be prepared:',retryFailed:'Retry unsuccessful reports (uses API credits)',newerSources:'Newer source dates are available. The saved briefing may need updating.',
+  generationProgress:'Preparing reports for all reporting periods',generatingPeriod:'Generating report for',days:'days',complete:'processed',failedPeriods:'Some reports could not be prepared:',retryFailed:'Retry unsuccessful reports',newerSources:'Newer source dates are available. The saved briefing may need updating.',
   generating:'Analyzing saved posts and preparing the bilingual intelligence report…',
   missing:'No AI-generated landscape briefing is saved for this selection.',
-  generate:'Generate AI briefing for all 4 periods (uses API credits)',regenerate:'Regenerate all 4 reports (uses API credits)',
+  generate:'Generate AI briefing for all 4 periods',regenerate:'Regenerate all 4 reports',
   storage:'Briefing storage has not been initialized on this deployment. Apply the additive database migration.',
   error:'The AI report could not be loaded or generated. No invented findings were substituted.',
   action:'Recommended action',outcome:'Expected outcome',gaps:'Information gaps',
@@ -47,10 +49,10 @@ const STRINGS={
   priority:'Prioritas Intelijen & Tindakan',priorityDescription:'Isu penting dan langkah tindak lanjut untuk konteks yang dipilih.',
   viewEvidence:'Lihat bukti',evidence:'Bukti Pendukung',evidenceDescription:'Unggahan tersimpan yang menjadi rujukan intelijen ini.',
   loading:'Memuat ringkasan Intelijen Kandidat tersimpan…',
-  generationProgress:'Menyiapkan laporan untuk seluruh periode',generatingPeriod:'Membuat laporan untuk',days:'hari',complete:'diproses',failedPeriods:'Beberapa laporan tidak dapat disiapkan:',retryFailed:'Coba lagi laporan yang gagal (menggunakan kredit API)',newerSources:'Tersedia sumber bertanggal lebih baru. Ringkasan tersimpan mungkin perlu diperbarui.',
+  generationProgress:'Menyiapkan laporan untuk seluruh periode',generatingPeriod:'Membuat laporan untuk',days:'hari',complete:'diproses',failedPeriods:'Beberapa laporan tidak dapat disiapkan:',retryFailed:'Coba lagi laporan yang gagal',newerSources:'Tersedia sumber bertanggal lebih baru. Ringkasan tersimpan mungkin perlu diperbarui.',
   generating:'Menganalisis unggahan tersimpan dan menyiapkan laporan intelijen dwibahasa…',
   missing:'Belum ada ringkasan intelijen AI untuk pilihan ini.',
-  generate:'Buat ringkasan AI untuk seluruh 4 periode (menggunakan kredit API)',regenerate:'Buat ulang seluruh 4 laporan (menggunakan kredit API)',
+  generate:'Buat ringkasan AI untuk seluruh 4 periode',regenerate:'Buat ulang seluruh 4 laporan',
   storage:'Penyimpanan ringkasan belum diinisialisasi. Terapkan migrasi basis data tambahan.',
   error:'Laporan AI tidak dapat dimuat atau dibuat. Tidak ada temuan buatan yang ditampilkan.',
   action:'Tindakan yang Direkomendasikan',outcome:'Hasil yang Diharapkan',gaps:'Kekurangan Informasi',
@@ -90,19 +92,10 @@ const secondaryButton='rounded-lg border border-[#dce0e5] bg-white px-3 py-2 tex
 const primaryButton='rounded-lg bg-[#891c2a] px-3 py-2 text-[13px] font-semibold text-white hover:bg-[#751521] disabled:opacity-40';
 const filterStyle='h-11 w-full rounded-lg border border-[#dce0e5] bg-white px-3 text-[13px] text-slate-700';
 
-function assignmentText(sources,priority,report,scope,language){
- const suffix=language==='id'?'_id':'_en',field=(x,k)=>x?.[k+suffix]||'';
- return ['BAWASLU — CANDIDATE INTELLIGENCE ASSIGNMENT DRAFT','Scope: '+JSON.stringify(report?.scope||scope),
-  'Topic: '+(field(priority,'title')||field(report,'headline')),'Context: '+(field(priority,'finding')||field(report,'summary')),
-  'Recommended verification: '+(field(priority,'action')||field(report,'supervision_focus')),
-  'Information gaps: '+field(priority,'information_gaps'),'Source references ('+sources.length+'):',
-  ...sources.map(x=>x.id+' | '+x.date+' | '+x.platform+' | '+(x.url||'')),
-  'DRAFT ONLY — authorized officer review required. No legal finding.'].join('\n');
-}
 function Detail({heading,children}){return <div><h4 className="mb-2 text-[14px] font-bold text-[#193044]">{heading}</h4><div className="text-[13px] leading-6 text-slate-600">{children}</div></div>}
 
 export default function CandidateIntelligenceLandscape({period,region,tier,language='en',latestSourceDate,onSnapshot}){
- const navigate=useNavigate(),t=STRINGS[language==='id'?'id':'en'];
+ const t=STRINGS[language==='id'?'id':'en'];
  const [scopeResults,setScopeResults]=useState({}),[scopeErrors,setScopeErrors]=useState({});
  const [busyKey,setBusyKey]=useState(''),[expanded,setExpanded]=useState([]);
  const [batchProgress,setBatchProgress]=useState(null),[batchFailures,setBatchFailures]=useState({});
@@ -155,7 +148,6 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
  const report=result.status==='ready'?result.report:null;
  const field=(item,key)=>item?.[key+(language==='id'?'_id':'_en')]||'';
  const priorities=busyHere?[]:report?.priorities||[];
- const date=result.generated_at?safeDate(result.generated_at,language):'';
  const newerSources=Boolean(result.generated_at&&latestSourceDate&&latestSourceDate>String(result.generated_at).slice(0,10));
  const generate=async(retryOnly=false)=>{
   if(busy||inFlight.current.size)return;
@@ -213,7 +205,11 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
    setRecords(found);
    const expected=priorityId?(report.priorities||[]).find(x=>x.id===priorityId)?.evidence_ids||[]:report.briefing_evidence_ids||[];
    if(expected.length>found.length)setDrawerWarning(language==='id'?'Sebagian bukti tidak dapat diakses atau sudah tidak tersedia.':'Some cited posts are no longer accessible or eligible.');
-   if(prepare&&found.length){setSelected(found.map(x=>x.id));setDraftText(assignmentText(found,(report.priorities||[]).find(x=>x.id===priorityId),report,scope,language));setDraft(true)}
+   if(prepare&&found.length){
+    setSelected(found.map(x=>x.id));
+    setDraftText(formatAssignmentDraft(buildAssignmentDraft(found,(report.priorities||[]).find(x=>x.id===priorityId),report,scope,language)));
+    setDraft(true);
+   }
   }catch(e){if(current())setDrawerError(e?.response?.data?.error||e?.message||t.evidenceUnavailable)}
   finally{if(current())setDrawerBusy(false)}
  };
@@ -225,6 +221,8 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
   return ()=>document.removeEventListener('keydown',onKey);
  },[drawer,detailId]);
  const currentPriority=priorities.find(p=>p.id===drawer);
+ const selectedSources=records.filter(x=>selected.includes(x.id));
+ const assignment=buildAssignmentDraft(selectedSources,currentPriority,report,scope,language);
  const options={
   platforms:[...new Set(records.map(x=>x.platform).filter(Boolean))].sort(),
   candidates:[...new Set(records.flatMap(x=>(x.candidates||[]).map(c=>c.name)))].sort()
@@ -247,9 +245,8 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
  };
  const prepareDraft=()=>{
   if(!selected.length)return;
-  setDraftText(assignmentText(records.filter(x=>selected.includes(x.id)),currentPriority,report,scope,language));setDraft(true);
+  setDraftText(formatAssignmentDraft(assignment));setDraft(true);
  };
- const footnote=report?number(report.analyzed_saved_posts)+' '+t.sourcePosts+' · '+number(report.registered_candidates?.length)+' '+t.candidates+' · '+t.updated+': '+date+' · '+t.aiModel+': '+(result.model||'—'):'';
  return <>
   <section className={box} data-testid="candidate-landscape-briefing">
    <Header number="03" title={t.briefing} description={t.briefDescription}
@@ -271,11 +268,9 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
        <div className="rounded-lg border border-[#dce0e6] bg-white px-4 py-4"><h3 className="text-base font-bold text-[#152b40]">{t.focus}</h3><p className="mt-2 text-sm leading-6 text-slate-600">{field(report,'supervision_focus')}</p></div>
        <div className="rounded-lg border border-[#dce0e6] bg-white px-4 py-4"><h3 className="text-base font-bold text-[#152b40]">{t.needs}</h3><p className="mt-2 text-sm leading-6 text-slate-600">{field(report,'needs_to_know')}</p></div>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-       <p className="text-xs leading-5 text-slate-500">{t.overview}: {footnote} · {result.generation_mode==='AUTO'?t.auto:t.manual}</p>
-       <button type="button" className="text-xs font-semibold text-[#8f1d2a] underline underline-offset-2" onClick={()=>generate()} disabled={busy}>{t.regenerate}</button>
-      </div>
-      {field(report,'limitations')&&<p className="text-xs text-slate-500">{field(report,'limitations')}</p>}
+      <div className="flex justify-end">
+       <button type="button" className="text-xs font-semibold text-[#8f1d2a] underline underline-offset-2 disabled:opacity-50" onClick={()=>generate()} disabled={busy}>{t.regenerate}</button>
+      </div>}
      </>:<div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-slate-300 p-5">
       <p className="text-sm text-slate-600">{t.missing}</p>
       <button type="button" disabled={busy||result.status==='storage_unavailable'||(result.status==='error'&&!failures.length)} onClick={()=>generate()} className={primaryButton}>{t.generate}</button>
@@ -285,7 +280,6 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
      <span>{t.failedPeriods} {failures.map(f=>f.period+' '+t.days).join(', ')}</span>
      <button type="button" className={secondaryButton} disabled={busy} onClick={()=>generate(true)}>{t.retryFailed}</button>
     </div>}
-    <p className="text-xs text-slate-500">{t.disclaimer}</p>
    </div>
   </section>
   <section className={box} data-testid="candidate-landscape-priorities">
@@ -327,12 +321,7 @@ export default function CandidateIntelligenceLandscape({period,region,tier,langu
     <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
      {drawerBusy?<p role="status" className="rounded-lg bg-slate-50 p-4 text-sm">{t.loading}</p>:drawerError?<div role="alert" className="space-y-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800"><p>{drawerError}</p><button type="button" className={secondaryButton} onClick={()=>openEvidence(drawer==='briefing'?null:drawer,false)}>{language==='id'?'Coba lagi':'Retry evidence retrieval'}</button></div>:<>
        {drawerWarning&&<p role="status" className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{drawerWarning}</p>}
-      {draft&&<div className="rounded-lg border border-[#ddc2c4] bg-[#fffafa] p-4">
-       <h3 className="text-sm font-bold text-[#811b2a]">{t.draft}</h3>
-       <p className="mt-1 text-xs text-slate-600">{t.draftIntro}</p>
-       {selected.length?<><textarea aria-label={t.draft} className="mt-3 min-h-[120px] w-full rounded border border-slate-300 bg-white p-3 text-xs" value={draftText} onChange={e=>setDraftText(e.target.value)}/>
-        <div className="mt-2 flex flex-wrap gap-2"><button className={secondaryButton} onClick={()=>navigator.clipboard?.writeText(draftText)}><ClipboardCopy size={13} className="mr-1 inline"/>{t.copyDraft}</button><Link className={secondaryButton} to="/case-management">{t.openCases}<ArrowRight size={13} className="ml-1 inline"/></Link></div></>:<p className="mt-2 text-xs text-amber-700">{t.noSelection}</p>}
-      </div>}
+      {draft&&selected.length>0&&<CandidateAssignmentDraft data={assignment} text={draftText} onTextChange={setDraftText} language={language}/>}
       <div className="grid grid-cols-3 rounded-lg border border-slate-200 px-4 py-3">
        <div><p className="text-xs text-slate-500">{t.evidence}</p><strong className="mt-1 block text-lg">{number(records.length)}</strong></div>
        <div><p className="text-xs text-slate-500">{t.reviewed}</p><strong className="mt-1 block text-lg">{number(records.filter(x=>x.review_status==='reviewed').length)}</strong></div>

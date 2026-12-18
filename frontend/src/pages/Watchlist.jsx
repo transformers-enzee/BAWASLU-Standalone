@@ -48,6 +48,7 @@ function AliasEditor({value,onChange,canonical,disabled=false}){
 }
 const displayPlatform=value=>({twitter:'X','twitter-ai-search':'X',x:'X',instagram:'Instagram',facebook:'Facebook',youtube:'YouTube',tiktok:'TikTok',threads:'Threads',reddit:'Reddit'})[String(value||'').toLowerCase()]||value;
 export default function Watchlist(){
+ const {language}=useLanguage();
  const [params,setParams]=useSearchParams(),id=params.get('person');
  function openPerson(value,section=null){const next=new URLSearchParams(params);if(value)next.set('person',String(value));else next.delete('person');if(value&&section)next.set('view',section);else next.delete('view');setParams(next);}
  const context=useOutletContext()||{},canManage=context.access?.status==='Active'&&context.access?.permissions?.manage_watchlist===true,canAssess=context.access?.permissions?.review_ai_suggestions===true;
@@ -140,20 +141,20 @@ export default function Watchlist(){
   catch(e){setFailure(errorText(e))}finally{setBusy(false)}
  }
  return <main className="v18-app v18-watchlist mx-auto max-w-[1460px] text-[#1a2d46] space-y-5">
-  <header className="monitoring-hero rounded-2xl bg-gradient-to-r from-[#801b24] to-[#a52a2f] px-6 py-5 text-white md:px-8" data-testid="candidate-listening-page-heading">
+  <header className="monitoring-hero rounded-2xl bg-gradient-to-r from-[#801b24] to-[#a52a2f] px-6 py-5 text-white md:px-8" data-testid="candidate-listening-page-heading" data-i18n-exempt="true">
    <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
     <div className="min-w-0 flex-1">
-     <h1 className="text-2xl font-bold md:text-3xl">Candidate Listening</h1>
-     <p className="mt-2 text-sm text-[#f9e9e6]">Monitor candidate profiles, their public posts, and conversations about them.</p>
+     <h1 className="text-2xl font-bold md:text-3xl">{language==='id'?'Pemantauan Kandidat':'Candidate Listening'}</h1>
+     <p className="mt-2 text-sm text-[#f9e9e6]">{language==='id'?'Pantau profil kandidat, unggahan publik dari akun mereka, dan percakapan tentang mereka.':'Monitor candidate profiles, their public posts, and conversations about them.'}</p>
     </div>
     <dl className="flex shrink-0 items-center border-t border-white/20 pt-4 sm:border-0 sm:pt-0" aria-label="Candidate Listening totals">
      <div className="min-w-[104px] pr-5" data-testid="watchlist-candidate-total">
       <dd className="text-2xl font-bold leading-tight tabular-nums md:text-3xl" data-i18n-exempt="true" aria-live="polite">{loading||error?'—':people.length.toLocaleString()}</dd>
-      <dt className="mt-1 text-xs text-[#f9e9e6]">Candidates</dt>
+      <dt className="mt-1 text-xs text-[#f9e9e6]">{language==='id'?'Kandidat':'Candidates'}</dt>
      </div>
      <div className="min-w-[125px] border-l border-white/25 pl-5" data-testid="watchlist-public-account-total">
       <dd className="text-2xl font-bold leading-tight tabular-nums md:text-3xl" data-i18n-exempt="true" aria-live="polite">{loading||error?'—':registeredPublicAccounts.toLocaleString()}</dd>
-      <dt className="mt-1 text-xs text-[#f9e9e6]">Public accounts</dt>
+      <dt className="mt-1 text-xs text-[#f9e9e6]">{language==='id'?'Akun publik':'Public accounts'}</dt>
      </div>
     </dl>
    </div>

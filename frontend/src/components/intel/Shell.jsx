@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, X } from 'lucide-react';
+import { ChevronRight, ChevronsLeft, ChevronsRight, LogOut, Menu, Plus, X } from 'lucide-react';
 import { workspaceBreadcrumb } from '@/lib/workspaceBreadcrumb.mjs';
 import { base44 } from '@/api/base44Client';
 import AccessNavigation from '@/components/intel/AccessNavigation';
@@ -61,22 +61,22 @@ export default function Shell(){
  const desktopNav=demo?<DemoAccessNavigation access={access} user={user}/>:<AccessNavigation access={access} user={user} build={buildInfo} collapsed={sidebarCollapsed}/>;
  const mobileNav=demo?<DemoAccessNavigation access={access} user={user}/>:<AccessNavigation access={access} user={user} build={buildInfo}/>;
  return <><style>{`.intel-sidebar-scroll{scrollbar-width:none;-ms-overflow-style:none}.intel-sidebar-scroll::-webkit-scrollbar{display:none;width:0;height:0}
-.bawaslu-desktop-sidebar{width:248px;transition:width 260ms cubic-bezier(.22,1,.36,1)}
+.bawaslu-desktop-sidebar{width:248px;transition:width 250ms cubic-bezier(.22,1,.36,1)}
 .bawaslu-desktop-sidebar[data-collapsed="true"]{width:72px}
 @media(prefers-reduced-motion:reduce){.bawaslu-desktop-sidebar{transition:none!important}}`}</style><InterfaceLanguageBridge language={language}/><div data-intel-shell className={deniedView?'min-h-screen':'min-h-screen flex'}>
   {!demo&&!deniedView&&<button type="button" data-i18n-exempt="true" data-testid="workspace-skip-content"
     className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:rounded-md focus:bg-white focus:px-4 focus:py-3 focus:text-[#801b24] focus:shadow-md focus:outline focus:outline-2 focus:outline-[#801b24]"
     onClick={()=>mainContent.current?.focus()}>{language==='id'?'Lewati ke konten utama':'Skip to main content'}</button>}
   {!deniedView&&<aside id="workspace-desktop-sidebar" data-collapsed={!demo&&sidebarCollapsed?'true':'false'}
-    className={'bawaslu-desktop-sidebar intel-sidebar-scroll relative hidden lg:flex lg:flex-col shrink-0 bg-[#801b24] text-white sticky top-0 h-dvh '+(demo?'overflow-y-auto':'overflow-visible')}>
+    className={'bawaslu-desktop-sidebar intel-sidebar-scroll relative z-30 hidden lg:flex lg:flex-col shrink-0 bg-[#801b24] text-white sticky top-0 h-dvh '+(demo?'overflow-y-auto':'overflow-visible')}>
     {desktopNav}
     {!demo&&<button type="button" data-testid="sidebar-collapse-toggle"
       onClick={()=>setSidebarCollapsed(value=>!value)}
       aria-label={sidebarCollapsed?(language==='id'?'Perluas sidebar':'Expand sidebar'):(language==='id'?'Ciutkan sidebar':'Collapse sidebar')}
       aria-expanded={!sidebarCollapsed} aria-controls="workspace-desktop-sidebar"
       title={sidebarCollapsed?(language==='id'?'Perluas sidebar':'Expand sidebar'):(language==='id'?'Ciutkan sidebar':'Collapse sidebar')}
-      className="absolute -right-3 top-[24px] z-[40] grid h-7 w-7 place-items-center rounded-full border border-slate-200 bg-white text-[#801b24] shadow-md hover:bg-[#fbf1f2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#801b24]">
-      {sidebarCollapsed?<PanelLeftOpen size={16} aria-hidden="true"/>:<PanelLeftClose size={16} aria-hidden="true"/>}
+      className="absolute -right-3 top-[40px] z-[40] grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full border border-[#dcd6d6] bg-white text-[#801b24] shadow-[0_2px_8px_rgba(30,30,30,0.17)] transition-colors hover:border-[#a54854] hover:bg-[#fbf1f2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#801b24]">
+      {sidebarCollapsed?<ChevronsRight size={13} strokeWidth={2.6} aria-hidden="true"/>:<ChevronsLeft size={13} strokeWidth={2.6} aria-hidden="true"/>}
     </button>}
    </aside>}
   {!deniedView&&open&&<dialog id="workspace-mobile-navigation" ref={menuDialog} aria-label={t('open_menu')} onCancel={e=>{e.preventDefault();setOpen(false)}} onClick={e=>{if(e.target===e.currentTarget)setOpen(false)}} className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none border-0 bg-transparent p-0 backdrop:bg-black/50 lg:hidden">

@@ -923,7 +923,7 @@ export const UI_LABEL_ID={
   "✕ Close": "✕ Tutup",
   "SocialCrawl has not supplied an exact collection percentage. This indicator will update when the posts are saved.": "SocialCrawl belum menyediakan persentase pengumpulan yang tepat. Indikator akan diperbarui ketika unggahan disimpan.",
   "Checking saved progress…": "Memeriksa progres tersimpan…",
-  "Alternative phrases (one per line)": "Frasa alternatif (satu per baris)"
+  "Alternative phrases (one per line)": "Frasa alternatif (satu per baris)",
   // Dev1 active Candidate Listening UI: complete labels and operational helper text.
   "Other names or nicknames": "Nama lain atau nama panggilan",
   "Add nickname": "Tambah nama panggilan",

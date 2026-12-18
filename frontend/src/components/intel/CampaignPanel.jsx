@@ -997,10 +997,24 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  return <section className="v10-campaign v18-app space-y-5" aria-label="Monitoring projects">
   {campaignId&&<style>{`.v10-campaign .intel-card {border-radius:13px}`}</style>}
 
-  {!campaignId&&<header className="flex flex-wrap items-start justify-between gap-3" data-testid="social-listening-page-heading">
-    <div><h1 className="text-[27px] font-bold tracking-tight text-[#152c47]">Social Listening</h1>
-    <p className="mt-1 text-sm text-[#60768c]">Monitor public conversations and explore collected posts.</p></div>
-  </header>}
+  {!campaignId&&<header className="monitoring-hero rounded-2xl bg-gradient-to-r from-[#801b24] to-[#a52a2f] px-6 py-5 text-white md:px-8" data-testid="social-listening-page-heading">
+    <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
+     <div className="min-w-0 flex-1">
+      <h1 className="text-2xl font-bold md:text-3xl">Social Listening</h1>
+      <p className="mt-2 text-sm text-[#f9e9e6]">Monitor public conversations, topics, and collected posts across platforms.</p>
+     </div>
+     <dl className="flex shrink-0 items-center border-t border-white/20 pt-4 sm:border-0 sm:pt-0" aria-label="Social Listening totals">
+      <div className="min-w-[96px] pr-5" data-campaign-summary="Monitoring projects">
+       <dd className="text-2xl font-bold leading-tight tabular-nums md:text-3xl" data-i18n-exempt="true" aria-live="polite">{loading?'—':summaryStats.campaigns.toLocaleString()}</dd>
+       <dt className="mt-1 text-xs text-[#f9e9e6]">Projects</dt>
+      </div>
+      <div className="min-w-[116px] border-l border-white/25 pl-5" data-campaign-summary="Project-linked source posts">
+       <dd className="text-2xl font-bold leading-tight tabular-nums md:text-3xl" data-i18n-exempt="true" aria-live="polite">{loading?'—':summaryStats.posts.toLocaleString()}</dd>
+       <dt className="mt-1 text-xs text-[#f9e9e6]">Saved posts</dt>
+      </div>
+     </dl>
+    </div>
+  </header>
   {developerTools&&<Dev1ToolsToggle tools={tools}/>}
 
   {!creating&&error&&<p role="alert" className="intel-card p-3 text-red-700">{error}</p>}
@@ -1072,14 +1086,9 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   </section>}
   {!campaignId&&!creating&&<section className="v18-directory" aria-label="Project directory">
     {window.__BAWASLU_DEMO_REPLICA__?<DemoSocialListeningStats/>:null}
-    <div className="v18-entry-head flex flex-wrap items-center justify-between gap-x-6 gap-y-2" data-testid="social-listening-directory-heading">
-     <div><h2>Monitoring projects</h2>
-      <p data-campaign-summary="Monitoring projects"><strong data-i18n-exempt="true" aria-live="polite">{loading?'—':typeof summaryStats.campaigns==='number'?summaryStats.campaigns.toLocaleString():summaryStats.campaigns}</strong> {summaryStats.campaigns===1?'project':'projects'} available</p>
-     </div>
-     <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-[#60768c]" aria-label="Saved monitoring totals">
-      <span data-campaign-summary="Project-linked source posts"><strong className="mr-1 font-semibold text-[#253746]" data-i18n-exempt="true" aria-live="polite">{loading?'—':typeof summaryStats.posts==='number'?summaryStats.posts.toLocaleString():summaryStats.posts}</strong> saved posts</span>
-      <span data-campaign-summary="Configured source platforms"><strong className="mr-1 font-semibold text-[#253746]" data-i18n-exempt="true" aria-live="polite">{loading?'—':typeof summaryStats.platforms==='number'?summaryStats.platforms.toLocaleString():summaryStats.platforms??'—'}</strong> source platforms</span>
-     </div>
+    <div className="v18-entry-head" data-testid="social-listening-directory-heading">
+     <h2>Monitoring projects</h2>
+     <p>Browse projects and their saved conversations.</p>
     </div>
     <div className="v18-entry-toolbar">
      <label className="v18-search-label"><span aria-hidden="true">⌕</span><input type="search" aria-label="Search projects" placeholder="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/></label>

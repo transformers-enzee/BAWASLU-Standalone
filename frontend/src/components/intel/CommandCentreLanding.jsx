@@ -252,10 +252,10 @@ export default function CommandCentreLanding({access}){
     <CardHead title={T('BAWASLU Intelligence','Intelijen BAWASLU')} Icon={ShieldCheck} to="/workspace-status/bawaslu" language={language}/>
     <FeedbackTreemap feedback={feedback} state={bawasluState} language={language}/>
     <div className="ccm-legend">
-     <span><i className="ccm-dot" style={{background:'#b9d7c5'}}/>{T('Positive','Positif')}</span>
-     <span><i className="ccm-dot" style={{background:'#d2d9e1'}}/>{T('Neutral','Netral')}</span>
-     <span><i className="ccm-dot" style={{background:'#dcafb2'}}/>{T('Negative','Negatif')}</span>
-     <span><i className="ccm-dot" style={{background:'#e6e7ea'}}/>{T('Others','Lainnya')}</span>
+     <span><i className="ccm-dot" style={{background:TILE_COLORS.POSITIVE}}/>{T('Positive','Positif')}</span>
+     <span><i className="ccm-dot" style={{background:TILE_COLORS.NEGATIVE}}/>{T('Negative','Negatif')}</span>
+     <span><i className="ccm-dot" style={{background:TILE_COLORS.NEUTRAL}}/>{T('Neutral','Netral')}</span>
+     <span><i className="ccm-dot" style={{background:TILE_COLORS.MIXED}}/>{T('Mixed / tied','Campuran / seimbang')}</span>
      <span>{bawasluState==='ready'?format(feedbackTotal,language):'—'} {T('records · all history','catatan · seluruh riwayat')}</span>
     </div>
     <PhaseFoot language={language}>{bawasluState==='ready'&&feedbackLead?.n?

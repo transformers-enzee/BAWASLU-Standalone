@@ -5,6 +5,10 @@ import {translateInterfaceLiteral} from '@/lib/LanguageContext';
 // translate AI answers, source evidence, user input, identifiers or records.
 const EXCLUDE='[data-i18n-exempt], [data-source-evidence], [contenteditable], [role="log"], pre, code, textarea, [data-testid="source-post"], [data-testid="assistant-answer"]';
 const SELECTORS='button, label, legend, option, th, h1, h2, h3, h4, summary, [role="tab"], [role="button"]';
+// Plain paragraphs and small captions are eligible only within a named,
+// presentation-only Candidate Listening surface, and only when an exact known
+// interface phrase is translatable. User-supplied and provider text is excluded.
+const CANDIDATE_DATA='[data-source-evidence], .v18-watchlist-post-snippet, .v18-post-drawer-full-text, .v18-evidence-references, .v18-evidence-field dd, .v18-person-card h3, .v18-profile-copy h2, .v18-profile-copy .v18-alias-chips, .v18-alias-pills, .v18-source-identity h4, .v18-source-field a, .v18-watchlist-post-publisher strong, .v18-post-drawer-source, .v18-profile-copy > p';
 // Record the latest UI-controlled value separately from the last translation.
 // React can replace the text of an existing node (e.g. 3 posts -> 258 posts).
 // Never replay a previous source value over a newer React update.
@@ -71,9 +75,11 @@ const extra=new Map(Object.entries({
  'Watchlist':'Daftar pantauan'
 }));
 const translate=(text,language)=>language==='id'?(extra.get(text.trim())||translateInterfaceLiteral(text,'id')):text;
-function eligible(el){
+function eligible(el,literal){
  if(!el||el.closest(EXCLUDE)||(window.__BAWASLU_DEMO_REPLICA__&&el.closest('[data-demo-locale-owned]')))return false;
- return !!el.closest(SELECTORS);
+ if(el.closest(SELECTORS))return true;
+ return Boolean(el.closest('[data-candidate-localization], [data-candidate-listening-portal]')&&!el.closest(CANDIDATE_DATA)&&
+  translateInterfaceLiteral(literal,'id')!==literal);
 }
 export default function InterfaceLanguageBridge({language}){
  useEffect(()=>{
@@ -93,10 +99,13 @@ export default function InterfaceLanguageBridge({language}){
    }
   };
   const apply=()=>{
-   const root=document.querySelector('[data-intel-shell]');if(!root)return;
+   const roots=[document.querySelector('[data-intel-shell]'),
+    ...document.querySelectorAll('[data-candidate-listening-portal]')].filter(Boolean);
+   if(!roots.length)return;
+   for(const root of roots){
    const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
    let n;while((n=walker.nextNode())){
-    if(!eligible(n.parentElement)||!n.nodeValue?.trim()||n.nodeValue.length>160)continue;
+    if(!n.nodeValue?.trim()||n.nodeValue.length>400||!eligible(n.parentElement,n.nodeValue))continue;
     const current=n.nodeValue;
     // Changes that did not come from this bridge are new live UI values.
     // Without this check, EN mode silently restores stale post counts.
@@ -118,6 +127,7 @@ export default function InterfaceLanguageBridge({language}){
     }
     attrCache.set(el,originals);attrRendered.set(el,last);
    });
+   }
   };
   let active=true;let scheduled=false;
   const queue=()=>{if(!active||scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;if(active)apply()})};

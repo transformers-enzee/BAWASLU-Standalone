@@ -125,7 +125,7 @@
 
 /* Spread candidate rows through the available body height instead of leaving
    a large empty band above Phase Focus. All five entries stay fully visible. */
-.ccm-candidate-table tbody tr{height:20%}
+.ccm-candidate-table tbody tr{height:auto}
 @media(min-width:1051px){
  .ccm-title{overflow:visible}
  .ccm-cycle-main>*{flex-shrink:0}

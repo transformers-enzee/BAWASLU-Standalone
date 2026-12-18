@@ -662,3 +662,16 @@ class GovernanceInsight(Base):
     review_rationale: Mapped[str] = mapped_column(Text,default='')
     created_at: Mapped[datetime] = mapped_column(DateTime,default=datetime.utcnow,nullable=False)
     reviewed_at: Mapped[datetime|None] = mapped_column(DateTime,nullable=True)
+
+
+class ElectoralBriefingCache(Base):
+    """One durable result per authorized geographic selection plus a global lease/budget."""
+    __tablename__ = "electoral_briefing_cache"
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    signature: Mapped[str] = mapped_column(String(64), default="")
+    payload_json: Mapped[str] = mapped_column(Text, default="")
+    lease: Mapped[str] = mapped_column(String(64), default="")
+    lease_until: Mapped[int] = mapped_column(Integer, default=0)
+    budget_day: Mapped[str] = mapped_column(String(10), default="")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    retry_after: Mapped[int] = mapped_column(Integer, default=0)

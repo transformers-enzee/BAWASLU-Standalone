@@ -3,6 +3,17 @@ const aliases={'daerah istimewa yogyakarta':'di yogyakarta','yogyakarta':'di yog
 export function regionalName(value){const key=String(value||'').trim().toLowerCase().replace(/\s+/g,' ');return aliases[key]||key}
 export function regionalCount(obj,name){return Object.entries(obj||{}).reduce((sum,[key,value])=>sum+(regionalName(key)===regionalName(name)&&Number.isInteger(value)&&value>=0?value:0),0)}
 export function regionalCoverage(summary,allowed){if(!summary)return null;return {mentions:allowed.filter(p=>regionalCount(summary.mentions,p.name)>0).length,jurisdictions:allowed.filter(p=>regionalCount(summary.provinces,p.name)>0).length}}
+// Electoral cards use the same authorized and region-filtered record population.
+// AI and officer assessment counts may overlap; they are not routing buckets.
+export function electoralCoverageStats(summary){
+ const count=value=>Number.isInteger(value)&&value>=0?value:null;
+ return {
+  relatedRecords:count(summary?.eligible_cases),
+  officerReviewed:count(summary?.reviewed_cases),
+  aiAssessed:count(summary?.ai_assessed_records)
+ };
+}
+export const electoralRegionalColors=['#dce5e8','#f4c5c8','#de8187','#a52a2f'];
 export function regionalBand(n){return !Number.isFinite(n)||n<=0?0:n<=5?1:n<=15?2:3}
 export const regionalColors=['#dce5e8','#c7e5d9','#78b7a6','#287b69'];
 export function regionalViewBox(zoom,center=[500,215]){

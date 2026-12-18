@@ -39,10 +39,20 @@ for(const route of ['/smart-radar','/monitoring','/social-listening','/watchlist
 for(const label of ["'Command Centre'",'AI-5 Assistant','Human Review','Candidate Listening']){
  assert.ok(navigation.includes(label),'Missing V2.11 navigation label '+label);
 }
-for(const hiddenPath of ['/case-management','/dania-ai','/dania-knowledge','/administration']){
+for(const hiddenPath of ['/case-management','/dania-ai','/dania-knowledge']){
  assert.ok(!navigation.includes("['"+hiddenPath+"'"),'Hidden sidebar destination must not be listed: '+hiddenPath);
 }
-assert.ok(!navigation.includes("'administration-navigation'"),'Administration sidebar section must be hidden');
+// DEV2 restores only the original permission-controlled Administration navigation.
+const adminBlock=navigation.split('const admin=[')[1]?.split('];')[0]||'';
+for(const path of ['/administration/reference-registry','/administration','/administration/quota']){
+ const entry=adminBlock.split('\n').find(line=>line.includes("['"+path+"'"));
+ assert.ok(entry&&entry.includes(",'administration']"),'Administration entry must retain original permission: '+path);
+ assert.ok(routes.includes('path="'+path+'"'),'Administration route must remain registered: '+path);
+}
+assert.ok(adminBlock.includes("can('manage_users')"),'Manage Users label must retain original permission check');
+assert.ok(navigation.includes("section(admin,language==='id'?'ADMINISTRASI':'ADMINISTRATION','administration-navigation')"),'Restore permission-filtered Administration section');
+assert.ok(navigation.includes('if(!items.some(([, , ,permission])=>can(permission)))return null;'),'Hide sections without authorized entries');
+assert.ok(navigation.includes('items.filter(([, , ,permission])=>can(permission))'),'Filter every navigation item by permission');
 assert.ok(!navigation.includes("['/command-centre-old'"),'Old Command Centre must not appear in the sidebar');
 assert.ok(navigation.includes("language==='id'?'Pusat Komando':'Command Centre'"),'Renamed Command Centre must remain in the sidebar');
 assert.ok(navigation.includes("access?.permissions?.[key]===true"),'Sidebar must retain real permission checks');

@@ -79,6 +79,9 @@ export const base44 = {
   },
   inboxHumanReview:{
     commandCentreSummary:(params,signal)=>request('/api/inbox/human-review/command-centre/summary?'+new URLSearchParams(params),{cache:'no-store',signal}),
+    generateBawasluBriefing:(body,signal)=>request('/api/inbox/human-review/command-centre/bawaslu-briefing',{method:'POST',body:JSON.stringify(body),signal}),
+    generateElectoralBriefing:(body,signal)=>request('/api/inbox/human-review/command-centre/electoral-briefing',{method:'POST',body:JSON.stringify(body),signal}),
+    classifyBawasluTopics:(body,signal)=>request('/api/inbox/human-review/command-centre/bawaslu-topic-classification',{method:'POST',body:JSON.stringify(body),signal}),
     generateCommandCentreBriefing:(body,signal)=>request('/api/inbox/human-review/command-centre/semantic-briefing',{method:'POST',body:JSON.stringify(body),signal}),
     campaigns:()=>request('/api/inbox/human-review/campaigns',{cache:'no-store'}),
     pilotReadiness:campaignId=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/pilot-readiness',{cache:'no-store'}),

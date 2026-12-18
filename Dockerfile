@@ -16,6 +16,8 @@ COPY backend /src/backend
 # The file is not included in browser assets or the final runtime image.
 COPY Dockerfile /src/Dockerfile
 COPY database/migrations/20261124090000_ai5_saved_shares_v1808.sql /src/database/migrations/20261124090000_ai5_saved_shares_v1808.sql
+# Fail image build when workspace render references are undefined.
+RUN node scripts/test-dev2-workspace-references.mjs
 RUN node scripts/test-ai5-auto-history-v1834.mjs && node scripts/test-ai5-saved-chat-toggle-v1812.mjs && node scripts/test-ai5-saved-chats-ux-v1810.mjs && node scripts/test-ai5-saved-shares-v1808.mjs && npm run build
 
 FROM python:3.12-slim AS backend-base

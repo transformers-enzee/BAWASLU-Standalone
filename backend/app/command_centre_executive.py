@@ -4,6 +4,7 @@ Phrase matches indicate subject matter only, not claims, current incidents,
 public opinion, independent corroboration, or risk. No external calls.
 """
 import re
+from functools import lru_cache
 
 OPERATIONS = {
     "voter_data": r"daftar pemilih|data pemilih|pemutakhiran data pemilih|voter registration|voter roll|\bdpt\b",
@@ -38,6 +39,22 @@ PATTERNS = {view: {k: re.compile(r"(?<!\w)(?:"+p+r")(?!\w)", re.I)
                    for k,p in patterns.items()}
             for view,patterns in (("operations",OPERATIONS),("reputation",REPUTATION))}
 
+def _source_theme_matches(view, body):
+    return tuple((key, match) for key, pattern in PATTERNS[view].items()
+                 if (match := pattern.search(body)))
+
+
+_cached_source_themes = lru_cache(maxsize=512)(_source_theme_matches)
+
+
+def source_theme_matches(view, text):
+    """Cache only exact, bounded source-phrase matches, never officer decisions."""
+    body = str(text or "")[:50000]
+    if len(body) <= 8192:
+        return _cached_source_themes(view, body)
+    return _source_theme_matches(view, body)
+
+
 def empty_briefing():
     return {"method":"SOURCE_PHRASE_AND_OFFICER_BASIS_V1","matched_records":0,
             "unmatched_records":0,"no_text_records":0,"undated_records":0,"themes":{}}
@@ -48,7 +65,7 @@ def record_themes(view, text, record):
     # over text for the Operations focus. Unmapped bases are left explicit.
     if view == "operations" and record.get("reviewed") and record.get("violation_assessment") == "POTENTIAL_VIOLATION":
         return [BASIS[record["correction_basis"]]] if record.get("correction_basis") in BASIS else ["other_officer_basis"]
-    return [key for key, pattern in PATTERNS[view].items() if pattern.search(body)]
+    return [key for key, _ in source_theme_matches(view,body)]
 
 def add_briefing_record(briefing, view, text, record, case_key):
     themes = record_themes(view,text,record)

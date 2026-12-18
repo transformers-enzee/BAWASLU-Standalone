@@ -69,9 +69,8 @@ def attention_reasons(label, state, source, assessment, campaign_id,
             # Resolve AI-only triage while retaining independent evidence
             # quality exceptions and the bounded false-negative QA sample.
             resolved_final_decision = True
-        if decision_relevance in ("UNCERTAIN", "INSUFFICIENT_INFORMATION") or (
-            decision_relevance == "RELEVANT" and decision_violation == "INSUFFICIENT_INFORMATION"
-        ):
+        from .inbox_publication_gate import officer_undetermined
+        if officer_undetermined(decision_relevance, decision_violation):
             add("OFFICER_DECISION_PENDING", "Officer decision requires more information")
             return reasons
         if decision_relevance == "RELEVANT" and decision_violation == "POTENTIAL_VIOLATION":

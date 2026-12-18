@@ -574,7 +574,13 @@ const CANDIDATE_LISTENING_UI_ID={
   "Collect new public posts":"Kumpulkan unggahan publik baru",
   "Set up Candidate Listening":"Siapkan Pemantauan Kandidat",
   "Preview candidate listening setup (no collection)":"Pratinjau pengaturan pemantauan kandidat (tanpa pengumpulan)",
-  "Stored registered account evidence · personal authorship unverified":"Bukti akun terdaftar tersimpan · kepenulisan pribadi belum diverifikasi"
+  "Stored registered account evidence · personal authorship unverified":"Bukti akun terdaftar tersimpan · kepenulisan pribadi belum diverifikasi",
+  "Register a public account URL for this candidate. Registration does not start collection or verify account ownership.":"Daftarkan URL akun publik kandidat ini. Pendaftaran tidak memulai pengumpulan atau memverifikasi kepemilikan akun.",
+  "Collect latest posts — All Accounts":"Kumpulkan unggahan terbaru — Semua Akun",
+  "← All tracked individuals":"← Semua individu yang dipantau",
+  "Profile URL and handle match":"URL profil dan nama akun cocok",
+  "No source text available":"Teks sumber tidak tersedia",
+  "Review required":"Perlu ditinjau"
 };
 
 const literalTranslationMap=(()=>{

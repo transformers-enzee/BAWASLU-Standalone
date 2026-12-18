@@ -405,7 +405,7 @@ def collect(sources, period, question, credentials, today, status, public_topic=
     return m
 
 
-def answer(m, language, *, mixed=False):
+def answer(m, language, *, mixed=False, findings_first=False):
     def tr(en,id_,ms):return id_ if language=="Indonesian" else ms if language=="Malay" else en
     title=tr("WWW sentiment distribution","Distribusi sentimen WWW","Taburan sentimen WWW")
     labels=tr(("Positive","Neutral","Negative"),("Positif","Netral","Negatif"),("Positif","Neutral","Negatif"))
@@ -458,7 +458,9 @@ def answer(m, language, *, mixed=False):
             answer_sources=list(dict.fromkeys(answer_sources+reviewed))
         if m.get("unanchored_reactions"):
             body+="\n\n"+tr(f"{m['unanchored_reactions']} candidate reactions could not be matched to source text and attribution.",f"{m['unanchored_reactions']} kandidat reaksi tidak dapat dicocokkan dengan teks dan atribusi sumber.",f"{m['unanchored_reactions']} calon reaksi tidak dapat dipadankan dengan teks dan atribusi sumber.")
-        body+=published_note()
+        if findings_first and stats:
+            body=published_note().strip()+"\n\n"+tr("These are separately published figures, not a distribution calculated from individual public reactions for the requested period.","Angka tersebut merupakan statistik terbitan terpisah, bukan distribusi yang dihitung dari tanggapan publik individual pada periode yang diminta.","Angka ini ialah statistik terbitan berasingan, bukan taburan yang dikira daripada reaksi awam individu bagi tempoh diminta.")
+        else:body+=published_note()
         return {"title":title,"body":body,"source_ids":answer_sources},[],"PARTIAL"
     body=("**"+title+"**\n\n" if mixed else "")+tr(
         f"WWW research identified **{total:,} distinct attributed public reactions**, of which **{n:,}** could be classified, from {len(sources)} cited publications.",
@@ -480,6 +482,9 @@ def answer(m, language, *, mixed=False):
         chart=[{"type":"doughnut","title":title,"unit":unit,"period":period,"language":language,
             "sentiment_distribution":True,"source_ids":sources,
             "points":[{"label":label,"value":counts[k],"source_id":(m["by_label"][k] or sources)[0]} for k,label in zip(sentiment.LABELS,labels)]}]
+    elif findings_first and n:
+        body+="\n\n"+tr("Observed classifications in the retrieved sample:","Klasifikasi teramati pada sampel diperoleh:","Pengelasan diperhatikan dalam sampel diperoleh:")+" "+ "; ".join(f"{label}: {counts[k]:,}" for k,label in zip(sentiment.LABELS,labels))+"."+cites
+        body+=" "+tr("These counts describe individual observations, not a representative distribution.","Jumlah ini menggambarkan pengamatan individual, bukan distribusi representatif.","Bilangan ini menggambarkan pemerhatian individu, bukan taburan representatif.")
     else:
         body+="\n\n"+tr(f"Only {n} usable classifications are available. At least {MIN_CLASSIFIED} distinct classified reactions are required to plot a distribution.",f"Hanya {n} klasifikasi dapat digunakan. Minimal {MIN_CLASSIFIED} tanggapan berbeda terklasifikasi diperlukan untuk grafik distribusi.",f"Hanya {n} klasifikasi boleh digunakan. Sekurang-kurangnya {MIN_CLASSIFIED} reaksi berbeza diklasifikasikan diperlukan untuk carta taburan.")+cites
     body+="\n\n"+tr(f"Repeated quotations were deduplicated ({m['duplicates']} duplicates); {m['unknown']} ambiguous or conflicting statements were excluded from the percentage denominator. Only verified public posts, comments and attributed reactions were counted, not headlines or published aggregate figures. This bounded, non-random sample is not a representative survey of the population or all online conversations.",

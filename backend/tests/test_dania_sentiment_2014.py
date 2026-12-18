@@ -118,7 +118,8 @@ def test_original_https_reader_and_retry_end_to_end(fixture,monkeypatch):
     original=shared_web.read_page
     monkeypatch.setattr(sentiment_www,"read_page",lambda item,**kw:original(item,client_factory=lambda:httpx.Client(transport=httpx.MockTransport(transport)),**kw))
     answer=ask(db,"WEB_ONLY")
-    assert len(queries)==4
+    assert len(queries)==5
+    assert any("alternative original" in q for q in queries) and any("berita Indonesia" in q for q in queries)
     assert [p["value"] for p in answer["answer"]["charts"][0]["points"]]==[2,1,1]
     assert "90%" not in answer["answer"]["body"]
     assert "Externally published sentiment figures" in answer["answer"]["body"]

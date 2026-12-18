@@ -18,7 +18,7 @@ from app.access import profile,has
 from app.models import User
 from app.dania import attachments as parsers
 from .radar import collect as saved_research, RADAR_REQUEST, MIXED_OPERATIONAL, PROFILE_REQUEST
-from . import mixed_sources,sentiment,sentiment_public,sentiment_www,public_discourse
+from . import mixed_sources,sentiment,sentiment_public,sentiment_www,public_discourse,adaptive_www
 from app.ai4.core import profile_context
 from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,bawaslu_series,bawaslu_violation_series,monthly_series,provincial_series,statistical_leads,public_chart_recovery,research_budget as budget
 
@@ -313,6 +313,12 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
     public={"status":"NOT_SELECTED","sources":[],"as_of":None,"attempts":[]}
     saved=[];warnings=[]
     public_question=cfg["question"]
+    adaptive_turn=adaptive_www.applies(cfg,attached,use_tools)
+    adaptive_result=None
+    if adaptive_turn:
+        cfg["answer_quality_requirements"]=[
+            "WWW is the primary research basis for this mode. Lead with the strongest directly responsive findings from independently read public evidence; use original official figures for official totals and attributable records for computed samples. Do not lead with search errors or generic no-data wording. If the exact requested numbers are not established, explain verified adjacent findings without relabeling them as the requested measure, then give actionable analytical context. Put a concise, honest scope/date note near the relevant claim; never hide material uncertainty, imply a live source was read when it was not, invent counts, citations, or use unrelated categories. Preserve every verified comparable observation and a suitable chart after the explanation."
+        ]
     mixed_mode=cfg["source_mode"]=="WEB_SMARTRADAR"
     sentiment_turn=(cfg["mode"]=="GENERAL_RESEARCH" and not attached and use_tools
                     and not cfg["reference_turn_id"] and (sentiment.requested(cfg["question"]) or cfg["source_mode"]=="WEB_ONLY" and sentiment_public.requested(cfg["question"]))
@@ -368,7 +374,10 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                         # Reuse WWW discovery, public URL restrictions and
                         # reader. Never send saved captures or private names.
                         with budget.limit(56 if not mixed_mode else 42):
-                            public=sentiment_www.research(public_question,key,model,base,cfg["today"],cfg["recent"],period=sentiment_period)
+                            if adaptive_turn:
+                                with adaptive_www.context():
+                                    public=sentiment_www.research(public_question,key,model,base,cfg["today"],cfg["recent"],period=sentiment_period)
+                            else:public=sentiment_www.research(public_question,key,model,base,cfg["today"],cfg["recent"],period=sentiment_period)
                     except Exception as exc:
                         LOG.warning("DANIA public sentiment research unavailable: %s",type(exc).__name__)
                         public={"status":"RESEARCH_UNAVAILABLE","sources":[],"as_of":None,"attempts":[]}
@@ -378,12 +387,18 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                 elif public["status"]!="PUBLIC_QUERY_BLOCKED":
                     try:
                         with budget.limit(49):
-                            public=sentiment_www.research(public_question,key,model,base,cfg["today"],cfg["recent"],period=discourse_period,purpose="discourse")
+                            if adaptive_turn:
+                                with adaptive_www.context():
+                                    public=sentiment_www.research(public_question,key,model,base,cfg["today"],cfg["recent"],period=discourse_period,purpose="discourse")
+                            else:public=sentiment_www.research(public_question,key,model,base,cfg["today"],cfg["recent"],period=discourse_period,purpose="discourse")
                     except Exception as exc:
                         LOG.warning("DANIA public discourse research unavailable: %s",type(exc).__name__)
                         public={"status":"RESEARCH_UNAVAILABLE","sources":[],"as_of":None,"attempts":[]}
             elif statistical_turn:
-                try:public=web.research(public_question,key,model,base,cfg["today"],cfg["recent"])
+                try:
+                    if adaptive_turn:
+                        with adaptive_www.context():public=web.research(public_question,key,model,base,cfg["today"],cfg["recent"])
+                    else:public=web.research(public_question,key,model,base,cfg["today"],cfg["recent"])
                 except Exception as exc:
                     # Research failure does not crash the authorized chat; no
                     # fake evidence and no private source substitution.
@@ -398,7 +413,14 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                 except Exception as exc:
                     LOG.warning("DANIA mixed WWW research unavailable: %s",type(exc).__name__)
                     public={"status":"RESEARCH_UNAVAILABLE","sources":[],"as_of":None,"attempts":[]}
-            else:public=web.research(public_question,key,model,base,cfg["today"],cfg["recent"])
+            else:
+                if adaptive_turn:
+                    try:
+                        with adaptive_www.context():public=web.research(public_question,key,model,base,cfg["today"],cfg["recent"])
+                    except Exception as exc:
+                        LOG.warning("DANIA adaptive general research unavailable: %s",type(exc).__name__)
+                        public={"status":"RESEARCH_UNAVAILABLE","sources":[],"as_of":None,"attempts":[]}
+                else:public=web.research(public_question,key,model,base,cfg["today"],cfg["recent"])
         elif last:
             kept=source_mode_filter(last.get("sources",[]),cfg["source_mode"],attached)
             prior_public=[r for r in kept if str(r.get("type","")).startswith("PUBLIC_")]
@@ -514,7 +536,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                 cfg["question"],credentials,cfg["today"],public["status"],public_question if mixed_mode else None) if valid_period else {"status":"INVALID_PERIOD","period":sentiment_period}
             public_metrics["discovery_attempts"]=[{"phase":a.get("phase"),"status":a.get("status"),"discovered":a.get("discovered",0)} for a in public.get("attempts",[])[:12]]
             sentiment_diagnostics["public"]=public_metrics
-            public_answer,public_charts,public_status=sentiment_public.answer(public_metrics,language,mixed=mixed_mode)
+            public_answer,public_charts,public_status=sentiment_public.answer(public_metrics,language,mixed=mixed_mode,findings_first=adaptive_turn)
             if not mixed_mode:
                 # Alternate news-coverage distribution is explicitly separate
                 # from conversation sentiment. Never use it to satisfy an
@@ -527,7 +549,9 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                         LOG.warning("DANIA public news coverage classification unavailable: %s",type(exc).__name__);coverage=None
                     if coverage:
                         coverage_body,coverage_chart=sentiment_public.coverage_answer(coverage,language)
-                        public_answer["body"]+="\n\n"+coverage_body
+                        if adaptive_turn and not public_metrics.get("matched") and not public_metrics.get("published_statistics"):
+                            public_answer["body"]=coverage_body
+                        else:public_answer["body"]+="\n\n"+coverage_body
                         public_answer["source_ids"]=list(dict.fromkeys(public_answer.get("source_ids",[])+coverage["source_ids"]))
                         public_charts=[coverage_chart]
                         public_metrics["news_coverage_sample"]=coverage
@@ -832,6 +856,23 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
         answer["hide_statistical_table"]=not charts.table_requested(cfg["question"])
     if statistical_turn or any(s.get("basis")==statistical_archive.BASIS for s in combined):
         statistical_archive.note(answer,combined,engine.general_response_language(cfg))
+    if adaptive_turn:
+        special="sentiment" if sentiment_turn else "discourse" if discourse_turn else None
+        metrics=sentiment_diagnostics.get("public",{}) if sentiment_turn else discourse_diagnostics if discourse_turn else None
+        period=sentiment_period if sentiment_turn else discourse_period if discourse_turn else None
+        # Reserve the last seconds for response/persistence, rather than a
+        # second lengthy synthesis. Source diagnostics remain in the trace.
+        remaining=sentiment_deadline-time.monotonic() if sentiment_turn else discourse_deadline-time.monotonic() if discourse_turn else budget.request_remaining(cfg,14)
+        try:
+            with budget.limit(max(0,min(9,remaining-3))):
+                answer,status,adaptive_result=adaptive_www.finalize(answer,cfg,public,combined,status,(key,model,base),special=special,metrics=metrics,period=period,raw=generated)
+                if adaptive_result:
+                    # Fallback text also passes the ordinary evidence-link
+                    # sanitizer; it cannot introduce an unchecked URL/citation.
+                    sanitized=engine.sanitize(answer,combined,cfg,"NOT_SELECTED")
+                    answer.update(sanitized)
+                    answer["follow_up_suggestions"]=[]
+        except Exception as exc:LOG.warning("DANIA adaptive presentation unavailable: %s",type(exc).__name__)
     turn_id=secrets.token_hex(16)
     record={"turn_id":turn_id,"question":cfg["question"],"mode":cfg["mode"],
             "action_mode":cfg["action_mode"],"source_mode":cfg["source_mode"],
@@ -852,7 +893,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                     " ".join(answer.get("open_questions") or [])])))),
                 "model_passages":evidence_trace["passages"],
                 "excluded_source_ids":evidence_trace["excluded_source_ids"],
-                "answer_audit":answer_audit,**({"sentiment":sentiment_diagnostics} if sentiment_turn else {}),**({"public_discourse":discourse_diagnostics} if discourse_turn else {}),**({"mixed_sources":mixed_status} if mixed_status is not None else {})},
+                "answer_audit":answer_audit,**({"adaptive_www":{"retrieval":public.get("adaptive_recovery"),"presentation":adaptive_result}} if adaptive_turn else {}),**({"sentiment":sentiment_diagnostics} if sentiment_turn else {}),**({"public_discourse":discourse_diagnostics} if discourse_turn else {}),**({"mixed_sources":mixed_status} if mixed_status is not None else {})},
             "created_at":datetime.now(timezone.utc).isoformat()}
     state.add_turn(user,conversation_id,grant,record)
     if isinstance(db,Session):
@@ -887,7 +928,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                          str(x.get("type","")).startswith("PUBLIC_") for x in combined),
            "saved_count":sum(str(x.get("type","")).startswith("SAVED_") for x in combined),
            "attachment_count":sum(str(x.get("type","")).startswith("ATTACHMENT_") for x in combined),
-           "warnings":warnings,"retention":"IN_PROCESS_UP_TO_12_HOURS",**({"sentiment":sentiment_diagnostics} if sentiment_turn else {}),**({"public_discourse":discourse_diagnostics} if discourse_turn else {}),**({"mixed_sources":mixed_status} if mixed_status is not None else {})}
+           "warnings":warnings,"retention":"IN_PROCESS_UP_TO_12_HOURS",**({"adaptive_www":{"retrieval":public.get("adaptive_recovery"),"presentation":adaptive_result}} if adaptive_turn else {}),**({"sentiment":sentiment_diagnostics} if sentiment_turn else {}),**({"public_discourse":discourse_diagnostics} if discourse_turn else {}),**({"mixed_sources":mixed_status} if mixed_status is not None else {})}
     return {"assistant":"DANIA AI","turn_id":turn_id,"conversation_id":conversation_id,
             "mode":cfg["mode"],"action_mode":cfg["action_mode"],
             "source_mode":cfg["source_mode"],"answer":answer,

@@ -95,7 +95,8 @@ def test_web_only_no_implicit_private_access(fixture,monkeypatch):
     monkeypatch.setattr(sentiment_www,"research",lambda *a,**kw:{"status":"SEARCH_NOT_CONFIGURED","sources":[],"attempts":[],"as_of":None})
     monkeypatch.setattr(api,"saved_research",lambda *a,**kw:pytest.fail("No implicit opt-in"))
     result=ask(db,"WEB_ONLY")
-    assert "Public research is not available" in result["answer"]["body"]
+    assert "Assess sentiment by collecting" in result["answer"]["body"]
+    assert result["research_trail"]["public_status"]=="SEARCH_NOT_CONFIGURED"
     assert "SmartRadar" not in result["answer"]["body"]
     assert not result["answer"].get("charts")
 

@@ -102,6 +102,7 @@ def test_optional_chart_exception_retains_complete_answer(monkeypatch):
 
 def test_all_research_unavailable_returns_structured_response_not_500(monkeypatch):
     reply=_request(monkeypatch,False,research_failure=True)
-    assert reply['synthesis_status']=='MODEL_TIMEOUT'
+    assert reply['synthesis_status']=='PARTIAL'
+    assert reply['research_trail']['adaptive_www']['presentation']['original_synthesis_status']=='MODEL_TIMEOUT'
     assert reply['answer']['body'] and reply['research_trail']['sources']==[]
     assert not reply['answer'].get('charts')

@@ -543,6 +543,17 @@ def focused_research(question,key,model,base,as_of):
             "sources":pages,"coverage":[]}
 
 def research(question,key,model,base,as_of,recent=None):
+    from . import adaptive_www
+    if adaptive_www.active():
+        # Preserve the ordinary search and reader; reserve a bounded second
+        # pass when discovery/read coverage is poor. No mode/permission change.
+        try:
+            with budget.limit(budget.RESEARCH_SECONDS):
+                first=_research(question,key,model,base,as_of,recent)
+        except Exception:
+            first={"status":"RESEARCH_UNAVAILABLE","sources":[],"attempts":[],"as_of":None}
+        try:return adaptive_www.recover(first,question,key,model,base,as_of)
+        except Exception: return first  # retain the completed first pass
     if statistics.requested(question):
         with budget.limit(budget.RESEARCH_SECONDS):
             return _research(question,key,model,base,as_of,recent)

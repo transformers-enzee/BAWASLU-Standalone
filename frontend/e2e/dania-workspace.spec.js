@@ -1317,7 +1317,34 @@ test('201.7 source-derived theme charts follow explanation and retain all contri
  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
  const res=page.getByTestId('dania-response').last(),chart=res.getByTestId('dania-chart');
  await expect(chart).toBeVisible();
- await expect(chart.locator('.dania-chart-sources a')).toHaveCount(3);
+ const chartSources=chart.locator('.dania-chart-sources');
+ await expect(chartSources.locator('a')).toHaveCount(2);
+ await chartSources.getByRole('button',{name:'+1',exact:true}).click();
+ await expect(chartSources.locator('a')).toHaveCount(3);
+ for(const url of ['https://example.invalid/a1','https://example.invalid/a2','https://example.invalid/a3']){
+  await expect(chartSources.locator('a[href="'+url+'"]')).toHaveCount(1);
+ }
  await expect(chart.locator('.dania-chart-note')).toContainText('not a national poll');
  expect(await res.evaluate(n=>!!(n.querySelector('[data-testid=dania-answer]').compareDocumentPosition(n.querySelector('[data-testid=dania-chart]'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+});
+
+test('201.8 partial WWW research remains a useful answer without inventing a visualization', async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const data=answer(route.request().postDataJSON());
+  data.answer.body='For election-integrity monitoring, group distinct relevant public statements by subject. Separate allegations from confirmed outcomes. These are suggested review categories, not measured findings.\n\nResearch basis: general analytical guidance; current public-source verification is pending.';
+  data.answer.charts=[];data.answer.source_ids=[];data.answer.table={title:'',columns:[],rows:[]};
+  data.answer.open_questions=[];data.research_trail.sources=[];
+  data.research_trail.public_status='TIMEOUT';data.synthesis_status='PARTIAL';
+  return route.fulfill({json:data});
+ });
+ await page.goto(fixture);
+ await page.getByRole('button',{name:/Web only/i}).click();
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Which election integrity concerns are most discussed?');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const res=page.getByTestId('dania-response').last();
+ await expect(res.getByTestId('dania-answer')).toContainText('group distinct relevant public statements');
+ await expect(res.getByTestId('dania-answer')).toContainText('Research basis: general analytical guidance');
+ await expect(res.getByTestId('dania-chart')).toHaveCount(0);
+ await expect(res.getByTestId('dania-answer')).not.toContainText('Public statistical research did not complete');
 });

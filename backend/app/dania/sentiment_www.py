@@ -324,7 +324,13 @@ def research(question,key,model,base,as_of,recent=None,*,period=None,purpose="se
         if (n<4 or likely<4) and budget.remaining()>=5 and not (statuses and all(s in ("PROVIDER_HTTP_401","PROVIDER_HTTP_403","SEARCH_NOT_CONFIGURED","SEARCH_DISABLED") for s in statuses)):
             retry=(q+"; alternative independently readable dated publications, public discussions, original news and institution announcements"+window
                    if purpose=="discourse" else q+"; tanggapan publik, reaksi masyarakat, wawancara, opini, komentar, pro kontra, suara warga; alternative original news reports, independently accessible news with attributed views or public discussion threads"+window)
-            phase([("alternative public reporting",retry)],"discourse follow-up" if purpose=="discourse" else "sentiment follow-up",min(7,budget.remaining()/2) if purpose=="discourse" else min(12,budget.remaining(12)),min(11,budget.remaining(11)),MAX_PAGES-len(pages))
+            from . import adaptive_www
+            if adaptive_www.active():
+                extra=(q+"; berita Indonesia, laporan asli, wawancara dan tanggapan publik yang dapat dibaca, tanggal publikasi"+window)
+                retry_queries=[("alternative public reporting",retry),("alternative Indonesian source records",extra)]
+                phase(retry_queries,"discourse follow-up" if purpose=="discourse" else "sentiment follow-up",min(7,budget.remaining()/2),min(11,budget.remaining(11)),MAX_PAGES-len(pages))
+            else:
+                phase([("alternative public reporting",retry)],"discourse follow-up" if purpose=="discourse" else "sentiment follow-up",min(7,budget.remaining()/2) if purpose=="discourse" else min(12,budget.remaining(12)),min(11,budget.remaining(11)),MAX_PAGES-len(pages))
     counts=Counter(r.get("reason","") for r in pages if r.get("read_status")!="READ")
     n=sum(r.get("read_status")=="READ" for r in pages)
     status="READ_SOURCES_AVAILABLE" if n else "NO_READABLE_PAGES" if pages else next((s for s in statuses if s not in ("FOUND",None)), "NO_ATTRIBUTABLE_URLS")

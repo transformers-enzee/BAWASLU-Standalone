@@ -264,8 +264,9 @@ def answer(m,language,q):
         body=failures.get(status,failures["NO_ELIGIBLE_RECORDS"])+" "+coverage+"\n\n"+tr(f"Readable pages: {m.get('readable_pages',0)}; eligible unique candidates: {m.get('candidate_records',0)}. No unsupported counts or percentages are plotted.",f"Halaman terbaca: {m.get('readable_pages',0)}; kandidat unik yang memenuhi syarat: {m.get('candidate_records',0)}. Tidak ada angka atau persentase tanpa dukungan yang ditampilkan.",f"Halaman dibaca: {m.get('readable_pages',0)}; calon unik yang layak: {m.get('candidate_records',0)}. Tiada angka atau peratusan tanpa sokongan diplot.")
         anchors=m.get("verified_theme_anchors",[])
         if anchors:
-            body+="\n\n"+tr("Qualitative themes identified from the retrieved evidence (frequencies not established):","Tema kualitatif yang diidentifikasi dari bukti yang diperoleh (frekuensi belum ditetapkan):","Tema kualitatif dikenal pasti daripada bukti yang diperoleh (kekerapan belum ditentukan):")
+            body=tr("Qualitative themes identified from the retrieved evidence (frequencies not established):","Tema kualitatif yang diidentifikasi dari bukti yang diperoleh (frekuensi belum ditetapkan):","Tema kualitatif dikenal pasti daripada bukti yang diperoleh (kekerapan belum ditentukan):")
             body+="\n"+"\n".join("- "+a["label"]+cite([a["source_id"]]) for a in anchors)
+            body+="\n\n"+coverage
             a,visual,state=empty(body);a["source_ids"]=list(dict.fromkeys(a["source_id"] for a in anchors));return a,visual,state
         return empty(body)
     body=[coverage+" "+tr("Counts below were calculated from distinct records retrieved and classified by DANIA, not from search-result totals or national opinion polling. Articles and direct posts are not pooled.","Angka dihitung dari catatan berbeda yang diperoleh dan diklasifikasikan DANIA, bukan dari jumlah hasil pencarian atau survei nasional. Artikel dan unggahan langsung tidak digabungkan.","Angka dikira daripada rekod berbeza yang diperoleh dan diklasifikasikan DANIA, bukan jumlah hasil carian atau tinjauan nasional. Artikel dan hantaran langsung tidak digabungkan.")]

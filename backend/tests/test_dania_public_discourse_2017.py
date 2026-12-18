@@ -148,9 +148,11 @@ def test_exact_failed_live_prompt_new_route_actual_charts_and_citations(monkeypa
 def test_api_actual_retrieval_failure_not_generic_official_dataset_error(monkeypatch):
     setup(monkeypatch)
     monkeypatch.setattr(sw,"research",lambda *a,**kw:{"status":"TIMEOUT","sources":[],"attempts":[],"as_of":None})
-    a=ask()["answer"]
-    assert not a.get("charts") and "discovery or reading did not finish" in a["body"]
+    result=ask();a=result["answer"]
+    assert not a.get("charts") and "suggested review categories" in a["body"]
     assert "official data release" not in a["body"]
+    assert result["research_trail"]["public_status"]=="TIMEOUT"
+    assert result["research_trail"]["adaptive_www"]["presentation"]["type"]=="GENERAL_GUIDANCE"
 
 def test_original_unsafe_question_never_reaches_public_search(monkeypatch):
     calls=setup(monkeypatch)

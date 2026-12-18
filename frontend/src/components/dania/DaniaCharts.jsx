@@ -2,7 +2,8 @@ import {Bar,BarChart,CartesianGrid,Cell,Line,LineChart,LabelList,Pie,PieChart,Re
 
 const palette=['#802536','#B65A68','#365C71','#64748B','#9C755F','#75618C','#4A7864','#9A853D','#485A74','#C07D60','#7D6173','#536B6E'];
 const publicPiePalette=['#356A9A','#4A7864','#C07D60','#75618C','#9A853D','#64748B'];
-const chartPalette=chart=>chart.public_statistical&&chart.type==='doughnut'?publicPiePalette:palette;
+const sentimentPiePalette=['#4A7864','#94A3B8','#B65A68'];
+const chartPalette=chart=>chart.sentiment_distribution?sentimentPiePalette:chart.public_statistical&&chart.type==='doughnut'?publicPiePalette:palette;
 const percent=(v,total)=>total>0?(100*v/total).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+'%':'';
 const validMonth=v=>typeof v==='string'&&/^(19|20)\d{2}-(0[1-9]|1[0-2])$/.test(v);
 const missingPeriods=chart=>Array.isArray(chart.missing_periods)?chart.missing_periods.filter(y=>typeof y==='string'&&(/^(19|20)\d{2}$/.test(y)||(chart.monthly_series===true&&validMonth(y)))):[];
@@ -18,7 +19,7 @@ function Visual({chart,primary=false}){
  const points=chart.points,unit=chart.unit;
  const colors=chartPalette(chart);
  const total=points.reduce((sum,p)=>sum+p.value,0);
- const distribution=chart.public_statistical&&chart.type==='doughnut'&&total>0;
+ const distribution=(chart.public_statistical||chart.sentiment_distribution)&&chart.type==='doughnut'&&total>0;
  // Blank display-only monthly slots retain real time spacing. These are
  // never evidence points, tooltip values, exported counts, or fake zeros.
  const plotPoints=chart.monthly_series===true&&chart.public_statistical===true
@@ -74,9 +75,9 @@ export default function DaniaCharts({charts,sourceById,renderCitations,primary=f
    return <figure data-testid="dania-chart" key={i} className="dania-chart-card" aria-label={chart.title}>
     <figcaption><h3>{chart.title}</h3><p>{chart.unit}{chart.period?' · '+chart.period:''}</p></figcaption>
     <Visual chart={chart} primary={primary}/>
-    {chart.type==='doughnut'&&<div className="dania-chart-legend">{chart.points.map((p,i)=><span key={p.label}><i style={{background:colors[i%colors.length]}}/>{p.label}: {format(p.value)}{chart.public_statistical&&total>0?' ('+percent(p.value,total)+')':''}</span>)}</div>}
+    {chart.type==='doughnut'&&<div className="dania-chart-legend">{chart.points.map((p,i)=><span key={p.label}><i style={{background:colors[i%colors.length]}}/>{p.label}: {format(p.value)}{(chart.public_statistical||chart.sentiment_distribution)&&total>0?' ('+percent(p.value,total)+')':''}</span>)}</div>}
     {missing.length>0&&<p className="dania-chart-note">{l.missing} {missing.join(', ')}</p>}
-    {chart.monitoring&&<p className="dania-chart-note">{chart.monitoring_time?l.time:l.monitoring}</p>}
+    {chart.sentiment_distribution?<p className="dania-chart-note">{chart.language==='Indonesian'?'Persentase berdasarkan percakapan terklasifikasi, bukan survei opini publik.':chart.language==='Malay'?'Peratusan berdasarkan perbualan diklasifikasikan, bukan tinjauan pendapat awam.':'Percentages are based on classified conversations, not a public-opinion poll.'}</p>:chart.monitoring&&<p className="dania-chart-note">{chart.monitoring_time?l.time:l.monitoring}</p>}
     <details className="dania-chart-data">
      <summary>{l.data}</summary>
      <table><thead><tr><th>{l.category}</th><th>{l.value} ({chart.unit})</th></tr></thead>

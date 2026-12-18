@@ -280,7 +280,10 @@ def _chart_captions(chart):
     subtitle=str(chart.get("unit") or "")+(" · "+str(chart["period"]) if chart.get("period") else "")
     refs=" ".join("[["+sid+"]]" for sid in dict.fromkeys(p["source_id"] for p in chart["points"]))
     note=""
-    if chart.get("monitoring"):
+    if chart.get("sentiment_distribution"):
+        note={"Indonesian":"Persentase berdasarkan percakapan terklasifikasi, bukan survei opini publik.",
+              "Malay":"Peratusan berdasarkan perbualan diklasifikasikan, bukan tinjauan pendapat awam."}.get(chart.get("language"),"Percentages are based on classified conversations, not a public-opinion poll.")
+    elif chart.get("monitoring"):
         note={"Indonesian":"Label dapat tumpang tindih. Angka menunjukkan kelompok sumber yang cocok, bukan jumlah orang unik, survei opini publik atau pelanggaran terbukti.",
               "Malay":"Label mungkin bertindih. Angka menunjukkan kumpulan sumber sepadan, bukan jumlah individu unik, tinjauan pendapat awam atau pelanggaran yang disahkan."}.get(chart.get("language"),"Labels may overlap. Counts represent matched source groups, not unique people, public-opinion polling or confirmed violations.")
     if chart.get("monitoring_time"):

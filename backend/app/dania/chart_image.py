@@ -39,7 +39,7 @@ def png(chart):
     values=[p["value"] for p in points]
     if typ=="doughnut":
         total=sum(values);a=-90
-        palette=PUBLIC_PIE if chart.get("public_statistical") else PALETTE
+        palette=("#4A7864","#94A3B8","#B65A68") if chart.get("sentiment_distribution") else PUBLIC_PIE if chart.get("public_statistical") else PALETTE
         if total<=0:raise ValueError("Nonpositive doughnut")
         r=min(195,h//2-20);cx=255;cy=h//2
         for i,p in enumerate(points):
@@ -52,7 +52,7 @@ def png(chart):
             y=18+i*spacing
             d.rounded_rectangle((510,y+4,530,y+24),radius=4,fill=palette[i%len(palette)])
             d.text((540,y),p["label"],font=small,fill=INK)
-            d.text((w-22,y),value_text(p["value"])+(f" ({100*p['value']/total:.2f}%)" if chart.get("public_statistical") else ""),font=numfont,fill=INK,anchor="ra")
+            d.text((w-22,y),value_text(p["value"])+(f" ({100*p['value']/total:.2f}%)" if chart.get("public_statistical") or chart.get("sentiment_distribution") else ""),font=numfont,fill=INK,anchor="ra")
     elif typ=="line":
         lo=min(0,min(values));hi=max(0,max(values))
         if hi==lo:hi=lo+1

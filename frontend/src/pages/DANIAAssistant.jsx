@@ -795,8 +795,10 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
    setAttachments(v=>v.filter(x=>x.id!==aid));
   }catch(e){setError(e.message)}
  }
- async function submit(){
+ async function submit(overrideMode){
   const q=question.trim();if(!q||busy||processing)return;
+  const requestedMode=typeof overrideMode==='string'?overrideMode:sourceMode;
+  if(requestedMode!==sourceMode)setSourceMode(requestedMode);
   const old=messages,previousSaveStatus=saveStatus,target=conversationId,requestToken=sessionToken;
   const prior=refTurn?old.find(m=>m.data?.turn_id===refTurn)?.data:[...old].reverse().find(m=>m.role==='assistant')?.data;
   const privateContextTurnId=prior?.private_knowledge?.context_available?prior.turn_id:null;
@@ -805,7 +807,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
   try{
    const r=await request('/api/dania-ai/chat',{method:'POST',
     headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({question:q,mode,actionMode,sourceMode,conversationId,
+    body:JSON.stringify({question:q,mode,actionMode,sourceMode:requestedMode,conversationId,
       referenceTurnId:refTurn,editedDraft:editedRefDraft,...(privateContextTurnId?{privateContextTurnId}:{})})});
    if(activeConversation.current!==target||(window.localStorage.getItem('bawaslu_access_token')||'')!==requestToken)return;
    if(r.conversation_id!==target)throw Error('Answer belongs to a different conversation. Please retry.');
@@ -978,7 +980,11 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
     onDraftSave={saveDraft}/>)}</div>
   {busy&&<p role="status" className="mt-4 flex items-center gap-2 text-sm text-slate-600"><Loader2 size={16} className="animate-spin"/> Researching your question…</p>}
   </div>
-  {error&&<p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">{error}</p>}
+  {error&&<div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+   <p>{error==='Unauthorized'?'Your session is not authorized. Sign in again and retry your question.':error}</p>
+   {error==='Conversation sentiment requires authorized SmartRadar records. Select Web + SmartRadar or SmartRadar only.'&&sourceMode==='WEB_ONLY'&&
+    <button type="button" className="intel-ghost mt-2 text-xs" disabled={busy||processing||!question.trim()} onClick={()=>submit('WEB_SMARTRADAR')}>Use Web + SmartRadar and retry</button>}
+  </div>}
   <section data-testid="dania-composer" className="dania-composer rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
    {!!attachments.length&&<div data-testid="dania-attachments" className="mb-2 flex flex-wrap gap-2">
     {attachments.map(a=><div key={a.id} className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs">

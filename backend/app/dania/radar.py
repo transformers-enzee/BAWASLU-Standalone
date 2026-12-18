@@ -365,6 +365,8 @@ def _group(records, row, label, collection, *, assessed=False):
         sentiment = str(item.get("sentiment") or "").upper()
         if sentiment in {"POSITIVE", "NEGATIVE", "NEUTRAL"}:
             entry["sentiments"].add(sentiment)
+            if item.get("_sentiment_correction"):
+                entry.setdefault("corrected_sentiments",set()).add(sentiment)
         if str(item.get("relevance_label") or item.get("relevance") or "").upper() in {"RELEVANT", "HIGHLY_RELEVANT"}:
             entry["relevant"] = True
         entry["topics"].update(_labels(item.get("topic_labels")))
@@ -388,6 +390,8 @@ def _deduplicate(records):
         original = groups[key]
         for field in ("contexts", "projects", "watchlists", "relations", "sentiments", "topics", "issues", "reviews", "captures"):
             original[field].update(row[field])
+        if row.get("corrected_sentiments"):
+            original.setdefault("corrected_sentiments",set()).update(row["corrected_sentiments"])
         original["relevant"] |= row["relevant"]
         original["flagged"] |= row["flagged"]
     return list(groups.values())
@@ -471,19 +475,23 @@ def collect(db, grant, question, selected, date_window=None):
     if not selected.get("smartRadar"):
         return [], []
     from app.access import has
+    sentiment_intent=selected.get("sentiment_intent") is True
+    diagnostics=selected.get("sentiment_diagnostics")
+    if sentiment_intent and diagnostics is None:diagnostics={}
     if not has(grant,"view_intelligence"):
+        if sentiment_intent:diagnostics["status"]="ACCESS_DENIED"
         return [], ["SmartRadar access is not authorized."]
     from app.campaigns import campaign_action
     from app.registry import registry_action
     from app.domain import list_intelligence
     mixed=selected.get("mixed_mode") is True
     from sqlalchemy.orm import Session
-    direct=mixed and isinstance(db,Session)
+    direct=(mixed or sentiment_intent) and isinstance(db,Session)
     warnings, records = [], {}
     scanned_ids = set()
     accounts = []
     budget = [MAX_PAGES]
-    mixed_deadline=time.monotonic()+30 if mixed else None
+    mixed_deadline=time.monotonic()+(25 if sentiment_intent else 30) if mixed or sentiment_intent else None
     projects, watchlists = [], []
     try:
         listing = ({"campaigns":_read(db, lambda: _minimal_project_directory(db,grant))}
@@ -533,7 +541,7 @@ def collect(db, grant, question, selected, date_window=None):
         feeds.append((item, label, "project", False, _scan(
             lambda args, i=item: project_captures(i, args),
             "evidence", budget, warnings, label + " captures", size=200)))
-        feeds.append((item, label, "project", True, _scan(
+        if not (sentiment_intent and direct):feeds.append((item, label, "project", True, _scan(
             lambda args, i=item: _read(db, lambda: campaign_action(db, grant, "campaignIntelligenceInbox", {**args, "campaign_id": str(i["id"])})),
             "findings", budget, warnings, label + " assessed inbox", cursor=True, size=100)))
     for item in watchlists:
@@ -579,7 +587,9 @@ def collect(db, grant, question, selected, date_window=None):
                 # A saved correction takes precedence over an automated
                 # sentiment. Topic labels do not imply a confirmed violation.
                 row={**row,**metadata.get(rid,{})}
-                if rid in corrections:row["sentiment"]=corrections[rid]
+                if rid in corrections:
+                    row["sentiment"]=corrections[rid]
+                    if sentiment_intent:row["_sentiment_correction"]=True
             _group(records, row, label, collection, assessed=assessed)
             # The source selector already groups candidate captures. Keep
             # original IDs and available distinct text variants; never reuse
@@ -610,7 +620,7 @@ def collect(db, grant, question, selected, date_window=None):
 
     explicit_ids = set(SOCIAL_IDS.findall(question))
     requested_formal = {x.upper() for x in FORMAL_IDS.findall(question)}
-    period = date_window or window(question)
+    period = date_window if sentiment_intent else date_window or window(question)
     search_terms = retrieval_terms(question)
     selected_contexts = {"Project: " + str(x.get("name") or x["id"]) for x in projects if named(x) or str(x["id"]) in project_ids}
     selected_contexts |= {"Watchlist: " + str(x.get("name") or x["id"]) for x in watchlists if named(x) or str(x["id"]) in watchlist_ids}
@@ -621,8 +631,12 @@ def collect(db, grant, question, selected, date_window=None):
     # other feeds are still inspected for overlapping source provenance.
     for label in selected_contexts:
         search_terms -= terms(label)
-    if mixed:search_terms=mixed_query_terms(question,selected_contexts)
+    if sentiment_intent:
+        from . import sentiment
+        search_terms=sentiment.query_terms(question,selected_contexts)
+    elif mixed:search_terms=mixed_query_terms(question,selected_contexts)
     matched = []
+    excluded_dates=0
     for r in records.values():
         if missing_scope and not selected_contexts and not explicit_ids:
             continue
@@ -633,8 +647,9 @@ def collect(db, grant, question, selected, date_window=None):
         if selected_contexts and not selected_contexts.intersection(r["contexts"]) and not explicit_ids:
             continue
         if period and not (period["start"] <= r["date"][:10] <= period["end"]):
+            if sentiment_intent and not re.fullmatch(r"\d{4}-\d{2}-\d{2}",r["date"][:10]):excluded_dates+=1
             continue
-        hay = _norm(r["text"] + " " + _joined(r["topics"] | r["issues"] | r["contexts"]))
+        hay = _norm(r["text"] + " " + _joined(r["topics"] | r["issues"] | (set() if sentiment_intent else r["contexts"])))
         if not explicit_ids and search_terms and not _phrase_match(search_terms,hay):
             continue
         # For an overview, authorized project captures are valid evidence
@@ -660,6 +675,28 @@ def collect(db, grant, question, selected, date_window=None):
         if row["id"] not in seen_ids:
             chosen.append(row); seen_ids.add(row["id"])
     rows = [_source(r) for r in chosen]
+    if sentiment_intent:
+        # Capture-only calculation, never formal reports or registered profiles.
+        diagnostics.update({"period":period,"scanned":len(scanned_ids),"projects":checked_projects,
+            "watchlists":checked_watchlists,"partial":bool(warnings),"excluded_undated":excluded_dates,
+            "status":"MATCHED" if matched else "RETRIEVAL_FAILED" if warnings else "NO_FEEDS" if not (projects or watchlists) else "NO_MATCHES"})
+        if matched:
+            metrics=sentiment.summarize(matched,diagnostics,selected.get("sentiment_credentials"))
+            summary=_summary(matched,len(scanned_ids),warnings,question,checked_projects,checked_watchlists)
+            # Compact, authoritative numerical snapshot comes first; generic
+            # source excerpts remain representative evidence, not the denominator.
+            summary["excerpt"]=(f"Sentiment distribution from {metrics['matched']} deduplicated matching captured conversations; "
+                f"{metrics['classified']} classified; " + "; ".join(k+": "+str(v) for k,v in metrics["counts"].items())+
+                f"; unclassified: {metrics['unclassified']}; conflicting: {metrics['conflicting']}; saved labels: {metrics['saved_labels']}; "
+                f"temporary AI labels: {metrics['transient_labels']}; period: {period}; "
+                f"projects: {checked_projects}; watchlists: {checked_watchlists}; examined: {len(scanned_ids)}; partial: {bool(warnings)}. "
+                "Not a representative opinion poll. Duplicate captures grouped; classifications from latest saved assessments or transient analysis, not legal findings.")[:2200]
+            summary["sentiment_metrics"]=metrics
+            summary["monitoring_stats"]={"matched_groups":len(matched),"projects":checked_projects,"watchlists":checked_watchlists,"scanned_records":len(scanned_ids),"partial":bool(warnings)}
+            summary.pop("chart_metrics",None)
+            summary["reason"]="Sentiment calculated from authorized deduplicated captured records; only usable classifications enter the denominator."
+            rows.insert(0,summary)
+        return rows,list(dict.fromkeys(warnings))
     if matched:
         rows.insert(0, _summary(matched, len(scanned_ids), warnings, question, checked_projects, checked_watchlists))
         if mixed:

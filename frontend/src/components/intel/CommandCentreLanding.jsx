@@ -244,7 +244,7 @@ export default function CommandCentreLanding({access}){
      <span><b>{bawasluState==='ready'?format(feedbackTotal,language):'—'}</b> BAWASLU</span>
      <span><b>{candidateReady?format(candidateTotal,language):'—'}</b> {T('Candidate','Kandidat')}</span>
     </div>
-    <span className="ccm-brief-note">{T('Electoral/BAWASLU: all history · Candidates: 7 days. Counts may overlap.','Pemilu/BAWASLU: seluruh riwayat · Kandidat: 7 hari. Hitungan dapat tumpang tindih.')}</span>
+    <span className="ccm-brief-note" title={T('Electoral and BAWASLU cover all saved history; candidate mentions cover the last 7 days. Counts may overlap across modules.','Pemilu dan BAWASLU mencakup seluruh riwayat tersimpan; penyebutan kandidat mencakup 7 hari terakhir. Hitungan dapat tumpang tindih antarmodul.')}>{T('Electoral/BAWASLU: All-time · Candidate: 7D','Pemilu/BAWASLU: Semua data · Kandidat: 7 hari')}</span>
    </div>
   </section>
   <section className="ccm-panels" data-testid="command-centre-intelligence-cards" aria-label={T('Three intelligence workspaces','Tiga ruang kerja intelijen')}>

@@ -2,13 +2,15 @@ import {test,expect} from './fixtures/local-admin.js';
 
 // Uses a saved-response fixture. This is a provenance label test, not a
 // classifier test, and it never starts a provider request or AI assessment.
-test('Electoral Intelligence distinguishes AI-assessed records from violations in EN and ID',async({page})=>{
+test('Electoral Intelligence displays only explicitly flagged potential violations in EN and ID',async({page})=>{
+ let potential=0;
  await page.route('**/api/inbox/human-review/command-centre/summary?**',route=>{
   const q=new URL(route.request().url()).searchParams;
   if(q.get('electoral_compact')==='true')return route.fulfill({json:{
    complete:true,
    operations:{
     eligible_cases:265,reviewed_cases:0,ai_assessed_records:265,
+    potential_violation_records:potential,potential_violation_breakdown:{officer_flagged:0,ai_review_leads:potential},
     mentions:{'Jawa Barat':8},provinces:{},groups:[],
     daily:{},topics:{},concerns:{},sentiments:{},platforms:{}
    },
@@ -18,17 +20,22 @@ test('Electoral Intelligence distinguishes AI-assessed records from violations i
  });
  await page.goto('/workspace-status/electoral');
  const root=page.getByTestId('electoral-intelligence-live');
- const assessed=root.getByTestId('electoral-ai-assessed-card');
- await expect(assessed).toBeVisible();
- await expect(assessed).toContainText('265');
- await expect(assessed).toContainText('AI-Assessed Records');
- await expect(assessed).toHaveAttribute('title',/not a count of potential or confirmed violations/);
- await expect(root.getByText('Potential Violation',{exact:true})).toHaveCount(0);
+ const flagged=root.getByTestId('electoral-potential-violation-card');
+ await expect(flagged).toBeVisible();
+ await expect(flagged).toContainText('Potential Violation');
+ // 265 AI relevance assessments, but 0 explicit potential-violation flags.
+ await expect(flagged).toContainText('0');
+ await expect(flagged).toHaveAttribute('title',/Relevance-only AI assessments are excluded/);
  const cards=root.locator('article').filter({hasText:'Officer Reviewed'});
  await expect(cards.first()).toContainText('0');
+ // A new saved summary with five actual flags updates the same metric.
+ potential=5;
+ await page.reload();
+ await expect(flagged).toContainText('5');
+ await expect(flagged).toHaveAttribute('title',/AI review leads: 5/);
  await page.getByRole('button',{name:'Bahasa Indonesia',exact:true}).click();
- await expect(assessed).toContainText('Catatan Dinilai AI');
- await expect(assessed).toHaveAttribute('title',/bukan jumlah potensi pelanggaran/);
+ await expect(flagged).toContainText('Potensi Pelanggaran');
+ await expect(flagged).toHaveAttribute('title',/Petunjuk AI untuk ditinjau: 5/);
  await page.getByRole('button',{name:'English',exact:true}).click();
- await expect(assessed).toContainText('AI-Assessed Records');
+ await expect(flagged).toContainText('Potential Violation');
 });

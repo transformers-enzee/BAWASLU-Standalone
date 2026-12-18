@@ -28,9 +28,35 @@ _STATISTICS=re.compile(
     r"distribution|distribusi|chart|grafik|graph|bar chart|"
     r"line graph|pie chart|donut|jumlah .*tahun|"
     r"angka .*tahun|data bps|data kpu)\b",re.I)
-_BULLET=re.compile(r"(?m)^\s*(?:[-*]\s+|\d+[.)]\s+)")
+_BULLET=re.compile(r"(?m)^\\s*(?:[-*]\\s+|\\d+[.)]\\s+)")
+_DETAILED=re.compile(
+    r"\\b(?:in[- ]depth|comprehensive|thorough|detailed|full explanation|"
+    r"long(?:er)? answer|explain in detail|jelaskan secara rinci|"
+    r"uraikan secara lengkap|secara mendalam|terperinci|huraikan dengan lengkap)\\b",re.I)
+_SOURCE_REQUEST=re.compile(
+    r"\\b(?:citations?|sources?|references?|sumber|rujukan|referensi|kutipan)\\b",re.I)
+
 _CITATION=re.compile(r"\[\[([A-Z0-9:_-]{3,80})\]\]")
 _WORD=re.compile(r"\b[\w'-]+\b",re.U)
+
+
+def comprehensive(question):
+    """Recognize explicit depth requests and multi-part research questions."""
+    q=str(question or "").strip()
+    if _DETAILED.search(q):
+        return True
+    if len(q)<110:
+        return False
+    parts=[p.strip() for p in re.split(r"[?;]+",q) if len(p.strip())>=28]
+    return len(parts)>=2 and bool(_EXPLAIN.search(q) or _ANALYSIS.search(q))
+
+
+def _read_public_sources(sources):
+    return [row for row in sources if isinstance(row,dict)
+            and row.get("type") in ("PUBLIC_OFFICIAL","PUBLIC_REPORT")
+            and row.get("read_status")=="READ" and not row.get("duplicate_of")
+            and isinstance(row.get("excerpt"),str) and len(row["excerpt"].strip())>=70
+            and row.get("id")]
 
 
 def plan(cfg):
@@ -42,10 +68,19 @@ def plan(cfg):
     scenario=bool(_SCENARIO.search(q))
     numeric=bool(_STATISTICS.search(q) or cfg.get("chart_intent") or cfg.get("chart_first"))
     revision=bool(cfg.get("reference_turn_id") or cfg.get("answer_revision"))
+    detailed=comprehensive(q)
     tasks=["Directly answer the CURRENT question in the user's language."]
     if level!="direct":
         tasks.extend(["Explain the main supported findings and their context.",
                       "Explain why the findings matter, with concrete examples when supported."])
+    if detailed:
+        tasks.append(
+            "The user asks a multi-part or in-depth question: answer every requested "
+            "part in its own substantive thematic explanation, not a brief summary. "
+            "Where rich readable evidence supports it, develop roughly 300–500 "
+            "useful words covering what the findings say, how they operate, who "
+            "has authority, why they matter and concrete, sourced implications; "
+            "do not extend a thin source or invent examples to reach a length.")
     if comparison:tasks.append("Compare every requested subject using evidence for each, without forced numerical rankings.")
     if scenario:tasks.append("Apply supported criteria to the scenario, distinguishing facts from assumptions and next actions.")
     if revision:tasks.append("Use permitted earlier context to revise, not as an independent factual source.")
@@ -53,7 +88,7 @@ def plan(cfg):
     if mode=="BAWASLU_ACTION":
         tasks.append("Respect the officer's jurisdiction, authorization, approval and escalation boundaries.")
     return {
-        "depth":level,"comparison":comparison,"scenario":scenario,
+        "depth":level,"comprehensive":detailed,"comparison":comparison,"scenario":scenario,
         "numeric":numeric,"revision":revision,
         "response_mode":mode,"tasks":tasks,
     }
@@ -73,6 +108,14 @@ def prompt(cfg):
              "matters. Do not stop after listing sources or summarizing the first "
              "article. Compare evidence across distinct publications when available, "
              "including points of agreement, difference and remaining uncertainty. "
+             "For multi-part questions, distinguish each requested legal or institutional "
+             "function when supported, including actual authority, process and handoff "
+             "conditions rather than treating all responsibilities as identical. "
+             "When BAWASLU duties are the topic, distinguish tugas (duties), "
+             "wewenang (powers) and kewajiban (obligations), supervision stages, "
+             "complaint handling, disputes, and referrals only to the extent "
+             "substantiated by readable original sources. Never invent procedures "
+             "or assert that a cited 2017 law was never amended. "
              "For quick factual questions, respond directly without padding. ")
     return ("\nDANIA reasoning discipline (adapted from the AI-5 answer approach; "
             "DANIA's source access and schema remain authoritative): "
@@ -98,32 +141,40 @@ def depth_issues(raw,cfg,sources):
             or cfg.get("source_mode")!="WEB_ONLY"
             or cfg.get("chart_intent") or cfg.get("chart_first")):
         return []
-    # An incomplete original coverage audit is a source-retrieval problem,
-    # not a reason to force a longer answer or spend another model call.
-    if any(isinstance(x,dict) and x.get("status") in ("MISSING","PARTIAL")
-           for x in (cfg.get("research_coverage") or [])):
-        return []
+    # Partial coverage never authorizes invented detail. It also must not
+    # suppress elaboration on OTHER independently read and cited evidence.
     if raw.get("draft") or raw.get("charts"):
         return []
     p=plan(cfg)
     if p["numeric"] or p["revision"] or p["depth"]=="direct":
         return []
-    eligible={x.get("id") for x in sources if isinstance(x,dict) and
-              x.get("read_status") in ("READ","SAVED_SNAPSHOT") and not x.get("duplicate_of")}
-    eligible.discard(None)
-    if not eligible:return []   # No externally verified material to elaborate.
+    read=_read_public_sources(sources)
+    eligible={x["id"] for x in read}
+    if not eligible:return []  # No verified public evidence to develop.
     body=str(raw.get("body") or "")
     referenced=set(_CITATION.findall(body)) & eligible
-    # If only one short source is available, don't force unsupported padding.
-    if not referenced:return []
+    if not referenced:
+        return (["Use eligible independently read WWW sources and cite each "
+                 "material finding. Do not invent sources or treat search snippets "
+                 "as evidence."] if p["comprehensive"] or _SOURCE_REQUEST.search(cfg.get("question",""))
+                else [])
     word_count=len(_WORD.findall(body))
     target=115 if p["depth"]=="explanation" else 165
-    if len(referenced)==1:target=min(target,90)
+    if p["comprehensive"]:
+        # Depth scales with actual independently read passage volume, not with
+        # the number of possible search leads or the length of the question.
+        excerpt_chars=sum(min(2600,len(x["excerpt"])) for x in read[:8])
+        target=max(125,min(350,excerpt_chars//9))
+        if len(read)==1:target=min(target,300)
+    elif len(referenced)==1:
+        target=min(target,90)
     if word_count>=target:return []
     return [
         "The substantive answer is disproportionately brief for its question "
-        f"({word_count} words; supported depth target around {target}). "
-        "Expand ONLY with directly relevant, eligible source-backed context, "
-        "clear reasoning and implications. Retain every original caveat and "
-        "citation; do not invent findings or merely repeat the same point."
+        f"({word_count} words; evidence-sensitive depth target around {target}). "
+        "Expand ONLY with distinct relevant points grounded in actual readable "
+        "public passages. Explain how each requested aspect works, who has "
+        "authority where supported, why it matters, and relevant limitations; "
+        "cite the supporting passage for each section. Do not repeat points, "
+        "fabricate examples or legal rules, or hide an unverified requested part."
     ]

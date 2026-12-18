@@ -6,7 +6,7 @@ All displayed citations must refer to independently read public source text.
 """
 from urllib.parse import urlsplit
 import re
-from . import sentiment, research_budget as budget
+from . import sentiment, research_budget as budget, ai5_brain
 from .sentiment_public import _date, _within, _evidence_text
 
 S={"type":"string"}
@@ -38,7 +38,7 @@ _META=re.compile(
 
 def depth(question):
     q=str(question or "")
-    return 2 if _BROAD.search(q) else 1 if _DEPTH.search(q) else 0
+    return 2 if _BROAD.search(q) or ai5_brain.comprehensive(q) else 1 if _DEPTH.search(q) else 0
 
 
 def publisher(row):

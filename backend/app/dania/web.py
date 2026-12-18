@@ -23,6 +23,33 @@ RECENT=re.compile(r"\b(latest|today|current|recent|this week|this month|"
                   r"terbaru|terkini|hari ini|minggu ini|update|news|berita|"
                   r"202[5-9]|202\d|yesterday|kemarin|last \d+|past \d+)\b",re.I)
 LOG=logging.getLogger(__name__)
+_BAWASLU_MANDATE=re.compile(
+    r"\\b(?:tugas|wewenang|kewajiban|fungsi|powers?|authorit(?:y|ies)|"
+    r"duties|responsibilit(?:y|ies)|mandate)\\b",re.I)
+_ALTERNATE_ONLY=re.compile(
+    r"\\b(?:only|just|hanya|saja)\\s+(?:independent|non[- ]official|"
+    r"news|media|academic|international|non[- ]bawaslu)\\s+(?:sources?|"
+    r"publications?|reporting|sumber|berita)\\b|"
+    r"\\b(?:do not use|avoid|exclude|without|jangan gunakan|tanpa)\\s+"
+    r"(?:official|bawaslu|government|sumber resmi)\\b|"
+    r"\\b(?:sources?|sumber)\\s+(?:other than|selain)\\s+bawaslu\\b",re.I)
+_BAWASLU_OFFICIAL_MANDATE_URL=(
+    "https://bawaslu.go.id/id/profil/tugas-wewenang-dan-kewajiban")
+
+
+def bawaslu_mandate_question(question):
+    """Read the original BAWASLU mandate page for directly relevant prompts.
+
+    An official lead is never evidence until the existing HTTPS reader opens
+    and parses it successfully. Explicit alternative-only requests opt out.
+    """
+    text=str(question or "")
+    return (bool(re.search(r"\\bbawaslu\\b",text,re.I)
+                 and _BAWASLU_MANDATE.search(text))
+            and not _ALTERNATE_ONLY.search(text)
+            and not foreign_jurisdiction(text))
+
+
 MAX_PAGES=30
 INITIAL_PAGES=20
 MAX_DIMENSIONS=8
@@ -679,10 +706,19 @@ def _research(question,key,model,base,as_of,recent=None):
             query += "; jurisdiction: " + jurisdiction + " official legal and government sources"
         return (label,query,scoped_discover(query,key,search_model,base,as_of,newest,international_sources_requested(question)))
     entry_points=statistical_leads.leads(question) if not jurisdiction and (simple_series or known_category or monthly_dimensions or provincial_dimensions or statistical_leads.bawaslu_prevention_request(question)) else []
-    direct=_select_candidates([("official statistical entry points",entry_points)],set(),initial_limit,True)
-    direct_pages=_read_batch(direct,question) if direct else []
+    if bawaslu_mandate_question(question):
+        # The national mandate page is a directly relevant official entry
+        # point, not a canned answer or verified source until it is read.
+        entry_points=[{"url":_BAWASLU_OFFICIAL_MANDATE_URL,
+                       "title":"Tugas, Wewenang, dan Kewajiban Bawaslu",
+                       "snippet":"","indonesia_only":True},*entry_points]
+    direct=_select_candidates([("official public entry points",entry_points)],set(),initial_limit,True)
+    direct_pages=_read_batch(direct,question if statistics.requested(question) else None) if direct else []
     if direct:
-        attempts.append({"phase":"official entry points","dimension":"official statistical publications","status":"LEADS_AVAILABLE","discovered":len(direct),"leads":[{"url":r["url"],"title":r["title"]} for r in direct]})
+        attempts.append({"phase":"official entry points",
+                         "dimension":"original official publication",
+                         "status":"LEADS_AVAILABLE","discovered":len(direct),
+                         "leads":[{"url":r["url"],"title":r["title"]} for r in direct]})
     if budget.active():
         findings=budget.ordered(planned,discover_one,lambda x:(x[0],x[1],{"status":"TIMEOUT","rows":[]}),16,"initial discovery")
     else:

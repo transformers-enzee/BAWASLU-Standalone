@@ -191,7 +191,11 @@ SYSTEM=(
  "in body/draft, combining supporting IDs without repeating them after every sentence; use only IDs explicitly listed as eligible. "
  "Do NOT create URLs or invent citations. Public source URLs are resolved "
  "by the application, not by you. Cite when meaningful, not every sentence. "
- "If web discovery failed, say so briefly before any supposedly current claim. "
+ "If some web search steps fail but independently read eligible WWW sources "
+ "support the answer, lead with the supported facts and cite them. Do not "
+ "announce an overall search failure or inability to confirm those facts. "
+ "Identify an actual unverified or time-sensitive claim locally, without "
+ "implying that no public sources were read. "
  "If no evidence supports a claim, mark it as general knowledge or an inference. "
  "For revision/reformat/export followups, work from prior answer/draft and "
  "evidence, preserving material caveats and citations; NEVER pretend an "
@@ -853,8 +857,24 @@ def sanitize(raw,sources,cfg,web_status):
         "Malay":("Draf disediakan untuk semakan.","Jawapan belum dapat dihasilkan daripada maklumat yang tersedia.","Maklumat ini belum dapat disahkan daripada sumber awam semasa. ","Tiada sumber awam semasa yang dapat disahkan. Semak penerbitan asal yang terkini sebelum menggunakan maklumat yang sensitif terhadap masa.")}[language]
     if not result["body"] and result["draft"]:result["body"]=messages[0]
     if not result["body"]:result["body"]=messages[1]
-    if web_status not in ("NOT_SELECTED","READ_SOURCES_AVAILABLE","PRIOR_READ_SNAPSHOT","NOT_NEEDED") and not any(str(s.get("type","")).startswith("SAVED_") for s in allowed.values()):
-        result["body"]=messages[2]+result["body"]
+    # An overall unsuccessful search status can coexist with read-and-cited
+    # official pages from another WWW phase. Do not contradict the evidence.
+    cited=set(SOURCE_TAG.findall(result["body"]))
+    cited_read_public=any(
+        sid in cited and row.get("type") in ("PUBLIC_OFFICIAL","PUBLIC_REPORT")
+        and row.get("read_status")=="READ" and str(row.get("excerpt") or "").strip()
+        for sid,row in allowed.items())
+    if cited_read_public:
+        # Remove only the blanket server fallback prefix, never a specific
+        # caveat about a disputed or unverified claim elsewhere in the prose.
+        if result["body"].startswith(messages[2]):
+            result["body"]=result["body"][len(messages[2]):]
+    elif (web_status not in ("NOT_SELECTED","READ_SOURCES_AVAILABLE",
+                             "PRIOR_READ_SNAPSHOT","NOT_NEEDED")
+          and not any(str(s.get("type","")).startswith("SAVED_")
+                      for s in allowed.values())):
+        if not result["body"].startswith(messages[2]):
+            result["body"]=messages[2]+result["body"]
     if cfg["recent"] and web_status not in ("NOT_SELECTED","READ_SOURCES_AVAILABLE",
                                             "PRIOR_READ_SNAPSHOT") and not allowed:
         result["body"]=messages[3]

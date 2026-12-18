@@ -184,9 +184,15 @@ export default function CommandCentreLanding({access}){
  const mostMentioned=PROVINCES.filter(p=>canBrowseProvince(access,p.name)).map(p=>({name:p.name,count:regionalCount(ops?.mentions,p.name)}))
   .filter(p=>p.count>0).sort((a,b)=>b.count-a.count)[0]?.name;
  const feedbackLead=Object.entries(feedback?.topics||{}).map(([key,bucket])=>({key,n:number(bucket.records)||0})).sort((a,b)=>b.n-a.n)[0];
+ const topCandidate=candidateRows.find(row=>row.current>0)?.name;
+ const activeSignals=[
+  mostMentioned?T('Electoral references: ','Rujukan pemilu: ')+mostMentioned:null,
+  feedbackLead?.n?T('Public feedback: ','Masukan publik: ')+topicLabel(feedbackLead.key,language):null,
+  topCandidate?T('Candidate mentions: ','Penyebutan kandidat: ')+topCandidate:null
+ ].filter(Boolean);
  const signalLine=electoralState==='ready'&&bawasluState==='ready'&&candidateReady?
-  T('Review saved electoral discussion, institutional feedback and candidate-related activity. All indicators link to their source intelligence.',
-    'Tinjau pembahasan pemilu, masukan institusi, dan aktivitas terkait kandidat yang tersimpan. Semua indikator terhubung ke sumber intelijennya.'):
+  activeSignals.length?activeSignals.join(' · ')+'. '+T('Saved-source activity, not verified findings.','Aktivitas sumber tersimpan, bukan temuan terverifikasi.'):
+   T('No saved signals in the selected reporting windows.','Belum ada sinyal tersimpan pada periode pelaporan terpilih.'):
   T('Reading the latest authorized intelligence records from the three workspaces.',
     'Membaca catatan intelijen terbaru yang diizinkan dari tiga ruang kerja.');
  const phaseName=T('Non-Election Period','Masa Non-Pemilu');

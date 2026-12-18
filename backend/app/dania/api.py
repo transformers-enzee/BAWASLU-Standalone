@@ -81,21 +81,24 @@ def _reusable_prior_public_evidence(prior):
 def _prior_public_followup_turn(cfg,before,attached):
     """Recover the last cited Web-only answer even after an empty fallback.
 
-    Look back only over the latest few turns in the same conversation, and
-    only for a direct reference to DANIA's earlier answer. This is not
-    cross-conversation or cross-permission retrieval.
+    Look back only over recent turns in the same conversation. Either an
+    explicit reference or a strong topic match may reuse public sources.
+    Cross-conversation or cross-permission retrieval is never allowed.
     """
     q=cfg["question"]
     if (cfg["source_mode"]!="WEB_ONLY" or attached
-            or not PRIOR_ANSWER_FOLLOWUP.search(q)
+            or cfg.get("mode")!="GENERAL_RESEARCH"
+            or cfg.get("recent")
             or NEW_EXTERNAL.search(q) or EXPLICIT_REVERIFY.search(q)
-            or cfg.get("reference_turn_id")):
+            or cfg.get("reference_turn_id") or web.foreign_jurisdiction(q)):
         return None
     for turn in reversed(before[-4:]):
         if (turn.get("source_mode")=="WEB_ONLY"
                 and not turn.get("used_saved")
                 and not turn.get("used_attachment")
-                and _reusable_prior_public_evidence(turn)):
+                and _reusable_prior_public_evidence(turn)
+                and (PRIOR_ANSWER_FOLLOWUP.search(q)
+                     or _same_public_topic(q,turn))):
             return turn
     return None
 
@@ -223,9 +226,14 @@ def needs_tools(cfg,prior,attached):
     # Unread snippets, new claims, new-source requests and private records
     # must not be promoted to verified current facts.
     if (cfg["source_mode"]=="WEB_ONLY" and prior and not attached
-            and PRIOR_ANSWER_FOLLOWUP.search(q)
+            and cfg.get("mode")=="GENERAL_RESEARCH"
+            and prior.get("source_mode")=="WEB_ONLY"
+            and not prior.get("used_saved") and not prior.get("used_attachment")
+            and not cfg.get("recent") and not web.foreign_jurisdiction(q)
             and not NEW_EXTERNAL.search(q) and not EXPLICIT_REVERIFY.search(q)
-            and _reusable_prior_public_evidence(prior)):
+            and _reusable_prior_public_evidence(prior)
+            and (PRIOR_ANSWER_FOLLOWUP.search(q)
+                 or _same_public_topic(q,prior))):
         return False
     return True
 

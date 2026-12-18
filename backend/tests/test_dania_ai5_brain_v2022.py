@@ -215,3 +215,37 @@ def test_related_followup_does_not_launder_sources_or_override_new_research():
     assert api._recover_related_public_sources(
         cfg,[earlier],[],{"status":"PUBLIC_QUERY_BLOCKED","sources":[]}
         )["status"]=="PUBLIC_QUERY_BLOCKED"
+
+
+
+def test_related_followup_first_reuses_sources_without_repeat_www_search():
+    """The actual third Bawaslu question is a same-topic continuation."""
+    earlier={
+        "question":"What election violations does Bawaslu monitor and how are they handled?",
+        "source_mode":"WEB_ONLY","mode":"GENERAL_RESEARCH","used_saved":False,
+        "used_attachment":False,
+        "sources":[{"id":"WEB-1","type":"PUBLIC_OFFICIAL","read_status":"READ",
+                    "excerpt":"Money politics, organizer ethics and administrative violations.",
+                    "url":"https://example.org/legal-supervision"}],
+        "answer":{"body":("Administrative violations, election-organizer ethics, "
+             "money politics, electoral crimes and neutrality are handled by "
+             "different institutions, involving referral and decisions.")}}
+    q=("Compare how suspected money politics, election-organizer ethics "
+       "violations, and administrative election violations are handled. "
+       "Explain which institutions have authority at each stage, and "
+       "distinguish investigation, referral, recommendation, and decision.")
+    cfg={"question":q,"mode":"GENERAL_RESEARCH","source_mode":"WEB_ONLY",
+         "recent":False,"reference_turn_id":None}
+    assert api._same_public_topic(q,earlier)
+    assert api._prior_public_followup_turn(cfg,[earlier],[]) is earlier
+    assert api.needs_tools(cfg,earlier,[]) is False
+    for changed in [
+        {**cfg,"question":"How did voter turnout change in 2024?"},
+        {**cfg,"question":"Verify money politics, administrative violations, and organizer ethics with current official sources."},
+        {**cfg,"recent":True},
+        {**cfg,"source_mode":"SMARTRADAR_ONLY"},
+    ]:
+        assert api._prior_public_followup_turn(changed,[earlier],[]) is None
+        assert api.needs_tools(changed,earlier,[]) is True
+    assert api.needs_tools(cfg,{**earlier,"used_saved":True},[]) is True
+    assert api.needs_tools(cfg,{**earlier,"sources":[]},[]) is True

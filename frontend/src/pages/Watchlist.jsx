@@ -140,7 +140,7 @@ export default function Watchlist(){
   try{const r=await registry('createIndependentWatchlist',{name:name.trim(),candidate_aliases:aliases});await refresh();setCreating(false);setWatchStep(0);setName('');setAliases([]);openPerson(r.item.id);}
   catch(e){setFailure(errorText(e))}finally{setBusy(false)}
  }
- return <main className="v18-app v18-watchlist mx-auto max-w-[1460px] text-[#1a2d46] space-y-5">
+ return <main data-candidate-localization="true" className="v18-app v18-watchlist mx-auto max-w-[1460px] text-[#1a2d46] space-y-5">
   <header className="monitoring-hero rounded-2xl bg-gradient-to-r from-[#801b24] to-[#a52a2f] px-6 py-5 text-white md:px-8" data-testid="candidate-listening-page-heading" data-i18n-exempt="true">
    <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
     <div className="min-w-0 flex-1">
@@ -226,7 +226,7 @@ export default function Watchlist(){
         <div className="v18-person-content"><h3>{p.name}</h3><p>{[p.regency_city,p.province].filter(Boolean).join(', ')||'Nationwide'}</p>
          <div className="v18-alias-chips">{(p.candidate_aliases||[]).slice(0,5).map((a,i)=><span key={a+i}>{a}</span>)}{(p.candidate_aliases||[]).length>5&&<span>+{p.candidate_aliases.length-5} more</span>}</div>
          <div className="v18-person-channels"><span className="v18-channel-icons">{[...new Set(linked.map(a=>displayPlatform(a.platform)))].map(p=><WatchlistPlatformBadge key={p} platform={p}/>)}</span>
-          <span><strong>{linked.length}</strong> registered public {linked.length===1?'account':'accounts'}</span></div>
+          <span data-i18n-exempt="true"><strong>{linked.length}</strong> {language==='id'?'akun publik terdaftar':`registered public ${linked.length===1?'account':'accounts'}`}</span></div>
         </div>
         <div className="v18-feed-links" aria-label={'Saved post counts for '+p.name}><button type="button" title={directoryTotals[String(p.id)]?.unavailable?'Count unavailable. Use Refresh counts to retry.':directoryTotals[String(p.id)]?.own==null?'Retrieving saved count…':'Open saved account posts'} onClick={()=>openPerson(p.id,'own')}>
           <strong>{directoryTotals[String(p.id)]?.own!=null?directoryTotals[String(p.id)].own.toLocaleString():linked.length===0?'0':directoryTotals[String(p.id)]?.unavailable?'—':'…'}</strong><span>Posts from their accounts</span></button>
@@ -502,18 +502,18 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
  const assessmentLabels={NOT_ASSESSED:'No saved assessment',INPUT_CHANGED:'Source or assessment inputs changed',RECONCILIATION_REQUIRED:'Existing assessment requires reconciliation',QUALITY_REVIEW_REQUIRED:'Assessment format requires review',COMPATIBLE_SAVED_ASSESSMENT:'Compatible saved assessment'};
  const currentLoading=feedBusy||(!data&&!error);
  const feedHeading=requestedRelation==='OWN_POST'?(language==='id'?'Unggahan dari akun mereka':'Posts from their accounts'):(language==='id'?'Unggahan tentang mereka':'Posts about them');
- const tabLabels={'Overview':'Overview','Own Posts':'Posts from their accounts','Related Posts':'Posts about them','Channels':'Social Media Profiles','Monitoring Settings':'Monitoring Settings'};
- const tabHelp={'Overview':'Overview of saved public activity and monitoring sources.','Own Posts':'Saved posts matched to registered public profiles.','Related Posts':'Collect new public mentions through Candidate Listening or browse saved evidence for free.','Channels':'Register public profile URLs and collect posts from them.','Monitoring Settings':'Manage names, priority and active or inactive status.'};
+ const tabLabels=language==='id'?{'Overview':'Ringkasan','Own Posts':'Unggahan dari akun mereka','Related Posts':'Unggahan tentang mereka','Channels':'Profil Media Sosial','Monitoring Settings':'Pengaturan Pemantauan'}:{'Overview':'Overview','Own Posts':'Posts from their accounts','Related Posts':'Posts about them','Channels':'Social Media Profiles','Monitoring Settings':'Monitoring Settings'};
+ const tabHelp={'Overview':'Overview of saved public activity and monitoring sources.','Own Posts':'Saved posts matched to registered public profiles.','Related Posts':'Collect new public mentions through Candidate Listening or browse saved evidence for free.','Channels':'Register public profile URLs and collect posts from them.','Monitoring Settings':'Manage profile names and status.'};
  function openTab(t){setSelectedPostId(null);setManualAssessmentOpen(false);setCentralFilter('ALL');setFeedSearch('');setFeedPlatform('ALL');setFeedSort('ENGAGEMENT');setFeedFiltersOpen(false);setTab(t);setPage(1)}
  return <section className="v18-profile-detail space-y-4">
   <button type="button" onClick={back} className="text-sm font-semibold text-[#a52a2f]">← All tracked individuals</button>
   <div className="v18-profile-dossier">
    <div className="v18-profile-photo"><div className="v18-portrait-placeholder v18-person-art"><span aria-hidden="true">{(person.name||'C').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span><small>Portrait not recorded</small></div><BannerArtwork kind="candidate" id={person.id} label={person.name} asset={bannerAssets['candidate:'+person.id]} canEdit={canManage} onSaved={onBannerSaved} onRemoved={onBannerRemoved}/></div>
    <div className="v18-profile-copy"><span className="v18-detail-kicker">CANDIDATE PROFILE</span><h2>{person.name}</h2>
-    <p>{person.status} · {[person.regency_city,person.province].filter(Boolean).join(', ')||'National'}</p>
+    <p data-i18n-exempt="true">{language==='id'?({Active:'Aktif','Under Review':'Dalam peninjauan',Inactive:'Tidak aktif'}[person.status]||person.status):person.status} · {[person.regency_city,person.province].filter(Boolean).join(', ')||(language==='id'?'Nasional':'National')}</p>
     {(person.candidate_aliases||[]).length>0&&<div className="v18-alias-chips">{person.candidate_aliases.map((a,i)=><span key={a+i}>{a}</span>)}</div>}
     <p>{person.description||'Public profile monitoring; identity and allegations require verification.'}</p>
-    <div className="v18-person-channels"><span className="v18-channel-icons">{[...new Set(accounts.map(a=>displayPlatform(a.platform)))].map(p=><WatchlistPlatformBadge key={p} platform={p}/>)}</span> {accounts.length} registered public {accounts.length===1?'account':'accounts'}</div>
+    <div className="v18-person-channels"><span className="v18-channel-icons">{[...new Set(accounts.map(a=>displayPlatform(a.platform)))].map(p=><WatchlistPlatformBadge key={p} platform={p}/>)}</span> {language==='id'?`${accounts.length} akun publik terdaftar`:`${accounts.length} registered public ${accounts.length===1?'account':'accounts'}`}</div>
    </div></div>
   <nav aria-label="Individual profile sections" className="flex flex-wrap gap-1 rounded-xl border border-[#e8e4e1] bg-white px-2 pt-2 shadow-sm">{['Overview','Own Posts','Related Posts','Channels','Monitoring Settings'].map(t=><button type="button" key={t} aria-pressed={tab===t} className={tab===t?'border-b-[3px] border-[#a52a2f] bg-[#fcf3f1] px-4 py-3 text-sm font-bold text-[#86282b]':'border-b-[3px] border-transparent px-4 py-3 text-sm font-semibold text-[#57616c] hover:bg-[#f7f5f4]'} onClick={()=>openTab(t)}>{tabLabels[t]}</button>)}</nav>{!['Own Posts','Related Posts'].includes(tab)&&<p className="px-1 text-sm text-slate-600">{tabHelp[tab]}</p>}
   {error&&<p role="alert" className="text-red-700">{error}</p>}{notice&&<p role="status" className="text-teal-800">{notice}</p>}
@@ -522,7 +522,7 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
   <Dialog.Root open={accountProgressOpen} onOpenChange={setAccountProgressOpen}>
    <Dialog.Portal>
     <Dialog.Overlay className="fixed inset-0 z-[100] bg-slate-900/50"/>
-    <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] flex w-[min(95vw,620px)] max-h-[86vh] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-xl bg-white p-5 shadow-2xl" data-testid="watchlist-single-collection-dialog">
+    <Dialog.Content data-candidate-listening-portal="true" className="fixed left-1/2 top-1/2 z-[101] flex w-[min(95vw,620px)] max-h-[86vh] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-xl bg-white p-5 shadow-2xl" data-testid="watchlist-single-collection-dialog">
      <div className="flex items-start justify-between gap-4">
       <div><Dialog.Title className="text-lg font-bold text-[#243447]">Collect latest posts</Dialog.Title>
        <Dialog.Description className="mt-1 text-sm text-slate-600">{accounts.find(a=>String(a.id)===String(pendingAccount?.id??accountNotice?.id))?.handle||'Registered public account'}</Dialog.Description></div>
@@ -539,7 +539,7 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
   
   {tab==='Overview'&&developerTools&&canAssess&&<CandidateAssessmentInventory key={id} candidateId={id} developerTools={developerTools}/>}
   {tab==='Overview'&&<WatchlistOverview data={data} summary={summary} accounts={accounts} loading={currentLoading} error={error} onNavigate={openTab}/>}
-  {(tab==='Own Posts'||tab==='Related Posts')&&<section key={requestedRelation} data-testid="watchlist-post-feed" data-feed-relation={requestedRelation} aria-busy={currentLoading} className="space-y-4"><header className="v18-watch-feed-heading"><div><h3 data-i18n-exempt>{feedHeading}</h3><p>Browse existing saved evidence.</p></div>{tab==='Own Posts'?<button type="button" className="v18-watch-feed-action" aria-label={accounts.length>1?'Collect latest posts — All Accounts':soleRecoveryMode==='CONTINUE'?'Continue saved collection':soleRecoveryMode==='RESTART'?'Start fresh check':accounts.length?'Collect latest posts':'Add public profile'} disabled={!canManage||busy||!!pendingAccount||bulkLoading||bulkStarting||!!bulkPending||(accounts.length===1&&(soleRecoveryMode?!sync?.manual_fetch_available:!!collectionBlock(accounts[0])))} onClick={collectOwnLatest}>{accounts.length>1?'↻  Collect Latest — All Accounts':soleRecoveryMode==='CONTINUE'?'↻  Continue saved collection':soleRecoveryMode==='RESTART'?'↻  Start fresh check':accounts.length?'↻  Collect latest posts':'+ Add public profile'}</button>:<button type="button" className="v18-watch-feed-action" aria-label="Refresh saved posts" onClick={()=>setTick(x=>x+1)}>↻  Refresh saved posts</button>}</header>
+  {(tab==='Own Posts'||tab==='Related Posts')&&<section key={requestedRelation} data-testid="watchlist-post-feed" data-feed-relation={requestedRelation} aria-busy={currentLoading} className="space-y-4"><header className="v18-watch-feed-heading"><div><h3 data-i18n-exempt>{feedHeading}</h3><p>{language==='id'?'Jelajahi bukti yang sudah tersimpan.':'Browse existing saved evidence.'}</p></div>{tab==='Own Posts'?<button type="button" className="v18-watch-feed-action" aria-label={accounts.length>1?'Collect latest posts — All Accounts':soleRecoveryMode==='CONTINUE'?'Continue saved collection':soleRecoveryMode==='RESTART'?'Start fresh check':accounts.length?'Collect latest posts':'Add public profile'} disabled={!canManage||busy||!!pendingAccount||bulkLoading||bulkStarting||!!bulkPending||(accounts.length===1&&(soleRecoveryMode?!sync?.manual_fetch_available:!!collectionBlock(accounts[0])))} onClick={collectOwnLatest}>{accounts.length>1?'↻  Collect Latest — All Accounts':soleRecoveryMode==='CONTINUE'?'↻  Continue saved collection':soleRecoveryMode==='RESTART'?'↻  Start fresh check':accounts.length?'↻  Collect latest posts':'+ Add public profile'}</button>:<button type="button" className="v18-watch-feed-action" aria-label="Refresh saved posts" onClick={()=>setTick(x=>x+1)}>↻  Refresh saved posts</button>}</header>
 {tab==='Related Posts'&&<div className="v18-watchlist-lower-section"><CandidateProjectPanel person={person} canManage={canManage} developerTools={developerTools} refreshKey={tick} onCollected={()=>setTick(x=>x+1)} onOpenSettings={()=>openTab('Monitoring Settings')}/></div>}
 {tab==='Own Posts'&&accounts.length>1&&<div className="flex flex-wrap items-center gap-3 text-xs">
  
@@ -586,7 +586,7 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
  onCollect={()=>fetchAccount(a)} onRestart={state=>restartAccount(a,state)} onContinue={state=>continueAccount(a,state)}/>)}{canManage&&<Dialog.Root open={showAddProfile} onOpenChange={setShowAddProfile}>
  <Dialog.Portal>
   <Dialog.Overlay className="v18-register-profile-overlay"/>
-  <Dialog.Content className="v18-register-profile-modal" aria-describedby="v18-register-profile-description">
+  <Dialog.Content data-candidate-listening-portal="true" className="v18-register-profile-modal" aria-describedby="v18-register-profile-description">
    <div className="v18-register-profile-heading">
     <div><span className="v18-settings-kicker">Public sources</span><Dialog.Title>Register a public profile</Dialog.Title>
     <Dialog.Description id="v18-register-profile-description">Register a public account URL for this candidate. Registration does not start collection or verify account ownership.</Dialog.Description></div>
@@ -595,7 +595,7 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
    <form className="v18-register-profile-form" onSubmit={addChannel}>
     <label>Platform<select className="intel-input" value={platform} onChange={e=>setPlatform(e.target.value)}>{['instagram','tiktok','youtube','facebook','x','threads','reddit'].map(p=><option key={p} value={p}>{p==='x'?'X':p.charAt(0).toUpperCase()+p.slice(1)}</option>)}</select></label>
     <label>Public profile URL<input type="url" required className="intel-input" value={url} onChange={e=>setUrl(e.target.value)} placeholder="https://www.instagram.com/username/" autoComplete="url"/></label>
-    <label>Handle <span className="v18-register-optional">(optional)</span><input className="intel-input" value={handle} onChange={e=>setHandle(e.target.value)} placeholder="@username" autoComplete="off"/></label>
+    <label>Handle <span className="v18-register-optional">{language==='id'?'(opsional)':'(optional)'}</span><input className="intel-input" value={handle} onChange={e=>setHandle(e.target.value)} placeholder="@username" autoComplete="off"/></label>
     <p className="v18-register-profile-note">Use the public profile URL, not a link to an individual post. Saved evidence and collection settings will not change when you register the account.</p>
     {error&&<p className="v18-register-profile-error" role="alert">{error}</p>}
     <div className="v18-register-profile-actions"><Dialog.Close asChild><button type="button" className="intel-ghost" disabled={busy}>Cancel</button></Dialog.Close><button type="submit" className="intel-button" disabled={busy}>{busy?'Registering…':'Register profile'}</button></div>
@@ -617,7 +617,7 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
        <AliasEditor value={aliasText} onChange={setAliasText} canonical={person.name} disabled={!canManage||busy}/>
        <div className="v18-monitor-fields">
         
-        <label className="text-xs font-semibold">Status<select className="intel-input mt-1 w-full" disabled={!canManage} value={status} onChange={e=>setStatus(e.target.value)}>{['Active','Under Review','Inactive'].map(x=><option key={x}>{x}</option>)}</select></label>
+        <label className="text-xs font-semibold">Status<select className="intel-input mt-1 w-full" disabled={!canManage} value={status} onChange={e=>setStatus(e.target.value)}>{['Active','Under Review','Inactive'].map(x=><option key={x} value={x}>{language==='id'?({Active:'Aktif','Under Review':'Dalam peninjauan',Inactive:'Tidak aktif'}[x]||x):x}</option>)}</select></label>
        </div>
        {canManage&&<div className="v18-monitor-submit"><button className="intel-button" disabled={busy}>Save settings</button><span>Updates do not trigger collection.</span></div>}
       </form>

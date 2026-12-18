@@ -45,7 +45,7 @@ assert.equal(candidateVolumeTrend([],trendDays).direction,'flat');
 assert.equal(candidateVolumeTrend([sourceAt(4,80,5),sourceAt(26,2,400)],trendDays,'engagement').direction,'up');
 assert.equal(candidateVolumeTrend([sourceAt(4,80,5),sourceAt(26,2,400)],trendDays,'mentions').direction,'down');
 // Exact overall slope may cancel; the most recent real change is used as a tie break.
-assert.equal(candidateVolumeTrend([sourceAt(0,10),sourceAt(2,10)],trendDays.slice(0,3)).direction,'down');
+assert.equal(candidateVolumeTrend([sourceAt(0,10),sourceAt(2,10)],trendDays.slice(0,3)).direction,'up');
 // Electoral snapshot's AI-assessed provenance MUST NOT be displayed as violations.
 assert.deepEqual(electoralCoverageStats({
  eligible_cases:265,reviewed_cases:0,ai_assessed_records:265

@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as Dialog from '@radix-ui/react-dialog';
-import MonitoringTabs from './MonitoringTabs';
 import BannerArtwork, {useBannerAssets} from './BannerArtwork';
 import './officer-v18.css';
 import BooleanQueryGuide from './BooleanQueryGuide';
@@ -998,13 +997,10 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  return <section className="v10-campaign v18-app space-y-5" aria-label="Monitoring projects">
   {campaignId&&<style>{`.v10-campaign .intel-card {border-radius:13px}`}</style>}
 
-  {!campaignId&&<header className="flex flex-wrap items-start justify-between gap-4">
-    <div><p className="text-[11px] font-extrabold uppercase tracking-[.13em] text-[#6d8994]">Monitoring &amp; Collection</p>
-    <h1 className="mt-1 text-[27px] font-bold tracking-tight text-[#152c47]">Social Listening</h1>
-    <p className="mt-1 text-sm text-[#60768c]">Monitor topics and public conversations.</p></div>
-    {!campaignId&&<button type="button" className="rounded-xl border border-[#a52a2f] bg-[#a52a2f] px-5 py-3 text-sm font-semibold text-white hover:bg-[#801b24]" onClick={newCampaign}>＋ Create project</button>}
+  {!campaignId&&<header className="flex flex-wrap items-start justify-between gap-3" data-testid="social-listening-page-heading">
+    <div><h1 className="text-[27px] font-bold tracking-tight text-[#152c47]">Social Listening</h1>
+    <p className="mt-1 text-sm text-[#60768c]">Monitor public conversations and explore collected posts.</p></div>
   </header>}
-  {!campaignId&&<MonitoringTabs active={selected?.candidate_project?'watchlist':'projects'}/>}
   {developerTools&&<Dev1ToolsToggle tools={tools}/>}
 
   {!creating&&error&&<p role="alert" className="intel-card p-3 text-red-700">{error}</p>}
@@ -1075,18 +1071,16 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    </form>
   </section>}
   {!campaignId&&!creating&&<section className="v18-directory" aria-label="Project directory">
-    <div className="v18-intro">
-     <div className="v18-intro-copy"><h2>Your monitoring workspace</h2>
-      <p>Open a project to explore public conversations, collected evidence and trends. Existing search settings and saved posts are preserved.</p>
-      <div className="v18-intro-facts">
-       {[[summaryStats.campaigns,'Monitoring projects'],[summaryStats.posts,'Project-linked source posts'],[summaryStats.platforms??'—','Configured source platforms']].map(([value,label])=><span key={label} data-campaign-summary={label}>
-        <strong data-i18n-exempt="true" aria-live="polite">{loading?'—':typeof value==='number'?value.toLocaleString():value}</strong>{label}
-       </span>)}
-      </div>
+    {window.__BAWASLU_DEMO_REPLICA__?<DemoSocialListeningStats/>:null}
+    <div className="v18-entry-head flex flex-wrap items-center justify-between gap-x-6 gap-y-2" data-testid="social-listening-directory-heading">
+     <div><h2>Monitoring projects</h2>
+      <p data-campaign-summary="Monitoring projects"><strong data-i18n-exempt="true" aria-live="polite">{loading?'—':typeof summaryStats.campaigns==='number'?summaryStats.campaigns.toLocaleString():summaryStats.campaigns}</strong> {summaryStats.campaigns===1?'project':'projects'} available</p>
+     </div>
+     <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-[#60768c]" aria-label="Saved monitoring totals">
+      <span data-campaign-summary="Project-linked source posts"><strong className="mr-1 font-semibold text-[#253746]" data-i18n-exempt="true" aria-live="polite">{loading?'—':typeof summaryStats.posts==='number'?summaryStats.posts.toLocaleString():summaryStats.posts}</strong> saved posts</span>
+      <span data-campaign-summary="Configured source platforms"><strong className="mr-1 font-semibold text-[#253746]" data-i18n-exempt="true" aria-live="polite">{loading?'—':typeof summaryStats.platforms==='number'?summaryStats.platforms.toLocaleString():summaryStats.platforms??'—'}</strong> source platforms</span>
      </div>
     </div>
-    {window.__BAWASLU_DEMO_REPLICA__?<DemoSocialListeningStats/>:null}
-    <div className="v18-entry-head"><div><h2>Monitoring projects</h2><p>{visible.length} {visible.length===1?'project':'projects'} available</p></div></div>
     <div className="v18-entry-toolbar">
      <label className="v18-search-label"><span aria-hidden="true">⌕</span><input type="search" aria-label="Search projects" placeholder="Search projects" value={query} onChange={e=>setQuery(e.target.value)}/></label>
      <select aria-label="Project status" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}>
@@ -1140,7 +1134,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
        </div>
       </div>
      </article>)}
-     {!visible.length&&<div className="v18-empty">{displayCampaigns.length?'No projects match your search or status.':'No projects yet. Create a project to start monitoring.'}</div>}
+     {!visible.length&&<div className="v18-empty">{displayCampaigns.length?'No projects match your search or status.':<div className="flex flex-col items-center gap-3"><p>No monitoring projects yet.</p>{context.access?.permissions?.add_intelligence===true&&<button type="button" className="intel-button" onClick={newCampaign}>Create your first project</button>}</div>}</div>}
     </div>}
     {<Dialog.Root open={Boolean(removingCampaign)} onOpenChange={open=>{if(!open&&!saving){setRemovingCampaign(null);setRemoveTyped('');setRemoveError('')}}}>
       <Dialog.Portal>

@@ -53,7 +53,9 @@ test('V1.3 collected posts stay project-scoped and Watchlist is independent',asy
  await page.goto('/social-listening/campaigns/'+campaign.id+'?tab=watchlist');
  await page.getByRole('link',{name:'Watchlist workspace',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Monitored candidates'})).toBeVisible();
- await expect(page.getByRole('navigation',{name:'Social Listening workspaces'}).getByRole('link',{name:'Watchlist',exact:true})).toHaveAttribute('aria-current','page');
+ await expect(page.getByTestId('candidate-listening-page-heading')).toBeVisible();
+ await expect(page.getByRole('navigation',{name:'Social Listening workspaces'})).toHaveCount(0);
+ await expect(page.locator('#workspace-desktop-sidebar').getByRole('link',{name:'Candidate Listening',exact:true})).toHaveAttribute('aria-current','page');
 });
 test('V1.3 Start Monitoring requires explicit preview and cannot silently collect on navigation',async({page,request,localAdmin})=>{
  await makeCampaign(request,'QA Discover guard '+Date.now(),localAdmin.token);

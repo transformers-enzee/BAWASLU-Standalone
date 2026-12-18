@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { registry, useRegistry } from '@/components/intel/useIntel';
-import MonitoringTabs from '@/components/intel/MonitoringTabs';
 import '@/components/intel/officer-v18.css';
 import {useLanguage} from '@/lib/LanguageContext';
 import WatchlistReviewPanel from '@/components/intel/WatchlistReviewPanel';
@@ -140,12 +139,10 @@ export default function Watchlist(){
   catch(e){setFailure(errorText(e))}finally{setBusy(false)}
  }
  return <main className="v18-app v18-watchlist mx-auto max-w-[1460px] text-[#1a2d46] space-y-5">
-  <header className="v18-page-head flex flex-wrap items-start justify-between gap-4"><div>
-    <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#6d8994]">Monitoring &amp; Collection</p><h1 className="text-[27px] font-bold text-[#152c47]">Social Listening</h1>
-    <p className="text-sm text-[#60768c]">Monitor topics and registered public candidate accounts.</p></div>
-    {!id&&canManage&&<button type="button" className="intel-button" onClick={()=>{setCreating(v=>!v);setWatchStep(0);setFailure('')}}>{creating?'Close setup':'+ Add to Watchlist'}</button>}
+  <header className="v18-page-head" data-testid="candidate-listening-page-heading">
+    <h1 className="text-[27px] font-bold tracking-tight text-[#152c47]">Candidate Listening</h1>
+    <p className="mt-1 text-sm text-[#60768c]">Monitor candidates and their public conversations.</p>
    </header>
-  <MonitoringTabs active="watchlist"/>
   {tools.enabled&&<Dev1ToolsToggle tools={tools}/>}
   
   {loading&&!items.length?<p role="status">Loading tracked individuals…</p>:error?<p role="alert" className="text-red-700">{error}</p>:id&&!person?<p role="alert">Profile unavailable. <Link to="/watchlist" className="underline">Return to Watchlist</Link></p>:person?
@@ -182,10 +179,11 @@ export default function Watchlist(){
       </div>
      </form>}
      {failure&&<p role="alert" className="text-red-700">{failure}</p>}
-     {!creating&&<div className="v18-watch-directory"><div className="v18-watch-intro"><div><h2>Candidate watchlist</h2><p>Find monitored candidates and browse their saved public posts.</p></div>
-      <div className="v18-watch-intro-facts"><span><strong>{people.length}</strong> profiles</span><span><strong>{accounts.filter(a=>people.some(p=>String(p.id)===String(a.watchlist_id))).length}</strong> public accounts</span></div>
+     {!creating&&<div className="v18-watch-directory">
+     <div className="v18-entry-head flex flex-wrap items-center justify-between gap-3" data-testid="candidate-listening-directory-heading">
+      <div><h2>Monitored candidates</h2><p>{people.length} registered {people.length===1?'profile':'profiles'} · {accounts.filter(a=>people.some(p=>String(p.id)===String(a.watchlist_id))).length} public accounts</p></div>
+      <button type="button" className="v18-watch-refresh-counts" onClick={()=>{directoryGeneration.current+=1;totalsCache.current.clear();totalsInFlight.current.clear();setDirectoryTotals({});setCountRefresh(n=>n+1)}} title="Recheck saved post counts">↻ Refresh counts</button>
      </div>
-     <div className="v18-entry-head"><div><h2>Monitored candidates</h2><p>{people.length} registered profiles</p></div><button type="button" className="v18-watch-refresh-counts" onClick={()=>{directoryGeneration.current+=1;totalsCache.current.clear();totalsInFlight.current.clear();setDirectoryTotals({});setCountRefresh(n=>n+1)}} title="Recheck saved post counts">↻ Refresh counts</button></div>
      <div className="v18-entry-toolbar">
       <label className="v18-search-label"><span aria-hidden="true">⌕</span><input aria-label="Search individuals" placeholder="Find a candidate or alias" value={query} onChange={e=>setQuery(e.target.value)}/></label>
       <select aria-label="Filter watchlist by province" value={directoryProvince} onChange={e=>setDirectoryProvince(e.target.value)}>
@@ -221,7 +219,7 @@ export default function Watchlist(){
        </article>
       })}
      </section>
-     {!people.length&&<p className="v18-empty">{canManage?'No tracked individuals yet. Add a candidate to begin monitoring.':'No accessible tracked individuals.'}</p>}
+     {!people.length&&<div className="v18-empty">{canManage?<div className="flex flex-col items-center gap-3"><p>No candidates are being monitored yet.</p><button type="button" className="intel-button" onClick={()=>{setCreating(true);setWatchStep(0);setFailure('')}}>Add your first candidate</button></div>:'No accessible tracked individuals.'}</div>}
      {people.length>0&&!people.some(p=>(directoryProvince==='ALL'||p.province===directoryProvince)&&[p.name,...(p.candidate_aliases||[])].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase()))&&<p className="v18-empty">No candidates match the selected name, alias or province.</p>}
      </div>}
     </>}

@@ -11,11 +11,12 @@ async function openCandidateListening(page){
 test('Dev1: independent workspaces and direct or guided Boolean search',async({page})=>{
  await page.goto('/social-listening');
  await expect(page.getByRole('heading',{name:'Social Listening',exact:true})).toBeVisible();
- const tabs=page.getByRole('navigation',{name:'Social Listening workspaces'});
- await expect(tabs.getByRole('link',{name:'Projects',exact:true})).toHaveAttribute('aria-current','page');
- await expect(tabs.getByText('Topic & keyword monitoring')).toBeVisible();
- await expect(tabs.getByText('Candidate profiles & public posts')).toBeVisible();
- await page.getByRole('button',{name:/create project/i}).first().click();
+ await expect(page.getByTestId('social-listening-page-heading')).toBeVisible();
+ await expect(page.getByRole('navigation',{name:'Social Listening workspaces'})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:/^\+ Create project$/})).toHaveCount(0);
+ // Creation is now centralized in the global Add Monitoring menu.
+ await page.getByTestId('add-monitoring-menu').locator('summary').click();
+ await page.getByRole('link',{name:'Social Listening Project'}).click();
  const editor=page.getByRole('form',{name:'Project editor'});
  await expect(editor.getByRole('button',{name:'Simple Search (Keywords)'})).toBeVisible();
  await expect(editor.getByRole('group',{name:'Monitoring platforms'})).toHaveCount(0);
@@ -34,10 +35,13 @@ test('Dev1: independent workspaces and direct or guided Boolean search',async({p
  await editor.getByRole('button',{name:'Use this expression'}).click();
  await expect(expression).toHaveValue('"politik uang" AND ("Bandung" OR "Jawa Barat")');
  await page.getByRole('button',{name:'Close project editor'}).click();
- await tabs.getByRole('link',{name:'Watchlist',exact:true}).click();
+ await page.goto('/watchlist');
+ await expect(page.getByRole('heading',{name:'Candidate Listening',exact:true})).toBeVisible();
  await expect(page.getByRole('heading',{name:'Monitored candidates'})).toBeVisible();
- await expect(page.getByRole('navigation',{name:'Social Listening workspaces'}).getByRole('link',{name:'Watchlist',exact:true})).toHaveAttribute('aria-current','page');
- await page.getByRole('button',{name:/^\+ Add to Watchlist$/}).click();
+ await expect(page.getByRole('navigation',{name:'Social Listening workspaces'})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:/^\+ Add to Watchlist$/})).toHaveCount(0);
+ await page.getByTestId('add-monitoring-menu').locator('summary').click();
+ await page.getByRole('link',{name:'Candidate Listening Profile'}).click();
  await expect(page.getByLabel('Full name',{exact:true})).toBeVisible();
  await expect(page.getByText('Posts from their accounts',{exact:true})).toBeVisible();
  await expect(page.getByText('Posts about them',{exact:true})).toBeVisible();
@@ -512,7 +516,8 @@ test('Dev1: actual local candidate listening lifecycle through browser and backe
   return res.json();
  };
  await page.goto('/watchlist');
- await page.getByRole('button',{name:/^\+ Add to Watchlist$/}).click();
+ await page.getByTestId('add-monitoring-menu').locator('summary').click();
+ await page.getByRole('link',{name:'Candidate Listening Profile'}).click();
  await page.getByLabel('Full name',{exact:true}).fill(name);
  await page.getByLabel('Other names or nicknames').fill('Disposable Original Alias');
  await page.getByRole('button',{name:'Add nickname',exact:true}).click();

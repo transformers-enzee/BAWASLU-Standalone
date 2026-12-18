@@ -55,7 +55,10 @@ assert.equal(example.platforms,7);
 assert.equal(example.candidates,null);
 assert.equal(monitoringCampaignSummary([]).campaigns,0);
 
-assert.ok(campaignPanel.includes('data-campaign-summary={label}'),'Campaign totals must have stable DOM markers');
+for(const label of ['Monitoring projects','Project-linked source posts','Configured source platforms']){
+ assert.ok(campaignPanel.includes('data-campaign-summary="'+label+'"'),'Compact summary must retain stable DOM markers: '+label);
+}
 assert.ok(campaignPanel.includes('data-i18n-exempt="true" aria-live="polite"'),'Dynamic counts must not be altered by the DOM translation layer');
-assert.ok(campaignPanel.includes("loading?'—':typeof value==='number'"),'Do not render zero before campaign data loads');
+assert.ok(campaignPanel.includes("loading?'—':typeof summaryStats.campaigns==='number'"),'Do not render zero before campaign totals load');
+assert.ok(campaignPanel.includes("loading?'—':typeof summaryStats.posts==='number'"),'Do not render zero before post totals load');
 console.log('PASS demo-only numbered module order, Home routing, bilingual training and perspective isolation');

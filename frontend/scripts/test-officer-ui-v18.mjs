@@ -4,17 +4,22 @@ import fs from 'node:fs';
 const read = path => fs.readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const campaign=read('src/components/intel/CampaignPanel.jsx');
 const watch=read('src/pages/Watchlist.jsx');
-const tabs=read('src/components/intel/MonitoringTabs.jsx');
+const navigation=read('src/components/intel/AccessNavigation.jsx');
 const style=read('src/components/intel/officer-v18.css');
 const capturedPosts=read('src/components/intel/CapturedPostList.jsx');
 const api=read('../backend/app/campaigns.py');
 const classification=read('src/components/intel/ProjectClassificationSummary.jsx');
 const classificationService=read('../backend/app/project_classification_v18.py');
 
-assert.match(tabs,/data-officer-v18-workspaces/,'Projects and Watchlist remain prominent');
+assert.ok(!campaign.includes('<MonitoringTabs ')&&!watch.includes('<MonitoringTabs '),'Monitoring switches are provided once by the sidebar');
+assert.ok(navigation.includes("['/social-listening'")&&navigation.includes("['/watchlist'"),'Both listening pages remain accessible from sidebar');
 assert.match(campaign,/v18-project-shelf/,'Real monitoring projects use Officer V18 directory');
 assert.match(campaign,/v18-project-shelf-list/,'Project directory preserves list view');
-assert.match(campaign,/v18-intro-facts/,'Project summary uses live counts');
+assert.match(campaign,/data-testid="social-listening-directory-heading"/,'Project directory begins with a concise heading');
+assert.match(campaign,/data-campaign-summary="Monitoring projects"/,'Compact project summary uses live counts');
+assert.doesNotMatch(campaign,/Your monitoring workspace/,'Remove redundant large project intro');
+assert.match(watch,/data-testid="candidate-listening-page-heading"/,'Candidate Listening has its own concise page header');
+assert.doesNotMatch(watch,/v18-watch-intro/,'Remove redundant large candidate intro');
 assert.match(campaign,/visible\.map\(c=>/,'Directory must render backend projects');
 assert.match(campaign,/projectSearchSummary\(c\)/,'Preserve saved Boolean or keyword search');
 assert.match(campaign,/campaignDiscoverStart|launchDiscover/,'Keep the existing paid collection flow');
@@ -186,7 +191,8 @@ assert.ok(snapshotRemount.includes('data-testid="dashboard-results"'),
 assert.ok(snapshotRemount.includes('key={JSON.stringify(canonicalScope(dashboardFilters))}'),
  'Dashboard remount must use the entire normalized applied scope');
 const cardRemount=read('src/pages/Watchlist.jsx');
-assert.ok(cardRemount.includes("key={String(p.id)+':'"),'Watchlist cards refresh their text nodes when candidate totals arrive');
+assert.ok(cardRemount.includes('key={String(p.id)}'),'Stable candidate list keys preserve portrait controls during count updates');
+assert.ok(cardRemount.includes('data-count-status='),'Candidate totals remain reactive without remounting entire cards');
 assert.ok(!cardRemount.includes('[dev1-watchlist-state]'),'Temporary debug logging must not ship');
 const directDashboard=read('src/components/intel/CampaignPanel.jsx');
 assert.ok(directDashboard.includes('dashboardScopeReady&&!analyticsBusy&&<div'), 'Do not render stale metrics with new filters');

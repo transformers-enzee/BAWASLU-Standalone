@@ -70,7 +70,7 @@ export default function AccessNavigation({access,user,build}){
     {expanded?<ChevronDown size={15} aria-hidden="true"/>:<ChevronRight size={15} aria-hidden="true"/>}
   </button>;
   return <>
-    <NavLink to={leadership?'/management':'/'} aria-label="BAWASLU workspace home"
+    <NavLink to="/smart-radar" aria-label="BAWASLU workspace home"
       className="flex shrink-0 items-center gap-3 border-b border-white/15 px-5 h-[72px] hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
       <img src="/bawaslu-emblem.svg" alt="BAWASLU emblem" className="h-10 w-10 shrink-0 object-contain"/>
       <div><div className="font-bold text-[15px] leading-tight tracking-wide">BAWASLU</div>

@@ -380,7 +380,7 @@ def finalize(answer,cfg,public,rows,status,credentials,*,special=None,metrics=No
     if result and result["findings"]:
         text,ids=quality.format_answer(result,language)
         # Never replace an actually richer, source-grounded main answer.
-        if len(text.split())>=max(50,words) or (not cited and len(text.split())>=25):
+        if len(text.split())>=max(50,words) or (not cited and (not strict_official or len(text.split())>=25)):
             rewritten={**answer,"body":text,"source_ids":ids,
                 "table":{"title":"","columns":[],"rows":[]},"open_questions":[],
                 "charts":[],"follow_up_suggestions":[]}

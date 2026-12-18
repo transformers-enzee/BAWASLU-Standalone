@@ -27,7 +27,7 @@ _BAWASLU_MANDATE=re.compile(
     r"\b(?:tugas|wewenang|kewajiban|fungsi|powers?|authorit(?:y|ies)|"
     r"duties|responsibilit(?:y|ies)|mandate)\b",re.I)
 _ALTERNATE_ONLY=re.compile(
-    r"\b(?:only|just|hanya|saja)\s+(?:independent|non[- ]official|"
+    r"\b(?:only|just|hanya|saja)\s+(?:independent(?:\s+(?:news|media|academic))?|non[- ]official|"
     r"news|media|academic|international|non[- ]bawaslu)\s+(?:sources?|"
     r"publications?|reporting|sumber|berita)\b|"
     r"\b(?:do not use|avoid|exclude|without|jangan gunakan|tanpa)\s+"

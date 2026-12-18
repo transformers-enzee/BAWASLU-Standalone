@@ -78,3 +78,32 @@ def test_all_dania_source_modes_construct_model_request(monkeypatch):
         assert calls[-1]["input"][0]["role"]=="system"
         assert json.loads(calls[-1]["input"][1]["content"])["source_mode"]==mode
     assert len(calls)==3
+
+
+def test_previous_answer_challenge_reuses_read_public_evidence_only():
+    """A challenge to a cited earlier answer must not discard its evidence."""
+    from app.dania import state
+    old={"question":"What election violations does Bawaslu monitor?",
+         "mode":"GENERAL_RESEARCH","source_mode":"WEB_ONLY",
+         "answer":{"body":"Three principal legal categories; the table also includes subtypes."},
+         "sources":[{"id":"WEB-1","type":"PUBLIC_OFFICIAL","read_status":"READ",
+                     "excerpt":"Example evidence for a hypothetical source.",
+                     "url":"https://example.org/report"}],
+         "used_saved":False,"used_public":True}
+    cfg={"question":("You mentioned three principal categories, but your table "
+                     "lists six types. Are the six mutually exclusive?"),
+         "mode":"GENERAL_RESEARCH","source_mode":"WEB_ONLY",
+         "reference_turn_id":None}
+    assert api.needs_tools(cfg,old,[]) is False
+    kept=api.source_mode_filter(old["sources"],cfg["source_mode"],[])
+    assert len(kept)==1
+    assert engine.model_sources(cfg,kept)[0]["eligible"] is True
+
+    assert api.needs_tools(cfg,None,[]) is True
+    assert api.needs_tools({**cfg,"question":"Verify your previous answer with current official sources."},old,[]) is True
+    assert api.needs_tools({**cfg,"question":"Which new law replaced the old one?"},old,[]) is True
+
+    without_read={**old,"sources":[{**old["sources"][0],"read_status":"SNIPPET_ONLY"}]}
+    assert api.needs_tools(cfg,without_read,[]) is True
+    assert api.needs_tools({**cfg,"source_mode":"WEB_SMARTRADAR"},old,[]) is True
+    assert not state.filter_evidence([{"id":"S-1","type":"SAVED_SOCIAL"}],"WEB_ONLY",set())

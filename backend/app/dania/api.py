@@ -54,6 +54,29 @@ NEW_EXTERNAL=re.compile(r"\b(latest|current|recent|verify online|search the web|
                         r"check official|terbaru|terkini|cek online|"
                         r"cari di web|update|compare with news)\b",re.I)
 
+# A challenge or clarification of the previous answer should reuse the
+# prior independently read PUBLIC passages when source permissions match.
+PRIOR_ANSWER_FOLLOWUP=re.compile(
+    r"\b(?:you (?:mentioned|said|listed|stated|explained|claimed)|"
+    r"your (?:table|answer|response)|"
+    r"(?:the|your) (?:previous|earlier|above) (?:answer|response|table)|"
+    r"as you (?:said|mentioned)|"
+    r"(?:anda|kamu) (?:tadi )?(?:menyebut|menjelaskan)|"
+    r"(?:jawaban|tabel) (?:anda|sebelumnya))\b",re.I)
+EXPLICIT_REVERIFY=re.compile(
+    r"\b(?:verify|fact[- ]?check|recheck|cross[- ]?check|"
+    r"find (?:new|more|additional) sources|search again|"
+    r"periksa (?:lagi|sumber)|verifikasi ulang)\b",re.I)
+
+def _reusable_prior_public_evidence(prior):
+    return bool(prior and any(
+        isinstance(row,dict)
+        and str(row.get("type") or "").startswith("PUBLIC_")
+        and row.get("read_status") in ("READ","SAVED_SNAPSHOT")
+        and not row.get("duplicate_of")
+        and str(row.get("excerpt") or row.get("sentiment_article_text") or "").strip()
+        for row in prior.get("sources",[])))
+
 
 class LinkInput(BaseModel):
     conversation_id:str
@@ -81,6 +104,15 @@ def needs_tools(cfg,prior,attached):
             return True
         return False
     if attached and ATTACHMENT_ONLY.search(q) and not NEW_EXTERNAL.search(q):
+        return False
+    # For a challenge to DANIA's previous public answer, preserve its valid
+    # source snapshot instead of starting a search that may lose all evidence.
+    # Unread snippets, new claims, new-source requests and private records
+    # must not be promoted to verified current facts.
+    if (cfg["source_mode"]=="WEB_ONLY" and prior and not attached
+            and PRIOR_ANSWER_FOLLOWUP.search(q)
+            and not NEW_EXTERNAL.search(q) and not EXPLICIT_REVERIFY.search(q)
+            and _reusable_prior_public_evidence(prior)):
         return False
     return True
 

@@ -10,14 +10,11 @@ from app.dania.knowledge import orchestrator as o
 
 
 def test_1987_shared_depth_guidance_reaches_both_answer_paths():
-    for prompt in (engine.SYSTEM, o.ANSWER_SYSTEM, o.MIXED_PASSAGE_ANSWER_SYSTEM):
-        assert engine.ANSWER_DEPTH_GUIDANCE in prompt
-        for requirement in ("responsible role", "expected record or outcome",
-                            "missing information", "consequences of incorrect handling",
-                            "clearly labelled placeholders", "QA exercise", "amendments"):
-            assert requirement in prompt
-    assert "primary" in o.DOCUMENT_DEPTH_GUIDANCE or "lead with" in o.DOCUMENT_DEPTH_GUIDANCE
-    assert "do not expand retrieval" in o.DOCUMENT_DEPTH_GUIDANCE
+    from app.ai5 import engine as ai5
+    assert engine.SYSTEM == ai5.SYSTEM.replace("You are AI-5:", "You are DANIA AI:", 1)
+    for prompt in (o.ANSWER_SYSTEM, o.MIXED_PASSAGE_ANSWER_SYSTEM,
+                   o.PRESENTATION_SYSTEM):
+        assert prompt.startswith(engine.SYSTEM)
     assert "retaining a source ID alone is not preservation" in o.AUDIT_SYSTEM
 
 

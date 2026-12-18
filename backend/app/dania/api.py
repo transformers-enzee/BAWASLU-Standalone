@@ -689,7 +689,11 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
         warnings.append("Research coverage remains incomplete: "+", ".join(incomplete[:6]))
     before_quality=generated
     if verified_series:
-        pass  # Already grounded in verified publication rows; no second model call.
+        # AI-5 may improve explanatory prose, never the authoritative
+        # statistical figures, tables, source IDs or chart data.
+        generated=engine.ai5_explain_verified(
+            cfg,history,combined,public["status"],profile_context(grant),
+            key,model,base,generated)
     elif cfg["mode"]=="GENERAL_RESEARCH":
         generated,status,quality_issues=engine.ensure_general_answer_quality(generated,status,cfg,history,combined,public["status"],profile_context(grant),key,model,base)
         if quality_issues:

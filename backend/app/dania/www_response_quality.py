@@ -41,7 +41,10 @@ _META=re.compile(
 
 def depth(question):
     q=str(question or "")
-    return 2 if _BROAD.search(q) else 1 if _DEPTH.search(q) else 0
+    # Recognize a multi-part question without invoking the retired DANIA
+    # answer-style/word-count adapter. AI-5 owns the actual synthesis.
+    parts=[p.strip() for p in re.split(r"[?;]+",q) if len(p.strip())>=28]
+    return 2 if _BROAD.search(q) or (len(q)>110 and len(parts)>=2) else 1 if _DEPTH.search(q) else 0
 
 
 def publisher(row):

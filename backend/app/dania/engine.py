@@ -326,7 +326,7 @@ def ai5_explain_verified(cfg,history,sources,web_status,scope,key,model,base,ver
         return verified
     # Retain all explicitly presented original numeric values, and reject
     # extra numbers that the specialized fact provider did not establish.
-    number=re.compile(r"(?<![\\w])\\d[\\d.,]*(?:%?)(?![\\w])")
+    number=re.compile(r"(?<!\w)\d[\d.,]*%?(?!\w)")
     source_numbers=set(number.findall(str(verified["body"])))
     next_numbers=set(number.findall(prose))
     if not source_numbers.issubset(next_numbers) or not next_numbers.issubset(source_numbers):

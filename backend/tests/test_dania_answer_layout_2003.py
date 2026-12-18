@@ -6,14 +6,14 @@ from app.dania.knowledge import orchestrator as o
 
 
 def test_current_question_priority_guidance_applies_to_general_and_document_answers():
+    from app.ai5 import engine as ai5
+    assert engine.SYSTEM == ai5.SYSTEM.replace("You are AI-5:", "You are DANIA AI:", 1)
     for prompt in (engine.SYSTEM,o.ANSWER_SYSTEM,o.PRESENTATION_SYSTEM):
-        assert engine.ANSWER_STYLE_GUIDANCE in prompt
-        assert "CURRENT question first" in prompt
-        assert "not a content cap" in prompt
-        assert "citation" in prompt
-        assert "legally mandated ranking" in prompt
+        assert prompt.startswith(engine.SYSTEM)
+        assert "current question" in prompt.lower()
+        assert "source" in prompt.lower()
     assert "Reject unrelated historical material" in o.PRESENTATION_REVIEW_SYSTEM
-    assert engine.ANSWER_STYLE_GUIDANCE not in o.QUERY_EXPANSION_SYSTEM
+    assert not o.QUERY_EXPANSION_SYSTEM.startswith(engine.SYSTEM)
 
 
 def test_large_general_answer_breaks_at_existing_citations_without_deleting_or_reordering():

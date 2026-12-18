@@ -78,6 +78,28 @@ def _reusable_prior_public_evidence(prior):
         for row in prior.get("sources",[])))
 
 
+def _prior_public_followup_turn(cfg,before,attached):
+    """Recover the last cited Web-only answer even after an empty fallback.
+
+    Look back only over the latest few turns in the same conversation, and
+    only for a direct reference to DANIA's earlier answer. This is not
+    cross-conversation or cross-permission retrieval.
+    """
+    q=cfg["question"]
+    if (cfg["source_mode"]!="WEB_ONLY" or attached
+            or not PRIOR_ANSWER_FOLLOWUP.search(q)
+            or NEW_EXTERNAL.search(q) or EXPLICIT_REVERIFY.search(q)
+            or cfg.get("reference_turn_id")):
+        return None
+    for turn in reversed(before[-4:]):
+        if (turn.get("source_mode")=="WEB_ONLY"
+                and not turn.get("used_saved")
+                and not turn.get("used_attachment")
+                and _reusable_prior_public_evidence(turn)):
+            return turn
+    return None
+
+
 class LinkInput(BaseModel):
     conversation_id:str
     url:str
@@ -327,6 +349,10 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
     if ATTACHMENT_ONLY.search(cfg["question"]) and re.match(r"^\s*(?:please\s+)?(?:summari[sz]e|analyse|analyze|review|read|compare|extract|ringkas(?:kan|lah)?|analisis|bandingkan|telaah)\b",cfg["question"],re.I) and not any(s.get("type") in ("ATTACHMENT_PDF","ATTACHMENT_DOCX","ATTACHMENT_TXT") for s in attached):
         raise HTTPException(422,"Upload or reattach the requested document in this conversation before asking DANIA to analyse it.")
     last=state.latest_relevant(before,cfg["source_mode"],attached_ids)
+    # An empty prior fallback must not hide an earlier verified answer in
+    # the same conversation when the officer challenges that exact answer.
+    source_turn=_prior_public_followup_turn(cfg,before,attached)
+    if source_turn is not None:last=source_turn
     if cfg["reference_turn_id"]:
         selected=next((t for t in before if t["turn_id"]==cfg["reference_turn_id"]),None)
         if not selected:raise HTTPException(404,"Referenced DANIA AI turn not found")

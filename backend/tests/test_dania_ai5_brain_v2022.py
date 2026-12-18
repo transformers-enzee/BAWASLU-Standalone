@@ -107,3 +107,25 @@ def test_previous_answer_challenge_reuses_read_public_evidence_only():
     assert api.needs_tools(cfg,without_read,[]) is True
     assert api.needs_tools({**cfg,"source_mode":"WEB_SMARTRADAR"},old,[]) is True
     assert not state.filter_evidence([{"id":"S-1","type":"SAVED_SOCIAL"}],"WEB_ONLY",set())
+
+
+def test_challenge_after_fallback_recovers_recent_verified_public_turn():
+    """A source-free fallback must not mask the immediately earlier cited turn."""
+    first={"source_mode":"WEB_ONLY","used_saved":False,"used_attachment":False,
+           "sources":[{"id":"WEB-123","type":"PUBLIC_REPORT","read_status":"READ",
+                       "excerpt":"Example evidence in an independently read public publication."}]}
+    fallback={"source_mode":"WEB_ONLY","used_saved":False,"used_attachment":False,
+              "sources":[],"answer":{"body":"Unable to read sources."}}
+    cfg={"question":"You mentioned three categories, but your table has six. Why?",
+         "source_mode":"WEB_ONLY","reference_turn_id":None}
+    assert api._prior_public_followup_turn(cfg,[first,fallback],[]) is first
+    assert api._prior_public_followup_turn(
+        {**cfg,"question":"Verify your previous answer with current sources."},
+        [first,fallback],[]) is None
+    assert api._prior_public_followup_turn(
+        {**cfg,"source_mode":"SMARTRADAR_ONLY"},[first,fallback],[]) is None
+    assert api._prior_public_followup_turn(
+        cfg,[{**first,"used_saved":True},fallback],[]) is None
+    assert api._prior_public_followup_turn(
+        cfg,[first,fallback], [{"id":"ATT-1","type":"ATTACHMENT_PDF"}]) is None
+    assert api._prior_public_followup_turn(cfg,[first,*([fallback]*4)],[]) is None

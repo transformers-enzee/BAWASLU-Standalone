@@ -149,10 +149,10 @@ def test_api_actual_retrieval_failure_not_generic_official_dataset_error(monkeyp
     setup(monkeypatch)
     monkeypatch.setattr(sw,"research",lambda *a,**kw:{"status":"TIMEOUT","sources":[],"attempts":[],"as_of":None})
     result=ask();a=result["answer"]
-    assert not a.get("charts") and "suggested review categories" in a["body"]
+    assert not a.get("charts") and "discovery or reading did not finish" in a["body"]
     assert "official data release" not in a["body"]
     assert result["research_trail"]["public_status"]=="TIMEOUT"
-    assert result["research_trail"]["adaptive_www"]["presentation"]["type"]=="GENERAL_GUIDANCE"
+    assert result["research_trail"]["adaptive_www"]["presentation"]["type"]=="PRESERVED_DISCOURSE_DIAGNOSTIC"
 
 def test_original_unsafe_question_never_reaches_public_search(monkeypatch):
     calls=setup(monkeypatch)
@@ -197,3 +197,47 @@ def test_public_discourse_export_requires_all_actual_cited_owners():
         assert not export._export_charts(turn,None,0)
     with patch.object(export,"_displayed_sources",return_value=[{"id":"WEB-A1"},{"id":"WEB-A2"},{"id":"WEB-A3"}]):
         assert export._export_charts(turn,None,0)
+
+
+def test_discovery_subject_preserves_topic_not_ranking_instruction():
+    subject=sw.discourse_subject(d.discovery_query(Q,PERIOD))
+    assert subject=="election integrity in Indonesia"
+    assert "most frequently discussed" not in subject.lower()
+    assert sw.discourse_subject("Show weekly trends in public election discussions from 2026-11-01 to 2026-12-01").startswith("Show weekly")
+
+
+def test_semantic_original_article_without_og_or_json_ld():
+    html=b"""<html><head><meta property="article:published_time" content="2026-12-12"></head>
+    <body><article><h1>Pengawasan Integritas Pemilu</h1>
+    <p>Warga menyampaikan kekhawatiran tentang netralitas aparatur sipil negara
+    dan transparansi penghitungan suara selama pemilihan di Indonesia.</p>
+    <p>Peliputan menyertakan pendapat pengamat, informasi waktu serta lokasi,
+    dan penjelasan mengenai proses pengawasan oleh penyelenggara pemilu.</p>
+    <p>Pernyataan masyarakat dapat diperiksa terhadap rekaman peristiwa terkait.</p>
+    </article></body></html>"""
+    doc=sw.parse_discussion(html,"https://news.example.co.id/berita/pemilu-integritas")
+    assert doc["sentiment_news_article"] is True
+    assert doc["published_at"]=="2026-12-12"
+    row={"id":"WEB-ORIGINAL","url":"https://news.example.co.id/berita/pemilu-integritas",
+         "type":"PUBLIC_REPORT","read_status":"READ",**doc}
+    items,diag=d.records([row],PERIOD,TODAY,Q)
+    assert len(items["articles"])==1 and items["articles"][0]["source_id"]=="WEB-ORIGINAL"
+    # Article wrappers containing visible comments without source-date
+    # attribution must not be silently upgraded to news observations.
+    forum=sw.parse_discussion(b'<article><h1>Forum</h1><div class="comment"><p>A sample post without an attributable date.</p></div></article>',"https://www.reddit.com/r/indonesia/comments/example")
+    assert not forum or not forum["sentiment_news_article"]
+
+
+def test_second_public_discovery_prompt_rescues_empty_specialized_leads(monkeypatch):
+    calls=[]
+    monkeypatch.setenv("BAWASLU_ASSISTANT_WEB_SEARCH","true")
+    monkeypatch.setattr(sw,"discover",lambda *a,**kw:{"status":"NO_ATTRIBUTABLE_URLS","rows":[]})
+    def fallback(q,*args):
+        calls.append(q)
+        return {"status":"FOUND","rows":[{"url":"https://news.example.co.id/berita/"+str(len(calls)),"title":"Artikel sumber"}]}
+    monkeypatch.setattr(web,"scoped_discover",fallback)
+    monkeypatch.setattr(sw,"read_page",lambda lead,**kw:{**article(1,A),"url":lead["url"]})
+    out=sw.research(d.discovery_query(Q,PERIOD),*CRED,TODAY,period=PERIOD,purpose="discourse")
+    assert out["read_count"]>=1 and out["status"]=="READ_SOURCES_AVAILABLE"
+    assert calls and "election integrity in Indonesia" in calls[0]
+    assert any(a.get("fallback_discovery") for a in out["attempts"])

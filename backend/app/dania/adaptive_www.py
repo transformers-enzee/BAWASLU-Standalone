@@ -183,7 +183,17 @@ def finalize(answer,cfg,public,rows,status,credentials,*,special=None,metrics=No
     if not special and status=="COMPLETE" and public.get("status")=="READ_SOURCES_AVAILABLE" and not (statistics.requested(q) or cfg.get("recent")):
         return answer,status,None
     evidence=contextual_findings(rows,q,language,credentials,cfg["today"],period=period)
-    guide=guidance(q,language)
+    if special=="discourse" and not evidence:
+        # The specialized source-reader knows whether search, article parsing,
+        # or classification failed. Never overwrite that honest diagnosis
+        # with generic election-integrity categories that are not findings.
+        return answer,status,{"type":"PRESERVED_DISCOURSE_DIAGNOSTIC",
+            "public_status":public.get("status"),"classification_status":metrics.get("status"),
+            "original_synthesis_status":status,"findings":[]}
+    guide=(guidance(q,language) if special!="discourse" else
+        t("These cited observations are qualitative evidence, not a measured ranking of recurring concerns.",
+          "Pengamatan yang dikutip merupakan bukti kualitatif, bukan peringkat frekuensi isu yang terukur.",
+          "Pemerhatian yang dipetik ialah bukti kualitatif, bukan kedudukan kekerapan isu yang diukur."))
     if not special and status=="COMPLETE" and not evidence and not cfg.get("recent") and not statistics.requested(q) and not _ELECTION.search(q) and not statistics.LEGAL.search(q) and re.search(r"\b(?:what is|what are|explain|definition|meaning|apa itu|jelaskan|maksud)\b",q,re.I) and not re.search(r"\b(?:medical|medicine|diagnos|health|treatment|legal|law|financial|investment|security|safety|obat|kesehatan|hukum|keuangan)\w*\b",q,re.I):
         original=str((raw or {}).get("body") or "") if isinstance(raw,dict) else ""
         if len(original.strip())>30 and not _NUM.search(original) and not re.search(r"\[\[|https?://|unavailable|failed|no verified|could not|tidak tersedia|tidak dapat",original,re.I):

@@ -81,13 +81,14 @@ class DiscussionHTML(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.stack=[];self.hidden=0;self.blocks=[];self.context=[];self.meta={};self.heading=[]
         self.active=[];self.block_text=None;self.jsonld=[];self.jsonld_active=None
-        self.publication_marks=[]
+        self.publication_marks=[];self.semantic_article=False
     def handle_starttag(self,tag,attrs):
         a={k:(v or "") for k,v in attrs}
         if len(self.stack)>512:raise ValueError("HTML nesting limit")
         hidden=tag in SKIP or "hidden" in a or a.get("aria-hidden","").lower()=="true" or bool(re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style",""),re.I))
         ignore=hidden or self.hidden>0
         if tag=="script" and a.get("type","").lower()=="application/ld+json" and not self.hidden and not self.active and len(self.jsonld)<8:self.jsonld_active=[]
+        if not ignore and tag=="article" and not self.active:self.semantic_article=True
         if not ignore and tag=="meta" and not self.active:
             name=(a.get("property") or a.get("name") or a.get("itemprop") or "").lower()
             if name:self.meta[name]=a.get("content","")[:300]
@@ -207,7 +208,12 @@ def parse_discussion(raw,url):
         kind=obj.get("@type",[])
         kind=[kind] if isinstance(kind,str) else kind if isinstance(kind,list) else []
         return any(str(v).split("/")[-1] in ("NewsArticle","ReportageNewsArticle","OpinionNewsArticle","AnalysisNewsArticle") for v in kind) or news_object(obj.get("@graph"),depth+1)
-    is_news=any(news_object(o) for o in p.jsonld) or p.meta.get("og:type","").lower()=="article"
+    # Several real news pages omit schema.org and og:type. A visible semantic
+    # <article> with its own publication date, heading and substantial body
+    # is still verifiable original coverage. Exclude pages with marked social
+    # records; those must be counted as individual posts, never news articles.
+    semantic_news=bool(p.semantic_article and published and p.heading and len(excerpt)>=180 and not direct)
+    is_news=any(news_object(o) for o in p.jsonld) or p.meta.get("og:type","").lower()=="article" or semantic_news
     if not excerpt and not direct:return None
     if len(excerpt)<30 and not direct:return None
     return {"excerpt":excerpt or normalize(" ".join(b["text"] for b in direct))[:9000],
@@ -242,6 +248,26 @@ def discover(query,key,model,base,as_of,international=False,*,purpose="sentiment
     except (ValueError,TypeError,AttributeError,KeyError):return {"status":"INVALID_PROVIDER_RESPONSE","rows":[]}
 
 
+def discourse_subject(question):
+    """Search the substantive subject, not instructions to rank or chart it.
+
+    Preserve geography and topical terms; the full user question still goes
+    to the classification stage. Search does not supply measured rankings.
+    """
+    original=str(question or "").split(". Published or posted from",1)[0].strip()
+    subject=re.sub(
+        r"^\s*(?:identify|list|rank|show|summari[sz]e|analyse|analyze)\s+(?:the\s+)?"
+        r"(?:(?:top\s+\d+|most\s+(?:frequently|commonly)\s+(?:discussed|mentioned|reported)|main|primary|recurring)\s+)?"
+        r"(?:concerns?|issues?|topics?|themes?|narratives?)\s+(?:regarding|about|related to|around|on)\s+",
+        "",original,flags=re.I)
+    subject=re.sub(
+        r"\s+(?:using|based on|from)\s+(?:recent\s+)?(?:public\s+)?"
+        r"(?:discussions?|conversations?|news coverage|news reports?|online discussions?)"
+        r"(?:\s+and\s+(?:news coverage|news reports?|public discussions?))?\.?$",
+        "",subject,flags=re.I).strip(" .;?")
+    return subject if len(subject)>=12 else original
+
+
 def research(question,key,model,base,as_of,recent=None,*,period=None,purpose="sentiment"):
     """Collect URL leads with parallel independent queries, then read actual
     text. A bounded second round is allowed if first-round evidence is poor.
@@ -258,7 +284,7 @@ def research(question,key,model,base,as_of,recent=None,*,period=None,purpose="se
     # Keep topic and date terms prominent; discovery_query includes a long
     # instruction suffix which formerly displaced the actual query facets.
     q=question.split(". Published from",1)[0].split(". Use available dated",1)[0][:490]
-    if purpose=="discourse":q=q.split(". Published or posted from",1)[0]
+    if purpose=="discourse":q=discourse_subject(q)
     queries=[("direct public reactions",q+"; original dated articles quoting reactions"+window),
              ("Indonesian discussion search",q+"; tanggapan warga, komentar publik, pendapat masyarakat, wawancara, perbincangan"+window),
              ("public threads and comments",q+"; publicly readable discussion threads, comments, posts, interviews"+window)]
@@ -268,8 +294,19 @@ def research(question,key,model,base,as_of,recent=None,*,period=None,purpose="se
                  ("public discussion records",q+"; perbincangan publik, komentar, unggahan, forum, tanggapan masyarakat; readable original public post or thread"+window)]
     pages=[];seen=set();resolved=set();statuses=[]
     def search(item):
-        if purpose=="discourse":return discover(item[1][:800],key,model,base,as_of,international,purpose=purpose)
-        return discover(item[1][:800],key,model,base,as_of,international)
+        if purpose!="discourse":
+            return discover(item[1][:800],key,model,base,as_of,international)
+        first=discover(item[1][:800],key,model,base,as_of,international,purpose=purpose)
+        # The original-reporting prompt and ordinary WWW prompt use the same
+        # authorized public provider but often yield different URL leads.
+        # Retry only empty, non-authentication failures while budget remains.
+        # This does not use SmartRadar or loosen the public URL scope.
+        if first.get("rows") or first.get("status") in ("PROVIDER_HTTP_401","PROVIDER_HTTP_403","SEARCH_DISABLED","SEARCH_NOT_CONFIGURED") or budget.remaining(9)<2:
+            return first
+        alternate=web.scoped_discover(item[1][:700],key,model,base,as_of,False,international)
+        rows=[r for r in (alternate.get("rows") or []) if isinstance(r,dict) and allowed(r.get("url"),international)]
+        if rows:return {"status":"FOUND","rows":rows,"fallback_discovery":True}
+        return first
     def read(item):
         return read_page(item,html_parser=parse_discussion)
     def failed(item):
@@ -279,7 +316,7 @@ def research(question,key,model,base,as_of,recent=None,*,period=None,purpose="se
         buckets=[]
         for (name,query),result in zip(items,found):
             rows=result.get("rows") or [];statuses.append(result.get("status"));buckets.append((name,rows))
-            res["attempts"].append({"phase":label,"dimension":name,"query":query[:500],"status":result.get("status"),"discovered":len(rows),"leads":[{"url":r["url"],"title":r.get("title","")} for r in rows[:12]]})
+            res["attempts"].append({"phase":label,"dimension":name,"query":query[:500],"status":result.get("status"),"discovered":len(rows),"fallback_discovery":bool(result.get("fallback_discovery")),"leads":[{"url":r["url"],"title":r.get("title","")} for r in rows[:12]]})
         selected=[]
         for i in range(max((len(rs) for _,rs in buckets),default=0)):
             for name,rs in buckets:

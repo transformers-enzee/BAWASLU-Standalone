@@ -1,10 +1,11 @@
 import {test,expect} from './fixtures/local-admin.js';
 
 const today=()=>new Date().toISOString().slice(0,10);
-async function mockIntelligenceSources(page,{failBawaslu=false}={}){
- const calls={electoral:0,bawaslu:0,candidates:0};
+async function mockIntelligenceSources(page,{failBawaslu=false,fiveCandidates=false}={}){
+ const calls={electoral:0,bawaslu:0,candidates:0,queries:[]};
  await page.route('**/api/inbox/human-review/command-centre/summary?**',route=>{
   const q=new URL(route.request().url()).searchParams;
+  calls.queries.push(Object.fromEntries(q.entries()));
   if(q.get('electoral_compact')==='true'){
    calls.electoral++;
    return route.fulfill({json:{complete:true,operations:{
@@ -16,7 +17,7 @@ async function mockIntelligenceSources(page,{failBawaslu=false}={}){
    calls.bawaslu++;
    return failBawaslu?route.fulfill({status:503,json:{reason:'UNAVAILABLE'}}):
     route.fulfill({json:{complete:true,reputation:{feedback_landscape:{
-     totals:{records:31,reviewed:4},topics:{integrity:{records:9},services:{records:7}}
+     totals:{records:31,reviewed:4},topics:{integrity:{records:9},complaints:{records:7},information:{records:6},supervision:{records:5}}
     }}}});
   }
   return route.continue();
@@ -25,7 +26,11 @@ async function mockIntelligenceSources(page,{failBawaslu=false}={}){
   const body=route.request().postDataJSON()||{};
   if(body.action==='list')return route.fulfill({json:{items:[
    {id:'81',type:'Candidate',status:'Active',name:'Candidate Alpha'},
-   {id:'82',type:'Candidate',status:'Active',name:'Candidate Beta'}
+   {id:'82',type:'Candidate',status:'Active',name:'Candidate Beta'},
+   ...(fiveCandidates?[
+    {id:'83',type:'Candidate',status:'Active',name:'Candidate Gamma'},
+    {id:'84',type:'Candidate',status:'Active',name:'Candidate Delta'},
+    {id:'85',type:'Candidate',status:'Active',name:'Candidate Epsilon'}]:[])
   ],accounts:[],relationships:[],sources:[],categories:[]}});
   if(body.action==='candidateIntelligenceMetricsBatch'){
    calls.candidates++;
@@ -34,7 +39,8 @@ async function mockIntelligenceSources(page,{failBawaslu=false}={}){
     contract:'BAWASLU_CANDIDATE_INTELLIGENCE_METRICS_BATCH_V1',
     metrics:{
      '81':{daily:[{date:day,mentions:12}]},
-     '82':{daily:[{date:day,mentions:4}]}
+     '82':{daily:[{date:day,mentions:4}]},
+     ...(fiveCandidates?{'83':{daily:[{date:day,mentions:3}]},'84':{daily:[{date:day,mentions:2}]},'85':{daily:[{date:day,mentions:1}]}}:{})
     }
    }});
   }
@@ -63,6 +69,12 @@ test('authenticated root opens Command Centre and reads three independent saved 
  expect(calls.electoral).toBeGreaterThan(0);
  expect(calls.bawaslu).toBeGreaterThan(0);
  expect(calls.candidates).toBeGreaterThan(0);
+ for(const query of calls.queries.filter(q=>q.electoral_compact==='true'||q.bawaslu_workspace==='true')){
+  expect(query.date_from).toBeUndefined();expect(query.date_to).toBeUndefined();
+ }
+ await expect(root.getByTestId('command-centre-bawaslu-treemap').locator('.ccm-tile')).toHaveCount(4);
+ await expect(root.getByTestId('command-centre-bawaslu')).toContainText('all history');
+ await expect(root.getByTestId('command-centre-electoral')).toContainText('all history');
  expect(paid).toEqual([]);
  await expect(root.getByRole('link',{name:/Explore Electoral Intelligence/i})).toHaveAttribute('href','/workspace-status/electoral');
  await expect(root.getByRole('link',{name:/Explore BAWASLU Intelligence/i})).toHaveAttribute('href','/workspace-status/bawaslu');
@@ -83,4 +95,35 @@ test('a failed intelligence source shows unavailable rather than fabricated zero
  await expect(root.getByTestId('command-centre-bawaslu')).toContainText('—');
  await expect(root.getByTestId('command-centre-electoral')).toHaveAttribute('data-source-state','ready');
  await expect(root.getByTestId('command-centre-candidate')).toHaveAttribute('data-source-state','ready');
+});
+
+test('desktop Command Centre fits viewport and five candidates without nested scroll',async({page})=>{
+ await page.setViewportSize({width:1500,height:820});
+ await mockIntelligenceSources(page,{fiveCandidates:true});
+ await page.goto('/smart-radar');
+ const root=page.getByTestId('command-centre-landing');
+ await expect(root.getByTestId('command-centre-candidate')).toHaveAttribute('data-source-state','ready');
+ const table=root.locator('.ccm-candidate-table');
+ await expect(table.locator('tbody tr')).toHaveCount(5);
+ const metrics=await page.evaluate(()=>{
+  const box=selector=>document.querySelector(selector).getBoundingClientRect();
+  const candidate=document.querySelector('.ccm-candidate-body');
+  const rows=[...document.querySelectorAll('.ccm-candidate-table tbody tr')];
+  return {
+   documentHeight:document.documentElement.scrollHeight,viewport:window.innerHeight,
+   rootBottom:box('.ccm-root').bottom,mainBottom:box('#workspace-main-content').bottom,
+   candidateOverflow:getComputedStyle(candidate).overflowY,
+   candidateScrollHeight:candidate.scrollHeight,candidateClientHeight:candidate.clientHeight,
+   rowBottom:rows.at(-1)?.getBoundingClientRect().bottom,
+   footerTop:box('.ccm-candidate .ccm-foot').top
+  };
+ });
+ expect(metrics.documentHeight).toBeLessThanOrEqual(metrics.viewport+2);
+ expect(metrics.rootBottom).toBeLessThanOrEqual(metrics.viewport+2);
+ expect(metrics.mainBottom).toBeLessThanOrEqual(metrics.viewport+2);
+ expect(metrics.candidateOverflow).not.toBe('auto');
+ expect(metrics.candidateOverflow).not.toBe('scroll');
+ expect(metrics.rowBottom).toBeLessThan(metrics.footerTop);
+ expect(metrics.candidateScrollHeight).toBeLessThanOrEqual(metrics.candidateClientHeight+1);
+ await expect(root.getByTestId('command-centre-bawaslu-treemap').locator('.ccm-tile')).toHaveCount(4);
 });

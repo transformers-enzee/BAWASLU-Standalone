@@ -87,7 +87,8 @@ def test_real_records_dedup_and_web_context(fixture,monkeypatch):
     assert result["research_trail"]["mixed_sources"]["status"]=="BOTH_CITED"
     assert "Hidden" not in str(result)
     assert not db.new and not db.dirty and not db.deleted
-    assert chart_image.png(chart).startswith(b"\x89PNG")
+    image,width,height=chart_image.png(chart)
+    assert image.getvalue().startswith(b"\x89PNG") and width>0 and height>0
 
 
 def test_web_only_requires_explicit_consent(fixture,monkeypatch):

@@ -584,7 +584,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             grounded_fallback=True
             status="PARTIAL"
             warnings.append("AI synthesis was unavailable; only independently matched official national-register figures are presented.")
-    answer=engine.sanitize(generated,combined,cfg,"NOT_NEEDED" if sentiment_turn else public["status"])
+    answer=engine.sanitize(generated,combined,cfg,"NOT_SELECTED" if sentiment_turn else public["status"])
     if statistical_turn and not attached and not any(charts.eligible(row) for row in combined):
         diagnostic=web.statistical_shortfall(public,engine.general_response_language(cfg))
         if diagnostic:

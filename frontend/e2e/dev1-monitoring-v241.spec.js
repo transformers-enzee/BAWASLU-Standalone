@@ -16,7 +16,7 @@ function fixture(period,scope){
 async function mockOverview(page){
  await page.route('**/api/monitoring/overview?**',route=>{
   const url=new URL(route.request().url());
-  return route.fulfill({json:fixture(url.searchParams.get('period')||'1d',url.searchParams.get('scope')||'all')});
+  return route.fulfill({json:fixture(url.searchParams.get('period')||'30d',url.searchParams.get('scope')||'all')});
  });
 }
 test('Monitoring ring renders all 48 colored spokes and hover changes selected platform',async({page})=>{
@@ -111,25 +111,12 @@ test('ActivityRibbon headline responds to hovering every collection date in both
  await expect(headline).toHaveText('3,007');
 });
 
-test('Platforms with no earlier baseline show actual post increase instead of New',async({page})=>{
- await page.route('**/api/monitoring/overview?**',route=>{
-  const url=new URL(route.request().url());
-  const data=fixture(url.searchParams.get('period')||'7d',url.searchParams.get('scope')||'all');
-  data.platforms[0].change_pct=null;
-  data.platforms[0].previous_posts=0;
-  return route.fulfill({json:data});
- });
- await page.goto('/monitoring');
+test('Platform composition shows post counts without growth badges',async({page})=>{
+ await mockOverview(page);await page.goto('/monitoring');
  const row=page.getByTestId('monitoring-platform-rows').getByRole('button',{name:/^Facebook:/});
- await expect(row).toContainText('+557 posts');
- await expect(row).not.toContainText('New');
- await expect(row.locator('.mo-delta')).toHaveAttribute('title',/Percentage change is undefined/);
- await row.hover();
- const selected=page.getByTestId('monitoring-meter-selection');
- await expect(selected).toHaveAttribute('data-selected-platform','Facebook');
- await expect(selected).toContainText('+557 posts');
+ await expect(row).toContainText('557');await expect(row.locator('.mo-delta')).toHaveCount(0);
+ await row.hover();await expect(page.getByTestId('monitoring-meter-selection')).toContainText('557');
 });
-
 
 test('Posts fetched uses a smooth count-up and count-down animation on hover',async({page})=>{
  await mockOverview(page);
@@ -162,39 +149,19 @@ test('Posts fetched uses a smooth count-up and count-down animation on hover',as
 });
 
 
-test('ActivityRibbon animates the highlighted curve and retains a live delta while scrubbing',async({page})=>{
- await mockOverview(page);
- await page.goto('/monitoring');
- await page.getByRole('button',{name:'30D',exact:true}).click();
- const clip=page.getByTestId('monitoring-active-clip');
- const active=page.getByTestId('monitoring-active-curve');
- const muted=page.locator('.mo-muted-line');
- const delta=page.locator('.mo-total .mo-delta');
- const count=page.getByTestId('monitoring-activity-value');
- await expect(active).toBeVisible();
- await expect(muted).toBeVisible();
- await expect(delta).toBeVisible();
- await expect.poll(async()=>Number(await clip.getAttribute('width'))).toBeGreaterThan(650);
- const hit=page.getByTestId('monitoring-ribbon-hitarea');
- const box=await hit.boundingBox();expect(box).toBeTruthy();
- const y=box.y+box.height*.5;
- await page.mouse.move(box.x+box.width*.01,y);
- await expect(count).toHaveAttribute('data-selected-bucket','Day 1');
- await expect(delta).toBeVisible();
+test('ActivityRibbon highlights selected dates and only shows their saved quantity',async({page})=>{
+ await mockOverview(page);await page.goto('/monitoring');
+ const clip=page.getByTestId('monitoring-active-clip');const count=page.getByTestId('monitoring-activity-value');
+ await expect(page.getByRole('button',{name:'30D'})).toHaveAttribute('aria-pressed','true');
+ await expect(page.getByTestId('monitoring-activity-delta')).toHaveCount(0);
+ const hit=page.getByTestId('monitoring-ribbon-hitarea');const box=await hit.boundingBox();expect(box).toBeTruthy();
+ await page.mouse.move(box.x+box.width*.01,box.y+box.height/2);
+ await expect(count).toHaveAttribute('data-selected-bucket','Day 1');await expect(count).toHaveText('7');
  await expect.poll(async()=>Number(await clip.getAttribute('width'))).toBeLessThan(25);
- await page.mouse.move(box.x+box.width*.43,y);
- await expect(count).toHaveAttribute('data-selected-bucket','Day 14');
- await expect(delta).toContainText('+7.7%');
- await expect.poll(async()=>Number(await clip.getAttribute('width'))).toBeGreaterThan(250);
- await expect.poll(async()=>Number(await clip.getAttribute('width'))).toBeLessThan(400);
- await page.mouse.move(box.x+box.width*.98,y);
- await expect(count).toHaveAttribute('data-selected-bucket','Day 30');
- await expect(delta).toBeVisible();
- await expect.poll(async()=>Number(await clip.getAttribute('width'))).toBeGreaterThan(650);
- await page.mouse.move(box.x+box.width/2,box.y-35);
- await expect(count).toHaveAttribute('data-selected-bucket','all');
- await expect(delta).toContainText('+651.8%');
- await expect.poll(async()=>Number(await clip.getAttribute('width'))).toBeGreaterThan(650);
+ await page.mouse.move(box.x+box.width*.43,box.y+box.height/2);
+ await expect(count).toHaveAttribute('data-selected-bucket','Day 14');await expect(count).toHaveText('98');
+ await page.mouse.move(box.x+box.width*.98,box.y+box.height/2);await expect(count).toHaveText('210');
+ await page.mouse.move(box.x+box.width/2,box.y-35);await expect(count).toHaveText('3,007');
 });
 
 test('Rolling post readout uses directional glyphs and preserves accessibility',async({page})=>{
@@ -217,59 +184,30 @@ test('Rolling post readout uses directional glyphs and preserves accessibility',
 });
 
 
-test('Monitoring activity badge stays percentage-only when previous date has zero posts',async({page})=>{
+test('Zero and nonzero saved-post buckets show counts without percentage changes',async({page})=>{
  await page.route('**/api/monitoring/overview?**',route=>{
-  const url=new URL(route.request().url());
-  const data=fixture(url.searchParams.get('period')||'30d',url.searchParams.get('scope')||'all');
-  data.points[0].count=0;
-  data.points[1].count=717;
-  data.points[2].count=4;
+  const url=new URL(route.request().url());const data=fixture(url.searchParams.get('period')||'30d',url.searchParams.get('scope')||'all');
+  data.points[0].count=0;data.points[1].count=717;data.points[2].count=4;
   return route.fulfill({json:data});
  });
- await page.goto('/monitoring');
- await page.getByRole('button',{name:'30D',exact:true}).click();
- const hit=page.getByTestId('monitoring-ribbon-hitarea');
- const badge=page.locator('.mo-total .mo-delta');
- const box=await hit.boundingBox();expect(box).toBeTruthy();
- const y=box.y+box.height/2;
- // Day 2: 717 posts after zero. A percentage increase is undefined;
- // the badge stays percentage-only by showing an em dash.
- await page.mouse.move(box.x+box.width/29,y);
- await expect(page.getByTestId('monitoring-ribbon-tooltip')).toHaveAttribute('data-active-index','1');
- await expect(badge).toContainText('23.8% of period');
- await expect(badge).toHaveAttribute('data-delta-reason','period-share');
- await expect(badge).toHaveAttribute('title',/Share of posts collected within the selected period/);
- // Day 3: four posts after 717 yields a genuine negative percentage.
- await page.mouse.move(box.x+box.width*2/29,y);
- await expect(page.getByTestId('monitoring-ribbon-tooltip')).toHaveAttribute('data-active-index','2');
- await expect(badge).toContainText('-99.4%');
- await expect(badge).not.toContainText('posts');
- await page.mouse.move(box.x+box.width/2,box.y-35);
- await expect(badge).toContainText('+651.8%');
+ await page.goto('/monitoring');const area=page.getByTestId('monitoring-ribbon-hitarea');const box=await area.boundingBox();expect(box).toBeTruthy();
+ const readout=page.getByTestId('monitoring-activity-value');
+ for(const [index,value] of [[0,'0'],[1,'717'],[2,'4']]){
+  await page.mouse.move(box.x+box.width*index/29,box.y+box.height/2);
+  await expect(page.getByTestId('monitoring-ribbon-tooltip')).toHaveAttribute('data-active-index',String(index));
+  await expect(readout).toHaveText(value);
+ }
+ await expect(page.locator('.mo-total .mo-delta')).toHaveCount(0);
 });
 
-
-test('Initial selected date does not inherit huge period delta; sparse previous periods are capped honestly',async({page})=>{
+test('Monitoring quantity stays simple even with huge preceding-period changes',async({page})=>{
  await page.route('**/api/monitoring/overview?**',route=>{
-  const url=new URL(route.request().url());
-  const data=fixture(url.searchParams.get('period')||'7d',url.searchParams.get('scope')||'all');
-  data.total_posts=1695;
-  data.previous_total_posts=1;
-  data.change_pct=169400;
+  const u=new URL(route.request().url());const data=fixture(u.searchParams.get('period')||'30d',u.searchParams.get('scope')||'all');
+  data.total_posts=1695;data.previous_total_posts=1;data.change_pct=169400;
   return route.fulfill({json:data});
  });
- await page.goto('/monitoring');
- await page.getByRole('button',{name:'7D',exact:true}).click();
- const badge=page.getByTestId('monitoring-activity-delta');
- await expect(badge).toContainText('>999%');
- await expect(badge).toHaveAttribute('title',/169400.0%.*1 → 1,695/);
- const hit=page.getByTestId('monitoring-ribbon-hitarea');
- const box=await hit.boundingBox();expect(box).toBeTruthy();
- await page.mouse.move(box.x+box.width*.01,box.y+box.height/2);
- await expect(page.getByTestId('monitoring-ribbon-tooltip')).toHaveAttribute('data-active-index','0');
- await expect(badge).toHaveText('0.4% of period');
- await expect(badge).toHaveAttribute('data-delta-reason','period-share');
- await expect(badge).toHaveAttribute('title',/Share of posts collected within the selected period/);
+ await page.goto('/monitoring');await expect(page.getByTestId('monitoring-activity-value')).toHaveText('1,695');
+ await expect(page.getByTestId('monitoring-activity-delta')).toHaveCount(0);
 });
 
 test('Monitoring translates natively when the workspace language toggles to Indonesian',async({page})=>{
@@ -282,7 +220,7 @@ test('Monitoring translates natively when the workspace language toggles to Indo
  await expect(dashboard.getByRole('heading',{name:'Unggahan dikumpulkan'})).toBeVisible();
  await expect(dashboard.getByRole('heading',{name:'Distribusi platform'})).toBeVisible();
  await expect(dashboard).toContainText('RINGKASAN PEMANTAUAN · DATA TERSIMPAN');
- await expect(dashboard).toContainText('Hanya simulasi tampilan');
+ await expect(dashboard).toContainText('WAKTU LANGSUNG · INDONESIA');
  await expect(dashboard.getByRole('button',{name:'Pemantauan Kandidat'})).toBeVisible();
  await page.getByRole('button',{name:'English'}).click();
  await expect(dashboard.getByRole('heading',{name:'Monitoring',exact:true})).toBeVisible();
@@ -307,47 +245,29 @@ test('Monitoring cards fit in one desktop viewport with no page scroll',async({p
 });
 
 
-test('Every selected date has a meaningful percentage including zero-volume dates',async({page})=>{
+test('Monitoring displays quantities for empty and populated dates',async({page})=>{
  await page.route('**/api/monitoring/overview?**',route=>{
-  const url=new URL(route.request().url());
-  const data=fixture(url.searchParams.get('period')||'7d',url.searchParams.get('scope')||'all');
-  data.points[0].count=0;
-  data.points[1].count=0;
-  data.points[2].count=330;
+  const url=new URL(route.request().url());const data=fixture(url.searchParams.get('period')||'30d',url.searchParams.get('scope')||'all');
+  data.points[0].count=0;data.points[1].count=0;data.points[2].count=330;
   return route.fulfill({json:data});
  });
- await page.goto('/monitoring');
- await page.getByRole('button',{name:'7D',exact:true}).click();
- const hit=page.getByTestId('monitoring-ribbon-hitarea');
- const box=await hit.boundingBox(); expect(box).toBeTruthy();
- const y=box.y+box.height/2;
- const badge=page.getByTestId('monitoring-activity-delta');
- for(const [index,label] of [[0,'0.0% of period'],[1,'0.0% of period'],[2,'11.0% of period']]){
-  await page.mouse.move(box.x+box.width*index/6,y);
-  await expect(page.getByTestId('monitoring-ribbon-tooltip')).toHaveAttribute('data-active-index',String(index));
-  await expect(badge).toContainText(label);
-  await expect(badge).toHaveAttribute('data-delta-reason','period-share');
+ await page.goto('/monitoring');const hit=page.getByTestId('monitoring-ribbon-hitarea');const box=await hit.boundingBox();expect(box).toBeTruthy();
+ for(const [index,value] of [[0,'0'],[1,'0'],[2,'330']]){
+  await page.mouse.move(box.x+box.width*index/29,box.y+box.height/2);
+  await expect(page.getByTestId('monitoring-activity-value')).toHaveText(value);
  }
- // Next bucket has a valid, nonzero baseline and uses actual growth.
- await page.mouse.move(box.x+box.width*3/6,y);
- await expect(badge).toContainText('-91.5%');
- await expect(badge).not.toContainText('of period');
- await page.mouse.move(box.x+box.width/2,box.y-35);
- await expect(badge).toContainText('+651.8%');
+ await expect(page.getByTestId('monitoring-activity-delta')).toHaveCount(0);
 });
 
-test('Percentage contribution badge follows Indonesian locale',async({page})=>{
- await page.route('**/api/monitoring/overview?**',route=>{
-  const url=new URL(route.request().url());
-  const data=fixture(url.searchParams.get('period')||'7d',url.searchParams.get('scope')||'all');
-  data.points[0].count=330;
-  return route.fulfill({json:data});
- });
- await page.goto('/monitoring');
- await page.getByRole('button',{name:'7D',exact:true}).click();
- await page.getByRole('button',{name:'Bahasa Indonesia'}).click();
- const hit=page.getByTestId('monitoring-ribbon-hitarea');
- const box=await hit.boundingBox(); expect(box).toBeTruthy();
- await page.mouse.move(box.x+box.width*.01,box.y+box.height/2);
- await expect(page.getByTestId('monitoring-activity-delta')).toContainText('11.0% dari periode');
+test('Regional clocks show live WIB WITA WIT without status or redirect links',async({page})=>{
+ await mockOverview(page);await page.goto('/monitoring');
+ const section=page.getByTestId('monitoring-v240');const zone=section.getByTestId('monitoring-regional-clocks');
+ for(const label of ['wib','wita','wit'])await expect(zone.getByTestId('monitoring-clock-'+label)).toHaveText(/^\\d{2}:\\d{2}:\\d{2}$/);
+ const before=await zone.getByTestId('monitoring-clock-wib').textContent();
+ await expect.poll(async()=>zone.getByTestId('monitoring-clock-wib').textContent(),{timeout:5000}).not.toBe(before);
+ await expect(section.getByText('Snapshot checked')).toHaveCount(0);
+ await expect(section.getByText('No new collection started by this page')).toHaveCount(0);
+ await expect(section.getByText('NEXT CYCLE IN')).toHaveCount(0);
+ await expect(section.locator('.mo-panel-foot a')).toHaveCount(0);
 });
+

@@ -485,7 +485,7 @@ test('landscape briefing follows HTML and evidence drawer is linked to saved pos
 test('legacy candidate URL redirects into the full Candidate Listening profile',async({page})=>{
  await page.goto('/watchlist/4');
  await expect(page).toHaveURL(/\/watchlist\?person=4$/);
- await expect(page.getByRole('heading',{name:'Social Listening',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Candidate Listening',exact:true})).toBeVisible();
 });
 
 test('Candidate Intelligence creates a complete multi-page filtered PDF without calling paid AI',async({page})=>{

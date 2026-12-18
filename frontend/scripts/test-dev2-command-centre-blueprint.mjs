@@ -37,7 +37,7 @@ assert.equal(merged.counts.authorized_period_pairs,4);assert.equal(merged.dispos
 assert.throws(()=>mergeAuditPage(null,{...page,reconciled:false}));
 
 const framework=read('../src/components/intel/CommandCentreFramework.jsx'),contract=read('../src/lib/commandCentreFramework.mjs');
-assert.ok(route.includes("useState('framework')")&&route.includes('<CommandCentreFramework access={access}/>'));
+assert.ok(route.includes("useState('overview')")&&route.includes('<CommandCentreLanding access={access}/>')&&route.includes('<CommandCentreFramework access={access}/>'),'Three-source Command Centre loads first and detailed framework stays available');
 assert.ok(route.includes('<CommandCentreBlueprint access={access} onLegacy='));
 const {sections,intelligenceTypes,priorityRanks,filterIntelligence,canProposeAction,discoverySlots,preparationSlots}=await import('../src/lib/commandCentreFramework.mjs');
 assert.deepEqual(sections.map(s=>s[0]),['situation','progress','priorities','focus']);

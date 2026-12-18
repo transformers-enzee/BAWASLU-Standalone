@@ -3,6 +3,7 @@ import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { registry, useRegistry } from '@/components/intel/useIntel';
 import '@/components/intel/officer-v18.css';
 import {useLanguage} from '@/lib/LanguageContext';
+import {useRefreshOnlyDirectoryView} from '@/lib/useRefreshOnlyDirectoryView';
 import WatchlistReviewPanel from '@/components/intel/WatchlistReviewPanel';
 import WatchlistReferenceReadiness from '@/components/intel/WatchlistReferenceReadiness';
 import CandidateProjectPanel from '@/components/intel/CandidateProjectPanel';
@@ -64,7 +65,13 @@ export default function Watchlist(){
   setCreating(true);setWatchStep(0);setFailure('');
   setParams(previous=>{const next=new URLSearchParams(previous);next.delete('create');return next},{replace:true});
  },[id,canManage,params.get('create'),setParams]);
- const [directoryView,setDirectoryView]=useState('list'),[directoryProvince,setDirectoryProvince]=useState('ALL');
+ const [directoryView,setDirectoryView]=useRefreshOnlyDirectoryView('/watchlist'),[directoryProvince,setDirectoryProvince]=useState('ALL');
+ const previousProfileId=useRef(id);
+ useEffect(()=>{
+  // Returning from a candidate's profile to the directory is a new visit.
+  if(previousProfileId.current&&!id)setDirectoryView('grid');
+  previousProfileId.current=id;
+ },[id,setDirectoryView]);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[failure,setFailure]=useState('');
  const people=items.filter(x=>x.type==='Candidate'),person=people.find(x=>String(x.id)===id);
  const registeredPublicAccounts=accounts.filter(a=>people.some(p=>String(p.id)===String(a.watchlist_id))).length;

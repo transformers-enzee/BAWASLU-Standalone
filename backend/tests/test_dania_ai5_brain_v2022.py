@@ -117,6 +117,7 @@ def test_challenge_after_fallback_recovers_recent_verified_public_turn():
     fallback={"source_mode":"WEB_ONLY","used_saved":False,"used_attachment":False,
               "sources":[],"answer":{"body":"Unable to read sources."}}
     cfg={"question":"You mentioned three categories, but your table has six. Why?",
+         "mode":"GENERAL_RESEARCH","recent":False,
          "source_mode":"WEB_ONLY","reference_turn_id":None}
     assert api._prior_public_followup_turn(cfg,[first,fallback],[]) is first
     assert api._prior_public_followup_turn(

@@ -123,7 +123,7 @@ test('language toggle switches app-owned navigation labels', async ({ page }) =>
 
   await page.locator('header button[aria-pressed]').nth(1).click();
   await expect(page.locator('html')).toHaveAttribute('lang','id');
-  const reviewLink=page.locator('aside a[href="/inbox"]');
+  const reviewLink=page.locator('aside a[href="/inbox?gate1=1"]');
   await expect(reviewLink).toBeVisible();
   await expect(reviewLink).toHaveText('Tinjauan Petugas');
   await page.locator('header button[aria-pressed]').nth(0).click();
@@ -169,7 +169,7 @@ test('V2.11 monitoring group reuses routes and resource layout opens safely', as
   await expect(group.locator('a[href="/watchlist"]')).toBeHidden();
   await toggle.click();
   await expect(group.locator('a[href="/watchlist"]')).toBeVisible();
-  await expect(page.locator('aside a[href="/inbox"]')).toBeVisible();
+  await expect(page.locator('aside a[href="/inbox?gate1=1"]')).toBeVisible();
   const command=page.getByTestId('command-centre-navigation');
   await expect(command.getByRole('link',{name:'Electoral Intelligence'})).toBeVisible();
   await expect(command.getByRole('link',{name:'BAWASLU Intelligence'})).toBeVisible();

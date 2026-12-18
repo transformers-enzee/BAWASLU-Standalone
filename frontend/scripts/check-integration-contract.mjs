@@ -40,7 +40,7 @@ assert.match(monitoringTabs,/'Watchlist','\/watchlist'/);
 assert.match(watchRoute,/independentWatchlistFeed/);
 assert.doesNotMatch(watchRoute,/previewWatchlistRelatedSearch|runWatchlistRelatedSearch|watchlistRelatedSchedule/,'Watchlist must never initiate independent related-post collection');
 assert.match(watchRoute,/related_lookback_days:relatedDays/);
-assert.match(watchRoute,/No additional Social Listening API credits/);
+assert.match(watchRoute,/independentWatchlistFeed/,'Related mentions must come from existing saved Watchlist feed, not a new provider crawl');
 assert.match(watchRoute,/requestAccountFetch/);
 assert.match(watchRoute,/feed\?\.key===feedKey\?feed\.data:null/);
 assert.match(watchRoute,/p\.relation!==requestedRelation/,

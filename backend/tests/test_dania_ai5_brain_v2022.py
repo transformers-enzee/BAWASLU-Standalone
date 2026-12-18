@@ -41,3 +41,40 @@ def test_ai5_completeness_audit_is_reused(monkeypatch):
     cfg={"question":"Compare two reports"}
     output=engine.review_scope(cfg,{"body":"answer"},"key","model","base")
     assert output["status"]=="COVERED" and len(calls)==1
+
+def test_all_dania_source_modes_construct_model_request(monkeypatch):
+    """Prevent WEB_ONLY and SMART_RADAR_ONLY /chat 500 on unbound model_req."""
+    import json
+
+    calls=[]
+    class Reply:
+        status_code=200
+        def json(self):
+            return {"status":"completed","output":[{"type":"message",
+                    "content":[{"type":"output_text","text":json.dumps({"body":"OK"})}]}]}
+
+    class Client:
+        def __init__(self,**kwargs):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self,*args):
+            return False
+        def post(self,url,json,headers):
+            calls.append(json)
+            return Reply()
+
+    monkeypatch.setattr(engine.httpx,"Client",Client)
+    for mode in ("WEB_ONLY","WEB_SMARTRADAR","SMARTRADAR_ONLY"):
+        cfg={"question":"Explain the cited evidence.",
+             "mode":"GENERAL_RESEARCH","source_mode":mode,
+             "action_mode":"OPERATIONAL","response_language":"English",
+             "today":"2026-12-19","recent":False}
+        answer,status=engine.generate(
+            cfg,[],[],"NOT_NEEDED",{},"test-key","test-model",
+            "https://example.invalid")
+        assert status=="COMPLETE", mode
+        assert answer["body"]=="OK"
+        assert calls[-1]["input"][0]["role"]=="system"
+        assert json.loads(calls[-1]["input"][1]["content"])["source_mode"]==mode
+    assert len(calls)==3

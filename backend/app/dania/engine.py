@@ -225,7 +225,8 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
         monitoring=[r for r in context["sources"] if r["eligible"] and r.get("type") in ("SAVED_SOCIAL","SAVED_RADAR_SUMMARY")]
         mixed_guidance="\nWeb + SmartRadar is explicitly selected. Use both relevant source groups if supplied. Cite meaningful observed saved monitoring findings and official/public context in the same responsive explanation, including concrete saved examples or scoped summary counts and their dates where available. Cite the actual source at each claim. No inference that a public regulatory source confirms a saved allegation, no invented monitoring or figures, no compulsory use of irrelevant evidence. If either group is missing, state the specific gap rather than implying it contributed."
         if public and monitoring:mixed_guidance+=" Both groups have eligible passages in this request: do not silently omit either group or only list its source IDs."
-        model_req={"model":model,"store":False,"max_output_tokens":8500,
+    # This model request must exist for WEB_ONLY and SMARTRADAR_ONLY too.
+    model_req={"model":model,"store":False,"max_output_tokens":8500,
         "text":{"format":{"type":"json_schema","name":"dania_open_ended_answer",
                           "strict":True,"schema":_schema(public_charts=bool(cfg.get("chart_first")))}},
         "input":[{"role":"system","content":SYSTEM+chart_guidance+mixed_guidance},

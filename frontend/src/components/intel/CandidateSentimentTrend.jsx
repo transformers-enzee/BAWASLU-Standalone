@@ -11,7 +11,7 @@ export function SentimentDayDetails({day,t,formatNumber,formatPercent}){
   <p className="border-t border-slate-200 pt-2 text-[11px] text-slate-500">{formatNumber(day.classified)} {t.classifiedPosts}</p>
  </div>;
 }
-export default function CandidateSentimentTrend({chart,t,formatDate,formatNumber,formatPercent,onPick}){
+export default function CandidateSentimentTrend({chart,t,formatDate,formatNumber,formatPercent,onPick,selection=null}){
  const hasData=chart.some(day=>day.classified>0);
  const volume=chart.map(day=>({...day,positiveCount:day.classified?day.sentimentCounts.positive:null,neutralCount:day.classified?day.sentimentCounts.neutral:null,negativeCount:day.classified?day.sentimentCounts.negative:null}));
  return <>
@@ -25,7 +25,7 @@ export default function CandidateSentimentTrend({chart,t,formatDate,formatNumber
      <CartesianGrid stroke="#dce1e6" strokeDasharray="3 4" vertical={false}/>
      <XAxis dataKey="date" tickFormatter={formatDate} tick={{fontSize:10,fill:'#6b7682'}} minTickGap={24}/>
      <YAxis domain={[0,'auto']} allowDecimals={false} width={49} tick={{fontSize:10,fill:'#6b7682'}}/>
-     <Tooltip filterNull={false} cursor={{fill:'#eef0f2',opacity:.65}} content={({active,label})=>active&&label?<div className="min-w-[185px] rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs shadow-lg">
+     <Tooltip filterNull={false} cursor={{fill:'#eef0f2',opacity:.65}} content={({active,label})=>!selection&&active&&label?<div className="min-w-[185px] rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs shadow-lg">
       <p className="mb-2 font-bold text-slate-800">{formatDate(label)}</p>
       <SentimentDayDetails day={chart.find(row=>row.date===label)} t={t} formatNumber={formatNumber} formatPercent={formatPercent}/>
      </div>:null}/>

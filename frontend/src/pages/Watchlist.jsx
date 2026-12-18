@@ -48,6 +48,7 @@ function AliasEditor({value,onChange,canonical,disabled=false}){
 }
 const displayPlatform=value=>({twitter:'X','twitter-ai-search':'X',x:'X',instagram:'Instagram',facebook:'Facebook',youtube:'YouTube',tiktok:'TikTok',threads:'Threads',reddit:'Reddit'})[String(value||'').toLowerCase()]||value;
 export default function Watchlist(){
+ const {language}=useLanguage();
  const [params,setParams]=useSearchParams(),id=params.get('person');
  function openPerson(value,section=null){const next=new URLSearchParams(params);if(value)next.set('person',String(value));else next.delete('person');if(value&&section)next.set('view',section);else next.delete('view');setParams(next);}
  const context=useOutletContext()||{},canManage=context.access?.status==='Active'&&context.access?.permissions?.manage_watchlist===true,canAssess=context.access?.permissions?.review_ai_suggestions===true;
@@ -65,6 +66,7 @@ export default function Watchlist(){
  const [directoryView,setDirectoryView]=useState('list'),[directoryProvince,setDirectoryProvince]=useState('ALL');
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[failure,setFailure]=useState('');
  const people=items.filter(x=>x.type==='Candidate'),person=people.find(x=>String(x.id)===id);
+ const registeredPublicAccounts=accounts.filter(a=>people.some(p=>String(p.id)===String(a.watchlist_id))).length;
  const visiblePeople=people.filter(p=>(directoryProvince==='ALL'||p.province===directoryProvince)&&
   [p.name,...(p.candidate_aliases||[])].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase()));
  const visibleIds=visiblePeople.map(x=>String(x.id)).join(',');
@@ -139,10 +141,24 @@ export default function Watchlist(){
   catch(e){setFailure(errorText(e))}finally{setBusy(false)}
  }
  return <main className="v18-app v18-watchlist mx-auto max-w-[1460px] text-[#1a2d46] space-y-5">
-  <header className="v18-page-head" data-testid="candidate-listening-page-heading">
-    <h1 className="text-[27px] font-bold tracking-tight text-[#152c47]">Candidate Listening</h1>
-    <p className="mt-1 text-sm text-[#60768c]">Monitor candidates and their public conversations.</p>
-   </header>
+  <header className="monitoring-hero rounded-2xl bg-gradient-to-r from-[#801b24] to-[#a52a2f] px-6 py-5 text-white md:px-8" data-testid="candidate-listening-page-heading" data-i18n-exempt="true">
+   <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
+    <div className="min-w-0 flex-1">
+     <h1 className="text-2xl font-bold md:text-3xl">{language==='id'?'Pemantauan Kandidat':'Candidate Listening'}</h1>
+     <p className="mt-2 text-sm text-[#f9e9e6]">{language==='id'?'Pantau profil kandidat, unggahan publik dari akun mereka, dan percakapan tentang mereka.':'Monitor candidate profiles, their public posts, and conversations about them.'}</p>
+    </div>
+    <dl className="flex shrink-0 items-center border-t border-white/20 pt-4 sm:border-0 sm:pt-0" aria-label="Candidate Listening totals">
+     <div className="flex min-w-[104px] flex-col-reverse pr-5" data-testid="watchlist-candidate-total">
+      <dt className="mt-1 text-xs text-[#f9e9e6]">{language==='id'?'Kandidat':'Candidates'}</dt>
+      <dd className="text-2xl font-bold leading-tight tabular-nums md:text-3xl" data-i18n-exempt="true" aria-live="polite">{loading||error?'—':people.length.toLocaleString()}</dd>
+     </div>
+     <div className="flex min-w-[125px] flex-col-reverse border-l border-white/25 pl-5" data-testid="watchlist-public-account-total" title="Public accounts registered to candidate profiles.">
+      <dt className="mt-1 text-xs text-[#f9e9e6]">{language==='id'?'Akun publik':'Public accounts'}</dt>
+      <dd className="text-2xl font-bold leading-tight tabular-nums md:text-3xl" data-i18n-exempt="true" aria-live="polite">{loading||error?'—':registeredPublicAccounts.toLocaleString()}</dd>
+     </div>
+    </dl>
+   </div>
+  </header>
   {tools.enabled&&<Dev1ToolsToggle tools={tools}/>}
   
   {loading&&!items.length?<p role="status">Loading tracked individuals…</p>:error?<p role="alert" className="text-red-700">{error}</p>:id&&!person?<p role="alert">Profile unavailable. <Link to="/watchlist" className="underline">Return to Watchlist</Link></p>:person?
@@ -181,7 +197,7 @@ export default function Watchlist(){
      {failure&&<p role="alert" className="text-red-700">{failure}</p>}
      {!creating&&<div className="v18-watch-directory">
      <div className="v18-entry-head flex flex-wrap items-center justify-between gap-3" data-testid="candidate-listening-directory-heading">
-      <div><h2>Monitored candidates</h2><p>{people.length} registered {people.length===1?'profile':'profiles'} · {accounts.filter(a=>people.some(p=>String(p.id)===String(a.watchlist_id))).length} public accounts</p></div>
+      <div><h2>Monitored candidates</h2><p>Browse registered profiles and saved public posts.</p></div>
       <button type="button" className="v18-watch-refresh-counts" onClick={()=>{directoryGeneration.current+=1;totalsCache.current.clear();totalsInFlight.current.clear();setDirectoryTotals({});setCountRefresh(n=>n+1)}} title="Recheck saved post counts">↻ Refresh counts</button>
      </div>
      <div className="v18-entry-toolbar">

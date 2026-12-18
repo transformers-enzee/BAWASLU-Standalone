@@ -12,7 +12,8 @@ assert.ok(landing.includes('data-testid="command-centre-intelligence-cards"')&&l
 assert.ok(!landing.includes('generateElectoralBriefing')&&!landing.includes('classifyBawasluTopics'),'No paid generation or classification on the landing');
 assert.ok(!app.includes('path="/guide"'),'Interactive guide route must be removed');
 assert.ok(app.includes('<Route path="/smart-radar" element={<SmartRadar />} />'));
-assert.ok(nav.includes("leadership?'/management':'/'"),'Role-aware Home is present for every officer');
+assert.ok(nav.includes('<NavLink to="/smart-radar" aria-label="BAWASLU workspace home"'),'Brand home returns every officer to Command Centre');
+assert.ok(!nav.includes("leadership?'/management':'/'"),'Brand home must not redirect leadership users to legacy Management');
 assert.ok(nav.includes("['/smart-radar',language==='id'?'Pusat Komando':'Command Centre'"),'Current Command Centre remains accessible in the sidebar');
 assert.ok(!nav.includes("['/command-centre-old'"),'Legacy Command Centre must be hidden from the sidebar');
 assert.ok(app.includes('<Route path="/command-centre-old" element={<SmartRadarLegacy />} />'),'Legacy Command Centre deep link must remain accessible');

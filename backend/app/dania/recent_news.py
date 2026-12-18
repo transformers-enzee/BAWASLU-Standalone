@@ -13,11 +13,28 @@ NEW=re.compile(r"\b(?:recent|latest|new|newest|today|this week|this month|terbar
 ELECTION=re.compile(r"\b(?:bawaslu|pemilu|pilkada)\b",re.I)
 
 def applies(cfg,attached,use_tools):
+    """Route *news roundups* only; keep document, discourse and charts intact."""
     q=str(cfg.get("question") or "")
-    return bool(use_tools and not attached and cfg.get("mode")=="GENERAL_RESEARCH"
-                and cfg.get("source_mode")=="WEB_ONLY"
-                and not cfg.get("reference_turn_id")
-                and (NEWS.search(q) or (UPDATE.search(q) and NEW.search(q))))
+    if (not use_tools or attached or cfg.get("mode")!="GENERAL_RESEARCH"
+            or cfg.get("source_mode")!="WEB_ONLY"
+            or cfg.get("reference_turn_id")):
+        return False
+    # "Latest development in AI" is ordinary general research, while
+    # "recent news about Bawaslu" is a date-sensitive news roundup.
+    news_word=re.search(r"\b(?:news|headlines?|breaking|berita|kabar)\b",q,re.I)
+    election_event=(ELECTION.search(q) and
+                    re.search(r"\b(?:recent|latest|new|terbaru|terkini)\s+"
+                              r"(?:developments?|updates?|incidents?|cases?|"
+                              r"perkembangan|kasus|kejadian)\b",q,re.I))
+    if not news_word and not election_event:
+        return False
+    from . import public_discourse,sentiment,statistics
+    # A request about the frequency of themes in news is NOT a news brief.
+    # Preserve source-local quantitative and public-discourse contracts.
+    if (public_discourse.requested(q) or sentiment.requested(q)
+            or statistics.requested(q)):
+        return False
+    return True
 
 def window(q,as_of):
     try:today=date.fromisoformat(str(as_of)[:10])

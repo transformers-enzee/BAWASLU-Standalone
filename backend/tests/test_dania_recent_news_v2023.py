@@ -11,6 +11,9 @@ def test_news_is_fresh_not_legal_explanation():
     assert recent_news.applies(cfg(),[],True)
     assert not recent_news.applies(cfg("Explain Bawaslu responsibilities"),[],True)
     assert not recent_news.applies(cfg("What are the latest regulations?"),[],True)
+    assert not recent_news.applies(cfg("What is the latest development in AI?"),[],True)
+    discourse="Identify the most frequently discussed concerns regarding election integrity in Indonesia using recent public discussions and news coverage."
+    assert not recent_news.applies(cfg(discourse),[],True)
     assert not recent_news.applies({**cfg(),"source_mode":"SMARTRADAR_ONLY"},[],True)
     assert not recent_news.applies(cfg(),[{"id":"A","type":"ATTACHMENT_PDF"}],True)
 

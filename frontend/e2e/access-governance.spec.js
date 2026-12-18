@@ -205,8 +205,14 @@ test('monitoring dashboard and resource sample pages render with isolated saved 
  const overview=page.getByTestId('monitoring-v240');
  await expect(overview.getByRole('heading',{name:'Monitoring',exact:true})).toBeVisible();
  await expect(page.getByTestId('monitoring-activity-value')).toHaveText('0');
- await expect(overview.getByRole('link',{name:'Social Listening'})).toHaveAttribute('href','/social-listening');
- await expect(overview.getByRole('link',{name:'Candidate Listening'})).toHaveAttribute('href','/watchlist');
+ // Monitoring uses scope selector buttons rather than duplicate route links.
+ // Existing governance navigation QA separately verifies sidebar routes.
+ const socialScope=overview.getByRole('button',{name:'Social Listening'});
+ const candidateScope=overview.getByRole('button',{name:'Candidate Listening'});
+ await expect(socialScope).toBeVisible();
+ await expect(candidateScope).toBeVisible();
+ await socialScope.click();
+ await expect(socialScope).toHaveAttribute('aria-pressed','true');
  await expect(page.locator('.mo-ring-segment')).toHaveCount(48);
  expect(reads).toBeGreaterThan(0);
  await page.goto('/workspace-status/candidate');

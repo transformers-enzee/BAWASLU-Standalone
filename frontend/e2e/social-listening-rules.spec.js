@@ -25,7 +25,11 @@ base('V3 Social Listening navigation shows campaigns, not retired Saved Searches
  await login(page);
  await page.goto('/social-listening');
  await expect(page.getByRole('heading',{name:'Social Listening'})).toBeVisible();
- await expect(page.getByRole('button',{name:/create project/i})).toBeVisible();
+ const globalMonitoring=page.getByTestId('add-monitoring-menu');
+ await expect(globalMonitoring.locator('summary')).toBeVisible();
+ await expect(page.getByRole('button',{name:/create project/i})).toHaveCount(0);
+ await globalMonitoring.locator('summary').click();
+ await expect(globalMonitoring.getByRole('link',{name:'Social Listening Project'})).toHaveAttribute('href','/social-listening?create=1');
  await expect(page.getByRole('button',{name:/saved searches|review queue|discover sources/i})).toHaveCount(0);
 });
 test('V1.3 collected posts stay project-scoped and Watchlist is independent',async({page,request,localAdmin})=>{

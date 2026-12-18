@@ -226,7 +226,7 @@ def collect(sources,period,q,language,credentials,today,research_status):
         for r in relevant:
             sid=r["source_id"];info=labels[r["id"]]
             for tid in info["topics"]:count[tid].append(sid)
-            m["record_evidence"].append({"record_id":r["id"],"source_id":sid,"date":r["date"],"group":name,"relevance_quote":info["relevance_quote"],
+            m["record_evidence"].append({"record_id":r["id"],"source_id":sid,"date":r["date"],"title":r["title"],"group":name,"relevance_quote":info["relevance_quote"],
                 "topics":[{"label":mapped[tid],"quote":quote} for tid,quote in info["topics"].items()]})
             if info["primary"]:primary[info["primary"]].append(sid)
             if temporal:times[_period_key(r["date"],q)].append(sid)
@@ -311,6 +311,54 @@ def answer(m,language,q):
                 "unit":unit,"period":period_text,"language":language,"public_statistical":True,"public_discourse":True,"discourse_time":time_series,"discourse_primary":primary,"source_ids":g["source_ids"],
                 "points":[{"label":v["label"],"value":v["value"],"source_id":v["source_ids"][0]} for v in values[:40]]})
         for v in values[:40]:table.append([unit,v["label"],str(v["value"]),cite(v["source_ids"]).strip()])
+    # A frequency list alone is not a research answer. Link each major topic
+    # to independent dated observations already validated by the classifier.
+    # Never add model-invented explanations or counts to this narrative.
+    evidence=m.get("record_evidence") or []
+    by_theme=defaultdict(list)
+    for record in evidence:
+        for hit in record.get("topics",[]):
+            if hit.get("label") and hit.get("quote"):
+                by_theme[hit["label"]].append({**record,"quote":hit["quote"]})
+    if by_theme and _Topics.search(q):
+        body.append(tr("**What the retrieved sources actually report**","**Apa yang benar-benar dilaporkan sumber**","**Apa yang sebenarnya dilaporkan sumber**"))
+        def clean(value,limit=165):
+            value=sp._space(value).replace("[","(").replace("]",")").replace("*","")
+            return value if len(value)<=limit else value[:limit-1].rstrip()+"…"
+        for label,observations in sorted(by_theme.items(),key=lambda x:(-len(x[1]),x[0].casefold()))[:4]:
+            unique=[];seen_sources=set()
+            for entry in observations:
+                if entry["source_id"] in seen_sources:continue
+                seen_sources.add(entry["source_id"]);unique.append(entry)
+                if len(unique)>=2:break
+            parts=[]
+            for entry in unique:
+                parts.append(tr(
+                    f'In "{clean(entry["title"],110)}" ({entry["date"]}), the source states: “{clean(entry["quote"])}”.',
+                    f'Dalam "{clean(entry["title"],110)}" ({entry["date"]}), sumber menyatakan: “{clean(entry["quote"])}”.',
+                    f'Dalam "{clean(entry["title"],110)}" ({entry["date"]}), sumber menyatakan: “{clean(entry["quote"])}”.')+cite([entry["source_id"]]))
+            body.append("**"+clean(label,64)+":** "+" ".join(parts))
+        repeated=[(label,len({r["source_id"] for r in records}),records)
+                  for label,records in by_theme.items()
+                  if len({r["source_id"] for r in records})>=2]
+        if repeated:
+            labels=", ".join("**"+clean(label,64)+"**" for label,_,_ in sorted(repeated,key=lambda x:(-x[1],x[0].casefold()))[:4])
+            cited=list(dict.fromkeys(r["source_id"] for _,_,records in repeated[:4] for r in records))[:8]
+            body.append(tr(
+                "**Cross-source comparison:** The themes "+labels+" recur in more than one retrieved source. This identifies repeated coverage in the inspected sample, not the most prevalent opinion among Indonesian voters.",
+                "**Perbandingan antar-sumber:** Tema "+labels+" muncul dalam lebih dari satu sumber yang diperiksa. Ini menunjukkan pemberitaan berulang dalam sampel, bukan opini paling dominan seluruh pemilih Indonesia.",
+                "**Perbandingan antara sumber:** Tema "+labels+" muncul dalam lebih daripada satu sumber yang diteliti. Ini menunjukkan liputan berulang dalam sampel, bukan pendapat paling lazim dalam kalangan pengundi Indonesia.")+cite(cited))
+        if m.get("groups",{}).get("articles",{}).get("classified") and m.get("groups",{}).get("posts",{}).get("classified"):
+            art={v["label"] for v in m["groups"]["articles"].get("counts",[])}
+            posts={v["label"] for v in m["groups"]["posts"].get("counts",[])}
+            common=sorted(art&posts)
+            if common:
+                body.append(tr("**News versus direct conversations:** "+", ".join(common[:4])+" appeared in both the retrieved article sample and directly visible posts. Coverage and discussion records remain separate because they measure different units.",
+                    "**Pemberitaan versus percakapan langsung:** "+", ".join(common[:4])+" muncul dalam sampel artikel dan unggahan publik. Keduanya tetap dipisahkan karena unit pengukurannya berbeda.",
+                    "**Berita berbanding perbualan langsung:** "+", ".join(common[:4])+" muncul dalam sampel artikel dan hantaran awam. Kedua-duanya diasingkan kerana unit ukuran berbeza."))
+        body.append(tr("**Implications for BAWASLU:** These cited reports help prioritize verification of the specific concerns they describe. An allegation in a news report or public comment is not itself a confirmed electoral violation; officers must check primary records, applicable rules and the relevant election stage before treating it as a case.",
+            "**Implikasi bagi BAWASLU:** Laporan yang dikutip membantu memprioritaskan verifikasi isu yang disebut. Dugaan dalam berita atau komentar bukan pelanggaran Pemilu yang telah terbukti; petugas perlu memeriksa dokumen primer, ketentuan yang berlaku, dan tahapan Pemilu sebelum menanganinya sebagai kasus.",
+            "**Implikasi kepada BAWASLU:** Laporan yang dipetik membantu mengutamakan pengesahan isu yang dinyatakan. Dakwaan dalam berita atau komen bukan pelanggaran pilihan raya yang terbukti; pegawai perlu menyemak rekod primer, peraturan berkuat kuasa dan peringkat pilihan raya sebelum menganggapnya sebagai kes."))
     body.append(tr("**Coverage limitation:** this is a bounded, non-representative sample of independently readable publications and visible discussions. Search ranking, inaccessible platforms, repeated content and incomplete classification affect coverage. These figures do not establish the most common views of Indonesia's population or confirm any allegation.", "**Batasan cakupan:** ini sampel terbatas dan tidak representatif dari publikasi yang dapat dibaca dan percakapan yang terlihat. Peringkat pencarian, platform yang tidak dapat diakses, duplikasi, dan klasifikasi yang belum lengkap memengaruhi cakupan. Angka bukan ukuran opini seluruh populasi atau bukti pelanggaran.", "**Had liputan:** ini sampel terhad yang tidak mewakili populasi, daripada penerbitan boleh dibaca dan perbualan yang dapat dilihat. Kedudukan carian, platform tidak dapat diakses, pendua, dan pengelasan tidak lengkap mempengaruhi liputan. Angka tidak membuktikan pandangan seluruh populasi atau sebarang dakwaan."))
     if not chart_list and not charts.NO_CHART.search(q):body.append(tr("There are not enough comparable classified observations for a meaningful chart; the verified findings are shown above.","Observasi terklasifikasi yang sebanding belum cukup untuk grafik yang bermakna; hasil terverifikasi disajikan di atas.","Pemerhatian setanding belum mencukupi untuk carta bermakna; dapatan disahkan dipaparkan di atas."))
     # All values and source owners are explicitly cited. Preserve table for

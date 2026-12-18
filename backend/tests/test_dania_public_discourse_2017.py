@@ -169,6 +169,7 @@ def test_discovery_uses_separate_public_source_queries(monkeypatch):
     def read(lead,**kw):
         return {**article(1,A,official=True),"url":lead["url"]}
     monkeypatch.setattr(sw,"discover",discover)
+    monkeypatch.setattr(web,"scoped_discover",lambda *a,**k:{"status":"NO_ATTRIBUTABLE_URLS","rows":[]})
     monkeypatch.setattr(sw,"read_page",read)
     monkeypatch.setenv("BAWASLU_ASSISTANT_WEB_SEARCH","true")
     r=sw.research(d.discovery_query(Q,PERIOD),*CRED,TODAY,period=PERIOD,purpose="discourse")
@@ -241,3 +242,83 @@ def test_second_public_discovery_prompt_rescues_empty_specialized_leads(monkeypa
     assert out["read_count"]>=1 and out["status"]=="READ_SOURCES_AVAILABLE"
     assert calls and "election integrity in Indonesia" in calls[0]
     assert any(a.get("fallback_discovery") for a in out["attempts"])
+
+
+
+def test_regression_research_depth_for_election_integrity(monkeypatch):
+    """End-to-end offline fixture: actual source-linked answer, not a canned paragraph."""
+    setup(monkeypatch)
+    sources=[]
+    examples=[
+        (A+" "+B,"2026-12-02"),
+        (B+" "+C,"2026-12-05"),
+        (A+" "+C,"2026-12-08"),
+        (A+" "+B+" "+C,"2026-12-11"),
+        (B+" "+C,"2026-12-15"),
+        (A+" "+C,"2026-12-17"),
+    ]
+    for i,(content,day) in enumerate(examples,1):
+        row=article(i,content,day=day)
+        row["url"]="https://publisher"+str(i)+".example.co.id/berita/pemilu-"+str(i)
+        row["title"]="Laporan integritas pemilu "+str(i)
+        sources.append(row)
+    sources.append(POST)
+    monkeypatch.setattr(sw,"research",lambda *a,**kw:{
+        "status":"READ_SOURCES_AVAILABLE","sources":sources,"as_of":TODAY,"attempts":[],
+        "read_count":len(sources),"independent_publishers":len(sources)})
+    answer=ask()["answer"]
+    body=answer["body"]
+    assert len(body)>1800
+    assert "**What the retrieved sources actually report**" in body
+    assert "**Cross-source comparison:**" in body
+    assert "**Implications for BAWASLU:**" in body
+    assert "Themes may overlap" in body
+    assert len(set(answer["source_ids"]))>=6
+    assert len(answer["charts"])==2
+    assert all(x["public_discourse"] for x in answer["charts"])
+    assert "nationally most discussed" not in body.lower()
+    print("\n=== DANIA RESEARCH DEPTH REGRESSION ANSWER (OFFLINE SOURCE FIXTURE) ===\n"+
+          body+"\n=== END REGRESSION ANSWER ===")
+
+
+def test_discovery_diversifies_publishers(monkeypatch):
+    monkeypatch.setenv("BAWASLU_ASSISTANT_WEB_SEARCH","true")
+    def leads(q,*args,**kwargs):
+        return {"status":"FOUND","rows":[
+            {"url":"https://same.example.co.id/news/"+str(i),"title":"Syndicated story"}
+            for i in range(10)]+[
+            {"url":"https://independent"+str(i)+".example.co.id/news/"+str(i),"title":"Independent story"}
+            for i in range(1,5)]}
+    monkeypatch.setattr(sw,"discover",leads)
+    monkeypatch.setattr(web,"scoped_discover",leads)
+    monkeypatch.setattr(sw,"read_page",lambda row,**kw:{**article(1,A),"url":row["url"],
+        "resolved_url":row["url"],"read_status":"READ"})
+    result=sw.research(d.discovery_query(Q,PERIOD),*CRED,TODAY,period=PERIOD,purpose="discourse")
+    hosts=[sw.publisher(x["url"]) for x in result["sources"] if x["read_status"]=="READ"]
+    from collections import Counter
+    assert max(Counter(hosts).values())<=2
+    assert len(set(hosts))>=4
+    assert result["independent_publishers"]>=4
+
+
+def test_fallback_discourse_multiple_sources_are_explained(monkeypatch):
+    from app.dania import adaptive_www as adaptive
+    rows=[dict(article(i,A+" "+B),id="WEB-A"+str(i),
+               url="https://outlet"+str(i)+".example.co.id/story",
+               title="Public election reporting "+str(i)) for i in range(1,6)]
+    def findings(system,payload,schema,name,creds):
+        assert len(payload["sources"])==5
+        assert "up to 8" in system
+        return {"findings":[{"source_id":source["source_id"],"quote":A,
+                             "finding":"The report describes concerns about ASN neutrality."}
+                            for source in payload["sources"]]}
+    monkeypatch.setattr(sentiment,"_model",findings)
+    cfg={"question":Q,"today":TODAY,"response_language":"English","recent":True}
+    ans,_,trace=adaptive.finalize({"body":"Initial evidence classification unavailable.","source_ids":[]},
+        cfg,{"status":"READ_SOURCES_AVAILABLE"},rows,"PARTIAL",CRED,
+        special="discourse",metrics={"status":"CLASSIFIER_UNAVAILABLE"},period=PERIOD)
+    assert trace["type"]=="CITED_CONTEXT"
+    assert len(ans["source_ids"])==5
+    assert "Cross-source assessment" in ans["body"]
+    assert ans["body"].count("Public election reporting")>=5
+    assert "national frequency distribution" in ans["body"]

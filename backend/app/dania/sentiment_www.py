@@ -68,6 +68,12 @@ def allowed(url,international=False):
     return (international or web.indonesian_publisher(url) or host in PUBLIC_COMMUNITIES and bool(PUBLIC_COMMUNITIES[host].search(p.path)) or public_social(url))
 
 
+def publisher(url):
+    """Count independently hosted reporting sources without using search rank."""
+    host=(urlsplit(str(url or "")).hostname or "").lower()
+    return host.removeprefix("www.").removeprefix("m.")
+
+
 def _tags(attrs):
     return set(re.split(r"\s+",attrs.get("class",""))) | {attrs.get("id","")}
 
@@ -289,13 +295,23 @@ def research(question,key,model,base,as_of,recent=None,*,period=None,purpose="se
              ("Indonesian discussion search",q+"; tanggapan warga, komentar publik, pendapat masyarakat, wawancara, perbincangan"+window),
              ("public threads and comments",q+"; publicly readable discussion threads, comments, posts, interviews"+window)]
     if purpose=="discourse":
-        queries=[("original news coverage",q+"; original news reporting and date"+window),
+        queries=[("independent WWW reporting",q+"; credible independent Indonesian reporting, multiple publishers and original dated coverage"+window),
+                 ("original news coverage",q+"; original news reporting and date"+window),
                  ("official public updates",q+("; BAWASLU KPU and government public updates, original dated publications" if re.search(r"\b(?:elections?|electoral|pemilu|pilkada|bawaslu|kpu)\b",q,re.I) else "; relevant official government or institutional public updates, original dated publications")+window),
                  ("public discussion records",q+"; perbincangan publik, komentar, unggahan, forum, tanggapan masyarakat; readable original public post or thread"+window)]
     pages=[];seen=set();resolved=set();statuses=[]
     def search(item):
         if purpose!="discourse":
             return discover(item[1][:800],key,model,base,as_of,international)
+        if item[0]=="independent WWW reporting":
+            # Run the ordinary DANIA WWW discovery alongside the specialized
+            # searches, not after they have consumed the shared time budget.
+            # Both provide URL leads only; original pages must still be read.
+            result=web.scoped_discover(item[1][:700],key,model,base,as_of,False,international)
+            leads=[r for r in (result.get("rows") or [])
+                   if isinstance(r,dict) and allowed(r.get("url"),international)]
+            return {"status":"FOUND" if leads else result.get("status","NO_ATTRIBUTABLE_URLS"),
+                    "rows":leads,"general_www":True}
         first=discover(item[1][:800],key,model,base,as_of,international,purpose=purpose)
         # The original-reporting prompt and ordinary WWW prompt use the same
         # authorized public provider but often yield different URL leads.
@@ -316,8 +332,12 @@ def research(question,key,model,base,as_of,recent=None,*,period=None,purpose="se
         buckets=[]
         for (name,query),result in zip(items,found):
             rows=result.get("rows") or [];statuses.append(result.get("status"));buckets.append((name,rows))
-            res["attempts"].append({"phase":label,"dimension":name,"query":query[:500],"status":result.get("status"),"discovered":len(rows),"fallback_discovery":bool(result.get("fallback_discovery")),"leads":[{"url":r["url"],"title":r.get("title","")} for r in rows[:12]]})
+            res["attempts"].append({"phase":label,"dimension":name,"query":query[:500],"status":result.get("status"),"discovered":len(rows),"fallback_discovery":bool(result.get("fallback_discovery")),"general_www":bool(result.get("general_www")),"leads":[{"url":r["url"],"title":r.get("title","")} for r in rows[:12]]})
         selected=[]
+        # One source can publish many near-identical stories. Diversify the
+        # actual pages read so the initial batch is not captured by one outlet.
+        publisher_counts=Counter(publisher(r.get("resolved_url") or r.get("url"))
+                                 for r in pages if r.get("read_status")=="READ")
         for i in range(max((len(rs) for _,rs in buckets),default=0)):
             for name,rs in buckets:
                 if len(selected)>=limit:break
@@ -326,7 +346,10 @@ def research(question,key,model,base,as_of,recent=None,*,period=None,purpose="se
                 if not allowed(row.get("url"),international):continue
                 identity=canonical(row["url"])
                 if identity in seen:continue
+                host=publisher(row["url"])
+                if purpose=="discourse" and publisher_counts[host]>=2:continue
                 seen.add(identity);selected.append({**row,"search_dimensions":[name]})
+                publisher_counts[host]+=1
             if len(selected)>=limit:break
         read_results=budget.ordered(selected,read,failed,read_seconds,"sentiment-reading")
         for lead,row in zip(selected,read_results):
@@ -342,11 +365,12 @@ def research(question,key,model,base,as_of,recent=None,*,period=None,purpose="se
             row.update({"search_dimensions":lead["search_dimensions"],"id":"WEB-"+secrets.token_hex(5).upper(),"consulted_at":now,"basis":"LIVE_PUBLIC_LOOKUP",
                 "reliability":"PUBLIC_OFFICIAL_READ_NOT_ADJUDICATED" if row.get("type")=="PUBLIC_OFFICIAL" else "PUBLIC_REPORT_READ_NOT_VERIFIED"})
             pages.append(row)
-        res["attempts"].append({"phase":label+" read","status":"READ_SOURCES_AVAILABLE" if any(r.get("read_status")=="READ" for r in pages) else "NO_READABLE_PAGES","discovered":len(selected),"read":sum(r.get("read_status")=="READ" for r in read_results)})
+        res["attempts"].append({"phase":label+" read","status":"READ_SOURCES_AVAILABLE" if any(r.get("read_status")=="READ" for r in pages) else "NO_READABLE_PAGES","discovered":len(selected),"read":sum(r.get("read_status")=="READ" for r in read_results),
+                                "independent_publishers":len({publisher(r.get("resolved_url") or r.get("url")) for r in pages if r.get("read_status")=="READ"})})
     # Do not run general-purpose model planning or coverage synthesis. Reserve
     # time for actual reads and a bounded alternative query if needed.
     with budget.limit(49 if purpose=="discourse" else 56):
-        phase(queries,"discourse initial discovery" if purpose=="discourse" else "sentiment initial discovery",17 if purpose=="discourse" else 18,16,12)
+        phase(queries,"discourse initial discovery" if purpose=="discourse" else "sentiment initial discovery",17 if purpose=="discourse" else 18,12 if purpose=="discourse" else 16,12)
         n=sum(r.get("read_status")=="READ" for r in pages)
         # Page count is not record coverage. Even twelve readable press
         # releases may contain no usable comments or current reactions.
@@ -358,18 +382,23 @@ def research(question,key,model,base,as_of,recent=None,*,period=None,purpose="se
             likely=sum(bool(any(_within(_date(x.get("date")),period,as_of) for x in r.get("sentiment_records",[])) or
                          _within(_date(r.get("published_at")),period,as_of) and len(r.get("sentiment_article_text",""))>=180)
                        for r in pages if r.get("read_status")=="READ")
-        if (n<4 or likely<4) and budget.remaining()>=5 and not (statuses and all(s in ("PROVIDER_HTTP_401","PROVIDER_HTTP_403","SEARCH_NOT_CONFIGURED","SEARCH_DISABLED") for s in statuses)):
+        # A broad research question needs independent source coverage, not
+        # merely several pages from a single newsroom.
+        independent=len({publisher(r.get("resolved_url") or r.get("url")) for r in pages if r.get("read_status")=="READ"})
+        thin=(n<5 or likely<4 or independent<4) if purpose=="discourse" else (n<4 or likely<4)
+        if thin and budget.remaining()>=5 and not (statuses and all(s in ("PROVIDER_HTTP_401","PROVIDER_HTTP_403","SEARCH_NOT_CONFIGURED","SEARCH_DISABLED") for s in statuses)):
             retry=(q+"; alternative independently readable dated publications, public discussions, original news and institution announcements"+window
                    if purpose=="discourse" else q+"; tanggapan publik, reaksi masyarakat, wawancara, opini, komentar, pro kontra, suara warga; alternative original news reports, independently accessible news with attributed views or public discussion threads"+window)
             from . import adaptive_www
             if adaptive_www.active():
                 extra=(q+"; berita Indonesia, laporan asli, wawancara dan tanggapan publik yang dapat dibaca, tanggal publikasi"+window)
                 retry_queries=[("alternative public reporting",retry),("alternative Indonesian source records",extra)]
-                phase(retry_queries,"discourse follow-up" if purpose=="discourse" else "sentiment follow-up",min(7,budget.remaining()/2),min(11,budget.remaining(11)),MAX_PAGES-len(pages))
+                phase(retry_queries,"discourse follow-up" if purpose=="discourse" else "sentiment follow-up",min(9,budget.remaining()/2),min(10,budget.remaining(10)),MAX_PAGES-len(pages))
             else:
                 phase([("alternative public reporting",retry)],"discourse follow-up" if purpose=="discourse" else "sentiment follow-up",min(7,budget.remaining()/2) if purpose=="discourse" else min(12,budget.remaining(12)),min(11,budget.remaining(11)),MAX_PAGES-len(pages))
     counts=Counter(r.get("reason","") for r in pages if r.get("read_status")!="READ")
     n=sum(r.get("read_status")=="READ" for r in pages)
     status="READ_SOURCES_AVAILABLE" if n else "NO_READABLE_PAGES" if pages else next((s for s in statuses if s not in ("FOUND",None)), "NO_ATTRIBUTABLE_URLS")
     LOG.info("DANIA public sentiment collection status=%s discoveries=%s read=%s failures=%s",status,len(seen),n,dict(counts))
-    return {**res,"status":status,"sources":pages,"read_count":n}
+    return {**res,"status":status,"sources":pages,"read_count":n,
+            "independent_publishers":len({publisher(r.get("resolved_url") or r.get("url")) for r in pages if r.get("read_status")=="READ"})}

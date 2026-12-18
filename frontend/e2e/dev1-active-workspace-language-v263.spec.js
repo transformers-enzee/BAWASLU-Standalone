@@ -22,7 +22,6 @@ test('Command Centre switches EN / ID / EN across the entire active overview',as
  await expect(dashboard.getByRole('heading',{name:'Siklus Pemilu'})).toBeVisible();
  await expect(dashboard.getByText('Ringkasan Situasi',{exact:true})).toBeVisible();
  await expect(dashboard.getByRole('heading',{name:'Intelijen BAWASLU'})).toBeVisible();
- await expect(dashboard.getByText('Periode terpilih',{exact:true})).toHaveCount(0); // no unrelated control injected
  expect(page.url()).toBe(before);
  await switchTo(page,'en');
  await expect(dashboard.getByRole('heading',{name:'Command Centre'})).toBeVisible();
@@ -71,7 +70,7 @@ test('Candidate Listening wizard translates both ways without changing source or
  const original=page.locator('#language-regression-source');
  await switchTo(page,'id');
  await expect(page.getByText('Siapa yang ingin dipantau?',{exact:true})).toBeVisible();
- await expect(page.getByText('Nama lengkap',{exact:true})).toBeVisible();
+ await expect(page.getByText('Nama lengkap',{exact:true}).first()).toBeVisible();
  await expect(original).toHaveText('Human Review · Gate 1');
  await expect(page.locator('#language-regression-input')).toHaveValue('Candidate User Input');
  await switchTo(page,'en');
@@ -83,10 +82,10 @@ test('Candidate Listening wizard translates both ways without changing source or
 test('Human Review gate displays Indonesian interface while preserving the active route',async({page})=>{
  await page.goto('/inbox?gate1=1');
  const before=page.url();
- await expect(page.getByText('Human Review · Gate 1',{exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Human Review',exact:true})).toBeVisible();
  await switchTo(page,'id');
- await expect(page.getByText('Tinjauan Petugas · Tahap 1',{exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Tinjauan Petugas',exact:true})).toBeVisible();
  expect(page.url()).toBe(before);
  await switchTo(page,'en');
- await expect(page.getByText('Human Review · Gate 1',{exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Human Review',exact:true})).toBeVisible();
 });

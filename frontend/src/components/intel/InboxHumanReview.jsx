@@ -790,24 +790,7 @@ export default function InboxHumanReview(){
     
 
 
-    <details className="intel-card p-3" data-testid="gate1-pilot-diagnostics-disclosure">
-      <summary className="cursor-pointer text-xs font-semibold">{T('QA pilot preflight (administrator only)','Pemeriksaan awal pilot QA (khusus administrator)')}</summary>
-            <section className="space-y-2 rounded-lg border border-slate-200 p-3" data-testid="gate1-qa-pilot-preflight">
-              <h4 className="text-xs font-semibold">{T('Administrator pilot preflight (read only)','Pemeriksaan awal pilot administrator (hanya-baca)')}</h4>
-              <p className="text-xs text-slate-500">{T('Checks existing pilot configuration only. Does not create data, enable corrections, call providers or publish intelligence.','Hanya memeriksa konfigurasi pilot yang ada. Tidak membuat data, mengaktifkan koreksi, memanggil penyedia, atau menerbitkan intelijen.')}</p>
-              <button type="button" className="intel-ghost text-xs" data-testid="gate1-check-pilot-readiness"
-                disabled={pilotBusy||!campaignId} onClick={checkPilotReadiness}>
-                {pilotBusy?T('Checking…','Memeriksa…'):T('Check pilot readiness','Periksa kesiapan pilot')}
-              </button>
-              {pilotError&&<p role="alert" className="text-xs text-rose-800">{pilotError}</p>}
-              {pilotStatus&&<div data-testid="gate1-pilot-readiness-report" role="status" className="space-y-1 rounded-md bg-slate-50 p-2 text-xs">
-                <p><strong>{T('Pilot type','Jenis pilot')}:</strong> {pilotStatus.qa_pilot_type||'—'}</p>
-                <p><strong>{T('Linked evidence','Bukti tertaut')}:</strong> {pilotStatus.linked_source_count??'—'} · <strong>{T('Synthetic','Sintetis')}:</strong> {pilotStatus.synthetic_source_count??'—'} · <strong>{T('Non-synthetic','Non-sintetis')}:</strong> {pilotStatus.non_synthetic_link_count??'—'}</p>
-                <p><strong>{T('Pilot write eligibility (diagnostic only)','Kelayakan tulis pilot (hanya diagnostik)')}:</strong> {pilotStatus.ready_for_write_pilot?T('Eligible in isolated QA','Memenuhi syarat di QA terisolasi'):T('Not eligible','Tidak memenuhi syarat')}</p>
-                <p className="text-slate-500">{T('This check does not authorize or perform any write.','Pemeriksaan ini tidak mengizinkan atau menjalankan operasi tulis.')}</p>
-              </div>}
-            </section>
-    </details>
+    
 
     <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(310px,.78fr)_minmax(0,1.55fr)]">
       <section className="intel-card flex min-h-[560px] min-w-0 flex-col gap-3 p-3" aria-label="Human Review source queue">

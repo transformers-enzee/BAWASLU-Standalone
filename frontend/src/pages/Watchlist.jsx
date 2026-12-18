@@ -148,13 +148,13 @@ export default function Watchlist(){
      <p className="mt-2 text-sm text-[#f9e9e6]">{language==='id'?'Pantau profil kandidat, unggahan publik dari akun mereka, dan percakapan tentang mereka.':'Monitor candidate profiles, their public posts, and conversations about them.'}</p>
     </div>
     <dl className="flex shrink-0 items-center border-t border-white/20 pt-4 sm:border-0 sm:pt-0" aria-label="Candidate Listening totals">
-     <div className="min-w-[104px] pr-5" data-testid="watchlist-candidate-total">
-      <dd className="text-2xl font-bold leading-tight tabular-nums md:text-3xl" data-i18n-exempt="true" aria-live="polite">{loading||error?'—':people.length.toLocaleString()}</dd>
+     <div className="flex min-w-[104px] flex-col-reverse pr-5" data-testid="watchlist-candidate-total">
       <dt className="mt-1 text-xs text-[#f9e9e6]">{language==='id'?'Kandidat':'Candidates'}</dt>
+      <dd className="text-2xl font-bold leading-tight tabular-nums md:text-3xl" data-i18n-exempt="true" aria-live="polite">{loading||error?'—':people.length.toLocaleString()}</dd>
      </div>
-     <div className="min-w-[125px] border-l border-white/25 pl-5" data-testid="watchlist-public-account-total">
-      <dd className="text-2xl font-bold leading-tight tabular-nums md:text-3xl" data-i18n-exempt="true" aria-live="polite">{loading||error?'—':registeredPublicAccounts.toLocaleString()}</dd>
+     <div className="flex min-w-[125px] flex-col-reverse border-l border-white/25 pl-5" data-testid="watchlist-public-account-total" title="Public accounts registered to candidate profiles.">
       <dt className="mt-1 text-xs text-[#f9e9e6]">{language==='id'?'Akun publik':'Public accounts'}</dt>
+      <dd className="text-2xl font-bold leading-tight tabular-nums md:text-3xl" data-i18n-exempt="true" aria-live="polite">{loading||error?'—':registeredPublicAccounts.toLocaleString()}</dd>
      </div>
     </dl>
    </div>

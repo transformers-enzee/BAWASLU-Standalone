@@ -31,8 +31,8 @@ async function sourceSnapshot(request,headers,campaignId,sourceId){
   expect(response.ok()).toBeTruthy();
   return response.json();
 }
-async function openSource(page,data){
-  await page.goto('/inbox?gate1=1&campaign_id='+data.campaign_id);
+async function openSource(page,data,{pilotDiagnostics=false}={}){
+  await page.goto('/inbox?gate1=1&campaign_id='+data.campaign_id+(pilotDiagnostics?'&pilot_diagnostics=1':''));
   await expect(page.getByTestId('inbox-human-gate1')).toBeVisible();
   await expect(page.getByTestId('gate1-decision-status-filters')).toBeVisible();
   const queue=page.getByTestId('gate1-review-queue-items');
@@ -54,7 +54,10 @@ test('synthetic QA: original Human Review page and authenticated audit API stay 
   const headers=await login(page,'gate1-ci-admin@example.invalid');
   await openSource(page,data);
 
-  // Read-only diagnostics are available, but must not authorize writes.
+  // Diagnostics must never be present in ordinary Human Review, even for an admin.
+  await expect(page.getByTestId('gate1-pilot-diagnostics-disclosure')).toHaveCount(0);
+  // Only an explicitly requested, authorized admin QA view retains the read-only diagnostics.
+  await openSource(page,data,{pilotDiagnostics:true});
   const diagnostics=page.getByTestId('gate1-pilot-diagnostics-disclosure');
   await diagnostics.locator('summary').click();
   await expect(page.getByTestId('gate1-qa-pilot-preflight')).toBeVisible();
@@ -185,6 +188,10 @@ test('viewer, protected campaign and watchlist-only source are denied',async({pa
   const snapshot=await sourceSnapshot(request,headers,data.campaign_id,data.source_id);
   expect(snapshot.can_review_information).toBe(false);
   await expect(page.getByTestId('gate1-correction-workbench')).toHaveCount(0);
+  await expect(page.getByTestId('gate1-pilot-diagnostics-disclosure')).toHaveCount(0);
+  await openSource(page,data,{pilotDiagnostics:true});
+  await expect(page.getByTestId('gate1-pilot-diagnostics-disclosure')).toHaveCount(0);
+  expect((await request.get('/api/inbox/human-review/campaign/'+data.campaign_id+'/pilot-readiness',{headers})).status()).toBe(403);
 
   const body={
     field:'relevance',value:'RELEVANT',

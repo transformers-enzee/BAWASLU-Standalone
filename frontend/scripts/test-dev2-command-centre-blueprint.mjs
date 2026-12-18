@@ -383,7 +383,7 @@ assert.equal((electoralWorkspace.match(/<ElectoralSituationAnalysis /g)||[]).len
 assert.ok(!electoralWorkspace.includes('<ExecutiveSituationBriefing')&&electoralSupervision.includes('<RegionalProvinceCombobox large'));
 const electoralPriorityPanel=electoralWorkspace.slice(electoralWorkspace.indexOf('<section id="electoral-priorities"'),electoralWorkspace.indexOf('<dialog ref={dialogue}'));
 const generatedPriority=read('../src/components/intel/ElectoralGeneratedPriority.jsx');
-assert.ok(electoralPriorityPanel.includes('border-b-2 border-[#b9c4ce] flex flex-wrap gap-3 items-center px-4 py-4'));
+assert.ok(electoralPriorityPanel.includes('border-b border-slate-200 flex flex-wrap gap-3 items-center px-4 py-4'));
 assert.ok(electoralPriorityPanel.includes('rounded-lg bg-[#f9e8e9] text-[#a52a2f] p-2.5')&&electoralPriorityPanel.includes('text-xl font-semibold text-[#a52a2f]'));
 assert.ok(electoralPriorityPanel.includes('<ListChecks size={24}/>')&&electoralPriorityPanel.includes('Explore all records')&&electoralPriorityPanel.includes('<ElectoralGeneratedPriority'));
 assert.ok(!electoralWorkspace.includes("aria-label={T('Additional Violation Insights'")&&electoralPriorityPanel.includes('excluded from operational totals'));
@@ -398,12 +398,12 @@ assert.ok(generatedPriority.includes('list-none divide-y divide-[#c1cbd4]')&&gen
 assert.ok(generatedPriority.includes('priority&&<RecommendedActionsPopover')&&!generatedPriority.includes('function ActionsPopover('));
 assert.ok(generatedPriority.includes('rounded-lg border-[1.5px] border-[#c1cbd4] bg-slate-50 p-3')&&generatedPriority.includes('sm:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]'));
 console.log('PASS compact Electoral priority card, AI assessment label, source location context, and structured responsive recommended actions');
-assert.ok(electoralWorkspace.includes("const electoralPanel='rounded-[10px] border-2 border-[#b9c4ce] bg-white min-w-0'"));
+assert.ok(electoralWorkspace.includes("const electoralPanel='rounded-[10px] border border-slate-200 bg-white min-w-0'"));
 assert.ok(electoralWorkspace.includes('rounded-lg border-[1.5px] border-[#c1cbd4] bg-[#f0f5f6]')&&electoralWorkspace.includes('border-t-[1.5px] border-[#c1cbd4] bg-white/90'));
 assert.ok(electoralSupervision.includes('rounded-lg border-[1.5px] border-[#c1cbd4] p-3 space-y-3'));
 assert.ok(generatedPriority.includes("const panel='rounded-[10px] border-2 border-[#b9c4ce] bg-white min-w-0'")&&generatedPriority.includes("border-t-[1.5px] border-[#c1cbd4] pt-3 space-y-3"));
 assert.ok(generatedPriority.includes("className={panel+' flex flex-col gap-3 p-4'")&&generatedPriority.includes("perspective={perspective}"));
-console.log('PASS stronger shared intelligence panel outlines, map and overview separation, priority card and popover dividers');
+console.log('PASS staging intelligence panel outlines with retained map and overview separation, priority card and popover dividers');
 
 const periodGeneration=readFileSync(new URL('../src/lib/electoralPeriodGeneration.mjs',import.meta.url),'utf8');
 assert.ok(electoralWorkspace.includes('generateElectoralBriefing')&&periodGeneration.includes('signature:ai.signature')&&electoralWorkspace.includes('generated.output.overview.paragraph1'));
@@ -540,6 +540,6 @@ assert.ok(feedbackPage.includes('electoralWibBounds(period,from,to)')&&feedbackP
 for(const removed of ['Records processed by AI in reporting period','Color represents dominant saved sentiment, not risk.','AI-generated draft · public perceptions','AI generated','Based on saved AI sentiment and current valid officer corrections.','Tile size reflects exclusive primary topics','SENTIMENT_COLORS.UNCLASSIFIED'])assert.ok(!feedbackPage.includes(removed),removed);
 assert.ok(feedbackPage.includes("CURRENT:''")&&feedbackPage.includes("})[ai?.status]??T("));
 assert.ok(feedbackPage.includes('Map attribution')&&feedbackPage.includes('CC BY 4.0')&&feedbackPage.includes('<details className="absolute left-2 top-2 z-20">'));
-assert.ok(feedbackPage.includes("const panel='rounded-[10px] border-2 border-[#b9c4ce] bg-white min-w-0'")&&feedbackPage.includes('border-b-2 border-[#b9c4ce]')&&feedbackOverview.includes('border-[1.5px] border-[#c1cbd4]'));
+assert.ok(feedbackPage.includes("const panel='rounded-[10px] border border-slate-200 bg-white min-w-0'")&&feedbackPage.includes('border-b border-slate-200')&&feedbackOverview.includes('border-[1.5px] border-[#c1cbd4]'));
 assert.ok(!bawasluGeneratedPriority.includes("T('Office references: '")&&bawasluGeneratedPriority.includes("className=\"inline-flex shrink-0 items-center rounded-full bg-amber-50 px-2 py-1 font-semibold text-amber-800\">{T('AI assessment','Penilaian AI')}"));
 console.log('PASS compact BAWASLU overview, actual WIB conversion, classified-only sentiment, shared priority template and evidence navigation');

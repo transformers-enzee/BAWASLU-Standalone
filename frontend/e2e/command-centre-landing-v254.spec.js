@@ -9,6 +9,7 @@ async function mockIntelligenceSources(page,{failBawaslu=false}={}){
    calls.electoral++;
    return route.fulfill({json:{complete:true,operations:{
     eligible_cases:23,reviewed_cases:7,ai_assessed_records:0,
+    mentions:{'Jawa Barat':9,'Jawa Timur':4,'Jawa Tengah':3},
     groups:[{id:'e-1',type:'monitor',label:'Election administration',total:10}]}}});
   }
   if(q.get('bawaslu_workspace')==='true'){
@@ -53,19 +54,24 @@ test('authenticated root opens Command Centre and reads three independent saved 
  await expect(root.getByTestId('command-centre-bawaslu')).toHaveAttribute('data-source-state','ready');
  await expect(root.getByTestId('command-centre-candidate')).toHaveAttribute('data-source-state','ready');
  await expect(root.getByTestId('command-centre-electoral')).toContainText('23');
- await expect(root.getByTestId('command-centre-electoral')).toContainText('7');
+ await expect(root.getByTestId('command-centre-regions')).toContainText('Jawa Barat');
  await expect(root.getByTestId('command-centre-bawaslu')).toContainText('31');
  await expect(root.getByTestId('command-centre-bawaslu')).toContainText('9');
  await expect(root.getByTestId('command-centre-candidate')).toContainText('Candidate Alpha');
- await expect(root.getByTestId('command-centre-candidate')).toContainText('16');
+ await expect(root.getByTestId('command-centre-candidate')).toContainText('12');
+ await expect(root.getByTestId('command-centre-situation-briefing')).toContainText('16');
  expect(calls.electoral).toBeGreaterThan(0);
  expect(calls.bawaslu).toBeGreaterThan(0);
  expect(calls.candidates).toBeGreaterThan(0);
  expect(paid).toEqual([]);
- await expect(root.getByRole('link',{name:/Open Electoral Intelligence/i})).toHaveAttribute('href','/workspace-status/electoral');
- await expect(root.getByRole('link',{name:/Open BAWASLU Intelligence/i})).toHaveAttribute('href','/workspace-status/bawaslu');
- await expect(root.getByRole('link',{name:/Open Candidate Intelligence/i})).toHaveAttribute('href','/workspace-status/candidate');
- await page.getByRole('button',{name:'Detailed Framework'}).click();
+ await expect(root.getByRole('link',{name:/Explore Electoral Intelligence/i})).toHaveAttribute('href','/workspace-status/electoral');
+ await expect(root.getByRole('link',{name:/Explore BAWASLU Intelligence/i})).toHaveAttribute('href','/workspace-status/bawaslu');
+ await expect(root.getByRole('link',{name:/Explore Candidate Intelligence/i})).toHaveAttribute('href','/workspace-status/candidate');
+ await expect(root.getByRole('heading',{name:'Election Cycle'})).toBeVisible();
+ await expect(root.getByTestId('command-centre-situation-briefing')).toBeVisible();
+ await expect(page.getByRole('group',{name:'Command Centre workspace'})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Detailed Framework'})).toHaveCount(0);
+ await page.goto('/smart-radar?view=framework');
  await expect(page.getByTestId('dev2-command-centre-framework')).toBeVisible();
 });
 test('a failed intelligence source shows unavailable rather than fabricated zero',async({page})=>{

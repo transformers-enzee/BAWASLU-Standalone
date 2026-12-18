@@ -3,9 +3,9 @@ import {readFileSync} from 'node:fs';
 import {briefingFacts,ranked,leaders,share,topicComposition,mergeAuditPage} from '../src/lib/commandCentreBriefing.mjs';
 const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
 const ui=read('../src/components/intel/CommandCentreBlueprint.jsx'),route=read('../src/pages/SmartRadar.jsx');
-assert.ok(route.includes('<CommandCentreBlueprint access={access} onLegacy='));
+assert.ok(route.includes('<CommandCentreBlueprint access={access}/>'));
 assert.ok(route.includes('<ManagementBriefings/>')&&route.includes('<SmartRadarViolationIntelligence access={access}/>'));
-assert.ok(route.includes("setMode('legacy')"));
+assert.ok(!route.includes('briefing-no-print flex gap-2'),'Do not render a redundant Command Centre tab bar');
 for(const label of ['Executive Intelligence Briefing','Priority issues & actions','Public concerns & responses','Geographic intelligence','Communication intelligence','Publication developments','Intelligence reliability'])assert.ok(ui.includes(label),label);
 assert.ok(ui.includes('commandCentreSummary(params,controller.signal)')&&ui.includes('controller.abort()'));
 assert.ok(ui.includes('result?.key===queryKey')&&ui.includes('complete===true'));
@@ -37,8 +37,8 @@ assert.equal(merged.counts.authorized_period_pairs,4);assert.equal(merged.dispos
 assert.throws(()=>mergeAuditPage(null,{...page,reconciled:false}));
 
 const framework=read('../src/components/intel/CommandCentreFramework.jsx'),contract=read('../src/lib/commandCentreFramework.mjs');
-assert.ok(route.includes("useState('overview')")&&route.includes('<CommandCentreLanding access={access}/>')&&route.includes('<CommandCentreFramework access={access}/>'),'Three-source Command Centre loads first and detailed framework stays available');
-assert.ok(route.includes('<CommandCentreBlueprint access={access} onLegacy='));
+assert.ok(route.includes("<CommandCentreLanding access={access}/>")&&route.includes("<CommandCentreFramework access={access}/>")&&route.includes("view==='framework'"),'HTML mosaic loads by default; detailed framework is available only by deep link');
+assert.ok(route.includes('<CommandCentreBlueprint access={access}/>'));
 const {sections,intelligenceTypes,priorityRanks,filterIntelligence,canProposeAction,discoverySlots,preparationSlots}=await import('../src/lib/commandCentreFramework.mjs');
 assert.deepEqual(sections.map(s=>s[0]),['situation','progress','priorities','focus']);
 assert.deepEqual(priorityRanks,[1,2,3]);
@@ -173,7 +173,7 @@ assert.ok(executive.includes("href={'#cc-priority-'+(i+1)}")&&executive.includes
 console.log('PASS compact priority-derived briefing, linked review actions, no separate provider request');
 
 assert.ok(!framework.includes('<Section id="basis"')&&!framework.includes('cc-data-coverage')&&!framework.includes('cc-input-diagnostics'));
-assert.ok(!framework.includes('onBaseline')&&ui.includes('Run data audit')&&route.includes('<CommandCentreBlueprint access={access} onLegacy='));
+assert.ok(!framework.includes('onBaseline')&&ui.includes('Run data audit')&&route.includes('<CommandCentreBlueprint access={access}/>'));
 console.log('PASS remove Intelligence Basis and legacy entry banner; preserve legacy audit component and full intelligence evidence access');
 
 const followUpSection=framework.slice(framework.indexOf('<Section id="progress"'),framework.indexOf('<Section id="priorities"'));

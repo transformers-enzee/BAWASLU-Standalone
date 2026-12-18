@@ -100,6 +100,97 @@ def _prior_public_followup_turn(cfg,before,attached):
     return None
 
 
+# Topic continuity is used ONLY to select an earlier public evidence snapshot,
+# never to establish a factual claim from the preceding AI-written answer.
+_FOLLOWUP_TOPIC_STOPWORDS={
+    "about","after","against","again","also","among","answer","answers",
+    "before","between","compare","comparison","different","does","each",
+    "explain","following","from","give","have","into","involve","island",
+    "more","main","many","previous","prior","question","questions","same",
+    "should","since","sources","source","their","there","these","those",
+    "this","that","them","they","what","when","where","which","while",
+    "with","would","your","you","jenis","yang","dalam","untuk","dari",
+    "pada","adalah","tersebut","atau","bagaimana","jelaskan","antara",
+    "pemilu","pilkada","election","elections","violation","violations",
+    "bawaslu","indonesia","indonesian","review","research",
+}
+_FOLLOWUP_TOKENS=re.compile(r"[a-zA-ZÀ-ÿ]{4,}")
+_FOLLOWUP_YEAR=re.compile(r"\b(?:19|20)\d{2}\b")
+
+
+def _followup_topic_words(value):
+    return {
+        word for word in _FOLLOWUP_TOKENS.findall(str(value or "").lower())
+        if word not in _FOLLOWUP_TOPIC_STOPWORDS
+    }
+
+
+def _same_public_topic(question,turn):
+    """Conservative lexical scope check; prior model prose is NOT evidence."""
+    q=_followup_topic_words(question)
+    if len(q)<3:
+        return False
+    prior_answer=(turn.get("answer") or {})
+    earlier=(str(turn.get("question") or "")[:900]+" "+
+             str(prior_answer.get("body") or "")[:4500]+" "+
+             str(prior_answer.get("table") or "")[:1800])
+    overlapping=q & _followup_topic_words(earlier)
+    if len(overlapping)<3:
+        return False
+    # A new year-specific fact request needs year-specific source retrieval.
+    asked_years=set(_FOLLOWUP_YEAR.findall(str(question)))
+    if asked_years and not asked_years.issubset(
+            set(_FOLLOWUP_YEAR.findall(earlier))):
+        return False
+    return True
+
+
+def _recover_related_public_sources(cfg,before,attached,public):
+    """Rescue a same-conversation follow-up after unsuccessful fresh research.
+
+    The original live-search status is retained in the research trail.
+    Reuse only independently read public passages from recent compatible turns.
+    No public/private scope changes, no claim inference from chat history.
+    """
+    q=cfg.get("question","")
+    if (cfg.get("source_mode")!="WEB_ONLY" or attached
+            or cfg.get("reference_turn_id") or cfg.get("recent")
+            or NEW_EXTERNAL.search(q) or EXPLICIT_REVERIFY.search(q)
+            or not web.safe_for_public(q) or web.foreign_jurisdiction(q)
+            or public.get("status") in (
+                "NOT_SELECTED","PUBLIC_QUERY_BLOCKED","INVALID_PERIOD",
+                "SEARCH_DISABLED")):
+        return public
+    if any(adaptive_www.readable(row) for row in public.get("sources",[])):
+        return public
+    for turn in reversed(before[-4:]):
+        if (turn.get("source_mode")!="WEB_ONLY"
+                or turn.get("used_saved") or turn.get("used_attachment")
+                or not _reusable_prior_public_evidence(turn)
+                or not _same_public_topic(q,turn)):
+            continue
+        prior=[row for row in turn.get("sources",[])
+               if adaptive_www.readable(row)]
+        if not prior:
+            continue
+        seen={row.get("id") for row in prior}
+        unread=[row for row in public.get("sources",[])
+                if isinstance(row,dict) and row.get("id") not in seen]
+        return {
+            **public,
+            "status":"PRIOR_READ_SNAPSHOT",
+            "sources":[*prior,*unread],
+            "as_of":turn.get("searched_at"),
+            "prior_evidence_reused":True,
+            "fresh_research_status":public.get("status"),
+            "attempts":[*(public.get("attempts") or []),
+                {"phase":"conversation evidence continuity",
+                 "status":"PREVIOUSLY_READ",
+                 "discovered":len(prior)}],
+        }
+    return public
+
+
 class LinkInput(BaseModel):
     conversation_id:str
     url:str
@@ -490,6 +581,12 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                     "attempts":[{"phase":"follow-up","status":"PREVIOUSLY_READ",
                                  "discovered":len(prior_public)}]}
         else:public["status"]="NOT_NEEDED"
+    # A related follow-up should retain prior independently read evidence
+    # when fresh WWW discovery/readability failed. Never merge saved records
+    # or previous AI prose into the public evidence packet.
+    if (use_tools and cfg["mode"]=="GENERAL_RESEARCH" and
+            not sentiment_turn and not discourse_turn and not statistical_turn):
+        public=_recover_related_public_sources(cfg,before,attached,public)
     # Public historical tables may fill missing periods, only after a real
     # web research attempt and within the original Web-only permission scope.
     if statistical_turn and not attached and key and not web.foreign_jurisdiction(public_question) and web.safe_for_public(public_question) and os.getenv("BAWASLU_ASSISTANT_WEB_SEARCH","true").lower() not in ("off","false","no","0"):
@@ -545,7 +642,10 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
     if public.get("statistical_archive_used"):
         warnings.append("Previously inspected official historical publications fill missing live statistical observations; live research was attempted.")
     elif public["status"]=="PRIOR_READ_SNAPSHOT":
-        warnings.append("This revision uses earlier read public pages; no new search was run.")
+        if public.get("prior_evidence_reused"):
+            warnings.append("Fresh public research did not return readable sources; this follow-up uses previously read public passages, not newly verified evidence.")
+        else:
+            warnings.append("This revision uses earlier read public pages; no new search was run.")
     if not use_tools and not last and before:
         warnings.append("Earlier material is unavailable under this source setting. "
                         "Switch back to a permitted source mode or provide a redacted excerpt.")

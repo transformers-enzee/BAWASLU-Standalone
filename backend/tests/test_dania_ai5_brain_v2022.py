@@ -129,3 +129,89 @@ def test_challenge_after_fallback_recovers_recent_verified_public_turn():
     assert api._prior_public_followup_turn(
         cfg,[first,fallback], [{"id":"ATT-1","type":"ATTACHMENT_PDF"}]) is None
     assert api._prior_public_followup_turn(cfg,[first,*([fallback]*4)],[]) is None
+
+
+
+def test_related_followup_reuses_cited_public_source_after_failed_retrieval():
+    """Regress the Bawaslu three-question exchange that lost its sources."""
+    first={"question":"What are the main types of election violations monitored by Bawaslu?",
+           "source_mode":"WEB_ONLY","used_saved":False,"used_attachment":False,
+           "answer":{"body":("Administrative violations, electoral crimes, "
+               "election-organizer ethics, money politics, neutrality, and process "
+               "disputes have different legal routes and authorities.")},
+           "sources":[{"id":"WEB-1","type":"PUBLIC_OFFICIAL","read_status":"READ",
+                       "excerpt":("The institution reviews administrative violations "
+                           "and money politics, refers organizer ethics to the DKPP, "
+                           "and suspected election crimes to Gakkumdu."),
+                       "title":"Official election supervisory duties",
+                       "url":"https://example.org/official-duties"}],
+           "searched_at":"2026-12-18T09:00:00Z"}
+    second={"**synthetic**":True,**first,
+            "question":"You mentioned three categories, but listed six types.",
+            "answer":{"body":("Money politics can overlap with administrative "
+                  "violations; election-organizer ethics and administrative "
+                  "violations follow distinct institution procedures.")}}
+    fallback={"question":"I could not read relevant public sources",
+              "source_mode":"WEB_ONLY","used_saved":False,
+              "sources":[],"answer":{"body":"No sources available."}}
+    cfg={"question":("Compare how suspected money politics, election-organizer "
+                     "ethics violations, and administrative election violations "
+                     "are handled. Explain which institutions have authority "
+                     "and distinguish investigation, referral, recommendation, "
+                     "and decision."),
+         "source_mode":"WEB_ONLY","mode":"GENERAL_RESEARCH",
+         "recent":False,"reference_turn_id":None}
+    missing={"status":"NO_READABLE_PAGES","sources":[],
+             "attempts":[{"phase":"fresh research","status":"NO_READABLE_PAGES"}]}
+    recovered=api._recover_related_public_sources(
+        cfg,[first,second,fallback],[],missing)
+    assert recovered["status"]=="PRIOR_READ_SNAPSHOT"
+    assert recovered["fresh_research_status"]=="NO_READABLE_PAGES"
+    assert recovered["prior_evidence_reused"] is True
+    assert recovered["sources"][0]["id"]=="WEB-1"
+    assert recovered["as_of"]==first["searched_at"]
+    assert engine.model_sources(cfg,recovered["sources"])[0]["eligible"] is True
+
+
+def test_related_followup_does_not_launder_sources_or_override_new_research():
+    earlier={"question":"Explain election monitoring in Indonesia",
+             "source_mode":"WEB_ONLY","used_saved":False,
+             "answer":{"body":("Administrative violations, money politics, "
+                             "election-organizer ethics and criminal referrals "
+                             "are monitored by Bawaslu.")},
+             "sources":[{"id":"WEB-1","type":"PUBLIC_OFFICIAL","read_status":"READ",
+                         "title":"Duties","excerpt":("Money politics, "
+                             "administrative violations and election "
+                             "organizer ethics are distinct issues.")}]}
+    q="Compare money politics, administrative violations, and organizer ethics."
+    cfg={"question":q,"source_mode":"WEB_ONLY",
+         "recent":False,"reference_turn_id":None}
+    missing={"status":"RESEARCH_UNAVAILABLE","sources":[]}
+    assert api._recover_related_public_sources(
+        cfg,[earlier],[],missing)["prior_evidence_reused"]
+    assert api._recover_related_public_sources(
+        cfg,[earlier],[],{"status":"READ_SOURCES_AVAILABLE",
+                         "sources":[{"id":"WEB-2","type":"PUBLIC_REPORT",
+                                     "read_status":"READ","excerpt":"Fresh."}]}
+        )["sources"][0]["id"]=="WEB-2"
+    for changed in [
+        {**cfg,"question":"Explain rainfall trends and temperature readings."},
+        {**cfg,"question":"Compare money politics, administrative violations, and organizer ethics in 2024."},
+        {**cfg,"question":"Verify money politics, administrative violations, and organizer ethics with new sources."},
+        {**cfg,"recent":True},
+        {**cfg,"source_mode":"SMARTRADAR_ONLY"},
+    ]:
+        assert api._recover_related_public_sources(
+            changed,[earlier],[],missing)==missing
+    assert api._recover_related_public_sources(
+        cfg,[{**earlier,"used_saved":True}],[],missing)==missing
+    assert api._recover_related_public_sources(
+        cfg,[{**earlier,"sources":[{**earlier["sources"][0],
+                                   "read_status":"SNIPPET_ONLY"}]}],[],
+        missing)==missing
+    assert api._recover_related_public_sources(
+        cfg,[earlier],[{"id":"ATT-1","type":"ATTACHMENT_PDF"}],
+        missing)==missing
+    assert api._recover_related_public_sources(
+        cfg,[earlier],[],{"status":"PUBLIC_QUERY_BLOCKED","sources":[]}
+        )["status"]=="PUBLIC_QUERY_BLOCKED"

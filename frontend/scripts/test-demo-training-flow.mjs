@@ -55,10 +55,12 @@ assert.equal(example.platforms,7);
 assert.equal(example.candidates,null);
 assert.equal(monitoringCampaignSummary([]).campaigns,0);
 
-for(const label of ['Monitoring projects','Project-linked source posts','Configured source platforms']){
- assert.ok(campaignPanel.includes('data-campaign-summary="'+label+'"'),'Compact summary must retain stable DOM markers: '+label);
+for(const label of ['Monitoring projects','Project-linked source posts']){
+ assert.ok(campaignPanel.includes('data-campaign-summary="'+label+'"'),'Hero must retain stable live-count markers: '+label);
 }
+assert.ok(!campaignPanel.includes('data-campaign-summary="Configured source platforms"'),'Hero is limited to the two requested metrics');
+assert.ok(campaignPanel.indexOf('data-campaign-summary="Monitoring projects"')<campaignPanel.indexOf('data-testid="social-listening-directory-heading"'),'Monitoring totals belong in the hero, not the directory heading');
 assert.ok(campaignPanel.includes('data-i18n-exempt="true" aria-live="polite"'),'Dynamic counts must not be altered by the DOM translation layer');
-assert.ok(campaignPanel.includes("loading?'—':typeof summaryStats.campaigns==='number'"),'Do not render zero before campaign totals load');
-assert.ok(campaignPanel.includes("loading?'—':typeof summaryStats.posts==='number'"),'Do not render zero before post totals load');
+assert.ok(campaignPanel.includes("loading?'—':summaryStats.campaigns.toLocaleString()"),'Do not render zero before campaign totals load');
+assert.ok(campaignPanel.includes("loading?'—':summaryStats.posts.toLocaleString()"),'Do not render zero before saved-post totals load');
 console.log('PASS demo-only numbered module order, Home routing, bilingual training and perspective isolation');

@@ -50,6 +50,13 @@ def bawaslu_mandate_question(question):
             and not foreign_jurisdiction(text))
 
 
+_EXPLICIT_OTHER_PUBLISHERS=re.compile(
+    r"\b(?:gunakan|pakai|berdasarkan|menurut|dari|using|use|from|"
+    r"according to|refer to)\s+(?:the\s+)?(?:sumber\s+|sources?\s+|"
+    r"berita\s+|reporting\s+|publikasi\s+|publications?\s+)?"
+    r"(?:kompas|detik|tempo|reuters|bbc|cnn|media|independent|"
+    r"jurnal|journal|academic|akademik|kpu|dkpp)\b",re.I)
+
 _BAWASLU_CYBER_TOPIC=re.compile(
     r"\b(?:media sosial|social media|hoaks?|misinformasi|disinformasi|"
     r"berita bohong|ujaran kebencian|hate speech|siber|cyber|"
@@ -78,7 +85,7 @@ def bawaslu_official_question(question):
     This classifier never changes private-data permissions or user questions.
     """
     q=str(question or "")
-    if not q or _ALTERNATE_ONLY.search(q):
+    if not q or _ALTERNATE_ONLY.search(q) or _EXPLICIT_OTHER_PUBLISHERS.search(q):
         return False
     if re.search(r"\bbawaslu\b",q,re.I):
         return True
@@ -312,7 +319,7 @@ def discover(question,key,model,base,as_of,newest=False):
       "Use the web_search tool and provide attributable URLs. Never invent links, "
       "publication dates or numbers. Primary research and original reporting "
       "should take precedence where available; official BAWASLU/KPU/JDIH/courts "
-      "matter for Indonesian election/legal topics but not unrelated ones. Prioritize bawaslu.go.id, jdih.bawaslu.go.id, KPU and official legal databases for BAWASLU law; retrieve the actual legal provisions, number, title, applicability and any amendment or repeal record; do not assume current status. When the question concerns another country, prioritize that country's primary authorities. "
+      "matter for Indonesian election/legal topics but not unrelated ones. When the user has not requested another source perspective, prioritize bawaslu.go.id and jdih.bawaslu.go.id for BAWASLU-related law; otherwise honor the explicitly requested source. Retrieve the actual legal provisions, number, title, applicability and any amendment or repeal record; do not assume current status. When the question concerns another country, prioritize that country's primary authorities. "
       "For what-happened/current-situation questions prioritize documented events, " 
       "named cases, official findings, sanction outcomes, monitored incidents, " 
       "independent observations and studies with dates, locations and denominators. "
@@ -366,7 +373,7 @@ def discover(question,key,model,base,as_of,newest=False):
                         str(payload.get("status") or "unknown")[:30],len(calls),
                         len(all_rows),"international" if international else "indonesia")
         if not international:
-            bawaslu_topic=bool(re.search(r"\b(?:bawaslu|pemilu|pilkada|pengawas(?:an)? pemilihan|election oversight)\b",question,re.I))
+            bawaslu_topic=bawaslu_official_question(question)
             def authority(row):
                 host=(urlsplit(row["url"]).hostname or "").lower()
                 if statistics.requested(question) and statistics.official_rank(row["url"],question)<3:return statistics.official_rank(row["url"],question)

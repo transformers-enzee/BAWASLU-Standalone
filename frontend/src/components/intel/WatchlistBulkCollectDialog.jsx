@@ -26,7 +26,7 @@ export default function WatchlistBulkCollectDialog({
      </div>
      <Dialog.Close className="rounded-md border px-3 py-1.5 text-sm" aria-label="Close bulk collection">✕</Dialog.Close>
     </div>
-    {loading&&<p role="status" className="text-sm text-slate-600">Checking account eligibility and provider budget…</p>}
+    {loading&&<p role="status" className="text-sm text-slate-600">Checking available accounts…</p>}
     {error&&<p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     {!loading&&preview&&<>
      {!collecting&&<div className="rounded-lg bg-[#f7f3f3] p-3 text-sm text-[#263345]">
@@ -35,7 +35,7 @@ export default function WatchlistBulkCollectDialog({
        {rows.filter(r=>r.collection_mode!=='CONTINUE').length} fresh · {rows.filter(r=>r.collection_mode==='CONTINUE').length} continuing
       </span>}
       <span className="block text-xs text-slate-600">
-       Up to {preview.max_credits_estimate} SocialCrawl credits for this request. Actual spend depends on each provider response and the configured daily budget.
+       Maximum provider usage: {preview.max_credits_estimate} credits.
       </span>
      </div>}
      {collecting&&<div data-testid="bulk-account-collection-progress"><WatchlistAccountProgress rows={rows} results={results} pending={pending} submitting={starting}/></div>}
@@ -43,7 +43,7 @@ export default function WatchlistBulkCollectDialog({
       {rows.map(row=><div key={row.account_id} className="flex items-center gap-2 rounded-lg border border-slate-200 p-2.5 text-sm">
        <WatchlistPlatformBadge platform={row.platform}/>
        <span className="min-w-0 flex-1 break-all">{platformLabel(row.platform)} · {row.handle}
-        {!collecting&&row.collection_mode==='CONTINUE'&&<span className="block text-xs text-blue-700">Continue saved collection · up to 1 credit</span>}
+        
        </span>
        <span className="text-xs text-slate-600" data-testid={'bulk-account-state-'+row.account_id}>
         {pending&&results?.[row.account_id]?.receipt?results[row.account_id].receipt.status:results?.[row.account_id]?.message||'Ready'}

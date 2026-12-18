@@ -61,8 +61,13 @@ def plan(cfg):
 
 def prompt(cfg):
     """Add a small, explicit reasoning contract; never overwrite safeguards."""
+    # This is an experimental DANIA-only, public WWW adapter. Never
+    # modify the system prompt for AI-5, KD, SmartRadar or attached documents.
+    if (not cfg.get("_dania_ai5_brain_active")
+            or cfg.get("source_mode")!="WEB_ONLY"
+            or cfg.get("mode")!="GENERAL_RESEARCH"):
+        return ""
     p=plan(cfg)
-    if p["response_mode"] not in ("GENERAL_RESEARCH","BAWASLU_ACTION"):return ""
     details=(" For explanatory or analytical questions, produce coherent, developed "
              "paragraphs containing evidence, interpretation and why each finding "
              "matters. Do not stop after listing sources or summarizing the first "
@@ -89,7 +94,14 @@ def depth_issues(raw,cfg,sources):
     """
     if not cfg.get("_dania_ai5_brain_active") or not isinstance(raw,dict):
         return []
-    if cfg.get("mode")!="GENERAL_RESEARCH" or cfg.get("chart_intent") or cfg.get("chart_first"):
+    if (cfg.get("mode")!="GENERAL_RESEARCH"
+            or cfg.get("source_mode")!="WEB_ONLY"
+            or cfg.get("chart_intent") or cfg.get("chart_first")):
+        return []
+    # An incomplete original coverage audit is a source-retrieval problem,
+    # not a reason to force a longer answer or spend another model call.
+    if any(isinstance(x,dict) and x.get("status") in ("MISSING","PARTIAL")
+           for x in (cfg.get("research_coverage") or [])):
         return []
     if raw.get("draft") or raw.get("charts"):
         return []

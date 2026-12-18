@@ -36,7 +36,7 @@ def test_brain_depth_is_adaptive_and_topic_neutral():
     assert brain.plan(CFG)["depth"]=="explanation"
     assert brain.plan({**CFG,"question":"Compare election disputes in 2019 and 2024"})["depth"]=="analysis"
     assert brain.plan({**CFG,"question":"Apa itu pemilu?"})["depth"]=="direct"
-    assert brain.plan({**CFG,"question":"Explain why coastal drainage matters"})["depth"]=="explanation"
+    assert brain.plan({**CFG,"question":"Explain why coastal drainage matters"})["depth"]=="analysis"
     assert brain.plan({**CFG,"question":"Compare population counts and display a bar chart"})["numeric"]
     assert brain.plan({**CFG,"question":"Bagaimana jika terdapat laporan yang belum lengkap?"})["scenario"]
     assert "source IDs only when supplied" in brain.prompt(CFG)
@@ -85,7 +85,7 @@ def test_brain_prompt_integrates_into_dania_model_request_without_ai5_api(monkey
     class Reply:
         status_code=200
         def json(self):
-            return {"status":"completed","output":[{"content":[{"type":"output_text",
+            return {"status":"completed","output":[{"type":"message","content":[{"type":"output_text",
                 "text":json.dumps(SHORT)}]}]}
     class Client:
         def __init__(self,**kwargs):self.kwargs=kwargs

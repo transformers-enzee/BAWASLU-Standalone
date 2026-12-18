@@ -336,7 +336,9 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
       "comparative_coverage":cfg.get("comparative_coverage"),
       "requested_evidence_type":cfg.get("evidence_intent","GENERAL"),
       "answer_revision":cfg.get("answer_revision"),
-      "dania_reasoning_plan":ai5_brain.plan(cfg),
+      **({"dania_reasoning_plan":ai5_brain.plan(cfg)}
+         if cfg.get("_dania_ai5_brain_active") and cfg.get("source_mode")=="WEB_ONLY"
+         else {}),
       "final_answer_quality_requirements":cfg.get("answer_quality_requirements",[]),
       "prior_conversation_not_independent_evidence":history,
       "sources":model_sources(cfg,sources),

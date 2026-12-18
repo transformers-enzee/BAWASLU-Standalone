@@ -77,7 +77,7 @@ export default function CandidateProjectPanel({person,canManage,developerTools=f
     <Dialog.Trigger asChild><button type="button" className="intel-ghost" aria-expanded={configOpen} data-testid="configure-candidate-listening"><Settings2 size={15} aria-hidden="true"/> Configure Listening</button></Dialog.Trigger>
     <Dialog.Portal>
      <Dialog.Overlay className="fixed inset-0 z-[100] bg-slate-900/55"/>
-     <Dialog.Content className="fixed right-0 top-0 z-[101] flex h-screen w-full max-w-md flex-col overflow-hidden border-l border-slate-200 bg-white shadow-2xl" data-testid="candidate-listening-advanced">
+     <Dialog.Content data-candidate-listening-portal="true" className="fixed right-0 top-0 z-[101] flex h-screen w-full max-w-md flex-col overflow-hidden border-l border-slate-200 bg-white shadow-2xl" data-testid="candidate-listening-advanced">
       <header className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
        <div><Dialog.Title className="text-lg font-bold text-[#19324a]">Configure Listening</Dialog.Title>
         <Dialog.Description className="mt-1 text-xs text-slate-600">Choose how future public mentions of this candidate are collected. You can review the settings before saving.</Dialog.Description></div>

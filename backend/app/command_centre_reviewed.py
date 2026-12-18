@@ -725,7 +725,9 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             # awaiting officer review count here. A generic AI_REVIEW_REQUIRED
             # alert or relevance-only assessment is NOT a violation flag.
             if (not detail_only and event is None and
-                    alert["status"] == "AI_REVIEW_REQUIRED" and ai_priority):
+                    alert["status"] == "AI_REVIEW_REQUIRED" and
+                    any(signal.get("signal_type") == "POTENTIAL_VIOLATION"
+                        for signal in (ai_priority or []))):
                 add_potential_violation_record(summaries["operations"], "ai_review_leads")
             # Strong AI-only leads enter the generated briefing snapshot only.
             # They remain in Human Review and never alter totals or jurisdiction.

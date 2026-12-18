@@ -1044,155 +1044,307 @@
  .v18-facet-options{max-height:200px}
 }
 
-
-/* Dev1 v278: Candidate Listening LIST view only.
-   The generic .v18-people-shelf declaration below the old list rule
-   re-enabled auto-fill columns, compressing list cards into narrow tiles.
-   Explicit scoped selectors keep one full-width row per candidate while
-   preserving the existing Grid toggle and all data/collection behavior. */
+/* Dev1 v281: Candidate Listening demo-quality list presentation.
+   Scoped to LIST mode; preserve the existing Grid cards and profile editor. */
 .v18-watchlist .v18-people-shelf.v18-people-list {
   display:grid;
   grid-template-columns:minmax(0,1fr);
-  gap:12px;
+  gap:14px;
   align-items:stretch;
 }
 .v18-watchlist .v18-people-list .v18-person-card {
   display:grid;
-  grid-template-columns:112px minmax(0,1fr) minmax(210px,240px) 138px;
+  grid-template-areas:"portrait details counts action";
+  grid-template-columns:148px minmax(0,1fr) minmax(200px,218px) 144px;
   align-items:stretch;
   width:100%;
   max-width:none;
   min-width:0;
-  min-height:136px;
+  min-height:174px;
   overflow:hidden;
+  border-radius:11px;
+  border-color:#e6e1df;
+  box-shadow:0 2px 9px #1f29370b;
+  transition:box-shadow .18s ease,border-color .18s ease;
+}
+.v18-watchlist .v18-people-list .v18-person-card:hover {
+  border-color:#d6b6b9;
+  box-shadow:0 8px 24px #5b252417;
 }
 .v18-watchlist .v18-people-list .v18-portrait {
-  min-width:0;
+  grid-area:portrait;
+  position:relative;
+  isolation:isolate;
   width:100%;
   height:100%;
-  min-height:136px;
-  max-height:176px;
+  min-height:174px;
+  max-height:none;
   aspect-ratio:auto;
-  border-right:1px solid var(--v18-line);
+  overflow:hidden;
+  background:#eae7e4;
+  border-right:1px solid #e9e3e0;
 }
-.v18-watchlist .v18-people-list .v18-portrait-placeholder {
-  min-height:0;
+.v18-watchlist .v18-people-list .v18-portrait>.v18-uploaded-banner {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  object-position:center 23%;
+}
+.v18-watchlist .v18-people-list .v18-portrait::after {
+  inset:auto 0 0;
+  height:47px;
+  background:linear-gradient(transparent,#16161653);
+  z-index:3;
+  pointer-events:none;
+}
+.v18-watchlist .v18-people-list .v18-portrait .v18-status {
+  top:10px;
+  left:10px;
+  z-index:4;
+  font-size:10px;
+  padding:5px 8px;
+  box-shadow:0 1px 5px #00000012;
+}
+.v18-watchlist .v18-people-list .v18-portrait .v18-banner-compact-control {
+  position:absolute;
+  bottom:10px;
+  top:auto;
+  left:auto;
+  z-index:5;
+  display:grid;
+  place-items:center;
+  width:34px;
+  height:34px;
+  min-width:34px;
+  min-height:34px;
+  padding:0;
+  border:1px solid #e7e2df;
+  border-radius:7px;
+  background:#fffffff2;
+  box-shadow:0 2px 7px #0002;
+  color:#334155;
+  line-height:1;
+  font-size:0;
+  white-space:nowrap;
+}
+.v18-watchlist .v18-people-list .v18-portrait .v18-banner-upload-button.v18-banner-compact-control {right:10px}
+.v18-watchlist .v18-people-list .v18-portrait .v18-banner-remove-button.v18-banner-compact-control {
+  right:51px;
+  color:#8c2936;
+}
+.v18-watchlist .v18-people-list .v18-portrait .v18-banner-compact-control:hover:not(:disabled) {
+  background:#fff;
+  color:#8c2936;
+  border-color:#bf8e94;
+}
+.v18-watchlist .v18-people-list .v18-portrait .v18-banner-compact-control:focus-visible {
+  outline:2px solid #8c2936;
+  outline-offset:-2px;
 }
 .v18-watchlist .v18-people-list .v18-person-content {
+  grid-area:details;
+  display:flex;
+  flex-direction:column;
   justify-content:center;
   min-width:0;
   min-height:0;
-  gap:7px;
-  padding:16px 18px;
+  gap:8px;
+  padding:20px 21px;
 }
 .v18-watchlist .v18-people-list .v18-person-content h3 {
-  font-size:18px;
-  line-height:1.3;
+  margin:0;
+  font-size:19px;
+  font-weight:750;
+  line-height:1.25;
   white-space:normal;
   overflow-wrap:break-word;
   word-break:normal;
   hyphens:none;
 }
+.v18-watchlist .v18-people-list .v18-person-content>p {
+  margin:0;
+  font-size:13px;
+  line-height:1.35;
+}
+.v18-watchlist .v18-people-list .v18-alias-chips {
+  min-height:0;
+  gap:5px;
+}
+.v18-watchlist .v18-people-list .v18-alias-chips span {
+  padding:4px 8px;
+  font-size:11px;
+  line-height:1.25;
+}
 .v18-watchlist .v18-people-list .v18-person-channels {
-  margin-top:0;
-  padding-top:2px;
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-top:1px;
+  padding-top:0;
+  min-width:0;
+}
+.v18-watchlist .v18-people-list .v18-person-channels .v18-channel-icons {
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  flex-shrink:0;
+}
+.v18-watchlist .v18-people-list .v18-person-channels>span:last-child {
+  font-size:12px;
+  line-height:1.35;
 }
 .v18-watchlist .v18-people-list .v18-feed-links {
-  display:flex;
-  flex-direction:column;
-  justify-content:center;
+  grid-area:counts;
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:repeat(2,minmax(0,1fr));
   min-width:0;
   align-self:stretch;
   border:0;
-  border-left:1px solid var(--v18-line);
+  border-left:1px solid #ece7e4;
+  border-right:0;
+  background:#fdfcfb;
 }
 .v18-watchlist .v18-people-list .v18-feed-links button {
   display:flex;
+  flex-direction:row;
   align-items:center;
   justify-content:space-between;
+  gap:12px;
   min-width:0;
-  min-height:56px;
-  gap:10px;
-  padding:10px 14px;
+  min-height:0;
+  padding:14px 15px;
+  text-align:left;
 }
 .v18-watchlist .v18-people-list .v18-feed-links button+button {
   border-left:0;
-  border-top:1px solid var(--v18-line);
+  border-top:1px solid #ece7e4;
 }
 .v18-watchlist .v18-people-list .v18-feed-links strong {
   flex-shrink:0;
-  font-size:21px;
+  font-size:23px;
+  line-height:1.1;
+  color:#25303a;
+  font-weight:750;
+  font-variant-numeric:tabular-nums;
 }
 .v18-watchlist .v18-people-list .v18-feed-links span {
+  display:block;
+  max-width:132px;
+  min-width:0;
   font-size:11px;
-  max-width:126px;
-  overflow-wrap:normal;
+  line-height:1.35;
+  text-align:right;
+  color:#69717a;
+  white-space:normal;
+  overflow-wrap:break-word;
   word-break:normal;
 }
 .v18-watchlist .v18-people-list .v18-person-footer {
+  grid-area:action;
   display:flex;
   align-items:center;
+  justify-content:center;
   min-width:0;
-  padding:12px;
-  border-left:1px solid var(--v18-line);
+  padding:14px;
+  border-left:1px solid #ece7e4;
 }
 .v18-watchlist .v18-people-list .v18-person-footer button {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  width:100%;
+  min-width:0;
   min-height:42px;
-  padding:10px;
+  padding:10px 11px;
+  background:#fff;
+  border:1px solid #e6d9da;
+  border-radius:7px;
+  color:#8a2732;
   font-size:12px;
+  font-weight:700;
+  white-space:nowrap;
 }
-@media (max-width:1150px) {
+.v18-watchlist .v18-people-list .v18-person-footer button:hover {
+  background:#faf3f3;
+  border-color:#b98287;
+}
+.v18-watchlist .v18-people-list .v18-person-footer button:focus-visible {
+  outline:2px solid #8c2936;
+  outline-offset:2px;
+}
+@media (max-width:1180px) {
   .v18-watchlist .v18-people-list .v18-person-card {
-    grid-template-columns:100px minmax(0,1fr) minmax(168px,216px);
-  }
-  .v18-watchlist .v18-people-list .v18-portrait {
-    grid-row:1 / span 2;
-    max-height:none;
+    grid-template-areas:"portrait details counts" "portrait details action";
+    grid-template-columns:138px minmax(0,1fr) minmax(184px,214px);
   }
   .v18-watchlist .v18-people-list .v18-person-footer {
-    grid-column:2 / -1;
-    border-left:0;
-    border-top:1px solid var(--v18-line);
-    padding:8px 14px;
-  }
-  .v18-watchlist .v18-people-list .v18-person-footer button {
-    width:auto;
-    min-width:136px;
+    border-left:1px solid #ece7e4;
+    border-top:1px solid #ece7e4;
+    padding:9px 12px;
   }
 }
-@media (max-width:700px) {
+@media (max-width:900px) {
   .v18-watchlist .v18-people-list .v18-person-card {
-    grid-template-columns:96px minmax(0,1fr);
+    grid-template-areas:"portrait details" "counts counts" "action action";
+    grid-template-columns:132px minmax(0,1fr);
   }
   .v18-watchlist .v18-people-list .v18-portrait {
-    grid-row:auto;
-    min-height:126px;
-    max-height:172px;
-  }
-  .v18-watchlist .v18-people-list .v18-person-content {
-    padding:13px;
-  }
-  .v18-watchlist .v18-people-list .v18-person-content h3 {
-    font-size:16px;
+    height:168px;
+    min-height:168px;
   }
   .v18-watchlist .v18-people-list .v18-feed-links {
-    grid-column:1 / -1;
-    display:grid;
     grid-template-columns:repeat(2,minmax(0,1fr));
+    grid-template-rows:auto;
     border-left:0;
-    border-top:1px solid var(--v18-line);
-  }
-  .v18-watchlist .v18-people-list .v18-feed-links button {
-    align-items:flex-start;
-    flex-direction:column;
-    justify-content:center;
-    gap:4px;
+    border-top:1px solid #ece7e4;
   }
   .v18-watchlist .v18-people-list .v18-feed-links button+button {
     border-top:0;
-    border-left:1px solid var(--v18-line);
+    border-left:1px solid #ece7e4;
   }
   .v18-watchlist .v18-people-list .v18-person-footer {
-    grid-column:1 / -1;
+    justify-content:flex-end;
+    border-left:0;
+    padding:9px 13px;
   }
+  .v18-watchlist .v18-people-list .v18-person-footer button {
+    width:auto;
+    min-width:140px;
+  }
+}
+@media (max-width:560px) {
+  .v18-watchlist .v18-people-list .v18-person-card {
+    grid-template-columns:106px minmax(0,1fr);
+  }
+  .v18-watchlist .v18-people-list .v18-portrait {
+    height:164px;
+    min-height:164px;
+  }
+  .v18-watchlist .v18-people-list .v18-portrait .v18-banner-compact-control {
+    width:31px;
+    height:31px;
+    min-width:31px;
+    min-height:31px;
+    bottom:7px;
+  }
+  .v18-watchlist .v18-people-list .v18-portrait .v18-banner-upload-button.v18-banner-compact-control {right:7px}
+  .v18-watchlist .v18-people-list .v18-portrait .v18-banner-remove-button.v18-banner-compact-control {right:44px}
+  .v18-watchlist .v18-people-list .v18-person-content {padding:12px;gap:6px}
+  .v18-watchlist .v18-people-list .v18-person-content h3 {font-size:16px}
+  .v18-watchlist .v18-people-list .v18-alias-chips span {font-size:10px;padding:3px 6px}
+  .v18-watchlist .v18-people-list .v18-person-channels>span:last-child {font-size:11px}
+  .v18-watchlist .v18-people-list .v18-feed-links button {
+    flex-direction:column;
+    align-items:flex-start;
+    justify-content:center;
+    gap:4px;
+    padding:12px;
+  }
+  .v18-watchlist .v18-people-list .v18-feed-links span {text-align:left}
+  .v18-watchlist .v18-people-list .v18-feed-links strong {font-size:21px}
 }

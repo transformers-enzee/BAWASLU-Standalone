@@ -200,13 +200,13 @@ export default function Watchlist(){
      <section className={'v18-people-shelf '+(directoryView==='list'?'v18-people-list':'')} aria-label="Candidate watchlist directory">
       {visiblePeople.map(p=>{
        const linked=accounts.filter(a=>String(a.watchlist_id)===String(p.id));
-       return <article className="v18-person-card" key={String(p.id)+':'+(directoryTotals[String(p.id)]?.own??'pending')+':'+(directoryTotals[String(p.id)]?.about??'pending')} data-candidate-id={String(p.id)} data-count-status={directoryTotals[String(p.id)]?.unavailable?'unavailable':directoryTotals[String(p.id)]?.about!=null?'ready':'loading'}>
+       return <article className="v18-person-card" key={String(p.id)} data-candidate-id={String(p.id)} data-count-status={directoryTotals[String(p.id)]?.unavailable?'unavailable':directoryTotals[String(p.id)]?.about!=null?'ready':'loading'}>
         <div className="v18-portrait">
          <div className="v18-portrait-placeholder v18-person-art" aria-label="Candidate portrait unavailable">
           <span aria-hidden="true">{(p.name||'C').split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span>
           <small>Portrait not recorded</small>
          </div>
-         <BannerArtwork kind="candidate" id={p.id} label={p.name} asset={bannerAssets['candidate:'+p.id]} canEdit={canManage} onSaved={onBannerSaved} onRemoved={onBannerRemoved}/>
+         <BannerArtwork kind="candidate" id={p.id} label={p.name} asset={bannerAssets['candidate:'+p.id]} canEdit={canManage} compactControls={directoryView==='list'} onSaved={onBannerSaved} onRemoved={onBannerRemoved}/>
          <span className={'v18-status '+(p.status==='Active'?'v18-status-ready':'v18-status-muted')}>{p.status||'Unspecified'}</span>
         </div>
         <div className="v18-person-content"><h3>{p.name}</h3><p>{[p.regency_city,p.province].filter(Boolean).join(', ')||'Nationwide'}</p>

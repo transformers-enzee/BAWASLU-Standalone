@@ -30,7 +30,10 @@ for(const marker of ['informationPlayers','actionPlayers','reviewedPlayers','des
 for(const marker of ['addCandidate','sentimentPie','stopTrack','candidateSearch','tabbody']){
  assert.ok(watch.includes(marker),'Watchlist prototype lacks '+marker);
 }
-assert.match(radarRoute,/smart-radar-v6_2\.html/);
+assert.match(radarRoute,/CommandCentreLanding/,'Command Centre must open the supplied HTML-derived mosaic');
+assert.doesNotMatch(radarRoute,/briefing-no-print flex gap-2/,'Remove redundant internal Command Centre tabs');
+const legacyRadar=read('src/pages/SmartRadarLegacy.jsx');
+assert.match(legacyRadar,/smart-radar-v6_2\.html/,'Keep approved V6.2 accessible as legacy deep link');
 assert.match(watchRoute,/<MonitoringTabs active="watchlist"\/>/);
 assert.match(monitoringTabs,/'Projects','\/social-listening'/);
 assert.match(monitoringTabs,/'Watchlist','\/watchlist'/);

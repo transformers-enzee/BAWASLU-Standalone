@@ -39,7 +39,7 @@ assert.ok(service.includes('ensure_no_active_collection(db,c.id)'));
 assert.ok(service.includes('search_snapshot'));
 assert.ok(service.includes("if not match['matched']"));
 assert.ok(project.includes('language:c.language'));
-assert.ok(dialog.includes('scheduled monitoring is currently disabled'));
+assert.ok(dialog.includes('One-time collection')&&dialog.includes('onClick={confirmActivation}'), 'Collection remains explicit and one-time');
 
 assert.ok(service.includes('CANDIDATE_CAP=300'));
 assert.ok(service.includes('campaignDiscoverRecover'));

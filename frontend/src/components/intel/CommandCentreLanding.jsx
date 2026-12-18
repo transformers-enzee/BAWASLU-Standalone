@@ -141,7 +141,7 @@ function CandidateTable({rows,state,language,assets,days}){
     <td className="ccm-candidate-number">{format(row.current,language)}</td>
     <td className={row.previous===0&&row.current>0?'ccm-trend-flat':row.current>row.previous?'ccm-trend-positive':row.current<row.previous?'ccm-trend-negative':'ccm-trend-flat'}>
      {row.previous===0&&row.current>0?T('New','Baru'):
-      row.current===row.previous?'0.0%':
+      row.current===row.previous?T('0.0%','0,0%'):
       (row.current>row.previous?'▲ ':'▼ ')+Math.abs((row.current-row.previous)/row.previous*100).toLocaleString(language==='id'?'id-ID':'en-US',{minimumFractionDigits:1,maximumFractionDigits:1})+'%'}
     </td>
    </tr>)}</tbody>

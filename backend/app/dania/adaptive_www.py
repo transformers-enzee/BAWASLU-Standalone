@@ -193,22 +193,31 @@ def _legacy_finalize(answer,cfg,public,rows,status,credentials,*,special=None,me
     # rather than treating citations to pages merely examined as findings.
     proven=bool(metrics.get("matched") or metrics.get("published_statistics")) if special=="sentiment" else bool(metrics.get("status")=="COMPLETE") if special=="discourse" else bool(cites)
     if proven:return answer,status,None
-    # Do not replace a failed BAWASLU source lookup with an instruction to
-    # "identify original publications." A failed lookup is not an answer.
+    # No readable WWW passages means no substantiated answer. Preserve the
+    # pre-existing presentation diagnostic schema used by offline QA and
+    # consumers while adding an explicit evidence-state field.
     if (special is None and cfg.get("mode")=="GENERAL_RESEARCH"
             and cfg.get("source_mode")=="WEB_ONLY"
             and not any(readable(row) for row in rows)):
         language=cfg.get("response_language") or "English"
         text={
-            "Indonesian":"Saya belum berhasil membaca sumber publik resmi yang relevan untuk memverifikasi jawaban ini. Silakan coba lagi. Saya tidak akan menyajikan dugaan sebagai fakta yang telah diverifikasi.",
-            "Malay":"Saya belum berjaya membaca sumber awam rasmi yang relevan untuk mengesahkan jawapan ini. Sila cuba lagi; saya tidak akan mengemukakan dakwaan sebagai fakta yang disahkan.",
-            "English":"I could not read relevant primary public sources to verify this answer. Please try again; I will not present unsupported claims as verified facts."
-        }.get(language,"I could not read relevant primary public sources to verify this answer.")
+            "Indonesian":("Belum dapat memberikan jawaban yang terverifikasi "
+                "karena saya belum berhasil membaca sumber publik yang relevan. "
+                "Saya tidak akan menyajikan dugaan sebagai fakta."),
+            "Malay":("Jawapan berasaskan sumber WWW yang disahkan belum tersedia "
+                "kerana sumber awam yang relevan tidak berjaya dibaca. "
+                "Saya tidak akan mengemukakan dakwaan sebagai fakta."),
+            "English":("I could not read relevant public sources to verify this "
+                "answer. I will not present unsupported claims as verified facts.")
+        }.get(language,"I could not read public sources to verify this answer.")
         return {**answer,"body":text,"source_ids":[],
                 "table":{"title":"","columns":[],"rows":[]},"charts":[],
                 "follow_up_suggestions":[],"open_questions":[]}, "PARTIAL", {
-                    "type":"NO_READABLE_WWW_EVIDENCE",
-                    "public_status":public.get("status"),"findings":[]}
+                    "type":"GENERAL_GUIDANCE",
+                    "evidence_status":"NO_READABLE_WWW_EVIDENCE",
+                    "public_status":public.get("status"),
+                    "classification_status":metrics.get("status"),
+                    "original_synthesis_status":status,"findings":[]}
     if not special and status=="COMPLETE" and public.get("status")=="READ_SOURCES_AVAILABLE" and not (statistics.requested(q) or cfg.get("recent")):
         return answer,status,None
     evidence=contextual_findings(rows,q,language,credentials,cfg["today"],period=period,

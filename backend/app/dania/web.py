@@ -57,6 +57,14 @@ _EXPLICIT_OTHER_PUBLISHERS=re.compile(
     r"(?:kompas|detik|tempo|reuters|bbc|cnn|media|independent|"
     r"jurnal|journal|academic|akademik|kpu|dkpp)\b",re.I)
 
+_CROSS_JURISDICTION_RESEARCH=re.compile(
+    r"\b(?:negara tetangga|negara lain|other countries|"
+    r"neighbou?ring countries|international comparison|"
+    r"cross[- ]country|lintas negara|"
+    r"(?:indonesia|indonesian)\s+(?:vs\.?|versus)\s+"
+    r"(?:malaysia|philippines|singapore|thailand|other countries)|"
+    r"compared with (?:other countries|neighbou?ring countries))\b",re.I)
+
 _BAWASLU_CYBER_TOPIC=re.compile(
     r"\b(?:media sosial|social media|hoaks?|misinformasi|disinformasi|"
     r"berita bohong|ujaran kebencian|hate speech|siber|cyber|"
@@ -85,12 +93,17 @@ def bawaslu_official_question(question):
     This classifier never changes private-data permissions or user questions.
     """
     q=str(question or "")
-    if not q or _ALTERNATE_ONLY.search(q) or _EXPLICIT_OTHER_PUBLISHERS.search(q):
+    if (not q or _ALTERNATE_ONLY.search(q)
+            or _EXPLICIT_OTHER_PUBLISHERS.search(q)):
+        return False
+    # Multi-country comparisons need primary evidence from each jurisdiction.
+    # An unconditional BAWASLU mandate page would crowd out counterpart
+    # institutions and falsify the requested comparison's source coverage.
+    if _CROSS_JURISDICTION_RESEARCH.search(q) or foreign_jurisdiction(q):
         return False
     if re.search(r"\bbawaslu\b",q,re.I):
         return True
-    return (not foreign_jurisdiction(q)
-            and bool(_INDONESIA_ELECTION.search(q))
+    return (bool(_INDONESIA_ELECTION.search(q))
             and bool(_ELECTION_OVERSIGHT.search(q)))
 
 

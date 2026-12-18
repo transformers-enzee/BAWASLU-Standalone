@@ -38,6 +38,10 @@ def test_explicit_alternative_sources_and_unrelated_worldwide_topics_are_respect
     assert not web.bawaslu_official_question(
         "Explain BAWASLU duties without official sources.")
     assert not web.bawaslu_official_question("What are Malaysia election laws?")
+    assert not web.bawaslu_official_question(
+        "Situasi pelanggaran pemilu Indonesia dibandingkan negara tetangga")
+    assert not web.bawaslu_official_entry_points(
+        "Situasi pelanggaran pemilu Indonesia dibandingkan negara tetangga")
     assert not web.bawaslu_official_question("Jelaskan tugas Bawaslu menurut Kompas.")
     assert not web.bawaslu_official_question("Explain BAWASLU rules using Reuters.")
     assert web.bawaslu_official_entry_points(GENERAL)==[]
@@ -102,7 +106,9 @@ def test_no_verified_sources_yields_honest_indonesian_status_not_generic_advice(
     result,status,trace=adaptive.finalize(before,cfg,
         {"status":"NO_READABLE_PAGES","sources":[]},[],
         "PARTIAL",("", "", ""))
-    assert trace["type"]=="NO_READABLE_WWW_EVIDENCE"
+    assert trace["type"]=="GENERAL_GUIDANCE"
+    assert trace["evidence_status"]=="NO_READABLE_WWW_EVIDENCE"
+    assert trace["original_synthesis_status"]=="PARTIAL"
     assert status=="PARTIAL"
     assert result["source_ids"]==[]
     assert "Telaah pertanyaan" not in result["body"]

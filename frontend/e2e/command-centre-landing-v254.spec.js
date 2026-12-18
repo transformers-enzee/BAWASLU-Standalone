@@ -66,6 +66,9 @@ test('authenticated root opens Command Centre and reads three independent saved 
  await expect(root.getByTestId('command-centre-candidate')).toContainText('Candidate Alpha');
  await expect(root.getByTestId('command-centre-candidate')).toContainText('12');
  await expect(root.getByTestId('command-centre-situation-briefing')).toContainText('16');
+ const note=root.locator('.ccm-brief-note');
+ await expect(note).toHaveText('Electoral/BAWASLU: All-time · Candidate: 7D');
+ await expect(note).toHaveAttribute('title',/Counts may overlap across modules/);
  expect(calls.electoral).toBeGreaterThan(0);
  expect(calls.bawaslu).toBeGreaterThan(0);
  expect(calls.candidates).toBeGreaterThan(0);

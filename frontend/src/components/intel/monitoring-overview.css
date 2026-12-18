@@ -116,3 +116,7 @@
 @media(min-width:1101px) and (max-height:649px){
  .mo-page{height:auto}
 }
+
+/* Source-neutral contribution badge for dates without a valid growth baseline. */
+.mo-total .mo-delta.is-share{color:#52685f;background:#edf4f0;gap:4px;white-space:nowrap}
+.mo-total .mo-delta.is-share small{font-size:10px;line-height:1.2;font-weight:600;color:#64766e}

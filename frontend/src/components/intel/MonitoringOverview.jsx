@@ -57,7 +57,8 @@ const MONITORING_COPY={
   socialLink:'Social Listening',candidateLink:'Candidate Listening',periodLabel:'Selected period',
   onlineNews:'Online News',other:'Other',sourceCompositionAria:'Platform distribution',
   ringDescription:'48-segment distribution of captured posts across platforms',
-  sourceCount:'sources',platformPosts:'posts',change:'Change'
+  sourceCount:'sources',platformPosts:'posts',change:'Change',
+  percentOfPeriod:'of period',shareExplanation:'Share of posts collected within the selected period; this is not a growth rate.'
  },
  id:{
   heading:'Pemantauan',intro:'Pemantauan sumber publik · Ikhtisar pengumpulan dan aktivitas',
@@ -97,7 +98,8 @@ const MONITORING_COPY={
   socialLink:'Pemantauan Media Sosial',candidateLink:'Pemantauan Kandidat',periodLabel:'Periode terpilih',
   onlineNews:'Berita Daring',other:'Lainnya',sourceCompositionAria:'Distribusi platform',
   ringDescription:'Distribusi 48 segmen unggahan terkumpul menurut platform',
-  sourceCount:'sumber',platformPosts:'unggahan',change:'Perubahan'
+  sourceCount:'sumber',platformPosts:'unggahan',change:'Perubahan',
+  percentOfPeriod:'dari periode',shareExplanation:'Porsi unggahan yang dikumpulkan selama periode terpilih; ini bukan persentase pertumbuhan.'
  }
 };
 const platformName=(name,copy)=>name==='Online News'?copy.onlineNews:name==='Other'?copy.other:name;
@@ -121,9 +123,24 @@ const activityPercent = (value,posts=0,previousPosts=0,firstBucket=false) => {
  if(value< -999)return {label:'<−999%',direction:'down',reason:'capped'};
  return {label:signed(value),direction:trend(value),reason:'standard'};
 };
-const DELTA = ({value,posts=0,previousPosts=0,comparisonLabel='vs preceding equivalent period',percentageOnly=false,firstBucket=false,copy}) => {
+const DELTA = ({value,posts=0,previousPosts=0,comparisonLabel='vs preceding equivalent period',percentageOnly=false,firstBucket=false,copy,periodTotal=null}) => {
  if(percentageOnly){
   const output=activityPercent(value,posts,previousPosts,firstBucket);
+  // When growth is undefined, show the selected bucket's share of all
+  // captured posts in the active period. The caption distinguishes the
+  // share metric from the adjacent-date growth metric.
+  const selectedShare=periodTotal!==null&&['first','zero','empty','unknown'].includes(output.reason);
+  if(selectedShare){
+   const share=Number(periodTotal)>0?100*Math.max(0,Number(posts)||0)/Number(periodTotal):0;
+   const label=share.toFixed(1)+'%';
+   const explanation=(copy?.shareExplanation||'Share of posts in the selected period; not growth.')+
+    ' '+fmt(posts)+' / '+fmt(periodTotal)+' '+(copy?.posts||'posts')+'.';
+   return <span data-testid="monitoring-activity-delta"
+    className="mo-delta is-share" data-delta-reason="period-share"
+    title={explanation} aria-label={label+' '+(copy?.percentOfPeriod||'of period')+'. '+explanation}>
+    {label} <small>{copy?.percentOfPeriod||'of period'}</small>
+   </span>;
+  }
   const explain=output.reason==='first'?(copy?.firstBucketNoComparison||'No previous collection bucket is available for comparison.')+' 0.0% is only a visual placeholder, not a measured change.'
    :output.reason==='zero'?(copy?.zeroBaseline||'Previous bucket had zero posts; percentage growth is undefined.')+' +100.0% is only a visual convention, not a mathematical percentage increase.'
    :output.reason==='empty'?copy?.bothZero||'Both buckets contain zero posts.'
@@ -594,6 +611,7 @@ export default function MonitoringOverview(){
       const previous=selected?Number(points[activeBucket.index-1]?.count)||0:Number(data?.previous_total_posts)||0;
       const delta=selected?(firstBucket?null:previous>0?100*(current-previous)/previous:current===0?0:null):data?.change_pct;
       return <DELTA value={delta} posts={current} previousPosts={previous} percentageOnly firstBucket={firstBucket}
+       periodTotal={selected?Number(data?.total_posts)||0:null}
        comparisonLabel={selected?copy.previousBucket:copy.previousPeriod} copy={copy}/>;
      })()}
     </div>

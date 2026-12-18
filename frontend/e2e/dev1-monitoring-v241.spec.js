@@ -236,9 +236,9 @@ test('Monitoring activity badge stays percentage-only when previous date has zer
  // the badge stays percentage-only by showing an em dash.
  await page.mouse.move(box.x+box.width/29,y);
  await expect(page.getByTestId('monitoring-ribbon-tooltip')).toHaveAttribute('data-active-index','1');
- await expect(badge).toContainText('+100.0%');
- await expect(badge).toHaveAttribute('data-delta-reason','zero');
- await expect(badge).toHaveAttribute('title',/visual convention, not a mathematical percentage increase/);
+ await expect(badge).toContainText('23.8% of period');
+ await expect(badge).toHaveAttribute('data-delta-reason','period-share');
+ await expect(badge).toHaveAttribute('title',/Share of posts collected within the selected period/);
  // Day 3: four posts after 717 yields a genuine negative percentage.
  await page.mouse.move(box.x+box.width*2/29,y);
  await expect(page.getByTestId('monitoring-ribbon-tooltip')).toHaveAttribute('data-active-index','2');
@@ -267,9 +267,9 @@ test('Initial selected date does not inherit huge period delta; sparse previous 
  const box=await hit.boundingBox();expect(box).toBeTruthy();
  await page.mouse.move(box.x+box.width*.01,box.y+box.height/2);
  await expect(page.getByTestId('monitoring-ribbon-tooltip')).toHaveAttribute('data-active-index','0');
- await expect(badge).toHaveText('0.0%');
- await expect(badge).toHaveAttribute('data-delta-reason','first');
- await expect(badge).toHaveAttribute('title',/visual placeholder, not a measured change/);
+ await expect(badge).toHaveText('0.4% of period');
+ await expect(badge).toHaveAttribute('data-delta-reason','period-share');
+ await expect(badge).toHaveAttribute('title',/Share of posts collected within the selected period/);
 });
 
 test('Monitoring translates natively when the workspace language toggles to Indonesian',async({page})=>{
@@ -304,4 +304,50 @@ test('Monitoring cards fit in one desktop viewport with no page scroll',async({p
   expect(layout.panelsBottom).toBeLessThanOrEqual(height);
   expect(layout.lastBottom).toBeLessThanOrEqual(height);
  }
+});
+
+
+test('Every selected date has a meaningful percentage including zero-volume dates',async({page})=>{
+ await page.route('**/api/monitoring/overview?**',route=>{
+  const url=new URL(route.request().url());
+  const data=fixture(url.searchParams.get('period')||'7d',url.searchParams.get('scope')||'all');
+  data.points[0].count=0;
+  data.points[1].count=0;
+  data.points[2].count=330;
+  return route.fulfill({json:data});
+ });
+ await page.goto('/monitoring');
+ await page.getByRole('button',{name:'7D',exact:true}).click();
+ const hit=page.getByTestId('monitoring-ribbon-hitarea');
+ const box=await hit.boundingBox(); expect(box).toBeTruthy();
+ const y=box.y+box.height/2;
+ const badge=page.getByTestId('monitoring-activity-delta');
+ for(const [index,label] of [[0,'0.0% of period'],[1,'0.0% of period'],[2,'11.0% of period']]){
+  await page.mouse.move(box.x+box.width*index/6,y);
+  await expect(page.getByTestId('monitoring-ribbon-tooltip')).toHaveAttribute('data-active-index',String(index));
+  await expect(badge).toContainText(label);
+  await expect(badge).toHaveAttribute('data-delta-reason','period-share');
+ }
+ // Next bucket has a valid, nonzero baseline and uses actual growth.
+ await page.mouse.move(box.x+box.width*3/6,y);
+ await expect(badge).toContainText('-91.5%');
+ await expect(badge).not.toContainText('of period');
+ await page.mouse.move(box.x+box.width/2,box.y-35);
+ await expect(badge).toContainText('+651.8%');
+});
+
+test('Percentage contribution badge follows Indonesian locale',async({page})=>{
+ await page.route('**/api/monitoring/overview?**',route=>{
+  const url=new URL(route.request().url());
+  const data=fixture(url.searchParams.get('period')||'7d',url.searchParams.get('scope')||'all');
+  data.points[0].count=330;
+  return route.fulfill({json:data});
+ });
+ await page.goto('/monitoring');
+ await page.getByRole('button',{name:'7D',exact:true}).click();
+ await page.getByRole('button',{name:'Bahasa Indonesia'}).click();
+ const hit=page.getByTestId('monitoring-ribbon-hitarea');
+ const box=await hit.boundingBox(); expect(box).toBeTruthy();
+ await page.mouse.move(box.x+box.width*.01,box.y+box.height/2);
+ await expect(page.getByTestId('monitoring-activity-delta')).toContainText('11.0% dari periode');
 });

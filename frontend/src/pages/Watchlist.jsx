@@ -63,7 +63,7 @@ export default function Watchlist(){
   setCreating(true);setWatchStep(0);setFailure('');
   setParams(previous=>{const next=new URLSearchParams(previous);next.delete('create');return next},{replace:true});
  },[id,canManage,params.get('create'),setParams]);
- const [directoryView,setDirectoryView]=useState('grid'),[directoryProvince,setDirectoryProvince]=useState('ALL');
+ const [directoryView,setDirectoryView]=useState('list'),[directoryProvince,setDirectoryProvince]=useState('ALL');
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[failure,setFailure]=useState('');
  const people=items.filter(x=>x.type==='Candidate'),person=people.find(x=>String(x.id)===id);
  const visiblePeople=people.filter(p=>(directoryProvince==='ALL'||p.province===directoryProvince)&&

@@ -119,3 +119,38 @@ def test_source_prefs_still_honor_alternative_publishers_and_cross_country():
         "Compare Bawaslu responsibilities with neighboring countries")
     assert web.bawaslu_official_entry_points(Q)[0]["url"].startswith(
         "https://beltimkab.bawaslu.go.id/")
+
+
+def test_last_api_boundary_blocks_uncited_answer_after_recovery_error():
+    answer,status,trace=adaptive.official_answer_gate(
+        UNCITED,CFG,READ,"COMPLETE")
+    assert status=="PARTIAL" and trace["result"]=="BLOCKED_UNCITED_ANSWER"
+    assert not answer["source_ids"]
+    assert "Bawaslu mengawasi kampanye Pemilu di media sosial melalui" not in answer["body"]
+    assert trace["readable_sources"]==2
+
+
+def test_last_api_boundary_syncs_visible_citations_to_verified_source_ids():
+    body=("Bawaslu melakukan patroli siber dalam pengawasan kampanye. "
+          "[[WEB-OFFICIAL-1]] "+("Pengawasan dilakukan secara terukur dan "
+          "terbatas pada kewenangan hukum yang relevan. "*22)+
+          "[[WEB-OFFICIAL-2]]")
+    answer={**UNCITED,"body":body,"source_ids":[]}
+    checked,status,summary=adaptive.official_answer_gate(
+        answer,CFG,READ,"COMPLETE")
+    assert status=="COMPLETE"
+    assert summary["result"]=="PASSED"
+    assert checked["source_ids"]==["WEB-OFFICIAL-1","WEB-OFFICIAL-2"]
+
+
+def test_last_api_boundary_rejects_hallucinated_tags_and_accepts_original_scoping():
+    modified={**UNCITED,"body":"Unverified claim [[WEB-FAKE-CITATION]]",
+              "source_ids":["WEB-FAKE-CITATION"]}
+    blocked,status,summary=adaptive.official_answer_gate(
+        modified,CFG,READ,"COMPLETE")
+    assert status=="PARTIAL" and not blocked["source_ids"]
+    assert summary["cited_readable_sources"]==0
+    other={**CFG,"_dania_bawaslu_web_required":False}
+    original,status,summary=adaptive.official_answer_gate(
+        modified,other,READ,"COMPLETE")
+    assert original is modified and status=="COMPLETE" and summary is None

@@ -283,6 +283,55 @@ def _remove_internal_status(body):
     return re.sub(r"\n{3,}","\n\n",text).strip()
 
 
+def official_answer_gate(answer,cfg,rows,status):
+    """Last safety boundary for BAWASLU-only public research.
+
+    Real citations must be present in the user-visible body, not just a
+    model-supplied source_ids list. Synchronize display IDs to actual READ
+    sources; fail closed if even the recovery layer was skipped or errored.
+    The returned QA summary contains counts and statuses, never private data.
+    """
+    if not cfg.get("_dania_bawaslu_web_required"):
+        return answer,status,None
+    answer=answer if isinstance(answer,dict) else {}
+    eligible={r["id"] for r in rows if readable(r) and r.get("id")}
+    body=str(answer.get("body") or "")
+    cited=list(dict.fromkeys(s for s in re.findall(
+        r"\[\[([A-Z0-9:_-]{3,80})\]\]",body) if s in eligible))
+    words=len(body.split())
+    level=quality.depth(cfg.get("question",""))
+    goal=(185 if level else 85) if len(eligible)>1 else (
+        125 if level else 65)
+    summary={"required":True,"readable_sources":len(eligible),
+             "cited_readable_sources":len(cited),"answer_words":words,
+             "expected_words_if_evidence_sufficient":goal}
+    if not cited:
+        language=cfg.get("response_language") or "English"
+        message={
+            "Indonesian":("Jawaban berdasarkan sumber resmi Bawaslu belum "
+                "dapat diverifikasi. Saya tidak akan menyajikan uraian "
+                "tanpa sumber yang terbaca dan dapat dikutip sebagai "
+                "informasi resmi."),
+            "Malay":("Jawapan berdasarkan sumber rasmi Bawaslu belum "
+                "dapat disahkan. Saya tidak akan mengemukakan dakwaan "
+                "tanpa sumber yang telah dibaca dan boleh dipetik."),
+            "English":("A source-verified BAWASLU answer could not be "
+                "completed. I will not present claims without readable, "
+                "attributable evidence as official findings.")
+        }.get(language,"A source-verified answer could not be completed.")
+        return {**answer,"body":message,"source_ids":[],
+                "table":{"title":"","columns":[],"rows":[]},
+                "open_questions":[],"charts":[],"follow_up_suggestions":[]}, "PARTIAL",{
+                    **summary,"result":"BLOCKED_UNCITED_ANSWER"}
+    checked={**answer,"source_ids":cited[:18]}
+    if words<goal:
+        return checked,"PARTIAL",{
+            **summary,"result":"PARTIAL_VERIFIED_DEPTH"}
+    return checked,status,{
+        **summary,"result":"PASSED" if status=="COMPLETE"
+        else "VERIFIED_PARTIAL"}
+
+
 def finalize(answer,cfg,public,rows,status,credentials,*,special=None,metrics=None,period=None,raw=None):
     """Only WEB_ONLY General Research uses this quality recovery layer."""
     metrics=metrics or {}

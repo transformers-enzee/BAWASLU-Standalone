@@ -906,6 +906,18 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                     answer.update(sanitized)
                     answer["follow_up_suggestions"]=[]
         except Exception as exc:LOG.warning("DANIA adaptive presentation unavailable: %s",type(exc).__name__)
+    official_answer_gate=None
+    if cfg.get("_dania_bawaslu_web_required"):
+        answer,status,official_answer_gate=adaptive_www.official_answer_gate(
+            answer,cfg,combined,status)
+        LOG.info("DANIA official WWW answer gate result=%s readable=%s cited=%s words=%s",
+                 official_answer_gate["result"],
+                 official_answer_gate["readable_sources"],
+                 official_answer_gate["cited_readable_sources"],
+                 official_answer_gate["answer_words"])
+        if official_answer_gate["result"]!="PASSED":
+            warnings.append("BAWASLU WWW final answer quality gate: "+
+                            official_answer_gate["result"])
     turn_id=secrets.token_hex(16)
     record={"turn_id":turn_id,"question":cfg["question"],"mode":cfg["mode"],
             "action_mode":cfg["action_mode"],"source_mode":cfg["source_mode"],
@@ -926,7 +938,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                     " ".join(answer.get("open_questions") or [])])))),
                 "model_passages":evidence_trace["passages"],
                 "excluded_source_ids":evidence_trace["excluded_source_ids"],
-                "answer_audit":answer_audit,**({"adaptive_www":{"retrieval":public.get("adaptive_recovery"),"presentation":adaptive_result}} if adaptive_turn else {}),**({"sentiment":sentiment_diagnostics} if sentiment_turn else {}),**({"public_discourse":discourse_diagnostics} if discourse_turn else {}),**({"mixed_sources":mixed_status} if mixed_status is not None else {})},
+                "answer_audit":answer_audit,**({"official_answer_gate":official_answer_gate} if official_answer_gate else {}),**({"adaptive_www":{"retrieval":public.get("adaptive_recovery"),"presentation":adaptive_result}} if adaptive_turn else {}),**({"sentiment":sentiment_diagnostics} if sentiment_turn else {}),**({"public_discourse":discourse_diagnostics} if discourse_turn else {}),**({"mixed_sources":mixed_status} if mixed_status is not None else {})},
             "created_at":datetime.now(timezone.utc).isoformat()}
     state.add_turn(user,conversation_id,grant,record)
     if isinstance(db,Session):
@@ -952,6 +964,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
            "model_passages":evidence_trace["passages"],
            "excluded_source_ids":evidence_trace["excluded_source_ids"],
            "answer_audit":answer_audit,
+           **({"official_answer_gate":official_answer_gate} if official_answer_gate else {}),
            "model_source_ids":evidence_trace["source_ids"],
            "cited_source_ids":sorted(set(engine.SOURCE_TAG.findall(
                "\n".join([answer.get("body",""),answer.get("draft",""),

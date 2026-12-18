@@ -18,7 +18,7 @@ from app.access import profile,has
 from app.models import User
 from app.dania import attachments as parsers
 from .radar import collect as saved_research, RADAR_REQUEST, MIXED_OPERATIONAL, PROFILE_REQUEST
-from . import mixed_sources,sentiment,sentiment_public,sentiment_www,public_discourse,adaptive_www
+from . import mixed_sources,sentiment,sentiment_public,sentiment_www,public_discourse,adaptive_www,recent_news
 from app.ai4.core import profile_context
 from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,bawaslu_series,bawaslu_violation_series,monthly_series,provincial_series,statistical_leads,public_chart_recovery,research_budget as budget
 
@@ -470,7 +470,10 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
     public={"status":"NOT_SELECTED","sources":[],"as_of":None,"attempts":[]}
     saved=[];warnings=[]
     public_question=cfg["question"]
-    adaptive_turn=adaptive_www.applies(cfg,attached,use_tools)
+    recent_news_turn=recent_news.applies(cfg,attached,use_tools)
+    if recent_news_turn:cfg["recent"]=True
+    cfg["_dania_recent_news"]=recent_news_turn
+    adaptive_turn=adaptive_www.applies(cfg,attached,use_tools) and not recent_news_turn
     adaptive_result=None
     if adaptive_turn:
         # Only fresh unattached WEB_ONLY General Research receives the
@@ -526,7 +529,16 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
             cfg["recent"]=False
     if cfg["source_mode"]!="SMARTRADAR_ONLY":
         if use_tools:
-            if sentiment_turn:
+            if recent_news_turn:
+                try:
+                    public=recent_news.research(public_question,key,model,base,cfg["today"])
+                except Exception as exc:
+                    LOG.warning("DANIA dated-news research unavailable: %s",type(exc).__name__)
+                    start,end=recent_news.window(public_question,cfg["today"])
+                    public={"status":"RECENT_SEARCH_UNAVAILABLE","sources":[],
+                            "attempts":[],"as_of":None,
+                            "freshness_window":{"from":start.isoformat(),"to":end.isoformat()}}
+            elif sentiment_turn:
                 if not valid_period:
                     public={"status":"INVALID_PERIOD","sources":[],"as_of":None,"attempts":[]}
                 elif public["status"]!="PUBLIC_QUERY_BLOCKED":
@@ -770,6 +782,8 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
         generated,status=verified_violations[0],"PARTIAL" if verified_violations[1].get("missing_periods") or verified_violations[1].get("partial_coverage") else "COMPLETE"
     elif verified_dpt:
         generated,status=verified_dpt,"COMPLETE" if all(r[2] for r in verified_dpt["table"]["rows"]) else "PARTIAL"
+    elif recent_news_turn and not public.get("read_count"):
+        generated,status=recent_news.fallback(public,engine.general_response_language(cfg)),"PARTIAL"
     elif use_tools and cfg["source_mode"]=="SMARTRADAR_ONLY" and not saved:
         # Do not invent an operational monitoring answer without saved records.
         generated,status=engine.no_radar_evidence(cfg),"PARTIAL"
@@ -908,6 +922,8 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
             status="PARTIAL"
             warnings.append("AI synthesis was unavailable; only independently matched official national-register figures are presented.")
     answer=engine.sanitize(generated,combined,cfg,"NOT_SELECTED" if sentiment_turn or discourse_turn else public["status"])
+    if recent_news_turn:
+        answer,status=recent_news.finalize(answer,public,cfg,status)
     if statistical_turn and not attached and not any(charts.eligible(row) for row in combined):
         diagnostic=web.statistical_shortfall(public,engine.general_response_language(cfg))
         if diagnostic:
@@ -1082,6 +1098,10 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
             "used_attachment":bool(attached),
             "searched_at":public.get("as_of"),
             "research_trace":{"attempts":public.get("attempts",[])[:32],
+                **({"recent_news":{"status":public.get("status"),
+                     "window":public.get("freshness_window"),
+                     "verified_dated_sources":public.get("read_count",0)}}
+                   if recent_news_turn else {}),
                 "dimensions":cfg.get("research_dimensions",[])[:8],
                 "coverage":cfg.get("research_coverage",[])[:8],
                 "comparative_coverage":cfg.get("comparative_coverage"),

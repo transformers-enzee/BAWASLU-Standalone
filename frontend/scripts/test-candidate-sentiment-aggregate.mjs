@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {candidateVolumeTrend} from '../src/components/intel/candidateIntelligenceTimeline.mjs';
+import {electoralCoverageStats} from '../src/lib/commandCentreRegional.mjs';
 import {aggregateCandidateSentiment,candidateSentimentLeaders} from '../src/components/intel/candidateSentimentAggregate.mjs';
 
 const days=['2026-12-16','2026-12-17'];
@@ -30,4 +33,28 @@ assert.deepEqual(ranked,[{id:'1',name:'Alpha',count:2},{id:'2',name:'Beta',count
 assert.deepEqual(candidateSentimentLeaders(candidates.map((c,i)=>({...c,name:'Test '+i})),days[1],'negative'),
  [{id:'2',name:'Test 1',count:1}]);
 assert.deepEqual(candidateSentimentLeaders(candidates,days[1],'unknown'),[]);
+
+const trendDays=Array.from({length:30},(_,i)=>'2026-12-'+String(i+1).padStart(2,'0'));
+const sourceAt=(index,mentions,engagement=mentions*2)=>({date:trendDays[index],mentions,engagement,engagement_available_posts:mentions>0?1:0});
+// The final two days are both zero; historical comparisons must still show
+// an actual directional trend for the full selected 30-day period.
+assert.equal(candidateVolumeTrend([sourceAt(4,70),sourceAt(8,20)],trendDays).direction,'down');
+assert.equal(candidateVolumeTrend([sourceAt(21,70),sourceAt(25,20)],trendDays).direction,'up');
+assert.equal(candidateVolumeTrend(trendDays.map(date=>({date,mentions:9})),trendDays).direction,'flat');
+assert.equal(candidateVolumeTrend([],trendDays).direction,'flat');
+assert.equal(candidateVolumeTrend([sourceAt(4,80,5),sourceAt(26,2,400)],trendDays,'engagement').direction,'up');
+assert.equal(candidateVolumeTrend([sourceAt(4,80,5),sourceAt(26,2,400)],trendDays,'mentions').direction,'down');
+// Exact overall slope may cancel; the most recent real change is used as a tie break.
+assert.equal(candidateVolumeTrend([sourceAt(0,10),sourceAt(2,10)],trendDays.slice(0,3)).direction,'up');
+// Electoral snapshot's AI-assessed provenance MUST NOT be displayed as violations.
+assert.deepEqual(electoralCoverageStats({
+ eligible_cases:265,reviewed_cases:0,ai_assessed_records:265
+}),{relatedRecords:265,officerReviewed:0,aiAssessed:265});
+const electoralUi=readFileSync(new URL('../src/pages/WorkspaceSamplePages.jsx',import.meta.url),'utf8');
+const electoralMetric=electoralUi.match(/const statRows=([^\n]+)/)?.[1]||'';
+assert.ok(electoralMetric.includes("AI-Assessed Records") && !electoralMetric.includes("Potential Violation"),
+ 'AI-assessed provenance must never be presented as a violation count');
+assert.ok(electoralUi.includes("This is not a count of potential or confirmed violations."),
+ 'Officer-facing metric explanation must explicitly distinguish AI assessment from violation identification');
+
 console.log('All-candidate sentiment deduplication and leaders PASS');

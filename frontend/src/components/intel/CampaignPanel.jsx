@@ -1006,13 +1006,13 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
       <p className="mt-2 text-sm text-[#f9e9e6]">{language==='id'?'Pantau percakapan publik, topik, dan unggahan yang terkumpul dari berbagai platform.':'Monitor public conversations, topics, and collected posts across platforms.'}</p>
      </div>
      <dl className="flex shrink-0 items-center border-t border-white/20 pt-4 sm:border-0 sm:pt-0" aria-label="Social Listening totals">
-      <div className="min-w-[96px] pr-5" data-campaign-summary="Monitoring projects">
-       <dd className="text-2xl font-bold leading-tight tabular-nums md:text-3xl" data-i18n-exempt="true" aria-live="polite">{loading?'—':summaryStats.campaigns.toLocaleString()}</dd>
+      <div className="flex min-w-[96px] flex-col-reverse pr-5" data-campaign-summary="Monitoring projects">
        <dt className="mt-1 text-xs text-[#f9e9e6]">{language==='id'?'Proyek':'Projects'}</dt>
+       <dd className="text-2xl font-bold leading-tight tabular-nums md:text-3xl" data-i18n-exempt="true" aria-live="polite">{loading?'—':summaryStats.campaigns.toLocaleString()}</dd>
       </div>
-      <div className="min-w-[116px] border-l border-white/25 pl-5" data-campaign-summary="Project-linked source posts">
-       <dd className="text-2xl font-bold leading-tight tabular-nums md:text-3xl" data-i18n-exempt="true" aria-live="polite">{loading?'—':summaryStats.posts.toLocaleString()}</dd>
+      <div className="flex min-w-[116px] flex-col-reverse border-l border-white/25 pl-5" data-campaign-summary="Project-linked source posts" title="Sum of posts saved across projects; a post saved in two projects can be counted twice.">
        <dt className="mt-1 text-xs text-[#f9e9e6]">{language==='id'?'Unggahan tersimpan':'Saved posts'}</dt>
+       <dd className="text-2xl font-bold leading-tight tabular-nums md:text-3xl" data-i18n-exempt="true" aria-live="polite">{loading?'—':summaryStats.posts.toLocaleString()}</dd>
       </div>
      </dl>
     </div>

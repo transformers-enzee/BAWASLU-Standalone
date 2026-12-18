@@ -117,7 +117,7 @@ function FeedbackTreemap({feedback,state,language}){
  const leadKeys=new Set(lead.map(topic=>topic.key));
  const remainder=topics.filter(topic=>!leadKeys.has(topic.key)).reduce((total,topic)=>total+topic.count,0);
  const tiles=[...lead,...(topics.length>3?[{key:'other',label:T('Others','Lainnya'),count:remainder,color:'#e6e7ea'}]:[])];
- return <div className="ccm-treemap" data-testid="command-centre-bawaslu-treemap">
+ return <div className="ccm-treemap" data-tile-count={tiles.length} data-testid="command-centre-bawaslu-treemap">
   {tiles.map(tile=><div key={tile.key} className="ccm-tile" style={{backgroundColor:tile.color}} title={tile.label+': '+format(tile.count,language)}>
    <span>{tile.label}</span><strong>{format(tile.count,language)}</strong>
   </div>)}
@@ -131,7 +131,7 @@ function CandidateTable({rows,state,language,assets,days}){
    <span>{days[7]?.slice(5)+' – '+days[13]?.slice(5)} · {T('Saved sources','Sumber tersimpan')}</span></div>
   <table className="ccm-candidate-table">
    <thead><tr><th scope="col">{T('Candidate','Kandidat')}</th><th scope="col">{T('Mentions','Penyebutan')}</th><th scope="col">{T('Change','Perubahan')}</th></tr></thead>
-   <tbody>{rows.slice(0,6).map(row=><tr key={row.id}>
+   <tbody>{rows.slice(0,5).map(row=><tr key={row.id}>
     <td><Link to={'/watchlist?person='+encodeURIComponent(row.id)}>
      <CandidatePhoto name={row.name} url={assets['candidate:'+row.id]?.url}/>
      <span className="ccm-candidate-name" title={row.name}>{row.name}</span></Link></td>
@@ -149,7 +149,9 @@ function CandidateTable({rows,state,language,assets,days}){
 }
 export default function CommandCentreLanding({access}){
  const {language}=useLanguage(),T=(en,id)=>language==='id'?id:en;
- const period=useMemo(()=>electoralWibBounds('30d','',''),[]);
+ // Match the default reporting scope of both underlying intelligence pages.
+ // Their standalone dashboards default to All historical records, not 30D.
+ const period=useMemo(()=>electoralWibBounds('all','',''),[]);
  const days=useMemo(()=>candidateReportingDays(14),[]);
  const currentDays=useMemo(()=>new Set(days.slice(7)),[days]);
  const previousDays=useMemo(()=>new Set(days.slice(0,7)),[days]);
@@ -242,14 +244,14 @@ export default function CommandCentreLanding({access}){
      <span><b>{bawasluState==='ready'?format(feedbackTotal,language):'—'}</b> BAWASLU</span>
      <span><b>{candidateReady?format(candidateTotal,language):'—'}</b> {T('Candidate','Kandidat')}</span>
     </div>
-    <span className="ccm-brief-note">{T('Electoral/BAWASLU: 30 days · Candidates: 7 days. Not unique across modules.','Pemilu/BAWASLU: 30 hari · Kandidat: 7 hari. Tidak unik antarmodul.')}</span>
+    <span className="ccm-brief-note">{T('Electoral/BAWASLU: all history · Candidates: 7 days. Counts may overlap.','Pemilu/BAWASLU: seluruh riwayat · Kandidat: 7 hari. Hitungan dapat tumpang tindih.')}</span>
    </div>
   </section>
   <section className="ccm-panels" data-testid="command-centre-intelligence-cards" aria-label={T('Three intelligence workspaces','Tiga ruang kerja intelijen')}>
    <article className="ccm-card ccm-electoral" data-testid="command-centre-electoral" data-source-state={electoralState}>
     <CardHead title={T('Electoral Intelligence','Intelijen Pemilu')} Icon={Landmark} to="/workspace-status/electoral" language={language}/>
     <ProvinceMap operations={ops} state={electoralState} access={access} language={language}/>
-    <div className="ccm-legend"><span>{electoralState==='ready'?format(electoralTotal,language):'—'} {T('source mentions · 30 days','penyebutan sumber · 30 hari')}</span>
+    <div className="ccm-legend"><span>{electoralState==='ready'?format(electoralTotal,language):'—'} {T('source mentions · all history','penyebutan sumber · seluruh riwayat')}</span>
      <span><i className="ccm-dot" style={{background:'#dfe5e8'}}/>{T('No records','Tanpa catatan')}</span>
      <span><i className="ccm-dot" style={{background:'#dfb5b8'}}/>1</span>
      <span><i className="ccm-dot" style={{background:'#bb7d83'}}/>2–3</span>
@@ -265,7 +267,7 @@ export default function CommandCentreLanding({access}){
      <span><i className="ccm-dot" style={{background:'#d2d9e1'}}/>{T('Neutral','Netral')}</span>
      <span><i className="ccm-dot" style={{background:'#dcafb2'}}/>{T('Negative','Negatif')}</span>
      <span><i className="ccm-dot" style={{background:'#e6e7ea'}}/>{T('Others','Lainnya')}</span>
-     <span>{bawasluState==='ready'?format(feedbackTotal,language):'—'} {T('records · 30 days','catatan · 30 hari')}</span>
+     <span>{bawasluState==='ready'?format(feedbackTotal,language):'—'} {T('records · all history','catatan · seluruh riwayat')}</span>
     </div>
     <PhaseFoot language={language}>{bawasluState==='ready'&&feedbackLead?.n?
      T('Leading saved topic: ','Topik tersimpan utama: ')+topicLabel(feedbackLead.key,language):

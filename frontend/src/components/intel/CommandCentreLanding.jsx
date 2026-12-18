@@ -109,7 +109,13 @@ function FeedbackTreemap({feedback,state,language}){
   color:TILE_COLORS[dominant(bucket)]||'#e6e7ea'
  })).filter(item=>item.count>0).sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label));
  if(!topics.length)return <p className="ccm-state">{T('No saved institutional topics for this period.','Tidak ada topik institusional tersimpan pada periode ini.')}</p>;
- const lead=topics.slice(0,3),remainder=topics.slice(3).reduce((total,topic)=>total+topic.count,0);
+ // Match the approved HTML's tile positions when its three core categories
+ // are present: Integrity | Public Information / Complaints | Others.
+ const preferred=['integrity','information','complaints'];
+ const lead=preferred.every(key=>topics.some(topic=>topic.key===key))?
+  preferred.map(key=>topics.find(topic=>topic.key===key)):topics.slice(0,3);
+ const leadKeys=new Set(lead.map(topic=>topic.key));
+ const remainder=topics.filter(topic=>!leadKeys.has(topic.key)).reduce((total,topic)=>total+topic.count,0);
  const tiles=[...lead,...(topics.length>3?[{key:'other',label:T('Others','Lainnya'),count:remainder,color:'#e6e7ea'}]:[])];
  return <div className="ccm-treemap" data-testid="command-centre-bawaslu-treemap">
   {tiles.map(tile=><div key={tile.key} className="ccm-tile" style={{backgroundColor:tile.color}} title={tile.label+': '+format(tile.count,language)}>

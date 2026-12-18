@@ -16,9 +16,15 @@ assert.ok(navigation.includes("['/social-listening'")&&navigation.includes("['/w
 assert.match(campaign,/v18-project-shelf/,'Real monitoring projects use Officer V18 directory');
 assert.match(campaign,/v18-project-shelf-list/,'Project directory preserves list view');
 assert.match(campaign,/data-testid="social-listening-directory-heading"/,'Project directory begins with a concise heading');
-assert.match(campaign,/data-campaign-summary="Monitoring projects"/,'Compact project summary uses live counts');
+assert.match(campaign,/data-campaign-summary="Monitoring projects"/,'Red hero displays live project count');
+assert.match(campaign,/data-campaign-summary="Project-linked source posts"/,'Red hero displays saved-post count');
+assert.doesNotMatch(campaign,/data-campaign-summary="Configured source platforms"/,'Avoid a third hero metric');
+assert.match(campaign,/monitoring-hero rounded-2xl bg-gradient-to-r from-\[#801b24\] to-\[#a52a2f\]/,'Use the exact BAWASLU Intelligence hero gradient');
 assert.doesNotMatch(campaign,/Your monitoring workspace/,'Remove redundant large project intro');
 assert.match(watch,/data-testid="candidate-listening-page-heading"/,'Candidate Listening has its own concise page header');
+assert.match(watch,/data-testid="watchlist-candidate-total"/,'Candidate count comes from registered profiles');
+assert.match(watch,/data-testid="watchlist-public-account-total"/,'Public account count comes from registered candidate sources');
+assert.match(watch,/monitoring-hero rounded-2xl bg-gradient-to-r from-\[#801b24\] to-\[#a52a2f\]/,'Candidate Listening matches the institutional intelligence hero');
 assert.doesNotMatch(watch,/v18-watch-intro/,'Remove redundant large candidate intro');
 assert.match(campaign,/visible\.map\(c=>/,'Directory must render backend projects');
 assert.match(campaign,/projectSearchSummary\(c\)/,'Preserve saved Boolean or keyword search');

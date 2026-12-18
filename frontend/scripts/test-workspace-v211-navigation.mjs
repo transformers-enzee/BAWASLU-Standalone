@@ -56,6 +56,10 @@ assert.ok(navigation.includes('items.filter(([, , ,permission])=>can(permission)
 assert.ok(!navigation.includes("['/command-centre-old'"),'Old Command Centre must not appear in the sidebar');
 assert.ok(navigation.includes("language==='id'?'Pusat Komando':'Command Centre'"),'Renamed Command Centre must remain in the sidebar');
 assert.ok(navigation.includes("access?.permissions?.[key]===true"),'Sidebar must retain real permission checks');
+assert.ok(navigation.includes("['/inbox?gate1=1'"),'Human Review sidebar must open the dedicated Gate 1 queue directly');
+assert.ok(!navigation.includes("['/inbox',language==='id'?'Tinjauan Petugas'"),'Human Review sidebar must not open standard Intelligence Inbox');
+assert.ok(routes.includes('path="/human-review" element={<HumanReviewRouteRedirect />}'),'Legacy Human Review route must reach Gate 1, not standard Inbox');
+assert.ok(routes.includes("query.set('gate1','1')"),'Human Review redirect must enable Gate 1 while retaining campaign/post query params');
 assert.ok(navigation.includes('data-testid="monitoring-navigation"'));
 assert.ok(navigation.includes("'resources-navigation'"),'Resources section keeps its test ID');
 assert.ok(monitoring.includes('data-testid="monitoring-coverage"'));

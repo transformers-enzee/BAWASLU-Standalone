@@ -46,15 +46,24 @@ assert.equal(candidateVolumeTrend([sourceAt(4,80,5),sourceAt(26,2,400)],trendDay
 assert.equal(candidateVolumeTrend([sourceAt(4,80,5),sourceAt(26,2,400)],trendDays,'mentions').direction,'down');
 // Exact overall slope may cancel; the most recent real change is used as a tie break.
 assert.equal(candidateVolumeTrend([sourceAt(0,10),sourceAt(2,10)],trendDays.slice(0,3)).direction,'up');
-// Electoral snapshot's AI-assessed provenance MUST NOT be displayed as violations.
+// Potential violations must come from their own explicit flag count. Merely
+// assessing all 265 records must not inflate a 0-flag situation.
 assert.deepEqual(electoralCoverageStats({
- eligible_cases:265,reviewed_cases:0,ai_assessed_records:265
-}),{relatedRecords:265,officerReviewed:0,aiAssessed:265});
+ eligible_cases:265,reviewed_cases:0,ai_assessed_records:265,
+ potential_violation_records:0,potential_violation_breakdown:{officer_flagged:0,ai_review_leads:0}
+}),{relatedRecords:265,officerReviewed:0,potentialViolation:0,
+ potentialViolationBreakdown:{officer:0,aiReviewLeads:0}});
+assert.deepEqual(electoralCoverageStats({
+ eligible_cases:265,reviewed_cases:2,ai_assessed_records:265,
+ potential_violation_records:5,potential_violation_breakdown:{officer_flagged:2,ai_review_leads:3}
+}),{relatedRecords:265,officerReviewed:2,potentialViolation:5,
+ potentialViolationBreakdown:{officer:2,aiReviewLeads:3}});
+assert.equal(electoralCoverageStats({eligible_cases:265,reviewed_cases:0,ai_assessed_records:265}).potentialViolation,null);
 const electoralUi=readFileSync(new URL('../src/pages/WorkspaceSamplePages.jsx',import.meta.url),'utf8');
 const electoralMetric=electoralUi.match(/const statRows=([^\n]+)/)?.[1]||'';
-assert.ok(electoralMetric.includes("AI-Assessed Records") && !electoralMetric.includes("Potential Violation"),
- 'AI-assessed provenance must never be presented as a violation count');
-assert.ok(electoralUi.includes("This is not a count of potential or confirmed violations."),
- 'Officer-facing metric explanation must explicitly distinguish AI assessment from violation identification');
+assert.ok(electoralMetric.includes("Potential Violation") && electoralMetric.includes("stats.potentialViolation"),
+ 'Potential Violation label must use the dedicated flagged-record count');
+assert.ok(!electoralMetric.includes("stats.aiAssessed"),
+ 'Never substitute the total AI-assessed count for potential violation evidence');
 
 console.log('All-candidate sentiment deduplication and leaders PASS');

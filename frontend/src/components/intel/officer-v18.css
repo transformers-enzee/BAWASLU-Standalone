@@ -1371,3 +1371,20 @@
   .v18-app .v18-directory>.v18-entry-head,
   .v18-watchlist .v18-watch-directory>.v18-entry-head {margin-top:0}
 }
+
+
+/* Dev1 v288: match BAWASLU Intelligence's red hero typography exactly.
+   V18's generic h1 color rule otherwise overrides Tailwind's text-white. */
+.v18-app .monitoring-hero {color:#fff}
+.v18-app .monitoring-hero h1 {
+  color:#fff;
+  font-size:24px;
+  line-height:1.25;
+  font-weight:700;
+}
+.v18-app .monitoring-hero dd {color:#fff}
+.v18-app .monitoring-hero p,
+.v18-app .monitoring-hero dt {color:#f9e9e6}
+@media (min-width:768px) {
+  .v18-app .monitoring-hero h1 {font-size:30px}
+}

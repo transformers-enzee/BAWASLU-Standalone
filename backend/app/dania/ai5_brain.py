@@ -28,13 +28,13 @@ _STATISTICS=re.compile(
     r"distribution|distribusi|chart|grafik|graph|bar chart|"
     r"line graph|pie chart|donut|jumlah .*tahun|"
     r"angka .*tahun|data bps|data kpu)\b",re.I)
-_BULLET=re.compile(r"(?m)^\\s*(?:[-*]\\s+|\\d+[.)]\\s+)")
+_BULLET=re.compile(r"(?m)^\s*(?:[-*]\s+|\d+[.)]\s+)")
 _DETAILED=re.compile(
-    r"\\b(?:in[- ]depth|comprehensive|thorough|detailed|full explanation|"
+    r"\b(?:in[- ]depth|comprehensive|thorough|detailed|full explanation|"
     r"long(?:er)? answer|explain in detail|jelaskan secara rinci|"
-    r"uraikan secara lengkap|secara mendalam|terperinci|huraikan dengan lengkap)\\b",re.I)
+    r"uraikan secara lengkap|secara mendalam|terperinci|huraikan dengan lengkap)\b",re.I)
 _SOURCE_REQUEST=re.compile(
-    r"\\b(?:citations?|sources?|references?|sumber|rujukan|referensi|kutipan)\\b",re.I)
+    r"\b(?:citations?|sources?|references?|sumber|rujukan|referensi|kutipan)\b",re.I)
 
 _CITATION=re.compile(r"\[\[([A-Z0-9:_-]{3,80})\]\]")
 _WORD=re.compile(r"\b[\w'-]+\b",re.U)
@@ -146,7 +146,7 @@ def depth_issues(raw,cfg,sources):
     if raw.get("draft") or raw.get("charts"):
         return []
     p=plan(cfg)
-    if p["numeric"] or p["revision"] or p["depth"]=="direct":
+    if p["numeric"] or p["revision"] or (p["depth"]=="direct" and not p["comprehensive"]):
         return []
     read=_read_public_sources(sources)
     eligible={x["id"] for x in read}

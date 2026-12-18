@@ -58,7 +58,7 @@ def test_full_explanation_requires_depth_when_actual_evidence_supports_it():
 def test_partial_coverage_can_expand_only_supported_read_sources():
     partial={**CFG,"research_coverage":[{"name":"process details","status":"MISSING"}]}
     issues=ai5_brain.depth_issues(SHORT,partial,[OFFICIAL,SECOND])
-    assert issues and "source-backed" not in str(issues) or "disproportionately brief" in str(issues)
+    assert issues and "disproportionately brief" in issues[0]
 
 
 def test_no_readable_sources_never_trigger_length_padding():

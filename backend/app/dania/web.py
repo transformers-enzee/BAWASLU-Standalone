@@ -24,15 +24,15 @@ RECENT=re.compile(r"\b(latest|today|current|recent|this week|this month|"
                   r"202[5-9]|202\d|yesterday|kemarin|last \d+|past \d+)\b",re.I)
 LOG=logging.getLogger(__name__)
 _BAWASLU_MANDATE=re.compile(
-    r"\\b(?:tugas|wewenang|kewajiban|fungsi|powers?|authorit(?:y|ies)|"
-    r"duties|responsibilit(?:y|ies)|mandate)\\b",re.I)
+    r"\b(?:tugas|wewenang|kewajiban|fungsi|powers?|authorit(?:y|ies)|"
+    r"duties|responsibilit(?:y|ies)|mandate)\b",re.I)
 _ALTERNATE_ONLY=re.compile(
-    r"\\b(?:only|just|hanya|saja)\\s+(?:independent|non[- ]official|"
-    r"news|media|academic|international|non[- ]bawaslu)\\s+(?:sources?|"
-    r"publications?|reporting|sumber|berita)\\b|"
-    r"\\b(?:do not use|avoid|exclude|without|jangan gunakan|tanpa)\\s+"
-    r"(?:official|bawaslu|government|sumber resmi)\\b|"
-    r"\\b(?:sources?|sumber)\\s+(?:other than|selain)\\s+bawaslu\\b",re.I)
+    r"\b(?:only|just|hanya|saja)\s+(?:independent|non[- ]official|"
+    r"news|media|academic|international|non[- ]bawaslu)\s+(?:sources?|"
+    r"publications?|reporting|sumber|berita)\b|"
+    r"\b(?:do not use|avoid|exclude|without|jangan gunakan|tanpa)\s+"
+    r"(?:official|bawaslu|government|sumber resmi)\b|"
+    r"\b(?:sources?|sumber)\s+(?:other than|selain)\s+bawaslu\b",re.I)
 _BAWASLU_OFFICIAL_MANDATE_URL=(
     "https://bawaslu.go.id/id/profil/tugas-wewenang-dan-kewajiban")
 
@@ -44,7 +44,7 @@ def bawaslu_mandate_question(question):
     and parses it successfully. Explicit alternative-only requests opt out.
     """
     text=str(question or "")
-    return (bool(re.search(r"\\bbawaslu\\b",text,re.I)
+    return (bool(re.search(r"\bbawaslu\b",text,re.I)
                  and _BAWASLU_MANDATE.search(text))
             and not _ALTERNATE_ONLY.search(text)
             and not foreign_jurisdiction(text))

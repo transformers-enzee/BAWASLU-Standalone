@@ -38,6 +38,8 @@ def test_explicit_alternative_sources_and_unrelated_worldwide_topics_are_respect
     assert not web.bawaslu_official_question(
         "Explain BAWASLU duties without official sources.")
     assert not web.bawaslu_official_question("What are Malaysia election laws?")
+    assert not web.bawaslu_official_question("Jelaskan tugas Bawaslu menurut Kompas.")
+    assert not web.bawaslu_official_question("Explain BAWASLU rules using Reuters.")
     assert web.bawaslu_official_entry_points(GENERAL)==[]
 
 

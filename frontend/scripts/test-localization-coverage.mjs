@@ -45,6 +45,10 @@ const uiLayer=read('src/lib/UiLanguageLayer.jsx');
 assert.ok(uiLayer.includes('window.prompt=(message,defaultValue)')&&
  uiLayer.includes('window.prompt=oldPrompt'),
  'The reviewer prompt label must translate reversibly without changing entered text');
+const watchlist=read('src/pages/Watchlist.jsx');
+assert.ok(watchlist.includes('unggahan yang ditampilkan memiliki asesmen AI terkini')&&
+ watchlist.includes('Unggahan tersisa menunggu asesmen atau tinjauan.'),
+ 'Source-protected live assessment status must localize without mutating saved counts');
 const monitor=read('src/components/intel/MonitoringOverview.jsx');
 assert.ok(monitor.includes("copy.number(count)")&&monitor.includes("copy.percent(share)")&&
  monitor.includes("number:n=>fmt(n,'id')"),'Monitoring numeric locale must follow EN/ID toggle');

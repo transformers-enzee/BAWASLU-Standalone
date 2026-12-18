@@ -1,28 +1,28 @@
 /* Command Centre default mosaic: layout/spacing traced to BAWASLU_Workspace(1).html.
    Scoped styles keep the existing Electoral, BAWASLU and Candidate workspaces intact. */
-.ccm-root{--ccm-red:#801b24;--ccm-line:#e5dfd8;--ccm-muted:#6c7178;box-sizing:border-box;color:#29292c;background:#f7f5f2;padding:16px 20px;display:grid;grid-template-rows:52px minmax(0,166px) minmax(0,83px) minmax(0,1fr);gap:9px;min-height:0;height:100%;overflow:hidden;width:100%}
+.ccm-root{--ccm-red:#801b24;--ccm-line:#e5dfd8;--ccm-muted:#6c7178;box-sizing:border-box;color:#29292c;background:#f7f5f2;padding:12px 16px;display:grid;grid-template-rows:56px minmax(0,186px) minmax(0,86px) minmax(0,1fr);gap:10px;min-height:0;height:100%;overflow:hidden;width:100%}
 .ccm-root *{box-sizing:border-box}
-.ccm-title{display:flex;justify-content:space-between;align-items:center;gap:14px;border-left:4px solid #801b24;padding-left:17px;min-height:50px}
-.ccm-title h1{font-size:30px;line-height:1.12;letter-spacing:-.8px;font-weight:750;color:#521720;margin:0}
-.ccm-title p{font-size:13px;margin-top:4px;color:#626971}
+.ccm-title{display:flex;justify-content:space-between;align-items:center;gap:14px;border-left:4px solid #801b24;padding-left:16px;min-height:0}
+.ccm-title h1{font-size:26px;line-height:1.12;letter-spacing:-.8px;font-weight:750;color:#521720;margin:0}
+.ccm-title p{font-size:12px;line-height:1.2;margin-top:3px;color:#626971}
 .ccm-date{text-align:right;color:#727780;font-size:11px;line-height:1.45}
 .ccm-date b{display:block;font-size:12px;color:#292a30}
-.ccm-cycle{min-width:0;display:grid;grid-template-columns:minmax(0,2.5fr) minmax(240px,1fr);gap:12px;padding:9px 13px;background:#fffdfa;border:1px solid var(--ccm-line);border-radius:14px;box-shadow:0 2px 8px #3c272009}
-.ccm-cycle-main{min-width:0;display:flex;flex-direction:column;justify-content:center;gap:4px}
-.ccm-cycle-heading{display:flex;align-items:center;gap:9px;font-size:18px;font-weight:750}
+.ccm-cycle{min-width:0;display:grid;grid-template-columns:minmax(0,2.5fr) minmax(240px,1fr);gap:12px;padding:11px 14px;background:#fffdfa;border:1px solid var(--ccm-line);border-radius:14px;box-shadow:0 2px 8px #3c272009}
+.ccm-cycle-main{min-width:0;display:flex;flex-direction:column;justify-content:center;gap:5px;overflow:visible}
+.ccm-cycle-heading{display:flex;align-items:center;gap:9px;font-size:17px;font-weight:750;line-height:1.2;flex-shrink:0}
 .ccm-cycle-heading svg{color:#801b24}
 .ccm-phase-context{display:flex;flex-direction:column;align-items:flex-start;gap:1px}
-.ccm-phase-context small{font-size:11px;color:#756b65}
-.ccm-phase-context strong{font-size:17px;font-weight:750;color:#302b2b}
+.ccm-phase-context small{font-size:11px;line-height:1.15;color:#756b65}
+.ccm-phase-context strong{font-size:16px;line-height:1.2;font-weight:750;color:#302b2b}
 .ccm-phase-track{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;align-items:stretch;min-width:0}
-.ccm-phase{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;text-align:center;background:#eee9e3;color:#554c46;font-weight:550;font-size:10px;line-height:1.2;min-height:36px;padding:5px 12px;clip-path:polygon(0 0,calc(100% - 12px) 0,100% 50%,calc(100% - 12px) 100%,0 100%,12px 50%)}
+.ccm-phase{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;text-align:center;background:#eee9e3;color:#554c46;font-weight:550;font-size:10px;line-height:1.2;min-height:37px;padding:5px 12px;clip-path:polygon(0 0,calc(100% - 12px) 0,100% 50%,calc(100% - 12px) 100%,0 100%,12px 50%)}
 .ccm-phase:first-child{clip-path:polygon(0 0,calc(100% - 12px) 0,100% 50%,calc(100% - 12px) 100%,0 100%);padding-left:6px}
 .ccm-phase[aria-current="step"]{background:#801b24;color:#fff;font-weight:750}
-.ccm-phase-meta{display:flex;justify-content:space-between;gap:10px;font-size:11px;color:#7a716c}
+.ccm-phase-meta{display:flex;justify-content:space-between;gap:10px;font-size:11px;line-height:1.15;color:#7a716c}
 .ccm-phase-meta b{color:#801b24;font-size:11px}
-.ccm-progress{height:7px;border-radius:10px;background:#eee9e4;overflow:hidden}
+.ccm-progress{height:6px;flex-shrink:0;border-radius:10px;background:#eee9e4;overflow:hidden}
 .ccm-progress>span{display:block;height:100%;background:#801b24}
-.ccm-disclaimer{font-size:10px;color:#857c74;line-height:1.3}
+.ccm-disclaimer{font-size:10px;color:#857c74;line-height:1.2}
 .ccm-timing{min-width:0;display:flex;flex-direction:column;justify-content:center;gap:6px;border:1px solid #e8dfd9;border-radius:11px;background:#faf7f3;padding:9px 12px}
 .ccm-eyebrow{font-size:11px;font-weight:700;color:#81645e;letter-spacing:.04em;text-transform:uppercase}
 .ccm-timing h3{font-size:17px;line-height:1.25;font-weight:750;color:#302b2b}
@@ -70,7 +70,7 @@
 .ccm-candidate-body{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
 .ccm-candidate-caption{display:flex;justify-content:space-between;gap:8px;font-size:10px;color:#5a6069;margin-bottom:4px}
 .ccm-candidate-caption b{color:#373c44}
-.ccm-candidate-table{width:100%;border-collapse:collapse;font-size:11px;text-align:left;table-layout:fixed}
+ .ccm-candidate-table{flex:1;min-height:0;width:100%;border-collapse:collapse;font-size:11px;text-align:left;table-layout:fixed}
 .ccm-candidate-table th{padding:4px 5px;text-align:left;color:#8a8f96;font-size:10px;font-weight:500;border-bottom:1px solid #e4e7e8}
 .ccm-candidate-table th:nth-child(2),.ccm-candidate-table td:nth-child(2){text-align:right;width:65px}
 .ccm-candidate-table th:nth-child(3),.ccm-candidate-table td:nth-child(3){text-align:right;width:91px}
@@ -89,7 +89,7 @@
 .ccm-state{display:flex;align-items:center;justify-content:center;min-height:80px;flex:1;padding:12px;text-align:center;color:#667078;font-size:12px;line-height:1.5}
 .ccm-state[data-kind=error]{color:#991b1b}
 .ccm-small-note{font-size:9px;color:#7c8088;line-height:1.2}
-@media (max-height:850px) and (min-width:1001px){.ccm-root{grid-template-rows:45px minmax(0,150px) minmax(0,76px) minmax(0,1fr);padding:8px 12px;gap:7px;min-height:0}.ccm-title h1{font-size:25px}.ccm-cycle{padding:10px 13px;gap:12px}.ccm-cycle-main{gap:5px}.ccm-phase{min-height:37px;font-size:9px}.ccm-phase-context strong{font-size:15px}.ccm-timing{padding:10px 13px}.ccm-brief{padding:10px 14px}.ccm-brief h2{font-size:17px}.ccm-card{padding:9px;gap:6px}.ccm-card-title{font-size:13px}.ccm-card-title svg{width:26px;height:26px;padding:5px}.ccm-foot{min-height:41px;padding:6px 8px}.ccm-tile{padding:7px}.ccm-tile strong{font-size:20px}}
+@media (max-height:850px) and (min-width:1001px){.ccm-root{grid-template-rows:52px minmax(0,176px) minmax(0,78px) minmax(0,1fr);padding:9px 12px;gap:8px;min-height:0}.ccm-title h1{font-size:25px}.ccm-cycle{padding:10px 13px;gap:12px}.ccm-cycle-main{gap:5px}.ccm-phase{min-height:37px;font-size:9px}.ccm-phase-context strong{font-size:15px}.ccm-timing{padding:10px 13px}.ccm-brief{padding:10px 14px}.ccm-brief h2{font-size:17px}.ccm-card{padding:9px;gap:6px}.ccm-card-title{font-size:13px}.ccm-card-title svg{width:26px;height:26px;padding:5px}.ccm-foot{min-height:41px;padding:6px 8px}.ccm-tile{padding:7px}.ccm-tile strong{font-size:20px}}
 @media(max-width:1050px){.ccm-root{height:auto;min-height:0;overflow:visible;grid-template-rows:auto auto auto auto}.ccm-cycle{grid-template-columns:minmax(0,1.8fr) minmax(190px,1fr)}.ccm-panels{grid-template-columns:repeat(2,minmax(0,1fr))}.ccm-card{min-height:340px}.ccm-candidate{grid-column:1/-1}.ccm-brief{grid-template-columns:minmax(0,2fr) minmax(190px,1fr)}}
 @media(max-width:690px){.ccm-root{padding:12px;gap:10px}.ccm-title{align-items:flex-start}.ccm-title h1{font-size:24px}.ccm-date{max-width:125px;font-size:10px}.ccm-cycle{grid-template-columns:1fr;padding:12px}.ccm-phase-track{grid-template-columns:repeat(3,minmax(0,1fr))}.ccm-phase{clip-path:none!important;padding:7px;border-radius:4px}.ccm-timing{padding:11px}.ccm-brief{grid-template-columns:1fr;padding:14px}.ccm-brief-side{padding:10px 0 0;border-left:0;border-top:1px solid #ffffff40}.ccm-brief-icon{display:none}.ccm-panels{grid-template-columns:1fr}.ccm-candidate{grid-column:auto}.ccm-card{min-height:315px}.ccm-card-title{font-size:14px}}
 
@@ -107,13 +107,28 @@
  .ccm-candidate-body::-webkit-scrollbar{display:none}
 }
 @media (max-height:750px) and (min-width:1051px){
- .ccm-root{grid-template-rows:42px minmax(0,142px) minmax(0,72px) minmax(0,1fr);gap:6px;padding:7px 10px}
+ .ccm-root{grid-template-rows:47px minmax(0,158px) minmax(0,72px) minmax(0,1fr);gap:7px;padding:7px 10px}
  .ccm-card{padding:8px;gap:4px}
  .ccm-card-head{min-height:30px}
  .ccm-timing h3{font-size:15px}
  .ccm-cycle{padding:7px 10px}
+ .ccm-cycle-main{gap:3px}
+ .ccm-cycle-heading{font-size:15px}
+ .ccm-phase-context strong{font-size:14px}
+ .ccm-disclaimer{font-size:9px}
+ .ccm-phase-meta{font-size:10px}
  .ccm-phase{min-height:29px}
  .ccm-brief{padding:7px 12px}
  .ccm-brief h2{font-size:16px}
  .ccm-foot{padding:5px 8px;min-height:36px}
+}
+
+/* Spread candidate rows through the available body height instead of leaving
+   a large empty band above Phase Focus. All five entries stay fully visible. */
+.ccm-candidate-table tbody tr{height:auto}
+@media(min-width:1051px){
+ .ccm-title{overflow:visible}
+ .ccm-cycle-main>*{flex-shrink:0}
+ .ccm-candidate-table{height:100%}
+ .ccm-candidate-table td{padding-top:4px;padding-bottom:4px}
 }

@@ -126,7 +126,7 @@ def test_unified_navigation_only_advertises_one_ai5_entry_and_keeps_permissions(
     routes=(ROOT/"frontend/src/App.jsx").read_text()
     assert nav.count("'AI-5 Assistant'")==1
     assert "leadership?'/management/ai-5':'/ai-5'" in nav
-    assert "leadership?'/management':'/'" in nav
+    assert '<NavLink to="/smart-radar" aria-label="BAWASLU workspace home"' in nav
     assert "['National Administrator','National Leadership','Provincial Administrator']" in nav
     assert "access?.permissions?.[key]===true" in nav
     assert "data-testid=\"unified-workspace-navigation\"" in nav

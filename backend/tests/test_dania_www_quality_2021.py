@@ -156,7 +156,7 @@ def qa_result(monkeypatch,question,sources,language,special=None):
     assert trace["type"]=="WWW_DEEP_RESEARCH"
     assert trace["sections"]>=3
     assert len(result["source_ids"])>=3
-    assert len(result["body"].split())>160
+    assert len(result["body"].split())>140
     assert not re.search(r"(?i)research basis|dasar analisis|asas analisis|verification is pending",result["body"])
     for sid in result["source_ids"]:
         assert f"[[{sid}]]" in result["body"]

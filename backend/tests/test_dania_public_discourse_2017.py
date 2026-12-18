@@ -310,7 +310,7 @@ def test_fallback_discourse_multiple_sources_are_explained(monkeypatch):
                title="Public election reporting "+str(i)) for i in range(1,6)]
     def findings(system,payload,schema,name,creds):
         assert len(payload["sources"])==5
-        assert "up to 8" in system
+        assert "Extract up to eight" in system
         return {"findings":[{"source_id":source["source_id"],"quote":A,
                              "finding":"The report describes concerns about ASN neutrality."}
                             for source in payload["sources"]]}

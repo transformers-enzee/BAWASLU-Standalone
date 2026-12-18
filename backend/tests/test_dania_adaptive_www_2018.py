@@ -49,7 +49,7 @@ def test_blocked_and_successful_search_are_not_retried(monkeypatch):
         f=dict(FAIL,status=state)
         assert a.recover(f,Q,*CRED,TODAY)==f
     p=dict(FAIL,status="READ_SOURCES_AVAILABLE",sources=[GOOD])
-    assert a.recover(p,Q,*CRED,TODAY)==p
+    assert a.recover(p,"What is an official report?",*CRED,TODAY)==p
 
 def test_official_source_request_not_broadened(monkeypatch):
     monkeypatch.setenv("BAWASLU_ASSISTANT_WEB_SEARCH","true")

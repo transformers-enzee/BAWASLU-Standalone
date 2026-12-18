@@ -531,7 +531,7 @@ function PlatformMeter({rows,copy}){
 export default function MonitoringOverview(){
  const {language}=useLanguage();
  const copy=MONITORING_COPY[language==='id'?'id':'en'];
- const [scope,setScope]=useState('all'),[period,setPeriod]=useState('1d'),[version,setVersion]=useState(0);
+ const [scope,setScope]=useState('all'),[period,setPeriod]=useState('30d'),[version,setVersion]=useState(0);
  const [data,setData]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
  const [hoveredPoint,setHoveredPoint]=useState(null);
  const handleRibbonIndexChange=useCallback((index,point)=>{

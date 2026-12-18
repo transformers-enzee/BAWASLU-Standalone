@@ -50,21 +50,17 @@ def test_synthetic_provider_requires_provider_and_unique_qa_source_key():
         provider=None,provider_result_id=None))
 
 
-def test_staging_preflight_ui_is_read_only_and_no_paid_provider_calls():
+def test_staging_preflight_is_hidden_but_readiness_and_write_guards_remain():
     root=Path(__file__).resolve().parents[2]
     ui=(root/"frontend/src/components/intel/InboxHumanReview.jsx").read_text()
     client=(root/"frontend/src/api/base44Client.js").read_text()
     source=(root/"backend/app/inbox_human_gate.py").read_text()
     gate_source=(root/"backend/app/inbox_human_corrections.py").read_text()
-    assert "gate1-qa-pilot-preflight" in ui
-    assert "const [pilotStatus,setPilotStatus]=useState(null)" in ui
-    assert "const [pilotError,setPilotError]=useState('')" in ui
-    assert "base44.inboxHumanReview.pilotReadiness(requestedCampaign)" in ui
-    assert "String(currentCampaign.current)===requestedCampaign" in ui
-    assert "This check does not authorize or perform any write." in ui
-    assert "gate1-check-pilot-readiness" in ui
-    assert "gate1-pilot-readiness-report" in ui
-    assert "inboxHumanReview.pilotReadiness" in ui
+    # Officer UI must not expose administrator-only QA controls.
+    assert "gate1-qa-pilot-preflight" not in ui
+    assert "gate1-check-pilot-readiness" not in ui
+    assert "gate1-pilot-readiness-report" not in ui
+    # Keeping the existing readiness contract does not expose or invoke it.
     assert "pilotReadiness:campaignId" in client
     assert "ready_for_write_pilot" in source
     assert "synthetic_source_count" in source

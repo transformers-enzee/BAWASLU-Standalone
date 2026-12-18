@@ -7,11 +7,24 @@ test('desktop sidebar slides between full navigation and compact icon rail',asyn
  const collapse=page.getByTestId('sidebar-collapse-toggle');
  await expect(sidebar).toHaveAttribute('data-collapsed','false');
  await expect(sidebar).toHaveCSS('width','248px');
- await expect(sidebar).toHaveCSS('transition-duration','0.26s');
+ await expect(sidebar).toHaveCSS('transition-duration','0.25s');
  await expect(collapse).toHaveAccessibleName('Collapse sidebar');
+ // The round handle must straddle the upper-right sidebar border, aligned
+ // with the 72px brand header (not midway down the screen).
+ const checkPosition=async()=>{
+  const sidebarBox=await sidebar.boundingBox(),handleBox=await collapse.boundingBox();
+  expect(sidebarBox).not.toBeNull();
+  expect(handleBox).not.toBeNull();
+  expect(handleBox.width).toBe(24);
+  expect(handleBox.height).toBe(24);
+  expect(Math.abs((handleBox.x+handleBox.width/2)-(sidebarBox.x+sidebarBox.width))).toBeLessThan(2);
+  expect(Math.abs((handleBox.y+handleBox.height/2)-(sidebarBox.y+40))).toBeLessThan(2);
+ };
+ await checkPosition();
  await collapse.click();
  await expect(sidebar).toHaveAttribute('data-collapsed','true');
  await expect(sidebar).toHaveCSS('width','72px');
+ await checkPosition();
  await expect(page.getByTestId('compact-workspace-navigation')).toBeVisible();
  await expect(page.locator('#workspace-desktop-sidebar').getByRole('link',{name:'Candidate Listening'})).toHaveAttribute('href','/watchlist');
  await expect(page.locator('#workspace-desktop-sidebar').getByRole('link',{name:'BAWASLU workspace home'})).toHaveAttribute('href','/smart-radar');
@@ -19,7 +32,10 @@ test('desktop sidebar slides between full navigation and compact icon rail',asyn
  await collapse.click();
  await expect(sidebar).toHaveAttribute('data-collapsed','false');
  await expect(sidebar).toHaveCSS('width','248px');
+ await checkPosition();
  await expect(page.locator('#workspace-desktop-sidebar').getByText('Candidate Listening')).toBeVisible();
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await expect(sidebar).toHaveCSS('transition-duration','0s');
 });
 
 test('collapsed sidebar preference survives navigation and reload',async({page})=>{

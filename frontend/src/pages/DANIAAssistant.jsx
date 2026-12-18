@@ -982,8 +982,6 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
   </div>
   {error&&<div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">
    <p>{error==='Unauthorized'?'Your session is not authorized. Sign in again and retry your question.':error}</p>
-   {error==='Conversation sentiment requires authorized SmartRadar records. Select Web + SmartRadar or SmartRadar only.'&&sourceMode==='WEB_ONLY'&&
-    <button type="button" className="intel-ghost mt-2 text-xs" disabled={busy||processing||!question.trim()} onClick={()=>submit('WEB_SMARTRADAR')}>Use Web + SmartRadar and retry</button>}
   </div>}
   <section data-testid="dania-composer" className="dania-composer rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
    {!!attachments.length&&<div data-testid="dania-attachments" className="mb-2 flex flex-wrap gap-2">

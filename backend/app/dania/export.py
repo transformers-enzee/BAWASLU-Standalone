@@ -262,6 +262,8 @@ def _export_charts(turn,edited,index):
         if not isinstance(points,list) or not 2<=len(points)<=(40 if chart.get("public_statistical") is True else 12):continue
         if not all(isinstance(p,dict) and isinstance(p.get("label"),str) and type(p.get("value")) in (int,float)
                    and abs(p["value"])<=1e15 and math.isfinite(p["value"]) and p.get("source_id") in used for p in points):continue
+        if chart.get("sentiment_distribution") and chart.get("source_ids") and (
+                not isinstance(chart["source_ids"],list) or not all(isinstance(sid,str) and sid in used for sid in chart["source_ids"])):continue
         if chart["type"]=="doughnut" and (any(p["value"]<0 for p in points) or sum(p["value"] for p in points)<=0):continue
         if len(points)>12:
             if chart["type"]=="doughnut":continue  # never split a percentage denominator
@@ -278,9 +280,11 @@ def _export_charts(turn,edited,index):
 
 def _chart_captions(chart):
     subtitle=str(chart.get("unit") or "")+(" · "+str(chart["period"]) if chart.get("period") else "")
-    refs=" ".join("[["+sid+"]]" for sid in dict.fromkeys(p["source_id"] for p in chart["points"]))
+    refs=" ".join("[["+sid+"]]" for sid in dict.fromkeys([*(p["source_id"] for p in chart["points"]),*(chart.get("source_ids") or [] if chart.get("sentiment_distribution") else [])]))
     note=""
-    if chart.get("sentiment_distribution"):
+    if chart.get("sentiment_distribution") and chart.get("source_ids"):
+        note={"Indonesian":"Persentase berdasarkan sampel pernyataan publik terklasifikasi, bukan survei opini publik.","Malay":"Peratusan berdasarkan sampel kenyataan awam diklasifikasikan, bukan tinjauan pendapat awam."}.get(chart.get("language"),"Percentages describe a classified sample of public statements, not a public-opinion poll.")
+    elif chart.get("sentiment_distribution"):
         note={"Indonesian":"Persentase berdasarkan percakapan terklasifikasi, bukan survei opini publik.",
               "Malay":"Peratusan berdasarkan perbualan diklasifikasikan, bukan tinjauan pendapat awam."}.get(chart.get("language"),"Percentages are based on classified conversations, not a public-opinion poll.")
     elif chart.get("monitoring"):

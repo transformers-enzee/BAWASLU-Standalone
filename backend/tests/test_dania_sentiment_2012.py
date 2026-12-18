@@ -26,7 +26,6 @@ def test_reported_queries(question):
     "What was the official survey sentiment distribution of election conversations?",
     "What is sentiment analysis of election conversations?",
     "Compare daily sentiment distribution of election conversations",
-    "What is the sentiment distribution of conversations? WWW only",
     "Compare the number of registered voters in 2014 and 2024",
 ])
 def test_preserves_other_retrieval(question):
@@ -91,12 +90,14 @@ def test_real_records_dedup_and_web_context(fixture,monkeypatch):
     assert image.getvalue().startswith(b"\x89PNG") and width>0 and height>0
 
 
-def test_web_only_requires_explicit_consent(fixture,monkeypatch):
+def test_web_only_no_implicit_private_access(fixture,monkeypatch):
     db,_=fixture;setup(monkeypatch)
-    monkeypatch.setattr(web,"research",lambda *a:pytest.fail("Public statistics is wrong for conversation sentiment"))
+    monkeypatch.setattr(web,"research",lambda *a:{"status":"SEARCH_NOT_CONFIGURED","sources":[],"attempts":[],"as_of":None})
     monkeypatch.setattr(api,"saved_research",lambda *a:pytest.fail("No implicit opt-in"))
-    with pytest.raises(HTTPException) as exc:ask(db,"WEB_ONLY")
-    assert exc.value.status_code==422 and exc.value.detail==sentiment.MODE_REQUIRED
+    result=ask(db,"WEB_ONLY")
+    assert "Public research is not available" in result["answer"]["body"]
+    assert "SmartRadar" not in result["answer"]["body"]
+    assert not result["answer"].get("charts")
 
 
 def test_www_failure_does_not_suppress_private_chart(fixture,monkeypatch):

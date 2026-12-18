@@ -18,7 +18,7 @@ from app.access import profile,has
 from app.models import User
 from app.dania import attachments as parsers
 from .radar import collect as saved_research, RADAR_REQUEST, MIXED_OPERATIONAL, PROFILE_REQUEST
-from . import mixed_sources,sentiment
+from . import mixed_sources,sentiment,sentiment_public
 from app.ai4.core import profile_context
 from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,bawaslu_series,bawaslu_violation_series,monthly_series,statistical_leads,public_chart_recovery,research_budget as budget
 
@@ -266,7 +266,12 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     if private is not None:return private
     if knowledge_enabled() or RADAR_REQUEST.search(q):
         if (knowledge_orchestrator.INTERNAL_HINT.search(q) or RADAR_REQUEST.search(q)) and not knowledge_orchestrator.CONCEPTUAL.search(q) and cfg["source_mode"]=="WEB_ONLY" and not cfg["reference_turn_id"]:
-            raise HTTPException(422,sentiment.MODE_REQUIRED if sentiment.requested(q) and not public_override else "Select Web + SmartRadar or SmartRadar only for authorized operational intelligence. No private operational query was sent to public research.")
+            if sentiment.requested(q):
+                # An explicitly internal request is not a public topic. Keep
+                # the existing privacy gate, without implying Web-only
+                # general sentiment needs SmartRadar authorization.
+                raise HTTPException(422,"Web Only cannot retrieve explicitly requested internal monitoring records. Ask about publicly available discussions without private source references. No private operational query was sent to public research.")
+            raise HTTPException(422,"Select Web + SmartRadar or SmartRadar only for authorized operational intelligence. No private operational query was sent to public research.")
     cfg["evidence_intent"]=web.evidence_intent(cfg["question"])
     conversation_id=body.get("conversationId")
     edited_draft=body.get("editedDraft") or ""
@@ -302,24 +307,27 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     public_question=cfg["question"]
     mixed_mode=cfg["source_mode"]=="WEB_SMARTRADAR"
     sentiment_turn=(cfg["mode"]=="GENERAL_RESEARCH" and not attached and use_tools
-                    and not public_override and not cfg["reference_turn_id"] and sentiment.requested(cfg["question"])
-                    and not web.foreign_jurisdiction(cfg["question"]))
+                    and not cfg["reference_turn_id"] and sentiment.requested(cfg["question"])
+                    and (cfg["source_mode"]=="WEB_ONLY" or not web.foreign_jurisdiction(cfg["question"])))
     sentiment_diagnostics={}
     sentiment_charts=[]
-    if sentiment_turn and cfg["source_mode"]=="WEB_ONLY":
-        raise HTTPException(422,sentiment.MODE_REQUIRED)
     if sentiment_turn:
         sentiment_period,valid_period=sentiment.period(cfg["question"],cfg["today"])
         sentiment_diagnostics.update({"period":sentiment_period,"status":"RETRIEVAL_FAILED" if valid_period else "INVALID_PERIOD"})
-        from .radar import public_context_query
-        public_question=public_context_query(cfg["question"])
-    if mixed_mode and (RADAR_REQUEST.search(public_question) or MIXED_OPERATIONAL.search(public_question)) and not knowledge_orchestrator.CONCEPTUAL.search(public_question):
+        if cfg["source_mode"]!="SMARTRADAR_ONLY":
+            # Check the original before deriving a public search topic;
+            # the normal web safety guard must not be bypassed by rewriting.
+            if cfg["source_mode"]=="WEB_ONLY" and not web.safe_for_public(cfg["question"]):
+                public={"status":"PUBLIC_QUERY_BLOCKED","sources":[],"as_of":None,"attempts":[]}
+            elif valid_period:
+                public_question=sentiment_public.discovery_query(cfg["question"],sentiment_period,mixed_mode)
+    if not sentiment_turn and mixed_mode and (RADAR_REQUEST.search(public_question) or MIXED_OPERATIONAL.search(public_question)) and not knowledge_orchestrator.CONCEPTUAL.search(public_question):
         # Public search should receive only a fixed general legal topic,
         # never private watchlist names, saved post text or internal IDs.
         from .radar import public_context_query
         public_question=public_context_query(public_question)
-    statistical_turn=(cfg["source_mode"]=="WEB_ONLY" and cfg["mode"]=="GENERAL_RESEARCH" and use_tools and statistics.requested(public_question))
-    chart_first=(cfg["source_mode"]=="WEB_ONLY" and cfg["mode"]=="GENERAL_RESEARCH" and not attached and not charts.NO_CHART.search(public_question) and (statistics.requested(public_question) or charts.visual_requested(public_question)))
+    statistical_turn=(not sentiment_turn and cfg["source_mode"]=="WEB_ONLY" and cfg["mode"]=="GENERAL_RESEARCH" and use_tools and statistics.requested(public_question))
+    chart_first=(not sentiment_turn and cfg["source_mode"]=="WEB_ONLY" and cfg["mode"]=="GENERAL_RESEARCH" and not attached and not charts.NO_CHART.search(public_question) and (statistics.requested(public_question) or charts.visual_requested(public_question)))
     cfg["chart_first"]=chart_first
     if statistical_turn:
         cfg["_statistical_deadline"]=time.monotonic()+budget.REQUEST_SECONDS
@@ -327,7 +335,19 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             cfg["recent"]=False
     if cfg["source_mode"]!="SMARTRADAR_ONLY":
         if use_tools:
-            if statistical_turn:
+            if sentiment_turn:
+                if not valid_period:
+                    public={"status":"INVALID_PERIOD","sources":[],"as_of":None,"attempts":[]}
+                elif public["status"]!="PUBLIC_QUERY_BLOCKED":
+                    try:
+                        # Reuse WWW discovery, public URL restrictions and
+                        # reader. Never send saved captures or private names.
+                        with budget.limit(30 if not mixed_mode else 22):
+                            public=web.research(public_question,key,model,base,cfg["today"],cfg["recent"])
+                    except Exception as exc:
+                        LOG.warning("DANIA public sentiment research unavailable: %s",type(exc).__name__)
+                        public={"status":"RESEARCH_UNAVAILABLE","sources":[],"as_of":None,"attempts":[]}
+            elif statistical_turn:
                 try:public=web.research(public_question,key,model,base,cfg["today"],cfg["recent"])
                 except Exception as exc:
                     # Research failure does not crash the authorized chat; no
@@ -338,7 +358,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                 try:
                     # A slow public branch must not prevent the saved-data branch
                     # from running. Existing bounded research phases are reused.
-                    with budget.limit(22 if sentiment_turn else 35):
+                    with budget.limit(35):
                         public=web.research(public_question,key,model,base,cfg["today"],cfg["recent"])
                 except Exception as exc:
                     LOG.warning("DANIA mixed WWW research unavailable: %s",type(exc).__name__)
@@ -443,8 +463,36 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                          if statistical_turn and key and not attached and not web.foreign_jurisdiction(public_question) else None)
     verified_series=bool(sentiment_turn or verified_population or verified_dpt or verified_bawaslu or verified_violations)
     if sentiment_turn:
-        context=sentiment.public_context(combined[:40],(key,model,base),engine.general_response_language(cfg)) if mixed_mode and saved else []
-        generated,sentiment_charts,status=sentiment.answer(combined,sentiment_diagnostics,engine.general_response_language(cfg),mixed_mode,context)
+        language=engine.general_response_language(cfg)
+        credentials=(key,model,base)
+        if cfg["source_mode"]=="SMARTRADAR_ONLY":
+            generated,sentiment_charts,status=sentiment.answer(combined,sentiment_diagnostics,language)
+        else:
+            # Public counts come exclusively from dated, read, attribution-
+            # checked public excerpts. Preserve separate denominators so the
+            # same post covered in both sources is never double-counted.
+            # For mixed mode, topical validation uses the original local
+            # question (not sent to WWW) but extraction sees only a generic
+            # safe public topic. Generic legal hints must not count as posts.
+            public_metrics=sentiment_public.collect(combined[:40],sentiment_period,
+                cfg["question"],credentials,cfg["today"],public["status"],public_question if mixed_mode else None) if valid_period else {"status":"INVALID_PERIOD","period":sentiment_period}
+            sentiment_diagnostics["public"]=public_metrics
+            public_answer,public_charts,public_status=sentiment_public.answer(public_metrics,language,mixed=mixed_mode)
+            if not mixed_mode:
+                generated,sentiment_charts,status=public_answer,public_charts,public_status
+            else:
+                context=sentiment.public_context(combined[:40],credentials,language) if saved and not public_charts else []
+                generated,sentiment_charts,status=sentiment.answer(combined,sentiment_diagnostics,language,not bool(public_charts),context)
+                if sentiment_charts:
+                    sentiment_charts[0]["title"]={"English":"SmartRadar sentiment distribution","Indonesian":"Distribusi sentimen SmartRadar","Malay":"Taburan sentimen SmartRadar"}[language]
+                # The user can see both source outcomes, even when one has
+                # no usable records. Neither is a substitute for the other.
+                generated["body"]=(public_answer["body"]+"\n\n"+generated["body"]) if public_charts and not sentiment_charts else (generated["body"]+"\n\n"+public_answer["body"])
+                if sentiment_charts and public_charts:
+                    generated["body"]+="\n\n"+{"English":"The two distributions use separate samples and are not added together, because public statements may overlap with SmartRadar captures and the coverage differs.","Indonesian":"Kedua distribusi menggunakan sampel terpisah dan tidak dijumlahkan karena pernyataan publik dapat tumpang tindih dengan tangkapan SmartRadar dan cakupannya berbeda.","Malay":"Kedua-dua taburan menggunakan sampel berasingan dan tidak dijumlahkan kerana kenyataan awam mungkin bertindih dengan tangkapan SmartRadar dan liputannya berbeza."}[language]
+                generated["source_ids"]=list(dict.fromkeys(generated.get("source_ids",[])+public_answer.get("source_ids",[])))
+                sentiment_charts.extend(public_charts)
+                status="COMPLETE" if status==public_status=="COMPLETE" else "PARTIAL"
     elif verified_population:
         generated,status=verified_population[0],"COMPLETE" if not verified_population[2] else "PARTIAL"
     elif verified_bawaslu:

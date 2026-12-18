@@ -1248,35 +1248,51 @@ test('201.1 mixed-source request submits correct mode and displays actual WWW an
  await expect(panel.getByTestId('dania-mixed-coverage')).toContainText('Both source groups cited.');
 });
 
-test('201.2 consent retry and SmartRadar sentiment donut follow full prose with three sourced percentages',async({page})=>{
- await mock(page,[]);const calls=[];
+test('201.3 sentiment donut works in every source mode without forced consent switch',async({page})=>{
+ await mock(page,[]); const calls=[];
  await page.route('**/api/dania-ai/chat',route=>{
   const req=route.request().postDataJSON();calls.push(req);
-  if(req.sourceMode==='WEB_ONLY')return route.fulfill({status:422,json:{detail:'Conversation sentiment requires authorized SmartRadar records. Select Web + SmartRadar or SmartRadar only.'}});
   const data=answer(req),sid='RADAR-SUMMARY-ABC123';
-  data.answer.body='**20 matching conversations** were retrieved. 18 were classified. Positive sentiment was the largest group. Two unclassified records are excluded. [[RADAR-SUMMARY-ABC123]]\n\nPublic guidance provides separate verification context. [[WEB-TEST-1]]';
+  const hasWeb=req.sourceMode!=='SMARTRADAR_ONLY',hasRadar=req.sourceMode!=='WEB_ONLY';
+  data.answer.body=(hasRadar?'**20 matching conversations** were retrieved. 18 were classified. Positive sentiment was the largest group. [[RADAR-SUMMARY-ABC123]]\n\n':'')+(hasWeb?'**12 distinct attributed public reactions** were classified. [[WEB-TEST-1]] [[WEB-TEST-2]]':'')+(hasRadar&&hasWeb?'\n\nThe samples are not added together.':'');
   data.answer.visual_primary=false;data.answer.hide_statistical_table=true;
-  data.answer.charts=[{type:'doughnut',title:'Sentiment distribution',unit:'Classified conversations',period:'2026-11-19 – 2026-12-18',language:'English',monitoring:true,sentiment_distribution:true,points:[['Positive',9],['Neutral',6],['Negative',3]].map(([label,value])=>({label,value,source_id:sid}))}];
-  data.research_trail.sources.unshift({id:sid,type:'SAVED_RADAR_SUMMARY',title:'SmartRadar summary',read_status:'SAVED_SNAPSHOT'});
-  data.research_trail.saved_count=1;
+  const chart=(title,unit,counts,source)=>({type:'doughnut',title,unit,period:'2026-11-19 – 2026-12-18',language:'English',sentiment_distribution:true,points:['Positive','Neutral','Negative'].map((label,i)=>({label,value:counts[i],source_id:source}))});
+  data.answer.charts=[];
+  if(hasRadar){
+   data.answer.charts.push({...chart('SmartRadar sentiment distribution','Classified conversations',[9,6,3],sid),monitoring:true});
+   data.research_trail.sources.unshift({id:sid,type:'SAVED_RADAR_SUMMARY',title:'SmartRadar summary',read_status:'SAVED_SNAPSHOT'});
+   data.research_trail.saved_count=1;
+  }
+  if(hasWeb){
+   data.answer.charts.push({...chart('WWW sentiment distribution','Classified public statements',[6,4,2],'WEB-TEST-1'),source_ids:['WEB-TEST-1','WEB-TEST-2']});
+   data.research_trail.sources.push({id:'WEB-TEST-2',type:'PUBLIC_REPORT',title:'Second public source',url:'https://example.org/reactions',read_status:'READ'});
+  }else{data.research_trail.sources=data.research_trail.sources.filter(s=>s.type.startsWith('SAVED_'));data.research_trail.read_public_count=0;}
   return route.fulfill({json:data});
  });
  await page.setViewportSize({width:390,height:844});await page.goto(fixture);
  const question='whats the sentiment distribution of the overall conversation in indonesia about election in the past 30 dsys?';
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill(question);
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
- await expect(page.getByRole('button',{name:'Use Web + SmartRadar and retry'})).toBeVisible();
- expect(calls.length).toBe(1);expect(calls[0].sourceMode).toBe('WEB_ONLY');
- await page.getByRole('button',{name:'Use Web + SmartRadar and retry'}).click();
- const res=page.getByTestId('dania-response').last(),chart=res.getByTestId('dania-chart');
- await expect(chart).toBeVisible();
- expect(calls[1].sourceMode).toBe('WEB_SMARTRADAR');expect(calls[1].question).toBe(question);
- await expect(chart.locator('.recharts-pie-sector')).toHaveCount(3);
- for(const text of ['Positive: 9 (50.00%)','Neutral: 6 (33.33%)','Negative: 3 (16.67%)'])await expect(chart.locator('.dania-chart-legend')).toContainText(text);
- await expect(res.getByTestId('dania-answer')).toContainText('20 matching conversations');
- await expect(res.getByTestId('dania-answer')).toContainText('Public guidance');
- expect(await res.evaluate(n=>!!(n.querySelector('[data-testid=dania-answer]').compareDocumentPosition(n.querySelector('[data-testid=dania-chart]'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
- await expect(chart.locator('.dania-chart-note')).not.toContainText('overlap');
- expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
- await chart.screenshot({path:'dania-test-results/2012-sentiment-donut.png'});
+ for(const [mode,name,count] of [['WEB_ONLY',/Web only/i,1],['WEB_SMARTRADAR',/Web \+ SmartRadar/i,2],['SMARTRADAR_ONLY',/SmartRadar only/i,1]]){
+  if(calls.length)await page.getByTestId('dania-new-chat-header').click();
+  await page.getByRole('button',{name}).click();
+  await page.getByLabel('Ask DANIA AI',{exact:true}).fill(question);
+  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+  const res=page.getByTestId('dania-response').last(),charts=res.getByTestId('dania-chart');
+  await expect(charts).toHaveCount(count);
+  expect(calls.at(-1).sourceMode).toBe(mode);
+  for(let i=0;i<count;i++){
+   const chart=charts.nth(i);
+   await expect(chart).toBeVisible();
+   await expect(chart.locator('.recharts-pie-sector')).toHaveCount(3);
+   for(const pct of ['50.00%','33.33%','16.67%'])await expect(chart.locator('.dania-chart-legend')).toContainText(pct);
+  }
+  if(mode!=='SMARTRADAR_ONLY'){
+   const c=charts.last();
+   await expect(c.locator('.dania-chart-note')).toContainText('public statements');
+   await expect(c.locator('.dania-chart-sources a')).toHaveCount(2);
+  }
+  if(mode==='WEB_SMARTRADAR')await expect(res.getByTestId('dania-answer')).toContainText('not added together');
+  expect(await res.evaluate(n=>!!(n.querySelector('[data-testid=dania-answer]').compareDocumentPosition(n.querySelector('[data-testid=dania-chart]'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+  await charts.last().screenshot({path:'dania-test-results/2013-'+mode+'-sentiment-donut.png'});
+ }
 });

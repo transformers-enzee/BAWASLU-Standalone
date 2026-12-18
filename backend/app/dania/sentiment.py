@@ -1,7 +1,7 @@
 """DANIA-only sentiment calculation from authorized, deduplicated captures.
 
-WWW is contextual evidence, never the denominator. No recording writes,
-provider collection or changes to the shared assessment pipeline.
+Public statement sentiment is computed separately in sentiment_public. No
+recording writes or changes to the shared assessment pipeline.
 """
 from collections import Counter
 from datetime import date
@@ -13,12 +13,11 @@ from app.unified_ai.contract import window
 from . import research_budget as budget
 
 LOG = logging.getLogger(__name__)
-MODE_REQUIRED = "Conversation sentiment requires authorized SmartRadar records. Select Web + SmartRadar or SmartRadar only."
 LABELS = ("POSITIVE", "NEUTRAL", "NEGATIVE")
 SENTIMENT = re.compile(r"\b(?:sentiment|sentimen)\b", re.I)
 CONVERSATION = re.compile(r"\b(?:conversations?|discussions?|discourse|percakapan|perbincangan|perbualan|social\s*(?:media|listening)|media sosial|smart\s*radar|monitoring|pemantauan|watchlists?|posts?|mentions?|unggahan|komentar|online)\b", re.I)
 QUANT = re.compile(r"\b(?:distribution|distribusi|taburan|percentage|persentase|peratus|breakdown|analysis|analy[sz]e|analisis|overall|keseluruhan|pie|donut|doughnut|positive|positif|negative|negatif|neutral|netral|count|jumlah|sentiment\s+of)\b", re.I)
-PUBLIC_ONLY = re.compile(r"\b(?:web|www|public sources?)\s*only\b|\b(?:only|solely)\s+(?:from\s+)?(?:the\s+)?(?:web|www|public sources?)\b|\b(?:hanya|sahaja)\s+(?:dari\s+)?(?:web|www|sumber publik|sumber awam)\b|\b(?:survey|survei|polling opinion|opinion poll|jajak pendapat|published poll|tinjauan pendapat)\b", re.I)
+PUBLISHED_SURVEY = re.compile(r"\b(?:survey|survei|polling opinion|opinion poll|jajak pendapat|published poll|tinjauan pendapat)\b", re.I)
 UNSUPPORTED = re.compile(r"\b(?:hypothetical|illustrative|simulation|simulasi|example|contoh|definition|define|how to|cara menghitung|what is sentiment|apa itu|by (?:platform|province|region|month|day|week|candidate)|per (?:platform|provinsi|wilayah|bulan|hari|minggu|calon)|monthly|daily|weekly|time series|timeline|trend|tren|compare|bandingkan)\b", re.I)
 ELECTION = re.compile(r"\b(?:elections?|pemilu|pilkada|pemilihan|pengundian|pilihan raya|electoral)\b", re.I)
 ELECTION_TERMS = {"pemilu","pilkada","pemilihan","election","elections","electoral","pilihan raya","kpu","bawaslu","tps","dpt","kampanye","pemungutan suara","penghitungan suara","politik uang","netralitas asn","debat capres","debat calon","hak pilih"}
@@ -28,7 +27,7 @@ DATE_CUE = re.compile(r"\b(?:past|last|previous|during|since|between|from|selama
 
 def requested(question):
     return bool(SENTIMENT.search(question) and CONVERSATION.search(question)
-                and QUANT.search(question) and not PUBLIC_ONLY.search(question)
+                and QUANT.search(question) and not PUBLISHED_SURVEY.search(question)
                 and not UNSUPPORTED.search(question))
 
 
@@ -60,7 +59,7 @@ def period(question, today):
 
 def query_terms(question, selected_contexts=()):
     from .radar import mixed_query_terms
-    words = mixed_query_terms(question, selected_contexts)-NOISE
+    words = mixed_query_terms(question, selected_contexts)-NOISE-{"only","solely","exclusively","hanya","sahaja","www","web","public","sources","sumber"}
     # A generic election request needs actual topical evidence; generic
     # connective words and the country's name are not post topics.
     if words:

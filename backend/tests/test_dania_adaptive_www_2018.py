@@ -97,7 +97,7 @@ def test_theme_question_has_useful_guidance_and_no_invented_ranking():
     assert answer["body"]==EMPTY["body"]
     assert trace["type"]=="PRESERVED_DISCOURSE_DIAGNOSTIC"
     assert trace["public_status"]=="TIMEOUT" and trace["classification_status"]=="RETRIEVAL_FAILED"
-    assert not answer["source_ids"] and not answer["charts"]
+    assert not answer["source_ids"] and not answer.get("charts")
 
 def test_localized_fallback_answer():
     for lang,term in [("Indonesian","Dasar analisis"),("Malay","Asas analisis")]:

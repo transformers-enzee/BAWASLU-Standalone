@@ -2,7 +2,7 @@ import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
-from app.command_centre_reviewed import classify_pair, direct_intelligence, date_bounds, saved_labels, matches_record, empty_perspective, add_record, direct_exclusion, publication_day, unavailable_summary
+from app.command_centre_reviewed import classify_pair, direct_intelligence, date_bounds, saved_labels, matches_record, empty_perspective, add_record, add_potential_violation_record, direct_exclusion, publication_day, unavailable_summary
 from app.inbox_gate_integrity import source_integrity_digest
 from fastapi import HTTPException
 
@@ -145,6 +145,21 @@ class ReviewedCommandCentreTests(unittest.TestCase):
         self.assertFalse(matches_record(record, detail_kind="province", detail_key="Jawa Barat"))
         self.assertFalse(matches_record(record, topic="Other"))
         self.assertTrue(matches_record(record, detail_kind="sentiment", detail_key="NEUTRAL"))
+
+    def test_potential_violation_helper_uses_explicit_flag_sources_only(self):
+        summary=empty_perspective()
+        # Merely seeing 265 records with saved relevance assessments is not
+        # evidence of 265 potential violations.
+        summary["eligible_cases"]=265
+        summary["ai_assessed_records"]=265
+        self.assertFalse(add_potential_violation_record(summary,"AI_RELEVANCE_ONLY"))
+        self.assertFalse(add_potential_violation_record(summary,"UNVERIFIED_KEYWORD"))
+        self.assertNotIn("potential_violation_records",summary)
+        self.assertTrue(add_potential_violation_record(summary,"officer_flagged"))
+        self.assertTrue(add_potential_violation_record(summary,"ai_review_leads"))
+        self.assertEqual(summary["potential_violation_records"],2)
+        self.assertEqual(summary["potential_violation_breakdown"],
+                         {"officer_flagged":1,"ai_review_leads":1})
 
     def test_saved_labels_only_and_audit_reason(self):
         assessment = SimpleNamespace(topic_labels_json='["Campaign Rules","Campaign Rules",null]',
@@ -684,6 +699,14 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             # All three eligible pairs have saved completed AI assessments,
             # including the officer-reviewed pair. The count is not direct_records.
             self.assertEqual(op["ai_assessed_records"],3)
+            # Exactly three officer-recorded POTENTIAL_VIOLATION decisions:
+            # one complete operational case and two missing-field review leads.
+            # Another 3 AI relevance assessments do not imply three AI flags.
+            self.assertEqual(op["potential_violation_records"],3)
+            self.assertEqual(op["potential_violation_breakdown"],
+                             {"officer_flagged":3,"ai_review_leads":0})
+            self.assertEqual(compact(region="Jawa Barat")["operations"]["potential_violation_records"],3)
+            self.assertEqual(compact(region="Jawa Tengah")["operations"]["potential_violation_records"],0)
             self.assertEqual(compact(region="Jawa Barat")["operations"]["ai_assessed_records"],3)
             self.assertEqual(compact(region="Jawa Tengah")["operations"]["ai_assessed_records"],0)
             analysis=op["situation_analysis"]
@@ -769,11 +792,15 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             self.assertEqual(compact()["operations"]["additional_violation_insights"],updated["additional_violation_insights"])
             self.assertEqual(compact()["operations"]["reviewed_cases"],2)
             self.assertEqual(updated["reviewed_cases"],2)
+            self.assertEqual(updated["potential_violation_records"],2)
+            self.assertEqual(updated["potential_violation_breakdown"],
+                             {"officer_flagged":2,"ai_review_leads":0})
             self.assertEqual(updated["additional_violation_insights"]["total"],0)
             event(2,"NOT_RELEVANT");event(5,"NOT_RELEVANT");db.commit()
             revised=summary()["operations"]
             self.assertEqual(compact()["operations"]["situation_analysis"],revised["situation_analysis"])
             self.assertEqual((revised["eligible_cases"],revised["reviewed_cases"]),(2,0))
+            self.assertEqual(revised["potential_violation_records"],0)
             self.assertFalse(any(g["type"]=="verify" for g in revised["groups"]))
             self.assertEqual(revised["situation_analysis"]["eligible_records"],2)
             self.assertIn("tanpa keputusan petugas",revised["situation_analysis"]["narrative"]["paragraphs"]["id"][1])
@@ -798,6 +825,9 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             strong_snapshot=strong_inputs["snapshot"]
             self.assertEqual(strong_summary["operations"]["eligible_cases"],2)
             self.assertEqual(strong_summary["operations"]["reviewed_cases"],0)
+            self.assertEqual(strong_summary["operations"]["potential_violation_records"],1)
+            self.assertEqual(strong_summary["operations"]["potential_violation_breakdown"],
+                             {"officer_flagged":0,"ai_review_leads":1})
             self.assertEqual(strong_snapshot.records["12:3"]["priority_basis"],"AI_SOURCE_SUPPORTED_SIGNAL")
             self.assertTrue(strong_snapshot.records["12:3"]["priority_eligible"])
             self.assertEqual(strong_snapshot.evidence["12:3"]["source_stage"],"AI_PRIORITY_REVIEW_REQUIRED")
@@ -812,8 +842,9 @@ class ReviewedCommandCentreTests(unittest.TestCase):
             # not resurrected through the new priority route.
             event(3,"NOT_RELEVANT");db.commit()
             after={}
-            compact(briefing_input=after)
+            after_decision=compact(briefing_input=after)
             self.assertNotIn("12:3",after["snapshot"].records)
+            self.assertEqual(after_decision["operations"]["potential_violation_records"],0)
             # Selected publication dates apply WIB midnight in the dedicated
             # Electoral view only; source instants remain untouched.
             db.add(SocialListeningResult(id=16,run_id=1,provider="SOCIALCRAWL",

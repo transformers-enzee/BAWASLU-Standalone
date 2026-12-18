@@ -6,7 +6,6 @@ import * as Dialog from '@radix-ui/react-dialog';
 import MonitoringTabs from './MonitoringTabs';
 import BannerArtwork, {useBannerAssets} from './BannerArtwork';
 import './officer-v18.css';
-import MonitoringGuide from './MonitoringGuide';
 import BooleanQueryGuide from './BooleanQueryGuide';
 import {topicSuggestion} from '@/lib/projectSearchGuide.mjs';
 import {Trash2,  ExternalLink, ImageOff, Smile, Meh, Frown, CircleHelp } from 'lucide-react';
@@ -22,10 +21,8 @@ import PostDetailsDrawer from '@/components/intel/PostDetailsDrawer';
 import SingleAssessmentFeedback from '@/components/intel/SingleAssessmentFeedback';
 import CollectionProgressPanel from '@/components/intel/CollectionProgressPanel';
 import AssessmentOperationsPanel from '@/components/intel/AssessmentOperationsPanel';
-import ProjectAssessmentReadiness from '@/components/intel/ProjectAssessmentReadiness';
 import ProjectClassificationSummary from '@/components/intel/ProjectClassificationSummary';
 import ProjectDashboardFilters,{emptyDashboardFilters} from '@/components/intel/ProjectDashboardFilters';
-import ProjectMonitoringSummary from '@/components/intel/ProjectMonitoringSummary';
 import MonitoringInsightCard from '@/components/intel/MonitoringInsightCard';
 import {useDev1Tools,Dev1ToolsToggle} from '@/components/intel/Dev1Tools';
 import DemoSocialListeningStats from '@/demo/DemoSocialListeningStats.jsx';
@@ -910,7 +907,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    const action=editing?'updateCampaign':'createCampaign';
    const saved=await base44.functions.invoke('socialListening',{action,id:editing?.id,data});
    await refresh();
-   setNotice('Project saved. No paid collection has started.');
+   setNotice('Project saved.');
    if(editing&&campaignId&&String(editing.id)===String(campaignId)){
     // Keep the in-place Project Settings view open instead of blanking a detail route.
     setSelected(saved.data?.campaign||editing);
@@ -989,7 +986,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    <button type="button" className="intel-button" data-testid="collect-latest-candidate-mentions"
     disabled={discoverBusy||discoverPreviewBusy||candidateCollection.state!=='READY'||(discoverRun&&['QUEUED','RUNNING'].includes(discoverRun.status))}
     onClick={()=>checkDiscover(candidateCollection.project)}>Collect Latest Mentions</button>
-   <span className="text-xs text-slate-600">Review the credit limit before collecting. No automatic AI assessment.</span>
+
   </div>
   {discoverRun?.run_id&&!collectionDialogOpen&&<div className="space-y-3 rounded-xl border border-[#e2ced0] bg-white p-4" data-testid="candidate-listening-inline-progress">
    <div className="flex items-center justify-between gap-3"><strong className="text-sm text-[#19324a]">Candidate Listening collection progress</strong><button type="button" className="intel-ghost" onClick={()=>setCollectionDialogOpen(true)}>View live progress</button></div>
@@ -1009,13 +1006,13 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   </header>}
   {!campaignId&&<MonitoringTabs active={selected?.candidate_project?'watchlist':'projects'}/>}
   {developerTools&&<Dev1ToolsToggle tools={tools}/>}
-  {!campaignId&&!creating&&!window.__BAWASLU_DEMO_REPLICA__&&<details className="v18-help"><summary>New to monitoring? View setup guidance</summary><MonitoringGuide onCreateProject={()=>newCampaign()}/></details>}
+
   {!creating&&error&&<p role="alert" className="intel-card p-3 text-red-700">{error}</p>}
   {notice&&<p role="status" className="intel-card p-3 text-green-700">{notice}</p>}
   {creating&&<section className="v18-wizard-shell" aria-label="Project setup wizard">
    <div className="v18-wizard-heading">
     <div><span className="v18-detail-kicker">PROJECT SETUP</span><h2>{editing?'Edit monitoring project':'Create a monitoring project'}</h2>
-     <p>Follow the three steps to set up monitoring. Saving never starts a paid search.</p></div>
+     <p>Follow the steps to create your monitoring project.</p></div>
     <button type="button" aria-label="Close project editor" className="intel-ghost" disabled={saving} onClick={()=>setCreating(false)}>Close ×</button>
    </div>
    <form noValidate className="v18-wizard-layout" onSubmit={e=>{if(wizardStep!==2){e.preventDefault();setError('Please complete the wizard and review before saving.');return}save(e)}} aria-label="Project editor">
@@ -1059,10 +1056,10 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
       {editing&&form.search_mode==='KEYWORDS'&&(form.primary_keywords.length>120||form.secondary_keywords.length>30||form.excluded_keywords.length>30)&&<p className="text-xs text-amber-800">Legacy imported keywords are preserved when unchanged; editing term lists applies current limits.</p>}
      </div>}
      {wizardStep===2&&<div className="v18-wizard-fields" data-testid="project-wizard-review">
-      <h3>Review your monitoring project</h3><p className="v18-subtle">Verify the saved configuration. Saving is free; collection requires an additional cost review.</p>
+      <h3>Review your monitoring project</h3><p className="v18-subtle">Check the details before saving your project.</p>
       <dl className="v18-wizard-review">
        {[['Project name',form.name||'Untitled'],['Description',form.description||'Not specified'],['Search method',form.search_mode==='BOOLEAN'?'Advanced Search (Boolean)':'Simple Search (Keywords)'],['Search terms',form.search_mode==='BOOLEAN'?form.boolean_query:form.primary_keywords.join(', ')],['Secondary terms',form.secondary_keywords.join(', ')||'None'],['Excluded terms',form.excluded_keywords.join(', ')||'None'],['Platform coverage','Automatic supported sources'],['Start date',form.date_from||'Not specified']].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value||'Not specified'}</dd></div>)}
-      </dl><div className="v18-wizard-note"><strong>Collection is under your control</strong><p>Saving does not incur a provider charge. The existing collection-cost preview and confirmation remain mandatory.</p></div>
+      </dl>
      </div>}
      {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
      <div className="v18-wizard-actions">
@@ -1202,13 +1199,6 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
      {((selected.primary_keywords||[]).length>12||!!selected.secondary_keywords?.length||!!selected.excluded_keywords?.length)&&<button type="button" className="v18-keyword-toggle" aria-expanded={keywordsExpanded} onClick={()=>setKeywordsExpanded(v=>!v)}>{keywordsExpanded?'Show fewer keywords':('Show all keywords'+((selected.primary_keywords||[]).length>12?' · '+((selected.primary_keywords||[]).length-12)+' more':''))} <span aria-hidden="true">{keywordsExpanded?'⌃':'⌄'}</span></button>}
     </>}
    </section>
-   <details className="v18-secondary-details" aria-label="Monitoring and assessment status">
-    <summary>Monitoring and assessment status</summary>
-    <div className="mt-3 space-y-3">
-     {!developerTools&&<ProjectMonitoringSummary key={selected.id} campaignId={selected.id} evidenceCount={selected.evidence_count} collection={latestPrismCollection} legacyBatch={legacyBatch}/>}
-     <ProjectAssessmentReadiness key={'central-'+selected.id} campaignId={selected.id} developerTools={developerTools}/>
-    </div>
-   </details>
    {developerTools&&<>
    <p className="text-xs text-slate-600">Saved evidence includes historical collections and authorized imports; it may predate the current search configuration. Monitoring jurisdiction is not verified incident location.</p>
    {dashboard?.current_search_consistency&&<p className="text-xs text-slate-600">Current saved-text match: {dashboard.current_search_consistency.matching.toLocaleString()} of {dashboard.current_search_consistency.total.toLocaleString()} posts in the dashboard scope. {dashboard.current_search_consistency.not_matching.toLocaleString()} do not match the current rules and remain preserved.</p>}
@@ -1290,8 +1280,8 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
       {selected.candidate_project?.watchlist_id&&<div><dt>Candidate profile</dt><dd><Link to={'/watchlist?person='+encodeURIComponent(selected.candidate_project.watchlist_id)} className="font-semibold text-[#a52a2f] underline">Open Watchlist profile</Link></dd></div>}
       <div><dt>Platform coverage</dt><dd>Automatic supported sources</dd></div>
       <div><dt>Monitoring status</dt><dd>{displayStatus(selected.status)}</dd></div>
-      <div><dt>Collection mode</dt><dd>Manual · cost confirmation required</dd></div>
-      <div><dt>Assessment mode</dt><dd>Operator-initiated during development</dd></div>
+      
+      
       {(selected.date_from||selected.date_to)&&<div><dt>Collection timeframe</dt><dd>{selected.date_from||'Any start'} — {selected.date_to||'Present'}</dd></div>}
      </dl>
      <div className="v18-settings-simple-actions">
@@ -1506,22 +1496,6 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     </section>}
   </div>}
  </details>
- </section>
- <section className="space-y-2" aria-label="Captured posts and AI assessment">
- <h5 className="font-semibold">Captured posts and AI assessment</h5>
- <div className="flex flex-wrap gap-2 items-end"><label className="text-xs font-semibold">Source type<select aria-label="Filter captured posts by source type" className="intel-input mt-1 block" value={capturedSourceFilter} onChange={e=>setCapturedSourceFilter(e.target.value)}><option value="ALL">All sources</option><option value="SOCIAL">Social media</option><option value="NEWS">Online News</option></select></label><label className="text-xs font-semibold">Find captured text<input aria-label="Find captured text" type="search" className="intel-input mt-1 block" value={capturedTextFilter} placeholder="Text, author or ID" onChange={e=>setCapturedTextFilter(e.target.value)}/></label><label className="text-xs font-semibold">Sentiment filter<select aria-label="Filter captured posts by sentiment" className="intel-input mt-1 block" value={capturedSentimentFilter} onChange={e=>setCapturedSentimentFilter(e.target.value)}>{[['ALL','All sentiments'],['POSITIVE','Positive'],['NEUTRAL','Neutral'],['NEGATIVE','Negative'],['UNCLASSIFIED','Unclassified']].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label><label className="text-xs font-semibold">Sort posts<select aria-label="Sort captured posts" className="intel-input mt-1 block" value={capturedSentimentSort} onChange={e=>setCapturedSentimentSort(e.target.value)}><option value="HOTTEST">Hottest first</option><option value="CLASSIFIED_FIRST">Classified first</option></select></label><span className="text-xs text-slate-500">{visibleCapturedPosts.length} matching / {evidence.length} loaded</span></div>
- <p className="text-xs text-slate-500">Source, search and sentiment filters use only saved posts. No provider or AI calls.</p>
- {evidenceError&&<p role="alert" className="text-xs text-red-700">{evidenceError}</p>}
- {evidenceLoading?<p className="text-xs">Loading evidence…</p>:evidence.length?<div className="max-h-96 overflow-y-auto space-y-2">
- {visibleCapturedPosts.slice(0,40).map(item=>{
- const valid=/^https:\/\//i.test(item.canonical_url||'');
- return <div key={item.id} className="space-y-1"><a href={valid?item.canonical_url:undefined} target={valid?'_blank':undefined} rel="noopener noreferrer" aria-label={valid?'Open original '+item.platform+' post':'Source URL unavailable'} className={'flex items-center gap-2 rounded-xl border border-slate-200 p-2.5 text-xs transition-colors '+(valid?'hover:border-blue-300 hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500':'cursor-default')}>
-  <SourceThumbnail url={item.thumbnail_url} platform={item.platform}/>
-  <div className="min-w-0 flex-1 space-y-1"><div className="flex items-center gap-2"><strong className="capitalize">{platformLabel(item.platform)} · {item.content_type||'Post'}</strong><span className="text-slate-500">{item.published_at?String(item.published_at).slice(0,10):'Undated'}</span></div><p className="line-clamp-3 text-slate-700 whitespace-pre-wrap break-words">{item.text_content||'No source text'}</p></div>
-  <SentimentMarker value={item.sentiment} details={item.sentiment_details}/>
- </a><button type="button" className="intel-ghost text-xs" disabled={singleBusy} onClick={()=>previewSingle(item,false)}>Analyze with AI · Post #{item.id}</button><button type="button" className="intel-ghost text-xs" disabled={singleBusy} onClick={()=>previewSingle(item,true)}>Reanalyze with AI · Post #{item.id}</button></div>})}{!visibleCapturedPosts.length&&<p className="text-xs p-3 text-slate-500">No loaded posts match the selected source, search, date or sentiment filters.</p>}</div>:<p className="text-xs text-slate-500">No captured evidence yet</p>}
- {<SingleAssessmentFeedback preview={singlePreview} busy={singleBusy} onConfirm={startSingle} onCancel={()=>setSinglePreview(null)} notice={singleNotice} result={singleResult}/>}
- <p className="text-xs text-slate-500">Up to 40 matching posts displayed from the loaded 200 hottest stored posts (up to 5,000 scanned). Filters do not search outside the loaded set.</p>
  </section>
  <section hidden className="hidden" aria-label="Project demographics">
  <h5 className="font-semibold">Demographics & data coverage</h5>

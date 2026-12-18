@@ -193,3 +193,32 @@ assert.ok(directDashboard.includes('dashboardScopeReady&&!analyticsBusy&&<div'),
 assert.ok(directDashboard.includes('active={dashboardFilters}'), 'Filter toolbar must retain applied-scope identity until request commits; otherwise draft debounce cancels');
 assert.ok(countDirectory.includes('data-count-status='), 'Expose candidate count completion for browser regression');
 assert.ok(countDirectory.includes("const values=result?.counts||result?.data?.counts||{}"), 'Consume the actual batched candidate API response');
+
+
+const humanReview=read('src/components/intel/InboxHumanReview.jsx');
+const collectionDialog=read('src/components/intel/AssessmentProgressDialog.jsx');
+const sourceCard=read('src/components/intel/WatchlistSourceCard.jsx');
+const bulkCollection=read('src/components/intel/WatchlistBulkCollectDialog.jsx');
+// Remove redundant UI only. Preserve collections, saved posts, and review gates.
+assert.ok(!campaign.includes('aria-label="Monitoring and assessment status"'),'Hide duplicate Social Listening status disclosure');
+assert.ok(!campaign.includes('aria-label="Captured posts and AI assessment"'),'Hide duplicated captured-post/AI section from overview');
+assert.ok(campaign.includes("campaignSection==='posts'&&<CapturedPostList"),'Dedicated Collected Posts tab stays intact');
+assert.ok(!campaign.includes('New to monitoring? View setup guidance'),'Keep directory uncluttered');
+assert.ok(!watch.includes('New to Watchlist? View setup guidance'),'Keep Watchlist uncluttered');
+assert.ok(!watch.includes('Collect one account instead')&&!watch.includes('own-account-collection-'),'No individual-account chooser on Own Posts');
+assert.ok(watch.includes('WatchlistBulkCollectDialog'),'Bulk collection remains available');
+assert.ok(!watch.includes('Account verification</strong>'),'Remove redundant account notice');
+assert.ok(!watch.includes('Monitoring priority<select'),'Hide priority picker');
+assert.ok(watch.includes("priority=person.priority||'Medium'")&&watch.includes("candidate_aliases:aliasText,priority,status"),
+ 'Do not reset the stored candidate priority when saving aliases or status');
+assert.ok(!capturedPosts.includes('v18-post-status v18-post-status-')&&!capturedPosts.includes('v18-post-evidence-meta'),
+ 'Hide assessment badges and redundant evidence metadata from captured-post cards');
+assert.ok(capturedPosts.includes('v18-post-drawer-assessment'),'Keep saved assessment detail accessible in drawer');
+assert.ok(!humanReview.includes('gate1-pilot-diagnostics-disclosure'),'Pilot QA controls must not clutter Human Review');
+assert.ok(humanReview.includes('gate1-review-queue-items'),'The officer review queue remains unchanged');
+assert.ok(collectionDialog.includes('candidateCapConfirmed')&&collectionDialog.includes('onConfirm('),
+ 'Do not bypass collection limits/confirmation');
+assert.ok(bulkCollection.includes('preview.max_credits_estimate')&&bulkCollection.includes('onClick={onStart}'),
+ 'Bulk collection retains provider estimate and explicit confirmation');
+assert.ok(sourceCard.includes('const disabled=busy'),'Registered source card availability guard remains intact');
+console.log('PASS: simplified officer UI and preserved collection and review safeguards');

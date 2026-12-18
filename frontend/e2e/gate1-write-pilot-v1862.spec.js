@@ -54,12 +54,9 @@ test('synthetic QA: original Human Review page and authenticated audit API stay 
   const headers=await login(page,'gate1-ci-admin@example.invalid');
   await openSource(page,data);
 
-  // Read-only diagnostics are available, but must not authorize writes.
-  const diagnostics=page.getByTestId('gate1-pilot-diagnostics-disclosure');
-  await diagnostics.locator('summary').click();
-  await expect(page.getByTestId('gate1-qa-pilot-preflight')).toBeVisible();
-  await page.getByTestId('gate1-check-pilot-readiness').click();
-  await expect(page.getByTestId('gate1-pilot-readiness-report')).toBeVisible();
+  // Pilot preflight diagnostics are no longer in the officer-facing view.
+  await expect(page.getByTestId('gate1-pilot-diagnostics-disclosure')).toHaveCount(0);
+  await expect(page.getByTestId('gate1-review-queue-items')).toBeVisible();
 
   const before=await sourceSnapshot(request,headers,data.campaign_id,data.source_id);
   expect(before.qa_audit_only).toBe(false);

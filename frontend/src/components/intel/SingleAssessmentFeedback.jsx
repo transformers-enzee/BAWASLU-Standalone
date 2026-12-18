@@ -1,10 +1,10 @@
 // Cost confirmation, progress notice and saved result for one post's AI assessment.
 export default function SingleAssessmentFeedback({preview,busy,onConfirm,onCancel,notice,result}){
  return <>
-  {preview&&<div className="rounded-lg border border-amber-300 p-3 space-y-2 text-xs" role="status">
-   <strong>Post #{preview.result_id} · {preview.reanalysis?'Versioned AI reanalysis':'AI analysis'} cost preview</strong>
-   <p>Exactly {preview.estimated_ai_requests} AI request · SocialCrawl credits: {preview.socialcrawl_credits} · {preview.estimated_ai_cost}.</p>
-   <button type="button" className="intel-button" disabled={busy||!preview.ai_key_configured} onClick={onConfirm}>Confirm paid AI analysis for this post</button>
+  {preview&&<div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs" role="status">
+   <strong>Post #{preview.result_id} · {preview.reanalysis?'Reanalysis':'AI analysis'}</strong>
+   <p>{preview.estimated_ai_requests} AI request(s). Provider usage may be charged.</p>
+   <button type="button" className="intel-button" disabled={busy||!preview.ai_key_configured} onClick={onConfirm}>Confirm analysis</button>
    <button type="button" className="intel-ghost ml-2" onClick={onCancel}>Cancel</button>
    {!preview.ai_key_configured&&<p>AI provider key not configured.</p>}
   </div>}

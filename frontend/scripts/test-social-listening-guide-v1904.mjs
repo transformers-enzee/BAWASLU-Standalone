@@ -31,6 +31,8 @@ assert.ok(home.includes("if(!editing&&saved.data?.campaign?.id)await checkDiscov
 assert.ok(home.includes('if(!form.platforms.length)')&&home.includes("setWizardStep(1)"));
 assert.ok(guide.includes('Hide guide')&&guide.includes('How to use Social Listening'));
 assert.ok(watch.includes('Posts from their accounts')&&watch.includes('Posts about them'));
-assert.ok(watch.includes('requestAccountFetch')&&watch.includes('No additional Social Listening API credits'));
+assert.ok(watch.includes('requestAccountFetch')&&watch.includes('independentWatchlistFeed'));
+assert.ok(!home.includes('New to monitoring? View setup guidance'));
+assert.ok(!watch.includes('New to Watchlist? View setup guidance'));
 assert.doesNotMatch(watch,/previewWatchlistRelatedSearch|runWatchlistRelatedSearch/);
 console.log('PASS guided search expression semantics, raw input and onboarding contracts');

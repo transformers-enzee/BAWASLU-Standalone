@@ -62,7 +62,7 @@ test('Candidate Listening previews a multi-platform collection and queues only a
  const dialog=page.getByTestId('watchlist-bulk-collection-dialog');
  await expect(dialog).toBeVisible();
  await expect(dialog).toContainText('2 eligible accounts');
- await expect(dialog).toContainText('4 SocialCrawl credits');
+ await expect(dialog).toContainText('Maximum provider usage: 4 credits');
  await expect(dialog).toContainText('Online News is excluded');
  await expect(dialog).toContainText('Instagram');
  await expect(dialog).toContainText('TikTok');
@@ -80,10 +80,8 @@ test('Candidate Listening previews a multi-platform collection and queues only a
  await expect(dialog.getByRole('progressbar')).toHaveAttribute('aria-valuenow','100');
  expect(paidCalls).toBe(1);
  await dialog.getByRole('button',{name:'Done',exact:true}).click();
- await expect(page.getByTestId('choose-individual-account')).toBeVisible();
- await page.getByTestId('choose-individual-account').click();
- await expect(page.locator('.v18-watch-account-choice')).toHaveCount(3);
- await expect(page.locator('.v18-watch-account-choice').last().getByRole('button')).toBeDisabled();
+ await expect(page.getByTestId('choose-individual-account')).toHaveCount(0);
+ await expect(page.locator('.v18-watch-account-choice')).toHaveCount(0);
 });
 
 test('Every supported platform exposes an approved cursor recovery to ordinary monitoring managers',async({page})=>{

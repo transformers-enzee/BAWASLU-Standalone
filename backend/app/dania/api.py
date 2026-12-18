@@ -689,11 +689,12 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
         warnings.append("Research coverage remains incomplete: "+", ".join(incomplete[:6]))
     before_quality=generated
     if verified_series:
-        # AI-5 may improve explanatory prose, never the authoritative
-        # statistical figures, tables, source IDs or chart data.
-        generated=engine.ai5_explain_verified(
-            cfg,history,combined,public["status"],profile_context(grant),
-            key,model,base,generated)
+        # Sentiment, public discourse and verified statistics are complete,
+        # evidence-validated outputs. Do not pass them through a second
+        # generative synthesis call: doing so changes the authorized source
+        # contract, breaks cited metrics and can delay chart delivery.
+        # AI-5 owns normal synthesis; specialist measures stay deterministic.
+        pass
     elif cfg["mode"]=="GENERAL_RESEARCH":
         generated,status,quality_issues=engine.ensure_general_answer_quality(generated,status,cfg,history,combined,public["status"],profile_context(grant),key,model,base)
         if quality_issues:

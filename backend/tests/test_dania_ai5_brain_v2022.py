@@ -19,23 +19,17 @@ def test_ai5_reasoning_spans_general_charts_and_documents():
     # The canonical AI-5 contract is also used in specialist WWW extraction.
     import inspect
     assert "AI5_REASONING" in inspect.getsource(www_response_quality.research)
-    assert "ai5_explain_verified" in inspect.getsource(api._general_chat)
+    assert "if verified_series:" in inspect.getsource(api._general_chat)
 
 
-def test_verified_specialist_numbers_are_not_replaced(monkeypatch):
-    from app.dania import research_budget as budget
-    original={"body":"2023: 100 records. [[WEB-1]]",
-              "source_ids":["WEB-1"],"charts":[{"type":"bar","points":[]}],
-              "table":{"title":"Test","columns":["Year","Count"],"rows":[["2023","100"]]}}
-    sources=[{"id":"WEB-1","read_status":"READ","excerpt":"In 2023: 100 records."}]
-    cfg={"question":"Explain the chart","mode":"GENERAL_RESEARCH",
-         "source_mode":"WEB_ONLY","action_mode":"OPERATIONAL",
-         "today":"2026-12-19","recent":False}
-    monkeypatch.setattr(budget,"model_call",lambda *args:(
-        {"body":"2023: 999 records. [[WEB-1]]"},"COMPLETE"))
-    result=engine.ai5_explain_verified(cfg,[],sources,"READ_SOURCES_AVAILABLE",
-                                      {},"key","model","base",original)
-    assert result==original
+def test_verified_specialist_outputs_do_not_invoke_secondary_synthesis():
+    """Specialized model-free outputs remain authoritative; AI-5 is for synthesis."""
+    import inspect
+    source=inspect.getsource(api._general_chat)
+    branch=source.split("if verified_series:",1)[1].split("elif cfg",1)[0]
+    assert "pass" in branch
+    assert "engine.generate" not in branch
+    assert "ai5_explain_verified" not in source
 
 
 def test_ai5_completeness_audit_is_reused(monkeypatch):

@@ -209,10 +209,6 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
       "prior_conversation_not_independent_evidence":history,
       "sources":model_sources(cfg,sources),
       "approval_required":True}
-    if cfg.get("verified_answer"):
-        # Specialist statistics are already validated by DANIA's deterministic
-        # processors. AI-5 explains this packet; it cannot overwrite the data.
-        context["verified_answer"]=cfg["verified_answer"]
     chart_guidance=(
         "\nFor this statistical question, if meaningful comparable numeric evidence exists, write a complete, coherent explanation first: directly answer the question, explain the measure and coverage, compare meaningful values and trends, and clarify limitations with citations. Display the chart only after the written explanation and key findings. "
         "Supply exact labelled values in the structured table field for chart verification even when no table was requested, not as a Markdown table in body. Honor the user's explicit bar/line/doughnut request when data supports it; prefer vertical category bars, chronological lines and complete percentage distributions. "
@@ -229,19 +225,10 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
         monitoring=[r for r in context["sources"] if r["eligible"] and r.get("type") in ("SAVED_SOCIAL","SAVED_RADAR_SUMMARY")]
         mixed_guidance="\nWeb + SmartRadar is explicitly selected. Use both relevant source groups if supplied. Cite meaningful observed saved monitoring findings and official/public context in the same responsive explanation, including concrete saved examples or scoped summary counts and their dates where available. Cite the actual source at each claim. No inference that a public regulatory source confirms a saved allegation, no invented monitoring or figures, no compulsory use of irrelevant evidence. If either group is missing, state the specific gap rather than implying it contributed."
         if public and monitoring:mixed_guidance+=" Both groups have eligible passages in this request: do not silently omit either group or only list its source IDs."
-    verified_guidance=(
-        "\nThe verified_answer in the input contains an application-validated "
-        "specialized statistical answer. Improve only the clarity, comparison, "
-        "meaning and implications of that answer using the supplied eligible "
-        "sources. Preserve every factual metric, numerical value, unit, "
-        "timeframe, source citation, limitation and qualification. Do not "
-        "invent further values or contradict the verified answer. Chart and "
-        "table data remain controlled by the application."
-    ) if cfg.get("verified_answer") else ""
-    model_req={"model":model,"store":False,"max_output_tokens":8500,
+        model_req={"model":model,"store":False,"max_output_tokens":8500,
         "text":{"format":{"type":"json_schema","name":"dania_open_ended_answer",
                           "strict":True,"schema":_schema(public_charts=bool(cfg.get("chart_first")))}},
-        "input":[{"role":"system","content":SYSTEM+chart_guidance+mixed_guidance+verified_guidance},
+        "input":[{"role":"system","content":SYSTEM+chart_guidance+mixed_guidance},
                  {"role":"user","content":json.dumps(context,ensure_ascii=False)}]}
     try:
         timeout=min(budget.request_remaining(cfg,90),budget.remaining(90))
@@ -286,52 +273,6 @@ def review_scope(cfg,raw,key,model,base):
     if budget.request_remaining(cfg,32)<8 or budget.remaining(32)<8:
         return {"status":"UNAVAILABLE","items":[],"missing_requests":[]}
     return ai5_engine.review_scope(cfg,raw,key,model,base)
-
-
-def ai5_explain_verified(cfg,history,sources,web_status,scope,key,model,base,verified):
-    """AI-5 narrative reasoning on verified specialized answers.
-
-    This never alters deterministic numbers, tables or charts. If AI-5 omits
-    an original metric/citation or adds a new numeric assertion, retain the
-    original verified answer unchanged.
-    """
-    if not isinstance(verified,dict) or not str(verified.get("body") or "").strip():
-        return verified
-    if not key or budget.request_remaining(cfg,28)<18 or budget.remaining(28)<18:
-        return verified
-    allowed={row.get("id") for row in sources
-             if row.get("read_status") in ("READ","SAVED_SNAPSHOT")
-             and not row.get("duplicate_of")}
-    original_ids=set(SOURCE_TAG.findall(str(verified["body"])))
-    declared_ids=set(verified.get("source_ids") or [])
-    if not allowed or (original_ids | declared_ids)-allowed:
-        return verified
-    # AI-5 receives the complete authoritative result but uses DANIA's
-    # non-chart narrative schema. Presentation data is never replaced.
-    cfg2=dict(cfg,chart_first=False,verified_answer={
-        "body":str(verified["body"])[:12500],
-        "source_ids":list(declared_ids),
-        "table":verified.get("table") or {},
-    })
-    candidate,status=budget.model_call(
-        cfg2,generate,(cfg2,history,sources,web_status,scope,key,model,base),
-        (None,"MODEL_TIMEOUT"))
-    if status!="COMPLETE" or not isinstance(candidate,dict):
-        return verified
-    prose=str(candidate.get("body") or "").strip()
-    if not prose or len(prose)<40:
-        return verified
-    new_ids=set(SOURCE_TAG.findall(prose))
-    if not original_ids.issubset(new_ids) or not new_ids.issubset(allowed):
-        return verified
-    # Retain all explicitly presented original numeric values, and reject
-    # extra numbers that the specialized fact provider did not establish.
-    number=re.compile(r"(?<!\w)\d[\d.,]*%?(?!\w)")
-    source_numbers=set(number.findall(str(verified["body"])))
-    next_numbers=set(number.findall(prose))
-    if not source_numbers.issubset(next_numbers) or not next_numbers.issubset(source_numbers):
-        return verified
-    return {**verified,"body":prose}
 
 
 def follow_up_suggestions(raw, question=""):

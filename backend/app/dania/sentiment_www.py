@@ -24,6 +24,26 @@ MAX_BLOCKS=48
 # are allowed only when the returned URL and final URL identify that community.
 # No login, private social API, access challenge, or restricted content bypass.
 PUBLIC_COMMUNITIES={"reddit.com":re.compile(r"^/r/(?:indonesia|indonesian|indonesia_news)(?:/|$)",re.I)}
+# Only individual publicly accessible social permalinks. No feeds, logins,
+# private accounts, unofficial APIs or authentication bypass.
+SOCIAL_PERMALINKS={
+    "x.com":re.compile(r"^/[^/]+/status/\d+(?:/|$)",re.I),
+    "twitter.com":re.compile(r"^/[^/]+/status/\d+(?:/|$)",re.I),
+    "instagram.com":re.compile(r"^/(?:p|reel)/[A-Za-z0-9_-]+(?:/|$)",re.I),
+    "tiktok.com":re.compile(r"^/@[^/]+/video/\d+(?:/|$)",re.I),
+    "facebook.com":re.compile(r"^/[^/]+/(?:posts|videos)/[^/]+(?:/|$)",re.I),
+}
+
+def public_social(url):
+    p=urlsplit(url);host=(p.hostname or "").lower().removeprefix("www.")
+    return host in SOCIAL_PERMALINKS and bool(SOCIAL_PERMALINKS[host].search(p.path))
+
+def local_social_evidence(row):
+    # Global platforms require positive jurisdiction evidence upon reading,
+    # not just an Indonesian search query. No page snippets are accepted.
+    text=" ".join([str(row.get("title","")),str(row.get("sentiment_article_text",""))]+[str(r.get("text","")) for r in row.get("sentiment_records",[]) if isinstance(r,dict)])
+    return bool(row.get("sentiment_records") and (re.search(r"\b(?:Indonesia|Bawaslu|KPU|Pemilu|Pilkada|politik uang|pemungutan suara|TPS)\b",text,re.I)))
+
 SKIP={"script","style","svg","noscript","nav","footer","form","template","iframe","button","aside"}
 VOID={"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}
 TYPE=re.compile(r"(?:^|[/#])(?:Comment|DiscussionForumPosting|SocialMediaPosting|BlogPosting)$",re.I)
@@ -45,7 +65,7 @@ def canonical(url):
 def allowed(url,international=False):
     if not safe_url(url):return False
     p=urlsplit(url);host=(p.hostname or "").lower().removeprefix("www.").removeprefix("old.")
-    return (international or web.indonesian_publisher(url) or host in PUBLIC_COMMUNITIES and bool(PUBLIC_COMMUNITIES[host].search(p.path)))
+    return (international or web.indonesian_publisher(url) or host in PUBLIC_COMMUNITIES and bool(PUBLIC_COMMUNITIES[host].search(p.path)) or public_social(url))
 
 
 def _tags(attrs):
@@ -167,10 +187,18 @@ def parse_discussion(raw,url):
     # Include explicit visible body evidence in the source excerpt as well,
     # so citation/export can link to the independently retrieved source.
     direct=p.blocks[:MAX_BLOCKS]
+    def news_object(obj,depth=0):
+        if depth>4:return False
+        if isinstance(obj,list):return any(news_object(x,depth+1) for x in obj[:20])
+        if not isinstance(obj,dict):return False
+        kind=obj.get("@type",[])
+        kind=[kind] if isinstance(kind,str) else kind if isinstance(kind,list) else []
+        return any(str(v).split("/")[-1] in ("NewsArticle","ReportageNewsArticle","OpinionNewsArticle","AnalysisNewsArticle") for v in kind) or news_object(obj.get("@graph"),depth+1)
+    is_news=any(news_object(o) for o in p.jsonld) or p.meta.get("og:type","").lower()=="article"
     if not excerpt and not direct:return None
     if len(excerpt)<30 and not direct:return None
     return {"excerpt":excerpt or normalize(" ".join(b["text"] for b in direct))[:9000],
-            "sentiment_article_text":excerpt,"sentiment_records":direct,
+            "sentiment_article_text":excerpt,"sentiment_records":direct,"sentiment_news_article":bool(is_news),
             "title":(p.meta.get("og:title") or p.meta.get("twitter:title") or next(iter(p.heading),"") or urlsplit(url).hostname or "Public discussion")[:180],
             "published_at":published,"updated_at":p.meta.get("article:modified_time","")[:35],"document_type":"PUBLIC_DISCUSSION_HTML"}
 
@@ -210,7 +238,9 @@ def research(question,key,model,base,as_of,recent=None,*,period=None):
     model=(os.getenv("OPENAI_WEB_SEARCH_MODEL") or model).strip()
     international=web.international_sources_requested(question)
     window=f" from {period['start']} through {period['end']}" if period else ""
-    q=question[:510]
+    # Keep topic and date terms prominent; discovery_query includes a long
+    # instruction suffix which formerly displaced the actual query facets.
+    q=question.split(". Published from",1)[0].split(". Use available dated",1)[0][:490]
     queries=[("direct public reactions",q+"; original dated articles quoting reactions"+window),
              ("Indonesian discussion search",q+"; tanggapan warga, komentar publik, pendapat masyarakat, wawancara, perbincangan"+window),
              ("public threads and comments",q+"; publicly readable discussion threads, comments, posts, interviews"+window)]
@@ -244,6 +274,8 @@ def research(question,key,model,base,as_of,recent=None,*,period=None):
             if not allowed(final,international):
                 row={**failed(lead),"reason":"Final URL outside permitted public source scope"}
                 final=lead["url"]
+            elif public_social(final) and row.get("read_status")=="READ" and not international and not local_social_evidence(row):
+                row={**failed(lead),"reason":"Public social permalink did not expose visible Indonesia-related dated record content"}
             identity=canonical(final)
             if identity in resolved and row.get("read_status")=="READ":continue
             if row.get("read_status")=="READ":resolved.add(identity)
@@ -254,10 +286,16 @@ def research(question,key,model,base,as_of,recent=None,*,period=None):
     # Do not run general-purpose model planning or coverage synthesis. Reserve
     # time for actual reads and a bounded alternative query if needed.
     with budget.limit(56):
-        phase(queries,"sentiment initial discovery",24,20,12)
+        phase(queries,"sentiment initial discovery",18,16,12)
         n=sum(r.get("read_status")=="READ" for r in pages)
-        if n<4 and budget.remaining()>=5 and not (statuses and all(s in ("PROVIDER_HTTP_401","PROVIDER_HTTP_403","SEARCH_NOT_CONFIGURED","SEARCH_DISABLED") for s in statuses)):
-            phase([("alternative public reporting",q+"; independently accessible alternative original news reports and public discussion posts; recheck available dates"+window)],"sentiment follow-up",min(12,budget.remaining(12)),min(11,budget.remaining(11)),MAX_PAGES-len(pages))
+        # Page count is not record coverage. Even twelve readable press
+        # releases may contain no usable comments or current reactions.
+        from .sentiment_public import _date, _within, _ATTRIBUTION
+        likely=sum(bool(any(_within(_date(x.get("date")),period,as_of) for x in r.get("sentiment_records",[])) or
+                    _within(_date(r.get("published_at")),period,as_of) and _ATTRIBUTION.search(r.get("sentiment_article_text","")))
+                   for r in pages if r.get("read_status")=="READ")
+        if (n<4 or likely<4) and budget.remaining()>=5 and not (statuses and all(s in ("PROVIDER_HTTP_401","PROVIDER_HTTP_403","SEARCH_NOT_CONFIGURED","SEARCH_DISABLED") for s in statuses)):
+            phase([("alternative public reporting",q+"; tanggapan publik, reaksi masyarakat, wawancara, opini, komentar, pro kontra, suara warga; independently accessible news with attributed views or public discussion threads"+window)],"sentiment follow-up",min(12,budget.remaining(12)),min(11,budget.remaining(11)),MAX_PAGES-len(pages))
     counts=Counter(r.get("reason","") for r in pages if r.get("read_status")!="READ")
     n=sum(r.get("read_status")=="READ" for r in pages)
     status="READ_SOURCES_AVAILABLE" if n else "NO_READABLE_PAGES" if pages else next((s for s in statuses if s not in ("FOUND",None)), "NO_ATTRIBUTABLE_URLS")

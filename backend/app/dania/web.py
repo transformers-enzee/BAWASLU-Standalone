@@ -568,7 +568,9 @@ def _research(question,key,model,base,as_of,recent=None):
     simple_series=bool(statistical and not statistics.LEGAL.search(question) and not re.search(r"\b(?:causes?|why|policy|recommendations?|impacts?|reasons?|mengapa|penyebab|kebijakan|rekomendasi|dampak|faktor)\b",question,re.I))
     known_category=bool(statistical_leads.violation_request(question)) and not foreign_jurisdiction(question)
     monthly_dimensions=statistical_leads.monthly_dimensions(question) if not foreign_jurisdiction(question) else []
-    if monthly_dimensions:dimensions=monthly_dimensions
+    provincial_dimensions=statistical_leads.provincial_dimensions(question) if not foreign_jurisdiction(question) else []
+    if provincial_dimensions:dimensions=provincial_dimensions
+    elif monthly_dimensions:dimensions=monthly_dimensions
     elif simple_series:dimensions=[]
     elif known_category:
         dimensions=[{"name":"National election statistical observations","query":question}]
@@ -582,11 +584,16 @@ def _research(question,key,model,base,as_of,recent=None):
     initial_limit,total_limit=search_budget(dimensions)
     if budget.active():initial_limit=min(initial_limit,9);total_limit=min(total_limit,14)
     intent=evidence_intent(question)
-    observation=None if simple_series or known_category or monthly_dimensions else qualitative_comparison_requirement(question,intent)
+    observation=None if simple_series or known_category or monthly_dimensions or provincial_dimensions else qualitative_comparison_requirement(question,intent)
     attempts=[];buckets=[];seen_query=set()
     planned=[("full question",question,False)]
     if statistics.requested(question) and re.search(r"\bBAWASLU\b",question,re.I) and not foreign_jurisdiction(question):
         planned.append(("official Bawaslu statistical datasets",(question[:275]+" official dataset, numerical table by category or period, Satu Data Bawaslu (satudata.bawaslu.go.id), JDIH or PPID Bawaslu publication")[:500],False))
+    if statistics.requested(question) and not (simple_series or known_category or monthly_dimensions or provincial_dimensions or statistical_leads.bawaslu_prevention_request(question)):
+        # A data-oriented second search, not a repeat of the question. Prefer
+        # original machine-readable tables and also readable reports explicitly
+        # attributing exact figures, period, denominator and unit.
+        planned.append(("numeric dataset and attributed reporting", (question[:280]+" original numerical dataset CSV XLSX PDF tables, exact categories periods and units, authoritative statistical release or reputable news reporting explicitly quoting figures and source; not chart images")[:500],False))
     if observation:
         planned.append(("comparative observations",observation["query"],False))
     search_dimensions=([dimensions[0],dimensions[len(dimensions)//2],dimensions[-1]] if simple_series and len(dimensions)>3 else dimensions)
@@ -602,7 +609,7 @@ def _research(question,key,model,base,as_of,recent=None):
         if jurisdiction and jurisdiction not in query.casefold():
             query += "; jurisdiction: " + jurisdiction + " official legal and government sources"
         return (label,query,scoped_discover(query,key,search_model,base,as_of,newest,international_sources_requested(question)))
-    entry_points=statistical_leads.leads(question) if not jurisdiction and (simple_series or known_category or monthly_dimensions or statistical_leads.bawaslu_prevention_request(question)) else []
+    entry_points=statistical_leads.leads(question) if not jurisdiction and (simple_series or known_category or monthly_dimensions or provincial_dimensions or statistical_leads.bawaslu_prevention_request(question)) else []
     direct=_select_candidates([("official statistical entry points",entry_points)],set(),initial_limit,True)
     direct_pages=_read_batch(direct,question) if direct else []
     if direct:

@@ -20,7 +20,7 @@ from app.dania import attachments as parsers
 from .radar import collect as saved_research, RADAR_REQUEST, MIXED_OPERATIONAL, PROFILE_REQUEST
 from . import mixed_sources,sentiment,sentiment_public,sentiment_www
 from app.ai4.core import profile_context
-from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,bawaslu_series,bawaslu_violation_series,monthly_series,statistical_leads,public_chart_recovery,research_budget as budget
+from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,bawaslu_series,bawaslu_violation_series,monthly_series,provincial_series,statistical_leads,public_chart_recovery,research_budget as budget
 
 def dania_enabled():
     return os.getenv("BAWASLU_DANIA_ENABLED", "").strip().lower() in ("true", "1")
@@ -307,11 +307,12 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     public_question=cfg["question"]
     mixed_mode=cfg["source_mode"]=="WEB_SMARTRADAR"
     sentiment_turn=(cfg["mode"]=="GENERAL_RESEARCH" and not attached and use_tools
-                    and not cfg["reference_turn_id"] and sentiment.requested(cfg["question"])
+                    and not cfg["reference_turn_id"] and (sentiment.requested(cfg["question"]) or cfg["source_mode"]=="WEB_ONLY" and sentiment_public.requested(cfg["question"]))
                     and (cfg["source_mode"]=="WEB_ONLY" or not web.foreign_jurisdiction(cfg["question"])))
     sentiment_diagnostics={}
     sentiment_charts=[]
     if sentiment_turn:
+        sentiment_deadline=time.monotonic()+budget.REQUEST_SECONDS
         sentiment_period,valid_period=sentiment.period(cfg["question"],cfg["today"])
         sentiment_diagnostics.update({"period":sentiment_period,"status":"RETRIEVAL_FAILED" if valid_period else "INVALID_PERIOD"})
         if cfg["source_mode"]!="SMARTRADAR_ONLY":
@@ -378,6 +379,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         public=statistical_archive.augment(public,public_question,cfg["today"])
         public=bawaslu_series.augment(public,public_question,cfg["today"])
         public=bawaslu_violation_series.augment(public,public_question,cfg["today"])
+        public=provincial_series.augment(public,public_question,cfg["today"])
     if cfg["source_mode"]!="WEB_ONLY":
         if use_tools:
             if sentiment_turn:
@@ -459,7 +461,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             verified_dpt=candidate_dpt
     verified_bawaslu=bawaslu_series.recover(combined,cfg["question"],engine.general_response_language(cfg)) if statistical_turn and not attached and not web.foreign_jurisdiction(public_question) else None
     monthly_scope=statistical_leads.monthly_request(cfg["question"]) if statistical_turn and not attached and not web.foreign_jurisdiction(public_question) else None
-    verified_violations=((monthly_series.recover(combined,cfg["question"],engine.general_response_language(cfg)) if monthly_scope else bawaslu_violation_series.recover(combined,cfg["question"],engine.general_response_language(cfg)))
+    verified_violations=((monthly_series.recover(combined,cfg["question"],engine.general_response_language(cfg)) if monthly_scope else provincial_series.recover(combined,cfg["question"],engine.general_response_language(cfg)) or bawaslu_violation_series.recover(combined,cfg["question"],engine.general_response_language(cfg)))
                          if statistical_turn and key and not attached and not web.foreign_jurisdiction(public_question) else None)
     verified_series=bool(sentiment_turn or verified_population or verified_dpt or verified_bawaslu or verified_violations)
     if sentiment_turn:
@@ -480,6 +482,21 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             sentiment_diagnostics["public"]=public_metrics
             public_answer,public_charts,public_status=sentiment_public.answer(public_metrics,language,mixed=mixed_mode)
             if not mixed_mode:
+                # Alternate news-coverage distribution is explicitly separate
+                # from conversation sentiment. Never use it to satisfy an
+                # exclusive posts/comments-only request or mix denominators.
+                if valid_period and not public_charts and not re.search(r"\b(?:only (?:social media|posts?|comments?|conversations?)|(?:posts?|comments?|conversations?|social media) only|hanya (?:komentar|unggahan|percakapan|media sosial))\b",cfg["question"],re.I):
+                    try:
+                        with budget.limit(max(0,min(14,sentiment_deadline-time.monotonic()-4))):
+                            coverage=sentiment_public.coverage_sample(combined[:40],sentiment_period,cfg["question"],credentials,cfg["today"])
+                    except Exception as exc:
+                        LOG.warning("DANIA public news coverage classification unavailable: %s",type(exc).__name__);coverage=None
+                    if coverage:
+                        coverage_body,coverage_chart=sentiment_public.coverage_answer(coverage,language)
+                        public_answer["body"]+="\n\n"+coverage_body
+                        public_answer["source_ids"]=list(dict.fromkeys(public_answer.get("source_ids",[])+coverage["source_ids"]))
+                        public_charts=[coverage_chart]
+                        public_metrics["news_coverage_sample"]=coverage
                 generated,sentiment_charts,status=public_answer,public_charts,public_status
             else:
                 context=sentiment.public_context(combined[:40],credentials,language) if saved and not public_charts else []
@@ -499,7 +516,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     elif verified_bawaslu:
         generated,status=verified_bawaslu[0],"COMPLETE" if len(verified_bawaslu[1]["points"])==7 and re.search(r"\b(?:prevention|pencegahan)\b",cfg["question"],re.I) else "PARTIAL"
     elif verified_violations:
-        generated,status=verified_violations[0],"PARTIAL" if verified_violations[1].get("missing_periods") else "COMPLETE"
+        generated,status=verified_violations[0],"PARTIAL" if verified_violations[1].get("missing_periods") or verified_violations[1].get("partial_coverage") else "COMPLETE"
     elif verified_dpt:
         generated,status=verified_dpt,"COMPLETE" if all(r[2] for r in verified_dpt["table"]["rows"]) else "PARTIAL"
     elif use_tools and cfg["source_mode"]=="SMARTRADAR_ONLY" and not saved:

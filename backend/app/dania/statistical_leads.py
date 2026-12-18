@@ -13,6 +13,7 @@ _SUBSCOPE=re.compile(r'\b(?:provinsi|province|kabupaten|kota|district|daerah|reg
 _BAWASLU_PREVENTION = ("https://ppidapp.bawaslu.go.id/api/services/file/public/dip/32/1777258687880-Renstra%20Bawaslu%202025-2029.pdf#page=13", "Perbawaslu 3/2025 Renstra: Tabel 5–6, prevention activities Pemilu 2024")
 # Original, independently identified government publication locators. A URL
 # is only a lead; live retrieval and the existing evidence checks still apply.
+_BPS_POLITICS_2024 = "https://www.bps.go.id/id/publication/2024/12/16/f81b8e7187d78d5463726e27/statistik-politik-2024.html"
 _BAWASLU_DATASET = "https://satudata.bawaslu.go.id/dataset/detail/kompilasi-data-penanganan-pelanggaran-pemilu-2024"
 _BAWASLU_VIOLATIONS = (
     "https://ppidapp.bawaslu.go.id/api/services/file/public/dip/32/1777258687880-Renstra%20Bawaslu%202025-2029.pdf#page=14",
@@ -115,12 +116,40 @@ def national_request(question,key):
             and not statistics.LEGAL.search(question) and not _SUBSCOPE.search(question)
             and bool(re.search(r'\b(?:Indonesia|BPS)\b' if key=='population' else r'\b(?:Indonesia|KPU|nasional|national|Pemilu)\b',question,re.I)))
 
+def provincial_reports_request(question):
+    """2024 Pemilu public reports across provinces, distinct from findings,
+    classified violations, registration-only and the local elections."""
+    if (statistics.requested_years(question)!=["2024"] or not statistics.requested(question)
+        or not re.search(r"\b(?:provinc(?:e|es|ial)|provinsi|negeri)\b",question,re.I)
+        or not re.search(r"\b(?:general elections?|pemilu|pilihan raya umum)\b",question,re.I)
+        or not re.search(r"\b(?:Indonesia|Bawaslu|Indonesian)\b",question,re.I)
+        or not re.search(r"\b(?:violations?|pelanggaran)\b",question,re.I)
+        or not re.search(r"\b(?:reports?|reported|laporan|dilaporkan)\b",question,re.I)
+        or monthly_period(question) or statistics.LEGAL.search(question)
+        or re.search(r"\b(?:pilkada|local elections?|pemilihan kepala daerah|registered|registration|registrasi|temuan|findings|classified|confirmed|criminal|pidana|money politics|politik uang|campaign|kampanye|social media|media sosial|per capita|rates?|percentage|persen|peratus|hypothetical|fictional|simulasi|latest|current|today|terbaru|terkini|lowest|terendah|weekly|daily|district|kabupaten|kota)\b",question,re.I)):
+        return None
+    # Avoid overriding a question about a named subset of provinces.
+    if re.search(r"\b(?:aceh|sumatera|sumatra|jawa|java|papua|bali|riau|jambi|bengkulu|lampung|banten|kalimantan|sulawesi|maluku|gorontalo|jakarta|yogyakarta|nusa tenggara)\b",question,re.I):
+        return None
+    m=re.search(r"\b(?:top|teratas)\s*(\d{1,2})\b|\b(\d{1,2})\s+(?:highest|tertinggi)\b",question,re.I)
+    n=int(m[1] or m[2]) if m else 38
+    return n if 2<=n<=38 else None
+
+
+def provincial_dimensions(question):
+    if not provincial_reports_request(question):return []
+    return [{"name":"Pemilu 2024 reports by province","query":"BPS Statistik Politik 2024 Lampiran 81 jumlah pelanggaran Pemilu yang ditangani Bawaslu menurut provinsi laporan registrasi tidak registrasi halaman 214"},
+            {"name":"Provincial Pemilu reports dataset","query":"Bawaslu Pemilu 2024 laporan dugaan pelanggaran menurut provinsi laporan registrasi dan tidak registrasi tabel nasional 38 provinsi bukan Pilkada"}]
+
+
 def leads(question):
     targets=statistics.requested_years(question)
     rows=[]
     kind=violation_request(question)
     monthly=monthly_request(question)
-    if monthly and monthly[0]=="violations" and monthly[1]=="2024":
+    if provincial_reports_request(question):
+        rows=[(_BPS_POLITICS_2024+"#page=238","BPS Statistik Politik 2024, Lampiran 81, p. 214 (BAWASLU provincial reports)")]
+    elif monthly and monthly[0]=="violations" and monthly[1]=="2024":
         rows=[(_BAWASLU_DATASET,"Satu Data Bawaslu — Pemilu 2024 dataset catalogue (verify monthly coverage)")]
     elif kind:
         rows=[_BAWASLU_VIOLATIONS,_BAWASLU_CIMAHI]

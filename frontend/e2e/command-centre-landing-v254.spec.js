@@ -115,7 +115,15 @@ test('desktop Command Centre fits viewport and five candidates without nested sc
    candidateOverflow:getComputedStyle(candidate).overflowY,
    candidateScrollHeight:candidate.scrollHeight,candidateClientHeight:candidate.clientHeight,
    rowBottom:rows.at(-1)?.getBoundingClientRect().bottom,
-   footerTop:box('.ccm-candidate .ccm-foot').top
+   footerTop:box('.ccm-candidate .ccm-foot').top,
+   titleBottom:box('.ccm-title').bottom,
+   cycleTop:box('.ccm-cycle').top,
+   cycleBottom:box('.ccm-cycle').bottom,
+   disclaimerBottom:box('.ccm-disclaimer').bottom,
+   progressBottom:box('.ccm-progress').bottom,
+   briefingTop:box('.ccm-brief').top,
+   briefingBottom:box('.ccm-brief').bottom,
+   panelsTop:box('.ccm-panels').top
   };
  });
  expect(metrics.documentHeight).toBeLessThanOrEqual(metrics.viewport+2);
@@ -125,5 +133,44 @@ test('desktop Command Centre fits viewport and five candidates without nested sc
  expect(metrics.candidateOverflow).not.toBe('scroll');
  expect(metrics.rowBottom).toBeLessThan(metrics.footerTop);
  expect(metrics.candidateScrollHeight).toBeLessThanOrEqual(metrics.candidateClientHeight+1);
+ // Three distinct vertical sections must have visible gaps, not touch or overlap.
+ expect(metrics.cycleTop-metrics.titleBottom).toBeGreaterThanOrEqual(5);
+ expect(metrics.briefingTop-metrics.cycleBottom).toBeGreaterThanOrEqual(5);
+ expect(metrics.panelsTop-metrics.briefingBottom).toBeGreaterThanOrEqual(5);
+ // The election schedule note and empty phase bar must not be clipped.
+ expect(metrics.disclaimerBottom).toBeLessThanOrEqual(metrics.cycleBottom-3);
+ expect(metrics.progressBottom).toBeLessThanOrEqual(metrics.cycleBottom-3);
+ // The candidate list should use its body rather than leave a large empty band.
+ expect(metrics.footerTop-metrics.rowBottom).toBeLessThanOrEqual(28);
  await expect(root.getByTestId('command-centre-bawaslu-treemap').locator('.ccm-tile')).toHaveCount(4);
+});
+
+test('large desktop Command Centre has clean spacing without clipping or page scroll',async({page})=>{
+ await page.setViewportSize({width:1600,height:900});
+ await mockIntelligenceSources(page,{fiveCandidates:true});
+ await page.goto('/smart-radar');
+ const root=page.getByTestId('command-centre-landing');
+ await expect(root.getByTestId('command-centre-candidate')).toHaveAttribute('data-source-state','ready');
+ await expect(root.locator('.ccm-candidate-table tbody tr')).toHaveCount(5);
+ const v=await root.evaluate(el=>{
+  const r=sel=>el.querySelector(sel).getBoundingClientRect();
+  const candidate=el.querySelector('.ccm-candidate-body');
+  const rows=[...el.querySelectorAll('.ccm-candidate-table tbody tr')];
+  return {
+   documentHeight:document.documentElement.scrollHeight,viewport:window.innerHeight,
+   titleBottom:r('.ccm-title').bottom,cycleTop:r('.ccm-cycle').top,
+   cycleBottom:r('.ccm-cycle').bottom,disclaimerBottom:r('.ccm-disclaimer').bottom,
+   briefingTop:r('.ccm-brief').top,briefingBottom:r('.ccm-brief').bottom,
+   panelsTop:r('.ccm-panels').top,lastRowBottom:rows.at(-1).getBoundingClientRect().bottom,
+   candidateFootTop:r('.ccm-candidate .ccm-foot').top,
+   candidateScrollHeight:candidate.scrollHeight,candidateClientHeight:candidate.clientHeight
+  };
+ });
+ expect(v.documentHeight).toBeLessThanOrEqual(v.viewport+2);
+ expect(v.cycleTop-v.titleBottom).toBeGreaterThanOrEqual(5);
+ expect(v.briefingTop-v.cycleBottom).toBeGreaterThanOrEqual(5);
+ expect(v.panelsTop-v.briefingBottom).toBeGreaterThanOrEqual(5);
+ expect(v.disclaimerBottom).toBeLessThanOrEqual(v.cycleBottom-3);
+ expect(v.candidateScrollHeight).toBeLessThanOrEqual(v.candidateClientHeight+1);
+ expect(v.candidateFootTop-v.lastRowBottom).toBeLessThanOrEqual(28);
 });

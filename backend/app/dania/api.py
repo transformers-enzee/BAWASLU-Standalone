@@ -18,7 +18,7 @@ from app.access import profile,has
 from app.models import User
 from app.dania import attachments as parsers
 from .radar import collect as saved_research, RADAR_REQUEST, MIXED_OPERATIONAL, PROFILE_REQUEST
-from . import mixed_sources,sentiment,sentiment_public
+from . import mixed_sources,sentiment,sentiment_public,sentiment_www
 from app.ai4.core import profile_context
 from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,bawaslu_series,bawaslu_violation_series,monthly_series,statistical_leads,public_chart_recovery,research_budget as budget
 
@@ -342,8 +342,8 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
                     try:
                         # Reuse WWW discovery, public URL restrictions and
                         # reader. Never send saved captures or private names.
-                        with budget.limit(30 if not mixed_mode else 22):
-                            public=web.research(public_question,key,model,base,cfg["today"],cfg["recent"])
+                        with budget.limit(56 if not mixed_mode else 42):
+                            public=sentiment_www.research(public_question,key,model,base,cfg["today"],cfg["recent"],period=sentiment_period)
                     except Exception as exc:
                         LOG.warning("DANIA public sentiment research unavailable: %s",type(exc).__name__)
                         public={"status":"RESEARCH_UNAVAILABLE","sources":[],"as_of":None,"attempts":[]}
@@ -476,6 +476,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             # safe public topic. Generic legal hints must not count as posts.
             public_metrics=sentiment_public.collect(combined[:40],sentiment_period,
                 cfg["question"],credentials,cfg["today"],public["status"],public_question if mixed_mode else None) if valid_period else {"status":"INVALID_PERIOD","period":sentiment_period}
+            public_metrics["discovery_attempts"]=[{"phase":a.get("phase"),"status":a.get("status"),"discovered":a.get("discovered",0)} for a in public.get("attempts",[])[:12]]
             sentiment_diagnostics["public"]=public_metrics
             public_answer,public_charts,public_status=sentiment_public.answer(public_metrics,language,mixed=mixed_mode)
             if not mixed_mode:

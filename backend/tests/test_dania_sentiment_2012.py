@@ -5,7 +5,7 @@ import uuid
 import pytest
 from fastapi import HTTPException
 
-from app.dania import api, engine, radar, sentiment, web, chart_image
+from app.dania import api, engine, radar, sentiment, web, chart_image, sentiment_www
 from app.models import EvidenceAssessment, SocialListeningResult
 from test_dania_radar_1997 import fixture, ACTOR
 
@@ -39,14 +39,14 @@ def test_unparsed_period_not_widened():
 
 def setup(monkeypatch):
     from app.dania.knowledge import api as knowledge_api
-    monkeypatch.setattr(api,"profile",lambda *a:ACTOR)
+    monkeypatch.setattr(api,"profile",lambda *a,**kw:ACTOR)
     monkeypatch.setattr(knowledge_api,"knowledge_enabled",lambda:False)
-    monkeypatch.setattr(api.persistence,"auto_append",lambda *a:{"status":"NOT_SAVED"})
+    monkeypatch.setattr(api.persistence,"auto_append",lambda *a,**kw:{"status":"NOT_SAVED"})
     orig=engine.validate
     def validate(*a):
         cfg=orig(*a);cfg["today"]="2026-12-18";return cfg
     monkeypatch.setattr(engine,"validate",validate)
-    monkeypatch.setattr(engine,"generate",lambda *a:pytest.fail("Use deterministic sentiment answer"))
+    monkeypatch.setattr(engine,"generate",lambda *a,**kw:pytest.fail("Use deterministic sentiment answer"))
     monkeypatch.setenv("OPENAI_API_KEY","")
 
 
@@ -66,14 +66,14 @@ def test_real_records_dedup_and_web_context(fixture,monkeypatch):
     db,ids=fixture;prepare(db,ids);setup(monkeypatch)
     monkeypatch.setenv("OPENAI_API_KEY","fixture-key")
     calls=[]
-    def research(question,*a):
+    def research(question,*a,**kw):
         calls.append(question)
         return {"status":"READ_SOURCES_AVAILABLE","sources":[{"id":"WEB-TEST-1","type":"PUBLIC_OFFICIAL","title":"Verified fixture","url":"https://example.org/official","read_status":"READ","excerpt":"Election monitoring requires careful verification of public submissions."}],"attempts":[],"as_of":None}
     def model(system,payload,schema,name,credentials):
         if name=="dania_sentiment_labels":
             return {"labels":[{"id":x["id"],"label":"NEGATIVE" if "kecewa" in x["text"] else "NEUTRAL","quote":x["text"]} for x in payload["posts"]]}
         return {"findings":[{"id":"WEB-TEST-1","quote":"Election monitoring requires careful verification of public submissions.","finding":"Public guidance emphasizes careful verification of submissions."}]}
-    monkeypatch.setattr(web,"research",research)
+    monkeypatch.setattr(sentiment_www,"research",research)
     monkeypatch.setattr(sentiment,"_model",model)
     result=ask(db,"WEB_SMARTRADAR")
     assert calls and "official" in calls[0].lower() and "dsys" not in calls[0]
@@ -92,8 +92,8 @@ def test_real_records_dedup_and_web_context(fixture,monkeypatch):
 
 def test_web_only_no_implicit_private_access(fixture,monkeypatch):
     db,_=fixture;setup(monkeypatch)
-    monkeypatch.setattr(web,"research",lambda *a:{"status":"SEARCH_NOT_CONFIGURED","sources":[],"attempts":[],"as_of":None})
-    monkeypatch.setattr(api,"saved_research",lambda *a:pytest.fail("No implicit opt-in"))
+    monkeypatch.setattr(sentiment_www,"research",lambda *a,**kw:{"status":"SEARCH_NOT_CONFIGURED","sources":[],"attempts":[],"as_of":None})
+    monkeypatch.setattr(api,"saved_research",lambda *a,**kw:pytest.fail("No implicit opt-in"))
     result=ask(db,"WEB_ONLY")
     assert "Public research is not available" in result["answer"]["body"]
     assert "SmartRadar" not in result["answer"]["body"]
@@ -102,8 +102,8 @@ def test_web_only_no_implicit_private_access(fixture,monkeypatch):
 
 def test_www_failure_does_not_suppress_private_chart(fixture,monkeypatch):
     db,ids=fixture;prepare(db,ids);setup(monkeypatch)
-    def fail(*a):raise RuntimeError("fixture unavailable")
-    monkeypatch.setattr(web,"research",fail)
+    def fail(*a,**kw):raise RuntimeError("fixture unavailable")
+    monkeypatch.setattr(sentiment_www,"research",fail)
     result=ask(db,"WEB_SMARTRADAR")
     assert [p["value"] for p in result["answer"]["charts"][0]["points"]]==[1,0,0]
     assert "100.00%" in result["answer"]["body"] and "2 unclassified" in result["answer"]["body"]
@@ -113,7 +113,7 @@ def test_www_failure_does_not_suppress_private_chart(fixture,monkeypatch):
 
 def test_no_matches_and_no_www_leak(fixture,monkeypatch):
     db,ids=fixture;prepare(db,ids);setup(monkeypatch)
-    monkeypatch.setattr(web,"research",lambda *a:pytest.fail("SmartRadar-only cannot fetch WWW"))
+    monkeypatch.setattr(sentiment_www,"research",lambda *a,**kw:pytest.fail("SmartRadar-only cannot fetch WWW"))
     result=ask(db,"SMARTRADAR_ONLY","Sentiment distribution of election conversations from 2025-01-01 to 2025-01-31")
     assert not result["answer"].get("charts")
     assert "no matching conversations" in result["answer"]["body"].lower()
@@ -122,7 +122,7 @@ def test_no_matches_and_no_www_leak(fixture,monkeypatch):
 
 def test_retrieval_failures_specific(fixture,monkeypatch):
     db,ids=fixture;setup(monkeypatch)
-    def fail(*a):raise RuntimeError("fixture retrieval exception")
+    def fail(*a,**kw):raise RuntimeError("fixture retrieval exception")
     monkeypatch.setattr(api,"saved_research",fail)
     result=ask(db,"SMARTRADAR_ONLY")
     assert "SmartRadar retrieval did not complete" in result["answer"]["body"]
@@ -132,7 +132,7 @@ def test_retrieval_failures_specific(fixture,monkeypatch):
 
 def test_invalid_period_no_scan(fixture,monkeypatch):
     db,ids=fixture;setup(monkeypatch)
-    monkeypatch.setattr(api,"saved_research",lambda *a:pytest.fail("Uninterpretable window must not scan all records"))
+    monkeypatch.setattr(api,"saved_research",lambda *a,**kw:pytest.fail("Uninterpretable window must not scan all records"))
     result=ask(db,"SMARTRADAR_ONLY","Sentiment distribution of election conversations last month")
     assert "dates could not be interpreted" in result["answer"]["body"]
 
@@ -148,7 +148,7 @@ def test_officer_correction_conflicts_and_unknown_not_neutral():
 
 def test_classifier_rejects_duplicates_unknown_ids_and_made_up_quote(monkeypatch):
     rows=[{"id":str(i),"text":"Actual captured election text "+str(i)} for i in range(4)]
-    monkeypatch.setattr(sentiment,"_model",lambda *a:{"labels":[
+    monkeypatch.setattr(sentiment,"_model",lambda *a,**kw:{"labels":[
         {"id":"0","label":"NEUTRAL","quote":"Actual captured election text 0"},
         {"id":"1","label":"POSITIVE","quote":"Actual captured election text 1"},
         {"id":"1","label":"NEGATIVE","quote":"Actual captured election text 1"},

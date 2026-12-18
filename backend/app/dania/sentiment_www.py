@@ -1,0 +1,265 @@
+"""DANIA public sentiment collection. Reuses the configured WWW provider and
+pinned HTTPS reader, without changing general research or private capture paths.
+
+The search provider supplies URL leads only. No provider snippets, model
+summaries, published survey totals, or inaccessible content become records.
+"""
+from collections import Counter
+from datetime import datetime, timezone
+from html.parser import HTMLParser
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+import logging
+import json
+import os
+import re
+import secrets
+import httpx
+from app.unified_ai.web import read_page, safe_url, official
+from . import research_budget as budget, web
+
+LOG=logging.getLogger(__name__)
+MAX_PAGES=18
+MAX_BLOCKS=48
+# Public Indonesia-focused discussion communities on international platforms
+# are allowed only when the returned URL and final URL identify that community.
+# No login, private social API, access challenge, or restricted content bypass.
+PUBLIC_COMMUNITIES={"reddit.com":re.compile(r"^/r/(?:indonesia|indonesian|indonesia_news)(?:/|$)",re.I)}
+SKIP={"script","style","svg","noscript","nav","footer","form","template","iframe","button","aside"}
+VOID={"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}
+TYPE=re.compile(r"(?:^|[/#])(?:Comment|DiscussionForumPosting|SocialMediaPosting|BlogPosting)$",re.I)
+DIRECT_MARKER=re.compile(r"^(?:comment|comment-item|comment-body|comment-content|post-item|forum-post|discussion-post|reply-item|user-comment|komentar|komentar-item)$",re.I)
+AUTHOR=re.compile(r"^(?:author|comment-author|username|user-name|post-author|commenter|byline|nama-pengguna)$",re.I)
+TEXT_MARKER=re.compile(r"^(?:comment-text|comment-body|comment-content|post-text|post-content|reply-text|isi-komentar|isi-posting)$",re.I)
+TRACKING={"fbclid","gclid","igshid","ref","ref_src","mc_cid","mc_eid"}
+
+
+def normalize(value):
+    return " ".join(str(value or "").split())
+
+
+def canonical(url):
+    p=urlsplit(url)
+    return urlunsplit((p.scheme,p.netloc.lower(),p.path.rstrip("/") or "/",urlencode(sorted((k,v) for k,v in parse_qsl(p.query,keep_blank_values=True) if not k.lower().startswith("utm_") and k.lower() not in TRACKING)),""))
+
+
+def allowed(url,international=False):
+    if not safe_url(url):return False
+    p=urlsplit(url);host=(p.hostname or "").lower().removeprefix("www.").removeprefix("old.")
+    return (international or web.indonesian_publisher(url) or host in PUBLIC_COMMUNITIES and bool(PUBLIC_COMMUNITIES[host].search(p.path)))
+
+
+def _tags(attrs):
+    return set(re.split(r"\s+",attrs.get("class",""))) | {attrs.get("id","")}
+
+
+class DiscussionHTML(HTMLParser):
+    """Read only visible, server-returned markup, preserving short comments
+    and their local timestamps. Explicit discussion markers are required;
+    arbitrary anonymous article paragraphs are not treated as conversations.
+    """
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.stack=[];self.hidden=0;self.blocks=[];self.context=[];self.meta={};self.heading=[]
+        self.active=[];self.block_text=None;self.jsonld=[];self.jsonld_active=None
+    def handle_starttag(self,tag,attrs):
+        a={k:(v or "") for k,v in attrs}
+        if len(self.stack)>512:raise ValueError("HTML nesting limit")
+        hidden=tag in SKIP or "hidden" in a or a.get("aria-hidden","").lower()=="true" or bool(re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style",""),re.I))
+        ignore=hidden or self.hidden>0
+        if tag=="script" and a.get("type","").lower()=="application/ld+json" and not self.hidden and not self.active and len(self.jsonld)<8:self.jsonld_active=[]
+        if not ignore and tag=="meta" and not self.active:
+            name=(a.get("property") or a.get("name") or a.get("itemprop") or "").lower()
+            if name:self.meta[name]=a.get("content","")[:300]
+        if tag in VOID:
+            if not ignore and self.active and a.get("itemprop","").lower()=="datepublished":
+                self.active[-1]["date"]=a.get("content","")[:35]
+            if tag=="br" and not ignore:self.handle_data(" ")
+            return
+        tags=_tags(a);prop=a.get("itemprop","").lower()
+        structured=(bool(TYPE.search(a.get("itemtype",""))) and "blogposting" not in a.get("itemtype","").lower()) or tag in ("shreddit-post","shreddit-comment") or prop=="comment"
+        marker=any(DIRECT_MARKER.fullmatch(k) for k in tags)
+        # Do not treat an inner .comment-body as a second record.
+        container_marker=any(DIRECT_MARKER.fullmatch(k) and not TEXT_MARKER.fullmatch(k) for k in tags)
+        start=(not ignore and (structured or marker) and (not self.active or structured or container_marker) and len(self.blocks)+len(self.active)<MAX_BLOCKS)
+        if start:
+            self.active.append({"text":[],"author":[a.get("author","")[:150]] if tag in ("shreddit-post","shreddit-comment") else [],"all":[],"date":a.get("created-timestamp","")[:35] if tag in ("shreddit-post","shreddit-comment") else "","id":(a.get("id") or a.get("thingid") or "")[:120],"kind":"public_post" if tag=="shreddit-post" or structured and "posting" in a.get("itemtype","").lower() else "public_comment"})
+        author=bool(self.active and (prop=="author" or any(AUTHOR.fullmatch(k) for k in tags)))
+        body=bool(self.active and (prop in ("text","articlebody") or any(TEXT_MARKER.fullmatch(k) for k in tags) or tag in ("p","blockquote")))
+        if not ignore and tag=="time":
+            dt=a.get("datetime","")[:35]
+            if self.active and dt and prop!="datemodified":self.active[-1]["date"]=dt
+            elif dt and prop=="datepublished":self.meta.setdefault("datepublished",dt)
+        frame={"tag":tag,"hidden":hidden,"start":start,"author":author,"body":body,"time":tag=="time","time_text":[],"date_prop":prop}
+        self.stack.append(frame)
+        if hidden:self.hidden+=1
+        if not ignore and not self.active and tag in ("p","blockquote","li","h1","h2","h3","title","td","th") and self.block_text is None:
+            self.block_text=(len(self.stack),tag,[])
+    def handle_data(self,data):
+        if self.jsonld_active is not None and len(self.jsonld_active)<50:self.jsonld_active.append(data[:12000])
+        if self.hidden:return
+        if self.active:
+            if self.stack and self.stack[-1]["time"] and self.stack[-1]["date_prop"]!="datemodified":self.stack[-1]["time_text"].append(data[:90])
+            b=self.active[-1]
+            current=self.stack[next((i for i in range(len(self.stack)-1,-1,-1) if self.stack[i]["start"]),0):]
+            if len(b["all"])<150:b["all"].append(data[:1200])
+            if any(f["author"] for f in current) and len(b["author"])<20:b["author"].append(data[:120])
+            if any(f["body"] for f in current) and not any(f["author"] or f["time"] for f in current) and len(b["text"])<100:b["text"].append(data[:1200])
+        elif self.block_text is not None and len(self.block_text[2])<60:
+            self.block_text[2].append(data[:1200])
+    def handle_endtag(self,tag):
+        idx=next((i for i in range(len(self.stack)-1,-1,-1) if self.stack[i]["tag"]==tag),None)
+        if idx is None:return
+        while len(self.stack)>idx:
+            depth=len(self.stack);f=self.stack.pop()
+            if f["hidden"]:self.hidden=max(0,self.hidden-1)
+            if f["tag"]=="script" and self.jsonld_active is not None:
+                try:self.jsonld.append(json.loads("".join(self.jsonld_active)))
+                except (ValueError,TypeError,RecursionError):pass
+                self.jsonld_active=None
+            if f["time"] and self.active and not self.active[-1]["date"] and f["date_prop"]!="datemodified":
+                self.active[-1]["date"]=normalize(" ".join(f["time_text"]))[:35]
+            if self.block_text is not None and self.block_text[0]==depth:
+                _,kind,parts=self.block_text;self.block_text=None;value=normalize(" ".join(parts))
+                if kind in ("title","h1") and value and not self.heading:self.heading.append(value[:180])
+                if kind!="title" and len(value)>=5 and len(self.context)<220:self.context.append(value[:1800])
+            if f["start"] and self.active:
+                b=self.active.pop()
+                # Require actual marked body text, not navigation/author/date.
+                text=normalize(" ".join(b["text"]))
+                if 5<=len(text)<=3000:
+                    self.blocks.append({"text":text,"author":normalize(" ".join(b["author"]))[:150],"date":b["date"],"record_id":b["id"],"kind":b["kind"]})
+    def handle_startendtag(self,tag,attrs):
+        self.handle_starttag(tag,attrs)
+        if tag not in VOID:self.handle_endtag(tag)
+
+
+def article_metadata(objects,url):
+    """Use only article-level public JSON-LD date metadata, never hidden
+    comment/post bodies. Reject unrelated article entities."""
+    items=[]
+    def visit(v,depth=0):
+        if depth>5 or len(items)>=20:return
+        if isinstance(v,list):
+            for x in v[:30]:visit(x,depth+1)
+        elif isinstance(v,dict):
+            t=v.get("@type",[]);t=[t] if isinstance(t,str) else t if isinstance(t,list) else []
+            if any(str(x).split("/")[-1] in ("Article","NewsArticle","ReportageNewsArticle","BlogPosting") for x in t):
+                items.append(v)
+            if "@graph" in v:visit(v["@graph"],depth+1)
+    for obj in objects:visit(obj)
+    for row in items:
+        ident=row.get("url") or row.get("mainEntityOfPage") or row.get("@id")
+        if isinstance(ident,dict):ident=ident.get("@id") or ident.get("url")
+        if isinstance(ident,str) and safe_url(ident) and canonical(ident)==canonical(url):
+            return str(row.get("datePublished") or "")[:35]
+    if len(items)==1 and not (items[0].get("url") or items[0].get("mainEntityOfPage") or items[0].get("@id")):
+        return str(items[0].get("datePublished") or "")[:35]
+    return ""
+
+
+def parse_discussion(raw,url):
+    p=DiscussionHTML()
+    try:p.feed(raw.decode("utf-8",errors="replace"));p.close()
+    except (ValueError,AssertionError,UnicodeError,RecursionError):return None
+    excerpt=normalize(" ".join(p.context))[:20000]
+    # No first <time> fallback: a comment timestamp is not the article date.
+    published=next((p.meta[k] for k in ("article:published_time","datepublished","pubdate","dc.date","date") if p.meta.get(k)),"") or article_metadata(p.jsonld,url)
+    # Include explicit visible body evidence in the source excerpt as well,
+    # so citation/export can link to the independently retrieved source.
+    direct=p.blocks[:MAX_BLOCKS]
+    if not excerpt and not direct:return None
+    if len(excerpt)<30 and not direct:return None
+    return {"excerpt":excerpt or normalize(" ".join(b["text"] for b in direct))[:9000],
+            "sentiment_article_text":excerpt,"sentiment_records":direct,
+            "title":(p.meta.get("og:title") or p.meta.get("twitter:title") or next(iter(p.heading),"") or urlsplit(url).hostname or "Public discussion")[:180],
+            "published_at":published,"updated_at":p.meta.get("article:modified_time","")[:35],"document_type":"PUBLIC_DISCUSSION_HTML"}
+
+
+def discover(query,key,model,base,as_of,international=False):
+    system=("Find actual publicly accessible discussion records and original reporting containing public reactions, direct quotes, comments or interviews. "
+            "Use web_search. Return attributable original page URLs only; prioritize readable dated material. Do not seek ready-made sentiment statistics, general laws or search snippets as records. "
+            "Use Indonesian reporting and discussions for Indonesian subjects unless another jurisdiction is requested. Search in Bahasa Indonesia and English as appropriate. Today: "+as_of+". "
+            "Do not invent URLs, dates or quotation evidence. The application reads every selected page independently.")
+    try:
+        timeout=budget.remaining(22)
+        if timeout<.1:return {"status":"TIMEOUT","rows":[]}
+        body={"model":model,"store":False,"tools":[{"type":"web_search"}],"tool_choice":"required",
+              "include":["web_search_call.action.sources"],"max_output_tokens":1000,
+              "input":[{"role":"system","content":system},{"role":"user","content":query}]}
+        with httpx.Client(timeout=httpx.Timeout(timeout,connect=min(timeout,5)),follow_redirects=False) as client:
+            res=client.post(base.rstrip("/")+"/responses",headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"},json=body)
+        if res.status_code>=400:return {"status":"PROVIDER_HTTP_"+str(res.status_code),"rows":[]}
+        calls,rows=web._source_rows(res.json())
+        valid=[r for r in rows if allowed(r.get("url"),international)]
+        return {"status":"FOUND" if valid else "SOURCE_SCOPE_FILTERED" if rows else "NO_ATTRIBUTABLE_URLS" if calls else "WEB_SEARCH_NOT_EXECUTED","rows":valid}
+    except httpx.TimeoutException:return {"status":"TIMEOUT","rows":[]}
+    except httpx.HTTPError:return {"status":"NETWORK_ERROR","rows":[]}
+    except (ValueError,TypeError,AttributeError,KeyError):return {"status":"INVALID_PROVIDER_RESPONSE","rows":[]}
+
+
+def research(question,key,model,base,as_of,recent=None,*,period=None):
+    """Collect URL leads with parallel independent queries, then read actual
+    text. A bounded second round is allowed if first-round evidence is poor.
+    Results and failure stages stay in the normal DANIA Research Trail.
+    """
+    now=datetime.now(timezone.utc).isoformat()
+    res={"status":"NOT_SELECTED","sources":[],"as_of":now,"attempts":[],"read_count":0,"dimensions":[],"coverage":[]}
+    if not web.safe_for_public(question):return {**res,"status":"PUBLIC_QUERY_BLOCKED"}
+    if not key:return {**res,"status":"SEARCH_NOT_CONFIGURED"}
+    if os.getenv("BAWASLU_ASSISTANT_WEB_SEARCH","true").lower() in ("off","false","no","0"):return {**res,"status":"SEARCH_DISABLED"}
+    model=(os.getenv("OPENAI_WEB_SEARCH_MODEL") or model).strip()
+    international=web.international_sources_requested(question)
+    window=f" from {period['start']} through {period['end']}" if period else ""
+    q=question[:510]
+    queries=[("direct public reactions",q+"; original dated articles quoting reactions"+window),
+             ("Indonesian discussion search",q+"; tanggapan warga, komentar publik, pendapat masyarakat, wawancara, perbincangan"+window),
+             ("public threads and comments",q+"; publicly readable discussion threads, comments, posts, interviews"+window)]
+    pages=[];seen=set();resolved=set();statuses=[]
+    def search(item):
+        return discover(item[1][:800],key,model,base,as_of,international)
+    def read(item):
+        return read_page(item,html_parser=parse_discussion)
+    def failed(item):
+        return {"url":item["url"],"title":item.get("title",""),"read_status":"INACCESSIBLE","excerpt":"","reason":"Public sentiment read timed out","type":"PUBLIC_REPORT"}
+    def phase(items,label,search_seconds,read_seconds,limit):
+        found=budget.ordered(items,search,lambda _:{"status":"TIMEOUT","rows":[]},search_seconds,"sentiment-discovery")
+        buckets=[]
+        for (name,query),result in zip(items,found):
+            rows=result.get("rows") or [];statuses.append(result.get("status"));buckets.append((name,rows))
+            res["attempts"].append({"phase":label,"dimension":name,"query":query[:500],"status":result.get("status"),"discovered":len(rows),"leads":[{"url":r["url"],"title":r.get("title","")} for r in rows[:12]]})
+        selected=[]
+        for i in range(max((len(rs) for _,rs in buckets),default=0)):
+            for name,rs in buckets:
+                if len(selected)>=limit:break
+                if i>=len(rs):continue
+                row=rs[i]
+                if not allowed(row.get("url"),international):continue
+                identity=canonical(row["url"])
+                if identity in seen:continue
+                seen.add(identity);selected.append({**row,"search_dimensions":[name]})
+            if len(selected)>=limit:break
+        read_results=budget.ordered(selected,read,failed,read_seconds,"sentiment-reading")
+        for lead,row in zip(selected,read_results):
+            final=row.get("resolved_url") or row.get("url") or lead["url"]
+            if not allowed(final,international):
+                row={**failed(lead),"reason":"Final URL outside permitted public source scope"}
+                final=lead["url"]
+            identity=canonical(final)
+            if identity in resolved and row.get("read_status")=="READ":continue
+            if row.get("read_status")=="READ":resolved.add(identity)
+            row.update({"search_dimensions":lead["search_dimensions"],"id":"WEB-"+secrets.token_hex(5).upper(),"consulted_at":now,"basis":"LIVE_PUBLIC_LOOKUP",
+                "reliability":"PUBLIC_OFFICIAL_READ_NOT_ADJUDICATED" if row.get("type")=="PUBLIC_OFFICIAL" else "PUBLIC_REPORT_READ_NOT_VERIFIED"})
+            pages.append(row)
+        res["attempts"].append({"phase":label+" read","status":"READ_SOURCES_AVAILABLE" if any(r.get("read_status")=="READ" for r in pages) else "NO_READABLE_PAGES","discovered":len(selected),"read":sum(r.get("read_status")=="READ" for r in read_results)})
+    # Do not run general-purpose model planning or coverage synthesis. Reserve
+    # time for actual reads and a bounded alternative query if needed.
+    with budget.limit(56):
+        phase(queries,"sentiment initial discovery",24,20,12)
+        n=sum(r.get("read_status")=="READ" for r in pages)
+        if n<4 and budget.remaining()>=5 and not (statuses and all(s in ("PROVIDER_HTTP_401","PROVIDER_HTTP_403","SEARCH_NOT_CONFIGURED","SEARCH_DISABLED") for s in statuses)):
+            phase([("alternative public reporting",q+"; independently accessible alternative original news reports and public discussion posts; recheck available dates"+window)],"sentiment follow-up",min(12,budget.remaining(12)),min(11,budget.remaining(11)),MAX_PAGES-len(pages))
+    counts=Counter(r.get("reason","") for r in pages if r.get("read_status")!="READ")
+    n=sum(r.get("read_status")=="READ" for r in pages)
+    status="READ_SOURCES_AVAILABLE" if n else "NO_READABLE_PAGES" if pages else next((s for s in statuses if s not in ("FOUND",None)), "NO_ATTRIBUTABLE_URLS")
+    LOG.info("DANIA public sentiment collection status=%s discoveries=%s read=%s failures=%s",status,len(seen),n,dict(counts))
+    return {**res,"status":status,"sources":pages,"read_count":n}

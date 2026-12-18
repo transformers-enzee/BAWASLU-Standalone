@@ -1,7 +1,7 @@
 """Mode-specific public / saved sentiment; actual fixture content, not totals."""
 import pytest
 from fastapi import HTTPException
-from app.dania import api, sentiment, sentiment_public, web
+from app.dania import api, sentiment, sentiment_public, web, sentiment_www
 from test_dania_sentiment_2012 import fixture, setup, prepare, ask, QUESTION, QUESTION2
 
 def source(sid, text, day="2026-12-05", status="READ"):
@@ -33,7 +33,7 @@ def model(system,payload,schema,name,credentials):
         return {"statements":out}
     return {"findings":[]}
 
-def research(question,*a):
+def research(question,*a,**kw):
     assert "directly attributed" in question and "2026-11-19" in question
     return {"status":"READ_SOURCES_AVAILABLE","sources":pages(),"attempts":[],"as_of":None}
 
@@ -41,12 +41,12 @@ def arrange(monkeypatch):
     setup(monkeypatch)
     monkeypatch.setenv("OPENAI_API_KEY","fixture-key")
     monkeypatch.setattr(sentiment,"_model",model)
-    monkeypatch.setattr(web,"research",research)
+    monkeypatch.setattr(sentiment_www,"research",research)
 
 @pytest.mark.parametrize("question",[QUESTION,QUESTION2,QUESTION2+" WWW only"])
 def test_web_sentiment_real_quotes_dates_dedup_and_no_private_access(fixture,monkeypatch,question):
     db,_=fixture;arrange(monkeypatch)
-    monkeypatch.setattr(api,"saved_research",lambda *a:pytest.fail("Private retrieval forbidden"))
+    monkeypatch.setattr(api,"saved_research",lambda *a,**kw:pytest.fail("Private retrieval forbidden"))
     result=ask(db,"WEB_ONLY",question)
     body=result["answer"]["body"]
     chart=result["answer"]["charts"][0]
@@ -72,7 +72,7 @@ def test_mixed_separate_public_and_private_denominators(fixture,monkeypatch):
 
 def test_mixed_private_failure_preserves_public_chart(fixture,monkeypatch):
     db,_=fixture;arrange(monkeypatch)
-    def fail(*a):raise RuntimeError("private fixture unavailable")
+    def fail(*a,**kw):raise RuntimeError("private fixture unavailable")
     monkeypatch.setattr(api,"saved_research",fail)
     result=ask(db,"WEB_SMARTRADAR")
     assert len(result["answer"]["charts"])==1
@@ -82,15 +82,15 @@ def test_mixed_private_failure_preserves_public_chart(fixture,monkeypatch):
 
 def test_private_only_does_not_fetch_web(fixture,monkeypatch):
     db,ids=fixture;prepare(db,ids);arrange(monkeypatch)
-    monkeypatch.setattr(web,"research",lambda *a:pytest.fail("WWW not permitted"))
+    monkeypatch.setattr(sentiment_www,"research",lambda *a,**kw:pytest.fail("WWW not permitted"))
     result=ask(db,"SMARTRADAR_ONLY")
     assert [p["value"] for p in result["answer"]["charts"][0]["points"]]==[1,1,1]
     assert "public" not in result["research_trail"]["sentiment"]
 
 def test_explicit_internal_request_still_rejected(fixture,monkeypatch):
     db,_=fixture;arrange(monkeypatch)
-    monkeypatch.setattr(web,"research",lambda *a:pytest.fail("Private topic not sent to WWW"))
-    monkeypatch.setattr(api,"saved_research",lambda *a:pytest.fail("Private access not authorized"))
+    monkeypatch.setattr(sentiment_www,"research",lambda *a,**kw:pytest.fail("Private topic not sent to WWW"))
+    monkeypatch.setattr(api,"saved_research",lambda *a,**kw:pytest.fail("Private access not authorized"))
     with pytest.raises(HTTPException) as exc:ask(db,"WEB_ONLY",QUESTION2+" Use SmartRadar watchlists.")
     assert exc.value.status_code==422
     assert "explicitly requested internal" in exc.value.detail
@@ -104,7 +104,7 @@ def test_small_sample_and_no_fabrication(monkeypatch):
     assert "Fabricated" not in str(m)
 
 def test_only_outdated_pages_reports_actual_limitation(monkeypatch):
-    monkeypatch.setattr(sentiment,"_model",lambda *a:pytest.fail("No usable dated page"))
+    monkeypatch.setattr(sentiment,"_model",lambda *a,**kw:pytest.fail("No usable dated page"))
     m=sentiment_public.collect([pages()[2],pages()[4]],{"start":"2026-11-19","end":"2026-12-18"},QUESTION,("key","model","base"),"2026-12-18","READ_SOURCES_AVAILABLE")
     answer,charts,status=sentiment_public.answer(m,"English")
     assert not charts and m["status"]=="NO_DATED_PAGES"

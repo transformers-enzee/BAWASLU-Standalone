@@ -139,6 +139,17 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  await expect(chart.locator('.recharts-bar-rectangle path[fill="#358567"]').first()).toBeVisible();
  await expect(chart.locator('.recharts-bar-rectangle path[fill="#d2a23c"]').first()).toBeVisible();
  await expect(chart.locator('.recharts-bar-rectangle path[fill="#bd5058"]').first()).toBeVisible();
+ const wrapper=dash.getByTestId('candidate-sentiment-chart-with-popover');
+ const sizeBefore=await wrapper.boundingBox();
+ await chart.locator('.recharts-bar-rectangle path[fill="#bd5058"]').last().click();
+ const popup=wrapper.getByTestId('candidate-sentiment-leaders');
+ await expect(popup).toBeVisible();
+ await expect(popup).toHaveAttribute('role','dialog');
+ await expect(popup).toContainText('Trending Down');
+ const sizeAfter=await wrapper.boundingBox();
+ expect(Math.abs(sizeAfter.height-sizeBefore.height)).toBeLessThan(2);
+ await page.keyboard.press('Escape');
+ await expect(popup).toHaveCount(0);
 });
 
 test('all-candidate sentiment deduplicates shared source identities and follows the period',async({page})=>{

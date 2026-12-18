@@ -92,6 +92,12 @@ export default function CandidateIntelligence(){
  const {assets,loading:artworkLoading}=useBannerAssets();
  const [snapshots,setSnapshots]=useState({}),[pending,setPending]=useState(false),[refreshKey,setRefreshKey]=useState(0),[region,setRegion]=useState('all'),[tier,setTier]=useState('all'),[period,setPeriod]=useState(30),[metric,setMetric]=useState('mentions'),[volumeMetric,setVolumeMetric]=useState('mentions'),[overviewSort,setOverviewSort]=useState('mentions'),[hiddenSeries,setHiddenSeries]=useState([]),[selected,setSelected]=useState('all'),[pickedDate,setPickedDate]=useState(null);
  const [sentimentSelection,setSentimentSelection]=useState(null);
+ useEffect(()=>{
+  if(!sentimentSelection)return undefined;
+  const dismiss=event=>{if(event.key==='Escape')setSentimentSelection(null)};
+  window.addEventListener('keydown',dismiss);
+  return()=>window.removeEventListener('keydown',dismiss);
+ },[sentimentSelection]);
  const [landscapePdfSnapshot,setLandscapePdfSnapshot]=useState({key:'',result:null});
  const [pdfBusy,setPdfBusy]=useState(false),[pdfError,setPdfError]=useState('');
  const candidates=useMemo(()=>items.filter(c=>c.type==='Candidate'&&c.status!=='Inactive'),[items]);
@@ -157,6 +163,8 @@ export default function CandidateIntelligence(){
  const last=focus.flatMap(c=>c.daily.map(d=>d.date)).sort().at(-1);
  const fmt=n=>new Intl.NumberFormat(locale).format(n);
  const fmtPercent=n=>new Intl.NumberFormat(locale,{maximumFractionDigits:1}).format(n)+'%';
+ const sentimentAnchorIndex=activeSentimentSelection?days.indexOf(activeSentimentSelection.date):-1;
+ const sentimentAnchorPercent=(100*(sentimentAnchorIndex+.5)/Math.max(days.length,1)).toFixed(2)+'%';
  const reset=()=>{setRegion('all');setTier('all');setPeriod(30);setMetric('mentions');setVolumeMetric('mentions');setOverviewSort('mentions');setHiddenSeries([]);setSelected('all');setPickedDate(null);setSentimentSelection(null)};
  const chosen=focus.find(x=>String(x.id)===available);
  const selectedDay=chart.find(row=>row.date===pickedDate);
@@ -205,7 +213,16 @@ export default function CandidateIntelligence(){
      </select></label>
 
     </div>
-    {metric==='sentiment'?<CandidateSentimentTrend chart={chart} t={t} formatDate={date=>formatDate(date,locale)} formatNumber={fmt} formatPercent={fmtPercent} onPick={setSentimentSelection}/>:<>
+    {metric==='sentiment'?<div className="relative isolate" data-testid="candidate-sentiment-chart-with-popover">
+     <CandidateSentimentTrend chart={chart} t={t} formatDate={date=>formatDate(date,locale)} formatNumber={fmt} formatPercent={fmtPercent} selection={activeSentimentSelection} onPick={item=>setSentimentSelection(current=>current?.date===item.date&&current?.sentiment===item.sentiment?null:item)}/>
+     {activeSentimentSelection&&<section data-testid="candidate-sentiment-leaders" role="dialog" aria-modal="false" aria-label={t.sentimentLeadersTitle} tabIndex={-1}
+      className="absolute z-30 overflow-y-auto rounded-xl border border-[#e8dfe0] bg-white p-3 text-left shadow-[0_16px_42px_rgba(32,36,43,.22)]"
+      style={{top:'43px',left:'clamp(min(50%, 170px), '+sentimentAnchorPercent+', max(50%, calc(100% - 170px)))',width:'min(340px, calc(100% - 16px))',maxHeight:'calc(100% - 48px)',transform:'translateX(-50%)'}}>
+      <div className="mb-2 flex items-start justify-between gap-2"><div className="min-w-0"><span className="text-[10px] font-bold uppercase tracking-wider text-[#915d63]">{t.sentimentLeadersTitle}</span><h3 className="mt-0.5 flex items-center gap-2 text-sm font-bold text-[#26313e]"><i className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{backgroundColor:SENTIMENT_COLORS[activeSentimentSelection.sentiment]}}/>{t[activeSentimentSelection.sentiment]} · {formatDate(activeSentimentSelection.date,locale)}</h3></div><button type="button" aria-label={t.cleared} className="shrink-0 rounded px-1.5 py-0.5 text-xs font-bold text-[#801b24] hover:bg-red-50" onClick={()=>setSentimentSelection(null)}>✕</button></div>
+      {sentimentLeaders.length?<ol className="divide-y divide-slate-100">{sentimentLeaders.map((row,index)=><li key={row.id}><Link to={'/watchlist?person='+encodeURIComponent(row.id)} className="flex items-center gap-2.5 rounded-md px-1 py-2 hover:bg-[#fff5f5]"><span className="w-4 shrink-0 text-xs font-bold text-slate-400">{index+1}.</span><Portrait name={row.name} asset={assets['candidate:'+row.id]} small/><span className="min-w-0 flex-1"><strong className="block truncate text-xs text-slate-800" title={row.name}>{row.name}</strong><span className="text-[11px] text-slate-500">{fmt(row.count)} {t.sentimentLeaderCount}</span></span></Link></li>)}</ol>:<p className="py-2 text-xs text-slate-500">{t.noSentimentLeaders}</p>}
+      <p className="mt-2 border-t border-slate-100 pt-2 text-[10px] leading-snug text-slate-500">{t.sentimentOverlapNote}</p>
+     </section>}
+    </div>:<>
     <div className="flex flex-wrap items-center gap-1.5 py-1" aria-label={t.candidateNames}>{focus.map(c=>{const hidden=hiddenSeries.includes(String(c.id));return <button key={c.id} type="button" aria-pressed={!hidden} aria-label={(hidden?t.showLine:t.hideLine)+': '+c.name} title={(hidden?t.showLine:t.hideLine)+': '+c.name} onClick={()=>toggleLine(String(c.id))} className={'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition-opacity '+(hidden?'border-slate-200 bg-slate-50 opacity-40 line-through':'border-slate-200 bg-white opacity-100 hover:bg-slate-50')}><i style={{backgroundColor:colors[c.index%colors.length]}} className="h-2 w-2 rounded-full"/>{c.name}</button>})}</div>
     <p className="text-[11px] text-slate-500">{t.chartHint}</p>
     <div className="h-[270px] w-full min-w-0" aria-label={t.trend} data-testid="candidate-trend-chart">
@@ -223,11 +240,6 @@ export default function CandidateIntelligence(){
     </div>
     </>}
     {metric!=='sentiment'&&pickedDate&&<div className="flex flex-wrap items-center gap-3 rounded-md border border-[#eee6e5] bg-[#f8f6f5] px-3 py-2 text-xs"><strong>{t.selected}: {formatDate(pickedDate,locale)}</strong><span>{selectedDatePosts==null?t.notAvailable:fmt(selectedDatePosts)} {t[volumeMetric]}</span><button type="button" className="font-semibold text-[#a52a2f] underline" onClick={()=>setPickedDate(null)}>{t.cleared}</button></div>}
-     {activeSentimentSelection&&<section data-testid="candidate-sentiment-leaders" aria-label={t.sentimentLeadersTitle} className="rounded-lg border border-[#e8dfe0] bg-[#fbf9f8] p-3 sm:p-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2.5"><i className="h-3 w-3 shrink-0 rounded-sm" style={{backgroundColor:SENTIMENT_COLORS[activeSentimentSelection.sentiment]}}/><h3 className="text-sm font-bold text-[#26313e]">{t.sentimentLeadersTitle} · {t[activeSentimentSelection.sentiment]} · {formatDate(activeSentimentSelection.date,locale)}</h3></div><button type="button" className="text-xs font-semibold text-[#a52a2f] underline" onClick={()=>setSentimentSelection(null)}>{t.cleared}</button></div>
-      {sentimentLeaders.length?<ol className="grid gap-2 sm:grid-cols-3">{sentimentLeaders.map((row,index)=><li key={row.id}><Link to={'/watchlist?person='+encodeURIComponent(row.id)} className="flex items-center gap-3 rounded-lg border border-[#e9e2e3] bg-white p-2.5 transition-colors hover:border-[#b38a90] hover:bg-[#fff8f8]"><span className="text-xs font-bold text-slate-400">{index+1}.</span><Portrait name={row.name} asset={assets['candidate:'+row.id]} small/><span className="min-w-0 flex-1"><strong className="block truncate text-xs text-slate-800" title={row.name}>{row.name}</strong><span className="text-[11px] text-slate-500">{fmt(row.count)} {t.sentimentLeaderCount}</span></span></Link></li>)}</ol>:<p className="text-xs text-slate-500">{t.noSentimentLeaders}</p>}
-      <p className="mt-2 text-[11px] text-slate-500">{t.sentimentOverlapNote}</p>
-     </section>}
     <div className="flex flex-wrap justify-between gap-2 text-[11px] text-slate-500"><span>{days.length>0?formatDate(days[0],locale)+' – '+formatDate(days[days.length-1],locale):''}</span><span>{metric==='sentiment'?t.clickSentiment:t.chartHover}</span></div>
     <details className="text-[11px] text-slate-500"><summary className="w-fit cursor-pointer underline underline-offset-2">{t.chartMethod}</summary><p className="mt-2">{t.sample}. {metric==='sentiment'?t.coverage:t.trendDescription}</p></details>
    </div>

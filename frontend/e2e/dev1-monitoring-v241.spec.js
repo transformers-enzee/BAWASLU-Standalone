@@ -263,6 +263,10 @@ test('Regional clocks show live WIB WITA WIT without status or redirect links',a
  await mockOverview(page);await page.goto('/monitoring');
  const section=page.getByTestId('monitoring-v240');const zone=section.getByTestId('monitoring-regional-clocks');
  for(const label of ['wib','wita','wit'])await expect(zone.getByTestId('monitoring-clock-'+label)).toHaveText(/^\d{2}:\d{2}:\d{2}$/);
+ await expect(zone.locator('svg[role="img"]')).toBeVisible();
+ const geometry=await zone.evaluate(el=>({outer:el.getBoundingClientRect(),wit:el.querySelector('[data-testid="monitoring-clock-wit"]').getBoundingClientRect()}));
+ expect(geometry.wit.bottom).toBeLessThanOrEqual(geometry.outer.bottom+1);
+ expect(geometry.wit.top).toBeGreaterThanOrEqual(geometry.outer.top-1);
  const before=await zone.getByTestId('monitoring-clock-wib').textContent();
  await expect.poll(async()=>zone.getByTestId('monitoring-clock-wib').textContent(),{timeout:5000}).not.toBe(before);
  await expect(section.getByText('Snapshot checked')).toHaveCount(0);

@@ -1,4 +1,5 @@
 import {monitoringCampaignSummary} from '@/lib/monitoringCampaignSummary';
+import {useLanguage} from '@/lib/LanguageContext';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -117,6 +118,7 @@ const EMPTY_DASHBOARD_SCOPE=Object.freeze(emptyDashboardFilters());
 const sameDashboardScope=(a,b)=>JSON.stringify(canonicalScope(a))===JSON.stringify(canonicalScope(b));
 export default function CampaignPanel({campaignId=null,candidateCollection=null,onCandidateCollected}){
  const navigate=useNavigate();
+ const {language}=useLanguage();
  const [creationParams,setCreationParams]=useSearchParams();
  const context=useOutletContext()||{};
  const {assets:bannerAssets,onSaved:onBannerSaved,onRemoved:onBannerRemoved}=useBannerAssets();
@@ -997,20 +999,20 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  return <section className="v10-campaign v18-app space-y-5" aria-label="Monitoring projects">
   {campaignId&&<style>{`.v10-campaign .intel-card {border-radius:13px}`}</style>}
 
-  {!campaignId&&<header className="monitoring-hero rounded-2xl bg-gradient-to-r from-[#801b24] to-[#a52a2f] px-6 py-5 text-white md:px-8" data-testid="social-listening-page-heading">
+  {!campaignId&&<header className="monitoring-hero rounded-2xl bg-gradient-to-r from-[#801b24] to-[#a52a2f] px-6 py-5 text-white md:px-8" data-testid="social-listening-page-heading" data-i18n-exempt="true">
     <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
      <div className="min-w-0 flex-1">
-      <h1 className="text-2xl font-bold md:text-3xl">Social Listening</h1>
-      <p className="mt-2 text-sm text-[#f9e9e6]">Monitor public conversations, topics, and collected posts across platforms.</p>
+      <h1 className="text-2xl font-bold md:text-3xl">{language==='id'?'Pemantauan Media Sosial':'Social Listening'}</h1>
+      <p className="mt-2 text-sm text-[#f9e9e6]">{language==='id'?'Pantau percakapan publik, topik, dan unggahan yang terkumpul dari berbagai platform.':'Monitor public conversations, topics, and collected posts across platforms.'}</p>
      </div>
      <dl className="flex shrink-0 items-center border-t border-white/20 pt-4 sm:border-0 sm:pt-0" aria-label="Social Listening totals">
       <div className="min-w-[96px] pr-5" data-campaign-summary="Monitoring projects">
        <dd className="text-2xl font-bold leading-tight tabular-nums md:text-3xl" data-i18n-exempt="true" aria-live="polite">{loading?'—':summaryStats.campaigns.toLocaleString()}</dd>
-       <dt className="mt-1 text-xs text-[#f9e9e6]">Projects</dt>
+       <dt className="mt-1 text-xs text-[#f9e9e6]">{language==='id'?'Proyek':'Projects'}</dt>
       </div>
       <div className="min-w-[116px] border-l border-white/25 pl-5" data-campaign-summary="Project-linked source posts">
        <dd className="text-2xl font-bold leading-tight tabular-nums md:text-3xl" data-i18n-exempt="true" aria-live="polite">{loading?'—':summaryStats.posts.toLocaleString()}</dd>
-       <dt className="mt-1 text-xs text-[#f9e9e6]">Saved posts</dt>
+       <dt className="mt-1 text-xs text-[#f9e9e6]">{language==='id'?'Unggahan tersimpan':'Saved posts'}</dt>
       </div>
      </dl>
     </div>

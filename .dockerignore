@@ -1,0 +1,27 @@
+# Prevent local dependency caches and credentials from entering Docker context.
+.git
+.github
+.vscode
+.idea
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/node_modules
+**/.venv
+**/venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.next
+**/dist
+**/build
+**/coverage
+**/playwright-report
+**/test-results
+**/dania-test-results
+**/*.log
+**/.DS_Store
+**/Thumbs.db

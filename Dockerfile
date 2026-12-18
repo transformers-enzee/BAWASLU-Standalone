@@ -1,12 +1,14 @@
 FROM node:22-slim AS frontend-build
-# Embed the exact build version in the browser bundle so server-only build
-# badges cannot conceal an older cached frontend after a Render deployment.
+WORKDIR /src/frontend
+COPY frontend/package*.json ./
+# Install dependencies before build metadata, so a new git SHA does not
+# invalidate the much slower npm dependency layer.
+RUN npm ci --no-audit --no-fund
+# Embed the exact build version in the browser bundle, keeping frontend
+# and backend badges traceable to the published image.
 ARG BAWASLU_BUILD_VERSION=189.2
 ARG BAWASLU_BUILD_COMMIT=unknown
 ENV VITE_BUILD_VERSION=${BAWASLU_BUILD_VERSION} VITE_BUILD_COMMIT=${BAWASLU_BUILD_COMMIT}
-WORKDIR /src/frontend
-COPY frontend/package*.json ./
-RUN npm install --no-audit --no-fund
 COPY frontend ./
 # Frontend contract checks verify backend API/source semantics at build time.
 # These sources are present only in the temporary build stage, not browser assets.

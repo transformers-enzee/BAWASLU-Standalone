@@ -87,6 +87,11 @@ def _date(value):
                 "january":1,"february":2,"march":3,"may":5,"june":6,"july":7,"august":8,"october":10,"december":12}
         match=re.search(r"\b(\d{1,2})\s+([a-zA-Z]+)\s+(20\d{2})\b",raw)
         if match and match[2].lower() in months:return date(int(match[3]),months[match[2].lower()],int(match[1])).isoformat()
+        # Indonesian Bawaslu sites sometimes render "Desember 14, 2026"
+        # and English publishers use month-first dates. Still require a day,
+        # month and year; never infer from relative text.
+        match=re.search(r"\b([a-zA-Z]+)\s+(\d{1,2}),?\s+(20\d{2})\b",raw)
+        if match and match[1].lower() in months:return date(int(match[3]),months[match[1].lower()],int(match[2])).isoformat()
         return ""
     except ValueError:
         return ""

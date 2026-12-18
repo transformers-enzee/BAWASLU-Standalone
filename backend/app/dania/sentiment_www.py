@@ -81,6 +81,7 @@ class DiscussionHTML(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.stack=[];self.hidden=0;self.blocks=[];self.context=[];self.meta={};self.heading=[]
         self.active=[];self.block_text=None;self.jsonld=[];self.jsonld_active=None
+        self.publication_marks=[]
     def handle_starttag(self,tag,attrs):
         a={k:(v or "") for k,v in attrs}
         if len(self.stack)>512:raise ValueError("HTML nesting limit")
@@ -109,7 +110,8 @@ class DiscussionHTML(HTMLParser):
             dt=a.get("datetime","")[:35]
             if self.active and dt and prop!="datemodified":self.active[-1]["date"]=dt
             elif dt and prop=="datepublished":self.meta.setdefault("datepublished",dt)
-        frame={"tag":tag,"hidden":hidden,"start":start,"author":author,"body":body,"time":tag=="time","time_text":[],"date_prop":prop}
+        publication_mark=not ignore and not self.active and (prop=="datepublished" or any(re.fullmatch(r"(?:publish(?:ed)?[-_]date|date[-_]published|post[-_]date|article[-_]date|date-display-single|field--name-created|article__date|post__date)",k,re.I) for k in tags))
+        frame={"tag":tag,"hidden":hidden,"start":start,"author":author,"body":body,"time":tag=="time","time_text":[],"date_prop":prop,"publication_mark":publication_mark,"publication_text":[a.get("datetime","")] if publication_mark and a.get("datetime") else []}
         self.stack.append(frame)
         if hidden:self.hidden+=1
         if not ignore and not self.active and tag in ("p","blockquote","li","h1","h2","h3","title","td","th") and self.block_text is None:
@@ -126,12 +128,19 @@ class DiscussionHTML(HTMLParser):
             if any(f["body"] for f in current) and not any(f["author"] or f["time"] for f in current) and len(b["text"])<100:b["text"].append(data[:1200])
         elif self.block_text is not None and len(self.block_text[2])<60:
             self.block_text[2].append(data[:1200])
+        if not self.active:
+            for frame in reversed(self.stack):
+                if frame["publication_mark"] and len(frame["publication_text"])<10:
+                    frame["publication_text"].append(data[:160])
+                    break
     def handle_endtag(self,tag):
         idx=next((i for i in range(len(self.stack)-1,-1,-1) if self.stack[i]["tag"]==tag),None)
         if idx is None:return
         while len(self.stack)>idx:
             depth=len(self.stack);f=self.stack.pop()
             if f["hidden"]:self.hidden=max(0,self.hidden-1)
+            if f["publication_mark"] and len(self.publication_marks)<8:
+                self.publication_marks.append(normalize(" ".join(f["publication_text"]))[:160])
             if f["tag"]=="script" and self.jsonld_active is not None:
                 try:self.jsonld.append(json.loads("".join(self.jsonld_active)))
                 except (ValueError,TypeError,RecursionError):pass
@@ -184,6 +193,10 @@ def parse_discussion(raw,url):
     excerpt=normalize(" ".join(p.context))[:20000]
     # No first <time> fallback: a comment timestamp is not the article date.
     published=next((p.meta[k] for k in ("article:published_time","datepublished","pubdate","dc.date","date") if p.meta.get(k)),"") or article_metadata(p.jsonld,url)
+    if not published:
+        from .sentiment_public import _date
+        dates={d for value in p.publication_marks if (d:=_date(value))}
+        if len(dates)==1:published=next(iter(dates))
     # Include explicit visible body evidence in the source excerpt as well,
     # so citation/export can link to the independently retrieved source.
     direct=p.blocks[:MAX_BLOCKS]
@@ -295,7 +308,7 @@ def research(question,key,model,base,as_of,recent=None,*,period=None):
                     _within(_date(r.get("published_at")),period,as_of) and _ATTRIBUTION.search(r.get("sentiment_article_text","")))
                    for r in pages if r.get("read_status")=="READ")
         if (n<4 or likely<4) and budget.remaining()>=5 and not (statuses and all(s in ("PROVIDER_HTTP_401","PROVIDER_HTTP_403","SEARCH_NOT_CONFIGURED","SEARCH_DISABLED") for s in statuses)):
-            phase([("alternative public reporting",q+"; tanggapan publik, reaksi masyarakat, wawancara, opini, komentar, pro kontra, suara warga; independently accessible news with attributed views or public discussion threads"+window)],"sentiment follow-up",min(12,budget.remaining(12)),min(11,budget.remaining(11)),MAX_PAGES-len(pages))
+            phase([("alternative public reporting",q+"; tanggapan publik, reaksi masyarakat, wawancara, opini, komentar, pro kontra, suara warga; alternative original news reports, independently accessible news with attributed views or public discussion threads"+window)],"sentiment follow-up",min(12,budget.remaining(12)),min(11,budget.remaining(11)),MAX_PAGES-len(pages))
     counts=Counter(r.get("reason","") for r in pages if r.get("read_status")!="READ")
     n=sum(r.get("read_status")=="READ" for r in pages)
     status="READ_SOURCES_AVAILABLE" if n else "NO_READABLE_PAGES" if pages else next((s for s in statuses if s not in ("FOUND",None)), "NO_ATTRIBUTABLE_URLS")

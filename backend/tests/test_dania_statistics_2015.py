@@ -15,6 +15,11 @@ def page(sid,text,day="2026-12-05",news=False):
 def test_public_topic_is_not_output_instructions():
     assert public.public_terms(SENTIMENT)==sentiment.ELECTION_TERMS
     assert public.requested("What is the public sentiment distribution about elections in Indonesia?")
+    assert public._date("Senin, Desember 14, 2026 - 08:49")=="2026-12-14"
+    sample=www.parse_discussion(b'<title>Pemilu Indonesia</title><span class="article-date">Senin, Desember 14, 2026</span><p>A longer public report about election oversight in Indonesia.</p>',"https://example.co.id/article")
+    assert sample["published_at"]=="2026-12-14"
+    no_date=www.parse_discussion(b'<title>Pemilu Indonesia</title><p>Election news mentions December 14, 2026 as an event date but not a publication date.</p>',"https://example.co.id/article")
+    assert not no_date["published_at"]
     assert not public.requested("Explain a published opinion poll sentiment distribution")
     assert www.allowed("https://x.com/somepublicaccount/status/123456")
     assert not www.allowed("https://x.com/somepublicaccount")

@@ -11,7 +11,8 @@ test('current guided campaign editor preserves descriptions without paid provide
  await page.getByRole('button',{name:/log in|masuk/i}).click();
  await page.waitForURL(url=>!url.pathname.startsWith('/login'));
  await page.goto('/social-listening');
- await page.getByRole('button',{name:/create project/i}).click();
+ await page.getByTestId('add-monitoring-menu').locator('summary').click();
+ await page.getByRole('link',{name:'Social Listening Project'}).click();
  const editor=page.getByRole('form',{name:'Project editor'});
  const name='QA Description '+Date.now();
  await editor.getByLabel(/project name/i).fill(name);

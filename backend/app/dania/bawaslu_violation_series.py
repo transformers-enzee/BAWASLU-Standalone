@@ -245,7 +245,7 @@ def recover(rows,question,language):
         # against one another. Outcome figures differ from registrations:
         # display the two listed outcomes, but don't imply all cases resolved.
         reconciled=(kind in ("intake","registration") and all(k in values for k in KINDS["intake"]+KINDS["registration"]) and sum(val(k) for k in KINDS["intake"])==sum(val(k) for k in KINDS["registration"]))
-        distribution=charts.PIE_REQUEST.search(question) or (kind=="registration" and re.search(r"\b(?:percentage|percent|persen|persentase|peratus|peratusan|distribution|distribusi)\b",question,re.I) and not charts.BAR_REQUEST.search(question))
+        distribution=charts.distribution_requested(question) or (kind=="registration" and re.search(r"\b(?:percentage|percent|persen|persentase|peratus|peratusan|distribution|distribusi)\b",question,re.I) and not charts.BAR_REQUEST.search(question))
         typ="doughnut" if distribution and reconciled and total>0 else "bar"
     unit=choose("Cases","Kasus","Kes")
     chart={"type":typ,"title":title,"unit":unit,"period":period,"points":pts,"language":language,"public_statistical":True}

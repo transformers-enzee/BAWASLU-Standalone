@@ -40,6 +40,12 @@ TABLE_REQUEST=re.compile(r"\b(?:in (?:a )?table|as (?:a )?table|show (?:a |the )
 NO_TABLE=re.compile(r"\b(?:no tables?|without (?:a )?table|not (?:a )?table|tanpa (?:tabel|jadual)|jangan (?:buat|tampilkan) tabel)\b",re.I)
 def visual_requested(question):
     return bool(VISUAL_REQUEST.search(question or "") and not NO_CHART.search(question or ""))
+def distribution_requested(question):
+    """Presentation preference only; recovery still validates a complete,
+    mutually exclusive distribution and its denominator/source."""
+    if NO_CHART.search(question or "") or BAR_REQUEST.search(question or ""):return False
+    return bool(PIE_REQUEST.search(question or "") or (statistics.general_intent_enabled() and re.search(
+        r"\b(?:percentage distribution|percent distribution|percentage breakdown|proportion of|share of|distribution by percentage|distribusi persentase|proporsi|pecahan peratusan|bahagian daripada)\b",question or "",re.I)))
 def table_requested(question):
     return bool(TABLE_REQUEST.search(question or "") and not NO_TABLE.search(question or ""))
 def prefer_type(visual,question):
@@ -673,7 +679,7 @@ def build(answer,rows,question,language="English",candidates=None,private_parts=
     if private_parts is None and len(CITE.sub("",str(answer.get("body") or "")).strip())<35:return []
     parts=private_parts if private_parts is not None else segments(answer,sources)
     body=" ".join(p for p,_ in parts)
-    if len(body.strip())<40 or not DATA_INTENT.search(str(question)+" "+body):return []
+    if len(body.strip())<40 or not (DATA_INTENT.search(str(question)+" "+body) or (statistics.evidence_comparison(question) and statistics.implicit_requested(question))):return []
     # Do not produce a visual from incidental numbers in a procedure or
     # qualitative explanation. Actual quantitative questions, comparisons and
     # explicit chart requests remain eligible (including cited follow-ups).

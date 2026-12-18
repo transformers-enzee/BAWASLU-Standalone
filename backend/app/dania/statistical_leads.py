@@ -10,6 +10,8 @@ _KPU={"2014":("https://www.kpu.go.id/koleksigambar/PPWP_-_Nasional_Rekapitulasi_
       "2024":("https://www.kpu.go.id/dmdocument/170125731628.%20Rilis%20Update%20Pemenuhan%20Logistik%20Pemilu%20Tahun%202024-Masukan%20Sekjen_rev.pdf#page=2","KPU national DPT and election logistics release")}
 _SUBSCOPE=re.compile(r'\b(?:provinsi|province|kabupaten|kota|district|daerah|region|local|candidate|calon|perempuan|laki-laki|male|female|domestic|overseas|dalam negeri|luar negeri|umur|age|kelompok|urban|rural|malaysia|singapura|singapore)\b',re.I)
 
+_BAWASLU_DISPUTES = ("https://ppidapp.bawaslu.go.id/api/services/file/public/dip/32/1777258687880-Renstra%20Bawaslu%202025-2029.pdf#page=16", "Perbawaslu 3/2025 Renstra: Tabel 9, election-process dispute applications and resolution outcomes")
+
 _BAWASLU_PREVENTION = ("https://ppidapp.bawaslu.go.id/api/services/file/public/dip/32/1777258687880-Renstra%20Bawaslu%202025-2029.pdf#page=13", "Perbawaslu 3/2025 Renstra: Tabel 5–6, prevention activities Pemilu 2024")
 # Original, independently identified government publication locators. A URL
 # is only a lead; live retrieval and the existing evidence checks still apply.
@@ -142,6 +144,15 @@ def provincial_dimensions(question):
             {"name":"Provincial Pemilu reports dataset","query":"Bawaslu Pemilu 2024 laporan dugaan pelanggaran menurut provinsi laporan registrasi dan tidak registrasi tabel nasional 38 provinsi bukan Pilkada"}]
 
 
+def dispute_request(question):
+    """A narrow official-publication lead, never a numeric answer template."""
+    return (statistics.general_intent_enabled() and statistics.requested(question)
+        and statistics.requested_years(question)==["2019","2024"]
+        and not statistics.LEGAL.search(question) and not _SUBSCOPE.search(question)
+        and bool(re.search(r"\bBAWASLU\b",question,re.I))
+        and bool(re.search(r"\b(?:election(?:[- ](?:related|process))? disputes?|disputes?[^?.]{0,80}elections?|sengketa proses pemilu|pertikaian pilihan raya)\b",question,re.I))
+        and not re.search(r"\b(?:pilkada|regional elections?|monthly|bulanan|weekly|mingguan|current|latest|terkini|terbaru)\b",question,re.I))
+
 def leads(question):
     targets=statistics.requested_years(question)
     rows=[]
@@ -156,6 +167,7 @@ def leads(question):
         if kind!="trend":
             rows.insert(0,_BAWASLU_VIOLATION_XLSX["intake" if kind=="registration" else kind])
             rows.append((_BAWASLU_DATASET,"Satu Data Bawaslu — national Pemilu 2024 dataset catalogue"))
+    elif dispute_request(question):rows=[_BAWASLU_DISPUTES]
     elif bawaslu_prevention_request(question):rows=[_BAWASLU_PREVENTION]
     elif national_request(question,'population') and re.search(r'\bBPS\b',question,re.I):
         rows=[(_BPS_TABLE,"BPS mid-year population table")]

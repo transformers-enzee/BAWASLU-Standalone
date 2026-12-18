@@ -4,6 +4,8 @@ Search hints are not evidence: only actually read, cited observations can be
 plotted. No fixed election-year figures or private data are stored here.
 """
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from urllib.parse import urlsplit
 
 YEAR = re.compile(r'\b(?:19|20)\d{2}\b')
@@ -12,6 +14,45 @@ YEAR = re.compile(r'\b(?:19|20)\d{2}\b')
 MEASURE = re.compile(r'\b(?:statistics?|statistik|statistical|quantitative|kuantitatif|angka|jumlah|bilangan|how many|berapa(?:kah)?|number of|counts?|percent(?:age)?|persen(?:tase)?|peratus(?:an)?|rates?|kadar|population|populasi|penduduk|turnout|partisipasi|penyertaan|dpt|registered voters|pemilih terdaftar|pengundi berdaftar|revenue|pendapatan|gdp|pdb|inflation|inflasi|unemployment|pengangguran|temperature|suhu|rainfall|curah hujan|hujan|sentiment|sentimen|volume|frequency|frekuensi|trend[s]?|tren|time series|distribusi|distribution|breakdown|grafik|graphs?|charts?|carta|diagram)\b',re.I)
 COMPARISON = re.compile(r'\b(?:compar\w*|banding\w*|perbandingan|perbedaan|differences?|trend[s]?|tren|growth|pertumbuhan|perkembangan|development|change|perubahan|kenaikan|penurunan|increase\w*|decrease\w*|higher|lower|naik|turun|meningkat|menurun|lebih (?:tinggi|rendah)|distribusi|distribution|tertinggi|terendah|highest|lowest|breakdown|across|versus|vs|over time|by year|per tahun|mengikut tahun|grafik|graphs?|charts?|carta|diagram)\b',re.I)
 LEGAL = re.compile(r'\b(?:pasal|ayat|article|regulation|peraturan|perbawaslu|undang-undang|legislation|law number|statute|legal procedures?|tata cara|prosedur|requirements?|persyaratan|definition|definisi)\b',re.I)
+
+
+# Opt in only for unattached General Research turns. Private KD and document
+# retrieval retain the original detector; workers inherit the request context.
+_GENERAL_INTENT = ContextVar("dania_general_statistical_intent", default=False)
+_IMPLICIT = re.compile(
+    r"\b(?:most\s+(?:frequently\s+(?:discussed|reported|mentioned|recorded|observed)|common|prevalent|popular|reported|mentioned|discussed)"
+    r"|least\s+(?:frequently\s+(?:discussed|reported|mentioned|recorded)|common|prevalent|reported)"
+    r"|(?:top|bottom)\s+\d{1,2}\s+(?:provinces?|regions?|countries|districts?|categories|types?|topics?|issues?|concerns?|candidates?|parties|cities|areas|sources?)"
+    r"|(?:rank|ranking)\s+(?:the\s+)?(?:provinces?|regions?|categories|topics?|issues?|concerns?|candidates?|parties)"
+    r"|(?:which|what)\s+[^?\n.]{0,100}\b(?:most|fewest|highest|lowest|largest|smallest)\s+(?:cases?|violations?|reports?|votes?|posts?|mentions?|applications?|disputes?|complaints?)"
+    r"|(?:share|proportion)\s+(?:of|by|among|across)|(?:case|vote|voter|population|report|activity)\s+breakdown"
+    r"|(?:paling\s+(?:sering\s+(?:dibahas|dilaporkan|disebut|dicatat|diperkatakan)|banyak|sedikit|umum)|terbanyak|tersedikit)"
+    r"|(?:peringkat|ranking)\s+\d{1,2}\s+(?:provinsi|daerah|wilayah|kategori|topik|isu)"
+    r"|(?:proporsi|peratusan|bahagian)\s+(?:dari|daripada|mengikut|berdasarkan))\b", re.I)
+_NON_NUMERICAL = re.compile(r"\b(?:most important|best practices?|key responsibilities|legal framework|prosedur|tata cara|amalan terbaik|paling penting)\b", re.I)
+
+@contextmanager
+def general_intent(enabled=True):
+    token = _GENERAL_INTENT.set(bool(enabled))
+    try:
+        yield
+    finally:
+        _GENERAL_INTENT.reset(token)
+
+def general_intent_enabled():
+    return _GENERAL_INTENT.get()
+
+def implicit_requested(question):
+    q=question or ""
+    return bool(_IMPLICIT.search(q) and not LEGAL.search(q) and not _NON_NUMERICAL.search(q))
+
+def evidence_comparison(question):
+    """Weaker analytical language can qualify AFTER data validation.
+    Never turn qualitative legal comparisons or unrelated dates into charts.
+    """
+    q=question or ""
+    return bool(_GENERAL_INTENT.get() and not LEGAL.search(q) and not _NON_NUMERICAL.search(q)
+                and (COMPARISON.search(q) or implicit_requested(q)))
 
 def years(question):
     return list(dict.fromkeys(YEAR.findall(question or '')))
@@ -27,7 +68,7 @@ def requested_years(question):
     return sorted(set(targets)) if len(targets)>1 else targets
 
 def requested(question):
-    return bool(MEASURE.search(question or ''))
+    return bool(MEASURE.search(question or '') or (_GENERAL_INTENT.get() and implicit_requested(question)))
 
 def year_dimensions(question):
     """Limit focused searches; preserve explicitly named election years only."""

@@ -6,7 +6,7 @@ existing chart validator and annual-series checks as the first choice.
 import re
 import math
 from urllib.parse import urlsplit
-from . import charts, statistics
+from . import charts, statistics, statistical_leads
 
 # Only equivalent classifications; no numeric data is encoded here.
 VIOLATION_TYPES = (
@@ -23,6 +23,7 @@ MAX_PUBLIC_POINTS=40
 COUNT = r"\d+(?:[.,]\d{3})*"
 UNIT_GROUPS = (
     ("cases", "case", "kasus", "kes", "perkara"),
+    ("applications", "application", "permohonan"),
     ("activities", "activity", "kegiatan", "aktivitas", "aktiviti"),
     ("people", "persons", "population", "orang", "penduduk", "populasi"),
     ("voters", "voter", "pemilih", "pengundi"),
@@ -99,7 +100,7 @@ def _violation_chart(answer, sources, parts, question, language):
                 total=re.search(r"\b(?:jumlah perkara yang dapat dikategorikan sebagai pelanggaran|jumlah (?:kasus )?pelanggaran)\s+(?:sebanyak|sebesar|mencapai)\s+("+COUNT+r")\s+kasus\b",context)
                 if total:totals.add(charts.number(total[1]))
             complete=totals=={sum(p["value"] for p in points)} and bool(re.search(r"\b(?:empat jenis|four types)\b",source))
-            typ="doughnut" if charts.PIE_REQUEST.search(question) and complete and len(points)<=12 else "bar"
+            typ="doughnut" if charts.distribution_requested(question) and complete and len(points)<=12 else "bar"
             points.sort(key=lambda p:-p["value"])
             title=("Classified electoral violations by type","Pelanggaran Pemilu menurut jenis","Pelanggaran pilihan raya mengikut jenis")[index]
             chart={"type":typ,"title":title,"unit":("Cases","Kasus","Kes")[index],"period":year,"points":points,"language":language}
@@ -151,7 +152,7 @@ def _explicit_lists(answer, sources, parts, question, language):
     shared measurement on each source item, identical values in cited prose,
     distinct labels, one source block and a matching reporting period.
     """
-    if not (statistics.COMPARISON.search(question) or charts.visual_requested(question)):return []
+    if not (statistics.COMPARISON.search(question) or charts.visual_requested(question) or statistics.evidence_comparison(question)):return []
     years=statistics.requested_years(question)
     if len(years)>1:return []  # annual validation belongs to the existing series path
     # A list with multiple process stages or different units is not a distribution.
@@ -191,7 +192,7 @@ def _explicit_lists(answer, sources, parts, question, language):
             complete=(bool(re.search(r"\b(?:mutually exclusive|saling eksklusif|saling lepas|kategori tidak bertindih)\b",block,re.I))
                       and totals=={sum(p["value"] for p in points)}
                       and len([m for m in pattern.finditer(block) if not re.search(r"\b(?:total|jumlah|overall|subtotal|keseluruhan)\b",m[1],re.I)])==len(points))
-            typ="doughnut" if charts.PIE_REQUEST.search(question) and complete and len(points)<=12 else "bar"
+            typ="doughnut" if charts.distribution_requested(question) and complete and len(points)<=12 else "bar"
             if all(re.fullmatch(r"(?:19|20)\d{2}",p["label"]) for p in points) and statistics.metric(question):continue
             chart=_dated_visual({"type":typ,"title":title,"unit":group[0],"period":years[0] if years else "","points":points,"language":language},question)
             if chart:return [chart]
@@ -232,13 +233,49 @@ def _localized_candidates(answer,sources,parts,question,language,candidates):
             return [dict(chart,language=language)]
     return []
 
-def recover(answer, rows, question, language="English", candidates=None):
-    if charts.NO_CHART.search(question or "") or not (statistics.requested(question) or charts.visual_requested(question)):
+def _dispute_applications(answer,sources,parts,question,language):
+    """Recover a documented application-count series, not resolved disputes.
+
+    The direct official publication is a lead only. Require an actual read
+    Table 9 with the two ordered year columns and a single exact total row,
+    plus both year/value pairs and the application measure in cited prose.
+    """
+    if not statistical_leads.dispute_request(question):return []
+    # If the user explicitly requests a particular outcome, do not substitute
+    # the volume of received applications for it.
+    if re.search(r"\b(?:resolved|settled|successful|mediation|adjudication|dismissed|rejected|dikabulkan|ditolak|diselesaikan|mediasi|adjudikasi)\b",question,re.I):return []
+    for sid,row in sources.items():
+        try:host=(urlsplit(row.get("resolved_url") or row["url"]).hostname or "").lower()
+        except (ValueError,KeyError):continue
+        if not (host=="bawaslu.go.id" or host.endswith(".bawaslu.go.id")):continue
+        if row.get("read_status")!="READ":continue
+        raw=str(row["excerpt"])
+        # Keep the original line/column boundaries, rejecting other tables.
+        block=re.search(r"\bTabel\s+9\s+Rekapitulasi\s+Hasil\s+Penyelesaian\s+Sengketa\s+Proses\s+Pemilu\b([\s\S]{0,2400})",raw,re.I)
+        if not block:continue
+        text=re.split(r"\bTabel\s+\d+\b",block[1],maxsplit=1,flags=re.I)[0]
+        head=re.search(r"Kategori[\s|]+Klasifikasi[\s|]+Pemilu\s+2019[\s|]+Pemilu\s+2024",text,re.I)
+        if not head:continue
+        values=re.findall(r"(?m)^\s*\|?\s*Permohonan[ \t|]+Jumlah[ \t|]+("+COUNT+r")[ \t|]+("+COUNT+r")[ \t|]*$",text[head.end():],re.I)
+        if len(values)!=1:continue
+        numbers=[charts.number(v) for v in values[0]]
+        if any(v is None or v<0 or int(v)!=v for v in numbers) or not any(numbers):continue
+        cited=" ".join(t for t,ids in parts if sid in ids)
+        if not re.search(r"\b(?:applications?|permohonan)\b",cited,re.I):continue
+        if not all(charts._year_value(cited,y,v) for y,v in zip(("2019","2024"),numbers)):continue
+        title={"English":"Election-process dispute applications","Indonesian":"Permohonan sengketa proses Pemilu","Malay":"Permohonan pertikaian proses pilihan raya"}.get(language,"Election-process dispute applications")
+        unit={"English":"Applications","Indonesian":"Permohonan","Malay":"Permohonan"}.get(language,"Applications")
+        return [{"type":"bar","title":title,"unit":unit,"period":"","language":language,
+            "points":[{"label":year,"value":int(value),"source_id":sid} for year,value in zip(("2019","2024"),numbers)]}]
+    return []
+
+def recover(answer, rows, question, language="English", candidates=None, *, evidence_driven=False):
+    if charts.NO_CHART.search(question or "") or not (statistics.requested(question) or charts.visual_requested(question) or (evidence_driven and statistics.evidence_comparison(question))):
         return []
     if re.search(r"\b(?:hypothetical|fictional|hipotetis|simulasi|rekaan)\b",question,re.I):return []
     sources={r["id"]:r for r in rows if _official(r)}
     parts=charts.segments(answer,sources)
-    official_result=(_violation_chart(answer,sources,parts,question,language) or _native_proposals(answer,sources,parts,question,language,candidates) or _table_recovery(answer,sources,parts,question,language) or _explicit_lists(answer,sources,parts,question,language) or _localized_candidates(answer,sources,parts,question,language,candidates))
+    official_result=(_violation_chart(answer,sources,parts,question,language) or _dispute_applications(answer,sources,parts,question,language) or _native_proposals(answer,sources,parts,question,language,candidates) or _table_recovery(answer,sources,parts,question,language) or _explicit_lists(answer,sources,parts,question,language) or _localized_candidates(answer,sources,parts,question,language,candidates))
     if official_result:return [dict(c,public_statistical=True) for c in official_result]
     # Existing public research may also cite a read non-government publication.
     # Require a source-native proposal independently matched to its cited answer;
@@ -500,7 +537,7 @@ def _native_proposals(answer,sources,parts,question,language,candidates):
         typ="bar"
         # Explicit, complete percentages from a source-proven mutually
         # exclusive distribution can be rendered as a pie; otherwise bar.
-        if charts.PIE_REQUEST.search(question) and len(out)<=12 and all(p["value"]>=0 for p in out):
+        if charts.distribution_requested(question) and len(out)<=12 and all(p["value"]>=0 for p in out):
             exclusive=[b for b in good if re.search(r"\b(?:mutually exclusive|saling eksklusif|saling lepas|kategori tidak bertindih)\b",b,re.I)]
             total=sum(p["value"] for p in out)
             if exclusive and charts.PCT.fullmatch(unit) and abs(total-100)<=.05:typ="doughnut"
@@ -518,4 +555,5 @@ def _native_proposals(answer,sources,parts,question,language,candidates):
 def preferred_classification(answer, rows, question, language):
     if charts.NO_CHART.search(question or "") or re.search(r"\b(?:hypothetical|fictional|hipotetis|simulasi|rekaan)\b",question,re.I):return []
     sources={r["id"]:r for r in rows if _official(r)}
-    return _violation_chart(answer,sources,charts.segments(answer,sources),question,language)
+    parts=charts.segments(answer,sources)
+    return _violation_chart(answer,sources,parts,question,language) or _dispute_applications(answer,sources,parts,question,language)

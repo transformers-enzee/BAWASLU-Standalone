@@ -283,6 +283,14 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     state.clear_private_active(user,conversation_id,grant)
     before=state.turns(user,conversation_id,grant)
     attached=state.attachments_for(user,conversation_id,grant)
+    # Only unattached general research opts into the richer statistical intent.
+    # KD has already returned above; attachment/reference rules stay unchanged.
+    with statistics.general_intent(cfg["mode"]=="GENERAL_RESEARCH" and not attached):
+        return _general_chat(body,user,db,grant,cfg,before,attached,edited_draft)
+
+def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
+    conversation_id=body.get("conversationId")
+    from .knowledge import orchestrator as knowledge_orchestrator
     attached_ids={s["id"] for s in attached}
     if ATTACHMENT_ONLY.search(cfg["question"]) and re.match(r"^\s*(?:please\s+)?(?:summari[sz]e|analyse|analyze|review|read|compare|extract|ringkas(?:kan|lah)?|analisis|bandingkan|telaah)\b",cfg["question"],re.I) and not any(s.get("type") in ("ATTACHMENT_PDF","ATTACHMENT_DOCX","ATTACHMENT_TXT") for s in attached):
         raise HTTPException(422,"Upload or reattach the requested document in this conversation before asking DANIA to analyse it.")
@@ -328,8 +336,14 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         from .radar import public_context_query
         public_question=public_context_query(public_question)
     statistical_turn=(not sentiment_turn and cfg["source_mode"]=="WEB_ONLY" and cfg["mode"]=="GENERAL_RESEARCH" and use_tools and statistics.requested(public_question))
-    chart_first=(not sentiment_turn and cfg["source_mode"]=="WEB_ONLY" and cfg["mode"]=="GENERAL_RESEARCH" and not attached and not charts.NO_CHART.search(public_question) and (statistics.requested(public_question) or charts.visual_requested(public_question)))
+    chart_intent=(not sentiment_turn and cfg["mode"]=="GENERAL_RESEARCH" and not attached
+                  and not charts.NO_CHART.search(cfg["question"])
+                  and (statistics.requested(cfg["question"]) or charts.visual_requested(cfg["question"])))
+    # Public chart metadata is usable in mixed mode as well, but the specialized
+    # Web-only retrieval/replacement paths must never replace saved findings.
+    chart_first=chart_intent and cfg["source_mode"]!="SMARTRADAR_ONLY"
     cfg["chart_first"]=chart_first
+    cfg["chart_intent"]=chart_intent
     if statistical_turn:
         cfg["_statistical_deadline"]=time.monotonic()+budget.REQUEST_SECONDS
         if not attached and web.historical_statistics(public_question,cfg["today"]):
@@ -692,7 +706,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
     # Optional presentation metadata only; no retrieval, model call or new facts.
     # Build from the FINAL answer and the same permission-filtered source set
     # that will be persisted and delivered. A chart error cannot lose the answer.
-    if not sentiment_turn and (status=="COMPLETE" or grounded_fallback or ((statistical_turn or chart_first) and status=="PARTIAL")) and not answer.get("draft") and not (RADAR_REQUEST.search(cfg["question"]) and cfg["source_mode"] in ("WEB_SMARTRADAR","SMARTRADAR_ONLY") and not saved):
+    if not sentiment_turn and (status=="COMPLETE" or grounded_fallback or ((statistical_turn or chart_intent or (cfg["mode"]=="GENERAL_RESEARCH" and not attached and statistics.evidence_comparison(cfg["question"]))) and status=="PARTIAL")) and not answer.get("draft") and not (RADAR_REQUEST.search(cfg["question"]) and cfg["source_mode"] in ("WEB_SMARTRADAR","SMARTRADAR_ONLY") and not saved):
         visual=[]
         candidate=generated.get("charts") if isinstance(generated,dict) else []
         language=engine.general_response_language(cfg)
@@ -716,19 +730,43 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         # Independent public fallback: a rejected or malformed optional model
         # proposal cannot suppress a valid alternative. Use the SAME retained
         # source catalog that the browser and saved turn will display.
-        if chart_first and not monthly_scope and not verified_bawaslu and not verified_population and not verified_violations:
+        # Recovery may also be warranted by a genuinely analytical question
+        # whose answer contains a numeric table/proposal, even without a
+        # recognized statistical keyword. The same source-native validators
+        # still require exact cited observations. Never recover from saved
+        # records through a public validator or combine incompatible datasets.
+        evidence_driven=(cfg["mode"]=="GENERAL_RESEARCH" and not attached
+                         and statistics.evidence_comparison(cfg["question"])
+                         and bool((answer.get("table") or {}).get("rows") or candidate))
+        if (chart_first or evidence_driven) and cfg["source_mode"]!="SMARTRADAR_ONLY" and not monthly_scope and not verified_bawaslu and not verified_population and not verified_violations:
             try:
-                preferred=public_chart_recovery.preferred_classification(answer,combined[:40],cfg["question"],language)
-                if preferred:visual=preferred
-                elif not visual:
-                    visual=public_chart_recovery.recover(answer,combined[:40],cfg["question"],language,candidate)
-                    if not visual:visual=charts.official_column_chart(answer,combined[:40],cfg["question"],language)
-                elif charts.PIE_REQUEST.search(cfg["question"]) and not any(c["type"]=="doughnut" for c in visual):
-                    distribution=public_chart_recovery.recover(answer,combined[:40],cfg["question"],language,candidate)
-                    if distribution and distribution[0]["type"]=="doughnut":visual=distribution
-                elif charts.LINE_REQUEST.search(cfg["question"]) and not any(c["type"]=="line" for c in visual):
-                    timeline=public_chart_recovery.recover(answer,combined[:40],cfg["question"],language,candidate)
-                    if timeline and timeline[0]["type"]=="line":visual=timeline
+                public_rows=[r for r in combined[:40] if str(r.get("type","")).startswith("PUBLIC_")]
+                if mixed_mode:
+                    # Keep authorized saved aggregate visuals and public
+                    # visuals distinct. Never trade one source group for the other.
+                    saved_visual=[c for c in visual if c.get("monitoring")]
+                    public_visual=[c for c in visual if not c.get("monitoring")]
+                    if not public_visual:
+                        public_visual=public_chart_recovery.preferred_classification(answer,public_rows,cfg["question"],language)
+                        if not public_visual:
+                            public_visual=public_chart_recovery.recover(answer,public_rows,cfg["question"],language,candidate,evidence_driven=evidence_driven)
+                        if not public_visual:
+                            public_visual=charts.official_column_chart(answer,public_rows,cfg["question"],language)
+                    visual=([saved_visual[0],public_visual[0]] if saved_visual and public_visual else (saved_visual+public_visual)[:2])
+                else:
+                    # Preserve the proven Web-only precedence for conflicting
+                    # official classifications and explicit chart type requests.
+                    preferred=public_chart_recovery.preferred_classification(answer,public_rows,cfg["question"],language)
+                    if preferred:visual=preferred
+                    elif not visual:
+                        visual=public_chart_recovery.recover(answer,public_rows,cfg["question"],language,candidate,evidence_driven=evidence_driven)
+                        if not visual:visual=charts.official_column_chart(answer,public_rows,cfg["question"],language)
+                    elif charts.distribution_requested(cfg["question"]) and not any(c["type"]=="doughnut" for c in visual):
+                        distribution=public_chart_recovery.recover(answer,public_rows,cfg["question"],language,candidate,evidence_driven=evidence_driven)
+                        if distribution and distribution[0]["type"]=="doughnut":visual=distribution
+                    elif charts.LINE_REQUEST.search(cfg["question"]) and not any(c["type"]=="line" for c in visual):
+                        timeline=public_chart_recovery.recover(answer,public_rows,cfg["question"],language,candidate,evidence_driven=evidence_driven)
+                        if timeline and timeline[0]["type"]=="line":visual=timeline
             except Exception as exc:
                 LOG.info("DANIA public chart recovery rejected: %s",type(exc).__name__)
         try:
@@ -741,7 +779,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
             LOG.info("DANIA chart presentation rejected: %s",type(exc).__name__)
     # Presentation only for general answers with a validated chart, including
     # preexisting SmartRadar charts. No changes to SmartRadar retrieval or scope.
-    chart_presentation=chart_first or (cfg["mode"]=="GENERAL_RESEARCH" and not attached and bool(answer.get("charts")) and not charts.NO_CHART.search(cfg["question"]))
+    chart_presentation=chart_intent or (cfg["mode"]=="GENERAL_RESEARCH" and not attached and bool(answer.get("charts")) and not charts.NO_CHART.search(cfg["question"]))
     if chart_presentation and not answer.get("draft"):
         if answer.get("charts"):
             answer["visual_primary"]=True
@@ -749,7 +787,7 @@ def chat(body:dict,user:User=Depends(current_user),db:Session=Depends(get_db)):
         # not render a duplicate table in the main chart-oriented answer.
         if (answer.get("charts") or charts.visual_requested(cfg["question"])) and not charts.table_requested(cfg["question"]):
             answer["hide_statistical_table"]=True
-        if chart_first and charts.visual_requested(cfg["question"]) and not answer.get("charts"):
+        if chart_intent and charts.visual_requested(cfg["question"]) and not answer.get("charts"):
             chart_note={"English":"No comparable chart dataset could be independently verified from the cited evidence; no unverified figures were plotted.",
                         "Indonesian":"Data yang sebanding untuk grafik belum dapat diverifikasi dari sumber yang dikutip; angka yang tidak terverifikasi tidak ditampilkan.",
                         "Malay":"Data setanding untuk carta belum dapat disahkan daripada sumber yang dipetik; angka yang tidak disahkan tidak dipaparkan."}.get(engine.general_response_language(cfg))

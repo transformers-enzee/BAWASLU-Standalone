@@ -151,7 +151,9 @@ def depth_issues(raw,cfg,sources):
     if raw.get("draft") or raw.get("charts"):
         return []
     p=plan(cfg)
-    if p["numeric"] or p["revision"] or (p["depth"]=="direct" and not p["comprehensive"]):
+    official=bool(cfg.get("_dania_bawaslu_web_required"))
+    if p["numeric"] or p["revision"] or (
+            p["depth"]=="direct" and not p["comprehensive"] and not official):
         return []
     read=_read_public_sources(sources)
     eligible={x["id"] for x in read}
@@ -159,7 +161,12 @@ def depth_issues(raw,cfg,sources):
     body=str(raw.get("body") or "")
     referenced=set(_CITATION.findall(body)) & eligible
     if not referenced:
-        return (["Use eligible independently read WWW sources and cite each "
+        return (["Use independently read relevant official BAWASLU WWW passages "
+                 "to substantiate the answer. Cite the source after each "
+                 "material explanation, even when the user did not ask for "
+                 "citations. Do not invent links or use unread search snippets."]
+                if official else
+                ["Use eligible independently read WWW sources and cite each "
                  "material finding. Do not invent sources or treat search snippets "
                  "as evidence."] if p["comprehensive"] or _SOURCE_REQUEST.search(cfg.get("question",""))
                 else [])
@@ -173,6 +180,14 @@ def depth_issues(raw,cfg,sources):
         if len(read)==1:target=min(target,300)
     elif len(referenced)==1:
         target=min(target,90)
+    if official:
+        # BAWASLU questions must not pass as one uncited line or a list of
+        # generic assertions. Scale the target to available actual evidence.
+        excerpt_chars=sum(min(2500,len(x["excerpt"])) for x in read[:6])
+        floor=160 if p["depth"]!="direct" else 85
+        target=max(target,floor)
+        target=min(target,max(100,min(320,excerpt_chars//12)))
+        if len(read)==1:target=min(target,160)
     if word_count>=target:return []
     return [
         "The substantive answer is disproportionately brief for its question "

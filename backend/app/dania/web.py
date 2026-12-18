@@ -77,12 +77,12 @@ _ELECTION_OVERSIGHT=re.compile(
     r"netralitas|hoaks|ujaran kebencian|siber|media sosial|"
     r"election oversight|electoral violations?|election supervision)\b",re.I)
 _BAWASLU_CYBER_ARTICLES=(
-    ("Pengawasan Siber Bawaslu pada Tahapan Kampanye",
-     "https://www.bawaslu.go.id/id/content/kawal-pengawasan-siber-lolly-sebut-ujaran-kebencian-jadi-tren-pelangggaran-di-media-sosial"),
-    ("Bawaslu: Hoaks, Ujaran Kebencian dan Literasi Media Sosial",
-     "https://www.bawaslu.go.id/id/berita/perangi-hoaks-dan-ujaran-kebencian-bawaslu-harap-social-media-4-peace-menyasar-hingga-ke"),
-    ("Bawaslu: Temuan Dugaan Pelanggaran Konten Internet",
-     "https://www.bawaslu.go.id/id/berita/bawaslu-temukan-341-dugaan-pelanggaran-konten-internet-paling-banyak-soal-ujaran-kebencian"),
+    ("Bawaslu Belitung Timur: Patroli Siber Kampanye 2024",
+     "https://beltimkab.bawaslu.go.id/berita/awasi-kampanye-di-media-sosial-bawaslu-belitung-timur-laksanakan-patroli-siber"),
+    ("Bawaslu Tidore: Pemantauan Media Sosial 2024",
+     "https://tikep.bawaslu.go.id/berita/bawaslu-tidore-intensifkan-patroli-siber-untuk-minimalisir-pelanggaran-di-media-sosial"),
+    ("Bawaslu RI: Pengawasan Kampanye di Media Sosial",
+     "https://www.bawaslu.go.id/id/berita/awasi-kampanye-di-medsos-bawaslu-akan-bentuk-patroli-siber-tiap-kabupatenkota"),
 )
 
 
@@ -111,14 +111,15 @@ def bawaslu_official_entry_points(question):
     """Source leads, not evidence. The safe reader must verify every URL."""
     if not bawaslu_official_question(question):
         return []
-    rows=[{"url":_BAWASLU_OFFICIAL_MANDATE_URL,
-           "title":"Tugas, Wewenang, dan Kewajiban Bawaslu",
-           "snippet":"","indonesia_only":True}]
+    # A cyber-supervision question needs cyber-supervision publications,
+    # not an unrelated duties overview in its first limited source slots.
     if _BAWASLU_CYBER_TOPIC.search(question or ""):
-        rows.extend({"title":title,"url":url,"snippet":"",
-                     "indonesia_only":True}
-                    for title,url in _BAWASLU_CYBER_ARTICLES[:2])
-    return rows
+        return [{"title":title,"url":url,"snippet":"",
+                 "indonesia_only":True}
+                for title,url in _BAWASLU_CYBER_ARTICLES]
+    return [{"url":_BAWASLU_OFFICIAL_MANDATE_URL,
+             "title":"Tugas, Wewenang, dan Kewajiban Bawaslu",
+             "snippet":"","indonesia_only":True}]
 
 
 MAX_PAGES=30

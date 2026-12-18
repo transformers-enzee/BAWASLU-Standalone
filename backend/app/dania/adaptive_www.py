@@ -218,7 +218,10 @@ def _legacy_finalize(answer,cfg,public,rows,status,credentials,*,special=None,me
                     "public_status":public.get("status"),
                     "classification_status":metrics.get("status"),
                     "original_synthesis_status":status,"findings":[]}
-    if not special and status=="COMPLETE" and public.get("status")=="READ_SOURCES_AVAILABLE" and not (statistics.requested(q) or cfg.get("recent")):
+    if (not special and status=="COMPLETE"
+            and not cfg.get("_dania_bawaslu_web_required")
+            and public.get("status")=="READ_SOURCES_AVAILABLE"
+            and not (statistics.requested(q) or cfg.get("recent"))):
         return answer,status,None
     evidence=contextual_findings(rows,q,language,credentials,cfg["today"],period=period,
                                  max_sources=12 if special=="discourse" else 8,
@@ -299,20 +302,27 @@ def finalize(answer,cfg,public,rows,status,credentials,*,special=None,metrics=No
                                 special=special,metrics=metrics,period=period,
                                 raw=raw)
     level=quality.depth(question)
+    strict_official=bool(cfg.get("_dania_bawaslu_web_required") and special is None)
     allowed={r.get("id") for r in rows if readable(r) and r.get("id")}
     cited=set(re.findall(r"\[\[([A-Z0-9:_-]{3,80})\]\]",str(answer.get("body") or "")))&allowed
     words=len(str(answer.get("body") or "").split())
     target_words={0:0,1:85,2:145}[level]
     target_sources={0:1,1:2,2:3}[level]
+    if strict_official:
+        # Evidence count is a ceiling, never a requirement to invent extra
+        # sources. Distinct covered stages deserve a developed explanation.
+        target_sources=min(len(allowed),2 if level else 1)
+        target_words=(185 if level else 85) if len(allowed)>1 else (
+            125 if level else 65)
     # Keep completed thematic statistics, charts, and sufficiently developed
     # source-grounded answers. Do not rewrite validated figures.
     if special=="discourse" and metrics.get("status")=="COMPLETE":
         return answer,status,None
     if len(cited)>=target_sources and words>=target_words:
         if special!="discourse":return answer,status,None
-    if level==0 and cited and special is None:
+    if level==0 and cited and special is None and not strict_official:
         return answer,status,None
-    if not level and special is None:
+    if not level and special is None and not strict_official:
         legacy,st,trace=_legacy_finalize(answer,cfg,public,rows,status,credentials,
             special=special,metrics=metrics,period=period,raw=raw)
         legacy["body"]=_remove_internal_status(legacy.get("body"))
@@ -321,13 +331,44 @@ def finalize(answer,cfg,public,rows,status,credentials,*,special=None,metrics=No
     if result and result["findings"]:
         text,ids=quality.format_answer(result,language)
         # Never replace an actually richer, source-grounded main answer.
-        if len(text.split())>=max(50,words) or not cited:
+        if len(text.split())>=max(50,words) or (not cited and len(text.split())>=25):
             rewritten={**answer,"body":text,"source_ids":ids,
                 "table":{"title":"","columns":[],"rows":[]},"open_questions":[],
                 "charts":[],"follow_up_suggestions":[]}
             return rewritten,"PARTIAL",{"type":"WWW_DEEP_RESEARCH","public_status":public.get("status"),
                 "original_synthesis_status":status,
-                "findings":result["findings"],"sections":len(result["sections"])}
+                "findings":result["findings"],"sections":len(result["sections"]),
+                **({"quality_gate":"SOURCED_RECOVERY"} if strict_official else {})}
+    # A readable page does NOT justify a source-free paraphrase. If both the
+    # primary answer and the evidence-focused recovery could not produce
+    # verifiable citations, return an explicit partial diagnostic instead.
+    if strict_official:
+        if cited:
+            return answer,"PARTIAL",{
+                "type":"OFFICIAL_WWW_INCOMPLETE",
+                "quality_gate":"CITED_BUT_SHALLOW",
+                "public_status":public.get("status"),
+                "original_synthesis_status":status,"findings":[]}
+        unavailable={
+            "Indonesian":("Sumber resmi Bawaslu telah dicari, tetapi jawaban "
+                "berdasarkan bukti yang dapat dikutip belum berhasil disusun. "
+                "Saya tidak akan menyajikan penjelasan tanpa verifikasi "
+                "sebagai temuan resmi."),
+            "Malay":("Sumber rasmi Bawaslu telah dicari, tetapi jawapan "
+                "berdasarkan bukti yang boleh dipetik belum dapat disediakan. "
+                "Saya tidak akan mengemukakan dakwaan tanpa pengesahan "
+                "sebagai dapatan rasmi."),
+            "English":("Official BAWASLU sources were sought, but a reliably "
+                "cited answer could not be assembled. I will not present "
+                "uncorroborated claims as official findings.")
+        }
+        return {**answer,"body":unavailable.get(language,unavailable["English"]),
+                "source_ids":[],"table":{"title":"","columns":[],"rows":[]},
+                "open_questions":[],"charts":[],"follow_up_suggestions":[]}, "PARTIAL",{
+                    "type":"OFFICIAL_WWW_ANSWER_UNVERIFIED",
+                    "quality_gate":"NO_VERIFIED_CITATIONS",
+                    "public_status":public.get("status"),
+                    "original_synthesis_status":status,"findings":[]}
     # A model outage during the depth pass must not discard useful earlier
     # sourced prose. Equally, a failed retrieval must not masquerade as
     # completed research through generic instructions.

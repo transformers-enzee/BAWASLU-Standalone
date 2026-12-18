@@ -25,11 +25,11 @@ def test_bawaslu_questions_need_no_explicit_source_request():
 def test_default_official_sources_are_real_topic_specific_leads():
     rows=web.bawaslu_official_entry_points(QUESTION)
     assert len(rows)==3
-    assert rows[0]["url"]==web._BAWASLU_OFFICIAL_MANDATE_URL
+    assert "patroli-siber" in rows[0]["url"]
     assert all(web.safe_url(row["url"]) for row in rows)
     assert all(web.indonesian_publisher(row["url"]) for row in rows)
-    assert any("siber" in row["url"] for row in rows[1:])
-    assert web.bawaslu_official_entry_points("Apa tugas Bawaslu?")==[rows[0]]
+    assert any("siber" in row["url"] for row in rows[:2])
+    assert web.bawaslu_official_entry_points("Apa tugas Bawaslu?")[0]["url"]==web._BAWASLU_OFFICIAL_MANDATE_URL
 
 
 def test_explicit_alternative_sources_and_unrelated_worldwide_topics_are_respected():
@@ -71,7 +71,7 @@ def test_research_reads_original_bawaslu_sources_even_when_provider_finds_none(m
                          "https://api.example.invalid/v1","2026-12-18")
     assert result["status"]=="READ_SOURCES_AVAILABLE"
     assert result["read_count"]>=2
-    assert result["sources"][0]["url"]==web._BAWASLU_OFFICIAL_MANDATE_URL
+    assert "patroli-siber" in result["sources"][0]["url"]
     assert any("site:bawaslu.go.id" in q for q in searched)
     assert all(row["read_status"]=="READ" for row in result["sources"])
     assert all(row["id"].startswith("WEB-") for row in result["sources"])

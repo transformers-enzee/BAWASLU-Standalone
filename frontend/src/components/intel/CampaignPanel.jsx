@@ -1,4 +1,5 @@
 import {monitoringCampaignSummary} from '@/lib/monitoringCampaignSummary';
+import {useRefreshOnlyDirectoryView} from '@/lib/useRefreshOnlyDirectoryView';
 import {useLanguage} from '@/lib/LanguageContext';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
@@ -372,7 +373,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const [campaignSection,setCampaignSection]=useState('overview');
  const [keywordsExpanded,setKeywordsExpanded]=useState(false);
  const [statusFilter,setStatusFilter]=useState('all');
- const [directoryView,setDirectoryView]=useState('grid');
+ const [directoryView,setDirectoryView]=useRefreshOnlyDirectoryView('/social-listening');
  const [trendMetric,setTrendMetric]=useState('posts');
  const [chartDay,setChartDay]=useState(null);
  const [evidence,setEvidence]=useState([]),[evidenceLoading,setEvidenceLoading]=useState(false),[evidenceError,setEvidenceError]=useState('');

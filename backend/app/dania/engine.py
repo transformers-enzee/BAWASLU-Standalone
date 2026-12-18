@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from app.dania.web import needs_recent
 from .charts import CHART_SCHEMA,GUIDANCE as CHART_GUIDANCE
-from . import statistics,research_budget as budget
+from . import statistics,research_budget as budget,ai5_brain
 
 SOURCE_TAG=re.compile(r"\[\[([A-Z0-9:_-]{3,80})\]\]")
 URI=re.compile(r"https?://[^\s<>()\]]+",re.I)
@@ -336,6 +336,7 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
       "comparative_coverage":cfg.get("comparative_coverage"),
       "requested_evidence_type":cfg.get("evidence_intent","GENERAL"),
       "answer_revision":cfg.get("answer_revision"),
+      "dania_reasoning_plan":ai5_brain.plan(cfg),
       "final_answer_quality_requirements":cfg.get("answer_quality_requirements",[]),
       "prior_conversation_not_independent_evidence":history,
       "sources":model_sources(cfg,sources),
@@ -359,7 +360,7 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
     model_req={"model":model,"store":False,"max_output_tokens":8500,
         "text":{"format":{"type":"json_schema","name":"dania_open_ended_answer",
                           "strict":True,"schema":_schema(public_charts=bool(cfg.get("chart_first")))}},
-        "input":[{"role":"system","content":SYSTEM+chart_guidance+mixed_guidance},
+        "input":[{"role":"system","content":SYSTEM+ai5_brain.prompt(cfg)+chart_guidance+mixed_guidance},
                  {"role":"user","content":json.dumps(context,ensure_ascii=False)}]}
     try:
         timeout=min(budget.request_remaining(cfg,90),budget.remaining(90))
@@ -729,7 +730,9 @@ def repair_answer_language(raw,cfg,key,model,base,*,allow_partial=True):
 
 def ensure_general_answer_quality(raw,status,cfg,history,sources,web_status,scope,key,model,base):
     """Bounded full-answer recovery, before release and after scope revisions."""
-    issues=general_quality_issues(raw,cfg)
+    structural=general_quality_issues(raw,cfg)
+    depth=ai5_brain.depth_issues(raw,cfg,sources)
+    issues=structural+depth
     if not issues:return raw,status,[]
     if not isinstance(raw,dict) and status!="MODEL_INCOMPLETE":return raw,status,issues
     best=raw
@@ -737,7 +740,7 @@ def ensure_general_answer_quality(raw,status,cfg,history,sources,web_status,scop
         translated=repair_answer_language(raw,cfg,key,model,base,allow_partial=False)
         if translated is not None:
             best=translated
-            issues=general_quality_issues(best,cfg)
+            issues=general_quality_issues(best,cfg)+ai5_brain.depth_issues(best,cfg,sources)
             if not issues:return best,status,[]
     if key and budget.request_remaining(cfg)>12:
         revised_cfg=dict(cfg,answer_quality_requirements=issues+[
@@ -747,9 +750,13 @@ def ensure_general_answer_quality(raw,status,cfg,history,sources,web_status,scop
         if revision_status=="COMPLETE" and isinstance(revised,dict):
             if _mixed_language(revised,general_response_language(cfg)):
                 revised=repair_answer_language(revised,cfg,key,model,base,allow_partial=False)
-            if isinstance(revised,dict) and not general_quality_issues(revised,cfg):
+            if isinstance(revised,dict) and not general_quality_issues(revised,cfg) and not ai5_brain.depth_issues(revised,cfg,sources):
                 return revised,revision_status,[]
     if isinstance(best,dict):
+        # A depth-only issue does not mean the original supported prose was
+        # false or in the wrong language. Retain it when synthesis is bounded.
+        if not general_quality_issues(best,cfg):
+            return best,status,issues
         return _partial_language_answer(best,cfg),status,issues
     return raw,status,issues
 

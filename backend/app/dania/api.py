@@ -591,6 +591,12 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
         # Do not invent an operational monitoring answer without saved records.
         generated,status=engine.no_radar_evidence(cfg),"PARTIAL"
     else:
+        # AI-5-inspired answer-depth recovery is DANIA-owned, and runs only
+        # for ordinary unattached WWW General Research. No AI-5, KD, saved
+        # SmartRadar, specialized statistics or chart workflow is rerouted.
+        cfg["_dania_ai5_brain_active"]=(cfg["mode"]=="GENERAL_RESEARCH"
+            and cfg["source_mode"]=="WEB_ONLY" and not attached
+            and not statistical_turn and not sentiment_turn and not discourse_turn)
         generated,status=budget.model_call(cfg,engine.generate,(cfg,history,combined,public["status"],
                                          profile_context(grant),key,model,base),(None,"MODEL_TIMEOUT"))
     answer_audit={"status":"NOT_RUN","items":[],"missing_requests":[]}

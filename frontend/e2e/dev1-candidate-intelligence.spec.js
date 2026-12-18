@@ -84,7 +84,7 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
       {date:today,source_key:'shared-post',tone:'positive'},
       {date:today,source_key:'neutral-post',tone:'neutral'},
       {date:today,source_key:'negative-post',tone:'negative'}]:String(id)==='42'?
-      [{date:today,source_key:'shared-post',tone:'positive'}]:[],
+      [{date:today,source_key:'shared-post',tone:'positive'},{date:today,source_key:'negative-second',tone:'negative'}]:[{date:today,source_key:'negative-third',tone:'negative'}],
     daily:samples[String(id)].map(row=>({
      ...row,engagement:refreshed&&row.date===today?1234:row.mentions*3,engagement_available_posts:row.mentions,
      own_posts:0,related_posts:row.mentions
@@ -145,7 +145,23 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  const popup=wrapper.getByTestId('candidate-sentiment-leaders');
  await expect(popup).toBeVisible();
  await expect(popup).toHaveAttribute('role','dialog');
- await expect(popup).toContainText('Trending Down');
+ await expect(popup.getByTestId('candidate-sentiment-leader-row')).toHaveCount(3);
+ for(const name of ['Trending Down','Trending Up','Unchanged Trend'])await expect(popup).toContainText(name);
+ const popupMetrics=await popup.evaluate(el=>({
+  clientHeight:el.clientHeight,scrollHeight:el.scrollHeight,overflowY:getComputedStyle(el).overflowY,
+  columns:getComputedStyle(el.querySelector('ol')).gridTemplateColumns.split(' ').filter(Boolean).length,
+  rows:[...el.querySelectorAll('[data-testid="candidate-sentiment-leader-row"]')].map(row=>({
+   top:row.getBoundingClientRect().top,bottom:row.getBoundingClientRect().bottom
+  })),box:el.getBoundingClientRect().toJSON()
+ }));
+ expect(popupMetrics.scrollHeight).toBeLessThanOrEqual(popupMetrics.clientHeight+1);
+ expect(popupMetrics.overflowY).not.toBe('scroll');
+ expect(popupMetrics.overflowY).not.toBe('auto');
+ expect(popupMetrics.columns).toBe(3);
+ for(const row of popupMetrics.rows){
+  expect(row.top).toBeGreaterThanOrEqual(popupMetrics.box.top);
+  expect(row.bottom).toBeLessThanOrEqual(popupMetrics.box.bottom+1);
+ }
  const sizeAfter=await wrapper.boundingBox();
  expect(Math.abs(sizeAfter.height-sizeBefore.height)).toBeLessThan(2);
  await page.keyboard.press('Escape');

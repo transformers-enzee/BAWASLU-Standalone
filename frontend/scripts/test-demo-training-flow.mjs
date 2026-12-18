@@ -18,7 +18,7 @@ assert.ok(statSource.includes("Kampanye pemantauan")&&statSource.includes("Monit
 assert.ok(statSource.includes("demoCampaigns.filter(c=>visibleIds.has(c.id))"));
 assert.ok(statSource.includes("demoWatchlist.filter(c=>c.type==='Candidate'&&c.status==='Active')"));
 const bridge=read('public/demo/snapshot-bridge.js');
-assert.match(app,/<Route path="\/" element=\{<IntelligenceOverview \/>\} \/>/);
+assert.match(app,/<Route path="\/" element=\{<ExistingRouteRedirect to="\/smart-radar" \/>\} \/>/);
 assert.match(shell,/window\.__BAWASLU_DEMO_REPLICA__\?<DemoAccessNavigation/);
 const paths=[...nav.matchAll(/\['(\/[^']*)','[^']+',(?:Radio|Inbox|LayoutDashboard|Sparkles)\]/g)].map(x=>x[1]);
 assert.deepEqual(paths,['/social-listening','/inbox','/smart-radar','/assistant']);

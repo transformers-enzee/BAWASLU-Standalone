@@ -8,6 +8,7 @@ import { Notice, err } from '@/components/intel/Fields';
 import CategoryManager from '@/components/intel/CategoryManager';
 import AccessAssignmentForm from '@/components/intel/AccessAssignmentForm';
 import { useLanguage } from '@/lib/LanguageContext';
+import CandidateIntelligenceAutoSettings from '@/components/intel/CandidateIntelligenceAutoSettings';
 
 function RelevanceGateManager(){
  const {language}=useLanguage();const T=(en,id)=>language==='id'?id:en;
@@ -62,6 +63,7 @@ export default function Administration(){
     <p className="mt-1 text-sm text-slate-600">{T("View the readiness of officer corrections and insight approvals without changing any data.","Periksa kesiapan koreksi petugas dan persetujuan insight tanpa mengubah data.")}</p>
     <Link to="/administration/governance-review" className="inline-block mt-3 px-4 py-2 rounded bg-slate-900 text-white text-sm">{T("Open review status","Buka status tinjauan")}</Link>
   </section>}
+  {access.role==='National Administrator'&&access.geographic_scope==='Nationwide'&&access.permissions?.administration===true&&access.permissions?.manage_users===true&&<CandidateIntelligenceAutoSettings/>}
   {access.role==='National Administrator'&&access.permissions?.administration===true&&<DemoFeedbackAdmin/>}
   {access.role==='National Administrator'&&access.permissions?.administration===true&&<RelevanceGateManager/>}
   <CategoryManager categories={categories} refresh={refresh} authorized={access.role==='National Administrator'&&access.permissions?.administration===true}/>

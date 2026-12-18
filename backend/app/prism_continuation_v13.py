@@ -38,6 +38,11 @@ def reset_export(meta):
     meta.update(full_collection=True,full_export_complete=False,export_incomplete=True,
                 full_export_cursor=None,full_export_cursor_history=[],watermark=None,provider_stop_reason=None)
     meta.pop('full_export_provider_version',None)
+    # A new provider snapshot invalidates any partially saved page digest and
+    # the previous snapshot's exported-row denominator. Keep existing evidence
+    # but restart the *progress meter* from verified zero.
+    meta.pop('full_export_inflight',None)
+    meta.pop('collection_progress',None)
     diag=meta.get('collection_diagnostics') or {}
     for k in ('raw_provider_items','considered_items','candidate_occurrences','duplicate_candidate_occurrences'):diag[k]=0
     meta['collection_diagnostics']=diag

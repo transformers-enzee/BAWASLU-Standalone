@@ -66,4 +66,4 @@ class CollectionTests(unittest.TestCase):
                 self.assertEqual(plan['params'].get('url' if platform=='facebook' else 'handle'),'https://facebook.com/example' if platform=='facebook' else 'example')
                 progress['endpoint']='/v1/instagram/profile/posts/full'
                 self.assertIsNone(continuation_plan(query,1,platform,'example','','','old',profile_url='https://facebook.com/example'))
-        self.assertNotIn('reddit',FEED_ENDPOINTS)
+        self.assertIn('reddit',FEED_ENDPOINTS)

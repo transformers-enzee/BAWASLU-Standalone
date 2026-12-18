@@ -42,7 +42,7 @@ def _norm(value):
 
 def _require_watchlist(db,p,id):
     w=db.get(WatchlistItem,int(id)) if str(id or '').isdigit() else None
-    if not w or not allowed(p,w): raise ValueError('Watchlist item unavailable')
+    if not w or w.status == 'Archived' or not allowed(p,w): raise ValueError('Watchlist item unavailable')
     return w
 
 def _normalize_url(value):
@@ -135,9 +135,11 @@ def registry_action(db:Session,p,action,data,id=None):
         return reference_review(p,data or {})
     if action=='watchlistSummary':
         # Lightweight, permission-scoped registry context for Command Centre.
+        # Archived monitoring profiles remain stored but never surface in the
+        # officer directory or aggregate counters.
         # Priority is officer-assigned monitoring priority, never AI risk.
         items=[x for x in db.query(WatchlistItem).filter(WatchlistItem.type=='Candidate')
-               .order_by(WatchlistItem.id).all() if allowed(p,x)]
+               .order_by(WatchlistItem.id).all() if x.status != 'Archived' and allowed(p,x)]
         return {'items':[{'id':str(x.id),'name':x.name,'priority':x.priority,
                           'status':x.status,'type':x.type}
                          for x in items],
@@ -149,7 +151,8 @@ def registry_action(db:Session,p,action,data,id=None):
         candidate_only=(data or {}).get('view')=='candidate_watchlist' if isinstance(data,dict) else False
         query=db.query(WatchlistItem)
         if candidate_only:query=query.filter(WatchlistItem.type=='Candidate')
-        items=[x for x in query.order_by(WatchlistItem.created_at.desc()).all() if allowed(p,x)]
+        items=[x for x in query.order_by(WatchlistItem.created_at.desc()).all()
+               if x.status != 'Archived' and allowed(p,x)]
         ids={x.id for x in items}
         accounts=[a for a in db.query(SourceAccount).filter(SourceAccount.watchlist_id.in_(ids)).all() if allowed(p,a)] if ids else []
         if candidate_only:
@@ -159,6 +162,22 @@ def registry_action(db:Session,p,action,data,id=None):
         sources=[x for x in db.query(DataSource).all() if allowed(p,x)]
         cats=db.query(IssueCategory).order_by(IssueCategory.sort_order,IssueCategory.name).all()
         return {'items':[watchlist(x) for x in items],'accounts':[source_account(x) for x in accounts],'relationships':[relationship(x) for x in rels],'sources':[{'id':str(x.id),'name':x.name,'source_type':x.source_type,'description':x.description,'status':x.status,'province':x.province,'regency_city':x.regency_city} for x in sources],'categories':[{'id':str(x.id),'name':x.name,'active':x.active,'sort_order':x.sort_order,'phrases':_category_phrases(db,x.id)} for x in cats]}
+
+    if action in ('candidateIntelligenceAutoSettingsGet','candidateIntelligenceAutoSettingsSave'):
+        from .candidate_intelligence_settings import action as candidate_auto_settings_action
+        return candidate_auto_settings_action(db,p,action,data or {})
+
+    if action in ('candidateIntelligenceLandscapeStatus','candidateIntelligenceLandscapeGenerate','candidateIntelligenceLandscapeEvidence'):
+        from .candidate_intelligence_landscape import action as candidate_landscape_action
+        return candidate_landscape_action(db,p,action,data or {})
+
+    if action in ('candidateIntelligenceBriefStatus','candidateIntelligenceBriefGenerate'):
+        from .candidate_intelligence_brief import candidate_intelligence_action
+        return candidate_intelligence_action(db,p,action,id,data or {})
+
+    if action=='candidateIntelligenceMetricsBatch':
+        from .watchlist_independent import candidate_intelligence_metrics_batch
+        return candidate_intelligence_metrics_batch(db,p,data or {})
 
     if action=='independentWatchlistCounts':
         from .watchlist_independent import directory_counts
@@ -219,6 +238,10 @@ def registry_action(db:Session,p,action,data,id=None):
         watch=_require_watchlist(db,p,id)
         return status_for(db,watch.id,actor=p)
 
+    if action in ('watchlistBulkFetchPreview','watchlistBulkFetchStart'):
+        from .watchlist_bulk_collect import bulk_action
+        return bulk_action(db,p,action,data,id)
+
     if action=='requestAccountFetch':
         if not has(p,'manage_watchlist'):raise PermissionError('Not permitted')
         payload=data if isinstance(data,dict) else {}
@@ -276,6 +299,9 @@ def registry_action(db:Session,p,action,data,id=None):
             return {'status':'COOLDOWN','account_id':str(account.id),
                     'reason':'This account was checked within the last 15 minutes.',
                     'paid_provider_called':False}
+        if payload.get('preview') is True and payload.get('confirmed') is not True:
+            return {'status':'READY','account_id':str(account.id),'platform':identity(account)[0],
+                    'max_credits_estimate':2,'paid_provider_called':False}
         if payload.get('confirmed') is not True:
             raise ValueError('Explicit credit confirmation required for account collection')
         return {'status':'QUEUED','account_id':str(account.id),

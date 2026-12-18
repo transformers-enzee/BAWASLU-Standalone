@@ -14,6 +14,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from . import ai_provider_config
+from .assessment_layer1_20261209 import layer_sender, run_layer1
 from .auth import current_user
 from .db import get_db
 from .models import User, AuditEvent
@@ -210,6 +212,35 @@ def run_model(case, cfg):
                             "the reserved request still counts toward the cap") from exc
 
 
+def run_layer1_model(case, cfg):
+    """Run the Layer 1 contract over one synthetic case. Layer 1 only.
+
+    There is no second layer and no reconciliation: the Phase 1 contract result
+    is returned as-is for a QA reviewer to read. A provider or contract failure
+    is reported as a failure, never as a cleared post.
+    """
+    try:
+        send = layer_sender()
+        out = run_layer1(case["source_text"], send)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)[:200]) from exc
+    if not out["ok"]:
+        detail = str(out.get("detail") or out.get("error") or "unknown failure")
+        raise HTTPException(502, "Layer 1 did not return a valid assessment: " + detail[:200])
+    layer = out["layer"]
+    return {
+        "case_id":case["id"], "contract":out["contract"],
+        "model":ai_provider_config.model(), "attempts":out.get("attempts"),
+        "paid_model_called":True, "synthetic_only":True,
+        "predictions_persisted":False, "budget_audit_persisted":True,
+        "usage":out.get("usage"),
+        "relevance":layer["relevance"],
+        "screening":layer["screening"],
+        "cue_escalated":layer.get("cue_escalated") or [],
+        "location":layer.get("location"),
+    }
+
+
 @router.get("/status")
 def get_status(user:User=Depends(current_user), db:Session=Depends(get_db)):
     require_national_admin(db, user)
@@ -220,9 +251,8 @@ def get_status(user:User=Depends(current_user), db:Session=Depends(get_db)):
         raise HTTPException(503, "Unable to read protected QA budget") from exc
 
 
-@router.post("/run")
-def run_synthetic_ai(body:LiveRequest, user:User=Depends(current_user),
-                     db:Session=Depends(get_db)):
+def _gate(body, db, user):
+    """Shared guards for a paid synthetic QA run; returns the live config."""
     require_national_admin(db, user)
     if body.case_id not in LOOKUP:
         raise HTTPException(404, "Unknown synthetic QA case")
@@ -235,5 +265,21 @@ def run_synthetic_ai(body:LiveRequest, user:User=Depends(current_user),
         raise HTTPException(409, "QA model or API key is not configured")
     if cfg["daily_limit"] <= 0 or cfg["total_limit"] <= 0:
         raise HTTPException(409, "QA budget disabled")
+    return cfg
+
+
+@router.post("/run")
+def run_synthetic_ai(body:LiveRequest, user:User=Depends(current_user),
+                     db:Session=Depends(get_db)):
+    cfg = _gate(body, db, user)
     reserve_attempt(db, user, body.case_id, cfg)
     return run_model(LOOKUP[body.case_id], cfg)
+
+
+@router.post("/run-layer1")
+def run_synthetic_layer1(body:LiveRequest, user:User=Depends(current_user),
+                         db:Session=Depends(get_db)):
+    """Layer 1 only: the Phase 1 contract, with no second layer and no reconciliation."""
+    cfg = _gate(body, db, user)
+    reserve_attempt(db, user, body.case_id, cfg)
+    return run_layer1_model(LOOKUP[body.case_id], cfg)

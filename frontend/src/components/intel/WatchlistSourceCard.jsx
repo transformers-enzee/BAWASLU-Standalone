@@ -7,7 +7,9 @@ const states={BUDGET_PAUSED:'Budget paused',PENDING:'Pending',WAITING:'Awaiting 
 export default function WatchlistSourceCard({account,status,notice,canManage,developerTools,manualFetchAvailable,busy,pendingAccount,person,onCollect,onRestart,onContinue}){
  const a=account,s=status,hold=Boolean(s?.provider_attribution_hold),blocked=hold||['RECOVERY_REQUIRED','OUTCOME_UNCERTAIN','RUNNING'].includes(s?.state);
  const stateName=hold?'Attribution review required':states[s?.state]||s?.state?.replaceAll('_',' ')||'Not checked';
- const disabled=busy||Boolean(pendingAccount)||!manualFetchAvailable||!s||person.status!=='Active'||blocked;
+ const isSupported=['instagram','tiktok','youtube','facebook','twitter','x','threads','reddit'].includes(String(a.platform||'').toLowerCase());
+ const identityValid=s?.identity_status==='REGISTERED_PROFILE_URL_MATCH';
+ const disabled=busy||Boolean(pendingAccount)||!manualFetchAvailable||!s||person.status!=='Active'||blocked||!isSupported||!identityValid;
  const sourceUrl=safeUrl(a.url);
  return <article className="v18-source-card" aria-label={platformName(a.platform)+' registered public profile'}>
   <header className="v18-source-card-heading">
@@ -20,15 +22,23 @@ export default function WatchlistSourceCard({account,status,notice,canManage,dev
     <div><span>Account association</span><strong>{s?.identity_status==='REGISTERED_PROFILE_URL_MATCH'?'Profile URL and handle match':s?.identity_status?'Requires verification':'Verification pending'}</strong><small>Official ownership and personal authorship unverified</small></div>
     <div><span>Latest collection</span><strong>{s?.latest_collection?String(s.latest_collection.new_posts??0)+' newly linked posts':'No completed receipt'}</strong><small>{s?.latest_collection?.provider_outcome_uncertain?'Administrator review required':'Only saved attributed posts counted'}</small></div>
    </div>
+   {!isSupported&&<p className="v18-source-feedback">Collection unavailable on this platform. Online News is not included in public-account collection.</p>}
+   {isSupported&&!identityValid&&<p className="v18-source-feedback">Verify the registered public profile URL and handle before collecting.</p>}
    {notice&&<p role="status" className="v18-source-feedback">{notice.message}</p>}
-   {blocked&&<p role="status" className="v18-source-feedback">Administrator review required before retrying this source.</p>}
+   {blocked&&<p role="status" className="v18-source-feedback">{s?.state==='RECOVERY_REQUIRED'&&!hold&&s?.continuation_run_id
+    ?'Previous collection was incomplete. Continue from its verified saved cursor before collecting new posts.'
+    :s?.state==='RECOVERY_REQUIRED'&&!hold&&s?.restart_run_id
+    ?'The saved collection has a terminal gap. An explicitly approved fresh check is available.'
+    :s?.state==='RECOVERY_REQUIRED'&&!hold
+    ?'Recovery is unavailable because a matching saved collection receipt or valid cursor was not found. Ask an administrator to reconcile the collection history; saved posts are retained.'
+    :'Administrator review required before retrying this source.'}</p>}
    {!manualFetchAvailable&&s?.state==='BUDGET_PAUSED'&&<p role="status" className="v18-source-feedback">Collection is paused by the current credit budget; registered profile and saved posts remain available.</p>}
    {developerTools&&s?.last_error&&<p className="v18-source-feedback">{s.last_error}</p>}
   </div>
   <footer className="v18-source-card-footer"><span>One source · manual collection only</span><div className="v18-source-actions">
    {canManage&&<button type="button" className="v18-source-collect" disabled={disabled} onClick={onCollect}>Collect latest posts</button>}
-   {developerTools&&canManage&&s?.restart_run_id&&<button type="button" className="v18-source-secondary" disabled={busy||Boolean(pendingAccount)||!manualFetchAvailable||person.status!=='Active'} onClick={()=>onRestart(s)}>Start fresh check</button>}
-   {developerTools&&canManage&&s?.continuation_run_id&&<button type="button" className="v18-source-secondary" disabled={busy||Boolean(pendingAccount)||!manualFetchAvailable||person.status!=='Active'} onClick={()=>onContinue(s)}>Continue saved collection</button>}
+   {canManage&&!hold&&s?.restart_run_id&&<button type="button" className="v18-source-secondary" disabled={busy||Boolean(pendingAccount)||!manualFetchAvailable||person.status!=='Active'} onClick={()=>onRestart(s)}>Start fresh check</button>}
+   {canManage&&!hold&&s?.continuation_run_id&&<button type="button" className="v18-source-secondary" disabled={busy||Boolean(pendingAccount)||!manualFetchAvailable||person.status!=='Active'} onClick={()=>onContinue(s)}>Continue saved collection</button>}
   </div></footer>
   {developerTools&&s?.latest_collection&&<details className="v18-source-diagnostics"><summary>Collection diagnostics</summary>
    <p>Last collection: {s.latest_collection.status} · {s.latest_collection.new_posts??0} newly linked · {s.latest_collection.credits_used??0} recorded credits</p>

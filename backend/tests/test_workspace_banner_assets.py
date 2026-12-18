@@ -5,8 +5,8 @@ import unittest
 from unittest.mock import patch, MagicMock
 from fastapi import HTTPException
 from PIL import Image
-from app.banner_assets import (MAX_INPUT, optimize_image, target,
-    _pinned_remote_url, fetch_public_image, import_banner_url, RemoteImageRequest)
+from app.banner_assets import (MAX_INPUT, optimize_image, target, public_read_storage_base,
+    list_banners, _pinned_remote_url, fetch_public_image, import_banner_url, RemoteImageRequest)
 
 
 class BannerImageTests(unittest.TestCase):
@@ -207,3 +207,53 @@ class ImageUrlRedirectTests(unittest.TestCase):
                 with self.subTest(code=code), self.assertRaises(HTTPException) as failed:
                     fetch_public_image('https://images.example.com/portrait.jpg')
                 self.assertIn(phrase, failed.exception.detail)
+
+
+class PublicBannerReadTests(unittest.TestCase):
+    def test_original_bawaslu_images_read_without_service_key(self):
+        """Public images are served from the connected BAWASLU DB, not a secret."""
+        url = ('postgresql+psycopg://postgres.bsekqkhgyjedcmptjnag:pw@'
+               'aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres')
+        with patch('app.db.DATABASE_URL', url), patch.dict('os.environ',
+             {'SUPABASE_URL':'','SUPABASE_SERVICE_ROLE_KEY':'',
+              'BAWASLU_STORAGE_PROJECT_REF':''}):
+            self.assertEqual(public_read_storage_base(),
+                             'https://bsekqkhgyjedcmptjnag.supabase.co')
+
+    def test_read_never_uses_unknown_org_or_mismatched_config(self):
+        url = ('postgresql+psycopg://postgres.otherproject1234567:pw@'
+               'aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres')
+        with patch('app.db.DATABASE_URL', url), patch.dict('os.environ',
+             {'SUPABASE_URL':'','SUPABASE_SERVICE_ROLE_KEY':''}):
+            self.assertIsNone(public_read_storage_base())
+        known = ('postgresql+psycopg://postgres.bsekqkhgyjedcmptjnag:pw@'
+                 'aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres')
+        with patch('app.db.DATABASE_URL', known), patch.dict('os.environ',
+             {'SUPABASE_URL':'https://zlssjosxrdgjxsxeewjm.supabase.co'}):
+            self.assertIsNone(public_read_storage_base())
+
+    def test_banner_listing_uses_public_read_while_upload_stays_locked(self):
+        record=MagicMock(kind='project',entity_id=9,object_key='project/9/photo.webp',
+                         updated_at=None)
+        db=MagicMock()
+        db.query.return_value.all.return_value=[record]
+        with patch('app.banner_assets.profile',return_value={'id':'officer'}), patch(
+            'app.banner_assets.has',return_value=True), patch(
+            'app.banner_assets.public_read_storage_base',
+            return_value='https://bsekqkhgyjedcmptjnag.supabase.co'), patch(
+            'app.banner_assets.storage_config',return_value=None), patch(
+            'app.banner_assets.target'):
+            response=list_banners(user=MagicMock(),db=db)
+        self.assertEqual(len(response['assets']),1)
+        self.assertFalse(response['storage_configured'])
+        self.assertIn('/storage/v1/object/public/bawaslu-ui-media/project/9/photo.webp',
+                      response['assets'][0]['url'])
+
+    def test_archived_candidate_is_not_authorized_for_image(self):
+        person=MagicMock(type='Candidate',status='Archived')
+        db=MagicMock()
+        db.get.return_value=person
+        with patch('app.banner_assets.has',return_value=True):
+            with self.assertRaises(HTTPException) as error:
+                target(db,{'id':'officer'},'candidate',2)
+        self.assertEqual(error.exception.status_code,404)

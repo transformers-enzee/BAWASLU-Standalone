@@ -3,6 +3,7 @@ No related-post provider requests, automatic reassessment or schema changes.
 """
 from types import SimpleNamespace
 import json
+import hashlib
 from datetime import date,datetime,timedelta,timezone
 from .watchlist_independent_contract import (CONTRACT,approved_names,alias_matches,relation,source_key,capture_snapshot,capture_conflicts)
 from .candidate_identity_v13 import platform,handle,normalize_name,literal_name
@@ -40,7 +41,7 @@ def create_independent(db,p,data):
     if not allowed(p,SimpleNamespace(**payload)):raise PermissionError('Candidate scope unavailable')
     return registry_action(db,p,'createWatchlist',payload)
 
-def saved_candidate_leads(db,p,w,names,result_id=None):
+def saved_candidate_leads(db,p,w,names,result_id=None,result_ids=None):
     """Existing latest authorized AI name signals are discovery leads only.
     No inference from a project name, raw unapproved metadata or stale assessment.
     Source-run scope is checked by the caller before exposing a record.
@@ -64,6 +65,7 @@ def saved_candidate_leads(db,p,w,names,result_id=None):
     # Prefilter on the longest literal token; validate the parsed signal below.
     query=query.filter(or_(*(EvidenceAssessment.candidate_signals_json.ilike('%'+max(key.split(),key=len)+'%') for key in keys)))
     if result_id is not None:query=query.filter(EvidenceAssessment.result_id==result_id)
+    elif result_ids is not None:query=query.filter(EvidenceAssessment.result_id.in_(result_ids))
     campaigns={};out={}
     for row in query.yield_per(200):
         if row.campaign_id not in campaigns:
@@ -194,7 +196,16 @@ def profile_feed(db,p,id,data):
     if days is not None and (type(days) is not int or not 1<=days<=365):raise ValueError('Choose 1–365 days or all saved dates')
     today=datetime.now(timezone.utc).date()
     cutoff=today-timedelta(days=days-1) if days is not None else None
-    leads=saved_candidate_leads(db,p,w,names)
+    # Restrict cited-evidence reads to exact saved result IDs, but preserve
+    # original identity, candidate and run-scope authorization checks.
+    evidence_ids=data.get('evidence_result_ids')
+    if evidence_ids is not None:
+        if (not isinstance(evidence_ids,list) or not 1<=len(evidence_ids)<=40 or
+                any(type(rid) is not int or rid<1 for rid in evidence_ids)):
+            raise ValueError('Select up to 40 valid cited source identifiers')
+        evidence_ids=set(evidence_ids)
+    leads=(saved_candidate_leads(db,p,w,names,result_ids=evidence_ids)
+           if evidence_ids is not None else saved_candidate_leads(db,p,w,names))
     conditions=[]
     for alias in names:
         # SQL prefilter on the longest normalized token; exact whole-name
@@ -238,9 +249,12 @@ def profile_feed(db,p,id,data):
     # own-post representative. Never transfer a link to a different row.
     account_links=set()
     if accounts:
-        account_links={(x.account_id,x.result_id) for x in db.query(WatchlistAccountEvidence.account_id,
+        link_query=db.query(WatchlistAccountEvidence.account_id,
             WatchlistAccountEvidence.result_id).filter(
-                WatchlistAccountEvidence.account_id.in_([a.id for a in accounts.values()])).yield_per(500)}
+                WatchlistAccountEvidence.account_id.in_([a.id for a in accounts.values()]))
+        if evidence_ids is not None:
+            link_query=link_query.filter(WatchlistAccountEvidence.result_id.in_(evidence_ids))
+        account_links={(x.account_id,x.result_id) for x in link_query.yield_per(500)}
     # Each run's original scope is immutable during this read. Memoize decisions
     # within this request only; never share authorization across actors.
     run_scope={}
@@ -250,7 +264,10 @@ def profile_feed(db,p,id,data):
         column_names=('id','run_id','platform','content_type','observed_handle',
                       'text_content','canonical_url','provider_result_id','provider','published_at')
         column_refs=tuple(getattr(SocialListeningResult,name) for name in column_names)
-        query=db.query(*column_refs).filter(or_(*conditions)).order_by(
+        query=db.query(*column_refs).filter(or_(*conditions))
+        if evidence_ids is not None:
+            query=query.filter(SocialListeningResult.id.in_(evidence_ids))
+        query=query.order_by(
             SocialListeningResult.published_at.desc(),SocialListeningResult.id.desc())
         for record in query.yield_per(300):
             row=SimpleNamespace(**dict(zip(column_names,record)))
@@ -302,10 +319,106 @@ def profile_feed(db,p,id,data):
             for row_id,raw in db.query(SocialListeningResult.id,SocialListeningResult.engagement_json).filter(
                     SocialListeningResult.id.in_(chunk)).all():
                 engagement_by_id[row_id]=_captured_post_metrics(raw).get('engagement_total') or 0
+    # Optional date scope for on-demand Candidate Intelligence briefing. Applied
+    # after the same identity checks/dedup as the interactive Watchlist feed.
+    published_after=data.get('published_after')
+    if published_after is not None:
+        if (not isinstance(published_after,str) or len(published_after)!=10):
+            raise ValueError('Invalid candidate publication date filter')
+        try:
+            start_day=date.fromisoformat(published_after)
+        except ValueError as exc:
+            raise ValueError('Invalid candidate publication date filter') from exc
+        if start_day>today:
+            raise ValueError('Candidate publication date is in the future')
+        filtered=[g for g in filtered if str(g['filtered_order'][0] or '')[:10]>=published_after]
     filtered.sort(key=lambda g:(
         engagement_by_id.get(g['representative'],0) if sort=='engagement' else 0,
         g['filtered_order'][0],g['filtered_order'][1]
     ),reverse=sort!='oldest')
+
+    # Candidate Intelligence uses the SAME authorized, grouped saved source
+    # population as Candidate Listening. Summaries never use AI assessment
+    # flags or the currently visible page as a proxy for overall coverage.
+    intelligence_metrics=None
+    if data.get('include_intelligence_metrics') is True:
+        representative_ids=list({g['representative'] for g in filtered})
+        source_metrics={}
+        for offset in range(0,len(representative_ids),300):
+            chunk=representative_ids[offset:offset+300]
+            for rid,published,engagement_raw in db.query(
+                    SocialListeningResult.id,SocialListeningResult.published_at,
+                    SocialListeningResult.engagement_json).filter(
+                        SocialListeningResult.id.in_(chunk)).all():
+                source_metrics[rid]=(published,_captured_post_metrics(engagement_raw).get('engagement_total'))
+        from .candidate_intelligence_sentiment import sentiment_for_groups
+        from .candidate_intelligence_review import reviewed_status_for_groups
+        # One read across the same candidate-scoped, deduplicated source groups.
+        # Sentiment is counted only where an authorized stored annotation exists.
+        saved_tones=sentiment_for_groups(db,p,filtered)
+        officer_violation_status=reviewed_status_for_groups(db,p,filtered)
+        daily={}
+        sentiment_sources=[]
+        seen_keys=set()
+        total_engagement=0
+        known_engagement_posts=0
+        undated_posts=0
+        own=related=0
+        recent_utc=datetime.now(timezone.utc).date()
+        for group in filtered:
+            # A contradictory own/related classification is reported to review;
+            # it must not inflate the distinct captured-source trend.
+            if group['key'] in seen_keys:continue
+            seen_keys.add(group['key'])
+            if group['role']=='OWN_POST':own+=1
+            else:related+=1
+            published,metric=source_metrics.get(group['representative'],('',None))
+            raw_date=str(published or '')[:10]
+            try:published_day=date.fromisoformat(raw_date)
+            except (TypeError,ValueError):undated_posts+=1;continue
+            if published_day>recent_utc:continue
+            day=daily.setdefault(raw_date,{'date':raw_date,'mentions':0,'engagement':0,
+                'engagement_available_posts':0,'own_posts':0,'related_posts':0,
+                'sentiment_counts':{'positive':0,'neutral':0,'negative':0}})
+            day['mentions']+=1
+            tone=saved_tones.get(group['key'])
+            if tone in ('POSITIVE','NEUTRAL','NEGATIVE'):
+                day['sentiment_counts'][tone.lower()]+=1
+            if data.get('include_sentiment_sources') is True and 0 <= (recent_utc-published_day).days < 90:
+                # Opaque canonical identity, day and existing classification;
+                # no post text, URLs, handles or author information.
+                sentiment_sources.append({
+                    'source_key':hashlib.sha256(repr(group['key']).encode('utf-8')).hexdigest(),
+                    'date':raw_date,
+                    'tone':tone.lower() if tone in ('POSITIVE','NEUTRAL','NEGATIVE') else None})
+            day['own_posts' if group['role']=='OWN_POST' else 'related_posts']+=1
+            if metric is not None:
+                day['engagement']+=metric
+                day['engagement_available_posts']+=1
+        intelligence_metrics={
+            'contract':'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
+            'source':'INDEPENDENT_WATCHLIST_AUTHORIZED_SAVED_EVIDENCE',
+            'total_unique_saved_posts':len(seen_keys),
+            'own_posts':own,'related_posts':related,
+            'undated_posts':undated_posts,
+            'daily':sorted(daily.values(),key=lambda x:x['date']),
+            'reported_engagement_only':True,
+            'violation_status':officer_violation_status,
+            'violation_status_basis':'CURRENT_AUTHORIZED_HUMAN_OFFICER_DECISIONS_ONLY',
+            'sentiment_basis':'AUTHORIZED_SAVED_ASSESSMENT_OR_OFFICER_CORRECTION',
+            'sentiment_denominator':'CLASSIFIED_SAVED_POSTS_ONLY',
+            **({'sentiment_sources':sentiment_sources}
+               if data.get('include_sentiment_sources') is True else {}),
+            'paid_provider_called':False,
+        }
+    if data.get('metrics_only') is True:
+        if data.get('include_intelligence_metrics') is not True:
+            raise ValueError('Metrics-only reads require the intelligence metrics contract')
+        # Do not load the paginated post's full ORM row, thumbnails or linked
+        # assessment payloads when only dashboard metrics are requested.
+        return {'contract':CONTRACT,'watchlist_id':str(w.id),
+                'intelligence_metrics':intelligence_metrics,
+                'paid_provider_called':False,'metrics_only':True}
     total=len(filtered)
     visible=filtered[(page-1)*size:page*size]
     source_ids={g['representative'] for g in visible}
@@ -331,6 +444,7 @@ def profile_feed(db,p,id,data):
             variants.append({'id':str(other.id),'text':(other.text_content or '')[:1000],
                              'published_at':other.published_at,'platform':other.platform})
         posts.append({'id':str(row.id),'canonical_source_id':'social:'+str(row.id),
+            'source_group_id':hashlib.sha256(repr(group['key']).encode('utf-8')).hexdigest(),
             'source_group':{'record_count':group['count'],'status':'REVIEW_VARIANTS' if reasons else 'SAVED_SOURCE_GROUP',
                             'reasons':sorted(reasons),'other_captures':variants,
                             'additional_captures_omitted':max(0,group['count']-1-len(variants)),
@@ -351,9 +465,63 @@ def profile_feed(db,p,id,data):
             'approved_names':names,'canonical_candidate_id':'candidate:'+str(w.id),
             **({'central_relevance':central_view.payload()} if central_view else {}),
             'related_lookback_days':days,'source_group_conflicts':sum(bool(g['reasons'] or len(roles_by_key[g['key']])>1) for g in filtered),'related_source':'AUTHORIZED_SAVED_EVIDENCE_ONLY','additional_collection_credits':0,
+            **({'intelligence_metrics':intelligence_metrics} if intelligence_metrics is not None else {}),
             'paid_provider_called':False,'publication_authorized':False}
 
 def related_search(db,p,id,data,execute=False):
     # Old browser sessions and direct API calls must not bypass the cost boundary.
     authorized_candidate(db,p,id,manage=True)
     raise ValueError('Independent related-post collection is disabled. Use saved Watchlist evidence or Social Listening Projects.')
+
+
+def candidate_intelligence_metrics_batch(db, profile, data):
+    """One scoped request for all registered candidate metrics.
+
+    Reuses profile_feed's identical authorization, dedup, sentiment and
+    officer-review semantics. Only the small dashboard projection is returned.
+    The in-memory cache is short lived, scoped to the full authenticated profile,
+    and never survives a manual metrics refresh.
+    """
+    from .access import has, allowed
+    from .models import WatchlistItem
+    from .candidate_metrics_read_cache import read
+    if not has(profile,'view_intelligence'):
+        raise PermissionError('No candidate intelligence permission')
+    if not isinstance(data,dict):
+        raise ValueError('Invalid candidate metrics request')
+    ids=data.get('candidate_ids')
+    if not isinstance(ids,list) or len(ids)>60 or any(
+            type(x) is not int or x<1 for x in ids):
+        raise ValueError('Provide up to 60 registered candidate IDs')
+    if len(set(ids))!=len(ids):
+        raise ValueError('Candidate IDs must be distinct')
+    requested=sorted(ids)
+    if not requested:
+        return {'contract':'BAWASLU_CANDIDATE_INTELLIGENCE_METRICS_BATCH_V1',
+                'metrics':{},'paid_provider_called':False}
+    # Re-authorize on EVERY request, including cache hits; never reuse a cached
+    # result after registry access changes without checking the caller's rights.
+    selected=db.query(WatchlistItem).filter(
+        WatchlistItem.id.in_(requested),
+        WatchlistItem.type=='Candidate',
+        WatchlistItem.status!='Inactive').all()
+    if len(selected)!=len(requested) or any(not allowed(profile,c) for c in selected):
+        raise PermissionError('Candidate metrics are not available in this scope')
+    def calculate():
+        result={}
+        for candidate_id in requested:
+            view=profile_feed(db,profile,str(candidate_id),{
+                'relation':'ALL','sort':'latest','page':1,'page_size':1,
+                'include_intelligence_metrics':True,'metrics_only':True,
+                'include_sentiment_sources':data.get('include_sentiment_sources') is True})
+            metrics=view.get('intelligence_metrics')
+            if not metrics or metrics.get('contract')!='BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1':
+                raise ValueError('Candidate metrics contract is unavailable')
+            result[str(candidate_id)]=metrics
+        return {'contract':'BAWASLU_CANDIDATE_INTELLIGENCE_METRICS_BATCH_V1',
+                'metrics':result,'paid_provider_called':False}
+    from datetime import datetime, timezone
+    return read(profile,{'candidate_ids':requested,
+                'include_sentiment_sources':data.get('include_sentiment_sources') is True,
+                'utc_date':datetime.now(timezone.utc).date().isoformat()},
+                calculate,force=data.get('force_refresh') is True)

@@ -1,6 +1,6 @@
 import {monitoringCampaignSummary} from '@/lib/monitoringCampaignSummary';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useOutletContext } from 'react-router-dom';
+import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as Dialog from '@radix-ui/react-dialog';
 import MonitoringTabs from './MonitoringTabs';
@@ -18,11 +18,15 @@ import ProvinceHeatmap from '@/components/intel/ProvinceHeatmap';
 import AssessmentPilotPreview from '@/components/intel/AssessmentPilotPreview';
 import CapturedPostList from '@/components/intel/CapturedPostList';
 import AssessmentProgressDialog from '@/components/intel/AssessmentProgressDialog';
+import PostDetailsDrawer from '@/components/intel/PostDetailsDrawer';
+import SingleAssessmentFeedback from '@/components/intel/SingleAssessmentFeedback';
+import CollectionProgressPanel from '@/components/intel/CollectionProgressPanel';
 import AssessmentOperationsPanel from '@/components/intel/AssessmentOperationsPanel';
 import ProjectAssessmentReadiness from '@/components/intel/ProjectAssessmentReadiness';
 import ProjectClassificationSummary from '@/components/intel/ProjectClassificationSummary';
 import ProjectDashboardFilters,{emptyDashboardFilters} from '@/components/intel/ProjectDashboardFilters';
 import ProjectMonitoringSummary from '@/components/intel/ProjectMonitoringSummary';
+import MonitoringInsightCard from '@/components/intel/MonitoringInsightCard';
 import {useDev1Tools,Dev1ToolsToggle} from '@/components/intel/Dev1Tools';
 import DemoSocialListeningStats from '@/demo/DemoSocialListeningStats.jsx';
 
@@ -117,6 +121,7 @@ const EMPTY_DASHBOARD_SCOPE=Object.freeze(emptyDashboardFilters());
 const sameDashboardScope=(a,b)=>JSON.stringify(canonicalScope(a))===JSON.stringify(canonicalScope(b));
 export default function CampaignPanel({campaignId=null,candidateCollection=null,onCandidateCollected}){
  const navigate=useNavigate();
+ const [creationParams,setCreationParams]=useSearchParams();
  const context=useOutletContext()||{};
  const {assets:bannerAssets,onSaved:onBannerSaved,onRemoved:onBannerRemoved}=useBannerAssets();
  const canEditProjectBanner=c=>context.access?.status==='Active'&&(
@@ -133,9 +138,32 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const [query,setQuery]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [expandedCampaignKeywords,setExpandedCampaignKeywords]=useState({});
  const [removingCampaign,setRemovingCampaign]=useState(null),[removeTyped,setRemoveTyped]=useState(''),[removeError,setRemoveError]=useState('');
+ const [exportingCampaign,setExportingCampaign]=useState(null);
+ async function downloadProjectCsv(c){
+  if(exportingCampaign!==null)return;
+  setExportingCampaign(String(c.id));setError('');setNotice('');
+  try{
+   // Existing authenticated endpoint streams all captured source posts.
+   await base44.externalImport.downloadCampaign(c.id);
+   setNotice('CSV export downloaded for '+c.name+'. All captured project posts are included.');
+  }catch(error){
+   setError('CSV export failed for '+c.name+': '+(error?.response?.data?.detail||error?.response?.data?.error||error?.message||'Unknown error'));
+  }finally{setExportingCampaign(null)}
+ }
+
  const [discoverCampaign,setDiscoverCampaign]=useState(null),[discoverPreview,setDiscoverPreview]=useState(null);
+ const [collectionDialogOpen,setCollectionDialogOpen]=useState(false);
+ // A stable, synchronous terminal receipt prevents late provider status polls
+ // from replacing saved counts before React finishes committing state updates.
+ const finalCollectionRef=useRef(null);
 
  const [discoverRun,setDiscoverRun]=useState(null),[discoverBusy,setDiscoverBusy]=useState(false),[discoverPreviewBusy,setDiscoverPreviewBusy]=useState(false),[discoverError,setDiscoverError]=useState('');
+ // An immutable final receipt is displayed independently of in-flight poll
+ // state, so provider origin, post counts and credits cannot be mixed.
+ const [settledDiscoverRun,setSettledDiscoverRun]=useState(null);
+ const shownDiscoverRun=settledDiscoverRun?.run_id!=null&&
+  String(settledDiscoverRun.run_id)===String(discoverRun?.run_id)
+   ?settledDiscoverRun:discoverRun;
  const activationRestoreOnce=useRef(false);
  // Persisted run IDs are accessible via explicit campaign activation, but a
  // page visit must NEVER reopen the progress modal automatically.
@@ -191,41 +219,111 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   // Intentionally do not reopen a modal after refresh or navigation.
   // Running jobs remain in Supabase and are not cancelled.
  },[campaignId,campaigns,activationSaved?.run_id]);
+ useEffect(()=>{
+  // A candidate officer can leave the tab and return without losing the
+  // ability to monitor an already-submitted run. Status is read-only.
+  const projectId=candidateCollection?.project?.id;
+  if(!projectId)return;
+  let saved;
+  try{saved=JSON.parse(window.localStorage.getItem('bawaslu-active-discover-run')||'null')}catch{return}
+  if(!saved||!saved.run_id||String(saved.campaign_id)!==String(projectId))return;
+  setDiscoverCampaign(candidateCollection.project);
+  setDiscoverRun(previous=>previous?.run_id===saved.run_id?previous:{run_id:saved.run_id,status:'QUEUED',stage:'COLLECTING'});
+  setCollectionDialogOpen(false);
+ },[candidateCollection?.project?.id]);
+ useEffect(()=>{
+  // Restore the same read-only collection indicator on a Social Listening
+  // project page after navigation or refresh. Do not start a new crawl.
+  if(!campaignId||candidateCollection||!selected?.id||String(selected.id)!==String(campaignId))return;
+  let saved;
+  try{saved=JSON.parse(window.localStorage.getItem('bawaslu-active-discover-run')||'null')}catch{return}
+  if(!saved?.run_id||String(saved.campaign_id)!==String(selected.id))return;
+  setDiscoverCampaign(current=>String(current?.id)===String(selected.id)?current:selected);
+  setDiscoverRun(current=>String(current?.run_id)===String(saved.run_id)?current:
+    {run_id:saved.run_id,status:'QUEUED',stage:'COLLECTING'});
+  setCollectionDialogOpen(false);
+ },[campaignId,selected?.id,!!candidateCollection]);
  // A finished SocialCrawl run has saved its results. OpenAI assessment may still
  // run in the background; do not keep the collection popup open for that phase.
  const collectionFinished=run=>['COMPLETED','PARTIAL'].includes(run?.status)&&run?.stage!=='COLLECTING';
  function closeCompletedCollection(run){
+  const key=String(run?.run_id||'');
+  if(key&&finalCollectionRef.current?.id===key)return;
+  const finalRun={...run,stage:'COLLECTION_COMPLETE'};
+  if(key)finalCollectionRef.current={id:key,run:finalRun};
+  setSettledDiscoverRun(finalRun);
   window.localStorage.removeItem('bawaslu-active-discover-run');
   setActivationSaved(null);
-  setDiscoverCampaign(null);setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');
-  const sourceRows=run.collection_diagnostics?.unique_candidates??run.collection_diagnostics?.newly_saved_source_rows;
-  setNotice(run.posts_saved>0
-   ?'SocialCrawl collection finished. '+run.posts_saved+' accepted posts; '+(run.credits_used??0)+' credits spent. '+(run.stage==='AWAITING_MANUAL_ASSESSMENT'?'Saved for manual AI assessment.':'Check the assessment status for saved evidence.')
-   :'SocialCrawl collection finished: '+(sourceRows==null?'Unknown':sourceRows)+' source candidates/new rows → 0 accepted posts; '+(run.credits_used??0)+' credits spent. No more crawling was started.');
-  if(candidateCollection)onCandidateCollected?.();else refresh();
+  // Keep the final checkpoint visible until the officer dismisses it.
+  // Clearing state immediately hid the 100% result and accepted post totals.
+  setDiscoverPreview(null);
+  setDiscoverRun(finalRun);setDiscoverError('');
+  const outcome=run.collection_progress||{};
+  const origin=outcome.source_mode==='LOCAL_REUSE'?'Saved project evidence reused. ':
+    outcome.source_mode==='PROVIDER_CACHED'?'Previously collected results reused. ':'Collection finished. ';
+  const limitation=run.status==='PARTIAL'?
+    (outcome.delivered_export_complete?
+      (outcome.partial_reason==='CREDIT_LIMIT'?' Available results saved within the configured collection limit.':' Available results saved from a partial search.'):' Collection incomplete; review required.'):'';
+  setNotice(origin+(run.posts_saved??0)+' posts saved.'+limitation);
+  // Parent watchlist refresh remounts the candidate panel. Do not destroy
+  // the final result before the officer can review credits and saved posts.
+  if(!candidateCollection)refresh();
  }
  function handleDiscoverStatus(result){
+  if(result?.run_id!=null&&finalCollectionRef.current?.id===String(result.run_id))
+   return; // The terminal receipt is authoritative for the already-finished run.
   if(collectionFinished(result)){closeCompletedCollection(result);return}
-  setDiscoverRun(result);setDiscoverError('');
+  setDiscoverRun(previous=>{
+   // Read-only status polls and manual refresh can finish out of order.
+   // A stale RUNNING/QUEUED response must never overwrite verified terminal
+   // counts, cached source attribution, or partial-credit-limit provenance.
+   if(previous?.run_id!=null&&String(previous.run_id)===String(result?.run_id)&&
+      (previous.stage==='COLLECTION_COMPLETE'||previous.status==='FAILED'||
+       (['COMPLETED','PARTIAL'].includes(previous.status)&&previous.stage!=='COLLECTING')))
+     return previous;
+   return result;
+  });
+  setDiscoverError('');
  }
  useEffect(()=>{
   if(!discoverRun?.run_id||!discoverCampaign?.id||
    !['COLLECTING','ASSESSING','NEEDS_ATTENTION','NO_NEW_POSTS'].includes(discoverRun.stage||'COLLECTING'))return;
   let active=true;
-  let timer;
+  let timer,quietPolls=0,lastCheckpoint='';
   const poll=async()=>{
-   try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverStatus',id:discoverCampaign.id,data:{run_id:discoverRun.run_id}});if(!active)return;handleDiscoverStatus(r.data);if(collectionFinished(r.data)||r.data?.status==='FAILED')return}
-   catch(e){if(active)setDiscoverError(e.response?.data?.detail||e.message||'Progress refresh unavailable')}
-   if(active)timer=setTimeout(poll,4000);
+   try{
+    const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverStatus',id:discoverCampaign.id,data:{run_id:discoverRun.run_id}});
+    if(!active)return;
+    const updated=r.data||{};
+    const marker=JSON.stringify([updated.status,updated.stage,updated.posts_saved,
+      updated.credits_used,updated.collection_progress?.phase,
+      updated.collection_progress?.exported_rows,
+      updated.collection_progress?.pages_committed,
+      updated.collection_progress?.updated_at]);
+    quietPolls=marker===lastCheckpoint?quietPolls+1:0;
+    lastCheckpoint=marker;
+    handleDiscoverStatus(updated);
+    if(collectionFinished(updated)||updated.status==='FAILED')return;
+   }catch(e){if(active)setDiscoverError(e.response?.data?.detail||e.message||'Progress refresh unavailable')}
+   // Fast while actual checkpoints advance; back off while the provider
+   // has no new data. Polling is read-only and never spends provider credits.
+   if(active)timer=setTimeout(poll,quietPolls>=3?4000:1800);
   };
   poll();
   return ()=>{active=false;clearTimeout(timer)};
  },[discoverRun?.run_id,discoverRun?.stage,discoverCampaign?.id]);
 
  async function checkDiscover(c,options=null){
+   finalCollectionRef.current=null;
+   setSettledDiscoverRun(null);
+   setCollectionDialogOpen(true);
    setDiscoverCampaign(c);if(options===null)setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');setDiscoverPreviewBusy(true);
    try{const r=await base44.functions.invoke('socialListening',{action:'campaignDiscoverPreview',id:c.id,data:{production_collection:true,...(options||{})}});
-     if(r.data.active_run_id){setDiscoverRun({run_id:r.data.active_run_id,status:'RUNNING',stage:'COLLECTING'});return}
+     if(r.data.active_run_id){
+       const existing={run_id:r.data.active_run_id,campaign_id:c.id};
+       window.localStorage.setItem('bawaslu-active-discover-run',JSON.stringify(existing));setActivationSaved(existing);
+       setDiscoverRun({run_id:r.data.active_run_id,status:'RUNNING',stage:'COLLECTING'});return
+     }
      if(options&&!r.data.preview_error&&(!r.data.signature||r.data.development_budget_mode!==options.development_budget_mode||(r.data.development_credit_cap??null)!==(options.development_credit_cap??null)||(options.development_credit_cap!=null&&(r.data.credit_cap!==options.development_credit_cap||r.data.search_pages!==options.search_pages))))throw new Error('Provider preview did not confirm the requested budget. No paid collection started.');
      setDiscoverPreview(r.data);if(r.data.preview_error)setDiscoverError(r.data.preview_error)}
    catch(e){setDiscoverError(e.response?.data?.detail||e.message||'Project readiness check failed')}
@@ -243,6 +341,8 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  }
  async function launchDiscover(options=null){
    if(!discoverCampaign||!discoverPreview||discoverBusy||discoverPreviewBusy||discoverError)return;
+   finalCollectionRef.current=null;
+   setSettledDiscoverRun(null);
    if(discoverPreview.development_credit_options&&(!options||options.development_budget_mode!==discoverPreview.development_budget_mode||(options.development_credit_cap??null)!==(discoverPreview.development_credit_cap??null)||(options.development_credit_cap!=null&&(options.search_pages!==discoverPreview.search_pages||options.development_credit_cap!==discoverPreview.credit_cap)))){setDiscoverError('Apply and confirm the development budget first. No paid collection started.');return;}
    if(options?.development_budget_mode==='FULL'&&!window.confirm('Start the full-depth collection with an allowance of '+discoverPreview.credit_cap+' SocialCrawl credits?'))return;
    if(discoverPreview.prior_collection_ack_required&&!window.confirm('A previous collection can be recovered or its charge is uncertain. Check the project dashboard first. Starting a new collection can incur additional charges. Continue?'))return;
@@ -265,7 +365,8 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  }
 
  const generalCampaigns=campaigns.filter(c=>!c.candidate_project);
- const summaryStats=monitoringCampaignSummary(generalCampaigns,trackedCount);
+ const displayCampaigns=generalCampaigns;
+ const summaryStats=monitoringCampaignSummary(displayCampaigns,trackedCount);
  const [sampleText,setSampleText]=useState(''),[keywordPreview,setKeywordPreview]=useState(null),[previewBusy,setPreviewBusy]=useState(false),[previewError,setPreviewError]=useState('');
  const keywordPreviewRequest=useRef(0);
  function resetKeywordPreview(){keywordPreviewRequest.current+=1;setSampleText('');setKeywordPreview(null);setPreviewError('');setPreviewBusy(false)}
@@ -381,6 +482,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   finally{setRecoveryBusy(false)}
  }
  const [singlePreview,setSinglePreview]=useState(null),[singleBusy,setSingleBusy]=useState(false),[singleNotice,setSingleNotice]=useState('');
+ const [singleResult,setSingleResult]=useState(null);
  const [postLookup,setPostLookup]=useState(''),[lookupBusy,setLookupBusy]=useState(false),[lookupError,setLookupError]=useState(''),[lookupPost,setLookupPost]=useState(null);
  async function findPostById(){
   if(!selected||lookupBusy)return;
@@ -519,19 +621,58 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  }
  async function previewSingle(item,reanalysis=false){
   if(!selected||singleBusy)return;
-  setSingleBusy(true);setSingleNotice('');setSinglePreview(null);
+  setSingleBusy(true);setSingleNotice('');setSinglePreview(null);setSingleResult(null);
   try{const r=await base44.functions.invoke('socialListening',{action:reanalysis?'campaignSingleReanalysisPreview':'campaignSingleAssessmentPreview',id:selected.id,data:{result_id:item.id}});setSinglePreview(r.data)}
   catch(e){setSingleNotice(e.response?.data?.detail||e.message||'Preview unavailable')}
   finally{setSingleBusy(false)}
  }
+ // Collected Posts rows cannot tell from the feed whether a post already has a saved
+ // relevance assessment, so fall back to the versioned reanalysis preview when the
+ // backend reports one. Both paths still need the officer's explicit cost confirmation.
+ async function previewSingleAuto(item){
+  if(!selected||singleBusy)return;
+  setSingleBusy(true);setSingleNotice('');setSinglePreview(null);setSingleResult(null);
+  try{const r=await base44.functions.invoke('socialListening',{action:'campaignSingleAssessmentPreview',id:selected.id,data:{result_id:item.id}});setSinglePreview(r.data)}
+  catch(e){
+   const detail=e.response?.data?.detail||e.message||'';
+   if(/already assessed/i.test(detail)){
+    try{const r=await base44.functions.invoke('socialListening',{action:'campaignSingleReanalysisPreview',id:selected.id,data:{result_id:item.id}});setSinglePreview(r.data)}
+    catch(err){setSingleNotice(err.response?.data?.detail||err.message||'Preview unavailable')}
+   }else setSingleNotice(detail||'Preview unavailable');
+  }finally{setSingleBusy(false)}
+ }
  async function startSingle(){
   if(!selected||!singlePreview||singleBusy)return;
   if(!window.confirm('Confirm exactly one billable AI assessment for post #'+singlePreview.result_id+'? SocialCrawl credits: 0.'))return;
-  setSingleBusy(true);setSingleNotice('');
+  const resultId=singlePreview.result_id;
+  setSingleBusy(true);setSingleNotice('');setSingleResult(null);
+  let baselineVersion=null;
   try{
-   await base44.functions.invoke('socialListening',{action:singlePreview.reanalysis?'campaignSingleReanalysisStart':'campaignSingleAssessmentStart',id:selected.id,data:{result_id:singlePreview.result_id,confirm_ai_cost:true}});
-   setSingleNotice('Single-post assessment accepted for post #'+singlePreview.result_id+'. Check Intelligence Inbox after processing.');
+   const before=await base44.functions.invoke('socialListening',{action:'campaignEvidenceById',id:selected.id,data:{result_id:String(resultId)}});
+   baselineVersion=before.data?.post?.assessment?.assessment_version??null;
+  }catch(e){baselineVersion=null}
+  try{
+   await base44.functions.invoke('socialListening',{action:singlePreview.reanalysis?'campaignSingleReanalysisStart':'campaignSingleAssessmentStart',id:selected.id,data:{result_id:resultId,confirm_ai_cost:true}});
    setSinglePreview(null);
+   setSingleNotice('Assessment running for post #'+resultId+'…');
+   // Temporary preview aid: show the saved assessment here instead of
+   // sending the officer to the Intelligence Inbox. Read-only polling.
+   const deadline=Date.now()+90000;
+   while(Date.now()<deadline){
+    await new Promise(r=>setTimeout(r,2500));
+    let post=null;
+    try{const r=await base44.functions.invoke('socialListening',{action:'campaignEvidenceById',id:selected.id,data:{result_id:String(resultId)}});post=r.data?.post||null}
+    catch(e){continue}
+    const saved=post?.assessment;
+    if(saved?.job_state==='FAILED'){setSingleNotice('Assessment failed for post #'+resultId+(saved.job_error?': '+saved.job_error:'.'));return}
+    if(post?.assessment_status==='ASSESSED'&&saved?.relevance_label&&saved.assessment_version!==baselineVersion){
+      setSingleResult({...saved,result_id:String(resultId)});
+      setAuthorRefreshKey(v=>v+1);
+      setSingleNotice('');
+      return;
+    }
+   }
+   setSingleNotice('Post #'+resultId+' is still processing. Check Intelligence Inbox shortly.');
   }catch(e){setSingleNotice(e.response?.data?.detail||e.message||'Start failed')}
   finally{setSingleBusy(false)}
  }
@@ -729,6 +870,12 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  useEffect(()=>{if(campaignId||candidateCollection)return;let active=true;base44.functions.invoke('registry',{action:'list',data:{}}).then(r=>{if(active)setTrackedCount((r.data.items||[]).filter(x=>String(x.type||'').toLowerCase()==='candidate'&&x.status==='Active').length)}).catch(()=>{if(active)setTrackedCount(null)});return ()=>{active=false}},[campaignId,!!candidateCollection]);
  useEffect(()=>{if(candidateCollection)return;if(!campaignId){refresh();return}let active=true;setLoading(true);base44.functions.invoke('socialListening',{action:'getCampaign',id:campaignId,data:{}}).then(r=>{if(active)viewEvidence(r.data.campaign)}).catch(e=>{if(active)setError(e.response?.data?.detail||e.response?.data?.error||e.message)}).finally(()=>{if(active)setLoading(false)});return ()=>{active=false}},[campaignId,!!candidateCollection]);
  function newCampaign(mode='KEYWORDS'){setWizardStep(0);resetKeywordPreview();clearEstimate();setForm({...initial,search_mode:mode==='BOOLEAN'?'BOOLEAN':'KEYWORDS',platforms:[...campaignPlatforms]});setEditing(null);setCreating(true);setSelected(null);setError('');setNotice('')}
+ // Open the existing setup wizard from the global Add Monitoring menu.
+ useEffect(()=>{
+  if(campaignId||candidateCollection||creationParams.get('create')!=='1')return;
+  newCampaign();
+  setCreationParams(previous=>{const next=new URLSearchParams(previous);next.delete('create');return next},{replace:true});
+ },[campaignId,candidateCollection,creationParams.get('create'),setCreationParams]);
  function editCampaign(c){
   setWizardStep(0);resetKeywordPreview();clearEstimate();setForm({name:c.name,description:c.description||'',
    search_mode:c.search_mode||'KEYWORDS',boolean_query:c.boolean_query||'',
@@ -805,27 +952,50 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    if(campaignId&&String(c.id)===String(campaignId))setSelected(prev=>prev&&String(prev.id)===String(c.id)?{...prev,status:'DRAFT'}:prev);}
   catch(e){setError(e.response?.data?.detail||e.response?.data?.error||e.message)}finally{setSaving(false)}
  }
- const visible=generalCampaigns.filter(x=>(statusFilter==='all'||(statusFilter==='ACTIVE'?x.status!=='DRAFT'&&x.status!=='PAUSED':x.status===statusFilter))&&(x.name+' '+x.description+' '+(x.primary_keywords||[]).join(' ')+' '+(x.boolean_query||'')).toLowerCase().includes(query.toLowerCase()));
- const collectionDialog=discoverCampaign&&<AssessmentProgressDialog
-  title={'Activate · '+discoverCampaign.name}
-  preview={discoverPreview} run={discoverRun} error={discoverError} loading={discoverBusy} previewLoading={discoverPreviewBusy}
+ const visible=displayCampaigns.filter(x=>(statusFilter==='all'||(statusFilter==='ACTIVE'?x.status!=='DRAFT'&&x.status!=='PAUSED':x.status===statusFilter))&&(x.name+' '+x.description+' '+(x.primary_keywords||[]).join(' ')+' '+(x.boolean_query||'')).toLowerCase().includes(query.toLowerCase()));
+ const collectionDialog=discoverCampaign&&collectionDialogOpen&&<AssessmentProgressDialog
+  title={(candidateCollection?'Collect Latest Mentions · ':'Activate · ')+discoverCampaign.name}
+  preview={discoverPreview} run={shownDiscoverRun} error={discoverError} loading={discoverBusy} previewLoading={discoverPreviewBusy}
 
   onConfirm={launchDiscover} onReuse={reuseDiscover} onRefresh={()=>refreshDiscover()}
   showDeveloperTools={developerTools}
+  candidateCollectionMode={Boolean(candidateCollection)}
   onCollectionOptions={options=>checkDiscover(discoverCampaign,options)}
   onResume={()=>resumeAssessment(discoverRun,discoverCampaign)}
   onClose={()=>{
-    if(['COMPLETED','NO_NEW_POSTS','FAILED'].includes(discoverRun?.stage)){
+    if(discoverRun?.run_id&&discoverRun?.status!=='FAILED'&&!collectionFinished(discoverRun)){
+     // Both workspaces minimize the same progress popup; read-only polling
+     // continues in-page with no additional SocialCrawl credits.
+     setCollectionDialogOpen(false);
+     return;
+    }
+    const terminal=collectionFinished(shownDiscoverRun)||shownDiscoverRun?.status==='FAILED';
+    if(terminal){
      window.localStorage.removeItem('bawaslu-active-discover-run');setActivationSaved(null);
     }
+    finalCollectionRef.current=null;
+    setSettledDiscoverRun(null);
     setDiscoverCampaign(null);setDiscoverPreview(null);setDiscoverRun(null);setDiscoverError('');
+    setCollectionDialogOpen(false);
+    // Refresh saved candidate posts after dismissal; the callback remounts
+    // the panel, and must not hide the confirmed final checkpoint early.
+    if(terminal&&candidateCollection)onCandidateCollected?.();
   }}
   booleanExpression={discoverCampaign.search_mode==='BOOLEAN'?discoverCampaign.boolean_query:''}
  />;
- if(candidateCollection)return <div className="space-y-2" aria-label="Candidate collection controls">
+ if(candidateCollection)return <div className="space-y-3" aria-label="Candidate collection controls">
   {notice&&<p role="status" className="text-sm text-green-700">{notice}</p>}
-  <button type="button" className="intel-button" disabled={discoverBusy||discoverPreviewBusy||candidateCollection.state!=='READY'} onClick={()=>checkDiscover(candidateCollection.project)}>Review collection cost</button>
-  <p className="text-xs text-slate-600">Review the existing Social Listening collection plan before confirming any paid search.</p>
+  <div className="flex flex-wrap items-center gap-3">
+   <button type="button" className="intel-button" data-testid="collect-latest-candidate-mentions"
+    disabled={discoverBusy||discoverPreviewBusy||candidateCollection.state!=='READY'||(discoverRun&&['QUEUED','RUNNING'].includes(discoverRun.status))}
+    onClick={()=>checkDiscover(candidateCollection.project)}>Collect Latest Mentions</button>
+   <span className="text-xs text-slate-600">Review the credit limit before collecting. No automatic AI assessment.</span>
+  </div>
+  {discoverRun?.run_id&&!collectionDialogOpen&&<div className="space-y-3 rounded-xl border border-[#e2ced0] bg-white p-4" data-testid="candidate-listening-inline-progress">
+   <div className="flex items-center justify-between gap-3"><strong className="text-sm text-[#19324a]">Candidate Listening collection progress</strong><button type="button" className="intel-ghost" onClick={()=>setCollectionDialogOpen(true)}>View live progress</button></div>
+   <CollectionProgressPanel run={shownDiscoverRun} statusUnavailable={Boolean(discoverError)}/>
+   {discoverError&&<p role="alert" className="text-xs text-amber-800">{discoverError}</p>}
+  </div>}
   {collectionDialog}
  </div>;
  return <section className="v10-campaign v18-app space-y-5" aria-label="Monitoring projects">
@@ -955,13 +1125,14 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
        <div className="v18-project-utilities">
         <button type="button" disabled={discoverBusy||discoverPreviewBusy||c.status!=='DRAFT'||(!!c.candidate_project&&c.candidate_project.state!=='READY')} onClick={()=>{
          if(activationSaved&&String(activationSaved.campaign_id)===String(c.id)){
-          setDiscoverCampaign(c);setDiscoverPreview(null);setDiscoverRun({run_id:activationSaved.run_id,status:'RUNNING',stage:'COLLECTING'});setDiscoverError('');
+          setCollectionDialogOpen(true);setDiscoverCampaign(c);setDiscoverPreview(null);setDiscoverRun({run_id:activationSaved.run_id,status:'RUNNING',stage:'COLLECTING'});setDiscoverError('');
          }else checkDiscover(c)
         }}>Start Monitoring</button>
         <button type="button" onClick={()=>editCampaign(c)}>Edit</button>
         <DropdownMenu.Root>
          <DropdownMenu.Trigger asChild><button type="button" className="v18-card-more-trigger" aria-label={'More actions for '+c.name} title="More actions"><span aria-hidden="true">⋯</span></button></DropdownMenu.Trigger>
          <DropdownMenu.Portal><DropdownMenu.Content side="bottom" align="end" sideOffset={6} collisionPadding={12} className="v18-card-more-popup">
+          <DropdownMenu.Item asChild><button type="button" data-testid={'project-csv-export-'+c.id} onClick={()=>downloadProjectCsv(c)} disabled={exportingCampaign!==null} aria-label={'Export all captured posts to CSV for '+c.name}>{exportingCampaign===String(c.id)?'Preparing CSV…':'Export captured posts (CSV)'}</button></DropdownMenu.Item>
           {c.candidate_project?.watchlist_id&&<DropdownMenu.Item asChild><Link to={'/watchlist?person='+encodeURIComponent(c.candidate_project.watchlist_id)}>Watchlist profile</Link></DropdownMenu.Item>}
           {c.status==='DRAFT'&&<DropdownMenu.Item asChild><button type="button" disabled={saving} onClick={()=>pause(c)}>Pause monitoring</button></DropdownMenu.Item>}
           {c.status==='PAUSED'&&<DropdownMenu.Item asChild><button type="button" disabled={saving} onClick={()=>resumeProject(c)}>Resume project</button></DropdownMenu.Item>}
@@ -972,9 +1143,8 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
        </div>
       </div>
      </article>)}
-     {!visible.length&&<div className="v18-empty">{generalCampaigns.length?'No projects match your search or status.':'No projects yet. Create a project to start monitoring.'}</div>}
+     {!visible.length&&<div className="v18-empty">{displayCampaigns.length?'No projects match your search or status.':'No projects yet. Create a project to start monitoring.'}</div>}
     </div>}
-    {collectionDialog}
     {<Dialog.Root open={Boolean(removingCampaign)} onOpenChange={open=>{if(!open&&!saving){setRemovingCampaign(null);setRemoveTyped('');setRemoveError('')}}}>
       <Dialog.Portal>
        <Dialog.Overlay className="v18-project-remove-overlay"/>
@@ -1004,6 +1174,17 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     </div>
    </div>
    <h3 className="v18-screen-reader-heading">{selected.name} — <span>Project Overview</span></h3>
+   {discoverRun?.run_id&&String(discoverCampaign?.id)===String(selected.id)&&!collectionDialogOpen&&
+    <section className="space-y-3 rounded-xl border border-[#e2ced0] bg-white p-4"
+     aria-label="Social Listening live collection progress" data-testid="social-listening-inline-progress">
+     <div className="flex flex-wrap items-center justify-between gap-2">
+      <strong className="text-sm text-[#19324a]">Social Listening collection progress</strong>
+      <button type="button" className="intel-ghost" onClick={()=>setCollectionDialogOpen(true)}>View live progress</button>
+     </div>
+     <CollectionProgressPanel run={shownDiscoverRun} statusUnavailable={Boolean(discoverError)}/>
+     {discoverError&&<p role="alert" className="text-xs text-amber-800">{discoverError}</p>}
+    </section>}
+
    <section className="v18-project-keyword-panel v18-keyword-collapsible" aria-label="Project search keywords">
     <div className="v18-keyword-heading">
      <div><strong>{selected.search_mode==='BOOLEAN'?'Boolean search expression':'Monitoring keywords'}</strong><span>{selected.search_mode==='BOOLEAN'?'Approved search expression':(selected.primary_keywords||[]).length+' main keywords'}</span></div>
@@ -1132,9 +1313,10 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     {humanVerifiedError&&<p role="alert" className="mt-2 text-red-700">{humanVerifiedError}</p>}
    </details>
     </section>}
-    {campaignSection==='posts'&&<CapturedPostList key={selected.id} campaignId={selected.id} initialSearchMode={selected.search_mode==='BOOLEAN'?'boolean':'standard'} showModeTabs={true} refreshKey={authorRefreshKey}
+    {campaignSection==='posts'&&<CapturedPostList key={selected.id} campaignId={selected.id} initialSearchMode={selected.search_mode==='BOOLEAN'?'boolean':'standard'} showModeTabs={true} refreshKey={authorRefreshKey} onAnalyzePost={previewSingleAuto}
       onSentimentCorrected={()=>refreshSentimentViews().catch(e=>
        setDashboardError(e.response?.data?.detail||e.message||'Sentiment was saved but dashboard refresh failed'))}/>}
+    {campaignSection==='posts'&&<PostDetailsDrawer open={Boolean(singlePreview||singleNotice||singleResult)} onClose={()=>{setSinglePreview(null);setSingleNotice('');setSingleResult(null)}} title={singlePreview?'AI assessment · Post #'+singlePreview.result_id:'AI assessment'} subtitle="Confirm one post, then review the saved result"><SingleAssessmentFeedback preview={singlePreview} busy={singleBusy} onConfirm={startSingle} onCancel={()=>setSinglePreview(null)} notice={singleNotice} result={singleResult}/></PostDetailsDrawer>}
    {new URLSearchParams(window.location.search).get('tab')==='watchlist'&&!window.__BAWASLU_DEMO_REPLICA__&&<p className="text-sm">Candidate tracking has moved to the independent <Link to="/watchlist" className="font-semibold underline">Watchlist workspace</Link>.</p>}
    {window.__BAWASLU_DEMO_REPLICA__&&campaignSection==='watchlist'&&<iframe title="Candidate Watchlist within selected project" scrolling="no" onLoad={event=>{
     const frame=event.currentTarget;
@@ -1167,6 +1349,10 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     {String(selected?.id)==='1'&&<div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 p-3"><button type="button" className="intel-button" disabled={allBusy} onClick={()=>launchAssessAll(true)}>{allBusy?'Preparing…':'Assess imported ZocialEye posts with AI'}</button><span className="text-xs text-slate-600">434 imported records · reviewable AI classifications · token charges may apply · daily budget limits enforced</span></div>}
     {allError&&<p role="alert" className="text-sm text-red-700">{allError}</p>}
 {appliedKeyword&&<p className="text-xs font-medium text-teal-700">Showing results containing: “{appliedKeyword}”</p>}
+    {!window.__BAWASLU_DEMO_REPLICA__&&<MonitoringInsightCard campaignId={selected.id} scope={dashboardFilters} dashboard={dashboard}
+      canGenerate={context.access?.status==='Active'&&context.access?.permissions?.add_intelligence===true}
+      onOpenPosts={()=>setCampaignSection('posts')}/>}
+
     <section className="v18-overview-banner" aria-label="Project activity and evidence">
       <div><h3>Project activity and evidence</h3><p>Browse saved public posts and review their conversation activity.</p></div>
       <button type="button" className="v18-overview-open" onClick={()=>setCampaignSection('posts')}>View collected posts →</button>
@@ -1320,6 +1506,9 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     </section>}
   </div>}
  </details>
+ </section>
+ <section className="space-y-2" aria-label="Captured posts and AI assessment">
+ <h5 className="font-semibold">Captured posts and AI assessment</h5>
  <div className="flex flex-wrap gap-2 items-end"><label className="text-xs font-semibold">Source type<select aria-label="Filter captured posts by source type" className="intel-input mt-1 block" value={capturedSourceFilter} onChange={e=>setCapturedSourceFilter(e.target.value)}><option value="ALL">All sources</option><option value="SOCIAL">Social media</option><option value="NEWS">Online News</option></select></label><label className="text-xs font-semibold">Find captured text<input aria-label="Find captured text" type="search" className="intel-input mt-1 block" value={capturedTextFilter} placeholder="Text, author or ID" onChange={e=>setCapturedTextFilter(e.target.value)}/></label><label className="text-xs font-semibold">Sentiment filter<select aria-label="Filter captured posts by sentiment" className="intel-input mt-1 block" value={capturedSentimentFilter} onChange={e=>setCapturedSentimentFilter(e.target.value)}>{[['ALL','All sentiments'],['POSITIVE','Positive'],['NEUTRAL','Neutral'],['NEGATIVE','Negative'],['UNCLASSIFIED','Unclassified']].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label><label className="text-xs font-semibold">Sort posts<select aria-label="Sort captured posts" className="intel-input mt-1 block" value={capturedSentimentSort} onChange={e=>setCapturedSentimentSort(e.target.value)}><option value="HOTTEST">Hottest first</option><option value="CLASSIFIED_FIRST">Classified first</option></select></label><span className="text-xs text-slate-500">{visibleCapturedPosts.length} matching / {evidence.length} loaded</span></div>
  <p className="text-xs text-slate-500">Source, search and sentiment filters use only saved posts. No provider or AI calls.</p>
  {evidenceError&&<p role="alert" className="text-xs text-red-700">{evidenceError}</p>}
@@ -1331,8 +1520,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
   <div className="min-w-0 flex-1 space-y-1"><div className="flex items-center gap-2"><strong className="capitalize">{platformLabel(item.platform)} · {item.content_type||'Post'}</strong><span className="text-slate-500">{item.published_at?String(item.published_at).slice(0,10):'Undated'}</span></div><p className="line-clamp-3 text-slate-700 whitespace-pre-wrap break-words">{item.text_content||'No source text'}</p></div>
   <SentimentMarker value={item.sentiment} details={item.sentiment_details}/>
  </a><button type="button" className="intel-ghost text-xs" disabled={singleBusy} onClick={()=>previewSingle(item,false)}>Analyze with AI · Post #{item.id}</button><button type="button" className="intel-ghost text-xs" disabled={singleBusy} onClick={()=>previewSingle(item,true)}>Reanalyze with AI · Post #{item.id}</button></div>})}{!visibleCapturedPosts.length&&<p className="text-xs p-3 text-slate-500">No loaded posts match the selected source, search, date or sentiment filters.</p>}</div>:<p className="text-xs text-slate-500">No captured evidence yet</p>}
- {singlePreview&&<div className="rounded-lg border border-amber-300 p-3 space-y-2 text-xs" role="status"><strong>Post #{singlePreview.result_id} · {singlePreview.reanalysis?'Versioned AI reanalysis':'AI analysis'} cost preview</strong><p>Exactly {singlePreview.estimated_ai_requests} AI request · SocialCrawl credits: {singlePreview.socialcrawl_credits} · {singlePreview.estimated_ai_cost}.</p><button type="button" className="intel-button" disabled={singleBusy||!singlePreview.ai_key_configured} onClick={startSingle}>Confirm paid AI analysis for this post</button><button type="button" className="intel-ghost ml-2" onClick={()=>setSinglePreview(null)}>Cancel</button>{!singlePreview.ai_key_configured&&<p>AI provider key not configured.</p>}</div>}
- {singleNotice&&<p role="status" className="text-xs">{singleNotice}</p>}
+ {<SingleAssessmentFeedback preview={singlePreview} busy={singleBusy} onConfirm={startSingle} onCancel={()=>setSinglePreview(null)} notice={singleNotice} result={singleResult}/>}
  <p className="text-xs text-slate-500">Up to 40 matching posts displayed from the loaded 200 hottest stored posts (up to 5,000 scanned). Filters do not search outside the loaded set.</p>
  </section>
  <section hidden className="hidden" aria-label="Project demographics">
@@ -1374,5 +1562,6 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    {evidenceError&&<p role="alert" className="text-red-700 text-sm">{evidenceError}</p>}
   </div>
   </div>}
+  {collectionDialog}
  </section>
 }

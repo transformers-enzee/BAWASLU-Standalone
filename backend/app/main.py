@@ -54,9 +54,11 @@ from .inbox_human_handoff import router as inbox_human_handoff_router
 from .inbox_human_full_review_v1868 import router as inbox_human_full_review_router
 from .seed import seed
 from .banner_assets import router as banner_assets_router
+from .monitoring_overview import router as monitoring_overview_router
 
 app=FastAPI(title='BAWASLU Intelligence Standalone',version='0.1.0')
 app.include_router(banner_assets_router)
+app.include_router(monitoring_overview_router)
 app.include_router(governance_persistence_router)
 app.include_router(inbox_human_gate_router)
 app.include_router(inbox_human_corrections_router)
@@ -114,14 +116,22 @@ def startup():
     if engine.dialect.name == 'postgresql':
         from sqlalchemy import text
         with engine.begin() as conn:
-            for table_name in ('workspace_banner_assets', 'electoral_briefing_cache'):
-                conn.execute(text('ALTER TABLE ' + table_name + ' ENABLE ROW LEVEL SECURITY'))
-                if table_name == 'electoral_briefing_cache':
-                    conn.execute(text('REVOKE ALL ON electoral_briefing_cache FROM PUBLIC'))
-                # Ordinary PostgreSQL test databases need not define Supabase roles.
-                for db_role in ('anon', 'authenticated'):
-                    if conn.execute(text('SELECT 1 FROM pg_roles WHERE rolname=:name'), {'name': db_role}).scalar():
-                        conn.execute(text('REVOKE ALL ON ' + table_name + ' FROM ' + db_role))
+            conn.execute(text('ALTER TABLE workspace_banner_assets ENABLE ROW LEVEL SECURITY'))
+            conn.execute(text('ALTER TABLE electoral_briefing_cache ENABLE ROW LEVEL SECURITY'))
+            conn.execute(text('REVOKE ALL ON electoral_briefing_cache FROM PUBLIC'))
+            conn.execute(text('ALTER TABLE monitoring_insight_briefs ENABLE ROW LEVEL SECURITY'))
+            conn.execute(text('ALTER TABLE candidate_intelligence_briefs ENABLE ROW LEVEL SECURITY'))
+            conn.execute(text('ALTER TABLE candidate_intelligence_landscape_briefs ENABLE ROW LEVEL SECURITY'))
+            conn.execute(text('ALTER TABLE candidate_intelligence_auto_settings ENABLE ROW LEVEL SECURITY'))
+            # Ordinary PostgreSQL test databases need not define Supabase roles.
+            for db_role in ('anon', 'authenticated'):
+                if conn.execute(text('SELECT 1 FROM pg_roles WHERE rolname=:name'), {'name': db_role}).scalar():
+                    conn.execute(text('REVOKE ALL ON workspace_banner_assets FROM ' + db_role))
+                    conn.execute(text('REVOKE ALL ON electoral_briefing_cache FROM ' + db_role))
+                    conn.execute(text('REVOKE ALL ON monitoring_insight_briefs FROM ' + db_role))
+                    conn.execute(text('REVOKE ALL ON candidate_intelligence_briefs FROM ' + db_role))
+                    conn.execute(text('REVOKE ALL ON candidate_intelligence_landscape_briefs FROM ' + db_role))
+                    conn.execute(text('REVOKE ALL ON candidate_intelligence_auto_settings FROM ' + db_role))
     from .db import SessionLocal
     db=SessionLocal()
     try:
@@ -144,6 +154,27 @@ def startup():
                 time.sleep(60)
         threading.Thread(target=watchlist_worker_loop,
                          name='bawaslu-watchlist-worker',daemon=True).start()
+
+    # Independent opt-in descriptive Candidate Listening briefings. This is
+    # separate from automated legal/violation assessment, and never calls a
+    # paid provider without an explicit 24-hour model-call quota.
+    from .candidate_intelligence_settings import runtime_available as candidate_brief_runtime_available
+    if candidate_brief_runtime_available():
+        import threading, time
+        from .candidate_intelligence_auto import run_landscape_once as candidate_brief_auto_cycle
+        def candidate_brief_worker_loop():
+            # Deliberately fixed 3-minute read-only scan: the database-backed
+            # settings can be switched on/off without restarting Render.
+            while True:
+                try:
+                    candidate_brief_auto_cycle()
+                except Exception:
+                    logging.getLogger(__name__).exception(
+                        'Candidate Intelligence auto briefing cycle failed')
+                time.sleep(180)
+        threading.Thread(target=candidate_brief_worker_loop,
+                         name='bawaslu-candidate-intelligence-briefing',
+                         daemon=True).start()
 
     # A specifically authorized, one-time initial Watchlist fetch is separate
     # from recurring monitoring. The worker checks DB state before spending,
@@ -199,7 +230,7 @@ class RegisterIn(BaseModel): email:str; password:str; full_name:str=''
 class FunctionIn(BaseModel): action:str; data:dict={}; id:str|None=None
 
 @app.get('/api/health')
-def health(): return {'ok':True,'product':'bawaslu','version':'0.1.0','build_version':os.getenv('BAWASLU_BUILD_VERSION','189.2'),'commit':os.getenv('BAWASLU_BUILD_COMMIT') or os.getenv('RENDER_GIT_COMMIT',''),'architecture_baseline':'NK Intelligence / GovIntel v0.27'}
+def health(): return {'ok':True,'product':'bawaslu','version':'0.1.0','build_version':os.getenv('BAWASLU_BUILD_VERSION','189.5'),'commit':os.getenv('BAWASLU_BUILD_COMMIT') or os.getenv('RENDER_GIT_COMMIT',''),'architecture_baseline':'NK Intelligence / GovIntel v0.27'}
 
 class GateIn(BaseModel):
     question:str
@@ -307,6 +338,14 @@ def registry(body:FunctionIn,background_tasks:BackgroundTasks,user:User=Depends(
             from .candidate_assessment_runner_v13 import dispatch_assessment_pilot
             dispatch=result.pop('dispatch_context')
             background_tasks.add_task(dispatch_assessment_pilot,db.get_bind(),dispatch)
+        if body.action=='watchlistBulkFetchStart':
+            # Batch requests use one explicit consent, then independently
+            # authorized account workers in sequence. Never leak dispatch
+            # snapshots into the API response.
+            dispatches=result.pop('dispatches',[])
+            if dispatches:
+                from .watchlist_bulk_collect import run_approved_bulk
+                background_tasks.add_task(run_approved_bulk,dispatches)
         if body.action=='requestAccountFetch' and result.get('status')=='QUEUED':
             from .watchlist_auto import sync_account
             dispatch=result.pop('dispatch_context')
@@ -348,7 +387,7 @@ def social_listening(body:FunctionIn,background_tasks:BackgroundTasks,user:User=
         else:
             # Evict when any campaign/source/assessment action may alter data.
             # Some actions are read-only, but conservative eviction is safe.
-            if body.action not in ('campaignDashboard','campaignEvidence','campaignClassificationSummary',
+            if body.action not in ('campaignDashboard','campaignInsightStatus','campaignEvidence','campaignClassificationSummary',
                                   'campaignFindingGroupsPreview','campaignFindingGroupsList','campaignPublicNoticeEvaluation'):
                 invalidate_inbox()
             result=social_listening_action(db,p,body.action,body.data,body.id)
@@ -544,38 +583,85 @@ def external_campaign_import_status(run_id:int,user:User=Depends(current_user),d
 
 @app.get('/api/social-listening/campaign/{campaign_id}/export.csv')
 def export_campaign_evidence_csv(campaign_id:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
-    """Stream all campaign evidence without a browser-side row cap."""
-    import csv,io,json
+    """Export ALL captured, authorized project posts, never just the dashboard page."""
+    import csv, io, json
     from fastapi.responses import StreamingResponse
     from sqlalchemy import select
+    from sqlalchemy.orm import load_only
     from .access import allowed
-    from .models import MonitoringCampaign,CampaignEvidence,SocialListeningResult
+    from .socialcrawl import _result_in_scope
+    from .models import MonitoringCampaign, CampaignEvidence, SocialListeningResult
+    from .db import SessionLocal
+    p=profile(db,user)
     campaign=db.get(MonitoringCampaign,campaign_id)
-    if not campaign or not allowed(profile(db,user),campaign):raise HTTPException(404,'Campaign unavailable')
-    fields=['id','provider','provider_result_id','platform','content_type','published_at','author_name',
-            'canonical_url','text_content','engagement_total','likes','comments','shares','views','parent_url']
+    if not campaign or not allowed(p,campaign):
+        raise HTTPException(404,'Campaign unavailable')
+
+    fields=['id','provider','provider_result_id','platform','content_type','published_at',
+            'author_name','canonical_url','text_content','engagement_total',
+            'likes','comments','shares','views','parent_url',
+            'observed_handle','language','review_state','collected_at']
+
+    def spreadsheet_safe(value):
+        """Protect Excel/Sheets from CSV formula injection without deleting content."""
+        text=str(value) if value is not None else ''
+        if text.lstrip(' \t\r\n').startswith(('=','+','-','@')):
+            return "'"+text
+        return text
+
     def stream():
-        output=io.StringIO()
-        writer=csv.writer(output)
-        writer.writerow(fields);yield '\\ufeff'+output.getvalue();output.seek(0);output.truncate(0)
+        output=io.StringIO(newline='')
+        writer=csv.writer(output,lineterminator='\r\n')
+        writer.writerow(fields)
+        yield '\ufeff'+output.getvalue()
+        output.seek(0)
+        output.truncate(0)
+        # Generator runs after the dependency session may close: use an owned
+        # streaming session. Fetch narrow columns, never large raw payload JSON.
         with SessionLocal() as read_db:
-            statement=(select(SocialListeningResult).join(CampaignEvidence,CampaignEvidence.result_id==SocialListeningResult.id)
-                       .where(CampaignEvidence.campaign_id==campaign_id).order_by(SocialListeningResult.id))
-            for record in read_db.execute(statement.execution_options(yield_per=500)).scalars():
-                from .campaigns import _captured_post_metrics
+            statement=(select(SocialListeningResult)
+                .join(CampaignEvidence,CampaignEvidence.result_id==SocialListeningResult.id)
+                .where(CampaignEvidence.campaign_id==campaign_id,
+                       CampaignEvidence.match_method!='WATCHLIST_ACCOUNT')
+                .options(load_only(
+                    SocialListeningResult.id, SocialListeningResult.run_id,
+                    SocialListeningResult.provider, SocialListeningResult.provider_result_id,
+                    SocialListeningResult.platform, SocialListeningResult.content_type,
+                    SocialListeningResult.published_at, SocialListeningResult.author_name,
+                    SocialListeningResult.canonical_url, SocialListeningResult.text_content,
+                    SocialListeningResult.engagement_json, SocialListeningResult.source_identity_json,
+                    SocialListeningResult.observed_handle, SocialListeningResult.language,
+                    SocialListeningResult.review_state, SocialListeningResult.collected_at))
+                .order_by(SocialListeningResult.id)
+                .execution_options(yield_per=250))
+            from .campaigns import _captured_post_metrics
+            for record in read_db.execute(statement).scalars():
+                if not _result_in_scope(read_db,p,record):
+                    continue
                 metrics=_captured_post_metrics(record.engagement_json)
                 try:identity=json.loads(record.source_identity_json or '{}')
                 except (ValueError,TypeError):identity={}
-                data={'id':record.id,'provider':record.provider,'provider_result_id':record.provider_result_id,
-                      'platform':record.platform,'content_type':record.content_type,'published_at':record.published_at,
-                      'author_name':record.author_name,'canonical_url':record.canonical_url,'text_content':record.text_content,
-                      'parent_url':identity.get('parent_url',''),**metrics}
-                writer.writerow([data.get(key,'') for key in fields])
-                yield output.getvalue();output.seek(0);output.truncate(0)
-    from .db import SessionLocal
+                if not isinstance(identity,dict):identity={}
+                data={
+                    'id':record.id,'provider':record.provider,
+                    'provider_result_id':record.provider_result_id,
+                    'platform':record.platform,'content_type':record.content_type,
+                    'published_at':record.published_at,'author_name':record.author_name,
+                    'canonical_url':record.canonical_url,'text_content':record.text_content,
+                    'parent_url':identity.get('parent_url',''),
+                    'observed_handle':record.observed_handle,'language':record.language,
+                    'review_state':record.review_state,'collected_at':record.collected_at,
+                    **metrics,
+                }
+                writer.writerow([spreadsheet_safe(data.get(key,'')) for key in fields])
+                yield output.getvalue()
+                output.seek(0)
+                output.truncate(0)
+
     return StreamingResponse(stream(),media_type='text/csv; charset=utf-8',
-        headers={'Content-Disposition':f'attachment; filename="bawaslu_campaign_{campaign_id}_evidence.csv"',
-                 'Cache-Control':'no-store'})
+        headers={'Content-Disposition':f'attachment; filename="bawaslu_campaign_{campaign_id}_all_captured_posts.csv"',
+                 'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
+
 
 @app.post('/api/social-listening/campaign/{campaign_id}/repair-external-metrics')
 def repair_external_metrics(campaign_id:int,user:User=Depends(current_user),db:Session=Depends(get_db)):

@@ -349,6 +349,29 @@ def _existing_thumbnail(item, include_expired=False):
             return candidate
     return ''
 
+def _batch_inbox_thumbnails(db, records):
+    """Extract optional source thumbnails with one narrow query per 300 posts.
+
+    Calling _existing_thumbnail on ORM posts whose raw payload is deferred
+    triggers a separate SELECT per record. Projection avoids that N+1.
+    The full provider payload never enters the Inbox response.
+    """
+    from .models import SocialListeningResult
+    from types import SimpleNamespace
+    if not records:
+        return
+    ids=sorted({int(x['id']) for x in records})
+    found={}
+    for offset in range(0,len(ids),300):
+        batch=ids[offset:offset+300]
+        rows=db.query(SocialListeningResult.id,SocialListeningResult.raw_payload_json).filter(
+            SocialListeningResult.id.in_(batch)).all()
+        for rid,raw in rows:
+            found[rid]=_existing_thumbnail(SimpleNamespace(raw_payload_json=raw))
+    for record in records:
+        record['thumbnail_url']=found.get(int(record['id']),'')
+
+
 def _current_assessment(db,campaign_id,result_id):
     from .models import EvidenceAssessment
     return (db.query(EvidenceAssessment).filter_by(campaign_id=campaign_id,result_id=result_id)
@@ -540,6 +563,9 @@ def campaign_action(db:Session,p,action,data,id=None):
     if action=='campaignOfficerClassificationCorrection':
         from .officer_classification_correction import correct_classification
         return correct_classification(db,p,id or (data or {}).get('campaign_id'),data)
+    if action in ('campaignInsightStatus','campaignInsightGenerate'):
+        from .monitoring_insights import campaign_insight_action
+        return campaign_insight_action(db,p,action,id or (data or {}).get('campaign_id'),data or {})
     if action=='campaignSummaryReadiness':
         from .summary_readiness import campaign_summary_readiness
         return campaign_summary_readiness(db,p,id or (data or {}).get('campaign_id'))
@@ -619,8 +645,11 @@ def campaign_action(db:Session,p,action,data,id=None):
             CampaignEvidence.match_method!='WATCHLIST_ACCOUNT').first()
         item=db.get(SocialListeningResult,int(rid))
         if not link or not item or not _result_in_scope(db,p,item):raise ValueError('Post unavailable')
-        from .sentiment_processing import relevance_is_assessed
-        assessed=relevance_is_assessed(_current_assessment(db,campaign.id,item.id))
+        # A placeholder topic-classifier row (PRISM_PENDING_OPENAI) carries a
+        # label but is not a completed relevance assessment; the post still
+        # needs the first full AI assessment, exactly as the queue treats it.
+        from .activation_assessment import needs_full_assessment
+        assessed=not needs_full_assessment(_current_assessment(db,campaign.id,item.id))
         reanalysis=action in ('campaignSingleReanalysisPreview','campaignSingleReanalysisStart')
         if assessed and not reanalysis:raise ValueError('Already assessed; choose Reanalyze with AI')
         if not assessed and reanalysis:raise ValueError('No previous relevance assessment; choose Analyze with AI')
@@ -1367,7 +1396,7 @@ def campaign_action(db:Session,p,action,data,id=None):
                 processing=source_hints(item.text_content)
                 records.append({'id':str(item.id),'campaign_id':str(campaign.id),'campaign_name':campaign.name,
                     'platform':item.platform,'text_content':item.text_content,'canonical_url':item.canonical_url,
-                    'thumbnail_url':_existing_thumbnail(item),
+                    'thumbnail_url':'',
                     'author_name':item.author_name,'author_display':__import__('app.author_recovery',fromlist=['display_author']).display_author(item)[0],
                     'published_at':item.published_at,
                     'engagement_total':captured_engagement,'views':captured_views,
@@ -1396,6 +1425,7 @@ def campaign_action(db:Session,p,action,data,id=None):
                     'flag_reviewed_at':latest_review.created_at.isoformat() if latest_review else None,
                     'flag_review_history':review_history,
                     'can_review_flag':has(p,'human_validation'),'active_issue_categories':active_categories})
+        _batch_inbox_thumbnails(db,records)
         if requested_result and campaign_id:
             records.sort(key=lambda row:int(str(row['id'])==requested_result and str(row['campaign_id'])==campaign_id),reverse=True)
         from .candidate_registry import attach_candidate_ids
@@ -1775,6 +1805,8 @@ def campaign_action(db:Session,p,action,data,id=None):
                         yield from select_batch(batch);batch=[]
                 if batch:yield from select_batch(batch)
             links=classified_rows(links)
+        from .raw_insight_sampling import RawInsightSampler
+        insight_sampler=RawInsightSampler()
         platforms=Counter(); main=Counter(); secondary=Counter(); states=Counter(); daily=Counter(); daily_types={}; sentiment=Counter(); geographies=Counter(); cloud_terms=Counter(); languages=Counter(); demographic_coverage=Counter(); daily_platform={}; total_engagement=0; total_views=0; accounts=set(); metrics_available=Counter()
         saved_search=decode_project_query(c.primary_keywords_json)
         is_boolean=saved_search['search_mode']=='BOOLEAN'
@@ -1863,6 +1895,10 @@ def campaign_action(db:Session,p,action,data,id=None):
             views,has_views=metric('views','view_count','plays','play_count')
             engagement=metric('engagement_total')[0] if metric('engagement_total')[1] else likes+comments+shares
             total_engagement+=engagement;total_views+=views
+            # Bounded RAW evidence samples from the same filtered, authorized
+            # rows that feed chart counts. No extra crawl, assessment or network call.
+            insight_sampler.observe(result_id=result_id,platform=platform,day=source_day,
+                text=text_content,url=source_url,engagement=engagement)
             account=str(item.author_name or '').strip()
             if account:
                 identity=(platform,account.casefold())
@@ -1935,6 +1971,7 @@ def campaign_action(db:Session,p,action,data,id=None):
         if sum(platforms.values())!=visible:raise RuntimeError('Dashboard source-count consistency failure')
         result={'campaign_id':str(c.id),'evidence_count':visible,'run_count':runs,
                 'platforms':dict(platforms),'review_states':dict(states),'recent_posts':recent_posts,
+                'insight_raw_samples':insight_sampler.choose(daily),
                 'dashboard_filters_applied':bool(from_day or to_day or keyword or has_filters(selected_filters)),
                 'applied_dashboard_scope':{'date_from':from_day or '','date_to':to_day or '',
                     'keyword':keyword,'platforms':list(selected_filters['platforms']),
@@ -2073,7 +2110,10 @@ def campaign_action(db:Session,p,action,data,id=None):
             CampaignEvidence.match_method!='WATCHLIST_ACCOUNT').first()
         if not item or not link or not _result_in_scope(db,p,item):
             return {'found':False,'post':None,'paid_provider_called':False}
+        from .models import AIAssessmentJob
         prior=db.query(EvidenceAssessment.id).filter_by(campaign_id=c.id,result_id=item.id).first()
+        current=_current_assessment(db,c.id,item.id)
+        job=db.query(AIAssessmentJob).filter_by(campaign_id=c.id,result_id=item.id).first()
         row={'id':str(item.id),'platform':item.platform,'content_type':item.content_type,
              'published_at':item.published_at,'author_name':item.author_name,
              'text_content':item.text_content,'canonical_url':item.canonical_url,
@@ -2081,7 +2121,21 @@ def campaign_action(db:Session,p,action,data,id=None):
              'thumbnail_url':stored_thumbnail_uri(db,item) or _existing_thumbnail(item),
              'sentiment':_latest_sentiment(db,c.id,item.id),
              'sentiment_details':_sentiment_details(db,c.id,item.id),
-             'assessment_status':'ASSESSED' if prior else 'UNASSESSED'}
+             'assessment_status':'ASSESSED' if prior else 'UNASSESSED',
+             # Additive, read-only view of the newest saved assessment so the
+             # campaign page can show a single-post result without the Inbox.
+             'assessment':({'relevance_label':current.relevance_label,
+                            'relevance_confidence':current.relevance_confidence,
+                            'explanation':current.explanation,
+                            'assessment_version':current.assessment_version,
+                            'model_version':current.model_version,
+                            'assessed_at':current.created_at.isoformat() if current.created_at else None,
+                            'sentiment':str(current.sentiment or '').upper(),
+                            'sentiment_explanation':current.sentiment_explanation or '',
+                            'job_state':job.state if job else None,
+                            'job_error':job.last_error if job else ''} if current else
+                           {'job_state':job.state if job else None,
+                            'job_error':job.last_error if job else ''})}
         return {'found':True,'post':row,'paid_provider_called':False}
     if action in ('campaignEvidence','campaignDateTopPosts'):
         from .thumbnail_cache import stored_thumbnail_uri

@@ -1,7 +1,7 @@
 import { Toaster } from "@/components/ui/toaster"
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
-import { BrowserRouter as Router, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import PageNotFound from './lib/PageNotFound';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
@@ -23,7 +23,6 @@ import Dev1ReferenceReview from '@/pages/Dev1ReferenceReview';
 import Dev1PublicDocumentDemo from '@/pages/Dev1PublicDocumentDemo';
 import AssessmentQADiagnostics from '@/pages/AssessmentQADiagnostics';
 import Watchlist from '@/pages/Watchlist';
-import WatchlistProfile from '@/pages/WatchlistProfile';
 import WatchlistPosts from '@/pages/WatchlistPosts';
 import Inbox from '@/pages/Inbox';
 import IntelligenceAssistant from '@/pages/IntelligenceAssistant';
@@ -33,6 +32,8 @@ import AI5Assistant from '@/pages/AI5Assistant';
 import DANIAWorkspace from '@/pages/DANIAWorkspace';
 import WorkspaceSectionStatus from '@/pages/WorkspaceSectionStatus';
 import WorkspaceSamplePages from '@/pages/WorkspaceSamplePages';
+import MonitoringOverview from '@/components/intel/MonitoringOverview';
+import CandidateIntelligence from '@/pages/CandidateIntelligence';
 import DANIAReviewer from '@/pages/DANIAReviewer';
 import OfficerDecisionAssistant from '@/pages/OfficerDecisionAssistant';
 import ManagementHome from '@/pages/ManagementHome';
@@ -40,6 +41,14 @@ import ManagementHome from '@/pages/ManagementHome';
 const ExistingRouteRedirect=({to})=>{
  const location=useLocation();
  return <Navigate to={{pathname:to,search:location.search,hash:location.hash}} replace/>;
+};
+// Preserve old links while ensuring candidate pages use the same full-featured
+// Watchlist view as the directory (including its tabs and monitoring controls).
+const WatchlistProfileCanonicalRedirect=()=>{
+ const location=useLocation(),{id}=useParams();
+ const query=new URLSearchParams(location.search);
+ query.set('person',String(id||''));
+ return <Navigate to={{pathname:'/watchlist',search:'?'+query.toString(),hash:location.hash}} replace/>;
 };
 // Legacy /casework links are redirected into Intelligence Inbox.
 const LegacyCaseworkRedirect=()=>{
@@ -53,7 +62,7 @@ import IntelligenceDetail from '@/pages/IntelligenceDetail';
 import DataSources from '@/pages/DataSources';
 import SocialListening from '@/pages/SocialListening';
 import CampaignPanel from '@/components/intel/CampaignPanel';
-import { useParams } from 'react-router-dom';
+
 const CampaignDashboardPage=()=>{const {id}=useParams();if(/^\/demo(?:\/|$)/.test(window.location.pathname)&&!['DEMO-CAMPAIGN-01','DEMO-CAMPAIGN-04'].includes(id))return <Navigate to="/social-listening" replace/>;return <CampaignPanel campaignId={id}/>};
 import Validation from '@/pages/Validation';
 import Administration from '@/pages/Administration';
@@ -107,7 +116,7 @@ const AuthenticatedApp = () => {
           <Route element={<AccessGate permission="view_intelligence" />}>
             <Route path="/legacy-home" element={<Navigate to="/" replace />} />
             <Route path="/watchlist" element={<Watchlist />} />
-            <Route path="/watchlist/:id" element={<WatchlistProfile />} />
+            <Route path="/watchlist/:id" element={<WatchlistProfileCanonicalRedirect />} />
             <Route path="/watchlist/:id/posts" element={<WatchlistPosts />} />
             <Route path="/inbox" element={<Inbox />} />
             <Route path="/human-review" element={<ExistingRouteRedirect to="/inbox" />} />
@@ -122,9 +131,9 @@ const AuthenticatedApp = () => {
             {!demoLocation && <Route path="/dania-knowledge" element={knowledgeEnabled?<Navigate to="/dania-ai?panel=knowledge" replace />:<WorkspaceSectionStatus section="knowledge"/>} />}
             {!demoLocation && <Route path="/workspace-status/electoral" element={<WorkspaceSamplePages section="electoral"/>} />}
             {!demoLocation && <Route path="/workspace-status/bawaslu" element={<WorkspaceSamplePages section="bawaslu"/>} />}
-            {!demoLocation && <Route path="/workspace-status/candidate" element={<WorkspaceSamplePages section="candidate"/>} />}
+            {!demoLocation && <Route path="/workspace-status/candidate" element={<CandidateIntelligence/>} />}
             {!demoLocation && <Route path="/case-management" element={<WorkspaceSamplePages section="cases"/>} />}
-            {!demoLocation && <Route path="/monitoring" element={<WorkspaceSamplePages section="monitoring"/>} />}
+            {!demoLocation && <Route path="/monitoring" element={<MonitoringOverview/>} />}
             <Route path="/ai-assistant-v2-new" element={<OfficerDecisionAssistant workspace="OPERATIONS" />} />
              <Route path="/management" element={<ManagementHome />} />
              <Route path="/management/assistant" element={<IntelligenceAssistant workspace="MANAGEMENT" />} />

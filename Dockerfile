@@ -1,7 +1,7 @@
 FROM node:22-slim AS frontend-build
 # Embed the exact build version in the browser bundle so server-only build
 # badges cannot conceal an older cached frontend after a Render deployment.
-ARG BAWASLU_BUILD_VERSION=189.2
+ARG BAWASLU_BUILD_VERSION=189.5
 ARG BAWASLU_BUILD_COMMIT=unknown
 ENV VITE_BUILD_VERSION=${BAWASLU_BUILD_VERSION} VITE_BUILD_COMMIT=${BAWASLU_BUILD_COMMIT}
 WORKDIR /src/frontend
@@ -16,7 +16,7 @@ COPY backend /src/backend
 # The file is not included in browser assets or the final runtime image.
 COPY Dockerfile /src/Dockerfile
 COPY database/migrations/20261124090000_ai5_saved_shares_v1808.sql /src/database/migrations/20261124090000_ai5_saved_shares_v1808.sql
-# Fail the image build on undefined workspace render references (e.g. removed state variables).
+# Fail image build when workspace render references are undefined.
 RUN node scripts/test-dev2-workspace-references.mjs
 RUN node scripts/test-ai5-auto-history-v1834.mjs && node scripts/test-ai5-saved-chat-toggle-v1812.mjs && node scripts/test-ai5-saved-chats-ux-v1810.mjs && node scripts/test-ai5-saved-shares-v1808.mjs && npm run build
 
@@ -27,7 +27,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils &
 COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 # Version metadata must not invalidate system or Python dependencies.
-ARG BAWASLU_BUILD_VERSION=189.2
+ARG BAWASLU_BUILD_VERSION=189.5
 ARG BAWASLU_BUILD_COMMIT=unknown
 ENV BAWASLU_BUILD_VERSION=${BAWASLU_BUILD_VERSION} BAWASLU_BUILD_COMMIT=${BAWASLU_BUILD_COMMIT}
 COPY backend ./backend

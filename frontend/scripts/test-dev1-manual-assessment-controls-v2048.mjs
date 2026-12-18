@@ -11,7 +11,7 @@ assert.ok(work.includes('[5,10,20]')&&work.includes('Assess all unassessed posts
 assert.ok(work.includes('result.approval_request')&&work.includes('confirmed:true'));
 assert.ok(work.includes('No paid execution authorized'));
 assert.ok(watch.includes('No new posts found; saved posts retained.'));
-assert.ok(campaign.includes('timer=setTimeout(poll,4000)'));
+assert.ok(campaign.includes('timer=setTimeout(poll,quietPolls>=3?4000:1800)'));
 console.log('PASS manual development assessment visibility and bounded existing dispatch contract');
 
 const normalSummary=campaign.indexOf('<ProjectMonitoringSummary key={selected.id}');

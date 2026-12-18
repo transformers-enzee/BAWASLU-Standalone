@@ -134,8 +134,9 @@ test('Cached credit-limited Social Listening collection shows reuse and partial 
  await dialog.getByRole('button',{name:'Activate',exact:true}).click();
  const panel=dialog.getByTestId('social-listening-collection-progress');
  await expect(panel.getByTestId('collection-reuse-status')).toContainText('Previously collected provider results reused',{timeout:15000});
- await expect(panel.getByTestId('collection-reuse-status')).toContainText('No additional SocialCrawl credits');
- await expect(panel.getByTestId('collection-partial-status')).toContainText('within the configured collection limit');
+ // Reuse provenance remains visible without noisy provider-credit copy.
+ await expect(panel.getByText('No additional SocialCrawl credits')).toHaveCount(0);
+ await expect(panel.getByTestId('collection-partial-status')).toContainText('Available results saved.');
  await expect(panel.getByText('Search stopped at credit limit')).toHaveCount(0);
  await expect(panel.getByTestId('collection-exported-rows')).toHaveText('286 / 286');
  await expect(panel.getByTestId('collection-posts-saved')).toHaveText('258');

@@ -3,8 +3,10 @@ import {test,expect} from './fixtures/local-admin.js';
 // Language is presentation-only: stay on the same route, retain source data
 // and user input, and restore the original labels on EN.
 async function switchTo(page,lang){
- const name=lang==='id'?'Bahasa Indonesia':'English';
- const button=page.getByRole('button',{name,exact:true});
+ // Language switch buttons show stable EN/ID text while their accessible
+ // labels may be translated, so target the button text for both directions.
+ const code=lang==='id'?'ID':'EN';
+ const button=page.locator('[data-intel-shell] header button[aria-pressed]').filter({hasText:new RegExp('^'+code+'$')});
  await button.click();
  await expect(button).toHaveAttribute('aria-pressed','true');
  await expect(page.locator('html')).toHaveAttribute('lang',lang);

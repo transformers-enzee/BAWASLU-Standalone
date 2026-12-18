@@ -50,7 +50,7 @@ test('authenticated read-only workspaces load without route errors or paid clien
 test('navigation exposes the four operational workspaces under officer permissions',async ({page})=>{
   await signIn(page);
   const nav=page.locator('nav');
-  for(const href of ['/smart-radar','/social-listening','/inbox']) {
+  for(const href of ['/smart-radar','/social-listening','/inbox?gate1=1']) {
     await expect(nav.locator('a[href="'+href+'"]').first()).toBeVisible();
   }
   // Single AI-5 entry is role-aware: leadership uses Management AI-5,

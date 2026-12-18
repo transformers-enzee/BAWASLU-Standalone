@@ -76,11 +76,13 @@ export default function CommandCentreLanding({access}){
   return()=>{active=false};
  },[registryLoading,registryError,ids,reload]);
  const ops=electoral.state==='ready'?electoral.data?.operations:null;
+ const electoralState=electoral.state==='ready'&&!ops?'error':electoral.state;
  const electorStats=electoralCoverageStats(ops);
  const issueRows=(ops?.groups||[]).filter(g=>numeric(g.total)>0)
   .sort((a,b)=>b.total-a.total).slice(0,3)
   .map(g=>({id:g.id,name:groupTitle(g,language),count:g.total}));
  const feedback=bawaslu.state==='ready'?bawaslu.data?.reputation?.feedback_landscape:null;
+ const bawasluState=bawaslu.state==='ready'&&!feedback?'error':bawaslu.state;
  const topicRows=Object.entries(feedback?.topics||{}).map(([key,value])=>({id:key,name:topicLabel(key,language),count:numeric(value?.records)||0}))
   .filter(x=>x.count>0).sort((a,b)=>b.count-a.count).slice(0,3);
  const candidateRows=candidates.map(c=>({id:String(c.id),name:c.name||String(c.id),
@@ -109,14 +111,14 @@ export default function CommandCentreLanding({access}){
   <div className="grid gap-3 lg:grid-cols-3" data-testid="command-centre-intelligence-cards">
    <SourceCard testid="command-centre-electoral" title={T('Electoral Intelligence','Intelijen Pemilu')} Icon={Landmark}
     description={T('Source mentions and officer-reviewed electoral evidence.','Penyebutan sumber dan bukti pemilu yang ditinjau petugas.')}
-    language={language} state={electoral.state} error={electoral.reason&&String(electoral.reason)}
+    language={language} state={electoralState} error={electoralState==='error'?T('Electoral saved-data summary is unavailable.','Ringkasan data tersimpan Pemilu belum tersedia.'):''}
     metrics={[{label:T('Source mentions','Penyebutan sumber'),value:electorStats.relatedRecords},{label:T('Officer reviewed','Ditinjau petugas'),value:electorStats.officerReviewed}]}
     items={issueRows} emptyHint={T('No saved issue groups for this selection.','Belum ada kelompok isu tersimpan untuk pilihan ini.')}
     footnote={T('Source-derived groups are not adjudicated violations.','Kelompok bersumber dari data, bukan pelanggaran yang telah diputuskan.')}
     path="/workspace-status/electoral" action={T('Open Electoral Intelligence','Buka Intelijen Pemilu')}/>
    <SourceCard testid="command-centre-bawaslu" title={T('BAWASLU Intelligence','Intelijen BAWASLU')} Icon={Shield}
     description={T('Institutional public feedback and topic distribution.','Masukan publik institusional dan distribusi topik.')}
-    language={language} state={bawaslu.state} error={bawaslu.reason&&String(bawaslu.reason)}
+    language={language} state={bawasluState} error={bawasluState==='error'?T('BAWASLU feedback summary is unavailable.','Ringkasan masukan BAWASLU belum tersedia.'):''}
     metrics={[{label:T('Public conversations','Percakapan publik'),value:numeric(feedback?.totals?.records)},{label:T('Officer reviewed','Ditinjau petugas'),value:numeric(feedback?.totals?.reviewed)}]}
     items={topicRows} emptyHint={T('No saved institutional topics for this selection.','Belum ada topik institusional tersimpan untuk pilihan ini.')}
     footnote={T('Saved feedback topics, not an institutional misconduct determination.','Topik masukan tersimpan, bukan penetapan pelanggaran institusi.')}

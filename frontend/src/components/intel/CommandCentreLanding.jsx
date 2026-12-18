@@ -92,7 +92,7 @@ export default function CommandCentreLanding({access}){
  const loading=electoral.state==='loading'||bawaslu.state==='loading'||registryLoading||candidateResult.state==='loading';
  const scope=access?.geographic_scope==='Nationwide'?T('Indonesia · national scope','Indonesia · cakupan nasional'):[access?.regency_city,access?.province].filter(Boolean).join(', ')||T('Assigned geographic scope','Cakupan wilayah penugasan');
  const period=formatDate(date?.date_from,language)+' – '+formatDate(date?.date_to,language);
- return <div data-testid="command-centre-landing" data-i18n-exempt="true" className="mx-auto max-w-[1500px] space-y-4 text-[#202a36]">
+ return <div data-testid="command-centre-landing" data-i18n-exempt="true" className="mx-auto max-w-[1500px] space-y-4 p-4 text-[#202a36] md:p-7">
   <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#801b24] px-5 py-4 text-white sm:px-6">
    <div className="min-w-0">
     <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[#f1cdd0]">BAWASLU · {T('Intelligence Platform','Platform Intelijen')}</p>

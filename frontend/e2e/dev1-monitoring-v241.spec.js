@@ -232,6 +232,10 @@ test('Monitoring cards fit in one desktop viewport with no page scroll',async({p
  for(const [width,height] of [[1280,720],[1366,768],[1440,900]]){
   await page.setViewportSize({width,height});
   await page.goto('/monitoring');
+  // Wait for the actual Monitoring panels to mount before sampling geometry.
+  // Route hydration is asynchronous; undefined DOM measurements are not overflow.
+  await expect(page.getByTestId('monitoring-v240').locator('.mo-panels')).toBeVisible();
+  await expect(page.getByTestId('monitoring-platform-rows').locator('.mo-platform-row').first()).toBeVisible();
   const layout=await page.evaluate(()=>{
    const rect=document.querySelector('.mo-panels')?.getBoundingClientRect();
    const last=document.querySelector('.mo-platform-row:last-of-type')?.getBoundingClientRect();

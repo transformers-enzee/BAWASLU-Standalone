@@ -93,7 +93,7 @@ def setup(monkeypatch):
     monkeypatch.setattr(engine,"generate",generate)
     return calls
 
-def run(mode,q=IMPLICIT):
+def run(mode,q=RANK):
     return api.chat({"question":q,"sourceMode":mode,"conversationId":str(uuid.uuid4())},SimpleNamespace(id=927016),object())
 
 @pytest.mark.parametrize("mode,expected",[("WEB_ONLY",{"WEB-2016-QA"}),
@@ -101,7 +101,7 @@ def run(mode,q=IMPLICIT):
     ("SMARTRADAR_ONLY",{"RADAR-SUMMARY-QA2016"})])
 def test_api_implicit_chart_across_modes_without_source_leak(monkeypatch,mode,expected):
     calls=setup(monkeypatch)
-    answer=run(mode)["answer"]
+    answer=run(mode,RANK if mode=="WEB_ONLY" else IMPLICIT)["answer"]
     assert answer.get("charts"),answer
     actual=[{p["source_id"] for p in c["points"]} for c in answer["charts"]]
     assert all(len(owners)==1 for owners in actual)
@@ -116,7 +116,7 @@ def test_api_weak_question_uses_actual_cited_evidence_but_not_for_incidental_num
     setup(monkeypatch)
     assert run("WEB_ONLY",WEAK)["answer"].get("charts")
     assert not run("WEB_ONLY","Explain the role of BAWASLU in election oversight.")["answer"].get("charts")
-    assert not run("WEB_ONLY",IMPLICIT+" Do not show a chart.")["answer"].get("charts")
+    assert not run("WEB_ONLY",RANK+" Do not show a chart.")["answer"].get("charts")
 
 def test_api_no_verified_source_has_no_chart(monkeypatch):
     setup(monkeypatch)

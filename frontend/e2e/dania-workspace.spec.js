@@ -1296,3 +1296,28 @@ test('201.3 sentiment donut works in every source mode without forced consent sw
   await charts.last().screenshot({path:'dania-test-results/2013-'+mode+'-sentiment-donut.png'});
  }
 });
+
+test('201.7 source-derived theme charts follow explanation and retain all contributing sources', async({page})=>{
+ await mock(page,[]);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const data=answer(route.request().postDataJSON());
+  data.answer.body='DANIA classified 3 distinct news articles. Neutrality appeared in 2 and transparency in 2; themes can overlap. [[WEB-TEST-1]] [[WEB-TEST-2]] [[WEB-TEST-3]]';
+  data.answer.visual_primary=false;data.answer.hide_statistical_table=true;
+  data.research_trail.sources=[
+   {id:'WEB-TEST-1',type:'PUBLIC_REPORT',title:'Article 1',url:'https://example.invalid/a1',read_status:'READ'},
+   {id:'WEB-TEST-2',type:'PUBLIC_OFFICIAL',title:'Official update',url:'https://example.invalid/a2',read_status:'READ'},
+   {id:'WEB-TEST-3',type:'PUBLIC_REPORT',title:'Article 3',url:'https://example.invalid/a3',read_status:'READ'}
+  ];
+  data.answer.charts=[{type:'bar',title:'Retrieved article themes',unit:'Articles',language:'English',public_statistical:true,public_discourse:true,source_ids:['WEB-TEST-1','WEB-TEST-2','WEB-TEST-3'],points:[{label:'Neutrality',value:2,source_id:'WEB-TEST-1'},{label:'Transparency',value:2,source_id:'WEB-TEST-2'}]}];
+  return route.fulfill({json:data});
+ });
+ await page.goto(fixture);
+ await page.getByRole('button',{name:/Web only/i}).click();
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Identify the most frequently discussed concerns regarding election integrity in Indonesia using recent public discussions and news coverage.');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const res=page.getByTestId('dania-response').last(),chart=res.getByTestId('dania-chart');
+ await expect(chart).toBeVisible();
+ await expect(chart.locator('.dania-chart-sources a')).toHaveCount(3);
+ await expect(chart.locator('.dania-chart-note')).toContainText('not a national poll');
+ expect(await res.evaluate(n=>!!(n.querySelector('[data-testid=dania-answer]').compareDocumentPosition(n.querySelector('[data-testid=dania-chart]'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+});

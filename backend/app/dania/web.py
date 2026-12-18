@@ -723,7 +723,7 @@ def statistical_shortfall(public,language):
         msg=("The public search returned no readable statistical evidence for the requested measure and period.",
              "Penelusuran publik belum memperoleh bukti statistik yang dapat dibaca untuk ukuran dan periode yang diminta.",
              "Carian awam belum memperoleh bukti statistik yang boleh dibaca untuk ukuran dan tempoh yang diminta.")
-    tail=("I will not substitute unrelated counts or invent missing figures. A readable official data release or dataset for the requested scope is needed to produce a reliable visualization.",
-          "Angka lain yang tidak sebanding atau angka rekaan tidak digunakan. Diperlukan publikasi statistik resmi yang dapat dibaca untuk cakupan tersebut agar grafik dapat dibuat secara andal.",
-          "Angka yang tidak setanding atau direka tidak digunakan. Penerbitan statistik rasmi yang boleh dibaca bagi skop tersebut diperlukan untuk menghasilkan carta yang boleh dipercayai.")
+    tail=("I will not substitute unrelated counts or invent missing figures. A readable source containing comparable measured data or independently countable underlying records for the requested scope is needed for a reliable visualization.",
+          "Angka lain yang tidak sebanding atau angka rekaan tidak digunakan. Diperlukan sumber yang dapat dibaca dengan data terukur sebanding atau catatan dasar yang dapat dihitung secara independen agar grafik dapat dibuat secara andal.",
+          "Angka yang tidak setanding atau direka tidak digunakan. Sumber yang boleh dibaca dengan data terukur setanding atau rekod asas yang boleh dikira secara bebas diperlukan untuk menghasilkan carta yang boleh dipercayai.")
     return msg[lang]+" "+tail[lang]

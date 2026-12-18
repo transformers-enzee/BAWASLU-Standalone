@@ -18,7 +18,7 @@ from app.access import profile,has
 from app.models import User
 from app.dania import attachments as parsers
 from .radar import collect as saved_research, RADAR_REQUEST, MIXED_OPERATIONAL, PROFILE_REQUEST
-from . import mixed_sources,sentiment,sentiment_public,sentiment_www
+from . import mixed_sources,sentiment,sentiment_public,sentiment_www,public_discourse
 from app.ai4.core import profile_context
 from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,bawaslu_series,bawaslu_violation_series,monthly_series,provincial_series,statistical_leads,public_chart_recovery,research_budget as budget
 
@@ -335,8 +335,18 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
         # never private watchlist names, saved post text or internal IDs.
         from .radar import public_context_query
         public_question=public_context_query(public_question)
-    statistical_turn=(not sentiment_turn and cfg["source_mode"]=="WEB_ONLY" and cfg["mode"]=="GENERAL_RESEARCH" and use_tools and statistics.requested(public_question))
-    chart_intent=(not sentiment_turn and cfg["mode"]=="GENERAL_RESEARCH" and not attached
+    discourse_turn=(not sentiment_turn and cfg["source_mode"]=="WEB_ONLY" and cfg["mode"]=="GENERAL_RESEARCH"
+                    and not attached and use_tools and not cfg["reference_turn_id"] and public_discourse.requested(cfg["question"]))
+    discourse_diagnostics={};discourse_charts=[];discourse_period=None;discourse_valid=False
+    if discourse_turn:
+        discourse_deadline=time.monotonic()+budget.REQUEST_SECONDS
+        discourse_period,discourse_valid=public_discourse.requested_period(cfg["question"],cfg["today"])
+        if not web.safe_for_public(cfg["question"]):
+            public={"status":"PUBLIC_QUERY_BLOCKED","sources":[],"as_of":None,"attempts":[]}
+        elif discourse_valid:
+            public_question=public_discourse.discovery_query(cfg["question"],discourse_period)
+    statistical_turn=(not sentiment_turn and not discourse_turn and cfg["source_mode"]=="WEB_ONLY" and cfg["mode"]=="GENERAL_RESEARCH" and use_tools and statistics.requested(public_question))
+    chart_intent=(not sentiment_turn and not discourse_turn and cfg["mode"]=="GENERAL_RESEARCH" and not attached
                   and not charts.NO_CHART.search(cfg["question"])
                   and (statistics.requested(cfg["question"]) or charts.visual_requested(cfg["question"])))
     # Public chart metadata is usable in mixed mode as well, but the specialized
@@ -361,6 +371,16 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                             public=sentiment_www.research(public_question,key,model,base,cfg["today"],cfg["recent"],period=sentiment_period)
                     except Exception as exc:
                         LOG.warning("DANIA public sentiment research unavailable: %s",type(exc).__name__)
+                        public={"status":"RESEARCH_UNAVAILABLE","sources":[],"as_of":None,"attempts":[]}
+            elif discourse_turn:
+                if not discourse_valid:
+                    public={"status":"INVALID_PERIOD","sources":[],"as_of":None,"attempts":[]}
+                elif public["status"]!="PUBLIC_QUERY_BLOCKED":
+                    try:
+                        with budget.limit(49):
+                            public=sentiment_www.research(public_question,key,model,base,cfg["today"],cfg["recent"],period=discourse_period,purpose="discourse")
+                    except Exception as exc:
+                        LOG.warning("DANIA public discourse research unavailable: %s",type(exc).__name__)
                         public={"status":"RESEARCH_UNAVAILABLE","sources":[],"as_of":None,"attempts":[]}
             elif statistical_turn:
                 try:public=web.research(public_question,key,model,base,cfg["today"],cfg["recent"])
@@ -421,7 +441,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
             saved=[s for s in source_mode_filter(last.get("sources",[]),
                     cfg["source_mode"],attached) if str(s.get("type","")).startswith("SAVED_")]
     radar_warnings=list(warnings) if mixed_mode else []
-    if not sentiment_turn and public["status"] not in ("NOT_SELECTED","READ_SOURCES_AVAILABLE",
+    if not sentiment_turn and not discourse_turn and public["status"] not in ("NOT_SELECTED","READ_SOURCES_AVAILABLE",
                                "PRIOR_READ_SNAPSHOT","NOT_NEEDED"):
         warnings.append("Public search unavailable or insufficient ("+public["status"]+
                         "); no internal records were substituted for a Web-only request.")
@@ -477,7 +497,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
     monthly_scope=statistical_leads.monthly_request(cfg["question"]) if statistical_turn and not attached and not web.foreign_jurisdiction(public_question) else None
     verified_violations=((monthly_series.recover(combined,cfg["question"],engine.general_response_language(cfg)) if monthly_scope else provincial_series.recover(combined,cfg["question"],engine.general_response_language(cfg)) or bawaslu_violation_series.recover(combined,cfg["question"],engine.general_response_language(cfg)))
                          if statistical_turn and key and not attached and not web.foreign_jurisdiction(public_question) else None)
-    verified_series=bool(sentiment_turn or verified_population or verified_dpt or verified_bawaslu or verified_violations)
+    verified_series=bool(sentiment_turn or discourse_turn or verified_population or verified_dpt or verified_bawaslu or verified_violations)
     if sentiment_turn:
         language=engine.general_response_language(cfg)
         credentials=(key,model,base)
@@ -525,6 +545,16 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                 generated["source_ids"]=list(dict.fromkeys(generated.get("source_ids",[])+public_answer.get("source_ids",[])))
                 sentiment_charts.extend(public_charts)
                 status="COMPLETE" if status==public_status=="COMPLETE" else "PARTIAL"
+    elif discourse_turn:
+        language=engine.general_response_language(cfg)
+        # Bounded model classification; arithmetic and provenance are deterministic.
+        try:
+            with budget.limit(max(0,min(34,discourse_deadline-time.monotonic()-3))):
+                discourse_diagnostics=public_discourse.collect(combined[:40],discourse_period if discourse_valid else None,cfg["question"],language,(key,model,base),cfg["today"],public["status"])
+        except Exception as exc:
+            LOG.warning("DANIA public discourse processing unavailable: %s",type(exc).__name__)
+            discourse_diagnostics={"status":"CLASSIFIER_UNAVAILABLE","period":discourse_period,"groups":{},"requested_groups":[],"retrieval_status":public["status"],"readable_pages":sum(r.get("read_status")=="READ" for r in combined)}
+        generated,discourse_charts,status=public_discourse.answer(discourse_diagnostics,language,cfg["question"])
     elif verified_population:
         generated,status=verified_population[0],"COMPLETE" if not verified_population[2] else "PARTIAL"
     elif verified_bawaslu:
@@ -664,7 +694,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
             grounded_fallback=True
             status="PARTIAL"
             warnings.append("AI synthesis was unavailable; only independently matched official national-register figures are presented.")
-    answer=engine.sanitize(generated,combined,cfg,"NOT_SELECTED" if sentiment_turn else public["status"])
+    answer=engine.sanitize(generated,combined,cfg,"NOT_SELECTED" if sentiment_turn or discourse_turn else public["status"])
     if statistical_turn and not attached and not any(charts.eligible(row) for row in combined):
         diagnostic=web.statistical_shortfall(public,engine.general_response_language(cfg))
         if diagnostic:
@@ -706,7 +736,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
     # Optional presentation metadata only; no retrieval, model call or new facts.
     # Build from the FINAL answer and the same permission-filtered source set
     # that will be persisted and delivered. A chart error cannot lose the answer.
-    if not sentiment_turn and (status=="COMPLETE" or grounded_fallback or ((statistical_turn or chart_intent or (cfg["mode"]=="GENERAL_RESEARCH" and not attached and statistics.evidence_comparison(cfg["question"]))) and status=="PARTIAL")) and not answer.get("draft") and not (RADAR_REQUEST.search(cfg["question"]) and cfg["source_mode"] in ("WEB_SMARTRADAR","SMARTRADAR_ONLY") and not saved):
+    if not sentiment_turn and not discourse_turn and (status=="COMPLETE" or grounded_fallback or ((statistical_turn or chart_intent or (cfg["mode"]=="GENERAL_RESEARCH" and not attached and statistics.evidence_comparison(cfg["question"]))) and status=="PARTIAL")) and not answer.get("draft") and not (RADAR_REQUEST.search(cfg["question"]) and cfg["source_mode"] in ("WEB_SMARTRADAR","SMARTRADAR_ONLY") and not saved):
         visual=[]
         candidate=generated.get("charts") if isinstance(generated,dict) else []
         language=engine.general_response_language(cfg)
@@ -796,6 +826,10 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
         answer["charts"]=sentiment_charts
         answer["visual_primary"]=False
         answer["hide_statistical_table"]=True
+    if discourse_turn and discourse_charts and not charts.NO_CHART.search(cfg["question"]):
+        answer["charts"]=discourse_charts
+        answer["visual_primary"]=False
+        answer["hide_statistical_table"]=not charts.table_requested(cfg["question"])
     if statistical_turn or any(s.get("basis")==statistical_archive.BASIS for s in combined):
         statistical_archive.note(answer,combined,engine.general_response_language(cfg))
     turn_id=secrets.token_hex(16)
@@ -818,7 +852,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                     " ".join(answer.get("open_questions") or [])])))),
                 "model_passages":evidence_trace["passages"],
                 "excluded_source_ids":evidence_trace["excluded_source_ids"],
-                "answer_audit":answer_audit,**({"sentiment":sentiment_diagnostics} if sentiment_turn else {}),**({"mixed_sources":mixed_status} if mixed_status is not None else {})},
+                "answer_audit":answer_audit,**({"sentiment":sentiment_diagnostics} if sentiment_turn else {}),**({"public_discourse":discourse_diagnostics} if discourse_turn else {}),**({"mixed_sources":mixed_status} if mixed_status is not None else {})},
             "created_at":datetime.now(timezone.utc).isoformat()}
     state.add_turn(user,conversation_id,grant,record)
     if isinstance(db,Session):
@@ -853,7 +887,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                          str(x.get("type","")).startswith("PUBLIC_") for x in combined),
            "saved_count":sum(str(x.get("type","")).startswith("SAVED_") for x in combined),
            "attachment_count":sum(str(x.get("type","")).startswith("ATTACHMENT_") for x in combined),
-           "warnings":warnings,"retention":"IN_PROCESS_UP_TO_12_HOURS",**({"sentiment":sentiment_diagnostics} if sentiment_turn else {}),**({"mixed_sources":mixed_status} if mixed_status is not None else {})}
+           "warnings":warnings,"retention":"IN_PROCESS_UP_TO_12_HOURS",**({"sentiment":sentiment_diagnostics} if sentiment_turn else {}),**({"public_discourse":discourse_diagnostics} if discourse_turn else {}),**({"mixed_sources":mixed_status} if mixed_status is not None else {})}
     return {"assistant":"DANIA AI","turn_id":turn_id,"conversation_id":conversation_id,
             "mode":cfg["mode"],"action_mode":cfg["action_mode"],
             "source_mode":cfg["source_mode"],"answer":answer,

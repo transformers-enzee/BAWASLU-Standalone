@@ -62,6 +62,7 @@ export function visibleCharts(charts,sourceById){
   ['bar','line','doughnut'].includes(c?.type)&&typeof c.title==='string'&&typeof c.unit==='string'&&
   Array.isArray(c.points)&&c.points.length>=2&&c.points.length<=(c.public_statistical===true?40:12)&&
   c.points.every(p=>typeof p.label==='string'&&Number.isFinite(p.value)&&sourceById.has(p.source_id))&&
+  (!c.public_discourse||(Array.isArray(c.source_ids)&&c.source_ids.length>0&&c.source_ids.every(id=>sourceById.has(id))))&&
   (!c.sentiment_distribution||!c.source_ids||(Array.isArray(c.source_ids)&&c.source_ids.every(id=>sourceById.has(id)))));
 }
 export default function DaniaCharts({charts,sourceById,renderCitations,primary=false}){
@@ -70,7 +71,7 @@ export default function DaniaCharts({charts,sourceById,renderCitations,primary=f
  return <div className="dania-charts" data-testid="dania-charts">
   {valid.map((chart,i)=>{
    const l=labels[chart.language]||labels.English;
-   const citations=[...new Set([...chart.points.map(p=>p.source_id),...(chart.sentiment_distribution&&Array.isArray(chart.source_ids)?chart.source_ids:[])])].map(id=>sourceById.get(id));
+   const citations=[...new Set([...chart.points.map(p=>p.source_id),...((chart.sentiment_distribution||chart.public_discourse)&&Array.isArray(chart.source_ids)?chart.source_ids:[])])].map(id=>sourceById.get(id));
    const colors=chartPalette(chart),total=chart.points.reduce((sum,p)=>sum+p.value,0);
    const missing=missingPeriods(chart);
    return <figure data-testid="dania-chart" key={i} className="dania-chart-card" aria-label={chart.title}>
@@ -78,6 +79,7 @@ export default function DaniaCharts({charts,sourceById,renderCitations,primary=f
     <Visual chart={chart} primary={primary}/>
     {chart.type==='doughnut'&&<div className="dania-chart-legend">{chart.points.map((p,i)=><span key={p.label}><i style={{background:colors[i%colors.length]}}/>{p.label}: {format(p.value)}{(chart.public_statistical||chart.sentiment_distribution)&&total>0?' ('+percent(p.value,total)+')':''}</span>)}</div>}
     {missing.length>0&&<p className="dania-chart-note">{l.missing} {missing.join(', ')}</p>}
+    {chart.public_discourse&&<p className="dania-chart-note">{chart.discourse_time?(chart.language==='Indonesian'?'Jumlah catatan dalam sampel teramati; periode yang tidak teramati bukan nol.':chart.language==='Malay'?'Jumlah rekod sampel diperhatikan; tempoh tidak diperhatikan bukan sifar.':'Counts in the observed sample; unobserved periods are not zero.'):(chart.language==='Indonesian'?'Sampel sumber publik yang diklasifikasikan; bukan survei nasional. Tema dapat tumpang tindih kecuali distribusi tema utama.':chart.language==='Malay'?'Sampel sumber awam diklasifikasikan; bukan tinjauan nasional. Tema boleh bertindih kecuali taburan tema utama.':'Classified public-source sample, not a national poll. Themes may overlap unless showing the primary-theme distribution.')}</p>}
     {chart.sentiment_distribution?<p className="dania-chart-note">{chart.source_ids?(chart.language==='Indonesian'?'Persentase berdasarkan sampel pernyataan publik terklasifikasi, bukan survei opini publik.':chart.language==='Malay'?'Peratusan berdasarkan sampel kenyataan awam diklasifikasikan, bukan tinjauan pendapat awam.':'Percentages describe a classified sample of public statements, not a public-opinion poll.'):(chart.language==='Indonesian'?'Persentase berdasarkan percakapan terklasifikasi, bukan survei opini publik.':chart.language==='Malay'?'Peratusan berdasarkan perbualan diklasifikasikan, bukan tinjauan pendapat awam.':'Percentages are based on classified conversations, not a public-opinion poll.')}</p>:chart.monitoring&&<p className="dania-chart-note">{chart.monitoring_time?l.time:l.monitoring}</p>}
     <details className="dania-chart-data">
      <summary>{l.data}</summary>

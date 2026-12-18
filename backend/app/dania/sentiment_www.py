@@ -216,11 +216,15 @@ def parse_discussion(raw,url):
             "published_at":published,"updated_at":p.meta.get("article:modified_time","")[:35],"document_type":"PUBLIC_DISCUSSION_HTML"}
 
 
-def discover(query,key,model,base,as_of,international=False):
+def discover(query,key,model,base,as_of,international=False,*,purpose="sentiment"):
     system=("Find actual publicly accessible discussion records and original reporting containing public reactions, direct quotes, comments or interviews. "
             "Use web_search. Return attributable original page URLs only; prioritize readable dated material. Do not seek ready-made sentiment statistics, general laws or search snippets as records. "
             "Use Indonesian reporting and discussions for Indonesian subjects unless another jurisdiction is requested. Search in Bahasa Indonesia and English as appropriate. Today: "+as_of+". "
             "Do not invent URLs, dates or quotation evidence. The application reads every selected page independently.")
+    if purpose=="discourse":
+        system=("Find independently readable original news articles, official public updates, and actual public discussion posts/comments related to the requested topic and date range. "
+                "Use web_search and return original attributable URLs; do not require a ready-made statistical report. Choose varied publishers and public threads; never treat search snippets or search rankings as measured frequencies. "
+                "Respect Indonesia-focused publisher scope unless another jurisdiction is explicitly requested. Search Indonesian and English as appropriate. Today: "+as_of+". Do not invent URLs or dates.")
     try:
         timeout=budget.remaining(22)
         if timeout<.1:return {"status":"TIMEOUT","rows":[]}
@@ -238,7 +242,7 @@ def discover(query,key,model,base,as_of,international=False):
     except (ValueError,TypeError,AttributeError,KeyError):return {"status":"INVALID_PROVIDER_RESPONSE","rows":[]}
 
 
-def research(question,key,model,base,as_of,recent=None,*,period=None):
+def research(question,key,model,base,as_of,recent=None,*,period=None,purpose="sentiment"):
     """Collect URL leads with parallel independent queries, then read actual
     text. A bounded second round is allowed if first-round evidence is poor.
     Results and failure stages stay in the normal DANIA Research Trail.
@@ -254,16 +258,22 @@ def research(question,key,model,base,as_of,recent=None,*,period=None):
     # Keep topic and date terms prominent; discovery_query includes a long
     # instruction suffix which formerly displaced the actual query facets.
     q=question.split(". Published from",1)[0].split(". Use available dated",1)[0][:490]
+    if purpose=="discourse":q=q.split(". Published or posted from",1)[0]
     queries=[("direct public reactions",q+"; original dated articles quoting reactions"+window),
              ("Indonesian discussion search",q+"; tanggapan warga, komentar publik, pendapat masyarakat, wawancara, perbincangan"+window),
              ("public threads and comments",q+"; publicly readable discussion threads, comments, posts, interviews"+window)]
+    if purpose=="discourse":
+        queries=[("original news coverage",q+"; original news reporting and date"+window),
+                 ("official public updates",q+("; BAWASLU KPU and government public updates, original dated publications" if re.search(r"\b(?:elections?|electoral|pemilu|pilkada|bawaslu|kpu)\b",q,re.I) else "; relevant official government or institutional public updates, original dated publications")+window),
+                 ("public discussion records",q+"; perbincangan publik, komentar, unggahan, forum, tanggapan masyarakat; readable original public post or thread"+window)]
     pages=[];seen=set();resolved=set();statuses=[]
     def search(item):
+        if purpose=="discourse":return discover(item[1][:800],key,model,base,as_of,international,purpose=purpose)
         return discover(item[1][:800],key,model,base,as_of,international)
     def read(item):
         return read_page(item,html_parser=parse_discussion)
     def failed(item):
-        return {"url":item["url"],"title":item.get("title",""),"read_status":"INACCESSIBLE","excerpt":"","reason":"Public sentiment read timed out","type":"PUBLIC_REPORT"}
+        return {"url":item["url"],"title":item.get("title",""),"read_status":"INACCESSIBLE","excerpt":"","reason":"Public record read timed out" if purpose=="discourse" else "Public sentiment read timed out","type":"PUBLIC_REPORT"}
     def phase(items,label,search_seconds,read_seconds,limit):
         found=budget.ordered(items,search,lambda _:{"status":"TIMEOUT","rows":[]},search_seconds,"sentiment-discovery")
         buckets=[]
@@ -298,8 +308,8 @@ def research(question,key,model,base,as_of,recent=None,*,period=None):
         res["attempts"].append({"phase":label+" read","status":"READ_SOURCES_AVAILABLE" if any(r.get("read_status")=="READ" for r in pages) else "NO_READABLE_PAGES","discovered":len(selected),"read":sum(r.get("read_status")=="READ" for r in read_results)})
     # Do not run general-purpose model planning or coverage synthesis. Reserve
     # time for actual reads and a bounded alternative query if needed.
-    with budget.limit(56):
-        phase(queries,"sentiment initial discovery",18,16,12)
+    with budget.limit(49 if purpose=="discourse" else 56):
+        phase(queries,"discourse initial discovery" if purpose=="discourse" else "sentiment initial discovery",17 if purpose=="discourse" else 18,16,12)
         n=sum(r.get("read_status")=="READ" for r in pages)
         # Page count is not record coverage. Even twelve readable press
         # releases may contain no usable comments or current reactions.
@@ -307,8 +317,14 @@ def research(question,key,model,base,as_of,recent=None,*,period=None):
         likely=sum(bool(any(_within(_date(x.get("date")),period,as_of) for x in r.get("sentiment_records",[])) or
                     _within(_date(r.get("published_at")),period,as_of) and _ATTRIBUTION.search(r.get("sentiment_article_text","")))
                    for r in pages if r.get("read_status")=="READ")
+        if purpose=="discourse":
+            likely=sum(bool(any(_within(_date(x.get("date")),period,as_of) for x in r.get("sentiment_records",[])) or
+                         _within(_date(r.get("published_at")),period,as_of) and len(r.get("sentiment_article_text",""))>=180)
+                       for r in pages if r.get("read_status")=="READ")
         if (n<4 or likely<4) and budget.remaining()>=5 and not (statuses and all(s in ("PROVIDER_HTTP_401","PROVIDER_HTTP_403","SEARCH_NOT_CONFIGURED","SEARCH_DISABLED") for s in statuses)):
-            phase([("alternative public reporting",q+"; tanggapan publik, reaksi masyarakat, wawancara, opini, komentar, pro kontra, suara warga; alternative original news reports, independently accessible news with attributed views or public discussion threads"+window)],"sentiment follow-up",min(12,budget.remaining(12)),min(11,budget.remaining(11)),MAX_PAGES-len(pages))
+            retry=(q+"; alternative independently readable dated publications, public discussions, original news and institution announcements"+window
+                   if purpose=="discourse" else q+"; tanggapan publik, reaksi masyarakat, wawancara, opini, komentar, pro kontra, suara warga; alternative original news reports, independently accessible news with attributed views or public discussion threads"+window)
+            phase([("alternative public reporting",retry)],"discourse follow-up" if purpose=="discourse" else "sentiment follow-up",min(7,budget.remaining()/2) if purpose=="discourse" else min(12,budget.remaining(12)),min(11,budget.remaining(11)),MAX_PAGES-len(pages))
     counts=Counter(r.get("reason","") for r in pages if r.get("read_status")!="READ")
     n=sum(r.get("read_status")=="READ" for r in pages)
     status="READ_SOURCES_AVAILABLE" if n else "NO_READABLE_PAGES" if pages else next((s for s in statuses if s not in ("FOUND",None)), "NO_ATTRIBUTABLE_URLS")

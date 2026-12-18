@@ -29,7 +29,9 @@ _BROAD=re.compile(
 _DEPTH=re.compile(
     r"\b(?:tugas|wewenang|kewenangan|fungsi|peran|penanganan|menangani|"
     r"prosedur|peraturan|regulasi|duties|responsibilities|regulations|"
-    r"procedure|explain|jelaskan|mengapa|why|how)\b",re.I)
+    r"procedure|explain|jelaskan|mengapa|why|how|bagaimana|"
+    r"mengawasi|pengawasan|mencegah|menangani|menindaklanjuti|"
+    r"menyelesaikan|langkah|tahapan)\b",re.I)
 _META=re.compile(
     r"\b(?:research basis|dasar (?:analisis|penelitian)|asas "
     r"(?:analisis|penyelidikan)|research status|verification is pending|"

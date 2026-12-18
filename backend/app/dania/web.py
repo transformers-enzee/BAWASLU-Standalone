@@ -50,6 +50,57 @@ def bawaslu_mandate_question(question):
             and not foreign_jurisdiction(text))
 
 
+_BAWASLU_CYBER_TOPIC=re.compile(
+    r"\b(?:media sosial|social media|hoaks?|misinformasi|disinformasi|"
+    r"berita bohong|ujaran kebencian|hate speech|siber|cyber|"
+    r"kampanye digital|online campaign|konten internet)\b",re.I)
+_INDONESIA_ELECTION=re.compile(
+    r"\b(?:pemilu|pilkada|pemilihan umum|election(?:s)? in indonesia|"
+    r"indonesian election(?:s)?)\b",re.I)
+_ELECTION_OVERSIGHT=re.compile(
+    r"\b(?:pengawas(?:an)?|pelanggaran|pengaduan|laporan|kampanye|"
+    r"netralitas|hoaks|ujaran kebencian|siber|media sosial|"
+    r"election oversight|electoral violations?|election supervision)\b",re.I)
+_BAWASLU_CYBER_ARTICLES=(
+    ("Pengawasan Siber Bawaslu pada Tahapan Kampanye",
+     "https://www.bawaslu.go.id/id/content/kawal-pengawasan-siber-lolly-sebut-ujaran-kebencian-jadi-tren-pelangggaran-di-media-sosial"),
+    ("Bawaslu: Hoaks, Ujaran Kebencian dan Literasi Media Sosial",
+     "https://www.bawaslu.go.id/id/berita/perangi-hoaks-dan-ujaran-kebencian-bawaslu-harap-social-media-4-peace-menyasar-hingga-ke"),
+    ("Bawaslu: Temuan Dugaan Pelanggaran Konten Internet",
+     "https://www.bawaslu.go.id/id/berita/bawaslu-temukan-341-dugaan-pelanggaran-konten-internet-paling-banyak-soal-ujaran-kebencian"),
+)
+
+
+def bawaslu_official_question(question):
+    """Default to BAWASLU official WWW evidence for relevant public topics.
+
+    Respect explicit alternative-only sources and foreign-only research.
+    This classifier never changes private-data permissions or user questions.
+    """
+    q=str(question or "")
+    if not q or _ALTERNATE_ONLY.search(q):
+        return False
+    if re.search(r"\bbawaslu\b",q,re.I):
+        return True
+    return (not foreign_jurisdiction(q)
+            and bool(_INDONESIA_ELECTION.search(q))
+            and bool(_ELECTION_OVERSIGHT.search(q)))
+
+
+def bawaslu_official_entry_points(question):
+    """Source leads, not evidence. The safe reader must verify every URL."""
+    if not bawaslu_official_question(question):
+        return []
+    rows=[{"url":_BAWASLU_OFFICIAL_MANDATE_URL,
+           "title":"Tugas, Wewenang, dan Kewajiban Bawaslu",
+           "snippet":"","indonesia_only":True}]
+    if _BAWASLU_CYBER_TOPIC.search(question or ""):
+        rows.extend({"title":title,"url":url,"snippet":"",
+                     "indonesia_only":True}
+                    for title,url in _BAWASLU_CYBER_ARTICLES[:2])
+    return rows
+
+
 MAX_PAGES=30
 INITIAL_PAGES=20
 MAX_DIMENSIONS=8
@@ -244,6 +295,15 @@ def discover(question,key,model,base,as_of,newest=False):
     if international is None:international=international_sources_requested(question)
     country_rule=("Use the relevant country's authoritative government, electoral authority, legislation and primary legal sources for foreign jurisdiction questions; do not impose Indonesian law or BAWASLU sources unless the question compares Indonesia. " if international else
         "Find only Indonesian publishers and institutions. Prefer relevant original official Indonesian publications and universities, then credible Indonesian reporting. ")
+    if bawaslu_official_question(question):
+        country_rule+=(
+            "For this BAWASLU/election-supervision question, search original "
+            "BAWASLU national and regional publications first (bawaslu.go.id, "
+            "jdih.bawaslu.go.id); use KPU, DKPP and official Indonesian legal "
+            "sources where necessary. The user need not request official "
+            "references explicitly. Use complementary independent sources "
+            "only when the question needs external verification or context. "
+            "Do not treat search snippets as independently read evidence. ")
     instructions=(
       country_rule+
       "DANIA AI is a GENERAL RESEARCH assistant, not restricted to election oversight. "
@@ -683,6 +743,13 @@ def _research(question,key,model,base,as_of,recent=None):
     observation=None if simple_series or known_category or monthly_dimensions or provincial_dimensions else qualitative_comparison_requirement(question,intent)
     attempts=[];buckets=[];seen_query=set()
     planned=[("full question",question,False)]
+    # Users should not have to request BAWASLU sources by name.
+    # One additional bounded discovery pass targets relevant official
+    # publications; actual pages must still pass the independent reader.
+    if bawaslu_official_question(question):
+        planned.append(("official BAWASLU research",
+            (question[:330]+" site:bawaslu.go.id "
+             "publikasi resmi Bawaslu pengawasan pemilu")[:500],False))
     if statistics.requested(question) and re.search(r"\bBAWASLU\b",question,re.I) and not foreign_jurisdiction(question):
         planned.append(("official Bawaslu statistical datasets",(question[:275]+" official dataset, numerical table by category or period, Satu Data Bawaslu (satudata.bawaslu.go.id), JDIH or PPID Bawaslu publication")[:500],False))
     if statistics.requested(question) and not (simple_series or known_category or monthly_dimensions or provincial_dimensions or statistical_leads.bawaslu_prevention_request(question)):
@@ -711,20 +778,19 @@ def _research(question,key,model,base,as_of,recent=None):
     statistical_direct=_select_candidates(
         [("official statistical entry points",entry_points)],set(),initial_limit,True)
     statistical_pages=_read_batch(statistical_direct,question) if statistical_direct else []
-    mandate_direct=[]
-    mandate_pages=[]
-    if bawaslu_mandate_question(question) and len(statistical_direct)<initial_limit:
-        # Official sources count only after the standard safe HTTPS reader
-        # successfully downloads and parses the original publication.
-        mandate_direct=_select_candidates(
-            [("BAWASLU institutional mandate",[{
-                "url":_BAWASLU_OFFICIAL_MANDATE_URL,
-                "title":"Tugas, Wewenang, dan Kewajiban Bawaslu",
-                "snippet":"","indonesia_only":True}])],
-            {r["url"] for r in statistical_direct},1)
-        mandate_pages=_read_batch(mandate_direct)
-    direct=mandate_direct+statistical_direct
-    direct_pages=mandate_pages+statistical_pages
+    official_direct=[]
+    official_pages=[]
+    if len(statistical_direct)<initial_limit:
+        official_direct=_select_candidates(
+            [("BAWASLU original official publications",
+              bawaslu_official_entry_points(question))],
+            {r["url"] for r in statistical_direct},
+            min(3,initial_limit-len(statistical_direct)))
+        # Never assert that an indexed URL was actually read until this
+        # independent bounded HTTPS reader successfully opens the page.
+        official_pages=_read_batch(official_direct)
+    direct=official_direct+statistical_direct
+    direct_pages=official_pages+statistical_pages
     if direct:
         attempts.append({"phase":"official entry points",
                          "dimension":"original official publication",

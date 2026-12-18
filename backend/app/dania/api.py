@@ -463,6 +463,20 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
             saved=[s for s in source_mode_filter(last.get("sources",[]),
                     cfg["source_mode"],attached) if str(s.get("type","")).startswith("SAVED_")]
     radar_warnings=list(warnings) if mixed_mode else []
+    # Operational telemetry only: never include user questions, source URLs,
+    # snippets, API credentials or document contents in production logs.
+    if use_tools and public.get("status") not in (
+            "NOT_SELECTED","READ_SOURCES_AVAILABLE","PRIOR_READ_SNAPSHOT","NOT_NEEDED"):
+        stages=[str(a.get("status") or "unknown")[:45] for a in
+                (public.get("attempts") or []) if isinstance(a,dict)]
+        pages=public.get("sources") or []
+        read=sum(p.get("read_status")=="READ" for p in pages if isinstance(p,dict))
+        snippets=sum(p.get("read_status")=="SNIPPET_ONLY" for p in pages if isinstance(p,dict))
+        reasons=sorted({str(p.get("reason") or "")[:80] for p in pages
+                        if isinstance(p,dict) and p.get("read_status")!="READ"})[:4]
+        LOG.warning("DANIA WWW evidence pipeline status=%s discovery_statuses=%s readable=%s snippet_only=%s total_pages=%s read_failures=%s",
+                    str(public.get("status"))[:60],",".join(stages[:8]),
+                    read,snippets,len(pages),"; ".join(reasons))
     if not sentiment_turn and not discourse_turn and public["status"] not in ("NOT_SELECTED","READ_SOURCES_AVAILABLE",
                                "PRIOR_READ_SNAPSHOT","NOT_NEEDED"):
         warnings.append("Public search unavailable or insufficient ("+public["status"]+

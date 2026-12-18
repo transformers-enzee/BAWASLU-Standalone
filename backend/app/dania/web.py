@@ -5,6 +5,7 @@ public HTTPS reader for bounded read/safe redirect checks and explicitly
 separates READ pages from snippets and inaccessible leads.
 """
 import json
+import logging
 import os
 import re
 import secrets
@@ -21,6 +22,7 @@ from .statistical_reader import read as read_statistical_page
 RECENT=re.compile(r"\b(latest|today|current|recent|this week|this month|"
                   r"terbaru|terkini|hari ini|minggu ini|update|news|berita|"
                   r"202[5-9]|202\d|yesterday|kemarin|last \d+|past \d+)\b",re.I)
+LOG=logging.getLogger(__name__)
 MAX_PAGES=30
 INITIAL_PAGES=20
 MAX_DIMENSIONS=8
@@ -175,6 +177,36 @@ def scoped_discover(question,key,model,base,as_of,newest,international):
     try:return discover(question,key,model,base,as_of,newest)
     finally:_SOURCE_SCOPE.reset(token)
 
+def _unsupported_web_search_model(response):
+    """Detect a model/tool incompatibility without exposing the provider message."""
+    if response.status_code not in (400,422):
+        return False
+    try:
+        problem=(response.json() or {}).get("error") or {}
+    except (ValueError,TypeError,AttributeError):
+        return False
+    if not isinstance(problem,dict):
+        return False
+    code=str(problem.get("code") or "").lower()
+    message=str(problem.get("message") or "").lower()
+    return (code in ("unsupported_tool","unsupported_model_for_tool",
+                     "model_not_supported_for_tool")
+            or (("web_search" in message or "web search" in message)
+                and any(word in message for word in
+                        ("not support","unsupported","not available","not enabled",
+                         "does not support","incompatible"))))
+
+
+def _provider_error_code(response):
+    """Only return a bounded diagnostic code; never log raw provider messages."""
+    try:
+        problem=(response.json() or {}).get("error") or {}
+        code=str(problem.get("code") or problem.get("type") or "unspecified")
+    except (ValueError,TypeError,AttributeError):
+        code="unspecified"
+    return re.sub(r"[^a-zA-Z0-9_-]","_",code)[:64]
+
+
 def discover(question,key,model,base,as_of,newest=False):
     scope=("Recheck the newest corrections, updates, dates, cancellations and "
            "superseding publications; do not rely on older conflicting results. "
@@ -215,11 +247,37 @@ def discover(question,key,model,base,as_of,newest=False):
             response=client.post(base.rstrip("/")+"/responses",
                headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"},
                json=body)
-        if response.status_code>=400:return {"status":"PROVIDER_HTTP_"+str(response.status_code),"rows":[]}
+        if (response.status_code in (400,422)
+                and not os.getenv("OPENAI_WEB_SEARCH_MODEL")
+                and model!="gpt-4.1-mini"
+                and _unsupported_web_search_model(response)):
+            # The answer model and web-search model need not be identical.
+            # Retry only explicit tool/model incompatibilities, never auth,
+            # rate-limit or arbitrary 400 failures.
+            retry_timeout=budget.remaining(16)
+            if retry_timeout>=1:
+                fallback_body={**body,"model":"gpt-4.1-mini"}
+                with httpx.Client(timeout=httpx.Timeout(retry_timeout,
+                        connect=min(7,retry_timeout))) as client:
+                    response=client.post(base.rstrip("/")+"/responses",
+                        headers={"Authorization":"Bearer "+key,
+                                 "Content-Type":"application/json"},
+                        json=fallback_body)
+                LOG.info("DANIA WWW discovery retried with a compatible search model")
+        if response.status_code>=400:
+            code=_provider_error_code(response)
+            LOG.warning("DANIA WWW provider rejected discovery: http=%s code=%s",
+                        response.status_code,code)
+            return {"status":"PROVIDER_HTTP_"+str(response.status_code),
+                    "rows":[],"provider_error_code":code}
         payload=response.json()
-        calls,rows=_source_rows(payload)
-        rows=[dict(row,indonesia_only=not international) for row in rows
+        calls,all_rows=_source_rows(payload)
+        rows=[dict(row,indonesia_only=not international) for row in all_rows
               if international or indonesian_publisher(row["url"])]
+        if not rows:
+            LOG.warning("DANIA WWW discovery returned no eligible URLs: provider_status=%s search_calls=%s attributed_urls=%s scope=%s",
+                        str(payload.get("status") or "unknown")[:30],len(calls),
+                        len(all_rows),"international" if international else "indonesia")
         if not international:
             bawaslu_topic=bool(re.search(r"\b(?:bawaslu|pemilu|pilkada|pengawas(?:an)? pemilihan|election oversight)\b",question,re.I))
             def authority(row):

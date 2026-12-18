@@ -60,7 +60,7 @@ test('navigation exposes the four operational workspaces under officer permissio
   await expect(assistant.first()).toBeVisible();
   await expect(nav.locator('a[href="/ai-assistant"], a[href="/ai-4"]')).toHaveCount(0);
   await page.goto('/smart-radar');
-  await expect(page.getByRole('button',{name:/Reports & Briefings|Laporan & Ringkasan/})).toBeVisible();
+  await expect(page.getByTestId('command-centre-landing')).toBeVisible();
 });
 
 test('staging-like health metadata matches displayed shell build version',async ({page,request})=>{
@@ -70,5 +70,5 @@ test('staging-like health metadata matches displayed shell build version',async 
   expect(health.ok).toBe(true);
   expect(typeof health.build_version).toBe('string');
   await signIn(page);
-  await expect(page.locator('aside')).toContainText('Build '+health.build_version);
+  await expect(page.locator('aside.intel-sidebar-scroll').first()).toContainText('Build '+health.build_version);
 });

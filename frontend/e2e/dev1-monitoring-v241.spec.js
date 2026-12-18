@@ -222,7 +222,7 @@ test('Monitoring translates natively when the workspace language toggles to Indo
  await expect(dashboard).toContainText('RINGKASAN PEMANTAUAN · DATA TERSIMPAN');
  await expect(dashboard).toContainText('WAKTU LANGSUNG · INDONESIA');
  await expect(dashboard.getByRole('button',{name:'Pemantauan Kandidat'})).toBeVisible();
- await page.getByRole('button',{name:'English'}).click();
+ await page.locator('[data-intel-shell] header button[aria-pressed]').filter({hasText:/^EN$/}).click();
  await expect(dashboard.getByRole('heading',{name:'Monitoring',exact:true})).toBeVisible();
  await expect(dashboard.getByRole('heading',{name:'Posts fetched'})).toBeVisible();
 });

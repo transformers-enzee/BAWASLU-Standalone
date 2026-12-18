@@ -36,6 +36,6 @@ test('Electoral Intelligence displays only explicitly flagged potential violatio
  await page.getByRole('button',{name:'Bahasa Indonesia',exact:true}).click();
  await expect(flagged).toContainText('Potensi Pelanggaran');
  await expect(flagged).toHaveAttribute('title',/Petunjuk AI untuk ditinjau: 5/);
- await page.getByRole('button',{name:'English',exact:true}).click();
+ await page.locator('[data-intel-shell] header button[aria-pressed]').filter({hasText:/^EN$/}).click();
  await expect(flagged).toContainText('Potential Violation');
 });

@@ -146,7 +146,8 @@ test('Dev1: multiple approved aliases, saved-only related feed and stale feed is
  await page.getByRole('button',{name:'Add nickname',exact:true}).click();
  await expect(page.getByRole('button',{name:'Remove nickname New nickname'})).toBeVisible();
  await page.getByRole('button',{name:'Posts about them',exact:true}).click();
- await expect(page.getByText('Saved evidence — no new paid search',{exact:true})).toBeVisible();
+ await expect(page.getByTestId('watchlist-post-feed')).toBeVisible();
+ await expect(page.getByText('Saved evidence — no new paid search',{exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Check assessment readiness for this page'})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Collect Latest Mentions'})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Confirm paid search'})).toHaveCount(0);
@@ -324,7 +325,7 @@ test('Candidate Listening requires an explicitly reviewed credit cap and shows l
  await expect(dialog).toBeVisible();
  finishCachedPartial=true;
  await expect(dialog.getByTestId('collection-reuse-status')).toContainText('Previously collected provider results reused',{timeout:12000});
- await expect(dialog.getByTestId('collection-partial-status')).toContainText('configured collection limit');
+ await expect(dialog.getByTestId('collection-partial-status')).toContainText('Available results saved.');
  await expect(dialog.getByTestId('collection-posts-saved')).toHaveText('258');
  await expect(dialog.getByTestId('collection-exported-rows')).toHaveText('286 / 286');
  // Late polling from before the final provider response may arrive afterward.
@@ -332,7 +333,7 @@ test('Candidate Listening requires an explicitly reviewed credit cap and shows l
  sendOldSnapshot=true;
  await dialog.getByRole('button',{name:'Refresh status'}).click();
  await expect(dialog.getByTestId('collection-posts-saved')).toHaveText('258');
- await expect(dialog.getByTestId('collection-partial-status')).toContainText('configured collection limit');
+ await expect(dialog.getByTestId('collection-partial-status')).toContainText('Available results saved.');
  const viewsBeforeClose=candidateViewCalls;
  await dialog.getByRole('button',{name:'Close progress popup'}).click();
  await expect(dialog).toHaveCount(0);
@@ -599,7 +600,7 @@ test('Dev1: own-account collection explains a held Instagram feed and permits el
  await page.goto('/watchlist?person=90199');
  await page.getByRole('button',{name:'Posts from their accounts',exact:true}).click();
  await expect(page.getByTestId('choose-individual-account')).toHaveCount(0);
- await page.getByRole('button',{name:'Social media profiles',exact:true}).click();
+ await page.getByRole('button',{name:'Social Media Profiles',exact:true}).click();
  const sourceCards=page.locator('.v18-source-card');
  const instagram=sourceCards.filter({hasText:'Instagram'}),facebook=sourceCards.filter({hasText:'Facebook'});
  await expect(instagram.getByRole('button',{name:'Collect latest posts',exact:true})).toBeDisabled();

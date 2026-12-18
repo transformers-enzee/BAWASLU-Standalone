@@ -217,7 +217,13 @@ test('monitoring dashboard and resource sample pages render with isolated saved 
  expect(reads).toBeGreaterThan(0);
  await page.goto('/workspace-status/candidate');
  await expect(page.getByTestId('candidate-intelligence-live')).toBeVisible();
- for(const [path,section] of [['/workspace-status/electoral','electoral'],['/workspace-status/bawaslu','bawaslu'],['/case-management','cases'],['/administration/quota','quota']]){
+ // Electoral and BAWASLU Intelligence are live scoped workspaces;
+ // Case Management and Quota remain explicit fictional UI samples.
+ await page.goto('/workspace-status/electoral');
+ await expect(page.getByTestId('electoral-intelligence-live')).toBeVisible();
+ await page.goto('/workspace-status/bawaslu');
+ await expect(page.getByTestId('bawaslu-intelligence-live')).toBeVisible();
+ for(const [path,section] of [['/case-management','cases'],['/administration/quota','quota']]){
   await page.goto(path);
   await expect(page.getByTestId('workspace-sample-'+section)).toContainText('Fictional sample data');
  }

@@ -262,7 +262,7 @@ test('Monitoring displays quantities for empty and populated dates',async({page}
 test('Regional clocks show live WIB WITA WIT without status or redirect links',async({page})=>{
  await mockOverview(page);await page.goto('/monitoring');
  const section=page.getByTestId('monitoring-v240');const zone=section.getByTestId('monitoring-regional-clocks');
- for(const label of ['wib','wita','wit'])await expect(zone.getByTestId('monitoring-clock-'+label)).toHaveText(/^\\d{2}:\\d{2}:\\d{2}$/);
+ for(const label of ['wib','wita','wit'])await expect(zone.getByTestId('monitoring-clock-'+label)).toHaveText(/^\d{2}:\d{2}:\d{2}$/);
  const before=await zone.getByTestId('monitoring-clock-wib').textContent();
  await expect.poll(async()=>zone.getByTestId('monitoring-clock-wib').textContent(),{timeout:5000}).not.toBe(before);
  await expect(section.getByText('Snapshot checked')).toHaveCount(0);

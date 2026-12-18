@@ -252,7 +252,7 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
  const [showAddProfile,setShowAddProfile]=useState(false);
  const [feedSearch,setFeedSearch]=useState(''),[feedPlatform,setFeedPlatform]=useState('ALL'),[feedSort,setFeedSort]=useState('ENGAGEMENT');
  const [selectedPostId,setSelectedPostId]=useState(null);
- const [ownLookback,setOwnLookback]=useState(''),[feedFiltersOpen,setFeedFiltersOpen]=useState(false),[accountChooserOpen,setAccountChooserOpen]=useState(false);
+ const [ownLookback,setOwnLookback]=useState(''),[feedFiltersOpen,setFeedFiltersOpen]=useState(false);
  const savedAliasKey=JSON.stringify(person.candidate_aliases||[]);
  useEffect(()=>{
   if(initialSummary?.own!=null&&initialSummary?.about!=null)return;
@@ -370,7 +370,7 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
  },[id,bulkPending]);
  async function openBulkCollection(){
   if(busy||bulkLoading||bulkStarting||pendingAccount||bulkPending)return;
-  setAccountChooserOpen(false);setBulkError('');setBulkPreview(null);
+  setBulkError('');setBulkPreview(null);
   setBulkResults({});setBulkLoading(true);setBulkOpen(true);
   try{
    const result=await registry('watchlistBulkFetchPreview',{},id);
@@ -490,7 +490,7 @@ function Profile({person,accounts,canManage,canAssess,developerTools,refresh,bac
  const feedHeading=requestedRelation==='OWN_POST'?(language==='id'?'Unggahan dari akun mereka':'Posts from their accounts'):(language==='id'?'Unggahan tentang mereka':'Posts about them');
  const tabLabels={'Overview':'Overview','Own Posts':'Posts from their accounts','Related Posts':'Posts about them','Channels':'Social Media Profiles','Monitoring Settings':'Monitoring Settings'};
  const tabHelp={'Overview':'Overview of saved public activity and monitoring sources.','Own Posts':'Saved posts matched to registered public profiles.','Related Posts':'Collect new public mentions through Candidate Listening or browse saved evidence for free.','Channels':'Register public profile URLs and collect posts from them.','Monitoring Settings':'Manage names, priority and active or inactive status.'};
- function openTab(t){setSelectedPostId(null);setManualAssessmentOpen(false);setCentralFilter('ALL');setFeedSearch('');setFeedPlatform('ALL');setFeedSort('ENGAGEMENT');setFeedFiltersOpen(false);setAccountChooserOpen(false);setTab(t);setPage(1)}
+ function openTab(t){setSelectedPostId(null);setManualAssessmentOpen(false);setCentralFilter('ALL');setFeedSearch('');setFeedPlatform('ALL');setFeedSort('ENGAGEMENT');setFeedFiltersOpen(false);setTab(t);setPage(1)}
  return <section className="v18-profile-detail space-y-4">
   <button type="button" onClick={back} className="text-sm font-semibold text-[#a52a2f]">← All tracked individuals</button>
   <div className="v18-profile-dossier">

@@ -706,14 +706,25 @@ def _research(question,key,model,base,as_of,recent=None):
             query += "; jurisdiction: " + jurisdiction + " official legal and government sources"
         return (label,query,scoped_discover(query,key,search_model,base,as_of,newest,international_sources_requested(question)))
     entry_points=statistical_leads.leads(question) if not jurisdiction and (simple_series or known_category or monthly_dimensions or provincial_dimensions or statistical_leads.bawaslu_prevention_request(question)) else []
-    if bawaslu_mandate_question(question):
-        # The national mandate page is a directly relevant official entry
-        # point, not a canned answer or verified source until it is read.
-        entry_points=[{"url":_BAWASLU_OFFICIAL_MANDATE_URL,
-                       "title":"Tugas, Wewenang, dan Kewajiban Bawaslu",
-                       "snippet":"","indonesia_only":True},*entry_points]
-    direct=_select_candidates([("official public entry points",entry_points)],set(),initial_limit,True)
-    direct_pages=_read_batch(direct,question if statistics.requested(question) else None) if direct else []
+    # Preserve the original statistical entry-point reader exactly. A normal
+    # BAWASLU mandate page is a separate HTML read, not a statistical dataset.
+    statistical_direct=_select_candidates(
+        [("official statistical entry points",entry_points)],set(),initial_limit,True)
+    statistical_pages=_read_batch(statistical_direct,question) if statistical_direct else []
+    mandate_direct=[]
+    mandate_pages=[]
+    if bawaslu_mandate_question(question) and len(statistical_direct)<initial_limit:
+        # Official sources count only after the standard safe HTTPS reader
+        # successfully downloads and parses the original publication.
+        mandate_direct=_select_candidates(
+            [("BAWASLU institutional mandate",[{
+                "url":_BAWASLU_OFFICIAL_MANDATE_URL,
+                "title":"Tugas, Wewenang, dan Kewajiban Bawaslu",
+                "snippet":"","indonesia_only":True}])],
+            {r["url"] for r in statistical_direct},1)
+        mandate_pages=_read_batch(mandate_direct)
+    direct=mandate_direct+statistical_direct
+    direct_pages=mandate_pages+statistical_pages
     if direct:
         attempts.append({"phase":"official entry points",
                          "dimension":"original official publication",

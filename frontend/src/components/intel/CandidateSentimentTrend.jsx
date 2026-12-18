@@ -29,7 +29,7 @@ export default function CandidateSentimentTrend({chart,t,formatDate,formatNumber
       <p className="mb-2 font-bold text-slate-800">{formatDate(label)}</p>
       <SentimentDayDetails day={chart.find(row=>row.date===label)} t={t} formatNumber={formatNumber} formatPercent={formatPercent}/>
      </div>:null}/>
-     {SENTIMENT_KEYS.map(key=><Bar key={key} name={t[key]} dataKey={key+'Count'} stackId="sentiment" fill={SENTIMENT_COLORS[key]} isAnimationActive={false} maxBarSize={72} cursor="pointer" onClick={item=>{const date=item?.payload?.date||item?.date;if(date&&Number(item?.value??item?.payload?.[key+'Count'])>0)onPick({date,sentiment:key})}}/>)}
+     {SENTIMENT_KEYS.map(key=><Bar key={key} name={t[key]} dataKey={key+'Count'} stackId="sentiment" fill={SENTIMENT_COLORS[key]} isAnimationActive={false} maxBarSize={72} cursor="pointer" onClick={item=>{const date=item?.payload?.date||item?.date;const count=Number(item?.payload?.[key+'Count']??item?.value);if(date&&count>0)onPick({date,sentiment:key})}}/>)}
     </BarChart>
    </ResponsiveContainer>
   </div>

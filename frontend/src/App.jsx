@@ -71,7 +71,7 @@ import GovernanceReview from '@/pages/GovernanceReview';
 import AcceptanceReview from '@/pages/AcceptanceReview';
 import { LanguageProvider } from '@/lib/LanguageContext';
 import UiLanguageLayer from '@/lib/UiLanguageLayer';
-import IntelligenceOverview from '@/pages/IntelligenceOverview.jsx';
+
 const demoLocation = /^\/demo(?:\/|$)/.test(window.location.pathname);
 
 const AuthenticatedApp = () => {
@@ -105,7 +105,7 @@ const AuthenticatedApp = () => {
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route element={<ProtectedRoute unauthenticatedElement={<Navigate to={`/login?returnTo=${encodeURIComponent(window.location.pathname + window.location.search + window.location.hash)}`} replace />} />}>
         <Route element={<Shell />}>
-          <Route element={<AccessGate permission="view_intelligence" />}><Route path="/" element={<IntelligenceOverview />} /></Route>
+          <Route element={<AccessGate permission="view_intelligence" />}><Route path="/" element={<ExistingRouteRedirect to="/smart-radar" />} /></Route>
           <Route element={<AccessGate permission="view_intelligence" />}>
             <Route path="/command-center" element={<Home />} />
             <Route path="/command-centre" element={<ExistingRouteRedirect to="/smart-radar" />} />

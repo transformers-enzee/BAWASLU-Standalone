@@ -30,7 +30,7 @@ export default function AccessNavigation({access,user,build}){
     ['/watchlist',language==='id'?'Pemantauan Kandidat':'Candidate Listening',UsersRound,'view_intelligence'],
   ];
   const operations=[
-    ['/inbox',language==='id'?'Tinjauan Petugas':'Human Review',Inbox,'view_intelligence'],
+    ['/inbox?gate1=1',language==='id'?'Tinjauan Petugas':'Human Review',Inbox,'view_intelligence'],
   ];
   const resources=[
     [leadership?'/management/ai-5':'/ai-5','AI-5 Assistant',Sparkles,'view_intelligence'],
@@ -46,7 +46,7 @@ export default function AccessNavigation({access,user,build}){
         <NavLink key={path} to={path} end={path==='/'||path==='/management'||path==='/administration'}
           aria-label={title}
           className={({isActive})=>{
-            const active=isActive;
+            const active=isActive&&(path!=='/inbox?gate1=1'||new URLSearchParams(location.search).get('gate1')==='1');
             return 'flex items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 min-h-9 text-[13px] leading-tight transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-white '+
               (active?'bg-white/20 text-white font-semibold':'text-[#f4e7e5] hover:bg-white/10 hover:text-white');
           }}>

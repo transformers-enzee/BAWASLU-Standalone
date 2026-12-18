@@ -42,6 +42,14 @@ const ExistingRouteRedirect=({to})=>{
  const location=useLocation();
  return <Navigate to={{pathname:to,search:location.search,hash:location.hash}} replace/>;
 };
+// Legacy Human Review bookmarks must enter the officer-facing Gate 1 lane,
+// not the standard Intelligence Inbox. Preserve campaign/result deep links.
+const HumanReviewRouteRedirect=()=>{
+ const location=useLocation();
+ const query=new URLSearchParams(location.search);
+ query.set('gate1','1');
+ return <Navigate to={{pathname:'/inbox',search:'?'+query.toString(),hash:location.hash}} replace/>;
+};
 // Preserve old links while ensuring candidate pages use the same full-featured
 // Watchlist view as the directory (including its tabs and monitoring controls).
 const WatchlistProfileCanonicalRedirect=()=>{
@@ -119,7 +127,7 @@ const AuthenticatedApp = () => {
             <Route path="/watchlist/:id" element={<WatchlistProfileCanonicalRedirect />} />
             <Route path="/watchlist/:id/posts" element={<WatchlistPosts />} />
             <Route path="/inbox" element={<Inbox />} />
-            <Route path="/human-review" element={<ExistingRouteRedirect to="/inbox" />} />
+            <Route path="/human-review" element={<HumanReviewRouteRedirect />} />
             <Route path="/intelligence/:id" element={<IntelligenceDetail />} />
           </Route>
           <Route element={<AccessGate permission="view_intelligence" />}>

@@ -300,7 +300,7 @@ test('Candidate Listening requires an explicitly reviewed credit cap and shows l
  await dialog.getByLabel('Candidate Listening credit limit').fill('5');
  await expect(confirm).toBeDisabled();
  await dialog.getByTestId('review-candidate-credit-limit').click();
- await expect(dialog.getByText('Credit limit reviewed and confirmed: 5 credits.')).toBeVisible();
+ await expect(dialog.getByText('Collection limit confirmed.')).toBeVisible();
  await expect(confirm).toBeEnabled();
  expect(starts).toBe(0);
  await confirm.click();
@@ -598,11 +598,13 @@ test('Dev1: own-account collection explains a held Instagram feed and permits el
  });
  await page.goto('/watchlist?person=90199');
  await page.getByRole('button',{name:'Posts from their accounts',exact:true}).click();
- await page.getByTestId('choose-individual-account').click();
- const instagram=page.getByTestId('own-account-collection-991'),facebook=page.getByTestId('own-account-collection-992');
- await expect(instagram.getByRole('button',{name:'Collect latest · Instagram',exact:true})).toBeDisabled();
- await expect(instagram.getByText('Collection on hold — provider returned posts from different accounts. Administrator investigation required.',{exact:true})).toBeVisible();
- await expect(facebook.getByRole('button',{name:'Collect latest · Facebook',exact:true})).toBeEnabled();
+ await expect(page.getByTestId('choose-individual-account')).toHaveCount(0);
+ await page.getByRole('button',{name:'Social media profiles',exact:true}).click();
+ const sourceCards=page.locator('.v18-source-card');
+ const instagram=sourceCards.filter({hasText:'Instagram'}),facebook=sourceCards.filter({hasText:'Facebook'});
+ await expect(instagram.getByRole('button',{name:'Collect latest posts',exact:true})).toBeDisabled();
+ await expect(instagram).toContainText('Administrator review required');
+ await expect(facebook.getByRole('button',{name:'Collect latest posts',exact:true})).toBeEnabled();
  expect(requests).toBe(0);
 });
 

@@ -5,7 +5,7 @@ import {useLanguage} from '@/lib/LanguageContext';
 
 // V2.11 sidebar: navigation only. Existing feature components and API routes are unchanged.
 // Temporarily hidden items retain their existing routes and backend functionality.
-export default function AccessNavigation({access,user,build}){
+export default function AccessNavigation({access,user,build,collapsed=false}){
   const {t,language}=useLanguage();
   const location=useLocation();
   const [monitoringOpen,setMonitoringOpen]=useState(true);
@@ -69,6 +69,42 @@ export default function AccessNavigation({access,user,build}){
     className="shrink-0 rounded-md p-2 text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
     {expanded?<ChevronDown size={15} aria-hidden="true"/>:<ChevronRight size={15} aria-hidden="true"/>}
   </button>;
+  // Compact rail keeps every permission-allowed destination accessible by
+  // icon and keyboard, without removing the existing expanded navigation.
+  function compactLinks(items,label){
+    const available=items.filter(([, , ,permission])=>can(permission));
+    if(!available.length)return null;
+    return <nav aria-label={label} className="flex flex-col gap-1 border-b border-white/15 py-2 last:border-b-0">
+      {available.map(([path,title,Icon])=><NavLink key={path} to={path}
+        end={path==='/'||path==='/management'||path==='/administration'}
+        title={title} aria-label={title}
+        className={({isActive})=>'grid h-10 w-10 place-items-center rounded-lg transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-white '+
+          (isActive?'bg-white/20 text-white':'text-[#f4e7e5] hover:bg-white/10 hover:text-white')}>
+        <Icon size={20} aria-hidden="true"/>
+      </NavLink>)}
+    </nav>;
+  }
+  if(collapsed)return <>
+    <NavLink to="/smart-radar" aria-label="BAWASLU workspace home"
+      className="grid h-[72px] shrink-0 place-items-center border-b border-white/15 hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
+      <img src="/bawaslu-emblem.svg" alt="BAWASLU emblem" className="h-10 w-10 object-contain"/>
+    </NavLink>
+    <div data-testid="compact-workspace-navigation" className="intel-sidebar-scroll flex-1 min-h-0 overflow-y-auto px-3 py-3">
+      {compactLinks(command,'Command Centre')}
+      {compactLinks(commandDomains,language==='id'?'Domain intelijen':'Intelligence domains')}
+      {compactLinks(monitoringParent,language==='id'?'Pemantauan':'Monitoring')}
+      {compactLinks(monitoring,language==='id'?'Pemantauan':'Listening')}
+      {compactLinks(operations,language==='id'?'Operasi':'Operations')}
+      {compactLinks(resources,language==='id'?'Sumber daya':'Resources')}
+      {compactLinks(admin,language==='id'?'Administrasi':'Administration')}
+    </div>
+    <div className="grid min-h-[62px] shrink-0 place-items-center border-t border-white/15"
+      title={user?.full_name||user?.email||t('authorized_user')}>
+      <div aria-hidden="true" className="grid h-9 w-9 place-items-center rounded-full bg-white/15 text-xs font-semibold text-white">
+        {(user?.full_name||user?.email||t('authorized_user')).trim().split(/\s+/).slice(0,2).map(word=>word.charAt(0).toUpperCase()).join('')}
+      </div>
+    </div>
+  </>;
   return <>
     <NavLink to="/smart-radar" aria-label="BAWASLU workspace home"
       className="flex shrink-0 items-center gap-3 border-b border-white/15 px-5 h-[72px] hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">

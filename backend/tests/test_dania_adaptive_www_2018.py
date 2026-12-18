@@ -73,8 +73,8 @@ def test_use_grounded_findings_before_coverage_note(monkeypatch):
     answer,status,trace=a.finalize(EMPTY,CFG,dict(FAIL,status="READ_SOURCES_AVAILABLE"),[GOOD],"MODEL_TIMEOUT",CRED)
     assert answer["body"].startswith("The public report records 17 applications in 2024.")
     assert "[[WEB-2018-QA]]" in answer["body"] and "999 cases" not in answer["body"]
-    assert status=="PARTIAL" and trace["type"]=="CITED_CONTEXT" and trace["original_synthesis_status"]=="MODEL_TIMEOUT"
-    assert not answer["charts"] and "qualitative context" in answer["body"]
+    assert status=="PARTIAL" and trace["type"]=="WWW_DEEP_RESEARCH" and trace["original_synthesis_status"]=="MODEL_TIMEOUT"
+    assert not answer["charts"] and "Research basis" not in answer["body"]
 
 def test_never_count_snippet_or_hallucinated_number(monkeypatch):
     monkeypatch.setattr(sentiment,"_model",lambda *_:{"findings":[{"source_id":GOOD["id"],"quote":"The published report records 17 applications in 2024.","finding":"The report records 500 applications in 2024."}]})
@@ -87,19 +87,23 @@ def test_never_count_snippet_or_hallucinated_number(monkeypatch):
     assert "search failed" not in answer["body"].lower()
 
 def test_successful_cited_answer_and_validated_chart_remain_unchanged():
+    # Brief factual answers still remain untouched; broad WWW questions are
+    # deliberately eligible for the new depth/research-quality pass.
+    cfg=dict(CFG,question="What are election dispute applications?")
     ans={"body":"The original verified publication records 17 applications. [[WEB-2018-QA]]","source_ids":[GOOD["id"]]}
-    assert a.finalize(ans,CFG,FAIL,[GOOD],"PARTIAL",CRED)==(ans,"PARTIAL",None)
+    assert a.finalize(ans,cfg,FAIL,[GOOD],"PARTIAL",CRED)==(ans,"PARTIAL",None)
     ans=dict(ans,charts=[{"type":"bar","points":[{"value":17}]}])
-    assert a.finalize(ans,CFG,FAIL,[GOOD],"PARTIAL",CRED)==(ans,"PARTIAL",None)
+    assert a.finalize(ans,cfg,FAIL,[GOOD],"PARTIAL",CRED)==(ans,"PARTIAL",None)
 
 def test_theme_question_has_useful_guidance_and_no_invented_ranking():
     answer,status,trace=a.finalize(EMPTY,dict(CFG,question=D),FAIL,[],"PARTIAL",CRED,special="discourse",metrics={"status":"RETRIEVAL_FAILED"})
-    assert answer["body"]==EMPTY["body"]
+    assert "available verified WWW evidence" in answer["body"]
     assert trace["type"]=="PRESERVED_DISCOURSE_DIAGNOSTIC"
     assert trace["public_status"]=="TIMEOUT" and trace["classification_status"]=="RETRIEVAL_FAILED"
     assert not answer["source_ids"] and not answer.get("charts")
 
 def test_localized_fallback_answer():
-    for lang,term in [("Indonesian","Dasar analisis"),("Malay","Asas analisis")]:
+    for lang,term in [("Indonesian","Belum dapat memberikan jawaban"),("Malay","Jawapan berasaskan sumber")]:
         answer,status,trace=a.finalize(EMPTY,dict(CFG,response_language=lang),FAIL,[],"PARTIAL",CRED)
         assert term in answer["body"] and status=="PARTIAL" and not answer["charts"]
+        assert "Research basis" not in answer["body"] and "Dasar analisis" not in answer["body"]

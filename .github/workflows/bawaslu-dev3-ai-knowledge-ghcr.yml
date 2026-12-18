@@ -79,6 +79,12 @@ jobs:
           DATABASE_URL: "sqlite:///:memory:"
           OPENAI_API_KEY: ""
         run: python3 -m pytest -q -s tests/test_dania_public_discourse_2017.py::test_regression_research_depth_for_election_integrity
+      - name: Print WWW General Research 202.1 regression answers (offline fixtures)
+        working-directory: backend
+        env:
+          DATABASE_URL: "sqlite:///:memory:"
+          OPENAI_API_KEY: ""
+        run: python3 -m pytest -q -s tests/test_dania_www_quality_2021.py
       - name: Verify DANIA knowledge migration and access on isolated PostgreSQL
         working-directory: backend
         env:

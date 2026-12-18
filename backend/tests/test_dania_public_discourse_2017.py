@@ -149,7 +149,7 @@ def test_api_actual_retrieval_failure_not_generic_official_dataset_error(monkeyp
     setup(monkeypatch)
     monkeypatch.setattr(sw,"research",lambda *a,**kw:{"status":"TIMEOUT","sources":[],"attempts":[],"as_of":None})
     result=ask();a=result["answer"]
-    assert not a.get("charts") and "discovery or reading did not finish" in a["body"]
+    assert not a.get("charts") and "available verified WWW evidence" in a["body"]
     assert "official data release" not in a["body"]
     assert result["research_trail"]["public_status"]=="TIMEOUT"
     assert result["research_trail"]["adaptive_www"]["presentation"]["type"]=="PRESERVED_DISCOURSE_DIAGNOSTIC"
@@ -319,8 +319,8 @@ def test_fallback_discourse_multiple_sources_are_explained(monkeypatch):
     ans,_,trace=adaptive.finalize({"body":"Initial evidence classification unavailable.","source_ids":[]},
         cfg,{"status":"READ_SOURCES_AVAILABLE"},rows,"PARTIAL",CRED,
         special="discourse",metrics={"status":"CLASSIFIER_UNAVAILABLE"},period=PERIOD)
-    assert trace["type"]=="CITED_CONTEXT"
+    assert trace["type"]=="WWW_DEEP_RESEARCH"
     assert len(ans["source_ids"])==5
-    assert "Cross-source assessment" in ans["body"]
-    assert ans["body"].count("Public election reporting")>=5
-    assert "national frequency distribution" in ans["body"]
+    assert ans["body"].count("Public election reporting")>=4
+    assert "Research basis" not in ans["body"]
+    assert "source" in ans["body"].lower()

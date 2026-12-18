@@ -13,7 +13,7 @@ import secrets
 import os
 import logging
 
-from . import web,statistics,charts,research_budget as budget,sentiment
+from . import web,statistics,charts,research_budget as budget,sentiment,www_response_quality as quality
 from .sentiment_public import _evidence_text,_date,_within
 
 _active=ContextVar("dania_adaptive_www",default=False)
@@ -62,6 +62,11 @@ def queries(question,public):
         official="; original institutional publications, government/primary data, same metric, scope and reporting dates"
         independent="; independent original reporting or research, documented comparable observations and source dates"
     result=[("alternative primary publications",(topic+official)[:690])]
+    if re.search(r"\bbawaslu\b",question,re.I) and re.search(
+            r"\b(?:tugas|fungsi|wewenang|kewenangan|menangani|penanganan|pelanggaran|duties|responsibilities|violations?)\b",question,re.I):
+        result.insert(0,("official BAWASLU duties and procedure",
+            (topic[:280]+"; kewenangan menerima laporan temuan penanganan pelanggaran pemilu"
+             " prosedur dan ketentuan berlaku site:jdih.bawaslu.go.id OR site:bawaslu.go.id")[:690]))
     if not _OFFICIAL_ONLY.search(question):result.append(("alternative original reporting",(topic+independent)[:690]))
     # If a coverage audit specifically identified a missing dimension, retain
     # the original question alongside that gap; never search using source text.
@@ -76,13 +81,21 @@ def queries(question,public):
 def recover(public,question,key,model,base,as_of):
     """Second independent search after the normal bounded WWW attempt."""
     if not key or not web.safe_for_public(question) or public.get("status") in _BLOCKED or os.getenv("BAWASLU_ASSISTANT_WEB_SEARCH","true").lower() in ("off","false","no","0"):return public
-    if public.get("sources") and any(readable(r) for r in public["sources"]):
-        # Successful initial coverage is never replaced or retried needlessly.
+    existing=[r for r in (public.get("sources") or []) if readable(r)]
+    if existing:
+        # A one-source response may be adequate for a simple fact, but not
+        # for broad analysis or a substantive institutional process question.
+        independent=len({quality.publisher(r) for r in existing if quality.publisher(r)})
+        target={0:1,1:2,2:4}[quality.depth(question)]
+        thin_research=independent<target
         gaps=any(isinstance(c,dict) and c.get("status")=="MISSING" for c in public.get("coverage",[]))
-        # Existing gap follow-up already covers this case; do not spend twice.
-        numeric=any(re.search(r"\b(?:[0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]+(?:[.,][0-9]+)?\s*(?:%|persen|peratus|kasus|cases|laporan|reports|applications|disputes|permohonan|sengketa|pemilih|voters|jiwa|people|posts|unggahan|komentar|comments))(?=\W|$)",str(r.get("excerpt") or ""),re.I) for r in public["sources"] if readable(r))
+        numeric=any(re.search(
+            r"\b(?:[0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]+(?:[.,][0-9]+)?\s*(?:%|persen|peratus|kasus|cases|laporan|reports|applications|disputes|permohonan|sengketa|pemilih|voters|jiwa|people|posts|unggahan|komentar|comments))(?=\W|$)",
+            str(r.get("excerpt") or ""),re.I) for r in existing)
         thin_stats=statistics.requested(question) and not numeric
-        if not thin_stats and (not gaps or any(a.get("phase")=="gap follow-up" for a in public.get("attempts",[]))):return public
+        if not (thin_research or thin_stats) and (not gaps or
+                any(a.get("phase")=="gap follow-up" for a in public.get("attempts",[]))):
+            return public
     planned=queries(question,public)
     if not planned:return public
     international=web.international_sources_requested(question)
@@ -166,7 +179,7 @@ def contextual_findings(rows,question,language,credentials,today,period=None,*,m
         out.append({"source_id":sid,"quote":quote,"finding":finding,"date":row["date"]});seen.add(sid)
     return out
 
-def finalize(answer,cfg,public,rows,status,credentials,*,special=None,metrics=None,period=None,raw=None):
+def _legacy_finalize(answer,cfg,public,rows,status,credentials,*,special=None,metrics=None,period=None,raw=None):
     """Use actual findings first; otherwise supply guidance, not a fake statistic."""
     if public.get("status") in ("NOT_NEEDED","NOT_SELECTED","PUBLIC_QUERY_BLOCKED","INVALID_PERIOD") or not web.safe_for_public(cfg.get("question","")) or answer.get("charts") or answer.get("draft"):
         return answer,status,None
@@ -229,3 +242,94 @@ def finalize(answer,cfg,public,rows,status,credentials,*,special=None,metrics=No
     answer={**answer,"body":body,"title":answer.get("title") or t("Evidence-based research guidance","Panduan riset berbasis bukti","Panduan penyelidikan berasaskan bukti"),
         "source_ids":[x["source_id"] for x in evidence],"table":{"title":"","columns":[],"rows":[]},"open_questions":[],"charts":[]}
     return answer,"PARTIAL",{"type":"CITED_CONTEXT" if evidence else "GENERAL_GUIDANCE","public_status":public.get("status"),"classification_status":metrics.get("status"),"original_synthesis_status":status,"findings":evidence}
+
+
+def _remove_internal_status(body):
+    # Presentation cleanup only. Preserve genuine methodological caveats,
+    # disputed facts and uncertainty. Never claim a source was verified when
+    # it was not; remove only implementation-oriented footer lines.
+    text=str(body or "")
+    text=re.sub(
+        r"(?mi)^\s*(?:Research basis:|Dasar (?:analisis|penelitian):|"
+        r"Asas (?:analisis|penyelidikan):)[^\n]*(?:\n|$)","",text)
+    return re.sub(r"\n{3,}","\n\n",text).strip()
+
+
+def finalize(answer,cfg,public,rows,status,credentials,*,special=None,metrics=None,period=None,raw=None):
+    """Only WEB_ONLY General Research uses this quality recovery layer."""
+    metrics=metrics or {}
+    if (special=="sentiment" or public.get("status") in
+        ("NOT_NEEDED","NOT_SELECTED","PUBLIC_QUERY_BLOCKED","INVALID_PERIOD")
+        or not web.safe_for_public(cfg.get("question","")) or answer.get("charts")
+        or answer.get("draft")):
+        return _legacy_finalize(answer,cfg,public,rows,status,credentials,
+            special=special,metrics=metrics,period=period,raw=raw)
+    question=cfg["question"]
+    language=cfg.get("response_language") or "English"
+    level=quality.depth(question)
+    allowed={r.get("id") for r in rows if readable(r) and r.get("id")}
+    cited=set(re.findall(r"\[\[([A-Z0-9:_-]{3,80})\]\]",str(answer.get("body") or "")))&allowed
+    words=len(str(answer.get("body") or "").split())
+    target_words={0:0,1:85,2:145}[level]
+    target_sources={0:1,1:2,2:3}[level]
+    # Keep completed thematic statistics, charts, and sufficiently developed
+    # source-grounded answers. Do not rewrite validated figures.
+    if special=="discourse" and metrics.get("status")=="COMPLETE":
+        return answer,status,None
+    if len(cited)>=target_sources and words>=target_words:
+        if special!="discourse":return answer,status,None
+    if level==0 and cited and special is None:
+        return answer,status,None
+    if not level and special is None:
+        legacy,st,trace=_legacy_finalize(answer,cfg,public,rows,status,credentials,
+            special=special,metrics=metrics,period=period,raw=raw)
+        legacy["body"]=_remove_internal_status(legacy.get("body"))
+        return legacy,st,trace
+    result=quality.research(rows,question,language,credentials,cfg["today"],period=period)
+    if result and result["findings"]:
+        text,ids=quality.format_answer(result,language)
+        # Never replace an actually richer, source-grounded main answer.
+        if len(text.split())>=max(50,words) or not cited:
+            rewritten={**answer,"body":text,"source_ids":ids,
+                "table":{"title":"","columns":[],"rows":[]},"open_questions":[],
+                "charts":[],"follow_up_suggestions":[]}
+            return rewritten,"PARTIAL",{"type":"WWW_DEEP_RESEARCH","public_status":public.get("status"),
+                "original_synthesis_status":status,
+                "findings":result["findings"],"sections":len(result["sections"])}
+    # A model outage during the depth pass must not discard useful earlier
+    # sourced prose. Equally, a failed retrieval must not masquerade as
+    # completed research through generic instructions.
+    if cited and words>=40:return answer,status,None
+    legacy,st,trace=_legacy_finalize(answer,cfg,public,rows,status,credentials,
+        special=special,metrics=metrics,period=period,raw=raw)
+    if trace and trace.get("findings"):
+        facts=[]
+        index={r.get("id"):r for r in rows if isinstance(r,dict)}
+        for fact in trace["findings"]:
+            if fact.get("source_id") not in allowed:continue
+            facts.append({**fact,"title":str(index.get(fact["source_id"],{}).get("title") or "")})
+        if facts:
+            text,ids=quality.format_answer({"findings":facts,"sections":[]},language)
+            legacy["body"]=text;legacy["source_ids"]=ids
+    else:
+        # If the model produced a substantive general explanation without
+        # sources, retain it as uncited rather than substituting advice about
+        # research methodology. No fabricated citations are introduced.
+        original=(raw or {}).get("body") if isinstance(raw,dict) else ""
+        if not original:original=answer.get("body") or ""
+        if not special and status=="COMPLETE" and len(str(original).split())>=75:
+            if not re.search(r"\b(?:research basis|dasar analisis|search failed|"
+                 r"no verified source|tidak tersedia sumber|unavailable)\b",
+                 str(original),re.I):
+                return answer,status,{"type":"UNCITED_EXPLANATION_RETAINED",
+                    "public_status":public.get("status"),"findings":[]}
+    legacy["body"]=_remove_internal_status(legacy.get("body"))
+    # An empty/failed source set must be described accurately rather than
+    # rendered as a generic how-to-research instruction.
+    if not legacy.get("source_ids") and not (trace and trace.get("findings")):
+        legacy["body"]={
+            "Indonesian":"Belum dapat memberikan jawaban berbasis sumber WWW yang terverifikasi untuk pertanyaan ini. Rincian kewenangan dan prosedur perlu diperiksa pada peraturan resmi yang berlaku.",
+            "Malay":"Jawapan berasaskan sumber WWW yang boleh disahkan belum tersedia untuk soalan ini. Semak peraturan rasmi yang berkuat kuasa untuk butiran kuasa dan prosedur.",
+            "English":"The available verified WWW evidence does not support a reliable answer to this question. Consult the applicable original sources before relying on specific claims."
+        }.get(language,"The available verified WWW evidence does not support a reliable answer to this question.")
+    return legacy,st,trace

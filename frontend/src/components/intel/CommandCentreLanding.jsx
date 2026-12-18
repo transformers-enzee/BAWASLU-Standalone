@@ -7,7 +7,7 @@ import {electoralWibBounds} from '@/lib/electoralWib.mjs';
 import {regionalCount} from '@/lib/commandCentreRegional.mjs';
 import {canBrowseProvince} from '@/lib/commandCentreFramework.mjs';
 import {PROVINCES} from './officerDecisionReferences.mjs';
-import {topicLabel,dominant,TILE_COLORS} from '@/lib/bawasluFeedback.mjs';
+import {topicLabel,dominant,TILE_COLORS,orderedTopics,treemap} from '@/lib/bawasluFeedback.mjs';
 import {candidateReportingDays} from './candidateIntelligenceTimeline.mjs';
 import {registry,useRegistry} from './useIntel';
 import {useBannerAssets} from './BannerArtwork';
@@ -104,23 +104,24 @@ function PhaseFoot({children,language}){
 function FeedbackTreemap({feedback,state,language}){
  const T=(en,id)=>language==='id'?id:en;
  if(state!=='ready')return <SourceState state={state} language={language} label="BAWASLU"/>;
- const topics=Object.entries(feedback?.topics||{}).map(([key,bucket])=>({
-  key,label:topicLabel(key,language),count:number(bucket?.records)||0,
-  color:TILE_COLORS[dominant(bucket)]||'#e6e7ea'
- })).filter(item=>item.count>0).sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label));
- if(!topics.length)return <p className="ccm-state">{T('No saved institutional topics for this period.','Tidak ada topik institusional tersimpan pada periode ini.')}</p>;
- // Match the approved HTML's tile positions when its three core categories
- // are present: Integrity | Public Information / Complaints | Others.
- const preferred=['integrity','information','complaints'];
- const lead=preferred.every(key=>topics.some(topic=>topic.key===key))?
-  preferred.map(key=>topics.find(topic=>topic.key===key)):topics.slice(0,3);
- const leadKeys=new Set(lead.map(topic=>topic.key));
- const remainder=topics.filter(topic=>!leadKeys.has(topic.key)).reduce((total,topic)=>total+topic.count,0);
- const tiles=[...lead,...(topics.length>3?[{key:'other',label:T('Others','Lainnya'),count:remainder,color:'#e6e7ea'}]:[])];
- return <div className="ccm-treemap" data-tile-count={tiles.length} data-testid="command-centre-bawaslu-treemap">
-  {tiles.map(tile=><div key={tile.key} className="ccm-tile" style={{backgroundColor:tile.color}} title={tile.label+': '+format(tile.count,language)}>
-   <span>{tile.label}</span><strong>{format(tile.count,language)}</strong>
-  </div>)}
+ // Reuse the exact proportional treemap and topic ordering from the full
+ // BAWASLU Intelligence page. No fixed 2x2 grid and no grouped "Others" tile.
+ const tiles=treemap(orderedTopics(feedback));
+ if(!tiles.length)return <p className="ccm-state">{T('No saved institutional topics for this period.','Tidak ada topik institusional tersimpan pada periode ini.')}</p>;
+ return <div className="ccm-treemap" data-tile-count={tiles.length} data-testid="command-centre-bawaslu-treemap"
+   role="group" aria-label={T('Institutional topics sized by saved record count','Topik institusional berdasarkan jumlah catatan tersimpan')}>
+  {tiles.map(tile=>{
+   const count=number(tile.bucket.records)||0;
+   const label=topicLabel(tile.key,language);
+   const readable=tile.w>=13&&tile.h>=15;
+   return <div key={tile.key} className="ccm-tile" data-topic={tile.key} data-records={count}
+     tabIndex={0} role="img" aria-label={label+': '+format(count,language)}
+     title={label+' · '+format(count,language)}
+     style={{left:tile.x+'%',top:tile.y+'%',width:tile.w+'%',height:tile.h+'%',
+      backgroundColor:TILE_COLORS[dominant(tile.bucket)]||'#f0f1f3'}}>
+    {readable?<><span>{label}</span><strong>{format(count,language)}</strong></>:<span className="sr-only">{label}: {format(count,language)}</span>}
+   </div>;
+  })}
  </div>;
 }
 function CandidateTable({rows,state,language,assets,days}){

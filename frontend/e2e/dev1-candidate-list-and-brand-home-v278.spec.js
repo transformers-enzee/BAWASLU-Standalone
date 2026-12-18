@@ -30,6 +30,9 @@ test('Candidate Listening list has unclipped image controls and aligned rows on 
   assets:[{kind:'candidate',entity_id:'1',url:'/bawaslu-emblem.svg'}]
  }}));
  await page.goto('/watchlist');
+ // Grid is the default for a fresh visit; this test explicitly selects List.
+ await expect(page.getByRole('button',{name:'Grid',exact:true})).toHaveAttribute('aria-pressed','true');
+ await page.getByRole('button',{name:'List',exact:true}).click();
  const shelf=page.locator('.v18-people-shelf.v18-people-list');
  await expect(page.getByRole('button',{name:'List',exact:true})).toHaveAttribute('aria-pressed','true');
  const cards=shelf.locator('.v18-person-card');

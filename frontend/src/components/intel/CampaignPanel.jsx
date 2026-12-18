@@ -1016,7 +1016,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
       </div>
      </dl>
     </div>
-  </header>
+  </header>}
   {developerTools&&<Dev1ToolsToggle tools={tools}/>}
 
   {!creating&&error&&<p role="alert" className="intel-card p-3 text-red-700">{error}</p>}

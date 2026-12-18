@@ -321,17 +321,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
         # and comparisons retain their chosen research scope.
         cfg["_dania_bawaslu_web_required"]=web.bawaslu_official_question(
             cfg["question"])
-        cfg["answer_quality_requirements"]=[
-            "WWW is the primary research basis for this mode. Lead with the strongest directly responsive findings from independently read public evidence; use original official figures for official totals and attributable records for computed samples. Do not lead with search errors or generic no-data wording. If the exact requested numbers are not established, explain verified adjacent findings without relabeling them as the requested measure, then give actionable analytical context. Put a concise, honest scope/date note near the relevant claim; never hide material uncertainty, imply a live source was read when it was not, invent counts, citations, or use unrelated categories. Preserve every verified comparable observation and a suitable chart after the explanation."
-        ]
-        if cfg["_dania_bawaslu_web_required"]:
-            cfg["answer_quality_requirements"].append(
-                "For a BAWASLU-related question, the user does not need to "
-                "request sources: rely on relevant independently READ official "
-                "BAWASLU publications, cite claims with eligible source IDs, "
-                "and explain the actual monitoring process in developed "
-                "thematic paragraphs where evidence supports it. Do not "
-                "treat a claim without source attribution as verified.")
+        # Former answer-style requirements are no longer injected.
     mixed_mode=cfg["source_mode"]=="WEB_SMARTRADAR"
     sentiment_turn=(cfg["mode"]=="GENERAL_RESEARCH" and not attached and use_tools
                     and not cfg["reference_turn_id"] and (sentiment.requested(cfg["question"]) or cfg["source_mode"]=="WEB_ONLY" and sentiment_public.requested(cfg["question"]))
@@ -618,12 +608,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
         # Do not invent an operational monitoring answer without saved records.
         generated,status=engine.no_radar_evidence(cfg),"PARTIAL"
     else:
-        # AI-5-inspired answer-depth recovery is DANIA-owned, and runs only
-        # for ordinary unattached WWW General Research. No AI-5, KD, saved
-        # SmartRadar, specialized statistics or chart workflow is rerouted.
-        cfg["_dania_ai5_brain_active"]=(cfg["mode"]=="GENERAL_RESEARCH"
-            and cfg["source_mode"]=="WEB_ONLY" and not attached
-            and not statistical_turn and not sentiment_turn and not discourse_turn)
+        # General synthesis now runs without the former AI-5 reasoning adapter.
         generated,status=budget.model_call(cfg,engine.generate,(cfg,history,combined,public["status"],
                                          profile_context(grant),key,model,base),(None,"MODEL_TIMEOUT"))
     answer_audit={"status":"NOT_RUN","items":[],"missing_requests":[]}

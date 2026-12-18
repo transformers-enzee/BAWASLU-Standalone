@@ -36,9 +36,11 @@ const provincePath=feature=>{
 };
 function SourceState({state,language,label}){
  const T=(en,id)=>language==='id'?id:en;
+ const names={Electoral:['Electoral Intelligence','Intelijen Pemilu'],BAWASLU:['BAWASLU Intelligence','Intelijen BAWASLU'],Candidate:['Candidate Intelligence','Intelijen Kandidat']};
+ const name=T(...(names[label]||[label,label]));
  return <p className="ccm-state" data-kind={state}>
   {state==='loading'?T('Loading authorized saved data…','Memuat data tersimpan yang diizinkan…'):
-    T(label+' data is unavailable. No substitute figures are shown.', 'Data '+label+' tidak tersedia. Tidak ada angka pengganti.')}
+    T(name+' data is unavailable. No substitute figures are shown.', 'Data '+name+' tidak tersedia. Tidak ada angka pengganti.')}
  </p>;
 }
 function ProvinceMap({operations,state,access,language}){
@@ -139,8 +141,8 @@ function CandidateTable({rows,state,language,assets,days}){
     <td className="ccm-candidate-number">{format(row.current,language)}</td>
     <td className={row.previous===0&&row.current>0?'ccm-trend-flat':row.current>row.previous?'ccm-trend-positive':row.current<row.previous?'ccm-trend-negative':'ccm-trend-flat'}>
      {row.previous===0&&row.current>0?T('New','Baru'):
-      row.current===row.previous?'0.0%':
-      (row.current>row.previous?'▲ ':'▼ ')+Math.abs((row.current-row.previous)/row.previous*100).toFixed(1)+'%'}
+      row.current===row.previous?T('0.0%','0,0%'):
+      (row.current>row.previous?'▲ ':'▼ ')+Math.abs((row.current-row.previous)/row.previous*100).toLocaleString(language==='id'?'id-ID':'en-US',{minimumFractionDigits:1,maximumFractionDigits:1})+'%'}
     </td>
    </tr>)}</tbody>
   </table>

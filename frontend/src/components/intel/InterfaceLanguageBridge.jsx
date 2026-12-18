@@ -76,9 +76,9 @@ const extra=new Map(Object.entries({
 }));
 const translate=(text,language)=>language==='id'?(extra.get(text.trim())||translateInterfaceLiteral(text,'id')):text;
 function eligible(el,literal){
- if(!el||el.closest(EXCLUDE)||(window.__BAWASLU_DEMO_REPLICA__&&el.closest('[data-demo-locale-owned]')))return false;
+ if(!el||el.closest(EXCLUDE)||el.closest(CANDIDATE_DATA)||(window.__BAWASLU_DEMO_REPLICA__&&el.closest('[data-demo-locale-owned]')))return false;
  if(el.closest(SELECTORS))return true;
- return Boolean(el.closest('[data-candidate-localization], [data-candidate-listening-portal]')&&!el.closest(CANDIDATE_DATA)&&
+ return Boolean(el.closest('[data-candidate-localization], [data-candidate-listening-portal]')&&
   translateInterfaceLiteral(literal,'id')!==literal);
 }
 export default function InterfaceLanguageBridge({language}){
@@ -115,7 +115,7 @@ export default function InterfaceLanguageBridge({language}){
     textRendered.set(n,result);
    }
    root.querySelectorAll('[placeholder],[aria-label],[title]').forEach(el=>{
-    if(el.closest(EXCLUDE)||(window.__BAWASLU_DEMO_REPLICA__&&el.closest('[data-demo-locale-owned]')))return;
+    if(el.closest(EXCLUDE)||el.closest(CANDIDATE_DATA)||(window.__BAWASLU_DEMO_REPLICA__&&el.closest('[data-demo-locale-owned]')))return;
     const originals=attrCache.get(el)||{},last=attrRendered.get(el)||{};
     for(const key of ['placeholder','aria-label','title']){
      if(!el.hasAttribute(key))continue;

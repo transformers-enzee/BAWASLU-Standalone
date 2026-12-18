@@ -377,6 +377,21 @@ def empty_perspective():
                                           "concerns", "platforms", "sentiments")}}
 
 
+def add_potential_violation_record(summary, source):
+    """Count one explicitly flagged saved case, never every AI-assessed post.
+
+    Officer dispositions take precedence over unreviewed source-anchored AI
+    review leads. These are potential cases, not adjudicated violations.
+    Caller has already checked authorization, reporting period and filters.
+    """
+    if source not in ("officer_flagged", "ai_review_leads"):
+        return False
+    summary["potential_violation_records"] = summary.get("potential_violation_records", 0) + 1
+    parts = summary.setdefault("potential_violation_breakdown", {"officer_flagged": 0, "ai_review_leads": 0})
+    parts[source] += 1
+    return True
+
+
 def add_record(summary, record):
     summary["eligible_cases"] += 1
     summary["reviewed_cases" if record["reviewed"] else "direct_records"] += 1
@@ -598,6 +613,10 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
     bawaslu_selection = {"date_from":date_from or "", "date_to":date_to or "", "topic":topic, "region":region}
     if electoral_workspace:
         summaries["operations"]["ai_assessed_records"] = 0
+        # Counts are tied to explicit saved potential-violation signals,
+        # never derived from the number of AI assessments.
+        summaries["operations"]["potential_violation_records"] = 0
+        summaries["operations"]["potential_violation_breakdown"] = {"officer_flagged": 0, "ai_review_leads": 0}
     groups = {view: {} for view in summaries}
     briefings = {view: empty_briefing() for view in summaries}
     saved_briefings = {view: empty_saved() for view in summaries}
@@ -684,7 +703,11 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
             return
         missing_group = alert.get("missing_group")
         if missing_group:
-            # Separate pending insights from review alerts and every operational total.
+            # Officer disposition is explicit even if required field data is
+            # incomplete. It remains a review lead, not an operational finding.
+            if not detail_only and record.get("violation_assessment") == "POTENTIAL_VIOLATION":
+                add_potential_violation_record(summaries["operations"], "officer_flagged")
+            # Separate pending insights from review alerts and operational totals.
             additional_violation_insights["total"] += 1
             additional_violation_insights["by_missing_group"][missing_group] += 1
             matched = detail_kind == "additional_violation" and (not detail_key or detail_key == missing_group)
@@ -698,6 +721,12 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
         else:
             review_alerts["total"] += 1
             review_alerts["by_status"][alert["status"]] += 1
+            # Only source-anchored, saved high-confidence potential signals
+            # awaiting officer review count here. A generic AI_REVIEW_REQUIRED
+            # alert or relevance-only assessment is NOT a violation flag.
+            if (not detail_only and event is None and
+                    alert["status"] == "AI_REVIEW_REQUIRED" and ai_priority):
+                add_potential_violation_record(summaries["operations"], "ai_review_leads")
             # Strong AI-only leads enter the generated briefing snapshot only.
             # They remain in Human Review and never alter totals or jurisdiction.
             if snapshot is not None and ai_priority and event is None and alert["status"] == "AI_REVIEW_REQUIRED":
@@ -814,7 +843,10 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                     if electoral_workspace:
                         alert=electoral_review_alert(campaigns[pair.campaign_id],source,assessment,
                                                      state=state,legacy_flag=legacy_flag)
-                        priority_signals = ai_priority_signals(assessment,source,state=state,legacy_flag=legacy_flag) if snapshot is not None else None
+                        # Read only existing saved source-anchored signals even
+                        # when AI briefing generation is disabled. This does not
+                        # make an AI request or create a new classification.
+                        priority_signals = ai_priority_signals(assessment,source,state=state,legacy_flag=legacy_flag) if electoral_workspace else None
                         include_alert(pair,source,day,assessment,correction,None,alert,ai_priority=priority_signals)
                     continue
                 routes = direct
@@ -924,6 +956,9 @@ def reviewed_summary(db, officer, date_from=None, date_to=None, *, region="", to
                     snapshot.add(f"{pair.campaign_id}:{source.id}", source, assessment, correction, snapshot_record,
                                  evidence_item(pair,source,day,record,assessment,event), pair.decision_id, getattr(field_event,"id",None), briefing_parties(field_event,source))
                 add_record(summaries[view], record)
+                if (electoral_workspace and view == "operations" and reviewed and
+                        record.get("violation_assessment") == "POTENTIAL_VIOLATION"):
+                    add_potential_violation_record(summaries[view], "officer_flagged")
                 # AI-assessed is a provenance count, not the exclusive direct route.
                 # Reuse the latest assessment already loaded in this authorized scan.
                 if electoral_workspace and view == "operations" and assessment is not None:

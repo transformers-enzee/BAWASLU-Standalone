@@ -1,0 +1,274 @@
+"""Task-specific research and presentation guidance for DANIA.
+
+This module neither asserts legal facts nor changes the imported AI-5 engine.
+All claims are still constrained by separately read evidence.
+"""
+import re
+from urllib.parse import urlsplit
+
+_ELECTION=re.compile(r"\b(?:bawaslu|pemilu|pilkada|indonesian election|election.organiz)\b",re.I)
+_LEGAL=re.compile(r"\b(?:laws?|legal|legislation|regulations?|statutes?|procedures?|procedural|jurisdiction|authority|authorities|investigation|referrals?|sanctions?|gakkumdu|dkpp|administrative election violations?|election crimes?|money politics|undang.undang|peraturan|perbawaslu|pasal|kewenangan|wewenang|tata cara|penanganan pelanggaran|sanksi|putusan|politik uang|pidana pemilu|kode etik|penyelesaian sengketa)\b",re.I)
+_EMPIRICAL=re.compile(r"\b(?:statistics?|trends?|how many|counts?|number of cases|percentages?|latest news|recent news|berita terbaru|jumlah kasus|statistik|persentase|berapa banyak)\b",re.I)
+_PRIORITY=re.compile(r"\b(?:prioriti[sz](?:e|ed|ing|ation|ations)|priorities|priority|prioritas|prioritaskan|diprioritaskan|paling mendesak|paling penting)\b",re.I)
+_OFFICER=re.compile(r"\b(?:bawaslu|officers?|pengawas|petugas|berita|news|monitor(?:ing)?|pemantauan|diawasi|diamati|dipantau|tindak lanjut)\b",re.I)
+_LEGAL_TEXT=re.compile(r"\b(?:pasal|ayat|bab|ketentuan|menetapkan|mengatur|undang.undang|peraturan|regulation|article|law|decree|putusan)\b",re.I)
+
+
+def legal_primary_question(question):
+    q=str(question or "")
+    return bool(_ELECTION.search(q) and _LEGAL.search(q) and not _EMPIRICAL.search(q))
+
+
+def legal_queries(question):
+    """Search candidates, not citations. The existing HTTPS reader verifies them."""
+    q=str(question or "").strip()[:175]
+    rows=[
+        ("Bawaslu primary procedural regulations",
+         (q+" site:jdih.bawaslu.go.id peraturan Bawaslu tata cara penanganan pelanggaran administrasi kewenangan")[:480]),
+        ("Indonesia primary election legislation",
+         (q+" site:peraturan.bpk.go.id undang-undang pemilu ketentuan perubahan berlaku")[:480])]
+    if re.search(r"\b(?:dkpp|ethic(?:s|al)?|etik|kode etik)\b",q,re.I):
+        rows.append(("organizer ethics regulations",
+                     (q+" DKPP peraturan kode etik tata beracara putusan site:dkpp.go.id")[:480]))
+    elif re.search(r"\b(?:gakkumdu|pidana|criminal|prosecut|investigat)\b",q,re.I):
+        rows.append(("election criminal procedure",
+                     (q+" Gakkumdu peraturan bersama Bawaslu kepolisian kejaksaan penanganan tindak pidana")[:480]))
+    return rows
+
+
+def primary_legal_source(row):
+    """Read substantive official JDIH text; does not certify current legal force."""
+    if (not isinstance(row,dict) or row.get("read_status")!="READ"
+            or row.get("duplicate_of") or row.get("type")!="PUBLIC_OFFICIAL"):
+        return False
+    host=(urlsplit(str(row.get("resolved_url") or row.get("url") or "")).hostname or "").lower()
+    official_archive=(host in {"jdih.bawaslu.go.id","jdih.kpu.go.id",
+                               "jdih.dkpp.go.id","jdih.setneg.go.id",
+                               "peraturan.bpk.go.id"}
+                      or host.startswith("jdih.") and host.endswith(".go.id"))
+    excerpt=str(row.get("excerpt") or "")
+    return bool(official_archive and len(excerpt)>=180 and _LEGAL_TEXT.search(excerpt))
+
+
+def priority_question(question):
+    q=str(question or "")
+    return bool(_PRIORITY.search(q) and _OFFICER.search(q))
+
+
+def presentation_guidance(cfg):
+    if cfg.get("mode")!="GENERAL_RESEARCH":return ""
+    return (
+        "\nPreserve full analytical intelligence and evidence density while "
+        "avoiding duplicated presentation. Answer directly, then retain all "
+        "distinct reasons, sourced examples, material nuances, uncertainty, "
+        "and operational implications requested. Use tables when comparing "
+        "multiple dimensions materially helps; use prose to INTERPRET the "
+        "table, not repeat its rows. If the body already contains a full "
+        "comparison table, do not create a second table with the same rows. "
+        "If the body gives detailed ranked points, the structured table must "
+        "add a genuinely new comparison or remain empty. Omit a table when it merely duplicates "
+        "the explanation. Never impose a fixed word count, truncate complex "
+        "answers, drop citations, remove exceptions or simplify away material "
+        "analysis. State a shared source limitation concisely rather than "
+        "repeating it after every paragraph."
+    )
+
+
+def legal_guidance(cfg,sources):
+    if (cfg.get("mode")!="GENERAL_RESEARCH" or cfg.get("source_mode")!="WEB_ONLY"
+            or not legal_primary_question(cfg.get("question",""))):
+        return ""
+    n=sum(primary_legal_source(s) for s in sources)
+    return (
+        "\nThis asks about Indonesian election law or procedures. Distinguish "
+        "an institutional summary of Bawaslu functions from an actual statute, "
+        "Perbawaslu, DKPP rule or Gakkumdu procedure. Use independently read "
+        "primary legal text to verify an exact article, competent institution, "
+        "filing deadline, legal procedure, amendment and current applicability. "
+        "Never invent a provision number, deadline, penalty, effective date, "
+        "or outcome. A duties page alone cannot establish detailed legal rules. "
+        "If primary documents are missing, answer what the available evidence "
+        "supports and identify the specific legal details that remain unverified. "
+        f"Substantive legal archive pages currently read: {n}; "
+        "being published in an archive alone does not prove a provision is in force."
+    )
+
+
+def priority_guidance(cfg):
+    if cfg.get("mode")!="GENERAL_RESEARCH" or not priority_question(cfg.get("question","")):
+        return ""
+    return (
+        "\nFor monitoring priorities, make the comparative judgment explicit "
+        "using: (1) urgency/time sensitivity; (2) potential operational impact "
+        "if the issue is substantiated; (3) relevance to the officer's actual "
+        "jurisdiction and duties; (4) evidence confidence. For each proposed "
+        "priority, give a cited source, a concise reason for its relative "
+        "placement, and a non-conclusive monitoring check. Distinguish allegation, "
+        "finding, final decision, training exercise and legislative proposal. "
+        "A reform proposal is strategic, not an existing legal authority. "
+        "Do not fabricate numerical risk scores, automatically adjudicate "
+        "or profile citizens; leave legal judgments to authorized human review. "
+        "If the officer's location/level is unknown, label the ranking provisional."
+    )
+
+
+# An explicit "from these" question is about the answer already given.
+# It must not accidentally launch fresh research or rank unseen headlines.
+_ANCHORED_NEWS=re.compile(
+    r"^\s*(?:dari\s+(?:ini|berita\s+(?:ini|tersebut|tadi)|daftar\s+(?:ini|tersebut))"
+    r"|from\s+(?:these|those|the\s+(?:above|previous|listed))"
+    r"|among\s+(?:these|those))\b",re.I)
+_NEWS_NOUN=re.compile(r"\b(?:berita|news|developments?|laporan|reports?|temuan)\b",re.I)
+
+
+_NEWS_EXPANSION=re.compile(
+    r"\b(?:also|additionally|further)\s+(?:find|search|look\s+up|check|research)\b"
+    r"|\b(?:find|search|look\s+up|check|research)\s+(?:for\s+)?(?:new|more|additional|latest|recent)\b"
+    r"|\b(?:cari(?:kan)?|telusuri|temukan|periksa)\s+(?:juga\s+)?(?:berita\s+)?(?:baru|terbaru|tambahan|lain)\b"
+    r"|\b(?:berita|laporan)\s+(?:tambahan|baru|terbaru|yang\s+lain)\b",re.I)
+
+
+def news_expansion_requested(question):
+    return bool(_NEWS_EXPANSION.search(str(question or "")))
+
+
+def anchored_news_priority(question):
+    q=str(question or "")
+    return bool(_ANCHORED_NEWS.search(q) and _PRIORITY.search(q) and
+                _NEWS_NOUN.search(q))
+
+
+def restrict_prior_news(cfg,before,attached):
+    """Return the immediate news answer scoped to its own cited public pages.
+
+    Prior AI words are an index to previously presented news, NOT source proof.
+    Reuse only independently read and cited evidence, never private records.
+    """
+    if (cfg.get("mode")!="GENERAL_RESEARCH"
+            or cfg.get("source_mode")!="WEB_ONLY" or attached
+            or cfg.get("reference_turn_id") or not before
+            or not anchored_news_priority(cfg.get("question"))
+            or news_expansion_requested(cfg.get("question"))):
+        return None
+    prior=before[-1]
+    if (prior.get("source_mode")!="WEB_ONLY"
+            or prior.get("used_saved") or prior.get("used_attachment")
+            or prior.get("private_knowledge")):
+        return None
+    from . import recent_news
+    previous_request={"question":prior.get("question",""),
+                      "source_mode":"WEB_ONLY","mode":"GENERAL_RESEARCH"}
+    if not ((prior.get("research_trace") or {}).get("recent_news")
+            or recent_news.applies(previous_request,[],True)):
+        return None
+    answer=prior.get("answer") or {}
+    # The user's scope is news actually SHOWN in the previous answer.
+    # The model's source_ids list may include additional unused search hits;
+    # those must not become new stories in a "from these" follow-up.
+    visible="\n".join([str(answer.get("body") or ""),
+                        str(answer.get("table") or "")])
+    cited=set(re.findall(r"\[\[([A-Z0-9:_-]{3,80})\]\]",visible))
+    public=[s for s in prior.get("sources",[])
+            if isinstance(s,dict) and str(s.get("type") or "").startswith("PUBLIC_")
+            and s.get("read_status") in ("READ","SAVED_SNAPSHOT")
+            and not s.get("duplicate_of") and s.get("id") in cited
+            and (s.get("excerpt") or s.get("sentiment_article_text"))]
+    if not public:return None
+    return {**prior,"sources":public,"_dania_anchored_news":True}
+
+
+def anchored_news_guidance(cfg):
+    if not cfg.get("_dania_anchored_news"):return ""
+    return (
+      "\nThis question explicitly asks you to prioritize FROM THE NEWS "
+      "ALREADY PRESENTED IN THE IMMEDIATELY PREVIOUS ANSWER. Treat that answer "
+      "only as the requested list of subjects, NEVER as independent evidence. "
+      "Use the eligible cited public passages to support each ranking. "
+      "Do not introduce additional articles, new events or new headlines, "
+      "even if a source excerpt alludes to other issues. Reorder only the "
+      "previously reported items, distinguish live observations from training "
+      "hypotheticals and proposed legal reforms, and state how local "
+      "jurisdiction could alter the order. If the requested prior list is "
+      "unavailable, say so rather than inventing a list."
+    )
+
+
+def redundant_structured_table(answer,cfg):
+    """Hide a second display table only when body already has the same table.
+
+    This never deletes the structured data (used by exports), source citations,
+    charts or explanatory prose. Ambiguity means retaining the table.
+    """
+    if cfg.get("chart_intent") or cfg.get("chart_first"):
+        return False
+    table=(answer or {}).get("table") or {}
+    rows=table.get("rows") or []
+    if len(rows)<3 or not isinstance(rows,list):return False
+    body=str((answer or {}).get("body") or "")
+    lines=[line for line in body.splitlines()
+           if line.lstrip().startswith("|") and line.rstrip().endswith("|")]
+    if len(lines)<5 or not any(re.match(r"^\s*\|[\s:|-]+\|\s*$",line)
+                                for line in lines):
+        return False
+    def norm(s):return re.sub(r"\s+"," ",re.sub(r"[^\w\s-]"," ",str(s or "").lower())).strip()
+    parts=[[norm(c) for c in line.strip().strip("|").split("|")] for line in lines]
+    keys={p[0] for p in parts if len(p)>1 and p[0]}
+    table_keys=[norm(row[0]) for row in rows
+                if isinstance(row,list) and row and str(row[0]).strip()]
+    if len(table_keys)<3:return False
+    duplicates=sum(1 for key in table_keys if key in keys)
+    if duplicates<3 or duplicates/len(table_keys)<0.75:return False
+    # Hiding a table must not lose a unique source citation.
+    cited_table=set(re.findall(r"\[\[([A-Z0-9:_-]{3,80})\]\]",
+                               str(table)))
+    cited_body=set(re.findall(r"\[\[([A-Z0-9:_-]{3,80})\]\]",body))
+    return cited_table.issubset(cited_body)
+
+
+_TABLE_EXPLICIT=re.compile(
+    r"\b(?:table|tabular|matrix|spreadsheet|csv|tabel|matriks|"
+    r"side.by.side|perbandingan dalam tabel)\b",re.I)
+_NARRATIVE_STOP={
+    "the","and","for","with","from","this","that","about","which","into",
+    "atau","yang","dan","dari","untuk","pada","dalam","dengan","oleh","serta",
+    "bawaslu","news","berita","reported","report","laporan","tahun","2026",
+    "officer","official","officials","pemilu","pilkada",
+}
+
+
+def narrative_repeats_table(answer,cfg):
+    """Flag near-duplicate prose + structured comparison, never delete data.
+
+    The UI may collapse the table, retaining full detail on demand. Do not
+    collapse user-requested tables, charts, sparse narratives or unmatched
+    comparison dimensions. Unlike the exact Markdown duplicate detector,
+    this handles the prose and numbered priorities shown by DANIA in QA.
+    """
+    if (cfg.get("chart_intent") or cfg.get("chart_first")
+            or _TABLE_EXPLICIT.search(str(cfg.get("question") or ""))
+            or (answer or {}).get("draft")):
+        return False
+    table=(answer or {}).get("table") or {}
+    rows=table.get("rows") or []
+    body=str((answer or {}).get("body") or "")
+    if (not isinstance(rows,list) or len(rows)<3
+            or len(body)<650 or not table.get("columns")):
+        return False
+    def words(text):
+        text=re.sub(r"\[\[[A-Z0-9:_-]+\]\]"," ",str(text or ""))
+        return {w for w in re.findall(r"[^\W_]+",text.casefold())
+                if len(w)>=4 and w not in _NARRATIVE_STOP}
+    body_words=words(body)
+    recognized=0
+    for row in rows:
+        if not isinstance(row,(list,tuple)) or not row:continue
+        label=next((str(c) for c in row
+                    if len(str(c).strip())>=8 and not str(c).strip().isdigit()),"")
+        if not label:continue
+        label=re.split(r"[;\n]",label,1)[0][:140]
+        key=words(label)
+        if len(key)<2:continue
+        overlap=len(key & body_words)
+        if overlap>=2 and overlap/len(key)>=0.65:
+            recognized+=1
+    return recognized>=3 and recognized/len(rows)>=0.75

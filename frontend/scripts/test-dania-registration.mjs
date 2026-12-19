@@ -1,21 +1,46 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
-const app=read('../src/App.jsx'),nav=read('../src/components/intel/AccessNavigation.jsx'),page=read('../src/pages/DANIAAssistant.jsx');
+const app=read('../src/App.jsx');
+const nav=read('../src/components/intel/AccessNavigation.jsx');
+const page=read('../src/pages/DANIAAssistant.jsx');
+const integrated=read('../src/pages/DANIAWorkspace.jsx');
+const status=read('../src/pages/WorkspaceSectionStatus.jsx');
+const backend=read('../../backend/app/main.py');
+
+// The source-only hold intentionally keeps DANIA out of the operational
+// backend. The UI may expose a presentation-only status page, but must not
+// mount the assistant, knowledge repository, or reviewer when flags are off.
 assert.ok(app.includes('appPublicSettings?.public_settings?.dania_enabled === true'));
 assert.ok(nav.includes('appPublicSettings?.public_settings?.dania_enabled===true'));
+assert.ok(app.includes('appPublicSettings?.public_settings?.dania_knowledge_enabled === true') || app.includes('daniaEnabled && appPublicSettings?.public_settings?.dania_knowledge_enabled === true'));
+assert.ok(nav.includes('const daniaEnabled=appPublicSettings?.public_settings?.dania_enabled===true;'));
+
+const operationalRoute='!demoLocation && <Route path="/dania-ai" element={daniaEnabled?<DANIAWorkspace workspace="OPERATIONAL" knowledgeEnabled={knowledgeEnabled} />:<WorkspaceSectionStatus section="dania"/>} />';
+const knowledgeRoute='!demoLocation && <Route path="/dania-knowledge" element={knowledgeEnabled?<Navigate to="/dania-ai?panel=knowledge" replace />:<WorkspaceSectionStatus section="knowledge"/>} />';
+assert.ok(app.includes(operationalRoute),'Operational DANIA route must use the safe status page while disabled');
+assert.ok(app.includes(knowledgeRoute),'Knowledge route must use the safe status page while unavailable');
+assert.ok(app.includes('{daniaEnabled && <Route path="/management/dania-ai" element={<DANIAWorkspace workspace="MANAGEMENT" knowledgeEnabled={knowledgeEnabled} />} />}'),'Management DANIA route must remain feature-gated');
 for(const [prefix,mode] of [['','OPERATIONAL'],['/management','MANAGEMENT']]){
- assert.ok(app.includes('daniaEnabled && <Route path="'+prefix+'/dania-ai" element={<DANIAWorkspace workspace="'+mode+'"'));
  assert.ok(app.includes('path="'+prefix+'/ai-5" element={<AI5Assistant workspace="'+mode+'"'));
 }
-assert.ok(nav.includes("daniaEnabled ? [[leadership?'/management/dania-ai':'/dania-ai','DANIA AI'"));
+assert.ok(nav.includes("daniaEnabled?[[leadership?'/management/dania-ai':'/dania-ai'"));
+assert.ok(app.includes('knowledgeEnabled?<Navigate to="/dania-ai?panel=knowledge" replace />'));
+assert.ok(app.includes('daniaEnabled?<DANIAWorkspace'));
+assert.ok(app.includes('knowledgeEnabled?<Navigate'));
 assert.ok(nav.includes("'AI-5 Assistant'"));
+assert.ok(status.includes('Presentation-only fallback'));
+assert.ok(status.includes('No chat, retrieval, history, or AI requests are connected.'));
+assert.ok(!status.includes('/api/dania-ai/'));
+assert.ok(backend.includes('DANIA routers use independent feature gates'));
+assert.ok(backend.includes('app.include_router(dania_router)'));
+assert.ok(backend.includes('app.include_router(dania_knowledge_router)'));
+assert.ok(backend.includes('dania_enabled()'));
+assert.ok(backend.includes('knowledge_enabled()'));
+
 assert.ok(page.includes('/api/dania-ai/chat'));
 assert.ok(!page.includes('/api/ai-5/'));
 assert.ok(page.includes("#dania-source-"));
-const integrated=read('../src/pages/DANIAWorkspace.jsx');
-assert.ok(!nav.includes('/dania-knowledge'));
-assert.ok(!nav.includes('dania_knowledge_enabled'));
 assert.ok(app.includes('knowledgeEnabled={knowledgeEnabled}'));
 assert.ok(app.includes('<Navigate to="/dania-ai?panel=knowledge" replace />'));
 assert.ok(integrated.includes('<DANIAAssistant workspace={workspace} documentHandoffRef={documentHandoffRef} activeWorkspace={active}'));
@@ -33,13 +58,15 @@ assert.ok(privateAnswer.includes('findings.forEach'));
 assert.ok(privateAnswer.includes('paragraphs.map'));
 assert.ok(privateAnswer.includes('markdownParagraph(p.claims,i===openingIndex)'));
 assert.ok(privateAnswer.includes('visible.flatMap(({f})=>(f.evidence||[]).map(e=>e.id))'));
-assert.ok(privateAnswer.includes("visible.map(x=>x.prose).join(' ')"));
+assert.ok(privateAnswer.includes("claimReadingText(visible,structured)"));
+assert.ok(privateAnswer.includes("verifiedParagraphs.flatMap(p=>verifiedReadingGroups(p,structured))"));
 assert.ok(!privateAnswer.includes('claims.map(markdownClaim)'));
 assert.ok(!privateAnswer.includes('p.claims.map(markdownClaim)'));
 assert.ok(!privateAnswer.includes('A translation of the following document passages could not be verified'));
 assert.ok(privateAnswer.includes('privateLinks={privateLinks}'));
 assert.ok(privateAnswer.includes('allowed.has(key)'));
-assert.ok(privateAnswer.includes('Sources and evidence'));
+assert.ok(privateAnswer.includes('dania-sources-toggle'));
+assert.ok(privateAnswer.includes("sources:'Sources'"));
 assert.ok(privateAnswer.includes('{labels.sources}'));
 for(const obsolete of ['DANIA AI · Document-based answering','Part A','Part B','No verified synthesis available','No independently supported findings available','Source comparison'])assert.ok(!privateAnswer.includes(obsolete),obsolete);
 assert.ok(!page.includes('DANIA_UNIFIED_REQUIRED'));
@@ -51,7 +78,7 @@ assert.ok(integrated.includes('GENERAL ASSISTANT (WORLDWIDE)'));
 assert.ok(integrated.includes('KNOWLEDGE DEPOSITORY'));
 assert.ok(integrated.includes('knowledgeEnabled ? (visited&&<DANIAKnowledgeDepository'));
 assert.ok(integrated.includes('Knowledge Depository setup'));
-console.log('PASS DANIA independent feature-gated routes, embedded knowledge, sidebar and API namespace');
+console.log('PASS DANIA feature-gated runtime registration, safe status routes and AI-5 isolation');
 
 assert.ok(!page.includes('data-testid="dania-reviewer-login"'));
 assert.ok(knowledge.includes("request('/reviewer/access')"));

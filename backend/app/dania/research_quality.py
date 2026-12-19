@@ -63,7 +63,10 @@ def presentation_guidance(cfg):
         "distinct reasons, sourced examples, material nuances, uncertainty, "
         "and operational implications requested. Use tables when comparing "
         "multiple dimensions materially helps; use prose to INTERPRET the "
-        "table, not repeat its rows. Omit a table when it merely duplicates "
+        "table, not repeat its rows. If the body already contains a full "
+        "comparison table, do not create a second table with the same rows. "
+        "If the body gives detailed ranked points, the structured table must "
+        "add a genuinely new comparison or remain empty. Omit a table when it merely duplicates "
         "the explanation. Never impose a fixed word count, truncate complex "
         "answers, drop citations, remove exceptions or simplify away material "
         "analysis. State a shared source limitation concisely rather than "
@@ -107,3 +110,101 @@ def priority_guidance(cfg):
         "or profile citizens; leave legal judgments to authorized human review. "
         "If the officer's location/level is unknown, label the ranking provisional."
     )
+
+
+# An explicit "from these" question is about the answer already given.
+# It must not accidentally launch fresh research or rank unseen headlines.
+_ANCHORED_NEWS=re.compile(
+    r"^\s*(?:dari\s+(?:ini|berita\s+(?:ini|tersebut|tadi)|daftar\s+(?:ini|tersebut))"
+    r"|from\s+(?:these|those|the\s+(?:above|previous|listed))"
+    r"|among\s+(?:these|those))\b",re.I)
+_NEWS_NOUN=re.compile(r"\b(?:berita|news|developments?|laporan|reports?|temuan)\b",re.I)
+
+
+def anchored_news_priority(question):
+    q=str(question or "")
+    return bool(_ANCHORED_NEWS.search(q) and _PRIORITY.search(q) and
+                _NEWS_NOUN.search(q))
+
+
+def restrict_prior_news(cfg,before,attached):
+    """Return the immediate news answer scoped to its own cited public pages.
+
+    Prior AI words are an index to previously presented news, NOT source proof.
+    Reuse only independently read and cited evidence, never private records.
+    """
+    if (cfg.get("mode")!="GENERAL_RESEARCH"
+            or cfg.get("source_mode")!="WEB_ONLY" or attached
+            or cfg.get("reference_turn_id") or not before
+            or not anchored_news_priority(cfg.get("question"))):
+        return None
+    prior=before[-1]
+    if (prior.get("source_mode")!="WEB_ONLY"
+            or prior.get("used_saved") or prior.get("used_attachment")
+            or prior.get("private_knowledge")):
+        return None
+    from . import recent_news
+    previous_request={"question":prior.get("question",""),
+                      "source_mode":"WEB_ONLY","mode":"GENERAL_RESEARCH"}
+    if not ((prior.get("research_trace") or {}).get("recent_news")
+            or recent_news.applies(previous_request,[],True)):
+        return None
+    answer=prior.get("answer") or {}
+    cited=set(answer.get("source_ids") or [])
+    cited.update(re.findall(r"\[\[([A-Z0-9:_-]{3,80})\]\]",
+                         str(answer.get("body") or "")))
+    public=[s for s in prior.get("sources",[])
+            if isinstance(s,dict) and str(s.get("type") or "").startswith("PUBLIC_")
+            and s.get("read_status") in ("READ","SAVED_SNAPSHOT")
+            and not s.get("duplicate_of") and s.get("id") in cited
+            and (s.get("excerpt") or s.get("sentiment_article_text"))]
+    if not public:return None
+    return {**prior,"sources":public,"_dania_anchored_news":True}
+
+
+def anchored_news_guidance(cfg):
+    if not cfg.get("_dania_anchored_news"):return ""
+    return (
+      "\nThis question explicitly asks you to prioritize FROM THE NEWS "
+      "ALREADY PRESENTED IN THE IMMEDIATELY PREVIOUS ANSWER. Treat that answer "
+      "only as the requested list of subjects, NEVER as independent evidence. "
+      "Use the eligible cited public passages to support each ranking. "
+      "Do not introduce additional articles, new events or new headlines, "
+      "even if a source excerpt alludes to other issues. Reorder only the "
+      "previously reported items, distinguish live observations from training "
+      "hypotheticals and proposed legal reforms, and state how local "
+      "jurisdiction could alter the order. If the requested prior list is "
+      "unavailable, say so rather than inventing a list."
+    )
+
+
+def redundant_structured_table(answer,cfg):
+    """Hide a second display table only when body already has the same table.
+
+    This never deletes the structured data (used by exports), source citations,
+    charts or explanatory prose. Ambiguity means retaining the table.
+    """
+    if cfg.get("chart_intent") or cfg.get("chart_first"):
+        return False
+    table=(answer or {}).get("table") or {}
+    rows=table.get("rows") or []
+    if len(rows)<3 or not isinstance(rows,list):return False
+    body=str((answer or {}).get("body") or "")
+    lines=[line for line in body.splitlines()
+           if line.lstrip().startswith("|") and line.rstrip().endswith("|")]
+    if len(lines)<5 or not any(re.match(r"^\s*\|[\s:|-]+\|\s*$",line)
+                                for line in lines):
+        return False
+    def norm(s):return re.sub(r"\s+"," ",re.sub(r"[^\w\s-]"," ",str(s or "").lower())).strip()
+    parts=[[norm(c) for c in line.strip().strip("|").split("|")] for line in lines]
+    keys={p[0] for p in parts if len(p)>1 and p[0]}
+    table_keys=[norm(row[0]) for row in rows
+                if isinstance(row,list) and row and str(row[0]).strip()]
+    if len(table_keys)<3:return False
+    duplicates=sum(1 for key in table_keys if key in keys)
+    if duplicates<3 or duplicates/len(table_keys)<0.75:return False
+    # Hiding a table must not lose a unique source citation.
+    cited_table=set(re.findall(r"\[\[([A-Z0-9:_-]{3,80})\]\]",
+                               str(table)))
+    cited_body=set(re.findall(r"\[\[([A-Z0-9:_-]{3,80})\]\]",body))
+    return cited_table.issubset(cited_body)

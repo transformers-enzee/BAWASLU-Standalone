@@ -207,6 +207,7 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
       "requested_evidence_type":cfg.get("evidence_intent","GENERAL"),
       "answer_revision":cfg.get("answer_revision"),
       "prior_conversation_not_independent_evidence":history,
+      "prior_news_list_to_prioritize_not_source_proof":cfg.get("_dania_prior_news_answer",""),
       "sources":model_sources(cfg,sources),
       "approval_required":True}
     chart_guidance=(
@@ -242,6 +243,7 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
     mixed_guidance+=research_quality.presentation_guidance(cfg)
     mixed_guidance+=research_quality.legal_guidance(cfg,eligible)
     mixed_guidance+=research_quality.priority_guidance(cfg)
+    mixed_guidance+=research_quality.anchored_news_guidance(cfg)
     # This model request must exist for WEB_ONLY and SMARTRADAR_ONLY too.
     model_req={"model":model,"store":False,"max_output_tokens":8500,
         "text":{"format":{"type":"json_schema","name":"dania_open_ended_answer",

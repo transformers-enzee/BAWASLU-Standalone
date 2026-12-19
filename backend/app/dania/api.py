@@ -92,6 +92,9 @@ def _prior_public_followup_turn(cfg,before,attached):
             or NEW_EXTERNAL.search(q) or EXPLICIT_REVERIFY.search(q)
             or cfg.get("reference_turn_id") or web.foreign_jurisdiction(q)):
         return None
+    anchored=research_quality.restrict_prior_news(cfg,before,attached)
+    if anchored is not None:
+        return anchored
     for turn in reversed(before[-4:]):
         if (turn.get("source_mode")=="WEB_ONLY"
                 and not turn.get("used_saved")
@@ -220,6 +223,13 @@ def needs_tools(cfg,prior,attached):
             return True
         return False
     if attached and ATTACHMENT_ONLY.search(q) and not NEW_EXTERNAL.search(q):
+        return False
+    if (cfg.get("source_mode")=="WEB_ONLY" and cfg.get("mode")=="GENERAL_RESEARCH"
+            and not attached and not cfg.get("reference_turn_id")
+            and research_quality.anchored_news_priority(q)
+            and not cfg.get("recent") and not NEW_EXTERNAL.search(q)
+            and not EXPLICIT_REVERIFY.search(q)):
+        # The user's "from these" is not permission to expand the search.
         return False
     # For a challenge to DANIA's previous public answer, preserve its valid
     # source snapshot instead of starting a search that may lose all evidence.
@@ -457,6 +467,9 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
     # the same conversation when the officer challenges that exact answer.
     source_turn=_prior_public_followup_turn(cfg,before,attached)
     if source_turn is not None:last=source_turn
+    cfg["_dania_anchored_news"]=bool(source_turn and source_turn.get("_dania_anchored_news"))
+    if cfg["_dania_anchored_news"]:
+        cfg["_dania_prior_news_answer"]=str((source_turn.get("answer") or {}).get("body") or "")[:7500]
     if cfg["reference_turn_id"]:
         selected=next((t for t in before if t["turn_id"]==cfg["reference_turn_id"]),None)
         if not selected:raise HTTPException(404,"Referenced DANIA AI turn not found")
@@ -1095,6 +1108,10 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
         if official_answer_gate["result"]!="PASSED":
             warnings.append("BAWASLU WWW final answer quality gate: "+
                             official_answer_gate["result"])
+    if research_quality.redundant_structured_table(answer,cfg):
+        # Presentation flag only. Raw structured rows remain available
+        # to authenticated exports and evidence checks.
+        answer["hide_statistical_table"]=True
     turn_id=secrets.token_hex(16)
     record={"turn_id":turn_id,"question":cfg["question"],"mode":cfg["mode"],
             "action_mode":cfg["action_mode"],"source_mode":cfg["source_mode"],

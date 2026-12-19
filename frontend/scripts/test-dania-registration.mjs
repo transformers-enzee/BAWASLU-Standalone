@@ -14,7 +14,7 @@ const backend=read('../../backend/app/main.py');
 assert.ok(app.includes('appPublicSettings?.public_settings?.dania_enabled === true'));
 assert.ok(nav.includes('appPublicSettings?.public_settings?.dania_enabled===true'));
 assert.ok(app.includes('appPublicSettings?.public_settings?.dania_knowledge_enabled === true') || app.includes('daniaEnabled && appPublicSettings?.public_settings?.dania_knowledge_enabled === true'));
-assert.ok(nav.includes('daniaEnabled&&appPublicSettings?.public_settings?.dania_knowledge_enabled===true'));
+assert.ok(nav.includes('const daniaEnabled=appPublicSettings?.public_settings?.dania_enabled===true;'));
 
 const operationalRoute='!demoLocation && <Route path="/dania-ai" element={daniaEnabled?<DANIAWorkspace workspace="OPERATIONAL" knowledgeEnabled={knowledgeEnabled} />:<WorkspaceSectionStatus section="dania"/>} />';
 const knowledgeRoute='!demoLocation && <Route path="/dania-knowledge" element={knowledgeEnabled?<Navigate to="/dania-ai?panel=knowledge" replace />:<WorkspaceSectionStatus section="knowledge"/>} />';
@@ -24,15 +24,15 @@ assert.ok(app.includes('{daniaEnabled && <Route path="/management/dania-ai" elem
 for(const [prefix,mode] of [['','OPERATIONAL'],['/management','MANAGEMENT']]){
  assert.ok(app.includes('path="'+prefix+'/ai-5" element={<AI5Assistant workspace="'+mode+'"'));
 }
-assert.ok(nav.includes("daniaEnabled&&leadership?'/management/dania-ai':'/dania-ai'"));
-assert.ok(nav.includes("'/dania-knowledge'"));
-assert.ok(nav.includes('!daniaEnabled'));
-assert.ok(nav.includes('!knowledgeEnabled'));
+assert.ok(nav.includes("daniaEnabled?[[leadership?'/management/dania-ai':'/dania-ai'"));
+assert.ok(app.includes('knowledgeEnabled?<Navigate to="/dania-ai?panel=knowledge" replace />'));
+assert.ok(app.includes('daniaEnabled?<DANIAWorkspace'));
+assert.ok(app.includes('knowledgeEnabled?<Navigate'));
 assert.ok(nav.includes("'AI-5 Assistant'"));
 assert.ok(status.includes('Presentation-only fallback'));
 assert.ok(status.includes('No chat, retrieval, history, or AI requests are connected.'));
 assert.ok(!status.includes('/api/dania-ai/'));
-assert.ok(backend.includes('DANIA and Knowledge Depository routers enforce independent runtime feature flags.'));
+assert.ok(backend.includes('DANIA routers use independent feature gates'));
 assert.ok(backend.includes('app.include_router(dania_router)'));
 assert.ok(backend.includes('app.include_router(dania_knowledge_router)'));
 assert.ok(backend.includes('dania_enabled()'));

@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 import httpx
 from app.unified_ai.web import safe_url,read_page,official
 from app.unified_ai.contract import safe_for_public
-from . import statistics,statistical_leads,research_budget as budget
+from . import statistics,statistical_leads,research_budget as budget,research_quality
 from .statistical_reader import read as read_statistical_page
 
 RECENT=re.compile(r"\b(latest|today|current|recent|this week|this month|"
@@ -764,6 +764,12 @@ def _research(question,key,model,base,as_of,recent=None):
     observation=None if simple_series or known_category or monthly_dimensions or provincial_dimensions else qualitative_comparison_requirement(question,intent)
     attempts=[];buckets=[];seen_query=set()
     planned=[("full question",question,False)]
+    # Procedural legal questions need source text from actual official legal
+    # instruments; an institutional duties page alone cannot establish law.
+    if (bawaslu_official_question(question)
+            and research_quality.legal_primary_question(question)):
+        planned.extend((label,query,False)
+                       for label,query in research_quality.legal_queries(question))
     # Users should not have to request BAWASLU sources by name.
     # One additional bounded discovery pass targets relevant official
     # publications; actual pages must still pass the independent reader.

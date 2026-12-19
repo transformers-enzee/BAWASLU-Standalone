@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from app.dania.web import needs_recent
 from .charts import CHART_SCHEMA,GUIDANCE as CHART_GUIDANCE
-from . import statistics,research_budget as budget
+from . import statistics,research_budget as budget,research_quality
 from app.ai5 import engine as ai5_engine  # Original AI-5 reasoning source (read-only)
 
 SOURCE_TAG=re.compile(r"\[\[([A-Z0-9:_-]{3,80})\]\]")
@@ -237,6 +237,11 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
             "or infer no news occurred when a search is incomplete. "
             "If sources are limited, say so briefly. Never invent news or outcomes."
         )
+    # Additive task-specific instructions. AI-5's original SYSTEM, output
+    # budget, permitted sources and citation validation remain unchanged.
+    mixed_guidance+=research_quality.presentation_guidance(cfg)
+    mixed_guidance+=research_quality.legal_guidance(cfg,eligible)
+    mixed_guidance+=research_quality.priority_guidance(cfg)
     # This model request must exist for WEB_ONLY and SMARTRADAR_ONLY too.
     model_req={"model":model,"store":False,"max_output_tokens":8500,
         "text":{"format":{"type":"json_schema","name":"dania_open_ended_answer",

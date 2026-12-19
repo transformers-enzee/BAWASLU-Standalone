@@ -18,7 +18,7 @@ from app.access import profile,has
 from app.models import User
 from app.dania import attachments as parsers
 from .radar import collect as saved_research, RADAR_REQUEST, MIXED_OPERATIONAL, PROFILE_REQUEST
-from . import mixed_sources,sentiment,sentiment_public,sentiment_www,public_discourse,adaptive_www,recent_news
+from . import mixed_sources,sentiment,sentiment_public,sentiment_www,public_discourse,adaptive_www,recent_news,research_quality
 from app.ai4.core import profile_context
 from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,bawaslu_series,bawaslu_violation_series,monthly_series,provincial_series,statistical_leads,public_chart_recovery,research_budget as budget
 
@@ -233,7 +233,12 @@ def needs_tools(cfg,prior,attached):
             and not NEW_EXTERNAL.search(q) and not EXPLICIT_REVERIFY.search(q)
             and _reusable_prior_public_evidence(prior)
             and (PRIOR_ANSWER_FOLLOWUP.search(q)
-                 or _same_public_topic(q,prior))):
+                 or _same_public_topic(q,prior))
+            # A duties-page summary does not verify detailed legal procedures.
+            # Obtain primary legal texts before reusing this conversational snapshot.
+            and (not research_quality.legal_primary_question(q)
+                 or any(research_quality.primary_legal_source(s)
+                        for s in prior.get("sources",[])))):
         return False
     return True
 

@@ -298,15 +298,20 @@ function Response({item,conversationId,sourceMode,activeSourceMode,savedChatId,a
   <div data-testid="dania-answer" className="dania-answer-text"><Markdown value={variant?variant.text:a.body} trail={t} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></div>
   {primary&&<DaniaCharts charts={a.charts} sourceById={sourceById} primary renderCitations={entries=><CitationCluster entries={entries} onSources={referencePanel.show} referencePanelId={referencePanel.id}/>}/>}
   {!variant&&!hideTable&&!!table.columns?.length&&<section className="space-y-2">
-   <h3 className="text-sm font-bold">{table.title||'Structured comparison'}</h3>
-   <div className="dania-table-scroll" role="region" aria-label="Structured comparison table" tabIndex={0}>
-    <table className="dania-answer-table"><thead><tr>
-     {table.columns.map((x,i)=><th key={i} scope="col">{x}</th>)}</tr></thead>
-     <tbody>{(table.rows||[]).map((row,i)=><tr key={i}>
-      {table.columns.map((_,j)=><td key={j}><Markdown value={row[j]||''} trail={t} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></td>)}</tr>)}</tbody>
-    </table>
-   </div>
-  </section>}
+   <details open={a.collapse_redundant_table!==true}
+    data-testid={a.collapse_redundant_table===true?'dania-collapsed-table':undefined}
+    className="space-y-2">
+    {a.collapse_redundant_table===true&&<summary className="cursor-pointer text-sm font-semibold text-[#173950]">View detailed comparison table</summary>}
+    <h3 className="text-sm font-bold">{table.title||'Structured comparison'}</h3>
+    <div className="dania-table-scroll" role="region" aria-label="Structured comparison table" tabIndex={0}>
+     <table className="dania-answer-table"><thead><tr>
+      {table.columns.map((x,i)=><th key={i} scope="col">{x}</th>)}</tr></thead>
+      <tbody>{(table.rows||[]).map((row,i)=><tr key={i}>
+       {table.columns.map((_,j)=><td key={j}><Markdown value={row[j]||''} trail={t} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></td>)}</tr>)}</tbody>
+     </table>
+    </div>
+   </details>
+  </section>
   {!variant&&!!a.draft&&<section className="space-y-2">
    <h3 className="text-sm font-bold">Editable deliverable · review before use</h3>
    <textarea aria-label="DANIA AI editable draft" rows={9} value={draft} onChange={e=>{setDraft(e.target.value);onDraftChange?.(item.turn_id,e.target.value);}}
@@ -355,11 +360,15 @@ function SharedAnswer({t,i}){
    <Markdown value={t.answer?.body} trail={trail} onSources={referencePanel.show} referencePanelId={referencePanel.id}/>
    {primary&&<DaniaCharts charts={t.answer?.charts} sourceById={sourceById} primary renderCitations={entries=><CitationCluster entries={entries} onSources={referencePanel.show} referencePanelId={referencePanel.id}/>}/>}
    {!hideTable&&!!t.answer?.table?.columns?.length&&<div className="overflow-auto">
-    <h3 className="mb-2 text-sm font-semibold">{t.answer.table.title||'Comparison'}</h3>
-    <table className="w-full border text-left text-xs"><thead><tr>{t.answer.table.columns.map((c,k)=><th key={k} className="border p-2">{c}</th>)}</tr></thead>
-     <tbody>{(t.answer.table.rows||[]).map((row,j)=><tr key={j}>{row.map((v,k)=><td className="border p-2 align-top" key={k}>
-      <Markdown value={v} trail={trail} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></td>)}</tr>)}</tbody></table>
-   </div>}
+    <details open={t.answer?.collapse_redundant_table!==true}
+     data-testid={t.answer?.collapse_redundant_table===true?'dania-shared-collapsed-table':undefined}>
+     {t.answer?.collapse_redundant_table===true&&<summary className="cursor-pointer text-sm font-semibold text-[#173950]">View detailed comparison table</summary>}
+     <h3 className="mb-2 text-sm font-semibold">{t.answer.table.title||'Comparison'}</h3>
+     <table className="w-full border text-left text-xs"><thead><tr>{t.answer.table.columns.map((c,k)=><th key={k} className="border p-2">{c}</th>)}</tr></thead>
+      <tbody>{(t.answer.table.rows||[]).map((row,j)=><tr key={j}>{row.map((v,k)=><td className="border p-2 align-top" key={k}>
+       <Markdown value={v} trail={trail} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></td>)}</tr>)}</tbody></table>
+    </details>
+   </div>
    {!!t.answer?.draft&&<section><h3 className="text-sm font-semibold">Draft (read-only)</h3><Markdown value={t.answer.draft} trail={trail} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></section>}
    {!!t.answer?.open_questions?.length&&<details className="text-xs"><summary>Evidence limits</summary>
     {t.answer.open_questions.map((q,k)=><Markdown key={k} value={q} trail={trail} onSources={referencePanel.show} referencePanelId={referencePanel.id}/>)}</details>}

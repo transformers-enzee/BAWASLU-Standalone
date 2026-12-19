@@ -86,6 +86,12 @@ def _prior_public_followup_turn(cfg,before,attached):
     Cross-conversation or cross-permission retrieval is never allowed.
     """
     q=cfg["question"]
+    # An explicit "from these news" priority question is NOT new research,
+    # even though the generic recency parser marks every "berita" as recent.
+    if (research_quality.anchored_news_priority(q)
+            and not research_quality.news_expansion_requested(q)
+            and not EXPLICIT_REVERIFY.search(q)):
+        return research_quality.restrict_prior_news(cfg,before,attached)
     if (cfg["source_mode"]!="WEB_ONLY" or attached
             or cfg.get("mode")!="GENERAL_RESEARCH"
             or cfg.get("recent")
@@ -224,12 +230,14 @@ def needs_tools(cfg,prior,attached):
         return False
     if attached and ATTACHMENT_ONLY.search(q) and not NEW_EXTERNAL.search(q):
         return False
-    if (cfg.get("source_mode")=="WEB_ONLY" and cfg.get("mode")=="GENERAL_RESEARCH"
+    if (prior and prior.get("_dania_anchored_news")
+            and cfg.get("source_mode")=="WEB_ONLY"
+            and cfg.get("mode")=="GENERAL_RESEARCH"
             and not attached and not cfg.get("reference_turn_id")
-            and research_quality.anchored_news_priority(q)
-            and not cfg.get("recent") and not NEW_EXTERNAL.search(q)
+            and not research_quality.news_expansion_requested(q)
             and not EXPLICIT_REVERIFY.search(q)):
-        # The user's "from these" is not permission to expand the search.
+        # An anchored follow-up is source-bounded even if the word "berita"
+        # made cfg.recent=True. No discovery, no extra headlines.
         return False
     # For a challenge to DANIA's previous public answer, preserve its valid
     # source snapshot instead of starting a search that may lose all evidence.
@@ -466,10 +474,19 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
     # An empty prior fallback must not hide an earlier verified answer in
     # the same conversation when the officer challenges that exact answer.
     source_turn=_prior_public_followup_turn(cfg,before,attached)
+    anchored_request=(research_quality.anchored_news_priority(cfg["question"])
+                      and not research_quality.news_expansion_requested(cfg["question"])
+                      and not EXPLICIT_REVERIFY.search(cfg["question"]))
+    if anchored_request and not (source_turn and source_turn.get("_dania_anchored_news")):
+        raise HTTPException(409,
+            "No previously cited news list is available in the immediately previous DANIA answer. "
+            "Open that news conversation or request a new public-news search.")
     if source_turn is not None:last=source_turn
     cfg["_dania_anchored_news"]=bool(source_turn and source_turn.get("_dania_anchored_news"))
     if cfg["_dania_anchored_news"]:
-        cfg["_dania_prior_news_answer"]=str((source_turn.get("answer") or {}).get("body") or "")[:7500]
+        # The word 'berita' alone must not force a fresh search.
+        cfg["recent"]=False
+        cfg["_dania_prior_news_answer"]=str((source_turn.get("answer") or {}).get("body") or "")[:14000]
     if cfg["reference_turn_id"]:
         selected=next((t for t in before if t["turn_id"]==cfg["reference_turn_id"]),None)
         if not selected:raise HTTPException(404,"Referenced DANIA AI turn not found")
@@ -706,7 +723,10 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
          "excerpt":p.get("excerpt_preview","")[:520]}
         for p in packet.get("passages",[])[:14]]
 
-    history=state.history_context(before,cfg["source_mode"],attached_ids)
+    # For "from these" queries, older turns may contain unrelated news with
+    # equally plausible terms. Only the immediately preceding list is in scope.
+    history=state.history_context([source_turn] if cfg.get("_dania_anchored_news")
+                                  else before,cfg["source_mode"],attached_ids)
     if cfg["reference_turn_id"] and last and last not in before[-7:]:
         history.append({"question":last["question"],
                         "answer":str(last["answer"].get("body") or "")[:3500],
@@ -1109,9 +1129,12 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
             warnings.append("BAWASLU WWW final answer quality gate: "+
                             official_answer_gate["result"])
     if research_quality.redundant_structured_table(answer,cfg):
-        # Presentation flag only. Raw structured rows remain available
-        # to authenticated exports and evidence checks.
+        # Identical Markdown table: show it once, retain structured export.
         answer["hide_statistical_table"]=True
+    elif research_quality.narrative_repeats_table(answer,cfg):
+        # Detailed prose covers the table's subjects. Collapse the second
+        # visual representation rather than discard its extra detail/citations.
+        answer["collapse_redundant_table"]=True
     turn_id=secrets.token_hex(16)
     record={"turn_id":turn_id,"question":cfg["question"],"mode":cfg["mode"],
             "action_mode":cfg["action_mode"],"source_mode":cfg["source_mode"],

@@ -121,6 +121,17 @@ _ANCHORED_NEWS=re.compile(
 _NEWS_NOUN=re.compile(r"\b(?:berita|news|developments?|laporan|reports?|temuan)\b",re.I)
 
 
+_NEWS_EXPANSION=re.compile(
+    r"\b(?:also|additionally|further)\s+(?:find|search|look\s+up|check|research)\b"
+    r"|\b(?:find|search|look\s+up|check|research)\s+(?:for\s+)?(?:new|more|additional|latest|recent)\b"
+    r"|\b(?:cari(?:kan)?|telusuri|temukan|periksa)\s+(?:juga\s+)?(?:berita\s+)?(?:baru|terbaru|tambahan|lain)\b"
+    r"|\b(?:berita|laporan)\s+(?:tambahan|baru|terbaru|yang\s+lain)\b",re.I)
+
+
+def news_expansion_requested(question):
+    return bool(_NEWS_EXPANSION.search(str(question or "")))
+
+
 def anchored_news_priority(question):
     q=str(question or "")
     return bool(_ANCHORED_NEWS.search(q) and _PRIORITY.search(q) and
@@ -136,7 +147,8 @@ def restrict_prior_news(cfg,before,attached):
     if (cfg.get("mode")!="GENERAL_RESEARCH"
             or cfg.get("source_mode")!="WEB_ONLY" or attached
             or cfg.get("reference_turn_id") or not before
-            or not anchored_news_priority(cfg.get("question"))):
+            or not anchored_news_priority(cfg.get("question"))
+            or news_expansion_requested(cfg.get("question"))):
         return None
     prior=before[-1]
     if (prior.get("source_mode")!="WEB_ONLY"
@@ -150,9 +162,12 @@ def restrict_prior_news(cfg,before,attached):
             or recent_news.applies(previous_request,[],True)):
         return None
     answer=prior.get("answer") or {}
-    cited=set(answer.get("source_ids") or [])
-    cited.update(re.findall(r"\[\[([A-Z0-9:_-]{3,80})\]\]",
-                         str(answer.get("body") or "")))
+    # The user's scope is news actually SHOWN in the previous answer.
+    # The model's source_ids list may include additional unused search hits;
+    # those must not become new stories in a "from these" follow-up.
+    visible="\n".join([str(answer.get("body") or ""),
+                        str(answer.get("table") or "")])
+    cited=set(re.findall(r"\[\[([A-Z0-9:_-]{3,80})\]\]",visible))
     public=[s for s in prior.get("sources",[])
             if isinstance(s,dict) and str(s.get("type") or "").startswith("PUBLIC_")
             and s.get("read_status") in ("READ","SAVED_SNAPSHOT")
@@ -208,3 +223,52 @@ def redundant_structured_table(answer,cfg):
                                str(table)))
     cited_body=set(re.findall(r"\[\[([A-Z0-9:_-]{3,80})\]\]",body))
     return cited_table.issubset(cited_body)
+
+
+_TABLE_EXPLICIT=re.compile(
+    r"\b(?:table|tabular|matrix|spreadsheet|csv|tabel|matriks|"
+    r"side.by.side|perbandingan dalam tabel)\b",re.I)
+_NARRATIVE_STOP={
+    "the","and","for","with","from","this","that","about","which","into",
+    "atau","yang","dan","dari","untuk","pada","dalam","dengan","oleh","serta",
+    "bawaslu","news","berita","reported","report","laporan","tahun","2026",
+    "officer","official","officials","pemilu","pilkada",
+}
+
+
+def narrative_repeats_table(answer,cfg):
+    """Flag near-duplicate prose + structured comparison, never delete data.
+
+    The UI may collapse the table, retaining full detail on demand. Do not
+    collapse user-requested tables, charts, sparse narratives or unmatched
+    comparison dimensions. Unlike the exact Markdown duplicate detector,
+    this handles the prose and numbered priorities shown by DANIA in QA.
+    """
+    if (cfg.get("chart_intent") or cfg.get("chart_first")
+            or _TABLE_EXPLICIT.search(str(cfg.get("question") or ""))
+            or (answer or {}).get("draft")):
+        return False
+    table=(answer or {}).get("table") or {}
+    rows=table.get("rows") or []
+    body=str((answer or {}).get("body") or "")
+    if (not isinstance(rows,list) or len(rows)<3
+            or len(body)<650 or not table.get("columns")):
+        return False
+    def words(text):
+        text=re.sub(r"\[\[[A-Z0-9:_-]+\]\]"," ",str(text or ""))
+        return {w for w in re.findall(r"[^\W_]+",text.casefold())
+                if len(w)>=4 and w not in _NARRATIVE_STOP}
+    body_words=words(body)
+    recognized=0
+    for row in rows:
+        if not isinstance(row,(list,tuple)) or not row:continue
+        label=next((str(c) for c in row
+                    if len(str(c).strip())>=8 and not str(c).strip().isdigit()),"")
+        if not label:continue
+        label=re.split(r"[;\n]",label,1)[0][:140]
+        key=words(label)
+        if len(key)<2:continue
+        overlap=len(key & body_words)
+        if overlap>=2 and overlap/len(key)>=0.65:
+            recognized+=1
+    return recognized>=3 and recognized/len(rows)>=0.75

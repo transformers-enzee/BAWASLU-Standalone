@@ -96,3 +96,72 @@ def test_existing_ai5_contract_stays_identical():
     presentation=quality.presentation_guidance(cfg())
     assert "do not create a second table" in presentation
     assert "Never impose a fixed word count" in presentation
+
+
+
+def test_actual_indonesian_from_these_overrides_generic_recent_news_routing():
+    # The production validator marks "berita" recent. Previously that stopped
+    # prior-source reuse, invoked fresh WWW search and introduced extra items.
+    actual=engine.validate({"question":PRIORITIZE,
+        "mode":"GENERAL_RESEARCH","sourceMode":"WEB_ONLY"},
+        {"role":"Provincial Officer"})
+    assert actual["recent"] is True
+    old=prior_news()
+    turn=api._prior_public_followup_turn(actual,[old],[])
+    assert turn is not None and turn["_dania_anchored_news"]
+    assert [x["id"] for x in turn["sources"]]==["WEB-X1","WEB-X2"]
+    assert api.needs_tools(actual,turn,[]) is False
+
+
+def test_anchored_news_does_not_promote_unused_sources():
+    old=prior_news()
+    old["answer"]["source_ids"]=["WEB-X1","WEB-X2","WEB-X3"]
+    scoped=quality.restrict_prior_news(cfg(),[old],[])
+    assert [r["id"] for r in scoped["sources"]]==["WEB-X1","WEB-X2"]
+    assert quality.news_expansion_requested(
+        "From these news, prioritize but also find new recent news.")
+    assert not quality.news_expansion_requested(PRIORITIZE)
+    assert quality.restrict_prior_news(
+        cfg("From these news, prioritize but also find new recent news."),
+        [old],[]) is None
+
+
+def test_repetitive_detailed_narrative_collapses_table_without_deleting_rows():
+    body=(
+        "1. Prioritas sangat tinggi: celah penanganan dugaan pelanggaran "
+        "pasca-tahapan. Analisis tahun berjalan berfokus pada registrasi "
+        "dan kewenangan institusi yang sesuai. [[WEB-X1]]\\n\\n"
+        "2. Prioritas tinggi: netralitas ASN, politik uang, data pemilih "
+        "dan tindak lanjut rekomendasi. Pengawasan perlu membedakan "
+        "allegation, temuan, laporan dan sanksi. [[WEB-X2]]\\n\\n"
+        "3. Prioritas tinggi operasional: penguatan penelusuran dan dokumentasi "
+        "dalam program MINGGAR NTT. Bukti dan kronologi harus dicatat "
+        "tanpa menganggap pelatihan sebagai perkara nyata. [[WEB-X3]]\\n\\n"
+        "4. Prioritas strategis: revisi UU Pemilu dan usulan perubahan "
+        "kewenangan. Proposal belum menjadi hukum yang berlaku. [[WEB-X4]]\\n\\n"
+        "5. Prioritas kondisional: studi kasus sengketa dukungan calon "
+        "perseorangan. Pelajari metode verifikasi ulang dan tenggat yang "
+        "benar-benar berlaku. [[WEB-X5]]\\n\\n"
+        "Untuk setiap kasus, officer harus memastikan wilayah, tahapan, "
+        "identitas, bukti dan jalur pemeriksaan berdasarkan aturan. "
+        "Rangkuman ini merupakan prioritas evaluasi, bukan putusan."
+    )
+    rows=[
+        ["1","Celah penanganan dugaan pelanggaran pasca-tahapan; Kalsel","Tinggi"],
+        ["2","Netralitas ASN politik uang dan data pemilih; Tangsel","Tinggi"],
+        ["3","Penguatan penelusuran dan dokumentasi; NTT","Tinggi"],
+        ["4","Revisi UU Pemilu dan usulan perubahan kewenangan","Strategis"],
+        ["5","Studi kasus sengketa dukungan calon perseorangan","Kondisional"],
+    ]
+    response={"body":body,"table":{"columns":["Rank","Berita","Urgensi"],"rows":rows}}
+    assert quality.narrative_repeats_table(response,cfg())
+    assert len(response["table"]["rows"])==5  # extra detail always retained
+    assert not quality.narrative_repeats_table(
+        response,cfg("Buat tabel prioritas dari berita ini."))
+    assert not quality.narrative_repeats_table(
+        {**response,"body":"This is a short overview only."},cfg())
+    assert not quality.narrative_repeats_table(
+        {**response,"table":{"columns":["Event","Data"],"rows":[
+            ["Unknown A","unique"],["Unknown B","unique"],
+            ["Unknown C","unique"],["Unknown D","unique"]]}},cfg())
+    assert not quality.narrative_repeats_table(response,{**cfg(),"chart_intent":True})

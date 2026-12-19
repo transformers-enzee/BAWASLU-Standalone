@@ -452,6 +452,38 @@ test('professional DANIA answer renders headings, numbered lists, pipe tables an
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
 });
 
+
+test('collapsible comparison table preserves detail without repeating a long answer',async({page})=>{
+ const requests=[];await mock(page,requests);
+ await page.route('**/api/dania-ai/chat',route=>{
+  const body=route.request().postDataJSON(),data=answer(body);
+  data.answer.body=[
+   '## Prioritas berita Bawaslu',
+   '1. Data pengawasan: koordinasi dan dokumentasi harus diperiksa. [[WEB-TEST-1]]',
+   '2. Netralitas aparatur: dugaan harus dibedakan dari keputusan.',
+   '3. Prosedur penelusuran: verifikasi kronologi dan bukti.',
+   'Jawaban ini sengaja mempertahankan seluruh analisis dalam narasi.'
+  ].join('\n\n');
+  data.answer.table={title:'Detailed optional comparison',columns:['Development','Additional detail'],
+   rows:[['Data pengawasan','Cross-office audit trail'],['Netralitas aparatur','Legal authority check'],
+         ['Prosedur penelusuran','Evidence handling checklist']]};
+  data.answer.collapse_redundant_table=true;
+  return route.fulfill({json:data});
+ });
+ await page.goto(fixture);
+ await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Prioritize the cited news.');
+ await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ const panel=page.getByTestId('dania-collapsed-table');
+ await expect(panel).toBeVisible();
+ await expect(panel).not.toHaveAttribute('open','');
+ await expect(page.getByTestId('dania-answer')).toContainText('Netralitas aparatur');
+ await expect(panel.locator('table')).toBeHidden();
+ await panel.getByText('View detailed comparison table').click();
+ await expect(panel.locator('table')).toBeVisible();
+ await expect(panel.locator('tbody tr')).toHaveCount(3);
+ await expect(panel).toContainText('Cross-office audit trail');
+});
+
 test('private DANIA answers use consistent typography and evidence links open exact source',async({page})=>{
  await mock(page,[]);
  await page.route('**/api/dania-ai/chat',route=>{

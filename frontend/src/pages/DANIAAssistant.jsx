@@ -311,7 +311,7 @@ function Response({item,conversationId,sourceMode,activeSourceMode,savedChatId,a
      </table>
     </div>
    </details>
-  </section>
+  </section>}
   {!variant&&!!a.draft&&<section className="space-y-2">
    <h3 className="text-sm font-bold">Editable deliverable · review before use</h3>
    <textarea aria-label="DANIA AI editable draft" rows={9} value={draft} onChange={e=>{setDraft(e.target.value);onDraftChange?.(item.turn_id,e.target.value);}}
@@ -368,7 +368,7 @@ function SharedAnswer({t,i}){
       <tbody>{(t.answer.table.rows||[]).map((row,j)=><tr key={j}>{row.map((v,k)=><td className="border p-2 align-top" key={k}>
        <Markdown value={v} trail={trail} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></td>)}</tr>)}</tbody></table>
     </details>
-   </div>
+   </div>}
    {!!t.answer?.draft&&<section><h3 className="text-sm font-semibold">Draft (read-only)</h3><Markdown value={t.answer.draft} trail={trail} onSources={referencePanel.show} referencePanelId={referencePanel.id}/></section>}
    {!!t.answer?.open_questions?.length&&<details className="text-xs"><summary>Evidence limits</summary>
     {t.answer.open_questions.map((q,k)=><Markdown key={k} value={q} trail={trail} onSources={referencePanel.show} referencePanelId={referencePanel.id}/>)}</details>}

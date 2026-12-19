@@ -150,6 +150,10 @@ jobs:
         if: steps.browser_scope.outputs.browser == 'true'
         working-directory: frontend
         run: npm ci --no-audit --no-fund
+      - name: Compile DANIA frontend before browser QA
+        if: steps.browser_scope.outputs.browser == 'true'
+        working-directory: frontend
+        run: npm run build
       - name: Install Chromium for isolated browser QA
         if: steps.browser_scope.outputs.browser == 'true'
         working-directory: frontend

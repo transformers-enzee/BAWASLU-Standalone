@@ -18,6 +18,8 @@ const labels=[
  ['/dania-knowledge','Resources','Knowledge Depository','Sumber Daya','Repositori Pengetahuan'],
  ['/management/dania-ai','Resources','SMARTR AI','Sumber Daya','SMARTR AI'],
  ['/dania-ai','Resources','SMARTR AI','Sumber Daya','SMARTR AI'],
+ ['/management/smartr-ai','Resources','SMARTR AI','Sumber Daya','SMARTR AI'],
+ ['/smartr-ai','Resources','SMARTR AI','Sumber Daya','SMARTR AI'],
  ['/management/ai-5','Resources','AI-5 Assistant','Sumber Daya','AI-5 Assistant'],
  ['/ai-5','Resources','AI-5 Assistant','Sumber Daya','AI-5 Assistant'],
  ['/administration/reference-registry','Administration','Reference Registry','Administrasi','Registri Referensi'],

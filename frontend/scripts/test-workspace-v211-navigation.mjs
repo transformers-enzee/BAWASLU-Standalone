@@ -17,8 +17,9 @@ console.log('PASS V2.11 presentation breadcrumbs and route boundaries');
 
 assert.equal(workspaceBreadcrumb('/watchlist/123').page,'Candidate Listening');
 assert.equal(workspaceBreadcrumb('/dania-knowledge').page,'Knowledge Depository');
-assert.equal(workspaceBreadcrumb('/dania-ai','en','?panel=knowledge').page,'SMARTR AI');
-assert.equal(workspaceBreadcrumb('/management/dania-ai','id').page,'SMARTR AI');
+assert.equal(workspaceBreadcrumb('/smartr-ai','en','?panel=knowledge').page,'SMARTR AI');
+assert.equal(workspaceBreadcrumb('/management/smartr-ai','id').page,'SMARTR AI');
+assert.equal(workspaceBreadcrumb('/dania-ai').page,'SMARTR AI');
 
 assert.equal(workspaceBreadcrumb('/workspace-status/electoral').page,'Electoral Intelligence');
 assert.equal(workspaceBreadcrumb('/workspace-status/bawaslu').page,'BAWASLU Intelligence');
@@ -33,7 +34,7 @@ import {readFileSync} from 'node:fs';
 const navigation=readFileSync(new URL('../src/components/intel/AccessNavigation.jsx',import.meta.url),'utf8');
 const monitoring=readFileSync(new URL('../src/pages/WorkspaceSamplePages.jsx',import.meta.url),'utf8');
 const routes=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-for(const route of ['/smart-radar','/monitoring','/social-listening','/watchlist','/inbox','/dania-ai']){
+for(const route of ['/smart-radar','/monitoring','/social-listening','/watchlist','/inbox','/smartr-ai']){
  assert.ok(navigation.includes(route),'Missing sidebar destination '+route);
 }
 for(const label of ["'Command Centre'",'SMARTR AI','Human Review','Candidate Listening']){
@@ -70,7 +71,7 @@ assert.ok(monitoringGuide.includes('to="/social-listening"'));
 assert.ok(monitoringGuide.includes('to="/watchlist"'));
 assert.ok(!monitoringGuide.includes('Sample projects'),'Monitoring must not display invented statistics');
 assert.ok(!monitoringGuide.includes('fetch('),'Monitoring entry page must not start new data collection');
-for(const path of ['path="/command-centre-old"','path="/command-center"','path="/smart-radar"','path="/dania-ai"','path="/dania-knowledge"','path="/monitoring"']){
+for(const path of ['path="/command-centre-old"','path="/command-center"','path="/smart-radar"','path="/smartr-ai"','path="/dania-knowledge"','path="/monitoring"']){
  assert.ok(routes.includes(path),'Existing module route removed: '+path);
 }
 console.log('PASS V2.11 sidebar, monitoring guide, and existing module destinations');

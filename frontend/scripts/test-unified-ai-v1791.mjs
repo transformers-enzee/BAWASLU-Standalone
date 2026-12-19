@@ -47,7 +47,7 @@ assert.ok(!nav.includes("AI-4 · AI Assistant"),'Legacy assistants hidden from o
 for(const route of ['/assistant','/ai-assistant-v2-new','/ai-4',
                     '/management/assistant','/management/ai-assistant-v2-new','/management/ai-4'])
  has(app,'path="'+route+'"','Legacy bookmarks must still resolve: '+route);
-has(home,'/management/dania-ai','Management research opens SMARTR AI');
+has(home,'/management/smartr-ai','Management research opens SMARTR AI');
 for(const feature of ['unified-ai-page','unified-research-trail','unified-finding',
   'unified-action','unified-ai-draft','WEB_ONLY','WEB_SMARTRADAR','SMARTRADAR_ONLY',
   'Controlled officer walkthrough','SOCIAL-740','SOCIAL-1160','Copy','Turn into email'])

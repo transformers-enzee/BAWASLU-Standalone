@@ -415,7 +415,7 @@ function ShareDialog({initial,conversationId,messages,onClose,onShared}){
   try{const r=await request('/api/dania-ai/shared',{method:'POST',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({...data(),previewDigest:preview.preview_digest})});
-   const link=window.location.origin+'/dania-ai?share='+encodeURIComponent(r.token);
+   const link=window.location.origin+'/smartr-ai?share='+encodeURIComponent(r.token);
    setCreated({...r,link});onShared?.();
   }catch(e){setError(e.message);setPreview(null)}
   finally{setWorking('')}
@@ -771,7 +771,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
   }catch(e){setError(e.message)}
  }
  async function copyOldShare(token){
-  const link=window.location.origin+'/dania-ai?share='+encodeURIComponent(token);
+  const link=window.location.origin+'/smartr-ai?share='+encodeURIComponent(token);
   try{await navigator.clipboard.writeText(link);setSaveStatus('Link copied')}
   catch{setError('Copy unavailable: '+link)}
  }

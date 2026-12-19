@@ -16,16 +16,21 @@ assert.ok(nav.includes('appPublicSettings?.public_settings?.dania_enabled===true
 assert.ok(app.includes('appPublicSettings?.public_settings?.dania_knowledge_enabled === true') || app.includes('daniaEnabled && appPublicSettings?.public_settings?.dania_knowledge_enabled === true'));
 assert.ok(nav.includes('const daniaEnabled=appPublicSettings?.public_settings?.dania_enabled===true;'));
 
-const operationalRoute='!demoLocation && <Route path="/dania-ai" element={daniaEnabled?<DANIAWorkspace workspace="OPERATIONAL" knowledgeEnabled={knowledgeEnabled} showKnowledgeTab={false} />:<WorkspaceSectionStatus section="dania"/>} />';
-const knowledgeRoute='!demoLocation && <Route path="/dania-knowledge" element={knowledgeEnabled?<Navigate to="/dania-ai" replace />:<WorkspaceSectionStatus section="knowledge"/>} />';
+const operationalRoute='!demoLocation && <Route path="/smartr-ai" element={daniaEnabled?<DANIAWorkspace workspace="OPERATIONAL" knowledgeEnabled={knowledgeEnabled} showKnowledgeTab={false} />:<WorkspaceSectionStatus section="dania"/>} />';
+const knowledgeRoute='!demoLocation && <Route path="/dania-knowledge" element={knowledgeEnabled?<Navigate to="/smartr-ai" replace />:<WorkspaceSectionStatus section="knowledge"/>} />';
+assert.ok(app.includes('<Route path="/dania-ai" element={<ExistingRouteRedirect to="/smartr-ai" />} />'));
+assert.ok(app.includes('<Route path="/management/dania-ai" element={<ExistingRouteRedirect to="/management/smartr-ai" />} />'));
+assert.ok(app.includes('search:location.search,hash:location.hash'));
+assert.ok(page.includes("window.location.origin+'/smartr-ai?share='"));
+assert.ok(!nav.includes("'/dania-ai'"));
 assert.ok(app.includes(operationalRoute),'Operational DANIA route must use the safe status page while disabled');
 assert.ok(app.includes(knowledgeRoute),'Knowledge route must use the safe status page while unavailable');
-assert.ok(app.includes('{daniaEnabled && <Route path="/management/dania-ai" element={<DANIAWorkspace workspace="MANAGEMENT" knowledgeEnabled={knowledgeEnabled} showKnowledgeTab={false} />} />}'),'Management DANIA route must remain feature-gated');
+assert.ok(app.includes('{daniaEnabled && <Route path="/management/smartr-ai" element={<DANIAWorkspace workspace="MANAGEMENT" knowledgeEnabled={knowledgeEnabled} showKnowledgeTab={false} />} />}'),'Management DANIA route must remain feature-gated');
 for(const [prefix,mode] of [['','OPERATIONAL'],['/management','MANAGEMENT']]){
  assert.ok(app.includes('path="'+prefix+'/ai-5" element={<AI5Assistant workspace="'+mode+'"'));
 }
-assert.ok(nav.includes("daniaEnabled?[[leadership?'/management/dania-ai':'/dania-ai'"));
-assert.ok(app.includes('knowledgeEnabled?<Navigate to="/dania-ai" replace />'));
+assert.ok(nav.includes("daniaEnabled?[[leadership?'/management/smartr-ai':'/smartr-ai'"));
+assert.ok(app.includes('knowledgeEnabled?<Navigate to="/smartr-ai" replace />'));
 assert.ok(app.includes('daniaEnabled?<DANIAWorkspace'));
 assert.ok(app.includes('knowledgeEnabled?<Navigate'));
 assert.ok(!nav.includes("'AI-5 Assistant'"));
@@ -46,7 +51,7 @@ assert.ok(page.includes('/api/dania-ai/chat'));
 assert.ok(!page.includes('/api/ai-5/'));
 assert.ok(page.includes("#dania-source-"));
 assert.ok(app.includes('knowledgeEnabled={knowledgeEnabled}'));
-assert.ok(app.includes('<Navigate to="/dania-ai" replace />'));
+assert.ok(app.includes('<Navigate to="/smartr-ai" replace />'));
 assert.ok(integrated.includes('<DANIAAssistant workspace={workspace} documentHandoffRef={documentHandoffRef} activeWorkspace={active}'));
 assert.ok(integrated.includes('onAskDania={askDocument}'));
 assert.ok(!integrated.includes('Reviewer Login'));

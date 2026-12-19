@@ -17,7 +17,7 @@ for(const path of ['/assistant','/ai-assistant','/ai-assistant-v2-new','/ai-4',
                   '/management/assistant','/management/ai-assistant',
                   '/management/ai-assistant-v2-new','/management/ai-4'])
  assert.ok(app.includes('path="'+path+'"'),'Previous assistant route remains bookmarked: '+path);
-assert.ok(home.includes('/management/dania-ai'),'Management homepage launches SMARTR AI');
+assert.ok(home.includes('/management/smartr-ai'),'Management homepage launches SMARTR AI');
 assert.ok(main.includes('app.include_router(unified_ai_router)'));
 assert.ok(!main.includes('app.include_router(ai_assistant_v2_router)'),
   'Retired handler must no longer serve normal AI Assistant requests');

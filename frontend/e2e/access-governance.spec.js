@@ -174,13 +174,15 @@ test('V2.11 monitoring group reuses routes and resource layout opens safely', as
   await expect(command.getByRole('link',{name:'Electoral Intelligence'})).toBeVisible();
   await expect(command.getByRole('link',{name:'BAWASLU Intelligence'})).toBeVisible();
   await expect(command.getByRole('link',{name:'Candidate Intelligence'})).toBeVisible();
-  for(const href of ['/case-management','/dania-ai','/dania-knowledge']) {
+  for(const href of ['/case-management','/smartr-ai','/dania-knowledge']) {
     await expect(page.locator(`aside a[href="${href}"]`)).toHaveCount(0);
   }
   const requests=[];
   page.on('request',r=>{if(/\/api\/(dania-ai|dania-knowledge|ai-6)(\/|$)/.test(new URL(r.url()).pathname))requests.push(r.url())});
-  await page.goto('/dania-ai');
-  await expect(page).toHaveURL(/\/dania-ai$/);
+  await page.goto('/dania-ai?share=legacy-test#saved');
+  await expect(page).toHaveURL(/\/smartr-ai\?share=legacy-test#saved$/);
+  await page.goto('/smartr-ai');
+  await expect(page).toHaveURL(/\/smartr-ai$/);
   await expect(page.getByTestId('workspace-section-status')).toContainText('Layout only');
   await page.goto('/dania-knowledge');
   await expect(page).toHaveURL(/\/dania-knowledge$/);

@@ -126,7 +126,7 @@ def test_unified_navigation_only_advertises_smartr_ai_and_keeps_permissions():
     routes=(ROOT/"frontend/src/App.jsx").read_text()
     assert nav.count("'SMARTR AI'")==1
     assert "'AI-5 Assistant'" not in nav
-    assert "leadership?'/management/dania-ai':'/dania-ai'" in nav
+    assert "leadership?'/management/smartr-ai':'/smartr-ai'" in nav
     assert '<NavLink to="/smart-radar" aria-label="BAWASLU workspace home"' in nav
     assert "['National Administrator','National Leadership','Provincial Administrator']" in nav
     assert "access?.permissions?.[key]===true" in nav

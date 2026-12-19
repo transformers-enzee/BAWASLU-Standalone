@@ -15,7 +15,7 @@ has(app,'path="/ai-4" element={<AI4Assistant workspace="OPERATIONAL" />}');
 has(app,'path="/management/ai-4" element={<AI4Assistant workspace="MANAGEMENT" />}');
 has(app,'path="/ai-assistant" element={<UnifiedAIAssistant workspace="OPERATIONAL" />}');
 has(app,'path="/management/ai-assistant" element={<UnifiedAIAssistant workspace="MANAGEMENT" />}');
-has(nav,"leadership?'/management/dania-ai':'/dania-ai'");
+has(nav,"leadership?'/management/smartr-ai':'/smartr-ai'");
 assert.ok(!nav.includes("AI-4 · AI Assistant"),'AI-4 is a retained legacy route, not a menu item');
 for(const route of ['/assistant','/ai-assistant','/ai-assistant-v2-new',
                     '/management/assistant','/management/ai-assistant',

@@ -135,8 +135,9 @@ const AuthenticatedApp = () => {
             <Route path="/ai-assistant" element={<UnifiedAIAssistant workspace="OPERATIONAL" />} />
             <Route path="/ai-4" element={<AI4Assistant workspace="OPERATIONAL" />} />
             <Route path="/ai-5" element={<AI5Assistant workspace="OPERATIONAL" />} />
-            {!demoLocation && <Route path="/dania-ai" element={daniaEnabled?<DANIAWorkspace workspace="OPERATIONAL" knowledgeEnabled={knowledgeEnabled} showKnowledgeTab={false} />:<WorkspaceSectionStatus section="dania"/>} />}
-            {!demoLocation && <Route path="/dania-knowledge" element={knowledgeEnabled?<Navigate to="/dania-ai" replace />:<WorkspaceSectionStatus section="knowledge"/>} />}
+            {!demoLocation && <Route path="/dania-ai" element={<ExistingRouteRedirect to="/smartr-ai" />} />}
+            {!demoLocation && <Route path="/smartr-ai" element={daniaEnabled?<DANIAWorkspace workspace="OPERATIONAL" knowledgeEnabled={knowledgeEnabled} showKnowledgeTab={false} />:<WorkspaceSectionStatus section="dania"/>} />}
+            {!demoLocation && <Route path="/dania-knowledge" element={knowledgeEnabled?<Navigate to="/smartr-ai" replace />:<WorkspaceSectionStatus section="knowledge"/>} />}
             {!demoLocation && <Route path="/workspace-status/electoral" element={<WorkspaceSamplePages section="electoral"/>} />}
             {!demoLocation && <Route path="/workspace-status/bawaslu" element={<WorkspaceSamplePages section="bawaslu"/>} />}
             {!demoLocation && <Route path="/workspace-status/candidate" element={<CandidateIntelligence/>} />}
@@ -148,7 +149,8 @@ const AuthenticatedApp = () => {
              <Route path="/management/ai-assistant" element={<UnifiedAIAssistant workspace="MANAGEMENT" />} />
              <Route path="/management/ai-4" element={<AI4Assistant workspace="MANAGEMENT" />} />
              <Route path="/management/ai-5" element={<AI5Assistant workspace="MANAGEMENT" />} />
-              {daniaEnabled && <Route path="/management/dania-ai" element={<DANIAWorkspace workspace="MANAGEMENT" knowledgeEnabled={knowledgeEnabled} showKnowledgeTab={false} />} />}
+              {daniaEnabled && <Route path="/management/dania-ai" element={<ExistingRouteRedirect to="/management/smartr-ai" />} />}
+              {daniaEnabled && <Route path="/management/smartr-ai" element={<DANIAWorkspace workspace="MANAGEMENT" knowledgeEnabled={knowledgeEnabled} showKnowledgeTab={false} />} />}
              <Route path="/management/ai-assistant-v2-new" element={<OfficerDecisionAssistant workspace="MANAGEMENT" />} />
             <Route path="/casework" element={demoLocation?<Navigate to="/social-listening" replace/>:<LegacyCaseworkRedirect/>} />
           </Route>

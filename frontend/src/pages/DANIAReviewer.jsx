@@ -71,7 +71,7 @@ export default function DANIAReviewer({onClose}={}){
   }));setOffset(start);setMore(data.has_more===true);setSearched(q);setTracking(data.intake_tracking_ready!==false);setSelfReady(data.self_approval_ready===true);
  }
  useEffect(()=>{if(!token||!screenReady||busy||assignmentTarget||effectiveTarget||historyTarget||rejectTarget||search!==searched)return;const timer=setInterval(()=>{if(session.current===token)load(token,offset,searched,true).catch(err=>fail(err,token))},12000);return()=>clearInterval(timer)},[token,screenReady,busy,preview,original,assignmentTarget,effectiveTarget,historyTarget,rejectTarget,search,searched,offset,space,statusFilter]);
- function close(){clear();if(onClose)onClose();else window.location.assign('/dania-ai?panel=knowledge')}
+ function close(){clear();if(onClose)onClose();else window.location.assign('/smartr-ai?panel=knowledge')}
  async function perform(fn){
   if(busy||!session.current)return;const t=session.current;setBusy(true);setError('');setNotice('');
   try{await fn(t)}catch(err){fail(err,t)}finally{if(alive.current&&session.current===t)setBusy(false);else if(alive.current)setBusy(false)}

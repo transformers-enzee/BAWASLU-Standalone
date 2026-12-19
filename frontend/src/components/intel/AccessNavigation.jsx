@@ -36,7 +36,7 @@ export default function AccessNavigation({access,user,build,collapsed=false}){
     ['/inbox?gate1=1',language==='id'?'Tinjauan Petugas':'Human Review',Inbox,'view_intelligence'],
   ];
   const resources=[
-    ...(daniaEnabled?[[leadership?'/management/dania-ai':'/dania-ai','SMARTR AI',Sparkles,'view_intelligence']]:[]),
+    ...(daniaEnabled?[[leadership?'/management/smartr-ai':'/smartr-ai','SMARTR AI',Sparkles,'view_intelligence']]:[]),
   ];
   const admin=[
     ['/administration/reference-registry',language==='id'?'Registri Referensi':'Registry',BookOpen,'administration'],

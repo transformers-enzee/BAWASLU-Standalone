@@ -69,7 +69,7 @@ export default function ManagementHome(){
      </>}
      <p className="border-t border-slate-200 pt-3 text-xs text-slate-500">Data basis: {snapshot.data_basis}; distinct linked sources: {number(metrics.unique_linked_sources)}; period count completeness: {snapshot.counts_complete_for_window?'complete for this scoped window':'not confirmed'}. Location breakdown uses verified casework location only.</p>
      <div className="flex flex-wrap gap-2">
-      {daniaEnabled&&<Link to="/management/dania-ai" className="intel-button"><Search size={16}/> Research with SMARTR AI <ArrowRight size={15}/></Link>}
+      {daniaEnabled&&<Link to="/management/smartr-ai" className="intel-button"><Search size={16}/> Research with SMARTR AI <ArrowRight size={15}/></Link>}
       
       
      </div>

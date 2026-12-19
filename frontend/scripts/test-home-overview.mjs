@@ -17,7 +17,7 @@ assert.ok(!nav.includes("leadership?'/management':'/'"),'Brand home must not red
 assert.ok(nav.includes("['/smart-radar',language==='id'?'Pusat Komando':'Command Centre'"),'Current Command Centre remains accessible in the sidebar');
 assert.ok(!nav.includes("['/command-centre-old'"),'Legacy Command Centre must be hidden from the sidebar');
 assert.ok(app.includes('<Route path="/command-centre-old" element={<SmartRadarLegacy />} />'),'Legacy Command Centre deep link must remain accessible');
-assert.ok(nav.includes("'AI-5 Assistant'"),'Only the AI-5 entry is displayed');
+assert.ok(nav.includes("'SMARTR AI'")&&!nav.includes("'AI-5 Assistant'"),'SMARTR AI is the only advertised assistant');
 assert.ok(demoNav.includes("item('/',Home"));
 assert.ok(!demoNav.includes("item('/guide',BookOpen"),'Interactive guide sidebar link must be removed');
 assert.ok(client.includes("dashboard:()=>request('/api/smart-radar/dashboard')"));

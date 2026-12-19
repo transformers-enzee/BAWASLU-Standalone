@@ -14,6 +14,15 @@ on:
       - 'frontend/e2e/dania-*'
       - 'frontend/scripts/test-dania-*'
       - '.github/workflows/dania-staging-integration.yml'
+  push:
+    branches:
+      - architecture-v2-foundation-20261015
+    paths:
+      - 'frontend/src/pages/DANIA*'
+      - 'frontend/src/components/dania/**'
+      - 'frontend/src/components/intel/AccessNavigation.jsx'
+      - 'frontend/e2e/dania-*'
+      - 'frontend/scripts/test-dania-*'
   workflow_dispatch:
 permissions:
   contents: read
@@ -82,4 +91,4 @@ jobs:
         working-directory: frontend
         run: >-
           npx playwright test --config=playwright.dania.config.js
-          --grep 'desktop history search|chat retains source selection|collapsible comparison table|public answer supports standalone Unicode bullets|embedded Knowledge Depository preserves chat'
+          --grep 'staging SMARTR AI|desktop history search|chat retains source selection|collapsible comparison table|public answer supports standalone Unicode bullets|embedded Knowledge Depository preserves chat'

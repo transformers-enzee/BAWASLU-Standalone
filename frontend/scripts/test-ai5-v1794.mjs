@@ -12,8 +12,8 @@ const exportFile=read('../../backend/app/ai5/export.py');
 const main=read('../../backend/app/main.py');
 const docker=read('../../Dockerfile');
 const have=(s,token)=>assert.ok(s.includes(token),'Missing contract: '+token);
-for(const p of ['/ai-5','/management/ai-5'])have(nav,"'"+p+"'");
-assert.equal(nav.split("'AI-5 Assistant'").length-1,1,'Only AI-5 should be advertised in navigation');
+for(const p of ['/ai-5','/management/ai-5'])assert.ok(!nav.includes("'"+p+"'"),'AI-5 stays off the sidebar');
+assert.equal(nav.split("'SMARTR AI'").length-1,1,'Only SMARTR AI is advertised in navigation');
 for(const old of ['/assistant','/ai-assistant','/ai-assistant-v2-new','/ai-4'])
  assert.ok(!nav.includes("['"+old+"'"),'Legacy assistant cannot clutter sidebar: '+old);
 for(const old of ['/assistant','/ai-assistant','/ai-assistant-v2-new','/ai-4'])

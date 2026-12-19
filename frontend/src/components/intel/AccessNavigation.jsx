@@ -36,8 +36,7 @@ export default function AccessNavigation({access,user,build,collapsed=false}){
     ['/inbox?gate1=1',language==='id'?'Tinjauan Petugas':'Human Review',Inbox,'view_intelligence'],
   ];
   const resources=[
-    [leadership?'/management/ai-5':'/ai-5','AI-5 Assistant',Sparkles,'view_intelligence'],
-    ...(daniaEnabled?[[leadership?'/management/dania-ai':'/dania-ai','DANIA AI Assistant',Sparkles,'view_intelligence']]:[]),
+    ...(daniaEnabled?[[leadership?'/management/dania-ai':'/dania-ai','SMARTR AI',Sparkles,'view_intelligence']]:[]),
   ];
   const admin=[
     ['/administration/reference-registry',language==='id'?'Registri Referensi':'Registry',BookOpen,'administration'],

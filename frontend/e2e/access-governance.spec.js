@@ -89,7 +89,7 @@ test('provincial analyst only sees permitted navigation and protected routes are
   await uiLogin(page, ANALYST_EMAIL, ANALYST_PASSWORD);
 
   await expect(page.locator('aside').getByRole('link', { name: 'Human Review', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: /AI-5 Assistant/i })).toBeVisible();
+  await expect(page.getByRole('link', { name: /AI-5 Assistant/i })).toHaveCount(0);
   const addMenu=page.getByTestId('add-monitoring-menu');
   await expect(addMenu.locator('summary')).toBeVisible();
   await addMenu.locator('summary').click();

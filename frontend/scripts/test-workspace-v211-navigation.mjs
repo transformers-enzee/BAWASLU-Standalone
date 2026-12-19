@@ -17,8 +17,8 @@ console.log('PASS V2.11 presentation breadcrumbs and route boundaries');
 
 assert.equal(workspaceBreadcrumb('/watchlist/123').page,'Candidate Listening');
 assert.equal(workspaceBreadcrumb('/dania-knowledge').page,'Knowledge Depository');
-assert.equal(workspaceBreadcrumb('/dania-ai','en','?panel=knowledge').page,'Knowledge Depository');
-assert.equal(workspaceBreadcrumb('/management/dania-ai','id').page,'DANIA AI');
+assert.equal(workspaceBreadcrumb('/dania-ai','en','?panel=knowledge').page,'SMARTR AI');
+assert.equal(workspaceBreadcrumb('/management/dania-ai','id').page,'SMARTR AI');
 
 assert.equal(workspaceBreadcrumb('/workspace-status/electoral').page,'Electoral Intelligence');
 assert.equal(workspaceBreadcrumb('/workspace-status/bawaslu').page,'BAWASLU Intelligence');
@@ -33,13 +33,13 @@ import {readFileSync} from 'node:fs';
 const navigation=readFileSync(new URL('../src/components/intel/AccessNavigation.jsx',import.meta.url),'utf8');
 const monitoring=readFileSync(new URL('../src/pages/WorkspaceSamplePages.jsx',import.meta.url),'utf8');
 const routes=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-for(const route of ['/smart-radar','/monitoring','/social-listening','/watchlist','/inbox','/ai-5']){
+for(const route of ['/smart-radar','/monitoring','/social-listening','/watchlist','/inbox','/dania-ai']){
  assert.ok(navigation.includes(route),'Missing sidebar destination '+route);
 }
-for(const label of ["'Command Centre'",'AI-5 Assistant','Human Review','Candidate Listening']){
+for(const label of ["'Command Centre'",'SMARTR AI','Human Review','Candidate Listening']){
  assert.ok(navigation.includes(label),'Missing V2.11 navigation label '+label);
 }
-for(const hiddenPath of ['/case-management','/dania-ai','/dania-knowledge']){
+for(const hiddenPath of ['/case-management','/ai-5','/dania-knowledge']){
  assert.ok(!navigation.includes("['"+hiddenPath+"'"),'Hidden sidebar destination must not be listed: '+hiddenPath);
 }
 // DEV2 restores only the original permission-controlled Administration navigation.

@@ -16,19 +16,23 @@ assert.ok(nav.includes('appPublicSettings?.public_settings?.dania_enabled===true
 assert.ok(app.includes('appPublicSettings?.public_settings?.dania_knowledge_enabled === true') || app.includes('daniaEnabled && appPublicSettings?.public_settings?.dania_knowledge_enabled === true'));
 assert.ok(nav.includes('const daniaEnabled=appPublicSettings?.public_settings?.dania_enabled===true;'));
 
-const operationalRoute='!demoLocation && <Route path="/dania-ai" element={daniaEnabled?<DANIAWorkspace workspace="OPERATIONAL" knowledgeEnabled={knowledgeEnabled} />:<WorkspaceSectionStatus section="dania"/>} />';
-const knowledgeRoute='!demoLocation && <Route path="/dania-knowledge" element={knowledgeEnabled?<Navigate to="/dania-ai?panel=knowledge" replace />:<WorkspaceSectionStatus section="knowledge"/>} />';
+const operationalRoute='!demoLocation && <Route path="/dania-ai" element={daniaEnabled?<DANIAWorkspace workspace="OPERATIONAL" knowledgeEnabled={knowledgeEnabled} showKnowledgeTab={false} />:<WorkspaceSectionStatus section="dania"/>} />';
+const knowledgeRoute='!demoLocation && <Route path="/dania-knowledge" element={knowledgeEnabled?<Navigate to="/dania-ai" replace />:<WorkspaceSectionStatus section="knowledge"/>} />';
 assert.ok(app.includes(operationalRoute),'Operational DANIA route must use the safe status page while disabled');
 assert.ok(app.includes(knowledgeRoute),'Knowledge route must use the safe status page while unavailable');
-assert.ok(app.includes('{daniaEnabled && <Route path="/management/dania-ai" element={<DANIAWorkspace workspace="MANAGEMENT" knowledgeEnabled={knowledgeEnabled} />} />}'),'Management DANIA route must remain feature-gated');
+assert.ok(app.includes('{daniaEnabled && <Route path="/management/dania-ai" element={<DANIAWorkspace workspace="MANAGEMENT" knowledgeEnabled={knowledgeEnabled} showKnowledgeTab={false} />} />}'),'Management DANIA route must remain feature-gated');
 for(const [prefix,mode] of [['','OPERATIONAL'],['/management','MANAGEMENT']]){
  assert.ok(app.includes('path="'+prefix+'/ai-5" element={<AI5Assistant workspace="'+mode+'"'));
 }
 assert.ok(nav.includes("daniaEnabled?[[leadership?'/management/dania-ai':'/dania-ai'"));
-assert.ok(app.includes('knowledgeEnabled?<Navigate to="/dania-ai?panel=knowledge" replace />'));
+assert.ok(app.includes('knowledgeEnabled?<Navigate to="/dania-ai" replace />'));
 assert.ok(app.includes('daniaEnabled?<DANIAWorkspace'));
 assert.ok(app.includes('knowledgeEnabled?<Navigate'));
-assert.ok(nav.includes("'AI-5 Assistant'"));
+assert.ok(!nav.includes("'AI-5 Assistant'"));
+assert.ok(nav.includes("'SMARTR AI'"));
+assert.ok(integrated.includes('const integrated=allowed&&showKnowledgeTab;'));
+assert.ok(integrated.includes("const active=integrated?selected:'chat';"));
+assert.ok(integrated.includes('knowledgePanel={integrated&&'));
 assert.ok(status.includes('Presentation-only fallback'));
 assert.ok(status.includes('No chat, retrieval, history, or AI requests are connected.'));
 assert.ok(!status.includes('/api/dania-ai/'));
@@ -42,7 +46,7 @@ assert.ok(page.includes('/api/dania-ai/chat'));
 assert.ok(!page.includes('/api/ai-5/'));
 assert.ok(page.includes("#dania-source-"));
 assert.ok(app.includes('knowledgeEnabled={knowledgeEnabled}'));
-assert.ok(app.includes('<Navigate to="/dania-ai?panel=knowledge" replace />'));
+assert.ok(app.includes('<Navigate to="/dania-ai" replace />'));
 assert.ok(integrated.includes('<DANIAAssistant workspace={workspace} documentHandoffRef={documentHandoffRef} activeWorkspace={active}'));
 assert.ok(integrated.includes('onAskDania={askDocument}'));
 assert.ok(!integrated.includes('Reviewer Login'));
@@ -51,7 +55,7 @@ assert.ok(!integrated.includes('Unified Intelligence — Auto'));
 assert.ok(page.includes('PrivateKnowledgeAnswer'));
 assert.ok(!page.includes('DANIA_PUBLIC_QUERY_REQUIRED'));
 const privateAnswer=page.slice(page.indexOf('function PrivateKnowledgeAnswer('),page.indexOf('export default function DANIAAssistant'));
-assert.ok(privateAnswer.includes('> DANIA AI</strong>'));
+assert.ok(privateAnswer.includes('> SMARTR AI</strong>'));
 // Private answers retain claim evidence but render deduplicated paragraph-end citations.
 assert.ok(privateAnswer.includes('r.presentation_findings??(r.findings||[])'));
 assert.ok(privateAnswer.includes('findings.forEach'));

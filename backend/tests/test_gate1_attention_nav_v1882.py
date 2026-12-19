@@ -121,11 +121,12 @@ def test_frontend_sends_focus_and_preserves_keyset_security_contract():
     assert "db.commit(" not in backend
 
 
-def test_unified_navigation_only_advertises_one_ai5_entry_and_keeps_permissions():
+def test_unified_navigation_only_advertises_smartr_ai_and_keeps_permissions():
     nav=(ROOT/"frontend/src/components/intel/AccessNavigation.jsx").read_text()
     routes=(ROOT/"frontend/src/App.jsx").read_text()
-    assert nav.count("'AI-5 Assistant'")==1
-    assert "leadership?'/management/ai-5':'/ai-5'" in nav
+    assert nav.count("'SMARTR AI'")==1
+    assert "'AI-5 Assistant'" not in nav
+    assert "leadership?'/management/dania-ai':'/dania-ai'" in nav
     assert '<NavLink to="/smart-radar" aria-label="BAWASLU workspace home"' in nav
     assert "['National Administrator','National Leadership','Provincial Administrator']" in nav
     assert "access?.permissions?.[key]===true" in nav

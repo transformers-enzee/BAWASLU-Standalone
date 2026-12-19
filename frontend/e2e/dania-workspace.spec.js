@@ -41,7 +41,7 @@ test('desktop history search, collapse, reopen and welcome example',async({page}
  await expect(page.getByTestId('dania-saved-chats')).toBeVisible();
  await page.getByTestId('dania-new-chat-header').click();
  await page.getByRole('button',{name:/Research a topic/}).click();
- await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue(/urban heat islands/);
+ await expect(page.getByLabel('Ask SMARTR AI',{exact:true})).toHaveValue(/urban heat islands/);
  await page.screenshot({path:'dania-test-results/desktop.png',fullPage:true});
 });
 test('chat retains source selection, followup reference and attachment behavior',async({page})=>{
@@ -55,13 +55,13 @@ test('chat retains source selection, followup reference and attachment behavior'
  await expect(page.getByTestId('dania-source-modes').getByRole('button',{name:/^Web only/})).toHaveAttribute('aria-pressed','true');
  await expect(page.getByTestId('dania-source-modes').getByRole('button',{name:/^Default/})).toHaveCount(0);
  await page.getByTestId('dania-source-modes').getByRole('button',{name:/Web \+ SmartRadar/}).click();
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Assess a synthetic source.');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Assess a synthetic source.');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  await expect(page.getByTestId('dania-answer')).toContainText('Verified synthetic answer');
  await expect(page.getByTestId('dania-save-status')).toContainText('Saved automatically');
  await page.getByRole('button',{name:'Challenge finding'}).click();
- await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue(/Challenge this conclusion/);
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await expect(page.getByLabel('Ask SMARTR AI',{exact:true})).toHaveValue(/Challenge this conclusion/);
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  await expect(page.getByTestId('dania-answer')).toHaveCount(2);
  expect(requests[1].referenceTurnId).toBe(turn);
  expect(requests[1].conversationId).toBe(requests[0].conversationId);
@@ -84,14 +84,14 @@ test('mobile history and composer in normal flow',async({page})=>{
 
 test('contextual suggestions populate composer without automatic submission and preserve reference',async({page})=>{
  const requests=[];await page.setViewportSize({width:1440,height:900});await mock(page,requests);await page.goto(fixture);
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Assess synthetic evidence.');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Assess synthetic evidence.');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const suggestions=page.getByTestId('dania-follow-up-suggestions');
  await expect(suggestions.getByRole('button')).toHaveCount(3);
  await suggestions.getByRole('button',{name:'What evidence would challenge this finding?'}).click();
- await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue('What evidence would challenge this finding?');
+ await expect(page.getByLabel('Ask SMARTR AI',{exact:true})).toHaveValue('What evidence would challenge this finding?');
  expect(requests.length).toBe(1);
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  await expect(page.getByTestId('dania-answer')).toHaveCount(2);
  expect(requests[1].referenceTurnId).toBe(turn);
  expect(requests[1].conversationId).toBe(requests[0].conversationId);
@@ -109,10 +109,10 @@ test('history switches answer and composer suggestions together; legacy and new 
  await expect(page.getByTestId('dania-active-chat')).toHaveText('Second research');
  await expect(page.getByTestId('dania-answer')).toContainText('Document uncertainty answer');
  await expect(page.getByTestId('dania-answer')).not.toContainText('Preventive measures answer');
- await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue('');
+ await expect(page.getByLabel('Ask SMARTR AI',{exact:true})).toHaveValue('');
  await expect(page.getByTestId('dania-composer').getByTestId('dania-follow-up-suggestions')).toContainText('Which document limitations matter?');
  await expect(page.getByRole('button',{name:'How can prevention be improved?'})).toHaveCount(0);
- expect(await page.evaluate(()=>document.querySelector('[data-testid=dania-follow-up-suggestions]').compareDocumentPosition(document.querySelector('textarea[aria-label="Ask DANIA AI"]'))&Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
+ expect(await page.evaluate(()=>document.querySelector('[data-testid=dania-follow-up-suggestions]').compareDocumentPosition(document.querySelector('textarea[aria-label="Ask SMARTR AI"]'))&Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
  await page.getByRole('button',{name:'Open saved chat Third research'}).click();
  await expect(page.getByTestId('dania-modes').getByRole('button',{name:/General Research/})).toHaveAttribute('aria-pressed','true');
  await expect(page.getByTestId('dania-use-bawaslu')).toHaveCount(0);
@@ -171,7 +171,7 @@ for(const viewport of [{width:1775,height:864},{width:1280,height:800}]){
   const layout=await page.evaluate(()=>{
    const thread=document.querySelector('.dania-thread'),composer=document.querySelector('.dania-composer');
    const t=thread.getBoundingClientRect(),c=composer.getBoundingClientRect();
-   const input=composer.querySelector('textarea[aria-label="Ask DANIA AI"]').getBoundingClientRect();
+   const input=composer.querySelector('textarea[aria-label="Ask SMARTR AI"]').getBoundingClientRect();
    const send=composer.querySelector('button[type="submit"]').getBoundingClientRect();
    const questions=[...composer.querySelectorAll('[data-testid="dania-follow-up-suggestions"] button')].map(b=>b.getBoundingClientRect());
    return {answerHeight:t.height,composerHeight:c.height,nonOverlap:t.bottom<=c.top,inputHeight:input.height,
@@ -185,7 +185,7 @@ for(const viewport of [{width:1775,height:864},{width:1280,height:800}]){
   expect(layout.nonOverlap&&layout.inputInside&&layout.sendInside&&layout.questionsAbove&&layout.noHorizontalOverflow&&layout.canScroll&&layout.composerUnclipped).toBeTruthy();
   expect(layout.inputHeight).toBeGreaterThanOrEqual(58);
   await page.getByRole('button',{name:'What evidence would challenge this finding?'}).click();
-  await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue('What evidence would challenge this finding?');
+  await expect(page.getByLabel('Ask SMARTR AI',{exact:true})).toHaveValue('What evidence would challenge this finding?');
   await page.locator('.dania-thread').evaluate(el=>{el.scrollTop=el.scrollHeight});
   expect(await page.locator('.dania-thread').evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
   await page.screenshot({path:'dania-test-results/answer-first-'+viewport.width+'.png',fullPage:true});
@@ -206,7 +206,7 @@ test('embedded Knowledge Depository preserves chat, draft, permissions and priva
  await expect(page.getByTestId('dania-welcome')).toBeVisible();expect(knowledgeReads).toBe(0);
  await page.getByRole('button',{name:'Open saved chat First research'}).click();
  await expect(page.getByTestId('dania-answer')).toContainText('Preventive measures answer');
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Keep this unsent draft');
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Keep this unsent draft');
  await knowledge.click();
  await expect(page.getByRole('heading',{name:'Institutional document',exact:true})).toBeVisible();
  await expect(page.getByTestId('dania-answer')).toBeHidden();
@@ -216,7 +216,7 @@ test('embedded Knowledge Depository preserves chat, draft, permissions and priva
  await page.getByLabel('Document title').fill('Unsubmitted institutional metadata');
  await chat.click();
  await expect(page.getByTestId('dania-answer')).toContainText('Preventive measures answer');
- await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue('Keep this unsent draft');
+ await expect(page.getByLabel('Ask SMARTR AI',{exact:true})).toHaveValue('Keep this unsent draft');
  await expect(page.getByTestId('dania-active-chat')).toHaveText('First research');
  await knowledge.click();
  await expect(page.getByLabel('Choose File')).toBeVisible();
@@ -228,7 +228,7 @@ test('embedded Knowledge Depository preserves chat, draft, permissions and priva
  await expect(page.getByRole('heading',{name:'Institutional document',exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Upload document',exact:true})).toHaveCount(0);
  await chat.click();
- await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue('Keep this unsent draft');
+ await expect(page.getByLabel('Ask SMARTR AI',{exact:true})).toHaveValue('Keep this unsent draft');
  expect(requests.length).toBe(0);
  await page.screenshot({path:'dania-test-results/integrated-chat.png',fullPage:true});
 });
@@ -242,19 +242,19 @@ test('both tabs remain visible before setup without fetching institutional data;
  await expect(chat).toHaveAttribute('aria-selected','true');
  await expect(knowledge).toBeVisible();
  await expect(page.getByTestId('dania-welcome')).toBeVisible();
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Keep the existing prompt');
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Keep the existing prompt');
  await knowledge.click();
  await expect(page.getByRole('region',{name:'Knowledge Depository setup'})).toBeVisible();
  await expect(page.getByText('Institutional document access is not enabled in this environment.')).toBeVisible();
  await expect(page.getByRole('button',{name:'Upload document',exact:true})).toHaveCount(0);
  expect(knowledgeReads).toBe(0);
  await page.getByRole('button',{name:'Return to General Assistant'}).click();
- await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue('Keep the existing prompt');
+ await expect(page.getByLabel('Ask SMARTR AI',{exact:true})).toHaveValue('Keep the existing prompt');
  expect(requests.length).toBe(0);
  await page.route('**/api/dania-ai/shared/view/synthetic',route=>route.fulfill({status:403,json:{detail:'Share unavailable'}}));
  await page.goto(fixture+'?knowledge=1&share=synthetic');
  await expect(page.getByRole('heading',{name:/Shared research/})).toBeVisible();
- await expect(page.getByRole('tablist',{name:'DANIA AI features'})).toHaveCount(0);
+ await expect(page.getByRole('tablist',{name:'SMARTR AI features'})).toHaveCount(0);
  expect(knowledgeReads).toBe(0);
 });
 test('embedded panel opens from legacy destination and is keyboard accessible on mobile',async({page})=>{
@@ -284,8 +284,8 @@ test('private document answer is displayed inside normal DANIA chat without a se
  });
  await page.goto(fixture+'?knowledge=1');
  await expect(page.getByRole('button',{name:/Unified Intelligence — Auto/})).toHaveCount(0);
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Summarize synthetic.pdf');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Summarize synthetic.pdf');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  await expect(page.getByTestId('dania-private-answer')).toContainText('Synthetic private answer');
  await expect(page.getByTestId('dania-private-answer')).toContainText('synthetic.pdf · Page 1');
  await expect(page.getByTestId('dania-share-chat')).toBeDisabled();
@@ -304,7 +304,7 @@ test('Ask DANIA hands off an authorized exact version without submitting or losi
  await page.getByRole('button',{name:'Open saved chat First research'}).click();
  await expect(page.getByTestId('dania-answer')).toContainText('Preventive measures answer');
  const chat=page.getByRole('tab',{name:'GENERAL ASSISTANT (WORLDWIDE)',exact:true}),knowledge=page.getByRole('tab',{name:'KNOWLEDGE DEPOSITORY',exact:true});
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Keep this draft');
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Keep this draft');
  await knowledge.click();
  const assignedDetails=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Assigned policy',exact:true})}).getByTestId('dk-document-details');
  const accessPath=assignedDetails.getByText('Access via: Regional assignment · Department assignment',{exact:true});
@@ -315,14 +315,14 @@ test('Ask DANIA hands off an authorized exact version without submitting or losi
  page.once('dialog',dialog=>dialog.dismiss());
  await page.getByRole('button',{name:'Ask DANIA about Assigned policy'}).click();
  await expect(knowledge).toHaveAttribute('aria-selected','true');
- await chat.click();await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue('Keep this draft');
+ await chat.click();await expect(page.getByLabel('Ask SMARTR AI',{exact:true})).toHaveValue('Keep this draft');
  await knowledge.click();page.once('dialog',dialog=>dialog.accept());
  await page.getByRole('button',{name:'Ask DANIA about Assigned policy'}).click();
  await expect(chat).toHaveAttribute('aria-selected','true');
- await expect(page.getByLabel('Ask DANIA AI',{exact:true})).toHaveValue('Based on document version ID '+version+', please explain the main requirements.');
+ await expect(page.getByLabel('Ask SMARTR AI',{exact:true})).toHaveValue('Based on document version ID '+version+', please explain the main requirements.');
  await expect(page.getByTestId('dania-answer')).toContainText('Preventive measures answer');
  expect(requests.length).toBe(0);
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  await expect.poll(()=>requests.length).toBe(1);
  expect(requests[0].question).toContain(version);
  expect(requests[0].referenceTurnId).toBeNull();
@@ -341,8 +341,8 @@ test('private mixed answer presents independently verified conflict and both evi
    source_comparison:{status:'VERIFIED',comparisons:[{relation:'CONFLICT',group:'COMPARISON',text:'The two sources specify different review periods.',evidence:[d,w]}]},limitations:[]}}});
  });
  await page.goto(fixture+'?knowledge=1');
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain policy.pdf');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Explain policy.pdf');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const answer=page.getByTestId('dania-private-answer');
  await expect(answer).toContainText('Synthetic policy requires 24 hours.');
  await expect(answer).toContainText('Public guidance specifies 48 hours.');
@@ -370,14 +370,14 @@ test('private follow-up selects prior turn without repeating the previous questi
   return route.fulfill({json:{conversation_id:body.conversationId,turn_id:requests.length===1?'c'.repeat(32):'d'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{status:'COMPLETE',context_available:true,findings:[{group:'DOCUMENTS',text:'Synthetic private finding',evidence:[{id:'D1',quote:'Synthetic evidence'}]}],sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 2',excerpt:'Synthetic evidence'}],limitations:[]}}});
  });
  await page.goto(fixture+'?knowledge=1');
- const composer=page.getByLabel('Ask DANIA AI',{exact:true});
+ const composer=page.getByLabel('Ask SMARTR AI',{exact:true});
  await composer.fill('Explain policy.pdf');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  await page.getByRole('button',{name:'Ask a follow-up',exact:true}).click();
  await expect(composer).toHaveValue('');
  await expect(page.getByText('Continuing selected private document answer')).toBeVisible();
  await composer.fill('Can you explain the second requirement?');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  await expect.poll(()=>requests.length).toBe(2);
  expect(requests[1].question).toBe('Can you explain the second requirement?');
  expect(requests[1].referenceTurnId).toBe('c'.repeat(32));
@@ -395,8 +395,8 @@ test('private follow-up suggestions use latest answer, prepare a scoped draft an
   return route.fulfill({json:{conversation_id:body.conversationId,source_mode:'WEB_ONLY',turn_id:first?'e'.repeat(32):'f'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{status:'COMPLETE',context_available:true,follow_up_suggestions:first?['What does this rule mean in practice?']:['What evidence is required for verification?'],findings:[{group:'DOCUMENTS',text:'Synthetic private finding',evidence:[{id:'D1',quote:'Synthetic evidence'}]}],sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 2',excerpt:'Synthetic evidence'}],limitations:[]}}});
  });
  await page.goto(fixture+'?knowledge=1');
- const composer=page.getByLabel('Ask DANIA AI',{exact:true});
- const send=page.getByRole('button',{name:'Ask DANIA AI',exact:true});
+ const composer=page.getByLabel('Ask SMARTR AI',{exact:true});
+ const send=page.getByRole('button',{name:'Ask SMARTR AI',exact:true});
  await composer.fill('Explain policy.pdf');await send.click();
  const panel=page.getByTestId('dania-follow-up-suggestions');
  const suggestion=panel.getByRole('button',{name:'What does this rule mean in practice?',exact:true});
@@ -429,8 +429,8 @@ test('professional DANIA answer renders headings, numbered lists, pipe tables an
   data.answer.table={title:'Additional comparison',columns:['Source','Status'],rows:[['Document','Approved']]};
   return route.fulfill({json:data});
  });
- await page.goto(fixture);await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain monitoring priorities');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.goto(fixture);await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Explain monitoring priorities');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const main=page.getByTestId('dania-answer');
  await expect(main.getByRole('heading',{name:'Monitoring priorities'})).toBeVisible();
  await expect(main.locator('ol')).toHaveCount(2);
@@ -471,8 +471,8 @@ test('collapsible comparison table preserves detail without repeating a long ans
   return route.fulfill({json:data});
  });
  await page.goto(fixture);
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Prioritize the cited news.');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Prioritize the cited news.');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const panel=page.getByTestId('dania-collapsed-table');
  await expect(panel).toBeVisible();
  await expect(panel).not.toHaveAttribute('open','');
@@ -490,8 +490,8 @@ test('private DANIA answers use consistent typography and evidence links open ex
   const body=route.request().postDataJSON();
   return route.fulfill({json:{conversation_id:body.conversationId,turn_id:'9'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{status:'COMPLETE',findings:[{group:'DOCUMENTS',text:'## Requirements\n\n1. Verify evidence.\n2. Review findings.',evidence:[{id:'D1',quote:'Synthetic evidence'}]}],sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 2',excerpt:'Synthetic evidence'}],limitations:[]}}});
  });
- await page.goto(fixture+'?knowledge=1');await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain policy.pdf');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.goto(fixture+'?knowledge=1');await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Explain policy.pdf');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const main=page.getByTestId('dania-private-answer');
  await expect(main.getByRole('heading',{name:'Requirements'})).toBeVisible();
  await expect(main.locator('.dania-rich-answer ol > li')).toHaveCount(2);
@@ -528,8 +528,8 @@ test('unified conversation filters, filenames and document chat reopening across
  await expect(page.getByRole('tab',{name:'GENERAL ASSISTANT (WORLDWIDE)',exact:true})).toHaveAttribute('aria-selected','true');
  await expect(page.getByTestId('dania-private-answer')).toContainText('Saved policy answer');
  await expect(page.getByTestId('dania-share-chat')).toBeDisabled();
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('What does this mean?');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('What does this mean?');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  await expect.poll(()=>requests.length).toBe(1);
  expect(requests[0].conversationId).toBe(cid);
  expect(requests[0].privateContextTurnId).toBe(privateTurn);
@@ -545,8 +545,8 @@ test('inline document and public enumerations render as actual numbered lists',a
   return route.fulfill({json:{conversation_id:body.conversationId,turn_id:'8'.repeat(32),save_status:'PRIVATE_SESSION_ONLY',private_knowledge:{status:'COMPLETE',findings:[{group:'DOCUMENTS',text:'Prevention activities: 1) data consolidation; 2) coordination and supervision; 3) public outreach; 4) *community forums*.',evidence:[{id:'D1'}]}],sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 1'}],limitations:[]}}});
  });
  await page.goto(fixture+'?knowledge=1');
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('List activities in policy.pdf');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('List activities in policy.pdf');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const main=page.getByTestId('dania-private-answer');
  await expect(main.locator('ol > li')).toHaveCount(4);
  await expect(main.locator('ol > li').nth(3)).toContainText('community forums.');
@@ -559,8 +559,8 @@ test('public answer supports standalone Unicode bullets and simple tables withou
   data.answer.body='Recommended actions:\n• Verify evidence\n• Record findings\n\nRisk | Action\n--- | ---\nHigh | Review promptly\nLow | Routine monitoring';
   return route.fulfill({json:data});
  });
- await page.goto(fixture);await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain actions');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.goto(fixture);await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Explain actions');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const main=page.getByTestId('dania-answer');
  await expect(main.locator('ul > li')).toHaveCount(2);
  await expect(main.getByRole('columnheader',{name:'Risk'})).toBeVisible();
@@ -582,8 +582,8 @@ test('1978 private integrated claims share prose paragraphs with deduplicated en
    sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 1'},{id:'D2',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 2'},{id:'W1',group:'WEB',title:'Guidance',url:'https://example.invalid/report'},{id:'W2',group:'WEB',title:'Intake guidance',url:'https://example.invalid/intake'}],limitations:[]}}});
  });
  await page.goto(fixture+'?knowledge=1');
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('What should officers record in policy.pdf?');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('What should officers record in policy.pdf?');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const answer=page.getByTestId('dania-private-answer');
  const paragraphs=answer.locator('.dania-evidence-finding');
  await expect(paragraphs).toHaveCount(2);
@@ -620,8 +620,8 @@ test('1974 document answer keeps the approved opening and topic headings without
    sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 1'},{id:'D2',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 2'},{id:'W1',group:'WEB',title:'Guidance',url:'https://example.invalid/report'}],limitations:[]}}});
  });
  await page.goto(fixture+'?knowledge=1');
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('What information should be included in a report and how should officers manage follow-up actions in policy.pdf?');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('What information should be included in a report and how should officers manage follow-up actions in policy.pdf?');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const answer=page.getByTestId('dania-private-answer');
  await expectCitedProse(answer.locator('.dania-evidence-finding').first().locator('p'), 'A report should contain complete incident details and verifiable evidence.', ['D1', 'W1']);
  await expect(answer.getByRole('heading',{name:'Information to include in the report'})).toBeVisible();
@@ -644,8 +644,8 @@ test('1974 separate ordered findings are not concatenated with a supporting pros
    findings:[],sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 1'},{id:'W1',group:'WEB',title:'Guidance'}],limitations:[]}}});
  });
  await page.goto(fixture+'?knowledge=1');
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain policy.pdf');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Explain policy.pdf');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const answer=page.getByTestId('dania-private-answer');
  await expect(answer.locator('ol li')).toHaveCount(2);
  await expect(answer.locator('ol')).not.toContainText('A checklist can support review.');
@@ -668,8 +668,8 @@ test('1992 supplementary WWW stays with the document topic while preserving Mark
    findings:[],sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 1'},{id:'D2',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 2'},{id:'W1',group:'WEB',title:'Evidence guidance'},{id:'W2',group:'WEB',title:'Risk guidance'}],limitations:[]}}});
  });
  await page.goto(fixture+'?knowledge=1');
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Based on policy.pdf, explain the procedures with supplementary WWW guidance.');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Based on policy.pdf, explain the procedures with supplementary WWW guidance.');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const topics=page.getByTestId('dania-private-answer').locator('.dania-evidence-finding');
  await expect(topics).toHaveCount(2);
  await expect(topics.first().locator('ol li')).toHaveCount(2);
@@ -697,8 +697,8 @@ test('1978 removes source enumerators and renders paragraph-end citations withou
    findings:[],sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 1'},{id:'W1',group:'WEB',title:'Guidance'}],limitations:[]}}});
  });
  await page.goto(fixture+'?knowledge=1');
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain policy.pdf');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Explain policy.pdf');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const answer=page.getByTestId('dania-private-answer');
  await expectCitedProse(answer.locator('.dania-evidence-finding p'), 'Record the incident details and verify accessible evidence. Preserve original evidence under Article 4(2).', ['D1', 'W1']);
  await expect(answer.getByText('Some information could not be verified in the requested language.')).toHaveCount(0);
@@ -720,8 +720,8 @@ test('1978 repeated citations in model and fallback text are rendered once per p
    sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 1'},{id:'W1',group:'WEB',title:'Guidance'}],limitations:[]}}});
  });
  await page.goto(fixture+'?knowledge=1');
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain policy.pdf');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Explain policy.pdf');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const paragraphs=page.getByTestId('dania-private-answer').locator('.dania-evidence-finding');
  await expect(paragraphs).toHaveCount(2);
  await expectCitedProse(paragraphs.first().locator('p'), 'Record the report number. Record the incident location. Verify the receiving officer.', ['D1', 'W1']);
@@ -745,8 +745,8 @@ test('1980 opening document paragraph highlights its direct answer when the mode
    sources:[{id:'D1',group:'DOCUMENTS',filename:'policy.pdf',locator:'Page 1'},{id:'W1',group:'WEB',title:'Guidance'}],limitations:[]}}});
  });
  await page.goto(fixture+'?knowledge=1');
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain policy.pdf');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Explain policy.pdf');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const paragraphs=page.getByTestId('dania-private-answer').locator('.dania-evidence-finding');
  await expect(paragraphs).toHaveCount(2);
  await expect(paragraphs.first().locator('strong')).toHaveCount(0);
@@ -764,8 +764,8 @@ test('1981 exact English election supervision question renders complete sections
   return route.fulfill({json:data});
  });
  await page.goto(fixture);
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('As a BAWASLU officer responsible for election supervision, what are the key responsibilities I need to carry out before, during, and after an election? Explain the procedures, important things I should monitor, potential violations, and the actions I should take if I identify a suspected violation.');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('As a BAWASLU officer responsible for election supervision, what are the key responsibilities I need to carry out before, during, and after an election? Explain the procedures, important things I should monitor, potential violations, and the actions I should take if I identify a suspected violation.');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const main=page.getByTestId('dania-answer');
  for(const [heading,explanation] of [['Before the election','Prepare a supervision plan and identify risks.'],['During the election','Observe procedures and record potential violations.'],['After the election','Review records and track follow-up actions.']]){
   await expect(main.getByRole('heading',{name:heading,exact:true})).toBeVisible();
@@ -792,8 +792,8 @@ test('1984 DOCX direct procedural answer highlights a substantive clause without
    sources:[{id:'D1',group:'DOCUMENTS',filename:'qa.docx',locator:'Section 1'},{id:'W1',group:'WEB',title:'Public guidance'}],limitations:[]}}});
  });
  await page.goto(fixture+'?knowledge=1');
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Summarize qa.docx');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Summarize qa.docx');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const paragraphs=page.getByTestId('dania-private-answer').locator('.dania-evidence-finding');
  await expect(paragraphs.first().locator('strong')).toHaveCount(0);
  await expect(paragraphs.nth(1).locator('strong')).toHaveText('an escalation deadline of 37 hours after test-record creation');
@@ -825,8 +825,8 @@ test('polling risk answer uses Web only by default and renders short document-le
  await expect(modes.getByRole('button',{name:/^Web only/})).toHaveAttribute('aria-pressed','true');
  await expect(modes.getByRole('button',{name:/^Default/})).toHaveCount(0);
  const q='Berdasarkan QA_POLLING_RULES_SYNTHETIC.pdf, Apa saja potensi kerawanan yang perlu diawasi Bawaslu selama tahapan pemungutan dan penghitungan suara dalam Pemilihan?';
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill(q);
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill(q);
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  expect(requests[0].sourceMode).toBe('WEB_ONLY');
  const rows=page.getByTestId('dania-private-answer').locator('.dania-evidence-finding');
  await expect(rows).toHaveCount(2);
@@ -850,8 +850,8 @@ test('document gap opens with supported answers and discloses WWW-only evidence 
   }}});
  });
  await page.goto(fixture+'?knowledge=1');
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Berdasarkan synthetic.pdf, apa potensi kerawanan penghitungan suara?');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Berdasarkan synthetic.pdf, apa potensi kerawanan penghitungan suara?');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const main=page.getByTestId('dania-private-answer');
  await expect(main).not.toContainText('Informasi ini belum dapat dipastikan dari dokumen');
  await expect(main.locator('.dania-evidence-finding').first()).toContainText('Akurasi penghitungan suara');
@@ -879,8 +879,8 @@ test('1999 compact SmartRadar and web labels expand extra sources next to the fi
  await page.setViewportSize({width:390,height:844});
  await page.goto(fixture);
  await page.getByRole('button',{name:/Web \+ SmartRadar/}).click();
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Analyze the saved monitoring records');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Analyze the saved monitoring records');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const main=page.getByTestId('dania-answer'),panel=page.getByTestId('dania-research-trail');
  const cluster=main.getByTestId('dania-citation-cluster').first();
  await expect(cluster.locator('a')).toHaveCount(2);
@@ -925,8 +925,8 @@ test('1999 legacy WWW links and raw references use compact labels without changi
   return route.fulfill({json:data});
  });
  await page.goto(fixture);
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Explain the synthetic sources');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Explain the synthetic sources');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const main=page.getByTestId('dania-answer'),cluster=main.getByTestId('dania-citation-cluster'),panel=page.getByTestId('dania-research-trail');
  await expect(cluster).toHaveCount(1);
  await expect(cluster.locator('a')).toHaveCount(2);
@@ -953,8 +953,8 @@ test('2000 chart follows the cited written answer, displays exact data and compa
   return route.fulfill({json:data});
  });
  await page.setViewportSize({width:390,height:844});await page.goto(fixture);
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Compare cases in the synthetic report');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Compare cases in the synthetic report');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const response=page.getByTestId('dania-response'),chart=response.getByTestId('dania-chart');
  await expect(response.getByTestId('dania-answer')).toContainText('Recorded cases are higher in East');
  await expect(chart).toBeVisible();
@@ -982,13 +982,13 @@ test('2000 authorized line and doughnut charts; missing evidence suppresses a ch
   return route.fulfill({json:data});
  });
  await page.goto(fixture);
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Compare trend and shares');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Compare trend and shares');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  await expect(page.getByTestId('dania-chart')).toHaveCount(2);
  await expect(page.locator('.recharts-line-dot')).toHaveCount(2);
  await expect(page.locator('.recharts-pie-sector')).toHaveCount(2);
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Try unauthorized chart');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Try unauthorized chart');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  await expect(page.getByTestId('dania-response')).toHaveCount(2);
  await expect(page.getByTestId('dania-response').last().getByTestId('dania-chart')).toHaveCount(0);
 });
@@ -1003,8 +1003,8 @@ test('2000 private document chart preserves authorized citation anchors and writ
    charts:[{type:'bar',title:'Document case data',unit:'cases',period:'2024',points:[{label:'East',value:120,source_id:'D1'},{label:'West',value:75,source_id:'D1'}]}]}}});
  });
  await page.goto(fixture+'?knowledge=1');
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Compare case data in QA-statistics.pdf');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Compare case data in QA-statistics.pdf');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const main=page.getByTestId('dania-private-answer'),chart=main.getByTestId('dania-chart');
  await expect(chart).toBeVisible();
  await expect(main.locator('.dania-evidence-finding')).toContainText('East has more recorded cases');
@@ -1025,8 +1025,8 @@ test('2000 SmartRadar publication chart displays observed-period caveat and save
  });
  await page.goto(fixture);
  await page.getByRole('button',{name:/SmartRadar only/}).click();
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Analyze monitoring trend');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Analyze monitoring trend');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const chart=page.getByTestId('dania-chart');
  await expect(chart.locator('.recharts-line-dot')).toHaveCount(2);
  await expect(chart).toContainText('Missing dates are not zero activity');
@@ -1048,8 +1048,8 @@ test('2001 incomplete annual statistics display only verified periods with citat
   return route.fulfill({json:data});
  });
  await page.goto(fixture);
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Bandingkan DPT 2014, 2019 dan 2024');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Bandingkan DPT 2014, 2019 dan 2024');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const chart=page.getByTestId('dania-chart');
  await expect(chart).toBeVisible();
  await expect(chart.locator('.recharts-bar-rectangle')).toHaveCount(2);
@@ -1080,8 +1080,8 @@ test('200.3 long document-led response remains readable with exact source links'
     {id:'W1',group:'WEB',title:'Security reference',url:'https://example.go.id/security'},{id:'W2',group:'WEB',title:'Logistics reference',url:'https://example.go.id/logistics'}],limitations:[]}}});
  });
  await page.goto(fixture+'?knowledge=1');
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Based on synthetic.pdf, how should officers prioritize security and logistics?');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Based on synthetic.pdf, how should officers prioritize security and logistics?');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const rows=page.getByTestId('dania-private-answer').locator('.dania-evidence-finding');
  await expect(rows).toHaveCount(2);
  for(let i=0;i<2;i++){
@@ -1122,8 +1122,8 @@ test('200.5 official BPS and KPU archived evidence renders actual line and bar a
   ['Analisis perkembangan jumlah penduduk Indonesia berdasarkan statistik resmi BPS dari tahun 2020 hingga 2025.',6,'.recharts-line-dot'],
   ['Bandingkan jumlah pemilih terdaftar pada Pemilu 2014, 2019 dan 2024 berdasarkan data resmi KPU. Jelaskan trennya.',3,'.recharts-bar-rectangle']
  ]){
-  await page.getByLabel('Ask DANIA AI',{exact:true}).fill(question);
-  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+  await page.getByLabel('Ask SMARTR AI',{exact:true}).fill(question);
+  await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
   const response=page.getByTestId('dania-response').last(),chart=response.getByTestId('dania-chart');
   await expect(chart).toBeVisible();
   await expect(chart.locator(selector)).toHaveCount(count);
@@ -1151,8 +1151,8 @@ test('200.7 full statistical explanation precedes large category bars and trend 
   ['Show population trend as a line chart',3,'.recharts-line-dot'],
   ['Show survey result as a pie chart',2,'.recharts-pie-sector']
  ]){
-  await page.getByLabel('Ask DANIA AI',{exact:true}).fill(q);
-  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+  await page.getByLabel('Ask SMARTR AI',{exact:true}).fill(q);
+  await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
   const res=page.getByTestId('dania-response').last(),chart=res.getByTestId('dania-chart');
   await expect(chart).toBeVisible();await expect(chart.locator(selector)).toHaveCount(count);
   await expect(res.getByTestId('dania-answer')).toContainText('Key finding');
@@ -1180,8 +1180,8 @@ test('200.8 recovered violations, monthly timeline and all 38 verified categorie
   ['Show monthly cases on a timeline',3,'.recharts-line-dot'],
   ['Compare cases in all 38 provinces using a bar chart',38,'.recharts-bar-rectangle']
  ]){
-  await page.getByLabel('Ask DANIA AI',{exact:true}).fill(query);
-  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+  await page.getByLabel('Ask SMARTR AI',{exact:true}).fill(query);
+  await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
   const res=page.getByTestId('dania-response').last(),chart=res.getByTestId('dania-chart');
   await expect(chart).toBeVisible();await expect(chart.locator(selector)).toHaveCount(count);
   expect(await res.evaluate(n=>!!(n.querySelector('[data-testid=dania-answer]').compareDocumentPosition(n.querySelector('[data-testid=dania-chart]'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
@@ -1206,8 +1206,8 @@ test('200.9 historical official source fallback renders four bars, analysis and 
   return route.fulfill({json:data});
  });
  await page.setViewportSize({width:390,height:844});await page.goto(fixture);
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('How many electoral violations were recorded by BAWASLU during the 2024 General Election? Categorize the cases by violation type and present the results in a bar chart.');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('How many electoral violations were recorded by BAWASLU during the 2024 General Election? Categorize the cases by violation type and present the results in a bar chart.');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const res=page.getByTestId('dania-response').last(),chart=res.getByTestId('dania-chart');
  await expect(res.getByTestId('dania-answer')).toContainText('1,499');
  await expect(res.getByTestId('dania-answer')).toContainText('not live retrieval today');
@@ -1232,8 +1232,8 @@ test('201.0 percentage doughnut and monthly timeline render with verified points
   ['What percentage of electoral violation cases recorded by BAWASLU during the 2024 General Election were registered and not registered? Explain the findings and present the percentage distribution in a pie chart using official BAWASLU statistics.',2,'.recharts-pie-sector'],
   ['Show monthly monitoring from January to May 2024 in a line chart',4,'.recharts-line-dot']
  ]){
-  await page.getByLabel('Ask DANIA AI',{exact:true}).fill(q);
-  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+  await page.getByLabel('Ask SMARTR AI',{exact:true}).fill(q);
+  await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
   const res=page.getByTestId('dania-response').last(),chart=res.getByTestId('dania-chart');
   await expect(chart).toBeVisible();await expect(chart.locator(selector)).toHaveCount(count);
   if(count===2){
@@ -1266,8 +1266,8 @@ test('201.1 mixed-source request submits correct mode and displays actual WWW an
  });
  await page.goto(fixture);
  await page.getByRole('button',{name:/Web \+ SmartRadar/}).click();
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Compare SmartRadar neutrality findings with official public guidance.');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Compare SmartRadar neutrality findings with official public guidance.');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  expect(calls[0].sourceMode).toBe('WEB_SMARTRADAR');
  const res=page.getByTestId('dania-response').last();
  await expect(res.getByTestId('dania-answer').locator('a[data-citation-id="R1"]')).toBeVisible();
@@ -1306,8 +1306,8 @@ test('201.3 sentiment donut works in every source mode without forced consent sw
  for(const [mode,name,count] of [['WEB_ONLY',/Web only/i,1],['WEB_SMARTRADAR',/Web \+ SmartRadar/i,2],['SMARTRADAR_ONLY',/SmartRadar only/i,1]]){
   if(calls.length)await page.getByTestId('dania-new-chat-header').click();
   await page.getByRole('button',{name}).click();
-  await page.getByLabel('Ask DANIA AI',{exact:true}).fill(question);
-  await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+  await page.getByLabel('Ask SMARTR AI',{exact:true}).fill(question);
+  await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
   const res=page.getByTestId('dania-response').last(),charts=res.getByTestId('dania-chart');
   await expect(charts).toHaveCount(count);
   expect(calls.at(-1).sourceMode).toBe(mode);
@@ -1345,8 +1345,8 @@ test('201.7 source-derived theme charts follow explanation and retain all contri
  });
  await page.goto(fixture);
  await page.getByRole('button',{name:/Web only/i}).click();
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Identify the most frequently discussed concerns regarding election integrity in Indonesia using recent public discussions and news coverage.');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Identify the most frequently discussed concerns regarding election integrity in Indonesia using recent public discussions and news coverage.');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const res=page.getByTestId('dania-response').last(),chart=res.getByTestId('dania-chart');
  await expect(chart).toBeVisible();
  const chartSources=chart.locator('.dania-chart-sources');
@@ -1372,11 +1372,25 @@ test('201.8 partial WWW research remains a useful answer without inventing a vis
  });
  await page.goto(fixture);
  await page.getByRole('button',{name:/Web only/i}).click();
- await page.getByLabel('Ask DANIA AI',{exact:true}).fill('Which election integrity concerns are most discussed?');
- await page.getByRole('button',{name:'Ask DANIA AI',exact:true}).click();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Which election integrity concerns are most discussed?');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
  const res=page.getByTestId('dania-response').last();
  await expect(res.getByTestId('dania-answer')).toContainText('group distinct relevant public statements');
  await expect(res.getByTestId('dania-answer')).toContainText('Research basis: general analytical guidance');
  await expect(res.getByTestId('dania-chart')).toHaveCount(0);
  await expect(res.getByTestId('dania-answer')).not.toContainText('Public statistical research did not complete');
+});
+
+
+test('staging SMARTR AI hides Knowledge Depository even when enabled',async({page})=>{
+ const requests=[];await mock(page,requests);
+ await page.goto(fixture+'?staging=1&knowledge=1&panel=knowledge');
+ await expect(page.getByRole('heading',{name:'SMARTR AI',exact:true})).toBeVisible();
+ await expect(page.getByRole('tablist',{name:'SMARTR AI features'})).toHaveCount(0);
+ await expect(page.getByRole('tab',{name:'KNOWLEDGE DEPOSITORY'})).toHaveCount(0);
+ await expect(page.getByLabel('Ask SMARTR AI',{exact:true})).toBeVisible();
+ await page.getByLabel('Ask SMARTR AI',{exact:true}).fill('Assess synthetic evidence.');
+ await page.getByRole('button',{name:'Ask SMARTR AI',exact:true}).click();
+ await expect(page.getByText('Verified synthetic answer',{exact:false})).toBeVisible();
+ expect(requests).toHaveLength(1);
 });

@@ -11,13 +11,13 @@ const legacy=read('../../backend/app/ai_assistant_v2.py');
 // for rollback, but neither default route nor router may execute it.
 assert.ok(app.includes('UnifiedAIAssistant workspace="OPERATIONAL"'));
 assert.ok(app.includes('UnifiedAIAssistant workspace="MANAGEMENT"'));
-assert.ok(nav.includes("'AI-5 Assistant'"),'AI-5 is the only visible assistant');
+assert.ok(nav.includes("'SMARTR AI'")&&!nav.includes("'AI-5 Assistant'"),'SMARTR AI is the only advertised assistant');
 assert.ok(!nav.includes('retired.has(path)'),'Keep existing saved URLs functional');
 for(const path of ['/assistant','/ai-assistant','/ai-assistant-v2-new','/ai-4',
                   '/management/assistant','/management/ai-assistant',
                   '/management/ai-assistant-v2-new','/management/ai-4'])
  assert.ok(app.includes('path="'+path+'"'),'Previous assistant route remains bookmarked: '+path);
-assert.ok(home.includes('/management/ai-5'),'Management homepage launches AI-5');
+assert.ok(home.includes('/management/dania-ai'),'Management homepage launches SMARTR AI');
 assert.ok(main.includes('app.include_router(unified_ai_router)'));
 assert.ok(!main.includes('app.include_router(ai_assistant_v2_router)'),
   'Retired handler must no longer serve normal AI Assistant requests');
@@ -25,4 +25,4 @@ assert.ok(legacy.includes('@router.post("/chat")'),'Legacy module preserved for 
 for(const id of ['unified-ai-page','unified-research-trail','unified-ai-draft',
                  'unified-action','WEB_ONLY','WEB_SMARTRADAR','SMARTRADAR_ONLY'])
  assert.ok(replacement.includes(id),'Replacement missing: '+id);
-console.log('PASS: legacy assistant routes remain functional, AI-5 is sole visible navigation item');
+console.log('PASS: legacy assistant routes remain functional, SMARTR AI is sole advertised navigation item');

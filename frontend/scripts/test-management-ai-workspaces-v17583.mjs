@@ -19,8 +19,8 @@ for(const path of [
 for(const field of [
  'data-testid="unified-workspace-navigation"',
  '<NavLink to="/smart-radar" aria-label="BAWASLU workspace home"',
- "leadership?'/management/ai-5':'/ai-5'",
- "'AI-5 Assistant'",
+ "leadership?'/management/dania-ai':'/dania-ai'",
+ "'SMARTR AI'",
 ])assert.ok(nav.includes(field),'Role-aware unified navigation missing: '+field);
 assert.ok(!nav.includes('data-testid="management-workspace-navigation"'));
 assert.ok(!nav.includes('data-testid="operations-workspace-navigation"'));

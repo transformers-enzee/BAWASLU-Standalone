@@ -56,8 +56,7 @@ test('navigation exposes the four operational workspaces under officer permissio
   // Single AI-5 entry is role-aware: leadership uses Management AI-5,
   // while operational officers use the Operational AI-5 route.
   const assistant=nav.locator('a[href="/ai-5"], a[href="/management/ai-5"]');
-  await expect(assistant).toHaveCount(1);
-  await expect(assistant.first()).toBeVisible();
+  await expect(assistant).toHaveCount(0);
   await expect(nav.locator('a[href="/ai-assistant"], a[href="/ai-4"]')).toHaveCount(0);
   await page.goto('/smart-radar');
   await expect(page.getByTestId('command-centre-landing')).toBeVisible();

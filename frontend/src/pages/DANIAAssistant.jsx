@@ -282,7 +282,7 @@ function Response({item,conversationId,sourceMode,activeSourceMode,savedChatId,a
    if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.detail||'Export failed');}
    const blob=await r.blob();if(!blob.size)throw Error('Empty file');
    const url=URL.createObjectURL(blob),node=document.createElement('a');
-   node.href=url;node.download='SmartRadar_DANIA_'+item.turn_id.slice(0,10)+'.'+ext;
+   node.href=url;node.download='SMARTR_AI_'+item.turn_id.slice(0,10)+'.'+ext;
    document.body.appendChild(node);node.click();node.remove();
    setTimeout(()=>URL.revokeObjectURL(url),5000);
    setWorking(ext.toUpperCase()+' downloaded');
@@ -290,7 +290,7 @@ function Response({item,conversationId,sourceMode,activeSourceMode,savedChatId,a
  }
  return <article data-testid="dania-response" className="dania-response space-y-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
   <div className="flex flex-wrap justify-between gap-2">
-   <strong className="flex items-center gap-2 text-sm text-[#173950]"><Sparkles size={17}/> DANIA AI · {item.mode==='GENERAL_RESEARCH'?'General Research':'BAWASLU Action · '+item.action_mode}</strong>
+   <strong className="flex items-center gap-2 text-sm text-[#173950]"><Sparkles size={17}/> SMARTR AI · {item.mode==='GENERAL_RESEARCH'?'General Research':'BAWASLU Action · '+item.action_mode}</strong>
    <span className="text-xs text-slate-500">For review</span>
   </div>
   <ResponseActions item={item} variants={variants} selected={variant} onSelect={setVariant} disabled={actionsDisabled} canTransform={!!savedChatId&&activeSourceMode===sourceMode} onTransform={async(action,language)=>{const result=await request("/api/dania-ai/saved/"+encodeURIComponent(savedChatId)+"/response-action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({conversationId,turnId:item.turn_id,sourceMode:activeSourceMode,action,language})});if(result.turn_id!==item.turn_id||result.conversation_id!==conversationId)throw Error("Response identity mismatch");setVariants(v=>({...v,[result.variant.key]:result.variant}));setVariant(result.variant);}}/>
@@ -314,7 +314,7 @@ function Response({item,conversationId,sourceMode,activeSourceMode,savedChatId,a
   </section>}
   {!variant&&!!a.draft&&<section className="space-y-2">
    <h3 className="text-sm font-bold">Editable deliverable · review before use</h3>
-   <textarea aria-label="DANIA AI editable draft" rows={9} value={draft} onChange={e=>{setDraft(e.target.value);onDraftChange?.(item.turn_id,e.target.value);}}
+   <textarea aria-label="SMARTR AI editable draft" rows={9} value={draft} onChange={e=>{setDraft(e.target.value);onDraftChange?.(item.turn_id,e.target.value);}}
      onBlur={()=>onDraftSave?.(item.turn_id,draft)}
     className="w-full rounded-lg border border-slate-300 p-3 text-xs leading-6"/>
    <div className="flex flex-wrap gap-2">
@@ -345,7 +345,7 @@ function Response({item,conversationId,sourceMode,activeSourceMode,savedChatId,a
   {working&&<p role="status" className="text-xs text-slate-600">{working}</p>}
   {error&&<p role="alert" className="text-xs text-red-800">{error}</p>}
   <Trail result={item} answer={variant?{body:variant.text}:{...a,draft}} controls={referencePanel}/>
-  <p className="text-[11px] text-slate-500">Exports are authenticated. DANIA AI has not sent any messages or official actions.</p>
+  <p className="text-[11px] text-slate-500">Exports are authenticated. SMARTR AI has not sent any messages or official actions.</p>
  </article>;
 }
 
@@ -425,19 +425,19 @@ function ShareDialog({initial,conversationId,messages,onClose,onShared}){
   catch{setError('Copy not available. Select and copy the link below.')}
  }
  function draftMail(){
-  const subject='SmartRadar DANIA AI — shared research';
+  const subject='SMARTR AI — shared research';
   const body='A read-only SmartRadar research copy was shared with you. Sign in with your authorised account to open it:\n'+created.link+'\nExpires: '+created.expires_at;
   window.location.href='mailto:'+addresses.join(',')+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
  }
  function draftWhatsApp(){
-  const body='SmartRadar DANIA AI read-only research (sign-in required): '+created.link+'\nExpires: '+created.expires_at;
+  const body='SMARTR AI read-only research (sign-in required): '+created.link+'\nExpires: '+created.expires_at;
   window.open('https://wa.me/?text='+encodeURIComponent(body),'_blank','noopener,noreferrer');
  }
- return <div role="dialog" aria-modal="true" aria-label="Share DANIA AI content"
+ return <div role="dialog" aria-modal="true" aria-label="Share SMARTR AI content"
     className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/60 p-3">
   <div className="max-h-[95vh] w-full max-w-3xl overflow-auto rounded-2xl bg-white p-5 shadow-2xl space-y-3">
    <div className="flex items-center justify-between gap-2">
-    <h2 className="flex items-center gap-2 text-lg font-bold text-[#173950]"><Share2 size={19}/> Share DANIA AI research</h2>
+    <h2 className="flex items-center gap-2 text-lg font-bold text-[#173950]"><Share2 size={19}/> Share SMARTR AI research</h2>
     <button type="button" aria-label="Close share" onClick={onClose}><X size={20}/></button>
    </div>
    <p className="text-sm text-slate-600">Create a frozen read-only copy for selected signed-in colleagues. Uploaded files and restricted SmartRadar data cannot be shared through this flow.</p>
@@ -505,7 +505,7 @@ function SharedReadOnly({token}){
   return ()=>{active=false};
  },[token]);
  return <main className="mx-auto max-w-[1120px] space-y-4 pb-6">
-  <header className="rounded-xl bg-[#173950] p-5 text-white"><h1 className="text-xl font-bold">SmartRadar DANIA AI · Shared research</h1>
+  <header className="rounded-xl bg-[#173950] p-5 text-white"><h1 className="text-xl font-bold">SMARTR AI · Shared research</h1>
    <p className="mt-1 text-xs">Sign-in required · Frozen read-only copy · No access to the original conversation</p></header>
   {error&&<div role="alert" className="rounded border border-red-300 bg-red-50 p-4 text-red-900">{error}</div>}
   {!view&&!error&&<p role="status">Verifying your access…</p>}
@@ -580,7 +580,7 @@ function PrivateKnowledgeAnswer({item,onFollowUp}){
  const privateRow=s=><details key={s.id} id={id(s.id)} className="my-2 rounded border p-2 text-xs"><summary>[{s.id}] {s.filename||s.title} · {s.locator}</summary><p>{s.publisher} {s.version?' · '+labels.version+' '+s.version:''}</p><p className="whitespace-pre-wrap">{s.excerpt}</p>{s.group==='WEB'&&/^https?:\/\//i.test(s.url||'')&&<a className="text-blue-800 underline" href={s.url} target="_blank" rel="noopener noreferrer">{labels.open}</a>}</details>;
  const openingIndex=paragraphs.findIndex(p=>p.claims.some(f=>!structured(f)&&!/^\s*(?:\*\*)?(?:this (?:guide|document)|the document|these (?:values|details)|treat the procedure|dokumen (?:ini|tersebut)|panduan ini).{0,150}\b(?:simulation|training material|fictional|synthetic|QA sample|not an official|simulasi|bukan prosedur|bahan latihan)\b/i.test(f.text||'')));
  return <article data-testid="dania-private-answer" className="dania-response space-y-4 rounded-2xl border border-slate-200 bg-white p-4 md:p-5">
-  <strong className="flex items-center gap-2 text-sm text-[#173950]"><Sparkles size={17}/> DANIA AI</strong>
+  <strong className="flex items-center gap-2 text-sm text-[#173950]"><Sparkles size={17}/> SMARTR AI</strong>
   {r.owner_private_draft&&<p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{labels.draft}</p>}
   {paragraphs.map((p,i)=><div key={i} className="dania-evidence-finding">{p.heading&&<h3 className="dania-topic-heading">{p.heading}</h3>}<Markdown value={markdownParagraph(p.claims,i===openingIndex)} privateLinks={privateLinks}/></div>)}
   {conflicts.map((f,i)=><div key={i} className="dania-evidence-finding"><Markdown value={markdownParagraph([f])} privateLinks={privateLinks}/><p className="text-sm">{labels.conflict}</p></div>)}
@@ -710,7 +710,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
     if(r.status!=='SAVED')throw Error('The chat was not saved. Please retry.');
    }else{
     const title=messages.find(m=>m.role==='assistant')?.data?.answer?.title||
-      messages.find(m=>m.role==='user')?.text?.slice(0,100)||'DANIA AI research';
+      messages.find(m=>m.role==='user')?.text?.slice(0,100)||'SMARTR AI research';
     const r=await request('/api/dania-ai/saved',{method:'POST',
      headers:{'Content-Type':'application/json'},
      body:JSON.stringify({conversationId,title,draftRevisions})});
@@ -840,10 +840,10 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
  }
  function followup(value,id,draft=''){if(busy||processing)return;setQuestion(value);setRefTurn(id);setEditedRefDraft(draft);composerInput.current?.focus();}
  if(shareToken)return <SharedReadOnly token={shareToken}/>;
- if(workspace==='MANAGEMENT'&&!leader)return <div role="alert" className="rounded-lg border border-amber-200 p-5">Management access requires authorised leadership. Use DANIA AI in Operations for General Research.</div>;
+ if(workspace==='MANAGEMENT'&&!leader)return <div role="alert" className="rounded-lg border border-amber-200 p-5">Management access requires authorised leadership. Use SMARTR AI in Operations for General Research.</div>;
  return <main data-testid="dania-page" className="dania-workspace mx-auto max-w-[1440px]">
   <header className="dania-workspace-header rounded-2xl bg-[#802536] px-4 py-3 text-white sm:px-5">
-   <div className="flex items-center gap-3"><span className="rounded-xl bg-white/10 p-2.5"><Sparkles size={22}/></span><div><h1 className="text-xl font-bold sm:text-2xl">DANIA AI Assistant</h1><p className="text-xs text-sky-100">Research · Reasoning · Writing</p></div></div>
+   <div className="flex items-center gap-3"><span className="rounded-xl bg-white/10 p-2.5"><Sparkles size={22}/></span><div><h1 className="text-xl font-bold sm:text-2xl">SMARTR AI</h1><p className="text-xs text-sky-100">Research · Reasoning · Writing</p></div></div>
    <div className="flex flex-wrap items-center gap-2">
     <button type="button" data-testid="dania-history-toggle" aria-expanded={historyOpen} aria-controls="dania-history-panel" onClick={()=>setHistoryOpen(v=>!v)} className="inline-flex items-center gap-2 rounded-lg border border-white/40 px-3 py-2 text-xs font-semibold text-white"><History size={16}/> {historyOpen?'Hide history':'Show history'}</button>
     <button type="button" data-testid="dania-new-chat-header" disabled={busy||processing}
@@ -873,7 +873,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
   </header>
   <div className={'dania-workspace-grid '+(historyOpen?'dania-history-open':'')}>
   <aside id="dania-history-panel" hidden={!historyOpen} className="dania-history-panel" aria-label="Conversation history">
-  <nav aria-label="DANIA AI Saved Chats" data-testid="dania-saved-chats"
+  <nav aria-label="SMARTR AI Saved Chats" data-testid="dania-saved-chats"
    className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
    <div className="flex flex-wrap items-center justify-between gap-3">
     <div className="flex items-start gap-3">
@@ -913,7 +913,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
       {savedLoadError}<button type="button" className="font-semibold underline" onClick={()=>refreshSaved().catch(()=>{})}>Retry</button>
      </div>}
     {!savedLoading&&!savedLoadError&&savedChats.length===0&&<div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-3">
-      <p className="text-sm text-slate-600">Your first conversation will appear here automatically after DANIA AI answers.</p>
+      <p className="text-sm text-slate-600">Your first conversation will appear here automatically after SMARTR AI answers.</p>
      </div>}
     {savedChatsForDisplay(savedChats,showSaved,savedSearch,historyFilter).map(item=>
      <div key={item.id} data-testid="dania-saved-chat-item" className={'dania-history-card rounded-lg border '+(currentSavedId===item.id?'border-sky-400 bg-sky-50':'border-slate-200 bg-white hover:bg-slate-50')}>
@@ -937,7 +937,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
 
    </div>
   </nav>
-  {showShares&&<section aria-label="DANIA AI Shared links" className="space-y-2 rounded-xl border border-slate-200 bg-white p-4">
+  {showShares&&<section aria-label="SMARTR AI Shared links" className="space-y-2 rounded-xl border border-slate-200 bg-white p-4">
    <h2 className="text-sm font-bold">Shared links · Read-only copies</h2>
    {!sharedLinks.length&&<p className="text-xs text-slate-500">No shared links yet.</p>}
    {sharedLinks.map(item=><div key={item.id} className="flex flex-wrap items-center justify-between gap-2 border-b py-2">
@@ -951,13 +951,13 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
   </section>}
   </aside>
   {integrated&&<div id="dania-feature-panel-knowledge" role="tabpanel" aria-labelledby="dania-feature-tab-knowledge" hidden={activeWorkspace!=='knowledge'} className="min-w-0">{knowledgePanel}</div>}
-  <section id={integrated?'dania-feature-panel-chat':undefined} role={integrated?'tabpanel':undefined} aria-labelledby={integrated?'dania-feature-tab-chat':undefined} hidden={activeWorkspace!=='chat'} className="dania-conversation-panel" aria-label="DANIA conversation workspace">
+  <section id={integrated?'dania-feature-panel-chat':undefined} role={integrated?'tabpanel':undefined} aria-labelledby={integrated?'dania-feature-tab-chat':undefined} hidden={activeWorkspace!=='chat'} className="dania-conversation-panel" aria-label="SMARTR AI conversation workspace">
   <div className="flex min-w-0 items-center justify-between gap-2 text-xs text-slate-600"><strong data-testid="dania-active-chat" className="truncate text-sm text-[#173950]" title={activeTitle}>{activeTitle}</strong>{openingChat&&<span role="status">Opening conversation…</span>}</div>
   {!!reopenNote&&<p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{reopenNote}</p>}
   <section className="dania-research-controls rounded-xl border border-slate-200 bg-white p-3">
    <div>
     <h2 className="mb-2 text-xs font-bold uppercase tracking-wide">Conversation mode</h2>
-    <div data-testid="dania-modes" role="group" aria-label="DANIA AI conversation mode" className="grid gap-2">
+    <div data-testid="dania-modes" role="group" aria-label="SMARTR AI conversation mode" className="grid gap-2">
      <button type="button" disabled={busy||processing} aria-pressed={mode==='GENERAL_RESEARCH'} onClick={()=>setMode('GENERAL_RESEARCH')}
       className={'rounded-lg border px-2.5 py-2 text-left '+(mode==='GENERAL_RESEARCH'?'border-blue-700 bg-sky-50':'border-slate-200 bg-slate-50')}>
       <strong className="flex items-center gap-2 text-sm"><Globe2 size={17}/> General Research</strong>
@@ -967,7 +967,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
    </div>
    <div>
     <h2 className="mb-2 text-xs font-bold uppercase tracking-wide">Source access</h2>
-    <div data-testid="dania-source-modes" role="group" aria-label="DANIA AI source mode" className="grid gap-2 sm:grid-cols-3">
+    <div data-testid="dania-source-modes" role="group" aria-label="SMARTR AI source mode" className="grid gap-2 sm:grid-cols-3">
      {MODES.map(([value,name,caption])=><button type="button" key={value} disabled={busy}
       aria-pressed={sourceMode===value} onClick={()=>{if(value===sourceMode&&selectedPrivate)return;if(selectedPrivate)setQuestion('');setSourceMode(value);setRefTurn(null);setEditedRefDraft('')}}
       className={'rounded-lg border px-2.5 py-2 text-left '+(sourceMode===value?'border-red-800 bg-red-50':'border-slate-200 bg-slate-50')}>
@@ -1003,7 +1003,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
    </div>}
    {processing&&!openingChat&&<p role="status" className="mb-2 text-xs">Processing attachment securely…</p>}
    {linkOpen&&<div className="mb-2 flex gap-2">
-    <input type="url" aria-label="DANIA AI public HTTPS URL" placeholder="https://..." value={linkValue}
+    <input type="url" aria-label="SMARTR AI public HTTPS URL" placeholder="https://..." value={linkValue}
      onChange={e=>setLinkValue(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-slate-300 p-2 text-sm"/>
     <button type="button" className="intel-button" disabled={processing||!linkValue.trim()} onClick={addLink}>Add</button>
     <button type="button" className="intel-ghost" onClick={()=>setLinkOpen(false)}>Cancel</button>
@@ -1031,7 +1031,7 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
    </section>}
    {refTurn&&messages.some(m=>m.data?.turn_id===refTurn&&m.data?.private_knowledge)&&<div className="mb-2 flex items-center justify-between gap-2 rounded-md border border-[#dfd4d7] px-3 py-2 text-xs text-[#802536]"><span>Continuing selected private document answer</span><button type="button" className="underline" onClick={()=>{setRefTurn(null);setQuestion('');setEditedRefDraft('')}}>Clear reference</button></div>}
    <form className="space-y-2" onSubmit={e=>{e.preventDefault();submit()}}>
-    <textarea ref={composerInput} rows={3} maxLength={3200} aria-label="Ask DANIA AI" value={question}
+    <textarea ref={composerInput} rows={3} maxLength={3200} aria-label="Ask SMARTR AI" value={question}
      onChange={e=>setQuestion(e.target.value)}
      placeholder="Ask anything, challenge a finding, return to an earlier draft, or request a document…"
      className="w-full rounded-lg border border-slate-300 p-3 text-sm"/>
@@ -1044,11 +1044,11 @@ export default function DANIAAssistant({workspace='OPERATIONAL',documentHandoffR
      </div>
      <button type="submit" className="intel-button" disabled={busy||processing||!question.trim()}>
       {busy?<Loader2 size={16} className="animate-spin"/>:<ArrowRight size={16}/>}
-      {busy?'Researching…':'Ask DANIA AI'}
+      {busy?'Researching…':'Ask SMARTR AI'}
      </button>
     </div>
    </form>
-   <p className="mt-2 flex items-center gap-1 text-[11px] text-slate-500"><ShieldCheck size={12}/> PDF/DOCX/TXT up to 5 MB and public HTTPS links. Extracted attachment text is provided to the configured AI model when answering, not to public search. DANIA AI automatically saves completed public and approved document answers to your private history. Document access is checked when reopening; pending or unsupported private answers remain session-only. Uploaded files themselves are not retained; reattach files if needed.</p>
+   <p className="mt-2 flex items-center gap-1 text-[11px] text-slate-500"><ShieldCheck size={12}/> PDF/DOCX/TXT up to 5 MB and public HTTPS links. Extracted attachment text is provided to the configured AI model when answering, not to public search. SMARTR AI automatically saves completed public and approved document answers to your private history. Document access is checked when reopening; pending or unsupported private answers remain session-only. Uploaded files themselves are not retained; reattach files if needed.</p>
   </section>
   </section>
   </div>

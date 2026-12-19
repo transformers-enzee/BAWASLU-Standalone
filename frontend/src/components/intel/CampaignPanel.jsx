@@ -122,6 +122,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  const {language}=useLanguage();
  const [creationParams,setCreationParams]=useSearchParams();
  const context=useOutletContext()||{};
+ const readOnlyDemo=Boolean(window.__BAWASLU_LIVE_DEMO__);
  const {assets:bannerAssets,onSaved:onBannerSaved,onRemoved:onBannerRemoved}=useBannerAssets();
  const canEditProjectBanner=c=>context.access?.status==='Active'&&(
   context.access?.role==='National Administrator'&&context.access?.permissions?.administration===true
@@ -871,7 +872,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  function newCampaign(mode='KEYWORDS'){setWizardStep(0);resetKeywordPreview();clearEstimate();setForm({...initial,search_mode:mode==='BOOLEAN'?'BOOLEAN':'KEYWORDS',platforms:[...campaignPlatforms]});setEditing(null);setCreating(true);setSelected(null);setError('');setNotice('')}
  // Open the existing setup wizard from the global Add Monitoring menu.
  useEffect(()=>{
-  if(campaignId||candidateCollection||creationParams.get('create')!=='1')return;
+  if(readOnlyDemo||campaignId||candidateCollection||creationParams.get('create')!=='1')return;
   newCampaign();
   setCreationParams(previous=>{const next=new URLSearchParams(previous);next.delete('create');return next},{replace:true});
  },[campaignId,candidateCollection,creationParams.get('create'),setCreationParams]);
@@ -1125,7 +1126,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
       </div>
       <div className="v18-project-footer">
        <button type="button" className="v18-open-button" onClick={()=>navigate('/social-listening/campaigns/'+c.id+(developerTools?'?dev1_qa=1':''))}>Open dashboard <span aria-hidden="true">→</span></button>
-       <div className="v18-project-utilities">
+       {!readOnlyDemo&&<div className="v18-project-utilities">
         <button type="button" disabled={discoverBusy||discoverPreviewBusy||c.status!=='DRAFT'||(!!c.candidate_project&&c.candidate_project.state!=='READY')} onClick={()=>{
          if(activationSaved&&String(activationSaved.campaign_id)===String(c.id)){
           setCollectionDialogOpen(true);setDiscoverCampaign(c);setDiscoverPreview(null);setDiscoverRun({run_id:activationSaved.run_id,status:'RUNNING',stage:'COLLECTING'});setDiscoverError('');
@@ -1143,7 +1144,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
           <DropdownMenu.Item asChild><button type="button" className="v18-card-more-danger" disabled={saving} aria-label={'Remove project '+c.name} onClick={()=>openRemoveCampaign(c)}>Remove project</button></DropdownMenu.Item>
          </DropdownMenu.Content></DropdownMenu.Portal>
         </DropdownMenu.Root>
-       </div>
+       </div>}
       </div>
      </article>)}
      {!visible.length&&<div className="v18-empty">{displayCampaigns.length?'No projects match your search or status.':<div className="flex flex-col items-center gap-3"><p>No monitoring projects yet.</p>{context.access?.permissions?.add_intelligence===true&&<button type="button" className="intel-button" onClick={newCampaign}>Create your first project</button>}</div>}</div>}
@@ -1290,7 +1291,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
       
       {(selected.date_from||selected.date_to)&&<div><dt>Collection timeframe</dt><dd>{selected.date_from||'Any start'} — {selected.date_to||'Present'}</dd></div>}
      </dl>
-     <div className="v18-settings-simple-actions">
+     {!readOnlyDemo&&<><div className="v18-settings-simple-actions">
       <button type="button" className="intel-ghost" onClick={()=>editCampaign(selected)}>Edit project</button>
       {selected.status==='PAUSED'?<button type="button" className="intel-ghost" disabled={saving} onClick={()=>resumeProject(selected)}>Resume monitoring</button>:
       <button type="button" className="intel-ghost" disabled={saving} onClick={()=>pause(selected)}>Pause monitoring</button>}
@@ -1307,9 +1308,9 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     {humanVerifiedPreview&&<p className="mt-2 text-teal-900">Preview: <strong>{humanVerifiedPreview.total} total</strong> · {humanVerifiedPreview.relevant} Relevant → Inbox · {humanVerifiedPreview.irrelevant} Irrelevant → Social Listening only. Source URL count: {humanVerifiedPreview.unique_direct_urls}. No records written yet.</p>}
     {humanVerifiedResult&&<p className="mt-2 font-semibold text-teal-900" role="status">Imported: {humanVerifiedResult.inserted} new sources, {humanVerifiedResult.already_present} already present; {humanVerifiedResult.saved_human_assessments} human assessments saved. {humanVerifiedResult.relevant} Relevant / {humanVerifiedResult.irrelevant} Irrelevant.</p>}
     {humanVerifiedError&&<p role="alert" className="mt-2 text-red-700">{humanVerifiedError}</p>}
-   </details>
+   </details></>}
     </section>}
-    {campaignSection==='posts'&&<CapturedPostList key={selected.id} campaignId={selected.id} initialSearchMode={selected.search_mode==='BOOLEAN'?'boolean':'standard'} showModeTabs={true} refreshKey={authorRefreshKey} onAnalyzePost={previewSingleAuto}
+    {campaignSection==='posts'&&<CapturedPostList key={selected.id} campaignId={selected.id} initialSearchMode={selected.search_mode==='BOOLEAN'?'boolean':'standard'} showModeTabs={true} refreshKey={authorRefreshKey} onAnalyzePost={readOnlyDemo?undefined:previewSingleAuto}
       onSentimentCorrected={()=>refreshSentimentViews().catch(e=>
        setDashboardError(e.response?.data?.detail||e.message||'Sentiment was saved but dashboard refresh failed'))}/>}
     {campaignSection==='posts'&&<PostDetailsDrawer open={Boolean(singlePreview||singleNotice||singleResult)} onClose={()=>{setSinglePreview(null);setSingleNotice('');setSingleResult(null)}} title={singlePreview?'AI assessment · Post #'+singlePreview.result_id:'AI assessment'} subtitle="Confirm one post, then review the saved result"><SingleAssessmentFeedback preview={singlePreview} busy={singleBusy} onConfirm={startSingle} onCancel={()=>setSinglePreview(null)} notice={singleNotice} result={singleResult}/></PostDetailsDrawer>}
@@ -1342,7 +1343,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     <ProjectDashboardFilters active={dashboardFilters} busy={analyticsBusy} onDraftChange={updateDashboardDraft} onApply={applyProjectFilters}/>
     {/* Recreate result DOM on dataset switch; preserve the interactive filter form. */}
     {dashboardScopeReady&&!analyticsBusy&&<div key={JSON.stringify(canonicalScope(dashboardFilters))} className="space-y-4" data-testid="dashboard-results" data-filter-platforms={dashboardFilters.platforms.join(',')} data-filtered-post-count={dashboard.statistics?.messages}>
-    {String(selected?.id)==='1'&&<div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 p-3"><button type="button" className="intel-button" disabled={allBusy} onClick={()=>launchAssessAll(true)}>{allBusy?'Preparing…':'Assess imported ZocialEye posts with AI'}</button><span className="text-xs text-slate-600">434 imported records · reviewable AI classifications · token charges may apply · daily budget limits enforced</span></div>}
+    {!readOnlyDemo&&String(selected?.id)==='1'&&<div className="flex flex-wrap items-center gap-3 rounded-lg border border-teal-200 bg-teal-50 p-3"><button type="button" className="intel-button" disabled={allBusy} onClick={()=>launchAssessAll(true)}>{allBusy?'Preparing…':'Assess imported ZocialEye posts with AI'}</button><span className="text-xs text-slate-600">434 imported records · reviewable AI classifications · token charges may apply · daily budget limits enforced</span></div>}
     {allError&&<p role="alert" className="text-sm text-red-700">{allError}</p>}
 {appliedKeyword&&<p className="text-xs font-medium text-teal-700">Showing results containing: “{appliedKeyword}”</p>}
     {!window.__BAWASLU_DEMO_REPLICA__&&<MonitoringInsightCard campaignId={selected.id} scope={dashboardFilters} dashboard={dashboard}

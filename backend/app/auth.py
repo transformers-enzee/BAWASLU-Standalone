@@ -5,6 +5,7 @@ from fastapi import Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 from .db import get_db
 from .models import User, SessionToken
+from .live_demo import TOKEN_PREFIX, DEMO_EMAIL, DEMO_USER_ID, DEMO_REQUEST, valid_demo_token
 
 # Absolute lifetime, not extended by requests. Existing database timestamps
 # are naive UTC; aware timestamps are normalized before comparison.
@@ -52,6 +53,11 @@ def current_user(authorization:str|None=Header(default=None), db:Session=Depends
     if not isinstance(authorization,str) or not authorization.startswith('Bearer '):
         raise HTTPException(401,'Unauthorized')
     token=authorization.split(' ',1)[1]
+    if token.startswith(TOKEN_PREFIX):
+        if not DEMO_REQUEST.get() or not valid_demo_token(token): raise HTTPException(401,'Unauthorized demo session')
+        user=User(id=DEMO_USER_ID,email=DEMO_EMAIL,full_name='BAWASLU Demo Viewer',platform_admin=False,password_hash='')
+        user._live_demo=True
+        return user
     if not token or len(token)>128 or any(not (c.isascii() and (c.isalnum() or c in '-_')) for c in token):
         raise HTTPException(401,'Unauthorized')
     s=db.get(SessionToken,token)

@@ -1,7 +1,7 @@
 FROM node:22-slim AS frontend-build
 # Embed the exact build version in the browser bundle so server-only build
 # badges cannot conceal an older cached frontend after a Render deployment.
-ARG BAWASLU_BUILD_VERSION=189.8
+ARG BAWASLU_BUILD_VERSION=189.9
 ARG BAWASLU_BUILD_COMMIT=unknown
 ENV VITE_BUILD_VERSION=${BAWASLU_BUILD_VERSION} VITE_BUILD_COMMIT=${BAWASLU_BUILD_COMMIT}
 WORKDIR /src/frontend
@@ -28,7 +28,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils &
 COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 # Version metadata must not invalidate system or Python dependencies.
-ARG BAWASLU_BUILD_VERSION=189.8
+ARG BAWASLU_BUILD_VERSION=189.9
 ARG BAWASLU_BUILD_COMMIT=unknown
 ENV BAWASLU_BUILD_VERSION=${BAWASLU_BUILD_VERSION} BAWASLU_BUILD_COMMIT=${BAWASLU_BUILD_COMMIT}
 COPY backend ./backend

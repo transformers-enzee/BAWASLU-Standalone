@@ -71,7 +71,7 @@ import DataSources from '@/pages/DataSources';
 import SocialListening from '@/pages/SocialListening';
 import CampaignPanel from '@/components/intel/CampaignPanel';
 
-const CampaignDashboardPage=()=>{const {id}=useParams();if(/^\/demo(?:\/|$)/.test(window.location.pathname)&&!['DEMO-CAMPAIGN-01','DEMO-CAMPAIGN-04'].includes(id))return <Navigate to="/social-listening" replace/>;return <CampaignPanel campaignId={id}/>};
+const CampaignDashboardPage=()=>{const {id}=useParams();if(window.__BAWASLU_DEMO_REPLICA__&&!['DEMO-CAMPAIGN-01','DEMO-CAMPAIGN-04'].includes(id))return <Navigate to="/social-listening" replace/>;return <CampaignPanel campaignId={id}/>};
 import Validation from '@/pages/Validation';
 import Administration from '@/pages/Administration';
 import IntegrationReadiness from '@/pages/IntegrationReadiness';
@@ -80,7 +80,8 @@ import AcceptanceReview from '@/pages/AcceptanceReview';
 import { LanguageProvider } from '@/lib/LanguageContext';
 import UiLanguageLayer from '@/lib/UiLanguageLayer';
 
-const demoLocation = /^\/demo(?:\/|$)/.test(window.location.pathname);
+const demoLocation = Boolean(window.__BAWASLU_DEMO_REPLICA__);
+const liveDemo = Boolean(window.__BAWASLU_LIVE_DEMO__);
 
 const AuthenticatedApp = () => {
   const { isLoadingAuth, isLoadingPublicSettings, authError, appPublicSettings } = useAuth();
@@ -102,6 +103,33 @@ const AuthenticatedApp = () => {
       return <UserNotRegisteredError />;
     }
   }
+
+  // Live demo reuses the actual staging pages, with a deliberately smaller
+  // route surface and a separately authenticated read-only server principal.
+  if(liveDemo)return <Routes>
+    <Route element={<ProtectedRoute unauthenticatedElement={<div role="alert" className="p-6">Demo session expired. Reload to sign in again.</div>}/>}>
+      <Route element={<Shell/>}>
+        <Route element={<AccessGate permission="view_intelligence"/>}>
+          <Route path="/" element={<Navigate to="/smart-radar" replace/>}/>
+          <Route path="/smart-radar" element={<SmartRadar/>}/>
+          <Route path="/monitoring" element={<MonitoringOverview/>}/>
+          <Route path="/workspace-status/electoral" element={<WorkspaceSamplePages section="electoral"/>}/>
+          <Route path="/workspace-status/bawaslu" element={<WorkspaceSamplePages section="bawaslu"/>}/>
+          <Route path="/workspace-status/candidate" element={<CandidateIntelligence/>}/>
+          <Route path="/social-listening" element={<SocialListening/>}/>
+          <Route path="/social-listening/campaigns/:id" element={<CampaignDashboardPage/>}/>
+          <Route path="/watchlist" element={<Watchlist/>}/>
+          <Route path="/watchlist/:id" element={<WatchlistProfileCanonicalRedirect/>}/>
+          <Route path="/watchlist/:id/posts" element={<WatchlistPosts/>}/>
+          <Route path="/inbox" element={<Inbox/>}/>
+          <Route path="/human-review" element={<HumanReviewRouteRedirect/>}/>
+          <Route path="/dania-ai" element={<ExistingRouteRedirect to="/smartr-ai"/>}/>
+          <Route path="/smartr-ai" element={<WorkspaceSectionStatus section="dania"/>}/>
+          <Route path="*" element={<Navigate to="/smart-radar" replace/>}/>
+        </Route>
+      </Route>
+    </Route>
+  </Routes>;
 
   // Render the main app
   return (

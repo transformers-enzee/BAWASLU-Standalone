@@ -872,7 +872,7 @@ function initialFilters(){const q=new URLSearchParams(window.location.search),f=
 
 function StandardInbox(){
  const {t,label,language}=useLanguage();
- const demo=/^\/demo(?:\/|$)/.test(window.location.pathname)||Boolean(window.__BAWASLU_DEMO_REPLICA__);
+ const demo=Boolean(window.__BAWASLU_DEMO_REPLICA__||window.__BAWASLU_LIVE_DEMO__);
  const [caseworkRequest,setCaseworkRequest]=useState(()=>{
   if(demo)return null;
   const q=new URLSearchParams(window.location.search);

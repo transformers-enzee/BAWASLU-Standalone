@@ -10,6 +10,7 @@ from .db import Base, engine, get_db
 from .models import User, SessionToken
 from .auth import current_user, verify_password, create_session, hash_password
 from .access import profile
+from .live_demo import router as live_demo_router, enforce_demo_read_only, DEMO_EMAIL
 from .domain import intelligence_action
 from .registry import registry_action
 from .socialcrawl import social_listening_action, recover_existing_news_languages, sync_promoted_news_languages
@@ -59,6 +60,8 @@ from .banner_assets import router as banner_assets_router
 from .monitoring_overview import router as monitoring_overview_router
 
 app=FastAPI(title='BAWASLU Intelligence Standalone',version='0.1.0')
+app.include_router(live_demo_router)
+app.middleware('http')(enforce_demo_read_only)
 app.include_router(banner_assets_router)
 app.include_router(monitoring_overview_router)
 app.include_router(governance_persistence_router)
@@ -233,7 +236,7 @@ class RegisterIn(BaseModel): email:str; password:str; full_name:str=''
 class FunctionIn(BaseModel): action:str; data:dict={}; id:str|None=None
 
 @app.get('/api/health')
-def health(): return {'ok':True,'product':'bawaslu','version':'0.1.0','build_version':os.getenv('BAWASLU_BUILD_VERSION','189.8'),'commit':os.getenv('BAWASLU_BUILD_COMMIT') or os.getenv('RENDER_GIT_COMMIT',''),'architecture_baseline':'NK Intelligence / GovIntel v0.27'}
+def health(): return {'ok':True,'product':'bawaslu','version':'0.1.0','build_version':os.getenv('BAWASLU_BUILD_VERSION','189.9'),'commit':os.getenv('BAWASLU_BUILD_COMMIT') or os.getenv('RENDER_GIT_COMMIT',''),'architecture_baseline':'NK Intelligence / GovIntel v0.27'}
 
 class GateIn(BaseModel):
     question:str
@@ -282,12 +285,14 @@ def delete_relevance_gate(question_id:int,user:User=Depends(current_user),db:Ses
 
 @app.post('/api/auth/login')
 def login(body:LoginIn,db:Session=Depends(get_db)):
+    if body.email.strip().lower()==DEMO_EMAIL: raise HTTPException(401,'Use the dedicated demo sign-in')
     user=db.query(User).filter(User.email==body.email.lower()).first()
     if not user or not verify_password(body.password,user.password_hash): raise HTTPException(401,'Invalid email or password')
     return {'access_token':create_session(db,user),'user':{'id':str(user.id),'email':user.email,'full_name':user.full_name,'role':'admin' if user.platform_admin else 'user'}}
 
 @app.post('/api/auth/register')
 def register(body:RegisterIn,db:Session=Depends(get_db)):
+    if body.email.strip().lower()==DEMO_EMAIL: raise HTTPException(403,'Reserved demo account')
     started=time.perf_counter()
     if db.query(User).filter(User.email==body.email.lower()).first(): raise HTTPException(409,'Account already exists')
     queried=time.perf_counter()

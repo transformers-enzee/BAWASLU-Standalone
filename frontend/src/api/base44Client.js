@@ -20,7 +20,7 @@ function cachedInboxRead(payload){
   return pending;
 }
 
-function token(){ return window.__BAWASLU_DEMO_REPLICA__ ? '' : (window.localStorage.getItem(TOKEN_KEY) || ''); }
+function token(){ if(window.__BAWASLU_LIVE_DEMO__)return sessionStorage.getItem('bawaslu_live_demo_token')||''; return window.__BAWASLU_DEMO_REPLICA__ ? '' : (window.localStorage.getItem(TOKEN_KEY) || ''); }
 function apiError(status, data){
   const e = new Error(data?.detail || data?.error || `Request failed (${status})`);
   e.status = status; e.data = data; e.response = { status, data: { error: data?.detail || data?.error || e.message } };
@@ -51,7 +51,7 @@ export const base44 = {
     async verifyOtp({email}){ const password=sessionStorage.getItem('bawaslu_pending_password')||''; const r=await request('/api/auth/login',{method:'POST',body:JSON.stringify({email,password})}); window.localStorage.setItem(TOKEN_KEY,r.access_token); sessionStorage.removeItem('bawaslu_pending_password'); return r; },
     resendOtp:async()=>({ok:true}),
     setToken:(v)=>{invalidateInboxCache();window.localStorage.setItem(TOKEN_KEY,v);},
-    async logout(redirect){ try{await request('/api/auth/logout',{method:'POST'});}catch{} window.localStorage.removeItem(TOKEN_KEY);invalidateInboxCache(); if(redirect) window.location.href='/login'; },
+    async logout(redirect){ if(window.__BAWASLU_LIVE_DEMO__){sessionStorage.removeItem('bawaslu_live_demo_token');invalidateInboxCache();window.location.href='/demo';return;} try{await request('/api/auth/logout',{method:'POST'});}catch{} window.localStorage.removeItem(TOKEN_KEY);invalidateInboxCache(); if(redirect) window.location.href='/login'; },
     redirectToLogin:(returnTo='/')=>{ window.location.href=`/login?returnTo=${encodeURIComponent(returnTo)}`; },
     loginWithProvider:()=>{ throw new Error('Google login is not configured in standalone v0.1. Use email/password.'); },
     resetPasswordRequest:async()=>{ throw new Error('Password reset email is not configured in standalone v0.1. Contact an administrator.'); },

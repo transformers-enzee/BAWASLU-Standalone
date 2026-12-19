@@ -54,7 +54,7 @@ function Post({post,campaignId,onCorrected,isEnglish,layout='list',onAnalyze}){
    <div className="flex flex-wrap items-center gap-3"><strong>{isEnglish?'Saved evidence details':'Rincian bukti tersimpan'}</strong><span className="v18-collected-sentiment"><Icon size={16}/>{isEnglish?'Saved sentiment: ':'Sentimen tersimpan: '}{name}</span>{post.sentiment_correction&&<span className="text-xs text-green-700">{isEnglish?'Officer corrected':'Dikoreksi petugas'}</span>}</div>
    <p className="text-xs text-slate-500">{post.content_type||(isEnglish?'Post':'Unggahan')} · {platformName(post.platform)} · #{post.id}</p>
    {url?<a className="inline-flex items-center gap-1 text-xs font-semibold text-[#9f3033] hover:underline" href={url} target="_blank" rel="noopener noreferrer">{isEnglish?'Open original source':'Buka sumber asli'} <ExternalLink size={13}/></a>:<p className="text-xs text-slate-500">{isEnglish?'Original URL unavailable':'URL sumber tidak tersedia'}</p>}
-   <SentimentCorrection campaignId={campaignId} resultId={post.id} value={post.sentiment} canEdit={post.can_correct_sentiment} onSaved={onCorrected}/>
+   <SentimentCorrection campaignId={campaignId} resultId={post.id} value={post.sentiment} canEdit={!window.__BAWASLU_LIVE_DEMO__&&post.can_correct_sentiment} onSaved={onCorrected}/>
    {state==='COMPATIBLE_SAVED_ASSESSMENT'&&<details className="v18-saved-assessment-details" onToggle={e=>{if(e.currentTarget.open&&!reason&&!reasonBusy)readReason()}}>
     <summary>{isEnglish?'View AI reasoning':'Lihat alasan AI'}</summary>
     {reasonBusy&&<p role="status">{isEnglish?'Loading saved assessment…':'Memuat penilaian…'}</p>}

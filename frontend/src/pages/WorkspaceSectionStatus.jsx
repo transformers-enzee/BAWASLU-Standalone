@@ -16,6 +16,7 @@ export default function WorkspaceSectionStatus({section}){
  const {language}=useLanguage(),id=language==='id';
  const T=(en,local)=>id?local:en;
  const name=names[section]?.[id?1:0]||'Workspace';
+ const liveDemo=Boolean(window.__BAWASLU_LIVE_DEMO__);
  const resource=section==='dania'||section==='knowledge';
  const Icon=section==='dania'?Sparkles:section==='knowledge'?BookOpen:section==='cases'?Briefcase:LayoutDashboard;
  return <div data-testid="workspace-section-status" data-i18n-exempt="true" className="space-y-4 max-w-6xl mx-auto">
@@ -23,8 +24,8 @@ export default function WorkspaceSectionStatus({section}){
   <section className="intel-card p-6 md:p-10 min-h-[320px] flex flex-col items-center justify-center text-center gap-4">
    <span className="grid place-items-center w-14 h-14 rounded-xl bg-[#f8e9ea] text-[#801b24]"><Icon size={28} aria-hidden="true"/></span>
    <h2 className="text-xl font-semibold text-slate-800">{name}</h2>
-   <p className="max-w-lg text-sm text-slate-600">{section==='dania'?T('The assistant page is open in layout-only mode. No chat, retrieval, history, or AI requests are connected.','Halaman asisten terbuka dalam mode tampilan. Percakapan, pengambilan data, riwayat, dan permintaan AI tidak terhubung.'):section==='knowledge'?T('The document workspace is not connected. No documents are loaded or uploaded.','Ruang dokumen belum terhubung. Tidak ada dokumen yang dimuat atau diunggah.'):section==='cases'?T('The separate Case Management page is not connected to the existing workflow.','Halaman Manajemen Kasus terpisah belum terhubung ke alur kerja yang ada.'):T('Dedicated domain layout is pending. No operational records are displayed here.','Tampilan domain khusus belum selesai. Tidak ada catatan operasional yang ditampilkan di sini.')}</p>
-   <p className="text-xs text-slate-500">{T('Layout only · runtime acceptance pending','Tampilan saja · penerimaan runtime tertunda')}</p>
+   <p className="max-w-lg text-sm text-slate-600">{section==='dania'&&liveDemo?T('SMARTR AI is available in the full workspace. AI requests are disabled in this read-only demo.','SMARTR AI tersedia di ruang kerja lengkap. Permintaan AI dinonaktifkan dalam demo hanya-baca ini.'):section==='dania'?T('The assistant page is open in layout-only mode. No chat, retrieval, history, or AI requests are connected.','Halaman asisten terbuka dalam mode tampilan. Percakapan, pengambilan data, riwayat, dan permintaan AI tidak terhubung.'):section==='knowledge'?T('The document workspace is not connected. No documents are loaded or uploaded.','Ruang dokumen belum terhubung. Tidak ada dokumen yang dimuat atau diunggah.'):section==='cases'?T('The separate Case Management page is not connected to the existing workflow.','Halaman Manajemen Kasus terpisah belum terhubung ke alur kerja yang ada.'):T('Dedicated domain layout is pending. No operational records are displayed here.','Tampilan domain khusus belum selesai. Tidak ada catatan operasional yang ditampilkan di sini.')}</p>
+   <p className="text-xs text-slate-500">{liveDemo?T('Read-only demo','Demo hanya-baca'):T('Layout only · runtime acceptance pending','Tampilan saja · penerimaan runtime tertunda')}</p>
   </section>
  </div>;
 }

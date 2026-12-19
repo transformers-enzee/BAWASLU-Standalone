@@ -15,8 +15,8 @@ export default function SmartRadar(){
  const {access}=useOutletContext();
  const {search,pathname}=useLocation();
  const frameRef=useRef(null);
- const demo=/^\/demo(?:\/|$)/.test(pathname);
- const view=new URLSearchParams(search).get('view')||'overview';
+ const demo=Boolean(window.__BAWASLU_DEMO_REPLICA__);
+ const view=window.__BAWASLU_LIVE_DEMO__?'overview':new URLSearchParams(search).get('view')||'overview';
  const mosaic=!demo&&!['framework','actions','reports','blueprint'].includes(view);
  const sendLocale=()=>frameRef.current?.contentWindow?.postMessage(
   {type:'BAWASLU_UI_LANGUAGE',language},window.location.origin);

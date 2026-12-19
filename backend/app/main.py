@@ -44,6 +44,8 @@ from .assistant_knowledge import router as assistant_knowledge_router
 from .unified_ai.api import router as unified_ai_router
 from .ai4.api import router as ai4_router
 from .ai5.api import router as ai5_router
+from .dania.api import router as dania_router, dania_enabled
+from .dania.knowledge.api import router as dania_knowledge_router, knowledge_enabled
 from .officer_action_v3.api import router as officer_decision_ai_router
 from .oversight_legal import router as oversight_legal_router
 from .governance_persistence import router as governance_persistence_router
@@ -74,8 +76,9 @@ app.include_router(assistant_knowledge_router)
 app.include_router(unified_ai_router)
 app.include_router(ai4_router)
 app.include_router(ai5_router)
-# DANIA source is consolidated for development only. Do not mount the new
-# runtime routers before database, data-access and release-scope review.
+# DANIA routers use independent feature gates; keep disabled unless configured.
+app.include_router(dania_router)
+app.include_router(dania_knowledge_router)
 app.include_router(officer_decision_ai_router)
 app.include_router(oversight_legal_router)
 app.include_router(smart_radar_router)
@@ -230,7 +233,7 @@ class RegisterIn(BaseModel): email:str; password:str; full_name:str=''
 class FunctionIn(BaseModel): action:str; data:dict={}; id:str|None=None
 
 @app.get('/api/health')
-def health(): return {'ok':True,'product':'bawaslu','version':'0.1.0','build_version':os.getenv('BAWASLU_BUILD_VERSION','189.5'),'commit':os.getenv('BAWASLU_BUILD_COMMIT') or os.getenv('RENDER_GIT_COMMIT',''),'architecture_baseline':'NK Intelligence / GovIntel v0.27'}
+def health(): return {'ok':True,'product':'bawaslu','version':'0.1.0','build_version':os.getenv('BAWASLU_BUILD_VERSION','189.6'),'commit':os.getenv('BAWASLU_BUILD_COMMIT') or os.getenv('RENDER_GIT_COMMIT',''),'architecture_baseline':'NK Intelligence / GovIntel v0.27'}
 
 class GateIn(BaseModel):
     question:str
@@ -307,7 +310,7 @@ def logout(user:User=Depends(current_user),db:Session=Depends(get_db)):
     db.query(SessionToken).filter(SessionToken.user_id==user.id).delete(); db.commit(); return {'ok':True}
 
 @app.get('/api/public-settings')
-def public_settings(): return {'id':'bawaslu-standalone','public_settings':{'name':'BAWASLU Intelligence','registration_enabled':True,'google_login_enabled':False,'dania_enabled':False,'dania_knowledge_enabled':False}}
+def public_settings(): return {'id':'bawaslu-standalone','public_settings':{'name':'BAWASLU Intelligence','registration_enabled':True,'google_login_enabled':False,'dania_enabled':dania_enabled(),'dania_knowledge_enabled':knowledge_enabled()}}
 
 @app.post('/api/functions/intelligence')
 def intelligence(body:FunctionIn,user:User=Depends(current_user),db:Session=Depends(get_db)):

@@ -2,11 +2,14 @@ import {NavLink,useLocation} from 'react-router-dom';
 import {useEffect,useState} from 'react';
 import {LayoutDashboard,Inbox,Database,Settings,Sparkles,Radio,BookOpen,ChevronDown,ChevronRight,Landmark,Shield,UsersRound,FolderSearch} from 'lucide-react';
 import {useLanguage} from '@/lib/LanguageContext';
+import {useAuth} from '@/lib/AuthContext';
 
 // V2.11 sidebar: navigation only. Existing feature components and API routes are unchanged.
 // Temporarily hidden items retain their existing routes and backend functionality.
 export default function AccessNavigation({access,user,build,collapsed=false}){
   const {t,language}=useLanguage();
+  const {appPublicSettings}=useAuth();
+  const daniaEnabled=appPublicSettings?.public_settings?.dania_enabled===true;
   const location=useLocation();
   const [monitoringOpen,setMonitoringOpen]=useState(true);
   const [commandOpen,setCommandOpen]=useState(true);
@@ -34,6 +37,7 @@ export default function AccessNavigation({access,user,build,collapsed=false}){
   ];
   const resources=[
     [leadership?'/management/ai-5':'/ai-5','AI-5 Assistant',Sparkles,'view_intelligence'],
+    ...(daniaEnabled?[[leadership?'/management/dania-ai':'/dania-ai','DANIA AI Assistant',Sparkles,'view_intelligence']]:[]),
   ];
   const admin=[
     ['/administration/reference-registry',language==='id'?'Registri Referensi':'Registry',BookOpen,'administration'],

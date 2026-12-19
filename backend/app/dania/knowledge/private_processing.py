@@ -29,10 +29,27 @@ def schema_ready(db):
       WHERE conrelid=to_regclass('public.dania_knowledge_chunks')
       AND conname='dania_knowledge_system_embedding_size' AND convalidated)""")).scalar())
 
+def system_approval_schema_ready(db):
+    """Require the explicit SYSTEM_AUTO provenance branch before auto-acceptance."""
+    if db.bind.dialect.name!="postgresql":return False
+    return bool(db.execute(text("""SELECT
+      (SELECT count(*) FROM information_schema.columns
+       WHERE table_schema='public' AND table_name='dania_knowledge_versions'
+       AND column_name IN ('approval_method','processed_at','validation_results'))=3
+      AND EXISTS(SELECT 1 FROM pg_constraint
+       WHERE conrelid=to_regclass('public.dania_knowledge_versions')
+       AND conname='dania_knowledge_versions_approval_method_check'
+       AND convalidated AND strpos(pg_get_constraintdef(oid),'SYSTEM_AUTO')>0)
+      AND EXISTS(SELECT 1 FROM pg_constraint
+       WHERE conrelid=to_regclass('public.dania_knowledge_versions')
+       AND conname='dania_knowledge_review_provenance'
+       AND convalidated AND strpos(pg_get_constraintdef(oid),'SYSTEM_AUTO')>0)""")).scalar())
+
 def availability(db,ready,model_allowed):
     if not requested():return False,"Automatic processing is not enabled by an institutional policy."
     if not policy():return False,"The system approval policy identifier is invalid."
     if not ready:return False,"The DANIA private-processing database update is not installed."
+    if not system_approval_schema_ready(db):return False,"The DANIA SYSTEM_AUTO approval-provenance migration is not installed."
     if not model_allowed:return False,"Institutional AI processing is not authorized."
     try:storage.verify_database_target(db)
     except HTTPException:return False,"The existing DANIA database target could not be verified."

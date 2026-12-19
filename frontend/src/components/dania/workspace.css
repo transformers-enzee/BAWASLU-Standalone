@@ -114,7 +114,32 @@
 .dania-evidence-finding{margin:.9rem 0 1.1rem}
 .dania-workspace .dania-response details summary{cursor:pointer}
 
-/* Claim citations stay in the prose rather than forming separate source rows. */
-.dania-inline-citation{display:inline;font-size:.78em;white-space:nowrap;vertical-align:baseline;padding:0 1px;text-decoration:underline}
+/* Compact, neutral citation labels. Additional evidence stays beside its claim. */
+.dania-citation-cluster{display:inline;text-align:left}
+.dania-inline-citation{display:inline-block;max-width:100%;vertical-align:baseline;margin:0 2px;padding:1px 7px;border:1px solid #e2e8f0;border-radius:999px;background:#f1f5f9;color:#475569;font-size:.75em;font-weight:500;line-height:1.5;white-space:nowrap;text-decoration:none;cursor:pointer}
+.dania-inline-citation:hover,.dania-inline-citation:focus-visible{background:#e2e8f0;color:#173950;text-decoration:none}
+.dania-inline-citation:focus-visible{outline:2px solid #2675a5;outline-offset:2px}
+.dania-sources{font-size:12px;color:#475569}
+.dania-sources-toggle{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500;list-style:none;cursor:pointer;border-radius:6px;padding:3px 6px;color:#475569}
+.dania-sources-toggle::-webkit-details-marker{display:none}
+.dania-sources-toggle:hover{background:#f1f5f9}
+.dania-sources:not([open])>.dania-sources-toggle svg:last-child{transform:rotate(-90deg)}
+.dania-sources[open]{padding-bottom:4px}
 
 .dania-topic-heading{font-weight:650;font-size:1rem;line-height:1.45;margin:1rem 0 .45rem;color:inherit}
+
+/* DANIA-only optional quantitative reference, subordinate to the written answer. */
+.dania-charts{display:grid;gap:12px;min-width:0}
+.dania-chart-card{margin:0;max-width:720px;min-width:0;border:1px solid #e2e8f0;border-radius:10px;padding:14px;background:#fff}
+.dania-chart-card figcaption h3{margin:0 0 3px;font-weight:650;font-size:14px;color:#253242}
+.dania-chart-card figcaption p,.dania-chart-note{font-size:12px;color:#64748b;line-height:1.5;margin:0}
+.dania-chart-plot{width:100%;min-width:0;margin:5px 0}
+.dania-chart-legend{display:flex;gap:6px 12px;flex-wrap:wrap;font-size:12px;color:#475569}
+.dania-chart-legend span{display:inline-flex;align-items:center;gap:4px}
+.dania-chart-legend i{display:inline-block;width:9px;height:9px;border-radius:2px}
+.dania-chart-data{margin-top:8px;font-size:12px;color:#475569}
+.dania-chart-data summary{cursor:pointer;width:max-content;text-decoration:underline;text-underline-offset:2px}
+.dania-chart-data table{width:100%;margin-top:6px;border-collapse:collapse;text-align:left}
+.dania-chart-data th,.dania-chart-data td{padding:5px 8px;border-bottom:1px solid #e2e8f0;font-size:12px}
+.dania-chart-data tr>:last-child{text-align:right}
+.dania-chart-sources{margin-top:8px;font-size:14px;line-height:1.6}

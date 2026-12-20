@@ -13,6 +13,7 @@ import Register from '@/pages/Register';
 import ForgotPassword from '@/pages/ForgotPassword';
 import ResetPassword from '@/pages/ResetPassword';
 import Shell from '@/components/intel/Shell';
+import StagingDemoFeedback from '@/pages/StagingDemoFeedback';
 import AccessGate from '@/components/intel/AccessGate';
 import Home from '@/pages/Home';
 import SmartRadar from '@/pages/SmartRadar';
@@ -195,6 +196,7 @@ const AuthenticatedApp = () => {
           </Route>
           <Route element={<AccessGate permission="administration" />}>
             <Route path="/administration" element={<Administration />} />
+            <Route path="/administration/demo-feedback" element={<StagingDemoFeedback />} />
             <Route path="/administration/users" element={<ExistingRouteRedirect to="/administration" />} />
             <Route path="/administration/integration" element={<IntegrationReadiness />} />
             <Route path="/administration/governance-review" element={<GovernanceReview />} />

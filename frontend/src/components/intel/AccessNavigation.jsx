@@ -1,6 +1,6 @@
 import {NavLink,useLocation} from 'react-router-dom';
 import {useEffect,useState} from 'react';
-import {LayoutDashboard,Inbox,Database,Settings,Sparkles,Radio,BookOpen,ChevronDown,ChevronRight,Landmark,Shield,UsersRound,FolderSearch} from 'lucide-react';
+import {LayoutDashboard,Inbox,Database,Settings,Sparkles,Radio,BookOpen,ChevronDown,ChevronRight,Landmark,Shield,UsersRound,FolderSearch,MessageSquareText} from 'lucide-react';
 import {useLanguage} from '@/lib/LanguageContext';
 import {useAuth} from '@/lib/AuthContext';
 
@@ -41,6 +41,7 @@ export default function AccessNavigation({access,user,build,collapsed=false}){
   const admin=[
     ['/administration/reference-registry',language==='id'?'Registri Referensi':'Registry',BookOpen,'administration'],
     ['/administration',can('manage_users')?(language==='id'?'Kelola Pengguna':'Manage Users'):(language==='id'?'Administrasi':'Administration'),Settings,'administration'],
+    ...(access?.role==='National Administrator'&&access?.status==='Active'&&!window.__BAWASLU_LIVE_DEMO__&&!window.__BAWASLU_DEMO_REPLICA__?[['/administration/demo-feedback',language==='id'?'Masukan Demo':'Demo Feedback',MessageSquareText,'administration']]:[]),
     ['/administration/quota',language==='id'?'Kuota':'Quota',Database,'administration'],
   ];
   function links(items,label,{nested=false}={}){

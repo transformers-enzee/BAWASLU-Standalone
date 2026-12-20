@@ -22,6 +22,7 @@ const labels=[
  ['/smartr-ai','Resources','SMARTR AI','Sumber Daya','SMARTR AI'],
  ['/management/ai-5','Resources','AI-5 Assistant','Sumber Daya','AI-5 Assistant'],
  ['/ai-5','Resources','AI-5 Assistant','Sumber Daya','AI-5 Assistant'],
+ ['/administration/demo-feedback','Administration','Demo Feedback','Administrasi','Masukan Demo'],
  ['/administration/reference-registry','Administration','Reference Registry','Administrasi','Registri Referensi'],
  ['/administration/users','Administration','Manage Users','Administrasi','Kelola Pengguna'],
  ['/administration/acceptance-review','Administration','Acceptance Review','Administrasi','Tinjauan Penerimaan'],

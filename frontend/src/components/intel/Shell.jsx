@@ -7,6 +7,7 @@ import AccessNavigation from '@/components/intel/AccessNavigation';
 import { useLanguage } from '@/lib/LanguageContext';
 import InterfaceLanguageBridge from '@/components/intel/InterfaceLanguageBridge';
 import DemoFeedbackWidget from '@/demo/DemoFeedbackWidget.jsx';
+import StagingFeedbackWidget from '@/demo/StagingFeedbackWidget.jsx';
 import DemoAccessNavigation from '@/demo/DemoAccessNavigation.jsx';
 
 const POLRI_DEMO=import.meta.env.VITE_POLRI_DEMO==='1';
@@ -90,5 +91,5 @@ export default function Shell(){
    <main ref={mainContent} id="workspace-main-content" tabIndex={-1} className={deniedView?'min-h-screen flex items-center justify-center p-5 md:p-9':location.pathname==='/'?'max-w-[1600px] mx-auto p-4 md:px-6 md:py-4':commandCentreMosaic?'w-full p-0 lg:h-[calc(100dvh-72px)] lg:overflow-hidden':location.pathname==='/monitoring'?'max-w-[1530px] mx-auto p-3 md:px-5 md:py-3 mo-monitoring-main':'max-w-[1530px] mx-auto p-5 md:p-9'}><Outlet context={{access,setDeniedView}}/></main>
    {!commandCentreMosaic&&<footer className="px-5 pb-2 text-[10px] text-slate-400 text-right" style={POLRI_DEMO&&demo?{display:"none"}:undefined} aria-label="Build version">UI {uiBuildVersion?'v'+uiBuildVersion:'unknown'} · API {buildInfo.build_version?'v'+buildInfo.build_version:'unavailable'}</footer>}{POLRI_DEMO&&demo&&<footer className="px-5 pb-2 text-[10px] text-slate-400 text-right" aria-label="Demo build">Smart Radar · Demo</footer>}
   </div>
- </div>{window.__BAWASLU_DEMO_REPLICA__&&!import.meta.env.VITE_DEMO_STANDALONE&&<DemoFeedbackWidget/>}</>;
+ </div>{window.__BAWASLU_DEMO_REPLICA__&&!import.meta.env.VITE_DEMO_STANDALONE&&<DemoFeedbackWidget/>}{liveDemo&&<StagingFeedbackWidget/>}</>;
 }

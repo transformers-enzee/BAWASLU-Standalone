@@ -135,6 +135,12 @@ async def enforce_demo_read_only(request, call_next):
     if not valid_demo_token(token):
         return JSONResponse({"detail": "Demo session expired or invalid"}, status_code=401)
     path, method = request.url.path, request.method
+    # Single dedicated write exception. The feedback route independently checks
+    # the demo token and only inserts into its isolated feedback table.
+    if method == "POST" and path == "/api/demo/feedback":
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
     body = None
     if method == "POST" and path in READ_ACTIONS:
         try:

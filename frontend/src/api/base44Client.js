@@ -43,6 +43,16 @@ export const base44 = {
     issueDistribution:()=>request('/api/smart-radar/issue-distribution')
   },
   app:{ getPublicSettings:()=>request('/api/public-settings') },
+  stagingDemoFeedback:{
+    submit:payload=>request('/api/demo/feedback',{method:'POST',body:JSON.stringify(payload)}),
+    admin:filters=>request('/api/admin/demo-feedback?'+new URLSearchParams(Object.entries(filters).filter(([,value])=>value!=='')),{cache:'no-store'}),
+    review:id=>request('/api/admin/demo-feedback/'+encodeURIComponent(id)+'/review',{method:'POST'}),
+    async export(filters){
+      const response=await fetch(API+'/api/admin/demo-feedback/export.csv?'+new URLSearchParams(Object.entries(filters).filter(([,value])=>value!=='')),{headers:{Authorization:'Bearer '+token()},cache:'no-store'});
+      if(!response.ok)throw new Error('Export failed');
+      const url=URL.createObjectURL(await response.blob()),link=document.createElement('a');link.href=url;link.download='demo-feedback.csv';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    },
+  },
   demoFeedback:{admin:()=>request('/api/demo-feedback/admin'),remove:(id)=>request('/api/demo-feedback/admin/'+encodeURIComponent(id),{method:'DELETE'})},
   auth:{
     me:()=>request('/api/auth/me'),

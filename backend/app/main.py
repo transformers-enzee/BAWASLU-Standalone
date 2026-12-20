@@ -37,6 +37,7 @@ from .smart_radar_qa_v2 import router as smart_radar_qa_v2_router
 from .smart_radar_qa_tuning import router as smart_radar_qa_tuning_router
 from .smart_radar_qa_alignment import router as smart_radar_qa_alignment_router
 from .demo_feedback import router as demo_feedback_router
+from .staging_demo_feedback import router as staging_demo_feedback_router
 from .casework import router as casework_router
 from .management_reporting import router as management_reporting_router
 from .finding_assessments import router as finding_assessments_router
@@ -71,6 +72,7 @@ app.include_router(inbox_human_decisions_router)
 app.include_router(inbox_human_handoff_router)
 app.include_router(inbox_human_full_review_router)
 app.include_router(demo_feedback_router)
+app.include_router(staging_demo_feedback_router)
 app.include_router(casework_router)
 app.include_router(management_reporting_router)
 app.include_router(finding_assessments_router)
@@ -123,6 +125,8 @@ def startup():
         from sqlalchemy import text
         with engine.begin() as conn:
             conn.execute(text('ALTER TABLE workspace_banner_assets ENABLE ROW LEVEL SECURITY'))
+            conn.execute(text('ALTER TABLE staging_demo_feedback ENABLE ROW LEVEL SECURITY'))
+            conn.execute(text('REVOKE ALL ON staging_demo_feedback FROM PUBLIC'))
             conn.execute(text('ALTER TABLE electoral_briefing_cache ENABLE ROW LEVEL SECURITY'))
             conn.execute(text('REVOKE ALL ON electoral_briefing_cache FROM PUBLIC'))
             conn.execute(text('ALTER TABLE monitoring_insight_briefs ENABLE ROW LEVEL SECURITY'))
@@ -133,6 +137,7 @@ def startup():
             for db_role in ('anon', 'authenticated'):
                 if conn.execute(text('SELECT 1 FROM pg_roles WHERE rolname=:name'), {'name': db_role}).scalar():
                     conn.execute(text('REVOKE ALL ON workspace_banner_assets FROM ' + db_role))
+                    conn.execute(text('REVOKE ALL ON staging_demo_feedback FROM ' + db_role))
                     conn.execute(text('REVOKE ALL ON electoral_briefing_cache FROM ' + db_role))
                     conn.execute(text('REVOKE ALL ON monitoring_insight_briefs FROM ' + db_role))
                     conn.execute(text('REVOKE ALL ON candidate_intelligence_briefs FROM ' + db_role))
@@ -236,7 +241,7 @@ class RegisterIn(BaseModel): email:str; password:str; full_name:str=''
 class FunctionIn(BaseModel): action:str; data:dict={}; id:str|None=None
 
 @app.get('/api/health')
-def health(): return {'ok':True,'product':'bawaslu','version':'0.1.0','build_version':os.getenv('BAWASLU_BUILD_VERSION','189.9'),'commit':os.getenv('BAWASLU_BUILD_COMMIT') or os.getenv('RENDER_GIT_COMMIT',''),'architecture_baseline':'NK Intelligence / GovIntel v0.27'}
+def health(): return {'ok':True,'product':'bawaslu','version':'0.1.0','build_version':os.getenv('BAWASLU_BUILD_VERSION','190.0'),'commit':os.getenv('BAWASLU_BUILD_COMMIT') or os.getenv('RENDER_GIT_COMMIT',''),'architecture_baseline':'NK Intelligence / GovIntel v0.27'}
 
 class GateIn(BaseModel):
     question:str

@@ -1,5 +1,6 @@
 // Presentation-only route labels. Never infer permissions from a URL.
 const labels=[
+ ['/feedback','Resources','Feedback','Sumber Daya','Masukan'],
  ['/monitoring','Intelligence','Monitoring','Intelijen','Pemantauan'],
  ['/administration/quota','Administration','Quota','Administrasi','Kuota'],
  ['/workspace-status/electoral','Intelligence','Electoral Intelligence','Intelijen','Intelijen Pemilu'],

@@ -38,6 +38,7 @@ export default function AccessNavigation({access,user,build,collapsed=false}){
   const resources=[
     ...(daniaEnabled?[[leadership?'/management/smartr-ai':'/smartr-ai','SMARTR AI',Sparkles,'view_intelligence']]:[]),
   ];
+  const feedback=window.__BAWASLU_LIVE_DEMO__?[['/feedback',language==='id'?'Masukan':'Feedback',MessageSquareText,'view_intelligence']]:[];
   const admin=[
     ['/administration/reference-registry',language==='id'?'Registri Referensi':'Registry',BookOpen,'administration'],
     ['/administration',can('manage_users')?(language==='id'?'Kelola Pengguna':'Manage Users'):(language==='id'?'Administrasi':'Administration'),Settings,'administration'],
@@ -99,7 +100,7 @@ export default function AccessNavigation({access,user,build,collapsed=false}){
       {compactLinks(monitoringParent,language==='id'?'Pemantauan':'Monitoring')}
       {compactLinks(monitoring,language==='id'?'Pemantauan':'Listening')}
       {compactLinks(operations,language==='id'?'Operasi':'Operations')}
-      {compactLinks(resources,language==='id'?'Sumber daya':'Resources')}
+      {compactLinks([...resources,...feedback],language==='id'?'Sumber daya':'Resources')}
       {compactLinks(admin,language==='id'?'Administrasi':'Administration')}
     </div>
     <div className="grid min-h-[62px] shrink-0 place-items-center border-t border-white/15"
@@ -138,7 +139,7 @@ export default function AccessNavigation({access,user,build,collapsed=false}){
         </div>
       </div>}
       {section(operations,language==='id'?'OPERASI':'OPERATIONS','operations-navigation')}
-      {section(resources,language==='id'?'SUMBER DAYA':'RESOURCES','resources-navigation')}
+      {section([...resources,...feedback],language==='id'?'SUMBER DAYA':'RESOURCES','resources-navigation')}
       {section(admin,language==='id'?'ADMINISTRASI':'ADMINISTRATION','administration-navigation')}
     </div>
     <div className="shrink-0 border-t border-white/15 px-4 py-3 text-xs text-[#f4e7e5] flex items-center gap-2.5">

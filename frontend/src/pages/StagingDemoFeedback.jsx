@@ -4,6 +4,7 @@ import {Download,ExternalLink,MessageSquareText,CheckCircle2,Inbox,RefreshCw} fr
 import {useLanguage} from '@/lib/LanguageContext';
 import {base44} from '@/api/base44Client';
 const pages=[
+ ['/demo/feedback','General Feedback','Masukan Umum'],
  ['/demo/smart-radar','Command Centre','Pusat Komando'],['/demo/monitoring','Monitoring','Pemantauan'],
  ['/demo/workspace-status/electoral','Electoral Intelligence','Intelijen Pemilu'],['/demo/workspace-status/bawaslu','BAWASLU Intelligence','Intelijen BAWASLU'],
  ['/demo/workspace-status/candidate','Candidate Intelligence','Intelijen Kandidat'],['/demo/social-listening','Social Listening','Pemantauan Media Sosial'],

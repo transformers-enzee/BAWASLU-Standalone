@@ -81,3 +81,17 @@ def test_feedback_is_single_scoped_write(setup):
     with Session(engine) as db:
         assert db.query(StagingDemoFeedback).count()==2
         assert db.query(MonitoringCampaign).count()==0
+
+
+def test_dedicated_feedback_is_general_and_admin_filterable(setup):
+    client, auth, demo, engine = setup
+    payload = {"message":"General showcase suggestion","page_path":"/demo/feedback"}
+    assert client.post("/api/demo/feedback",json=payload).status_code==401
+    response = client.post("/api/demo/feedback",json=payload,headers=demo)
+    assert response.status_code==201,response.text
+    admin=auth("National Administrator")
+    result=client.get("/api/admin/demo-feedback?page=%2Fdemo%2Ffeedback",headers=admin)
+    assert result.status_code==200
+    assert result.json()["filtered_total"]==1
+    assert result.json()["rows"][0]["page_path"]=="/demo/feedback"
+    assert client.get("/api/admin/demo-feedback?page=%2Fdemo%2Ffeedback",headers=demo).status_code==403

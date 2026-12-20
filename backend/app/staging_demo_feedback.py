@@ -18,6 +18,7 @@ from .models import StagingDemoFeedback, User
 
 router = APIRouter(tags=["Staging demo feedback"])
 PAGES = frozenset({
+    "/demo/feedback",
     "/demo/smart-radar", "/demo/monitoring", "/demo/workspace-status/electoral",
     "/demo/workspace-status/bawaslu", "/demo/workspace-status/candidate",
     "/demo/social-listening", "/demo/watchlist", "/demo/inbox", "/demo/smartr-ai",

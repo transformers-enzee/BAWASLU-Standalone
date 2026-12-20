@@ -14,6 +14,7 @@ import ForgotPassword from '@/pages/ForgotPassword';
 import ResetPassword from '@/pages/ResetPassword';
 import Shell from '@/components/intel/Shell';
 import StagingDemoFeedback from '@/pages/StagingDemoFeedback';
+import StagingFeedbackWidget from '@/demo/StagingFeedbackWidget';
 import AccessGate from '@/components/intel/AccessGate';
 import Home from '@/pages/Home';
 import SmartRadar from '@/pages/SmartRadar';
@@ -114,6 +115,7 @@ const AuthenticatedApp = () => {
           <Route path="/" element={<Navigate to="/smart-radar" replace/>}/>
           <Route path="/smart-radar" element={<SmartRadar/>}/>
           <Route path="/monitoring" element={<MonitoringOverview/>}/>
+          <Route path="/feedback" element={<StagingFeedbackWidget dedicated/>}/>
           <Route path="/workspace-status/electoral" element={<WorkspaceSamplePages section="electoral"/>}/>
           <Route path="/workspace-status/bawaslu" element={<WorkspaceSamplePages section="bawaslu"/>}/>
           <Route path="/workspace-status/candidate" element={<CandidateIntelligence/>}/>

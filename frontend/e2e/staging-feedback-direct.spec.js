@@ -32,4 +32,14 @@ test('direct demo feedback URL requires demo sign-in and opens the form; sidebar
  expect(submitted).toBe(true);
  await page.getByRole('button',{name:'Submit another response'}).click();
  await expect(page.getByLabel('Your feedback')).toHaveValue('');
+ await page.goto('/demo/smart-radar');
+ await expect(page.getByRole('link',{name:'Feedback',exact:true})).toHaveAttribute('href','/demo/feedback');
+ await page.getByRole('link',{name:'Feedback',exact:true}).click();
+ await expect(page).toHaveURL(/\\/demo\\/feedback$/);
+ await page.goto('/demo/smart-radar');
+ const floatingFeedback=page.getByRole('link',{name:'Share feedback'});
+ await expect(floatingFeedback).toHaveAttribute('href','/demo/feedback');
+ await floatingFeedback.click();
+ await expect(page).toHaveURL(/\\/demo\\/feedback$/);
+ await expect(page.getByRole('heading',{name:'Share your feedback'})).toBeVisible();
 });

@@ -147,6 +147,9 @@ def test_ranked_question_detects_omitted_verified_names_and_avoids_fake_ranks():
     refusing={"body":"The available evidence does not support naming "
                      "or ranking specific countries yet.","table":{}}
     assert rq.decision_answer_issues(refusing,CFG,rows)
+    names_only={"body":"Malaysia and Taiwan. [[WEB-MALAYSIA]] [[WEB-TAIWAN]]",
+                "table":{}}
+    assert rq.decision_answer_issues(names_only,CFG,rows)
     supported={"body":(
         "Malaysia is a documented historical priority from official "
         "overseas election reporting. Taiwan merits separate monitoring "

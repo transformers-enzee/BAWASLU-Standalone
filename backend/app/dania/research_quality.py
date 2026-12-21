@@ -86,6 +86,14 @@ _OVERSEAS_ELECTION_EVIDENCE=re.compile(
     r"\b(?:pemilu|pemilih|ppln|panwaslu|pengawas|kerawanan|"
     r"election|electoral|voting|voter|overseas|"
     r"dpt|pelanggaran|pengawasan|polling)\b",re.I)
+_PRIORITY_REASON=re.compile(
+    r"\b(?:risks?|kerawanan|rawan|priority|prioritas|"
+    r"vulnerabilit(?:y|ies)|pelanggaran|violations?|"
+    r"pengawasan|monitoring|supervis(?:ion|e)|"
+    r"pemilih|voters?|ppln|panwaslu|tps|dpt|"
+    r"postal|logistics|akses|access|jadwal|"
+    r"because|due to|based on|documented|historical|"
+    r"because of|sebab|kerana|berdasarkan|karena)\b",re.I)
 
 
 def decision_question(question):
@@ -151,7 +159,11 @@ def decision_locations(question,rows):
         if row.get("type") not in {"PUBLIC_OFFICIAL","PUBLIC_REPORT"}:continue
         excerpt=str(row.get("title") or "")+" "+str(row.get("excerpt") or "")
         if not _OVERSEAS_ELECTION_EVIDENCE.search(excerpt):continue
-        names.update(m.group(0).casefold() for m in _LOCATION_EVIDENCE.finditer(excerpt))
+        for match in _LOCATION_EVIDENCE.finditer(excerpt):
+            around=excerpt[max(0,match.start()-170):match.end()+220]
+            if (_OVERSEAS_ELECTION_EVIDENCE.search(around)
+                    and _PRIORITY_REASON.search(around)):
+                names.add(match.group(0).casefold())
     return names
 
 
@@ -194,6 +206,11 @@ def decision_answer_issues(raw,cfg,sources):
         return ["Lead with the supported named countries and practical reasons; "
                 "qualify old or incomparable findings at the relevant claim, "
                 "without describing the entire research as inconclusive."]
+    if not _PRIORITY_REASON.search(prose):
+        return ["Explain the country-specific comparative reasons from read "
+                "evidence, such as documented risks, voter concentrations, "
+                "access or operational constraints. Naming a country alone "
+                "is not a meaningful recommendation."]
     return []
 
 

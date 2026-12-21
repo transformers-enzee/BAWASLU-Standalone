@@ -72,7 +72,7 @@ def _number_key(raw):
     if not raw:return ("invalid","")
     try:
         if re.fullmatch(r"\d{1,3}(?:,\d{3})+",raw):
-            return ("integer",str(int(raw.replace(",","))))
+            return ("integer",str(int(raw.replace(",",""))))
         if re.fullmatch(r"\d+",raw):
             return ("integer",str(int(raw)))
         if re.fullmatch(r"\d+[.,]\d{1,2}",raw):

@@ -243,3 +243,22 @@ def test_named_country_bawaslu_operations_still_use_official_primary_sources():
         # The general responsibilities page should not occupy a source slot.
         assert web.bawaslu_official_entry_points(q)==[]
     assert not web.bawaslu_official_question("What are Malaysia election laws?")
+
+
+def test_www_gap_recovery_keeps_global_publisher_scope_across_thread_workers(monkeypatch):
+    # Explicitly exercise a new worker, where contextvars otherwise revert
+    # to their default (legacy KD) values without pre-dispatch capture.
+    recorded=[]
+    def discover(q,key,model,base,as_of,newest,international):
+        recorded.append((q,international))
+        return {"status":"NO_ATTRIBUTABLE_URLS","rows":[]}
+    monkeypatch.setattr(web,"scoped_discover",discover)
+    monkeypatch.setattr(web,"_read_batch",lambda *a,**k:[])
+    question="What sources from WHO and OECD explain global health priorities?"
+    assert not web.international_sources_requested(question)
+    with adaptive.context():
+        result=web.fill_answer_gaps(
+            question,["Global health risk assessment"],"synthetic-key",
+            "test-model","https://invalid.example/v1","2026-12-21",set())
+    assert recorded and all(i is True for _,i in recorded)
+    assert result["sources"]==[]

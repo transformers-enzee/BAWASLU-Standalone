@@ -700,9 +700,12 @@ def fill_answer_gaps(question,missing,key,model,base,as_of,known_urls):
         q=(question[:220]+" "+item[:190]).strip()[:460]
         if safe_for_public(q) and q not in queries:queries.append(q)
     if not queries:return {"sources":[],"attempts":[]}
+    # Context variables do not cross bare ThreadPoolExecutor workers. Capture
+    # the current Web Only source scope here before dispatching parallel
+    # source discovery. No changes to KD's legacy publisher contract.
+    allowed=(general_www_sources_allowed(question) if general_www_active()
+             else international_sources_requested(question))
     def discover_one(query):
-        allowed=(general_www_sources_allowed(question) if general_www_active()
-                 else international_sources_requested(question))
         return query,scoped_discover(query,key,model,base,as_of,False,allowed)
     with ThreadPoolExecutor(max_workers=4) as pool:
         results=list(pool.map(discover_one,queries))
@@ -857,13 +860,16 @@ def _research(question,key,model,base,as_of,recent=None):
     planned=[x for x in planned if not (
         (x[1],x[2]) in seen_query or seen_query.add((x[1],x[2])))]
     jurisdiction=foreign_jurisdiction(question)
+    # Evaluate the effective publisher scope before any worker thread is
+    # created. _research also supports ordinary, non-budgeted callers.
+    allowed_publishers=(general_www_sources_allowed(question)
+                        if general_www_active() else
+                        international_sources_requested(question))
     def discover_one(item):
         label,query,newest=item
         if jurisdiction and jurisdiction not in query.casefold():
             query += "; jurisdiction: " + jurisdiction + " official legal and government sources"
-        allowed=(general_www_sources_allowed(question) if general_www_active()
-                 else international_sources_requested(question))
-        return (label,query,scoped_discover(query,key,search_model,base,as_of,newest,allowed))
+        return (label,query,scoped_discover(query,key,search_model,base,as_of,newest,allowed_publishers))
     entry_points=statistical_leads.leads(question) if not jurisdiction and (simple_series or known_category or monthly_dimensions or provincial_dimensions or statistical_leads.bawaslu_prevention_request(question)) else []
     # Preserve the original statistical entry-point reader exactly. A normal
     # BAWASLU mandate page is a separate HTML read, not a statistical dataset.

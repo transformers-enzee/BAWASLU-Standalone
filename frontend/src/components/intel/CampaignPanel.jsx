@@ -657,8 +657,10 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    await base44.functions.invoke('socialListening',{action:item.reanalysis?'campaignSingleReanalysisStart':'campaignSingleAssessmentStart',id:selected.id,data:{result_id:resultId,confirm_ai_cost:true}});
   }catch(e){return {result_id:resultId,state:'FAILED',message:e.response?.data?.detail||e.message||'Start failed'}}
   // Temporary preview aid: show the saved assessment here instead of sending
-  // the officer to the Intelligence Inbox. Read-only polling.
-  const deadline=Date.now()+90000;
+  // the officer to the Intelligence Inbox. Read-only polling. A first analysis
+  // also runs the framework screening stage, which took ~2 minutes end to end,
+  // so the window covers the main assessment plus two screening attempts.
+  const deadline=Date.now()+300000;
   while(Date.now()<deadline){
    await new Promise(r=>setTimeout(r,2500));
    let post=null;

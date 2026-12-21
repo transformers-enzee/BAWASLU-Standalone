@@ -2,6 +2,8 @@
 // Screening only: a screened type is never a legal finding or a confirmed violation.
 const RELEVANCE_LABEL={SUPPORTED:'Supported',NOT_SUPPORTED:'Not supported',UNRESOLVED:'Unresolved',NOT_ASSESSED:'Not assessed'};
 const VIOLATION_LABEL={POSSIBLE:'Possible indication',CONTEXT_REVIEW:'Needs context',NO_INDICATION:'No indication',UNRESOLVED:'Unresolved',NOT_ASSESSED:'Not assessed',FAILED:'Screening failed'};
+// Why a screening record holds no result, so "Not assessed" is never unexplained.
+const SKIP_REASON={CAPABILITY_DISABLED:'Screening is switched off for this deployment.',NO_REQUEST_CAPACITY:'Screening did not run: the campaign had no AI request budget left for it.'};
 
 function Dimension({title,value}){
  const dimension=value||{};
@@ -29,6 +31,7 @@ export default function FrameworkScreening({record}){
     {t.quote?<span className="italic"> · “{t.quote}”</span>:null}</li>)}
   </ul>}
   {context.length>0&&<p><span className="font-semibold">Needs context:</span> {context.map(t=>`${t.code} ${t.label}`).join(', ')}</p>}
+  {SKIP_REASON[record.reason||violation.reason||relevance.reason]&&<p className="text-amber-700">{SKIP_REASON[record.reason||violation.reason||relevance.reason]}</p>}
   <p className="text-[11px] text-slate-600">Screening only — officer verification required. Not a legal finding.</p>
  </div>;
 }

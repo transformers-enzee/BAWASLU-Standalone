@@ -380,6 +380,12 @@ def _current_assessment(db,campaign_id,result_id):
                 else_=0).asc(),EvidenceAssessment.assessment_version.desc(),
                       EvidenceAssessment.id.desc()).first())
 
+def _signal_list(value):
+    """Saved signal list as a plain array; malformed JSON never raises here."""
+    try:parsed=json.loads(value or '[]')
+    except (ValueError,TypeError):return []
+    return parsed if isinstance(parsed,list) else []
+
 def _framework_phase1(record):
     """Read-only view of the saved framework screening for one assessment."""
     if not record:return None
@@ -2145,6 +2151,10 @@ def campaign_action(db:Session,p,action,data,id=None):
                             'assessed_at':current.created_at.isoformat() if current.created_at else None,
                             'sentiment':str(current.sentiment or '').upper(),
                             'sentiment_explanation':current.sentiment_explanation or '',
+                            # Who and where the model found in the post text, so the
+                            # saved result can be read without opening the Inbox.
+                            'candidate_signals':_signal_list(current.candidate_signals_json),
+                            'location_signals':_signal_list(current.geographic_signals_json),
                             'framework_phase1':_framework_phase1(current),
                             'job_state':job.state if job else None,
                             'job_error':job.last_error if job else ''} if current else

@@ -1,6 +1,16 @@
 // Cost confirmation, progress notice and saved result for one post's AI assessment.
 import FrameworkScreening from '@/components/intel/FrameworkScreening';
 
+// A saved location signal is either a plain name or a structured place.
+function placeLabel(signal){
+ if(typeof signal==='string')return signal.trim();
+ if(!signal||typeof signal!=='object')return '';
+ const province=String(signal.province||signal.name||'').trim();
+ const regency=String(signal.regency_city||'').trim();
+ return regency?`${province} › ${regency}`:province;
+}
+function names(values){return (Array.isArray(values)?values:[]).map(placeLabel).filter(Boolean)}
+
 export default function SingleAssessmentFeedback({preview,busy,onConfirm,onCancel,notice,result}){
  return <>
   {preview&&<div className="rounded-lg border border-amber-300 p-3 space-y-2 text-xs" role="status">
@@ -17,6 +27,8 @@ export default function SingleAssessmentFeedback({preview,busy,onConfirm,onCance
    <p><span className="font-semibold">Relevance:</span> {result.relevance_label||'—'} · confidence {result.relevance_confidence||'—'} · model {result.model_version||'—'}</p>
    {result.sentiment&&<p><span className="font-semibold">Sentiment:</span> {result.sentiment}{result.sentiment_explanation?' · '+result.sentiment_explanation:''}</p>}
    {result.explanation&&<p className="whitespace-pre-wrap break-words"><span className="font-semibold">Explanation:</span> {result.explanation}</p>}
+   {Array.isArray(result.candidate_signals)&&<p data-testid="assessment-candidates"><span className="font-semibold">Candidates:</span> {names(result.candidate_signals).join(', ')||'None named in the post text'}</p>}
+   {Array.isArray(result.location_signals)&&<p data-testid="assessment-location"><span className="font-semibold">Location:</span> {names(result.location_signals).join(' · ')||'No province or kota/kabupaten stated in the post text'}</p>}
    <FrameworkScreening record={result.framework_phase1}/>
   </div>}
  </>;

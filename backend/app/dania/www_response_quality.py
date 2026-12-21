@@ -24,6 +24,9 @@ _NUMBER=re.compile(r"(?<!\w)\d[\d.,]*%?")
 _BROAD=re.compile(
     r"\b(?:analyse|analyze|analysis|analisis|most frequently|most commonly|"
     r"recurring|compare|comparison|perbandingan|bandingkan|tantangan|"
+    r"priorities|priority|prioriti[sz]e|prioritas|rank(?:ed|ing)?|"
+    r"recommend(?:ation|ations|ed|ing)?|rekomendasi|"
+    r"which countries|which locations|"
     r"risks?|impacts?|strategies|strategi|trends?|tren|kekhawatiran|"
     r"concerns|integrity|integritas|bagaimana.*(?:menangani|mengatasi|"
     r"melaksanakan)|how.*(?:handle|improve|address))\b",re.I)
@@ -86,6 +89,12 @@ def research(rows,question,language,credentials,today,period=None):
         "Extract up to eight distinct findings, each with a precise source_id, an "
         "exact verbatim quote, and a faithful paraphrase. Do not fabricate sources, "
         "facts, legislation, dates, numbers, quotations or rankings. "
+        "For requests for countries, priorities, choices or rankings, "
+        "extract named, source-supported examples and explain the comparative "
+        "reasoning and time periods. A dated historical source can support a "
+        "provisional priority without becoming an official present-day ranking. "
+        "Do not replace answerable country lists with generic research "
+        "instructions or an opening disclaimer. "
         "Then write a clear direct overview, followed by 2 to 5 substantive "
         "sections, each explaining a distinct supported aspect with context, "
         "reasoning and implications. Provide the actual supporting source IDs "

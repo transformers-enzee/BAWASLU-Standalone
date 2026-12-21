@@ -50,6 +50,173 @@ def primary_legal_source(row):
     return bool(official_archive and len(excerpt)>=180 and _LEGAL_TEXT.search(excerpt))
 
 
+
+# An answerable decision question needs source-backed names and relative
+# reasons, not just a sound methodology for conducting future research.
+_DECISION=re.compile(
+    r"\b(?:prioriti[sz](?:e|ed|ing|ation|ations)?|priorities|"
+    r"priority|prioritas|prioritaskan|peringkat|rank(?:ed|ing|ings)?|"
+    r"recommend(?:ation|ations|ed|ing)?|rekomendasi|"
+    r"which (?:countries|locations|places|regions|organisations|organizations)|"
+    r"what (?:countries|locations|places|regions) (?:should|need)|"
+    r"where (?:should|to) (?:we|i|officers?|they) (?:focus|monitor)|"
+    r"paling (?:rawan|penting|mendesak))\b",re.I)
+_ABROAD=re.compile(
+    r"\b(?:overseas|abroad|outside indonesia|out of indonesia|"
+    r"foreign countr(?:y|ies)|luar negeri|di luar indonesia|"
+    r"pemilih luar negeri|panwaslu ln|ppln|diaspora)\b",re.I)
+_COUNTRIES=re.compile(
+    r"\b(?:countr(?:y|ies)|negara|locations?|lokasi|wilayah|"
+    r"places?|regions?|destinations?|prioriti[sz]e|prioritas)\b",re.I)
+_LOCATION_EVIDENCE=re.compile(
+    r"\b(?:malaysia|singapore|singapura|hong kong|taiwan|saudi arabia|"
+    r"arab saudi|united arab emirates|uni emir(?:at|ates) arab|uae|"
+    r"qatar|oman|bahrain|kuwait|japan|jepang|australia|"
+    r"united states|amerika serikat|usa|canada|kanada|"
+    r"united kingdom|inggris|brunei|thailand|vietnam|"
+    r"philippines|filipina|china|tiongkok|india|south korea|"
+    r"korea selatan|netherlands|belanda|germany|jerman|"
+    r"france|prancis|italy|italia|turkey|turki|"
+    r"pakistan|bangladesh|new zealand|selandia baru|"
+    r"egypt|mesir|jordan|yordania|lebanon|libanon|"
+    r"myanmar|cambodia|kamboja|timor.leste|papua new guinea|"
+    r"afrika selatan|south africa|brazil|brasil|"
+    r"mexico|meksiko)\b",re.I)
+_OVERSEAS_ELECTION_EVIDENCE=re.compile(
+    r"\b(?:pemilu|pemilih|ppln|panwaslu|pengawas|kerawanan|"
+    r"election|electoral|voting|voter|overseas|"
+    r"dpt|pelanggaran|pengawasan|polling)\b",re.I)
+
+
+def decision_question(question):
+    return bool(_DECISION.search(str(question or "")))
+
+
+def overseas_priority_question(question):
+    q=str(question or "")
+    return bool(decision_question(q) and _ABROAD.search(q)
+                and _COUNTRIES.search(q)
+                and re.search(r"\b(?:bawaslu|indonesian|indonesia|"
+                              r"warga negara indonesia|wni|pemilu|"
+                              r"pengawas(?:an)?)\b",q,re.I))
+
+
+def decision_queries(question):
+    """Target missing answer entities and evidence, never assert a ranking.
+
+    Discovery is worldwide unless the user explicitly narrows publishers.
+    BAWASLU remains the primary publisher for its own overseas operations.
+    """
+    if not decision_question(question):return []
+    q=str(question or "").strip()[:260]
+    if overseas_priority_question(q):
+        return [
+            ("BAWASLU overseas election risk evidence",
+             "site:bawaslu.go.id (IKP OR kerawanan OR pengawasan) "
+             "pemilu luar negeri negara lokasi 2024 2019 Malaysia "
+             "Panwaslu LN laporan temuan"),
+            ("Overseas voters and supervision capacity",
+             "site:kpu.go.id OR site:bawaslu.go.id PPLN "
+             "pemilih luar negeri DPT lokasi jumlah pemilih negara "
+             "TPS pos 2024 laporan"),
+            ("Overseas country-specific findings and handling",
+             (q+" negara wilayah rawan pemilu luar negeri "
+              "fakta temuan pengawasan negara dan laporan sumber resmi")[:500])
+        ]
+    return [
+        ("documented candidates and comparisons",
+         (q+" named options countries organizations ranked documented "
+          "comparative evidence primary reports")[:500]),
+        ("independent evidence and reasons",
+         (q+" official research observed outcomes concrete examples "
+          "comparability risks evidence limitations")[:500])
+    ]
+
+
+def decision_locations(question,rows):
+    """Recognize names appearing in read election-specific evidence.
+
+    This is only a relevance diagnostic, not a determination of risk or rank.
+    """
+    if not overseas_priority_question(question):return set()
+    names=set()
+    for row in rows:
+        if not isinstance(row,dict) or row.get("read_status")!="READ" or row.get("duplicate_of"):continue
+        if row.get("type") not in {"PUBLIC_OFFICIAL","PUBLIC_REPORT"}:continue
+        excerpt=str(row.get("title") or "")+" "+str(row.get("excerpt") or "")
+        if not _OVERSEAS_ELECTION_EVIDENCE.search(excerpt):continue
+        names.update(m.group(0).casefold() for m in _LOCATION_EVIDENCE.finditer(excerpt))
+    return names
+
+
+def decision_evidence_gap(question,rows):
+    if not decision_question(question):return False
+    readable=[r for r in rows if isinstance(r,dict)
+              and r.get("read_status")=="READ" and r.get("excerpt")
+              and not r.get("duplicate_of")
+              and r.get("type") in {"PUBLIC_OFFICIAL","PUBLIC_REPORT"}]
+    if not readable:return True
+    if overseas_priority_question(question):return not decision_locations(question,readable)
+    # A general judgment needs more than one publisher when possible.
+    hosts={urlsplit(str(r.get("resolved_url") or r.get("url") or "")).hostname
+           for r in readable}
+    return len(hosts)<2
+
+
+def decision_answer_issues(raw,cfg,sources):
+    if (cfg.get("mode")!="GENERAL_RESEARCH"
+            or cfg.get("source_mode")!="WEB_ONLY"
+            or not decision_question(cfg.get("question"))):
+        return []
+    names=decision_locations(cfg.get("question"),sources)
+    if not names or not isinstance(raw,dict):return []
+    table=raw.get("table") or {}
+    prose=(str(raw.get("body") or "")+" "+
+           " ".join(str(c) for row in (table.get("rows") or [])
+                    if isinstance(row,list) for c in row)).casefold()
+    named=any(re.search(r"(?<!\w)"+re.escape(name)+r"(?!\w)",prose)
+              for name in names)
+    if not named:
+        return ["Name specific countries that are ACTUALLY supported by the "
+                "independently read overseas-election evidence. Explain their "
+                "documented risks and distinguish historical risk findings from "
+                "a current official ranking; do not give methodology instead."]
+    # A caveat-first refusal is incomplete when named evidence is available.
+    if re.search(r"\b(?:does not support naming|cannot name any|"
+                 r"cannot identify any countr|do not have enough evidence "
+                 r"to name|insufficient evidence to name)\b",prose[:350]):
+        return ["Lead with the supported named countries and practical reasons; "
+                "qualify old or incomparable findings at the relevant claim, "
+                "without describing the entire research as inconclusive."]
+    return []
+
+
+def decision_guidance(cfg,sources):
+    if (cfg.get("mode")!="GENERAL_RESEARCH"
+            or cfg.get("source_mode")!="WEB_ONLY"
+            or not decision_question(cfg.get("question"))):
+        return ""
+    found=decision_locations(cfg.get("question"),sources)
+    return (
+        "\nDecision-oriented General Research: determine what the user "
+        "actually wants to choose, prioritize or compare. Start with "
+        "the specific named findings supported by independently READ "
+        "sources and explain the comparative reasons for each. Integrate "
+        "corroborating or contrasting sources, scope, dates, operational "
+        "implications and a concrete conclusion. Never substitute the "
+        "procedure for doing research for an answer that the sources "
+        "already support. A prior-year risk classification is historical "
+        "evidence, not an automatic current official ranking. A "
+        "provisional recommendation can be made from qualified evidence "
+        "without inventing scores, counts or authoritative endorsements. "
+        "If evidence only supports some options, answer for those and "
+        "state the specific remaining uncertainty. "
+        f"Eligible overseas country names identified in read evidence: "
+        f"{', '.join(sorted(found)) if found else 'not established'}; "
+        "these names are research leads, not adjudicated findings. "
+        "Follow the language of the question."
+    )
+
 def priority_question(question):
     q=str(question or "")
     return bool(_PRIORITY.search(q) and _OFFICER.search(q))

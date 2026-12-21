@@ -13,7 +13,7 @@ import secrets
 import os
 import logging
 
-from . import web,statistics,charts,research_budget as budget,sentiment,www_response_quality as quality
+from . import web,statistics,charts,research_budget as budget,sentiment,www_response_quality as quality,research_quality
 from .sentiment_public import _evidence_text,_date,_within
 
 _active=ContextVar("dania_adaptive_www",default=False)
@@ -61,7 +61,8 @@ def queries(question,public):
     else:
         official="; original institutional publications, government/primary data, same metric, scope and reporting dates"
         independent="; independent original reporting or research, documented comparable observations and source dates"
-    result=[("alternative primary publications",(topic+official)[:690])]
+    result=list(research_quality.decision_queries(question))
+    result.append(("alternative primary publications",(topic+official)[:690]))
     if re.search(r"\bbawaslu\b",question,re.I) and re.search(
             r"\b(?:tugas|fungsi|wewenang|kewenangan|menangani|penanganan|pelanggaran|duties|responsibilities|violations?)\b",question,re.I):
         result.insert(0,("official BAWASLU duties and procedure",
@@ -88,12 +89,13 @@ def recover(public,question,key,model,base,as_of):
         independent=len({quality.publisher(r) for r in existing if quality.publisher(r)})
         target={0:1,1:2,2:4}[quality.depth(question)]
         thin_research=independent<target
+        decision_gap=research_quality.decision_evidence_gap(question,existing)
         gaps=any(isinstance(c,dict) and c.get("status")=="MISSING" for c in public.get("coverage",[]))
         numeric=any(re.search(
             r"\b(?:[0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]+(?:[.,][0-9]+)?\s*(?:%|persen|peratus|kasus|cases|laporan|reports|applications|disputes|permohonan|sengketa|pemilih|voters|jiwa|people|posts|unggahan|komentar|comments))(?=\W|$)",
             str(r.get("excerpt") or ""),re.I) for r in existing)
         thin_stats=statistics.requested(question) and not numeric
-        if not (thin_research or thin_stats) and (not gaps or
+        if not (thin_research or thin_stats or decision_gap) and (not gaps or
                 any(a.get("phase")=="gap follow-up" for a in public.get("attempts",[]))):
             return public
     planned=queries(question,public)
@@ -367,11 +369,13 @@ def finalize(answer,cfg,public,rows,status,credentials,*,special=None,metrics=No
     # source-grounded answers. Do not rewrite validated figures.
     if special=="discourse" and metrics.get("status")=="COMPLETE":
         return answer,status,None
-    if len(cited)>=target_sources and words>=target_words:
+    decision_issues=(research_quality.decision_answer_issues(answer,cfg,rows)
+                     if special is None else [])
+    if len(cited)>=target_sources and words>=target_words and not decision_issues:
         if special!="discourse":return answer,status,None
-    if level==0 and cited and special is None and not strict_official:
+    if level==0 and cited and special is None and not strict_official and not decision_issues:
         return answer,status,None
-    if not level and special is None and not strict_official:
+    if not level and special is None and not strict_official and not decision_issues:
         legacy,st,trace=_legacy_finalize(answer,cfg,public,rows,status,credentials,
             special=special,metrics=metrics,period=period,raw=raw)
         legacy["body"]=_remove_internal_status(legacy.get("body"))
@@ -380,7 +384,11 @@ def finalize(answer,cfg,public,rows,status,credentials,*,special=None,metrics=No
     if result and result["findings"]:
         text,ids=quality.format_answer(result,language)
         # Never replace an actually richer, source-grounded main answer.
-        if len(text.split())>=max(50,words) or (not cited and (not strict_official or len(text.split())>=25)):
+        alternate={**answer,"body":text,"source_ids":ids}
+        resolves_decision=not research_quality.decision_answer_issues(alternate,cfg,rows)
+        if ((len(text.split())>=max(50,words) or
+             (not cited and (not strict_official or len(text.split())>=25)))
+            and (not decision_issues or resolves_decision)):
             rewritten={**answer,"body":text,"source_ids":ids,
                 "table":{"title":"","columns":[],"rows":[]},"open_questions":[],
                 "charts":[],"follow_up_suggestions":[]}
@@ -395,7 +403,7 @@ def finalize(answer,cfg,public,rows,status,credentials,*,special=None,metrics=No
         if cited:
             return answer,"PARTIAL",{
                 "type":"OFFICIAL_WWW_INCOMPLETE",
-                "quality_gate":"CITED_BUT_SHALLOW",
+                "quality_gate":"MISSING_REQUESTED_FINDINGS" if decision_issues else "CITED_BUT_SHALLOW",
                 "public_status":public.get("status"),
                 "original_synthesis_status":status,"findings":[]}
         unavailable={
@@ -421,7 +429,7 @@ def finalize(answer,cfg,public,rows,status,credentials,*,special=None,metrics=No
     # A model outage during the depth pass must not discard useful earlier
     # sourced prose. Equally, a failed retrieval must not masquerade as
     # completed research through generic instructions.
-    if cited and words>=40:return answer,status,None
+    if cited and words>=40 and not decision_issues:return answer,status,None
     legacy,st,trace=_legacy_finalize(answer,cfg,public,rows,status,credentials,
         special=special,metrics=metrics,period=period,raw=raw)
     if trace and trace.get("findings"):

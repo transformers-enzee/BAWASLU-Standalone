@@ -243,7 +243,13 @@ def generate(cfg,history,sources,web_status,scope,key,model,base):
     mixed_guidance+=research_quality.presentation_guidance(cfg)
     mixed_guidance+=research_quality.legal_guidance(cfg,eligible)
     mixed_guidance+=research_quality.priority_guidance(cfg)
+    mixed_guidance+=research_quality.decision_guidance(cfg,eligible)
     mixed_guidance+=research_quality.anchored_news_guidance(cfg)
+    if cfg.get("answer_quality_requirements"):
+        mixed_guidance+=(
+            "\nIndependent final quality findings: "
+            + " ".join(str(x)[:400] for x in
+                       cfg["answer_quality_requirements"][:5]))
     # This model request must exist for WEB_ONLY and SMARTRADAR_ONLY too.
     model_req={"model":model,"store":False,"max_output_tokens":8500,
         "text":{"format":{"type":"json_schema","name":"dania_open_ended_answer",
@@ -493,8 +499,11 @@ def repair_answer_language(raw,cfg,key,model,base,*,allow_partial=True):
 
 def ensure_general_answer_quality(raw,status,cfg,history,sources,web_status,scope,key,model,base):
     """Bounded full-answer recovery, before release and after scope revisions."""
+    def all_issues(answer):
+        return general_quality_issues(answer,cfg)+research_quality.decision_answer_issues(
+            answer,cfg,sources)
     structural=general_quality_issues(raw,cfg)
-    issues=structural
+    issues=all_issues(raw)
     if not issues:return raw,status,[]
     if not isinstance(raw,dict) and status!="MODEL_INCOMPLETE":return raw,status,issues
     best=raw
@@ -502,7 +511,7 @@ def ensure_general_answer_quality(raw,status,cfg,history,sources,web_status,scop
         translated=repair_answer_language(raw,cfg,key,model,base,allow_partial=False)
         if translated is not None:
             best=translated
-            issues=general_quality_issues(best,cfg)
+            issues=all_issues(best)
             if not issues:return best,status,[]
     if key and budget.request_remaining(cfg)>12:
         revised_cfg=dict(cfg,answer_quality_requirements=issues+[
@@ -512,13 +521,13 @@ def ensure_general_answer_quality(raw,status,cfg,history,sources,web_status,scop
         if revision_status=="COMPLETE" and isinstance(revised,dict):
             if _mixed_language(revised,general_response_language(cfg)):
                 revised=repair_answer_language(revised,cfg,key,model,base,allow_partial=False)
-            if isinstance(revised,dict) and not general_quality_issues(revised,cfg):
+            if isinstance(revised,dict) and not all_issues(revised):
                 return revised,revision_status,[]
     if isinstance(best,dict):
         # A depth-only issue does not mean the original supported prose was
         # false or in the wrong language. Retain it when synthesis is bounded.
         if not general_quality_issues(best,cfg):
-            return best,status,issues
+            return best,"PARTIAL" if issues else status,issues
         return _partial_language_answer(best,cfg),status,issues
     return raw,status,issues
 

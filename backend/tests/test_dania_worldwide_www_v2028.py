@@ -238,6 +238,8 @@ def test_named_country_bawaslu_operations_still_use_official_primary_sources():
     assert rq.overseas_bawaslu_question(q)
     assert not rq.overseas_priority_question(q)
     assert web.general_www_sources_allowed(q)
+    # Legacy KD/other source mode classification remains unchanged.
+    assert not web.bawaslu_official_question(q)
     with adaptive.context():
         assert web.bawaslu_official_question(q)
         # The general responsibilities page should not occupy a source slot.

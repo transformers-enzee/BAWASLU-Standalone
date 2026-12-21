@@ -517,8 +517,13 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
         # Only fresh unattached WEB_ONLY General Research receives the
         # official-source quality gate. Explicit alternative-source requests
         # and comparisons retain their chosen research scope.
-        cfg["_dania_bawaslu_web_required"]=web.bawaslu_official_question(
-            cfg["question"])
+        # Use the same WWW-only scope as the actual public research. A
+        # BAWASLU officer investigating overseas voting in another country
+        # still needs BAWASLU primary evidence and citation verification.
+        # Other modes retain the legacy shared-source policy.
+        with adaptive_www.context():
+            cfg["_dania_bawaslu_web_required"]=web.bawaslu_official_question(
+                cfg["question"])
         # Former answer-style requirements are no longer injected.
     mixed_mode=cfg["source_mode"]=="WEB_SMARTRADAR"
     sentiment_turn=(cfg["mode"]=="GENERAL_RESEARCH" and not attached and use_tools

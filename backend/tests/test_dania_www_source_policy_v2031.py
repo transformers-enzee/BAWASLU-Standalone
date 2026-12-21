@@ -11,6 +11,7 @@ BAWASLU="How does Bawaslu detect, prevent and handle election violations on soci
 CFG={"question":GLOBAL,"mode":"GENERAL_RESEARCH","source_mode":"WEB_ONLY",
      "response_language":"English"}
 EVIDENCE={"id":"WEB-1","type":"PUBLIC_OFFICIAL","read_status":"READ",
+          "reason":"Source content retrieved and parsed",
           "url":"https://www.idea.int/publications/catalogue/electoral-management-design-revised-edition",
           "title":"Election management study",
           "excerpt":("Election management bodies face limited funding and "

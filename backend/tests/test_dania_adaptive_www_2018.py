@@ -29,7 +29,7 @@ def test_adaptive_retry_recovers_actual_reads_without_snippets(monkeypatch):
     def discover(query,*_):
         seen.append(query)
         return {"status":"FOUND","rows":[{"url":GOOD["url"],"title":GOOD["title"]},
-                   {"url":"https://foreign.example/news","title":"outside source scope"}]}
+                   {"url":"http://foreign.example/news","title":"non-HTTPS URL rejected"}]}
     monkeypatch.setattr(web,"scoped_discover",discover)
     def reader(candidates,question):
         assert len(candidates)==1 and candidates[0]["url"]==GOOD["url"]

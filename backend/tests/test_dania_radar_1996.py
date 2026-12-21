@@ -90,8 +90,11 @@ def test_foreign_legal_question_routes_authoritative_country_sources(question,co
     assert web.foreign_jurisdiction(question)==country
     assert web.international_sources_requested(question)
 
-def test_bawaslu_question_stays_indonesian():
-    assert not web.international_sources_requested("Jelaskan peraturan Bawaslu dan tugas pengawasan Pemilihan.")
+def test_bawaslu_question_stays_official_first_but_allows_worldwide_support():
+    q="Jelaskan peraturan Bawaslu dan tugas pengawasan Pemilihan."
+    assert web.international_sources_requested(q)
+    assert web.indonesia_primary_topic(q)
+    assert web.bawaslu_official_question(q)
     assert not web.foreign_jurisdiction("Explain tourism in Malaysia.")
 
 

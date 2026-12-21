@@ -231,7 +231,11 @@ jobs:
   # Full-suite QA only for Dev3 staging PRs and explicitly requested full
   # releases. The staging branch also has its own authoritative push gate.
   synchronized-full-regression:
+    # An explicit qa-only full-regression push runs the complete backend suite
+    # without enabling GHCR publication or a Render deployment.
     if: >-
+      (github.event_name == 'push' &&
+       contains(github.event.head_commit.message, '[full-qa]')) ||
       (github.event_name == 'pull_request' &&
        (github.head_ref == 'feat/dev3-ai-knowledge' || github.head_ref == 'feat/dania-unified-conversation-history')) ||
       (github.event_name == 'workflow_dispatch' && inputs.full_regression == true)

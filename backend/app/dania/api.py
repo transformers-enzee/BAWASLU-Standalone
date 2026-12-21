@@ -21,7 +21,7 @@ from . import radar
 from .radar import collect as saved_research, RADAR_REQUEST, MIXED_OPERATIONAL, PROFILE_REQUEST
 from . import mixed_sources,sentiment,sentiment_public,sentiment_www,public_discourse,adaptive_www,recent_news,research_quality
 from app.ai4.core import profile_context
-from . import state,web,engine,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,bawaslu_series,bawaslu_violation_series,monthly_series,provincial_series,statistical_leads,public_chart_recovery,research_budget as budget
+from . import state,web,engine,claim_evidence,export,persistence,response_actions,charts,statistics,statistical_series,statistical_archive,bawaslu_series,bawaslu_violation_series,monthly_series,provincial_series,statistical_leads,public_chart_recovery,research_budget as budget
 
 def dania_enabled():
     return os.getenv("BAWASLU_DANIA_ENABLED", "").strip().lower() in ("true", "1")
@@ -1142,6 +1142,19 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
         if official_answer_gate["result"]!="PASSED":
             warnings.append("BAWASLU WWW final answer quality gate: "+
                             official_answer_gate["result"])
+    # Fresh public General Research has a separate claim-to-source gate.
+    # The auditor reads only the already eligible public pages in this turn.
+    # Knowledge Depository, attached PDFs, SmartRadar and other modes never
+    # enter this branch. A valid citation ID alone is NOT evidence support.
+    claim_source_audit=None
+    if (adaptive_turn and not sentiment_turn and not discourse_turn and
+            cfg["mode"]=="GENERAL_RESEARCH" and
+            cfg["source_mode"]=="WEB_ONLY" and use_tools):
+        answer,status,claim_source_audit=claim_evidence.audit(
+            answer,cfg,combined,status,(key,model,base))
+        if claim_source_audit["result"]!="PASSED":
+            warnings.append("Public claim-to-source review: "+
+                            claim_source_audit["result"])
     if research_quality.redundant_structured_table(answer,cfg):
         # Identical Markdown table: show it once, retain structured export.
         answer["hide_statistical_table"]=True
@@ -1173,7 +1186,9 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                     " ".join(answer.get("open_questions") or [])])))),
                 "model_passages":evidence_trace["passages"],
                 "excluded_source_ids":evidence_trace["excluded_source_ids"],
-                "answer_audit":answer_audit,**({"official_answer_gate":official_answer_gate} if official_answer_gate else {}),**({"adaptive_www":{"retrieval":public.get("adaptive_recovery"),"presentation":adaptive_result}} if adaptive_turn else {}),**({"sentiment":sentiment_diagnostics} if sentiment_turn else {}),**({"public_discourse":discourse_diagnostics} if discourse_turn else {}),**({"mixed_sources":mixed_status} if mixed_status is not None else {})},
+                "answer_audit":answer_audit,
+                **({"claim_source_audit":claim_source_audit} if claim_source_audit else {}),
+                **({"official_answer_gate":official_answer_gate} if official_answer_gate else {}),**({"adaptive_www":{"retrieval":public.get("adaptive_recovery"),"presentation":adaptive_result}} if adaptive_turn else {}),**({"sentiment":sentiment_diagnostics} if sentiment_turn else {}),**({"public_discourse":discourse_diagnostics} if discourse_turn else {}),**({"mixed_sources":mixed_status} if mixed_status is not None else {})},
             "created_at":datetime.now(timezone.utc).isoformat()}
     state.add_turn(user,conversation_id,grant,record)
     if isinstance(db,Session):
@@ -1199,6 +1214,7 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
            "model_passages":evidence_trace["passages"],
            "excluded_source_ids":evidence_trace["excluded_source_ids"],
            "answer_audit":answer_audit,
+           **({"claim_source_audit":claim_source_audit} if claim_source_audit else {}),
            **({"official_answer_gate":official_answer_gate} if official_answer_gate else {}),
            "model_source_ids":evidence_trace["source_ids"],
            "cited_source_ids":sorted(set(engine.SOURCE_TAG.findall(

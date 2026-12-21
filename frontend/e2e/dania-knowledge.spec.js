@@ -102,28 +102,21 @@ test('reviewer uses existing session, preview and approval',async({page})=>{
  await expect(page.getByRole('heading',{name:'Reviewer Management'})).toBeVisible();
  const reviewCard=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Synthetic review PDF',exact:true})});
  await expect(reviewCard).toBeVisible();
- await expect(reviewCard.getByText('Original Document',{exact:true})).toBeVisible();
- await expect(reviewCard.getByText('Reviewer Decision',{exact:true})).toBeVisible();
- await expect(reviewCard.getByText('Access and audit',{exact:true})).toBeVisible();
- await expect(reviewCard.getByRole('button',{name:'Manage access',exact:true})).toBeDisabled();
- await reviewCard.getByText('Document details',{exact:true}).click();
+ await expect(reviewCard.getByRole('button',{name:'Manage Access',exact:true})).toBeDisabled();
  await expect(reviewCard.getByText('doc-1',{exact:true})).toBeVisible();
- await reviewCard.getByText('Document details',{exact:true}).click();
- expect(await reviewCard.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
  await expect(page.getByLabel('Password')).toHaveCount(0);
- await page.getByRole('button',{name:'View document'}).click();
- await expect(page.getByText('Synthetic QA marker 37 hours')).toBeVisible();
- await page.getByRole('button',{name:'Preview original PDF'}).click();
- await expect(page.getByRole('link',{name:'Open original PDF in browser'})).toHaveAttribute('href',/^blob:/);
+ await page.getByRole('button',{name:'View original PDF'}).click();
+ const preview=page.getByRole('dialog',{name:'Original Document'});
+ await expect(preview).toBeVisible();
+ await expect(preview.getByRole('link',{name:'Open original'})).toHaveAttribute('href',/^blob:/);
+ await preview.getByRole('button',{name:'Close preview'}).click();
  await page.getByRole('button',{name:'Approve',exact:true}).click();
- await expect(page.getByRole('link',{name:'Open original PDF in browser'})).toHaveCount(0);
- await expect(page.getByText('Approved · AI processing allowed for the original uploader.')).toBeVisible();
- await expect(page.getByText('PROCESSED · APPROVED',{exact:true})).toBeVisible();
- await expect(reviewCard.getByRole('button',{name:'Manage access',exact:true})).toBeEnabled();
+ await page.getByRole('button',{name:'Confirm Approval',exact:true}).click();
+ await expect(page.getByText('Available in Knowledge Depository',{exact:true})).toBeVisible();
+ await expect(reviewCard.getByRole('button',{name:'Manage Access',exact:true})).toBeEnabled();
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
  await page.getByLabel('Search reviewer documents').fill('doc-1');
- await page.getByRole('button',{name:'Search',exact:true}).click();
- await expect(page.getByText('PROCESSED · APPROVED',{exact:true})).toBeVisible();
+ await expect(page.getByText('Available in Knowledge Depository',{exact:true})).toBeVisible();
  expect(await page.evaluate(()=>localStorage.getItem('bawaslu_access_token'))).toBe('normal-dania-test');
 });
 test('library views and embedded reviewer entry use server authorization',async({page})=>{
@@ -169,7 +162,7 @@ test('ordinary account cannot open reviewer management',async({page})=>{
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
 });
 
-test('reviewer edits full hybrid policy with dropdowns, preview, reload and private reset',async({page})=>{
+test('reviewer edits full hybrid policy with scope cards, preview, reload and private reset',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
  const doc={id:'d',version_id:'v1',title:'Approved policy',filename:'policy.pdf',review_status:'APPROVED',approval_status:'APPROVED',processing_status:'PROCESSED',owner_user_id:1};
  const owner={eligible:true,owner_user_id:1};
@@ -188,17 +181,18 @@ test('reviewer edits full hybrid policy with dropdowns, preview, reload and priv
   return route.fulfill({status:404,json:{detail:'Unexpected route'}});
  });
  await page.goto('/e2e/dania-reviewer-fixture.html');
- await page.getByRole('button',{name:'Manage access',exact:true}).click();
+ await page.getByRole('button',{name:'Approved',exact:true}).click();
+ await page.getByRole('button',{name:'Manage Access',exact:true}).click();
  await expect(page.getByText('Selected permissions (1)',{exact:true})).toBeVisible();
  await expect(page.getByLabel('Search eligible users')).toBeVisible();
  await expect(page.getByRole('button',{name:'Collapse selections'})).toHaveAttribute('aria-expanded','true');
  await expect(page.getByRole('checkbox',{name:'Recipient (qa@example.invalid)',exact:true})).toBeChecked();
  await page.getByRole('checkbox',{name:'Another (other@example.invalid)',exact:true}).check();
- await page.getByLabel('Access scope').selectOption('DEPARTMENT');
+ await page.getByRole('button',{name:'Access scope: Department',exact:true}).click();
  await expect(page.getByLabel('Search departments')).toBeVisible();
  await page.getByLabel('Search departments').fill('SYNTH');
  await page.getByRole('checkbox',{name:/Synthetic Legal/}).check();
- await page.getByLabel('Access scope').selectOption('REGION');
+ await page.getByRole('button',{name:'Access scope: Region',exact:true}).click();
  await expect(page.getByLabel('Search provinces')).toBeVisible();
  await page.getByLabel('Search provinces').fill('32');
  await page.getByRole('combobox',{name:'Province',exact:true}).selectOption('32');
@@ -215,9 +209,9 @@ test('reviewer edits full hybrid policy with dropdowns, preview, reload and priv
  expect(writes[0]).toEqual({expected_revision:'r1',reason:'Hybrid QA',audiences:[{audience_kind:'USER',recipient_user_id:3},{audience_kind:'DEPARTMENT',department_id:'dep'},{audience_kind:'REGION',region_province_code:'32',region_regency_code:'3201'}]});
  expect(previews[0]).toEqual(writes[0]);
  await page.getByRole('button',{name:'Close access manager'}).click();
- await page.getByRole('button',{name:'Manage access',exact:true}).click();
+ await page.getByRole('button',{name:'Manage Access',exact:true}).click();
  await expect(page.getByText('Selected permissions (3)',{exact:true})).toBeVisible();
- await page.getByLabel('Access scope').selectOption('ALL_USERS');
+ await page.getByRole('button',{name:'Access scope: Organization-wide',exact:true}).click();
  await expect(page.getByRole('button',{name:'Set Organization-wide Access'})).toBeDisabled();
  await page.getByLabel('Confirm organization-wide access').check();
  await page.getByRole('button',{name:'Set Organization-wide Access'}).click();
@@ -227,7 +221,7 @@ test('reviewer edits full hybrid policy with dropdowns, preview, reload and priv
  await page.getByRole('button',{name:'Confirm & Save Permissions'}).click();
  await expect(page.getByText('Saved access: Organization-wide',{exact:true})).toBeVisible();
  expect(writes[1].audiences).toEqual([{audience_kind:'ALL_USERS',confirm_all:true}]);
- await page.getByLabel('Access scope').selectOption('PRIVATE');
+ await page.getByRole('button',{name:'Access scope: Private — Original uploader only',exact:true}).click();
  await page.getByRole('button',{name:'Set as Private'}).click();
  await page.getByLabel('Reason for permission changes').fill('Private QA');
  await page.getByRole('button',{name:'Save / Update Permissions'}).click();
@@ -245,8 +239,7 @@ test('reviewer edits full hybrid policy with dropdowns, preview, reload and priv
  await expect(page.getByText('Saved access: Private',{exact:true})).toBeVisible();
  expect(writes.at(-1).audiences).toEqual([]);
  await expect(page.getByText('Private — Original uploader only.',{exact:true})).toBeVisible();
- await page.getByText(/Access History \(/).click();
- await expect(page.getByText(/Revoked:.*Private QA/)).toBeVisible();
+ await expect(page.getByText(/Access History \(/)).toHaveCount(0);
 });
 test('reviewer rejection reason is optional and preserves private state',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
@@ -260,9 +253,11 @@ test('reviewer rejection reason is optional and preserves private state',async({
  });
  await page.goto('/e2e/dania-reviewer-fixture.html');
  await page.getByRole('button',{name:'Reject',exact:true}).click();
- await expect(page.getByRole('button',{name:'Confirm rejection'})).toBeEnabled();
- await page.getByRole('button',{name:'Confirm rejection'}).click();
- await expect(page.getByRole('heading',{name:'Pending policy',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Confirm Rejection'})).toBeEnabled();
+ await page.getByRole('button',{name:'Confirm Rejection'}).click();
+ await expect(page.getByRole('button',{name:'Rejected',exact:true})).toHaveAttribute('aria-pressed','true');
+ await expect(page.getByRole('heading',{name:'Pending policy',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Manage Access'})).toBeDisabled();
  await expect(page.getByText('PROCESSED · REJECTED',{exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Reject',exact:true})).toHaveCount(0);
 });
@@ -325,7 +320,7 @@ test('reviewers without department administrative permissions cannot see members
  expect(departmentReads).toBe(0);
 });
 
-test('reviewer sees saved scopes and current effective access separately',async({page})=>{
+test('reviewer sees saved scopes in the compact access strip',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
  let calls=0;
  await page.route('**/api/dania-knowledge/reviewer/**',route=>{
@@ -336,23 +331,13 @@ test('reviewer sees saved scopes and current effective access separately',async(
   return route.fulfill({status:404,json:{detail:'Unexpected route'}});
  });
  await page.goto('/e2e/dania-reviewer-fixture.html');
- await expect(page.getByText('Controlled access',{exact:true})).toBeVisible();
- await expect(page.getByText('1 specific users · 0 departments · 1 regions',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Approved',exact:true}).click();
+ await expect(page.getByText('1 specific user · 1 region · Owner retains access',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Who Can Access'})).toHaveCount(0);
  expect(calls).toBe(0);
- await page.getByRole('button',{name:'Who Can Access'}).click();
- const panel=page.getByRole('region',{name:'Effective document access'});
- await expect(panel.getByText('2 authorized accounts',{exact:true})).toBeVisible();
- await expect(panel.getByText('Specific user',{exact:true})).toBeVisible();
- await expect(panel.getByText('Region',{exact:true})).toBeVisible();
- await panel.getByLabel('Search authorized accounts').fill('Recipient');
- await panel.getByRole('button',{name:'Search accounts'}).click();
- await expect(panel.getByText('Owner · Account 1',{exact:true})).toHaveCount(0);
- await expect(panel.getByText('Recipient · Account 2',{exact:true})).toBeVisible();
- await panel.getByRole('button',{name:'Close effective access'}).click();
- await expect(panel).toHaveCount(0);
 });
 
-test('reviewer opens version access history and filters recorded events',async({page})=>{
+test('reviewer opens version access history in the timeline popup',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
  let queries=[];
  await page.route('**/api/dania-knowledge/reviewer/**',route=>{
@@ -363,18 +348,19 @@ test('reviewer opens version access history and filters recorded events',async({
   return route.fulfill({status:404,json:{detail:'Unexpected route'}});
  });
  await page.goto('/e2e/dania-reviewer-fixture.html');
+ await page.getByRole('button',{name:'Approved',exact:true}).click();
  await page.getByRole('button',{name:'Access History',exact:true}).click();
- const panel=page.getByRole('region',{name:'Document access history'});
+ const panel=page.getByRole('dialog',{name:'Access & Review History'});
+ await expect(panel.getByText('Original AI category',{exact:true})).toBeVisible();
+ await expect(panel.getByText('Reviewer final category',{exact:true})).toBeVisible();
+ await expect(panel.getByText('Current access',{exact:true})).toBeVisible();
  await expect(panel.getByText('Document uploaded privately',{exact:true})).toBeVisible();
- await expect(panel.getByRole('article').getByText('Access revoked',{exact:true})).toBeVisible();
+ await expect(panel.getByText('Access revoked',{exact:true})).toBeVisible();
  await expect(panel.getByText('Specific user: Recipient',{exact:true})).toBeVisible();
- await panel.getByLabel('Event type').selectOption('REVOKED');
- await panel.getByLabel('Search history').fill('Synthetic');
- await panel.getByRole('button',{name:'Search history',exact:true}).click();
- await expect(panel.getByText('Document uploaded privately',{exact:true})).toHaveCount(0);
- await expect(panel.getByText('Reason / record: Synthetic access change',{exact:true})).toBeVisible();
- expect(queries.at(-1)).toEqual({q:'Synthetic',event_type:'REVOKED',offset:'0'});
- await panel.getByRole('button',{name:'Close access history'}).click();
+ await expect(panel.getByText('Synthetic access change',{exact:true})).toBeVisible();
+ await expect(panel.getByLabel('Event type')).toHaveCount(0);
+ expect(queries.at(-1)).toEqual({q:'',event_type:'ALL',offset:'0'});
+ await panel.getByRole('button',{name:'Close',exact:true}).click();
  await expect(panel).toHaveCount(0);
 });
 
@@ -392,16 +378,16 @@ test('reviewer sees access controls before assignment database activation withou
  await page.goto('/e2e/dania-reviewer-fixture.html');
  const existing=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Existing policy',exact:true})});
  const failed=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Failed intake',exact:true})});
- await expect(existing.getByRole('button',{name:'Manage access',exact:true})).toBeVisible();
- await expect(failed.getByRole('button',{name:'Manage access',exact:true})).toBeDisabled();
+ await expect(failed.getByRole('button',{name:'Manage Access',exact:true})).toBeDisabled();
  await expect(failed.getByRole('button',{name:'Access History',exact:true})).toBeDisabled();
- await existing.getByRole('button',{name:'Manage access',exact:true}).click();
+ await page.getByRole('button',{name:'Approved',exact:true}).click();
+ await existing.getByRole('button',{name:'Manage Access',exact:true}).click();
  const blocker=page.getByRole('region',{name:'Document access unavailable'});
  await expect(blocker).toBeVisible();
  await expect(blocker.getByText(/Permission management is unavailable/)).toBeVisible();
  await expect(page.getByRole('button',{name:'Save / Update Permissions'})).toHaveCount(0);
  expect(assignmentCalls).toBe(0);
- await blocker.getByRole('button',{name:'Close access manager'}).click();
+ await blocker.getByRole('button',{name:'Close',exact:true}).click();
  await existing.getByRole('button',{name:'Access History',exact:true}).click();
  const history=page.getByRole('region',{name:'Document access history'});
  await expect(history.getByText('Document uploaded privately',{exact:true})).toBeVisible();
@@ -425,51 +411,68 @@ test('authorized reviewer has no manual retry and can approve after processing c
  const approve=page.getByRole('button',{name:'Approve',exact:true});
  await expect(approve).toBeVisible();await expect(approve).toBeDisabled();
  await expect(page.getByRole('button',{name:'Reject',exact:true})).toBeEnabled();
- await expect(page.getByRole('button',{name:'Preview original PDF'})).toBeEnabled();
+ await expect(page.getByRole('button',{name:'View original PDF'})).toBeEnabled();
  await expect(page.getByRole('button',{name:'Retry Processing',exact:true})).toHaveCount(0);
  expect(retries).toBe(0);expect(approvals).toBe(0);
  // Simulate an externally completed recovery; the reviewer only refreshes status.
  recovered=true;
- await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await page.getByRole('button',{name:'Pending Review',exact:true}).click();
  await expect(approve).toBeEnabled();expect(retries).toBe(0);expect(approvals).toBe(0);
  await expect(page.getByRole('button',{name:'Retry Processing',exact:true})).toHaveCount(0);
- await approve.click();await expect(page.getByText('PROCESSED · APPROVED',{exact:true})).toBeVisible();
+ await approve.click();await page.getByRole('button',{name:'Confirm Approval',exact:true}).click();await expect(page.getByText('Available in Knowledge Depository',{exact:true})).toBeVisible();
  expect(approvals).toBe(1);
- await expect(page.getByRole('button',{name:'Manage access',exact:true})).toBeEnabled();
+ await expect(page.getByRole('button',{name:'Manage Access',exact:true})).toBeEnabled();
 });
 
-test('reviewer action buttons share fixed columns, height and spacing across document states',async({page})=>{
+test('reviewer V3 scrolls all queues and opens document and history popups',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
- const common={classification:'INTERNAL',scope:'NATIONAL',processing_status:'PROCESSED',indexed_chunks:1};
- const docs=[
-  {...common,id:'p',version_id:'p1',title:'Pending alignment PDF',filename:'pending.pdf',file_format:'PDF',review_status:'PENDING_REVIEW',approval_status:'PENDING APPROVAL',can_approve:true},
-  {...common,id:'a',version_id:'a1',title:'Approved alignment DOCX',filename:'approved.docx',file_format:'DOCX',review_status:'APPROVED',approval_status:'APPROVED',can_approve:false}
- ];
+ const queues={PENDING:'PENDING APPROVAL',RELEVANT:'APPROVED',REJECTED:'REJECTED'},png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aH1sAAAAASUVORK5CYII=','base64');
+ const docs=Object.fromEntries(Object.entries(queues).map(([queue,status])=>[queue,Array.from({length:25},(_,i)=>({id:queue+'-'+i,version_id:queue+'-v'+i,title:queue+' document '+i,filename:queue+' document '+i+'.pdf',approval_status:status,can_approve:queue==='PENDING',file_format:'PDF',pages:2,document_type:'SOP',screening_status:'RELEVANT',ai_analysis_complete:true,screening_assessment:{category:'SOP',summary:'Review-ready document.'}}))]));
+ let requestedPages=[];
  await page.route('**/api/dania-knowledge/reviewer/**',route=>{
-  const p=new URL(route.request().url()).pathname;
+  const u=new URL(route.request().url()),p=u.pathname;
   if(p.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA',scope:'Nationwide'}}});
-  if(p.endsWith('/documents'))return route.fulfill({json:{documents:docs,assignment_schema_ready:true,self_approval_ready:true}});
+  if(p.endsWith('/documents')){const q=u.searchParams.get('q')||'',list=docs[u.searchParams.get('space')].filter(d=>d.filename.includes(q)||d.id.includes(q));return route.fulfill({json:{documents:list,queue_counts:{PENDING:25,RELEVANT:25,REJECTED:25},screening_ready:true,assignment_schema_ready:true,self_approval_ready:true}})}
+  if(p.endsWith('/preview-page')){requestedPages.push(u.searchParams.get('page'));return route.fulfill({contentType:'image/png',body:png})}
+  if(p.endsWith('/download'))return route.fulfill({contentType:'application/pdf',body:'%PDF-1.4\n%%EOF'});
+  if(p.endsWith('/access-history'))return route.fulfill({json:{events:[{event_id:'1',action:'APPROVE',actor_name:'QA',occurred_at:'2026-12-07T00:00:00Z'}],assignment_history_ready:true,offset:0,has_more:false}});
   return route.fulfill({status:404,json:{detail:'Unexpected route'}});
  });
  await page.setViewportSize({width:1440,height:900});
  await page.goto('/e2e/dania-reviewer-fixture.html');
- const pending=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Pending alignment PDF',exact:true})});
- const approved=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Approved alignment DOCX',exact:true})});
- await expect(pending).toBeVisible();await expect(approved).toBeVisible();
- const groups=card=>card.locator('.dk-review-action-group > div').evaluateAll(rows=>rows.map(row=>Array.from(row.querySelectorAll(':scope > button')).map(b=>{const r=b.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height}})));
- const close=(a,b)=>expect(Math.abs(a-b)).toBeLessThan(1);
- const p=await groups(pending),a=await groups(approved);
- expect(p.map(r=>r.length)).toEqual([3,2,3]);expect(a.map(r=>r.length)).toEqual([2,0,3]);
- for(const row of [...p,...a])for(let i=0;i<row.length;i++){
-  close(row[i].x,p[0][i].x);close(row[i].w,p[0][0].w);close(row[i].h,40);close(row[i].y,row[0].y);
-  if(i)close(row[i].x-row[i-1].x-row[i-1].w,8);
+ const search=page.getByLabel('Search reviewer documents');
+ for(const [queue,label] of [['PENDING','Pending Review'],['RELEVANT','Approved'],['REJECTED','Rejected']]){
+  await page.getByRole('button',{name:label,exact:true}).click();
+  const list=page.getByRole('region',{name:label+' documents',exact:true});
+  await expect(list.getByRole('button')).toHaveCount(25);
+  const y=(await search.boundingBox()).y;
+  expect(await list.evaluate(el=>el.scrollHeight>el.clientHeight)).toBeTruthy();
+  const last=list.getByRole('button',{name:new RegExp(queue+' document 24')});
+  await last.scrollIntoViewIfNeeded();await last.click();
+  expect(await list.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+  await expect(page.getByRole('heading',{name:queue+' document 24',exact:true})).toBeVisible();
+  expect(Math.abs((await search.boundingBox()).y-y)).toBeLessThan(2);
+  await expect(list.getByText('SOP & Guidelines').first()).toBeVisible();
  }
+ await page.getByRole('button',{name:'View original PDF'}).click();
+ const preview=page.getByRole('dialog',{name:'Original Document'});
+ await expect(preview.getByRole('img',{name:'Original PDF page 1'})).toBeVisible();
+ await preview.getByRole('button',{name:'Next page'}).click();
+ await expect(preview.getByRole('img',{name:'Original PDF page 2'})).toBeVisible();
+ await preview.getByRole('button',{name:'Zoom in'}).click();
+ await expect(preview.getByRole('button',{name:'Fit to width'})).toHaveText('125%');
+ expect(requestedPages).toEqual(['1','2']);
+ await expect(preview.getByRole('link',{name:'Download'})).toHaveAttribute('download','REJECTED document 24.pdf');
+ await preview.getByRole('button',{name:'Close preview'}).click();
+ await page.getByRole('button',{name:'Access History',exact:true}).click();
+ const history=page.getByRole('dialog',{name:'Access & Review History'});
+ await expect(history.getByText('Reviewer approved')).toBeVisible();
+ await history.getByRole('button',{name:'Close',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Who Can Access'})).toHaveCount(0);
+ await search.fill('REJECTED-24');await expect(page.getByRole('region',{name:'Rejected documents'}).getByRole('button')).toHaveCount(1);
  await page.setViewportSize({width:390,height:844});
- const mobile=await groups(pending);
- for(const row of mobile)for(const b of row){close(b.h,48);close(b.w,mobile[0][0].w)}
- close(mobile[0][0].x,mobile[1][0].x);close(mobile[0][1].x,mobile[1][1].x);close(mobile[0][2].x,mobile[0][0].x);
- expect(await pending.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
- await expect(approved.getByText('No pending decision',{exact:true})).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
 });
 
 test('specific user search uses name email and account ID and preserves multiple selections',async({page})=>{
@@ -495,7 +498,8 @@ test('specific user search uses name email and account ID and preserves multiple
   return route.fulfill({status:404,json:{detail:'Unexpected route'}});
  });
  await page.goto('/e2e/dania-reviewer-fixture.html');
- await page.getByRole('button',{name:'Manage access',exact:true}).click();
+ await page.getByRole('button',{name:'Approved',exact:true}).click();
+ await page.getByRole('button',{name:'Manage Access',exact:true}).click();
  const input=page.getByLabel('Search eligible users');
  await expect(page.getByRole('checkbox',{name:/First Officer/})).toBeVisible();
  await input.fill('First Officer');await page.getByRole('checkbox',{name:/First Officer/}).check();
@@ -536,17 +540,17 @@ test('score-free reviewer workspace opens pending documents and optional remarks
  });
  await page.goto('/e2e/dania-reviewer-fixture.html');
  await expect(page.getByRole('heading',{name:'Uncertain policy',exact:true})).toBeVisible();
- await expect(page.getByRole('button',{name:/Uncertain policy/})).toContainText('Guidelines & Technical Manuals');
+ await expect(page.getByRole('region',{name:'Pending Review documents'}).getByRole('button',{name:/policy.pdf/})).toContainText('Guidelines & Technical Manuals');
  await expect(page.getByRole('region',{name:'Document Summary'})).toBeVisible();
- await expect(page.getByText('Electoral supervision',{exact:true})).toBeVisible();
+ await expect(page.getByText(assessment.summary,{exact:true})).toBeVisible();
  await expect(page.getByLabel('Document category',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeEnabled();
  await expect(page.getByText(/full verification required|confidence/i)).toHaveCount(0);
  await page.getByLabel('Search reviewer documents').fill('Uncertain');
- await page.getByRole('button',{name:'Search',exact:true}).click();
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeEnabled();
  await expect(page.getByRole('heading',{name:'Uncertain policy',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Approve',exact:true}).click();
+ await page.getByRole('button',{name:'Confirm Approval',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Uncertain policy',exact:true})).toHaveCount(0);
 });
 
@@ -603,11 +607,11 @@ test('Pending Review requires completed AI category and summary before reviewer 
  await page.getByRole('button',{name:'Pending Review',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Manual review policy'})).toHaveCount(0);
  screenStatus='RUNNING';
- await page.getByRole('button',{name:'Refresh',exact:true}).click();
+ await page.getByRole('button',{name:'Pending Review',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Manual review policy'})).toHaveCount(0);
  screenStatus='RELEVANT';
- await page.getByRole('button',{name:'Refresh',exact:true}).click();
- await expect(page.getByText('Generated by DANIA · AI Analysis Completed',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Pending Review',exact:true}).click();
+ await expect(page.getByText('AI generated',{exact:true})).toBeVisible();
  await expect(page.getByText(assessment.summary,{exact:true})).toBeVisible();
  await expect(page.getByLabel('Document category',{exact:true})).toHaveValue('GUIDANCE');
  await page.getByLabel('Document category',{exact:true}).selectOption('SOP');
@@ -615,6 +619,7 @@ test('Pending Review requires completed AI category and summary before reviewer 
  await page.getByLabel('Reviewer remarks').fill('Inspected original and confirmed relevance.');
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeEnabled();
  await page.getByRole('button',{name:'Approve',exact:true}).click();
+ await page.getByRole('button',{name:'Confirm Approval',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Manual review policy'})).toHaveCount(0);
 });
 

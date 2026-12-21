@@ -966,6 +966,15 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert action(national,ownreview,"preview").status_code==200
     assert action(auth("national"),ownreview,"preview").status_code==200
     assert action(auth("national"),westdoc,"download").status_code==200
+    page_preview=action(reviewer,westdoc,"preview-page?page=1")
+    assert page_preview.status_code==200,page_preview.text
+    assert page_preview.headers["content-type"]=="image/png" and page_preview.content.startswith(b"\x89PNG\r\n\x1a\n")
+    assert page_preview.headers["cache-control"]=="private, no-store"
+    assert action(reviewer,westdoc,"preview-page?page=999999").status_code==404
+    assert action(auth("westreader"),westdoc,"preview-page?page=1").status_code==403
+    assert action(legacy,westdoc,"preview-page?page=1").status_code==401
+    counts=client.get(base+"/reviewer/documents",headers=reviewer,params={"q":westdoc["id"],"space":"PENDING"}).json()["queue_counts"]
+    assert counts=={"PENDING":1,"RELEVANT":0,"REJECTED":0}
     assert action(auth("westreader"),westdoc,"preview").status_code==403
     assert action(auth("westreader"),westdoc,"download").status_code==403
     assert action(auth("westreader"),westdoc,"approve","POST").status_code==403

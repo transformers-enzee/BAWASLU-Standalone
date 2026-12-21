@@ -165,7 +165,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
             # Focused UI smoke checks on feature commits; full suite on PRs
             # and explicit full releases.
-            npx playwright test --config=playwright.dania.config.js --grep 'desktop history search|chat retains source selection|collapsible comparison table|public answer supports standalone Unicode bullets|embedded Knowledge Depository preserves chat|score-free reviewer workspace|KD V2 filters categories|reviewer rejection reason is optional|Pending Review requires completed AI category'
+            npx playwright test --config=playwright.dania.config.js --grep 'desktop history search|chat retains source selection|collapsible comparison table|public answer supports standalone Unicode bullets|embedded Knowledge Depository preserves chat|score-free reviewer workspace|KD V2 filters categories|reviewer rejection reason is optional|Pending Review requires completed AI category|reviewer V3 scrolls all queues|reviewer uses existing session|reviewer edits full hybrid|reviewer opens version access history|reviewer sees access controls|reviewer sees saved scopes|authorized reviewer has no manual retry|specific user search|approved documents never appear'
           else
             npx playwright test --config=playwright.dania.config.js
           fi

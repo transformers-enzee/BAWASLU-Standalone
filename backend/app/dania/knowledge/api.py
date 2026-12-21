@@ -2,6 +2,8 @@
 import hashlib
 import json
 import os
+import subprocess
+import threading
 import uuid
 from datetime import date
 from urllib.parse import quote
@@ -30,6 +32,7 @@ def require_enabled():
 router=APIRouter(prefix="/api/dania-knowledge",tags=["DANIA D3.2 Knowledge Depository"],dependencies=[Depends(require_enabled)])
 CATEGORY_TYPES=set(CATEGORIES)|set(LEGACY_CATEGORIES)-{"REGULATION","REPORT_TEMPLATE"}
 TYPES=set(STORED_CATEGORIES)
+_PDF_PREVIEW_SLOTS=threading.BoundedSemaphore(2)
 TABLES=("dania_knowledge_documents","dania_knowledge_versions","dania_knowledge_chunks","dania_knowledge_audit_events")
 
 def grant(db,user):
@@ -468,9 +471,20 @@ def reviewer_documents(background_tasks:BackgroundTasks,q:str=Query("",max_lengt
             screen_filter+=" AND false"
         else:
             screen_filter+=" AND processing_status='PROCESSED' AND classification<>'RESTRICTED' AND EXISTS(SELECT 1 FROM "+screening.TABLE+" s JOIN public.dania_knowledge_versions sv ON sv.id=s.version_id AND sv.content_sha256=s.content_sha256 WHERE s.version_id=queue.version_id AND "+screening.complete_sql("s")+")"
-    rows=db.execute(text("SELECT queue.*, (SELECT u.full_name FROM public.users u WHERE u.id=queue.owner_user_id) AS owner_name"+select_extra+" FROM ("+query+""") queue WHERE (:q='' OR strpos(lower(concat_ws(' ',id,version_id,title,filename,document_type,CAST(:category_terms AS jsonb)->>document_type,owner_user_id,(SELECT u.full_name FROM public.users u WHERE u.id=queue.owner_user_id),classification,scope,issuer,document_number,processing_status,approval_status)),lower(:q))>0)
-      AND (:status='ALL' OR (:status='PENDING' AND approval_status='PENDING APPROVAL') OR approval_status=:status)
-      """+screen_filter+" ORDER BY uploaded_at DESC,id,version_id LIMIT 51 OFFSET :offset"),dict(args,q=q.strip(),offset=offset,status=status,category_terms=search_terms())).mappings().all()
+    search_where="""(:q='' OR strpos(lower(concat_ws(' ',id,version_id,title,filename,document_type,CAST(:category_terms AS jsonb)->>document_type,owner_user_id,(SELECT u.full_name FROM public.users u WHERE u.id=queue.owner_user_id),classification,scope,issuer,document_number,processing_status,approval_status)),lower(:q))>0)"""
+    query_args=dict(args,q=q.strip(),offset=offset,status=status,category_terms=search_terms())
+    pending_filter="(approval_status='PENDING APPROVAL' OR (version_id IS NULL AND approval_status='NOT ELIGIBLE'))"
+    duplicate_filter=""
+    if screening.required():
+        duplicate_filter=" AND coalesce(failure_reason,'')<>'Duplicate upload'"
+        if not screen_ready:
+            pending_filter+=" AND false"
+        else:
+            pending_filter+=" AND processing_status='PROCESSED' AND classification<>'RESTRICTED' AND EXISTS(SELECT 1 FROM "+screening.TABLE+" s JOIN public.dania_knowledge_versions sv ON sv.id=s.version_id AND sv.content_sha256=s.content_sha256 WHERE s.version_id=queue.version_id AND "+screening.complete_sql("s")+")"
+    count_row=db.execute(text("SELECT count(*) FILTER (WHERE "+pending_filter+") AS pending, count(*) FILTER (WHERE approval_status='APPROVED') AS approved, count(*) FILTER (WHERE approval_status='REJECTED') AS rejected FROM ("+query+") queue WHERE "+search_where+duplicate_filter),query_args).mappings().one()
+    queue_counts={"PENDING":count_row["pending"],"RELEVANT":count_row["approved"],"REJECTED":count_row["rejected"]}
+    rows=db.execute(text("SELECT queue.*, (SELECT u.full_name FROM public.users u WHERE u.id=queue.owner_user_id) AS owner_name"+select_extra+" FROM ("+query+") queue WHERE "+search_where+
+      " AND (:status='ALL' OR (:status='PENDING' AND approval_status='PENDING APPROVAL') OR approval_status=:status)"+screen_filter+" ORDER BY uploaded_at DESC,id,version_id LIMIT 51 OFFSET :offset"),query_args).mappings().all()
     documents=[dict(x) for x in rows[:50]]
     for d in documents:
         pending=bool(d["version_id"] and d["approval_status"]=="PENDING APPROVAL")
@@ -517,7 +531,7 @@ def reviewer_documents(background_tasks:BackgroundTasks,q:str=Query("",max_lengt
     custom_categories=[]
     if screen_ready:
         custom_categories=list(db.execute(text("SELECT DISTINCT s.human_decision->>'category_label' AS label FROM "+screening.TABLE+" s JOIN public.dania_knowledge_versions v ON v.id=s.version_id WHERE v.review_status='APPROVED' AND v.reviewed_by IS NOT NULL AND coalesce(s.human_decision->>'category_label','')<>'' ORDER BY label LIMIT 500")).scalars())
-    return private_json({"documents":documents,"custom_categories":custom_categories,"screening_ready":screen_ready,"has_more":len(rows)>50,"intake_tracking_ready":ready,"self_approval_ready":args["self_approval_ready"],"assignment_schema_ready":args["assignment_schema_ready"],
+    return private_json({"documents":documents,"queue_counts":queue_counts,"custom_categories":custom_categories,"screening_ready":screen_ready,"has_more":len(rows)>50,"intake_tracking_ready":ready,"self_approval_ready":args["self_approval_ready"],"assignment_schema_ready":args["assignment_schema_ready"],
       "department_schema_ready":args["department_schema_ready"],"can_manage_departments":can_manage_departments})
 
 def review_row(db,args,vid,lock=False):
@@ -541,6 +555,28 @@ def reviewer_preview(version_id:str,identity=Depends(reviewer_access),db:Session
 def reviewer_download(version_id:str,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
     _,args=identity
     return original_response(db,review_row(db,args,version_id))
+
+@router.get("/reviewer/documents/{version_id}/preview-page")
+def reviewer_preview_page(version_id:str,page:int=Query(1,ge=1),identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+    """Render a single original PDF page for an authorized reviewer."""
+    _,args=identity
+    row=review_row(db,args,version_id)
+    if row["file_format"]!="PDF":raise HTTPException(415,"Only PDF page previews are supported")
+    if page>row["pages"]:raise HTTPException(404,"PDF page unavailable")
+    if row["file_size_bytes"]>MAX_BYTES:raise HTTPException(413,"Original file exceeds preview size limit")
+    if not _PDF_PREVIEW_SLOTS.acquire(blocking=False):raise HTTPException(503,"PDF preview is busy; try again")
+    try:
+        raw=original_response(db,row).body
+        result=subprocess.run(["pdftoppm","-f",str(page),"-l",str(page),"-scale-to","1400","-png","-singlefile","-"],
+                              input=raw,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=12,check=True)
+        png=result.stdout
+        if not png.startswith(b"\x89PNG\r\n\x1a\n") or len(png)>8*1024*1024:
+            raise HTTPException(422,"PDF page could not be rendered")
+        return Response(png,media_type="image/png",headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
+    except (OSError,subprocess.SubprocessError):
+        raise HTTPException(422,"PDF page could not be rendered")
+    finally:
+        _PDF_PREVIEW_SLOTS.release()
 
 @router.post("/reviewer/documents/{version_id}/retry-processing")
 def reviewer_retry_processing(version_id:str,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
@@ -762,7 +798,7 @@ def reviewer_access_history(version_id:str,q:str=Query("",max_length=200),event_
       ''::varchar AS province_code,''::varchar AS district_code,NULL::varchar AS department_id,
       NULL::varchar AS assignment_id
       FROM public.dania_knowledge_audit_events ae WHERE ae.version_id=:vid
-      AND ae.action IN ('UPLOADED_PRIVATE','UPLOADED_PENDING_REVIEW','APPROVE','REJECT','WITHDRAW','SUPERSEDED_BY_REVIEW','ACCESS_POLICY_UPDATED','PDF_REPROCESSED')"""
+      AND ae.action IN ('UPLOADED_PRIVATE','UPLOADED_PENDING_REVIEW','APPROVE','REJECT','WITHDRAW','SUPERSEDED_BY_REVIEW','ACCESS_POLICY_UPDATED','PDF_REPROCESSED','CATEGORY_CONFIRMED','AI_CLASSIFICATION_RECORDED')"""
     if args["assignment_schema_ready"]:
         department="da.department_id" if args["department_schema_ready"] else "NULL::varchar"
         events+=""" UNION ALL SELECT 'grant:'||da.id,da.granted_at,'GRANTED','ACCESS_GRANTED',da.granted_by,da.grant_reason,

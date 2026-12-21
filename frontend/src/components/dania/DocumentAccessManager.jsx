@@ -12,7 +12,7 @@ function audience(a){
  return {audience_kind:k,confirm_all:true};
 }
 const signature=list=>JSON.stringify(list.map(key).sort());
-export default function DocumentAccessManager({document:doc,token,request,onClose,onUnauthorized,onChanged}){
+export default function DocumentAccessManager({document:doc,token,request,onClose,onUnauthorized,onChanged,compact=false}){
  const base='/documents/'+enc(doc.version_id)+'/assignments',policyUrl=base+'/policy';
  const [directory,setDirectory]=useState(empty),[knownUsers,setKnownUsers]=useState({}),[history,setHistory]=useState(null),[policy,setPolicy]=useState(null),[draft,setDraft]=useState([]);
  const [kind,setKind]=useState('USER'),[query,setQuery]=useState(''),[searched,setSearched]=useState(''),[filter,setFilter]=useState(''),[province,setProvince]=useState('');
@@ -97,8 +97,8 @@ export default function DocumentAccessManager({document:doc,token,request,onClos
    try{const h=await(await request(base,token)).json();if(valid())setHistory(h)}catch(err){if(valid())fail(err)}
   })
  }
- return <section className="dk-access-panel w-full space-y-3" aria-label="Document access manager">
-  <div className="flex flex-wrap justify-between gap-2 items-start"><div><h3>Document Access Manager</h3><p className="dk-muted">{doc.title} · Owner account {policy?.document?.owner_user_id??doc.owner_user_id??'unknown'}</p></div><button type="button" className="dk-button" disabled={busy||dirty} onClick={onClose}>Close access manager</button></div>
+ return <section className={compact?"dk-review-compact-access space-y-3":"dk-access-panel w-full space-y-3"} aria-label="Document access manager">
+  <div className="flex flex-wrap justify-between gap-2 items-start"><div><h3>{compact?"Access permissions":"Document Access Manager"}</h3><p className="dk-muted">{doc.title} · Owner account {policy?.document?.owner_user_id??doc.owner_user_id??'unknown'}</p></div><button type="button" className="dk-button" disabled={busy||dirty} onClick={onClose}>Close access manager</button></div>
   {error&&<p role="alert" className="dk-error">{error}</p>}{notice&&<p role="status" className="dk-success">{notice}</p>}
   {busy&&!policy&&<p role="status">Loading authorized permissions…</p>}
   {!policy&&!busy&&<button type="button" className="dk-button" onClick={()=>perform(async()=>{await Promise.all([load(),getDirectory()])})}>Reload permissions</button>}
@@ -106,7 +106,7 @@ export default function DocumentAccessManager({document:doc,token,request,onClos
    <p className="dk-muted">Approval and distribution are independent. The original uploader retains ownership access. Permissions apply to this document version only.</p>
    <div className="dk-assignment-row"><strong>Saved access: {active.some(a=>a.audience_kind==='ALL_USERS')?'Organization-wide':active.length?'Controlled access':'Private'}</strong><p className="dk-muted">Active assignments ({active.length}) · Owner access retained</p></div>
    {!policy.document.eligible&&<p className="dk-note">New sharing requires an approved, current, AI-eligible document. You may reset existing distribution to Private.</p>}
-   <label className="dk-stack">Access scope<select aria-label="Access scope" disabled={busy} value={kind} onChange={ev=>selectKind(ev.target.value)}>{kinds.map(([id,name])=><option key={id} value={id} disabled={id!=='PRIVATE'&&(!policy.document.eligible||(id==='DEPARTMENT'&&!directory.department_ready))}>{name}</option>)}</select></label>
+   {compact?<div className="dk-review-scope-grid" role="group" aria-label="Access scope">{kinds.map(([id,name])=><button type="button" className="dk-review-scope-card" key={id} aria-label={'Access scope: '+name} aria-pressed={kind===id} disabled={busy||(id!=='PRIVATE'&&(!policy.document.eligible||(id==='DEPARTMENT'&&!directory.department_ready)))} onClick={()=>selectKind(id)}><strong>{name}</strong><span className="dk-muted">{id==='PRIVATE'?(draft.length?'Owner retains access':'Selected · Owner only'):id==='ALL_USERS'?(draft.some(a=>a.audience_kind===id)?'Selected':'All eligible accounts'):draft.filter(a=>a.audience_kind===id).length+' selected'}</span></button>)}</div>:<label className="dk-stack">Access scope<select aria-label="Access scope" disabled={busy} value={kind} onChange={ev=>selectKind(ev.target.value)}>{kinds.map(([id,name])=><option key={id} value={id} disabled={id!=='PRIVATE'&&(!policy.document.eligible||(id==='DEPARTMENT'&&!directory.department_ready))}>{name}</option>)}</select></label>}
    {kind==='PRIVATE'?<div className="dk-note flex-col"><p>Remove all additional grants. The original uploader retains access.</p><button type="button" className="dk-button" disabled={busy||!draft.length} onClick={()=>change([])}>Set as Private</button></div>:
     kind==='ALL_USERS'?<div className="space-y-2"><p className="dk-muted">Organization-wide replaces narrower scopes. Eligible organizational accounts are determined by the backend.</p><label className="flex gap-2 items-start"><input type="checkbox" checked={confirm} disabled={busy} onChange={ev=>setConfirm(ev.target.checked)}/>Confirm organization-wide access</label><button type="button" className="dk-button" disabled={busy||!confirm||!policy.document.eligible} onClick={()=>change([{audience_kind:'ALL_USERS',confirm_all:true}])}>Set Organization-wide Access</button></div>:
     <div className="space-y-2">
@@ -148,7 +148,7 @@ export default function DocumentAccessManager({document:doc,token,request,onClos
     <button type="button" className="dk-button dk-primary" disabled={busy||!ready} onClick={preview}>Save / Update Permissions</button>}
    {dirty&&<button type="button" className="dk-button" disabled={busy} onClick={()=>{setDraft(active.map(audience));setReview(null);setReason('');setConfirm(false);setNotice('')}}>Discard changes</button>}
    <button type="button" className="dk-button" disabled={busy} onClick={()=>perform(load)}>Reload saved permissions (discard edits)</button>
-   {history&&<details><summary className="font-semibold cursor-pointer">Access History ({history.assignments?.length||0})</summary>{history.assignments?.map(a=><div key={a.id} className="dk-assignment-row mt-2"><strong>{audienceLabel(a)} · {a.revoked_at?'Revoked':'Active'}</strong><p className="dk-muted">Granted: {a.granted_at} by account {a.granted_by} · {a.grant_reason}</p>{a.revoked_at&&<p className="dk-muted">Revoked: {a.revoked_at} by account {a.revoked_by} · {a.revoke_reason}</p>}</div>)}{history.truncated&&<p className="dk-note">Only the latest 500 assignment records are shown.</p>}</details>}
+   {!compact&&history&&<details><summary className="font-semibold cursor-pointer">Access History ({history.assignments?.length||0})</summary>{history.assignments?.map(a=><div key={a.id} className="dk-assignment-row mt-2"><strong>{audienceLabel(a)} · {a.revoked_at?'Revoked':'Active'}</strong><p className="dk-muted">Granted: {a.granted_at} by account {a.granted_by} · {a.grant_reason}</p>{a.revoked_at&&<p className="dk-muted">Revoked: {a.revoked_at} by account {a.revoked_by} · {a.revoke_reason}</p>}</div>)}{history.truncated&&<p className="dk-note">Only the latest 500 assignment records are shown.</p>}</details>}
   </>}
  </section>
 }

@@ -191,9 +191,6 @@ export default function CandidateIntelligence(){
  const fmtPercent=n=>new Intl.NumberFormat(locale,{maximumFractionDigits:1}).format(n)+'%';
  const reset=()=>{setRegion('all');setTier('all');setPeriod(30);setMetric('mentions');setVolumeMetric('mentions');setOverviewSort('mentions');setHiddenSeries([]);setSelected('all');setPickedDate(null);setSentimentSelection(null)};
  const chosen=focus.find(x=>String(x.id)===available);
- const selectedDay=chart.find(row=>row.date===pickedDate);
- const selectedValues=focus.map(c=>selectedDay?.[String(c.id)]).filter(v=>v!=null);
- const selectedDatePosts=selectedValues.length?selectedValues.reduce((a,v)=>a+v,0):null;
  const pdfScopeReady=landscapePdfSnapshot.key===(period+'|'+region+'|'+tier)&&landscapePdfSnapshot.result?.status!=='loading';
  async function downloadPdf(){
   if(pdfBusy||pending||registryLoading||artworkLoading||!pdfScopeReady)return;
@@ -276,7 +273,7 @@ export default function CandidateIntelligence(){
       containerRef={chartContainerRef} onClose={()=>setSentimentSelection(null)}/>}
     </div>
     </>}
-    {metric!=='sentiment'&&pickedDate&&<div className="flex flex-wrap items-center gap-3 rounded-md border border-[#eee6e5] bg-[#f8f6f5] px-3 py-2 text-xs"><strong>{t.selected}: {formatDate(pickedDate,locale)}</strong><span>{selectedDatePosts==null?t.notAvailable:fmt(selectedDatePosts)} {t[volumeMetric]}</span><button type="button" className="font-semibold text-[#a52a2f] underline" onClick={()=>setPickedDate(null)}>{t.cleared}</button></div>}
+
     <div className="flex flex-wrap justify-between gap-2 text-[11px] text-slate-500"><span>{days.length>0?formatDate(days[0],locale)+' – '+formatDate(days[days.length-1],locale):''}</span><span>{metric==='sentiment'?t.clickSentiment:language==='id'?'Arahkan kursor untuk angka · Klik titik untuk melihat kandidat dan unggahan':'Hover for numbers · Click a point to see candidates and posts'}</span></div>
     <details className="text-[11px] text-slate-500"><summary className="w-fit cursor-pointer underline underline-offset-2">{t.chartMethod}</summary><p className="mt-2">{t.sample}. {metric==='sentiment'?t.coverage:t.trendDescription}</p></details>
    </div>

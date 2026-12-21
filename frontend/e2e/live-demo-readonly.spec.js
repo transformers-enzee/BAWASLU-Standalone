@@ -37,7 +37,7 @@ test('staging demo requires separate sign-in and reuses live project directory w
  expect(calls).toEqual([]);
  await page.getByLabel('Password').fill('synthetic-fixture-password');
  await page.getByRole('button',{name:'Sign in'}).click();
- await expect(page.getByText('Actual QA project',{exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Actual QA project',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Open dashboard'})).toBeVisible();
  await expect(page.getByRole('button',{name:'Start Monitoring'})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Edit',exact:true})).toHaveCount(0);

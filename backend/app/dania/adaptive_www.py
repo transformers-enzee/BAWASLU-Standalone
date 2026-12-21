@@ -393,7 +393,8 @@ def finalize(answer,cfg,public,rows,status,credentials,*,special=None,metrics=No
             decision_issues or not cited or status!="COMPLETE" or
             (strict_official and words<target_words))
         if (incomplete_original and resolves_decision and
-                (len(text.split())>=30 or len(result.get("findings") or [])>=2)):
+                (not cited or len(text.split())>=30 or
+                 len(result.get("findings") or [])>=2)):
             rewritten={**answer,"body":text,"source_ids":ids,
                 "table":{"title":"","columns":[],"rows":[]},"open_questions":[],
                 "charts":[],"follow_up_suggestions":[]}

@@ -23,7 +23,12 @@ assert.equal(candidateMentionTrend([{date:'2026-12-16',mentions:4}],candidateRep
 const mix=candidateSentimentDay({sentiment_counts:{positive:3,neutral:1,negative:2}});
 assert.equal(mix.classified,6);assert.equal(mix.positive,50);
 assert.ok(Math.abs(mix.positive+mix.neutral+mix.negative-100)<1e-9);
-assert.deepEqual(candidateSentimentDay({sentiment_counts:{positive:1,neutral:1,negative:0}}),{sentimentCounts:{positive:1,neutral:1,negative:0},classified:2,positive:50,neutral:50,negative:0});
+assert.deepEqual(candidateSentimentDay({sentiment_counts:{positive:1,neutral:1,negative:0}}),{sentimentCounts:{positive:1,neutral:1,negative:0},classified:2,positive:50,neutral:50,negative:0,netSentiment:50});
+assert.equal(mix.netSentiment,100/6);
+assert.equal(candidateSentimentDay({sentiment_counts:{positive:0,neutral:1,negative:4}}).netSentiment,-80);
+assert.equal(candidateSentimentDay({sentiment_counts:{positive:0,neutral:4,negative:0}}).netSentiment,0);
+assert.equal(candidateSentimentDay({sentiment_counts:{positive:0,neutral:0,negative:1}}).netSentiment,-100);
+assert.equal(candidateSentimentDay(null).netSentiment,null);
 assert.equal(candidateSentimentDay(null).positive,null);
 const engagementTrend=candidateVolumeTrend([{date:'2026-12-16',mentions:5,engagement:300,engagement_available_posts:5},{date:'2026-12-17',mentions:4,engagement:0,engagement_available_posts:0}],candidateReportingDays(7,'2026-12-17'),'engagement');
 assert.equal(engagementTrend.points.at(-2).engagement,300);
@@ -98,6 +103,8 @@ const sentimentPdf=await createCandidateIntelligencePdf(sentimentSnapshot,{loadP
 const sentimentPrinted=sentimentPdf.internal.pages.flat().join(' ');
 assert.ok(sentimentPrinted.includes('QA candidate'));
 assert.ok(sentimentPrinted.includes('Daily number of classified saved posts'));
+assert.ok(sentimentPrinted.includes('Net sentiment'));
+assert.ok(sentimentPrinted.includes('+100%')&&sentimentPrinted.includes('-100%'),'Signed PDF percentage axis remains fixed');
 for(const key of SENTIMENT_KEYS)assert.ok(sentimentPrinted.includes(key));
 const {landscapeScopeKey,landscapeResultFor,landscapeGenerationTargets,generateLandscapePeriods,matchingLandscapeReport}=await import('../src/components/intel/candidateLandscapePeriods.mjs');
 const thirty={period_days:30,jurisdiction:'all',tier:'all'};

@@ -140,6 +140,16 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  await expect(chart.locator('.recharts-bar-rectangle path[fill="#358567"]').first()).toBeVisible();
  await expect(chart.locator('.recharts-bar-rectangle path[fill="#d2a23c"]').first()).toBeVisible();
  await expect(chart.locator('.recharts-bar-rectangle path[fill="#bd5058"]').first()).toBeVisible();
+ await expect(chart.locator('.recharts-line')).toHaveCount(1);
+ await expect(chart.getByText('+100%',{exact:true})).toBeVisible();
+ await expect(chart.getByText('0%',{exact:true})).toBeVisible();
+ await expect(chart.getByText('-100%',{exact:true})).toBeVisible();
+ const netToggle=dash.getByRole('button',{name:'Toggle net sentiment line'});
+ await expect(netToggle).toHaveAttribute('aria-pressed','true');
+ await netToggle.click();
+ await expect(chart.locator('.recharts-line')).toHaveCount(0);
+ await netToggle.click();
+ await expect(chart.locator('.recharts-line')).toHaveCount(1);
  const wrapper=dash.getByTestId('candidate-sentiment-chart-with-popover');
  const sizeBefore=await wrapper.boundingBox();
  await chart.locator('.recharts-bar-rectangle path[fill="#bd5058"]').last().click();

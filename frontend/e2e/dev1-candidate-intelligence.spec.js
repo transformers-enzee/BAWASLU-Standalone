@@ -141,6 +141,11 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  await expect(chart.locator('.recharts-bar-rectangle path[fill="#d2a23c"]').first()).toBeVisible();
  await expect(chart.locator('.recharts-bar-rectangle path[fill="#bd5058"]').first()).toBeVisible();
  await expect(chart.locator('.recharts-line')).toHaveCount(1);
+ // Solid-blue default markers remain visible against the white chart surface.
+ const netDot=chart.locator('.recharts-line-dot').first();
+ await expect(netDot).toHaveAttribute('fill','#365c9d');
+ await expect(netDot).toHaveAttribute('stroke','#fff');
+ await expect(netDot).toHaveAttribute('r','2.8');
  await expect(chart.getByText('+100%',{exact:true})).toBeVisible();
  await expect(chart.getByText('0%',{exact:true})).toBeVisible();
  await expect(chart.getByText('-100%',{exact:true})).toBeVisible();

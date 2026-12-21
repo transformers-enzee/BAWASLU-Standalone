@@ -45,7 +45,7 @@ export default function CandidateSentimentTrend({chart,t,formatDate,formatNumber
      {SENTIMENT_KEYS.map(key=><Bar key={key} yAxisId="posts" name={t[key]} dataKey={key+'Count'} stackId="sentiment" fill={SENTIMENT_COLORS[key]} isAnimationActive={false} maxBarSize={72} cursor="pointer" onClick={item=>{const date=item?.payload?.date||item?.date;const count=Number(item?.payload?.[key+'Count']??item?.value);if(date&&count>0)onPick({date,sentiment:key})}}/>)}
      {showNet&&<Line yAxisId="net" type="linear" dataKey="netSentiment" name={t.netSentiment}
       stroke="#365c9d" strokeWidth={2.8} connectNulls={false} isAnimationActive={false}
-      dot={chart.length<=30?{r:2.8,stroke:'#fff',strokeWidth:1.2}:false} activeDot={{r:5,stroke:'#fff',strokeWidth:1.5}}/>}
+      dot={chart.length<=30?{r:2.8,fill:'#365c9d',stroke:'#fff',strokeWidth:0.8}:false} activeDot={{r:5.5,fill:'#fff',stroke:'#365c9d',strokeWidth:2.5}}/>}
     </ComposedChart>
    </ResponsiveContainer>
   </div>

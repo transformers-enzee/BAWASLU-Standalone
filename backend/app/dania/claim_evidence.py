@@ -78,7 +78,7 @@ def _number_key(raw):
         if re.fullmatch(r"\d+[.,]\d{1,2}",raw):
             return ("decimal",str(Decimal(raw.replace(",",".")) .normalize()))
         if re.fullmatch(r"\d{1,3}(?:,\d{3})+\.\d{1,2}",raw):
-            return ("decimal",str(Decimal(raw.replace(",",")) .normalize()))
+            return ("decimal",str(Decimal(raw.replace(",","")) .normalize()))
         if re.fullmatch(r"\d{1,3}(?:\.\d{3})+,\d{1,2}",raw):
             return ("decimal",str(Decimal(raw.replace(".","").replace(",",".")) .normalize()))
     except (ValueError,InvalidOperation):

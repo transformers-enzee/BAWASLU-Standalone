@@ -144,7 +144,10 @@ def test_readable_mandate_is_not_sufficient_for_overseas_ranking(monkeypatch):
     assert calls and any("kerawanan" in q for q in calls)
     assert any(r["url"]==SOURCE_MALAYSIA["url"] and
                r.get("read_status")=="READ" for r in result["sources"])
-    assert not rq.decision_evidence_gap(OVERSEAS,result["sources"])
+    # One verified country is useful evidence, but this plural-country
+    # question still benefits from another independent country finding.
+    assert rq.decision_locations(OVERSEAS,result["sources"])=={"malaysia"}
+    assert rq.decision_evidence_gap(OVERSEAS,result["sources"])
 
 
 def test_ranked_question_detects_omitted_verified_names_and_avoids_fake_ranks():

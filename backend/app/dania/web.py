@@ -465,9 +465,10 @@ def web_only_source_policy(question):
                            kind=="INDONESIA" and
                            bool(_INDONESIA_ELECTION.search(q)
                                 and _ELECTION_OVERSIGHT.search(q)))
-    international=kind not in ("DEFAULT_BAWASLU","INDONESIA")
-    if _DENY_OTHER_SOURCES.search(q):
-        international=False
+    # Source *priority* is not a publisher blacklist. Keep relevant
+    # corroborating sources eligible after the official first-pass query.
+    # Only a user-authored exclusive-source instruction narrows domains.
+    international=not bool(_DENY_OTHER_SOURCES.search(q))
     return {"kind":kind,"bawaslu_first":bawaslu_first,
             "international":international}
 
@@ -481,11 +482,11 @@ def default_bawaslu_relevant(question,source):
     """
     policy=web_only_source_policy(question)
     if policy["kind"]!="DEFAULT_BAWASLU":return True
-    url=str(source.get("resolved_url") or source.get("url") or "")
-    host=(urlsplit(url).hostname or "").lower()
-    if not (host=="bawaslu.go.id" or host.endswith(".bawaslu.go.id")):
-        return False
     if source.get("read_status")!="READ":return False
+    # For verified numerical data the established statistical validators
+    # enforce the original metric, denominator and reporting period.
+    if statistics.requested(question):
+        return True
     q=str(question or "").casefold()
     content=(str(source.get("title") or "")+" "+
              str(source.get("excerpt") or "")).casefold()

@@ -9,8 +9,9 @@ import PostEvidenceDetails from './PostEvidenceDetails';
 import {compileBooleanPostSearch} from '@/lib/booleanPostSearch.mjs';
 import {useLanguage} from '@/lib/LanguageContext';
 import {correctedSentimentPost,overlaySentimentCorrections,sentimentCorrectionKey} from '@/lib/sentimentFeedState';
+const MAX_SELECTION=10;
 const platformName=v=>({tiktok:'TikTok',instagram:'Instagram',youtube:'YouTube',facebook:'Facebook',threads:'Threads',twitter:'X',x:'X',reddit:'Reddit',linkedin:'LinkedIn',online_news:'Online News'}[String(v||'').toLowerCase()]||String(v||'Unknown source'));
-function Post({post,campaignId,onCorrected,isEnglish,layout='list',onAnalyze}){
+function Post({post,campaignId,onCorrected,isEnglish,layout='list',onAnalyze,selectable,selected,onToggleSelect}){
  const [imageError,setImageError]=useState(false),[expanded,setExpanded]=useState(false);
  const [reason,setReason]=useState(null),[reasonBusy,setReasonBusy]=useState(false),[reasonError,setReasonError]=useState('');
  const currentRelevance=post.central_relevance;
@@ -44,6 +45,7 @@ function Post({post,campaignId,onCorrected,isEnglish,layout='list',onAnalyze}){
    <p className="v18-post-evidence-meta">{currentRelevance?.state==='COMPATIBLE_SAVED_ASSESSMENT'?(isEnglish?'AI relevance: ':'Relevansi AI: ')+(relevanceNames[currentRelevance.label]||currentRelevance.label):isEnglish?'Assessment not current':'Penilaian belum terkini'} <span aria-hidden="true">·</span> {isEnglish?'Saved post':'Unggahan tersimpan'} #{post.id}</p>
   </div>
   <div className="v18-collected-post-actions">
+   {selectable&&<label className="v18-post-select"><input type="checkbox" checked={selected} onChange={()=>onToggleSelect(post)} aria-label={(isEnglish?'Select post ':'Pilih unggahan ')+post.id+(isEnglish?' for AI assessment':' untuk penilaian AI')}/><span>{isEnglish?'Select':'Pilih'}</span></label>}
    <span className={'v18-post-status v18-post-status-'+label.toLowerCase().replace(/\s+/g,'-')}>{label}</span>
    {onAnalyze&&state!=='COMPATIBLE_SAVED_ASSESSMENT'&&<button type="button" className="v18-post-analyze" onClick={()=>onAnalyze(post)}>{isEnglish?'Analyze with AI':'Analisis dengan AI'}</button>}
    <button type="button" className="v18-post-view-details" aria-haspopup="dialog" onClick={()=>setExpanded(true)}><span aria-hidden="true">›</span>{isEnglish?'View details':'Lihat rincian'}</button>
@@ -87,7 +89,7 @@ function FacetFilterGroup({label,options,selected,onChange,format,defaultOpen=fa
  </section>;
 }
 
-export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCorrected,onAnalyzePost,initialSearchMode='standard',showModeTabs=true}){
+export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCorrected,onAnalyzePost,onAssessSelected,initialSearchMode='standard',showModeTabs=true}){
  const {language}=useLanguage();
  const isEnglish=language==='en';
  const t=(en,id)=>isEnglish?en:id;
@@ -95,6 +97,8 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
  const [centralFilter,setCentralFilter]=useState('ALL'),[centralView,setCentralView]=useState(null);
  const [total,setTotal]=useState(0),[platforms,setPlatforms]=useState([]),[nextCursor,setNextCursor]=useState(null);
  const [paging,setPaging]=useState({key:'',history:[]}),[correctionRevision,setCorrectionRevision]=useState(0);
+ // Manual AI assessment: officers tick the saved posts they want assessed.
+ const [picked,setPicked]=useState([]);
  // Feed pagination can finish after an officer saves a correction. Preserve
  // that correction in every subsequent page merge without another refresh.
  const savedCorrections=useRef(new Map());
@@ -133,6 +137,8 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
   setFrom(start.toISOString().slice(0,10));setTo(today.toISOString().slice(0,10));
  };
  useEffect(()=>{setAllFacets({});setFacets({});setFacetKey('')},[campaignId]);
+ // A different search, filter or refresh changes the rows under the ticks.
+ useEffect(()=>{setPicked([])},[campaignId,queryKey,centralFilter,refreshKey]);
  // Each contextual option count is computed from the same authorized search
  // as the results, excluding only its own facet from the AND condition.
  const facetScopeKey=String(campaignId)+'|'+queryKey+'|'+centralFilter+'|'+String(refreshKey)+'|'+String(correctionRevision);
@@ -194,6 +200,8 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
   return()=>{active=false;clearTimeout(timer)};
  },[campaignId,refreshKey,queryKey,cursor,correctionRevision,booleanSearch.error,centralFilter]);
  const visible=posts;
+ const pickedPosts=visible.filter(post=>picked.includes(String(post.id)));
+ const togglePick=post=>{const id=String(post.id);setPicked(ids=>ids.includes(id)?ids.filter(x=>x!==id):[...ids,id])};
  return <section data-i18n-exempt aria-label={t('Captured posts list','Daftar unggahan tersimpan')} lang={isEnglish?'en':'id'} className="v18-collected-posts v18-collected-prototype">
   <div className="v18-collected-prototype-heading"><h3>{t('Collected posts','Unggahan terkumpul')}</h3><p>{t('Browse existing saved evidence.','Jelajahi bukti yang telah tersimpan.')}</p></div>
   <div className="v18-prototype-toolbar" aria-label={t('Captured posts filters and sorting','Filter dan urutan unggahan')}>
@@ -247,8 +255,14 @@ export default function CapturedPostList({campaignId,refreshKey=0,onSentimentCor
     <div role="group" aria-label={t('Captured posts display','Tampilan unggahan')} className="v18-prototype-view-toggle"><button type="button" aria-pressed={layout==='list'} onClick={()=>setLayout('list')}><span aria-hidden="true">☰</span>{t('List','Daftar')}</button><button type="button" aria-pressed={layout==='gallery'} onClick={()=>setLayout('gallery')}><span aria-hidden="true">▦</span>{t('Gallery','Galeri')}</button></div>
    </div>
   </div>
+  {picked.length>0&&<div className="v18-post-selection-bar" role="group" aria-label={t('Selected posts for AI assessment','Unggahan terpilih untuk penilaian AI')}>
+   <strong>{picked.length} {t('selected','dipilih')}</strong>
+   {onAssessSelected&&<button type="button" className="v18-post-analyze" disabled={picked.length>MAX_SELECTION} onClick={()=>onAssessSelected(pickedPosts)}>{t('Assess selected with AI','Nilai yang dipilih dengan AI')}</button>}
+   <button type="button" className="v18-post-clear-selection" onClick={()=>setPicked([])}>{t('Clear selection','Kosongkan pilihan')}</button>
+   {picked.length>MAX_SELECTION&&<span>{t('Select up to','Pilih sehingga')} {MAX_SELECTION} {t('posts at a time','unggahan sekali gus')}</span>}
+  </div>}
   {error&&<p role="alert" className="v18-collected-fetch-error">{t('Unable to load saved post search:','Gagal memuat pencarian unggahan:')} {error}.</p>}
-  {searchMode==='boolean'&&booleanSearch.error?null:visible.length?<div data-testid="captured-posts-display" data-layout={layout} className={layout==='gallery'?'v18-collected-gallery':'v18-collected-list'}>{visible.map(post=><Post key={post.id} post={post} isEnglish={isEnglish} campaignId={campaignId} layout={layout} onCorrected={correction=>onCorrectionSaved(post,correction)} onAnalyze={onAnalyzePost}/>)}</div>:loading?<p role="status" className="v18-collected-empty">{t('Loading captured posts…','Memuat unggahan…')}</p>:error?null:<p className="v18-collected-empty">{t('No captured posts match these filters.','Tidak ada unggahan yang cocok dengan filter ini.')}</p>}
+  {searchMode==='boolean'&&booleanSearch.error?null:visible.length?<div data-testid="captured-posts-display" data-layout={layout} className={layout==='gallery'?'v18-collected-gallery':'v18-collected-list'}>{visible.map(post=><Post key={post.id} post={post} isEnglish={isEnglish} campaignId={campaignId} layout={layout} onCorrected={correction=>onCorrectionSaved(post,correction)} onAnalyze={onAnalyzePost} selectable={Boolean(onAssessSelected)} selected={picked.includes(String(post.id))} onToggleSelect={togglePick}/>)}</div>:loading?<p role="status" className="v18-collected-empty">{t('Loading captured posts…','Memuat unggahan…')}</p>:error?null:<p className="v18-collected-empty">{t('No captured posts match these filters.','Tidak ada unggahan yang cocok dengan filter ini.')}</p>}
   {!loading&&!error&&!booleanSearch.error&&(history.length>0||nextCursor)&&<div className="v18-collected-pagination"><button type="button" className="intel-ghost" disabled={!history.length} onClick={()=>setPaging({key:pagingKey,history:history.slice(0,-1)})}>{t('Previous page','Halaman sebelumnya')}</button><span>{t('Page','Halaman')} {history.length+1}</span><button type="button" className="intel-ghost" disabled={!nextCursor} onClick={()=>setPaging({key:pagingKey,history:[...history,nextCursor]})}>{t('Next page','Halaman berikutnya')}</button></div>}
   <details className="v18-collected-tools" aria-label="Document assessment tools"><summary>{t('Document assessment tools','Alat penilaian dokumen')}</summary><ProjectDocumentAssessment key={String(campaignId)} campaignId={campaignId} isEnglish={isEnglish}/></details>
  </section>;

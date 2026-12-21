@@ -19,14 +19,16 @@ for(const part of [
   'data-testid="intelligence-assessment-qa-workbench"',
   'AI Assessment Testing Centre',
   'data-testid="assessment-qa-synthetic-warning"',
-  'data-testid="assessment-run-real-ai"',
   'data-testid="assessment-try-free-example"',
   'data-testid="assessment-qa-results"',
   'data-testid="assessment-developer-diagnostics"',
   'Needs improvement',
-  'window.confirm',
-  "mode==='real'",
+  '/social-listening',
 ])assert.ok(page.includes(part),'Missing simplified QA UI contract: '+part);
+// Paid AI assessment now runs from Collected posts in Social Listening; the
+// testing centre keeps only the free prepared-example comparison and diagnostics.
+for(const part of ['assessment-run-real-ai','Dev1SavedAssessmentWorkbench','run-layer1'])
+ assert.ok(!page.includes(part),'AI assessment must run from Collected posts, not the testing centre: '+part);
 for(const part of ['data-testid="assessment-predictions-json"',
   'data-testid="assessment-compare"','data-testid="assessment-override-preview"'])
  assert.ok(advanced.includes(part),'Advanced JSON diagnostics were lost: '+part);

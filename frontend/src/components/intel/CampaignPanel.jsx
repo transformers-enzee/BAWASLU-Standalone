@@ -20,6 +20,7 @@ import CapturedPostList from '@/components/intel/CapturedPostList';
 import AssessmentProgressDialog from '@/components/intel/AssessmentProgressDialog';
 import PostDetailsDrawer from '@/components/intel/PostDetailsDrawer';
 import SingleAssessmentFeedback from '@/components/intel/SingleAssessmentFeedback';
+import ManualBatchAssessment from '@/components/intel/ManualBatchAssessment';
 import CollectionProgressPanel from '@/components/intel/CollectionProgressPanel';
 import AssessmentOperationsPanel from '@/components/intel/AssessmentOperationsPanel';
 import ProjectAssessmentReadiness from '@/components/intel/ProjectAssessmentReadiness';
@@ -483,6 +484,8 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  }
  const [singlePreview,setSinglePreview]=useState(null),[singleBusy,setSingleBusy]=useState(false),[singleNotice,setSingleNotice]=useState('');
  const [singleResult,setSingleResult]=useState(null);
+ // Temporary manual mode: officers tick saved posts, confirm once, follow results.
+ const [selectionPreview,setSelectionPreview]=useState(null),[selectionResults,setSelectionResults]=useState(null),[selectionNotice,setSelectionNotice]=useState('');
  const [postLookup,setPostLookup]=useState(''),[lookupBusy,setLookupBusy]=useState(false),[lookupError,setLookupError]=useState(''),[lookupPost,setLookupPost]=useState(null);
  async function findPostById(){
   if(!selected||lookupBusy)return;
@@ -641,40 +644,81 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
    }else setSingleNotice(detail||'Preview unavailable');
   }finally{setSingleBusy(false)}
  }
- async function startSingle(){
-  if(!selected||!singlePreview||singleBusy)return;
-  if(!window.confirm('Confirm '+(singlePreview.estimated_ai_requests||1)+' billable AI request(s) for post #'+singlePreview.result_id+'? SocialCrawl credits: 0.'))return;
-  const resultId=singlePreview.result_id;
-  setSingleBusy(true);setSingleNotice('');setSingleResult(null);
+ // One post's paid run: queue it, then read back the saved assessment. Shared by
+ // the single-post confirmation and the manual multi-post selection.
+ async function runOneAssessment(item){
+  const resultId=String(item.result_id);
   let baselineVersion=null;
   try{
-   const before=await base44.functions.invoke('socialListening',{action:'campaignEvidenceById',id:selected.id,data:{result_id:String(resultId)}});
+   const before=await base44.functions.invoke('socialListening',{action:'campaignEvidenceById',id:selected.id,data:{result_id:resultId}});
    baselineVersion=before.data?.post?.assessment?.assessment_version??null;
   }catch(e){baselineVersion=null}
   try{
-   await base44.functions.invoke('socialListening',{action:singlePreview.reanalysis?'campaignSingleReanalysisStart':'campaignSingleAssessmentStart',id:selected.id,data:{result_id:resultId,confirm_ai_cost:true}});
-   setSinglePreview(null);
-   setSingleNotice('Assessment running for post #'+resultId+'…');
-   // Temporary preview aid: show the saved assessment here instead of
-   // sending the officer to the Intelligence Inbox. Read-only polling.
-   const deadline=Date.now()+90000;
-   while(Date.now()<deadline){
-    await new Promise(r=>setTimeout(r,2500));
-    let post=null;
-    try{const r=await base44.functions.invoke('socialListening',{action:'campaignEvidenceById',id:selected.id,data:{result_id:String(resultId)}});post=r.data?.post||null}
-    catch(e){continue}
-    const saved=post?.assessment;
-    if(saved?.job_state==='FAILED'){setSingleNotice('Assessment failed for post #'+resultId+(saved.job_error?': '+saved.job_error:'.'));return}
-    if(post?.assessment_status==='ASSESSED'&&saved?.relevance_label&&saved.assessment_version!==baselineVersion){
-      setSingleResult({...saved,result_id:String(resultId)});
-      setAuthorRefreshKey(v=>v+1);
-      setSingleNotice('');
-      return;
+   await base44.functions.invoke('socialListening',{action:item.reanalysis?'campaignSingleReanalysisStart':'campaignSingleAssessmentStart',id:selected.id,data:{result_id:resultId,confirm_ai_cost:true}});
+  }catch(e){return {result_id:resultId,state:'FAILED',message:e.response?.data?.detail||e.message||'Start failed'}}
+  // Temporary preview aid: show the saved assessment here instead of sending
+  // the officer to the Intelligence Inbox. Read-only polling.
+  const deadline=Date.now()+90000;
+  while(Date.now()<deadline){
+   await new Promise(r=>setTimeout(r,2500));
+   let post=null;
+   try{const r=await base44.functions.invoke('socialListening',{action:'campaignEvidenceById',id:selected.id,data:{result_id:resultId}});post=r.data?.post||null}
+   catch(e){continue}
+   const saved=post?.assessment;
+   if(saved?.job_state==='FAILED')return {result_id:resultId,state:'FAILED',message:saved.job_error||'Assessment failed'};
+   if(post?.assessment_status==='ASSESSED'&&saved?.relevance_label&&saved.assessment_version!==baselineVersion)return {result_id:resultId,state:'DONE',assessment:{...saved,result_id:resultId}};
+  }
+  return {result_id:resultId,state:'STILL_PROCESSING',message:'Still processing. Check the post again shortly.'};
+ }
+ async function startSingle(){
+  if(!selected||!singlePreview||singleBusy)return;
+  if(!window.confirm('Confirm '+(singlePreview.estimated_ai_requests||1)+' billable AI request(s) for post #'+singlePreview.result_id+'? SocialCrawl credits: 0.'))return;
+  const preview=singlePreview;
+  setSingleBusy(true);setSingleNotice('');setSingleResult(null);setSinglePreview(null);
+  setSingleNotice('Assessment running for post #'+preview.result_id+'…');
+  const outcome=await runOneAssessment(preview);
+  if(outcome.state==='DONE'){setSingleResult(outcome.assessment);setAuthorRefreshKey(v=>v+1);setSingleNotice('')}
+  else if(outcome.state==='FAILED')setSingleNotice('Assessment failed for post #'+outcome.result_id+(outcome.message?': '+outcome.message:'.'));
+  else setSingleNotice(outcome.message);
+  setSingleBusy(false);
+ }
+ // Manual multi-post selection: preview every chosen post (no AI call), then run
+ // them one after another so a small test batch never fires all at once.
+ async function previewSelectedPosts(posts){
+  if(!selected||singleBusy||!posts?.length)return;
+  setSingleBusy(true);setSingleNotice('');setSingleResult(null);setSinglePreview(null);setSelectionResults(null);setSelectionPreview(null);
+  try{
+   const items=[];
+   for(const post of posts){
+    try{
+     const r=await base44.functions.invoke('socialListening',{action:'campaignSingleAssessmentPreview',id:selected.id,data:{result_id:post.id}});
+     items.push({...r.data,error:''});
+    }catch(e){
+     const detail=e.response?.data?.detail||e.message||'';
+     if(/already assessed/i.test(detail)){
+      try{const r=await base44.functions.invoke('socialListening',{action:'campaignSingleReanalysisPreview',id:selected.id,data:{result_id:post.id}});items.push({...r.data,error:''})}
+      catch(err){items.push({result_id:String(post.id),error:err.response?.data?.detail||err.message||'Preview unavailable'})}
+     }else items.push({result_id:String(post.id),error:detail||'Preview unavailable'});
     }
    }
-   setSingleNotice('Post #'+resultId+' is still processing. Check Intelligence Inbox shortly.');
-  }catch(e){setSingleNotice(e.response?.data?.detail||e.message||'Start failed')}
-  finally{setSingleBusy(false)}
+   setSelectionPreview(items);
+  }finally{setSingleBusy(false)}
+ }
+ async function startSelectedPosts(){
+  if(!selected||!selectionPreview||singleBusy)return;
+  const items=selectionPreview.filter(item=>!item.error);
+  if(!items.length)return;
+  const requests=items.reduce((n,item)=>n+Number(item.estimated_ai_requests||1),0);
+  if(!window.confirm('Confirm '+requests+' billable AI request(s) for '+items.length+' selected post'+(items.length===1?'':'s')+'? SocialCrawl credits: 0.'))return;
+  setSelectionPreview(null);setSingleBusy(true);setSelectionNotice('');
+  setSelectionResults(items.map(item=>({result_id:String(item.result_id),state:'RUNNING'})));
+  for(const item of items){
+   const outcome=await runOneAssessment(item);
+   setSelectionResults(rows=>rows.map(row=>String(row.result_id)===String(item.result_id)?{...row,state:outcome.state,assessment:outcome.assessment,message:outcome.message}:row));
+  }
+  setSelectionNotice('Assessment finished for the selected posts. Review each saved result below.');
+  setAuthorRefreshKey(v=>v+1);
+  setSingleBusy(false);
  }
  async function previewMediaCapability(){
   if(!selected||mediaPreviewBusy)return;
@@ -1313,10 +1357,10 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
     {humanVerifiedError&&<p role="alert" className="mt-2 text-red-700">{humanVerifiedError}</p>}
    </details>
     </section>}
-    {campaignSection==='posts'&&<CapturedPostList key={selected.id} campaignId={selected.id} initialSearchMode={selected.search_mode==='BOOLEAN'?'boolean':'standard'} showModeTabs={true} refreshKey={authorRefreshKey} onAnalyzePost={previewSingleAuto}
+    {campaignSection==='posts'&&<CapturedPostList key={selected.id} campaignId={selected.id} initialSearchMode={selected.search_mode==='BOOLEAN'?'boolean':'standard'} showModeTabs={true} refreshKey={authorRefreshKey} onAnalyzePost={previewSingleAuto} onAssessSelected={previewSelectedPosts}
       onSentimentCorrected={()=>refreshSentimentViews().catch(e=>
        setDashboardError(e.response?.data?.detail||e.message||'Sentiment was saved but dashboard refresh failed'))}/>}
-    {campaignSection==='posts'&&<PostDetailsDrawer open={Boolean(singlePreview||singleNotice||singleResult)} onClose={()=>{setSinglePreview(null);setSingleNotice('');setSingleResult(null)}} title={singlePreview?'AI assessment · Post #'+singlePreview.result_id:'AI assessment'} subtitle="Confirm one post, then review the saved result"><SingleAssessmentFeedback preview={singlePreview} busy={singleBusy} onConfirm={startSingle} onCancel={()=>setSinglePreview(null)} notice={singleNotice} result={singleResult}/></PostDetailsDrawer>}
+    {campaignSection==='posts'&&<PostDetailsDrawer open={Boolean(singlePreview||singleNotice||singleResult||selectionPreview||selectionResults)} onClose={()=>{setSinglePreview(null);setSingleNotice('');setSingleResult(null);setSelectionPreview(null);setSelectionResults(null);setSelectionNotice('')}} title={singlePreview?'AI assessment · Post #'+singlePreview.result_id:selectionPreview||selectionResults?'AI assessment · selected posts':'AI assessment'} subtitle={selectionPreview||selectionResults?'Confirm the selection, then review each saved result':'Confirm one post, then review the saved result'}><SingleAssessmentFeedback preview={singlePreview} busy={singleBusy} onConfirm={startSingle} onCancel={()=>setSinglePreview(null)} notice={singleNotice} result={singleResult}/><ManualBatchAssessment preview={selectionPreview} results={selectionResults} busy={singleBusy} onConfirm={startSelectedPosts} onCancel={()=>{setSelectionPreview(null);setSelectionResults(null);setSelectionNotice('')}} notice={selectionNotice}/></PostDetailsDrawer>}
    {new URLSearchParams(window.location.search).get('tab')==='watchlist'&&!window.__BAWASLU_DEMO_REPLICA__&&<p className="text-sm">Candidate tracking has moved to the independent <Link to="/watchlist" className="font-semibold underline">Watchlist workspace</Link>.</p>}
    {window.__BAWASLU_DEMO_REPLICA__&&campaignSection==='watchlist'&&<iframe title="Candidate Watchlist within selected project" scrolling="no" onLoad={event=>{
     const frame=event.currentTarget;

@@ -1178,6 +1178,13 @@ def _research(question,key,model,base,as_of,recent=None):
                         if safe_url(r.get("url"))]})
     extra=_select_candidates(follow_buckets,known,total_limit-len(pages),bool(statistics.requested(question)))
     pages.extend(_read_batch(extra,question if statistics.requested(question) else None))
+    if general_www_active() and web_only_source_policy(question)["kind"]=="DEFAULT_BAWASLU":
+        for page in pages:
+            if (page.get("read_status")=="READ" and
+                    not default_bawaslu_relevant(question,page)):
+                page["read_status"]="IRRELEVANT"
+                page["reason"]="No topic-relevant official BAWASLU passage verified"
+                page["excerpt"]=""
     coverage,comparative_coverage=(_coverage_pair(dimensions,observation,pages,key,model,base)
                                    if extra else (first,observed))
     token=secrets.token_hex(3).upper()

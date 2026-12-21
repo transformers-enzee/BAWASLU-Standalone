@@ -49,6 +49,7 @@ def test_explicit_bawaslu_country_comparison_includes_both_jurisdictions():
         scope=web.web_only_source_policy(q)
         assert scope["kind"]=="BAWASLU_COMPARISON"
         assert scope["bawaslu_first"] and scope["international"]
+        assert web.bawaslu_official_question(q)
 
 def test_default_bawaslu_does_not_promote_irrelevant_official_publication():
     mandate={"url":"https://bawaslu.go.id/id/profil/tugas-wewenang-dan-kewajiban",

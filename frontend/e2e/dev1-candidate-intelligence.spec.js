@@ -81,6 +81,8 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
    metrics:Object.fromEntries(req.data.candidate_ids.map(id=>[String(id),{
     contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
     sentiment_sources:String(id)==='41'?[
+      // Two classified days are required to exercise regular line-dot rendering.
+      {date:yesterday,source_key:'previous-day-tone',tone:'positive'},
       {date:today,source_key:'shared-post',tone:'positive'},
       {date:today,source_key:'neutral-post',tone:'neutral'},
       {date:today,source_key:'negative-post',tone:'negative'}]:String(id)==='42'?

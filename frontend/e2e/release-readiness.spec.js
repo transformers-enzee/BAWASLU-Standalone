@@ -13,8 +13,12 @@ test('release navigation exposes active modules and hides deferred modules',asyn
     await expect(nav.getByRole('link',{name,exact:true})).toBeVisible();
   }
   for(const hidden of ['Data Sources','Validation','Command Centre (New)','Command Centre (Old)',
-    'Case Management','AI-5 Assistant','DANIA AI Assistant','Knowledge Depository','Registry','Manage Users','Quota']){
+    'Case Management','AI-5 Assistant','DANIA AI Assistant','Knowledge Depository']){
     await expect(nav.getByRole('link',{name:hidden,exact:true})).toHaveCount(0);
+  }
+  // The full administrative sidebar intentionally still exposes these authorized destinations.
+  for(const href of ['/administration/reference-registry','/administration','/administration/quota']){
+    await expect(nav.locator('a[href="'+href+'"]').first()).toBeVisible();
   }
   await expect(nav.locator('a[href="/management/ai-5"]')).toHaveCount(0);
   for(const href of ['/assistant','/ai-assistant','/ai-assistant-v2-new','/ai-4',

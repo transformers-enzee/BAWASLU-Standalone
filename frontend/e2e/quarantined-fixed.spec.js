@@ -47,7 +47,8 @@ test('fixed provincial analyst navigation selectors',async({page})=>{
   await uiLogin(page,ANALYST_EMAIL,ANALYST_PASSWORD);
   const nav=page.getByRole('navigation');
   await expect(nav.getByRole('link',{name:/human review/i})).toBeVisible();
-  await expect(nav.locator('a[href="/ai-5"]')).toBeVisible();
+  // AI-5 remains accessible by URL but is deliberately absent from the consolidated sidebar.
+  await expect(nav.locator('a[href="/ai-5"]')).toHaveCount(0);
   for(const href of ['/ai-assistant','/assistant','/ai-assistant-v2-new','/ai-4']){
     await expect(nav.locator('a[href="'+href+'"]')).toHaveCount(0);
   }

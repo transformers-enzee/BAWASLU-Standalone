@@ -12,7 +12,7 @@ from app.unified_ai.web import safe_url
 
 _CITE=re.compile(r"\[\[([A-Z0-9:_-]{3,80})\]\]")
 _NUMBER=re.compile(r"(?<![A-Za-z0-9])\d+(?:[.,]\d+)*(?![A-Za-z0-9])")
-_HEADER=re.compile(r"^\s*(?:#{1,5}\s+|(?:\*\*)?.{2,65}:(?:\*\*)?\s*$)")
+_HEADER=re.compile(r"^\s*(?:#{1,5}\s+[^\n]{2,120}|(?:\*\*)?[^:\n]{2,65}:(?:\*\*)?)\s*$")
 S={"type":"string"}
 _EVIDENCE={"type":"object","additionalProperties":False,"properties":{
     "source_id":S,"quote":S},"required":["source_id","quote"]}

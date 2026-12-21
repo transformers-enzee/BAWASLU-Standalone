@@ -160,7 +160,10 @@ def recover(public,question,key,model,base,as_of):
                    "PUBLIC_PAGE_READING" if rows else "SOURCE_DISCOVERY")
     return {**public,"status":"READ_SOURCES_AVAILABLE" if n else public.get("status","NO_READABLE_PAGES"),
             "sources":rows,"attempts":attempts,"read_count":n,
-            "source_reader_verified":bool(public.get("source_reader_verified") or fresh),
+            "source_reader_verified":bool(public.get("source_reader_verified") or
+                any(row.get("read_status")=="READ" and
+                    row.get("reason")=="Source content retrieved and parsed"
+                    for row in fresh)),
             "failure_stage":failure_stage,
             "adaptive_recovery":{"attempted":True,"readable_added":sum(readable(r) for r in added),
             "initial_status":public.get("status")}}

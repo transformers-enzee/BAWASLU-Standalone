@@ -92,6 +92,10 @@ _NON_LOCATION={"the","this","that","these","those","pemilu","indonesia",
                "luar","negeri","tahun","local","national","regional",
                "some","other","several","multiple","public","australian",
                "indonesian","government","election","elections"}
+_UNRELATED_LOCATION_CONTEXT=re.compile(
+    r"\b(?:without|no|not about|unrelated to|does not discuss)\s+"
+    r"(?:[a-z-]+\s+){0,8}(?:election|voting|voter|pemilu|"
+    r"pemilih|risk|kerawanan)\b",re.I)
 
 
 _OVERSEAS_ELECTION_EVIDENCE=re.compile(
@@ -192,8 +196,10 @@ def decision_locations(question,rows):
             candidate=match.group(1).strip()
             if candidate.split()[0].casefold() in _NON_LOCATION:continue
             around=excerpt[max(0,match.start()-170):match.end()+220]
-            if (_OVERSEAS_ELECTION_EVIDENCE.search(around)
-                    and _PRIORITY_REASON.search(around)):
+            if (_UNRELATED_LOCATION_CONTEXT.search(around)
+                    or not _OVERSEAS_ELECTION_EVIDENCE.search(around)):
+                continue
+            if _PRIORITY_REASON.search(around):
                 names.add(candidate.casefold())
     return names
 

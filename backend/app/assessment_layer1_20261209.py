@@ -16,6 +16,7 @@ from .assessment_cue_guard_20261209 import escalate
 from .assessment_provider_v13 import usage_summary
 from .assessment_registry_cache_20261207 import DraftRegistryCache, read_bundled_review
 from .assessment_registry_projection_20261207 import compact_review
+from .assessment_scope_20261209 import phase1_record
 
 CONTRACT = "LAYER1_20261209_DRAFT_1"
 MAX_POST_CHARS = 20000
@@ -106,7 +107,7 @@ def build_messages(post_text, cache=None, system_prompt=None):
             {"role": "user", "content": user}]
 
 
-def normalise(result, post_text=None):
+def normalise(result, post_text=None, cache=None):
     """Map a validated result to the reconciliation layer shape.
 
     A cleared state that contradicts an explicit cue in the text is raised to
@@ -129,7 +130,10 @@ def normalise(result, post_text=None):
             # R01 is not populated yet; an empty set is agreement, not a mismatch.
             "candidates": [],
             "location": location,
-            "critical_missing": []}
+            "critical_missing": [],
+            # Framework relevance and potential-violation record; NOT_ASSESSED
+            # for a capability that this deployment has switched off.
+            "scope": phase1_record(result, cache)}
 
 
 def _combined_usage(usages):
@@ -182,7 +186,7 @@ def run_layer1(post_text, send, cache=None, system_prompt=None):
                     "detail": str(exc)[:300], "usage": _combined_usage(usages), "layer": None}
         return {"ok": True, "contract": CONTRACT, "error": None, "detail": None,
                 "usage": _combined_usage(usages), "result": result,
-                "layer": normalise(result, post_text), "attempts": len(usages)}
+                "layer": normalise(result, post_text, cache), "attempts": len(usages)}
 
 
 def layer_sender(model_env="OPENAI_MODEL", system_prompt=None):

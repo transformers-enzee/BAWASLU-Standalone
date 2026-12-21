@@ -238,6 +238,8 @@ def run_layer1_model(case, cfg):
         "screening":layer["screening"],
         "cue_escalated":layer.get("cue_escalated") or [],
         "location":layer.get("location"),
+        # Framework relevance and potential-violation record for this run.
+        "scope":layer.get("scope"),
     }
 
 

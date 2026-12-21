@@ -380,6 +380,14 @@ def _current_assessment(db,campaign_id,result_id):
                 else_=0).asc(),EvidenceAssessment.assessment_version.desc(),
                       EvidenceAssessment.id.desc()).first())
 
+def _framework_phase1(record):
+    """Read-only view of the saved framework screening for one assessment."""
+    if not record:return None
+    try:attention=json.loads(record.attention_assessment_json or '{}')
+    except (ValueError,TypeError):return None
+    value=attention.get('framework_phase1') if isinstance(attention,dict) else None
+    return value if isinstance(value,dict) else None
+
 def _latest_sentiment_record(db,campaign_id,result_id):
     # Sentiment is independent of full relevance classification. All source
     # views use the newest saved version, with the officer correction above it.
@@ -653,8 +661,13 @@ def campaign_action(db:Session,p,action,data,id=None):
         reanalysis=action in ('campaignSingleReanalysisPreview','campaignSingleReanalysisStart')
         if assessed and not reanalysis:raise ValueError('Already assessed; choose Reanalyze with AI')
         if not assessed and reanalysis:raise ValueError('No previous relevance assessment; choose Analyze with AI')
+        from .assessment_scope_20261209 import capabilities
+        # The framework screening stage runs on a first analysis, not a reanalysis.
+        framework_screening=any(capabilities().values()) and not reanalysis
         preview={'campaign_id':str(campaign.id),'result_id':str(item.id),
-                 'estimated_ai_requests':1,'socialcrawl_credits':0,
+                 'estimated_ai_requests':2 if framework_screening else 1,
+                 'estimated_ai_requests_max':3 if framework_screening else 1,
+                 'framework_screening':framework_screening,'socialcrawl_credits':0,
                  'estimated_ai_cost':'Variable; one model request, token-based provider pricing',
                  'ai_key_configured':openai_triage_configured(),'paid_ai_executed':False,'reanalysis':reanalysis}
         if action in ('campaignSingleAssessmentPreview','campaignSingleReanalysisPreview'):return preview
@@ -2132,6 +2145,7 @@ def campaign_action(db:Session,p,action,data,id=None):
                             'assessed_at':current.created_at.isoformat() if current.created_at else None,
                             'sentiment':str(current.sentiment or '').upper(),
                             'sentiment_explanation':current.sentiment_explanation or '',
+                            'framework_phase1':_framework_phase1(current),
                             'job_state':job.state if job else None,
                             'job_error':job.last_error if job else ''} if current else
                            {'job_state':job.state if job else None,

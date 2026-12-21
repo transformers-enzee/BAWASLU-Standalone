@@ -1,9 +1,12 @@
 // Cost confirmation, progress notice and saved result for one post's AI assessment.
+import FrameworkScreening from '@/components/intel/FrameworkScreening';
+
 export default function SingleAssessmentFeedback({preview,busy,onConfirm,onCancel,notice,result}){
  return <>
   {preview&&<div className="rounded-lg border border-amber-300 p-3 space-y-2 text-xs" role="status">
    <strong>Post #{preview.result_id} · {preview.reanalysis?'Versioned AI reanalysis':'AI analysis'} cost preview</strong>
-   <p>Exactly {preview.estimated_ai_requests} AI request · SocialCrawl credits: {preview.socialcrawl_credits} · {preview.estimated_ai_cost}.</p>
+   <p>{preview.estimated_ai_requests} AI request{preview.estimated_ai_requests===1?'':'s'} · SocialCrawl credits: {preview.socialcrawl_credits} · {preview.estimated_ai_cost}.</p>
+   {preview.framework_screening&&<p>Includes framework relevance and potential-violation screening; a rejected contract answer is re-asked once, up to {preview.estimated_ai_requests_max} requests.</p>}
    <button type="button" className="intel-button" disabled={busy||!preview.ai_key_configured} onClick={onConfirm}>Confirm paid AI analysis for this post</button>
    <button type="button" className="intel-ghost ml-2" onClick={onCancel}>Cancel</button>
    {!preview.ai_key_configured&&<p>AI provider key not configured.</p>}
@@ -14,6 +17,7 @@ export default function SingleAssessmentFeedback({preview,busy,onConfirm,onCance
    <p><span className="font-semibold">Relevance:</span> {result.relevance_label||'—'} · confidence {result.relevance_confidence||'—'} · model {result.model_version||'—'}</p>
    {result.sentiment&&<p><span className="font-semibold">Sentiment:</span> {result.sentiment}{result.sentiment_explanation?' · '+result.sentiment_explanation:''}</p>}
    {result.explanation&&<p className="whitespace-pre-wrap break-words"><span className="font-semibold">Explanation:</span> {result.explanation}</p>}
+   <FrameworkScreening record={result.framework_phase1}/>
   </div>}
  </>;
 }

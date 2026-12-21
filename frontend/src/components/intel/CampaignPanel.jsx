@@ -643,7 +643,7 @@ export default function CampaignPanel({campaignId=null,candidateCollection=null,
  }
  async function startSingle(){
   if(!selected||!singlePreview||singleBusy)return;
-  if(!window.confirm('Confirm exactly one billable AI assessment for post #'+singlePreview.result_id+'? SocialCrawl credits: 0.'))return;
+  if(!window.confirm('Confirm '+(singlePreview.estimated_ai_requests||1)+' billable AI request(s) for post #'+singlePreview.result_id+'? SocialCrawl credits: 0.'))return;
   const resultId=singlePreview.result_id;
   setSingleBusy(true);setSingleNotice('');setSingleResult(null);
   let baselineVersion=null;

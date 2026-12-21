@@ -41,7 +41,10 @@ def classify_relevance(answers):
     categories = [k for k, v in (("ELECTORAL_OPERATIONS", er), ("BAWASLU_REPUTATION", br)) if v == "YES"]
     pending = [k for k, v in (("ER", er), ("BR", br)) if v == "UNDETERMINED"]
     return {"er": er, "br": br, "relevance": {"YES":"RELEVANT","NO":"IRRELEVANT","UNDETERMINED":"UNDETERMINED"}[overall],
-            "categories": categories, "pending": pending}
+            "categories": categories, "pending": pending,
+            # Per-criterion states are kept so a reviewer can see which criterion
+            # carried a relevance decision; they are not a score.
+            "criteria": {k: answers[k] for k in ER + BR}}
 
 def further_assessment(*, eligible, relevance=False, context=False, violation=False, verification=False, ai_needed=False):
     values = (eligible, relevance, context, violation, verification, ai_needed)

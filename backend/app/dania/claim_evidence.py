@@ -186,6 +186,16 @@ def audit(answer,cfg,sources,status,credentials,reviewer=None):
               and r.get("id") and _eligible(r)}
     blocks,records=_items(answer,eligible)
     if not records:
+        # An uncited visualization or table is still a factual answer.
+        # Never let a heading-only response bypass evidence validation.
+        if answer.get("charts") or (answer.get("table") or {}).get("rows"):
+            clean={**answer,
+                   "body":_fallback(cfg.get("response_language","English")),
+                   "source_ids":[],"charts":[],"follow_up_suggestions":[],
+                   "table":{"title":"","columns":[],"rows":[]}}
+            return clean,"PARTIAL",{"result":"BLOCKED_UNCITED_VISUAL",
+                                    "readable_sources":len(eligible),
+                                    "checked":0,"accepted":0}
         return answer,status,{"result":"NO_FACTUAL_PARAGRAPHS",
                               "readable_sources":len(eligible),"checked":0}
     permitted={r["index"] for r in records

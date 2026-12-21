@@ -99,11 +99,14 @@ def bawaslu_official_question(question):
     # Cross-country comparisons need primary sources for each jurisdiction.
     # BAWASLU overseas supervision is still a BAWASLU responsibility even
     # when the user asks about foreign countries.
-    if _CROSS_JURISDICTION_RESEARCH.search(q):
+    if (_CROSS_JURISDICTION_RESEARCH.search(q)
+            and not (general_www_active() and
+                     re.search(r"\bbawaslu\b",q,re.I))):
         return False
     if foreign_jurisdiction(q) and not (
-            general_www_active() and
-            research_quality.overseas_bawaslu_question(q)):
+            general_www_active() and (
+                research_quality.overseas_bawaslu_question(q)
+                or web_only_source_policy(q)["kind"]=="BAWASLU_COMPARISON")):
         return False
     if general_www_active() and web_only_source_policy(q)["bawaslu_first"]:
         return True

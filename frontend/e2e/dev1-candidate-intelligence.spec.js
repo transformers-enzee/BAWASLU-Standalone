@@ -143,7 +143,10 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  await expect(chart.locator('.recharts-bar-rectangle path[fill="#d2a23c"]').first()).toBeVisible();
  await expect(chart.locator('.recharts-bar-rectangle path[fill="#bd5058"]').first()).toBeVisible();
  await expect(chart.locator('.recharts-line')).toHaveCount(1);
- // Solid-blue default markers remain visible against the white chart surface.
+ // The 90-day chart deliberately hides dense point markers.
+ await expect(chart.locator('.recharts-line-dot')).toHaveCount(0);
+ // The 30-day view shown by officers must render contrasting solid-blue dots.
+ await dash.getByLabel('Reporting period').selectOption('30');
  const netDot=chart.locator('.recharts-line-dot').first();
  await expect(netDot).toHaveAttribute('fill','#365c9d');
  await expect(netDot).toHaveAttribute('stroke','#fff');

@@ -9,7 +9,10 @@ def test_indonesian_publisher_scope_and_explicit_override():
     assert web.indonesian_publisher("https://nasional.kompas.com/article")
     assert not web.indonesian_publisher("https://kompas.com.foreign.example/article")
     assert not web.indonesian_publisher("https://www.bbc.com/news")
-    assert web.international_sources_requested("Compare elections in Indonesia and Malaysia")
+    # Shared KD helper keeps its original conservative contract. General WWW
+    # has a separate open worldwide policy in a Web Only context.
+    assert not web.international_sources_requested("Compare elections in Indonesia and Malaysia")
+    assert web.general_www_sources_allowed("Compare elections in Indonesia and Malaysia")
     assert web.international_sources_requested("Use sources from Malaysia")
     assert web.international_sources_requested("Gunakan sumber internasional")
     assert not web.international_sources_requested("Avoid foreign sources")

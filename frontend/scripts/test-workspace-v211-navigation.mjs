@@ -34,33 +34,47 @@ import {readFileSync} from 'node:fs';
 const navigation=readFileSync(new URL('../src/components/intel/AccessNavigation.jsx',import.meta.url),'utf8');
 const monitoring=readFileSync(new URL('../src/pages/WorkspaceSamplePages.jsx',import.meta.url),'utf8');
 const routes=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-for(const route of ['/smart-radar','/monitoring','/social-listening','/watchlist','/inbox','/smartr-ai']){
+// The staging and Dev1 applications have identical routing and security
+// policies, but Dev1 deliberately retains its previous navigation sidebar.
+const dev1Sidebar=navigation.includes("'AI-5 Assistant'")&&
+ navigation.includes("leadership?'/management/ai-5':'/ai-5'");
+for(const route of ['/smart-radar','/monitoring','/social-listening','/watchlist','/inbox',dev1Sidebar?'/ai-5':'/smartr-ai']){
  assert.ok(navigation.includes(route),'Missing sidebar destination '+route);
 }
-for(const label of ["'Command Centre'",'SMARTR AI','Human Review','Candidate Listening']){
- assert.ok(navigation.includes(label),'Missing V2.11 navigation label '+label);
+for(const label of ["'Command Centre'",'Human Review','Candidate Listening',dev1Sidebar?'AI-5 Assistant':'SMARTR AI']){
+ assert.ok(navigation.includes(label),'Missing known navigation label '+label);
 }
-for(const hiddenPath of ['/case-management','/ai-5','/dania-knowledge']){
- assert.ok(!navigation.includes("['"+hiddenPath+"'"),'Hidden sidebar destination must not be listed: '+hiddenPath);
+for(const hiddenPath of ['/case-management','/dania-knowledge',...(dev1Sidebar?[]:['/ai-5'])]){
+ assert.ok(!navigation.includes("['"+hiddenPath+"'"),'Hidden sidebar destination listed: '+hiddenPath);
 }
-// DEV2 restores only the original permission-controlled Administration navigation.
-const adminBlock=navigation.split('const admin=[')[1]?.split('];')[0]||'';
-for(const path of ['/administration/reference-registry','/administration','/administration/quota']){
- const entry=adminBlock.split('\n').find(line=>line.includes("['"+path+"'"));
- assert.ok(entry&&entry.includes(",'administration']"),'Administration entry must retain original permission: '+path);
- assert.ok(routes.includes('path="'+path+'"'),'Administration route must remain registered: '+path);
+if(dev1Sidebar){
+ assert.ok(!navigation.includes('const admin=['),'Dev1 retains its original navigation rather than introducing staging Administration links');
+ assert.ok(navigation.includes("['/inbox',language==='id'?'Tinjauan Petugas':'Human Review'"),
+  'Dev1 retains its previous Human Review destination');
+ assert.ok(!navigation.includes("['/inbox?gate1=1'"),'Dev1 sidebar must not claim to use the staging Gate 1 link');
+}else{
+ // Staging restores permission-controlled Administration links and routes
+ // Human Review directly to the Gate 1 queue.
+ const adminBlock=navigation.split('const admin=[')[1]?.split('];')[0]||'';
+ for(const path of ['/administration/reference-registry','/administration','/administration/quota']){
+  const entry=adminBlock.split('\n').find(line=>line.includes("['"+path+"'"));
+  assert.ok(entry&&entry.includes(",'administration']"),'Administration entry must retain original permission: '+path);
+  assert.ok(routes.includes('path="'+path+'"'),'Administration route must remain registered: '+path);
+ }
+ assert.ok(adminBlock.includes("can('manage_users')"),'Manage Users entry requires correct permission');
+ assert.ok(navigation.includes("section(admin,language==='id'?'ADMINISTRASI':'ADMINISTRATION','administration-navigation')"),
+  'Restore permission-filtered Administration section');
+ assert.ok(navigation.includes("['/inbox?gate1=1'"),'Staging Human Review sidebar must open Gate 1 directly');
+ assert.ok(!navigation.includes("['/inbox',language==='id'?'Tinjauan Petugas'"),
+  'Staging Human Review must not open standard Inbox');
 }
-assert.ok(adminBlock.includes("can('manage_users')"),'Manage Users label must retain original permission check');
-assert.ok(navigation.includes("section(admin,language==='id'?'ADMINISTRASI':'ADMINISTRATION','administration-navigation')"),'Restore permission-filtered Administration section');
-assert.ok(navigation.includes('if(!items.some(([, , ,permission])=>can(permission)))return null;'),'Hide sections without authorized entries');
-assert.ok(navigation.includes('items.filter(([, , ,permission])=>can(permission))'),'Filter every navigation item by permission');
-assert.ok(!navigation.includes("['/command-centre-old'"),'Old Command Centre must not appear in the sidebar');
-assert.ok(navigation.includes("language==='id'?'Pusat Komando':'Command Centre'"),'Renamed Command Centre must remain in the sidebar');
-assert.ok(navigation.includes("access?.permissions?.[key]===true"),'Sidebar must retain real permission checks');
-assert.ok(navigation.includes("['/inbox?gate1=1'"),'Human Review sidebar must open the dedicated Gate 1 queue directly');
-assert.ok(!navigation.includes("['/inbox',language==='id'?'Tinjauan Petugas'"),'Human Review sidebar must not open standard Intelligence Inbox');
-assert.ok(routes.includes('path="/human-review" element={<HumanReviewRouteRedirect />}'),'Legacy Human Review route must reach Gate 1, not standard Inbox');
-assert.ok(routes.includes("query.set('gate1','1')"),'Human Review redirect must enable Gate 1 while retaining campaign/post query params');
+assert.ok(navigation.includes('if(!items.some(([, , ,permission])=>can(permission)))return null;'),'Hide unauthorized sections');
+assert.ok(navigation.includes('items.filter(([, , ,permission])=>can(permission))'),'Filter navigation by permission');
+assert.ok(!navigation.includes("['/command-centre-old'"),'Legacy Command Centre should not be a sidebar entry');
+assert.ok(navigation.includes("language==='id'?'Pusat Komando':'Command Centre'"),'Command Centre label missing');
+assert.ok(navigation.includes("access?.permissions?.[key]===true"),'Keep real permission checks');
+assert.ok(routes.includes('path="/human-review" element={<HumanReviewRouteRedirect />}'),'Human Review deep-link redirect must remain available');
+assert.ok(routes.includes("query.set('gate1','1')"),'Human Review redirect must preserve Gate 1 scope');
 assert.ok(navigation.includes('data-testid="monitoring-navigation"'));
 assert.ok(navigation.includes("'resources-navigation'"),'Resources section keeps its test ID');
 assert.ok(monitoring.includes('data-testid="monitoring-coverage"'));

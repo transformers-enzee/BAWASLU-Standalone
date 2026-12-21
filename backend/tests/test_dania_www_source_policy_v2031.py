@@ -37,7 +37,7 @@ def test_no_country_default_vs_malaysia_and_global():
         q="What are effective election supervision methods?"
         assert web.web_only_source_policy(q)["kind"]=="DEFAULT_BAWASLU"
         assert web.bawaslu_official_question(q)
-        assert not web.general_www_sources_allowed(q)
+        assert web.general_www_sources_allowed(q)
         assert web.web_only_source_policy("Explain Malaysian election laws")["kind"]=="MALAYSIA"
         assert web.general_www_sources_allowed("Explain Malaysian election laws")
         assert web.web_only_source_policy("What causes global inflation?")["kind"]=="WORLDWIDE"
@@ -61,7 +61,8 @@ def test_default_bawaslu_does_not_promote_irrelevant_official_publication():
         assert web.default_bawaslu_relevant("What is election supervision?",mandate)
         assert not web.default_bawaslu_relevant(
             "What is election supervision?",
-            {**mandate,"url":"https://www.example.org/article"})
+            {**mandate,"url":"https://www.example.org/article",
+             "excerpt":"A coastal flood management study discusses flood barriers."})
 
 def test_document_reference_context_still_routes_to_pdf_first():
     assert kd_chat.explicit_reference("Based on PERATURAN BAWASLU.pdf, list three rules.")

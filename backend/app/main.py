@@ -10,6 +10,7 @@ from .db import Base, engine, get_db
 from .models import User, SessionToken
 from .auth import current_user, verify_password, create_session, hash_password
 from .access import profile
+from .live_demo import router as live_demo_router, enforce_demo_read_only, DEMO_EMAIL
 from .domain import intelligence_action
 from .registry import registry_action
 from .socialcrawl import social_listening_action, recover_existing_news_languages, sync_promoted_news_languages
@@ -36,6 +37,7 @@ from .smart_radar_qa_v2 import router as smart_radar_qa_v2_router
 from .smart_radar_qa_tuning import router as smart_radar_qa_tuning_router
 from .smart_radar_qa_alignment import router as smart_radar_qa_alignment_router
 from .demo_feedback import router as demo_feedback_router
+from .staging_demo_feedback import router as staging_demo_feedback_router
 from .casework import router as casework_router
 from .management_reporting import router as management_reporting_router
 from .finding_assessments import router as finding_assessments_router
@@ -44,6 +46,8 @@ from .assistant_knowledge import router as assistant_knowledge_router
 from .unified_ai.api import router as unified_ai_router
 from .ai4.api import router as ai4_router
 from .ai5.api import router as ai5_router
+from .dania.api import router as dania_router, dania_enabled
+from .dania.knowledge.api import router as dania_knowledge_router, knowledge_enabled
 from .officer_action_v3.api import router as officer_decision_ai_router
 from .oversight_legal import router as oversight_legal_router
 from .governance_persistence import router as governance_persistence_router
@@ -57,6 +61,8 @@ from .banner_assets import router as banner_assets_router
 from .monitoring_overview import router as monitoring_overview_router
 
 app=FastAPI(title='BAWASLU Intelligence Standalone',version='0.1.0')
+app.include_router(live_demo_router)
+app.middleware('http')(enforce_demo_read_only)
 app.include_router(banner_assets_router)
 app.include_router(monitoring_overview_router)
 app.include_router(governance_persistence_router)
@@ -66,6 +72,7 @@ app.include_router(inbox_human_decisions_router)
 app.include_router(inbox_human_handoff_router)
 app.include_router(inbox_human_full_review_router)
 app.include_router(demo_feedback_router)
+app.include_router(staging_demo_feedback_router)
 app.include_router(casework_router)
 app.include_router(management_reporting_router)
 app.include_router(finding_assessments_router)
@@ -74,8 +81,9 @@ app.include_router(assistant_knowledge_router)
 app.include_router(unified_ai_router)
 app.include_router(ai4_router)
 app.include_router(ai5_router)
-# DANIA source is consolidated for development only. Do not mount the new
-# runtime routers before database, data-access and release-scope review.
+# DANIA routers use independent feature gates; keep disabled unless configured.
+app.include_router(dania_router)
+app.include_router(dania_knowledge_router)
 app.include_router(officer_decision_ai_router)
 app.include_router(oversight_legal_router)
 app.include_router(smart_radar_router)
@@ -117,6 +125,8 @@ def startup():
         from sqlalchemy import text
         with engine.begin() as conn:
             conn.execute(text('ALTER TABLE workspace_banner_assets ENABLE ROW LEVEL SECURITY'))
+            conn.execute(text('ALTER TABLE staging_demo_feedback ENABLE ROW LEVEL SECURITY'))
+            conn.execute(text('REVOKE ALL ON staging_demo_feedback FROM PUBLIC'))
             conn.execute(text('ALTER TABLE electoral_briefing_cache ENABLE ROW LEVEL SECURITY'))
             conn.execute(text('REVOKE ALL ON electoral_briefing_cache FROM PUBLIC'))
             conn.execute(text('ALTER TABLE monitoring_insight_briefs ENABLE ROW LEVEL SECURITY'))
@@ -127,6 +137,7 @@ def startup():
             for db_role in ('anon', 'authenticated'):
                 if conn.execute(text('SELECT 1 FROM pg_roles WHERE rolname=:name'), {'name': db_role}).scalar():
                     conn.execute(text('REVOKE ALL ON workspace_banner_assets FROM ' + db_role))
+                    conn.execute(text('REVOKE ALL ON staging_demo_feedback FROM ' + db_role))
                     conn.execute(text('REVOKE ALL ON electoral_briefing_cache FROM ' + db_role))
                     conn.execute(text('REVOKE ALL ON monitoring_insight_briefs FROM ' + db_role))
                     conn.execute(text('REVOKE ALL ON candidate_intelligence_briefs FROM ' + db_role))
@@ -230,7 +241,7 @@ class RegisterIn(BaseModel): email:str; password:str; full_name:str=''
 class FunctionIn(BaseModel): action:str; data:dict={}; id:str|None=None
 
 @app.get('/api/health')
-def health(): return {'ok':True,'product':'bawaslu','version':'0.1.0','build_version':os.getenv('BAWASLU_BUILD_VERSION','189.5'),'commit':os.getenv('BAWASLU_BUILD_COMMIT') or os.getenv('RENDER_GIT_COMMIT',''),'architecture_baseline':'NK Intelligence / GovIntel v0.27'}
+def health(): return {'ok':True,'product':'bawaslu','version':'0.1.0','build_version':os.getenv('BAWASLU_BUILD_VERSION','190.1'),'commit':os.getenv('BAWASLU_BUILD_COMMIT') or os.getenv('RENDER_GIT_COMMIT',''),'architecture_baseline':'NK Intelligence / GovIntel v0.27'}
 
 class GateIn(BaseModel):
     question:str
@@ -279,12 +290,14 @@ def delete_relevance_gate(question_id:int,user:User=Depends(current_user),db:Ses
 
 @app.post('/api/auth/login')
 def login(body:LoginIn,db:Session=Depends(get_db)):
+    if body.email.strip().lower()==DEMO_EMAIL: raise HTTPException(401,'Use the dedicated demo sign-in')
     user=db.query(User).filter(User.email==body.email.lower()).first()
     if not user or not verify_password(body.password,user.password_hash): raise HTTPException(401,'Invalid email or password')
     return {'access_token':create_session(db,user),'user':{'id':str(user.id),'email':user.email,'full_name':user.full_name,'role':'admin' if user.platform_admin else 'user'}}
 
 @app.post('/api/auth/register')
 def register(body:RegisterIn,db:Session=Depends(get_db)):
+    if body.email.strip().lower()==DEMO_EMAIL: raise HTTPException(403,'Reserved demo account')
     started=time.perf_counter()
     if db.query(User).filter(User.email==body.email.lower()).first(): raise HTTPException(409,'Account already exists')
     queried=time.perf_counter()
@@ -307,7 +320,7 @@ def logout(user:User=Depends(current_user),db:Session=Depends(get_db)):
     db.query(SessionToken).filter(SessionToken.user_id==user.id).delete(); db.commit(); return {'ok':True}
 
 @app.get('/api/public-settings')
-def public_settings(): return {'id':'bawaslu-standalone','public_settings':{'name':'BAWASLU Intelligence','registration_enabled':True,'google_login_enabled':False,'dania_enabled':False,'dania_knowledge_enabled':False}}
+def public_settings(): return {'id':'bawaslu-standalone','public_settings':{'name':'BAWASLU Intelligence','registration_enabled':True,'google_login_enabled':False,'dania_enabled':dania_enabled(),'dania_knowledge_enabled':knowledge_enabled()}}
 
 @app.post('/api/functions/intelligence')
 def intelligence(body:FunctionIn,user:User=Depends(current_user),db:Session=Depends(get_db)):

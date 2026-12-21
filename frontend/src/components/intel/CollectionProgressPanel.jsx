@@ -71,10 +71,9 @@ export default function CollectionProgressPanel({run,statusUnavailable=false}){
    ]}>
    {reused&&<p data-testid="collection-reuse-status" className="text-xs text-slate-600">
     {sourceMode==='LOCAL_REUSE'?'Previously saved evidence reused':'Previously collected provider results reused'}.
-    {run?.credits_used===0?' No additional SocialCrawl credits.':''}
    </p>}
    {partial&&<p role="status" data-testid="collection-partial-status" className={'text-xs '+(deliveryComplete?'text-slate-600':'text-amber-800')}>
-    {deliveryComplete?(progress.partial_reason==='CREDIT_LIMIT'?'Available results saved within the configured collection limit. More results may remain.':'Available results saved from a partial search. More results may remain.'):
+    {deliveryComplete?(progress.partial_reason==='CREDIT_LIMIT'?'Available results saved. More results may remain.':'Available results saved from a partial search. More results may remain.'):
      'Collection is incomplete. Review or recover the existing run before collecting again.'}
    </p>}
    {!terminal&&secondsSinceUpdate!==null&&<p data-testid="collection-progress-context" className="text-xs text-slate-500">Last updated {secondsSinceUpdate}s ago</p>}

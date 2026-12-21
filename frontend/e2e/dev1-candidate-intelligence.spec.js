@@ -64,7 +64,7 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  const samples={
   '41':[{date:day(-10),mentions:73},{date:day(-25),mentions:81},{date:day(-80),mentions:95},{date:yesterday,mentions:24},{date:today,mentions:8,sentiment_counts:{positive:3,neutral:3,negative:2}}],
   '42':[{date:yesterday,mentions:4},{date:today,mentions:15}],
-  '43':[{date:yesterday,mentions:9},{date:today,mentions:9}]
+  '43':Array.from({length:90},(_,i)=>({date:day(-i),mentions:9}))
  };
  await page.route('**/api/functions/registry',async route=>{
   const req=route.request().postDataJSON()||{};
@@ -108,6 +108,7 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  await expect(spark('Trending Down').locator('path.recharts-area-curve')).toHaveAttribute('stroke','#bd5058');
  await expect(spark('Trending Up')).toHaveAttribute('data-trend','up');
  await expect(spark('Trending Up').locator('path.recharts-area-curve')).toHaveAttribute('stroke','#2f9b62');
+ // Constant observations across the entire 90-day fixture are genuinely flat.
  await expect(spark('Unchanged Trend')).toHaveAttribute('data-trend','flat');
  await expect(spark('Unchanged Trend').locator('path.recharts-area-curve')).toHaveAttribute('stroke','#64748b');
  for(const period of [7,14,30,90]){
@@ -484,7 +485,7 @@ test('landscape briefing follows HTML and evidence drawer is linked to saved pos
 test('legacy candidate URL redirects into the full Candidate Listening profile',async({page})=>{
  await page.goto('/watchlist/4');
  await expect(page).toHaveURL(/\/watchlist\?person=4$/);
- await expect(page.getByRole('heading',{name:'Social Listening',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Candidate Listening',exact:true})).toBeVisible();
 });
 
 test('Candidate Intelligence creates a complete multi-page filtered PDF without calling paid AI',async({page})=>{

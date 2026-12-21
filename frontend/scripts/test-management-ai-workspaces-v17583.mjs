@@ -18,9 +18,9 @@ for(const path of [
 ])assert.ok(app.includes(path),'Management and operations route missing: '+path);
 for(const field of [
  'data-testid="unified-workspace-navigation"',
- "leadership?'/management':'/'",
- "leadership?'/management/ai-5':'/ai-5'",
- "'AI-5 Assistant'",
+ '<NavLink to="/smart-radar" aria-label="BAWASLU workspace home"',
+ "leadership?'/management/smartr-ai':'/smartr-ai'",
+ "'SMARTR AI'",
 ])assert.ok(nav.includes(field),'Role-aware unified navigation missing: '+field);
 assert.ok(!nav.includes('data-testid="management-workspace-navigation"'));
 assert.ok(!nav.includes('data-testid="operations-workspace-navigation"'));

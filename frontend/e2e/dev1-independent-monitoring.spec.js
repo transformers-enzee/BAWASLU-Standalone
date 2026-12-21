@@ -11,11 +11,12 @@ async function openCandidateListening(page){
 test('Dev1: independent workspaces and direct or guided Boolean search',async({page})=>{
  await page.goto('/social-listening');
  await expect(page.getByRole('heading',{name:'Social Listening',exact:true})).toBeVisible();
- const tabs=page.getByRole('navigation',{name:'Social Listening workspaces'});
- await expect(tabs.getByRole('link',{name:'Projects',exact:true})).toHaveAttribute('aria-current','page');
- await expect(tabs.getByText('Topic & keyword monitoring')).toBeVisible();
- await expect(tabs.getByText('Candidate profiles & public posts')).toBeVisible();
- await page.getByRole('button',{name:/create project/i}).first().click();
+ await expect(page.getByTestId('social-listening-page-heading')).toBeVisible();
+ await expect(page.getByRole('navigation',{name:'Social Listening workspaces'})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:/^\+ Create project$/})).toHaveCount(0);
+ // Creation is now centralized in the global Add Monitoring menu.
+ await page.getByTestId('add-monitoring-menu').locator('summary').click();
+ await page.getByRole('link',{name:'Social Listening Project'}).click();
  const editor=page.getByRole('form',{name:'Project editor'});
  await expect(editor.getByRole('button',{name:'Simple Search (Keywords)'})).toBeVisible();
  await expect(editor.getByRole('group',{name:'Monitoring platforms'})).toHaveCount(0);
@@ -34,10 +35,13 @@ test('Dev1: independent workspaces and direct or guided Boolean search',async({p
  await editor.getByRole('button',{name:'Use this expression'}).click();
  await expect(expression).toHaveValue('"politik uang" AND ("Bandung" OR "Jawa Barat")');
  await page.getByRole('button',{name:'Close project editor'}).click();
- await tabs.getByRole('link',{name:'Watchlist',exact:true}).click();
+ await page.goto('/watchlist');
+ await expect(page.getByRole('heading',{name:'Candidate Listening',exact:true})).toBeVisible();
  await expect(page.getByRole('heading',{name:'Monitored candidates'})).toBeVisible();
- await expect(page.getByRole('navigation',{name:'Social Listening workspaces'}).getByRole('link',{name:'Watchlist',exact:true})).toHaveAttribute('aria-current','page');
- await page.getByRole('button',{name:/^\+ Add to Watchlist$/}).click();
+ await expect(page.getByRole('navigation',{name:'Social Listening workspaces'})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:/^\+ Add to Watchlist$/})).toHaveCount(0);
+ await page.getByTestId('add-monitoring-menu').locator('summary').click();
+ await page.getByRole('link',{name:'Candidate Listening Profile'}).click();
  await expect(page.getByLabel('Full name',{exact:true})).toBeVisible();
  await expect(page.getByText('Posts from their accounts',{exact:true})).toBeVisible();
  await expect(page.getByText('Posts about them',{exact:true})).toBeVisible();
@@ -137,7 +141,7 @@ test('Dev1: multiple approved aliases, saved-only related feed and stale feed is
  });
  await page.goto('/watchlist?person=90101');
  await expect(page.getByRole('heading',{name:'Fixture Candidate'})).toBeVisible();
- await expect(page.getByRole('heading',{name:'Candidate Listening',exact:true})).toHaveCount(0);
+ await expect(page.getByTestId('candidate-listening-page-heading').getByRole('heading',{name:'Candidate Listening',exact:true})).toBeVisible();
  await openCandidateListening(page);
  await expect(page.getByRole('heading',{name:'Candidate Listening',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Set up Candidate Listening',exact:true})).toBeVisible();
@@ -146,7 +150,8 @@ test('Dev1: multiple approved aliases, saved-only related feed and stale feed is
  await page.getByRole('button',{name:'Add nickname',exact:true}).click();
  await expect(page.getByRole('button',{name:'Remove nickname New nickname'})).toBeVisible();
  await page.getByRole('button',{name:'Posts about them',exact:true}).click();
- await expect(page.getByText('Saved evidence — no new paid search',{exact:true})).toBeVisible();
+ await expect(page.getByTestId('watchlist-post-feed')).toBeVisible();
+ await expect(page.getByText('Saved evidence — no new paid search',{exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Check assessment readiness for this page'})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Collect Latest Mentions'})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Confirm paid search'})).toHaveCount(0);
@@ -300,7 +305,7 @@ test('Candidate Listening requires an explicitly reviewed credit cap and shows l
  await dialog.getByLabel('Candidate Listening credit limit').fill('5');
  await expect(confirm).toBeDisabled();
  await dialog.getByTestId('review-candidate-credit-limit').click();
- await expect(dialog.getByText('Credit limit reviewed and confirmed: 5 credits.')).toBeVisible();
+ await expect(dialog.getByText('Collection limit confirmed.')).toBeVisible();
  await expect(confirm).toBeEnabled();
  expect(starts).toBe(0);
  await confirm.click();
@@ -324,7 +329,7 @@ test('Candidate Listening requires an explicitly reviewed credit cap and shows l
  await expect(dialog).toBeVisible();
  finishCachedPartial=true;
  await expect(dialog.getByTestId('collection-reuse-status')).toContainText('Previously collected provider results reused',{timeout:12000});
- await expect(dialog.getByTestId('collection-partial-status')).toContainText('configured collection limit');
+ await expect(dialog.getByTestId('collection-partial-status')).toContainText('Available results saved.');
  await expect(dialog.getByTestId('collection-posts-saved')).toHaveText('258');
  await expect(dialog.getByTestId('collection-exported-rows')).toHaveText('286 / 286');
  // Late polling from before the final provider response may arrive afterward.
@@ -332,7 +337,7 @@ test('Candidate Listening requires an explicitly reviewed credit cap and shows l
  sendOldSnapshot=true;
  await dialog.getByRole('button',{name:'Refresh status'}).click();
  await expect(dialog.getByTestId('collection-posts-saved')).toHaveText('258');
- await expect(dialog.getByTestId('collection-partial-status')).toContainText('configured collection limit');
+ await expect(dialog.getByTestId('collection-partial-status')).toContainText('Available results saved.');
  const viewsBeforeClose=candidateViewCalls;
  await dialog.getByRole('button',{name:'Close progress popup'}).click();
  await expect(dialog).toHaveCount(0);
@@ -511,7 +516,8 @@ test('Dev1: actual local candidate listening lifecycle through browser and backe
   return res.json();
  };
  await page.goto('/watchlist');
- await page.getByRole('button',{name:/^\+ Add to Watchlist$/}).click();
+ await page.getByTestId('add-monitoring-menu').locator('summary').click();
+ await page.getByRole('link',{name:'Candidate Listening Profile'}).click();
  await page.getByLabel('Full name',{exact:true}).fill(name);
  await page.getByLabel('Other names or nicknames').fill('Disposable Original Alias');
  await page.getByRole('button',{name:'Add nickname',exact:true}).click();
@@ -598,11 +604,13 @@ test('Dev1: own-account collection explains a held Instagram feed and permits el
  });
  await page.goto('/watchlist?person=90199');
  await page.getByRole('button',{name:'Posts from their accounts',exact:true}).click();
- await page.getByTestId('choose-individual-account').click();
- const instagram=page.getByTestId('own-account-collection-991'),facebook=page.getByTestId('own-account-collection-992');
- await expect(instagram.getByRole('button',{name:'Collect latest · Instagram',exact:true})).toBeDisabled();
- await expect(instagram.getByText('Collection on hold — provider returned posts from different accounts. Administrator investigation required.',{exact:true})).toBeVisible();
- await expect(facebook.getByRole('button',{name:'Collect latest · Facebook',exact:true})).toBeEnabled();
+ await expect(page.getByTestId('choose-individual-account')).toHaveCount(0);
+ await page.getByRole('button',{name:'Social Media Profiles',exact:true}).click();
+ const sourceCards=page.locator('.v18-source-card');
+ const instagram=sourceCards.filter({hasText:'Instagram'}),facebook=sourceCards.filter({hasText:'Facebook'});
+ await expect(instagram.getByRole('button',{name:'Collect latest posts',exact:true})).toBeDisabled();
+ await expect(instagram).toContainText('Administrator review required');
+ await expect(facebook.getByRole('button',{name:'Collect latest posts',exact:true})).toBeEnabled();
  expect(requests).toBe(0);
 });
 

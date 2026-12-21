@@ -13,6 +13,8 @@ import Register from '@/pages/Register';
 import ForgotPassword from '@/pages/ForgotPassword';
 import ResetPassword from '@/pages/ResetPassword';
 import Shell from '@/components/intel/Shell';
+import StagingDemoFeedback from '@/pages/StagingDemoFeedback';
+import StagingFeedbackWidget from '@/demo/StagingFeedbackWidget';
 import AccessGate from '@/components/intel/AccessGate';
 import Home from '@/pages/Home';
 import SmartRadar from '@/pages/SmartRadar';
@@ -42,6 +44,14 @@ const ExistingRouteRedirect=({to})=>{
  const location=useLocation();
  return <Navigate to={{pathname:to,search:location.search,hash:location.hash}} replace/>;
 };
+// Legacy Human Review bookmarks must enter the officer-facing Gate 1 lane,
+// not the standard Intelligence Inbox. Preserve campaign/result deep links.
+const HumanReviewRouteRedirect=()=>{
+ const location=useLocation();
+ const query=new URLSearchParams(location.search);
+ query.set('gate1','1');
+ return <Navigate to={{pathname:'/inbox',search:'?'+query.toString(),hash:location.hash}} replace/>;
+};
 // Preserve old links while ensuring candidate pages use the same full-featured
 // Watchlist view as the directory (including its tabs and monitoring controls).
 const WatchlistProfileCanonicalRedirect=()=>{
@@ -63,7 +73,7 @@ import DataSources from '@/pages/DataSources';
 import SocialListening from '@/pages/SocialListening';
 import CampaignPanel from '@/components/intel/CampaignPanel';
 
-const CampaignDashboardPage=()=>{const {id}=useParams();if(/^\/demo(?:\/|$)/.test(window.location.pathname)&&!['DEMO-CAMPAIGN-01','DEMO-CAMPAIGN-04'].includes(id))return <Navigate to="/social-listening" replace/>;return <CampaignPanel campaignId={id}/>};
+const CampaignDashboardPage=()=>{const {id}=useParams();if(window.__BAWASLU_DEMO_REPLICA__&&!['DEMO-CAMPAIGN-01','DEMO-CAMPAIGN-04'].includes(id))return <Navigate to="/social-listening" replace/>;return <CampaignPanel campaignId={id}/>};
 import Validation from '@/pages/Validation';
 import Administration from '@/pages/Administration';
 import IntegrationReadiness from '@/pages/IntegrationReadiness';
@@ -72,7 +82,8 @@ import AcceptanceReview from '@/pages/AcceptanceReview';
 import { LanguageProvider } from '@/lib/LanguageContext';
 import UiLanguageLayer from '@/lib/UiLanguageLayer';
 
-const demoLocation = /^\/demo(?:\/|$)/.test(window.location.pathname);
+const demoLocation = Boolean(window.__BAWASLU_DEMO_REPLICA__);
+const liveDemo = Boolean(window.__BAWASLU_LIVE_DEMO__);
 
 const AuthenticatedApp = () => {
   const { isLoadingAuth, isLoadingPublicSettings, authError, appPublicSettings } = useAuth();
@@ -94,6 +105,34 @@ const AuthenticatedApp = () => {
       return <UserNotRegisteredError />;
     }
   }
+
+  // Live demo reuses the actual staging pages, with a deliberately smaller
+  // route surface and a separately authenticated read-only server principal.
+  if(liveDemo)return <Routes>
+    <Route element={<ProtectedRoute unauthenticatedElement={<div role="alert" className="p-6">Demo session expired. Reload to sign in again.</div>}/>}>
+      <Route element={<Shell/>}>
+        <Route element={<AccessGate permission="view_intelligence"/>}>
+          <Route path="/" element={<Navigate to="/smart-radar" replace/>}/>
+          <Route path="/smart-radar" element={<SmartRadar/>}/>
+          <Route path="/monitoring" element={<MonitoringOverview/>}/>
+          <Route path="/feedback" element={<StagingFeedbackWidget dedicated/>}/>
+          <Route path="/workspace-status/electoral" element={<WorkspaceSamplePages section="electoral"/>}/>
+          <Route path="/workspace-status/bawaslu" element={<WorkspaceSamplePages section="bawaslu"/>}/>
+          <Route path="/workspace-status/candidate" element={<CandidateIntelligence/>}/>
+          <Route path="/social-listening" element={<SocialListening/>}/>
+          <Route path="/social-listening/campaigns/:id" element={<CampaignDashboardPage/>}/>
+          <Route path="/watchlist" element={<Watchlist/>}/>
+          <Route path="/watchlist/:id" element={<WatchlistProfileCanonicalRedirect/>}/>
+          <Route path="/watchlist/:id/posts" element={<WatchlistPosts/>}/>
+          <Route path="/inbox" element={<Inbox/>}/>
+          <Route path="/human-review" element={<HumanReviewRouteRedirect/>}/>
+          <Route path="/dania-ai" element={<ExistingRouteRedirect to="/smartr-ai"/>}/>
+          <Route path="/smartr-ai" element={<WorkspaceSectionStatus section="dania"/>}/>
+          <Route path="*" element={<Navigate to="/smart-radar" replace/>}/>
+        </Route>
+      </Route>
+    </Route>
+  </Routes>;
 
   // Render the main app
   return (
@@ -119,7 +158,7 @@ const AuthenticatedApp = () => {
             <Route path="/watchlist/:id" element={<WatchlistProfileCanonicalRedirect />} />
             <Route path="/watchlist/:id/posts" element={<WatchlistPosts />} />
             <Route path="/inbox" element={<Inbox />} />
-            <Route path="/human-review" element={<ExistingRouteRedirect to="/inbox" />} />
+            <Route path="/human-review" element={<HumanReviewRouteRedirect />} />
             <Route path="/intelligence/:id" element={<IntelligenceDetail />} />
           </Route>
           <Route element={<AccessGate permission="view_intelligence" />}>
@@ -127,8 +166,9 @@ const AuthenticatedApp = () => {
             <Route path="/ai-assistant" element={<UnifiedAIAssistant workspace="OPERATIONAL" />} />
             <Route path="/ai-4" element={<AI4Assistant workspace="OPERATIONAL" />} />
             <Route path="/ai-5" element={<AI5Assistant workspace="OPERATIONAL" />} />
-            {!demoLocation && <Route path="/dania-ai" element={daniaEnabled?<DANIAWorkspace workspace="OPERATIONAL" knowledgeEnabled={knowledgeEnabled} />:<WorkspaceSectionStatus section="dania"/>} />}
-            {!demoLocation && <Route path="/dania-knowledge" element={knowledgeEnabled?<Navigate to="/dania-ai?panel=knowledge" replace />:<WorkspaceSectionStatus section="knowledge"/>} />}
+            {!demoLocation && <Route path="/dania-ai" element={<ExistingRouteRedirect to="/smartr-ai" />} />}
+            {!demoLocation && <Route path="/smartr-ai" element={daniaEnabled?<DANIAWorkspace workspace="OPERATIONAL" knowledgeEnabled={knowledgeEnabled} showKnowledgeTab={false} />:<WorkspaceSectionStatus section="dania"/>} />}
+            {!demoLocation && <Route path="/dania-knowledge" element={knowledgeEnabled?<Navigate to="/smartr-ai" replace />:<WorkspaceSectionStatus section="knowledge"/>} />}
             {!demoLocation && <Route path="/workspace-status/electoral" element={<WorkspaceSamplePages section="electoral"/>} />}
             {!demoLocation && <Route path="/workspace-status/bawaslu" element={<WorkspaceSamplePages section="bawaslu"/>} />}
             {!demoLocation && <Route path="/workspace-status/candidate" element={<CandidateIntelligence/>} />}
@@ -140,7 +180,8 @@ const AuthenticatedApp = () => {
              <Route path="/management/ai-assistant" element={<UnifiedAIAssistant workspace="MANAGEMENT" />} />
              <Route path="/management/ai-4" element={<AI4Assistant workspace="MANAGEMENT" />} />
              <Route path="/management/ai-5" element={<AI5Assistant workspace="MANAGEMENT" />} />
-              {daniaEnabled && <Route path="/management/dania-ai" element={<DANIAWorkspace workspace="MANAGEMENT" knowledgeEnabled={knowledgeEnabled} />} />}
+              {daniaEnabled && <Route path="/management/dania-ai" element={<ExistingRouteRedirect to="/management/smartr-ai" />} />}
+              {daniaEnabled && <Route path="/management/smartr-ai" element={<DANIAWorkspace workspace="MANAGEMENT" knowledgeEnabled={knowledgeEnabled} showKnowledgeTab={false} />} />}
              <Route path="/management/ai-assistant-v2-new" element={<OfficerDecisionAssistant workspace="MANAGEMENT" />} />
             <Route path="/casework" element={demoLocation?<Navigate to="/social-listening" replace/>:<LegacyCaseworkRedirect/>} />
           </Route>
@@ -157,6 +198,7 @@ const AuthenticatedApp = () => {
           </Route>
           <Route element={<AccessGate permission="administration" />}>
             <Route path="/administration" element={<Administration />} />
+            <Route path="/administration/demo-feedback" element={<StagingDemoFeedback />} />
             <Route path="/administration/users" element={<ExistingRouteRedirect to="/administration" />} />
             <Route path="/administration/integration" element={<IntegrationReadiness />} />
             <Route path="/administration/governance-review" element={<GovernanceReview />} />

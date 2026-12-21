@@ -127,7 +127,7 @@ def parse_pdf(raw,url):
         return None
 
 
-def read_page(source,client_factory=None):
+def read_page(source,client_factory=None,*,html_parser=None):
     """Read a bounded public HTTPS source. Resolve + pin a public address per hop."""
     url=source["url"]
     result={"url":url,"title":str(source.get("title") or "")[:170],
@@ -172,7 +172,7 @@ def read_page(source,client_factory=None):
                         data.extend(chunk)
                         if len(data)>MAX_BYTES:raise ValueError("Source too large")
                     content=(parse_pdf(bytes(data),current) if "pdf" in kind
-                             else parse_html(bytes(data),current))
+                             else (html_parser or parse_html)(bytes(data),current))
                     if not content:
                         result["reason"]="No sufficiently readable source text";break
                     result.update(content)

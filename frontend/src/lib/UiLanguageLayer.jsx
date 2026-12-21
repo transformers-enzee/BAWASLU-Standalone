@@ -97,9 +97,11 @@ export default function UiLanguageLayer(){
    document.querySelectorAll('iframe[src*="/ui-freeze/"],iframe[src*="/demo/"]').forEach(sendLocale);
   }
   function schedule(){if(active&&!frame)frame=requestAnimationFrame(scan);}
-  const oldAlert=window.alert,oldConfirm=window.confirm;
+  const oldAlert=window.alert,oldConfirm=window.confirm,oldPrompt=window.prompt;
   window.alert=message=>oldAlert.call(window,literal(String(message??'')));
   window.confirm=message=>oldConfirm.call(window,literal(String(message??'')));
+  // Translate only the prompt label; retain the default value and all user input verbatim.
+  window.prompt=(message,defaultValue)=>oldPrompt.call(window,literal(String(message??'')),defaultValue);
   const iframeLoad=event=>{if(event.target?.tagName==='IFRAME')sendLocale(event.target)};
   document.addEventListener('load',iframeLoad,true);
   const observer=new MutationObserver(schedule);
@@ -107,7 +109,7 @@ export default function UiLanguageLayer(){
   schedule();
   return()=>{
    active=false;observer.disconnect();document.removeEventListener('load',iframeLoad,true);
-   window.alert=oldAlert;window.confirm=oldConfirm;
+   window.alert=oldAlert;window.confirm=oldConfirm;window.prompt=oldPrompt;
    if(frame)cancelAnimationFrame(frame);
   };
  },[language]);

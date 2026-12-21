@@ -10,7 +10,11 @@ export function electoralCoverageStats(summary){
  return {
   relatedRecords:count(summary?.eligible_cases),
   officerReviewed:count(summary?.reviewed_cases),
-  aiAssessed:count(summary?.ai_assessed_records)
+  potentialViolation:count(summary?.potential_violation_records),
+  potentialViolationBreakdown:{
+   officer:count(summary?.potential_violation_breakdown?.officer_flagged),
+   aiReviewLeads:count(summary?.potential_violation_breakdown?.ai_review_leads)
+  }
  };
 }
 export const electoralRegionalColors=['#dce5e8','#f4c5c8','#de8187','#a52a2f'];

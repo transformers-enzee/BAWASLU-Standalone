@@ -8,15 +8,15 @@ test('release navigation exposes active modules and hides deferred modules',asyn
   // Staging's compact sidebar exposes active modules without removing authenticated routes.
   const modules=['Command Centre','Electoral Intelligence',
     'BAWASLU Intelligence','Candidate Intelligence','Monitoring','Social Listening',
-    'Candidate Listening','Human Review','AI-5 Assistant'];
+    'Candidate Listening','Human Review'];
   for(const name of modules){
     await expect(nav.getByRole('link',{name,exact:true})).toBeVisible();
   }
   for(const hidden of ['Data Sources','Validation','Command Centre (New)','Command Centre (Old)',
-    'Case Management','DANIA AI Assistant','Knowledge Depository','Registry','Manage Users','Quota']){
+    'Case Management','AI-5 Assistant','DANIA AI Assistant','Knowledge Depository','Registry','Manage Users','Quota']){
     await expect(nav.getByRole('link',{name:hidden,exact:true})).toHaveCount(0);
   }
-  await expect(nav.locator('a[href="/management/ai-5"]')).toBeVisible();
+  await expect(nav.locator('a[href="/management/ai-5"]')).toHaveCount(0);
   for(const href of ['/assistant','/ai-assistant','/ai-assistant-v2-new','/ai-4',
                       '/management/assistant','/management/ai-assistant',
                       '/management/ai-assistant-v2-new','/management/ai-4']){

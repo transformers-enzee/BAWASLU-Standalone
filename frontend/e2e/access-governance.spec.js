@@ -89,7 +89,7 @@ test('provincial analyst only sees permitted navigation and protected routes are
   await uiLogin(page, ANALYST_EMAIL, ANALYST_PASSWORD);
 
   await expect(page.locator('aside').getByRole('link', { name: 'Human Review', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: /AI-5 Assistant/i })).toBeVisible();
+  await expect(page.getByRole('link', { name: /AI-5 Assistant/i })).toHaveCount(0);
   const addMenu=page.getByTestId('add-monitoring-menu');
   await expect(addMenu.locator('summary')).toBeVisible();
   await addMenu.locator('summary').click();
@@ -123,7 +123,7 @@ test('language toggle switches app-owned navigation labels', async ({ page }) =>
 
   await page.locator('header button[aria-pressed]').nth(1).click();
   await expect(page.locator('html')).toHaveAttribute('lang','id');
-  const reviewLink=page.locator('aside a[href="/inbox"]');
+  const reviewLink=page.locator('aside a[href="/inbox?gate1=1"]');
   await expect(reviewLink).toBeVisible();
   await expect(reviewLink).toHaveText('Tinjauan Petugas');
   await page.locator('header button[aria-pressed]').nth(0).click();
@@ -169,18 +169,20 @@ test('V2.11 monitoring group reuses routes and resource layout opens safely', as
   await expect(group.locator('a[href="/watchlist"]')).toBeHidden();
   await toggle.click();
   await expect(group.locator('a[href="/watchlist"]')).toBeVisible();
-  await expect(page.locator('aside a[href="/inbox"]')).toBeVisible();
+  await expect(page.locator('aside a[href="/inbox?gate1=1"]')).toBeVisible();
   const command=page.getByTestId('command-centre-navigation');
   await expect(command.getByRole('link',{name:'Electoral Intelligence'})).toBeVisible();
   await expect(command.getByRole('link',{name:'BAWASLU Intelligence'})).toBeVisible();
   await expect(command.getByRole('link',{name:'Candidate Intelligence'})).toBeVisible();
-  for(const href of ['/case-management','/dania-ai','/dania-knowledge']) {
+  for(const href of ['/case-management','/smartr-ai','/dania-knowledge']) {
     await expect(page.locator(`aside a[href="${href}"]`)).toHaveCount(0);
   }
   const requests=[];
   page.on('request',r=>{if(/\/api\/(dania-ai|dania-knowledge|ai-6)(\/|$)/.test(new URL(r.url()).pathname))requests.push(r.url())});
-  await page.goto('/dania-ai');
-  await expect(page).toHaveURL(/\/dania-ai$/);
+  await page.goto('/dania-ai?share=legacy-test#saved');
+  await expect(page).toHaveURL(/\/smartr-ai\?share=legacy-test#saved$/);
+  await page.goto('/smartr-ai');
+  await expect(page).toHaveURL(/\/smartr-ai$/);
   await expect(page.getByTestId('workspace-section-status')).toContainText('Layout only');
   await page.goto('/dania-knowledge');
   await expect(page).toHaveURL(/\/dania-knowledge$/);
@@ -205,13 +207,25 @@ test('monitoring dashboard and resource sample pages render with isolated saved 
  const overview=page.getByTestId('monitoring-v240');
  await expect(overview.getByRole('heading',{name:'Monitoring',exact:true})).toBeVisible();
  await expect(page.getByTestId('monitoring-activity-value')).toHaveText('0');
- await expect(overview.getByRole('link',{name:'Social Listening'})).toHaveAttribute('href','/social-listening');
- await expect(overview.getByRole('link',{name:'Candidate Listening'})).toHaveAttribute('href','/watchlist');
+ // Monitoring uses scope selector buttons rather than duplicate route links.
+ // Existing governance navigation QA separately verifies sidebar routes.
+ const socialScope=overview.getByRole('button',{name:'Social Listening'});
+ const candidateScope=overview.getByRole('button',{name:'Candidate Listening'});
+ await expect(socialScope).toBeVisible();
+ await expect(candidateScope).toBeVisible();
+ await socialScope.click();
+ await expect(socialScope).toHaveAttribute('aria-pressed','true');
  await expect(page.locator('.mo-ring-segment')).toHaveCount(48);
  expect(reads).toBeGreaterThan(0);
  await page.goto('/workspace-status/candidate');
  await expect(page.getByTestId('candidate-intelligence-live')).toBeVisible();
- for(const [path,section] of [['/workspace-status/electoral','electoral'],['/workspace-status/bawaslu','bawaslu'],['/case-management','cases'],['/administration/quota','quota']]){
+ // Electoral and BAWASLU Intelligence are live scoped workspaces;
+ // Case Management and Quota remain explicit fictional UI samples.
+ await page.goto('/workspace-status/electoral');
+ await expect(page.getByTestId('electoral-intelligence-live')).toBeVisible();
+ await page.goto('/workspace-status/bawaslu');
+ await expect(page.getByTestId('bawaslu-intelligence-live')).toBeVisible();
+ for(const [path,section] of [['/case-management','cases'],['/administration/quota','quota']]){
   await page.goto(path);
   await expect(page.getByTestId('workspace-sample-'+section)).toContainText('Fictional sample data');
  }

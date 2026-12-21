@@ -1,12 +1,15 @@
 import {NavLink,useLocation} from 'react-router-dom';
 import {useEffect,useState} from 'react';
-import {LayoutDashboard,Inbox,Database,Settings,Sparkles,Radio,BookOpen,ChevronDown,ChevronRight,Landmark,Shield,UsersRound,FolderSearch} from 'lucide-react';
+import {LayoutDashboard,Inbox,Database,Settings,Sparkles,Radio,BookOpen,ChevronDown,ChevronRight,Landmark,Shield,UsersRound,FolderSearch,MessageSquareText} from 'lucide-react';
 import {useLanguage} from '@/lib/LanguageContext';
+import {useAuth} from '@/lib/AuthContext';
 
 // V2.11 sidebar: navigation only. Existing feature components and API routes are unchanged.
 // Temporarily hidden items retain their existing routes and backend functionality.
-export default function AccessNavigation({access,user,build}){
+export default function AccessNavigation({access,user,build,collapsed=false}){
   const {t,language}=useLanguage();
+  const {appPublicSettings}=useAuth();
+  const daniaEnabled=appPublicSettings?.public_settings?.dania_enabled===true;
   const location=useLocation();
   const [monitoringOpen,setMonitoringOpen]=useState(true);
   const [commandOpen,setCommandOpen]=useState(true);
@@ -30,14 +33,16 @@ export default function AccessNavigation({access,user,build}){
     ['/watchlist',language==='id'?'Pemantauan Kandidat':'Candidate Listening',UsersRound,'view_intelligence'],
   ];
   const operations=[
-    ['/inbox',language==='id'?'Tinjauan Petugas':'Human Review',Inbox,'view_intelligence'],
+    ['/inbox?gate1=1',language==='id'?'Tinjauan Petugas':'Human Review',Inbox,'view_intelligence'],
   ];
   const resources=[
-    [leadership?'/management/ai-5':'/ai-5','AI-5 Assistant',Sparkles,'view_intelligence'],
+    ...(daniaEnabled?[[leadership?'/management/smartr-ai':'/smartr-ai','SMARTR AI',Sparkles,'view_intelligence']]:[]),
   ];
+  const feedback=window.__BAWASLU_LIVE_DEMO__?[['/feedback',language==='id'?'Masukan':'Feedback',MessageSquareText,'view_intelligence']]:[];
   const admin=[
     ['/administration/reference-registry',language==='id'?'Registri Referensi':'Registry',BookOpen,'administration'],
     ['/administration',can('manage_users')?(language==='id'?'Kelola Pengguna':'Manage Users'):(language==='id'?'Administrasi':'Administration'),Settings,'administration'],
+    ...(access?.role==='National Administrator'&&access?.status==='Active'&&!window.__BAWASLU_LIVE_DEMO__&&!window.__BAWASLU_DEMO_REPLICA__?[['/administration/demo-feedback',language==='id'?'Masukan Demo':'Demo Feedback',MessageSquareText,'administration']]:[]),
     ['/administration/quota',language==='id'?'Kuota':'Quota',Database,'administration'],
   ];
   function links(items,label,{nested=false}={}){
@@ -46,7 +51,7 @@ export default function AccessNavigation({access,user,build}){
         <NavLink key={path} to={path} end={path==='/'||path==='/management'||path==='/administration'}
           aria-label={title}
           className={({isActive})=>{
-            const active=isActive;
+            const active=isActive&&(path!=='/inbox?gate1=1'||new URLSearchParams(location.search).get('gate1')==='1');
             return 'flex items-center gap-2.5 rounded-[7px] px-2.5 py-1.5 min-h-9 text-[13px] leading-tight transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-white '+
               (active?'bg-white/20 text-white font-semibold':'text-[#f4e7e5] hover:bg-white/10 hover:text-white');
           }}>
@@ -69,8 +74,44 @@ export default function AccessNavigation({access,user,build}){
     className="shrink-0 rounded-md p-2 text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
     {expanded?<ChevronDown size={15} aria-hidden="true"/>:<ChevronRight size={15} aria-hidden="true"/>}
   </button>;
+  // Compact rail keeps every permission-allowed destination accessible by
+  // icon and keyboard, without removing the existing expanded navigation.
+  function compactLinks(items,label){
+    const available=items.filter(([, , ,permission])=>can(permission));
+    if(!available.length)return null;
+    return <nav aria-label={label} className="flex flex-col gap-1 border-b border-white/15 py-2 last:border-b-0">
+      {available.map(([path,title,Icon])=><NavLink key={path} to={path}
+        end={path==='/'||path==='/management'||path==='/administration'}
+        title={title} aria-label={title}
+        className={({isActive})=>'grid h-10 w-10 place-items-center rounded-lg transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-white '+
+          (isActive?'bg-white/20 text-white':'text-[#f4e7e5] hover:bg-white/10 hover:text-white')}>
+        <Icon size={20} aria-hidden="true"/>
+      </NavLink>)}
+    </nav>;
+  }
+  if(collapsed)return <>
+    <NavLink to="/smart-radar" aria-label="BAWASLU workspace home"
+      className="grid h-[72px] shrink-0 place-items-center border-b border-white/15 hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
+      <img src="/bawaslu-emblem.svg" alt="BAWASLU emblem" className="h-10 w-10 object-contain"/>
+    </NavLink>
+    <div data-testid="compact-workspace-navigation" className="intel-sidebar-scroll flex-1 min-h-0 overflow-y-auto px-3 py-3">
+      {compactLinks(command,'Command Centre')}
+      {compactLinks(commandDomains,language==='id'?'Domain intelijen':'Intelligence domains')}
+      {compactLinks(monitoringParent,language==='id'?'Pemantauan':'Monitoring')}
+      {compactLinks(monitoring,language==='id'?'Pemantauan':'Listening')}
+      {compactLinks(operations,language==='id'?'Operasi':'Operations')}
+      {compactLinks([...resources,...feedback],language==='id'?'Sumber daya':'Resources')}
+      {compactLinks(admin,language==='id'?'Administrasi':'Administration')}
+    </div>
+    <div className="grid min-h-[62px] shrink-0 place-items-center border-t border-white/15"
+      title={user?.full_name||user?.email||t('authorized_user')}>
+      <div aria-hidden="true" className="grid h-9 w-9 place-items-center rounded-full bg-white/15 text-xs font-semibold text-white">
+        {(user?.full_name||user?.email||t('authorized_user')).trim().split(/\s+/).slice(0,2).map(word=>word.charAt(0).toUpperCase()).join('')}
+      </div>
+    </div>
+  </>;
   return <>
-    <NavLink to={leadership?'/management':'/'} aria-label="BAWASLU workspace home"
+    <NavLink to="/smart-radar" aria-label="BAWASLU workspace home"
       className="flex shrink-0 items-center gap-3 border-b border-white/15 px-5 h-[72px] hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
       <img src="/bawaslu-emblem.svg" alt="BAWASLU emblem" className="h-10 w-10 shrink-0 object-contain"/>
       <div><div className="font-bold text-[15px] leading-tight tracking-wide">BAWASLU</div>
@@ -98,7 +139,7 @@ export default function AccessNavigation({access,user,build}){
         </div>
       </div>}
       {section(operations,language==='id'?'OPERASI':'OPERATIONS','operations-navigation')}
-      {section(resources,language==='id'?'SUMBER DAYA':'RESOURCES','resources-navigation')}
+      {section([...resources,...feedback],language==='id'?'SUMBER DAYA':'RESOURCES','resources-navigation')}
       {section(admin,language==='id'?'ADMINISTRASI':'ADMINISTRATION','administration-navigation')}
     </div>
     <div className="shrink-0 border-t border-white/15 px-4 py-3 text-xs text-[#f4e7e5] flex items-center gap-2.5">

@@ -1,0 +1,199 @@
+{
+  "schema": 1,
+  "verified_on": "2026-12-17",
+  "method": "Normalized numeric excerpts from identified official public publications inspected for this release; not live fetch results or generated answer text. Historical reference only.",
+  "publications": [
+    {
+      "key": "bps-national-income-2020-2024",
+      "metric": "population",
+      "title": "BPS — Pendapatan Nasional Indonesia 2020–2024",
+      "url": "https://www.bps.go.id/id/publication/2025/06/20/63d723755172c429560055db/pendapatan-nasional-indonesia-2020-2024",
+      "published_at": "2025-06-20",
+      "section": "Lampiran 22, printed p. 142 (PDF p. 162), national mid-year population, thousand people; 2023/2024 release columns marked preliminary/very preliminary",
+      "unit": "thousand_people",
+      "values": {
+        "2020": "270.203,9",
+        "2021": "272.679,2",
+        "2022": "275.719,9",
+        "2023": "278.696,2",
+        "2024": "281.603,8"
+      }
+    },
+    {
+      "key": "bps-aceh-figures-2025-national-total",
+      "metric": "population",
+      "title": "BPS — Provinsi Aceh Dalam Angka 2025, Indonesia national total",
+      "url": "https://aceh.bps.go.id/id/publication/2025/02/28/7f5ac7bf4db9fde8b4644778/provinsi-aceh-dalam-angka-2025.html",
+      "published_at": "2025-02-28",
+      "section": "Tabel 14.1, printed pp. 595–596 (PDF pp. 681–682), Indonesia row; mid-year population projections based on SP2020",
+      "unit": "thousand_people",
+      "values": {
+        "2021": "272.679,2",
+        "2022": "275.719,9",
+        "2023": "278.696,2",
+        "2024": "281.603,8",
+        "2025": "284.438,8"
+      }
+    },
+    {
+      "key": "kpu-presidential-recap-2014",
+      "metric": "dpt",
+      "title": "KPU — Rekapitulasi Nasional Pilpres 2014",
+      "url": "https://www.kpu.go.id/koleksigambar/PPWP_-_Nasional_Rekapitulasi_2014_-_New_-_Final_2014_07_22.pdf#page=5",
+      "published_at": "2014-07-22",
+      "section": "PDF p. 5, I.A.1, DPT only (not DPTb, DPK or turnout); Pilpres, national total",
+      "unit": "people",
+      "values": {
+        "2014": "190.307.698"
+      },
+      "domestic": "188.268.987",
+      "overseas": "2.038.711"
+    },
+    {
+      "key": "kpu-reflection-2019",
+      "metric": "dpt",
+      "title": "KPU — Rilis Refleksi 2020 (Pemilu 2019)",
+      "url": "https://www.kpu.go.id/koleksigambar/Rilis_Refleksi_2020.pdf#page=1",
+      "published_at": "",
+      "section": "PDF p. 1, DPT for the 2019 simultaneous election",
+      "unit": "people",
+      "values": {
+        "2019": "192.770.611"
+      },
+      "domestic": "190.779.466",
+      "overseas": "1.991.145"
+    },
+    {
+      "key": "kpu-logistics-2024",
+      "metric": "dpt",
+      "title": "KPU — Rilis Update Pemenuhan Logistik Pemilu 2024",
+      "url": "https://www.kpu.go.id/dmdocument/170125731628.%20Rilis%20Update%20Pemenuhan%20Logistik%20Pemilu%20Tahun%202024-Masukan%20Sekjen_rev.pdf#page=2",
+      "published_at": "2023",
+      "section": "PDF p. 2, national DPT under Keputusan KPU 857/2023",
+      "unit": "people",
+      "values": {
+        "2024": "204.807.222"
+      },
+      "domestic": "203.056.748",
+      "overseas": "1.750.474"
+    }
+  ],
+  "bawaslu_prevention": {
+    "title": "Perbawaslu No. 3 Tahun 2025 — Renstra Bawaslu 2025–2029",
+    "url": "https://ppidapp.bawaslu.go.id/api/services/file/public/dip/32/1777258687880-Renstra%20Bawaslu%202025-2029.pdf#page=13",
+    "published_at": "2025-11-26",
+    "verified_on": "2026-12-17",
+    "section": "Annex, p. 13, Tables 5 and 6; Pemilu 2024 column (not Pilkada)",
+    "rows": [
+      [
+        "Identifikasi Kerawanan",
+        "39.225",
+        "27.155"
+      ],
+      [
+        "Pendidikan",
+        "3.060",
+        "2.014"
+      ],
+      [
+        "Partisipasi Masyarakat",
+        "3.765",
+        "4.021"
+      ],
+      [
+        "Kerja sama",
+        "3.765",
+        "4.213"
+      ],
+      [
+        "Publikasi",
+        "10.986",
+        "10.734"
+      ],
+      [
+        "Naskah Dinas",
+        "30.976",
+        "25.840"
+      ],
+      [
+        "Kegiatan Lainnya",
+        "53.735",
+        "32.611"
+      ]
+    ],
+    "totals": [
+      "147.946",
+      "106.588"
+    ]
+  },
+  "bawaslu_violations": {
+    "title": "Perbawaslu No. 3 Tahun 2025 — Renstra Bawaslu 2025–2029",
+    "url": "https://ppidapp.bawaslu.go.id/api/services/file/public/dip/32/1777258687880-Renstra%20Bawaslu%202025-2029.pdf#page=14",
+    "published_at": "2025-11-26",
+    "verified_on": "2026-12-17",
+    "section": "Annex, pp. 14–15, Table 7 Hasil Penanganan Pelanggaran Pemilu; columns Pemilu 2019 and Pemilu 2024 (not Table 8 Pilkada)",
+    "rows": [
+      [
+        "Temuan",
+        "18.995",
+        "1.134"
+      ],
+      [
+        "Laporan",
+        "4.506",
+        "3.411"
+      ],
+      [
+        "Diregistrasi",
+        "20.999",
+        "2.805"
+      ],
+      [
+        "Tidak Diregistrasi",
+        "2.502",
+        "1.740"
+      ],
+      [
+        "Pelanggaran",
+        "18.564",
+        "1.459"
+      ],
+      [
+        "Bukan Pelanggaran",
+        "2.578",
+        "1.349"
+      ],
+      [
+        "Administratif",
+        "16.134",
+        "465"
+      ],
+      [
+        "Kode Etik",
+        "373",
+        "510"
+      ],
+      [
+        "Tindak Pidana",
+        "582",
+        "245"
+      ],
+      [
+        "Pelanggaran Peraturan Perundang-undangan Lainnya",
+        "1.475",
+        "279"
+      ]
+    ],
+    "comparison": {
+      "title": "Bawaslu Cimahi — Bawaslu Rilis Data Penanganan Pelanggaran Pemilu dan Pemilihan Tahun 2019-2024, Apa Jenis Pelanggaran Tertinggi?",
+      "url": "https://cimahikota.bawaslu.go.id/berita/bawaslu-rilis-data-penanganan-pelanggaran-pemilu-dan-pemilihan-tahun-2019-2024-apa-jenis",
+      "published_at": "2025-05-21",
+      "section": "Kategori Jenis Pelanggaran; Pemilu Serentak tahun 2024, not Pemilihan 2024",
+      "administrative": "365",
+      "ethical": "510",
+      "other": "279",
+      "criminal": "245",
+      "total": "1.459"
+    }
+  }
+}

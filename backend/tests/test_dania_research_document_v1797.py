@@ -215,7 +215,7 @@ def test_pdf_retains_structured_comparison_and_clickable_sources():
 
 
 def test_generation_contract_distinguishes_history_and_current_outcomes():
-    assert "historical studies are historical evidence" in engine.SYSTEM
+    assert "Historical findings describe their own period" in engine.SYSTEM
     assert "institutional design" in engine.SYSTEM.lower()
     assert "readable evidence" in engine.SYSTEM
     assert callable(engine.review_scope)

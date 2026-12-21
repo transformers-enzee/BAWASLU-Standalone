@@ -7,7 +7,7 @@ import {electoralWibBounds} from '@/lib/electoralWib.mjs';
 import {regionalCount} from '@/lib/commandCentreRegional.mjs';
 import {canBrowseProvince} from '@/lib/commandCentreFramework.mjs';
 import {PROVINCES} from './officerDecisionReferences.mjs';
-import {topicLabel,dominant,TILE_COLORS} from '@/lib/bawasluFeedback.mjs';
+import {topicLabel,dominant,TILE_COLORS,orderedTopics,treemap} from '@/lib/bawasluFeedback.mjs';
 import {candidateReportingDays} from './candidateIntelligenceTimeline.mjs';
 import {registry,useRegistry} from './useIntel';
 import {useBannerAssets} from './BannerArtwork';
@@ -36,9 +36,11 @@ const provincePath=feature=>{
 };
 function SourceState({state,language,label}){
  const T=(en,id)=>language==='id'?id:en;
+ const names={Electoral:['Electoral Intelligence','Intelijen Pemilu'],BAWASLU:['BAWASLU Intelligence','Intelijen BAWASLU'],Candidate:['Candidate Intelligence','Intelijen Kandidat']};
+ const name=T(...(names[label]||[label,label]));
  return <p className="ccm-state" data-kind={state}>
   {state==='loading'?T('Loading authorized saved data…','Memuat data tersimpan yang diizinkan…'):
-    T(label+' data is unavailable. No substitute figures are shown.', 'Data '+label+' tidak tersedia. Tidak ada angka pengganti.')}
+    T(name+' data is unavailable. No substitute figures are shown.', 'Data '+name+' tidak tersedia. Tidak ada angka pengganti.')}
  </p>;
 }
 function ProvinceMap({operations,state,access,language}){
@@ -104,23 +106,24 @@ function PhaseFoot({children,language}){
 function FeedbackTreemap({feedback,state,language}){
  const T=(en,id)=>language==='id'?id:en;
  if(state!=='ready')return <SourceState state={state} language={language} label="BAWASLU"/>;
- const topics=Object.entries(feedback?.topics||{}).map(([key,bucket])=>({
-  key,label:topicLabel(key,language),count:number(bucket?.records)||0,
-  color:TILE_COLORS[dominant(bucket)]||'#e6e7ea'
- })).filter(item=>item.count>0).sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label));
- if(!topics.length)return <p className="ccm-state">{T('No saved institutional topics for this period.','Tidak ada topik institusional tersimpan pada periode ini.')}</p>;
- // Match the approved HTML's tile positions when its three core categories
- // are present: Integrity | Public Information / Complaints | Others.
- const preferred=['integrity','information','complaints'];
- const lead=preferred.every(key=>topics.some(topic=>topic.key===key))?
-  preferred.map(key=>topics.find(topic=>topic.key===key)):topics.slice(0,3);
- const leadKeys=new Set(lead.map(topic=>topic.key));
- const remainder=topics.filter(topic=>!leadKeys.has(topic.key)).reduce((total,topic)=>total+topic.count,0);
- const tiles=[...lead,...(topics.length>3?[{key:'other',label:T('Others','Lainnya'),count:remainder,color:'#e6e7ea'}]:[])];
- return <div className="ccm-treemap" data-tile-count={tiles.length} data-testid="command-centre-bawaslu-treemap">
-  {tiles.map(tile=><div key={tile.key} className="ccm-tile" style={{backgroundColor:tile.color}} title={tile.label+': '+format(tile.count,language)}>
-   <span>{tile.label}</span><strong>{format(tile.count,language)}</strong>
-  </div>)}
+ // Reuse the exact proportional treemap and topic ordering from the full
+ // BAWASLU Intelligence page. No fixed 2x2 grid and no grouped "Others" tile.
+ const tiles=treemap(orderedTopics(feedback));
+ if(!tiles.length)return <p className="ccm-state">{T('No saved institutional topics for this period.','Tidak ada topik institusional tersimpan pada periode ini.')}</p>;
+ return <div className="ccm-treemap" data-tile-count={tiles.length} data-testid="command-centre-bawaslu-treemap"
+   role="group" aria-label={T('Institutional topics sized by saved record count','Topik institusional berdasarkan jumlah catatan tersimpan')}>
+  {tiles.map(tile=>{
+   const count=number(tile.bucket.records)||0;
+   const label=topicLabel(tile.key,language);
+   const readable=tile.w>=13&&tile.h>=15;
+   return <div key={tile.key} className="ccm-tile" data-topic={tile.key} data-records={count}
+     tabIndex={0} role="img" aria-label={label+': '+format(count,language)}
+     title={label+' · '+format(count,language)}
+     style={{left:tile.x+'%',top:tile.y+'%',width:tile.w+'%',height:tile.h+'%',
+      backgroundColor:TILE_COLORS[dominant(tile.bucket)]||'#f0f1f3'}}>
+    {readable?<><span>{label}</span><strong>{format(count,language)}</strong></>:<span className="sr-only">{label}: {format(count,language)}</span>}
+   </div>;
+  })}
  </div>;
 }
 function CandidateTable({rows,state,language,assets,days}){
@@ -138,8 +141,8 @@ function CandidateTable({rows,state,language,assets,days}){
     <td className="ccm-candidate-number">{format(row.current,language)}</td>
     <td className={row.previous===0&&row.current>0?'ccm-trend-flat':row.current>row.previous?'ccm-trend-positive':row.current<row.previous?'ccm-trend-negative':'ccm-trend-flat'}>
      {row.previous===0&&row.current>0?T('New','Baru'):
-      row.current===row.previous?'0.0%':
-      (row.current>row.previous?'▲ ':'▼ ')+Math.abs((row.current-row.previous)/row.previous*100).toFixed(1)+'%'}
+      row.current===row.previous?T('0.0%','0,0%'):
+      (row.current>row.previous?'▲ ':'▼ ')+Math.abs((row.current-row.previous)/row.previous*100).toLocaleString(language==='id'?'id-ID':'en-US',{minimumFractionDigits:1,maximumFractionDigits:1})+'%'}
     </td>
    </tr>)}</tbody>
   </table>
@@ -192,17 +195,6 @@ export default function CommandCentreLanding({access}){
  const mostMentioned=PROVINCES.filter(p=>canBrowseProvince(access,p.name)).map(p=>({name:p.name,count:regionalCount(ops?.mentions,p.name)}))
   .filter(p=>p.count>0).sort((a,b)=>b.count-a.count)[0]?.name;
  const feedbackLead=Object.entries(feedback?.topics||{}).map(([key,bucket])=>({key,n:number(bucket.records)||0})).sort((a,b)=>b.n-a.n)[0];
- const topCandidate=candidateRows.find(row=>row.current>0)?.name;
- const activeSignals=[
-  mostMentioned?T('Electoral references: ','Rujukan pemilu: ')+mostMentioned:null,
-  feedbackLead?.n?T('Public feedback: ','Masukan publik: ')+topicLabel(feedbackLead.key,language):null,
-  topCandidate?T('Candidate mentions: ','Penyebutan kandidat: ')+topCandidate:null
- ].filter(Boolean);
- const signalLine=electoralState==='ready'&&bawasluState==='ready'&&candidateReady?
-  activeSignals.length?activeSignals.join(' · ')+'. '+T('Saved-source activity, not verified findings.','Aktivitas sumber tersimpan, bukan temuan terverifikasi.'):
-   T('No saved signals in the selected reporting windows.','Belum ada sinyal tersimpan pada periode pelaporan terpilih.'):
-  T('Reading the latest authorized intelligence records from the three workspaces.',
-    'Membaca catatan intelijen terbaru yang diizinkan dari tiga ruang kerja.');
  const phaseName=T('Non-Election Period','Masa Non-Pemilu');
  return <div data-testid="command-centre-landing" data-i18n-exempt="true" className="ccm-root">
   <header className="ccm-title">
@@ -234,7 +226,6 @@ export default function CommandCentreLanding({access}){
     <div>
      <div className="ccm-brief-eyebrow">{T('Situation Briefing','Ringkasan Situasi')}</div>
      <h2>{T('Current intelligence snapshot','Gambaran intelijen terkini')}</h2>
-     <p>{signalLine}</p>
     </div>
    </div>
    <div className="ccm-brief-side">
@@ -263,10 +254,10 @@ export default function CommandCentreLanding({access}){
     <CardHead title={T('BAWASLU Intelligence','Intelijen BAWASLU')} Icon={ShieldCheck} to="/workspace-status/bawaslu" language={language}/>
     <FeedbackTreemap feedback={feedback} state={bawasluState} language={language}/>
     <div className="ccm-legend">
-     <span><i className="ccm-dot" style={{background:'#b9d7c5'}}/>{T('Positive','Positif')}</span>
-     <span><i className="ccm-dot" style={{background:'#d2d9e1'}}/>{T('Neutral','Netral')}</span>
-     <span><i className="ccm-dot" style={{background:'#dcafb2'}}/>{T('Negative','Negatif')}</span>
-     <span><i className="ccm-dot" style={{background:'#e6e7ea'}}/>{T('Others','Lainnya')}</span>
+     <span><i className="ccm-dot" style={{background:TILE_COLORS.POSITIVE}}/>{T('Positive','Positif')}</span>
+     <span><i className="ccm-dot" style={{background:TILE_COLORS.NEGATIVE}}/>{T('Negative','Negatif')}</span>
+     <span><i className="ccm-dot" style={{background:TILE_COLORS.NEUTRAL}}/>{T('Neutral','Netral')}</span>
+     <span><i className="ccm-dot" style={{background:TILE_COLORS.MIXED}}/>{T('Mixed / tied','Campuran / seimbang')}</span>
      <span>{bawasluState==='ready'?format(feedbackTotal,language):'—'} {T('records · all history','catatan · seluruh riwayat')}</span>
     </div>
     <PhaseFoot language={language}>{bawasluState==='ready'&&feedbackLead?.n?

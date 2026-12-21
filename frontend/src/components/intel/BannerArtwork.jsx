@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import {ImagePlus,Trash2} from 'lucide-react';
 import {base44} from '@/api/base44Client';
 
 /** Fetch authorized project/candidate artwork once for the whole directory. */
@@ -22,7 +23,7 @@ export function useBannerAssets(){
 }
 
 /** The browser never fetches the pasted URL or receives a Supabase service key. */
-export default function BannerArtwork({kind,id,label,asset,canEdit=false,onSaved,onRemoved}){
+export default function BannerArtwork({kind,id,label,asset,canEdit=false,compactControls=false,onSaved,onRemoved}){
  const chooser=useRef(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const [showImage,setShowImage]=useState(true);
@@ -68,9 +69,9 @@ export default function BannerArtwork({kind,id,label,asset,canEdit=false,onSaved
   {asset?.url&&showImage&&<img className="v18-uploaded-banner" src={asset.url} alt={kind==='candidate'?'Uploaded candidate portrait (not independently verified)':'Uploaded monitoring project banner'} loading="lazy" referrerPolicy="no-referrer" onError={()=>setShowImage(false)}/>}
   {canEdit&&<>
    <Dialog.Root open={open} onOpenChange={next=>{if(!busy){setOpen(next);if(next){setMode('file');setError('');setImageUrl('')}}}}>
-    <Dialog.Trigger asChild><button type="button" className="v18-banner-upload-button" disabled={busy}
+    <Dialog.Trigger asChild><button type="button" className={'v18-banner-upload-button'+(compactControls?' v18-banner-compact-control':'')} disabled={busy}
      aria-label={(asset?'Replace ':'Upload ')+(kind==='candidate'?'candidate portrait':'project banner')+' for '+label}
-     title={asset?'Replace saved image':'Add image from file or URL'} onClick={event=>event.stopPropagation()}>{busy?'…':'+'}</button></Dialog.Trigger>
+     title={asset?'Replace saved image':'Add image from file or URL'} onClick={event=>event.stopPropagation()}>{busy?'…':compactControls?<ImagePlus size={17} aria-hidden="true"/>:'+'}</button></Dialog.Trigger>
     <Dialog.Portal>
      <Dialog.Overlay className="v18-banner-source-overlay"/>
      <Dialog.Content className="v18-banner-source-modal" aria-describedby="v18-banner-source-description"
@@ -104,7 +105,7 @@ export default function BannerArtwork({kind,id,label,asset,canEdit=false,onSaved
      </Dialog.Content>
     </Dialog.Portal>
    </Dialog.Root>
-   {asset?.url&&<button type="button" className="v18-banner-remove-button" disabled={busy} onClick={event=>{event.stopPropagation();remove()}} aria-label={'Remove saved image for '+label}>Remove image</button>}
+   {asset?.url&&<button type="button" className={'v18-banner-remove-button'+(compactControls?' v18-banner-compact-control':'')} disabled={busy} onClick={event=>{event.stopPropagation();remove()}} aria-label={'Remove saved image for '+label} title="Remove saved image">{compactControls?<Trash2 size={16} aria-hidden="true"/>:'Remove image'}</button>}
    {error&&!open&&<div className="v18-banner-upload-error" role="alert">{error}</div>}
   </>}
  </>;

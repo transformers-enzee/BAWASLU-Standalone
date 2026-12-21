@@ -2,6 +2,7 @@ import json
 from dataclasses import dataclass
 from sqlalchemy.orm import Session
 from .models import AccessGrant, User, AuditEvent
+from .live_demo import DEMO_REQUEST, DEMO_USER_ID, DEMO_EMAIL
 from .geography import profile_region_codes, assignment_matches_profile, normalize_assignment
 
 PERMISSION_LABELS={
@@ -27,6 +28,8 @@ def default_permissions(role):
     return {k:k in allowed for k in PERMISSION_LABELS}
 
 def profile(db:Session,user:User):
+    if DEMO_REQUEST.get() and getattr(user,"_live_demo",False) and user.id==DEMO_USER_ID and user.email==DEMO_EMAIL:
+        return {"id":str(DEMO_USER_ID),"name":"BAWASLU Demo Viewer","email":DEMO_EMAIL,"role":"Viewer","province":"","regency_city":"","province_code":"","regency_city_code":"","geographic_scope":"Nationwide","status":"Active","permissions":default_permissions("Viewer"),"read_only_demo":True}
     grant=db.query(AccessGrant).filter(AccessGrant.user_id==user.id).one_or_none()
     role=grant.access_role if grant else 'Viewer'
     # An explicitly empty or malformed grant must never restore role defaults.

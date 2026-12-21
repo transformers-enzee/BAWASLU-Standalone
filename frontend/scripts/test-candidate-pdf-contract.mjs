@@ -5,6 +5,8 @@ import {buildCandidateExportSnapshot,createCandidateIntelligencePdf} from '../sr
 // Exactly N inclusive UTC calendar days. Gaps count as zero; old and
 // future dates are excluded. The sparkline uses the same data as the main chart.
 const expectedStarts={7:'2026-12-11',14:'2026-12-04',30:'2026-11-18',90:'2026-09-19'};
+// Trend color uses every date in the selected window, not only the final two.
+const expectedDirections={7:'up',14:'down',30:'up',90:'up'};
 for(const period of [7,14,30,90]){
  const days=candidateReportingDays(period,'2026-12-17T10:00:00Z');
  assert.deepEqual(candidateDateRange(days),{start:expectedStarts[period],end:'2026-12-17',days:period});
@@ -15,9 +17,9 @@ for(const period of [7,14,30,90]){
  assert.equal(points.length,period);
  assert.equal(points.reduce((n,v)=>n+v.mentions,0),period===7?12:52);
  assert.equal(points.at(-3).mentions,0);
- assert.equal(direction,'up');
+ assert.equal(direction,expectedDirections[period]);
 }
-assert.equal(candidateMentionTrend([{date:'2026-12-16',mentions:4}],candidateReportingDays(7,'2026-12-17')).direction,'down');
+assert.equal(candidateMentionTrend([{date:'2026-12-16',mentions:4}],candidateReportingDays(7,'2026-12-17')).direction,'up');
 const mix=candidateSentimentDay({sentiment_counts:{positive:3,neutral:1,negative:2}});
 assert.equal(mix.classified,6);assert.equal(mix.positive,50);
 assert.ok(Math.abs(mix.positive+mix.neutral+mix.negative-100)<1e-9);
@@ -26,7 +28,7 @@ assert.equal(candidateSentimentDay(null).positive,null);
 const engagementTrend=candidateVolumeTrend([{date:'2026-12-16',mentions:5,engagement:300,engagement_available_posts:5},{date:'2026-12-17',mentions:4,engagement:0,engagement_available_posts:0}],candidateReportingDays(7,'2026-12-17'),'engagement');
 assert.equal(engagementTrend.points.at(-2).engagement,300);
 assert.equal(engagementTrend.points.at(-1).engagement,null);
-assert.equal(engagementTrend.direction,'flat');
+assert.equal(engagementTrend.direction,'up');
 const filters={region:'Jawa Tengah',tier:'provincial',period:7,metric:'engagement',
  sort:'engagement',chartFocus:'Candidate Purbaya',hidden:['Other candidate']};
 const rows=[{id:4,name:'Purbaya Yudhi Sadewa',portraitUrl:'https://example.invalid/stored-portrait.jpg',mentions:5,engagement:100,covered:true,

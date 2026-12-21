@@ -8,7 +8,7 @@ const smartBridge=read('public/ui-freeze/smart-radar-live.js');
 const watchBridge=read('public/ui-freeze/watchlist-live.js');
 const radarRoute=read('src/pages/SmartRadar.jsx');
 const watchRoute=read('src/pages/Watchlist.jsx');
-const monitoringTabs=read('src/components/intel/MonitoringTabs.jsx');
+const navigation=read('src/components/intel/AccessNavigation.jsx');
 const social=read('src/pages/SocialListening.jsx');
 const campaign=read('src/components/intel/CampaignPanel.jsx');
 const themeEngine=read('../backend/app/topic_themes.py');
@@ -34,13 +34,14 @@ assert.match(radarRoute,/CommandCentreLanding/,'Command Centre must open the sup
 assert.doesNotMatch(radarRoute,/briefing-no-print flex gap-2/,'Remove redundant internal Command Centre tabs');
 const legacyRadar=read('src/pages/SmartRadarLegacy.jsx');
 assert.match(legacyRadar,/smart-radar-v6_2\.html/,'Keep approved V6.2 accessible as legacy deep link');
-assert.match(watchRoute,/<MonitoringTabs active="watchlist"\/>/);
-assert.match(monitoringTabs,/'Projects','\/social-listening'/);
-assert.match(monitoringTabs,/'Watchlist','\/watchlist'/);
+assert.doesNotMatch(watchRoute,/<MonitoringTabs /,'Candidate Listening must not duplicate the sidebar switcher');
+assert.match(navigation,/\['\/social-listening'/,'Social Listening remains in the permissioned sidebar');
+assert.match(navigation,/\['\/watchlist'/,'Candidate Listening remains in the permissioned sidebar');
+assert.match(watchRoute,/data-testid="candidate-listening-directory-heading"/,'Candidate directory retains its compact real-data header');
 assert.match(watchRoute,/independentWatchlistFeed/);
 assert.doesNotMatch(watchRoute,/previewWatchlistRelatedSearch|runWatchlistRelatedSearch|watchlistRelatedSchedule/,'Watchlist must never initiate independent related-post collection');
 assert.match(watchRoute,/related_lookback_days:relatedDays/);
-assert.match(watchRoute,/No additional Social Listening API credits/);
+assert.match(watchRoute,/independentWatchlistFeed/,'Related mentions must come from existing saved Watchlist feed, not a new provider crawl');
 assert.match(watchRoute,/requestAccountFetch/);
 assert.match(watchRoute,/feed\?\.key===feedKey\?feed\.data:null/);
 assert.match(watchRoute,/p\.relation!==requestedRelation/,
@@ -60,7 +61,8 @@ assert.match(campaign,/window\.__BAWASLU_DEMO_REPLICA__\?\[\['watchlist','Candid
 assert.match(campaign,/window\.__BAWASLU_DEMO_REPLICA__&&campaignSection==='watchlist'&&<iframe/);
 assert.match(campaign,/Candidate tracking has moved to the independent/);
 assert.match(campaign,/<Link to="\/watchlist"/);
-assert.ok(campaign.includes("<MonitoringTabs active={selected?.candidate_project?'watchlist':'projects'}/>"),'Linked collection details remain in Watchlist; ordinary details remain in Projects');
+assert.ok(!campaign.includes('<MonitoringTabs ')&&campaign.includes('data-testid="social-listening-directory-heading"'),'Project directory uses one sidebar navigation and a compact heading');
+assert.ok(campaign.includes("selected.candidate_project?(selected.candidate_project.watchlist_id?"),'Linked candidate monitoring still opens its Watchlist profile');
 assert.match(campaign,/generalCampaigns=campaigns\.filter\(c=>!c\.candidate_project\)/);
 assert.match(watchRoute,/tab==='Related Posts'&&<div className="v18-watchlist-lower-section"><CandidateProjectPanel/,'Candidate Listening remains accessible below saved posts');
 assert.match(campaign,/campaignSection==='posts'&&<CapturedPostList/);

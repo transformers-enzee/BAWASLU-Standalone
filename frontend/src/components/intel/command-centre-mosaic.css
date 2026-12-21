@@ -62,11 +62,12 @@
 .ccm-bawaslu .ccm-foot{border-left-color:#801b24}
 .ccm-foot b{font-size:9px;font-weight:750;color:#6c5756;text-transform:uppercase;letter-spacing:.05em}
 .ccm-foot span{font-size:11px;color:#393b3f;font-weight:550;line-height:1.3;overflow-wrap:anywhere}
-.ccm-treemap{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:6px;flex:1;min-height:0}
-.ccm-tile{border:0;border-radius:8px;min-width:0;min-height:0;overflow:hidden;padding:10px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:5px;color:#28343a;text-align:left}
+.ccm-treemap{position:relative;display:block;flex:1;min-height:0;overflow:hidden;border-radius:8px;background:#f7f8f8}
+.ccm-tile{position:absolute;box-sizing:border-box;border:2px solid #fff;border-radius:5px;min-width:0;min-height:0;overflow:hidden;padding:clamp(3px,.65vw,9px);display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:4px;color:#28343a;text-align:left;outline-offset:-3px}
 .ccm-tile span{font-size:11px;font-weight:650;line-height:1.15;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .ccm-tile strong{font-size:clamp(16px,1.8vw,27px);font-weight:760;line-height:1.05}
 .ccm-tile:hover{filter:saturate(1.1) brightness(.98)}
+.ccm-tile:focus-visible{z-index:2;outline:2px solid #801b24}
 .ccm-candidate-body{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
 .ccm-candidate-caption{display:flex;justify-content:space-between;gap:8px;font-size:10px;color:#5a6069;margin-bottom:4px}
 .ccm-candidate-caption b{color:#373c44}
@@ -93,11 +94,8 @@
 @media(max-width:1050px){.ccm-root{height:auto;min-height:0;overflow:visible;grid-template-rows:auto auto auto auto}.ccm-cycle{grid-template-columns:minmax(0,1.8fr) minmax(190px,1fr)}.ccm-panels{grid-template-columns:repeat(2,minmax(0,1fr))}.ccm-card{min-height:340px}.ccm-candidate{grid-column:1/-1}.ccm-brief{grid-template-columns:minmax(0,2fr) minmax(190px,1fr)}}
 @media(max-width:690px){.ccm-root{padding:12px;gap:10px}.ccm-title{align-items:flex-start}.ccm-title h1{font-size:24px}.ccm-date{max-width:125px;font-size:10px}.ccm-cycle{grid-template-columns:1fr;padding:12px}.ccm-phase-track{grid-template-columns:repeat(3,minmax(0,1fr))}.ccm-phase{clip-path:none!important;padding:7px;border-radius:4px}.ccm-timing{padding:11px}.ccm-brief{grid-template-columns:1fr;padding:14px}.ccm-brief-side{padding:10px 0 0;border-left:0;border-top:1px solid #ffffff40}.ccm-brief-icon{display:none}.ccm-panels{grid-template-columns:1fr}.ccm-candidate{grid-column:auto}.ccm-card{min-height:315px}.ccm-card-title{font-size:14px}}
 
-/* A sparse real topic set fills the panel instead of leaving a blank lower half.
-   No empty categories or invented values are added. */
-.ccm-treemap[data-tile-count="1"]{grid-template-columns:1fr;grid-template-rows:1fr}
-.ccm-treemap[data-tile-count="2"]{grid-template-rows:1fr}
-.ccm-treemap[data-tile-count="3"] .ccm-tile:last-child{grid-column:1/-1}
+/* Every saved BAWASLU topic has an area proportional to its record count,
+   using the same treemap algorithm as the full intelligence page. */
 @media (min-width:1051px){
  .ccm-small-note{display:none}
  .ccm-title h1{font-size:26px}

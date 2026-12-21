@@ -73,3 +73,14 @@
 .dania-knowledge .dk-picker-option input{flex:none;margin-top:3px;accent-color:#802536}
 .dania-knowledge .dk-picker-option>span{min-width:0}
 .dania-knowledge .dk-picker-count{padding:8px 12px;background:#f8f6f7;border-top:1px solid #eee8ea}
+
+/* Category aligned beneath document actions; responsive to narrow cards. */
+.dania-knowledge .dk-library-actions{display:flex;flex-direction:column;align-items:stretch;gap:8px;max-width:100%;min-width:0;margin-left:auto}
+.dania-knowledge .dk-category-display{background:#f8f0f2;border:1px solid #e5d4d8;border-radius:8px;padding:8px 12px;overflow-wrap:anywhere;font-size:13px;line-height:1.5}
+.dania-knowledge .dk-category-display span{display:block;color:#62575a;font-size:11px;font-weight:400}
+.dania-reviewer .dk-review-content strong{font-size:13px;font-weight:600}
+@media(max-width:600px){.dania-knowledge .dk-library-actions{width:100%;margin-left:0}}
+
+.dania-reviewer .dk-open-review{justify-self:end}
+.dania-reviewer .dk-review-fields label{font-weight:400}
+.dania-knowledge .dk-category-popup{border-color:#c7a3aa}

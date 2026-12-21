@@ -45,8 +45,9 @@ test('Command Centre interim template renders source-backed preview and PDF down
    'Content-Disposition':'attachment; filename="bawaslu-interim-briefing-weekly.pdf"'
   },body:Buffer.from('%PDF-1.4 test fixture')}));
 
- await page.goto('/smart-radar');
- await page.getByRole('button',{name:/Reports & Briefings|Laporan & Ringkasan/}).click();
+ // Historical report section is now an intentional deep link, not a second
+ // Command Centre subnavigation button.
+ await page.goto('/smart-radar?view=reports');
  const template=page.getByTestId('interim-report-template');
  await expect(template).toBeVisible();
  await expect(template).toContainText('INTERIM-1.0');
@@ -103,8 +104,9 @@ test('Optional Inbox monitoring is independent, sampled and export-consistent',a
   },body:Buffer.from('PK synthetic fixture')});
  });
 
- await page.goto('/smart-radar');
- await page.getByRole('button',{name:/Reports & Briefings|Laporan & Ringkasan/}).click();
+ // Historical report section is now an intentional deep link, not a second
+ // Command Centre subnavigation button.
+ await page.goto('/smart-radar?view=reports');
  await expect(page.getByTestId('briefing-monitoring-option')).toBeVisible();
  await expect(page.getByTestId('briefing-intelligence-monitoring')).toHaveCount(0);
  await page.getByTestId('briefing-monitoring-option').locator('input').check();

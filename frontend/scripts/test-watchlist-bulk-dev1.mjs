@@ -10,7 +10,7 @@ const handler=root('backend/app/watchlist_bulk_collect.py');
 const main=root('backend/app/main.py');
 assert.ok(watch.includes('watchlistBulkFetchPreview')&&watch.includes('watchlistBulkFetchStart'));
 assert.ok(watch.includes('Collect Latest — All Accounts'));
-assert.ok(watch.includes('Collect one account instead'));
+assert.ok(!watch.includes('Collect one account instead')&&watch.includes('WatchlistBulkCollectDialog'), 'Bulk collection remains but the redundant individual-account chooser is hidden');
 assert.ok(watch.includes("confirmed:true")&&watch.includes('preview_token:bulkPreview.preview_token'));
 assert.ok(watch.includes('watchlistSyncStatus')&&watch.includes('bulkPending'));
 assert.ok(panel.includes('Online News is excluded')&&panel.includes('max_credits_estimate'));

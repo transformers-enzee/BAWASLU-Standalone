@@ -19,7 +19,9 @@ assert.ok(statSource.includes("demoCampaigns.filter(c=>visibleIds.has(c.id))"));
 assert.ok(statSource.includes("demoWatchlist.filter(c=>c.type==='Candidate'&&c.status==='Active')"));
 const bridge=read('public/demo/snapshot-bridge.js');
 assert.match(app,/<Route path="\/" element=\{<ExistingRouteRedirect to="\/smart-radar" \/>\} \/>/);
-assert.match(shell,/window\.__BAWASLU_DEMO_REPLICA__\?<DemoAccessNavigation/);
+assert.ok(shell.includes('const demo=Boolean(window.__BAWASLU_DEMO_REPLICA__)'),'Only the isolated demo flag may select the demo navigator');
+assert.match(shell,/const desktopNav=demo\?<DemoAccessNavigation/);
+assert.match(shell,/const mobileNav=demo\?<DemoAccessNavigation/);
 const paths=[...nav.matchAll(/\['(\/[^']*)','[^']+',(?:Radio|Inbox|LayoutDashboard|Sparkles)\]/g)].map(x=>x[1]);
 assert.deepEqual(paths,['/social-listening','/inbox','/smart-radar','/assistant']);
 assert.match(nav,/item\('\/',Home/);
@@ -53,7 +55,12 @@ assert.equal(example.platforms,7);
 assert.equal(example.candidates,null);
 assert.equal(monitoringCampaignSummary([]).campaigns,0);
 
-assert.ok(campaignPanel.includes('data-campaign-summary={label}'),'Campaign totals must have stable DOM markers');
+for(const label of ['Monitoring projects','Project-linked source posts']){
+ assert.ok(campaignPanel.includes('data-campaign-summary="'+label+'"'),'Hero must retain stable live-count markers: '+label);
+}
+assert.ok(!campaignPanel.includes('data-campaign-summary="Configured source platforms"'),'Hero is limited to the two requested metrics');
+assert.ok(campaignPanel.indexOf('data-campaign-summary="Monitoring projects"')<campaignPanel.indexOf('data-testid="social-listening-directory-heading"'),'Monitoring totals belong in the hero, not the directory heading');
 assert.ok(campaignPanel.includes('data-i18n-exempt="true" aria-live="polite"'),'Dynamic counts must not be altered by the DOM translation layer');
-assert.ok(campaignPanel.includes("loading?'—':typeof value==='number'"),'Do not render zero before campaign data loads');
+assert.ok(campaignPanel.includes("loading?'—':summaryStats.campaigns.toLocaleString()"),'Do not render zero before campaign totals load');
+assert.ok(campaignPanel.includes("loading?'—':summaryStats.posts.toLocaleString()"),'Do not render zero before saved-post totals load');
 console.log('PASS demo-only numbered module order, Home routing, bilingual training and perspective isolation');

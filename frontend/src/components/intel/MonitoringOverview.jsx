@@ -16,9 +16,10 @@ const SOURCES = [
  {name:'Online News',icon:null,color:'#c39a3b'},
  {name:'Other',icon:null,color:'#9e9ea5'},
 ];
-const fmt = n => Number(n || 0).toLocaleString('en-US');
+const fmt = (n,language='en') => Number(n || 0).toLocaleString(language==='id'?'id-ID':'en-US');
 const MONITORING_COPY={
  en:{
+  number:n=>fmt(n,'en'),percent:n=>Number(n||0).toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1}),
   heading:'Monitoring',intro:'Public-source monitoring · Collection & activity overview',
   all:'All',social:'Social Listening',candidate:'Candidate Listening',
   briefing:'MONITORING BRIEFING · SAVED DATA',loadingBrief:'Reading authorized monitoring activity…',
@@ -56,12 +57,13 @@ const MONITORING_COPY={
   percentOfPeriod:'of period',shareExplanation:'Share of posts collected within the selected period; this is not a growth rate.'
  },
  id:{
+  number:n=>fmt(n,'id'),percent:n=>Number(n||0).toLocaleString('id-ID',{minimumFractionDigits:1,maximumFractionDigits:1}),
   heading:'Pemantauan',intro:'Pemantauan sumber publik · Ikhtisar pengumpulan dan aktivitas',
   all:'Semua',social:'Pemantauan Media Sosial',candidate:'Pemantauan Kandidat',
   briefing:'RINGKASAN PEMANTAUAN · DATA TERSIMPAN',loadingBrief:'Memuat aktivitas pemantauan sesuai kewenangan…',
   unavailableBrief:'Data pemantauan tidak tersedia.',
   emptyBrief:'Belum ada unggahan baru yang tersimpan dalam periode yang dipilih.',
-  savedBrief:n=>fmt(n)+' unggahan unik tersimpan dalam periode ini',
+  savedBrief:n=>fmt(n,'id')+' unggahan unik tersimpan dalam periode ini',
   leadingBrief:name=>' · '+name+' mencatat volume terbanyak.',
   evidenceNote:'Jumlah dihitung berdasarkan waktu unggahan tersimpan, bukan waktu unggahan dipublikasikan.',
   emptyNote:'Buka modul pemantauan untuk melihat unggahan tersimpan dan aktivitas sumber.',
@@ -99,7 +101,7 @@ const platformName=(name,copy)=>name==='Online News'?copy.onlineNews:name==='Oth
 // index to choose direction and a damped spring to handle rapid scrubbing.
 function AnimatedPostCount({value,selectedBucket,selectedIndex=0,measure,copy}){
  const count=Math.max(0,Math.round(Number(value)||0));
- const text=fmt(count),index=selectedIndex;
+ const text=copy.number(count),index=selectedIndex;
  const [roll,setRoll]=useState({
   from:{text:'0',index:0},to:{text:'0',index:0},
   direction:1,position:0,velocity:0
@@ -331,7 +333,7 @@ function ActivityRibbon({points,period,onIndexChange,copy}){
     aria-label={copy.bucketSlider} aria-valuemin={0}
     aria-valuemax={Math.max(0,positions.length-1)}
     aria-valuenow={selectedIndex}
-    aria-valuetext={active?active.label+': '+fmt(active.count)+' '+copy.posts:copy.noCaptured}
+    aria-valuetext={active?active.label+': '+copy.number(active.count)+' '+copy.posts:copy.noCaptured}
     onKeyDown={selectFromKeyboard} onFocus={()=>changeIndex(index??0)}
     onBlur={()=>changeIndex(null)}/>
    {[...new Set([...labelIndex,positions.length-1])].filter(i=>positions[i]&&
@@ -411,7 +413,7 @@ function PlatformMeter({rows,copy}){
   <div className="mo-panel-head"><div><span className="mo-kicker">{copy.source}</span><h2>{copy.platforms}</h2></div></div>
   <div className="mo-meter-top">
    <svg viewBox="0 0 92 92" width="92" height="92" role="img"
-    aria-label={selected?platformName(selected.platform,copy)+': '+fmt(selected.posts)+' '+copy.posts+', '+share.toFixed(1)+'% '+copy.totalShare:copy.ringDescription}
+    aria-label={selected?platformName(selected.platform,copy)+': '+copy.number(selected.posts)+' '+copy.posts+', '+copy.percent(share)+'% '+copy.totalShare:copy.ringDescription}
     onPointerMove={onRingPointerMove} onPointerLeave={()=>setHovered(null)}>
     <circle cx="46" cy="46" r="38" fill="none" stroke="transparent" strokeWidth="20" pointerEvents="stroke"/>
     {Array.from({length:48},(_,i)=>{
@@ -426,12 +428,12 @@ function PlatformMeter({rows,copy}){
        stroke={color} strokeWidth={hovered===platform?5.5:4.2}
        strokeLinecap="round" style={{animationDelay:(i*9)+'ms'}}/>;
     })}
-    <text x="46" y="49" fill="#222d38" fontSize={selected?16:22} textAnchor="middle" fontWeight="750" data-testid="monitoring-ring-value">{selected?share.toFixed(1)+'%':activeCount}</text>
+    <text x="46" y="49" fill="#222d38" fontSize={selected?16:22} textAnchor="middle" fontWeight="750" data-testid="monitoring-ring-value">{selected?copy.percent(share)+'%':activeCount}</text>
    </svg>
    <div className="mo-meter-total" data-testid="monitoring-meter-selection" data-selected-platform={selected?.platform||'all'}>
-    <strong>{fmt(selected?.posts??total)}</strong>
+    <strong>{copy.number(selected?.posts??total)}</strong>
     <span>{selected?platformName(selected.platform,copy)+' '+copy.platformPosts:copy.uniquePosts}</span>
-    <small>{selected?share.toFixed(1)+'% '+copy.totalShare:copy.selectedPeriod}</small>
+    <small>{selected?copy.percent(share)+'% '+copy.totalShare:copy.selectedPeriod}</small>
    </div>
   </div>
   <div className="mo-platform-rows" data-testid="monitoring-platform-rows">
@@ -439,7 +441,7 @@ function PlatformMeter({rows,copy}){
       const source=sourceMap[p.platform]||sourceMap.Other;
       return <button key={p.platform} type="button"
        className={'mo-platform-row'+(hovered===p.platform?' is-selected':'')}
-       aria-label={platformName(p.platform,copy)+': '+fmt(p.posts)+' '+copy.posts}
+       aria-label={platformName(p.platform,copy)+': '+copy.number(p.posts)+' '+copy.posts}
        aria-pressed={hovered===p.platform}
        onMouseEnter={()=>setHovered(p.platform)} onMouseLeave={()=>setHovered(null)}
        onFocus={()=>setHovered(p.platform)} onBlur={()=>setHovered(null)}
@@ -450,7 +452,7 @@ function PlatformMeter({rows,copy}){
            <Newspaper size={18} color={source.color} aria-hidden="true"/>}
           <span>{platformName(p.platform,copy)}</span>
         </span>
-        <span className="mo-platform-volume"><strong>{fmt(p.posts)}</strong></span>
+        <span className="mo-platform-volume"><strong>{copy.number(p.posts)}</strong></span>
        </span>
        <span className="mo-track"><span className="mo-track-fill" style={{background:source.color,width:((Number(p.posts)||0)/max*100)+'%'}}/></span>
       </button>;
@@ -532,12 +534,12 @@ export default function MonitoringOverview(){
       : <AnimatedPostCount value={activeBucket?activeBucket.count:data?.total_posts}
          selectedBucket={activeBucket?.label||'all'}
          selectedIndex={activeBucket?.index??points.length}
-         measure={fmt(Math.max(Number(data?.total_posts)||0,...points.map(p=>Number(p.count)||0)))} copy={copy}/>}
+         measure={copy.number(Math.max(Number(data?.total_posts)||0,...points.map(p=>Number(p.count)||0)))} copy={copy}/>}
 
     </div>
     <p className="mo-subtext" data-testid="monitoring-activity-context">
      {activeBucket
-      ? activeBucket.label+' · '+(period==='1d'?copy.twoHourly:copy.daily)+' · '+copy.total+': '+fmt(data?.total_posts)+' '+copy.posts
+      ? activeBucket.label+' · '+(period==='1d'?copy.twoHourly:copy.daily)+' · '+copy.total+': '+copy.number(data?.total_posts)+' '+copy.posts
       : copy.distinct+' · '+(scope==='all'?copy.scopeSummary:scope==='social'?copy.social:copy.candidate)+' · '+(period==='1d'?copy.oneDay:period==='7d'?copy.week:copy.month)}
     </p>
     {error?<div className="mo-error" role="alert">{error} <button type="button" onClick={()=>setVersion(v=>v+1)}>{copy.retry}</button></div>:

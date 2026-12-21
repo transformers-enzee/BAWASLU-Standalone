@@ -17,7 +17,7 @@ async function mockIntelligenceSources(page,{failBawaslu=false,fiveCandidates=fa
    calls.bawaslu++;
    return failBawaslu?route.fulfill({status:503,json:{reason:'UNAVAILABLE'}}):
     route.fulfill({json:{complete:true,reputation:{feedback_landscape:{
-     totals:{records:31,reviewed:4},topics:{integrity:{records:9},complaints:{records:7},information:{records:6},supervision:{records:5}}
+     totals:{records:27,reviewed:4},topics:{credibility:{records:10,sentiments:{NEGATIVE:10}},supervision:{records:7,sentiments:{NEGATIVE:7}},education:{records:5,sentiments:{POSITIVE:5}},transparency:{records:3,sentiments:{POSITIVE:3}},integrity:{records:1,sentiments:{NEGATIVE:1}},unclassified:{records:1,sentiments:{POSITIVE:1}}}
     }}}});
   }
   return route.continue();
@@ -61,8 +61,8 @@ test('authenticated root opens Command Centre and reads three independent saved 
  await expect(root.getByTestId('command-centre-candidate')).toHaveAttribute('data-source-state','ready');
  await expect(root.getByTestId('command-centre-electoral')).toContainText('23');
  await expect(root.getByTestId('command-centre-regions')).toContainText('Jawa Barat');
- await expect(root.getByTestId('command-centre-bawaslu')).toContainText('31');
- await expect(root.getByTestId('command-centre-bawaslu')).toContainText('9');
+ await expect(root.getByTestId('command-centre-bawaslu')).toContainText('27');
+ await expect(root.getByTestId('command-centre-bawaslu')).toContainText('10');
  await expect(root.getByTestId('command-centre-candidate')).toContainText('Candidate Alpha');
  await expect(root.getByTestId('command-centre-candidate')).toContainText('12');
  await expect(root.getByTestId('command-centre-situation-briefing')).toContainText('16');
@@ -75,7 +75,7 @@ test('authenticated root opens Command Centre and reads three independent saved 
  for(const query of calls.queries.filter(q=>q.electoral_compact==='true'||q.bawaslu_workspace==='true')){
   expect(query.date_from).toBeUndefined();expect(query.date_to).toBeUndefined();
  }
- await expect(root.getByTestId('command-centre-bawaslu-treemap').locator('.ccm-tile')).toHaveCount(4);
+ await expect(root.getByTestId('command-centre-bawaslu-treemap').locator('.ccm-tile')).toHaveCount(6);
  await expect(root.getByTestId('command-centre-bawaslu')).toContainText('all history');
  await expect(root.getByTestId('command-centre-electoral')).toContainText('all history');
  expect(paid).toEqual([]);
@@ -145,7 +145,7 @@ test('desktop Command Centre fits viewport and five candidates without nested sc
  expect(metrics.progressBottom).toBeLessThanOrEqual(metrics.cycleBottom-3);
  // The candidate list should use its body rather than leave a large empty band.
  expect(metrics.footerTop-metrics.rowBottom).toBeLessThanOrEqual(28);
- await expect(root.getByTestId('command-centre-bawaslu-treemap').locator('.ccm-tile')).toHaveCount(4);
+ await expect(root.getByTestId('command-centre-bawaslu-treemap').locator('.ccm-tile')).toHaveCount(6);
 });
 
 test('large desktop Command Centre has clean spacing without clipping or page scroll',async({page})=>{
@@ -176,4 +176,36 @@ test('large desktop Command Centre has clean spacing without clipping or page sc
  expect(v.disclaimerBottom).toBeLessThanOrEqual(v.cycleBottom-3);
  expect(v.candidateScrollHeight).toBeLessThanOrEqual(v.candidateClientHeight+1);
  expect(v.candidateFootTop-v.lastRowBottom).toBeLessThanOrEqual(28);
+});
+
+test('BAWASLU Command Centre topic areas match the full intelligence treemap proportions',async({page})=>{
+ await page.setViewportSize({width:1600,height:900});
+ await mockIntelligenceSources(page);
+ await page.goto('/smart-radar');
+ const treemap=page.getByTestId('command-centre-bawaslu-treemap');
+ await expect(treemap.locator('.ccm-tile')).toHaveCount(6);
+ const area=await treemap.evaluate(el=>{
+  const bounds=el.getBoundingClientRect(),totalArea=bounds.width*bounds.height;
+  return [...el.querySelectorAll('.ccm-tile')].map(tile=>{
+   const rect=tile.getBoundingClientRect();
+   return {key:tile.dataset.topic,count:Number(tile.dataset.records),
+    area:(rect.width*rect.height)/totalArea,
+    color:getComputedStyle(tile).backgroundColor,
+    title:tile.getAttribute('title')
+   };
+  });
+ });
+ expect(area.reduce((total,row)=>total+row.count,0)).toBe(27);
+ expect(area.map(row=>row.key)).toEqual(['credibility','supervision','education','transparency','integrity','unclassified']);
+ for(const tile of area){
+  // Reuse the source page's treemap allocation: area = records / total records.
+  expect(Math.abs(tile.area-tile.count/27)).toBeLessThan(0.015);
+  expect(tile.title).toContain(String(tile.count));
+ }
+ const largest=area.find(row=>row.key==='credibility');
+ const smallest=area.find(row=>row.key==='unclassified');
+ expect(largest.area).toBeGreaterThan(smallest.area*8);
+ expect(largest.color).toBe('rgb(220, 175, 178)');
+ expect(area.find(row=>row.key==='education').color).toBe('rgb(185, 215, 197)');
+ expect(area.some(row=>row.key==='other')).toBe(false);
 });

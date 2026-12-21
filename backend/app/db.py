@@ -1,8 +1,9 @@
 import os
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.engine import make_url
 from sqlalchemy.pool import StaticPool
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, sessionmaker, Session
+from .live_demo import DEMO_REQUEST
 
 DATABASE_URL = os.getenv('DATABASE_URL', 'sqlite:///./bawaslu.db')
 # Render's managed Postgres connection string is usually postgresql://...
@@ -27,6 +28,16 @@ if DATABASE_URL in ('sqlite:///:memory:', 'sqlite://'):
     engine_kwargs['poolclass'] = StaticPool
 engine = create_engine(DATABASE_URL, **engine_kwargs)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
+
+@event.listens_for(Session, "after_begin")
+def _demo_transaction_read_only(session, transaction, connection):
+    if DEMO_REQUEST.get() and not transaction.nested and connection.dialect.name=="postgresql":
+        connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+
+@event.listens_for(Session, "before_flush")
+def _demo_no_flush(session, flush_context, instances):
+    if DEMO_REQUEST.get():
+        raise PermissionError("Demo database sessions are read-only")
 
 class Base(DeclarativeBase):
     pass

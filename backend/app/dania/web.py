@@ -499,7 +499,12 @@ def default_bawaslu_relevant(question,source):
     if statistics.requested(question):
         return True
     q=str(question or "").casefold()
-    content=(str(source.get("title") or "")+" "+
+    # For genuinely fetched pages, the title is only a search hint, not
+    # support for the question. A broad title cannot make irrelevant body
+    # text eligible for citations. Keep older synthetic fixtures intact.
+    live=source.get("reason")=="Source content retrieved and parsed"
+    content=(str(source.get("excerpt") or "") if live else
+             str(source.get("title") or "")+" "+
              str(source.get("excerpt") or "")).casefold()
     synonyms={"election":("pemilu","pemilihan","election"),
               "electoral":("pemilu","pemilihan","electoral"),

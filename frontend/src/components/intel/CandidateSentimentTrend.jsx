@@ -16,10 +16,27 @@ export function SentimentDayDetails({day,t,formatNumber,formatPercent}){
   <p className="text-[11px] text-slate-500">{formatNumber(day.classified)} {t.classifiedPosts}</p>
  </div>;
 }
-export default function CandidateSentimentTrend({chart,t,formatDate,formatNumber,formatPercent,onPick,selection=null}){
+export default function CandidateSentimentTrend({chart,t,formatDate,formatNumber,formatPercent,onPick,onPickNet,selection=null}){
  const [showNet,setShowNet]=useState(true);
  const hasData=chart.some(day=>day.classified>0);
  const volume=chart.map(day=>({...day,positiveCount:day.classified?day.sentimentCounts.positive:null,neutralCount:day.classified?day.sentimentCounts.neutral:null,negativeCount:day.classified?day.sentimentCounts.negative:null}));
+ const openNet=(item,event)=>{
+  event?.stopPropagation?.();
+  const date=item?.payload?.date||item?.date;
+  const score=Number(item?.payload?.netSentiment??item?.value);
+  if(!date||!Number.isFinite(score)||!chart.find(d=>d.date===date)?.classified)return;
+  onPickNet?.({date,score,sentiment:score<0?'negative':score>0?'positive':'all'});
+ };
+ const point=(props,active=false)=>{
+  const {cx,cy,payload}=props||{};
+  if(!Number.isFinite(cx)||!Number.isFinite(cy)||!payload?.classified)return null;
+  return <circle key={payload.date+'-'+(active?'active':'point')} cx={cx} cy={cy}
+   className={active?'recharts-active-dot':'recharts-line-dot'} r={active?5.5:2.8}
+   fill={active?'#fff':'#365c9d'} stroke={active?'#365c9d':'#fff'} strokeWidth={active?2.5:.8}
+   style={{cursor:'pointer'}} role="button" tabIndex={0} aria-label={t.netSentiment+' · '+formatDate(payload.date)}
+   onClick={event=>openNet(props,event)}
+   onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openNet(props,event)}}}/>;
+ };
  return <>
   <div className="flex flex-wrap items-center gap-x-5 gap-y-2 py-1 text-xs font-medium text-slate-600" aria-label={t.sentimentShare}>
    {SENTIMENT_KEYS.map(key=><span key={key} className="inline-flex items-center gap-2"><i className="h-3 w-3 rounded-sm" style={{backgroundColor:SENTIMENT_COLORS[key]}}/>{t[key]}</span>)}
@@ -45,7 +62,8 @@ export default function CandidateSentimentTrend({chart,t,formatDate,formatNumber
      {SENTIMENT_KEYS.map(key=><Bar key={key} yAxisId="posts" name={t[key]} dataKey={key+'Count'} stackId="sentiment" fill={SENTIMENT_COLORS[key]} isAnimationActive={false} maxBarSize={72} cursor="pointer" onClick={item=>{const date=item?.payload?.date||item?.date;const count=Number(item?.payload?.[key+'Count']??item?.value);if(date&&count>0)onPick({date,sentiment:key})}}/>)}
      {showNet&&<Line yAxisId="net" type="linear" dataKey="netSentiment" name={t.netSentiment}
       stroke="#365c9d" strokeWidth={2.8} connectNulls={false} isAnimationActive={false}
-      dot={chart.length<=30?{r:2.8,fill:'#365c9d',stroke:'#fff',strokeWidth:0.8}:false} activeDot={{r:5.5,fill:'#fff',stroke:'#365c9d',strokeWidth:2.5}}/>}
+      dot={chart.length<=30?props=>point(props):false} activeDot={props=>point(props,true)}
+      onClick={(item,event)=>openNet(item,event)}/>}
     </ComposedChart>
    </ResponsiveContainer>
   </div>

@@ -94,12 +94,18 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
    }]))
   });
   }
-  if(req.action==='independentWatchlistFeed')return send({
-   intelligence_metrics:{contract:'BAWASLU_CANDIDATE_INTELLIGENCE_SAVED_SOURCES_V1',
-    daily:samples[String(req.id)].map(row=>({
-     ...row,engagement:row.mentions*3,engagement_available_posts:row.mentions,
-     own_posts:0,related_posts:row.mentions
-    }))}});
+  if(req.action==='independentWatchlistFeed'){
+   const sampleEvidence={
+    '41':[{source_group_id:'shared-post',text:'Positive candidate announcement',engagement_total:120,platform:'facebook',url:'https://example.org/shared',published_at:today},
+     {source_group_id:'neutral-post',text:'Neutral candidate update',engagement_total:80,platform:'youtube',published_at:today},
+     {source_group_id:'negative-post',text:'Negative public concern one',engagement_total:450,platform:'instagram',url:'https://example.org/negative1',published_at:today}],
+    '42':[{source_group_id:'shared-post',text:'Positive candidate announcement',engagement_total:120,platform:'facebook',url:'https://example.org/shared',published_at:today},
+     {source_group_id:'negative-second',text:'Negative public concern two',engagement_total:340,platform:'tiktok',url:'https://example.org/negative2',published_at:today}],
+    '43':[{source_group_id:'negative-third',text:'Negative public concern three',engagement_total:210,platform:'facebook',url:'https://example.org/negative3',published_at:today}]
+   };
+   const posts=sampleEvidence[String(req.id)].filter(post=>req.data?.evidence_source_keys?.includes(post.source_group_id));
+   return send({contract:'BAWASLU_INDEPENDENT_WATCHLIST_V1',posts,page:1,page_size:50,total:posts.length,paid_provider_called:false});
+  }
   if(req.action==='candidateIntelligenceBriefStatus')return send({status:'missing',paid_provider_called:false});
   return route.continue();
  });
@@ -163,28 +169,29 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  const wrapper=dash.getByTestId('candidate-sentiment-chart-with-popover');
  const sizeBefore=await wrapper.boundingBox();
  await chart.locator('.recharts-bar-rectangle path[fill="#bd5058"]').last().click();
- const popup=wrapper.getByTestId('candidate-sentiment-leaders');
+ const popup=wrapper.getByTestId('candidate-sentiment-evidence');
  await expect(popup).toBeVisible();
  await expect(popup).toHaveAttribute('role','dialog');
- await expect(popup.getByTestId('candidate-sentiment-leader-row')).toHaveCount(3);
- for(const name of ['Trending Down','Trending Up','Unchanged Trend'])await expect(popup).toContainText(name);
- const popupMetrics=await popup.evaluate(el=>({
-  clientHeight:el.clientHeight,scrollHeight:el.scrollHeight,overflowY:getComputedStyle(el).overflowY,
-  columns:getComputedStyle(el.querySelector('ol')).gridTemplateColumns.split(' ').filter(Boolean).length,
-  rows:[...el.querySelectorAll('[data-testid="candidate-sentiment-leader-row"]')].map(row=>({
-   top:row.getBoundingClientRect().top,bottom:row.getBoundingClientRect().bottom
-  })),box:el.getBoundingClientRect().toJSON()
- }));
- expect(popupMetrics.scrollHeight).toBeLessThanOrEqual(popupMetrics.clientHeight+1);
- expect(popupMetrics.overflowY).not.toBe('scroll');
- expect(popupMetrics.overflowY).not.toBe('auto');
- expect(popupMetrics.columns).toBe(3);
- for(const row of popupMetrics.rows){
-  expect(row.top).toBeGreaterThanOrEqual(popupMetrics.box.top);
-  expect(row.bottom).toBeLessThanOrEqual(popupMetrics.box.bottom+1);
- }
+ await expect(popup.getByTestId('candidate-sentiment-source')).toHaveCount(3);
+ for(const title of ['Negative public concern one','Negative public concern two','Negative public concern three'])
+  await expect(popup).toContainText(title);
+ await expect(popup.getByRole('link',{name:'Open original post'})).toHaveCount(3);
+ await expect(popup.getByRole('button',{name:'Negative (3)'})).toHaveAttribute('aria-pressed','true');
+ await popup.getByRole('button',{name:'All (5)'}).click();
+ await expect(popup.getByRole('button',{name:'View all posts (5)'})).toBeVisible();
+ await popup.getByRole('button',{name:'View all posts (5)'}).click();
+ await expect(popup.getByTestId('candidate-sentiment-source')).toHaveCount(5);
+ await expect(popup.getByText('Positive candidate announcement')).toHaveCount(1);
  const sizeAfter=await wrapper.boundingBox();
  expect(Math.abs(sizeAfter.height-sizeBefore.height)).toBeLessThan(2);
+ await page.keyboard.press('Escape');
+ await expect(popup).toHaveCount(0);
+ // Clicking a blue net sentiment point uses the same source panel, initially
+ // filtered to the sentiment driving the score.
+ await chart.locator('.recharts-line-dot').last().click();
+ await expect(popup).toBeVisible();
+ await expect(popup.getByRole('button',{name:'Negative (3)'})).toHaveAttribute('aria-pressed','true');
+ await expect(popup.getByTestId('candidate-sentiment-source')).toHaveCount(3);
  await page.keyboard.press('Escape');
  await expect(popup).toHaveCount(0);
 });

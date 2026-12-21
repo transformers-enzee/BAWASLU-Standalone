@@ -204,6 +204,14 @@ def profile_feed(db,p,id,data):
                 any(type(rid) is not int or rid<1 for rid in evidence_ids)):
             raise ValueError('Select up to 40 valid cited source identifiers')
         evidence_ids=set(evidence_ids)
+    # Read-only, exact opaque keys already present in the authorized sentiment scope.
+    source_keys=data.get('evidence_source_keys')
+    if source_keys is not None:
+        if (not isinstance(source_keys,list) or not 1<=len(source_keys)<=2000 or
+                any(not isinstance(k,str) or len(k)!=64 or
+                    any(ch not in '0123456789abcdef' for ch in k) for k in source_keys)):
+            raise ValueError('Choose 1-2000 valid saved source identifiers')
+        source_keys=set(source_keys)
     leads=(saved_candidate_leads(db,p,w,names,result_ids=evidence_ids)
            if evidence_ids is not None else saved_candidate_leads(db,p,w,names))
     conditions=[]
@@ -304,6 +312,8 @@ def profile_feed(db,p,id,data):
             elif linked and not group['linked']:
                 group['representative']=row.id;group['linked']=True
     filtered=[g for g in groups.values() if g['representative'] is not None and (mode=='ALL' or mode==g['role'])]
+    if source_keys is not None:
+        filtered=[g for g in filtered if hashlib.sha256(repr(g['key']).encode('utf-8')).hexdigest() in source_keys]
     central_view=None
     if data.get('include_central_relevance') is True:
         from .watchlist_relevance_inspection_v13 import WatchlistRelevanceInspection

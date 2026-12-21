@@ -102,16 +102,19 @@ export default function CandidateIntelligence(){
    if(!event.target?.closest?.('[data-testid="candidate-sentiment-evidence"]')&&
       !event.target?.closest?.('[data-testid="candidate-trend-chart"]'))close();
   };
-  const scroll=event=>{
-   // Scrolling the source list is fine; scrolling the page dismisses the overlay.
-   if(!event.target?.closest?.('[data-testid="candidate-sentiment-evidence"]'))close();
-  };
+  // Keep clicked evidence open while navigating around the chart. The overlay
+  // is positioned inside the chart, so it follows its source while scrolling.
+  // Dismiss only once the chart itself has left the visible viewport.
+  const chart=chartContainerRef.current;
+  const observer=chart&&typeof IntersectionObserver!=='undefined'?new IntersectionObserver(entries=>{
+   if(entries[0]&&!entries[0].isIntersecting)close();
+  },{threshold:0}):null;
+  if(observer&&chart)observer.observe(chart);
   window.addEventListener('keydown',key);
   document.addEventListener('pointerdown',outside);
-  window.addEventListener('scroll',scroll,true);
   window.addEventListener('resize',close);
-  return()=>{window.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside);
-   window.removeEventListener('scroll',scroll,true);window.removeEventListener('resize',close)};
+  return()=>{observer?.disconnect();window.removeEventListener('keydown',key);
+   document.removeEventListener('pointerdown',outside);window.removeEventListener('resize',close)};
  },[sentimentSelection]);
  const [landscapePdfSnapshot,setLandscapePdfSnapshot]=useState({key:'',result:null});
  const [pdfBusy,setPdfBusy]=useState(false),[pdfError,setPdfError]=useState('');

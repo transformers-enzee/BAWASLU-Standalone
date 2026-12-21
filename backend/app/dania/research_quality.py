@@ -82,6 +82,18 @@ _LOCATION_EVIDENCE=re.compile(
     r"myanmar|cambodia|kamboja|timor.leste|papua new guinea|"
     r"afrika selatan|south africa|brazil|brasil|"
     r"mexico|meksiko)\b",re.I)
+# Discover further countries directly from independently read evidence.
+# The fixed names above are spelling aliases, not a geographic allowlist:
+# new country names need not be enumerated in code to become research leads.
+_LOCATION_CONTEXT=re.compile(
+    r"\b(?:in|di|negara|country|wilayah|lokasi)\s+"
+    r"([A-Z][a-z]{2,}(?:[\s-]+[A-Z][a-z]{2,}){0,2})\b")
+_NON_LOCATION={"the","this","that","these","those","pemilu","indonesia",
+               "luar","negeri","tahun","local","national","regional",
+               "some","other","several","multiple","public","australian",
+               "indonesian","government","election","elections"}
+
+
 _OVERSEAS_ELECTION_EVIDENCE=re.compile(
     r"\b(?:pemilu|pemilih|ppln|panwaslu|pengawas|kerawanan|"
     r"election|electoral|voting|voter|overseas|"
@@ -176,6 +188,13 @@ def decision_locations(question,rows):
             if (_OVERSEAS_ELECTION_EVIDENCE.search(around)
                     and _PRIORITY_REASON.search(around)):
                 names.add(match.group(0).casefold())
+        for match in _LOCATION_CONTEXT.finditer(excerpt):
+            candidate=match.group(1).strip()
+            if candidate.split()[0].casefold() in _NON_LOCATION:continue
+            around=excerpt[max(0,match.start()-170):match.end()+220]
+            if (_OVERSEAS_ELECTION_EVIDENCE.search(around)
+                    and _PRIORITY_REASON.search(around)):
+                names.add(candidate.casefold())
     return names
 
 

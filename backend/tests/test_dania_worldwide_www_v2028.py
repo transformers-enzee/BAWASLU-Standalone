@@ -347,3 +347,38 @@ def test_adaptive_presentation_does_not_replace_good_short_answer_with_length():
         assert out["body"]==good["body"]
     finally:
         quality.research=old_recovery
+
+
+def test_unlisted_country_names_from_read_evidence_are_usable_worldwide():
+    zambia={
+        "id":"WEB-ZAMBIA","type":"PUBLIC_REPORT","read_status":"READ",
+        "url":"https://example.org/overseas-voter-logistics-zambia",
+        "title":"External election monitoring study",
+        "excerpt":("An election study documents risks involving overseas "
+                   "Indonesian voters in Zambia, including access to "
+                   "voting places and local logistics. "*8)}
+    norway={
+        "id":"WEB-NORWAY","type":"PUBLIC_OFFICIAL","read_status":"READ",
+        "url":"https://example.gov/no/election-report",
+        "title":"Overseas election access report",
+        "excerpt":("Election observers documented overseas voter "
+                   "registration issues for Indonesian voters in Norway "
+                   "and identified accessibility concerns. "*8)}
+    names=rq.decision_locations(OVERSEAS,[zambia,norway])
+    assert "zambia" in names and "norway" in names
+    assert not rq.decision_evidence_gap(OVERSEAS,[zambia,norway])
+    answer={"body":("Zambia has documented voting-location access risks. "
+                   "[[WEB-ZAMBIA]] Norway has reported registration and "
+                   "accessibility concerns. [[WEB-NORWAY]]"),
+            "table":{}}
+    assert rq.decision_answer_issues(answer,CFG,[zambia,norway])==[]
+
+
+def test_unrelated_general_page_cannot_create_country_ranking_leads():
+    page={"id":"WEB-GENERIC","type":"PUBLIC_OFFICIAL",
+          "read_status":"READ","url":"https://example.gov/info",
+          "title":"World travel information",
+          "excerpt":("A guide describes public travel in Zambia "
+                     "and tourism in Norway without election-voting "
+                     "risk statistics or election-oversight findings. "*5)}
+    assert rq.decision_locations(OVERSEAS,[page])==set()

@@ -64,7 +64,7 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  const samples={
   '41':[{date:day(-10),mentions:73},{date:day(-25),mentions:81},{date:day(-80),mentions:95},{date:yesterday,mentions:24},{date:today,mentions:8,sentiment_counts:{positive:3,neutral:3,negative:2}}],
   '42':[{date:yesterday,mentions:4},{date:today,mentions:15}],
-  '43':[{date:yesterday,mentions:9},{date:today,mentions:9}]
+  '43':Array.from({length:90},(_,i)=>({date:day(-i),mentions:9}))
  };
  await page.route('**/api/functions/registry',async route=>{
   const req=route.request().postDataJSON()||{};
@@ -84,7 +84,7 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
       {date:today,source_key:'shared-post',tone:'positive'},
       {date:today,source_key:'neutral-post',tone:'neutral'},
       {date:today,source_key:'negative-post',tone:'negative'}]:String(id)==='42'?
-      [{date:today,source_key:'shared-post',tone:'positive'}]:[],
+      [{date:today,source_key:'shared-post',tone:'positive'},{date:today,source_key:'negative-second',tone:'negative'}]:[{date:today,source_key:'negative-third',tone:'negative'}],
     daily:samples[String(id)].map(row=>({
      ...row,engagement:refreshed&&row.date===today?1234:row.mentions*3,engagement_available_posts:row.mentions,
      own_posts:0,related_posts:row.mentions
@@ -108,6 +108,7 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  await expect(spark('Trending Down').locator('path.recharts-area-curve')).toHaveAttribute('stroke','#bd5058');
  await expect(spark('Trending Up')).toHaveAttribute('data-trend','up');
  await expect(spark('Trending Up').locator('path.recharts-area-curve')).toHaveAttribute('stroke','#2f9b62');
+ // Constant observations across the entire 90-day fixture are genuinely flat.
  await expect(spark('Unchanged Trend')).toHaveAttribute('data-trend','flat');
  await expect(spark('Unchanged Trend').locator('path.recharts-area-curve')).toHaveAttribute('stroke','#64748b');
  for(const period of [7,14,30,90]){
@@ -139,6 +140,33 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
  await expect(chart.locator('.recharts-bar-rectangle path[fill="#358567"]').first()).toBeVisible();
  await expect(chart.locator('.recharts-bar-rectangle path[fill="#d2a23c"]').first()).toBeVisible();
  await expect(chart.locator('.recharts-bar-rectangle path[fill="#bd5058"]').first()).toBeVisible();
+ const wrapper=dash.getByTestId('candidate-sentiment-chart-with-popover');
+ const sizeBefore=await wrapper.boundingBox();
+ await chart.locator('.recharts-bar-rectangle path[fill="#bd5058"]').last().click();
+ const popup=wrapper.getByTestId('candidate-sentiment-leaders');
+ await expect(popup).toBeVisible();
+ await expect(popup).toHaveAttribute('role','dialog');
+ await expect(popup.getByTestId('candidate-sentiment-leader-row')).toHaveCount(3);
+ for(const name of ['Trending Down','Trending Up','Unchanged Trend'])await expect(popup).toContainText(name);
+ const popupMetrics=await popup.evaluate(el=>({
+  clientHeight:el.clientHeight,scrollHeight:el.scrollHeight,overflowY:getComputedStyle(el).overflowY,
+  columns:getComputedStyle(el.querySelector('ol')).gridTemplateColumns.split(' ').filter(Boolean).length,
+  rows:[...el.querySelectorAll('[data-testid="candidate-sentiment-leader-row"]')].map(row=>({
+   top:row.getBoundingClientRect().top,bottom:row.getBoundingClientRect().bottom
+  })),box:el.getBoundingClientRect().toJSON()
+ }));
+ expect(popupMetrics.scrollHeight).toBeLessThanOrEqual(popupMetrics.clientHeight+1);
+ expect(popupMetrics.overflowY).not.toBe('scroll');
+ expect(popupMetrics.overflowY).not.toBe('auto');
+ expect(popupMetrics.columns).toBe(3);
+ for(const row of popupMetrics.rows){
+  expect(row.top).toBeGreaterThanOrEqual(popupMetrics.box.top);
+  expect(row.bottom).toBeLessThanOrEqual(popupMetrics.box.bottom+1);
+ }
+ const sizeAfter=await wrapper.boundingBox();
+ expect(Math.abs(sizeAfter.height-sizeBefore.height)).toBeLessThan(2);
+ await page.keyboard.press('Escape');
+ await expect(popup).toHaveCount(0);
 });
 
 test('all-candidate sentiment deduplicates shared source identities and follows the period',async({page})=>{
@@ -457,7 +485,7 @@ test('landscape briefing follows HTML and evidence drawer is linked to saved pos
 test('legacy candidate URL redirects into the full Candidate Listening profile',async({page})=>{
  await page.goto('/watchlist/4');
  await expect(page).toHaveURL(/\/watchlist\?person=4$/);
- await expect(page.getByRole('heading',{name:'Social Listening',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Candidate Listening',exact:true})).toBeVisible();
 });
 
 test('Candidate Intelligence creates a complete multi-page filtered PDF without calling paid AI',async({page})=>{

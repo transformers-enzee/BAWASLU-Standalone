@@ -1,7 +1,7 @@
 """Regional source-topic overview, not semantic synthesis or incident attribution."""
 from collections import Counter
 from .geography import province_code_for
-from .command_centre_executive import PATTERNS
+from .command_centre_executive import source_theme_matches
 
 def _allowed(code,officer):
     return bool(code and (officer.get("geographic_scope")=="Nationwide" or
@@ -13,7 +13,7 @@ def _bucket():
             "saved_examples":[],"unmatched_records":0}
 
 def _theme_matches(body):
-    return {k:m for k,p in PATTERNS["operations"].items() if (m:=p.search(body))}
+    return dict(source_theme_matches("operations",body))
 
 def add_regional(out,officer,record,text,context,case_key,*,target_code=None,region_basis="either"):
     # Same eligible campaign/source pairs and geographic associations as overview.
@@ -23,8 +23,11 @@ def add_regional(out,officer,record,text,context,case_key,*,target_code=None,reg
     if region_basis=="jurisdiction":mention_codes=set()
     if region_basis=="mention":jurisdiction=""
     body=str(text or "")[:50000]
-    matches=_theme_matches(body)
-    for code in sorted(mention_codes|({jurisdiction} if jurisdiction else set())):
+    codes=mention_codes|({jurisdiction} if jurisdiction else set())
+    if not codes:
+        return
+    matches=_theme_matches(body) if mention_codes else {}
+    for code in sorted(codes):
         if (target_code and code!=target_code) or not _allowed(code,officer):continue
         entry=out.setdefault(code,{"mentions":_bucket(),"jurisdiction":_bucket(),
             "related_records":0,"overlap_records":0,"platforms":Counter(),

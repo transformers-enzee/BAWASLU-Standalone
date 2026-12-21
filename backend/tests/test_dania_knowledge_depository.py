@@ -190,7 +190,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         model_calls.append((name,packet))
         if name=="dania_private_context_decision":
             assert packet["previous_findings"]
-            return {"decision":"CONTINUE" if packet["question"]=="How would officers apply these criteria in practice?" else "NEW_TOPIC"}
+            return {"decision":"CONTINUE" if packet["question"] in ("How would officers apply these criteria in practice?","What if a report is classified as high risk?") else "NEW_TOPIC"}
         if name=="dania_private_followups":
             assert packet["findings"] and all(f["id"].startswith("F") for f in packet["findings"])
             return {"suggestions":[{"question":"What does this requirement mean in practice?","finding_id":"F1"}]}
@@ -628,6 +628,11 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
             assert all(e["id"].startswith("D" if f["group"]=="DOCUMENTS" else "W") for f in data["findings"] for e in f["evidence"])
             assert sorted(auto_events)==["DOCUMENT_REVIEW","WEB"]
             auto_events.clear()
+        scenario=normal_chat("west","What if a report is classified as high risk?").json()["private_knowledge"]
+        assert scenario["context_continued"] and scenario["automatic_enrichment"]
+        assert {s["version_id"] for s in scenario["sources"] if s["group"]=="DOCUMENTS"}=={policy_version}
+        assert {e["id"][0] for f in scenario["findings"] for e in f["evidence"]}=={"D","W"}
+        auto_events.clear()
         only=normal_chat("west",auto_q+" Use only the document.").json()
         assert only["private_knowledge"]["selected_sources"]==["DOCUMENTS"]
         next_only=normal_chat("west",follow_q,referenceTurnId=only["turn_id"],privateContextTurnId=only["turn_id"]).json()
@@ -638,6 +643,9 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         auto_events.clear()
         def empty_doc(system,packet,schema,name,credentials):
             if name=="dania_unified_answer":return {"findings":[],"limitations":["No supported answer."]}
+            if name=="dania_mixed_section_answer" and packet["source_group"]=="DOCUMENTS":
+                return {"findings":[]}
+            if name=="dania_grounded_recovery_answer":return {"findings":[]}
             return auto_model(system,packet,schema,name,credentials)
         m.setattr(orchestrator,"_call",empty_doc)
         no_doc=normal_chat("west",auto_q).json()["private_knowledge"]
@@ -717,9 +725,13 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
                 return {"findings":[{"group":"DOCUMENTS","text":line,"evidence":[{"id":src["id"],"quote":line}]} for line in vulnerability_lines],"limitations":[]}
         if name=="dania_unified_review":voting_events.append(("DOCUMENT_REVIEW",None))
         if name=="dania_mixed_section_answer":
+            if packet["source_group"]=="DOCUMENTS":
+                assert packet["question"].startswith(gap_question)
+                return {"findings":[]}
             assert packet["source_group"]=="WEB" and packet["question"].startswith(voting_topic)
             return {"findings":[{"text":packet["passages"][0]["text"],"passage_ids":[packet["passages"][0]["id"]]}]}
         if name=="dania_mixed_section_review":return {"reviews":[{"id":c["id"],"supported":True} for c in packet["candidates"]],"complete":True}
+        if name=="dania_grounded_recovery_answer":return {"findings":[]}
         if name=="dania_source_relationships":return {"comparisons":[]}
         return synthetic_model(system,packet,schema,name,credentials)
     with monkeypatch.context() as m:
@@ -1126,9 +1138,11 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     # Optional 191.8 schema still works; stale auto flags do not authorize uploads.
     migration=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612040002_dania_private_system_processing.sql"
     with eng.connect() as conn:
-        # Install optional provenance columns without replaying the superseded independent-review constraint.
-        conn.execute(text("ALTER TABLE public.dania_knowledge_versions ADD COLUMN approval_method varchar(16), ADD COLUMN processed_at timestamptz, ADD COLUMN validation_results jsonb NOT NULL DEFAULT '{}'::jsonb"))
-        conn.execute(text("UPDATE public.dania_knowledge_versions SET approval_method='HUMAN',processed_at=reviewed_at WHERE reviewed_by IS NOT NULL"))
+        conn.connection.driver_connection.execute(migration.read_text(),prepare=False)
+        conn.commit()
+        # Reapply the explicit self-review amendment after SYSTEM_AUTO provenance is installed.
+        self_review=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612040004_dania_authorized_reviewer_self_approval.sql"
+        conn.connection.driver_connection.execute(self_review.read_text(),prepare=False)
         conn.commit()
     extra=pending("west","after-migration-review.pdf")
     assert client.get(base+"/documents",headers=auth("west")).json()["approval_schema_ready"]
@@ -1511,6 +1525,9 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         for item in response.json()["documents"]:
             if space=="RELEVANT":assert item["approval_status"]=="APPROVED"
             else:assert item["approval_status"] in ("PENDING APPROVAL","NOT ELIGIBLE")
+    monkeypatch.setenv("DANIA_KNOWLEDGE_MODEL_PROCESSING_ALLOWED","true")
+    monkeypatch.setenv("BAWASLU_DANIA_UNIFIED_ENABLED","true")
+    monkeypatch.setattr(storage,"verify_database_target",lambda db:None)
     migration=Path(__file__).resolve().parents[2]/"database/dania_migrations/202612140001_dania_screening.sql"
     with eng.connect() as conn:
         before=conn.execute(text("SELECT v.id,d.document_type,v.review_status,v.ai_processing_allowed FROM public.dania_knowledge_versions v JOIN public.dania_knowledge_documents d ON d.id=v.document_id WHERE v.review_status='APPROVED' AND v.reviewed_by IS NOT NULL ORDER BY v.id")).all()
@@ -1543,24 +1560,69 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         response=client.get(base+"/reviewer/documents",headers=reviewer_auth,params={"space":space,"q":q})
         assert response.status_code==200,response.text
         return response.json()["documents"]
-    assert screened_queue("RELEVANT","screening-qa-relevant")[0]["screening_status"]=="RELEVANT"
-    assert screened_queue("PENDING","screening-qa-relevant")==[]
+    assert screened_queue("RELEVANT","screening-qa-relevant")==[]
+    assert screened_queue("PENDING","screening-qa-relevant")[0]["screening_status"]=="RELEVANT"
     assert screened_queue("PENDING","screening-qa-uncertain")[0]["screening_status"]=="UNCERTAIN"
-    assert screened_queue("ALL","screening-qa-irrelevant")==[]
-    assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-irrelevant"}).json()["documents"]==[]
-    assert client.post(base+"/reviewer/documents/"+irrelevant["version_id"]+"/approve",headers=reviewer_auth).status_code==409
+    assert screened_queue("PENDING","screening-qa-irrelevant")[0]["screening_status"]=="IRRELEVANT"
+    assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-irrelevant"}).json()["documents"][0]["review_status"]=="PENDING_REVIEW"
+    assert client.post(base+"/reviewer/documents/"+irrelevant["version_id"]+"/approve",headers=reviewer_auth).status_code==422
     assert client.post(base+"/reviewer/documents/"+uncertain["version_id"]+"/approve",headers=reviewer_auth).status_code==422
+    # The AI category is advisory. Pending analysis is restricted to its uploader.
+    draft=client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-relevant"}).json()["documents"][0]
+    assert draft["review_status"]=="PENDING_REVIEW" and draft["can_ask_privately"] and not draft["ai_processing_allowed"]
     approved_screen=client.post(base+"/reviewer/documents/"+relevant["version_id"]+"/approve",headers=reviewer_auth)
     assert approved_screen.status_code==200,approved_screen.text
-    assert approved_screen.json()["ai_processing_allowed"]
     assert screened_queue("PENDING","screening-qa-relevant")==[]
     assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-relevant"}).json()["documents"][0]["document_type"]=="LEGAL"
+    accepted_doc=client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-relevant"}).json()["documents"][0]
+    assert accepted_doc["review_status"]=="APPROVED" and accepted_doc["ai_processing_allowed"] and accepted_doc["can_ask_dania"]
+    error_doc=new_upload("screening-qa-error.csv",b"topic,content\nservice,BAWASLU supervision document requiring classification.")
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.dania_knowledge_screening SET status='ERROR',assessment=CAST(:assessment AS jsonb) WHERE version_id=:vid"),
+                     {"vid":error_doc["version_id"],"assessment":json.dumps({"reason":"Synthetic AI service failure"})})
+    assert screened_queue("PENDING","screening-qa-error")==[]
+    error_url=base+"/reviewer/documents/"+error_doc["version_id"]+"/approve"
+    assert client.post(error_url,headers=reviewer_auth,json={"category":"OTHER","category_label":"Election Reference Materials","reason":"Inspected original and verified institutional relevance.","manual_override":True}).status_code==409
+    # Automatic recovery retries eligible historic errors without a reviewer action.
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.dania_knowledge_screening SET updated_at=now()-interval '20 minutes',next_attempt_at=now()-interval '1 minute' WHERE version_id=:vid"),{"vid":error_doc["version_id"]})
+    assert screening._run(eng,("synthetic","test","https://example.invalid"),fake_screen)
+    recovered=screened_queue("PENDING","screening-qa-error")[0]
+    assert recovered["ai_analysis_complete"] and recovered["screening_assessment"]["summary"]
+    manual_error=client.post(error_url,headers=reviewer_auth,json={"category":"OTHER","category_label":"Election Reference Materials","reason":"Inspected original and verified institutional relevance."})
+    assert manual_error.status_code==200,manual_error.text
+    assert screened_queue("PENDING","screening-qa-error")==[]
+    assert screened_queue("RELEVANT","screening-qa-error")[0]["category_label"]=="Election Reference Materials"
+    manual_doc=new_upload("screening-qa-manual.csv",b"topic,content\nmanual,BAWASLU electoral oversight procedures verified by a human reviewer.")
+    manual_vid=manual_doc["version_id"]
+    manual_url=base+"/reviewer/documents/"+manual_vid+"/approve"
+    assert screened_queue("PENDING","screening-qa-manual")==[]
+    assert client.post(manual_url,headers=reviewer_auth,json={"category":"SOP","manual_override":True,"reason":"Inspected original and confirmed relevance."}).status_code==409
+    with eng.begin() as conn:
+        conn.execute(text("UPDATE public.dania_knowledge_screening SET status='RUNNING',claim_token='stale-test-claim',lease_until=now()+interval '10 minutes' WHERE version_id=:vid"),{"vid":manual_vid})
+    assert screened_queue("PENDING","screening-qa-manual")==[]
+    assert client.post(manual_url,headers=reviewer_auth,json={"category":"SOP","manual_override":True,"reason":"Inspected original and confirmed relevance."}).status_code==409
     reject_screen=client.post(base+"/reviewer/documents/"+uncertain["version_id"]+"/reject",headers=reviewer_auth,json={"reason":"Synthetic screening rejection"})
     assert reject_screen.status_code==200,reject_screen.text
     assert screened_queue("ALL","screening-qa-uncertain")==[]
+    assert screened_queue("REJECTED","screening-qa-uncertain")[0]["review_status"]=="REJECTED"
     assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-uncertain"}).json()["documents"]==[]
     dup=client.post(base+"/upload",headers=auth("west"),files={"file":("renamed.csv",b"topic,content\nregulation,BAWASLU supervisors verify electoral campaign compliance under their assigned oversight authority.","text/csv")})
     assert dup.status_code==409,dup.text
+
+def test_screening_retains_provisional_summary_if_verifier_fails():
+    from app.dania.knowledge import screening
+    content="Synthetic institutional electoral supervision procedure."
+    chunks=[{"page":1,"locator_kind":"PDF_PAGE","section_label":"","text_content":content}]
+    def call(system,payload,schema,name,credentials):
+        if "Independent verifier:" in system:return None
+        return {"outcome":"RELEVANT","category":"SOP","confidence":"HIGH","summary":"Synthetic procedure summary","reason":"Synthetic institutional connection","document_nature":"TRAINING","indicators":[],"evidence":[{"id":"P1","quote":content}]}
+    status,assessment=screening.assess(chunks,call,("synthetic","test","https://example.invalid"))
+    assert status=="UNCERTAIN" and assessment["summary_provisional"] is True
+    assert assessment["summary"]=="Synthetic procedure summary"
+    assert assessment["verification"] is None and assessment["evidence"][0]["quote"]==content
+    with pytest.raises(ValueError,match="Both independent screening passes failed"):
+        screening.assess(chunks,lambda *args:None,("synthetic","test","https://example.invalid"))
 
 def test_private_local_embeddings_are_deterministic_and_nonzero():
     v=private_processing.embedding("verification period 37 hours")

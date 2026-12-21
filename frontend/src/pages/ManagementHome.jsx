@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
 import {Link,useOutletContext} from 'react-router-dom';
+import {useAuth} from '@/lib/AuthContext';
 import {FileText,ShieldCheck,AlertTriangle,Search,ArrowRight} from 'lucide-react';
 
 const number=value=>Number(value||0).toLocaleString('en-GB');
@@ -7,6 +8,8 @@ const safeDate=value=>value?new Date(value).toLocaleDateString('en-GB',{day:'2-d
 
 export default function ManagementHome(){
  const {access}=useOutletContext()||{};
+ const {appPublicSettings}=useAuth();
+ const daniaEnabled=appPublicSettings?.public_settings?.dania_enabled===true;
  const leadership=['National Administrator','National Leadership','Provincial Administrator'].includes(access?.role);
  const [period,setPeriod]=useState('weekly'),[snapshot,setSnapshot]=useState(null);
  const [error,setError]=useState(''),[loading,setLoading]=useState(true);
@@ -66,7 +69,7 @@ export default function ManagementHome(){
      </>}
      <p className="border-t border-slate-200 pt-3 text-xs text-slate-500">Data basis: {snapshot.data_basis}; distinct linked sources: {number(metrics.unique_linked_sources)}; period count completeness: {snapshot.counts_complete_for_window?'complete for this scoped window':'not confirmed'}. Location breakdown uses verified casework location only.</p>
      <div className="flex flex-wrap gap-2">
-      <Link to="/management/ai-5?q=Prepare%20a%20neutral%20executive%20summary%20of%20authorized%20election-oversight%20records%20with%20citations%20and%20uncertainties" className="intel-button"><Search size={16}/> Research with AI-5 <ArrowRight size={15}/></Link>
+      {daniaEnabled&&<Link to="/management/smartr-ai" className="intel-button"><Search size={16}/> Research with SMARTR AI <ArrowRight size={15}/></Link>}
       
       
      </div>

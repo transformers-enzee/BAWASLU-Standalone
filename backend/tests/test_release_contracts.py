@@ -276,7 +276,8 @@ def test_v93_0_sidebar_health_and_frontend_versions_agree():
     nav=(FRONTEND/'components'/'intel'/'AccessNavigation.jsx').read_text(encoding='utf-8')
     # Navigation is presentational: authenticated Shell obtains build metadata
     # from /api/health and passes it as the 'build' prop.
-    assert "export default function AccessNavigation({access,user,build})" in nav
+    assert "export default function AccessNavigation({access,user,build,collapsed=false})" in nav
+    assert "if(collapsed)return <>" in nav
     assert "'Build '+build.build_version" in nav
     shell=(FRONTEND/'components'/'intel'/'Shell.jsx').read_text(encoding='utf-8')
     assert "fetch('/api/health'" in shell

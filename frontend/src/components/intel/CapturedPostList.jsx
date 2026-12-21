@@ -25,9 +25,6 @@ function Post({post,campaignId,onCorrected,isEnglish,layout='list',onAnalyze,sel
   }catch(e){setReasonError(e?.response?.data?.detail||e.message)}finally{setReasonBusy(false)}
  }
  const state=String(currentRelevance?.state||'');
- const label=state==='COMPATIBLE_SAVED_ASSESSMENT'?
-  (currentRelevance?.label==='IRRELEVANT'?'Irrelevant':currentRelevance?.label==='UNDETERMINED'?'Unresolved':'Assessed'):
-  (!state||state==='NOT_ASSESSED'?'Unassessed':'Needs recheck');
  const url=/^https:\/\//i.test(post.canonical_url||'')?post.canonical_url:'';
  const sentiment=String(post.sentiment||'').toLowerCase();
  const [Icon,color,name]=sentiment==='positive'?[Smile,'text-green-700',isEnglish?'Positive':'Positif']:
@@ -42,11 +39,11 @@ function Post({post,campaignId,onCorrected,isEnglish,layout='list',onAnalyze,sel
   <div className="v18-prototype-post-content">
    <div className="v18-collected-publisher"><WatchlistPlatformBadge platform={post.platform}/><div className="min-w-0"><strong>{post.author_display||(isEnglish?'Source author unavailable':'Nama akun tidak tersedia')}</strong><span>{platformName(post.platform)} · {post.published_at?String(post.published_at).replace('T',' · ').slice(0,19):(isEnglish?'Undated':'Tanpa tanggal')}</span></div></div>
    <p data-i18n-exempt className="v18-collected-text">{post.text_content||(isEnglish?'No source text available':'Teks sumber tidak tersedia')}</p>
-   <p className="v18-post-evidence-meta">{currentRelevance?.state==='COMPATIBLE_SAVED_ASSESSMENT'?(isEnglish?'AI relevance: ':'Relevansi AI: ')+(relevanceNames[currentRelevance.label]||currentRelevance.label):isEnglish?'Assessment not current':'Penilaian belum terkini'} <span aria-hidden="true">·</span> {isEnglish?'Saved post':'Unggahan tersimpan'} #{post.id}</p>
+
   </div>
   <div className="v18-collected-post-actions">
    {selectable&&<label className="v18-post-select"><input type="checkbox" checked={selected} onChange={()=>onToggleSelect(post)} aria-label={(isEnglish?'Select post ':'Pilih unggahan ')+post.id+(isEnglish?' for AI assessment':' untuk penilaian AI')}/><span>{isEnglish?'Select':'Pilih'}</span></label>}
-   <span className={'v18-post-status v18-post-status-'+label.toLowerCase().replace(/\s+/g,'-')}>{label}</span>
+
    {onAnalyze&&state!=='COMPATIBLE_SAVED_ASSESSMENT'&&<button type="button" className="v18-post-analyze" onClick={()=>onAnalyze(post)}>{isEnglish?'Analyze with AI':'Analisis dengan AI'}</button>}
    <button type="button" className="v18-post-view-details" aria-haspopup="dialog" onClick={()=>setExpanded(true)}><span aria-hidden="true">›</span>{isEnglish?'View details':'Lihat rincian'}</button>
   </div>
@@ -59,7 +56,7 @@ function Post({post,campaignId,onCorrected,isEnglish,layout='list',onAnalyze,sel
    <div className="flex flex-wrap items-center gap-3"><strong>{isEnglish?'Saved evidence details':'Rincian bukti tersimpan'}</strong><span className="v18-collected-sentiment"><Icon size={16}/>{isEnglish?'Saved sentiment: ':'Sentimen tersimpan: '}{name}</span>{post.sentiment_correction&&<span className="text-xs text-green-700">{isEnglish?'Officer corrected':'Dikoreksi petugas'}</span>}</div>
    <p className="text-xs text-slate-500">{post.content_type||(isEnglish?'Post':'Unggahan')} · {platformName(post.platform)} · #{post.id}</p>
    {url?<a className="inline-flex items-center gap-1 text-xs font-semibold text-[#9f3033] hover:underline" href={url} target="_blank" rel="noopener noreferrer">{isEnglish?'Open original source':'Buka sumber asli'} <ExternalLink size={13}/></a>:<p className="text-xs text-slate-500">{isEnglish?'Original URL unavailable':'URL sumber tidak tersedia'}</p>}
-   <SentimentCorrection campaignId={campaignId} resultId={post.id} value={post.sentiment} canEdit={post.can_correct_sentiment} onSaved={onCorrected}/>
+   <SentimentCorrection campaignId={campaignId} resultId={post.id} value={post.sentiment} canEdit={!window.__BAWASLU_LIVE_DEMO__&&post.can_correct_sentiment} onSaved={onCorrected}/>
    {state==='COMPATIBLE_SAVED_ASSESSMENT'&&<details className="v18-saved-assessment-details" onToggle={e=>{if(e.currentTarget.open&&!reason&&!reasonBusy)readReason()}}>
     <summary>{isEnglish?'View AI reasoning':'Lihat alasan AI'}</summary>
     {reasonBusy&&<p role="status">{isEnglish?'Loading saved assessment…':'Memuat penilaian…'}</p>}

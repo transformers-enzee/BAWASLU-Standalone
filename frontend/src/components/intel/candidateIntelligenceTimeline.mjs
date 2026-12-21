@@ -22,9 +22,30 @@ export function candidateDailyValue(row,metric='mentions'){
 export function candidateVolumeTrend(daily,days,metric='mentions'){
  const rows=new Map((daily||[]).map(row=>[row.date,row]));
  const points=days.map(date=>({date,[metric]:candidateDailyValue(rows.get(date),metric)}));
- const start=points.at(-2)?.[metric],end=points.at(-1)?.[metric];
- const movement=start==null||end==null?0:end-start;
- return {points,direction:movement>0?'up':movement<0?'down':'flat'};
+ // Judge the selected X-day trend using all available days, not only the
+ // last two calendar days (which are frequently both zero). Missing engagement
+ // observations remain null and are excluded, rather than invented as zero.
+ const observed=points.map((point,index)=>({index,value:point[metric]}))
+  .filter(item=>item.value!==null&&Number.isFinite(item.value));
+ if(observed.length<2)return {points,direction:'flat'};
+ // Least-squares line direction, without division. This uses the entire
+ // selected reporting period while preserving the original daily chart data.
+ const n=observed.length;
+ const sumX=observed.reduce((sum,row)=>sum+row.index,0);
+ const sumY=observed.reduce((sum,row)=>sum+row.value,0);
+ const sumXY=observed.reduce((sum,row)=>sum+row.index*row.value,0);
+ const movement=n*sumXY-sumX*sumY;
+ let direction=movement>0?'up':movement<0?'down':'flat';
+ // An oscillating series can have exactly zero long-run slope despite real
+ // movement. In that case, use the most recent observed change. Only genuinely
+ // unchanged / insufficient series stay grey.
+ if(direction==='flat'){
+  for(let i=observed.length-1;i>0;i--){
+   const delta=observed[i].value-observed[i-1].value;
+   if(delta!==0){direction=delta>0?'up':'down';break;}
+  }
+ }
+ return {points,direction};
 }
 export const candidateMentionTrend=(daily,days)=>candidateVolumeTrend(daily,days,'mentions');
 export function candidateSentimentDay(row){

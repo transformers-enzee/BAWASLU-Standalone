@@ -3,9 +3,9 @@ import {readFileSync} from 'node:fs';
 import {briefingFacts,ranked,leaders,share,topicComposition,mergeAuditPage} from '../src/lib/commandCentreBriefing.mjs';
 const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
 const ui=read('../src/components/intel/CommandCentreBlueprint.jsx'),route=read('../src/pages/SmartRadar.jsx');
-assert.ok(route.includes('<CommandCentreBlueprint access={access} onLegacy='));
+assert.ok(route.includes('<CommandCentreBlueprint access={access}/>'));
 assert.ok(route.includes('<ManagementBriefings/>')&&route.includes('<SmartRadarViolationIntelligence access={access}/>'));
-assert.ok(route.includes("setMode('legacy')"));
+assert.ok(!route.includes('briefing-no-print flex gap-2'),'Do not render a redundant Command Centre tab bar');
 for(const label of ['Executive Intelligence Briefing','Priority issues & actions','Public concerns & responses','Geographic intelligence','Communication intelligence','Publication developments','Intelligence reliability'])assert.ok(ui.includes(label),label);
 assert.ok(ui.includes('commandCentreSummary(params,controller.signal)')&&ui.includes('controller.abort()'));
 assert.ok(ui.includes('result?.key===queryKey')&&ui.includes('complete===true'));
@@ -37,8 +37,8 @@ assert.equal(merged.counts.authorized_period_pairs,4);assert.equal(merged.dispos
 assert.throws(()=>mergeAuditPage(null,{...page,reconciled:false}));
 
 const framework=read('../src/components/intel/CommandCentreFramework.jsx'),contract=read('../src/lib/commandCentreFramework.mjs');
-assert.ok(route.includes("useState('framework')")&&route.includes('<CommandCentreFramework access={access}/>'));
-assert.ok(route.includes('<CommandCentreBlueprint access={access} onLegacy='));
+assert.ok(route.includes("<CommandCentreLanding access={access}/>")&&route.includes("<CommandCentreFramework access={access}/>")&&route.includes("view==='framework'"),'HTML mosaic loads by default; detailed framework is available only by deep link');
+assert.ok(route.includes('<CommandCentreBlueprint access={access}/>'));
 const {sections,intelligenceTypes,priorityRanks,filterIntelligence,canProposeAction,discoverySlots,preparationSlots}=await import('../src/lib/commandCentreFramework.mjs');
 assert.deepEqual(sections.map(s=>s[0]),['situation','progress','priorities','focus']);
 assert.deepEqual(priorityRanks,[1,2,3]);
@@ -173,7 +173,7 @@ assert.ok(executive.includes("href={'#cc-priority-'+(i+1)}")&&executive.includes
 console.log('PASS compact priority-derived briefing, linked review actions, no separate provider request');
 
 assert.ok(!framework.includes('<Section id="basis"')&&!framework.includes('cc-data-coverage')&&!framework.includes('cc-input-diagnostics'));
-assert.ok(!framework.includes('onBaseline')&&ui.includes('Run data audit')&&route.includes('<CommandCentreBlueprint access={access} onLegacy='));
+assert.ok(!framework.includes('onBaseline')&&ui.includes('Run data audit')&&route.includes('<CommandCentreBlueprint access={access}/>'));
 console.log('PASS remove Intelligence Basis and legacy entry banner; preserve legacy audit component and full intelligence evidence access');
 
 const followUpSection=framework.slice(framework.indexOf('<Section id="progress"'),framework.indexOf('<Section id="priorities"'));
@@ -200,11 +200,17 @@ assert.ok(framework.includes('drawerGroups.map(g=>')&&framework.includes('onClic
 assert.ok(live.includes('sample.quote')&&live.includes('hideReference')&&live.includes('not a group-level finding'));
 console.log('PASS evidence-gated priority presentation, topic-specific review guidance, and accessible unlabelled data');
 
-const {regionalCount,regionalCoverage,regionalBand,regionalViewBox}=await import('../src/lib/commandCentreRegional.mjs');
+const {regionalCount,regionalCoverage,electoralCoverageStats,electoralRegionalColors,regionalBand,regionalViewBox}=await import('../src/lib/commandCentreRegional.mjs');
 assert.equal(regionalCount({'Daerah Istimewa Yogyakarta':3,'Bali':2},'DI Yogyakarta'),3);
 assert.equal(regionalCount({'Papua Barat':3},'Papua'),0);
 assert.deepEqual(regionalCoverage({mentions:{'Bali':4,'Jawa Barat':6},provinces:{Bali:1}},[{name:'Bali'}]),{mentions:1,jurisdictions:1});
 assert.equal(regionalCoverage(null,[]),null);
+assert.deepEqual(electoralCoverageStats({eligible_cases:11,reviewed_cases:5,ai_assessed_records:10}),{relatedRecords:11,officerReviewed:5,aiAssessed:10});
+assert.deepEqual(electoralCoverageStats({eligible_cases:7,reviewed_cases:2,ai_assessed_records:7}),{relatedRecords:7,officerReviewed:2,aiAssessed:7});
+assert.deepEqual(electoralCoverageStats({eligible_cases:0,reviewed_cases:0,ai_assessed_records:0}),{relatedRecords:0,officerReviewed:0,aiAssessed:0});
+assert.deepEqual(electoralCoverageStats(null),{relatedRecords:null,officerReviewed:null,aiAssessed:null});
+assert.deepEqual(electoralCoverageStats({eligible_cases:4,direct_records:3,reviewed_cases:1}),{relatedRecords:4,officerReviewed:1,aiAssessed:null});
+assert.deepEqual(electoralRegionalColors,['#dce5e8','#f4c5c8','#de8187','#a52a2f']);
 assert.deepEqual([0,1,5,6,15,16].map(regionalBand),[0,1,1,2,2,3]);
 assert.deepEqual(regionalViewBox(1),[0,0,1000,430]);
 assert.deepEqual(regionalViewBox(2,[0,0]),[0,0,500,215]);
@@ -276,3 +282,264 @@ assert.ok(!regional.includes('Cross-regional issues')&&!regional.includes('Isu l
 assert.ok(!regionalBrief.includes('Source distribution')&&!regionalBrief.includes('Recorded regency / city distribution')&&!regionalBrief.includes('Source context and examples'));
 for(const title of ['What needs attention?','Why it matters','Suggested next step','Related evidence groups'])assert.ok(regionalBrief.includes(title));
 console.log('PASS simplified regional supervision and evidence-first navigation');
+
+// Dedicated Electoral Intelligence uses the same authorized endpoint; review alerts are not duplicated outside Human Review.
+const electoralWorkspace=read('../src/pages/WorkspaceSamplePages.jsx');
+const humanReviewBannerSource=read('../src/components/intel/InboxHumanReview.jsx');
+const humanReviewBanner=humanReviewBannerSource.match(/<header className="(rounded-2xl bg-gradient-to-r[^"]+)">[\s\S]*?<\/header>/);
+const electoralBanner=electoralWorkspace.slice(electoralWorkspace.indexOf('<main data-testid="electoral-intelligence-live"')).match(/<header className="([^"]+)">[\s\S]*?<\/header>/);
+assert.ok(humanReviewBanner&&electoralBanner);
+assert.equal(electoralBanner[1],humanReviewBanner[1],'Electoral banner must match Human Review dimensions and red gradient');
+assert.equal(electoralBanner[0].match(/<h1 className="([^"]+)"/)[1],humanReviewBanner[0].match(/<h2 className="([^"]+)"/)[1]);
+assert.equal(electoralBanner[0].match(/<p className="([^"]+)"/)[1],humanReviewBanner[0].match(/<p className="([^"]+)"/)[1]);
+assert.ok(!electoralBanner[0].includes('Electoral operations')&&!electoralBanner[0].includes('Operasi pemilu'));
+console.log('PASS Electoral Intelligence banner matches Human Review styling without eyebrow');
+const filterToolbar=electoralWorkspace.slice(electoralWorkspace.indexOf("<section aria-label={T('Intelligence filters','Filter intelijen')}")).split('</section>')[0];
+assert.ok(electoralBanner[0].includes('Monitor electoral developments and potential violations across Indonesia to support evidence-based supervision and follow-up.'));
+assert.ok(!filterToolbar.includes('<h2')&&!filterToolbar.includes('Supervision jurisdiction')&&!filterToolbar.includes('Refresh intelligence'));
+assert.ok(filterToolbar.includes('md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]'));
+assert.ok(filterToolbar.indexOf('Reporting period')<filterToolbar.indexOf('Issue topic')&&filterToolbar.indexOf('Issue topic')<filterToolbar.indexOf('Reset filters'));
+assert.ok(filterToolbar.includes("period==='custom'")&&filterToolbar.includes("T('From','Dari')")&&filterToolbar.includes("T('To','Sampai')"));
+assert.ok(filterToolbar.includes('Publication date (WIB)')&&filterToolbar.includes('onClick={reset}'));
+assert.ok(filterToolbar.includes('bg-[#e9edf1]')&&filterToolbar.includes('hover:bg-[#dfe5eb]'));
+assert.equal((filterToolbar.match(/text-base font-semibold text-slate-700/g)||[]).length,4);
+console.log('PASS compact electoral filters with enlarged labels and intact custom dates');
+assert.ok(electoralWorkspace.includes('electoral_workspace:true')&&electoralWorkspace.includes('useLiveSummary(access,params,reload,{retainOnRefresh:true})'));
+assert.ok(electoralWorkspace.includes('electoral_compact:true'));
+assert.ok(electoralWorkspace.includes("province&&main.state==='ready'?scopedParams:null"));
+assert.ok(electoralWorkspace.includes("result.state==='ready'?detailParams:null"));
+assert.ok(live.includes('setTimeout(read,150)')&&live.includes('clearTimeout(timer)'));
+console.log('PASS compact electoral reads, sequential scoped/detail requests and debounced filters');
+const {liveSummaryScopeKey,liveSummaryRequestKey,liveSummaryState,shouldRefreshOnReturn}=await import('../src/lib/liveSummaryState.mjs');
+const testAccess={id:'officer-1',role:'National Administrator',status:'Active',geographic_scope:'Nationwide',permissions:{view_intelligence:true}};
+const testParams={electoral_workspace:true,electoral_compact:true,topic:'Electoral Operations'};
+const initialScope=liveSummaryScopeKey(testAccess,testParams), initialRequest=liveSummaryRequestKey(initialScope,0),nextRequest=liveSummaryRequestKey(initialScope,1);
+const prior={scopeKey:initialScope,key:initialRequest,reload:0,loadedAt:1000,data:{operations:{eligible_cases:5}}};
+assert.equal(liveSummaryState(initialScope,initialRequest,null,true).state,'loading');
+assert.equal(liveSummaryState(initialScope,initialRequest,prior,true).refreshing,false);
+assert.deepEqual(liveSummaryState(initialScope,nextRequest,prior,true),{state:'ready',data:prior.data,refreshing:true,loadedAt:1000,settledReload:0});
+assert.equal(liveSummaryState(initialScope,nextRequest,prior,false).state,'loading');
+for(const [access,params] of [[{...testAccess,id:'officer-2'},testParams],[{...testAccess,role:'National Analyst'},testParams],[{...testAccess,permissions:{view_intelligence:false}},testParams],[{...testAccess,geographic_scope:'Province',province:'Jawa Barat'},testParams],[testAccess,{...testParams,region:'Bali'}],[testAccess,{...testParams,topic:'Public Concern'}]]){
+ const scope=liveSummaryScopeKey(access,params);
+ assert.notEqual(scope,initialScope);
+ assert.deepEqual(liveSummaryState(scope,liveSummaryRequestKey(scope,1),prior,true),{state:'loading'});
+}
+assert.deepEqual(liveSummaryState(null,null,prior,true),{state:'idle'});
+assert.equal(liveSummaryState(initialScope,nextRequest,{scopeKey:initialScope,key:nextRequest,reload:1,error:'READ_FAILED'},true).data,undefined);
+assert.equal(liveSummaryState(initialScope,nextRequest,{scopeKey:initialScope,key:nextRequest,reload:1,error:'READ_FAILED'},true).state,'error');
+assert.equal(shouldRefreshOnReturn({hiddenAt:1000,now:59000}),false);
+assert.equal(shouldRefreshOnReturn({hiddenAt:1000,now:61000}),true);
+assert.equal(shouldRefreshOnReturn({hiddenAt:1000,now:61000,loading:true}),false);
+assert.equal(shouldRefreshOnReturn({hiddenAt:1000,now:61000,refreshing:true}),false);
+assert.equal(shouldRefreshOnReturn({hiddenAt:1000,now:3000,retryDueAt:2000}),true);
+assert.equal(shouldRefreshOnReturn({hiddenAt:1000,now:3000,error:true}),true);
+assert.ok(electoralWorkspace.includes('main.settledReload??reload')&&electoralWorkspace.includes('result.settledReload??reload'));
+assert.ok(electoralWorkspace.includes('shouldRefreshOnReturn')&&!electoralWorkspace.includes('No substitute figures are shown.'));
+assert.ok(electoralWorkspace.includes('!generationBusy&&!refreshing'));
+console.log('PASS same-scope background refresh, authorization/filter changes clear data, quick tab switches skip scans');
+assert.ok(electoralWorkspace.includes("electoralCoverageStats(result.state==='ready'?current:null)"));
+assert.ok(electoralWorkspace.includes("T('Source mentions','Penyebutan sumber'),stats.relatedRecords")&&electoralWorkspace.includes("T('Officer Reviewed','Ditinjau petugas'),stats.officerReviewed")&&electoralWorkspace.includes("T('Potential Violation','Potensi Pelanggaran'),stats.aiAssessed"));
+assert.ok(electoralWorkspace.includes('electoral-regions-mentioned')&&electoralWorkspace.includes('fmt(regionalCoverage(summary,allowed)?.mentions)'));
+const electoralMapCanvas=electoralWorkspace.slice(electoralWorkspace.indexOf('data-testid="electoral-map-canvas"'),electoralWorkspace.indexOf('aria-live="polite"',electoralWorkspace.indexOf('data-testid="electoral-map-canvas"')));
+assert.ok(electoralMapCanvas.includes('absolute bottom-2 left-2')&&electoralMapCanvas.includes('electoral-regions-mentioned'));
+assert.ok(electoralWorkspace.includes("drawer?.kind==='all'?'all'"));
+assert.ok(!electoralWorkspace.includes('electoral-review-alerts')&&!electoralWorkspace.includes('Human Review alerts')&&!electoralWorkspace.includes('current?.review_alerts')&&!electoralWorkspace.includes("drawer?.kind==='alerts'")&&!electoralWorkspace.includes("open('alerts'"));
+// The removed alert counter must not leave a free variable in the source breakdown.
+assert.ok(!/\balerts\b/i.test(electoralWorkspace)&&!electoralWorkspace.includes('Separate review alerts')&&!electoralWorkspace.includes('Peringatan tinjauan terpisah'),'No removed alerts reference may survive in Electoral Intelligence');
+const electoralSupervision=electoralWorkspace.slice(electoralWorkspace.indexOf("aria-label={T('Electoral Intelligence & Supervision'"),electoralWorkspace.indexOf('<section id="electoral-priorities"',electoralWorkspace.indexOf("aria-label={T('Electoral Intelligence & Supervision'")));
+assert.ok(!electoralSupervision.includes('electoral-source-breakdown')&&!electoralSupervision.includes('Selected coverage')&&!electoralSupervision.includes('Province associations')&&!electoralSupervision.includes('Officer-classified'));
+assert.ok(electoralSupervision.includes('Intelligence Overview')&&electoralSupervision.includes(' - {overviewName}')&&electoralSupervision.includes('What the sources discuss'));
+assert.ok(electoralSupervision.includes('font-bold text-[22px] leading-snug break-words border-b-[1.5px] border-[#c1cbd4] pb-3'));
+assert.ok(!electoralSupervision.includes('View intelligence details')&&!electoralSupervision.includes('View related intelligence'));
+assert.ok(!electoralWorkspace.includes('Coverage, not risk.')&&!electoralWorkspace.includes('Mentions by province'));
+assert.ok(!electoralWorkspace.includes('One-time test update available, even without new posts.')&&!electoralSupervision.includes('AI-generated draft · not a legal finding')&&!electoralSupervision.includes('Based on a bounded selection of'));
+const footer=electoralWorkspace.slice(electoralWorkspace.indexOf('data-testid="electoral-map-footer"'),electoralWorkspace.indexOf('</section>',electoralWorkspace.indexOf('data-testid="electoral-map-footer"')));
+assert.ok(footer.includes('Select a province to explore related intelligence.')&&footer.includes('data-testid="electoral-map-legend"')&&footer.indexOf('Select a province to explore related intelligence.')<footer.indexOf('data-testid="electoral-map-legend"')&&footer.includes('Recorded jurisdiction'));
+assert.ok(electoralWorkspace.includes('Map attribution')&&electoralWorkspace.includes('CC BY 4.0'));
+assert.ok(electoralSupervision.indexOf('electoral-ai-overview-paragraph')<electoralSupervision.indexOf('electoral-generated-time')&&electoralSupervision.indexOf('electoral-generated-time')<electoralSupervision.indexOf('What the sources discuss')&&electoralSupervision.indexOf('What the sources discuss')<electoralSupervision.indexOf("T('View Evidence'")&&electoralSupervision.indexOf("T('View Evidence'")<electoralSupervision.indexOf('data-testid="electoral-generate"'));
+const {electoralWibTimestamp,electoralWibBounds}=await import('../src/lib/electoralWib.mjs');
+assert.equal(electoralWibTimestamp('2026-12-17T03:23:00Z'),'2026-12-17 10:23 WIB');
+assert.equal(electoralWibTimestamp('2026-12-17T07:59:00Z'),'2026-12-17 14:59 WIB');
+assert.deepEqual(electoralWibBounds('14d','','',new Date('2026-12-17T18:00:00Z')),{date_from:'2026-12-05',date_to:'2026-12-18'});
+assert.equal(electoralWibTimestamp('2026-12-17T18:15:00+00:00'),'2026-12-18 01:15 WIB');
+assert.equal(electoralWibTimestamp('2026-12-17T12:00:00+08:00'),'2026-12-17 11:00 WIB');
+assert.equal(electoralWibTimestamp('2026-12-17T03:23:00'),'2026-12-17 10:23 WIB');
+assert.equal(electoralWibTimestamp('2026-12-17'),'2026-12-17');
+assert.equal(electoralWibTimestamp('unknown'),null);
+assert.deepEqual(electoralWibBounds('7d','','',new Date('2026-12-17T18:00:00Z')),{date_from:'2026-12-12',date_to:'2026-12-18'});
+assert.deepEqual(electoralWibBounds('custom','2026-12-17','2026-12-18'),{date_from:'2026-12-17',date_to:'2026-12-18'});
+assert.ok(electoralWorkspace.includes('electoralWibTimestamp(r.published_at)')&&electoralWorkspace.includes('Resets at 07:00 WIB.')&&!electoralWorkspace.includes('UTC'));
+console.log('PASS compact electoral map legend, overview order, and WIB timestamp/reporting filter');
+assert.ok(electoralSupervision.includes('electoral-province')&&!electoralWorkspace.includes('All authorized regions'));
+assert.ok(electoralWorkspace.includes('electoralRegionalColors[regionalBand(n)]')&&electoralWorkspace.includes('electoralRegionalColors.map'));
+assert.ok(electoralWorkspace.includes('r.ai_screening')&&electoralWorkspace.includes('r.officer_review')&&electoralWorkspace.includes('Open Human Review'));
+assert.ok(electoralWorkspace.includes('current?.additional_violation_insights')&&electoralWorkspace.includes("drawer?.kind==='pendingViolation'?'additional_violation'"));
+assert.ok(electoralWorkspace.includes('View eligible pending evidence')&&!electoralWorkspace.includes('electoral-pending-violation-insight'));
+console.log('PASS Electoral Intelligence saved AI, current officer decisions, eligible pending evidence and evidence wiring');
+
+const situationAnalysis=read('../src/components/intel/ElectoralSituationAnalysis.jsx');
+assert.ok(electoralSupervision.indexOf('Intelligence Overview')<electoralSupervision.indexOf('<ElectoralSituationAnalysis compact')&&electoralSupervision.indexOf('<ElectoralSituationAnalysis compact')<electoralSupervision.indexOf('What the sources discuss'));
+assert.equal((electoralWorkspace.match(/<ElectoralSituationAnalysis /g)||[]).length,1);
+assert.ok(!electoralWorkspace.includes('<ExecutiveSituationBriefing')&&electoralSupervision.includes('<RegionalProvinceCombobox large'));
+const electoralPriorityPanel=electoralWorkspace.slice(electoralWorkspace.indexOf('<section id="electoral-priorities"'),electoralWorkspace.indexOf('<dialog ref={dialogue}'));
+const generatedPriority=read('../src/components/intel/ElectoralGeneratedPriority.jsx');
+assert.ok(electoralPriorityPanel.includes('border-b-2 border-[#b9c4ce] flex flex-wrap gap-3 items-center px-4 py-4'));
+assert.ok(electoralPriorityPanel.includes('rounded-lg bg-[#f9e8e9] text-[#a52a2f] p-2.5')&&electoralPriorityPanel.includes('text-xl font-semibold text-[#a52a2f]'));
+assert.ok(electoralPriorityPanel.includes('<ListChecks size={24}/>')&&electoralPriorityPanel.includes('Explore all records')&&electoralPriorityPanel.includes('<ElectoralGeneratedPriority'));
+assert.ok(!electoralWorkspace.includes("aria-label={T('Additional Violation Insights'")&&electoralPriorityPanel.includes('excluded from operational totals'));
+assert.ok(generatedPriority.includes('lg:grid-cols-2')&&generatedPriority.includes('Array.from({length:3}')&&generatedPriority.includes('Array.from({length:2}'));
+assert.ok(generatedPriority.includes("T('Priority','Prioritas')")&&generatedPriority.includes("T('For Your Information','Buat Diketahui')"));
+assert.ok(generatedPriority.includes('<PopoverTrigger asChild>')&&!generatedPriority.includes('onMouseEnter'));
+assert.ok(generatedPriority.includes('card.intelligence[language]')&&generatedPriority.includes('card.why[language]'));
+assert.ok(generatedPriority.includes("T('AI assessment','Penilaian AI')")&&!generatedPriority.includes("T('Source mentions: '"));
+assert.ok(generatedPriority.includes('Location mentioned by sources; not a verified jurisdiction.')&&generatedPriority.includes('Human Review required before case preparation.'));
+assert.ok(generatedPriority.includes('<Popover open={open} onOpenChange={setOpen}>')&&generatedPriority.includes('<PopoverTrigger asChild>')&&generatedPriority.includes('collisionPadding={12}')&&generatedPriority.includes('Close recommended actions'));
+assert.ok(generatedPriority.includes('list-none divide-y divide-[#c1cbd4]')&&generatedPriority.includes('aria-hidden="true" className="flex h-6 w-6 shrink-0'));
+assert.ok(generatedPriority.includes('priority&&<RecommendedActionsPopover')&&!generatedPriority.includes('function ActionsPopover('));
+assert.ok(generatedPriority.includes('rounded-lg border-[1.5px] border-[#c1cbd4] bg-slate-50 p-3')&&generatedPriority.includes('sm:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]'));
+console.log('PASS compact Electoral priority card, AI assessment label, source location context, and structured responsive recommended actions');
+assert.ok(electoralWorkspace.includes("const electoralPanel='rounded-[10px] border-2 border-[#b9c4ce] bg-white min-w-0'"));
+assert.ok(electoralWorkspace.includes('rounded-lg border-[1.5px] border-[#c1cbd4] bg-[#f0f5f6]')&&electoralWorkspace.includes('border-t-[1.5px] border-[#c1cbd4] bg-white/90'));
+assert.ok(electoralSupervision.includes('rounded-lg border-[1.5px] border-[#c1cbd4] p-3 space-y-3'));
+assert.ok(generatedPriority.includes("const panel='rounded-[10px] border-2 border-[#b9c4ce] bg-white min-w-0'")&&generatedPriority.includes("border-t-[1.5px] border-[#c1cbd4] pt-3 space-y-3"));
+assert.ok(generatedPriority.includes("className={panel+' flex flex-col gap-3 p-4'")&&generatedPriority.includes("perspective={perspective}"));
+console.log('PASS stronger shared intelligence panel outlines, map and overview separation, priority card and popover dividers');
+
+const periodGeneration=readFileSync(new URL('../src/lib/electoralPeriodGeneration.mjs',import.meta.url),'utf8');
+assert.ok(electoralWorkspace.includes('generateElectoralBriefing')&&periodGeneration.includes('signature:ai.signature')&&electoralWorkspace.includes('generated.output.overview.paragraph1'));
+assert.ok(electoralWorkspace.includes('generatedDrawer')&&electoralWorkspace.includes('Prepare Case Management handoff'));
+console.log('PASS bilingual manual generation, two-by-two grid, recommendation popover and evidence handoff');
+assert.ok(electoralWorkspace.includes("ai?.status==='BUSY'")&&electoralWorkspace.includes("ai?.status==='COOLDOWN'")&&electoralWorkspace.includes("ai?.status==='DAILY_LIMIT'"));
+assert.ok(periodGeneration.includes('error?.data?.detail?.code')&&electoralWorkspace.includes('PROVIDER_LIMIT:')&&electoralWorkspace.includes('OUTPUT_VALIDATION:'));
+assert.ok(electoralWorkspace.includes("['BUSY','COOLDOWN'].includes(availabilityStatus)")&&electoralWorkspace.includes("if(document.visibilityState==='visible')setReload(r=>r+1)"));
+assert.ok(!electoralWorkspace.includes('Reopen this view to check availability before retrying.'));
+assert.ok(electoralWorkspace.includes("ai?.test_refresh?.status==='READY'")&&periodGeneration.includes("test_refresh:!!refresh")&&electoralWorkspace.includes("Update Intelligence (Test)"));
+assert.ok(generatedPriority.includes("AI_PRIORITY_REVIEW_REQUIRED")&&generatedPriority.includes("Human Review required"));
+assert.ok(electoralWorkspace.includes("r.source_stage!=='AI_PRIORITY_REVIEW_REQUIRED'")&&electoralWorkspace.includes("Human Review required before case preparation"));
+console.log('PASS distinct generation availability, one-time test refresh, safe failure messages, read-only refresh');
+const {generateElectoralPeriods,electoralGenerationSelections}=await import('../src/lib/electoralPeriodGeneration.mjs');
+const batchNow=new Date('2026-12-17T18:00:00Z');
+const batchParams={date_from:'2026-09-20',date_to:'2026-12-18',electoral_workspace:true,electoral_compact:true,topic:'Money Politics',region:'Jawa Tengah',region_basis:'either'};
+const windows=electoralGenerationSelections({period:'90d',params:batchParams,now:batchNow});
+assert.deepEqual(windows.map(w=>[w.period,w.params.date_from,w.params.date_to]),[
+ ['7d','2026-12-12','2026-12-18'],['30d','2026-11-19','2026-12-18'],['90d','2026-09-20','2026-12-18'],['all',undefined,undefined]
+]);
+assert.ok(windows.every(w=>w.params.region===batchParams.region&&w.params.topic===batchParams.topic&&w.params.region_basis==='either'&&w.params.electoral_compact));
+const windowKey=p=>p.date_from||'all';
+const cachedWindows=new Map(),calls=[],readCalls=[],progress=[];
+let activeCalls=0;
+const readWindow=async p=>{
+ const k=windowKey(p);readCalls.push(k);
+ return {complete:true,operations:{ai_briefing:{can_generate:true,enabled:true,signature:'signature-'+k,status:cachedWindows.has(k)?'CURRENT':'READY',test_refresh:{status:'READY'}}}};
+};
+const generateWindow=async body=>{
+ assert.equal(++activeCalls,1,'provider requests must be serial');
+ const k=windowKey(body);assert.equal(body.signature,'signature-'+k);
+ assert.equal(body.region,'Jawa Tengah');assert.equal(body.topic,'Money Politics');
+ assert.equal(body.test_refresh,false);calls.push(body);
+ await Promise.resolve();cachedWindows.set(k,body);activeCalls--;
+ return {status:'GENERATED'};
+};
+const batchOptions={period:'90d',params:batchParams,now:batchNow,read:readWindow,generate:generateWindow,onProgress:p=>progress.push(p)};
+assert.deepEqual((await generateElectoralPeriods(batchOptions)).map(p=>p.status),Array(4).fill('GENERATED'));
+assert.equal(calls.length,4);assert.equal(readCalls.length,4);
+assert.equal(calls[3].date_from,null);assert.equal(calls[3].date_to,null);
+assert.deepEqual(progress.map(p=>[p.index,p.total]),[[0,4],[1,4],[2,4],[3,4]]);
+// Switching filter uses the exact same saved windows; retrying does not spend
+// quota on a window already cached.
+assert.deepEqual((await generateElectoralPeriods({...batchOptions,period:'7d'})).map(p=>p.status),Array(4).fill('CURRENT'));
+assert.equal(calls.length,4);
+let refreshCalls=0;
+const refreshResult=await generateElectoralPeriods({...batchOptions,period:'30d',testRefresh:true,generate:async body=>{
+ assert.equal(body.date_from,'2026-11-19');assert.equal(body.test_refresh,true);refreshCalls++;
+ return {status:'GENERATED'};
+}});
+assert.equal(refreshCalls,1);assert.equal(refreshResult[1].status,'GENERATED');
+const partial=await generateElectoralPeriods({...batchOptions,
+ read:async p=>{const k=windowKey(p);return {complete:true,operations:{ai_briefing:{can_generate:true,enabled:true,signature:'signature-'+k,status:k==='all'?'DAILY_LIMIT':k==='2026-12-12'?'NO_DATA':k==='2026-11-19'?'UPDATED_DATA':'READY'}}}},
+ generate:async body=>{if(body.date_from==='2026-11-19')throw {status:409};return {status:'GENERATED'}}
+});
+assert.deepEqual(partial.map(p=>p.status),['NO_DATA','FAILED','GENERATED','FAILED']);
+assert.equal(partial[1].httpStatus,409);assert.equal(partial[3].code,'DAILY_LIMIT');
+assert.deepEqual(electoralGenerationSelections({period:'custom',params:batchParams,now:batchNow}),[{period:'custom',params:batchParams}]);
+let forbiddenReads=0;
+const denied=await generateElectoralPeriods({...batchOptions,read:async()=>{forbiddenReads++;throw {status:403}},generate:()=>assert.fail('Unauthorized provider call')});
+assert.equal(forbiddenReads,1);assert.ok(denied.every(p=>p.httpStatus===403&&p.status==='FAILED'));
+const cancellation=new AbortController();
+assert.deepEqual(await generateElectoralPeriods({...batchOptions,signal:cancellation.signal,read:async()=>{cancellation.abort();return {}},generate:()=>assert.fail('Aborted provider call')}),[]);
+assert.ok(electoralWorkspace.includes('generateElectoralPeriods({period,params:scopedParams')&&electoralWorkspace.includes('electoral-generation-report')&&electoralWorkspace.includes("period!=='custom'&&['CURRENT','NO_DATA'].includes(ai.status)"));
+console.log('PASS one-click generation of all four exact WIB periods, cache reuse, partial failures, custom scope, permissions and cancellation');
+
+assert.ok(electoralWorkspace.includes("open('case',{caseKey})")&&electoralWorkspace.includes("drawer?.kind==='case'?'case'"));
+assert.ok(situationAnalysis.includes('ELECTORAL_TWO_PARAGRAPH_BRIEFING_V1')&&situationAnalysis.includes('onEvidence(part.caseKey)')&&situationAnalysis.includes('paragraphs.length===2'));
+assert.ok(situationAnalysis.includes('text-justify text-slate-800')&&situationAnalysis.includes('electoral-situation-paragraph')&&!situationAnalysis.includes('electoral-situation-observation')&&!situationAnalysis.includes('What remains unclear:'));
+console.log('PASS compact two-paragraph Electoral Situation Briefing with exact source links');
+
+const feedbackModel=await import('../src/lib/bawasluFeedback.mjs');
+const feedbackPage=read('../src/pages/BawasluIntelligencePage.jsx');
+const feedbackBucket={records:2,reviewed:1,sentiments:{POSITIVE:1,NEGATIVE:1,NEUTRAL:0,UNCLASSIFIED:0}};
+const landscape={totals:feedbackBucket,topics:{complaints:{...feedbackBucket,subtopics:{followup:feedbackBucket}},access:{records:1,reviewed:0,sentiments:{NEUTRAL:1}}},regions:{32:feedbackBucket},offices:{},unattributed:{records:0}};
+assert.equal(feedbackModel.dominant(feedbackBucket),'MIXED');
+assert.equal(feedbackModel.share(feedbackBucket,'NEGATIVE'),50);
+assert.deepEqual(feedbackModel.SENTIMENTS,['POSITIVE','NEGATIVE','NEUTRAL']);
+const missingSentiment={records:10,sentiments:{POSITIVE:2,NEGATIVE:1,NEUTRAL:0,UNCLASSIFIED:7}};
+assert.equal(feedbackModel.classifiedSentimentCount(missingSentiment),3);
+assert.equal(feedbackModel.dominant(missingSentiment),'POSITIVE');
+assert.equal(Math.round(feedbackModel.share(missingSentiment,'POSITIVE')),67);
+assert.equal(feedbackModel.share(missingSentiment,'UNCLASSIFIED'),0);
+assert.equal(feedbackModel.dominant({records:5,sentiments:{UNCLASSIFIED:5}}),'NONE');
+assert.equal(feedbackModel.dominant({records:10,sentiments:{POSITIVE:2,NEGATIVE:2,UNCLASSIFIED:6}}),'MIXED');
+assert.equal(feedbackModel.dominant({records:3,sentiments:{NEUTRAL:3}}),'NEUTRAL');
+assert.equal(feedbackModel.feedbackNarrative({totals:{records:5,sentiments:{UNCLASSIFIED:5}}},'en','Indonesia')[0].includes('No saved sentiment result is available.'),true);
+assert.equal(feedbackModel.orderedTopics(landscape)[0].key,'complaints');
+assert.equal(feedbackModel.orderedTopics(landscape,'complaints')[0].sub,'followup');
+const tiles=feedbackModel.treemap(feedbackModel.orderedTopics(landscape));
+assert.ok(Math.abs(tiles.reduce((n,t)=>n+t.w*t.h,0)-10000)<0.01);
+assert.equal(feedbackModel.feedbackNarrative(landscape,'en','Indonesia').length,2);
+assert.equal(feedbackModel.feedbackNarrative(landscape,'id','Indonesia').length,2);
+assert.deepEqual(feedbackModel.feedbackNarrative(null,'en','Indonesia'),[]);
+assert.ok(electoralWorkspace.includes("if(section==='bawaslu')return <BawasluIntelligencePage/>"));
+assert.ok(feedbackPage.includes('bawaslu_workspace:true')&&feedbackPage.includes("detail_view:'reputation'")&&feedbackPage.includes('feedback_office'));
+assert.ok(feedbackPage.includes("r.source_stage==='AI_TOPIC_CLASSIFIED'")&&feedbackPage.includes("r.source_stage==='AI_REVIEW_REQUIRED'"));
+assert.deepEqual(Object.keys(feedbackModel.TOPICS),['integrity','complaints','supervision','transparency','information','access','education','credibility','unclassified','pending']);
+assert.equal(feedbackModel.topicLabel('credibility','en'),'Institutional Credibility');
+assert.equal(feedbackModel.topicLabel('integrity','id','ethics'),'Etika petugas');
+assert.ok(feedbackPage.includes("classifyBawasluTopics({...date,signature:classification.signature})")&&feedbackPage.includes('},[automaticKey]);')&&!feedbackPage.includes('bawaslu-classify-topics')&&!feedbackPage.includes('records per click'));
+const {autoClassificationKey,topicClassificationKey}=await import('../src/lib/bawasluTopicAutomation.mjs');
+const autoAccess={id:'admin-1'},autoStatus={enabled:true,can_generate:true,status:'READY',pending_records:24,signature:'a'.repeat(64)};
+const autoContext={access:autoAccess,classification:autoStatus,visible:true,ready:true,active:false,attempted:new Set()};
+const autoKey=autoClassificationKey(autoContext);
+assert.equal(autoKey,topicClassificationKey(autoAccess,autoStatus));
+for(const change of [{visible:false},{ready:false},{active:true},{access:{}},{attempted:new Set([autoKey])},
+ {classification:{...autoStatus,enabled:false}},{classification:{...autoStatus,can_generate:false}},
+ {classification:{...autoStatus,status:'BUSY'}},{classification:{...autoStatus,status:'CURRENT',pending_records:0}},
+ {classification:{...autoStatus,status:'DAILY_LIMIT'}},{classification:{...autoStatus,status:'COOLDOWN'}},
+ {classification:{...autoStatus,signature:'invalid'}}])assert.equal(autoClassificationKey({...autoContext,...change}),null);
+assert.notEqual(autoClassificationKey({...autoContext,attempted:new Set([autoKey]),classification:{...autoStatus,signature:'b'.repeat(64),pending_records:5}}),null);
+assert.notEqual(topicClassificationKey({id:'admin-2'},autoStatus),autoKey);
+assert.ok(feedbackPage.includes('Public Feedback Landscape')&&feedbackPage.includes('Priority intelligence & actions')&&feedbackPage.includes('text-justify'));
+assert.ok(!feedbackPage.includes('No substitute figures are shown.')&&feedbackPage.includes('no case, assignment or status is saved'));
+assert.ok(feedbackPage.includes('retainOnRefresh:true')&&feedbackPage.includes('shouldRefreshOnReturn')&&feedbackPage.includes('main.settledReload??reload'));
+console.log('PASS authorized BAWASLU feedback projection UI, treemap, sentiment, bilingual briefing and read-only evidence workflow');
+
+// BAWASLU overview keeps the briefing and scoped sentiment together; evidence remains accessible from priorities and offices.
+const feedbackOverview=feedbackPage.slice(feedbackPage.indexOf('<aside className='),feedbackPage.indexOf('</aside>'));
+assert.ok(feedbackOverview.includes('Intelligence Overview'));
+assert.ok(feedbackOverview.indexOf('overview.map(')>=0&&feedbackOverview.indexOf("T('Public sentiment'")>feedbackOverview.indexOf('overview.map('));
+assert.equal((feedbackPage.match(/T\('Public sentiment'/g)||[]).length,1);
+for(const removed of ["What the sources discuss","View supporting evidence","View related intelligence"])assert.ok(!feedbackOverview.includes(removed),removed);
+assert.ok(feedbackPage.includes("T('View Evidence'")&&feedbackPage.includes("T('Prepare follow-up'")&&feedbackOverview.includes("T('Referenced BAWASLU offices'"));
+assert.ok(feedbackPage.includes('generated.output.overview.paragraph1[lang],generated.output.overview.paragraph2[lang]'));
+assert.ok(feedbackPage.includes('generateBawasluBriefing({')&&feedbackPage.includes("['READY','UPDATED_DATA'].includes(ai.status)")&&feedbackPage.includes('signature:ai.signature'));
+assert.ok(feedbackPage.includes('perspective="reputation"')&&feedbackPage.includes('drawer.card.evidence_ids.map(k=>generated.evidence[k])'));
+const bawasluGeneratedPriority=read('../src/components/intel/ElectoralGeneratedPriority.jsx');
+assert.ok(bawasluGeneratedPriority.includes("perspective==='reputation'")&&bawasluGeneratedPriority.includes('bawaslu-generated-grid')&&bawasluGeneratedPriority.includes('office_references'));
+assert.ok(bawasluGeneratedPriority.includes('Recommended Actions')&&bawasluGeneratedPriority.includes('Why It Matters')&&bawasluGeneratedPriority.includes('View Related Intelligence'));
+assert.ok(feedbackOverview.indexOf('bawaslu-overview-paragraph')<feedbackOverview.indexOf('bawaslu-generated-time')&&feedbackOverview.indexOf('bawaslu-generated-time')<feedbackOverview.indexOf("T('Public sentiment'")&&feedbackOverview.indexOf("T('Public sentiment'")<feedbackOverview.indexOf("T('View Evidence'")&&feedbackOverview.indexOf("T('View Evidence'")<feedbackOverview.indexOf('data-testid="bawaslu-generate"'));
+assert.ok(feedbackPage.includes('electoralWibBounds(period,from,to)')&&feedbackPage.includes('electoralWibTimestamp(r.published_at)')&&feedbackPage.includes('electoralWibTimestamp(generated.generated_at)')&&feedbackPage.includes('Resets at 07:00 WIB.')&&!feedbackPage.includes('UTC'));
+for(const removed of ['Records processed by AI in reporting period','Color represents dominant saved sentiment, not risk.','AI-generated draft · public perceptions','AI generated','Based on saved AI sentiment and current valid officer corrections.','Tile size reflects exclusive primary topics','SENTIMENT_COLORS.UNCLASSIFIED'])assert.ok(!feedbackPage.includes(removed),removed);
+assert.ok(feedbackPage.includes("CURRENT:''")&&feedbackPage.includes("})[ai?.status]??T("));
+assert.ok(feedbackPage.includes('Map attribution')&&feedbackPage.includes('CC BY 4.0')&&feedbackPage.includes('<details className="absolute left-2 top-2 z-20">'));
+assert.ok(feedbackPage.includes("const panel='rounded-[10px] border-2 border-[#b9c4ce] bg-white min-w-0'")&&feedbackPage.includes('border-b-2 border-[#b9c4ce]')&&feedbackOverview.includes('border-[1.5px] border-[#c1cbd4]'));
+assert.ok(!bawasluGeneratedPriority.includes("T('Office references: '")&&bawasluGeneratedPriority.includes("className=\"inline-flex shrink-0 items-center rounded-full bg-amber-50 px-2 py-1 font-semibold text-amber-800\">{T('AI assessment','Penilaian AI')}"));
+console.log('PASS compact BAWASLU overview, actual WIB conversion, classified-only sentiment, shared priority template and evidence navigation');

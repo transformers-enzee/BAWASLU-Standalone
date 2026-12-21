@@ -25,7 +25,11 @@ base('V3 Social Listening navigation shows campaigns, not retired Saved Searches
  await login(page);
  await page.goto('/social-listening');
  await expect(page.getByRole('heading',{name:'Social Listening'})).toBeVisible();
- await expect(page.getByRole('button',{name:/create project/i})).toBeVisible();
+ const globalMonitoring=page.getByTestId('add-monitoring-menu');
+ await expect(globalMonitoring.locator('summary')).toBeVisible();
+ await expect(page.getByRole('button',{name:/create project/i})).toHaveCount(0);
+ await globalMonitoring.locator('summary').click();
+ await expect(globalMonitoring.getByRole('link',{name:'Social Listening Project'})).toHaveAttribute('href','/social-listening?create=1');
  await expect(page.getByRole('button',{name:/saved searches|review queue|discover sources/i})).toHaveCount(0);
 });
 test('V1.3 collected posts stay project-scoped and Watchlist is independent',async({page,request,localAdmin})=>{
@@ -53,7 +57,9 @@ test('V1.3 collected posts stay project-scoped and Watchlist is independent',asy
  await page.goto('/social-listening/campaigns/'+campaign.id+'?tab=watchlist');
  await page.getByRole('link',{name:'Watchlist workspace',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Monitored candidates'})).toBeVisible();
- await expect(page.getByRole('navigation',{name:'Social Listening workspaces'}).getByRole('link',{name:'Watchlist',exact:true})).toHaveAttribute('aria-current','page');
+ await expect(page.getByTestId('candidate-listening-page-heading')).toBeVisible();
+ await expect(page.getByRole('navigation',{name:'Social Listening workspaces'})).toHaveCount(0);
+ await expect(page.locator('#workspace-desktop-sidebar').getByRole('link',{name:'Candidate Listening',exact:true})).toHaveAttribute('aria-current','page');
 });
 test('V1.3 Start Monitoring requires explicit preview and cannot silently collect on navigation',async({page,request,localAdmin})=>{
  await makeCampaign(request,'QA Discover guard '+Date.now(),localAdmin.token);
@@ -89,7 +95,10 @@ test('campaign editor keeps fixed default sources and reviews cost without start
   return route.continue();
  });
  await page.goto('/social-listening');
- await page.getByRole('button',{name:/create project/i}).click();
+ // Project creation is in the global Add Monitoring menu, not a page-local button.
+ const addMenu=page.getByTestId('add-monitoring-menu');
+ await addMenu.locator('summary').click();
+ await addMenu.getByRole('link',{name:'Social Listening Project'}).click();
  const editor=page.getByRole('form',{name:'Project editor'});
  await expect(editor.getByLabel('Description')).toBeVisible();
  for(const label of ['Language','End date','Province (optional)','Regency / City'])await expect(editor.getByText(label,{exact:true})).toHaveCount(0);

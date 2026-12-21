@@ -3,7 +3,9 @@ import ReactDOM from 'react-dom/client'
 import '@/index.css'
 
 const demo=/^\/demo(?:\/|$)/.test(window.location.pathname);
-if(demo){
+if(demo && import.meta.env.VITE_DEMO_STANDALONE!=='1'){
+  import('@/demo/LiveDemoRoot.jsx').then(({default:LiveDemoRoot})=>ReactDOM.createRoot(document.getElementById('root')).render(<LiveDemoRoot/>));
+}else if(demo){
   // A simple training-only gate. The demo bundle contains anonymized, fixed
   // evidence, so this is NOT server authentication or access control for secrets.
   const root=ReactDOM.createRoot(document.getElementById('root'));

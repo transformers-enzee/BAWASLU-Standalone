@@ -4,6 +4,9 @@ Decisions are append-only AuditEvent snapshots. They do not mutate source
 evidence or canonical AI assessments and do not publish or route cases.
 """
 import json
+import logging
+from threading import BoundedSemaphore
+from time import perf_counter
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -19,11 +22,15 @@ from .inbox_gate_integrity import GATE1_AUDIT_SUBJECT, source_integrity_digest, 
 
 router = APIRouter(prefix="/api/inbox/human-review", tags=["inbox-human-review"])
 
-RELEVANCE_VALUES = frozenset(("RELEVANT", "NOT_RELEVANT", "UNCERTAIN", "INSUFFICIENT_INFORMATION"))
-VIOLATION_VALUES = frozenset(("NON_VIOLATION", "POTENTIAL_VIOLATION", "INSUFFICIENT_INFORMATION"))
+RELEVANCE_VALUES = frozenset(("RELEVANT", "NOT_RELEVANT", "UNABLE_TO_DETERMINE", "UNCERTAIN", "INSUFFICIENT_INFORMATION"))
+VIOLATION_VALUES = frozenset(("NON_VIOLATION", "POTENTIAL_VIOLATION", "UNABLE_TO_DETERMINE", "INSUFFICIENT_INFORMATION"))
 LEGACY_CORRECTION_BASES = frozenset(("SOURCE_MISMATCH","WRONG_ATTRIBUTION","MISSING_CONTEXT","CONTEXT_ERROR","OUTSIDE_SCOPE","FICTION_SATIRE","INSUFFICIENT_EVIDENCE","OTHER"))
 CORRECTION_BASES = frozenset(("MISINFORMATION_HOAX","HATE_SPEECH","SARA_INCITEMENT","COORDINATED_INAUTHENTIC_BEHAVIOUR","DEEPFAKE_DECEPTIVE_MEDIA","DECEPTIVE_IMPERSONATION","FALSE_ALLEGATIONS_CAMPAIGN_INSULTS","MONEY_POLITICS","POLITICIZATION_GOVERNMENT_ASSISTANCE","MISUSE_GOVERNMENT_RESOURCES_AUTHORITY","CAMPAIGN_FINANCING_VIOLATIONS","ASN_NEUTRALITY_VIOLATION","TNI_POLRI_NEUTRALITY_VIOLATION","VILLAGE_OFFICIAL_NEUTRALITY_VIOLATION","PROHIBITED_CAMPAIGN_PARTICIPATION","CAMPAIGN_OUTSIDE_SCHEDULE","QUIET_PERIOD_CAMPAIGNING","PROHIBITED_CAMPAIGN_LOCATION","SOCIAL_MEDIA_CAMPAIGN_ADVERTISING","CAMPAIGN_MATERIAL_VIOLATIONS","VOTER_INTIMIDATION_COERCION_VIOLENCE","VOTER_REGISTRATION_VOTING_IRREGULARITIES","VOTE_COUNTING_RESULT_MANIPULATION","ELECTION_ORGANIZER_MISCONDUCT","OTHER_SPECIFIED"))
 DECISION_ACTION = "GATE1_UNIFIED_OFFICER_DECISION"
+
+# Keep concurrent expensive Electoral scans below the six-connection pool.
+# Waiting requests release their auth read transaction first.
+_electoral_scan_slots = BoundedSemaphore(2)
 
 
 class OfficerDecisionIn(BaseModel):
@@ -152,6 +159,12 @@ def routing_eligibility(campaign_id: int, result_id: int,
         completeness = {"resolved": False, "basis": "NOT_REQUIRED", "complete": False}
     result["operational_completeness_resolved"] = completeness["resolved"]
     result["operational_completeness"] = completeness
+    # Preview only: exact-one-field-group pending insights are not operational eligibility.
+    from .inbox_publication_gate import additional_violation_missing_group
+    missing_group = (additional_violation_missing_group(completeness)
+                     if result["reason"] == "OPERATIONAL_INFORMATION_INCOMPLETE"
+                     and completeness["resolved"] and not result["qa_simulation"] else None)
+    result["additional_violation_insights"] = {"eligible": bool(missing_group), "missing_group": missing_group}
     result["reputation_sentiment"] = (resolve_reputation_sentiment(db, campaign, source)
                                       if result["eligibility"]["reputation"] else None)
     return result
@@ -268,15 +281,43 @@ def command_centre_summary(date_from: str | None = None, date_to: str | None = N
                            user: User = Depends(current_user), db: Session = Depends(get_db),
                            region: str = "", topic: str = "", detail_view: str = "",
                            detail_kind: str = "", detail_key: str = "", detail_offset: int = 0,
-                           audit: bool = False, audit_cursor: str = "", region_basis: str = "either"):
+                           audit: bool = False, audit_cursor: str = "", region_basis: str = "either",
+                           electoral_workspace: bool = False, electoral_compact: bool = False,
+                           bawaslu_workspace: bool = False, feedback_subtopic: str = "", feedback_office: str = "",
+                           feedback_status: str = "", feedback_platform: str = "", feedback_sentiment: str = "",
+                           feedback_search: str = "", feedback_sort: str = "new"):
     from .inbox_human_gate import _read_enabled
     from .command_centre_reviewed import reviewed_summary
     _read_enabled()
     officer = _grant(db, user, "view_intelligence")
-    return reviewed_summary(db, officer, date_from, date_to, region=region, topic=topic,
-                            detail_view=detail_view, detail_kind=detail_kind,
-                            detail_key=detail_key, detail_offset=detail_offset, audit=audit,
-                            audit_cursor=audit_cursor, region_basis=region_basis)
+    def read(current_officer):
+        return reviewed_summary(db, current_officer, date_from, date_to, region=region, topic=topic,
+                                detail_view=detail_view, detail_kind=detail_kind,
+                                detail_key=detail_key, detail_offset=detail_offset, audit=audit,
+                                audit_cursor=audit_cursor, region_basis=region_basis,
+                                electoral_workspace=electoral_workspace, electoral_compact=electoral_compact,
+                                bawaslu_workspace=bawaslu_workspace, feedback_subtopic=feedback_subtopic,
+                                feedback_office=feedback_office, feedback_status=feedback_status,
+                                feedback_platform=feedback_platform, feedback_sentiment=feedback_sentiment,
+                                feedback_search=feedback_search, feedback_sort=feedback_sort)
+    if not (electoral_compact or bawaslu_workspace):
+        return read(officer)
+    started = perf_counter()
+    # Wait without holding one of the shared database pool's connections.
+    db.rollback()
+    if not _electoral_scan_slots.acquire(timeout=20):
+        raise HTTPException(503, "BAWASLU intelligence is busy; retry shortly" if bawaslu_workspace else "Electoral intelligence is busy; retry shortly")
+    waited = perf_counter()-started
+    try:
+        # Re-check access after waiting; never return a cached authorization.
+        result = read(_grant(db, user, "view_intelligence"))
+        # Operational timing only: no source text, tokens, or officer identifiers.
+        logging.getLogger("uvicorn.error").info(
+            "%s_compact_summary complete=%s detail=%s elapsed_ms=%d wait_ms=%d",
+            "bawaslu" if bawaslu_workspace else "electoral", result.get("complete"), bool(detail_view), (perf_counter()-started)*1000, waited*1000)
+        return result
+    finally:
+        _electoral_scan_slots.release()
 
 
 class SemanticBriefingIn(BaseModel):
@@ -310,3 +351,124 @@ def semantic_briefing(body: SemanticBriefingIn, user: User = Depends(current_use
     # Release connection before external model call. Only plain scoped data remains.
     db.rollback()
     return semantic.generate(officer,selection,body.view,body.language,inputs["signature"],inputs["records"],total)
+
+
+class ElectoralBriefingIn(BaseModel):
+    date_from: str | None = None
+    date_to: str | None = None
+    topic: str = Field(default="",max_length=160)
+    region: str = Field(default="",max_length=160)
+    signature: str = Field(min_length=64,max_length=64)
+    test_refresh: bool = False
+
+
+@router.post("/command-centre/electoral-briefing")
+def electoral_briefing(body: ElectoralBriefingIn, user: User = Depends(current_user),
+                       db: Session = Depends(get_db)):
+    from .inbox_human_gate import _read_enabled
+    from .command_centre_reviewed import reviewed_summary
+    from . import electoral_ai_briefing as ai
+    _read_enabled()
+    officer = _grant(db,user,"view_intelligence")
+    if not ai.can_generate(officer):
+        raise HTTPException(403,"National administrator required")
+    if not ai.enabled():
+        raise HTTPException(503,"Electoral AI generation is not configured")
+    db.rollback()
+    if not _electoral_scan_slots.acquire(timeout=20):
+        raise HTTPException(503,"Electoral intelligence is busy; retry shortly")
+    inputs = {}
+    try:
+        officer = _grant(db,user,"view_intelligence")
+        if not ai.can_generate(officer):
+            raise HTTPException(403,"National administrator required")
+        result = reviewed_summary(db,officer,body.date_from,body.date_to,region=body.region,topic=body.topic,
+                                  electoral_workspace=True,electoral_compact=True,briefing_input=inputs)
+        if not result.get("complete") or "snapshot" not in inputs:
+            raise HTTPException(503,"Authorized evidence selection unavailable")
+    finally:
+        _electoral_scan_slots.release()
+    db.rollback()
+    officer = _grant(db,user,"view_intelligence")
+    if not ai.can_generate(officer):
+        raise HTTPException(403,"National administrator required")
+    return ai.generate(db,officer,inputs["selection"],inputs["snapshot"],body.signature,test_refresh=body.test_refresh)
+
+
+class ReputationClassificationIn(BaseModel):
+    date_from: str | None = None
+    date_to: str | None = None
+    signature: str = Field(min_length=64,max_length=64)
+
+
+@router.post("/command-centre/bawaslu-topic-classification")
+def bawaslu_topic_classification(body: ReputationClassificationIn, user: User = Depends(current_user),
+                                 db: Session = Depends(get_db)):
+    from .inbox_human_gate import _read_enabled
+    from .command_centre_reviewed import reviewed_summary
+    from . import bawaslu_reputation_ai as ai
+    _read_enabled()
+    officer = _grant(db,user,"view_intelligence")
+    if not ai.can_generate(officer):
+        raise HTTPException(403,"National administrator required")
+    if not ai.enabled():
+        raise HTTPException(503,"BAWASLU reputation AI classification is not configured")
+    db.rollback()
+    if not _electoral_scan_slots.acquire(timeout=20):
+        raise HTTPException(503,"BAWASLU intelligence is busy; retry shortly")
+    inputs = {}
+    try:
+        officer = _grant(db,user,"view_intelligence")
+        if not ai.can_generate(officer):
+            raise HTTPException(403,"National administrator required")
+        result = reviewed_summary(db,officer,body.date_from,body.date_to,bawaslu_workspace=True,reputation_input=inputs)
+        if not result.get("complete") or "candidates" not in inputs:
+            raise HTTPException(503,"Authorized evidence selection unavailable")
+    finally:
+        _electoral_scan_slots.release()
+    db.rollback()
+    officer = _grant(db,user,"view_intelligence")
+    if not ai.can_generate(officer):
+        raise HTTPException(403,"National administrator required")
+    return ai.generate(db,officer,inputs["candidates"],body.signature)
+
+
+class BawasluBriefingIn(BaseModel):
+    date_from: str | None = None
+    date_to: str | None = None
+    topic: str = Field(default="",max_length=160)
+    region: str = Field(default="",max_length=160)
+    signature: str = Field(min_length=64,max_length=64)
+
+
+@router.post("/command-centre/bawaslu-briefing")
+def bawaslu_briefing(body: BawasluBriefingIn, user: User = Depends(current_user),
+                    db: Session = Depends(get_db)):
+    from .inbox_human_gate import _read_enabled
+    from .command_centre_reviewed import reviewed_summary
+    from . import bawaslu_ai_briefing as ai
+    _read_enabled()
+    officer = _grant(db,user,"view_intelligence")
+    if not ai.can_generate(officer):
+        raise HTTPException(403,"National administrator required")
+    if not ai.enabled():
+        raise HTTPException(503,"BAWASLU AI generation is not configured")
+    db.rollback()
+    if not _electoral_scan_slots.acquire(timeout=20):
+        raise HTTPException(503,"BAWASLU intelligence is busy; retry shortly")
+    inputs = {}
+    try:
+        officer = _grant(db,user,"view_intelligence")
+        if not ai.can_generate(officer):
+            raise HTTPException(403,"National administrator required")
+        result = reviewed_summary(db,officer,body.date_from,body.date_to,region=body.region,topic=body.topic,
+                                  bawaslu_workspace=True,bawaslu_briefing_input=inputs)
+        if not result.get("complete") or "snapshot" not in inputs:
+            raise HTTPException(503,"Authorized evidence selection unavailable")
+    finally:
+        _electoral_scan_slots.release()
+    db.rollback()
+    officer = _grant(db,user,"view_intelligence")
+    if not ai.can_generate(officer):
+        raise HTTPException(403,"National administrator required")
+    return ai.generate(db,officer,inputs["selection"],inputs["snapshot"],body.signature)

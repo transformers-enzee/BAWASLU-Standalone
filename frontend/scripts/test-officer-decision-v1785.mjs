@@ -14,7 +14,7 @@ const decide=read('../../backend/app/officer_action_v3/decisions.py');
 const docker=read('../../Dockerfile');
 for(const x of ['OfficerDecisionAssistant','/ai-assistant-v2-new','/management/ai-assistant-v2-new'])
  assert.ok(app.includes(x),'App route missing '+x);
-assert.ok(nav.includes("'AI-5 Assistant'"),'AI-5 is the sole visible assistant');
+assert.ok(nav.includes("'SMARTR AI'")&&!nav.includes("'AI-5 Assistant'"),'SMARTR AI is the only advertised assistant');
 assert.ok(!nav.includes('AI Assistant V2 · New'),'Legacy AI V2 is hidden from navigation');
 for(const x of ['officer-v3-page','officer-v3-source-modes','officer-v3-result',
                 'officer-v3-research-trail','officer-v3-claims',

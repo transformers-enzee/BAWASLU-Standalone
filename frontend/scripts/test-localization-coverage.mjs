@@ -26,6 +26,36 @@ for(const label of labels){
  assert.equal(typeof UI_LABEL_ID[label],'string','Missing ID translation: '+label);
  assert.notEqual(UI_LABEL_ID[label],label,'English label: '+label);
 }
+// Active EN/ID officer workflows must not depend on optional network translation.
+const activeWorkflowLabels=[
+ 'Other names or nicknames','Add nickname','Add to watchlist',
+ 'Posts from their accounts','Posts about them','Saved monitoring records',
+ 'Human Review · Gate 1','Review AI Assessment','Jurisdiction officer review',
+ 'Monitoring projects','PROJECT SETUP','Collection spending limit',
+ 'Confirm collection','Collection outcome','Apply filters','Activity by platform',
+ 'Monitoring overview','Candidate watchlist','Account collection',
+ 'Saved media preview · verify against the original source',
+ 'Assessment operations','No channel evidence yet'
+];
+for(const label of activeWorkflowLabels){
+ assert.ok(typeof UI_LABEL_ID[label]==='string'&&UI_LABEL_ID[label]!==label,
+   'Missing deterministic Bahasa Indonesia label: '+label);
+}
+const uiLayer=read('src/lib/UiLanguageLayer.jsx');
+assert.ok(uiLayer.includes('window.prompt=(message,defaultValue)')&&
+ uiLayer.includes('window.prompt=oldPrompt'),
+ 'The reviewer prompt label must translate reversibly without changing entered text');
+const watchlist=read('src/pages/Watchlist.jsx');
+assert.ok(watchlist.includes('unggahan yang ditampilkan memiliki asesmen AI terkini')&&
+ watchlist.includes('Unggahan tersisa menunggu asesmen atau tinjauan.'),
+ 'Source-protected live assessment status must localize without mutating saved counts');
+const monitor=read('src/components/intel/MonitoringOverview.jsx');
+assert.ok(monitor.includes("copy.number(count)")&&monitor.includes("copy.percent(share)")&&
+ monitor.includes("number:n=>fmt(n,'id')"),'Monitoring numeric locale must follow EN/ID toggle');
+const overview=read('src/components/intel/CommandCentreLanding.jsx');
+assert.ok(overview.includes("names={Electoral:")&&overview.includes("toLocaleString(language==='id'?'id-ID'"),
+ 'Command Centre should localize unavailable states and candidate percentages');
+
 const scripts=['public/ui-freeze/bawaslu-interface-locale.js','public/ui-freeze/bawaslu-ui-translation-fallback.js','public/ui-freeze/smart-radar-live.js','public/ui-freeze/watchlist-live.js'];
 for(const path of scripts)new Script(read(path),{filename:path});
 const react=read('src/lib/UiLanguageLayer.jsx'),locale=read(scripts[0]);

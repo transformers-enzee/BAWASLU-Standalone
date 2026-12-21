@@ -34,6 +34,8 @@ SYSTEM_PROVENANCE="""(:system_active AND v.approval_method='SYSTEM_AUTO' AND v.r
  AND v.reviewed_at IS NULL AND v.processed_at IS NOT NULL AND v.authority_rank IS NULL
  AND v.validation_results->>'policy'=:system_policy
  AND v.validation_results->>'embedding_algorithm'='LOCAL_HASHED_LEXICAL_V1'
+ AND v.validation_results->>'file_integrity'='PASS'
+ AND v.validation_results->>'readability'='PASS'
  AND v.validation_results->>'storage_and_index'='PASS'
  AND EXISTS (SELECT 1 FROM public.dania_knowledge_chunks ec WHERE ec.version_id=v.id AND ec.embedding IS NOT NULL)
  AND NOT EXISTS (SELECT 1 FROM public.dania_knowledge_chunks ec WHERE ec.version_id=v.id AND ec.embedding IS NULL))"""
@@ -50,6 +52,8 @@ def self_approval_ready(db):
 def provenance(args):
     has_method=args.get("approval_schema_ready",False)
     base=PROVENANCE if has_method else LEGACY_PROVENANCE
+    if has_method and args.get("system_active",False):
+        base="("+base+" OR "+SYSTEM_PROVENANCE+")"
     if not args.get("self_approval_ready",False):return base
     own="(NOT :qa_auto AND v.reviewed_by IS NOT NULL AND v.reviewed_by=v.uploaded_by AND v.reviewed_at IS NOT NULL AND v.authority_rank IS NOT NULL AND v.review_note='"+SELF_REVIEW_NOTE+"'"
     if has_method:own+=" AND v.approval_method='HUMAN'"
@@ -59,8 +63,14 @@ def current(args):
     return CURRENT.replace(PROVENANCE,provenance(args))
 
 def owner_draft(args):
-    # Human approval is mandatory even for the original uploader.
-    return "FALSE"
+    # Explicit personal analysis only; never an institutional approval or distribution grant.
+    if not args.get("private_mode") or not args.get("screening_ready"):return "FALSE"
+    return "(" + OWNER + """ AND (v.review_status='PENDING_REVIEW' OR
+      (v.review_status='APPROVED' AND v.reviewed_by IS NULL))
+      AND v.classification<>'RESTRICTED' AND v.pages=v.readable_pages
+      AND EXISTS (SELECT 1 FROM public.dania_knowledge_chunks dc WHERE dc.version_id=v.id)
+      AND EXISTS (SELECT 1 FROM public.dania_knowledge_screening ds WHERE ds.version_id=v.id
+        AND ds.content_sha256=v.content_sha256 AND ds.status IN ('RELEVANT','UNCERTAIN','IRRELEVANT','ERROR')))"""
 
 def chat_eligible(args):
     return "("+current(args)+" OR "+owner_draft(args)+")"

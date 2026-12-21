@@ -42,7 +42,7 @@ def _norm(value):
 
 def _require_watchlist(db,p,id):
     w=db.get(WatchlistItem,int(id)) if str(id or '').isdigit() else None
-    if not w or not allowed(p,w): raise ValueError('Watchlist item unavailable')
+    if not w or w.status == 'Archived' or not allowed(p,w): raise ValueError('Watchlist item unavailable')
     return w
 
 def _normalize_url(value):
@@ -135,9 +135,11 @@ def registry_action(db:Session,p,action,data,id=None):
         return reference_review(p,data or {})
     if action=='watchlistSummary':
         # Lightweight, permission-scoped registry context for Command Centre.
+        # Archived monitoring profiles remain stored but never surface in the
+        # officer directory or aggregate counters.
         # Priority is officer-assigned monitoring priority, never AI risk.
         items=[x for x in db.query(WatchlistItem).filter(WatchlistItem.type=='Candidate')
-               .order_by(WatchlistItem.id).all() if allowed(p,x)]
+               .order_by(WatchlistItem.id).all() if x.status != 'Archived' and allowed(p,x)]
         return {'items':[{'id':str(x.id),'name':x.name,'priority':x.priority,
                           'status':x.status,'type':x.type}
                          for x in items],
@@ -149,7 +151,8 @@ def registry_action(db:Session,p,action,data,id=None):
         candidate_only=(data or {}).get('view')=='candidate_watchlist' if isinstance(data,dict) else False
         query=db.query(WatchlistItem)
         if candidate_only:query=query.filter(WatchlistItem.type=='Candidate')
-        items=[x for x in query.order_by(WatchlistItem.created_at.desc()).all() if allowed(p,x)]
+        items=[x for x in query.order_by(WatchlistItem.created_at.desc()).all()
+               if x.status != 'Archived' and allowed(p,x)]
         ids={x.id for x in items}
         accounts=[a for a in db.query(SourceAccount).filter(SourceAccount.watchlist_id.in_(ids)).all() if allowed(p,a)] if ids else []
         if candidate_only:

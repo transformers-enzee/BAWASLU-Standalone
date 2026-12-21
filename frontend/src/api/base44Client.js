@@ -20,7 +20,7 @@ function cachedInboxRead(payload){
   return pending;
 }
 
-function token(){ return window.__BAWASLU_DEMO_REPLICA__ ? '' : (window.localStorage.getItem(TOKEN_KEY) || ''); }
+function token(){ if(window.__BAWASLU_LIVE_DEMO__)return sessionStorage.getItem('bawaslu_live_demo_token')||''; return window.__BAWASLU_DEMO_REPLICA__ ? '' : (window.localStorage.getItem(TOKEN_KEY) || ''); }
 function apiError(status, data){
   const e = new Error(data?.detail || data?.error || `Request failed (${status})`);
   e.status = status; e.data = data; e.response = { status, data: { error: data?.detail || data?.error || e.message } };
@@ -37,11 +37,22 @@ async function request(path, options={}){
 }
 
 export const base44 = {
+  monitoring:{overview:(period='1d',scope='all')=>request('/api/monitoring/overview?'+new URLSearchParams({period,scope}),{cache:'no-store'})},
   radar:{
     dashboard:()=>request('/api/smart-radar/dashboard'),
     issueDistribution:()=>request('/api/smart-radar/issue-distribution')
   },
   app:{ getPublicSettings:()=>request('/api/public-settings') },
+  stagingDemoFeedback:{
+    submit:payload=>request('/api/demo/feedback',{method:'POST',body:JSON.stringify(payload)}),
+    admin:filters=>request('/api/admin/demo-feedback?'+new URLSearchParams(Object.entries(filters).filter(([,value])=>value!=='')),{cache:'no-store'}),
+    review:id=>request('/api/admin/demo-feedback/'+encodeURIComponent(id)+'/review',{method:'POST'}),
+    async export(filters){
+      const response=await fetch(API+'/api/admin/demo-feedback/export.csv?'+new URLSearchParams(Object.entries(filters).filter(([,value])=>value!=='')),{headers:{Authorization:'Bearer '+token()},cache:'no-store'});
+      if(!response.ok)throw new Error('Export failed');
+      const url=URL.createObjectURL(await response.blob()),link=document.createElement('a');link.href=url;link.download='demo-feedback.csv';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    },
+  },
   demoFeedback:{admin:()=>request('/api/demo-feedback/admin'),remove:(id)=>request('/api/demo-feedback/admin/'+encodeURIComponent(id),{method:'DELETE'})},
   auth:{
     me:()=>request('/api/auth/me'),
@@ -50,7 +61,7 @@ export const base44 = {
     async verifyOtp({email}){ const password=sessionStorage.getItem('bawaslu_pending_password')||''; const r=await request('/api/auth/login',{method:'POST',body:JSON.stringify({email,password})}); window.localStorage.setItem(TOKEN_KEY,r.access_token); sessionStorage.removeItem('bawaslu_pending_password'); return r; },
     resendOtp:async()=>({ok:true}),
     setToken:(v)=>{invalidateInboxCache();window.localStorage.setItem(TOKEN_KEY,v);},
-    async logout(redirect){ try{await request('/api/auth/logout',{method:'POST'});}catch{} window.localStorage.removeItem(TOKEN_KEY);invalidateInboxCache(); if(redirect) window.location.href='/login'; },
+    async logout(redirect){ if(window.__BAWASLU_LIVE_DEMO__){sessionStorage.removeItem('bawaslu_live_demo_token');invalidateInboxCache();window.location.href='/demo';return;} try{await request('/api/auth/logout',{method:'POST'});}catch{} window.localStorage.removeItem(TOKEN_KEY);invalidateInboxCache(); if(redirect) window.location.href='/login'; },
     redirectToLogin:(returnTo='/')=>{ window.location.href=`/login?returnTo=${encodeURIComponent(returnTo)}`; },
     loginWithProvider:()=>{ throw new Error('Google login is not configured in standalone v0.1. Use email/password.'); },
     resetPasswordRequest:async()=>{ throw new Error('Password reset email is not configured in standalone v0.1. Contact an administrator.'); },
@@ -78,6 +89,9 @@ export const base44 = {
   },
   inboxHumanReview:{
     commandCentreSummary:(params,signal)=>request('/api/inbox/human-review/command-centre/summary?'+new URLSearchParams(params),{cache:'no-store',signal}),
+    generateBawasluBriefing:(body,signal)=>request('/api/inbox/human-review/command-centre/bawaslu-briefing',{method:'POST',body:JSON.stringify(body),signal}),
+    generateElectoralBriefing:(body,signal)=>request('/api/inbox/human-review/command-centre/electoral-briefing',{method:'POST',body:JSON.stringify(body),signal}),
+    classifyBawasluTopics:(body,signal)=>request('/api/inbox/human-review/command-centre/bawaslu-topic-classification',{method:'POST',body:JSON.stringify(body),signal}),
     generateCommandCentreBriefing:(body,signal)=>request('/api/inbox/human-review/command-centre/semantic-briefing',{method:'POST',body:JSON.stringify(body),signal}),
     campaigns:()=>request('/api/inbox/human-review/campaigns',{cache:'no-store'}),
     pilotReadiness:campaignId=>request('/api/inbox/human-review/campaign/'+encodeURIComponent(campaignId)+'/pilot-readiness',{cache:'no-store'}),

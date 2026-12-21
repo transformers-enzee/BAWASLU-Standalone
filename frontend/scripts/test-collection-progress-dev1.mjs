@@ -21,7 +21,7 @@ assert.ok(view.includes('terminal&&metrics.length>0')&&!panel.includes('collecti
 assert.ok(panel.includes('<CollectionProgressView')&&accountPanel.includes('<CollectionProgressView')&&
  bulk.includes('<WatchlistAccountProgress')&&watch.includes('<WatchlistAccountProgress'),
  'Listening and both channel collection flows must share the same progress presentation');
-assert.ok(!panel.includes('Search stopped at credit limit')&&panel.includes('Available results saved within the configured collection limit'),
+assert.ok(!panel.includes('Search stopped at credit limit')&&panel.includes('Available results saved. More results may remain.'),
  'Credit-limited outcomes must retain a concise coverage qualifier without the warning banner');
 assert.ok(panel.includes('collection-reuse-status')&&panel.includes('collection-partial-status')&&
  view.includes('collection-terminal-no-meter')&&panel.includes('delivered_export_complete'),

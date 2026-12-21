@@ -1,11 +1,18 @@
 import {Link} from 'react-router-dom';
+import {useLanguage,translateInterfaceLiteral} from '@/lib/LanguageContext';
 const safeLink=value=>{try{const url=new URL(value);return ['https:','http:'].includes(url.protocol)?url.href:null}catch{return null}};
 const simple=value=>typeof value==='string'&&value.trim()?value.trim():null;
 const pretty=value=>simple(value)?.replaceAll('_',' ').toLowerCase().replace(/^./,ch=>ch.toUpperCase())||null;
 const metric=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0?value.toLocaleString():'Not reported';
 const date=value=>simple(value)?.replace('T',' · ').replace(/Z$/,' UTC')||'Not recorded';
 const matchLabel={REGISTERED_ACCOUNT_EVIDENCE_LINK:'Registered account evidence link',REGISTERED_HANDLE_MATCH:'Registered account handle match',EXACT_REGISTERED_ALIAS:'Registered alias match',NORMALIZED_ALIAS:'Normalized alias match',SAVED_AI_CANDIDATE_SIGNAL:'Saved candidate signal',REFERENCE_OUTSIDE_DISPLAY_EXCERPT:'Reference outside excerpt'};
-function Field({label,value}){return <div className="v18-evidence-field"><dt>{label}</dt><dd>{value==null||value===''?'Not recorded':String(value)}</dd></div>}
+const CONTROLLED_LABELS=new Set(['Capture context','Match method','Account linkage','Personal involvement','Sentiment','Central relevance','Review state','Author attribution']);
+function Field({label,value}){
+ const {language}=useLanguage();
+ const raw=value==null||value===''?'Not recorded':String(value);
+ const display=raw==='Not recorded'||CONTROLLED_LABELS.has(label)?translateInterfaceLiteral(raw,language):raw;
+ return <div className="v18-evidence-field"><dt>{translateInterfaceLiteral(label,language)}</dt><dd data-i18n-exempt="true">{display}</dd></div>;
+}
 export default function PostEvidenceDetails({post,kind='project'}){
  if(!post)return null;
  const watch=kind==='watchlist',url=safeLink(post.canonical_url||post.url);

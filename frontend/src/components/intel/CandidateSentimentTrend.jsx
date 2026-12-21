@@ -11,7 +11,7 @@ export function SentimentDayDetails({day,t,formatNumber,formatPercent}){
   <p className="border-t border-slate-200 pt-2 text-[11px] text-slate-500">{formatNumber(day.classified)} {t.classifiedPosts}</p>
  </div>;
 }
-export default function CandidateSentimentTrend({chart,t,formatDate,formatNumber,formatPercent,onPick}){
+export default function CandidateSentimentTrend({chart,t,formatDate,formatNumber,formatPercent,onPick,selection=null}){
  const hasData=chart.some(day=>day.classified>0);
  const volume=chart.map(day=>({...day,positiveCount:day.classified?day.sentimentCounts.positive:null,neutralCount:day.classified?day.sentimentCounts.neutral:null,negativeCount:day.classified?day.sentimentCounts.negative:null}));
  return <>
@@ -21,15 +21,15 @@ export default function CandidateSentimentTrend({chart,t,formatDate,formatNumber
   {!hasData&&<p className="text-xs text-slate-500">{t.shareNotAvailable}</p>}
   <div className="h-[270px] w-full min-w-0" aria-label={t.dailySentiment} data-testid="candidate-trend-chart">
    <ResponsiveContainer width="100%" height="100%">
-    <BarChart data={volume} margin={{top:12,right:14,left:1,bottom:8}} barCategoryGap={chart.length>30?'12%':'28%'} onClick={e=>{if(e?.activeLabel)onPick(e.activeLabel)}}>
+    <BarChart data={volume} margin={{top:12,right:14,left:1,bottom:8}} barCategoryGap={chart.length>30?'12%':'28%'}>
      <CartesianGrid stroke="#dce1e6" strokeDasharray="3 4" vertical={false}/>
      <XAxis dataKey="date" tickFormatter={formatDate} tick={{fontSize:10,fill:'#6b7682'}} minTickGap={24}/>
      <YAxis domain={[0,'auto']} allowDecimals={false} width={49} tick={{fontSize:10,fill:'#6b7682'}}/>
-     <Tooltip filterNull={false} cursor={{fill:'#eef0f2',opacity:.65}} content={({active,label})=>active&&label?<div className="min-w-[185px] rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs shadow-lg">
+     <Tooltip filterNull={false} cursor={{fill:'#eef0f2',opacity:.65}} content={({active,label})=>!selection&&active&&label?<div className="min-w-[185px] rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs shadow-lg">
       <p className="mb-2 font-bold text-slate-800">{formatDate(label)}</p>
       <SentimentDayDetails day={chart.find(row=>row.date===label)} t={t} formatNumber={formatNumber} formatPercent={formatPercent}/>
      </div>:null}/>
-     {SENTIMENT_KEYS.map(key=><Bar key={key} name={t[key]} dataKey={key+'Count'} stackId="sentiment" fill={SENTIMENT_COLORS[key]} isAnimationActive={false} maxBarSize={72}/>)}
+     {SENTIMENT_KEYS.map(key=><Bar key={key} name={t[key]} dataKey={key+'Count'} stackId="sentiment" fill={SENTIMENT_COLORS[key]} isAnimationActive={false} maxBarSize={72} cursor="pointer" onClick={item=>{const date=item?.payload?.date||item?.date;const count=Number(item?.payload?.[key+'Count']??item?.value);if(date&&count>0)onPick({date,sentiment:key})}}/>)}
     </BarChart>
    </ResponsiveContainer>
   </div>

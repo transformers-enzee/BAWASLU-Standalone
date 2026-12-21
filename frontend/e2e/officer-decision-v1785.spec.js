@@ -56,7 +56,7 @@ test('all previous assistants remain visible and independently reachable alongsi
  });
  await login(page);
  const nav=page.locator('aside').getByRole('navigation');
- await expect(page.getByRole('navigation',{name:'Resources'}).locator('a[href="/management/ai-5"]')).toBeVisible();
+ await expect(page.getByRole('navigation',{name:'Resources'}).locator('a[href="/management/ai-5"]')).toHaveCount(0);
  for(const href of ['/assistant','/ai-assistant','/ai-assistant-v2-new','/ai-4']){
   await expect(nav.locator('a[href="'+href+'"]')).toHaveCount(0);
  }

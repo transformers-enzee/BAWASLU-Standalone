@@ -4,17 +4,28 @@ import fs from 'node:fs';
 const read = path => fs.readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const campaign=read('src/components/intel/CampaignPanel.jsx');
 const watch=read('src/pages/Watchlist.jsx');
-const tabs=read('src/components/intel/MonitoringTabs.jsx');
+const navigation=read('src/components/intel/AccessNavigation.jsx');
 const style=read('src/components/intel/officer-v18.css');
 const capturedPosts=read('src/components/intel/CapturedPostList.jsx');
 const api=read('../backend/app/campaigns.py');
 const classification=read('src/components/intel/ProjectClassificationSummary.jsx');
 const classificationService=read('../backend/app/project_classification_v18.py');
 
-assert.match(tabs,/data-officer-v18-workspaces/,'Projects and Watchlist remain prominent');
+assert.ok(!campaign.includes('<MonitoringTabs ')&&!watch.includes('<MonitoringTabs '),'Monitoring switches are provided once by the sidebar');
+assert.ok(navigation.includes("['/social-listening'")&&navigation.includes("['/watchlist'"),'Both listening pages remain accessible from sidebar');
 assert.match(campaign,/v18-project-shelf/,'Real monitoring projects use Officer V18 directory');
 assert.match(campaign,/v18-project-shelf-list/,'Project directory preserves list view');
-assert.match(campaign,/v18-intro-facts/,'Project summary uses live counts');
+assert.match(campaign,/data-testid="social-listening-directory-heading"/,'Project directory begins with a concise heading');
+assert.match(campaign,/data-campaign-summary="Monitoring projects"/,'Red hero displays live project count');
+assert.match(campaign,/data-campaign-summary="Project-linked source posts"/,'Red hero displays saved-post count');
+assert.doesNotMatch(campaign,/data-campaign-summary="Configured source platforms"/,'Avoid a third hero metric');
+assert.match(campaign,/monitoring-hero rounded-2xl bg-gradient-to-r from-\[#801b24\] to-\[#a52a2f\]/,'Use the exact BAWASLU Intelligence hero gradient');
+assert.doesNotMatch(campaign,/Your monitoring workspace/,'Remove redundant large project intro');
+assert.match(watch,/data-testid="candidate-listening-page-heading"/,'Candidate Listening has its own concise page header');
+assert.match(watch,/data-testid="watchlist-candidate-total"/,'Candidate count comes from registered profiles');
+assert.match(watch,/data-testid="watchlist-public-account-total"/,'Public account count comes from registered candidate sources');
+assert.match(watch,/monitoring-hero rounded-2xl bg-gradient-to-r from-\[#801b24\] to-\[#a52a2f\]/,'Candidate Listening matches the institutional intelligence hero');
+assert.doesNotMatch(watch,/v18-watch-intro/,'Remove redundant large candidate intro');
 assert.match(campaign,/visible\.map\(c=>/,'Directory must render backend projects');
 assert.match(campaign,/projectSearchSummary\(c\)/,'Preserve saved Boolean or keyword search');
 assert.match(campaign,/campaignDiscoverStart|launchDiscover/,'Keep the existing paid collection flow');
@@ -186,10 +197,40 @@ assert.ok(snapshotRemount.includes('data-testid="dashboard-results"'),
 assert.ok(snapshotRemount.includes('key={JSON.stringify(canonicalScope(dashboardFilters))}'),
  'Dashboard remount must use the entire normalized applied scope');
 const cardRemount=read('src/pages/Watchlist.jsx');
-assert.ok(cardRemount.includes("key={String(p.id)+':'"),'Watchlist cards refresh their text nodes when candidate totals arrive');
+assert.ok(cardRemount.includes('key={String(p.id)}'),'Stable candidate list keys preserve portrait controls during count updates');
+assert.ok(cardRemount.includes('data-count-status='),'Candidate totals remain reactive without remounting entire cards');
 assert.ok(!cardRemount.includes('[dev1-watchlist-state]'),'Temporary debug logging must not ship');
 const directDashboard=read('src/components/intel/CampaignPanel.jsx');
 assert.ok(directDashboard.includes('dashboardScopeReady&&!analyticsBusy&&<div'), 'Do not render stale metrics with new filters');
 assert.ok(directDashboard.includes('active={dashboardFilters}'), 'Filter toolbar must retain applied-scope identity until request commits; otherwise draft debounce cancels');
 assert.ok(countDirectory.includes('data-count-status='), 'Expose candidate count completion for browser regression');
 assert.ok(countDirectory.includes("const values=result?.counts||result?.data?.counts||{}"), 'Consume the actual batched candidate API response');
+
+
+const humanReview=read('src/components/intel/InboxHumanReview.jsx');
+const collectionDialog=read('src/components/intel/AssessmentProgressDialog.jsx');
+const sourceCard=read('src/components/intel/WatchlistSourceCard.jsx');
+const bulkCollection=read('src/components/intel/WatchlistBulkCollectDialog.jsx');
+// Remove redundant UI only. Preserve collections, saved posts, and review gates.
+assert.ok(!campaign.includes('aria-label="Monitoring and assessment status"'),'Hide duplicate Social Listening status disclosure');
+assert.ok(!campaign.includes('aria-label="Captured posts and AI assessment"'),'Hide duplicated captured-post/AI section from overview');
+assert.ok(campaign.includes("campaignSection==='posts'&&<CapturedPostList"),'Dedicated Collected Posts tab stays intact');
+assert.ok(!campaign.includes('New to monitoring? View setup guidance'),'Keep directory uncluttered');
+assert.ok(!watch.includes('New to Watchlist? View setup guidance'),'Keep Watchlist uncluttered');
+assert.ok(!watch.includes('Collect one account instead')&&!watch.includes('own-account-collection-'),'No individual-account chooser on Own Posts');
+assert.ok(watch.includes('WatchlistBulkCollectDialog'),'Bulk collection remains available');
+assert.ok(!watch.includes('Account verification</strong>'),'Remove redundant account notice');
+assert.ok(!watch.includes('Monitoring priority<select'),'Hide priority picker');
+assert.ok(watch.includes("priority=person.priority||'Medium'")&&watch.includes("candidate_aliases:aliasText,priority,status"),
+ 'Do not reset the stored candidate priority when saving aliases or status');
+assert.ok(!capturedPosts.includes('v18-post-status v18-post-status-')&&!capturedPosts.includes('v18-post-evidence-meta'),
+ 'Hide assessment badges and redundant evidence metadata from captured-post cards');
+assert.ok(capturedPosts.includes('v18-post-drawer-assessment'),'Keep saved assessment detail accessible in drawer');
+assert.ok(!humanReview.includes('gate1-pilot-diagnostics-disclosure'),'Pilot QA controls must not clutter Human Review');
+assert.ok(humanReview.includes('gate1-review-queue-items'),'The officer review queue remains unchanged');
+assert.ok(collectionDialog.includes('candidateCapConfirmed')&&collectionDialog.includes('onConfirm('),
+ 'Do not bypass collection limits/confirmation');
+assert.ok(bulkCollection.includes('preview.max_credits_estimate')&&bulkCollection.includes('onClick={onStart}'),
+ 'Bulk collection retains provider estimate and explicit confirmation');
+assert.ok(sourceCard.includes('const disabled=busy'),'Registered source card availability guard remains intact');
+console.log('PASS: simplified officer UI and preserved collection and review safeguards');

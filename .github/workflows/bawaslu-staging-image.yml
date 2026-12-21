@@ -41,6 +41,10 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - run: pip install -r backend/requirements.txt
+      - name: Install DANIA PDF and OCR regression dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng tesseract-ocr-ind
       - name: Full offline backend regression (authoritative release gate)
         working-directory: backend
         env:
@@ -57,9 +61,9 @@ jobs:
         run: pytest -q
   verify-and-publish:
     needs: backend-regression
-    # Offline QA continues on every staging push. Publication stays held until
-    # the combined authorization/audit regressions and runtime scope are reviewed.
-    if: github.ref == 'refs/heads/architecture-v2-foundation-20261015' && vars.BAWASLU_STAGING_RELEASE_APPROVED == github.sha
+    # The requested automatic flow: publish only after the full backend
+    # regression succeeds. This publishes to GHCR; it never deploys Render.
+    if: github.ref == 'refs/heads/architecture-v2-foundation-20261015'
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout staging source

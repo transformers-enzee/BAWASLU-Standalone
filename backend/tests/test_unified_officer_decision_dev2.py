@@ -70,12 +70,13 @@ class UnifiedOfficerDecisionValidationTests(unittest.TestCase):
             self.assertFalse(_queue_eligible(entry, "excluded", "all", "all"))
             self.assertFalse(_queue_eligible(entry, "all", "all", "attention"))
 
-    def test_campaign_count_status_mapping_covers_all_five_outcomes(self):
-        def entry(decision=None, current=False, review_status="NEEDS_REVIEW"):
+    def test_campaign_count_status_mapping_covers_all_outcomes(self):
+        def entry(decision=None, current=False, review_status="NEEDS_REVIEW", complete=False):
             return {
                 "officer_decision": decision,
                 "officer_decision_current": current,
                 "information_review_status": review_status,
+                "operational_completeness": {"complete": complete},
             }
 
         self.assertEqual(_officer_decision_status(entry()), "unreviewed")
@@ -84,18 +85,45 @@ class UnifiedOfficerDecisionValidationTests(unittest.TestCase):
         )), "completed_non_violation")
         self.assertEqual(_officer_decision_status(entry(
             {"election_relevance": "RELEVANT", "violation_assessment": "POTENTIAL_VIOLATION"},
-            True, "OFFICER_VERIFIED"
+            True, "NEEDS_REVIEW", complete=True
         )), "completed_violation")
+        self.assertEqual(_officer_decision_status(entry(
+            {"election_relevance": "RELEVANT", "violation_assessment": "POTENTIAL_VIOLATION"},
+            True, "OFFICER_VERIFIED", complete=False
+        )), "pending")
         self.assertEqual(_officer_decision_status(entry(
             {"election_relevance": "NOT_RELEVANT"}, True
         )), "completed_not_relevant")
-        self.assertEqual(_officer_decision_status(entry(
-            {"election_relevance": "UNCERTAIN"}, True
-        )), "pending")
+        for value in ("UNCERTAIN", "INSUFFICIENT_INFORMATION", "UNABLE_TO_DETERMINE"):
+            self.assertEqual(_officer_decision_status(entry(
+                {"election_relevance": value}, True
+            )), "unable_to_determine")
+            self.assertEqual(_officer_decision_status(entry(
+                {"election_relevance": "RELEVANT", "violation_assessment": value}, True
+            )), "unable_to_determine")
         self.assertEqual(_officer_decision_status(entry(
             {"election_relevance": "RELEVANT", "violation_assessment": "NON_VIOLATION"},
             False
         )), "pending")
+
+    def test_additional_violation_requires_exactly_one_complete_section(self):
+        from app.inbox_publication_gate import additional_violation_missing_group, evaluate_eligibility
+        for jurisdiction, party, expected in ((True, True, None), (False, False, None),
+                 (True, False, "involved_parties"), (False, True, "incident_jurisdiction")):
+            self.assertEqual(additional_violation_missing_group(
+                {"country": jurisdiction, "province": jurisdiction, "involved_party": party}), expected)
+        for value in ("UNCERTAIN", "INSUFFICIENT_INFORMATION", "UNABLE_TO_DETERMINE"):
+            route = evaluate_eligibility(12,7,{"election_relevance":value},current=True,operational_complete=True)
+            self.assertEqual(route["reason"],"UNABLE_TO_DETERMINE")
+            self.assertFalse(any(route["operational_eligibility"].values()))
+
+    def test_canonical_unable_to_determine_is_valid_at_either_step(self):
+        relevance = validate_officer_decision(self.payload(
+            election_relevance="UNABLE_TO_DETERMINE", violation_assessment=None))
+        self.assertEqual(relevance["election_relevance"], "UNABLE_TO_DETERMINE")
+        violation = validate_officer_decision(self.payload(
+            violation_assessment="UNABLE_TO_DETERMINE"))
+        self.assertEqual(violation["violation_assessment"], "UNABLE_TO_DETERMINE")
 
     def test_relevant_requires_violation_decision(self):
         with self.assertRaisesRegex(ValueError, "required"):
@@ -109,7 +137,7 @@ class UnifiedOfficerDecisionValidationTests(unittest.TestCase):
                 relevance_rationale="Outside the election oversight scope."
             ))
 
-    def test_uncertain_relevance_remains_pending(self):
+    def test_legacy_uncertain_relevance_still_valid(self):
         result = validate_officer_decision(self.payload(
             election_relevance="UNCERTAIN",
             violation_assessment=None,
@@ -118,7 +146,7 @@ class UnifiedOfficerDecisionValidationTests(unittest.TestCase):
         self.assertEqual(result["election_relevance"], "UNCERTAIN")
         self.assertIsNone(result["violation_assessment"])
 
-    def test_insufficient_relevance_remains_pending(self):
+    def test_legacy_insufficient_relevance_still_valid(self):
         result = validate_officer_decision(self.payload(
             election_relevance="INSUFFICIENT_INFORMATION",
             violation_assessment=None,

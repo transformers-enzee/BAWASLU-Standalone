@@ -90,14 +90,19 @@ export default function CandidateSentimentEvidence({selection,candidates=[],metr
  };
  const visible=rows.filter(p=>candidateId==='all'||p.candidateIds.includes(candidateId));
  const displayed=(all?visible.slice(0,limit):visible.slice(0,3));
- const vw=typeof window!=='undefined'?window.innerWidth:1200,vh=typeof window!=='undefined'?window.innerHeight:800;
- const parent=containerRef?.current?.getBoundingClientRect();
- const anchor=selection.anchor||{x:(parent?.left||0)+(parent?.width||600)/2,y:(parent?.top||0)+140};
- const width=Math.min(440,Math.max(0,vw-24)),height=Math.min(490,Math.max(0,vh-24));
- const x=anchor.x+width+12<=vw-12?anchor.x+12:anchor.x-width-12;
- const left=Math.max(12,Math.min(vw-width-12,x))-(parent?.left||0);
- const top=Math.max(12,Math.min(vh-height-12,anchor.y-35))-(parent?.top||0);
- const layout={position:'absolute',left,top,width,maxHeight:height};
+ // Capture the viewport-aware placement once for this clicked selection.
+ // Using stable coordinates relative to the chart prevents the overlay from
+ // jumping when scrolling triggers other component renders.
+ const [layout]=useState(()=>{
+  const vw=typeof window!=='undefined'?window.innerWidth:1200,vh=typeof window!=='undefined'?window.innerHeight:800;
+  const parent=containerRef?.current?.getBoundingClientRect();
+  const anchor=selection.anchor||{x:(parent?.left||0)+(parent?.width||600)/2,y:(parent?.top||0)+140};
+  const width=Math.min(440,Math.max(0,vw-24)),height=Math.min(490,Math.max(0,vh-24));
+  const x=anchor.x+width+12<=vw-12?anchor.x+12:anchor.x-width-12;
+  const left=Math.max(12,Math.min(vw-width-12,x))-(parent?.left||0);
+  const top=Math.max(12,Math.min(vh-height-12,anchor.y-35))-(parent?.top||0);
+  return {position:'absolute',left,top,width,maxHeight:height};
+ });
  return <section role="dialog" aria-modal="false" aria-label={copy.title} data-testid="candidate-sentiment-evidence"
   style={layout} className="z-[100] flex flex-col overflow-hidden rounded-xl border border-[#e4e0e2] bg-white text-left shadow-[0_18px_48px_rgba(30,40,55,.24)]">
   <header className="flex shrink-0 items-start justify-between gap-2 border-b border-slate-100 px-4 py-3">

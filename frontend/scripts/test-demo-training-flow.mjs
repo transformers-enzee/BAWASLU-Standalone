@@ -20,8 +20,12 @@ assert.ok(statSource.includes("demoWatchlist.filter(c=>c.type==='Candidate'&&c.s
 const bridge=read('public/demo/snapshot-bridge.js');
 assert.match(app,/<Route path="\/" element=\{<ExistingRouteRedirect to="\/smart-radar" \/>\} \/>/);
 assert.ok(shell.includes('const demo=Boolean(window.__BAWASLU_DEMO_REPLICA__)'),'Only the isolated demo flag may select the demo navigator');
-assert.match(shell,/const desktopNav=demo\?<DemoAccessNavigation/);
-assert.match(shell,/const mobileNav=demo\?<DemoAccessNavigation/);
+// The synchronized staging shell may have separate desktop/mobile JSX;
+// Dev1 deliberately retains one shared navbar across both viewports.
+const sharedNav=/const nav=demo\?<DemoAccessNavigation/.test(shell);
+const splitNav=/const desktopNav=demo\?<DemoAccessNavigation/.test(shell)&&/const mobileNav=demo\?<DemoAccessNavigation/.test(shell);
+assert.ok(sharedNav||splitNav,'Demo mode must use the independent DemoAccessNavigation component');
+if(sharedNav)assert.equal((shell.match(/\{nav\}<\/aside>/g)||[]).length,2,'Demo navigator must render on desktop and mobile');
 const paths=[...nav.matchAll(/\['(\/[^']*)','[^']+',(?:Radio|Inbox|LayoutDashboard|Sparkles)\]/g)].map(x=>x[1]);
 assert.deepEqual(paths,['/social-listening','/inbox','/smart-radar','/assistant']);
 assert.match(nav,/item\('\/',Home/);

@@ -389,8 +389,9 @@ def finalize(answer,cfg,public,rows,status,credentials,*,special=None,metrics=No
         # source-grounded improvement before replacing it.
         alternate={**answer,"body":text,"source_ids":ids}
         resolves_decision=not research_quality.decision_answer_issues(alternate,cfg,rows)
-        incomplete_original=bool(decision_issues or not cited or
-                                 words<max(45,target_words//2))
+        incomplete_original=bool(
+            decision_issues or not cited or status!="COMPLETE" or
+            (strict_official and words<target_words))
         if (incomplete_original and resolves_decision and
                 (len(text.split())>=30 or len(result.get("findings") or [])>=2)):
             rewritten={**answer,"body":text,"source_ids":ids,

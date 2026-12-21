@@ -105,6 +105,8 @@ def bawaslu_official_question(question):
             general_www_active() and
             research_quality.overseas_bawaslu_question(q)):
         return False
+    if general_www_active() and web_only_source_policy(q)["bawaslu_first"]:
+        return True
     if re.search(r"\bbawaslu\b",q,re.I):
         return True
     return (bool(_INDONESIA_ELECTION.search(q))
@@ -120,6 +122,17 @@ def bawaslu_official_entry_points(question):
     # Do not inject the generic mandate page when the officer needs
     # country-specific overseas evidence; targeted discovery below handles it.
     if general_www_active() and research_quality.overseas_bawaslu_question(question):
+        return []
+    if (general_www_active() and
+            web_only_source_policy(question)["kind"]=="DEFAULT_BAWASLU"
+            and not (_BAWASLU_MANDATE.search(question or "")
+                     or _BAWASLU_CYBER_TOPIC.search(question or "")
+                     or _ELECTION_OVERSIGHT.search(question or ""))):
+        # Avoid injecting the generic duties page into unrelated questions.
+        return []
+    if general_www_active() and web_only_source_policy(question)["kind"]=="DEFAULT_BAWASLU":
+        # Relevant BAWASLU sources should emerge from topic-specific search,
+        # not automatically from the unrelated institutional mandate page.
         return []
     if _BAWASLU_CYBER_TOPIC.search(question or ""):
         return [{"title":title,"url":url,"snippet":"",
@@ -401,8 +414,92 @@ def general_www_active():
 
 
 def general_www_sources_allowed(question):
-    """Worldwide Web Only publisher access unless user explicitly narrows it."""
-    return not bool(_DENY_OTHER_SOURCES.search(str(question or "")))
+    """Follow the Web Only source policy; never change the KD source helper."""
+    return web_only_source_policy(question)["international"]
+
+
+# This is the user-selected source-priority policy for *fresh Web Only* DANIA
+# research. The legacy international_sources_requested() function is used by
+# the authorized document pipeline; its contract must not be changed.
+def web_only_source_policy(question):
+    """Route by explicit BAWASLU, geographic and worldwide intent.
+
+    Source priority is NOT evidence. Irrelevant official material is never a
+    substitute for answering the question, even under DEFAULT_BAWASLU.
+    """
+    q=str(question or "")
+    if not general_www_active():
+        return {"kind":"LEGACY","bawaslu_first":False,
+                "international":international_sources_requested(q)}
+    explicit=bool(re.search(r"\bbawaslu\b",q,re.I))
+    other_publisher=bool(_ALTERNATE_ONLY.search(q)
+                         or _EXPLICIT_OTHER_PUBLISHERS.search(q))
+    global_scope=bool(_WORLDWIDE_TOPIC.search(q))
+    malaysia=bool(re.search(r"\bmalaysia(?:n)?\b",q,re.I))
+    foreign=bool(_COUNTRY_MENTION.search(q))
+    indonesia=bool(re.search(r"\b(?:indonesia|indonesian)\b",q,re.I))
+    comparison=bool(_CROSS_JURISDICTION_RESEARCH.search(q)
+                    or (explicit and (malaysia or foreign or global_scope)))
+    if other_publisher:
+        kind="REQUESTED_PUBLISHER"
+    elif explicit:
+        kind="BAWASLU_COMPARISON" if comparison else "BAWASLU"
+    elif global_scope:
+        kind="WORLDWIDE"
+    elif malaysia:
+        kind="MALAYSIA"
+    elif foreign:
+        kind="COUNTRY"
+    elif indonesia:
+        kind="INDONESIA"
+    else:
+        kind="DEFAULT_BAWASLU"
+    bawaslu_first=kind in ("BAWASLU","BAWASLU_COMPARISON",
+                           "DEFAULT_BAWASLU") or (
+                           kind=="INDONESIA" and
+                           bool(_INDONESIA_ELECTION.search(q)
+                                and _ELECTION_OVERSIGHT.search(q)))
+    international=kind not in ("DEFAULT_BAWASLU","INDONESIA")
+    if _DENY_OTHER_SOURCES.search(q):
+        international=False
+    return {"kind":kind,"bawaslu_first":bawaslu_first,
+            "international":international}
+
+
+def default_bawaslu_relevant(question,source):
+    """Discard topic-irrelevant read BAWASLU pages on default queries.
+
+    Match distinctive question terms to actual retrieved page content.
+    Cross-language election/supervision vocabulary is normalized locally;
+    this is only a conservative relevance screen, not a claim verifier.
+    """
+    policy=web_only_source_policy(question)
+    if policy["kind"]!="DEFAULT_BAWASLU":return True
+    url=str(source.get("resolved_url") or source.get("url") or "")
+    host=(urlsplit(url).hostname or "").lower()
+    if not (host=="bawaslu.go.id" or host.endswith(".bawaslu.go.id")):
+        return False
+    if source.get("read_status")!="READ":return False
+    q=str(question or "").casefold()
+    content=(str(source.get("title") or "")+" "+
+             str(source.get("excerpt") or "")).casefold()
+    synonyms={"election":("pemilu","pemilihan","election"),
+              "electoral":("pemilu","pemilihan","electoral"),
+              "supervision":("pengawasan","mengawasi","supervision"),
+              "monitoring":("pemantauan","pengawasan","monitoring"),
+              "violations":("pelanggaran","violations"),
+              "campaign":("kampanye","campaign"),
+              "voters":("pemilih","voters")}
+    words={w for w in re.findall(r"[a-z]{4,}",q)
+           if w not in {"what","which","when","where","about","with",
+                        "please","explain","information","general",
+                        "main","most","effective","methods","could",
+                        "would","should","tell","does","have","from"}}
+    meaningful=[w for w in words if w not in synonyms and w in content]
+    semantic=[w for w in words if w in synonyms and
+              any(x in content for x in synonyms[w])]
+    return bool(meaningful or semantic)
+
 
 
 def indonesia_primary_topic(question):
@@ -477,12 +574,14 @@ def discover(question,key,model,base,as_of,newest=False):
             "non-Indonesian questions to Indonesian publishers. ")
     if bawaslu_official_question(question):
         country_rule+=(
-            "For this BAWASLU/election-supervision question, search original "
+            "For this BAWASLU-first research question, try topic-relevant original "
             "BAWASLU national and regional publications first (bawaslu.go.id, "
             "jdih.bawaslu.go.id); use KPU, DKPP and official Indonesian legal "
             "sources where necessary. The user need not request official "
             "references explicitly. Use complementary independent sources "
             "only when the question needs external verification or context. "
+            "Do not force unrelated institutional duties or regulations into "
+            "an answer about a different subject: report the evidence gap. "
             "Do not treat search snippets as independently read evidence. ")
     instructions=(
       country_rule+
@@ -944,9 +1043,10 @@ def _research(question,key,model,base,as_of,recent=None):
     # One additional bounded discovery pass targets relevant official
     # publications; actual pages must still pass the independent reader.
     if bawaslu_official_question(question):
-        planned.append(("official BAWASLU research",
+        planned.insert(0,("official BAWASLU research",
             (question[:330]+" site:bawaslu.go.id "
-             "publikasi resmi Bawaslu pengawasan pemilu")[:500],False))
+             "publikasi resmi Bawaslu sumber relevan tema pertanyaan")[:500],
+            False))
     if general_www_active() and research_quality.decision_question(question):
         planned.extend((label,query,False) for label,query in
                        research_quality.decision_queries(question))
@@ -1035,6 +1135,14 @@ def _research(question,key,model,base,as_of,recent=None):
                    if safe_url(r.get("url"))]})
     initial=direct+_select_candidates(buckets,{r['url'] for r in direct},initial_limit-len(direct),bool(statistics.requested(question)))
     pages=direct_pages+_read_batch(initial[len(direct):],question if statistics.requested(question) else None)
+    if general_www_active() and web_only_source_policy(question)["kind"]=="DEFAULT_BAWASLU":
+        # Retain unread leads for the research audit, but do not promote an
+        # unrelated page to READ evidence used by synthesis or citations.
+        for page in pages:
+            if page.get("read_status")=="READ" and not default_bawaslu_relevant(question,page):
+                page["read_status"]="IRRELEVANT"
+                page["reason"]="No topic-relevant official BAWASLU passage verified"
+                page["excerpt"]=""
     first,observed=_coverage_pair(dimensions,observation,pages,key,model,base)
     gaps=[d for d,r in zip(dimensions,first) if r["status"]!="COVERED"]
     gaps=gaps[:MAX_DIMENSIONS]

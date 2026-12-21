@@ -54,7 +54,31 @@ def period(question, today):
         start=date(int(years[0]),1,1)
         if start<=today:
             return {"start":start.isoformat(),"end":min(date(start.year,12,31),today).isoformat(),"kind":"YEAR"},True
-    return None, not bool(DATE_CUE.search(q))
+    # A source scope is not a date range. In particular, "from BAWASLU
+    # Project ID 1" must not be interpreted as an incomplete "from DATE".
+    date_cues=re.sub(
+        r"\bfrom\s+(?:(?:the|our|my)\s+)?(?:bawaslu\s+)?"
+        r"(?:project|campaign|watchlist|proyek|projek)\s*"
+        r"(?:id\s*|#\s*)?\d+\b","",q,flags=re.I)
+    return None, not bool(DATE_CUE.search(date_cues))
+
+
+_RADAR_FACET=re.compile(
+    r"\b(?:relevan(?:ce|cy|t)?|classifications?|assessments?|"
+    r"topic(?:s)?|themes?|topik|klasifikasi|penilaian|kategori)\b",re.I)
+
+
+def multifaceted_radar_request(question):
+    """Scope multi-part internal analysis away from sentiment-only charts.
+
+    A request for sentiment PLUS relevance, topics or existing assessment
+    fields is not a pure sentiment-distribution query.
+    """
+    return bool(SENTIMENT.search(question or "") and
+                _RADAR_FACET.search(question or "") and
+                re.search(r"\b(?:smart\s*radar|posts?|monitoring|"
+                          r"project|campaign|watchlist|proyek|projek|"
+                          r"unggahan|pemantauan)\b",question or "",re.I))
 
 
 def query_terms(question, selected_contexts=()):

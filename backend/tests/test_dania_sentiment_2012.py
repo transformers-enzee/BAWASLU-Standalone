@@ -157,3 +157,17 @@ def test_classifier_rejects_duplicates_unknown_ids_and_made_up_quote(monkeypatch
         {"id":"99","label":"POSITIVE","quote":"Actual captured election text 3"},
         {"id":"3","label":"UNKNOWN","quote":"Actual captured election text 3"}]})
     assert sentiment.classify(rows,("fixture","fixture","fixture"))=={"0":"NEUTRAL"}
+
+
+def test_project_scope_from_is_not_a_date_cue_2027():
+    from app.dania import sentiment
+    q=("Summarize the monitored posts from BAWASLU Project ID 1 only. "
+       "Show relevance classifications, sentiment distribution and main topics.")
+    assert sentiment.period(q,"2026-12-21")== (None,True)
+    assert sentiment.multifaceted_radar_request(q)
+    assert sentiment.period("Sentiment distribution of monitored posts from Project ID 1",
+                            "2026-12-21")== (None,True)
+    assert sentiment.period("Sentiment distribution of posts last month",
+                            "2026-12-21")== (None,False)
+    assert sentiment.period("Sentiment distribution from 2026-11-01 to 2026-11-30",
+                            "2026-12-21")[1] is True

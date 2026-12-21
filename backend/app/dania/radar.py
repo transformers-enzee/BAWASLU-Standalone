@@ -60,6 +60,19 @@ january february march april june july august september october november decembe
 RADAR_REQUEST = re.compile(r"\b(?:smart\s*radar|social listening|candidate listening|candidate tracking|watchlists?|daftar pantauan|senarai pantau|proyek pemantauan|projek pemantauan|SOCIAL-\d+)\b", re.I)
 PROFILE_REQUEST = re.compile(r"\b(?:registered accounts?|source accounts?|watchlist profiles?|akun (?:resmi|terdaftar)|akaun berdaftar|profil (?:watchlist|calon|kandidat)|configured keywords|kata kunci (?:proyek|projek)|monitoring keywords)\b", re.I)
 IRRELEVANT = {"IRRELEVANT", "NOT_RELEVANT", "UNRELATED", "NOT RELEVANT"}
+_PROJECT_ID=re.compile(r"\b(?:project|campaign|proyek|projek)\s*"
+                       r"(?:id\s*|#\s*)?(\d+)\b",re.I)
+_WATCHLIST_ID=re.compile(r"\bwatchlist\s*(?:id\s*|#\s*)?(\d+)\b",re.I)
+
+
+def assessment_overview_requested(question):
+    """All-record, multi-metric overview for an explicit SmartRadar project."""
+    from . import sentiment
+    q=str(question or "")
+    return bool(_PROJECT_ID.search(q) and
+                re.search(r"\b(?:all|seluruh|semua|keseluruhan)\b",q,re.I) and
+                sentiment.multifaceted_radar_request(q))
+
 
 
 def public_context_query(question):
@@ -352,7 +365,7 @@ def _group(records, row, label, collection, *, assessed=False):
     entry = records.setdefault(rid, {"id": rid, "text": text, "url": row.get("canonical_url") or row.get("url") or "",
         "date": str(row.get("published_at") or ""), "platform": str(row.get("platform") or ""),
         "contexts": set(), "projects": set(), "watchlists": set(), "relations": set(), "sentiments": set(),
-        "topics": set(), "issues": set(), "reviews": set(), "relevant": False, "flagged": False,
+        "topics": set(), "issues": set(), "reviews": set(), "relevance_labels": set(), "relevant": False, "flagged": False,
         "captures": {rid}})
     entry["contexts"].add(label)
     entry["projects" if collection == "project" else "watchlists"].add(label)
@@ -367,7 +380,10 @@ def _group(records, row, label, collection, *, assessed=False):
             entry["sentiments"].add(sentiment)
             if item.get("_sentiment_correction"):
                 entry.setdefault("corrected_sentiments",set()).add(sentiment)
-        if str(item.get("relevance_label") or item.get("relevance") or "").upper() in {"RELEVANT", "HIGHLY_RELEVANT"}:
+        relevance=str(item.get("relevance_label") or item.get("relevance") or "").upper()
+        if relevance:
+            entry["relevance_labels"].add(relevance[:64])
+        if relevance in {"RELEVANT", "HIGHLY_RELEVANT"}:
             entry["relevant"] = True
         entry["topics"].update(_labels(item.get("topic_labels")))
         review = str(item.get("flag_review_status") or item.get("review_status") or "").upper()
@@ -388,7 +404,7 @@ def _deduplicate(records):
             groups[key] = row
             continue
         original = groups[key]
-        for field in ("contexts", "projects", "watchlists", "relations", "sentiments", "topics", "issues", "reviews", "captures"):
+        for field in ("contexts", "projects", "watchlists", "relations", "sentiments", "topics", "issues", "reviews", "relevance_labels", "captures"):
             original[field].update(row[field])
         if row.get("corrected_sentiments"):
             original.setdefault("corrected_sentiments",set()).update(row["corrected_sentiments"])
@@ -419,10 +435,14 @@ def _source(row):
 
 
 def _summary(rows, scanned, warnings, question, projects, watchlists):
-    sentiments, topics, issues, affiliations, relations = Counter(), Counter(), Counter(), Counter(), Counter()
+    sentiments, topics, issues, affiliations, relations, relevances = Counter(), Counter(), Counter(), Counter(), Counter(), Counter()
     for r in rows:
         sentiment = next(iter(r["sentiments"])) if len(r["sentiments"]) == 1 else "CONFLICTING" if r["sentiments"] else "UNCLASSIFIED"
         sentiments[sentiment] += 1
+        recorded=r["relevance_labels"]
+        relevance=(next(iter(recorded)) if len(recorded)==1 else
+                   "MULTIPLE_RECORDED_LABELS" if recorded else "NOT_ASSESSED")
+        relevances[relevance] += 1
         topics.update(r["topics"])
         if r["flagged"]:
             issues.update(r["issues"] or {"Flagged; category unspecified"})
@@ -438,6 +458,7 @@ def _summary(rows, scanned, warnings, question, projects, watchlists):
             f"Recurring saved topics: {top(topics)}. Flagged issue labels: {top(issues)}. "
             f"Account/mention relations (overlapping): {top(relations)}. "
             f"{sum(not r['relevant'] for r in rows)} groups have no recorded relevant assessment in these feeds. "
+            f"Recorded relevance classifications (matched groups, excluding explicitly irrelevant project captures): {top(relevances)}. "
             f"Recorded sentiment distribution (matched source groups, not public-opinion polling): {top(sentiments)}. "
             f"{sum(r['flagged'] for r in rows)} groups carry preliminary flags; "
             f"{sum(r['flagged'] and not r['reviews'].intersection({'FLAG_CONFIRMED','FLAG_DISMISSED','FURTHER_INVESTIGATION'}) for r in rows)} flagged groups have no recorded officer triage decision; "
@@ -476,6 +497,7 @@ def collect(db, grant, question, selected, date_window=None):
         return [], []
     from app.access import has
     sentiment_intent=selected.get("sentiment_intent") is True
+    assessment_intent=selected.get("assessment_intent") is True
     diagnostics=selected.get("sentiment_diagnostics")
     if sentiment_intent and diagnostics is None:diagnostics={}
     if not has(grant,"view_intelligence"):
@@ -486,7 +508,7 @@ def collect(db, grant, question, selected, date_window=None):
     from app.domain import list_intelligence
     mixed=selected.get("mixed_mode") is True
     from sqlalchemy.orm import Session
-    direct=(mixed or sentiment_intent) and isinstance(db,Session)
+    direct=(mixed or sentiment_intent or assessment_intent) and isinstance(db,Session)
     warnings, records = [], {}
     scanned_ids = set()
     accounts = []
@@ -519,8 +541,17 @@ def collect(db, grant, question, selected, date_window=None):
     def named(item):
         label = _norm(item.get("name"))
         return bool(label and (label not in {"bawaslu", "pemilu", "pilkada"} or re.search(r"\b(?:project|proyek|projek|watchlist|daftar pantauan)\b", question, re.I)) and re.search(r"(?<!\w)" + re.escape(label) + r"(?!\w)", _norm(question)))
-    project_ids=set(re.findall(r"\b(?:project|campaign|proyek|projek)\s*(?:id\s*|#\s*)?(\d+)\b",question,re.I))
-    watchlist_ids=set(re.findall(r"\bwatchlist\s*(?:id\s*|#\s*)?(\d+)\b",question,re.I))
+    project_ids=set(_PROJECT_ID.findall(question))
+    watchlist_ids=set(_WATCHLIST_ID.findall(question))
+    # An explicit project-only query must not scan or merge different
+    # projects' assessments or candidate-watchlist posts. Keep the same
+    # authorized scope checks; do not elevate permissions.
+    if project_ids and not watchlist_ids:
+        projects=[p for p in projects if str(p["id"]) in project_ids]
+        watchlists=[]
+    elif watchlist_ids and not project_ids:
+        watchlists=[w for w in watchlists if str(w["id"]) in watchlist_ids]
+        projects=[]
     projects.sort(key=lambda x: not (named(x) or str(x["id"]) in project_ids))
     watchlists.sort(key=lambda x: not (named(x) or str(x["id"]) in watchlist_ids))
     # Round-robin one page per authorized feed. A large watchlist cannot
@@ -621,7 +652,9 @@ def collect(db, grant, question, selected, date_window=None):
     explicit_ids = set(SOCIAL_IDS.findall(question))
     requested_formal = {x.upper() for x in FORMAL_IDS.findall(question)}
     period = date_window if sentiment_intent else date_window or window(question)
-    search_terms = retrieval_terms(question)
+    search_terms = (set() if assessment_intent and
+                    assessment_overview_requested(question) else
+                    retrieval_terms(question))
     selected_contexts = {"Project: " + str(x.get("name") or x["id"]) for x in projects if named(x) or str(x["id"]) in project_ids}
     selected_contexts |= {"Watchlist: " + str(x.get("name") or x["id"]) for x in watchlists if named(x) or str(x["id"]) in watchlist_ids}
     missing_scope=bool(project_ids-{str(x["id"]) for x in projects} or watchlist_ids-{str(x["id"]) for x in watchlists})

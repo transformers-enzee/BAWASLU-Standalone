@@ -191,3 +191,62 @@ def test_real_pagination_in_both_project_and_candidate_feeds(fixture):
     assert "262 matched source groups" in rows[0]["excerpt"]
     assert "OWN_POST: 54" in rows[0]["excerpt"]
     assert len(rows)==1+radar.MAX_EXAMPLES
+
+
+COMPOSITE_2027 = (
+    "Summarize the monitored posts from BAWASLU Project ID 1 only. "
+    "Exclude all other projects and watchlists. Show the total posts, "
+    "relevance classifications, sentiment distribution, and main topics "
+    "based on existing AI assessments."
+)
+
+
+def test_project_only_composite_summary_2027_uses_existing_assessments(fixture):
+    from app.dania import sentiment
+    db, ids = fixture
+    q=COMPOSITE_2027.replace("Project ID 1", "Project ID "+ids["c1"])
+    assert sentiment.multifaceted_radar_request(q)
+    assert radar.assessment_overview_requested(q)
+    rows,warnings=radar.collect(db, ACTOR, q,
+                                {"smartRadar":True,"assessment_intent":True})
+    assert rows and rows[0]["type"]=="SAVED_RADAR_SUMMARY"
+    excerpt=rows[0]["excerpt"]
+    assert "1 project(s), 0 watchlist(s) checked" in excerpt
+    assert "RELEVANT: 1" in excerpt
+    assert "NEUTRAL: 1" in excerpt
+    assert "Netralitas: 1" in excerpt
+    assert "Synthetic Project Two" not in str(rows)
+    assert "Synthetic Candidate" not in str(rows)
+    assert "SOCIAL-"+ids["two"] not in {x["id"] for x in rows}
+    assert all(r["type"] in {"SAVED_RADAR_SUMMARY","SAVED_SOCIAL","SAVED_INTELLIGENCE"} for r in rows)
+    assert not any("date" in w.lower() for w in warnings)
+
+
+def test_2027_composite_summary_routes_to_regular_dania_synthesis(fixture,monkeypatch):
+    from app.dania import sentiment
+    from app.dania.knowledge import api as knowledge_api
+    db,ids=fixture
+    q=COMPOSITE_2027.replace("Project ID 1", "Project ID "+ids["c1"])
+    monkeypatch.setattr(api,"profile",lambda *a:ACTOR)
+    monkeypatch.setattr(knowledge_api,"knowledge_enabled",lambda:False)
+    monkeypatch.setattr(web,"research",lambda *a:pytest.fail("SmartRadar-only cannot read WWW"))
+    monkeypatch.setattr(sentiment,"answer",lambda *a:pytest.fail("Composite question hijacked into sentiment-only route"))
+    monkeypatch.setattr(engine,"ensure_general_answer_quality",lambda raw,status,*a:(raw,status,[]))
+    monkeypatch.setattr(engine,"repair_answer_language",lambda raw,*a:raw)
+    monkeypatch.setattr(api.persistence,"auto_append",lambda *a:{"status":"NOT_SAVED"})
+    observed=[]
+    def generate(cfg,history,sources,*args):
+        observed.extend(sources)
+        summary=next(s for s in sources if s["type"]=="SAVED_RADAR_SUMMARY")
+        return {"body":"Project assessment overview. [["+summary["id"]+"]]",
+                "source_ids":[summary["id"]]},"COMPLETE"
+    monkeypatch.setattr(engine,"generate",generate)
+    monkeypatch.setenv("OPENAI_API_KEY","")
+    result=api.chat({"question":q,"sourceMode":"SMARTRADAR_ONLY",
+                     "conversationId":str(uuid.uuid4())},SimpleNamespace(id=1),db)
+    assert observed
+    assert "Recorded relevance classifications" in next(
+        x["excerpt"] for x in observed if x["type"]=="SAVED_RADAR_SUMMARY")
+    assert "dates could not be interpreted" not in result["answer"]["body"]
+    assert "Project assessment overview" in result["answer"]["body"]
+    assert result["research_trail"]["saved_count"]>=2

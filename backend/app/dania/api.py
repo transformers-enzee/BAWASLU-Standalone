@@ -17,6 +17,7 @@ from app.auth import current_user
 from app.access import profile,has
 from app.models import User
 from app.dania import attachments as parsers
+from . import radar
 from .radar import collect as saved_research, RADAR_REQUEST, MIXED_OPERATIONAL, PROFILE_REQUEST
 from . import mixed_sources,sentiment,sentiment_public,sentiment_www,public_discourse,adaptive_www,recent_news,research_quality
 from app.ai4.core import profile_context
@@ -520,7 +521,9 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
     mixed_mode=cfg["source_mode"]=="WEB_SMARTRADAR"
     sentiment_turn=(cfg["mode"]=="GENERAL_RESEARCH" and not attached and use_tools
                     and not cfg["reference_turn_id"] and (sentiment.requested(cfg["question"]) or cfg["source_mode"]=="WEB_ONLY" and sentiment_public.requested(cfg["question"]))
-                    and (cfg["source_mode"]=="WEB_ONLY" or not web.foreign_jurisdiction(cfg["question"])))
+                    and (cfg["source_mode"]=="WEB_ONLY" or not web.foreign_jurisdiction(cfg["question"]))
+                    # A multi-part SmartRadar request is NOT sentiment-only.
+                    and (cfg["source_mode"]=="WEB_ONLY" or not sentiment.multifaceted_radar_request(cfg["question"])))
     sentiment_diagnostics={}
     sentiment_charts=[]
     if sentiment_turn:
@@ -671,7 +674,8 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
                     saved=[];warnings=["Authorized SmartRadar retrieval was unavailable."]
             else:
                 saved,warnings=saved_research(db,grant,cfg["question"],{
-                    "smartRadar":True,"legalReferences":False},None)
+                    "smartRadar":True,"legalReferences":False,
+                    "assessment_intent":radar.assessment_overview_requested(cfg["question"])},None)
         elif last:
             saved=[s for s in source_mode_filter(last.get("sources",[]),
                     cfg["source_mode"],attached) if str(s.get("type","")).startswith("SAVED_")]

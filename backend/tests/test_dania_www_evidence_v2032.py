@@ -1,0 +1,125 @@
+"""Build 203.2: fail-closed evidence QA and worldwide scope routing.
+
+All sources are synthetic. No public HTTP, PDF, Supabase, SmartRadar or AI-5
+operations are performed by these tests.
+"""
+from app.dania import adaptive_www as adaptive
+from app.dania import web, claim_evidence as evidence
+
+CFG={"mode":"GENERAL_RESEARCH","source_mode":"WEB_ONLY",
+     "response_language":"English",
+     "question":"What are the major challenges facing election management bodies in the world?"}
+SRC={"id":"WEB-A","type":"PUBLIC_OFFICIAL","read_status":"READ",
+     "reason":"Source content retrieved and parsed","duplicate_of":"",
+     "url":"https://www.idea.int/publications/catalogue/electoral-management-design-revised-edition",
+     "title":"Election management research",
+     "excerpt":"Election management bodies face limited funding in many settings. "
+               "Region North recorded 24000 voters. "
+               "Region South recorded 55000 voters."}
+
+def accept(system,payload,schema,name,credentials):
+    assert name=="dania_www_claim_source_review"
+    return {"checks":[{"index":c["index"],"supported":True,
+             "evidence":[{"source_id":"WEB-A",
+                          "quote":"Election management bodies face limited funding"}]}
+             for c in payload["claims"]]}
+
+def test_world_and_global_words_trigger_worldwide_not_bawaslu():
+    for q in (
+        "What are the main election administration challenges in the world?",
+        "What are the main worldwide election administration challenges?",
+        "What are the main global election administration challenges?"):
+        with adaptive.context():
+            assert web.web_only_source_policy(q)["kind"]=="WORLDWIDE"
+            assert web.worldwide_research_question(q)
+            assert web.general_www_sources_allowed(q)
+            assert not web.bawaslu_official_question(q)
+
+def test_malaysia_and_named_bawaslu_still_preserve_routing():
+    with adaptive.context():
+        assert web.web_only_source_policy("How does Malaysia supervise elections?")["kind"]=="MALAYSIA"
+        assert web.web_only_source_policy("How does Bawaslu supervise elections?")["kind"]=="BAWASLU"
+        assert web.bawaslu_official_question("How does Bawaslu supervise elections?")
+
+def test_live_default_does_not_promote_other_publisher_for_bawaslu_answer():
+    q="How can election supervision prevent misinformation?"
+    candidate={"title":"Election monitoring","read_status":"READ",
+               "reason":"Source content retrieved and parsed",
+               "url":"https://www.idea.int/elections",
+               "excerpt":"Election supervision can address misinformation."}
+    with adaptive.context():
+        assert web.web_only_source_policy(q)["kind"]=="DEFAULT_BAWASLU"
+        assert not web.default_bawaslu_relevant(q,candidate)
+        assert web.default_bawaslu_relevant(
+            q,{**candidate,"url":"https://bawaslu.go.id/id/berita/pengawasan",
+               "excerpt":"Bawaslu mengawasi pemilu untuk mencegah hoaks dan disinformasi."})
+        assert not web.default_bawaslu_relevant(
+            q,{**candidate,"url":"https://bawaslu.go.id/id/berita/lainnya",
+               "excerpt":"Rapat koordinasi anggaran pemeliharaan gedung."})
+
+def test_nonlive_synthetic_tests_keep_prior_routing_contract():
+    q="Compare the economics of solar and wind power."
+    with adaptive.context():
+        fixture={"title":"Solar power","url":"https://example.org/research",
+                 "excerpt":"Economics of solar power","read_status":"READ"}
+        assert web.default_bawaslu_relevant(q,fixture)
+
+def test_numeric_decimal_never_matches_different_integer():
+    assert evidence._number_key("1.5")!=evidence._number_key("15")
+    assert evidence._number_key("12.34")!=evidence._number_key("1,234")
+    assert evidence._number_key("1.500")!=evidence._number_key("1500")
+    assert evidence._number_key("2,5")==evidence._number_key("2.5")
+    assert evidence._number_key("1,500")==evidence._number_key("1500")
+    assert not evidence._numbers_supported("The reported value was 15.",
+                                          [{"excerpt":"The measured value was 1.5."}])
+
+def test_numeric_claim_requires_matching_read_excerpt():
+    assert evidence._numbers_supported(
+        "Region North recorded 24,000 voters. [[WEB-A]]",[SRC])
+    assert not evidence._numbers_supported(
+        "Region North recorded 22,000 voters. [[WEB-A]]",[SRC])
+
+def test_table_number_and_label_must_appear_in_same_source_clause():
+    good={"table":{"rows":[["Region North","24000 [[WEB-A]]"]]}}
+    wrong={"table":{"rows":[["Region North","55000 [[WEB-A]]"]]}}
+    sources={"WEB-A":SRC}
+    assert evidence._table_supported(good,sources,{"WEB-A"})
+    assert not evidence._table_supported(wrong,sources,{"WEB-A"})
+
+def test_uncited_visual_without_supported_explanation_is_blocked():
+    answer={"body":"## Election figures","charts":[{"type":"bar",
+            "points":[{"label":"North","value":999999}]}],
+            "table":{"title":"Voters","columns":["Region","Voters"],
+                     "rows":[["North","999999"]]}}
+    out,status,audit=evidence.audit(
+        answer,CFG,[SRC],"COMPLETE",("key","model","base"),accept)
+    assert audit["result"]=="BLOCKED_UNCITED_VISUAL"
+    assert status=="PARTIAL" and not out["charts"] and not out["table"]["rows"]
+    assert not out["source_ids"]
+
+def test_supported_paragraph_survives_rejection_of_invented_figure():
+    a={"body":"Election management bodies face limited funding. [[WEB-A]]"
+              "\n\nAll elections stopped in 2099. [[WEB-A]]",
+       "source_ids":["WEB-A"],"table":{}}
+    out,status,audit=evidence.audit(
+        a,CFG,[SRC],"COMPLETE",("key","model","base"),accept)
+    assert status=="PARTIAL"
+    assert audit["result"]=="PARTIAL_VERIFIED_CLAIMS"
+    assert "face limited funding" in out["body"]
+    assert "2099" not in out["body"]
+
+def test_unread_page_cannot_support_an_answer_or_chart():
+    notread={**SRC,"reason":"HTTP 403","read_status":"INACCESSIBLE"}
+    answer={"body":"Election management bodies face limited funding. [[WEB-A]]"}
+    out,status,audit=evidence.audit(
+        answer,CFG,[notread],"COMPLETE",("key","model","base"),accept)
+    assert status=="PARTIAL" and audit["result"]=="BLOCKED_UNVERIFIED_CLAIMS"
+    assert "face limited funding" not in out["body"]
+
+def test_other_source_modes_not_changed():
+    answer={"body":"Existing saved source content.","charts":[{"type":"bar"}]}
+    for mode in ("WEB_SMARTRADAR","SMARTRADAR_ONLY","DOCUMENTS_ONLY"):
+        unchanged,status,audit=evidence.audit(
+            answer,{**CFG,"source_mode":mode},[],"COMPLETE",("", "", ""),accept)
+        assert unchanged is answer
+        assert status=="COMPLETE" and audit["result"]=="NOT_APPLICABLE"

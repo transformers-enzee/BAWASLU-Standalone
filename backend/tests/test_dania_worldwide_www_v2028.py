@@ -519,11 +519,13 @@ def test_global_fallback_uses_distinct_backup_publications_without_provider_urls
                             "challenges and operational safeguards. "*10)}
                 for x in items]
     monkeypatch.setattr(web,"_read_batch",read_alternates)
-    result=adaptive.recover(
-        {"status":"NO_READABLE_PAGES","sources":unavailable,
-         "attempts":[],"coverage":[],"dimensions":[]},
-        question,"synthetic-key","model","https://invalid.example",
-        "2026-12-21")
+    # The production web.research() invokes recovery within Web Only context.
+    with adaptive.context():
+        result=adaptive.recover(
+            {"status":"NO_READABLE_PAGES","sources":unavailable,
+             "attempts":[],"coverage":[],"dimensions":[]},
+            question,"synthetic-key","model","https://invalid.example",
+            "2026-12-21")
     assert any(x==bootstrap[3]["url"] for x in seen)
     assert result["status"]=="READ_SOURCES_AVAILABLE"
     assert result["failure_stage"]=="NONE"

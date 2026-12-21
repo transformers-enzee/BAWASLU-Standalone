@@ -8,8 +8,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
 
-CATEGORIES=("LEGAL","POLICY","SOP","GUIDANCE","REPORT","CASE_ENFORCEMENT","ADMIN_FORMS","TRAINING","CORRESPONDENCE","STRATEGY")
-PROMPT_VERSION="DANIA-SCREEN-198.6-2"
+from .categories import CATEGORIES, CATEGORY_LABELS, LEGACY_CATEGORIES, STORED_CATEGORIES
+PROMPT_VERSION="DANIA-SCREEN-203.0"
 TABLE="public.dania_knowledge_screening"
 LOG=logging.getLogger(__name__)
 WORKER=BoundedSemaphore(2)
@@ -18,10 +18,10 @@ LEASE_MINUTES=10
 COMPLETE_STATUSES=("RELEVANT","UNCERTAIN","IRRELEVANT")
 
 def complete(status,assessment):
-    return bool(status in COMPLETE_STATUSES and isinstance(assessment,dict) and assessment.get("category") in (*CATEGORIES,"OTHER") and str(assessment.get("summary") or "").strip() and assessment.get("evidence"))
+    return bool(status in COMPLETE_STATUSES and isinstance(assessment,dict) and assessment.get("category") in STORED_CATEGORIES and str(assessment.get("summary") or "").strip() and assessment.get("evidence"))
 
 def complete_sql(alias="s"):
-    return ("coalesce(("+alias+".status IN ('RELEVANT','UNCERTAIN','IRRELEVANT') AND "+alias+".assessment->>'category' IN ("+",".join("'"+c+"'" for c in (*CATEGORIES,"OTHER"))+") AND length(trim(coalesce("+alias+".assessment->>'summary','')))>0 AND CASE WHEN jsonb_typeof("+alias+".assessment->'evidence')='array' THEN jsonb_array_length("+alias+".assessment->'evidence')>0 ELSE false END),false)")
+    return ("coalesce(("+alias+".status IN ('RELEVANT','UNCERTAIN','IRRELEVANT') AND "+alias+".assessment->>'category' IN ("+",".join("'"+c+"'" for c in STORED_CATEGORIES)+") AND length(trim(coalesce("+alias+".assessment->>'summary','')))>0 AND CASE WHEN jsonb_typeof("+alias+".assessment->'evidence')='array' THEN jsonb_array_length("+alias+".assessment->'evidence')>0 ELSE false END),false)")
 
 def required():
     # Legacy integration tests explicitly mock this; no production opt-out.
@@ -56,14 +56,15 @@ KPU regulations may qualify if concrete oversight duties are established. Genera
 election material with unclear applicability is UNCERTAIN. Commercial or unrelated
 HR documents are IRRELEVANT only if affirmative evidence establishes unrelated purpose.
 Provide exact short verbatim excerpts with supplied passage IDs. Never invent law,
-issuer, context or quotes. Write a concise readable overview of the actual contents,
+issuer, context or quotes. Write a concise readable overview of the actual contents in 2–4 sentences,
 including duties, procedures, dates or requirements only when explicitly supported.
-Use indicators for short substantive key points from the document, not AI diagnostics.
+Use up to four indicators for short substantive key points from the document, not AI diagnostics.
 Use reason to explain the actual institutional connection. Choose the closest supported category based on actual content; use OTHER for documents outside the taxonomy. Never leave classification blank.
 Distinguish simulations, samples, drafts and training material from official claims.
 Never infer official authenticity or legal authority from a filename or BAWASLU mentions.
 Confidence is an estimate, not a probability.
 Respond in the document language (English or Bahasa Indonesia)."""
+RULES += "\nCategory codes and meanings: "+ "; ".join(code+": "+names[0]+" / "+names[1] for code,names in CATEGORY_LABELS.items())
 
 def packets(chunks,limit=14000):
     batches=[];batch=[];size=0
@@ -76,7 +77,7 @@ def packets(chunks,limit=14000):
     return batches
 
 def validated(raw,catalog):
-    if not isinstance(raw,dict) or raw.get("outcome") not in ("RELEVANT","UNCERTAIN","IRRELEVANT") or raw.get("category") not in (*CATEGORIES,"OTHER","UNKNOWN") or raw.get("confidence") not in ("HIGH","MEDIUM","LOW"):
+    if not isinstance(raw,dict) or raw.get("outcome") not in ("RELEVANT","UNCERTAIN","IRRELEVANT") or raw.get("category") not in (*STORED_CATEGORIES,"UNKNOWN") or raw.get("confidence") not in ("HIGH","MEDIUM","LOW"):
         raise ValueError("Invalid model assessment")
     if not all(isinstance(raw.get(k),str) and raw[k].strip() for k in ("summary","reason")):
         raise ValueError("Missing assessment explanation")
@@ -235,7 +236,7 @@ def _run(bind,credentials,call):
             db.rollback();return True
 
         # Classification is advisory. Only the human review transaction can approve.
-        if status in ("RELEVANT","UNCERTAIN","IRRELEVANT") and assessment.get("category") in CATEGORIES:
+        if status in ("RELEVANT","UNCERTAIN","IRRELEVANT") and assessment.get("category") in (*CATEGORIES,*LEGACY_CATEGORIES):
             db.execute(text("UPDATE public.dania_knowledge_documents SET document_type=:category WHERE id=:did AND NOT EXISTS(SELECT 1 FROM public.dania_knowledge_versions WHERE document_id=:did AND review_status='APPROVED' AND reviewed_by IS NOT NULL)"),
                        {"category":assessment["category"],"did":current["document_id"]})
         db.commit()
@@ -257,10 +258,11 @@ def authorize(db,vid,did,uid,review):
     label=" ".join(label.split())
     if category=="OTHER":
         if not 2<=len(label)<=80 or not any(c.isalnum() for c in label) or any(ord(c)<32 for c in label):raise HTTPException(422,"Enter a valid custom category (2–80 characters)")
-    elif category not in CATEGORIES or label:
+    elif category not in (*CATEGORIES,*LEGACY_CATEGORIES) or label:
         raise HTTPException(422,"Confirm a valid document category")
-    if (row["status"] in ("UNCERTAIN","IRRELEVANT") or category!=suggested or label) and (not isinstance(reason,str) or not 10<=len(reason.strip())<=1000):
-        raise HTTPException(422,"Record a human relevance justification (10–1000 characters)")
+    if not isinstance(reason,str) or len(reason.strip())>1000:
+        raise HTTPException(422,"Reviewer remarks must be at most 1000 characters")
+    reason=reason.strip()
     db.execute(text("UPDATE public.dania_knowledge_documents SET document_type=:category WHERE id=:did"),{"category":category,"did":did})
     db.execute(text("UPDATE "+TABLE+" SET human_decision=CAST(:decision AS jsonb),claim_token=NULL,lease_until=NULL,updated_at=now() WHERE version_id=:vid"),{"vid":vid,"decision":json.dumps({"reviewer_id":uid,"category":category,"category_label":label,"reason":reason,"relevance_confirmed":True,"screening_status_at_review":row["status"]})})
     from . import governance

@@ -17,7 +17,9 @@ const reviewer=readFileSync(new URL('../src/pages/DANIAReviewer.jsx',import.meta
 const knowledge=readFileSync(new URL('../src/pages/DANIAKnowledgeDepository.jsx',import.meta.url),'utf8');
 assert.ok(reviewer.includes("space==='PENDING'&&d.screening_status"));
 assert.ok(reviewer.includes('New category name'));
-assert.ok(reviewer.includes('Rejected Documents'));
+assert.ok(reviewer.includes("['REJECTED','Rejected']"));
+assert.ok(reviewer.includes('dk-review-workspace'));
+assert.ok(reviewer.includes('Search reviewer documents'));
 assert.ok(knowledge.includes('Document category detected'));
 assert.ok(reviewer.includes('AI Analysis Completed'));
 assert.ok(reviewer.includes('analysisComplete(d)'));
@@ -64,3 +66,4 @@ assert.equal(laidOut.replace(/  \n/g,' '),singleAnchor.map(f=>f.text).join(' '))
 assert.equal(verifiedReadingGroups(root,()=>true).length,1);
 assert.equal(verifiedReadingGroups({...root,claims:grouped.slice(0,2)},()=>false).length,1);
 console.log('PASS verified answer reading groups preserve all individual claims and citations');
+

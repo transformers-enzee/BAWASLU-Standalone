@@ -18,6 +18,7 @@ from app.models import User,AccessGrant
 from app.geography import PROVINCE_BY_CODE,REGENCY_BY_CODE,profile_region_codes
 from .ingestion import MAX_BYTES,extract_document,recover_pdf
 from . import storage,governance,orchestrator,internal,qa_approval,private_processing,screening
+from .categories import CATEGORIES, LEGACY_CATEGORIES, STORED_CATEGORIES, search_terms
 
 def knowledge_enabled():
     return all(os.getenv(k,"").strip().lower() in ("true","1") for k in
@@ -27,8 +28,8 @@ def require_enabled():
     if not knowledge_enabled():raise HTTPException(404,"Knowledge Depository is disabled")
 
 router=APIRouter(prefix="/api/dania-knowledge",tags=["DANIA D3.2 Knowledge Depository"],dependencies=[Depends(require_enabled)])
-CATEGORY_TYPES={"LEGAL","POLICY","SOP","GUIDANCE","REPORT","CASE_ENFORCEMENT","ADMIN_FORMS","TRAINING","CORRESPONDENCE","STRATEGY"}
-TYPES=CATEGORY_TYPES | {"REGULATION","REPORT_TEMPLATE","OTHER"}
+CATEGORY_TYPES=set(CATEGORIES)|set(LEGACY_CATEGORIES)-{"REGULATION","REPORT_TEMPLATE"}
+TYPES=set(STORED_CATEGORIES)
 TABLES=("dania_knowledge_documents","dania_knowledge_versions","dania_knowledge_chunks","dania_knowledge_audit_events")
 
 def grant(db,user):
@@ -101,7 +102,7 @@ def params(user,p,db=None):
 
 VISIBLE=governance.VISIBLE
 META="""d.id,d.title,d.document_type,d.issuer,d.document_number,d.scope,d.province_code,d.regency_city_code,
- d.created_at,v.created_at AS uploaded_at,d.uploaded_by AS owner_user_id,("""+governance.OWNER+""") AS is_owner,
+ d.created_at,v.created_at AS uploaded_at,d.uploaded_by AS owner_user_id,(SELECT u.full_name FROM public.users u WHERE u.id=d.uploaded_by) AS owner_name,("""+governance.OWNER+""") AS is_owner,
  v.id AS version_id,v.version_label,v.filename,v.pages,v.readable_pages,v.extracted_chars,
  v.review_status,(v.ai_processing_allowed AND """+governance.PROVENANCE+""") AS ai_processing_allowed,v.effective_date,v.expires_on,v.authority_rank,v.classification,v.file_format,v.file_size_bytes,
  v.reviewed_by,v.reviewed_at,v.approval_method,v.processed_at,v.validation_results,
@@ -120,10 +121,11 @@ def metadata(args):
 @router.get("/documents")
 def documents(background_tasks:BackgroundTasks,q:str=Query("",max_length=200),offset:int=Query(0,ge=0,le=100000),
               view:str=Query("all",pattern="^(all|mine|assigned)$"),
-              category:str=Query("",max_length=24),
+              category:str=Query("",max_length=40),
+              status:str=Query("ALL",pattern="^(ALL|PENDING|APPROVED)$"),
               user:User=Depends(current_user),db:Session=Depends(get_db)):
     p=grant(db,user);ensure_schema(db)
-    args=params(user,p,db);args.update({"q":q.strip(),"offset":offset,"category":category.strip().upper()})
+    args=params(user,p,db);args.update({"q":q.strip(),"offset":offset,"category":category.strip().upper(),"status_filter":status,"category_terms":search_terms()})
     screen_ready=screening.required() and screening.ready(db)
     if screen_ready:background_tasks.add_task(screening.run_pending,db.get_bind())
     visible=screening.hidden_sql() if screen_ready else (" AND v.review_status<>'REJECTED'" if screening.required() else "")
@@ -133,9 +135,9 @@ def documents(background_tasks:BackgroundTasks,q:str=Query("",max_length=200),of
     path_columns=", ".join("("+governance.assigned_access(args,kind)+") AS access_"+kind.lower()
       for kind in ("USER","REGION","DEPARTMENT","ALL_USERS"))
     rows=db.execute(text("SELECT "+metadata(args)+", ("+governance.current(args)+") AS ai_version_ready, ("+governance.owner_draft(args)+") AS owner_draft_ready, "+path_columns+JOIN+" WHERE "+governance.ordinary_visible(args)+visible+" AND "+audience_filter+
-       """ AND (:category='' OR d.document_type=:category OR (:category='LEGAL' AND d.document_type='REGULATION') OR (:category='ADMIN_FORMS' AND d.document_type='REPORT_TEMPLATE')) AND (:q='' OR strpos(lower(d.title),lower(:q))>0 OR strpos(lower(d.issuer),lower(:q))>0
+       """ AND (:status_filter='ALL' OR (:status_filter='PENDING' AND (v.review_status='PENDING_REVIEW' OR (v.review_status='APPROVED' AND v.reviewed_by IS NULL))) OR (:status_filter='APPROVED' AND v.review_status='APPROVED' AND v.reviewed_by IS NOT NULL)) AND (:category='' OR d.document_type=:category OR (:category='LEGAL' AND d.document_type='REGULATION') OR (:category='ADMIN_FORMS' AND d.document_type='REPORT_TEMPLATE')) AND (:q='' OR strpos(lower(d.title),lower(:q))>0 OR strpos(lower(d.issuer),lower(:q))>0
        OR strpos(lower(d.document_number),lower(:q))>0 OR strpos(lower(v.filename),lower(:q))>0 OR strpos(lower(d.id),lower(:q))>0
-       OR strpos(lower(d.document_type),lower(:q))>0 OR EXISTS
+       OR strpos(lower(d.document_type),lower(:q))>0 OR strpos(lower(coalesce(CAST(:category_terms AS jsonb)->>d.document_type,'')),lower(:q))>0 OR strpos(lower(cast(d.uploaded_by AS text)),lower(:q))>0 OR strpos(lower(coalesce((SELECT u.full_name FROM public.users u WHERE u.id=d.uploaded_by),'')),lower(:q))>0 OR EXISTS
        (SELECT 1 FROM public.dania_knowledge_chunks c WHERE c.version_id=v.id
         AND to_tsvector('simple',c.text_content) @@ plainto_tsquery('simple',:q)))
        ORDER BY d.created_at DESC,d.id,v.created_at DESC,v.id LIMIT 51 OFFSET :offset"""),args).mappings().all()
@@ -158,7 +160,7 @@ def documents(background_tasks:BackgroundTasks,q:str=Query("",max_length=200),of
             sr=db.execute(text("SELECT status AS screening_status,assessment->>'category' AS suggested_category,assessment->>'document_nature' AS document_nature,human_decision->>'category_label' AS category_label,assessment->>'summary' AS document_summary, "+screening.complete_sql("s")+" AS ai_analysis_complete FROM "+screening.TABLE+" s WHERE version_id=:vid"),{"vid":item["version_id"]}).mappings().first()
             if sr:
                 item.update(dict(sr))
-                if item["review_status"]=="PENDING_REVIEW" and item["ai_analysis_complete"] and item["suggested_category"] in (*screening.CATEGORIES,"OTHER"):item["document_type"]=item["suggested_category"]
+                if item["review_status"]=="PENDING_REVIEW" and item["ai_analysis_complete"] and item["suggested_category"] in STORED_CATEGORIES:item["document_type"]=item["suggested_category"]
         if item["review_status"]=="APPROVED" and item["reviewed_by"] is None:
             item["review_status"]="PENDING_REVIEW"
         documents_out.append(item)
@@ -230,7 +232,7 @@ def upload(background_tasks:BackgroundTasks,file:UploadFile=File(...),title:str=
     try:
         parsed=extract_document(filename,raw)
         fmt=parsed["file_format"]
-        # Retain partly readable private uploads for owner-only analysis.
+        # Retain partly readable private uploads for recovery and owner original-file access.
         # Reviewer approval still requires full extraction; empty/invalid PDFs
         # are rejected by extract_document and tracked as failed intake.
         if receipt and parsed["readable_pages"]!=parsed["pages"] and classification=="RESTRICTED":
@@ -466,9 +468,9 @@ def reviewer_documents(background_tasks:BackgroundTasks,q:str=Query("",max_lengt
             screen_filter+=" AND false"
         else:
             screen_filter+=" AND processing_status='PROCESSED' AND classification<>'RESTRICTED' AND EXISTS(SELECT 1 FROM "+screening.TABLE+" s JOIN public.dania_knowledge_versions sv ON sv.id=s.version_id AND sv.content_sha256=s.content_sha256 WHERE s.version_id=queue.version_id AND "+screening.complete_sql("s")+")"
-    rows=db.execute(text("SELECT queue.*"+select_extra+" FROM ("+query+""") queue WHERE (:q='' OR strpos(lower(concat_ws(' ',id,version_id,title,filename,document_type,classification,scope,issuer,document_number,processing_status,approval_status)),lower(:q))>0)
+    rows=db.execute(text("SELECT queue.*, (SELECT u.full_name FROM public.users u WHERE u.id=queue.owner_user_id) AS owner_name"+select_extra+" FROM ("+query+""") queue WHERE (:q='' OR strpos(lower(concat_ws(' ',id,version_id,title,filename,document_type,CAST(:category_terms AS jsonb)->>document_type,owner_user_id,(SELECT u.full_name FROM public.users u WHERE u.id=queue.owner_user_id),classification,scope,issuer,document_number,processing_status,approval_status)),lower(:q))>0)
       AND (:status='ALL' OR (:status='PENDING' AND approval_status='PENDING APPROVAL') OR approval_status=:status)
-      """+screen_filter+" ORDER BY uploaded_at DESC,id,version_id LIMIT 51 OFFSET :offset"),dict(args,q=q.strip(),offset=offset,status=status)).mappings().all()
+      """+screen_filter+" ORDER BY uploaded_at DESC,id,version_id LIMIT 51 OFFSET :offset"),dict(args,q=q.strip(),offset=offset,status=status,category_terms=search_terms())).mappings().all()
     documents=[dict(x) for x in rows[:50]]
     for d in documents:
         pending=bool(d["version_id"] and d["approval_status"]=="PENDING APPROVAL")
@@ -489,13 +491,18 @@ def reviewer_documents(background_tasks:BackgroundTasks,q:str=Query("",max_lengt
             extra=db.execute(text("SELECT assessment->>'document_nature' AS document_nature,human_decision->>'category_label' AS category_label FROM "+screening.TABLE+" WHERE version_id=:vid"),{"vid":d["version_id"]}).mappings().first()
             if extra:d.update(dict(extra))
             suggested=(d.get("screening_assessment") or {}).get("category")
-            if pending and d["ai_analysis_complete"] and suggested in (*screening.CATEGORIES,"OTHER"):d["document_type"]=suggested
+            if pending and d["ai_analysis_complete"] and suggested in STORED_CATEGORIES:d["document_type"]=suggested
         if d["review_status"]=="REJECTED" and d["version_id"]:
             d["rejection_reason"]=db.execute(text("SELECT review_note FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":d["version_id"]}).scalar()
         d["review_guidance"]=("DANIA will automatically retry analysis; this document is not ready for review."
-                              if pending and screen_status=="ERROR" else
-                              "AI assessments disagree or lack sufficient evidence. Confirm the category and explain the decision."
-                              if pending and screen_status=="UNCERTAIN" else "")
+                              if pending and screen_status=="ERROR" else "")
+        # The reviewer sees category, grounded content and references only.
+        # Internal model certainty and verifier diagnostics remain audit-only.
+        assessment=d.get("screening_assessment")
+        if isinstance(assessment,dict):
+            d["screening_assessment"]={key:assessment[key] for key in
+                ("category","summary","indicators","evidence","review_relevance","document_nature")
+                if key in assessment}
     if args["assignment_schema_ready"]:
         version_ids=[d["version_id"] for d in documents if d["version_id"]]
         summaries={}
@@ -1114,12 +1121,15 @@ def reviewer_revoke(version_id:str,assignment_id:str,body:dict,identity=Depends(
         db.rollback();raise HTTPException(503,"Document revocation could not be confirmed")
 
 @router.post("/reviewer/documents/{version_id}/reject")
-def reviewer_reject(version_id:str,body:dict,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
+def reviewer_reject(version_id:str,body:dict|None=None,identity=Depends(reviewer_access),db:Session=Depends(get_db)):
     user,args=identity
     try:
         doc=assignment_document(db,args,version_id,lock=True)
         args=reviewer_refresh(db,user,args)
-        reason=assignment_reason(body)
+        reason=(body or {}).get("reason","")
+        if not isinstance(reason,str) or len(reason.strip())>1000:
+            raise HTTPException(422,"Rejection reason must be at most 1000 characters")
+        reason=reason.strip()
         legacy_auto=doc["review_status"]=="APPROVED" and db.execute(text("SELECT reviewed_by IS NULL FROM public.dania_knowledge_versions WHERE id=:vid"),{"vid":version_id}).scalar()
         if doc["review_status"]!="PENDING_REVIEW" and not legacy_auto:raise HTTPException(409,"Only pending documents can be rejected")
         # Rejecting (including restricted uploads) does not confer AI consent.

@@ -139,17 +139,18 @@ test('library views and embedded reviewer entry use server authorization',async(
  });
  await page.goto(fixture);
  await expect(page.getByRole('heading',{name:'Owned PDF'})).toBeVisible();
- await page.getByRole('button',{name:'Assigned to Me'}).click();
+ await page.getByLabel('Owned By').selectOption('assigned');
  await expect(page.getByRole('heading',{name:'Assigned PDF'})).toBeVisible();
  await expect(page.getByRole('heading',{name:'Owned PDF'})).toHaveCount(0);
- await expect(page.getByText('Assigned to you · Owner account 22')).toBeVisible();
+ await expect(page.getByText('Assigned to you',{exact:true})).toBeVisible();
+ await expect(page.getByText('Owned By: Account 22',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Audit history'})).toHaveCount(0);
  const entry=page.getByRole('button',{name:'Reviewer Management',exact:true});
  await expect(page.locator('#dania-reviewer-header-slot').getByRole('button',{name:'Reviewer Management',exact:true})).toBeVisible();
  await expect(page.getByRole('region',{name:'BAWASLU Knowledge Depository'}).getByRole('button',{name:'Reviewer Management',exact:true})).toHaveCount(0);
  await entry.click();
  await expect(page.getByRole('heading',{name:'Reviewer Management'})).toBeVisible();
- await expect(page.getByText('No matching uploaded documents.')).toBeVisible();
+ await expect(page.getByText('No AI-completed documents awaiting review.')).toBeVisible();
  await page.getByRole('button',{name:'Back to Knowledge Depository'}).click();
  await expect(page.getByRole('heading',{name:'Assigned PDF'})).toBeVisible();
 });
@@ -247,20 +248,19 @@ test('reviewer edits full hybrid policy with dropdowns, preview, reload and priv
  await page.getByText(/Access History \(/).click();
  await expect(page.getByText(/Revoked:.*Private QA/)).toBeVisible();
 });
-test('reviewer rejection requires reason and preserves private state',async({page})=>{
+test('reviewer rejection reason is optional and preserves private state',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
  let rejected=false;
  await page.route('**/api/dania-knowledge/reviewer/**',route=>{
   const p=new URL(route.request().url()).pathname;
   if(p.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA',scope:'Nationwide'}}});
   if(p.endsWith('/documents'))return route.fulfill({json:{documents:[{id:'d',version_id:'v',title:'Pending policy',review_status:rejected?'REJECTED':'PENDING_REVIEW',approval_status:rejected?'REJECTED':'PENDING APPROVAL',processing_status:'PROCESSED',can_approve:!rejected}],assignment_schema_ready:false}});
-  if(p.endsWith('/reject')){expect(route.request().postDataJSON().reason).toBe('QA correction');rejected=true;return route.fulfill({json:{review_status:'REJECTED',ai_processing_allowed:false}})}
+  if(p.endsWith('/reject')){expect(route.request().postDataJSON().reason).toBe('');rejected=true;return route.fulfill({json:{review_status:'REJECTED',ai_processing_allowed:false}})}
   return route.fulfill({status:404,json:{detail:'Unexpected route'}});
  });
  await page.goto('/e2e/dania-reviewer-fixture.html');
  await page.getByRole('button',{name:'Reject',exact:true}).click();
- await expect(page.getByRole('button',{name:'Confirm rejection'})).toBeDisabled();
- await page.getByLabel('Rejection reason').fill('QA correction');
+ await expect(page.getByRole('button',{name:'Confirm rejection'})).toBeEnabled();
  await page.getByRole('button',{name:'Confirm rejection'}).click();
  await expect(page.getByRole('heading',{name:'Pending policy',exact:true})).toHaveCount(0);
  await expect(page.getByText('PROCESSED · REJECTED',{exact:true})).toHaveCount(0);
@@ -320,7 +320,7 @@ test('reviewers without department administrative permissions cannot see members
   departmentReads++;return route.fulfill({status:403,json:{detail:'Denied'}});
  });
  await page.goto('/e2e/dania-reviewer-fixture.html');
- await expect(page.getByText('No matching uploaded documents.')).toBeVisible();
+ await expect(page.getByText('No AI-completed documents awaiting review.')).toBeVisible();
  await expect(page.getByRole('button',{name:'Manage departments',exact:true})).toHaveCount(0);
  expect(departmentReads).toBe(0);
 });
@@ -519,7 +519,7 @@ test('specific user search uses name email and account ID and preserves multiple
  expect(queries).toEqual(expect.arrayContaining(['first officer','3','third@example.invalid','unregistered@example.invalid','']));
 });
 
-test('AI screening auto-accepts relevant documents and sends only uncertain exceptions to human review',async({page})=>{
+test('score-free reviewer workspace opens pending documents and optional remarks',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('bawaslu_access_token','normal-dania-test'));
  let approved=false;
  const assessment={category:'GUIDANCE',confidence:'HIGH',summary:'Document describes supervision procedures.',reason:'Institutional oversight connection.',indicators:['Electoral supervision'],evidence:[{locator:'Page 1',quote:'Supervision procedures'}],verification:{outcome:'RELEVANT',reason:'Independent agreement',evidence:[]},coverage:{analysed:2,passages:2}};
@@ -531,24 +531,21 @@ test('AI screening auto-accepts relevant documents and sends only uncertain exce
   const url=new URL(route.request().url());
   if(url.pathname.endsWith('/access'))return route.fulfill({json:{authorized:true,reviewer:{name:'QA',scope:'Nationwide'}}});
   if(url.pathname.endsWith('/documents'))return route.fulfill({json:{documents:url.searchParams.get('space')==='PENDING'?(approved?[]:[uncertain]):[base],screening_ready:true,self_approval_ready:true,has_more:false}});
-  if(url.pathname.endsWith('/approve')){expect(route.request().postDataJSON()).toEqual({category:'GUIDANCE',reason:'Verified substantive institutional oversight duties.'});approved=true;return route.fulfill({json:{ai_processing_allowed:true}})}
+  if(url.pathname.endsWith('/approve')){expect(route.request().postDataJSON()).toEqual({category:'GUIDANCE',reason:''});approved=true;return route.fulfill({json:{ai_processing_allowed:true}})}
   return route.fulfill({status:404,json:{detail:'Unexpected route'}});
  });
  await page.goto('/e2e/dania-reviewer-fixture.html');
- await expect(page.getByRole('heading',{name:'Relevant policy',exact:true})).toBeVisible();
- await expect(page.getByRole('region',{name:'Document Summary'})).toHaveCount(0);
- await expect(page.getByText('Electoral supervision',{exact:true})).toHaveCount(0);
- await expect(page.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
- await page.getByRole('button',{name:'Pending Review',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Uncertain policy',exact:true})).toBeVisible();
- await expect(page.getByRole('heading',{name:'Relevant policy',exact:true})).toHaveCount(0);
- await page.getByRole('button',{name:'Review document',exact:true}).click();
-  await expect(page.getByRole('region',{name:'Document Summary'})).toBeVisible();
+ await expect(page.getByRole('button',{name:/Uncertain policy/})).toContainText('Guidelines & Technical Manuals');
+ await expect(page.getByRole('region',{name:'Document Summary'})).toBeVisible();
  await expect(page.getByText('Electoral supervision',{exact:true})).toBeVisible();
  await expect(page.getByLabel('Document category',{exact:true})).toBeVisible();
- await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeDisabled();
- await page.getByLabel('Reviewer remarks').fill('Verified substantive institutional oversight duties.');
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeEnabled();
+ await expect(page.getByText(/full verification required|confidence/i)).toHaveCount(0);
+ await page.getByLabel('Search reviewer documents').fill('Uncertain');
+ await page.getByRole('button',{name:'Search',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeEnabled();
+ await expect(page.getByRole('heading',{name:'Uncertain policy',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Approve',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Uncertain policy',exact:true})).toHaveCount(0);
 });
@@ -581,6 +578,7 @@ test('approved documents never appear in Pending Review even before migration',a
   return route.fulfill({status:404,json:{detail:'Unexpected route'}});
  });
  await page.goto('/e2e/dania-reviewer-fixture.html');
+ await page.getByRole('button',{name:'Approved',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Already approved'})).toBeVisible();
  await expect(page.getByRole('button',{name:'Manage departments',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'Pending Review',exact:true}).click();
@@ -609,11 +607,11 @@ test('Pending Review requires completed AI category and summary before reviewer 
  await expect(page.getByRole('heading',{name:'Manual review policy'})).toHaveCount(0);
  screenStatus='RELEVANT';
  await page.getByRole('button',{name:'Refresh',exact:true}).click();
- await page.getByRole('button',{name:'Review document',exact:true}).click();
  await expect(page.getByText('Generated by DANIA · AI Analysis Completed',{exact:true})).toBeVisible();
  await expect(page.getByText(assessment.summary,{exact:true})).toBeVisible();
  await expect(page.getByLabel('Document category',{exact:true})).toHaveValue('GUIDANCE');
  await page.getByLabel('Document category',{exact:true}).selectOption('SOP');
+ await page.getByText('Reviewer remarks (optional)',{exact:true}).click();
  await page.getByLabel('Reviewer remarks').fill('Inspected original and confirmed relevance.');
  await expect(page.getByRole('button',{name:'Approve',exact:true})).toBeEnabled();
  await page.getByRole('button',{name:'Approve',exact:true}).click();
@@ -642,4 +640,24 @@ test('upload completion popup requires both detected category and AI summary',as
  await expect(popup).toBeVisible();
  await expect(popup.getByText('Legal & Regulations',{exact:true})).toBeVisible();
  await expect(popup.getByText('DANIA detected electoral oversight duties.',{exact:true})).toBeVisible();
+});
+
+test('KD V2 filters categories and blocks pending owner Ask DANIA',async({page})=>{
+ const pending={id:'d-p',version_id:'v-p',title:'Pending owner document',filename:'owner.pdf',document_type:'INSTITUTIONAL_COOPERATION',file_format:'PDF',review_status:'PENDING_REVIEW',is_owner:true,can_ask_dania:true,can_ask_privately:true,ai_analysis_complete:true,ai_processing_allowed:false};
+ const approved={...pending,id:'d-a',version_id:'v-a',title:'Approved owner document',review_status:'APPROVED',ai_processing_allowed:true};
+ await page.route('**/api/dania-knowledge/**',route=>{
+  const url=new URL(route.request().url());
+  if(url.pathname.endsWith('/reviewer/access'))return route.fulfill({status:403,json:{detail:'Not reviewer'}});
+  return route.fulfill({json:{documents:url.searchParams.get('status')==='PENDING'?[pending]:url.searchParams.get('status')==='APPROVED'?[approved]:[pending,approved],private_mode:true,reviewer_workflow:true,screening_ready:true,has_more:false}});
+ });
+ await page.goto('/e2e/dania-knowledge-fixture.html');
+ const card=page.getByRole('article').filter({has:page.getByRole('heading',{name:pending.title,exact:true})});
+ await expect(card.getByLabel('Document category')).toContainText('Kerja Sama Kelembagaan');
+ await expect(card.getByRole('button',{name:'Ask DANIA about '+pending.title})).toBeDisabled();
+ await page.getByRole('button',{name:'Approved',exact:true}).click();
+ await expect(page.getByRole('heading',{name:pending.title})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Ask DANIA about '+approved.title})).toBeEnabled();
+ await page.getByLabel('Document category filter').selectOption('INSTITUTIONAL_COOPERATION');
+ await page.setViewportSize({width:390,height:844});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
 });

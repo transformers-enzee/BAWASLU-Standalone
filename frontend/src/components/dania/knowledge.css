@@ -84,3 +84,61 @@
 .dania-reviewer .dk-open-review{justify-self:end}
 .dania-reviewer .dk-review-fields label{font-weight:400}
 .dania-knowledge .dk-category-popup{border-color:#c7a3aa}
+
+/* DANIA score-free KD and reviewer workspace (203.0). */
+.dania-knowledge .dk-category-translation{font-size:11px;font-weight:400;color:#65717e;line-height:1.4;overflow-wrap:anywhere}
+.dania-knowledge .dk-category-translation:empty,.dania-knowledge .dk-queue-category small:empty{display:none}
+.dania-reviewer .dk-review-workspace{display:grid;grid-template-columns:minmax(235px,285px) minmax(0,1fr);gap:0;border:1px solid #e4e7eb;border-radius:10px;overflow:hidden;background:#fff;align-items:start}
+.dania-reviewer .dk-review-queue{background:#fafbfc;padding:15px;min-width:0;color:#25313d}
+.dania-reviewer .dk-review-workspace .dk-review-queue{border-right:1px solid #e4e7eb;height:100%;min-height:440px}
+.dania-reviewer .dk-queue-title{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
+.dania-reviewer .dk-queue-title h3{font-size:14px}.dania-reviewer .dk-queue-title p{font-size:11px;text-align:right}
+.dania-reviewer .dk-queue-search{display:flex;gap:5px;margin-bottom:13px}
+.dania-reviewer .dk-queue-search .dk-search{background:#fff;min-width:0;padding-inline:7px}
+.dania-reviewer .dk-queue-search input{font-size:12px;min-width:0}
+.dania-reviewer .dk-queue-search>.dk-button{padding:6px 8px}
+.dania-reviewer .dk-clear-search{display:grid;place-items:center;border:0;background:transparent;color:#66717d;padding:2px}
+.dania-reviewer .dk-queue-files{display:grid;gap:9px}
+.dania-reviewer .dk-queue-file{display:flex;flex-direction:column;align-items:flex-start;gap:5px;border:1px solid #e0e4e8;border-radius:9px;background:#fff;padding:12px;text-align:left;min-width:0;color:#26313e;overflow-wrap:anywhere}
+.dania-reviewer .dk-queue-file[aria-pressed=true]{background:#fcf3f5;border-color:#a04b5a;box-shadow:inset 3px 0 #802536}
+.dania-reviewer .dk-queue-file:hover{border-color:#a04b5a}
+.dania-reviewer .dk-queue-file strong{font-size:13px;line-height:1.4}
+.dania-reviewer .dk-queue-file-top{display:flex;justify-content:space-between;align-items:center;width:100%;gap:8px}
+.dania-reviewer .dk-queue-file-icon{background:#f4e5e9;color:#802536;border-radius:6px;padding:8px 6px;font-size:10px;font-weight:700}
+.dania-reviewer .dk-queue-id{max-width:75%;overflow-wrap:anywhere;font-size:10px}
+.dania-reviewer .dk-queue-category{font-size:12px;font-weight:650;color:#802536;line-height:1.4}
+.dania-reviewer .dk-queue-category small{display:block;color:#65717e;font-size:11px;font-weight:400}
+.dania-reviewer .dk-queue-status{font-size:11px;color:#4a5563;background:#edf0f3;border-radius:16px;padding:3px 7px}
+.dania-reviewer .dk-queue-pagination{display:flex;gap:6px;justify-content:space-between;margin-top:12px}
+.dania-reviewer .dk-review-pane{min-width:0}
+.dania-reviewer .dk-review-workspace .dk-review-document{border:0;padding:20px;gap:15px}
+.dania-reviewer .dk-review-workspace .dk-review-actions{border:0;background:#fafbfc;border-radius:9px;padding:12px;gap:10px}
+.dania-reviewer .dk-review-workspace .dk-review-action-group>div{max-width:none;grid-template-columns:repeat(3,minmax(0,1fr))}
+.dania-reviewer .dk-review-empty{padding:60px 18px;text-align:center;color:#26313e}
+.dania-reviewer .dk-review-empty h3{margin-bottom:6px}
+.dania-reviewer .dk-review-content>.dk-fields{display:grid;grid-template-columns:1fr;gap:10px;padding-top:12px;border-top:1px solid #e4e7eb}
+.dania-reviewer .dk-review-content .dk-review-fields textarea{min-height:64px}
+.dania-reviewer .dk-review-legacy .dk-queue-title{margin-bottom:5px}
+.dania-reviewer .dk-review-legacy .dk-review-queue{border-radius:9px;margin-bottom:12px}
+.dania-reviewer .dk-review-legacy .dk-review-pane{display:grid;gap:12px}
+.dania-knowledge .dk-library-filters{display:grid;grid-template-columns:minmax(180px,1.15fr) minmax(160px,1fr) minmax(150px,.9fr) auto;align-items:end;gap:10px}
+.dania-knowledge .dk-filter-field{display:grid;gap:5px;font-size:12px;font-weight:600;min-width:0;color:#26313e}
+.dania-knowledge .dk-filter-field>.dk-search{min-height:38px;background:#fff}
+.dania-knowledge .dk-filter-field select{width:100%;font-size:12px}
+.dania-knowledge .dk-filter-buttons{display:flex;gap:6px;flex-wrap:wrap}
+.dania-knowledge .dk-library-table{border:1px solid #e4e7eb;border-radius:10px;overflow:hidden;gap:0}
+.dania-knowledge .dk-library-tablehead,.dania-knowledge .dk-library-row{display:grid;grid-template-columns:minmax(155px,1.35fr) minmax(130px,1fr) minmax(100px,.8fr) minmax(85px,.65fr) minmax(100px,.8fr) minmax(145px,1.1fr);gap:12px;align-items:start;padding:13px}
+.dania-knowledge .dk-library-tablehead{background:#fafbfc;font-size:11px;color:#65717e;font-weight:650}
+.dania-knowledge .dk-library-row{border:0;border-top:1px solid #e4e7eb;border-radius:0;color:#26313e}
+.dania-knowledge .dk-library-row>*{min-width:0;overflow-wrap:anywhere}
+.dania-knowledge .dk-library-file{display:flex;align-items:flex-start;gap:8px;margin-bottom:6px}
+.dania-knowledge .dk-library-file h3{font-size:13px;color:#26313e;line-height:1.4}
+.dania-knowledge .dk-file-id{font-size:10px!important;overflow-wrap:anywhere}
+.dania-knowledge .dk-library-row .dk-category-display{border:0;background:transparent;padding:0;font-size:12px;font-weight:600;color:#802536}
+.dania-knowledge .dk-library-row .dk-library-actions{margin:0}
+.dania-knowledge .dk-library-row .dk-library-actions>.flex{gap:5px}
+.dania-knowledge .dk-library-row .dk-button{min-height:31px;padding:5px 8px;font-size:11px}
+.dania-knowledge .dk-status[data-approval="APPROVED"]{color:#166534}
+@media(max-width:1020px){.dania-knowledge .dk-library-tablehead{display:none}.dania-knowledge .dk-library-row{grid-template-columns:repeat(3,minmax(0,1fr))}.dania-knowledge .dk-library-row .dk-file-cell{grid-column:1/-1}.dania-knowledge .dk-library-row .dk-library-actions{grid-column:2/-1}.dania-knowledge .dk-library-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.dania-reviewer .dk-review-workspace{grid-template-columns:1fr}.dania-reviewer .dk-review-workspace .dk-review-queue{min-height:0;border-right:0;border-bottom:1px solid #e4e7eb;height:auto}.dania-reviewer .dk-queue-files{max-height:320px;overflow-y:auto}.dania-reviewer .dk-review-workspace .dk-review-document{padding:12px}.dania-reviewer .dk-review-workspace .dk-review-action-group>div{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.dania-knowledge .dk-library-filters{grid-template-columns:1fr}.dania-knowledge .dk-library-row{grid-template-columns:repeat(2,minmax(0,1fr))}.dania-knowledge .dk-library-row .dk-library-actions{grid-column:1/-1}.dania-knowledge .dk-library-row .dk-date-cell{grid-column:auto}.dania-reviewer .dk-review-workspace .dk-review-action-group>div{grid-template-columns:repeat(2,minmax(0,1fr))}}

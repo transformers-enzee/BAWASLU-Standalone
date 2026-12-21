@@ -93,6 +93,8 @@ def pg(monkeypatch, isolated_dania_app):
         conn.commit()
         conn.connection.driver_connection.execute(migration.with_name('202612100001_dania_manual_categories.sql').read_text(),prepare=False)
         conn.commit()
+        conn.connection.driver_connection.execute(migration.with_name('202612210001_dania_bilingual_categories.sql').read_text(),prepare=False)
+        conn.commit()
     with Session(eng) as db:
         for name,role,scope,province,permissions in [
           ("national","National Administrator","Nationwide","",{"view_intelligence":True,"upload_evidence":True,"add_intelligence":True,"human_validation":True}),
@@ -1415,7 +1417,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         assert set(actions)=={"ACCESS_GRANTED","ACCESS_REVOKED"}
     reject_url=base+"/reviewer/documents/"+linked["version_id"]+"/reject"
     assert client.post(reject_url,headers=auth("west"),json={"reason":"Synthetic rejection"}).status_code==403
-    assert client.post(reject_url,headers=reviewer_auth,json={"reason":""}).status_code==422
+    assert client.post(reject_url,headers=reviewer_auth,json={"reason":123}).status_code==422
     rejected=client.post(reject_url,headers=reviewer_auth,json={"reason":"Synthetic rejection"})
     assert rejected.status_code==200,rejected.text
     assert rejected.json()["review_status"]=="REJECTED" and not rejected.json()["ai_processing_allowed"]
@@ -1562,18 +1564,23 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         return response.json()["documents"]
     assert screened_queue("RELEVANT","screening-qa-relevant")==[]
     assert screened_queue("PENDING","screening-qa-relevant")[0]["screening_status"]=="RELEVANT"
+    assert "confidence" not in screened_queue("PENDING","screening-qa-relevant")[0]["screening_assessment"]
+    assert screened_queue("PENDING","Peraturan dan Perundang-undangan")
     assert screened_queue("PENDING","screening-qa-uncertain")[0]["screening_status"]=="UNCERTAIN"
     assert screened_queue("PENDING","screening-qa-irrelevant")[0]["screening_status"]=="IRRELEVANT"
     assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-irrelevant"}).json()["documents"][0]["review_status"]=="PENDING_REVIEW"
     assert client.post(base+"/reviewer/documents/"+irrelevant["version_id"]+"/approve",headers=reviewer_auth).status_code==422
-    assert client.post(base+"/reviewer/documents/"+uncertain["version_id"]+"/approve",headers=reviewer_auth).status_code==422
-    # The AI category is advisory. Pending analysis is restricted to its uploader.
+    assert client.post(base+"/reviewer/documents/"+uncertain["version_id"]+"/approve",headers=reviewer_auth,json={"category":"INVALID"}).status_code==422
+    # The AI category is advisory. Even the uploader cannot retrieve pending content through DANIA.
     draft=client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-relevant"}).json()["documents"][0]
-    assert draft["review_status"]=="PENDING_REVIEW" and draft["can_ask_privately"] and not draft["ai_processing_allowed"]
-    approved_screen=client.post(base+"/reviewer/documents/"+relevant["version_id"]+"/approve",headers=reviewer_auth)
+    assert draft["review_status"]=="PENDING_REVIEW" and not draft["can_ask_privately"] and not draft["can_ask_dania"] and not draft["ai_processing_allowed"]
+    assert ask("west","summarize",version_ids=[relevant["version_id"]]).status_code==403
+    assert not normal_chat("west","Summarize screening-qa-relevant.csv").json()["private_knowledge"]["sources"]
+    approved_screen=client.post(base+"/reviewer/documents/"+relevant["version_id"]+"/approve",headers=reviewer_auth,json={"category":"INSTITUTIONAL_COOPERATION","reason":""})
     assert approved_screen.status_code==200,approved_screen.text
     assert screened_queue("PENDING","screening-qa-relevant")==[]
-    assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-relevant"}).json()["documents"][0]["document_type"]=="LEGAL"
+    assert client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-relevant"}).json()["documents"][0]["document_type"]=="INSTITUTIONAL_COOPERATION"
+    assert client.get(base+"/documents",headers=auth("west"),params={"category":"INSTITUTIONAL_COOPERATION","status":"APPROVED","q":"Kerja Sama Kelembagaan"}).json()["documents"]
     accepted_doc=client.get(base+"/documents",headers=auth("west"),params={"q":"screening-qa-relevant"}).json()["documents"][0]
     assert accepted_doc["review_status"]=="APPROVED" and accepted_doc["ai_processing_allowed"] and accepted_doc["can_ask_dania"]
     error_doc=new_upload("screening-qa-error.csv",b"topic,content\nservice,BAWASLU supervision document requiring classification.")
@@ -1589,7 +1596,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
     assert screening._run(eng,("synthetic","test","https://example.invalid"),fake_screen)
     recovered=screened_queue("PENDING","screening-qa-error")[0]
     assert recovered["ai_analysis_complete"] and recovered["screening_assessment"]["summary"]
-    manual_error=client.post(error_url,headers=reviewer_auth,json={"category":"OTHER","category_label":"Election Reference Materials","reason":"Inspected original and verified institutional relevance."})
+    manual_error=client.post(error_url,headers=reviewer_auth,json={"category":"OTHER","category_label":"Election Reference Materials","reason":""})
     assert manual_error.status_code==200,manual_error.text
     assert screened_queue("PENDING","screening-qa-error")==[]
     assert screened_queue("RELEVANT","screening-qa-error")[0]["category_label"]=="Election Reference Materials"
@@ -1602,7 +1609,7 @@ def test_real_migration_upload_search_download_scope_and_rls(pg,monkeypatch):
         conn.execute(text("UPDATE public.dania_knowledge_screening SET status='RUNNING',claim_token='stale-test-claim',lease_until=now()+interval '10 minutes' WHERE version_id=:vid"),{"vid":manual_vid})
     assert screened_queue("PENDING","screening-qa-manual")==[]
     assert client.post(manual_url,headers=reviewer_auth,json={"category":"SOP","manual_override":True,"reason":"Inspected original and confirmed relevance."}).status_code==409
-    reject_screen=client.post(base+"/reviewer/documents/"+uncertain["version_id"]+"/reject",headers=reviewer_auth,json={"reason":"Synthetic screening rejection"})
+    reject_screen=client.post(base+"/reviewer/documents/"+uncertain["version_id"]+"/reject",headers=reviewer_auth,json={})
     assert reject_screen.status_code==200,reject_screen.text
     assert screened_queue("ALL","screening-qa-uncertain")==[]
     assert screened_queue("REJECTED","screening-qa-uncertain")[0]["review_status"]=="REJECTED"
@@ -2516,3 +2523,4 @@ def test_1980_verified_empty_officer_followup_recovers_document_or_public(monkey
     assert {f["group"] for f in result["findings"]}==({"DOCUMENTS","WEB"} if document_recovered else {"WEB"})
     assert any(e["id"]=="W1" for f in result["presentation_findings"] for e in f["evidence"])
     assert "dania_mixed_section_answer" in calls and "dania_grounded_recovery_answer" in calls
+

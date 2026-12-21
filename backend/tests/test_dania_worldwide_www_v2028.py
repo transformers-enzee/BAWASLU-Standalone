@@ -1,0 +1,221 @@
+"""Dev3 Build 202.8: worldwide WWW research and evidence-driven decisions.
+
+All provider/page reads are synthetic. No live HTTP, data permissions,
+AI-5 code changes, Knowledge Depository access or SmartRadar records.
+"""
+import json
+from types import SimpleNamespace
+
+from app.dania import web, adaptive_www as adaptive, research_quality as rq
+from app.dania import engine, www_response_quality as quality
+
+
+OVERSEAS=("As a Bawaslu officer supervising Indonesian citizens overseas, "
+          "which countries should I prioritize for election monitoring, and why?")
+SOURCE_MANDATE={
+    "id":"WEB-MANDATE","type":"PUBLIC_OFFICIAL","read_status":"READ",
+    "url":"https://bawaslu.go.id/id/profil/tugas-wewenang-dan-kewajiban",
+    "title":"Bawaslu tugas wewenang","excerpt":
+    ("Bawaslu mengawasi tahapan pemilihan umum serta penanganan "
+     "pelanggaran sesuai wewenang resmi. "*16)}
+SOURCE_MALAYSIA={
+    "id":"WEB-MALAYSIA","type":"PUBLIC_OFFICIAL","read_status":"READ",
+    "url":"https://www.bawaslu.go.id/id/berita/ikp-luar-negeri-malaysia",
+    "title":"Laporan kerawanan pemilu luar negeri 2024",
+    "excerpt":("Dalam pemilu luar negeri 2024, Malaysia termasuk lokasi yang "
+               "perlu pengawasan risiko hak pilih dan data pemilih. "
+               "Temuan historis ini tidak menetapkan peringkat saat ini. "*14)}
+SOURCE_TAIWAN={
+    "id":"WEB-TAIWAN","type":"PUBLIC_REPORT","read_status":"READ",
+    "url":"https://example.org/indonesia-overseas-election-report",
+    "title":"Overseas electoral supervision in Taiwan",
+    "excerpt":("An election report describes a Taiwan overseas voting "
+               "logistics and postal-method concern, with documented "
+               "issues of scheduling and access. "*14)}
+CFG={"question":OVERSEAS,"mode":"GENERAL_RESEARCH",
+     "source_mode":"WEB_ONLY","response_language":"English",
+     "today":"2026-12-21","recent":False,
+     "_dania_bawaslu_web_required":True}
+
+
+def test_worldwide_topics_are_not_automatically_restricted_to_indonesia():
+    assert web.international_sources_requested(
+        "What is the latest science on climate change?")
+    assert web.international_sources_requested(
+        "Compare election management in Ghana and Kenya")
+    assert web.international_sources_requested(
+        "What are Malaysia's election laws?")
+    assert not web.international_sources_requested("Apa tugas Bawaslu?")
+    assert not web.international_sources_requested(
+        "What are election violations in Indonesia?")
+    assert not web.international_sources_requested(
+        "What are Bawaslu duties? Use Indonesian sources only.")
+    assert not web.bawaslu_official_question(
+        "How does climate change affect African agriculture?")
+
+
+def test_overseas_bawaslu_is_official_first_but_worldwide_in_scope():
+    assert rq.decision_question(OVERSEAS)
+    assert rq.overseas_priority_question(OVERSEAS)
+    assert web.international_sources_requested(OVERSEAS)
+    assert web.bawaslu_official_question(OVERSEAS)
+    assert web.bawaslu_official_entry_points(OVERSEAS)==[]
+    assert rq.decision_queries(OVERSEAS)[0][0].startswith("BAWASLU")
+    assert not rq.decision_question("What is the capital of Malaysia?")
+    assert not web.bawaslu_official_question(
+        "Compare Bawaslu authority with election commissions in other countries")
+
+
+def test_discovery_keeps_worldwide_authoritative_publishers(monkeypatch):
+    recorded=[]
+    class FakeClient:
+        def __init__(self,*a,**k):pass
+        def __enter__(self):return self
+        def __exit__(self,*a):return False
+        def post(self,url,**kwargs):
+            recorded.append(kwargs["json"]["input"][0]["content"])
+            return SimpleNamespace(status_code=200,json=lambda:{
+                "status":"completed","output":[{"type":"web_search_call",
+                "status":"completed","action":{"sources":[
+                    {"url":"https://www.who.int/news/item/global-health",
+                     "title":"WHO global findings"},
+                    {"url":"https://www.bawaslu.go.id/id/berita/pengawasan",
+                     "title":"Bawaslu official"}]}}]})
+    monkeypatch.setattr(web.httpx,"Client",FakeClient)
+    international=web.scoped_discover(
+        "How does WHO monitor global health?",
+        "synthetic-key","model","https://invalid.example","2026-12-21",
+        False,True)
+    assert international["status"]=="FOUND"
+    assert len(international["rows"])==2
+    assert "worldwide" in recorded[-1].lower()
+    indonesia=web.scoped_discover(
+        "Apa tugas Bawaslu?","synthetic-key","model",
+        "https://invalid.example","2026-12-21",False,False)
+    assert indonesia["status"]=="FOUND"
+    assert len(indonesia["rows"])==1
+    assert "bawaslu.go.id" in indonesia["rows"][0]["url"]
+
+
+def test_overseas_research_plans_targeted_official_evidence(monkeypatch):
+    captured=[]
+    monkeypatch.setattr(web,"plan_dimensions",lambda *a,**k:[
+        {"name":"Full question","query":OVERSEAS}])
+    monkeypatch.setattr(web,"scoped_discover",
+        lambda q,key,model,base,today,newest,international:
+        captured.append((q,international)) or
+        {"status":"NO_ATTRIBUTABLE_URLS","rows":[]})
+    monkeypatch.setattr(web,"_read_batch",lambda *a,**k:[])
+    monkeypatch.setattr(web,"evaluate_coverage",lambda *a,**k:[])
+    result=web._research(OVERSEAS,"synthetic-key","model",
+                          "https://invalid.example","2026-12-21")
+    assert not result["sources"]
+    assert captured
+    assert all(v for _,v in captured)
+    assert any("IKP" in q and "bawaslu.go.id" in q for q,_ in captured)
+    assert any("PPLN" in q for q,_ in captured)
+
+
+def test_readable_mandate_is_not_sufficient_for_overseas_ranking(monkeypatch):
+    assert rq.decision_evidence_gap(OVERSEAS,[SOURCE_MANDATE])
+    assert rq.decision_locations(OVERSEAS,[SOURCE_MANDATE])==set()
+    calls=[]
+    def discover(query,*args):
+        calls.append(query)
+        return {"status":"FOUND","rows":[{
+            "url":SOURCE_MALAYSIA["url"],"title":SOURCE_MALAYSIA["title"]}]}
+    monkeypatch.setattr(web,"scoped_discover",discover)
+    monkeypatch.setattr(web,"_read_batch",lambda leads,*args:[
+        {**lead,"type":"PUBLIC_OFFICIAL","read_status":"READ",
+         "excerpt":SOURCE_MALAYSIA["excerpt"]} for lead in leads])
+    result=adaptive.recover(
+        {"status":"READ_SOURCES_AVAILABLE","sources":[SOURCE_MANDATE],
+         "attempts":[],"coverage":[],"dimensions":[]},
+        OVERSEAS,"synthetic-key","model",
+        "https://invalid.example","2026-12-21")
+    assert calls and any("kerawanan" in q for q in calls)
+    assert any(r["url"]==SOURCE_MALAYSIA["url"] and
+               r.get("read_status")=="READ" for r in result["sources"])
+    assert not rq.decision_evidence_gap(OVERSEAS,result["sources"])
+
+
+def test_ranked_question_detects_omitted_verified_names_and_avoids_fake_ranks():
+    rows=[SOURCE_MANDATE,SOURCE_MALAYSIA,SOURCE_TAIWAN]
+    assert rq.decision_locations(OVERSEAS,rows)=={"malaysia","taiwan"}
+    refusing={"body":"The available evidence does not support naming "
+                     "or ranking specific countries yet.","table":{}}
+    assert rq.decision_answer_issues(refusing,CFG,rows)
+    supported={"body":(
+        "Malaysia is a documented historical priority from official "
+        "overseas election reporting. Taiwan merits separate monitoring "
+        "for the cited postal and logistics concerns. These observations "
+        "do not constitute a current official ranking."
+        " [[WEB-MALAYSIA]] [[WEB-TAIWAN]]"),"table":{}}
+    assert rq.decision_answer_issues(supported,CFG,rows)==[]
+    assert "provisional recommendation" in rq.decision_guidance(
+        CFG,rows).lower()
+
+
+def test_rewrite_uses_semantic_quality_not_just_paragraph_length(monkeypatch):
+    rows=[SOURCE_MALAYSIA,SOURCE_TAIWAN]
+    from app.dania import research_budget as budget
+    raw={"body":("The available evidence does not support naming or "
+                 "ranking specific countries yet."),"table":{}}
+    improved={"body":("Malaysia is a documented historical priority. "
+                      "Taiwan has separate evidence of logistics concerns. "
+                      "[[WEB-MALAYSIA]] [[WEB-TAIWAN]]"),"table":{}}
+    monkeypatch.setattr(budget,"model_call",lambda *a,**k:(improved,"COMPLETE"))
+    result,status,issues=engine.ensure_general_answer_quality(
+        raw,"COMPLETE",CFG,[],rows,"READ_SOURCES_AVAILABLE",
+        {},"synthetic-key","model","https://invalid.example")
+    assert status=="COMPLETE"
+    assert not issues
+    assert "Malaysia" in result["body"]
+    assert "Taiwan" in result["body"]
+
+
+def test_primary_answer_prompt_requires_cross_source_decision_reasoning(monkeypatch):
+    recorded=[]
+    class FakeClient:
+        def __init__(self,*a,**k):pass
+        def __enter__(self):return self
+        def __exit__(self,*args):return False
+        def post(self,url,**kw):
+            recorded.append(kw["json"]["input"][0]["content"])
+            response={"body":"Malaysia is a historic priority. [[WEB-MALAYSIA]]",
+                      "draft":"","title":"","source_ids":["WEB-MALAYSIA"],
+                      "table":{"title":"","columns":[],"rows":[]},
+                      "open_questions":[],"follow_up_suggestions":[],
+                      "charts":[]}
+            return SimpleNamespace(status_code=200,json=lambda:{
+                "status":"completed","output":[{"type":"message",
+                "content":[{"type":"output_text",
+                            "text":json.dumps(response)}]}]})
+    monkeypatch.setattr(engine.httpx,"Client",FakeClient)
+    answer,status=engine.generate(CFG,[],[SOURCE_MALAYSIA,SOURCE_TAIWAN],
+        "READ_SOURCES_AVAILABLE",{},"synthetic-key","model",
+        "https://invalid.example")
+    assert status=="COMPLETE" and "Malaysia" in answer["body"]
+    assert "specific named findings" in recorded[0].lower()
+    assert "contrasting sources" in recorded[0].lower()
+
+
+def test_unrelated_topics_receive_no_bawaslu_priority_prompt():
+    global_cfg={**CFG,"question":"Which global clean-energy technologies "
+                               "should cities prioritize?"}
+    directive=rq.decision_guidance(global_cfg,[])
+    assert directive
+    assert "BAWASLU" not in directive
+    assert rq.decision_answer_issues(
+        {"body":"Wind and solar are useful options.","table":{}},
+        global_cfg,[])==[]
+
+
+def test_scope_guards_leave_other_modes_unmodified():
+    for mode in ("SMARTRADAR_ONLY","WEB_SMARTRADAR"):
+        cfg={**CFG,"source_mode":mode}
+        assert not rq.decision_answer_issues(
+            {"body":"No countries available."},cfg,[SOURCE_MALAYSIA])
+        assert rq.decision_guidance(cfg,[SOURCE_MALAYSIA])==""
+    assert rq.decision_guidance({**CFG,"mode":"BAWASLU_ACTION"},
+                                 [SOURCE_MALAYSIA])==""

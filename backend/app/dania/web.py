@@ -414,7 +414,13 @@ def general_www_active():
 
 
 def general_www_sources_allowed(question):
-    """Follow the Web Only source policy; never change the KD source helper."""
+    """Only an active fresh Web Only turn receives the new publisher scope.
+
+    Existing callers that inspect source availability without a WWW context
+    keep the previous unrestricted check. KD never calls this function.
+    """
+    if not general_www_active():
+        return not bool(_DENY_OTHER_SOURCES.search(str(question or "")))
     return web_only_source_policy(question)["international"]
 
 

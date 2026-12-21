@@ -76,8 +76,7 @@ def _items(answer,eligible):
         text=block.strip()
         if not text:continue
         cited=list(dict.fromkeys(_CITE.findall(text)))
-        if not cited and (_HEADER.fullmatch(text) or
-                          (len(text.split())<=7 and not re.search(r"[.!?]",text))):
+        if not cited and _HEADER.fullmatch(text):
             continue
         # Every substantive public claim requires an independently READ,
         # page-specific citation, not a model-generated title/URL/ID.
@@ -93,6 +92,38 @@ def _items(answer,eligible):
 def _check_quote(quote,source):
     quote=_norm(quote)
     return 12<=len(quote)<=550 and quote in _norm(source.get("excerpt") or "")
+
+
+def _table_supported(answer,eligible,cited):
+    """Validate numerical table values against cited, actually READ passages.
+
+    The existing chart builder separately enforces comparable time periods,
+    metric definitions, denominations and sample scope.
+    """
+    table=answer.get("table") or {}
+    rows=table.get("rows") or []
+    for row in rows:
+        if not isinstance(row,list):return False
+        text=" ".join(str(x) for x in row)
+        nums=list(_NUMBER.finditer(_CITE.sub("",text)))
+        if not nums:continue
+        ids=set(_CITE.findall(text)) or cited
+        if not ids or not ids.issubset(eligible):return False
+        label=_norm(row[0] if row else "")
+        words={x for x in re.findall(r"[a-z]{4,}",label)
+               if x not in ("total","year","period","date")}
+        verified=False
+        for sid in ids:
+            passage=_norm(eligible[sid].get("excerpt") or "")
+            if words and not any(w in passage for w in words):continue
+            amounts={m.group(0).replace(",","").replace(".","")
+                     for m in _NUMBER.finditer(passage)}
+            if all(m.group(0).replace(",","").replace(".","")
+                   in amounts for m in nums):
+                verified=True
+                break
+        if not verified:return False
+    return True
 
 
 def _fallback(language):
@@ -178,7 +209,10 @@ def audit(answer,cfg,sources,status,credentials,reviewer=None):
                 checks[idx]=support
     accepted={i for i in permitted if checks.get(i) is True}
     rejected=[r["index"] for r in records if r["index"] not in accepted]
-    if not rejected:
+    accepted_ids=set(_CITE.findall("\n\n".join(
+        text for i,text in enumerate(blocks) if i in accepted)))
+    table_ok=_table_supported(answer,eligible,accepted_ids)
+    if not rejected and table_ok:
         return answer,status,{"result":"PASSED",
             "readable_sources":len(eligible),"checked":len(records),
             "accepted":len(accepted)}
@@ -195,7 +229,9 @@ def audit(answer,cfg,sources,status,credentials,reviewer=None):
              "follow_up_suggestions":[],
              "charts":[],
              "table":{"title":"","columns":[],"rows":[]}}
-    result="BLOCKED_UNVERIFIED_CLAIMS" if not accepted else "PARTIAL_VERIFIED_CLAIMS"
+    result=("BLOCKED_UNVERIFIED_CLAIMS" if not accepted else
+            "PARTIAL_VERIFIED_CLAIMS" if rejected else
+            "REJECTED_UNSUPPORTED_NUMERICAL_TABLE")
     return revised,"PARTIAL",{"result":result,
          "readable_sources":len(eligible),"checked":len(records),
          "accepted":len(accepted),"rejected":len(rejected),

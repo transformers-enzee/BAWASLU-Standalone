@@ -59,7 +59,7 @@ export default function Shell(){
   {!demo&&!deniedView&&<button type="button" data-i18n-exempt="true" data-testid="workspace-skip-content"
     className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:rounded-md focus:bg-white focus:px-4 focus:py-3 focus:text-[#801b24] focus:shadow-md focus:outline focus:outline-2 focus:outline-[#801b24]"
     onClick={()=>mainContent.current?.focus()}>{language==='id'?'Lewati ke konten utama':'Skip to main content'}</button>}
-  {!deniedView&&<aside className={'intel-sidebar-scroll hidden lg:flex lg:flex-col w-[248px] shrink-0 bg-[#801b24] text-white sticky top-0 h-dvh '+(demo?'overflow-y-auto':'overflow-hidden')}>{nav}</aside>}
+  {!deniedView&&<aside id="workspace-desktop-sidebar" className={'intel-sidebar-scroll hidden lg:flex lg:flex-col w-[248px] shrink-0 bg-[#801b24] text-white sticky top-0 h-dvh '+(demo?'overflow-y-auto':'overflow-hidden')}>{nav}</aside>}
   {!deniedView&&open&&<dialog id="workspace-mobile-navigation" ref={menuDialog} aria-label={t('open_menu')} onCancel={e=>{e.preventDefault();setOpen(false)}} onClick={e=>{if(e.target===e.currentTarget)setOpen(false)}} className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none border-0 bg-transparent p-0 backdrop:bg-black/50 lg:hidden">
    <aside className={'intel-sidebar-scroll relative h-full w-[248px] max-w-full flex flex-col bg-[#801b24] text-white '+(demo?'overflow-y-auto':'overflow-hidden')}><button type="button" autoFocus aria-label={t('close_menu')} onClick={()=>setOpen(false)} className="absolute right-2 top-2 z-10 rounded-md p-1 hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"><X size={18}/></button>{nav}</aside>
   </dialog>}

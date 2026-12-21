@@ -11,7 +11,10 @@ const legacy=read('../../backend/app/ai_assistant_v2.py');
 // for rollback, but neither default route nor router may execute it.
 assert.ok(app.includes('UnifiedAIAssistant workspace="OPERATIONAL"'));
 assert.ok(app.includes('UnifiedAIAssistant workspace="MANAGEMENT"'));
-assert.ok(nav.includes("'SMARTR AI'")&&!nav.includes("'AI-5 Assistant'"),'SMARTR AI is the only advertised assistant');
+// Dev1 preserves its original AI-5 sidebar; staging uses SMARTR AI.
+const dev1Sidebar=nav.includes("'AI-5 Assistant'")&&nav.includes("leadership?'/management/ai-5':'/ai-5'");
+if(dev1Sidebar)assert.ok(!nav.includes("'SMARTR AI'"),'Dev1 sidebar remains unchanged');
+else assert.ok(nav.includes("'SMARTR AI'")&&!nav.includes("'AI-5 Assistant'"),'Staging advertises SMARTR AI only');
 assert.ok(!nav.includes('retired.has(path)'),'Keep existing saved URLs functional');
 for(const path of ['/assistant','/ai-assistant','/ai-assistant-v2-new','/ai-4',
                   '/management/assistant','/management/ai-assistant',

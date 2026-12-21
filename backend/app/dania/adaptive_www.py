@@ -114,6 +114,27 @@ def recover(public,question,key,model,base,as_of):
             attempts.append({"phase":"adaptive WWW recovery","dimension":name,"query":query,"status":r.get("status"),"discovered":len(leads),
                              "leads":[{"url":x["url"],"title":x.get("title","")} for x in leads[:12]]})
         known={str(r.get("resolved_url") or r.get("url") or "").split("#")[0] for r in rows if readable(r)}
+        # If the first independent international pages were inaccessible,
+        # try DIFFERENT previously verified topic-relevant publications,
+        # even if the search provider returned no attributable URLs.
+        # These are merely public leads: safe HTTPS reading remains required
+        # and any unread result stays ineligible for citations.
+        alternate_leads=(web.worldwide_source_leads(question)[3:]
+                         if not existing else [])
+        attempted={str(r.get("url") or "").split("#")[0] for r in rows}
+        alternates=[x for x in alternate_leads
+                    if web.safe_url(x.get("url"))
+                    and x["url"] not in attempted
+                    and (international or web.indonesian_publisher(x["url"]))]
+        if alternates:
+            buckets.append(("international backup original publications",
+                            alternates))
+            attempts.append({
+                "phase":"worldwide alternate primary recovery",
+                "dimension":"original international publications",
+                "status":"LEADS_AVAILABLE","discovered":len(alternates),
+                "leads":[{"url":r["url"],"title":r.get("title","")}
+                         for r in alternates[:8]]})
         candidates=web._select_candidates(buckets,known,max(0,min(8,30-len(rows))),statistics.requested(question))
         fresh=web._read_batch(candidates,question if statistics.requested(question) else None)
         final_seen=set(known);added=[]
@@ -129,8 +150,12 @@ def recover(public,question,key,model,base,as_of):
         successful={str(r.get("url") or "").split("#")[0] for r in added if readable(r)}
         rows=[r for r in rows if readable(r) or str(r.get("url") or "").split("#")[0] not in successful]+added
     n=sum(readable(r) for r in rows)
+    failure_stage=("NONE" if n else
+                   "PUBLIC_PAGE_READING" if rows else "SOURCE_DISCOVERY")
     return {**public,"status":"READ_SOURCES_AVAILABLE" if n else public.get("status","NO_READABLE_PAGES"),
-            "sources":rows,"attempts":attempts,"read_count":n,"adaptive_recovery":{"attempted":True,"readable_added":sum(readable(r) for r in added),
+            "sources":rows,"attempts":attempts,"read_count":n,
+            "failure_stage":failure_stage,
+            "adaptive_recovery":{"attempted":True,"readable_added":sum(readable(r) for r in added),
             "initial_status":public.get("status")}}
 
 def _tr(language,en,id_,ms):return id_ if language=="Indonesian" else ms if language=="Malay" else en

@@ -499,3 +499,41 @@ def test_worldwide_entry_points_are_web_only_and_respect_source_constraints():
     assert not web.worldwide_source_leads(
         "What are the main challenges facing election management bodies "
         "in Malaysia?")  # Not a worldwide analysis request.
+
+
+def test_global_fallback_uses_distinct_backup_publications_without_provider_urls(monkeypatch):
+    question=ORIGINAL_GLOBAL_2028
+    with adaptive.context():
+        bootstrap=web.worldwide_source_leads(question)
+    assert len(bootstrap)>=5
+    unavailable=[{**p,"type":"PUBLIC_REPORT","read_status":"INACCESSIBLE",
+                  "excerpt":"","reason":"HTTP 403"} for p in bootstrap[:3]]
+    seen=[]
+    monkeypatch.setattr(web,"scoped_discover",
+                        lambda *a,**k:{"status":"NO_ATTRIBUTABLE_URLS","rows":[]})
+    def read_alternates(items,*args):
+        seen.extend(x["url"] for x in items)
+        return [{**x,"type":"PUBLIC_REPORT","read_status":"READ",
+                 "excerpt":("Original international electoral management "
+                            "research describes election administration "
+                            "challenges and operational safeguards. "*10)}
+                for x in items]
+    monkeypatch.setattr(web,"_read_batch",read_alternates)
+    result=adaptive.recover(
+        {"status":"NO_READABLE_PAGES","sources":unavailable,
+         "attempts":[],"coverage":[],"dimensions":[]},
+        question,"synthetic-key","model","https://invalid.example",
+        "2026-12-21")
+    assert any(x==bootstrap[3]["url"] for x in seen)
+    assert result["status"]=="READ_SOURCES_AVAILABLE"
+    assert result["failure_stage"]=="NONE"
+    assert result["read_count"]>=1
+    assert any(x.get("phase")=="worldwide alternate primary recovery"
+               for x in result["attempts"])
+    assert all(x not in [p["url"] for p in bootstrap[:3]] for x in seen)
+
+
+def test_www_recovery_does_not_touch_bawaslu_or_other_source_modes(monkeypatch):
+    with adaptive.context():
+        assert web.worldwide_source_leads(ORIGINAL_BAWASLU_2028)==[]
+    assert web.worldwide_source_leads(ORIGINAL_GLOBAL_2028)==[]

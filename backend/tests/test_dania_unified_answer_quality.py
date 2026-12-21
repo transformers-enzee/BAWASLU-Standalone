@@ -39,9 +39,15 @@ def test_discovery_filters_publisher_and_resolved_destination(monkeypatch):
     assert len(foreign["rows"])==3
     # A specifically Indonesian election question remains Indonesia-first.
     local=web.discover("What are election violations in Indonesia?","k","m","https://example.com","2026-12-09")
-    assert [x["url"] for x in local["rows"]]==[rows[2]["url"],rows[1]["url"]]
-    assert all(x["indonesia_only"] for x in local["rows"])
-    candidates=web._select_candidates([("topic",local["rows"])],set(),5)
+    assert [x["url"] for x in local["rows"]]==[
+        rows[2]["url"],rows[1]["url"],rows[0]["url"]]
+    assert all(not x["indonesia_only"] for x in local["rows"])
+    restricted=web.discover("What are election violations in Indonesia? "
+        "Use Indonesian sources only.","k","m","https://example.com","2026-12-09")
+    assert [x["url"] for x in restricted["rows"]]==[
+        rows[2]["url"],rows[1]["url"]]
+    assert all(x["indonesia_only"] for x in restricted["rows"])
+    candidates=web._select_candidates([("topic",restricted["rows"])],set(),5)
     monkeypatch.setattr(web,"read_page",lambda item:dict(item,resolved_url=rows[0]["url"] if item["url"]==rows[1]["url"] else item["url"],read_status="READ"))
     assert [x["url"] for x in web._read_batch(candidates)]==[rows[2]["url"]]
 

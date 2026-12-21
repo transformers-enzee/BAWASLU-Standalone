@@ -287,17 +287,18 @@ def international_sources_requested(question):
                  r"luar negeri|negara lain|lintas negara|"
                  r"seluruh dunia|antarnegara)\b",q,re.I):
         return True
-    # BAWASLU national oversight and Indonesia-focused legal questions
-    # start from the appropriate primary Indonesian institutions.
-    if bawaslu_official_question(q) or re.search(
-            r"\b(?:pemilu|pilkada|indonesian election|"
-            r"election(?:s)? in indonesia)\b",q,re.I) or (
-            re.search(r"\b(?:indonesia|indonesian)\b",q,re.I)
-            and re.search(r"\b(?:elections?|electoral|voting|"
-                          r"regulations?|laws?|legal|pengawasan|"
-                          r"pelanggaran|bawaslu)\b",q,re.I)):
-        return False
+    # BAWASLU/Indonesia-first is a RANKING rule, not a geographic ban.
+    # Even locally focused research may need independent international
+    # corroboration. Only an explicit publisher restriction filters URLs.
     return True
+
+
+def indonesia_primary_topic(question):
+    q=str(question or "")
+    return bool(not foreign_jurisdiction(q)
+                and not _CROSS_JURISDICTION_RESEARCH.search(q)
+                and re.search(r"\b(?:bawaslu|indonesia|indonesian|"
+                              r"pemilu|pilkada)\b",q,re.I))
 
 def indonesian_publisher(url):
     try:host=(urlsplit(str(url)).hostname or "").lower().rstrip(".")
@@ -349,9 +350,9 @@ def discover(question,key,model,base,as_of,newest=False):
     international=_SOURCE_SCOPE.get()
     if international is None:international=international_sources_requested(question)
     if not international:
-        country_rule=("Start from relevant Indonesian primary and official "
-            "institutions; honor the user's requested local publisher scope. "
-            "Use topical sources, not merely a generic mandate. ")
+        country_rule=("The user expressly restricts foreign publishers. "
+            "Use relevant Indonesian primary and official publications, "
+            "respecting the user's source preference. ")
     elif foreign_jurisdiction(question) and not bawaslu_official_question(question):
         country_rule=("Prioritize authoritative primary sources and credible "
             "independent reporting for the specifically requested country; "
@@ -432,13 +433,14 @@ def discover(question,key,model,base,as_of,newest=False):
             LOG.warning("DANIA WWW discovery returned no eligible URLs: provider_status=%s search_calls=%s attributed_urls=%s scope=%s",
                         str(payload.get("status") or "unknown")[:30],len(calls),
                         len(all_rows),"international" if international else "indonesia")
-        if not international or bawaslu_official_question(question):
+        if not international or bawaslu_official_question(question) or indonesia_primary_topic(question):
             bawaslu_topic=bawaslu_official_question(question)
             def authority(row):
                 host=(urlsplit(row["url"]).hostname or "").lower()
                 if statistics.requested(question) and statistics.official_rank(row["url"],question)<3:return statistics.official_rank(row["url"],question)
                 if bawaslu_topic and (host=="bawaslu.go.id" or host.endswith(".bawaslu.go.id")):return 0
-                return 1 if host.endswith((".go.id",".ac.id")) else 2
+                if host.endswith((".go.id",".ac.id")):return 1
+                return 2 if indonesian_publisher(row["url"]) else 3
             rows.sort(key=authority)
         elif foreign_jurisdiction(question):
             rows.sort(key=lambda row:statistics.official_rank(row["url"],question) if statistics.requested(question) else 0 if official(row["url"]) or re.search(r"(?:^|\.)gov(?:\.[a-z]{2})?$",(urlsplit(row["url"]).hostname or "").lower()) else 1)

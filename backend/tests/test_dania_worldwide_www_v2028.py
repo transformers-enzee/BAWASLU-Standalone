@@ -45,9 +45,11 @@ def test_worldwide_topics_are_not_automatically_restricted_to_indonesia():
         "Compare election management in Ghana and Kenya")
     assert web.international_sources_requested(
         "What are Malaysia's election laws?")
-    assert not web.international_sources_requested("Apa tugas Bawaslu?")
-    assert not web.international_sources_requested(
+    assert web.international_sources_requested("Apa tugas Bawaslu?")
+    assert web.international_sources_requested(
         "What are election violations in Indonesia?")
+    assert web.indonesia_primary_topic("What are election violations in Indonesia?")
+    assert not web.indonesia_primary_topic("What are Malaysia's election laws?")
     assert not web.international_sources_requested(
         "What are Bawaslu duties? Use Indonesian sources only.")
     assert not web.bawaslu_official_question(

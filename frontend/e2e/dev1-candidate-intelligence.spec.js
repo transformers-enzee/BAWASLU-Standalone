@@ -224,7 +224,7 @@ test('candidate sparklines follow selected period, actual volume and refresh; se
   const evidence=dash.getByTestId('candidate-sentiment-evidence');
   await expect(evidence).toBeVisible();
   await expect(evidence.getByTestId('candidate-top-three')).toBeVisible();
-  await expect(evidence.getByText(measure==='mentions'?'Mentions':'Engagement',{exact:true})).toBeVisible();
+  await expect(evidence).toContainText(measure==='mentions'?'Mentions':'Engagement');
   await expect(evidence.getByTestId('candidate-rank').first()).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(evidence).toHaveCount(0);

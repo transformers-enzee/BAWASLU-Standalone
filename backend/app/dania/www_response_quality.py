@@ -24,6 +24,7 @@ _NUMBER=re.compile(r"(?<!\w)\d[\d.,]*%?")
 _BROAD=re.compile(
     r"\b(?:analyse|analyze|analysis|analisis|most frequently|most commonly|"
     r"recurring|compare|comparison|perbandingan|bandingkan|tantangan|"
+    r"challenges?|problems?|main issues|biggest issues|"
     r"priorities|priority|prioriti[sz]e|prioritas|rank(?:ed|ing)?|"
     r"recommend(?:ation|ations|ed|ing)?|rekomendasi|"
     r"which countries|which locations|"

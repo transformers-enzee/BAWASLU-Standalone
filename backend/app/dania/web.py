@@ -130,6 +130,118 @@ def bawaslu_official_entry_points(question):
              "snippet":"","indonesia_only":True}]
 
 
+
+# Worldwide WWW recovery uses topic-matched primary leads when a web-search
+# provider does not return independently readable pages. These are leads,
+# not citations: each page must pass the existing safe HTTPS reader. This
+# small seed catalogue is supplementary to unrestricted dynamic discovery,
+# never a worldwide domain allowlist.
+_WORLDWIDE_TOPIC=re.compile(
+    r"\b(?:around the world|worldwide|globally|global|international(?:ly)?|"
+    r"across (?:different )?countries|across the world|seluruh dunia|"
+    r"di seluruh dunia|peringkat dunia|antarnegara|lintas negara)\b",re.I)
+_WORLDWIDE_ANALYSIS=re.compile(
+    r"\b(?:main|major|key|biggest|principal|principal causes|"
+    r"challenges?|problems?|risks?|issues?|threats?|opportunities|"
+    r"tantangan|masalah|risiko|isu|ancaman|compare|comparison)\b",re.I)
+_GLOBAL_ELECTORAL_MANAGEMENT=re.compile(
+    r"\b(?:election management bod(?:y|ies)|"
+    r"electoral management bod(?:y|ies)|"
+    r"election (?:management|administration|administrators|authorities)|"
+    r"electoral (?:management|administration|administrators)|"
+    r"election commissions?|embs?)\b",re.I)
+_GLOBAL_CLIMATE=re.compile(
+    r"\b(?:climate|global warming|adaptation|emissions|"
+    r"perubahan iklim|pemanasan global)\b",re.I)
+_GLOBAL_HEALTH=re.compile(
+    r"\b(?:public health|global health|health systems?|"
+    r"healthcare|pandemic|kesehatan dunia|kesehatan global)\b",re.I)
+_GLOBAL_ECONOMY=re.compile(
+    r"\b(?:world economy|global econom(?:y|ic)|economic growth|"
+    r"global trade|international trade|ekonomi global|ekonomi dunia)\b",re.I)
+
+# Confirmed public publication URLs. Titles are retrieval hints, NOT facts.
+_WORLDWIDE_PUBLICATIONS=(
+    (_GLOBAL_ELECTORAL_MANAGEMENT,(
+        ("International IDEA: Electoral Management Design",
+         "https://www.idea.int/publications/catalogue/electoral-management-design-revised-edition"),
+        ("IFES: Durable Trust and Election Management",
+         "https://www.ifes.org/publications/durable-trust"),
+        ("ACE Electoral Knowledge Network: Electoral Management",
+         "https://aceproject.org/ace-en/topics/em/onePage"),
+        ("IFES: Election Investigations",
+         "https://www.ifes.org/publications/election-investigations"),
+        ("ACE: Financing Election Management Bodies",
+         "https://aceproject.org/ace-en/topics/em/eme/emg"))),
+    (_GLOBAL_CLIMATE,(
+        ("IPCC: Sixth Assessment Synthesis Report",
+         "https://www.ipcc.ch/report/sixth-assessment-report-cycle/"),
+        ("IPCC: Synthesis Report",
+         "https://www.ipcc.ch/synthesis-report/"))),
+    (_GLOBAL_HEALTH,(
+        ("WHO: World Health Statistics 2025",
+         "https://www.who.int/publications/i/item/9789240110496"))),
+    (_GLOBAL_ECONOMY,(
+        ("World Bank: Global Economic Prospects 2026",
+         "https://www.worldbank.org/en/news/press-release/2026/01/13/global-economic-prospects-january-2026"))),
+)
+
+
+def worldwide_research_question(question):
+    """Worldwide analysis, not a reason to inject BAWASLU-only sources."""
+    q=str(question or "")
+    return bool(general_www_active() and _WORLDWIDE_TOPIC.search(q)
+                and _WORLDWIDE_ANALYSIS.search(q)
+                and not bawaslu_official_question(q))
+
+
+def worldwide_source_leads(question):
+    """Topic-specific optional entry points, still subject to independent READ.
+
+    Do not insert these if the user limits sources to a named publisher or
+    asks for a narrowly defined jurisdiction rather than world analysis.
+    """
+    q=str(question or "")
+    if (not worldwide_research_question(q)
+            or _EXPLICIT_OTHER_PUBLISHERS.search(q)
+            or _ALTERNATE_ONLY.search(q)
+            or _DENY_OTHER_SOURCES.search(q)
+            or foreign_jurisdiction(q)):
+        return []
+    leads=[]
+    for pattern,pages in _WORLDWIDE_PUBLICATIONS:
+        if not pattern.search(q):continue
+        for title,url in pages:
+            if safe_url(url):
+                leads.append({"title":title,"url":url,
+                              "snippet":"","indonesia_only":False})
+    return leads
+
+
+def worldwide_research_queries(question):
+    """Provider searches do not depend on static topic catalogue coverage."""
+    if not worldwide_research_question(question):return []
+    q=str(question or "").strip()[:255]
+    queries=[
+       ("worldwide institutional primary research",
+        (q+" independent international institutions original reports "
+         "evidence governance challenges global findings")[:500]),
+       ("worldwide comparative and academic research",
+        (q+" scholarly comparative studies country examples "
+         "risks operational challenges and solutions")[:500])]
+    if _GLOBAL_ELECTORAL_MANAGEMENT.search(q):
+        queries=[
+          ("international electoral management research",
+           (q+" site:idea.int OR site:aceproject.org "
+            "electoral management design trust independence funding "
+            "voter registration electoral technology")[:500]),
+          ("global elections integrity research",
+           (q+" site:ifes.org election administration challenges "
+            "disinformation cybersecurity investigations "
+            "electoral integrity management")[:500])]
+    return queries
+
+
 MAX_PAGES=30
 INITIAL_PAGES=20
 MAX_DIMENSIONS=8
@@ -838,6 +950,11 @@ def _research(question,key,model,base,as_of,recent=None):
     if general_www_active() and research_quality.decision_question(question):
         planned.extend((label,query,False) for label,query in
                        research_quality.decision_queries(question))
+    # A broad worldwide question needs multiple independent search paths.
+    # BAWASLU and the other source modes retain their existing behavior.
+    if worldwide_research_question(question):
+        planned.extend((label,query,False) for label,query in
+                       worldwide_research_queries(question))
     elif general_www_active() and research_quality.overseas_bawaslu_question(question):
         planned.append(("BAWASLU overseas operations",
             (question[:280]+" site:bawaslu.go.id pengawasan "
@@ -887,8 +1004,18 @@ def _research(question,key,model,base,as_of,recent=None):
         # Never assert that an indexed URL was actually read until this
         # independent bounded HTTPS reader successfully opens the page.
         official_pages=_read_batch(official_direct)
-    direct=official_direct+statistical_direct
-    direct_pages=official_pages+statistical_pages
+    worldwide_direct=[]
+    worldwide_pages=[]
+    if len(official_direct)+len(statistical_direct)<initial_limit:
+        worldwide_direct=_select_candidates(
+            [("international institutional original research",
+              worldwide_source_leads(question))],
+            {r["url"] for r in official_direct+statistical_direct},
+            min(3,initial_limit-len(official_direct)-len(statistical_direct)))
+        # Only independently READ pages are later eligible for citation.
+        worldwide_pages=_read_batch(worldwide_direct)
+    direct=official_direct+statistical_direct+worldwide_direct
+    direct_pages=official_pages+statistical_pages+worldwide_pages
     if direct:
         attempts.append({"phase":"official entry points",
                          "dimension":"original official publication",
@@ -971,7 +1098,13 @@ def _research(question,key,model,base,as_of,recent=None):
           "NO_READABLE_PAGES" if pages else
           next((v["status"] for v in attempts if v["status"] not in ("FOUND","LEADS_AVAILABLE")),
                "NO_ATTRIBUTABLE_URLS"))
+    # Keep stage-specific diagnostics so a public search failure can be
+    # distinguished from a host or content extraction failure in QA.
+    failure_stage=("NONE" if n else
+                   "PUBLIC_PAGE_READING" if pages else
+                   "SOURCE_DISCOVERY")
     return {"status":result_status,"sources":pages,"as_of":now,
+            "failure_stage":failure_stage,
             "attempts":attempts,"dimensions":dimensions,"coverage":coverage,
             "comparative_coverage":comparative_coverage,
             "evidence_intent":intent,

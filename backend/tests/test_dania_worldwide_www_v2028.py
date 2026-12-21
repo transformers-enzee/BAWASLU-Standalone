@@ -387,3 +387,115 @@ def test_unrelated_general_page_cannot_create_country_ranking_leads():
                      "and tourism in Norway without election-voting "
                      "risk statistics or election-oversight findings. "*5)}
     assert rq.decision_locations(OVERSEAS,[page])==set()
+
+
+# Build 202.8 worldwide source-discovery regression: exact live QA phrasing.
+ORIGINAL_GLOBAL_2028 = (
+    "What are the main challenges facing election management bodies around the world?"
+)
+ORIGINAL_BAWASLU_2028 = (
+    "How does Bawaslu detect, prevent and handle election violations on social media in Indonesia?"
+)
+
+
+def test_exact_worldwide_question_has_multiple_searches_and_primary_source_leads():
+    from app.dania import www_response_quality as quality
+    with adaptive.context():
+        assert web.worldwide_research_question(ORIGINAL_GLOBAL_2028)
+        assert not web.bawaslu_official_question(ORIGINAL_GLOBAL_2028)
+        assert quality.depth(ORIGINAL_GLOBAL_2028)>=1
+        queries=web.worldwide_research_queries(ORIGINAL_GLOBAL_2028)
+        assert len(queries)>=2
+        assert any("idea.int" in q for _,q in queries)
+        leads=web.worldwide_source_leads(ORIGINAL_GLOBAL_2028)
+        assert len(leads)>=3
+        assert all(web.safe_url(x["url"]) and not x["indonesia_only"]
+                   for x in leads)
+        assert all("bawaslu.go.id" not in x["url"] for x in leads)
+
+
+def test_exact_bawaslu_question_preserves_existing_official_leads():
+    with adaptive.context():
+        assert web.bawaslu_official_question(ORIGINAL_BAWASLU_2028)
+        assert not web.worldwide_research_question(ORIGINAL_BAWASLU_2028)
+        assert web.worldwide_source_leads(ORIGINAL_BAWASLU_2028)==[]
+        assert len(web.bawaslu_official_entry_points(
+            ORIGINAL_BAWASLU_2028))>=2
+
+
+def test_worldwide_no_provider_results_still_reads_verified_primary_leads(monkeypatch):
+    import re
+    discovered=[]
+    attempted=[]
+    def no_provider_results(q,*args):
+        discovered.append(q)
+        return {"status":"NO_ATTRIBUTABLE_URLS","rows":[]}
+    def independently_read(items,*args):
+        attempted.extend(items)
+        return [{**item,"type":"PUBLIC_REPORT","read_status":"READ",
+                 "excerpt":("Election management bodies face documented "
+                            "challenges in institutional trust, operational "
+                            "funding, misinformation and election administration. "*10)}
+                for item in items]
+    monkeypatch.setattr(web,"scoped_discover",no_provider_results)
+    monkeypatch.setattr(web,"_read_batch",independently_read)
+    monkeypatch.setattr(web,"evaluate_coverage",lambda *a,**k:[])
+    monkeypatch.setattr(web,"_provider_json",lambda *a,**k:None)
+    with adaptive.context():
+        result=web._research(ORIGINAL_GLOBAL_2028,"synthetic-key",
+                            "model","https://invalid.example","2026-12-21")
+    assert len(discovered)>=3
+    assert any("idea.int" in x["url"] for x in attempted)
+    assert result["status"]=="READ_SOURCES_AVAILABLE"
+    assert result["failure_stage"]=="NONE"
+    assert result["read_count"]>=2
+    assert all("bawaslu.go.id" not in x["url"] for x in result["sources"])
+
+
+def test_unreadable_global_leads_are_never_fabricated_as_citations(monkeypatch):
+    monkeypatch.setattr(web,"scoped_discover",
+                        lambda *a,**k:{"status":"NO_ATTRIBUTABLE_URLS","rows":[]})
+    monkeypatch.setattr(web,"_provider_json",lambda *a,**k:None)
+    monkeypatch.setattr(web,"_read_batch",
+        lambda items,*a:[{**item,"type":"PUBLIC_REPORT",
+                          "read_status":"INACCESSIBLE",
+                          "excerpt":"","reason":"HTTP 403"} for item in items])
+    monkeypatch.setattr(web,"evaluate_coverage",lambda *a,**k:[])
+    with adaptive.context():
+        result=web._research(ORIGINAL_GLOBAL_2028,"synthetic-key",
+                            "model","https://invalid.example","2026-12-21")
+    assert result["read_count"]==0
+    assert result["failure_stage"]=="PUBLIC_PAGE_READING"
+    assert not any(adaptive.readable(row) for row in result["sources"])
+
+
+def test_additional_unrelated_worldwide_queries_use_topic_matched_sources():
+    for q,expected in (
+      ("What are the main climate adaptation challenges globally?","ipcc.ch"),
+      ("What are the major global public health challenges?","who.int"),
+      ("What are the main risks to the global economy?","worldbank.org")):
+        with adaptive.context():
+            assert web.worldwide_research_question(q)
+            leads=web.worldwide_source_leads(q)
+            assert any(expected in x["url"] for x in leads)
+            assert not any("bawaslu" in x["url"] for x in leads)
+            assert len(web.worldwide_research_queries(q))>=2
+    # Worldly research does not become dependent on a finite topic catalogue.
+    q="What are the major challenges facing international shipping?"
+    with adaptive.context():
+        assert web.worldwide_research_question(q)
+        assert web.worldwide_source_leads(q)==[]
+        assert len(web.worldwide_research_queries(q))>=2
+
+
+def test_worldwide_entry_points_are_web_only_and_respect_source_constraints():
+    q=ORIGINAL_GLOBAL_2028
+    assert web.worldwide_source_leads(q)==[]
+    assert not web.worldwide_research_question(q)
+    with adaptive.context():
+        assert web.worldwide_source_leads(q)
+        assert not web.worldwide_source_leads(
+            q+" Use Reuters sources only.")
+    assert not web.worldwide_source_leads(
+        "What are the main challenges facing election management bodies "
+        "in Malaysia?")  # Not a worldwide analysis request.

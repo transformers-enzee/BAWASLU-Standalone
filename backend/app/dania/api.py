@@ -226,7 +226,9 @@ def needs_tools(cfg,prior,attached):
         # monitoring scan, not a rewrite of an earlier answer. Explicit
         # reference-turn edits still reuse that answer's authorized snapshot.
         if cfg["source_mode"] != "WEB_ONLY" and not cfg.get("reference_turn_id") and (
-                RADAR_REQUEST.search(q) or (cfg["source_mode"]=="WEB_SMARTRADAR" and MIXED_OPERATIONAL.search(q)) or (prior is None and re.match(r"^\s*ringkas(?:lah|kan)?\b", q, re.I))):
+                RADAR_REQUEST.search(q) or radar.assessment_overview_requested(q)
+                or (cfg["source_mode"]=="WEB_SMARTRADAR" and MIXED_OPERATIONAL.search(q))
+                or (prior is None and re.match(r"^\s*ringkas(?:lah|kan)?\b", q, re.I))):
             return True
         return False
     if attached and ATTACHMENT_ONLY.search(q) and not NEW_EXTERNAL.search(q):

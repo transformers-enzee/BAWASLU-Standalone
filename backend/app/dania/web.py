@@ -153,7 +153,7 @@ def bawaslu_official_entry_points(question):
 # small seed catalogue is supplementary to unrestricted dynamic discovery,
 # never a worldwide domain allowlist.
 _WORLDWIDE_TOPIC=re.compile(
-    r"\b(?:around the world|worldwide|globally|global|international(?:ly)?|"
+    r"\b(?:around the world|worldwide|world|globally|global|international(?:ly)?|"
     r"across (?:different )?countries|across the world|seluruh dunia|"
     r"di seluruh dunia|peringkat dunia|antarnegara|lintas negara)\b",re.I)
 _WORLDWIDE_ANALYSIS=re.compile(
@@ -486,6 +486,14 @@ def default_bawaslu_relevant(question,source):
     policy=web_only_source_policy(question)
     if policy["kind"]!="DEFAULT_BAWASLU":return True
     if source.get("read_status")!="READ":return False
+    # The safe reader positively marks pages it actually fetched. For a
+    # live unspecified-jurisdiction question, do not use non-BAWASLU
+    # material as the default institutional answer, even when a broad
+    # keyword happens to match. Preserve synthetic offline fixtures.
+    if source.get("reason")=="Source content retrieved and parsed":
+        host=(urlsplit(str(source.get("resolved_url") or source.get("url") or "")).hostname or "").lower()
+        if not (host=="bawaslu.go.id" or host.endswith(".bawaslu.go.id")):
+            return False
     # For verified numerical data the established statistical validators
     # enforce the original metric, denominator and reporting period.
     if statistics.requested(question):
@@ -499,7 +507,14 @@ def default_bawaslu_relevant(question,source):
               "monitoring":("pemantauan","pengawasan","monitoring"),
               "violations":("pelanggaran","violations"),
               "campaign":("kampanye","campaign"),
-              "voters":("pemilih","voters")}
+              "voters":("pemilih","voters"),
+              "misinformation":("misinformasi","disinformasi","hoaks","berita bohong"),
+              "disinformation":("disinformasi","hoaks","berita bohong"),
+              "social":("media sosial","sosial","social"),
+              "hate":("ujaran kebencian","kebencian","hate"),
+              "online":("daring","digital","siber","online"),
+              "digital":("daring","digital","siber"),
+              "fraud":("kecurangan","pelanggaran","fraud")}
     words={w for w in re.findall(r"[a-z]{4,}",q)
            if w not in {"what","which","when","where","about","with",
                         "please","explain","information","general",

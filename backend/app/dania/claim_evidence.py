@@ -58,15 +58,43 @@ def _norm(value):
     return " ".join(str(value or "").split()).casefold()
 
 
+def _number_key(raw):
+    """Preserve decimal significance; normalize only unambiguous grouping.
+
+    In particular, 1.5 must never match 15, and 12.34 must never match
+    1,234. The single-separator 1.234 remains ambiguous across locales and
+    is intentionally treated as an exact literal, not a guessed thousands
+    separator. Equivalent decimal comma/dot notation is supported only
+    with one or two decimal digits.
+    """
+    from decimal import Decimal, InvalidOperation
+    raw=str(raw or "").strip()
+    if not raw:return ("invalid","")
+    try:
+        if re.fullmatch(r"\d{1,3}(?:,\d{3})+",raw):
+            return ("integer",str(int(raw.replace(",","))))
+        if re.fullmatch(r"\d+",raw):
+            return ("integer",str(int(raw)))
+        if re.fullmatch(r"\d+[.,]\d{1,2}",raw):
+            return ("decimal",str(Decimal(raw.replace(",",".")) .normalize()))
+        if re.fullmatch(r"\d{1,3}(?:,\d{3})+\.\d{1,2}",raw):
+            return ("decimal",str(Decimal(raw.replace(",",")) .normalize()))
+        if re.fullmatch(r"\d{1,3}(?:\.\d{3})+,\d{1,2}",raw):
+            return ("decimal",str(Decimal(raw.replace(".","").replace(",",".")) .normalize()))
+    except (ValueError,InvalidOperation):
+        pass
+    return ("literal",raw)
+
+
+def _number_keys(text):
+    return {_number_key(hit.group(0)) for hit in _NUMBER.finditer(str(text or ""))}
+
+
 def _numbers_supported(paragraph,rows):
-    """Critical figures must actually occur in one of the cited passages."""
-    observed={n.group(0).replace(",","").replace(".","")
-              for row in rows for n in _NUMBER.finditer(
-                  str(row.get("excerpt") or ""))}
-    for match in _NUMBER.finditer(_CITE.sub("",paragraph)):
-        value=match.group(0).replace(",","").replace(".","")
-        if value not in observed:return False
-    return True
+    """Every asserted number must appear in genuinely cited source text."""
+    observed=set().union(*(_number_keys(r.get("excerpt")) for r in rows))
+    return all(_number_key(hit.group(0)) in observed
+               for hit in _NUMBER.finditer(_CITE.sub("",paragraph)))
 
 
 def _items(answer,eligible):
@@ -114,15 +142,22 @@ def _table_supported(answer,eligible,cited):
         words={x for x in re.findall(r"[a-z]{4,}",label)
                if x not in ("total","year","period","date")}
         verified=False
+        wanted={_number_key(m.group(0)) for m in nums}
         for sid in ids:
             passage=_norm(eligible[sid].get("excerpt") or "")
-            if words and not any(w in passage for w in words):continue
-            amounts={m.group(0).replace(",","").replace(".","")
-                     for m in _NUMBER.finditer(passage)}
-            if all(m.group(0).replace(",","").replace(".","")
-                   in amounts for m in nums):
-                verified=True
-                break
+            if not passage:continue
+            # The label and values must co-occur in the same nearby excerpt
+            # clause/row, rather than anywhere in a long unrelated report.
+            clauses=re.split(r"(?:\n+|;\s*|(?<=[.!?])\s+)",passage)
+            for clause in clauses:
+                label_found=(label in clause if label else False)
+                if not label_found and words:
+                    label_found=all(re.search(r"\b"+re.escape(w)+r"\b",clause)
+                                    for w in words)
+                if label_found and wanted.issubset(_number_keys(clause)):
+                    verified=True
+                    break
+            if verified:break
         if not verified:return False
     return True
 

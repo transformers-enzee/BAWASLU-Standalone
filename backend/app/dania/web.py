@@ -101,7 +101,7 @@ def bawaslu_official_question(question):
     # when the user asks about foreign countries.
     if _CROSS_JURISDICTION_RESEARCH.search(q):
         return False
-    if foreign_jurisdiction(q) and not research_quality.overseas_priority_question(q):
+    if foreign_jurisdiction(q) and not research_quality.overseas_bawaslu_question(q):
         return False
     if re.search(r"\bbawaslu\b",q,re.I):
         return True
@@ -117,7 +117,7 @@ def bawaslu_official_entry_points(question):
     # not an unrelated duties overview in its first limited source slots.
     # Do not inject the generic mandate page when the officer needs
     # country-specific overseas evidence; targeted discovery below handles it.
-    if research_quality.overseas_priority_question(question):
+    if research_quality.overseas_bawaslu_question(question):
         return []
     if _BAWASLU_CYBER_TOPIC.search(question or ""):
         return [{"title":title,"url":url,"snippet":"",
@@ -280,7 +280,7 @@ def international_sources_requested(question):
         return False
     if international_source_request(q) or foreign_jurisdiction(q):
         return True
-    if research_quality.overseas_priority_question(q):
+    if research_quality.overseas_bawaslu_question(q):
         return True
     if re.search(r"\b(?:worldwide|global(?:ly)?|across countries|"
                  r"cross.country|international|overseas|abroad|"
@@ -830,6 +830,11 @@ def _research(question,key,model,base,as_of,recent=None):
     if research_quality.decision_question(question):
         planned.extend((label,query,False) for label,query in
                        research_quality.decision_queries(question))
+    elif research_quality.overseas_bawaslu_question(question):
+        planned.append(("BAWASLU overseas operations",
+            (question[:280]+" site:bawaslu.go.id pengawasan "
+             "pemilu luar negeri PPLN Panwaslu LN laporan temuan")[:500],
+            False))
     if statistics.requested(question) and re.search(r"\bBAWASLU\b",question,re.I) and not foreign_jurisdiction(question):
         planned.append(("official Bawaslu statistical datasets",(question[:275]+" official dataset, numerical table by category or period, Satu Data Bawaslu (satudata.bawaslu.go.id), JDIH or PPID Bawaslu publication")[:500],False))
     if statistics.requested(question) and not (simple_series or known_category or monthly_dimensions or provincial_dimensions or statistical_leads.bawaslu_prevention_request(question)):

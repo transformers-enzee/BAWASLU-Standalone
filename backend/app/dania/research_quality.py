@@ -92,13 +92,19 @@ def decision_question(question):
     return bool(_DECISION.search(str(question or "")))
 
 
-def overseas_priority_question(question):
+def overseas_bawaslu_question(question):
+    """BAWASLU operational oversight abroad, not foreign election law."""
     q=str(question or "")
-    return bool(decision_question(q) and _ABROAD.search(q)
-                and _COUNTRIES.search(q)
+    return bool(_ABROAD.search(q)
                 and re.search(r"\b(?:bawaslu|indonesian|indonesia|"
                               r"warga negara indonesia|wni|pemilu|"
                               r"pengawas(?:an)?)\b",q,re.I))
+
+
+def overseas_priority_question(question):
+    q=str(question or "")
+    return bool(decision_question(q) and _COUNTRIES.search(q)
+                and overseas_bawaslu_question(q))
 
 
 def decision_queries(question):

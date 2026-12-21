@@ -219,3 +219,15 @@ def test_scope_guards_leave_other_modes_unmodified():
         assert rq.decision_guidance(cfg,[SOURCE_MALAYSIA])==""
     assert rq.decision_guidance({**CFG,"mode":"BAWASLU_ACTION"},
                                  [SOURCE_MALAYSIA])==""
+
+
+def test_named_country_bawaslu_operations_still_use_official_primary_sources():
+    q=("How does Bawaslu supervise Indonesian overseas voting "
+       "in Malaysia and what role does Panwaslu LN play?")
+    assert rq.overseas_bawaslu_question(q)
+    assert not rq.overseas_priority_question(q)
+    assert web.bawaslu_official_question(q)
+    assert web.international_sources_requested(q)
+    # The general responsibilities page should not occupy a source slot.
+    assert web.bawaslu_official_entry_points(q)==[]
+    assert not web.bawaslu_official_question("What are Malaysia election laws?")

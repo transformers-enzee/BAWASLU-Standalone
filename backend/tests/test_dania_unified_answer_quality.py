@@ -9,7 +9,7 @@ def test_indonesian_publisher_scope_and_explicit_override():
     assert web.indonesian_publisher("https://nasional.kompas.com/article")
     assert not web.indonesian_publisher("https://kompas.com.foreign.example/article")
     assert not web.indonesian_publisher("https://www.bbc.com/news")
-    assert not web.international_sources_requested("Compare elections in Indonesia and Malaysia")
+    assert web.international_sources_requested("Compare elections in Indonesia and Malaysia")
     assert web.international_sources_requested("Use sources from Malaysia")
     assert web.international_sources_requested("Gunakan sumber internasional")
     assert not web.international_sources_requested("Avoid foreign sources")
@@ -31,12 +31,17 @@ def test_discovery_filters_publisher_and_resolved_destination(monkeypatch):
         def __exit__(self,*args):pass
         def post(self,*args,**kwargs):return Response()
     monkeypatch.setattr(web.httpx,"Client",Client)
+    # Worldwide questions now retain eligible international primary sources.
     out=web.discover("Public election procedure","k","m","https://example.com","2026-12-09")
-    assert [x["url"] for x in out["rows"]]==[rows[2]["url"],rows[1]["url"]]
-    assert all(x["indonesia_only"] for x in out["rows"])
+    assert [x["url"] for x in out["rows"]]==[row["url"] for row in rows]
+    assert all(not x["indonesia_only"] for x in out["rows"])
     foreign=web.discover("Use foreign sources","k","m","https://example.com","2026-12-09")
     assert len(foreign["rows"])==3
-    candidates=web._select_candidates([("topic",out["rows"])],set(),5)
+    # A specifically Indonesian election question remains Indonesia-first.
+    local=web.discover("What are election violations in Indonesia?","k","m","https://example.com","2026-12-09")
+    assert [x["url"] for x in local["rows"]]==[rows[2]["url"],rows[1]["url"]]
+    assert all(x["indonesia_only"] for x in local["rows"])
+    candidates=web._select_candidates([("topic",local["rows"])],set(),5)
     monkeypatch.setattr(web,"read_page",lambda item:dict(item,resolved_url=rows[0]["url"] if item["url"]==rows[1]["url"] else item["url"],read_status="READ"))
     assert [x["url"] for x in web._read_batch(candidates)]==[rows[2]["url"]]
 

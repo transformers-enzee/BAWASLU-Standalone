@@ -291,7 +291,11 @@ def international_sources_requested(question):
     # start from the appropriate primary Indonesian institutions.
     if bawaslu_official_question(q) or re.search(
             r"\b(?:pemilu|pilkada|indonesian election|"
-            r"election(?:s)? in indonesia)\b",q,re.I):
+            r"election(?:s)? in indonesia)\b",q,re.I) or (
+            re.search(r"\b(?:indonesia|indonesian)\b",q,re.I)
+            and re.search(r"\b(?:elections?|electoral|voting|"
+                          r"regulations?|laws?|legal|pengawasan|"
+                          r"pelanggaran|bawaslu)\b",q,re.I)):
         return False
     return True
 

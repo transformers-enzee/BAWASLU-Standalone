@@ -64,8 +64,9 @@ def test_overseas_bawaslu_is_official_first_but_worldwide_in_scope():
     assert rq.decision_question(OVERSEAS)
     assert rq.overseas_priority_question(OVERSEAS)
     assert web.general_www_sources_allowed(OVERSEAS)
-    assert web.bawaslu_official_question(OVERSEAS)
-    assert web.bawaslu_official_entry_points(OVERSEAS)==[]
+    with adaptive.context():
+        assert web.bawaslu_official_question(OVERSEAS)
+        assert web.bawaslu_official_entry_points(OVERSEAS)==[]
     assert rq.decision_queries(OVERSEAS)[0][0].startswith("BAWASLU")
     assert not rq.decision_question("What is the capital of Malaysia?")
     assert not web.bawaslu_official_question(

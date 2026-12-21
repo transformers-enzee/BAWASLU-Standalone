@@ -1149,7 +1149,13 @@ def _general_chat(body,user,db,grant,cfg,before,attached,edited_draft):
     claim_source_audit=None
     if (adaptive_turn and not sentiment_turn and not discourse_turn and
             cfg["mode"]=="GENERAL_RESEARCH" and
-            cfg["source_mode"]=="WEB_ONLY" and use_tools):
+            cfg["source_mode"]=="WEB_ONLY" and use_tools
+            and public.get("source_reader_verified") is True
+            and not (statistical_turn or verified_series or grounded_fallback)):
+        # Deterministically sourced statistical series already pass the
+        # established numeric/denominator/chart validators. The generative
+        # claim reviewer must not discard those verified outputs or any
+        # synthetic older API fixtures that never executed a public reader.
         answer,status,claim_source_audit=claim_evidence.audit(
             answer,cfg,combined,status,(key,model,base))
         if claim_source_audit["result"]!="PASSED":

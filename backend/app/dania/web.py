@@ -1229,7 +1229,10 @@ def _research(question,key,model,base,as_of,recent=None):
                    "PUBLIC_PAGE_READING" if pages else
                    "SOURCE_DISCOVERY")
     return {"status":result_status,"sources":pages,"as_of":now,
-            "source_reader_verified":True,
+            "source_reader_verified":any(
+                page.get("read_status")=="READ" and
+                page.get("reason")=="Source content retrieved and parsed"
+                for page in pages),
             "failure_stage":failure_stage,
             "attempts":attempts,"dimensions":dimensions,"coverage":coverage,
             "comparative_coverage":comparative_coverage,

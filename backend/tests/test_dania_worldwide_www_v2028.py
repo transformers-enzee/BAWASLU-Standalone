@@ -262,3 +262,88 @@ def test_www_gap_recovery_keeps_global_publisher_scope_across_thread_workers(mon
             "test-model","https://invalid.example/v1","2026-12-21",set())
     assert recorded and all(i is True for _,i in recorded)
     assert result["sources"]==[]
+
+
+def test_global_recommendation_cannot_hide_behind_generic_refusal():
+    question=("Which organizations should I prioritize for "
+              "global pandemic preparedness partnerships?")
+    config={**CFG,"question":question,
+            "_dania_bawaslu_web_required":False}
+    rows=[
+      {"id":"WEB-WHO","type":"PUBLIC_OFFICIAL","read_status":"READ",
+       "url":"https://www.who.int/global-health",
+       "title":"WHO preparedness strategy",
+       "excerpt":("WHO documents technical preparedness guidance, "
+                  "coordination priorities and implementation support. "*6)},
+      {"id":"WEB-IFRC","type":"PUBLIC_REPORT","read_status":"READ",
+       "url":"https://www.ifrc.org/health",
+       "title":"IFRC preparedness partnerships",
+       "excerpt":("IFRC reports emergency preparedness and "
+                  "community-response coordination programs. "*6)}
+    ]
+    evasion={"body":"The available evidence does not support naming "
+                    "or ranking specific organizations yet.","table":{}}
+    assert rq.decision_answer_issues(evasion,config,rows)
+    # A verified partial answer with reasons must not be rejected simply
+    # because no universal institution-by-institution ranking exists.
+    sensible={"body":("WHO is a strong source of technical health "
+                      "coordination guidance. IFRC documents community "
+                      "response partnerships, so each serves a different "
+                      "operational function. [[WEB-WHO]] [[WEB-IFRC]]"),
+              "table":{}}
+    assert rq.decision_answer_issues(sensible,config,rows)==[]
+    assert rq.decision_answer_issues(evasion,
+              {**config,"source_mode":"SMARTRADAR_ONLY"},rows)==[]
+
+
+def test_official_mandate_citation_cannot_validate_country_ranking():
+    rows=[SOURCE_MANDATE,SOURCE_MALAYSIA]
+    wrong={"body":("Malaysia should be prioritized because of documented "
+                   "overseas voting risks. [[WEB-MANDATE]]"),"table":{}}
+    assert "Cite" in rq.decision_answer_issues(wrong,CFG,rows)[0]
+    right={"body":("Malaysia is a reasonable historical starting point "
+                   "because BAWASLU documented overseas voter risks in "
+                   "its election supervision. [[WEB-MALAYSIA]]"),"table":{}}
+    assert rq.decision_answer_issues(right,CFG,rows)==[]
+
+
+def test_plural_country_question_triggers_recovery_if_only_one_country_found():
+    assert rq.decision_evidence_gap(OVERSEAS,[SOURCE_MALAYSIA])
+    assert not rq.decision_evidence_gap(OVERSEAS,
+                                        [SOURCE_MALAYSIA,SOURCE_TAIWAN])
+
+
+def test_source_discovery_does_not_preselect_malaysia_as_recommended_country():
+    planned=rq.decision_queries(OVERSEAS)
+    assert planned and "site:bawaslu.go.id" in planned[0][1]
+    assert all("Malaysia" not in q for _,q in planned)
+
+
+def test_adaptive_presentation_does_not_replace_good_short_answer_with_length():
+    cfg={**CFG,"question":("Which organizations should cities prioritize "
+                          "for local flood preparedness partnerships?"),
+         "_dania_bawaslu_web_required":False}
+    source={**SOURCE_TAIWAN,
+        "id":"WEB-FLOOD",
+        "title":"Flood preparedness report",
+        "excerpt":("Water utilities and emergency responders coordinate "
+                   "stormwater flood preparation and evacuation planning. "*12)}
+    good={"body":("City water utilities manage drainage, while emergency "
+                  "responders coordinate evacuations. [[WEB-FLOOD]]"),
+          "draft":"","source_ids":["WEB-FLOOD"],"table":{}}
+    old_recovery=quality.research
+    try:
+        quality.research=lambda *a,**k:{
+            "findings":[{"source_id":"WEB-FLOOD",
+                         "finding":"Water utilities and emergency responders coordinate.",
+                         "quote":"Water utilities and emergency responders coordinate "
+                                 "stormwater flood preparation and evacuation planning."}],
+            "overview":"FLOOD RECOVERY LONG ANSWER "+("generic filler "*80),
+            "sections":[],"conclusion":""}
+        out,_,_=adaptive.finalize(
+            good,cfg,{"status":"READ_SOURCES_AVAILABLE"},[source],
+            "COMPLETE",("synthetic-key","model","https://invalid.example"))
+        assert "FLOOD RECOVERY LONG ANSWER" not in out["body"]
+        assert out["body"]==good["body"]
+    finally:
+        quality.research=old_recovery

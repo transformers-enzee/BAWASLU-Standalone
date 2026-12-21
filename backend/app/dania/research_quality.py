@@ -96,6 +96,18 @@ _PRIORITY_REASON=re.compile(
     r"because of|sebab|kerana|berdasarkan|karena)\b",re.I)
 
 
+_GENERIC_REFUSAL=re.compile(
+    r"\b(?:available evidence does not support (?:naming|ranking|"
+    r"identifying|recommending)|"
+    r"cannot (?:name|identify|rank|recommend) (?:specific|any|the)|"
+    r"insufficient evidence to (?:name|rank|recommend|identify)|"
+    r"not enough evidence to (?:name|rank|recommend|identify)|"
+    r"tidak (?:dapat|bisa) (?:menyebutkan|menentukan|memeringkat)|"
+    r"bukti (?:belum|tidak) (?:cukup|mendukung) untuk "
+    r"(?:menentukan|menyebutkan|memeringkat)|"
+    r"tidak cukup bukti untuk (?:menentukan|menamakan))\b",re.I)
+
+
 def decision_question(question):
     return bool(_DECISION.search(str(question or "")))
 
@@ -127,8 +139,8 @@ def decision_queries(question):
         return [
             ("BAWASLU overseas election risk evidence",
              "site:bawaslu.go.id (IKP OR kerawanan OR pengawasan) "
-             "pemilu luar negeri negara lokasi 2024 2019 Malaysia "
-             "Panwaslu LN laporan temuan"),
+             "pemilu luar negeri negara wilayah negara tujuan "
+             "Panwaslu LN laporan kerawanan temuan tahapan pemilihan"),
             ("Overseas voters and supervision capacity",
              "site:kpu.go.id OR site:bawaslu.go.id PPLN "
              "pemilih luar negeri DPT lokasi jumlah pemilih negara "
@@ -174,7 +186,14 @@ def decision_evidence_gap(question,rows):
               and not r.get("duplicate_of")
               and r.get("type") in {"PUBLIC_OFFICIAL","PUBLIC_REPORT"}]
     if not readable:return True
-    if overseas_priority_question(question):return not decision_locations(question,readable)
+    if overseas_priority_question(question):
+        locations=decision_locations(question,readable)
+        plural=bool(re.search(r"\b(?:countries|locations|places|regions|negara.negara|"
+                              r"beberapa negara|wilayah.wilayah)\b",str(question),re.I))
+        # Search again for other independently supported options when the
+        # user explicitly asks for multiple countries. The final answer
+        # may still explain a genuine evidence gap without inventing them.
+        return len(locations)<(2 if plural else 1)
     # A general judgment needs more than one publisher when possible.
     hosts={urlsplit(str(r.get("resolved_url") or r.get("url") or "")).hostname
            for r in readable}
@@ -186,26 +205,55 @@ def decision_answer_issues(raw,cfg,sources):
             or cfg.get("source_mode")!="WEB_ONLY"
             or not decision_question(cfg.get("question"))):
         return []
-    names=decision_locations(cfg.get("question"),sources)
-    if not names or not isinstance(raw,dict):return []
+    if not isinstance(raw,dict):return []
+    question=cfg.get("question") or ""
+    names=decision_locations(question,sources)
     table=raw.get("table") or {}
     prose=(str(raw.get("body") or "")+" "+
            " ".join(str(c) for row in (table.get("rows") or [])
                     if isinstance(row,list) for c in row)).casefold()
-    named=any(re.search(r"(?<!\w)"+re.escape(name)+r"(?!\w)",prose)
-              for name in names)
-    if not named:
+    eligible=[s for s in sources if isinstance(s,dict)
+              and s.get("read_status")=="READ"
+              and s.get("type") in {"PUBLIC_OFFICIAL","PUBLIC_REPORT"}
+              and not s.get("duplicate_of")
+              and len(str(s.get("excerpt") or ""))>=90]
+    # An answer may need further synthesis even when its structure, length,
+    # and citations look acceptable. This applies to ANY worldwide decision
+    # question, not just the known countries in BAWASLU test cases. It
+    # requests another source-grounded attempt, NEVER unsupported certainty.
+    if _GENERIC_REFUSAL.search(prose[:550]) and (names or len(eligible)>=2):
+        return ["The existing answer mainly declines the requested "
+                "recommendation despite readable research. Compare the "
+                "specific verified findings, explain their significance "
+                "and any contradictions, and lead with the supported "
+                "options. If the evidence truly does not establish an "
+                "option, explain that precise gap without inventing facts."]
+    if not names:return []
+    present={name for name in names
+             if re.search(r"(?<!\w)"+re.escape(name)+r"(?!\w)",prose)}
+    if not present:
         return ["Name specific countries that are ACTUALLY supported by the "
                 "independently read overseas-election evidence. Explain their "
                 "documented risks and distinguish historical risk findings from "
                 "a current official ranking; do not give methodology instead."]
-    # A caveat-first refusal is incomplete when named evidence is available.
-    if re.search(r"\b(?:does not support naming|cannot name any|"
-                 r"cannot identify any countr|do not have enough evidence "
-                 r"to name|insufficient evidence to name)\b",prose[:350]):
-        return ["Lead with the supported named countries and practical reasons; "
-                "qualify old or incomparable findings at the relevant claim, "
-                "without describing the entire research as inconclusive."]
+    # A named recommendation must cite a readable source actually discussing
+    # that country, not merely cite the generic BAWASLU mandate page.
+    cited=set(re.findall(r"\[\[([A-Z0-9:_-]{3,80})\]\]",
+        str(raw.get("body") or "")+" "+
+        " ".join(str(c) for row in (table.get("rows") or [])
+                 if isinstance(row,list) for c in row)))
+    supported_sources=set()
+    for row in eligible:
+        sid=row.get("id")
+        if not isinstance(sid,str) or sid not in cited:continue
+        text=(str(row.get("title") or "")+" "+str(row.get("excerpt") or "")).casefold()
+        if any(re.search(r"(?<!\w)"+re.escape(name)+r"(?!\w)",text)
+               for name in present):
+            supported_sources.add(sid)
+    if not supported_sources:
+        return ["Cite an independently READ public source that actually "
+                "names and supports the recommended country. A general "
+                "institutional-duties citation does not support a ranking."]
     if not _PRIORITY_REASON.search(prose):
         return ["Explain the country-specific comparative reasons from read "
                 "evidence, such as documented risks, voter concentrations, "

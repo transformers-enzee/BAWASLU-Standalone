@@ -439,7 +439,7 @@ def _summary(rows, scanned, warnings, question, projects, watchlists):
     for r in rows:
         sentiment = next(iter(r["sentiments"])) if len(r["sentiments"]) == 1 else "CONFLICTING" if r["sentiments"] else "UNCLASSIFIED"
         sentiments[sentiment] += 1
-        recorded=r["relevance_labels"]
+        recorded=r.get("relevance_labels") or set()
         relevance=(next(iter(recorded)) if len(recorded)==1 else
                    "MULTIPLE_RECORDED_LABELS" if recorded else "NOT_ASSESSED")
         relevances[relevance] += 1

@@ -141,6 +141,12 @@ def recover(public,question,key,model,base,as_of):
         for row in fresh:
             url=str(row.get("resolved_url") or row.get("url") or "").split("#")[0]
             if not web.safe_url(url) or (not international and not web.indonesian_publisher(url)) or (_OFFICIAL_ONLY.search(question) and not web.official(url)):continue
+            if (web.web_only_source_policy(question)["kind"]=="DEFAULT_BAWASLU"
+                    and row.get("read_status")=="READ"
+                    and not web.default_bawaslu_relevant(question,row)):
+                row["read_status"]="IRRELEVANT"
+                row["reason"]="No topic-relevant official BAWASLU passage verified"
+                row["excerpt"]=""
             if url in final_seen:continue
             if row.get("read_status")=="READ":final_seen.add(url)
             row={**row,"id":"WEB-"+secrets.token_hex(5).upper(),"basis":"LIVE_PUBLIC_LOOKUP","consulted_at":datetime.now(timezone.utc).isoformat(),
